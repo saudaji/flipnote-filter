@@ -1,18 +1,20 @@
 // El carrete de FLIP: donde caen las tomas al disparar, sin preguntar nada.
 //
-// Una página web no puede escribir en el carrete del teléfono: lo más que puede hacer es bajar un
-// archivo (en iPhone, a Archivos y con un aviso por toma; en Android, a Descargas y con una
-// notificación por toma) o abrir la hoja de compartir (un toque más por toma). Disparar así es un
-// trámite. Con el carrete, la toma se guarda aquí dentro al instante —en el almacén del navegador,
-// en este teléfono— y la persona sigue disparando; cuando quiera, las manda TODAS de una vez a Fotos
-// (una sola hoja de compartir) o a Descargas.
+// Disparas y vas al carrete a verla: sin elegir qué se guarda y sin pasos en medio. Toda toma, foto o
+// video, se guarda aquí dentro al instante —en el almacén del navegador, en este teléfono— y, además,
+// sale sola al aparato por la vía que el aparato tenga sin trámite (lo decide shell.js): una carpeta del
+// teléfono elegida una vez (flipCarrete.carpeta: el navegador deja escribir en ella sin avisos), o una
+// descarga. `saved` dice que la toma ya está fuera de FLIP. Una página web no puede escribir en Fotos de
+// un iPhone: ahí la toma se queda aquí y a Fotos se lleva con la hoja de compartir.
 //
-//   flipCarrete.add(blob, nombre, miniatura?)  guarda una toma; devuelve su ficha { id, … }
+//   flipCarrete.add(blob, nombre, miniatura?, fuera?)  guarda una toma (fuera: ya salió de FLIP); devuelve su ficha { id, … }
 //   flipCarrete.list()                         las fichas, la más nueva primero (sin el archivo)
 //   flipCarrete.get(id)                        la ficha con su archivo (blob)
 //   flipCarrete.saved(ids)                     marca tomas como ya sacadas del carrete
 //   flipCarrete.remove(ids)                    las borra
 //   flipCarrete.stats()                        { count, pending, bytes, persistent }
+//   flipCarrete.carpeta                        la carpeta del teléfono: disponible(), estado(), elegir(),
+//                                              pedir(), escribir(blob, nombre), quitar()
 //
 // Caben MAX_ITEMS tomas o MAX_BYTES; al llenarse salen primero las más viejas YA guardadas fuera. Si
 // todas siguen sin guardar, add() falla con «lleno» y quien llama baja la toma como antes: una toma
@@ -61,7 +63,7 @@ const flipCarrete = (() => {
     else for (const id of ids) memory.delete(id);
     if (index) index = index.filter(c => !gone.has(c.id));
   }
-  async function add(blob, filename, thumb) {
+  async function add(blob, filename, thumb, fuera) {
     const list = await load();
     // sitio: salen las más viejas ya guardadas fuera; si no basta, no cabe
     let bytes = list.reduce((sum, c) => sum + c.size, 0);
@@ -70,7 +72,7 @@ const flipCarrete = (() => {
     if (list.length - out.length >= MAX_ITEMS || bytes + blob.size > MAX_BYTES) throw new Error('lleno');
     if (out.length) await drop(out);
     if (!asked) { asked = true; try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {} }
-    const row = { blob, filename, type: blob.type || '', size: blob.size, at: Date.now(), saved: false, thumb: thumb || await thumbOf(blob) };
+    const row = { blob, filename, type: blob.type || '', size: blob.size, at: Date.now(), saved: !!fuera, thumb: thumb || await thumbOf(blob) };
     const db = await open();
     if (db) {
       // Safari, en algunas sesiones (navegación privada, y el motor de las pruebas), no deja guardar un
@@ -93,8 +95,59 @@ const flipCarrete = (() => {
     else for (const id of ids) { const row = memory.get(id); if (row) row.saved = true; }
     for (const c of await load()) if (set.has(c.id)) c.saved = true;
   }
+  // ── La carpeta del teléfono ─────────────────────────────────────────────────
+  // Donde el navegador deja abrir una carpeta (Chrome en Android y en computadora), la persona la elige
+  // UNA vez y cada toma se escribe ahí sola, sin descarga ni aviso. El asa de la carpeta se guarda en el
+  // almacén del navegador; el permiso de escribir lo recuerda el navegador o lo vuelve a pedir (pedir(),
+  // que solo vale dentro de un toque). Sin esto no hay carpeta: disponible() es false y todo sigue igual.
+  const carpeta = (() => {
+    const DBC = 'flip-carpeta';
+    let asa, leyendo = null;
+    const abre = () => new Promise((ok, no) => {
+      let r;
+      try { r = indexedDB.open(DBC, 1); } catch (error) { no(error); return; }
+      r.onupgradeneeded = () => r.result.createObjectStore('asa');
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('bloqueado'));
+    });
+    const lee = () => {
+      if (asa !== undefined) return Promise.resolve(asa);
+      if (!leyendo) leyendo = abre().then(db => req(db.transaction('asa', 'readonly').objectStore('asa').get('carpeta'))).then(h => (asa = asa === undefined ? h || null : asa)).catch(() => (asa = asa === undefined ? null : asa));
+      return leyendo;
+    };
+    const guarda = async h => {
+      asa = h || null;
+      try { const db = await abre(), s = db.transaction('asa', 'readwrite').objectStore('asa'); await req(h ? s.put(h, 'carpeta') : s.delete('carpeta')); } catch (_) {}   // (si no se puede guardar, vale mientras la página siga abierta)
+    };
+    const permiso = async (h, pedir) => {
+      try { return await (pedir ? h.requestPermission({ mode: 'readwrite' }) : h.queryPermission({ mode: 'readwrite' })); } catch (_) { return 'denied'; }
+    };
+    return {
+      disponible: () => typeof window.showDirectoryPicker === 'function',
+      // { nombre, permiso }: permiso 'granted' (se puede escribir ya), 'prompt' (hay que pedirlo en un toque) o 'denied'
+      estado: async () => { const h = await lee(); return h ? { nombre: h.name || 'carpeta', permiso: await permiso(h, false) } : null; },
+      async elegir() {
+        let h;
+        try { h = await window.showDirectoryPicker({ id: 'flip-tomas', mode: 'readwrite', startIn: 'pictures' }); } catch (_) { return null; }   // (cerrar el selector no es un error)
+        if (await permiso(h, false) !== 'granted' && await permiso(h, true) !== 'granted') return null;
+        await guarda(h);
+        return { nombre: h.name || 'carpeta', permiso: 'granted' };
+      },
+      pedir: async () => { const h = await lee(); return h ? permiso(h, true) : 'denied'; },
+      // Escribe la toma en la carpeta. false: no hay carpeta, no hay permiso ahora o falló (quien llama decide).
+      async escribir(blob, filename) {
+        const h = await lee();
+        if (!h || await permiso(h, false) !== 'granted') return false;
+        try {
+          const file = await h.getFileHandle(filename, { create: true }), w = await file.createWritable();
+          await w.write(blob); await w.close();
+          return true;
+        } catch (_) { return false; }
+      },
+      quitar: () => guarda(null),
+    };
+  })();
   return {
-    add, get, saved,
+    add, get, saved, carpeta,
     remove: ids => drop([].concat(ids)),
     list: async () => (await load()).map(c => ({ ...c })),
     stats: async () => { const list = await load(); return { count: list.length, pending: list.filter(c => !c.saved).length, bytes: list.reduce((sum, c) => sum + c.size, 0), persistent: !memory }; },

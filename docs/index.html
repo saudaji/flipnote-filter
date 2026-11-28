@@ -6579,13 +6579,9 @@ document.querySelectorAll('.cam-fam-btn').forEach(btn => {
 document.getElementById('camVariantPill').addEventListener('click', e => {
   const btn = e.target.closest('.cam-var-btn');
   if (!btn) return;
-  const changed = camVariant !== btn.dataset.variant;
   camVariant = btn.dataset.variant;
   _applyCamState();
   saveSettings();
-  // Al entrar en una variante se dice qué hace, sin prometer más de lo que el teléfono puede dar.
-  const hint = _getCamFamilyConfig().variants.find(v => v.id === camVariant)?.hint;
-  if (changed && hint) flipToast(hint, 4200);
 });
 
 // ── DLPHN edit panel handlers ─────────────────────────────────────
@@ -12206,13 +12202,9 @@ const FLIP_AUDIO_MODE_OPTIONS = [
   { id:'on', label:'ON' },
   { id:'lofi', label:'LO-FI' },
 ];
-const FLIP_SAVE_MODE_OPTIONS = [
-  // CARRETE: la toma cae en el carrete de FLIP sin preguntar nada (carrete.js) y luego se sacan todas
-  // juntas. ARCHIVOS: una descarga por toma. COMPARTIR: la hoja de compartir por toma.
-  { id:'roll', label:'CARRETE' },
-  { id:'files', label:'ARCHIVOS' },
-  { id:'share', label:'COMPARTIR' },
-];
+// (Dónde se guarda ya no se elige: toda toma cae sola en el carrete —shell.js— y, donde el aparato lo
+// deja sin trámite, también fuera de FLIP. No hay opciones que ofrecer.)
+const FLIP_SAVE_MODE_OPTIONS = [];
 const FLIP_AUDIO_CARD_DEFS = [
   {
     id:'lofi',
@@ -12275,14 +12267,16 @@ function _flipMergeSettings(base, incoming) {
   });
   return next;
 }
-// En un teléfono, disparar no debe lanzar una descarga ni una hoja de compartir por toma (en iPhone
-// era un aviso cada vez; en Android, una notificación): lo de fábrica ahí es el CARRETE de FLIP. Quien
-// venía con ARCHIVOS —que era lo único de fábrica— pasa una vez a CARRETE; en una computadora, donde
-// una descarga no estorba, se queda como estaba. Quien elija ARCHIVOS después, lo conserva.
+// Guardar no se elige ni se tramita: toda toma, foto o video, cae sola en el carrete de FLIP (shell.js)
+// y, además, sale sola al aparato donde eso no pide nada a la persona. saveMode ya no es un ajuste: dice
+// si este aparato puede bajar un archivo sin trámite. 'files': sí (Android y computadora: cada toma se
+// baja sola). 'roll': no (iPhone: una descarga es un aviso por toma y no llega a Fotos; ahí la toma se
+// queda en el carrete y a Fotos se lleva con la hoja de compartir). Se fija una vez por aparato (saveV 3),
+// también para quien había elegido otra cosa con el ajuste viejo.
 function _flipSaveModeMigrate(settings) {
-  if (!settings.saveV) {
-    settings.saveV = 2;
-    if ((IS_ANDROID || _IS_IOS) && settings.saveMode === 'files') settings.saveMode = 'roll';
+  if (!(settings.saveV >= 3)) {
+    settings.saveV = 3;
+    settings.saveMode = _IS_IOS ? 'roll' : 'files';
   }
   return settings;
 }
@@ -13532,11 +13526,6 @@ function _renderFlipSettingsSections() {
       <p class="flip-settings-help"><strong>OFF</strong> graba sin sonido. <strong>ON</strong> graba el micrófono limpio. <strong>LO-FI</strong> le pasa la cadena de efectos de FLIP.</p>
     </div>
     <div class="flip-settings-block">
-      <h3>Guardar</h3>
-      <div id="flipSaveModePills" class="flip-settings-pills"></div>
-      <p class="flip-settings-help"><strong>ARCHIVOS</strong> descarga directo a tu carpeta de descargas. <strong>COMPARTIR</strong> abre el menú del teléfono para guardar en Fotos o enviar a otra app.</p>
-    </div>
-    <div class="flip-settings-block">
       <h3>Teclas</h3>
       <div id="flipFeelPills" class="flip-settings-pills"></div>
       <p class="flip-settings-help">Cada tecla suena y vibra según lo que hace. Mientras grabas, <strong>callan solas</strong> para no colarse en el vídeo.</p>
@@ -13600,7 +13589,7 @@ function _renderFlipSettingsSections() {
   });
 
   const saveModePills = _flipSettingsDom.secFormat.querySelector('#flipSaveModePills');
-  FLIP_SAVE_MODE_OPTIONS.forEach(opt => {
+  if (saveModePills) FLIP_SAVE_MODE_OPTIONS.forEach(opt => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'flip-settings-pill';

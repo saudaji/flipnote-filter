@@ -119,7 +119,8 @@
     <div class="viewer-roll" id="viewerRoll" role="listbox" aria-label="Tomas del carrete" hidden></div>
     <div class="viewer-meta" id="viewerMeta"></div>
     <div class="viewer-actions"><button type="button" id="viewerSave">Guardar otra vez</button><button type="button" id="viewerDelete" hidden>Borrar</button><button type="button" class="primary" id="viewerShare">Compartir</button></div>
-    <div class="viewer-actions" id="viewerAllRow" hidden><button type="button" class="primary" id="viewerAll">Guardar todo</button></div>`);
+    <div class="viewer-actions" id="viewerAllRow" hidden><button type="button" class="primary" id="viewerAll">Guardar todo</button></div>
+    <div class="viewer-carpeta" id="viewerFolderRow" hidden><button type="button" id="viewerFolder"></button><button type="button" id="viewerFolderOff" hidden>quitar</button></div>`);
   document.body.append(top, lcd, osd, deck, launcher, viewer);
 
   // La portada: el aparato saluda en su pantalla.
@@ -292,18 +293,14 @@
     if (!tile) return;
     for (const handler of lookHandlers) if (handler(tile) === true) return;
     if (!tile.dataset.family || tile.classList.contains('is-on')) return;
-    pickCam(tile.dataset.family, tile.dataset.variant);
-    hint(tile.dataset.variant ? tile.title : describe[tile.dataset.family]);
+    pickCam(tile.dataset.family, tile.dataset.variant);         // (sin letrero de qué es: la imagen ya lo dice, y al pasar rápido estorbaba)
   });
   variants.addEventListener('click', event => {
     const key = event.target.closest('[data-variant]');
     if (!key) return;
-    const changed = camVariant !== key.dataset.variant;
     camVariant = key.dataset.variant;
     _applyCamState();
     saveSettings();
-    const text = _getCamFamilyConfig().variants.find(v => v.id === camVariant)?.hint;
-    if (changed && text) flipToast(text, 4200);
   });
 
   // Un marco de nueve cortes solo se pinta sin costuras si su ancho cae en píxeles enteros de la
@@ -634,36 +631,44 @@
     });
   }
 
-  // ── Última toma y carrete ────────────────────────────────────────────────────
-  // Con GUARDAR EN · CARRETE (lo de fábrica en un teléfono) disparar no lanza una descarga ni una hoja
-  // de compartir por toma: la toma cae en el carrete de FLIP (carrete.js) y la tecla TOMA lo abre. Ahí
-  // se ven todas, y un solo toque las saca juntas: en iPhone, a Fotos por la hoja de compartir (una
-  // vez, no una por toma); en Android y en computadora, a Descargas. Con ARCHIVOS o COMPARTIR todo
-  // sigue como antes y esto es el visor de la última toma.
-  let last = null, roll = [], cur = null, batch = null, sureAt = 0;
+  // ── El carrete ───────────────────────────────────────────────────────────────
+  // Disparas y vas al carrete a verla. Toda toma, foto o video, cae sola en el carrete de FLIP
+  // (carrete.js) y la tecla TOMA lo abre: ahí están todas. No se elige qué se guarda ni hay pasos en
+  // medio. Además sale sola al aparato por la vía que este tenga sin trámite: la carpeta elegida una vez
+  // (sin avisos) o una descarga (Android y computadora). En iPhone una página no puede escribir en Fotos:
+  // la toma se queda en el carrete y a Fotos se lleva con la hoja de compartir (una, con todas las nuevas).
+  let last = null, roll = [], cur = null, batch = null, sureAt = 0, dir = null, asked = false;
   const hasRoll = () => typeof flipCarrete !== 'undefined';
-  const rollMode = () => hasRoll() && typeof flipAudioSettings !== 'undefined' && flipAudioSettings && flipAudioSettings.saveMode === 'roll';
+  const bajaSola = () => !(typeof flipAudioSettings !== 'undefined' && flipAudioSettings && flipAudioSettings.saveMode === 'roll');
   const iOS = () => typeof _IS_IOS !== 'undefined' && _IS_IOS;
   const fileOf = row => new File([row.blob], row.filename, { type: row.blob.type });
+  const esToma = blob => !!blob && /^(image|video)\//.test(blob.type || '');
+  // Fuera de FLIP, sola: 'carpeta', 'descarga' o '' (se queda solo en el carrete: iPhone, o una carpeta
+  // que espera su permiso hasta el próximo toque).
+  async function sacar(blob, filename) {
+    if (dir) {
+      if (await flipCarrete.carpeta.escribir(blob, filename)) return 'carpeta';
+      const estado = await flipCarrete.carpeta.estado();
+      if (estado && estado.permiso === 'prompt') { dir.permiso = 'prompt'; return ''; }
+      // (la carpeta ya no está o no deja escribir: no se insiste con ella)
+      await flipCarrete.carpeta.quitar(); dir = null;
+    }
+    if (bajaSola()) { _downloadBlob(blob, filename); return 'descarga'; }
+    return '';
+  }
   const originalSave = saveBlob;
   saveBlob = async function (blob, filename) {
-    // El visor guarda la toma ya sellada: lo que enseña es lo que se comparte.
+    // El carrete guarda la toma ya sellada: lo que enseña es lo que se comparte.
     try { blob = await _sealFlipVideo(blob); } catch (_) {}
     let thumb = '';
     try { thumb = remember(blob, filename) || ''; } catch (_) {}
-    if (rollMode() && blob && /^(image|video)\//.test(blob.type || '')) {
-      try {
-        const card = await flipCarrete.add(blob, filename, thumb);
-        if (last && last.blob === blob) last.id = card.id;
-        await syncRoll();
-        return;
-      } catch (error) {
-        // (lleno de tomas sin guardar, o el navegador no dejó: la toma no se pierde, se baja como antes)
-        flipToast(String(error && error.message) === 'lleno' ? 'Carrete lleno: saca o borra tomas. Esta se bajó aparte.' : 'No pude guardarla en el carrete: se bajó aparte.', 4200);
-        return _downloadBlob(blob, filename);
-      }
-    }
-    return originalSave.call(this, blob, filename);
+    if (!hasRoll() || !esToma(blob)) return originalSave.call(this, blob, filename);
+    let fuera = '', card = null;
+    try { fuera = await sacar(blob, filename); } catch (_) {}
+    try { card = await flipCarrete.add(blob, filename, thumb, !!fuera); if (last && last.blob === blob) last.id = card.id; } catch (_) {}
+    // (ni cupo en el carrete ni salida sola: pasa en iPhone con el carrete lleno de tomas que no han ido a Fotos)
+    if (!card && !fuera) { flipToast('El carrete está lleno: lleva tomas a Fotos o borra algunas. Esta se bajó aparte.', 4200); _downloadBlob(blob, filename); }
+    await syncRoll();
   };
   function remember(blob, filename) {
     if (!blob || !/^(image|video)\//.test(blob.type || '')) return '';
@@ -690,12 +695,11 @@
     button.classList.add('pop');
     return thumbUrl;
   }
-  // Lo que hay en el carrete, y cuántas tomas siguen sin sacar (la tecla TOMA lo enseña).
+  // Lo que hay en el carrete (la tecla TOMA enseña la última; no lleva cuentas de nada).
   async function syncRoll() {
     if (!hasRoll()) return;
     try { roll = await flipCarrete.list(); } catch (_) { roll = []; }
-    const button = $('deckGallery'), pending = roll.filter(c => !c.saved).length;
-    if (pending) button.dataset.pendientes = String(pending); else delete button.dataset.pendientes;
+    const button = $('deckGallery');
     if (roll.length && !last) { button.classList.add('has-shot'); button.classList.toggle('is-video', roll[0].video); button.querySelector('b').style.backgroundImage = roll[0].thumb ? `url(${roll[0].thumb})` : ''; }
     if (!roll.length && !last) button.classList.remove('has-shot');
     if (viewer.classList.contains('is-open')) paintRoll();
@@ -713,14 +717,20 @@
   function paintRoll() {
     const strip = $('viewerRoll'), pending = roll.filter(c => !c.saved).length, on = roll.length > 0;
     strip.hidden = !on;
-    $('viewerTitle').textContent = on ? 'CARRETE' + (pending ? ' · ' + pending + ' SIN GUARDAR' : ' · TODO GUARDADO') : 'ÚLTIMA TOMA';
-    strip.innerHTML = roll.map(c => `<button type="button" role="option" class="${c.saved ? '' : 'pendiente'}${c.video ? ' es-video' : ''}" data-toma="${c.id}" aria-selected="${cur && cur.id === c.id}" aria-label="${c.video ? 'Video' : 'Foto'}${c.saved ? '' : ', sin guardar'}" style="${c.thumb ? `background-image:url(${c.thumb})` : ''}"></button>`).join('');
-    const all = $('viewerAll'), row = $('viewerAllRow');
+    $('viewerTitle').textContent = on ? 'CARRETE' : 'ÚLTIMA TOMA';
+    strip.innerHTML = roll.map(c => `<button type="button" role="option" class="${c.video ? 'es-video' : ''}" data-toma="${c.id}" aria-selected="${cur && cur.id === c.id}" aria-label="${c.video ? 'Video' : 'Foto'}" style="${c.thumb ? `background-image:url(${c.thumb})` : ''}"></button>`).join('');
+    // Lo único que puede faltar por salir de FLIP: en iPhone, llevarlas a Fotos (una hoja con todas las
+    // nuevas); con carpeta, las que esperaban su permiso. Donde todo sale solo, esta fila no existe.
+    const all = $('viewerAll'), row = $('viewerAllRow'), cuantas = pending === 1 ? 'la que falta' : 'las ' + pending + ' que faltan';
     row.hidden = !pending;
-    all.textContent = iOS() ? `Guardar ${pending === 1 ? 'la toma' : 'las ' + pending} en Fotos` : `Bajar ${pending === 1 ? 'la toma' : 'las ' + pending} a Descargas`;
+    all.textContent = iOS() ? (pending === roll.length ? 'Guardar todo en Fotos' : `Guardar en Fotos ${pending === 1 ? 'la nueva' : 'las ' + pending + ' nuevas'}`) : dir ? `Pasar ${cuantas} a ${dir.nombre}` : `Bajar ${cuantas}`;
     $('viewerDelete').hidden = !(cur && cur.id != null);
     $('viewerDelete').textContent = 'Borrar';
-    $('viewerSave').textContent = on ? 'Bajar esta' : 'Guardar otra vez';
+    $('viewerSave').textContent = on ? 'Bajar' : 'Guardar otra vez';
+    // La carpeta: se elige una vez y desde entonces las tomas se escriben ahí solas, sin descarga ni aviso.
+    $('viewerFolderRow').hidden = !(hasRoll() && flipCarrete.carpeta.disponible());
+    $('viewerFolder').textContent = dir ? 'se guardan solas en: ' + dir.nombre : 'guardarlas solas en una carpeta ' + (typeof IS_ANDROID !== 'undefined' && IS_ANDROID ? 'del teléfono' : 'de este equipo');
+    $('viewerFolderOff').hidden = !dir;
     prepareBatch();
   }
   function stageShow() {
@@ -734,9 +744,11 @@
     stage.appendChild(node);
     const size = cur.blob.size > 1048576 ? (cur.blob.size / 1048576).toFixed(1) + ' MB' : Math.round(cur.blob.size / 1024) + ' KB';
     const card = cur.id != null ? roll.find(c => c.id === cur.id) : null;
-    // (en iPhone una descarga va a Archivos, no a Fotos: a Fotos se llega con COMPARTIR)
-    $('viewerMeta').textContent = `${cur.filename} · ${size} · ` + (card ? (card.saved ? 'ya guardada fuera de FLIP' : 'en el carrete de FLIP, sin guardar fuera') : iOS() ? 'COMPARTIR › Guardar imagen lo lleva a Fotos' : 'guardado en Descargas');
-    $('viewerShare').hidden = !(navigator.canShare && navigator.canShare({ files: [fileOf(cur)] }));
+    // (en iPhone una descarga va a Archivos, no a Fotos: a Fotos se llega con COMPARTIR, y por eso ahí no se ofrece BAJAR)
+    const comparte = !!(navigator.canShare && navigator.canShare({ files: [fileOf(cur)] }));
+    $('viewerMeta').textContent = `${cur.filename} · ${size}` + (card ? (iOS() && !card.saved ? ' · Compartir › Guardar imagen la lleva a Fotos' : '') : iOS() ? ' · COMPARTIR › Guardar imagen lo lleva a Fotos' : ' · guardado en Descargas');
+    $('viewerShare').hidden = !comparte;
+    $('viewerSave').hidden = iOS() && comparte && !!card;
   }
   // Enseña una toma del carrete (la lee de su almacén) o, sin carrete, la última.
   async function pick(id) {
@@ -787,25 +799,59 @@
     await syncRoll();
     if (roll.length) await pick(roll[0].id); else openViewer(false);
   });
-  // Sacar todas las pendientes de una vez.
+  // Las que todavía no han salido de FLIP, a la carpeta o a Descargas.
+  async function pasar() {
+    const done = [];
+    for (const c of roll.filter(c => !c.saved)) {
+      const row = await flipCarrete.get(c.id).catch(() => null);
+      if (!row) continue;
+      let via = '';
+      try { via = dir || bajaSola() ? await sacar(row.blob, row.filename) : (_downloadBlob(row.blob, row.filename), 'descarga'); } catch (_) {}
+      if (via) done.push(c.id);
+      if (via === 'descarga') await new Promise(resolve => setTimeout(resolve, 320));   // (el navegador corta las descargas en ráfaga)
+    }
+    await markSaved(done);
+  }
+  // El permiso de la carpeta solo se puede pedir dentro de un toque, y el navegador puede volver a pedirlo
+  // al abrir FLIP otro día. true: se puede escribir. Si la persona dice que no, la carpeta se deja.
+  async function permisoCarpeta() {
+    if (!dir) return false;
+    if (dir.permiso === 'granted') return true;
+    asked = true;
+    if (await flipCarrete.carpeta.pedir() === 'granted') { dir.permiso = 'granted'; return true; }
+    await flipCarrete.carpeta.quitar(); dir = null;
+    return false;
+  }
+  // En iPhone: UNA hoja de compartir con todas las nuevas (ahí está «Guardar imágenes», que las lleva a Fotos).
   $('viewerAll').addEventListener('click', async () => {
-    const pending = roll.filter(c => !c.saved);
-    if (!pending.length) return;
+    if (!roll.some(c => !c.saved)) return;
     if (iOS() && batch && batch.files.length) {
       const ids = batch.ids.slice();
       try { await navigator.share({ files: batch.files }); await markSaved(ids); }
       catch (error) { if (!error || error.name !== 'AbortError') flipToast('No se pudo abrir la hoja de compartir. Prueba toma por toma.', 3600); }
       return;
     }
-    const done = [];
-    for (const c of pending) {
-      const row = await flipCarrete.get(c.id).catch(() => null);
-      if (!row) continue;
-      _downloadBlob(row.blob, row.filename); done.push(c.id);
-      await new Promise(resolve => setTimeout(resolve, 320));           // (el navegador corta las descargas en ráfaga)
-    }
-    await markSaved(done);
+    await permisoCarpeta();
+    await pasar();
+    paintRoll();
   });
+  $('viewerFolder').addEventListener('click', async () => {
+    const estado = await flipCarrete.carpeta.elegir();
+    if (!estado) return;
+    dir = estado; asked = true;
+    await pasar();
+    paintRoll();
+  });
+  $('viewerFolderOff').addEventListener('click', async () => { await flipCarrete.carpeta.quitar(); dir = null; paintRoll(); });
+  // Con carpeta y el permiso por renovar: se pide en el primer toque de la visita (una vez) y pasan a la
+  // carpeta las tomas que esperaban.
+  document.addEventListener('click', async () => {
+    if (!dir || asked || dir.permiso === 'granted') return;
+    await permisoCarpeta();
+    await pasar();
+    if (viewer.classList.contains('is-open')) paintRoll();
+  }, true);
+  if (hasRoll()) flipCarrete.carpeta.estado().then(estado => { dir = estado; }).catch(() => {});
   syncRoll();
 
   // El sonido y la vibración de las teclas viven en feel.js.

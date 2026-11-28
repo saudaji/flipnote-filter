@@ -1,5 +1,8 @@
-// El carrete de FLIP: en un teléfono, disparar no lanza una descarga ni una hoja de compartir por
-// toma. La toma cae en el carrete (docs/carrete.js), la tecla TOMA lo abre y un toque las saca juntas.
+// El carrete de FLIP: disparas y vas al carrete a verla, sin elegir qué se guarda y sin pasos en medio.
+// Toda toma, foto o video, cae sola en el carrete (docs/carrete.js) y la tecla TOMA lo abre. Además sale
+// sola al aparato donde eso no pide nada: en Android y en computadora se baja; con una carpeta elegida
+// una vez se escribe ahí, sin descarga. En iPhone una página no puede escribir en Fotos: la toma se queda
+// en el carrete y una sola hoja de compartir lleva a Fotos todas las nuevas.
 //
 //   FLIP_URL=http://127.0.0.1:8760 node tests/carrete.cjs
 'use strict';
@@ -15,32 +18,42 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
     await page.waitForTimeout(500);
     const downloads = [];
     page.on('download', d => { downloads.push(d.suggestedFilename()); d.cancel().catch(() => {}); });
+    const cuenta = n => page.waitForFunction(async n => (await flipCarrete.stats()).count === n, n, { timeout: 15000 });
+    const abre = async () => { await page.locator('#deckGallery').click(); await page.waitForFunction(() => document.getElementById('shellViewer').classList.contains('is-open') && document.querySelector('#viewerStage img, #viewerStage video')); await page.waitForTimeout(300); };
+    const cierra = () => page.locator('#viewerClose').click();
+    const visor = () => page.evaluate(() => ({
+      titulo: document.getElementById('viewerTitle').textContent, tomas: document.querySelectorAll('#viewerRoll [data-toma]').length, marcadas: document.querySelectorAll('#viewerRoll .pendiente').length,
+      fila: !document.getElementById('viewerAllRow').hidden, todo: document.getElementById('viewerAll').textContent, meta: document.getElementById('viewerMeta').textContent,
+      bajar: document.getElementById('viewerSave').hidden ? '' : document.getElementById('viewerSave').textContent, compartir: !document.getElementById('viewerShare').hidden,
+      carpeta: document.getElementById('viewerFolderRow').hidden ? '' : document.getElementById('viewerFolder').textContent, quitar: !document.getElementById('viewerFolderOff').hidden,
+    }));
 
-    // 1 · de fábrica en un teléfono: CARRETE; tres disparos, ninguna descarga, tres tomas guardadas
-    const start = await page.evaluate(async () => ({ modo: flipAudioSettings.saveMode, opciones: [...document.querySelectorAll('[data-save-mode]')].map(b => b.textContent.trim()), antes: await flipCarrete.stats() }));
-    assert.equal(start.modo, 'roll', 'en un teléfono, lo de fábrica es guardar en el carrete');
-    assert.deepEqual(start.opciones, ['CARRETE', 'ARCHIVOS', 'COMPARTIR'], 'y se puede elegir en ajustes');
-    for (let i = 0; i < 3; i++) { await page.locator('#deckShutter').click(); await page.waitForFunction(n => document.getElementById('deckGallery').dataset.pendientes === String(n), i + 1, { timeout: 15000 }); await page.waitForTimeout(1100); }
-    const shot = await page.evaluate(async () => ({ stats: await flipCarrete.stats(), list: await flipCarrete.list(), tecla: { pendientes: document.getElementById('deckGallery').dataset.pendientes, toma: document.getElementById('deckGallery').classList.contains('has-shot') } }));
-    assert.deepEqual([downloads.length, shot.stats.count, shot.stats.pending, shot.tecla.pendientes, shot.tecla.toma], [0, 3, 3, '3', true], 'tres disparos: ninguna descarga, tres tomas en el carrete, y la tecla TOMA lo dice');
+    // 1 · un aparato recién estrenado: no hay nada que elegir. Tres disparos, tres tomas en el carrete;
+    //     en Android además se bajaron solas; en iPhone, ninguna descarga.
+    const start = await page.evaluate(() => ({ modo: flipAudioSettings.saveMode, opciones: document.querySelectorAll('[data-save-mode], #flipSaveModePills').length }));
+    assert.deepEqual([start.modo, start.opciones], [IOS ? 'roll' : 'files', 0], 'guardar no se elige: no hay ajuste; el aparato decide si puede bajar sin trámite');
+    for (let i = 0; i < 3; i++) { await page.locator('#deckShutter').click(); await cuenta(i + 1); await page.waitForTimeout(1100); }
+    const shot = await page.evaluate(async () => ({ stats: await flipCarrete.stats(), list: await flipCarrete.list(), tecla: { cuenta: document.getElementById('deckGallery').dataset.pendientes || '', toma: document.getElementById('deckGallery').classList.contains('has-shot') } }));
+    assert.deepEqual([shot.stats.count, shot.stats.pending, downloads.length, shot.tecla.cuenta, shot.tecla.toma], [3, IOS ? 3 : 0, IOS ? 0 : 3, '', true], 'tres disparos: tres tomas en el carrete, sin cuentas en la tecla TOMA; en Android, además, bajadas solas: ' + JSON.stringify([shot.stats, downloads]));
     assert.ok(shot.list.every(c => c.size > 5000 && /^data:image\/jpeg/.test(c.thumb) && /^flip_cam_.*\.jpg$/.test(c.filename)) && shot.list[0].id > shot.list[2].id, 'cada una con su archivo, su nombre y su miniatura, la más nueva primero');
-    console.log('✓ disparar no lanza descargas: las tomas caen en el carrete · ' + JSON.stringify(shot.stats));
+    console.log('✓ disparar basta: las tomas caen solas en el carrete' + (IOS ? '' : ' y se bajan solas') + ' · ' + JSON.stringify(shot.stats));
 
     // 2 · siguen ahí al recargar (el carrete vive en el almacén del navegador)
     await page.reload();
-    await page.waitForFunction(() => typeof flipCarrete !== 'undefined' && document.getElementById('deckGallery').dataset.pendientes === '3', null, { timeout: 20000 });
+    await page.waitForFunction(async () => typeof flipCarrete !== 'undefined' && (await flipCarrete.stats()).count === 3 && document.getElementById('deckGallery').classList.contains('has-shot'), null, { timeout: 20000 });
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
     console.log('✓ el carrete sobrevive a recargar la página');
 
-    // 3 · el carrete se abre con la tecla TOMA: tira de tomas, se elige una, se borra con dos toques
+    // 3 · la tecla TOMA abre el carrete: todas las tomas, ninguna marcada como pendiente, nada que elegir.
     // (la hoja de compartir del sistema, de mentira: anota lo que recibe)
     await page.evaluate(() => { window.__shared = []; navigator.canShare = data => !!(data && data.files && data.files.length); navigator.share = async data => { window.__shared.push(data.files.map(f => f.name + ' ' + f.type)); }; });
-    await page.locator('#deckGallery').click();
-    await page.waitForFunction(() => document.querySelectorAll('#viewerRoll [data-toma]').length === 3 && document.querySelector('#viewerStage img'));
-    const open = await page.evaluate(() => ({ titulo: document.getElementById('viewerTitle').textContent, todo: document.getElementById('viewerAll').textContent, fila: !document.getElementById('viewerAllRow').hidden, meta: document.getElementById('viewerMeta').textContent, cabe: document.getElementById('viewerAll').getBoundingClientRect().right <= innerWidth + 1 }));
-    assert.deepEqual([open.titulo, open.todo, open.fila, open.cabe], ['CARRETE · 3 SIN GUARDAR', IOS ? 'Guardar las 3 en Fotos' : 'Bajar las 3 a Descargas', true, true], 'el carrete dice cuántas faltan y ofrece sacarlas todas: ' + JSON.stringify(open));
-    assert.match(open.meta, /en el carrete de FLIP, sin guardar fuera/);
+    await abre();
+    const open = await visor();
+    assert.deepEqual([open.titulo, open.tomas, open.marcadas], ['CARRETE', 3, 0], 'el carrete enseña las tres, sin marcas ni cuentas: ' + JSON.stringify(open));
+    assert.doesNotMatch(open.titulo + open.meta, /sin guardar|pendiente/i, 'y no habla de tomas sin guardar');
+    if (IOS) assert.deepEqual([open.fila, open.todo, open.bajar], [true, 'Guardar todo en Fotos', ''], 'en iPhone, lo único que queda es llevarlas a Fotos, todas de un toque: ' + JSON.stringify(open));
+    else assert.deepEqual([open.fila, open.bajar], [false, 'Bajar'], 'en Android ya salieron solas: no hay nada que sacar: ' + JSON.stringify(open));
     await page.locator('#viewerRoll [data-toma]').nth(2).click();
     await page.waitForFunction(() => document.querySelectorAll('#viewerRoll [aria-selected="true"]').length === 1 && document.querySelector('#viewerRoll [data-toma]:nth-child(3)').getAttribute('aria-selected') === 'true');
     await page.locator('#viewerDelete').click();
@@ -48,45 +61,89 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
     assert.equal(await page.evaluate(async () => (await flipCarrete.stats()).count), 3, 'con un toque no se borra nada');
     await page.locator('#viewerDelete').click();
     await page.waitForFunction(() => document.querySelectorAll('#viewerRoll [data-toma]').length === 2);
-    console.log('✓ la tecla TOMA abre el carrete; borrar pide dos toques');
+    console.log('✓ la tecla TOMA abre el carrete con todas, sin pendientes; borrar pide dos toques');
 
-    // 4 · sacarlas todas de una vez. En Android y en computadora: descargas seguidas. En iPhone: UNA
-    //     hoja de compartir con todas (ahí está «Guardar imágenes», que las lleva a Fotos).
-    await page.waitForTimeout(600);                                 // (las pendientes se leen al abrir, para compartir en el mismo toque)
-    await page.locator('#viewerAll').click();
-    await page.waitForFunction(() => document.getElementById('viewerTitle').textContent === 'CARRETE · TODO GUARDADO', null, { timeout: 15000 });
-    const out = await page.evaluate(async () => ({ stats: await flipCarrete.stats(), fila: document.getElementById('viewerAllRow').hidden, tecla: document.getElementById('deckGallery').dataset.pendientes || '', shared: window.__shared }));
-    assert.deepEqual([out.stats.count, out.stats.pending, out.fila, out.tecla], [2, 0, true, ''], 'un toque saca las dos que quedaban, y el carrete las da por guardadas (siguen ahí para verlas): ' + JSON.stringify(out));
-    if (IOS) assert.ok(downloads.length === 0 && out.shared.length === 1 && out.shared[0].length === 2 && out.shared[0].every(f => /\.jpg image\/jpeg$/.test(f)), 'en iPhone: una sola hoja de compartir con las dos fotos, y ninguna descarga: ' + JSON.stringify([downloads, out.shared]));
-    else assert.ok(downloads.length === 2 && out.shared.length === 0, 'en Android: dos descargas y ninguna hoja de compartir: ' + JSON.stringify([downloads, out.shared]));
-    console.log('✓ un toque saca todas las pendientes · ' + JSON.stringify(IOS ? out.shared : downloads));
+    // 4 · iPhone: UNA hoja de compartir con todas (ahí está «Guardar imágenes», que las lleva a Fotos)
+    if (IOS) {
+      await page.waitForTimeout(600);                               // (se leen al abrir, para compartir en el mismo toque)
+      await page.locator('#viewerAll').click();
+      await page.waitForFunction(() => document.getElementById('viewerAllRow').hidden, null, { timeout: 15000 });
+      const out = await page.evaluate(async () => ({ stats: await flipCarrete.stats(), shared: window.__shared }));
+      assert.ok(out.stats.count === 2 && out.stats.pending === 0 && downloads.length === 0 && out.shared.length === 1 && out.shared[0].length === 2 && out.shared[0].every(f => /\.jpg image\/jpeg$/.test(f)), 'una sola hoja de compartir con las dos fotos, ninguna descarga, y siguen en el carrete: ' + JSON.stringify([out, downloads]));
+      console.log('✓ iPhone: un toque lleva todas a Fotos · ' + JSON.stringify(out.shared));
+    }
+    await cierra();
 
-    // 5 · dos tomas más
-    await page.locator('#viewerClose').click();
-    const more = await page.evaluate(async () => { for (let i = 0; i < 2; i++) { const blob = await renderCameraPhoto(); await saveBlob(blob, 'flip_cam_prueba_' + i + '.jpg'); } return document.getElementById('deckGallery').dataset.pendientes; });
-    assert.equal(more, '2');
-    console.log('✓ dos tomas más en el carrete');
+    // 5 · un video entra igual que una foto
+    const antes = downloads.length;
+    await page.evaluate(() => saveBlob(new Blob([new Uint8Array(4096)], { type: 'video/webm' }), 'flip_cam_prueba.webm'));
+    await cuenta(3);
+    await page.waitForTimeout(400);
+    const video = await page.evaluate(async () => ({ primera: (await flipCarrete.list())[0], tecla: document.getElementById('deckGallery').classList.contains('is-video') }));
+    assert.ok(video.primera.video && video.primera.filename === 'flip_cam_prueba.webm' && video.tecla && video.primera.saved === !IOS && downloads.length === antes + (IOS ? 0 : 1), 'el video cae en el carrete como una foto (y en Android se baja solo): ' + JSON.stringify([video, downloads.slice(antes)]));
+    if (IOS) {
+      await abre();
+      assert.equal((await visor()).todo, 'Guardar en Fotos la nueva', 'en iPhone, la fila solo habla de la que todavía no ha ido a Fotos');
+      await cierra();
+    }
+    console.log('✓ foto o video: las dos caen solas en el carrete');
 
-    // 6 · lleno de tomas sin guardar: la siguiente no se pierde, se baja como antes
+    // 6 · sin sitio en el carrete: la toma no se pierde (en iPhone se baja aparte y se avisa; en Android ya se bajó sola)
     const full = await page.evaluate(async () => {
       const real = flipCarrete.add; flipCarrete.add = async () => { throw new Error('lleno'); };
       const before = (await flipCarrete.stats()).count, blob = await renderCameraPhoto();
       await saveBlob(blob, 'flip_cam_llena.jpg');
       flipCarrete.add = real;
-      return { before, after: (await flipCarrete.stats()).count };
+      return { before, after: (await flipCarrete.stats()).count, aviso: [...document.querySelectorAll('.flip-toast')].some(t => /carrete está lleno/i.test(t.textContent)) };
     });
     await page.waitForTimeout(500);
-    assert.ok(full.before === full.after && downloads.includes('flip_cam_llena.jpg'), 'con el carrete lleno la toma se baja aparte: ' + JSON.stringify([full, downloads]));
-    console.log('✓ con el carrete lleno, la toma no se pierde: se baja aparte');
+    assert.ok(full.before === full.after && downloads.filter(n => n === 'flip_cam_llena.jpg').length === 1 && full.aviso === IOS, 'con el carrete lleno la toma sale del aparato una vez, y solo se avisa donde no salió sola: ' + JSON.stringify([full, downloads]));
+    console.log('✓ con el carrete lleno, la toma no se pierde');
 
-    // 7 · con ARCHIVOS, todo como antes: una descarga por toma
-    const n = downloads.length;
-    await page.evaluate(() => { flipAudioSettings.saveMode = 'files'; saveFlipAudioSettings(); });
-    await page.locator('#deckShutter').click();
-    await page.waitForFunction(() => true); await page.waitForTimeout(1800);
-    assert.equal(downloads.length, n + 1, 'con GUARDAR EN · ARCHIVOS, cada toma se baja: ' + downloads.slice(n));
-    assert.equal(await page.evaluate(async () => (await flipCarrete.stats()).count), full.after, 'y no entra al carrete');
-    console.log('✓ con ARCHIVOS todo sigue como antes');
+    // 7 · la carpeta (donde el navegador deja abrir una; un iPhone no): se elige UNA vez y desde entonces
+    //     cada toma se escribe ahí sola, sin descarga. La carpeta, de mentira: guarda en el almacén privado.
+    if (!IOS) {
+      await page.evaluate(async () => {
+        const raiz = await navigator.storage.getDirectory(), real = await raiz.getDirectoryHandle('FLIP', { create: true });
+        window.__permiso = 'granted'; window.__pedidos = 0;
+        const asa = { name: 'FLIP', kind: 'directory', queryPermission: async () => window.__permiso, requestPermission: async () => { window.__pedidos++; window.__permiso = 'granted'; return 'granted'; }, getFileHandle: (name, o) => real.getFileHandle(name, o) };
+        window.showDirectoryPicker = async () => asa;
+        window.__enCarpeta = async () => { const out = []; for await (const [name, h] of real.entries()) out.push([name, (await h.getFile()).size]); return out.sort(); };
+      });
+      await abre();
+      const sin = await visor();
+      assert.deepEqual([sin.carpeta, sin.quitar], ['guardarlas solas en una carpeta del teléfono', false], 'el carrete ofrece elegir una carpeta: ' + JSON.stringify(sin));
+      await page.locator('#viewerFolder').click();
+      await page.waitForFunction(() => /FLIP$/.test(document.getElementById('viewerFolder').textContent));
+      const con = await visor();
+      assert.deepEqual([con.carpeta, con.quitar, con.fila], ['se guardan solas en: FLIP', true, false], 'elegida, lo dice y se puede quitar: ' + JSON.stringify(con));
+      await cierra();
+      const n = downloads.length, tomas = await page.evaluate(async () => (await flipCarrete.stats()).count);
+      await page.locator('#deckShutter').click();
+      await cuenta(tomas + 1);
+      await page.waitForTimeout(1100);
+      const escrita = await page.evaluate(async () => ({ carpeta: await window.__enCarpeta(), primera: (await flipCarrete.list())[0] }));
+      assert.ok(downloads.length === n && escrita.carpeta.length === 1 && escrita.carpeta[0][0] === escrita.primera.filename && escrita.carpeta[0][1] === escrita.primera.size && escrita.primera.saved, 'con carpeta, la toma se escribe ahí sola y no hay descarga: ' + JSON.stringify([escrita, downloads.slice(n)]));
+      // el navegador pide renovar el permiso: la toma espera en el carrete (sin descarga) y un toque la pasa
+      const espera = await page.evaluate(async () => { window.__permiso = 'prompt'; await saveBlob(await renderCameraPhoto(), 'flip_cam_espera.jpg'); return { carpeta: (await window.__enCarpeta()).length, stats: await flipCarrete.stats() }; });
+      assert.deepEqual([espera.carpeta, espera.stats.pending, downloads.length], [1, 1, n], 'sin permiso en este momento, la toma espera en el carrete: ' + JSON.stringify(espera));
+      await abre();
+      const falta = await visor();
+      assert.deepEqual([falta.fila, falta.todo], [true, 'Pasar la que falta a FLIP'], JSON.stringify(falta));
+      await page.locator('#viewerAll').click();
+      await page.waitForFunction(() => document.getElementById('viewerAllRow').hidden, null, { timeout: 15000 });
+      const pasada = await page.evaluate(async () => ({ carpeta: (await window.__enCarpeta()).map(f => f[0]), pedidos: window.__pedidos, stats: await flipCarrete.stats() }));
+      assert.ok(pasada.carpeta.length === 2 && pasada.carpeta.includes('flip_cam_espera.jpg') && pasada.pedidos === 1 && pasada.stats.pending === 0 && downloads.length === n, 'un toque renueva el permiso y la pasa a la carpeta: ' + JSON.stringify([pasada, downloads.slice(n)]));
+      // y se puede dejar de usar: vuelve a bajarse sola
+      await page.locator('#viewerFolderOff').click();
+      await page.waitForFunction(() => document.getElementById('viewerFolderOff').hidden);
+      await cierra();
+      await page.locator('#deckShutter').click();
+      await cuenta(pasada.stats.count + 1);
+      await page.waitForTimeout(600);
+      assert.deepEqual([downloads.length, (await page.evaluate(() => window.__enCarpeta())).length], [n + 1, 2], 'sin carpeta, la toma vuelve a bajarse sola');
+      console.log('✓ con una carpeta elegida una vez, cada toma se escribe ahí sola, sin descarga · ' + JSON.stringify(pasada.carpeta));
+    }
     assert.deepEqual(errors, []);
     console.log('PASS · carrete');
   } finally { await browser.close(); }

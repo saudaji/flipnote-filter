@@ -312,7 +312,7 @@ body[data-piel="interfaz"] .si-toma > .hw-print { display: block; }
    en el ::before de la miniatura; el núcleo, en su propio fondo recortado 1,6 px hacia dentro. */
 body[data-piel="interfaz"] #deckGallery { width: 44px !important; height: 44px !important; margin: -4px -1px -4px; padding: 4px 1px 4px; background: none !important; box-shadow: none !important; border: 0 !important; border-image: none !important; border-radius: 0 !important; display: grid; place-items: center; }
 body[data-piel="interfaz"] #deckGallery b { inset: auto !important; }
-body[data-piel="interfaz"] #deckGallery:not([data-pendientes])::before, body[data-piel="interfaz"] #deckGallery::after { content: none !important; }
+body[data-piel="interfaz"] #deckGallery::before, body[data-piel="interfaz"] #deckGallery::after { content: none !important; }
 body[data-piel="interfaz"] #deckGallery b { --si-m: var(--si-tecla); position: static; box-sizing: border-box; width: 42px !important; height: 36px !important; padding: 0; isolation: isolate; border-radius: var(--si-r-mini) !important; box-shadow: none !important; background-color: var(--si-m) !important; background-size: cover !important; background-position: center !important; display: grid; place-items: center; color: var(--si-tinta); transform: none !important; }
 body[data-piel="interfaz"] #deckGallery b::before { content: none !important; }
 body[data-piel="interfaz"].si-bordes-listos #deckGallery:not(.has-shot) { isolation: isolate; }
@@ -434,6 +434,7 @@ body[data-piel="interfaz"] .viewer-meta { font: 600 11.5px/1.4 var(--si-fuente) 
 body[data-piel="interfaz"] #viewerTitle { text-transform: lowercase; }
 /* La tira del carrete: miniaturas de esquina de 12; la que se ve, con un aro de acento. */
 body[data-piel="interfaz"] .viewer-roll { padding: 4px 4px 6px; }
+body[data-piel="interfaz"] .viewer-carpeta button { font: 600 12px/1.2 var(--si-fuente) !important; color: var(--si-suave) !important; }
 body[data-piel="interfaz"] .viewer-roll button { border-radius: var(--si-r-mini); box-shadow: none; }
 body[data-piel="interfaz"] .viewer-roll button[aria-selected="true"] { box-shadow: 0 0 0 3px var(--si-acento); }
 .si-personal { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding: 12px 3px 2px; }

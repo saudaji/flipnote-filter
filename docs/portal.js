@@ -1181,7 +1181,7 @@ void main() { o = uColor; }`;
     flipShell.overlay('portal', { tab: 'cam', enter, exit });
     flipShell.onLook(tile => {
       if (!state.active) return false;
-      if (tile.dataset.look) { setLook(tile.dataset.look); flipShell.hint(EXTRA[tile.dataset.look].hint, 2200); state.shown = null; return true; }
+      if (tile.dataset.look) { setLook(tile.dataset.look); state.shown = null; return true; }
       if (state.look) setLook('');
       if (tile.dataset.family === camFamily && (!tile.dataset.variant || tile.dataset.variant === camVariant)) { flipShell.syncCam(); return true; }
       return false;

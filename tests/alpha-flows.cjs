@@ -135,8 +135,9 @@ async function main() {
     if (facing[1] !== 'environment') await flip();
     await pickCamera(page, 'AUTO03');
     await pickVariant(page, 'NIGHT');
-    const hint = await page.locator('.flip-toast').last().textContent();
-    assert.match(hint, /no usa infrarrojo/);
+    // elegir una cámara o una variante no saca letreros que expliquen qué es: tapaban la imagen al pasar rápido
+    assert.equal(await page.locator('.flip-toast').count(), 0, 'sin letrero al elegir variante');
+    assert.equal(await page.evaluate(() => document.getElementById('osdHint').classList.contains('is-on')), false, 'sin letrero al elegir cámara');
     await page.waitForTimeout(900);
     const night = await download(page, () => page.locator(SNAP).click(), 'foto-night');
     const tint = await page.evaluate(async bytes => {

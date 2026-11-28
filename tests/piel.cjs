@@ -51,10 +51,11 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     // ── 1 · El canto comido: horneado al arrancar ──
     const horno = await page.evaluate(() => {
       const b = flipPiel.bordes(), cs = getComputedStyle(document.documentElement);
-      return { ...b, urls: b.piezas.map(n => cs.getPropertyValue('--si-f-' + n).trim()), cortes: ['22', '16', '12', 'h26'].map(n => cs.getPropertyValue('--si-sl-' + n).trim()), dpr: devicePixelRatio };
+      return { ...b, urls: b.piezas.filter(n => n !== 'mascota').map(n => cs.getPropertyValue('--si-f-' + n).trim()), mascota: document.querySelector('#deckShutter .silueta .horneada').getAttribute('href') || '', cortes: ['22', '16', '12', 'h26'].map(n => cs.getPropertyValue('--si-sl-' + n).trim()), dpr: devicePixelRatio };
     });
     assert.ok(horno.listo && horno.texturas === horno.piezas.length && horno.vivas === horno.texturas, 'todas las texturas horneadas y vivas: ' + JSON.stringify(horno));
     assert.ok(horno.urls.every(u => /^url\("blob:/.test(u)), 'cada textura es una URL blob: (nada nuevo en la red): ' + horno.urls.filter(u => !/^url\("blob:/.test(u)).join(', '));
+    assert.ok(/^blob:/.test(horno.mascota) && horno.azul, 'el cuerpo de la mascota también sale del horno, y el horno usa el ruido azul: ' + JSON.stringify({ mascota: horno.mascota.slice(0, 12), azul: horno.azul }));
     assert.equal(horno.escala, Math.min(4, Math.max(1, horno.dpr)), 'hornea a la densidad de la pantalla (un punto de la textura, un punto físico)');
     assert.deepEqual(horno.cortes, [24, 18, 14, 28].map(n => String(Math.round(n * horno.escala))), 'los cortes, a esa densidad');
     assert.ok(horno.ms < 1500, 'hornear todas cuesta poco: ' + horno.ms + ' ms de trabajo (en tareas sueltas)');
@@ -144,7 +145,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     }, (await page.screenshot({ clip: parche })).toString('base64'));
     await liso.evaluate(node => node.remove());
     assert.ok(Math.abs(cristal.ac1x) < 0.25 && Math.abs(cristal.ac1y) < 0.25, 'el grano es fino: sin grumos, cada punto independiente del de al lado: ' + JSON.stringify(cristal));
-    assert.ok(cristal.sigma >= 2 && cristal.sigma <= 8, 'y se nota como textura sin velar: σ de luminancia ' + cristal.sigma + ' %');
+    assert.ok(cristal.sigma >= 5 && cristal.sigma <= 9.5, 'y se nota nítido sin velar (motas aisladas y contrastadas): σ de luminancia ' + cristal.sigma + ' %');
     // El canto: el contorno de la tecla de modo (tinta sobre crema) se mueve punto a punto con el ruido.
     const borde = await page.evaluate(() => { const b = document.getElementById('shellModule').getBoundingClientRect(); return { x: b.x + b.width * 0.3, y: b.y + 4 - 3, width: b.width * 0.4, height: 7 }; });
     const comido = await page.evaluate(async data => {
@@ -159,18 +160,22 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.ok(comido.rugosidad >= 0.6 && comido.saltos > comido.ancho * 0.3, 'el canto está comido por el grano (no es un filo limpio): ' + JSON.stringify(comido));
     // …y el del disparador (la mascota), con el mismo material: su línea, diluida en el grano. Se mide en
     // la parte plana de arriba del cuerpo (el saliente del visor de la cámara), igual que en la tecla.
-    const mascota = await page.evaluate(() => { const b = document.getElementById('deckShutter').getBoundingClientRect(); return { horno: !!getComputedStyle(document.documentElement).getPropertyValue('--si-f-mascota'), mascara: /blob:/.test(getComputedStyle(document.querySelector('#deckShutter .silueta')).webkitMaskImage || getComputedStyle(document.querySelector('#deckShutter .silueta')).maskImage), clip: { x: b.x + 37, y: b.y, width: 12, height: 11 } }; });
+    // Su línea no es un trazo: es un rocío de tinta. En la parte plana de arriba del cuerpo, renglón a
+    // renglón de puntos físicos: ninguno es tinta de lado a lado (no hay filo dibujado), sí hay un
+    // renglón con bastante tinta (la silueta se lee) y la tinta se va aclarando hacia afuera a lo largo
+    // de varios px (se pierde en el grano en vez de acabar en un borde).
+    const mascota = await page.evaluate(() => { const b = document.getElementById('deckShutter').getBoundingClientRect(), i = document.querySelector('#deckShutter .silueta .horneada'); return { horno: /^blob:/.test(i.getAttribute('href') || ''), trazo: getComputedStyle(document.querySelector('#deckShutter .silueta > g > g')).display, clip: { x: b.x + 37, y: b.y - 6, width: 12, height: 16 } }; });
     const lineaMascota = await page.evaluate(async data => {
       const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height, L = (x, y) => { const i = (y * W + x) * 4; return 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; };
-      const mitad = (L(0, 0) + L(0, H - 1)) / 2, filas = [];
-      for (let x = 0; x < W; x++) { let y = 0; while (y < H - 1 && L(x, y) > mitad) y++; filas.push(y); }
-      const m = filas.reduce((a, b) => a + b, 0) / W;
-      return { rugosidad: +Math.sqrt(filas.reduce((a, b) => a + (b - m) ** 2, 0) / W).toFixed(2), saltos: filas.filter((v, i) => i && v !== filas[i - 1]).length, ancho: W };
+      const d = g.getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height, filas = [];
+      for (let y = 0; y < H; y++) { let tinta = 0, verde = 0; for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i + 1] > d[i] + 45 && d[i + 1] > d[i + 2] + 25) verde++; else if (d[i] + d[i + 1] + d[i + 2] < 300) tinta++; } filas.push([tinta / W, verde / W]); }
+      const maxima = Math.max(...filas.map(f => f[0])), conRocio = filas.filter(f => f[0] > 0.04 && f[1] < 0.5).length, mezcla = filas.filter(f => f[0] > 0.08 && f[1] > 0.08).length;
+      return { maxima: +maxima.toFixed(2), rocioPx: +(conRocio / devicePixelRatio).toFixed(2), mezclaPx: +(mezcla / devicePixelRatio).toFixed(2), puntos: [W, H] };
     }, (await page.screenshot({ clip: mascota.clip })).toString('base64'));
-    assert.ok(mascota.horno && mascota.mascara, 'el disparador lleva su máscara horneada');
-    assert.ok(lineaMascota.rugosidad >= 0.5 && lineaMascota.saltos > lineaMascota.ancho * 0.3 && lineaMascota.rugosidad <= comido.rugosidad * 2.5, 'la línea de la mascota, comida por el mismo grano que las teclas: ' + JSON.stringify({ mascota: lineaMascota, tecla: comido }));
+    assert.ok(mascota.horno && mascota.trazo === 'none', 'el disparador lleva su cuerpo horneado y ya no pinta el trazo vectorial: ' + JSON.stringify(mascota));
+    assert.ok(lineaMascota.maxima >= 0.3 && lineaMascota.maxima <= 0.8, 'la línea de la mascota se lee pero ningún renglón es un trazo sólido: ' + JSON.stringify(lineaMascota));
+    assert.ok(lineaMascota.rocioPx >= 2 && lineaMascota.mezclaPx >= 0.5, 'y se pierde en el grano: rocío hacia afuera y mezcla con el verde: ' + JSON.stringify(lineaMascota));
     const dye = await page.addStyleTag({ content: DYE });
     await page.waitForTimeout(200);
     const cajon = await caja(page, '#siCajon'), visor = await caja(page, '#display');

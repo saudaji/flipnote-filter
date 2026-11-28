@@ -1,43 +1,106 @@
-# Grano de la piel INTERFAZ: ruido FINO, de película, parejo. Cada punto de la tesela es un punto físico
-# de la pantalla (silueta.js pinta la tesela de 256 a 256 / densidad px CSS, y silueta.css la pinta sin
-# interpolar): a 3× de densidad el cristal mide un tercio de px CSS. Sin grumos (no lleva ningún
-# suavizado: cada punto es independiente) y sin «arena de píxel gordo» (nunca dos puntos físicos por
-# punto de la tesela). No es el grano de la piel OBJETO (relieve de plástico).
-# Monocromo, pintado en dos tintas y SIN velo: cada punto por debajo de la media es una mota de tinta
-# oscura y cada punto por encima una mota de marfil, con una opacidad proporcional a lo que se aparta.
-# Así el negro sigue siendo negro y el crema sigue siendo crema (un velo parejo los agrisaba) y el grano
-# se ve sobre los dos. La tesela va con la amplitud MARCADA; silueta.css la baja con la opacidad de la
-# capa (--si-grano-op: suave .55, medio .75, marcado 1) y con tope, para que no queden motas sueltas
-# sobre la letra. Se compone sin modos de fusión, encima de todo menos de la imagen, y no se mueve nunca.
-# El canto horneado de las formas (silueta.js) usa este mismo ruido: borde y superficie, un material.
-#   python3 design/silueta/grano.py [salida=docs/brand/silueta/grano.webp] [lado=256] [oscuro=0.105] [claro=0.125] [tope=0.34]
+# Grano de la piel INTERFAZ: nítido y de ESTAMBRE. Cada punto de la tesela es un punto físico de la
+# pantalla (silueta.js pinta la tesela de 256 a 256 / densidad px CSS y silueta.css la pinta sin
+# interpolar): a 3× de densidad una mota mide un tercio de px CSS. Lleva tres cosas, todas de punto duro:
+#   · motas: sal y pimienta fina repartida con ruido azul (design/silueta/azul.cjs): aisladas, sin
+#     tocarse. Una mota sola y contrastada se ve aunque mida un punto físico (el ruido blanco, con
+#     todos los puntos un poco movidos, el ojo lo promedia en un velo): es lo que da la nitidez;
+#   · mechones: las motas no caen igual de apretadas en todas partes; un ruido lento (de 5 a 12 puntos)
+#     las junta y las separa, como la lana que abulta más en unos sitios;
+#   · fibras: pelitos cortos (de 3 a 9 puntos, un punto de grueso, curvos), muchos y leves, claros y oscuros, en
+#     todas direcciones. Son los que hacen que la superficie se lea tejida, de fieltro, y no impresa.
+# Monocromo, en dos tintas y SIN velo: el negro sigue negro y el crema sigue crema. La tesela va con la
+# amplitud MARCADA; silueta.css la baja con la opacidad de la capa (--si-grano-op: suave .55, medio .75,
+# marcado 1). Se compone sin modos de fusión, encima de todo menos de la imagen, y no se mueve nunca.
+# El canto horneado de las formas (silueta.js) usa la otra tesela que sale de aquí, azul.png (los rangos
+# del ruido azul de 128, en gris): borde y superficie, un material.
+#   python3 design/silueta/grano.py [carpeta de salida = docs/brand/silueta]
+import math
 import os
 import random
+import struct
+import subprocess
 import sys
+import tempfile
 from PIL import Image
 
-out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'docs', 'brand', 'silueta', 'grano.webp')
-side = int(sys.argv[2]) if len(sys.argv) > 2 else 256
-k_dark = float(sys.argv[3]) if len(sys.argv) > 3 else 0.105
-k_light = float(sys.argv[4]) if len(sys.argv) > 4 else 0.125
-cap = float(sys.argv[5]) if len(sys.argv) > 5 else 0.34
+here = os.path.dirname(os.path.abspath(__file__))
+out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, '..', '..', 'docs', 'brand', 'silueta')
 DARK, LIGHT = (24, 26, 48), (255, 247, 234)
-random.seed(27)
+# densidad de motas y su opacidad (de la más fuerte a la más leve), y el diente del resto
+D_DARK, A_DARK = 0.075, (0.60, 0.32)
+D_LIGHT, A_LIGHT = 0.065, (0.70, 0.38)
+TOOTH = 0.06
+MECHON = 0.9                       # cuánto junta y separa las motas el ruido lento (0 = parejas)
+FIBRAS, LARGO, A_FIBRA = 2600, (3, 9), (0.14, 0.34)
 
-# Ruido blanco gaussiano: cada punto, independiente de sus vecinos (una tesela de ruido blanco se repite
-# sin costura por sí sola: no hay nada que envolver).
-noise = [random.gauss(0, 1) for _ in range(side * side)]
-mean = sum(noise) / len(noise)
-std = (sum((v - mean) ** 2 for v in noise) / len(noise)) ** 0.5
 
+def azul(side, seed):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, 'azul.bin')
+        subprocess.run(['node', os.path.join(here, 'azul.cjs'), str(side), path, str(seed)], check=True, stdout=subprocess.DEVNULL)
+        with open(path, 'rb') as fh:
+            raw = fh.read()
+    return [v / (side * side) for v in struct.unpack('<%dH' % (side * side), raw)]
+
+
+def mota(r, m):
+    dd, dl = D_DARK * m, D_LIGHT * (2 - m)
+    if r < dd:
+        k = r / dd
+        return DARK, A_DARK[0] + (A_DARK[1] - A_DARK[0]) * k
+    if r > 1 - dl:
+        k = (1 - r) / dl
+        return LIGHT, A_LIGHT[0] + (A_LIGHT[1] - A_LIGHT[0]) * k
+    if r < 0.5:
+        return DARK, TOOTH * (0.5 - r) / (0.5 - dd)
+    return LIGHT, TOOTH * (r - 0.5) / (0.5 - dl)
+
+
+def mechones(side, rng):
+    # ruido lento y periódico: una suma de ondas de frecuencia entera (se repite sin costura)
+    ondas = []
+    for _ in range(28):
+        ang, lam = rng.uniform(0, 2 * math.pi), rng.uniform(5, 12)
+        fx, fy = round(side / lam * math.cos(ang)), round(side / lam * math.sin(ang))
+        ondas.append((2 * math.pi * fx / side, 2 * math.pi * fy / side, rng.uniform(0, 2 * math.pi)))
+    k = 1 / math.sqrt(len(ondas) / 2)
+    return [max(-1.0, min(1.0, k * sum(math.cos(ax * x + ay * y + ph) for ax, ay, ph in ondas) / 1.6)) for y in range(side) for x in range(side)]
+
+
+def fibras(side, rng):
+    # pelitos de un punto de grueso, curvos; el que cae encima de otro lo tapa
+    out = {}
+    for _ in range(FIBRAS):
+        x, y, ang = rng.uniform(0, side), rng.uniform(0, side), rng.uniform(0, 2 * math.pi)
+        curva, largo = rng.uniform(-0.38, 0.38), rng.randint(*LARGO)
+        ink, a = (DARK if rng.random() < 0.55 else LIGHT), rng.uniform(*A_FIBRA)
+        for step in range(largo):
+            punta = 0.55 if step in (0, largo - 1) else 1.0          # las puntas, más leves: el pelo se afina
+            out[(int(y) % side) * side + int(x) % side] = (ink, a * punta)
+            x += math.cos(ang); y += math.sin(ang); ang += curva
+    return out
+
+
+os.makedirs(out_dir, exist_ok=True)
+side = 256
+rng = random.Random(27)
+lento, pelos = mechones(side, rng), fibras(side, rng)
 pixels = []
-for v in noise:
-    n = (v - mean) / std
-    ink, k = (DARK, k_dark) if n < 0 else (LIGHT, k_light)
-    alpha = round(min(cap, abs(n) * k) * 255)
-    pixels.append(ink + (alpha,))
+for i, r in enumerate(azul(side, 2027)):
+    ink, a = mota(r, 1 + MECHON * lento[i])
+    if i in pelos and pelos[i][1] > a:
+        ink, a = pelos[i]
+    pixels.append(ink + (round(a * 255),))
 image = Image.new('RGBA', (side, side))
 image.putdata(pixels)
-os.makedirs(os.path.dirname(out), exist_ok=True)
-image.save(out, lossless=True, quality=100, method=6)
-print('grano:', os.path.relpath(out), os.path.getsize(out), 'bytes')
+grano = os.path.join(out_dir, 'grano.webp')
+image.save(grano, lossless=True, quality=100, method=6)
+print('grano:', os.path.relpath(grano), os.path.getsize(grano), 'bytes')
+
+# Los rangos del ruido azul de 128, en gris de 8 bits: el umbral con el que silueta.js hornea los cantos.
+side = 128
+ranks = Image.new('L', (side, side))
+ranks.putdata([min(255, int(r * 256)) for r in azul(side, 27)])
+png = os.path.join(out_dir, 'azul.png')
+ranks.save(png, optimize=True)
+print('azul:', os.path.relpath(png), os.path.getsize(png), 'bytes')

@@ -344,16 +344,19 @@ body[data-piel="interfaz"] .hw-switch[aria-checked="true"] i { transform: transl
 body[data-piel="interfaz"] #deckAdjust[aria-pressed="true"] { --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); color: var(--si-sobre-tinta) !important; filter: none; }
 
 /* ── El disparador: la cámara que guiña ──
-   Es del mismo material que las teclas: su línea de tinta va diluida en el grano. silueta.js hornea
-   una máscara de su silueta con el canto comido por el mismo ruido fino (misma franja, mismo temblor,
-   misma mordida) y aquí la línea se ensancha para que ese canto caiga sobre ella sin borrarla: la
-   silueta de cámara y los ojos se siguen leyendo de un vistazo. El ruido de la máscara es fijo (no
-   hierve) y la máscara va con la pieza: el guiño, la pupila y el latido de la escucha se mueven dentro. */
+   Es del mismo material que las teclas y su línea no está trazada: es un rocío de tinta, puntos
+   sueltos que se aprietan en el contorno y se pierden hacia afuera en el grano. silueta.js hornea el
+   cuerpo entero (verde con el canto punteado + rocío) en una imagen que va dentro del dibujo, debajo
+   de la cara; el cuerpo y el trazo vectoriales solo se ven mientras esa imagen no está. Un punto de la
+   imagen es un punto físico: se pinta sin interpolar (salvo con el latido de la escucha, que la
+   escala de continuo). El guiño, la pupila y el latido se mueven con ella. */
 /* …y su luz: un halo verde muy tenue detrás, quieto (la única pieza verde de la botonera brilla un poco). */
 body[data-piel="interfaz"] #deckShutter .silueta { position: relative; }
 body[data-piel="interfaz"] #deckShutter::before { content: '' !important; display: block !important; position: absolute; top: -8px; bottom: -10px; left: -10px; right: -12px; pointer-events: none; background: radial-gradient(closest-side at 52% 56%, rgba(0, 150, 84, .26), rgba(0, 150, 84, 0)); }
-body[data-piel="interfaz"].si-bordes-listos #deckShutter .silueta { -webkit-mask: var(--si-f-mascota) 0 0 / 88px 84px no-repeat; mask: var(--si-f-mascota) 0 0 / 88px 84px no-repeat; }
-body[data-piel="interfaz"].si-bordes-listos #deckShutter .silueta > g > g:first-child { stroke-width: 2.4; }
+body[data-piel="interfaz"] #deckShutter .silueta .horneada { image-rendering: pixelated; }
+body[data-piel="interfaz"][data-escucha="si"] #deckShutter .silueta .horneada { image-rendering: auto; }
+body[data-piel="interfaz"]:not(.si-bordes-listos) #deckShutter .silueta .horneada { display: none; }
+body[data-piel="interfaz"].si-bordes-listos #deckShutter .silueta > g > g:not(.cara) { display: none; }
 #deckShutter .silueta { display: none; }
 body[data-piel="interfaz"] #deckShutter { width: 88px !important; height: 84px !important; background: none !important; box-shadow: none !important; border-radius: 0 !important; transform: none !important; justify-self: center; align-self: center; transition: transform .09s ease-out; }
 body[data-piel="interfaz"] #deckShutter::after, body[data-piel="interfaz"] #deckShutter > i { display: none !important; }

@@ -25,11 +25,21 @@
 // que salga del aparato.
 (function () {
   'use strict';
-  const GW = 128, GH = 96, N = GW * GH;
+  // La rejilla de la química tiene las celdas cuadradas: toma la proporción de la imagen. Antes era
+  // siempre de 128 × 96 y, con el teléfono parado (9:16), cada celda salía estirada más del doble a lo
+  // alto, y la difusión con ella: los corales crecían ovalados. Son las mismas ~12 300 celdas en
+  // cualquier formato (en 4:3 siguen siendo 128 × 96): cuesta lo mismo.
+  const CELDAS = 12288;
+  let GW = 0, GH = 0, N = 0, U, V, U1, V1, Fm, Km, Wx, Ls, Lp, Lf, Ed, Rx;
+  const medidas = (sw, sh) => { const a = sw > 0 && sh > 0 ? sw / sh : 4 / 3, w = Math.max(48, Math.min(256, Math.round(Math.sqrt(CELDAS * a) / 2) * 2)); return [w, Math.max(48, Math.round(CELDAS / w / 2) * 2)]; };
+  function rejilla(w, h) {
+    GW = w; GH = h; N = GW * GH;
+    U = new Float32Array(N).fill(1); V = new Float32Array(N); U1 = new Float32Array(N); V1 = new Float32Array(N);
+    Fm = new Float32Array(N); Km = new Float32Array(N); Wx = new Float32Array(N);
+    Ls = new Float32Array(N); Lp = new Float32Array(N); Lf = new Float32Array(N); Ed = new Float32Array(N); Rx = new Float32Array(N);
+  }
+  rejilla(128, 96);
   const DU = 0.2, DV = 0.1, DT = 0.95;
-  let U = new Float32Array(N).fill(1), V = new Float32Array(N), U1 = new Float32Array(N), V1 = new Float32Array(N);
-  const Fm = new Float32Array(N), Km = new Float32Array(N), Wx = new Float32Array(N);
-  const Ls = new Float32Array(N), Lp = new Float32Array(N), Lf = new Float32Array(N), Ed = new Float32Array(N), Rx = new Float32Array(N);
   const hist = new Uint32Array(256);
   const S = { at: 0, frame: 0, level: null, started: false, pulse: 0, motion: 0, steps: 0, ms: 0, seed: 0x2F6E2B1, wired: false, alive: 0 };
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -190,6 +200,11 @@
 
   function renderReaccion(lum, sw, sh, renderTarget, targetCtx, outW, outH, now) {
     const t0 = performance.now();
+    // La rejilla sigue la proporción de la imagen, pero solo cuando esa proporción se queda (tres
+    // llamadas seguidas): una foto de otra forma en medio de la vista no reinicia la química.
+    const [gw, gh] = medidas(sw, sh);
+    if (gw === GW && gh === GH) S.otra = 0;
+    else if ((S.otra = (S.otra || 0) + 1) >= 3 || !S.started) { rejilla(gw, gh); reset(); S.otra = 0; }
     // Dos llamadas seguidas (la vista y una foto) comparten cuadro de química: no se avanza dos veces.
     if (!S.started || now - S.at > 12 || now < S.at) {
       if (S.started && (now - S.at > 1500 || now < S.at)) reset();        // se volvió de otra cámara: el tubo arranca frío

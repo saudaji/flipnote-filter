@@ -260,11 +260,10 @@
   // Ninguna forma de esta piel tiene filo: su canto es una franja de ~2 px donde el grano decide,
   // punto a punto, si es forma o fondo. Eso no lo da el CSS sin costarle cuadros al visor (un filtro
   // SVG o un desenfoque por pieza se recalculan al deslizar), así que se hornea una vez: por cada color
-  // y radio, una textura de nueve cortes con el canto PUNTEADO. Cada punto físico es forma o es fondo,
-  // nunca una mezcla: la densidad de puntos baja de dentro afuera y el umbral lo pone un ruido azul
-  // (brand/silueta/azul.png, el mismo del grano de la superficie), así que los puntos caen aislados y
-  // parejos. Es lo que hace que el canto se lea nítido, como un tramado de imprenta, y no como un
-  // desenfoque. Se hornea a la densidad de la pantalla (un punto de la textura, un punto físico). Las
+  // y radio, una textura de nueve cortes con el canto DIFUMINADO CON GRANO: la forma se apaga de dentro
+  // afuera y, encima, un punteado cuyo umbral lo pone un ruido azul (brand/silueta/azul.png, el mismo
+  // del grano de la superficie), con los puntos aislados y parejos. Es un desenfoque con textura, como
+  // el de la referencia: ni un filo ni un tramado duro de imprenta. Se hornea a la densidad de la pantalla (un punto de la textura, un punto físico). Las
   // aristas se repiten con border-image-repeat: repeat y el canto mide lo mismo en una tecla de 44 px
   // que en una hoja de 390. silueta.css las pinta en el ::before de cada pieza, sobre su núcleo liso
   // (variables --si-f-*, --si-sl-*). Se hornea al arrancar, en ratos libres que no frenan ningún
@@ -308,8 +307,12 @@
     const umbral = (x, y, dx, dy) => (azul || blanco)[(((y + (dy || 0)) % AZ + AZ) % AZ) * AZ + ((x + (dx || 0)) % AZ + AZ) % AZ];
     // El punteado del canto, en px CSS desde el contorno (+ fuera): lleno de DENTRO hacia adentro, vacío
     // de FUERA hacia afuera; entre medias la densidad cae con CAIDA (más rala hacia afuera).
-    const DENTRO = 1.0, FUERA = 1.3, CAIDA = 1.35;
-    const punto = (q, u) => (q <= -DENTRO ? 1 : q >= FUERA ? 0 : u < Math.pow((FUERA - q) / (FUERA + DENTRO), CAIDA) ? 1 : 0);
+    // BLANDO es cuánto de cada punto es difuminado liso y cuánto punteado: 0 sería punteado duro (cada
+    // punto, forma o fondo: quedaba con demasiado filo) y 1 un difuminado sin grano. La media no cambia:
+    // el canto pesa lo mismo, solo que ahora es un difuminado con grano, que es lo que se busca.
+    const DENTRO = 1.1, FUERA = 1.7, CAIDA = 1.25, BLANDO = 0.6;
+    const funde = (p, u) => BLANDO * p + (u < p ? 1 - BLANDO : 0);
+    const punto = (q, u) => (q <= -DENTRO ? 1 : q >= FUERA ? 0 : funde(Math.pow((FUERA - q) / (FUERA + DENTRO), CAIDA), u));
     // Lo deshilachado: el contorno no va recto, entra y sale despacio (un ruido lento, de celda ~1,6 px
     // CSS, hasta medio px), como la orilla de un fieltro. Con el punteado encima, el canto se lee de
     // estambre y no de imprenta. La rejilla del ruido tiene HILOS celdas por arista: se repite justo
@@ -389,14 +392,15 @@
       const CARGA = 0.6, AFUERA = 1.75, ADENTRO = 1.25, COLA = 1.25;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const i = y * W + x, q = (dentro[i] ? -(aFuera[i] - 0.5) : aDentro[i] - 0.5) / s + DESHILACHA * hilo(x / (1.6 * s), y / (1.6 * s));
-        let c = null;
+        let at = 0;
         if (q > -4 && q < 7) {
           const X = x / s, Y = y / s, grueso = 1 + 0.34 * Math.sin(X * 0.33 + 1.4 * Math.sin(Y * 0.21 + 0.6)) * Math.cos(Y * 0.29 - 0.9);
           const densidad = CARGA * (q >= 0 ? Math.exp(-Math.pow(q / (AFUERA * grueso), COLA)) : Math.exp(-Math.pow(q / ADENTRO, 2)));
-          if (umbral(x, y, 41, 17) < densidad) c = tinta;
+          at = 0.3 * densidad + (umbral(x, y, 41, 17) < densidad ? 0.7 : 0);   // (el rocío, menos fundido que el canto: fundido del todo volvía a leerse como una línea)
         }
-        if (!c && punto(q, umbral(x, y))) c = verde;
-        if (c) { d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } else d[i * 4 + 3] = 0;
+        // tinta sobre verde, los dos fundidos: en la orilla se mezclan en vez de alternarse punto a punto
+        const av = punto(q, umbral(x, y)), a = at + av * (1 - at);
+        if (a > 0.004) { const kt = at / a, kv = 1 - kt; d[i * 4] = Math.round(tinta[0] * kt + verde[0] * kv); d[i * 4 + 1] = Math.round(tinta[1] * kt + verde[1] * kv); d[i * 4 + 2] = Math.round(tinta[2] * kt + verde[2] * kv); d[i * 4 + 3] = Math.round(255 * a); } else d[i * 4 + 3] = 0;
       }
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.putImageData(img, 0, 0);

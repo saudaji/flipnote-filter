@@ -1,6 +1,9 @@
-# Grano de la piel INTERFAZ: nítido y de ESTAMBRE. Cada punto de la tesela es un punto físico de la
-# pantalla (silueta.js pinta la tesela de 256 a 256 / densidad px CSS y silueta.css la pinta sin
-# interpolar): a 3× de densidad una mota mide un tercio de px CSS. Lleva tres cosas, todas de punto duro:
+# Grano de la piel INTERFAZ: fino, de ESTAMBRE y algo DIFUMINADO. Cada punto de la tesela es un punto
+# físico de la pantalla (silueta.js pinta la tesela de 256 a 256 / densidad px CSS y silueta.css la pinta
+# sin interpolar): a 3× de densidad una mota mide un tercio de px CSS. Lleva tres cosas, y al final se
+# funde un poco (SUAVE): cada mota y cada pelo sangran a sus vecinos, así que se leen como un grano con
+# algo de desenfoque (lo de la referencia) y no como sal y pimienta de punto duro, que quedaba con
+# demasiado filo. No se funde del todo: la mota sigue teniendo centro.
 #   · motas: sal y pimienta fina repartida con ruido azul (design/silueta/azul.cjs): aisladas, sin
 #     tocarse. Una mota sola y contrastada se ve aunque mida un punto físico (el ruido blanco, con
 #     todos los puntos un poco movidos, el ojo lo promedia en un velo): es lo que da la nitidez;
@@ -21,7 +24,7 @@ import struct
 import subprocess
 import sys
 import tempfile
-from PIL import Image
+from PIL import Image, ImageFilter
 
 here = os.path.dirname(os.path.abspath(__file__))
 out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, '..', '..', 'docs', 'brand', 'silueta')
@@ -32,6 +35,7 @@ D_LIGHT, A_LIGHT = 0.065, (0.70, 0.38)
 TOOTH = 0.06
 MECHON = 0.9                       # cuánto junta y separa las motas el ruido lento (0 = parejas)
 FIBRAS, LARGO, A_FIBRA = 2600, (3, 9), (0.14, 0.34)
+SUAVE, RADIO, REALCE = 0.58, 0.8, 1.55   # cuánto del grano va fundido, con qué radio (puntos) y cuánto se realza lo fundido
 
 
 def azul(side, seed):
@@ -85,12 +89,35 @@ os.makedirs(out_dir, exist_ok=True)
 side = 256
 rng = random.Random(27)
 lento, pelos = mechones(side, rng), fibras(side, rng)
-pixels = []
+oscuro, claro = [0.0] * (side * side), [0.0] * (side * side)
 for i, r in enumerate(azul(side, 2027)):
     ink, a = mota(r, 1 + MECHON * lento[i])
     if i in pelos and pelos[i][1] > a:
         ink, a = pelos[i]
-    pixels.append(ink + (round(a * 255),))
+    (oscuro if ink is DARK else claro)[i] = a
+
+
+def fundido(capa):
+    # desenfoque gaussiano que se repite sin costura (se desenfoca la tesela en mosaico de 3 × 3 y se
+    # toma la del centro), mezclado con la capa dura
+    tile = Image.new('L', (side, side))
+    tile.putdata([round(v * 255) for v in capa])
+    big = Image.new('L', (side * 3, side * 3))
+    for ty in range(3):
+        for tx in range(3):
+            big.paste(tile, (tx * side, ty * side))
+    soft = list(big.filter(ImageFilter.GaussianBlur(RADIO)).crop((side, side, side * 2, side * 2)).tobytes())
+    return [min(1.0, (1 - SUAVE) * v + SUAVE * REALCE * s / 255) for v, s in zip(capa, soft)]
+
+
+oscuro, claro = fundido(oscuro), fundido(claro)
+pixels = []
+for d, l in zip(oscuro, claro):
+    # claro sobre oscuro: donde se pisan, el color es la mezcla (un gris), no un punto de cada tinta
+    # (la opacidad en pasos de 6 y la mezcla en cuartos: no se ve y la tesela pesa bastante menos)
+    a = l + d * (1 - l)
+    kl = round(4 * l / a) / 4 if a > 0 else 0
+    pixels.append(tuple(round(LIGHT[c] * kl + DARK[c] * (1 - kl)) for c in range(3)) + (min(255, round(a * 255 / 6) * 6),))
 image = Image.new('RGBA', (side, side))
 image.putdata(pixels)
 grano = os.path.join(out_dir, 'grano.webp')

@@ -144,8 +144,10 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       return { ac1x: +(vx / nx / varianza).toFixed(3), ac1y: +(vy / ny / varianza).toFixed(3), sigma: +(Math.sqrt(varianza) / 255 * 100).toFixed(2), puntos: [W, H] };
     }, (await page.screenshot({ clip: parche })).toString('base64'));
     await liso.evaluate(node => node.remove());
-    assert.ok(Math.abs(cristal.ac1x) < 0.25 && Math.abs(cristal.ac1y) < 0.25, 'el grano es fino: sin grumos, cada punto independiente del de al lado: ' + JSON.stringify(cristal));
-    assert.ok(cristal.sigma >= 5 && cristal.sigma <= 9.5, 'y se nota nítido sin velar (motas aisladas y contrastadas): σ de luminancia ' + cristal.sigma + ' %');
+    // (algo fundido: cada mota sangra un poco a la de al lado —correlación entre vecinos 0,1…0,45—, sin llegar a
+    // grumos y sin ser sal y pimienta de punto duro, que quedaba con demasiado filo)
+    assert.ok([cristal.ac1x, cristal.ac1y].every(v => v > 0.1 && v < 0.45), 'el grano es fino y algo fundido: ni grumos ni punto duro: ' + JSON.stringify(cristal));
+    assert.ok(cristal.sigma >= 4.5 && cristal.sigma <= 7.5, 'y se nota sin velar ni raspar: σ de luminancia ' + cristal.sigma + ' %');
     // El canto: el contorno de la tecla de modo (tinta sobre crema) se mueve punto a punto con el ruido.
     const borde = await page.evaluate(() => { const b = document.getElementById('shellModule').getBoundingClientRect(); return { x: b.x + b.width * 0.3, y: b.y + 4 - 3, width: b.width * 0.4, height: 7 }; });
     const comido = await page.evaluate(async data => {

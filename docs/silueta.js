@@ -310,14 +310,18 @@
     // BLANDO es cuánto de cada punto es difuminado liso y cuánto punteado: 0 sería punteado duro (cada
     // punto, forma o fondo: quedaba con demasiado filo) y 1 un difuminado sin grano. La media no cambia:
     // el canto pesa lo mismo, solo que ahora es un difuminado con grano, que es lo que se busca.
-    const DENTRO = 1.1, FUERA = 1.7, CAIDA = 1.25, BLANDO = 0.6;
+    // La referencia es algodón fotografiado en película: el borde está DESENFOCADO (una caída ancha y
+    // redonda, de ~3,5 px CSS) y el grano va encima, leve. DENTRO no pasa de 1,6: hasta ahí llega el núcleo
+    // liso de cada pieza; FUERA no pasa de 2: ahí acaba la textura.
+    const DENTRO = 1.6, FUERA = 1.95, BLANDO = 0.8;
     const funde = (p, u) => BLANDO * p + (u < p ? 1 - BLANDO : 0);
-    const punto = (q, u) => (q <= -DENTRO ? 1 : q >= FUERA ? 0 : funde(Math.pow((FUERA - q) / (FUERA + DENTRO), CAIDA), u));
+    const cae = t => t * t * (3 - 2 * t);
+    const punto = (q, u) => (q <= -DENTRO ? 1 : q >= FUERA ? 0 : funde(cae((FUERA - q) / (FUERA + DENTRO)), u));
     // Lo deshilachado: el contorno no va recto, entra y sale despacio (un ruido lento, de celda ~1,6 px
     // CSS, hasta medio px), como la orilla de un fieltro. Con el punteado encima, el canto se lee de
     // estambre y no de imprenta. La rejilla del ruido tiene HILOS celdas por arista: se repite justo
     // con la arista de la textura (48 px CSS) y no deja escalón donde border-image la repite.
-    const HILOS = 30, DESHILACHA = 0.55;
+    const HILOS = 30, DESHILACHA = 0.4;
     const hilos = (() => { const t = new Float32Array(HILOS * HILOS); let seed = 9173; for (let i = 0; i < t.length; i++) t[i] = ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2147483648) - 1; return t; })();
     const hilo = (x, y) => {
       x = ((x % HILOS) + HILOS) % HILOS; y = ((y % HILOS) + HILOS) % HILOS;
@@ -396,7 +400,7 @@
         if (q > -4 && q < 7) {
           const X = x / s, Y = y / s, grueso = 1 + 0.34 * Math.sin(X * 0.33 + 1.4 * Math.sin(Y * 0.21 + 0.6)) * Math.cos(Y * 0.29 - 0.9);
           const densidad = CARGA * (q >= 0 ? Math.exp(-Math.pow(q / (AFUERA * grueso), COLA)) : Math.exp(-Math.pow(q / ADENTRO, 2)));
-          at = 0.3 * densidad + (umbral(x, y, 41, 17) < densidad ? 0.7 : 0);   // (el rocío, menos fundido que el canto: fundido del todo volvía a leerse como una línea)
+          at = 0.5 * densidad + (umbral(x, y, 41, 17) < densidad ? 0.5 : 0);   // (el rocío, menos fundido que el canto: fundido del todo volvía a leerse como una línea)
         }
         // tinta sobre verde, los dos fundidos: en la orilla se mezclan en vez de alternarse punto a punto
         const av = punto(q, umbral(x, y)), a = at + av * (1 - at);

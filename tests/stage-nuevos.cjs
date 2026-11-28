@@ -145,6 +145,15 @@ async function identity(browser) {
   try { old = execFileSync('git', ['show', REF + ':docs/stage.js'], { cwd: path.join(__dirname, '..'), maxBuffer: 1 << 24 }).toString(); }
   catch (_) { console.log('aviso: sin git o sin ' + REF + ', no se compara con la versión de antes'); return null; }
   if (!old.includes('rewind()')) old = old.replace('    tables: {', HOOKS + '    tables: {');
+  // (la nieve de la señal cambió a propósito: antes era una mezcla hacia gris, un velo lechoso; ahora es
+  //  estática sumada. Para que esta comparación siga cuidando todo lo demás, la versión de antes se
+  //  compara con la nieve de ahora.)
+  {
+    const nieve = line => /^\s*if \(uNoise > 0\.\)/.test(line);
+    const ahora = fs.readFileSync(path.join(__dirname, '../docs/stage.js'), 'utf8').split('\n').find(nieve);
+    assert.ok(ahora && old.split('\n').filter(nieve).length === 1, 'la línea de la nieve está en las dos versiones');
+    old = old.split('\n').map(line => (nieve(line) ? ahora : line)).join('\n');
+  }
   const states = [
     ...[0, 1, 2, 3, 4, 5, 6, 7].map(scene => ({ scene })),
     { scene: 0, set: { 'sig.rgb': .6, 'sig.tear': .5, 'sig.bleed': .8, 'sig.pix': .3, 'sig.scan': .6, 'sig.noise': .3, 'sig.vhold': .62, 'sig.strobe': .2 } },

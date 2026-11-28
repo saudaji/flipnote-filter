@@ -6961,6 +6961,16 @@ function canvasHasFilters() {
   if (_canvasFilters === null) { try { _canvasFilters = 'filter' in CanvasRenderingContext2D.prototype; } catch (_) { _canvasFilters = false; } }
   return _canvasFilters;
 }
+// Un desenfoque de menos de un punto (el de la pantalla SEIKO). Donde el lienzo no tiene filtros
+// (Safari) el filtro se ignoraba en silencio y la imagen salía más dura que en los demás: ahí se
+// promedian cuatro copias corridas esa fracción de punto, que da el mismo ancho.
+function drawSoft(ctx, source, px, dw, dh) {
+  if (!(px > 0.12)) { ctx.drawImage(source, 0, 0, dw, dh); return; }
+  if (canvasHasFilters()) { ctx.filter = `blur(${px.toFixed(2)}px)`; ctx.drawImage(source, 0, 0, dw, dh); ctx.filter = 'none'; return; }
+  const d = px * 1.41, alpha = ctx.globalAlpha;
+  [[-d, 0], [d, 0], [0, -d], [0, d]].forEach(([x, y], i) => { ctx.globalAlpha = alpha / (i + 1); ctx.drawImage(source, x, y, dw, dh); });
+  ctx.globalAlpha = alpha;
+}
 // Dibuja «source» desenfocado «px» puntos, ocupando dw × dh desde la esquina del lienzo.
 function drawBlurred(ctx, source, px, dw, dh) {
   if (canvasHasFilters()) { ctx.filter = `blur(${px}px)`; ctx.drawImage(source, 0, 0, dw, dh); ctx.filter = 'none'; return; }
@@ -7476,9 +7486,7 @@ function renderCaskia(source, srcW, srcH, targetCtx, mirror, now = performance.n
   _caskiaSeikoGridCtx.imageSmoothingEnabled = true;
   _caskiaSeikoGridCtx.imageSmoothingQuality = 'high';
   const preBlur = 0.03 + soft * 0.30;
-  _caskiaSeikoGridCtx.filter = preBlur > 0.12 ? `blur(${preBlur.toFixed(2)}px)` : 'none';
-  _caskiaSeikoGridCtx.drawImage(small, 0, 0, gridW, gridH);
-  _caskiaSeikoGridCtx.filter = 'none';
+  drawSoft(_caskiaSeikoGridCtx, small, preBlur, gridW, gridH);
   _caskiaSeikoGridCtx.restore();
 
   const frame = _caskiaSeikoGridCtx.getImageData(0, 0, gridW, gridH);
@@ -7556,10 +7564,8 @@ function renderCaskia(source, srcW, srcH, targetCtx, mirror, now = performance.n
   targetCtx.imageSmoothingEnabled = true;
   targetCtx.imageSmoothingQuality = 'high';
   const outBlur = 0.02 + soft * 0.26;
-  targetCtx.filter = outBlur > 0.12 ? `blur(${outBlur.toFixed(2)}px)` : 'none';
   targetCtx.globalAlpha = 0.985;
-  targetCtx.drawImage(_caskiaSeikoGridCvs, 0, 0, width, height);
-  targetCtx.filter = 'none';
+  drawSoft(targetCtx, _caskiaSeikoGridCvs, outBlur, width, height);
   targetCtx.globalAlpha = 1;
   targetCtx.restore();
   targetCtx.drawImage(_caskiaSeikoOverlayCvs, 0, 0, width, height);
@@ -13402,7 +13408,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
         sy = (srcH - sh) * 0.5;
       }
       ctx.clearRect(0, 0, proxy.width, proxy.height);
-      ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, proxy.width, proxy.height);
+      drawHued(ctx, sourceCanvas, typeof options.hue === 'function' ? options.hue() : 0, sx, sy, sw, sh, 0, 0, proxy.width, proxy.height);
     }
   };
   draw();
@@ -14140,6 +14146,30 @@ async function _shareOrDownload(blob, filename) {
 }
 function canvasToBlob(ctx) {
   return new Promise(r => ctx.canvas.toBlob(r, 'image/png'));
+}
+// El giro de color de SONO (el mando TONO) vivía solo en la pantalla, como filtro CSS del lienzo: ni
+// la foto ni el video lo llevaban. Aquí se pinta dentro de la imagen que se guarda: con el filtro del
+// lienzo donde lo hay y, donde no (Safari), con la misma matriz punto por punto.
+function sonoHueDeg() { const el = document.getElementById('sonoHue'); return el ? (parseInt(el.value) || 0) : 0; }
+function drawHued(ctx, source, hue, sx, sy, sw, sh, dx, dy, dw, dh) {
+  if (!hue) { ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh); return; }
+  if (canvasHasFilters()) { ctx.filter = `hue-rotate(${hue}deg)`; ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh); ctx.filter = 'none'; return; }
+  ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
+  const c = Math.cos(hue * Math.PI / 180), n = Math.sin(hue * Math.PI / 180);
+  const m = [0.213 + c * 0.787 - n * 0.213, 0.715 - c * 0.715 - n * 0.715, 0.072 - c * 0.072 + n * 0.928,
+             0.213 - c * 0.213 + n * 0.143, 0.715 + c * 0.285 + n * 0.140, 0.072 - c * 0.072 - n * 0.283,
+             0.213 - c * 0.213 - n * 0.787, 0.715 - c * 0.715 + n * 0.715, 0.072 + c * 0.928 + n * 0.072];
+  const img = ctx.getImageData(dx, dy, dw, dh), d = img.data;      // (Uint8ClampedArray: recorta sola a 0–255)
+  for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2]; d[i] = m[0] * r + m[1] * g + m[2] * b; d[i + 1] = m[3] * r + m[4] * g + m[5] * b; d[i + 2] = m[6] * r + m[7] * g + m[8] * b; }
+  ctx.putImageData(img, dx, dy);
+}
+// El lienzo de SONO tal como se ve (con su giro de color): él mismo si el mando está en cero.
+function sonoShown() {
+  const hue = sonoHueDeg();
+  if (!hue) return sonoCvs;
+  const c = document.createElement('canvas'); c.width = sonoCvs.width; c.height = sonoCvs.height;
+  drawHued(c.getContext('2d'), sonoCvs, hue, 0, 0, c.width, c.height, 0, 0, c.width, c.height);
+  return c;
 }
 // Photo exports use JPEG (no alpha channel) — fixes Android/Instagram black-photo bug.
 // PNG with alpha confuses Android photo pipeline; screenshot workaround proves JPEG works.
@@ -16399,7 +16429,7 @@ document.getElementById('btnSonoCapture').addEventListener('click', async () => 
     return;
   }
   flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
-  await saveBlob(await canvasToBlob(ctxSono), _flipName('sono', 'png'));
+  await saveBlob(await canvasToBlob(sonoShown().getContext('2d')), _flipName('sono', 'png'));
 });
 
 document.getElementById('btnSonoShare').addEventListener('click', async () => {
@@ -16442,7 +16472,7 @@ btnSonoRec.addEventListener('click', async () => {
     }
     sonoRecChunks = []; sonoLastBlob = null;
 
-    const sonoCanvasCapture = _createRecordingCanvasStream(sonoCvs, 30, {});
+    const sonoCanvasCapture = _createRecordingCanvasStream(sonoCvs, 30, { hue: sonoHueDeg });
     let sonoRecStream = sonoCanvasCapture.stream;
     let sonoAudioDest = null;
     if (sonoAudioCtx && sonoAudioCtx.state !== 'closed') {
@@ -18968,6 +18998,7 @@ if (screen.width > 768) {
     else if (activeTab === 'wmp')  cvs = document.getElementById('wmpCanvas');
     else cvs = display;
     flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
+    if (activeTab === 'sono') cvs = sonoShown();
     await saveBlob(await canvasToBlob(cvs.getContext('2d')), _flipName(activeTab || 'flip', 'png'));
   });
 }

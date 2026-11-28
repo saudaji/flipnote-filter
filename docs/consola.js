@@ -29,7 +29,11 @@
   const VERT = `attribute vec2 aPos; attribute vec2 aUv; attribute vec2 aCuv; uniform float uSnap; varying vec2 vUv; varying vec2 vCuv;
     void main() { vec2 p = aPos; if (uSnap > 0.) p = floor(p * uSnap + .5) / uSnap; vUv = aUv; vCuv = aCuv; gl_Position = vec4(p * 2. - 1., 0., 1.); gl_Position.y = -gl_Position.y; }`;
   const FRAG = `precision mediump float; uniform sampler2D uSrc; uniform float uTex, uBits, uDither, uGrade, uFace, uShade, uStars, uTime; varying vec2 vUv; varying vec2 vCuv;
-    float bayer(vec2 p) { vec2 a = floor(mod(p, 4.)); float b = mod(a.x + a.y * 2., 4.) * 4. + mod(a.x * 3. + a.y, 4.); return (b + .5) / 16. - .5; }
+    // Tramado ordenado de 4 × 4 (el de verdad: la celda de 2 × 2 [0 2 / 3 1] repetida en dos escalas; a
+    // medio tono da el damero de un punto, como en las consolas de entonces. La fórmula de antes daba
+    // ladrillos de 2 × 1). Es la misma de las escenas 3D (cuarto.js).
+    float m2(vec2 b) { float eq = 1. - abs(b.x - b.y); return eq * b.x + (1. - eq) * (b.x * 2. + b.y * 3.); }
+    float bayer(vec2 p) { vec2 a = floor(mod(p, 4.)); return (m2(mod(a, 2.)) * 4. + m2(floor(a / 2.)) + .5) / 16. - .5; }
     float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
     void main() {
       vec3 plano = texture2D(uSrc, vCuv).rgb, tex = texture2D(uSrc, vUv).rgb;

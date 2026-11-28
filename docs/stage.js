@@ -669,7 +669,10 @@ void main() {
   if (uSpark > 0.) c += sparks(sti);
   if (uDither > 0.) c = rgbDither(clamp(c, 0., 1.), uPix > 0. ? floor(st * cells) : floor(vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uCell), uDither);
   if (uScan > 0.) c *= (1. - uScan * .5 * (.5 + .5 * cos(st.y * 240. * TAU))) * (1. + uScan * .18);
-  if (uNoise > 0.) c = mix(c, vec3(hash(st * uRes + fract(uTime) * 311.7)), uNoise * .7);
+  // La nieve de la señal: estática sumada a la imagen hacia los dos lados (más en lo claro) y motas
+  // que saltan, cada vez más al subir el mando. Antes era una mezcla hacia gris: un velo lechoso que
+  // levantaba el negro entero.
+  if (uNoise > 0.) { float nz = hash(st * uRes + fract(uTime) * 311.7); c += (nz - .5) * uNoise * (.5 + c) + step(1. - .12 * uNoise, nz) * uNoise * .8; }
   outColor = vec4(clamp(c * uGate * seam * uLevel, 0., 1.), 1.);
 }`;
 

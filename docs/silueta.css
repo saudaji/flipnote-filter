@@ -7,32 +7,37 @@
    Todo cuelga de body[data-piel="interfaz"]; con data-piel="objeto" este archivo no hace nada. */
 
 /* ── Colores, formas y letra ──
-   Contrastes medidos (tests/piel.cjs los vuelve a medir): tinta sobre crema 11,7:1, tinta sobre tecla
-   9,1:1, marfil sobre la tecla de la banda 12,5:1, marfil sobre el acento 4,7:1. */
+   Contrastes medidos (tests/piel.cjs los vuelve a medir), en claro y en oscuro: tinta sobre la tierra
+   12,7:1 y 15,1:1; tinta sobre tecla 10,2:1 y 11,2:1; letra suave sobre la tierra 5,8:1 y 7,5:1; marfil
+   sobre el acento 4,7:1. */
 body[data-piel="interfaz"] {
-  /* superficies y tintas (tema claro) */
-  --si-fondo: #EDE5D8;
-  --si-fondo-grad: radial-gradient(130% 170% at 50% 0%, #FBF6EC 0%, #EFE7DA 52%, #DED2BE 100%);
-  --si-carta: #F6F0E4;
-  --si-tecla: #D5CBB8; --si-tecla-off: #E5DDD0;
-  --si-tinta: #22235C; --si-sobre-tinta: #F6F0E4; --si-suave: #55536E; --si-marfil: #FFF3DF;
-  /* La banda: alrededor de la imagen, la tira de cámaras, el cajón, la galería y la consola. En tema
-     claro es clara entera (un crema un paso más hondo que las barras, que «brillan» sobre ella): la
-     imagen es el único rectángulo oscuro. En tema oscuro es la banda oscura de siempre.
-     tinta: la letra sobre la banda; ficha: la cápsula elegida (y su letra); pulsa: hacia dónde cede. */
-  --si-banda: #E4D9C6; --si-banda-carta: #F3ECE0; --si-banda-tecla: #D3C7B2; --si-banda-tecla-act: #C6B9A2; --si-banda-off: #DBD0BE; --si-banda-suave: #4E4C62;
-  --si-banda-tinta: #22235C; --si-banda-ficha: #22235C; --si-banda-ficha-tinta: #F6F0E4; --si-pulsa-banda: .92;
-  /* la luz: un aerógrafo suave dentro de las hojas y las tarjetas (nunca llega al canto), un halo tenue
-     alrededor de lo encendido y un poco más de tinte de la cámara puesta detrás de la tira */
-  --si-luz-hoja: rgba(255, 252, 244, .62); --si-brillo-acento: 0 0 16px rgba(0, 150, 84, .38); --si-ambiente-mezcla: 26%;
+  /* superficies y tintas (tema claro)
+     UNA sola tierra por tema: barras, alrededor de la imagen, tira, botonera, cajón y hojas van del
+     mismo color (--si-fondo), sin cambios de tono entre zonas. Lo que delimita es el valor de las
+     piezas, siempre dentro del mismo matiz: la carta un paso más clara que la tierra, la tecla un paso
+     más honda, y la tinta. Un solo acento (el verde de la mascota). */
+  --si-fondo: #EEE8D8;
+  --si-carta: #F8F3E6;
+  --si-tecla: #D9D1BC; --si-tecla-off: #E6DFCE;
+  --si-tinta: #20261A; --si-sobre-tinta: #F8F3E6; --si-suave: #565A48; --si-marfil: #FFF3DF; --si-noche: #1A1F15;
+  /* La banda (la tira de cámaras, el cajón, la galería y la consola) es la misma tierra: sus nombres
+     siguen para las piezas que viven en ella. tinta: la letra; ficha: la cápsula elegida (y su letra);
+     pulsa: hacia dónde cede. */
+  --si-banda: #EEE8D8; --si-banda-carta: #F8F3E6; --si-banda-tecla: #D9D1BC; --si-banda-tecla-act: #C8BFA7; --si-banda-off: #E6DFCE; --si-banda-suave: #565A48;
+  --si-banda-tinta: #20261A; --si-banda-ficha: #20261A; --si-banda-ficha-tinta: #F8F3E6; --si-pulsa-banda: .92;
+  /* la luz: un aerógrafo suave dentro de las hojas y las tarjetas (nunca llega al canto) y un halo tenue
+     alrededor de lo encendido */
+  --si-luz-hoja: rgba(255, 253, 246, .5); --si-brillo-acento: 0 0 16px rgba(0, 150, 84, .38);
+  /* el campo: el degradado de aerógrafo de las pantallas enteras sin visor (portada, lanzador, visor de
+     la toma). Va de lado a lado de la pantalla, muy bajo, sobre la misma tierra: mostaza y salvia. */
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(226, 172, 44, .34) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(120, 152, 84, .32) 0%, transparent 64%);
   --si-visor-fondo: var(--si-banda);
   /* la pantalla: lo que ocupa el sitio de la imagen (sin cámara, eligiendo fuente, en reposo) va oscuro siempre */
-  --si-pantalla: #141522; --si-pantalla-suave: #ACA59B;
-  --si-ambiente: #008048;
+  --si-pantalla: #12150E; --si-pantalla-suave: #ACA59B;
   /* acento y estados */
   --si-acento: #008048; --si-acento-pulsado: #00693B; --si-sobre-acento: #FFF5E4;
   --si-rec: #F54846; --si-peligro: #C93333; --si-aviso: #F0B852;
-  --si-visor-pildora: #1B1C2B;               /* opaca: el canto horneado va en dos capas sobre su núcleo */
+  --si-visor-pildora: #1A1E14;               /* opaca: el canto horneado va en dos capas sobre su núcleo */
   /* formas: píldora para lo que se toca en una fila; esquina generosa para lo que contiene */
   --si-r-pildora: 999px; --si-r-hoja: 26px; --si-r-puerta: 22px; --si-r-carta: 16px; --si-r-mini: 12px;
   --si-borde-outset: 2px;
@@ -47,23 +52,23 @@ body[data-piel="interfaz"] {
   background: var(--si-fondo) !important;
 }
 body[data-piel="interfaz"][data-tema="oscuro"] {
-  --si-fondo: #171929;
-  --si-fondo-grad: radial-gradient(130% 170% at 50% 0%, #272B48 0%, #181A2B 56%, #0F111C 100%);
-  --si-luz-hoja: rgba(150, 160, 255, .08); --si-brillo-acento: 0 0 18px rgba(0, 170, 96, .42);
-  --si-carta: #202338;
-  --si-tecla: #2A2E47; --si-tecla-off: #1D2033;
-  --si-tinta: #F6EFE2; --si-sobre-tinta: #171929; --si-suave: #B0AAB0;
-  --si-banda: #10111C; --si-banda-carta: #1C1E30; --si-banda-tecla: #26293E; --si-banda-tecla-act: #323652; --si-banda-off: #171826; --si-banda-suave: #A8A199;
-  --si-banda-tinta: #FFF3DF; --si-banda-ficha: #FFF3DF; --si-banda-ficha-tinta: #10111C; --si-pulsa-banda: 1.14;
+  --si-fondo: #171B12;
+  --si-luz-hoja: rgba(214, 222, 170, .06); --si-brillo-acento: 0 0 18px rgba(0, 170, 96, .42);
+  --si-carta: #21261A;
+  --si-tecla: #2D3324; --si-tecla-off: #1C2016;
+  --si-tinta: #F3EEDD; --si-sobre-tinta: #171B12; --si-suave: #ADAA98;
+  --si-banda: #171B12; --si-banda-carta: #21261A; --si-banda-tecla: #2D3324; --si-banda-tecla-act: #3A4130; --si-banda-off: #1C2016; --si-banda-suave: #ADAA98;
+  --si-banda-tinta: #F3EEDD; --si-banda-ficha: #F3EEDD; --si-banda-ficha-tinta: #171B12; --si-pulsa-banda: 1.14;
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(160, 118, 22, .36) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(72, 100, 44, .42) 0%, transparent 64%);
 }
-html:has(body[data-piel="interfaz"]) { background: #141522 !important; }
-html:has(body[data-piel="interfaz"]:not([data-tema="oscuro"])) { background: #E4D9C6 !important; }
+html:has(body[data-piel="interfaz"]) { background: #171B12 !important; }
+html:has(body[data-piel="interfaz"]:not([data-tema="oscuro"])) { background: #EEE8D8 !important; }
 @media (orientation: landscape) and (max-height: 540px) {
   body[data-piel="interfaz"] { --glass-top: 0px; --glass-bottom: env(safe-area-inset-bottom, 0px); }
 }
 
 /* ── Superficies ── */
-body[data-piel="interfaz"] :is(#shellLauncher, #shellViewer, #splash) { background: var(--si-fondo-grad), var(--si-fondo) !important; }
+body[data-piel="interfaz"] :is(#shellLauncher, #shellViewer, #splash) { background: var(--si-campo), var(--si-fondo) !important; }
 body[data-piel="interfaz"] :is(#camBody, #shellLauncher, #shellViewer, #splash)::before { display: none !important; }
 body[data-piel="interfaz"] #camBody { background: var(--si-visor-fondo) !important; }   /* lo que asoma alrededor de la imagen */
 /* STAGE pone sus mandos directamente sobre el fondo: ahí el fondo es el claro (o el del tema), para que se lean. */
@@ -155,7 +160,7 @@ body[data-piel="interfaz"] .hw-candy svg { width: 18px !important; height: 18px 
 body[data-piel="interfaz"] .hw-print { font: 800 11px/1 var(--si-fuente) !important; letter-spacing: -.015em !important; text-transform: lowercase !important; color: var(--si-tinta) !important; text-shadow: none !important; }
 
 /* ── Barra de arriba: tecla de modo, lectura y audio ── */
-body[data-piel="interfaz"] #shellTop { height: var(--shell-top); background: var(--si-fondo-grad), var(--si-fondo); padding: 4px 6px 4px 8px !important; gap: 6px !important; align-items: center; }
+body[data-piel="interfaz"] #shellTop { height: var(--shell-top); background: var(--si-fondo); padding: 4px 6px 4px 8px !important; gap: 6px !important; align-items: center; }
 /* La tecla de modo: píldora de tinta de 36 px, en una caja de 44 (el dedo). */
 body[data-piel="interfaz"] #shellModule { --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); --si-iy: 4px; height: 44px !important; padding: 0 14px 0 12px !important; gap: 8px !important; color: var(--si-sobre-tinta) !important; flex: 0 0 auto; }
 body[data-piel="interfaz"] #shellModule > svg:not(.si-rejilla) { display: none; }
@@ -192,7 +197,7 @@ body[data-piel="interfaz"] .si-audio i { font: 600 12px/1 var(--si-fuente); font
 @media (max-width: 359px) { body[data-piel="interfaz"] .si-audio { display: none; } }
 
 /* ── La banda: variante y tira de cámaras, sobre la banda oscura ── */
-body[data-piel="interfaz"] #camDeck { padding: 0 !important; gap: 0 !important; background: var(--si-fondo); }
+body[data-piel="interfaz"] #camDeck { padding: 0 !important; gap: 0 !important; background: var(--si-fondo); }   /* (opaca: tapa la imagen si se mete debajo) */
 .si-banda-cabeza { display: none; }
 body[data-piel="interfaz"] .si-banda-cabeza {
   display: grid; grid-template-columns: auto 1px 1fr auto; align-items: center; column-gap: 12px; height: 50px; padding: 0 9px 0 14px;
@@ -297,8 +302,8 @@ body[data-piel="interfaz"] .look.is-on span { font-size: 15.5px !important; font
 
 /* ── Botonera: última toma, FOTO/VIDEO, disparador, AJUSTES y GIRAR ──
    La mascota es lo único verde de la botonera: el interruptor, AJUSTES y la toma van en tinta. */
-body[data-piel="interfaz"] .deck-main { height: 90px !important; padding: 0 12px; border-top: 0 !important; grid-template-columns: 1fr 104px 1fr !important; background: var(--si-fondo-grad), var(--si-fondo); }
-body[data-piel="interfaz"] #modeDeck { background: var(--si-fondo-grad), var(--si-fondo); padding-left: 0 !important; padding-right: 0 !important; }
+body[data-piel="interfaz"] .deck-main { height: 90px !important; padding: 0 12px; border-top: 0 !important; grid-template-columns: 1fr 104px 1fr !important; background: var(--si-fondo); }
+body[data-piel="interfaz"] #modeDeck { background: var(--si-fondo); padding-left: 0 !important; padding-right: 0 !important; }
 body[data-piel="interfaz"] #modeDeck .deck-main { height: 96px !important; }
 body[data-piel="interfaz"] .deck-left { gap: 20px !important; align-items: flex-start !important; padding-top: 12px; }
 body[data-piel="interfaz"] .deck-right { gap: 14px !important; padding-top: 12px !important; }
@@ -367,7 +372,7 @@ body[data-piel="interfaz"] #modeDeck #deckShutter { transform: none !important; 
    en oscuro, de marfil. */
 body[data-piel="interfaz"] #deckShutter { --flip-acento: var(--si-acento); --flip-tinta-acento: #FFF3DF; --flip-borde-disparador: var(--si-tinta); }
 body[data-piel="interfaz"][data-tema="oscuro"] #deckShutter { --flip-borde-disparador: #FFF3DF; }
-body[data-piel="interfaz"] #deckShutter .silueta :is(.pupila, .parar) { fill: #151727; }
+body[data-piel="interfaz"] #deckShutter .silueta :is(.pupila, .parar) { fill: var(--si-noche); }
 /* Al pulsar, el ojo abierto se cierra y queda como el otro, guiñado: un parpadeo corto, sin más
    adorno. Se cierra rápido (70 ms) y se abre algo más despacio, como un párpado. */
 #deckShutter .silueta .ojo { transform-box: fill-box; transform-origin: center; transition: transform .16s cubic-bezier(.3, .7, .3, 1), opacity .06s linear; }
@@ -414,7 +419,7 @@ body[data-piel="interfaz"] .launcher-card.is-on em { background: var(--si-sobre-
 body[data-piel="interfaz"] .launcher-sub { flex: 1 1 0; min-width: 56px; min-height: 44px; padding: 0 10px !important; color: var(--si-tinta) !important; font-size: 12px !important; }
 body[data-piel="interfaz"] .launcher-sub.is-on { --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); color: var(--si-sobre-tinta) !important; }
 body[data-piel="interfaz"] .launcher-card.is-on .launcher-sub { --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc); color: var(--si-sobre-acento) !important; }
-body[data-piel="interfaz"] .launcher-card.is-on .launcher-sub.is-on { --si-m: var(--si-marfil); --si-f: var(--si-f-marfil); color: #242646 !important; }
+body[data-piel="interfaz"] .launcher-card.is-on .launcher-sub.is-on { --si-m: var(--si-marfil); --si-f: var(--si-f-marfil); color: var(--si-noche) !important; }
 body[data-piel="interfaz"] .launcher-head h2, body[data-piel="interfaz"] .splash-tag { color: var(--si-tinta) !important; font-family: var(--si-fuente) !important; }
 body[data-piel="interfaz"] .launcher-head h2 { font: 800 16px/1 var(--si-fuente) !important; letter-spacing: -.025em !important; text-transform: lowercase; }
 body[data-piel="interfaz"] .launcher-card u { background: var(--si-tinta) !important; color: var(--si-sobre-tinta) !important; border-radius: 999px !important; padding: 4px 7px; font: 700 9px/1 var(--si-fuente) !important; letter-spacing: .02em !important; }
@@ -425,7 +430,10 @@ body[data-piel="interfaz"] .splash-tag { font: 700 11px/1 var(--si-fuente) !impo
 body[data-piel="interfaz"] .splash-tag i { display: none; }
 body[data-piel="interfaz"] .splash-nota { color: var(--si-suave); font: 500 12px/1.35 var(--si-fuente); letter-spacing: -.005em; }
 body[data-piel="interfaz"] .splash-hero { border: 0 !important; border-image: none !important; left: 0; right: 0; top: 0; bottom: var(--portada-pie); }
-body[data-piel="interfaz"] .splash-hero::before { inset: 0 !important; border-radius: 0 !important; background: var(--si-banda) !important; box-shadow: none !important; }
+body[data-piel="interfaz"] .splash-hero::before { content: none !important; }   /* sin pantalla aparte: la portada es una sola hoja */
+body[data-piel="interfaz"] .splash-hero .rv-letra path { fill: var(--si-tinta); }
+body[data-piel="interfaz"] .splash-hero .rollo-vivo::before { background: radial-gradient(closest-side, var(--si-luz-hoja), transparent); }
+body[data-piel="interfaz"] .splash-hero u { color: var(--si-suave) !important; }
 body[data-piel="interfaz"] .splash-hero u { font: 700 11px/1 var(--si-fuente) !important; letter-spacing: .02em !important; }
 body[data-piel="interfaz"] .viewer-stage { box-shadow: none !important; border-radius: 0 !important; background: var(--si-banda) !important; margin-inline: -14px; }
 body[data-piel="interfaz"] .viewer-actions button { min-height: 50px; font: 800 12.5px/1 var(--si-fuente) !important; letter-spacing: -.015em !important; text-transform: lowercase !important; color: var(--si-tinta) !important; }
@@ -448,7 +456,7 @@ body[data-piel="interfaz"] :is(#cameraGate, .fuente-sonido) { background: var(--
 body[data-piel="interfaz"] :is(#cameraGate, .fuente-sonido) strong { font: 800 16px/1.2 var(--si-fuente) !important; letter-spacing: -.025em !important; text-transform: lowercase !important; color: var(--si-marfil) !important; }
 body[data-piel="interfaz"] :is(#cameraGate, .fuente-sonido) p { font: 500 12.5px/1.4 var(--si-fuente) !important; letter-spacing: -.005em !important; color: var(--si-pantalla-suave) !important; }
 body[data-piel="interfaz"] :is(#cameraGate, :is(#sonoPerm, #wmpPerm).fuente-sonido) :is(button, label) { --si-m: var(--si-acento); --si-f: var(--si-f-acento); min-height: 46px; padding: 0 24px !important; color: var(--si-sobre-acento) !important; font: 800 12.5px/1 var(--si-fuente) !important; letter-spacing: -.015em !important; text-transform: lowercase !important; }
-body[data-piel="interfaz"] :is(#cameraGate, :is(#sonoPerm, #wmpPerm).fuente-sonido) :is(button, label).quiet { --si-m: var(--si-marfil); --si-f: var(--si-f-marfil); color: #242646 !important; }
+body[data-piel="interfaz"] :is(#cameraGate, :is(#sonoPerm, #wmpPerm).fuente-sonido) :is(button, label).quiet { --si-m: var(--si-marfil); --si-f: var(--si-f-marfil); color: var(--si-noche) !important; }
 /* (estas teclas llevan además su color de respaldo en el propio fondo, recortado al contenido: queda
    debajo del núcleo de la mancha, no se ve, y la tecla sigue teniendo color aunque falle lo demás) */
 body[data-piel="interfaz"] :is(#cameraGate, #sonoPerm, #wmpPerm) :is(button, label):not(#si-z) { position: relative !important; isolation: isolate !important; padding-top: 2px !important; padding-bottom: 2px !important; background: var(--si-m) content-box !important; }
@@ -487,7 +495,7 @@ body[data-piel="interfaz"] .grano {
   border-radius: 0 !important; clip-path: none !important; -webkit-mask: none !important; mask: none !important;
 }
 body[data-piel="interfaz"] .grano.leve, body[data-piel="interfaz"] #lcd > .grano, body[data-piel="interfaz"] .splash-hero > .grano { display: none !important; }
-body:not([data-piel="interfaz"]) :is(#modeDeck, .si-cajon, .clon-galeria, .clon-capa) > .grano { display: none; }
+body:not([data-piel="interfaz"]) :is(#modeDeck, #palettes, .si-cajon, .clon-galeria, .clon-capa) > .grano { display: none; }
 /* Las hojas de esquina redonda: su grano sigue la esquina (fuera de ella está el visor). */
 body[data-piel="interfaz"] .si-cajon > .grano { border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0 !important; }
 body[data-piel="interfaz"] :is(.hw-candy, #deckShutter, .hw-lcd, #deckGallery) { z-index: auto; }
@@ -579,7 +587,7 @@ body[data-haptic="vis"][data-piel="interfaz"] :is(.si-chip, .deck-variants .hw-k
 }
 
 /* ── CLON · la galería de looks: una hoja de la banda que sube, con cartas de esquina 16 ── */
-body[data-piel="interfaz"] .clon-galeria { background: var(--si-banda); color: var(--si-banda-tinta); border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0; border-top: 0; box-shadow: 0 -10px 28px rgba(10, 11, 20, .32); font-family: var(--si-fuente); --si-pulsa: var(--si-pulsa-banda); }
+body[data-piel="interfaz"] .clon-galeria { background: var(--si-banda); color: var(--si-banda-tinta); border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0; border-top: 0; box-shadow: 0 -10px 28px rgba(8, 9, 6, .3); font-family: var(--si-fuente); --si-pulsa: var(--si-pulsa-banda); }
 body[data-piel="interfaz"].si-bordes-listos .clon-galeria:not(.escribiendo) { background: none; }
 body[data-piel="interfaz"] .clon-asa { width: 36px; height: 4px; margin-left: -18px; border-radius: 999px; opacity: .3; }
 body[data-piel="interfaz"] .clon-cabeza small { font: 800 15px/1 var(--si-fuente); letter-spacing: -.025em; text-transform: lowercase; color: var(--si-banda-tinta); opacity: 1; }
@@ -744,7 +752,7 @@ body[data-piel="interfaz"] #palettes #auto03ModeNote { border-top: 0; font: 500 
 body[data-piel="interfaz"][data-tema] .flip-settings-panel { --ink: var(--si-tinta) !important; --ink-dim: var(--si-suave) !important; --flip-tinta: var(--si-tinta) !important; --flip-tinta-suave: var(--si-suave) !important; }
 body[data-piel="interfaz"] .flip-settings-panel {
   background: var(--si-fondo) !important; color: var(--si-tinta) !important; border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0 !important;
-  box-shadow: 0 -10px 28px rgba(10, 11, 20, .32) !important; border: 0 !important; overflow: visible !important; --ink: var(--si-tinta); --ink-dim: var(--si-suave);
+  box-shadow: 0 -10px 28px rgba(8, 9, 6, .3) !important; border: 0 !important; overflow: visible !important; --ink: var(--si-tinta); --ink-dim: var(--si-suave);
 }
 body[data-piel="interfaz"] .flip-settings-panel::before { content: none !important; }
 body[data-piel="interfaz"].si-bordes-listos .flip-settings-panel { background: none !important; }
@@ -778,7 +786,7 @@ body[data-piel="interfaz"] .flip-knob-label { font: 600 10px/1 var(--si-fuente) 
 body[data-piel="interfaz"] .flip-knob-value { font: 700 11.5px/1 var(--si-fuente) !important; font-variant-numeric: tabular-nums; color: var(--si-tinta) !important; }
 body[data-piel="interfaz"] .flip-settings-panel .flip-settings-toggle { height: 44px; padding: 0 16px !important; color: var(--si-tinta) !important; }
 body[data-piel="interfaz"] .flip-settings-panel .flip-settings-toggle.active { color: var(--si-sobre-acento) !important; }
-body[data-piel="interfaz"] .flip-settings-backdrop.open { background: rgba(20, 21, 34, .42) !important; }
+body[data-piel="interfaz"] .flip-settings-backdrop.open { background: rgba(10, 11, 8, .45) !important; }
 
 /* ── Deslizadores: riel de 10 px en píldora y botón redondo de 22 ── */
 body[data-piel="interfaz"] input[type="range"] { accent-color: var(--si-acento); }
@@ -792,25 +800,12 @@ body[data-piel="interfaz"] :is(#palettes, .cs-rack, #sflowHUD, .clon-galeria, .s
 body[data-piel="interfaz"] :is(#palettes, .cs-rack, #sflowHUD, .clon-galeria, .si-cajon) input[type="range"]::-moz-range-thumb { background: var(--si-banda-tinta); }
 
 /* ── Campos de aerógrafo: solo donde no hay visor con el que pelearse ──
-   Degradados radiales con la paleta propia de FLIP (tinta, violeta, mandarina, verde, crema). La
-   portada pinta su pantalla grande con un campo violeta; el lanzador, su papel con dos manchas de
-   color muy bajas; la galería vacía, una luz verde detrás de la mascota dormida. Ninguno se mueve. */
-body[data-piel="interfaz"] {
-  --si-campo-portada: radial-gradient(120% 95% at 18% 12%, #6E53BE 0%, #2C2A72 52%, #141522 100%);
-  --si-campo-lanzador: radial-gradient(115% 85% at 85% 6%, rgba(247, 127, 80, .30) 0%, transparent 55%), radial-gradient(110% 90% at 12% 92%, rgba(0, 150, 84, .24) 0%, transparent 58%);
-}
-body[data-piel="interfaz"][data-tema="oscuro"] {
-  --si-campo-lanzador: radial-gradient(115% 85% at 85% 6%, rgba(110, 83, 190, .5) 0%, transparent 58%), radial-gradient(110% 90% at 12% 92%, rgba(0, 150, 84, .3) 0%, transparent 58%);
-}
-body[data-piel="interfaz"] .splash-hero::before { background: var(--si-campo-portada) !important; }
-body[data-piel="interfaz"] #shellLauncher { background: var(--si-campo-lanzador), var(--si-fondo) !important; }
-body[data-piel="interfaz"] .clon-galeria.is-vacia .clon-vacio { background: radial-gradient(60% 55% at 50% 38%, rgba(0, 150, 84, .3), transparent 70%), radial-gradient(70% 60% at 80% 90%, rgba(110, 83, 190, .36), transparent 70%); border-radius: var(--si-r-puerta); }
-
-/* ── El tinte de la cámara puesta (--si-ambiente, silueta.js) ──
-   Un halo muy bajo detrás de la tira, del color medio de la miniatura de la cámara puesta. Se pone solo
-   al cambiar de cámara (nunca mirando el visor en vivo: eso costaría cuadros y haría parpadear todo). */
-body[data-piel="interfaz"] .deck-looks { background: var(--si-banda) !important; }
-body[data-piel="interfaz"] .deck-looks { background: radial-gradient(ellipse 72% 100% at 50% 40%, color-mix(in srgb, var(--si-ambiente) var(--si-ambiente-mezcla, 26%), var(--si-banda)), var(--si-banda) 78%) !important; }
+   Un solo degradado (--si-campo), de lado a lado de la pantalla y muy bajo, sobre la tierra del tema:
+   en la portada, el lanzador y el visor de la toma (arriba, en Superficies). La pantalla de la cámara
+   no lleva campo: es la tierra lisa, igual en la barra, alrededor de la imagen, la tira y la botonera.
+   Ninguno se mueve. */
+body[data-piel="interfaz"] .clon-galeria.is-vacia .clon-vacio { background: radial-gradient(60% 55% at 50% 38%, rgba(0, 150, 84, .24), transparent 70%); border-radius: var(--si-r-puerta); }
+body[data-piel="interfaz"] .deck-looks { background: transparent !important; }
 
 /* ── CLON: el grano de la galería y lo que va por encima de él ──
    La galería lleva su propia capa de grano (silueta.js), debajo de las miniaturas de los looks (son

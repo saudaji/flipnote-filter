@@ -172,37 +172,6 @@
     // La variante nueva entra como una solapa (solo si cambió de verdad).
     if (antes && antes !== name.textContent) { name.classList.remove('pasa'); void name.offsetWidth; name.classList.add('pasa'); }
     cajon.querySelector('.si-cajon-variantes').hidden = count < 2;
-    ambiente(tile);
-  }
-  // El tinte de la cámara puesta: el color medio de su miniatura tiñe, muy bajo, el halo detrás de la
-  // tira (silueta.css, --si-ambiente). Se calcula una vez por miniatura y solo al cambiar de cámara o
-  // de look: nunca se mira el visor en vivo (leer sus píxeles cada cuadro costaría cuadros).
-  const ambientes = new Map();
-  let ambienteUrl = null;
-  function ambiente(tile) {
-    const i = tile && tile.firstElementChild;
-    const m = i && /url\(["']?(.*?)["']?\)/.exec(i.style.backgroundImage || '');
-    const url = m ? m[1] : '';
-    if (url === ambienteUrl) return;
-    ambienteUrl = url;
-    const poner = color => { if (ambienteUrl === url) body.style.setProperty('--si-ambiente', color); };
-    if (!url) return poner('#008048');
-    if (ambientes.has(url)) return poner(ambientes.get(url));
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const c = document.createElement('canvas'); c.width = c.height = 8;
-        const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 8, 8);
-        const d = g.getImageData(0, 0, 8, 8).data;
-        let r = 0, v = 0, a = 0;
-        for (let k = 0; k < d.length; k += 4) { r += d[k]; v += d[k + 1]; a += d[k + 2]; }
-        // (el color medio suele salir apagado: se lleva a un brillo fijo para que el tinte se note igual en todas)
-        const n = d.length / 4, top = Math.max(1, r, v, a) / n, k = 200 / top;
-        const color = 'rgb(' + [r, v, a].map(x => Math.round(Math.min(255, x / n * k))).join(', ') + ')';
-        ambientes.set(url, color); poner(color);
-      } catch (_) {}
-    };
-    img.src = url;
   }
   let pintarPendiente = false;
   const pintarLuego = () => { if (pintarPendiente) return; pintarPendiente = true; queueMicrotask(() => { pintarPendiente = false; pintarBanda(); }); };
@@ -239,7 +208,8 @@
 
   // El grano de esta piel va encima de cada barra: el cajón y la botonera de los demás modos son
   // barras que la piel OBJETO no cuenta (allí el grano les llega de la carcasa de fondo).
-  for (const host of [cajon, $('modeDeck')]) if (host && !host.querySelector(':scope > .grano')) host.appendChild(el('i', { class: 'grano', 'aria-hidden': 'true' }));
+  // La consola de perillas también: sin su capa quedaba lisa en medio de una pantalla con grano.
+  for (const host of [cajon, $('modeDeck'), $('palettes')]) if (host && !host.querySelector(':scope > .grano')) host.appendChild(el('i', { class: 'grano', 'aria-hidden': 'true' }));
   // La galería de looks de CLON (la hace clon.js al usarla por primera vez) también es una hoja con su
   // grano; y su capa de PASAR/RECIBIR, que la tapa, lleva el suyo (por debajo del QR: silueta.css).
   const granoGaleria = () => {

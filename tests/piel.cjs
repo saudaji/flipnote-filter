@@ -231,13 +231,28 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.deepEqual(toques, [], 'todo lo que se toca mide 44 × 44 px o más');
     step('blancos de toque de 44 px');
 
-    // ── 7 · El tinte de la cámara puesta: solo al cambiar de cámara ──
-    const tinte1 = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--si-ambiente').trim());
-    await pickCamera(page, 'AUTO03');
-    await page.waitForFunction(t => getComputedStyle(document.body).getPropertyValue('--si-ambiente').trim() !== t, tinte1, { timeout: 5000 });
-    const tinte2 = await page.evaluate(() => ({ tinte: getComputedStyle(document.body).getPropertyValue('--si-ambiente').trim(), halo: getComputedStyle(document.querySelector('.deck-looks')).backgroundImage }));
-    assert.ok(/^rgb\(/.test(tinte1) && /^rgb\(/.test(tinte2.tinte) && tinte1 !== tinte2.tinte && /radial-gradient/.test(tinte2.halo), 'el halo de la tira toma el color de la cámara puesta: ' + JSON.stringify([tinte1, tinte2.tinte]));
-    step('el halo toma el color de la cámara puesta', { antes: tinte1, despues: tinte2.tinte });
+    // ── 7 · Una sola tierra por tema: ninguna zona cambia de tono, y el campo no lleva morados ──
+    const tierra = async () => page.evaluate(() => {
+      const cs = sel => getComputedStyle(document.querySelector(sel)), raiz = getComputedStyle(document.body);
+      const zonas = {};
+      for (const sel of ['#camBody', '#shellTop', '#camDeck', '.si-banda-cabeza', '.deck-groups', '.deck-looks', '.deck-main']) { const e = cs(sel); zonas[sel] = e.backgroundImage !== 'none' ? e.backgroundImage.slice(0, 48) : e.backgroundColor; }
+      const portada = cs('#splash'), aparte = getComputedStyle(document.querySelector('.splash-hero'), '::before'), letra = document.querySelector('.splash-hero .rv-letra path');
+      // (el matiz de cada color del campo, en grados; morado y violeta caen entre 235 y 335)
+      const matices = (raiz.getPropertyValue('--si-campo').match(/rgba?\(([^)]+)\)/g) || []).map(c => { const [r, g, b] = c.match(/[\d.]+/g).map(Number), M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m; if (!d) return -1; const h = M === r ? ((g - b) / d) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return Math.round((h * 60 + 360) % 360); });
+      const fondoDe = el => { const c = document.createElement('i'); c.style.color = raiz.getPropertyValue('--si-fondo').trim(); el.appendChild(c); const v = getComputedStyle(c).color; c.remove(); return v; };
+      return { fondo: fondoDe(document.body), zonas, portada: { campo: /radial-gradient/.test(portada.backgroundImage), color: portada.backgroundColor, pantallaAparte: aparte.content !== 'none', letra: letra && getComputedStyle(letra).fill, tinta: (() => { const c = document.createElement('i'); c.style.color = raiz.getPropertyValue('--si-tinta').trim(); document.body.appendChild(c); const v = getComputedStyle(c).color; c.remove(); return v; })() }, matices };
+    });
+    const tierras = { claro: await tierra() };
+    await page.evaluate(() => document.getElementById('rolloTema').click()); await page.waitForTimeout(300);
+    tierras.oscuro = await tierra();
+    await page.evaluate(() => document.getElementById('rolloTema').click()); await page.waitForTimeout(300);
+    for (const [k, t] of Object.entries(tierras)) {
+      assert.ok(Object.values(t.zonas).every(c => c === t.fondo || c === 'rgba(0, 0, 0, 0)'), k + ': barra, alrededor de la imagen, tira y botonera son la misma tierra (o la dejan ver): ' + JSON.stringify(t));
+      assert.ok(t.portada.campo && t.portada.color === t.fondo && !t.portada.pantallaAparte && t.portada.letra === t.portada.tinta, k + ': la portada es una sola hoja (la misma tierra con su campo, sin pantalla aparte) y el logotipo va en tinta: ' + JSON.stringify(t.portada));
+      assert.ok(t.matices.length >= 2 && t.matices.every(h => h < 235 || h > 335), k + ': el campo no lleva morados ni violetas: ' + JSON.stringify(t.matices));
+    }
+    assert.notEqual(tierras.claro.fondo, tierras.oscuro.fondo, 'cada tema tiene su tierra');
+    step('una sola tierra por tema; portada de una hoja; campo sin morados', { claro: { fondo: tierras.claro.fondo, matices: tierras.claro.matices }, oscuro: { fondo: tierras.oscuro.fondo, matices: tierras.oscuro.matices } });
 
     // ── 7b · Tema claro: claro entero alrededor de la imagen (la imagen, el único rectángulo oscuro) ──
     const luz = async () => {
@@ -298,7 +313,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     }, viejas);
     assert.equal(tema.sueltas, tema.total, 'al rehornear, las texturas viejas se sueltan (ninguna URL blob: queda viva sin uso)');
     assert.ok(tema.estado.listo && tema.estado.vivas === tema.estado.texturas, 'y las nuevas están todas');
-    assert.equal(hex(tema.modo), '#F6EFE2', 'con el tema oscuro, la tecla de modo es la mancha clara del tema');
+    assert.equal(hex(tema.modo), '#F3EEDD', 'con el tema oscuro, la tecla de modo es la mancha clara del tema');
     await page.evaluate(() => document.getElementById('rolloTema').click());
     step('el tema rehornea y suelta las URLs viejas', { sueltas: tema.sueltas });
 

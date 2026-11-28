@@ -14349,7 +14349,10 @@ async function cameraPhoto() {
 //     Si ninguno casa (la escena cambió, la toma vino girada), no se arriesga: se usa el vídeo.
 //   · Si el navegador no la da, tarda de más o falla, la foto sale del cuadro de vídeo entero.
 // flipPhotoInfo() dice de dónde salió la última foto (pruebas y diagnóstico).
-const SENSOR_STILL_FAMILIES = new Set(['FILM', 'CLON']), SENSOR_STILL_SIDE = 4096;
+// (PRENSA, ESPECTRO, CHISPA y BRASA entran también: son motores de gráfica que pintan la foto al tamaño
+//  pedido, y con el cuadro de vídeo de 720 la trama fina, las líneas y los destellos salían de una
+//  imagen reescalada. Las cámaras de punto gordo —DSI, CASKIA, VFD…— no ganan nada y se quedan como están.)
+const SENSOR_STILL_FAMILIES = new Set(['FILM', 'CLON', 'PRENSA', 'ESPECTRO', 'CHISPA', 'BRASA']), SENSOR_STILL_SIDE = 4096;
 let _lastPhotoInfo = null, _sensorCapture = null, _photoBusy = false;
 function flipPhotoInfo() { return _lastPhotoInfo ? { ..._lastPhotoInfo } : null; }
 function _stillLuma(source, sx, sy, sw, sh, w, h, slot) {

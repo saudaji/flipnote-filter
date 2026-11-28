@@ -78,8 +78,10 @@ const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
       __sensor({ fail: true }); const failed = await __foto();
       // en una cámara de píxel gordo no se pide la toma
       __sensor({ wide: 1.2 }); const dsi = await (async () => { const fam = camFamily, v = camVariant; _setCamFamily('DSI'); await new Promise(ok => setTimeout(ok, 400)); const r = await __foto(); _setCamFamily(fam); camVariant = v; if (typeof _applyCamState === 'function') _applyCamState(); return r; })();
+      // en un motor de trama fina (PRENSA) sí: la trama se pinta sobre la toma, no sobre el vídeo reescalado
+      __sensor({ wide: 1.2 }); const trama = await (async () => { const fam = camFamily, v = camVariant; _setCamFamily('PRENSA'); await new Promise(ok => setTimeout(ok, 400)); const r = await __foto(); _setCamFamily(fam); camVariant = v; if (typeof _applyCamState === 'function') _applyCamState(); return r; })();
       flipFilm.set({ grain: true });
-      return { video, sensor, tight, dark, turned, other, failed, dsi };
+      return { video, sensor, tight, dark, turned, other, failed, dsi, trama };
     });
     assert.equal(two.video.info.from, 'video', 'sin toma del sensor, la foto sale del vídeo');
     assert.ok(two.sensor.info.from === 'sensor' && Math.abs(two.sensor.info.wide - 1.2) <= 0.041 && two.sensor.info.score > 0.6, 'con ella, se revela la toma, recortada a lo que enseña el visor (traía un 20 % más de campo): ' + JSON.stringify(two.sensor.info));
@@ -90,6 +92,7 @@ const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
     assert.ok(two.sensor.fine > two.video.fine * 1.6, 'la foto de la toma trae detalle que el vídeo no tiene (rayas de un punto): ' + two.video.fine + ' → ' + two.sensor.fine);
     assert.ok(two.turned.info.from === 'video' && two.other.info.from === 'video' && two.failed.info.from === 'video', 'una toma girada, una que no casa con el visor o un fallo: se usa el vídeo, y se dice por qué: ' + JSON.stringify([two.turned.info.why, two.other.info.why, two.failed.info.why]));
     assert.equal(two.dsi.info.from, 'video', 'a una cámara de píxel gordo no se le pide la toma');
+    assert.equal(two.trama.info.from, 'sensor', 'a un motor de trama fina (PRENSA) sí se le da la toma del sensor: ' + JSON.stringify(two.trama.info));
     console.log('✓ FILM revela la toma del sensor, recortada al visor · ' + JSON.stringify({ video: two.video.fine, sensor: two.sensor.fine, info: two.sensor.info }));
 
     // ── 3 · MÁXIMA ──

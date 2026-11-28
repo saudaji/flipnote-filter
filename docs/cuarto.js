@@ -939,7 +939,7 @@
     // tendedero, antenas, una silla, macetas y el cuartito con su foco. La torre (inventada, sin rótulos):
     // losa ancha de cristal oscuro, la pantalla apaisada 3:2 en su tercio medio, un cilindro bajo con aro
     // de luces encima y la aguja rosa; detrás, haces de luz que suben.
-    TORRE(B, fmt) {
+    TORRE(B) {
       const imp = { tile: T.impermeable, col: [0.6, 0.55, 0.62], rep: [0.7, 0.7], cell: 1.6 };
       const pretil = { tile: T.concreto, col: [0.6, 0.56, 0.62], rep: [0.8, 0.8], cell: 1.4 };
       const metal = { tile: T.metal, col: [0.55, 0.55, 0.62] };
@@ -968,12 +968,12 @@
       const cz = -TD / 2 - 6, CR = 20, CH = 24;
       B.xf(rotY(GIRO), [TX, 0, TZ], () => {
         B.box([-TW / 2, T0, -TD], [TW / 2, T1, 0], cristal, { ny: null, py: { tile: T.concreto, col: [0.3, 0.3, 0.36] } });
-        // la pantalla gigante, de la proporción de la imagen: apaisada, 73 % del ancho del frente;
-        // vertical, de casi todo el alto libre bajo el remate
-        const PW = fmt >= 99 / 116 ? 99 : 116 * fmt, PH = PW / fmt, PY = 92 - PH / 2;
+        // la pantalla gigante: apaisada 3:2, 73 % del ancho del frente, como en la foto (siempre
+        // apaisada: es como se la conoce). La imagen entra ENTERA en ella, venga como venga
+        const PW = 99, PH = 66, PY = 64;
         B.box([-PW / 2 - 1.5, PY - 1.5, 0], [PW / 2 + 1.5, PY + PH + 1.5, 0.7], { tile: T.metal, col: [0.2, 0.2, 0.26] });
         // (más cortada: con la textura afín, en celdas grandes se veían las diagonales de los triángulos)
-        B.screen([-PW / 2, PY, 0.8], [PW, 0, 0], [0, PH, 0], { div: fmt >= 1 ? [14, 10] : [10, 14] }, { glow: 0.35 });
+        B.screen([-PW / 2, PY, 0.8], [PW, 0, 0], [0, PH, 0], { div: [14, 10] }, { glow: 0.35 });
         // el remate: cilindro bajo y ancho, retranqueado, con su aro de luces azuladas, y la aguja rosa
         B.cil([0, T1, cz], CR, CH, 16, { tile: T.cristal, col: [1.5, 1.5, 1.7], glow: 0.6 }, { urep: 6, vrep: CH / 30, tapaMat: { tile: T.concreto, col: [0.3, 0.3, 0.36] } });
         B.cil([0, T1 + 3, cz], CR + 0.4, 2.4, 16, { tile: T.liso, col: [0.55, 0.78, 1], emis: 1, glow: 1 }, { tapa: false });
@@ -1402,24 +1402,24 @@
     // se aviva al fumar, sube un hilo de humo, suelta la bocanada) y se queda viendo la película; al
     // rato se baja, va por otro café y vuelve. Alrededor: autos en fila, postes de bocina, la dulcería con
     // su luz, el haz del proyector, árboles y estrellas.
-    AUTOCINEMA(B, fmt) {
+    AUTOCINEMA(B) {
       const liso = col => ({ tile: T.liso, col }), metal = { tile: T.metal, col: [0.5, 0.5, 0.56] };
       cieloCaja(B, 400, -20, 220, p => mixc([3.0, 2.1, 2.6], [1.9, 1.8, 2.6], clamp(p[1] / 70)));
       // la grava: fina cerca (para que la lámpara deje su charco de luz), gruesa lejos y un poco más abajo
       B.quad([-14, 0, 9], [28, 0, 0], [0, 0, -24], { tile: T.grava, col: [0.44, 0.42, 0.47], rep: [0.5, 0.5], cell: 3.5 });
       B.quad([-60, -0.06, 60], [120, 0, 0], [0, 0, -130], { tile: T.grava, col: [0.44, 0.42, 0.47], rep: [0.5, 0.5], cell: 16 });
       // UNA pantalla, enfrente del auto: hacia donde apunta el cofre y hacia donde mira la persona; es la
-      // que alumbra la escena, y toma la proporción de la imagen (cabe en 24 × 22 m: apaisada, vertical
-      // o en medio). La cámara (fija) va a 30 cm del suelo, detrás y a un lado de la persona, junto al
+      // que alumbra la escena, apaisada como toda pantalla de cine (24 × 13,5 m); la imagen entra
+      // ENTERA en ella, venga como venga. La cámara (fija) va a 30 cm del suelo, detrás y a un lado de la persona, junto al
       // costado del auto, mirando hacia adelante en diagonal: el auto en primer término, la persona
       // recostada de tres cuartos por la espalda, a contraluz de la película, y la pantalla al lado,
       // arriba, sin que nada la tape (su orilla del lado de la persona queda siempre en el mismo sitio)
       const CAM = CINE.cam, PER = [CINE.per[0], 1.15, 1.0];
-      const SW = fmt >= 24 / 22 ? 24 : 22 * fmt, SH = SW / fmt, SY = CINE.py, SZ = CINE.pz, SX = CINE.borde - SW / 2;
+      const SW = 24, SH = 13.5, SY = CINE.py, SZ = CINE.pz, SX = CINE.borde - SW / 2;
       B.box([SX - SW / 2 - 0.6, SY - 0.6, SZ + 0.05], [SX + SW / 2 + 0.6, SY + SH + 0.6, SZ + 0.5], liso([0.62, 0.62, 0.66]));
       for (let k = 0; k <= 6; k++) { const x = SX - SW / 2 + k * SW / 6; B.box([x - 0.25, 0, SZ + 2.1], [x + 0.25, SY + SH, SZ + 2.6], metal, { ny: null }); }
       for (const y of [SY * 0.5, SY + SH * 0.5]) B.box([SX - SW / 2, y, SZ + 2.2], [SX + SW / 2, y + 0.3, SZ + 2.5], metal);
-      B.screen([SX + SW / 2, SY, SZ], [-SW, 0, 0], [0, SH, 0], { div: fmt >= 1 ? [10, 6] : [6, 10] });
+      B.screen([SX + SW / 2, SY, SZ], [-SW, 0, 0], [0, SH, 0], { div: [10, 6] });
       // árboles en el horizonte, detrás de la pantalla
       for (let k = 0; k < 18; k++) { const x = -78 + k * 9.5 + (k % 3) * 2, z = SZ + 14 + (k % 4) * 3, h = 7 + (k * 7 % 5); B.cil([x, 0, z], 2.6 + (k % 2), h, 5, liso([0.05, 0.09, 0.08]), { r2: 0, tapa: false }); }
       // la dulcería, al fondo bajo la pantalla: muro claro, ventanilla encendida, toldo, letrero de neón;
@@ -1547,27 +1547,22 @@
     },
   };
   // La geometría se arma una vez por escena y se guarda (sobrevive a la pérdida de la gráfica).
-  // Las escenas de ADAPTAN hacen su pantalla de la proporción de la fuente (de 9:16 a 16:9: vertical
-  // con el teléfono parado, apaisada si no), para enseñar la imagen completa, sin recorte ni franjas;
-  // se rehacen solo cuando esa proporción cambia de verdad (pasos de 2 %), no en cada cuadro.
-  const ADAPTAN = { TORRE: true, AUTOCINEMA: true };
+  // Las pantallas son siempre apaisadas (no hay cines ni anuncios de torre verticales). En las escenas
+  // de ENTERA la imagen se enseña completa dentro de la pantalla, venga como venga (vertical, con el
+  // teléfono parado): centrada, y lo que sobra de pantalla lo llena la misma imagen, agrandada y
+  // desenfocada (como pasa la tele un video vertical): sin recorte y sin franjas negras. Las demás
+  // escenas la recortan a la proporción de su pantalla.
+  const ENTERA = { TORRE: true, AUTOCINEMA: true };
   const armadas = {};
   let construidas = 0;
-  function escena(name, fuenteAspect) {
-    let fmt = 16 / 9, key = name;
-    if (ADAPTAN[name]) {
-      const prev = armadas[name];
-      if (!(fuenteAspect > 0)) { if (prev) return prev; } else fmt = clamp(fuenteAspect, 9 / 16, 16 / 9);
-      const paso = Math.round(Math.log(fmt) * 50);
-      fmt = Math.exp(paso / 50); key = name + '@' + paso;
-      if (prev && prev.key === key) return prev;
-    } else if (armadas[name]) return armadas[name];
-    const B = Builder(), info = ESCENAS[name](B, fmt), mesh = B.finish();
+  function escena(name) {
+    if (armadas[name]) return armadas[name];
+    const B = Builder(), info = ESCENAS[name](B), mesh = B.finish();
     construidas++;
-    // la cámara se recorta a la proporción de la (primera) pantalla; la luz y el encuadre usan la
+    // la cámara se reduce a la proporción de la (primera) pantalla; la luz y el encuadre usan la
     // principal (en el escaparate, el muro de teles entero)
     const a = B.pantalla.aspect, cam = a >= 1 ? [Math.round(48 * a), 48] : [48, Math.round(48 / a)];
-    return (armadas[name] = { name, key, ciclo: CICLO, ...info, mesh, pantalla: B.principal || B.pantalla, pantallas: B.pantallas, camAspect: a, camSize: cam });
+    return (armadas[name] = { name, ciclo: CICLO, ...info, mesh, pantalla: B.principal || B.pantalla, pantallas: B.pantallas, camAspect: a, camSize: cam, entera: !!ENTERA[name] });
   }
 
   // ── El paseo ────────────────────────────────────────────────────────────────
@@ -1635,13 +1630,29 @@
   // (HP: alta precisión donde la hay; las coordenadas de textura multiplicadas por w la necesitan)
   const HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#define HP highp\n#else\nprecision mediump float;\n#define HP mediump\n#endif\n';
   const QUAD_V = 'attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }';
-  // La cámara reducida al tamaño de la pantalla del cuarto (recortada a su proporción, espejada si toca).
-  const CAM_F = HEAD + `uniform sampler2D uSrc; uniform vec4 uCrop; uniform vec2 uStep; varying vec2 vUv;
+  // La cámara reducida al tamaño de la pantalla del cuarto (espejada si toca). uCrop es el trozo de la
+  // fuente que se enseña y uFit el sitio de la pantalla donde cae: toda ella (la fuente recortada a su
+  // proporción) o, con la imagen ENTERA, centrada; lo que sobra de pantalla lo llena uFondo.
+  const CAM_F = HEAD + `uniform sampler2D uSrc; uniform sampler2D uFondo; uniform vec4 uCrop; uniform vec4 uFit; uniform vec2 uStep; uniform float uFondoK; varying vec2 vUv;
+    void main() {
+      vec2 f = (vUv - uFit.xy) / uFit.zw;
+      vec3 c;
+      if (f.x >= 0.0 && f.x <= 1.0 && f.y >= 0.0 && f.y <= 1.0) {
+        vec2 uv = uCrop.xy + f * uCrop.zw;
+        c = (texture2D(uSrc, uv + uStep * vec2(-0.3, -0.3)).rgb + texture2D(uSrc, uv + uStep * vec2(0.3, -0.3)).rgb
+           + texture2D(uSrc, uv + uStep * vec2(-0.3, 0.3)).rgb + texture2D(uSrc, uv + uStep * vec2(0.3, 0.3)).rgb) * 0.25;
+      } else c = texture2D(uFondo, vUv).rgb * uFondoK;
+      gl_FragColor = vec4(c, 1.0);
+    }`;
+  // El relleno: la fuente recortada a la proporción de la pantalla, en muy pocos puntos (16 lecturas
+  // repartidas por cada uno); al estirarlos a la pantalla sale el desenfoque.
+  const FONDO = [16, 12], FONDO_K = 0.72;
+  const FONDO_F = HEAD + `uniform sampler2D uSrc; uniform vec4 uCrop; uniform vec2 uStep; varying vec2 vUv;
     void main() {
       vec2 uv = uCrop.xy + vUv * uCrop.zw;
-      vec3 c = texture2D(uSrc, uv + uStep * vec2(-0.3, -0.3)).rgb + texture2D(uSrc, uv + uStep * vec2(0.3, -0.3)).rgb
-             + texture2D(uSrc, uv + uStep * vec2(-0.3, 0.3)).rgb + texture2D(uSrc, uv + uStep * vec2(0.3, 0.3)).rgb;
-      gl_FragColor = vec4(c * 0.25, 1.0);
+      vec3 c = vec3(0.0);
+      for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) c += texture2D(uSrc, uv + uStep * (vec2(float(x), float(y)) - 1.5) * 0.25).rgb;
+      gl_FragColor = vec4(c / 16.0, 1.0);
     }`;
   // Su color medio en un solo texel, que se mezcla con el del cuadro anterior (la luz no parpadea con el ruido).
   const AVG_F = HEAD + `uniform sampler2D uSrc; uniform vec2 uOff;
@@ -1835,9 +1846,9 @@
       c.addEventListener('webglcontextlost', event => { event.preventDefault(); if (soltados.has(c)) return; lost++; if (canvas === c) drop(); });
       canvas = c; gl = g;
       res = {
-        cam: program(QUAD_V, CAM_F, ['aPos']), avg: program(QUAD_V, AVG_F, ['aPos']), down: program(QUAD_V, DOWN_F, ['aPos']), post: program(QUAD_V, POST_F, ['aPos']),
+        cam: program(QUAD_V, CAM_F, ['aPos']), fondo: program(QUAD_V, FONDO_F, ['aPos']), avg: program(QUAD_V, AVG_F, ['aPos']), down: program(QUAD_V, DOWN_F, ['aPos']), post: program(QUAD_V, POST_F, ['aPos']),
         scene: program(SCENE_V, SCENE_F, ['aPos', 'aNrm', 'aUv', 'aCol', 'aMat']),
-        src: texture(gl.LINEAR), atlas: texture(gl.NEAREST), quad: gl.createBuffer(), vbos: {}, sets: [], ring: null, slot: 0, avgT: null, avgFresh: true,
+        src: texture(gl.LINEAR), atlas: texture(gl.NEAREST), quad: gl.createBuffer(), vbos: {}, sets: [], ring: null, slot: 0, avgT: null, avgFresh: true, fondoT: null, fondoFresh: true,
       };
       gl.bindTexture(gl.TEXTURE_2D, res.atlas);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -1846,6 +1857,7 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, res.quad);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       res.avgT = target(1, 1, gl.NEAREST, false);
+      res.fondoT = target(FONDO[0], FONDO[1], gl.LINEAR, false);
       return true;
     } catch (error) {
       console.warn(String(error && error.message || error));
@@ -1866,13 +1878,12 @@
     return s;
   }
   function vboFor(esc) {
-    let v = res.vbos[esc.name];
-    if (v && v.key === esc.key) return v;
-    if (v) gl.deleteBuffer(v.buf);                     // (la escena se rehízo con otra pantalla: fuera la vieja)
+    const v = res.vbos[esc.name];
+    if (v) return v;
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, esc.mesh.data, gl.STATIC_DRAW);
-    return (res.vbos[esc.name] = { buf, key: esc.key });
+    return (res.vbos[esc.name] = { buf });
   }
   function bindQuad() {
     gl.bindBuffer(gl.ARRAY_BUFFER, res.quad);
@@ -1913,7 +1924,7 @@
     if (!ctx || !ctx.canvas || !srcW || !srcH) return false;
     if (!ensureGl()) return false;
     const started = performance.now(), now = num(o.now, started);
-    const name = ESCENAS[variant] ? variant : 'DORMITORIO', esc = escena(name, srcW / srcH);
+    const name = ESCENAS[variant] ? variant : 'DORMITORIO', esc = escena(name);
     const outW = Math.max(1, Math.round(num(o.outW, ctx.canvas.width))), outH = Math.max(1, Math.round(num(o.outH, ctx.canvas.height)));
     const big = Math.max(outW, outH), iw = Math.max(24, Math.round(LARGO * outW / big)), ih = Math.max(24, Math.round(LARGO * outH / big));
     const audio = o.audio && typeof o.audio === 'object' ? o.audio : null;
@@ -1946,7 +1957,17 @@
     }
     const VP = mat4mul(perspective(pose.fovY, aspect, esc.near, esc.far), lookAt(pose.eye, pose.look, pose.roll));
     const anim = esc.anim ? esc.anim(tAmb, { fase: phase, b: bq, now }) : {};
-    const set = setFor(iw, ih), vbo = vboFor(esc), [cw, ch] = esc.camSize;
+    const set = setFor(iw, ih), vbo = vboFor(esc);
+    // La imagen ENTERA: su sitio en la pantalla (en puntos enteros de ella) y más puntos de pantalla,
+    // para que la imagen no pierda detalle al ir más chica (su lado corto se queda en 48).
+    const fA = srcW / srcH, entera = esc.entera && Math.abs(Math.log(fA / esc.camAspect)) > 0.02;
+    let [cw, ch] = esc.camSize, fit = [0, 0, 1, 1];
+    if (entera) {
+      const fx = Math.min(1, fA / esc.camAspect), fy = Math.min(1, esc.camAspect / fA), k = clamp(48 / Math.min(cw * fx, ch * fy), 1, 2);
+      cw = Math.round(cw * k); ch = Math.round(ch * k);
+      const mx = Math.round(cw * (1 - fx) / 2), my = Math.round(ch * (1 - fy) / 2);
+      fit = [mx / cw, my / ch, (cw - 2 * mx) / cw, (ch - 2 * my) / ch];
+    }
     try {
       // 1 · La cámara al tamaño de la pantalla, en el siguiente de los ocho huecos de la tira (así una
       // pantalla puede enseñar lo de hace unos cuadros sin subir nada más: el muro de teles va desfasado).
@@ -1957,15 +1978,34 @@
       gl.bindTexture(gl.TEXTURE_2D, res.src);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      const [sx, sy, sw, sh] = crop(srcW, srcH, esc.camAspect);
+      const lleno = crop(srcW, srcH, esc.camAspect), [sx, sy, sw, sh] = entera ? [0, 0, srcW, srcH] : lleno;
+      const recorte = (loc, [x, y, w, h]) => (mirror ? gl.uniform4f(loc, (x + w) / srcW, y / srcH, -w / srcW, h / srcH) : gl.uniform4f(loc, x / srcW, y / srcH, w / srcW, h / srcH));
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
       bindQuad();
+      // (el relleno de lo que sobra de pantalla, mezclado con el del cuadro anterior: no parpadea)
+      if (entera) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, res.fondoT.fbo);
+        gl.viewport(0, 0, FONDO[0], FONDO[1]);
+        gl.useProgram(res.fondo.prog);
+        gl.uniform1i(res.fondo.u.uSrc, 0);
+        recorte(res.fondo.u.uCrop, lleno);
+        gl.uniform2f(res.fondo.u.uStep, lleno[2] / srcW / FONDO[0], lleno[3] / srcH / FONDO[1]);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+        gl.blendColor(0, 0, 0, res.fondoFresh ? 1 : 0.4);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.disable(gl.BLEND);
+      }
+      res.fondoFresh = !entera;
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, res.fondoT.tex); gl.activeTexture(gl.TEXTURE0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, res.ring.fbo);
       gl.useProgram(res.cam.prog);
       gl.uniform1i(res.cam.u.uSrc, 0);
-      if (mirror) gl.uniform4f(res.cam.u.uCrop, (sx + sw) / srcW, sy / srcH, -sw / srcW, sh / srcH);
-      else gl.uniform4f(res.cam.u.uCrop, sx / srcW, sy / srcH, sw / srcW, sh / srcH);
-      gl.uniform2f(res.cam.u.uStep, sw / srcW / cw, sh / srcH / ch);
+      gl.uniform1i(res.cam.u.uFondo, 1);
+      recorte(res.cam.u.uCrop, [sx, sy, sw, sh]);
+      gl.uniform4f(res.cam.u.uFit, fit[0], fit[1], fit[2], fit[3]);
+      gl.uniform1f(res.cam.u.uFondoK, FONDO_K);
+      gl.uniform2f(res.cam.u.uStep, sw / srcW / (cw * fit[2]), sh / srcH / (ch * fit[3]));
       for (let k = fresh ? 0 : res.slot; k <= (fresh ? 7 : res.slot); k++) { gl.viewport((k % 4) * cw, Math.floor(k / 4) * ch, cw, ch); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
       // 2 · Su color medio, mezclado con el anterior (un tercio por cuadro).
       gl.bindFramebuffer(gl.FRAMEBUFFER, res.avgT.fbo);

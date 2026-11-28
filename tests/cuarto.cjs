@@ -20,11 +20,11 @@
 //     ≥ 15 % en horizontal), mira hacia la pantalla (coseno ≥ 0,95 en planta) y ella y el auto tapan
 //     ≤ 2 % de la pantalla, que entra entera, en 9:16, 3:4, 4:3 y 16:9; TORRE: el frente de la losa
 //     ancho como en la foto (ancho/alto 0,7–1,0) y la pantalla apaisada ~3/4 de ese ancho;
-//   · pantalla completa (TORRE y AUTOCINEMA): la pantalla toma la proporción de la fuente (vertical de
-//     teléfono o apaisada) y enseña la imagen entera: las cuatro esquinas de colores de la fuente se
-//     ven dentro de la pantalla, que entra entera en las ocho combinaciones (2 fuentes × 4 salidas),
-//     nada la tapa (≤ 2 %), la cara no se quema (mediana de la luz < 0,85) y la escena se rehace
-//     solo al cambiar de proporción, sin dejar búferes viejos;
+//   · imagen completa (TORRE y AUTOCINEMA): la pantalla es SIEMPRE apaisada y enseña la imagen entera,
+//     venga vertical (teléfono) o apaisada: las cuatro esquinas de colores de la fuente se ven dentro
+//     de la pantalla, que entra entera en las ocho combinaciones (2 fuentes × 4 salidas); lo que sobra
+//     de pantalla va lleno (la misma imagen desenfocada: nada negro), nada la tapa (≤ 2 %), la cara
+//     no se quema (mediana de la luz < 0,85) y la escena no se rehace al cambiar de fuente;
 //   · sonido, costo por cuadro, soltar y rehacer, pérdida de la gráfica;
 //   · y, si la app ya las registra (en VIRTUAL —CONSOLA— o en CUARTO), en el visor y en su foto.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/cuarto.cjs [--shots carpeta]
@@ -385,8 +385,7 @@ const KIT = () => {
     step('AUTOCINEMA: cámara fija, la persona llega y se acuesta (alto de su silueta en px); acostada: protagonista, mira a la pantalla y la deja ver', { fases: cine.map(({ fase, postura, alto, fondo }) => ({ fase, postura, alto, fondo })), acostada: tam });
 
     // ── 8e · TORRE: proporciones de la foto (losa ancha y maciza; pantalla ~3/4 del frente) ──
-    // (con fuente apaisada, como la foto; con fuente vertical la pantalla se para: ~la mitad del ancho del
-    // frente y casi todo su alto libre)
+    // (igual con fuente apaisada que vertical: la pantalla no cambia de forma)
     const torre = await page.evaluate(() => {
       const apaisada = CK.scene('roomLit'), vertical = CK.scene('retrato', 720, 1280), out = {};
       for (const [src, fk] of [[apaisada, 'apaisada'], [vertical, 'vertical']]) for (const [W, H, opts, tag] of [[540, 960, { paseo: false }, 'pantalla 540×960'], [1024, 576, { paseo: false }, 'pantalla 1024×576'], [540, 960, { giro: 0 }, 'presentación 540×960']]) {
@@ -399,12 +398,11 @@ const KIT = () => {
     // (el ancho/alto se compara en vertical, como la foto; en horizontal el pie de la torre queda fuera del cuadro)
     for (const [k, r] of Object.entries(torre)) {
       const losa = k.includes('1024') || (r.anchoSobreAlto >= 0.7 && r.anchoSobreAlto <= 1.0);
-      if (k.startsWith('apaisada')) assert.ok(losa && r.pantallaSobreFrente >= 0.65 && r.pantallaSobreFrente <= 0.85, 'TORRE ' + k + ': losa ancha (frente visible ancho/alto 0,7–1,0; en la foto ≈ 0,85) y pantalla apaisada ~3/4 del frente (en la foto ≈ 0,73): ' + JSON.stringify(r));
-      else assert.ok(losa && r.pantallaSobreFrente >= 0.4 && r.pantallaSobreFrente <= 0.6 && r.altoSobreFrente >= 0.55, 'TORRE ' + k + ': losa ancha y pantalla vertical (≈ la mitad del ancho del frente, ≥ 55 % de su alto): ' + JSON.stringify(r));
+      assert.ok(losa && r.pantallaSobreFrente >= 0.65 && r.pantallaSobreFrente <= 0.85, 'TORRE ' + k + ': losa ancha (frente visible ancho/alto 0,7–1,0; en la foto ≈ 0,85) y pantalla apaisada ~3/4 del frente (en la foto ≈ 0,73): ' + JSON.stringify(r));
     }
-    step('TORRE: proporciones (foto: ancho/alto del frente visible ≈ 0,85; pantalla apaisada/frente ≈ 0,73; vertical, la mitad del ancho y casi todo el alto)', torre);
+    step('TORRE: proporciones (foto: ancho/alto del frente visible ≈ 0,85; pantalla apaisada/frente ≈ 0,73), con fuente apaisada y vertical', torre);
 
-    // ── 8f · Pantalla completa en TORRE y AUTOCINEMA, con fuente vertical (teléfono) y apaisada ──
+    // ── 8f · Imagen completa en la pantalla apaisada de TORRE y AUTOCINEMA, con fuente vertical (teléfono) y apaisada ──
     const completa = await page.evaluate(() => {
       // una fuente con marco rojo y cuatro esquinas de colores distintos (para ver si algo se pierde)
       const marcada = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); FlipScenes.draw(g, w, h, 'portrait', 0);
@@ -426,7 +424,7 @@ const KIT = () => {
           for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { if (!in3(x + 0.5, y + 0.5)) continue; const i = (y * W + x) * 4; L.push((0.299 * d3[i] + 0.587 * d3[i + 1] + 0.114 * d3[i + 2]) / 255); }
           L.sort((x, y) => x - y);
           const r = pp.st.pantalla.rect, per = pp.st.persona;
-          out[v + ' · fuente ' + fk + ' · ' + W + '×' + H] = { esquinas: esq, entera: q.every(([x, y]) => x >= 0 && x <= W && y >= 0 && y <= H), ladoLargo: +(fw < fh ? r[3] / H : r[2] / W).toFixed(3), proporcion: +pp.st.pantalla.rect.length && +(Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) / Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1])).toFixed(2), tapado: +(tapa / Math.max(1, n)).toFixed(3), medianaLuz: +L[L.length >> 1].toFixed(3), persona: per && { ancho: +(per.ancho / W).toFixed(3), haciaPantalla: per.haciaPantalla } };
+          out[v + ' · fuente ' + fk + ' · ' + W + '×' + H] = { esquinas: esq, entera: q.every(([x, y]) => x >= 0 && x <= W && y >= 0 && y <= H), ancho: +(r[2] / W).toFixed(3), negro: +(L.filter(l => l < 0.06).length / Math.max(1, L.length)).toFixed(3), proporcion: +pp.st.pantalla.rect.length && +(Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) / Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1])).toFixed(2), tapado: +(tapa / Math.max(1, n)).toFixed(3), medianaLuz: +L[L.length >> 1].toFixed(3), persona: per && { ancho: +(per.ancho / W).toFixed(3), haciaPantalla: per.haciaPantalla } };
         }
         // en el paseo (TORRE lo tiene; el autocinema es de cámara fija): ¿cuántas veces entra entera?
         if (v === 'TORRE') for (const [W, H] of [[540, 960], [1024, 576]]) {
@@ -435,7 +433,7 @@ const KIT = () => {
           out[v + ' · fuente ' + fk + ' · paseo ' + W + '×' + H] = { enteraEnElPaseo: +(ok / 24).toFixed(2) };
         }
       }
-      // se rehace solo cuando cambia la proporción de la fuente, y sin dejar búferes viejos
+      // la escena no se rehace al cambiar la proporción de la fuente (la pantalla es la misma)
       const V = lisa(720, 1280), Hz = lisa(1280, 720), c = document.createElement('canvas'); c.width = 270; c.height = 480; const ctx = c.getContext('2d');
       const paso = (src, n) => { for (let i = 0; i < n; i++) renderCuarto(src, src.width, src.height, ctx, false, 'AUTOCINEMA', { now: 950000 + i * 33.3, paseo: false }); return flipCuarto.state(); };
       const s0 = paso(V, 3), s1 = paso(V, 30), s2 = paso(Hz, 3), s3 = paso(V, 3);
@@ -446,14 +444,16 @@ const KIT = () => {
       if (k === 'rehacer') continue;
       if ('enteraEnElPaseo' in r) { assert.ok(r.enteraEnElPaseo >= 0.8, k + ': la pantalla entra entera en la mayor parte del paseo: ' + JSON.stringify(r)); continue; }
       assert.ok(Object.values(r.esquinas).every(n => n >= 20), k + ': las cuatro esquinas de la fuente se ven dentro de la pantalla (nada se recorta): ' + JSON.stringify(r));
-      assert.ok(r.entera && r.ladoLargo >= 0.35, k + ': la pantalla entra entera y grande (su lado largo ≥ 35 % del cuadro en esa dirección): ' + JSON.stringify(r));
+      assert.ok(r.proporcion >= 1.3, k + ': la pantalla es apaisada (ancho/alto ≥ 1,3), venga como venga la fuente: ' + JSON.stringify(r));
+      assert.ok(r.entera && r.ancho >= 0.35, k + ': la pantalla entra entera y grande (≥ 35 % del ancho del cuadro): ' + JSON.stringify(r));
+      assert.ok(r.negro <= 0.02, k + ': lo que sobra de pantalla va lleno, sin franjas negras (≤ 2 % de puntos negros): ' + JSON.stringify(r));
       assert.ok(r.tapado <= 0.02, k + ': nada tapa la pantalla (≤ 2 %): ' + JSON.stringify(r));
       assert.ok(r.medianaLuz < 0.85, k + ': la cara no se quema (mediana de la luz dentro de la pantalla < 0,85): ' + JSON.stringify(r));
       if (k.startsWith('AUTOCINEMA')) assert.ok(r.persona && r.persona.haciaPantalla >= 0.95 && r.persona.ancho >= 0.15, k + ': la persona, protagonista (≥ 15 % del ancho), mira a la pantalla: ' + JSON.stringify(r));
     }
     const rh = completa.rehacer;
-    assert.ok(rh.construidasAlEstarQuieta === 0 && rh.alCambiarAApaisada === 1 && rh.alVolverAVertical === 1 && rh.vbosDespues <= rh.vbosAntes, 'la escena se rehace solo al cambiar de proporción y sin dejar búferes viejos: ' + JSON.stringify(rh));
-    step('pantalla completa (TORRE y AUTOCINEMA; fuente vertical y apaisada × 9:16, 3:4, 4:3, 16:9)', completa);
+    assert.ok(rh.construidasAlEstarQuieta === 0 && rh.alCambiarAApaisada === 0 && rh.alVolverAVertical === 0 && rh.vbosDespues <= rh.vbosAntes, 'la escena no se rehace al cambiar de fuente ni deja búferes de más: ' + JSON.stringify(rh));
+    step('imagen completa en pantalla apaisada (TORRE y AUTOCINEMA; fuente vertical y apaisada × 9:16, 3:4, 4:3, 16:9)', completa);
 
     // ── 9 · Costo por cuadro, soltar y rehacer, pérdida de la gráfica ──
     const costo = await page.evaluate(async () => {

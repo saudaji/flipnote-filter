@@ -655,7 +655,7 @@
   // el parpadeo de un tubo fluorescente viejo: casi siempre encendido, con rachas de tartamudeo
   const parpadeo = t => { const k = t % 7.3; return k > 5.6 && k < 6.5 ? (Math.sin(k * 47) > 0.1 ? 1 : 0) : k > 6.5 && k < 6.75 ? 0 : 1; };
   // el encuadre del autocinema (ojo, desvío y distancia de la pantalla del fondo, mira y campo)
-  const CINE = { cam: [-2.02, 0.33, -1.6], per: [-0.62, 0.95, 1.12], px: 11, py: 14, pz: 38, pw: 28, rumbo: 16.5, alza: 20, alzaH: 21, fov: 46, fovH: 47 };
+  const CINE = { cam: [-2.02, 0.33, -1.6], per: [-0.62, 0.95, 1.12], borde: 15.1, py: 8, pz: 48, margen: [1.05, 1.18] };
   const ESCENAS = {
     DORMITORIO(B) {
       const X = 2.0, Z0 = -3.0, Z1 = 1.6, H = 2.6;
@@ -939,7 +939,7 @@
     // tendedero, antenas, una silla, macetas y el cuartito con su foco. La torre (inventada, sin rótulos):
     // losa ancha de cristal oscuro, la pantalla apaisada 3:2 en su tercio medio, un cilindro bajo con aro
     // de luces encima y la aguja rosa; detrás, haces de luz que suben.
-    TORRE(B) {
+    TORRE(B, fmt) {
       const imp = { tile: T.impermeable, col: [0.6, 0.55, 0.62], rep: [0.7, 0.7], cell: 1.6 };
       const pretil = { tile: T.concreto, col: [0.6, 0.56, 0.62], rep: [0.8, 0.8], cell: 1.4 };
       const metal = { tile: T.metal, col: [0.55, 0.55, 0.62] };
@@ -968,9 +968,12 @@
       const cz = -TD / 2 - 6, CR = 20, CH = 24;
       B.xf(rotY(GIRO), [TX, 0, TZ], () => {
         B.box([-TW / 2, T0, -TD], [TW / 2, T1, 0], cristal, { ny: null, py: { tile: T.concreto, col: [0.3, 0.3, 0.36] } });
-        // la pantalla gigante de focos: apaisada 3:2, 73 % del ancho del frente
-        B.box([-51, 62.5, 0], [51, 131.5, 0.7], { tile: T.metal, col: [0.2, 0.2, 0.26] });
-        B.screen([-49.5, 64, 0.8], [99, 0, 0], [0, 66, 0], { div: [6, 4] });
+        // la pantalla gigante, de la proporción de la imagen: apaisada, 73 % del ancho del frente;
+        // vertical, de casi todo el alto libre bajo el remate
+        const PW = fmt >= 99 / 116 ? 99 : 116 * fmt, PH = PW / fmt, PY = 92 - PH / 2;
+        B.box([-PW / 2 - 1.5, PY - 1.5, 0], [PW / 2 + 1.5, PY + PH + 1.5, 0.7], { tile: T.metal, col: [0.2, 0.2, 0.26] });
+        // (más cortada: con la textura afín, en celdas grandes se veían las diagonales de los triángulos)
+        B.screen([-PW / 2, PY, 0.8], [PW, 0, 0], [0, PH, 0], { div: fmt >= 1 ? [14, 10] : [10, 14] }, { glow: 0.35 });
         // el remate: cilindro bajo y ancho, retranqueado, con su aro de luces azuladas, y la aguja rosa
         B.cil([0, T1, cz], CR, CH, 16, { tile: T.cristal, col: [1.5, 1.5, 1.7], glow: 0.6 }, { urep: 6, vrep: CH / 30, tapaMat: { tile: T.concreto, col: [0.3, 0.3, 0.36] } });
         B.cil([0, T1 + 3, cz], CR + 0.4, 2.4, 16, { tile: T.liso, col: [0.55, 0.78, 1], emis: 1, glow: 1 }, { tapa: false });
@@ -1029,7 +1032,7 @@
       B.box([1.4, 2.35, 6.82], [2.6, 2.42, 6.9], { tile: T.liso, col: [0.75, 0.9, 1], emis: 1, glow: 0.7 });
       // el halo de la pantalla en el aire de la noche (del color de lo que enseña) y los haces que suben
       B.seg('luz');
-      B.xf(rotY(GIRO), [TX, 0, TZ], () => B.quad([-110, 20, 0.35], [220, 0, 0], [0, 155, 0], { tile: T.humo, uv: [0, 0, 1, 1], col: [2.6, 2.6, 2.6], kind: 5 }));   // (entre la fachada y la pantalla: alumbra alrededor, no encima de la imagen)
+      B.xf(rotY(GIRO), [TX, 0, TZ], () => B.quad([-120, 15, -30], [240, 0, 0], [0, 170, 0], { tile: T.humo, uv: [0, 0, 1, 1], col: [3.2, 3.2, 3.2], kind: 5 }));   // (detrás de la losa: se ve en el aire alrededor de la torre y nunca encima de la imagen; a 300 m la profundidad no distingue medio metro)
       [[-38], [44], [78]].forEach((_, i) => { B.seg('haz' + i, { add: true }); for (const a of [0, Math.PI / 2]) B.xf(rotY(a), [0, 0, 0], () => B.quad([-12, 0, 0], [24, 0, 0], [0, 650, 0], { tile: T.haz, uv: [0, 0, 1, 1], col: [0.14, 0.2, 0.42] })); });
       const hz = [[-60, -360, 0.12], [40, -372, -0.07], [95, -352, 0.2]];
       return {
@@ -1040,7 +1043,7 @@
           { pos: [-200, 300, 300], col: [0.1, 0.1, 0.17], fall: 0 },                // la luna, detrás
         ],
         amb: [0.05, 0.042, 0.08], fog: [0.03, 0.022, 0.05, 160, 900], near: 0.15, far: 2000, estrellas: 0.25,
-        scr: { power: 3.8, fall: 0.000012, kind: 1, gain: 1.35 },
+        scr: { power: 3.8, fall: 0.000012, kind: 2, gain: 1.15 },   // (lisa: la imagen limpia, sin rejilla de focos encima ni quemada)
         anim: t => {
           const a = {};
           ropa.forEach((r, i) => { a['ropa' + i] = { m: M4(m3(rotZ(0.16 * Math.sin(t * 1.3 + i * 1.7) + 0.05), rotY(0.12 * Math.sin(t * 0.9 + i))), [r.x, 1.9, r.z]) }; });
@@ -1399,27 +1402,29 @@
     // se aviva al fumar, sube un hilo de humo, suelta la bocanada) y se queda viendo la película; al
     // rato se baja, va por otro café y vuelve. Alrededor: autos en fila, postes de bocina, la dulcería con
     // su luz, el haz del proyector, árboles y estrellas.
-    AUTOCINEMA(B) {
+    AUTOCINEMA(B, fmt) {
       const liso = col => ({ tile: T.liso, col }), metal = { tile: T.metal, col: [0.5, 0.5, 0.56] };
       cieloCaja(B, 400, -20, 220, p => mixc([3.0, 2.1, 2.6], [1.9, 1.8, 2.6], clamp(p[1] / 70)));
       // la grava: fina cerca (para que la lámpara deje su charco de luz), gruesa lejos y un poco más abajo
       B.quad([-14, 0, 9], [28, 0, 0], [0, 0, -24], { tile: T.grava, col: [0.44, 0.42, 0.47], rep: [0.5, 0.5], cell: 3.5 });
       B.quad([-60, -0.06, 60], [120, 0, 0], [0, 0, -130], { tile: T.grava, col: [0.44, 0.42, 0.47], rep: [0.5, 0.5], cell: 16 });
       // UNA pantalla, enfrente del auto: hacia donde apunta el cofre y hacia donde mira la persona; es la
-      // que alumbra la escena. La cámara (fija) va a 30 cm del suelo, detrás y a un lado de la persona,
-      // junto al costado del auto, mirando hacia adelante en diagonal: el auto en primer término, la
-      // persona recostada de tres cuartos por la espalda, a contraluz de la película, y la pantalla arriba
+      // que alumbra la escena, y toma la proporción de la imagen (cabe en 24 × 22 m: apaisada, vertical
+      // o en medio). La cámara (fija) va a 30 cm del suelo, detrás y a un lado de la persona, junto al
+      // costado del auto, mirando hacia adelante en diagonal: el auto en primer término, la persona
+      // recostada de tres cuartos por la espalda, a contraluz de la película, y la pantalla al lado,
+      // arriba, sin que nada la tape (su orilla del lado de la persona queda siempre en el mismo sitio)
       const CAM = CINE.cam, PER = [CINE.per[0], 1.15, 1.0];
-      const SW = CINE.pw, SH = SW * 9 / 16, SY = CINE.py, SX = CINE.px, SZ = CINE.pz;
+      const SW = fmt >= 24 / 22 ? 24 : 22 * fmt, SH = SW / fmt, SY = CINE.py, SZ = CINE.pz, SX = CINE.borde - SW / 2;
       B.box([SX - SW / 2 - 0.6, SY - 0.6, SZ + 0.05], [SX + SW / 2 + 0.6, SY + SH + 0.6, SZ + 0.5], liso([0.62, 0.62, 0.66]));
       for (let k = 0; k <= 6; k++) { const x = SX - SW / 2 + k * SW / 6; B.box([x - 0.25, 0, SZ + 2.1], [x + 0.25, SY + SH, SZ + 2.6], metal, { ny: null }); }
       for (const y of [SY * 0.5, SY + SH * 0.5]) B.box([SX - SW / 2, y, SZ + 2.2], [SX + SW / 2, y + 0.3, SZ + 2.5], metal);
-      B.screen([SX + SW / 2, SY, SZ], [-SW, 0, 0], [0, SH, 0], { div: [6, 4] });
+      B.screen([SX + SW / 2, SY, SZ], [-SW, 0, 0], [0, SH, 0], { div: fmt >= 1 ? [10, 6] : [6, 10] });
       // árboles en el horizonte, detrás de la pantalla
       for (let k = 0; k < 18; k++) { const x = -78 + k * 9.5 + (k % 3) * 2, z = SZ + 14 + (k % 4) * 3, h = 7 + (k * 7 % 5); B.cil([x, 0, z], 2.6 + (k % 2), h, 5, liso([0.05, 0.09, 0.08]), { r2: 0, tapa: false }); }
       // la dulcería, al fondo bajo la pantalla: muro claro, ventanilla encendida, toldo, letrero de neón;
       // de ahí sale y ahí vuelve la persona (todo el camino se ve en el cuadro)
-      const DC = [-1.0, 0, 20], giroD = Math.atan2(CAM[0] - DC[0], CAM[2] - DC[2]);
+      const DC = [1.5, 0, 20], giroD = Math.atan2(CAM[0] - DC[0], CAM[2] - DC[2]);
       B.xf(rotY(giroD), DC, () => {
         B.box([-1.8, 0, -2.8], [1.8, 2.7, 0], liso([0.6, 0.55, 0.5]));
         B.quad([-0.9, 0.95, 0.01], [1.8, 0, 0], [0, 1.0, 0], { tile: T.liso, col: [1, 0.86, 0.6], emis: 1, glow: 0.9 });
@@ -1432,7 +1437,7 @@
       // otros autos en las filas de adelante (miran a la pantalla: se les ven las calaveras rojas) y postes de bocina
       const colores = [[0.5, 0.2, 0.2], [0.25, 0.35, 0.5], [0.6, 0.55, 0.42], [0.3, 0.45, 0.35], [0.55, 0.55, 0.6], [0.45, 0.3, 0.5]];
       [[5.8, 0], [-5.8, -0.5], [2.4, 8.5], [8.2, 8.5], [14, 8.5], [-12.5, 8.5], [-8.6, 17.5], [2.6, 17], [8.4, 17], [-13.5, 17], [14.2, 17]].forEach(([x, z], i) => auto(B, [x, 0, z], Math.PI + (i % 3 - 1) * 0.05, colores[i % colores.length], z > 12));
-      for (const [x, z] of [[-3.6, -0.9], [2.9, 1.0], [-0.4, 9.5], [5.3, 9.5], [11.1, 9.5]]) { B.box([x - 0.04, 0, z - 0.04], [x + 0.04, 1.25, z + 0.04], metal, { ny: null }); B.box([x - 0.12, 1.0, z - 0.16], [x + 0.12, 1.25, z + 0.04], liso([0.12, 0.12, 0.14])); }
+      for (const [x, z] of [[-3.6, -0.9], [2.9, 1.0], [-1.8, 9.5], [5.3, 9.5], [11.1, 9.5]]) { B.box([x - 0.04, 0, z - 0.04], [x + 0.04, 1.25, z + 0.04], metal, { ny: null }); B.box([x - 0.12, 1.0, z - 0.16], [x + 0.12, 1.25, z + 0.04], liso([0.12, 0.12, 0.14])); }
       // la lámpara del estacionamiento, del lado de la cámara, adelante: le alumbra el canto a la persona y el costado al auto
       const LAMP = CINE.lamp || [-3.6, 5.6, 0.5];
       B.box([LAMP[0] - 0.05, 0, LAMP[2] - 0.05], [LAMP[0] + 0.05, LAMP[1], LAMP[2] + 0.05], metal, { ny: null }); B.box([LAMP[0] - 0.55, LAMP[1] - 0.1, LAMP[2] - 0.15], [LAMP[0] + 0.05, LAMP[1] + 0.05, LAMP[2] + 0.15], { tile: T.liso, col: [1, 0.78, 0.5], emis: 1, glow: 0.8 });
@@ -1498,13 +1503,13 @@
       let brasa = [0.3, 1.3, 1.0], fumando = 0;
       return {
         luces: () => [
-          { pos: sub(LAMP, [0.25, 0.2, 0]), col: [1.05, 0.77, 0.5], fall: 0.025 },   // la lámpara del estacionamiento
+          { pos: sub(LAMP, [0.25, 0.2, 0]), col: [0.8, 0.58, 0.38], fall: 0.025 },   // la lámpara del estacionamiento
           { pos: brasa, col: mulS([1, 0.42, 0.12], 0.14 + 0.4 * fumando), fall: 9 },  // la brasa del cigarro, que se aviva al fumar
           { pos: add(DC, [0, 2.2, 0]), col: [0.8, 0.4, 0.45], fall: 0.02 },        // el neón y la ventanilla de la dulcería
           { pos: [-40, 60, -30], col: [0.12, 0.13, 0.22], fall: 0 },                 // la luna, de lado
         ],
         amb: [0.07, 0.066, 0.11], fog: [0.02, 0.02, 0.045, 35, 160], near: 0.05, far: 900,
-        scr: { power: 2.2, fall: 0.0012, kind: 2, gain: 1.15 },
+        scr: { power: 2.2, fall: 0.0008, kind: 2, gain: 1.05 },
         ciclo: 60,
         anim: (t, A) => {
           const a = {};
@@ -1530,27 +1535,66 @@
           a._persona = { postura, puntos: [top, ...pies, E.manoI, E.manoD, E.cadera.t], mira: m3v(E.cabeza.R, [0, 0, 1]), cabezaC: add(E.cabeza.t, m3v(E.cabeza.R, [0, 0.15, 0])) };
           return a;
         },
-        // la cámara no se mueve (rumbo: grados hacia la izquierda desde el frente del auto; alza: hacia arriba)
-        keys: [{ eye: CAM, look: add(CAM, [Math.sin(CINE.rumbo * Math.PI / 180) * 10, Math.tan(CINE.alza * Math.PI / 180) * 10, Math.cos(CINE.rumbo * Math.PI / 180) * 10]), lookH: add(CAM, [Math.sin(CINE.rumbo * Math.PI / 180) * 10, Math.tan(CINE.alzaH * Math.PI / 180) * 10, Math.cos(CINE.rumbo * Math.PI / 180) * 10]), fov: CINE.fov, fovH: CINE.fovH }],
+        // la cámara no se mueve; mira y campo salen de encuadrar la pantalla entera, a la persona acostada
+        // y el frente del auto, en cualquier proporción de salida
+        keys: [{ eye: CAM, look: add(CAM, [0, 0, 10]), fov: 50 }],
+        encuadre: { eye: CAM, margen: CINE.margen, puntos: [
+          [SX + SW / 2, SY, SZ], [SX - SW / 2, SY, SZ], [SX - SW / 2, SY + SH, SZ], [SX + SW / 2, SY + SH, SZ],
+          ...(() => { const E = esqueleto(REC); return [add(E.cabeza.t, m3v(E.cabeza.R, [0, 0.3, 0])), E.piernaI.t, E.manoI, E.cadera.t, ...['piernaI', 'piernaD'].map(k => add(E[k].t, m3v(E[k].R, [0, -0.47, 0])))]; })(),
+          [-0.9, 0.5, 2.15], [0.9, 0.5, 2.15]] },
         vista: { fija: true },
       };
     },
   };
   // La geometría se arma una vez por escena y se guarda (sobrevive a la pérdida de la gráfica).
+  // Las escenas de ADAPTAN hacen su pantalla de la proporción de la fuente (de 9:16 a 16:9: vertical
+  // con el teléfono parado, apaisada si no), para enseñar la imagen completa, sin recorte ni franjas;
+  // se rehacen solo cuando esa proporción cambia de verdad (pasos de 2 %), no en cada cuadro.
+  const ADAPTAN = { TORRE: true, AUTOCINEMA: true };
   const armadas = {};
-  function escena(name) {
-    if (armadas[name]) return armadas[name];
-    const B = Builder(), info = ESCENAS[name](B), mesh = B.finish();
+  let construidas = 0;
+  function escena(name, fuenteAspect) {
+    let fmt = 16 / 9, key = name;
+    if (ADAPTAN[name]) {
+      const prev = armadas[name];
+      if (!(fuenteAspect > 0)) { if (prev) return prev; } else fmt = clamp(fuenteAspect, 9 / 16, 16 / 9);
+      const paso = Math.round(Math.log(fmt) * 50);
+      fmt = Math.exp(paso / 50); key = name + '@' + paso;
+      if (prev && prev.key === key) return prev;
+    } else if (armadas[name]) return armadas[name];
+    const B = Builder(), info = ESCENAS[name](B, fmt), mesh = B.finish();
+    construidas++;
     // la cámara se recorta a la proporción de la (primera) pantalla; la luz y el encuadre usan la
     // principal (en el escaparate, el muro de teles entero)
     const a = B.pantalla.aspect, cam = a >= 1 ? [Math.round(48 * a), 48] : [48, Math.round(48 / a)];
-    return (armadas[name] = { name, ciclo: CICLO, ...info, mesh, pantalla: B.principal || B.pantalla, pantallas: B.pantallas, camAspect: a, camSize: cam });
+    return (armadas[name] = { name, key, ciclo: CICLO, ...info, mesh, pantalla: B.principal || B.pantalla, pantallas: B.pantallas, camAspect: a, camSize: cam });
   }
 
   // ── El paseo ────────────────────────────────────────────────────────────────
   const smooth = t => t * t * (3 - 2 * t);
   const cr = (a, b, c, d, t) => { const t2 = t * t, t3 = t2 * t; return a.map((_, k) => 0.5 * (2 * b[k] + (-a[k] + c[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t2 + (-a[k] + 3 * b[k] - 3 * c[k] + d[k]) * t3)); };
+  // Encuadre de una cámara fija: desde su ojo, mira y campo justos para que entren (con margen) los
+  // puntos que la escena diga (las esquinas de la pantalla, la persona, el auto), en cualquier proporción.
+  function encuadrar(esc, aspect) {
+    const E = esc.encuadre, eye = E.eye, pts = E.puntos, m = Array.isArray(E.margen) ? E.margen[aspect < 1 ? 0 : 1] : E.margen || 1.08;   // (margen: uno en vertical y otro en horizontal)
+    let look = add(eye, norm(pts.reduce((acc, p) => add(acc, norm(sub(p, eye))), [0, 0, 0])));
+    let T = 0.1;
+    for (let it = 0; it < 4; it++) {
+      const M = lookAt(eye, look, 0);
+      let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+      for (const c of pts) {
+        const x = M[0] * c[0] + M[4] * c[1] + M[8] * c[2] + M[12], y = M[1] * c[0] + M[5] * c[1] + M[9] * c[2] + M[13], z = -(M[2] * c[0] + M[6] * c[1] + M[10] * c[2] + M[14]);
+        const u = x / z, v = y / z; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+      }
+      // (gira la mira hacia el centro de lo que hay que encuadrar y vuelve a medir)
+      const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2, R = [M[0], M[4], M[8]], U = [M[1], M[5], M[9]], F = [-M[2], -M[6], -M[10]];
+      look = add(eye, add(F, add(mulS(R, uc), mulS(U, vc))));
+      T = Math.max((u1 - u0) / 2, (v1 - v0) / 2 * aspect) * m;
+    }
+    return { eye, look, fovY: 2 * Math.atan(T / aspect), roll: 0 };
+  }
   function poseAt(esc, phase, aspect) {
+    if (esc.encuadre) return encuadrar(esc, aspect);
     const K = esc.keys, n = K.length, x = (((phase % 1) + 1) % 1) * n, i = Math.floor(x), s0 = x - i;
     const s = s0 + (smooth(s0) - s0) * 0.6;                 // se demora un poco en cada plano
     const P = k => K[(i + k + n) % n];
@@ -1823,11 +1867,12 @@
   }
   function vboFor(esc) {
     let v = res.vbos[esc.name];
-    if (v) return v;
+    if (v && v.key === esc.key) return v;
+    if (v) gl.deleteBuffer(v.buf);                     // (la escena se rehízo con otra pantalla: fuera la vieja)
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, esc.mesh.data, gl.STATIC_DRAW);
-    return (res.vbos[esc.name] = { buf });
+    return (res.vbos[esc.name] = { buf, key: esc.key });
   }
   function bindQuad() {
     gl.bindBuffer(gl.ARRAY_BUFFER, res.quad);
@@ -1868,7 +1913,7 @@
     if (!ctx || !ctx.canvas || !srcW || !srcH) return false;
     if (!ensureGl()) return false;
     const started = performance.now(), now = num(o.now, started);
-    const name = ESCENAS[variant] ? variant : 'DORMITORIO', esc = escena(name);
+    const name = ESCENAS[variant] ? variant : 'DORMITORIO', esc = escena(name, srcW / srcH);
     const outW = Math.max(1, Math.round(num(o.outW, ctx.canvas.width))), outH = Math.max(1, Math.round(num(o.outH, ctx.canvas.height)));
     const big = Math.max(outW, outH), iw = Math.max(24, Math.round(LARGO * outW / big)), ih = Math.max(24, Math.round(LARGO * outH / big));
     const audio = o.audio && typeof o.audio === 'object' ? o.audio : null;
@@ -2080,7 +2125,8 @@
     FABRICA: { ...FABRICA, paseo: true }, VARIANTES: ['DORMITORIO', 'OFICINA', 'AZOTEA', 'TORRE', 'AUTOBUS', 'AUTOCINEMA', 'ESCAPARATE', 'TAQUERIA'], release,
     // milisegundos de una vuelta del paseo con ese giro (sin sonido), en esa escena
     cycle: (giro, variante) => (num(giro, FABRICA.giro) > 0 ? escena(ESCENAS[variante] ? variante : 'DORMITORIO').ciclo * FABRICA.giro / num(giro, FABRICA.giro) * 1000 : Infinity),
-    state: () => ({ gl: !!gl, failed, lost, ...stats, ms: +stats.ms.toFixed(2), triangulos: Object.fromEntries(Object.keys(ESCENAS).map(k => [k, escena(k).mesh.tris])) }),
+    // (construidas: cuántas veces se ha armado una escena; vbos: cuántos búferes de geometría hay en la gráfica)
+    state: () => ({ gl: !!gl, failed, lost, ...stats, ms: +stats.ms.toFixed(2), triangulos: Object.fromEntries(Object.keys(ESCENAS).map(k => [k, escena(k).mesh.tris])), construidas, vbos: res && res.vbos ? Object.keys(res.vbos).length : 0 }),
     // Para las pruebas: una pérdida de la gráfica como la que provoca el sistema.
     _perder() { const ext = gl && gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); return !!ext; },
   };

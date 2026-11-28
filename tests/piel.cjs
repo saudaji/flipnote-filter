@@ -317,6 +317,40 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await page.evaluate(() => document.getElementById('rolloTema').click());
     step('el tema rehornea y suelta las URLs viejas', { sueltas: tema.sueltas });
 
+    // ── 9b · Las paletas: la tecla de Apariencia pasa por las cuatro; cada una, en claro y en oscuro ──
+    await page.waitForFunction(() => flipPiel.bordes().listo);
+    await page.locator('#shellModule').click(); await page.waitForTimeout(500);
+    const tecla = await page.evaluate(() => { const k = document.getElementById('flipPaleta'), r = k.getBoundingClientRect(); return { texto: k.textContent, ancho: Math.round(r.width), alto: Math.round(r.height), paleta: document.body.dataset.paleta, lista: flipPiel.paletas, horneada: getComputedStyle(document.documentElement).getPropertyValue('--si-f-tecla') }; });
+    assert.deepEqual([tecla.texto, tecla.paleta, tecla.lista], ['PALETA OLIVO', 'olivo', ['olivo', 'barro', 'petroleo', 'anil']], 'de fábrica va la paleta OLIVO y la tecla lo dice: ' + JSON.stringify(tecla));
+    assert.ok(tecla.ancho >= 44 && tecla.alto >= 44, 'la tecla de paleta mide 44 × 44 px o más: ' + JSON.stringify(tecla));
+    await page.locator('#flipPaleta').click();
+    const puesta = await page.evaluate(() => ({ paleta: document.body.dataset.paleta, texto: document.getElementById('flipPaleta').textContent, guardada: localStorage.getItem('flip.paleta') }));
+    assert.deepEqual(puesta, { paleta: 'barro', texto: 'PALETA BARRO', guardada: 'barro' }, 'un toque pasa a la paleta siguiente, la tecla la nombra y queda guardada');
+    await page.waitForFunction(v => { const u = getComputedStyle(document.documentElement).getPropertyValue('--si-f-tecla'); return u && u !== v && flipPiel.bordes().listo; }, tecla.horneada, { timeout: 25000 });   // (los cantos se rehornean con el color nuevo)
+    await page.locator('#launcherClose').click(); await page.waitForTimeout(400);
+    const paletas = {};
+    for (const nombre of tecla.lista) {
+      await page.evaluate(n => flipPiel.paleta(n), nombre);
+      for (const modo of ['claro', 'oscuro']) {
+        if (modo === 'oscuro') { await page.evaluate(() => document.getElementById('rolloTema').click()); await page.waitForTimeout(250); }
+        const c = await contrastes(), t = await tierra(), k = nombre + ' ' + modo;
+        paletas[k] = { contrasteMinimo: Math.min(...Object.values(c)), fondo: t.fondo, matices: t.matices };
+        for (const [par, r] of Object.entries(c)) assert.ok(r >= 4.5, k + ' · ' + par + ' pasa AA: ' + r);
+        assert.ok(Object.values(t.zonas).every(z => z === t.fondo || z === 'rgba(0, 0, 0, 0)'), k + ': una sola tierra en barra, alrededor de la imagen, tira y botonera: ' + JSON.stringify(t.zonas));
+        assert.ok(t.portada.campo && t.portada.color === t.fondo && !t.portada.pantallaAparte && t.portada.letra === t.portada.tinta, k + ': la portada es una sola hoja con el logotipo en tinta: ' + JSON.stringify(t.portada));
+        assert.ok(t.matices.length >= 2 && t.matices.every(h => h < 235 || h > 335), k + ': el campo no lleva morados: ' + JSON.stringify(t.matices));
+        if (modo === 'oscuro') { await page.evaluate(() => document.getElementById('rolloTema').click()); await page.waitForTimeout(250); }
+      }
+    }
+    assert.equal(new Set(Object.values(paletas).map(x => x.fondo)).size, 8, 'las ocho combinaciones (cuatro paletas × claro y oscuro) tienen cada una su tierra: ' + JSON.stringify(paletas));
+    // (en la piel OBJETO no hay paletas: la tecla no sale, y la paleta elegida no le cambia nada)
+    const enObjeto = await page.evaluate(() => { flipPiel.set('objeto'); const v = getComputedStyle(document.getElementById('flipPaleta')).display; flipPiel.set('interfaz'); return { tecla: v, vuelve: getComputedStyle(document.getElementById('flipPaleta')).display !== 'none' }; });
+    assert.deepEqual(enObjeto, { tecla: 'none', vuelve: true }, 'la tecla de paleta solo sale en la piel INTERFAZ');
+    await page.evaluate(() => flipPiel.paleta('olivo'));
+    await page.waitForTimeout(300);
+    await page.waitForFunction(() => flipPiel.bordes().listo, null, { timeout: 25000 });
+    step('cuatro paletas: tecla en Apariencia, se guarda, rehornea; AA, una sola tierra y campo sin morados en las ocho', paletas);
+
     // ── 10 · CLON · PASAR: el QR, nítido, sin grano encima, y se lee ──
     await page.waitForFunction(() => window.flipClon);
     await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname, 'lib/clon-estilos.js'), 'utf8') });

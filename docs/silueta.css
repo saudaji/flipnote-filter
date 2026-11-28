@@ -63,6 +63,68 @@ body[data-piel="interfaz"][data-tema="oscuro"] {
 }
 html:has(body[data-piel="interfaz"]) { background: #171B12 !important; }
 html:has(body[data-piel="interfaz"]:not([data-tema="oscuro"])) { background: #EEE8D8 !important; }
+/* ── Las otras paletas ──
+   La misma estructura con otro juego de color: se eligen con la tecla «paleta» de Apariencia
+   (silueta.js, body[data-paleta]); sin atributo, o con «olivo», valen los colores de arriba. Cada una
+   trae su claro y su oscuro con las MISMAS variables (el oscuro pisa todo lo que pone el claro), una
+   sola tierra por tema y un campo sin morados. Contrastes medidos en tests/piel.cjs, las ocho. */
+/* BARRO: papel cálido y tinta de café; campo de terracota y ocre */
+body[data-piel="interfaz"][data-paleta="barro"] {
+  --si-fondo: #F0E7DB; --si-carta: #F9F3EA; --si-tecla: #DDD0BE; --si-tecla-off: #E9DFD1;
+  --si-tinta: #2B1E18; --si-sobre-tinta: #F9F3EA; --si-suave: #62534B; --si-noche: #231813;
+  --si-banda: #F0E7DB; --si-banda-carta: #F9F3EA; --si-banda-tecla: #DDD0BE; --si-banda-tecla-act: #CDBEA9; --si-banda-off: #E9DFD1; --si-banda-suave: #62534B;
+  --si-banda-tinta: #2B1E18; --si-banda-ficha: #2B1E18; --si-banda-ficha-tinta: #F9F3EA;
+  --si-luz-hoja: rgba(255, 252, 246, .5); --si-pantalla: #17110E; --si-visor-pildora: #211814;
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(212, 92, 54, .30) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(228, 170, 64, .30) 0%, transparent 64%);
+}
+body[data-piel="interfaz"][data-paleta="barro"][data-tema="oscuro"] {
+  --si-fondo: #1C1613; --si-carta: #27201C; --si-tecla: #352C26; --si-tecla-off: #211B17;
+  --si-tinta: #F6EDE0; --si-sobre-tinta: #1C1613; --si-suave: #B5A99D; --si-noche: #231813;
+  --si-banda: #1C1613; --si-banda-carta: #27201C; --si-banda-tecla: #352C26; --si-banda-tecla-act: #433830; --si-banda-off: #211B17; --si-banda-suave: #B5A99D;
+  --si-banda-tinta: #F6EDE0; --si-banda-ficha: #F6EDE0; --si-banda-ficha-tinta: #1C1613;
+  --si-luz-hoja: rgba(240, 200, 160, .06); --si-pantalla: #17110E; --si-visor-pildora: #211814;
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(160, 64, 34, .44) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(146, 102, 28, .34) 0%, transparent 64%);
+}
+html:has(body[data-piel="interfaz"][data-paleta="barro"]) { background: #1C1613 !important; }
+html:has(body[data-piel="interfaz"][data-paleta="barro"]:not([data-tema="oscuro"])) { background: #F0E7DB !important; }
+/* PETRÓLEO: papel gris verdoso y tinta de petróleo; campo de verdigrís y mantequilla */
+body[data-piel="interfaz"][data-paleta="petroleo"] {
+  --si-fondo: #E9E8DC; --si-carta: #F4F4EA; --si-tecla: #D1D2C3; --si-tecla-off: #E0E0D3;
+  --si-tinta: #102A2E; --si-sobre-tinta: #F4F4EA; --si-suave: #46595A; --si-noche: #0C2024;
+  --si-banda: #E9E8DC; --si-banda-carta: #F4F4EA; --si-banda-tecla: #D1D2C3; --si-banda-tecla-act: #BFC1B0; --si-banda-off: #E0E0D3; --si-banda-suave: #46595A;
+  --si-banda-tinta: #102A2E; --si-banda-ficha: #102A2E; --si-banda-ficha-tinta: #F4F4EA;
+  --si-luz-hoja: rgba(252, 254, 246, .5); --si-pantalla: #0A1719; --si-visor-pildora: #10201F;
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(52, 150, 142, .30) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(232, 194, 84, .30) 0%, transparent 64%);
+}
+body[data-piel="interfaz"][data-paleta="petroleo"][data-tema="oscuro"] {
+  --si-fondo: #0F1D20; --si-carta: #17292C; --si-tecla: #21373B; --si-tecla-off: #132427;
+  --si-tinta: #EEF0E4; --si-sobre-tinta: #0F1D20; --si-suave: #A2AEA8; --si-noche: #0C2024;
+  --si-banda: #0F1D20; --si-banda-carta: #17292C; --si-banda-tecla: #21373B; --si-banda-tecla-act: #2C464A; --si-banda-off: #132427; --si-banda-suave: #A2AEA8;
+  --si-banda-tinta: #EEF0E4; --si-banda-ficha: #EEF0E4; --si-banda-ficha-tinta: #0F1D20;
+  --si-luz-hoja: rgba(170, 230, 220, .06); --si-pantalla: #0A1719; --si-visor-pildora: #10201F;
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(24, 116, 112, .48) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(128, 112, 36, .30) 0%, transparent 64%);
+}
+html:has(body[data-piel="interfaz"][data-paleta="petroleo"]) { background: #0F1D20 !important; }
+html:has(body[data-piel="interfaz"][data-paleta="petroleo"]:not([data-tema="oscuro"])) { background: #E9E8DC !important; }
+/* AÑIL: la tinta añil de la marca; campo de durazno y verde */
+body[data-piel="interfaz"][data-paleta="anil"] {
+  --si-fondo: #EDE5D8; --si-carta: #F6F0E4; --si-tecla: #D5CBB8; --si-tecla-off: #E5DDD0;
+  --si-tinta: #22235C; --si-sobre-tinta: #F6F0E4; --si-suave: #55536E; --si-noche: #1B1C40;
+  --si-banda: #EDE5D8; --si-banda-carta: #F6F0E4; --si-banda-tecla: #D5CBB8; --si-banda-tecla-act: #C6B9A2; --si-banda-off: #E5DDD0; --si-banda-suave: #55536E;
+  --si-banda-tinta: #22235C; --si-banda-ficha: #22235C; --si-banda-ficha-tinta: #F6F0E4;
+  --si-luz-hoja: rgba(255, 252, 244, .5); --si-pantalla: #141522; --si-visor-pildora: #1B1C2B;
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(247, 127, 80, .28) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(0, 150, 84, .20) 0%, transparent 64%);
+}
+body[data-piel="interfaz"][data-paleta="anil"][data-tema="oscuro"] {
+  --si-fondo: #151726; --si-carta: #1E2135; --si-tecla: #292D45; --si-tecla-off: #1A1D2F;
+  --si-tinta: #F6EFE2; --si-sobre-tinta: #151726; --si-suave: #B0AAB0; --si-noche: #1B1C40;
+  --si-banda: #151726; --si-banda-carta: #1E2135; --si-banda-tecla: #292D45; --si-banda-tecla-act: #343957; --si-banda-off: #1A1D2F; --si-banda-suave: #B0AAB0;
+  --si-banda-tinta: #F6EFE2; --si-banda-ficha: #F6EFE2; --si-banda-ficha-tinta: #151726;
+  --si-luz-hoja: rgba(200, 210, 255, .06); --si-pantalla: #141522; --si-visor-pildora: #1B1C2B;
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(247, 127, 80, .20) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(0, 150, 84, .26) 0%, transparent 64%);
+}
+html:has(body[data-piel="interfaz"][data-paleta="anil"]) { background: #151726 !important; }
+html:has(body[data-piel="interfaz"][data-paleta="anil"]:not([data-tema="oscuro"])) { background: #EDE5D8 !important; }
 @media (orientation: landscape) and (max-height: 540px) {
   body[data-piel="interfaz"] { --glass-top: 0px; --glass-bottom: env(safe-area-inset-bottom, 0px); }
 }
@@ -148,7 +210,7 @@ body[data-piel="interfaz"] :is(.hw-keycap, .hw-candy, .launcher-sub, .si-chip) {
    de CLON, que el usuario escribió) y las siglas se quedan como están: la letra se cambia con CSS,
    el texto no (las pruebas leen textContent). */
 body[data-piel="interfaz"] :is(.hw-keycap, .hw-candy) { text-transform: none !important; }
-body[data-piel="interfaz"] :is(#flipPiel, #rolloTema, #rolloGrano, .launcher-sub:not([data-module="ascii"]), .si-chip:not([data-filtro="ascii"])) { text-transform: lowercase !important; }
+body[data-piel="interfaz"] :is(#flipPiel, #flipPaleta, #rolloTema, #rolloGrano, .launcher-sub:not([data-module="ascii"]), .si-chip:not([data-filtro="ascii"])) { text-transform: lowercase !important; }
 /* Lo encendido (en acento) lleva un halo tenue: la luz de la pieza, no una sombra. */
 body[data-piel="interfaz"] :is(.hw-keycap.is-on, .si-chip.is-on, .si-chip[aria-pressed="true"], .launcher-card.is-on, .splash-door.principal, .viewer-actions button.primary, .flip-settings-panel button.active, .clon-tecla.is-acento, .clon-estrella.is-on, .clon-carta.is-on, #cameraGate button:not(.quiet), .fuente-sonido :is(button, label):not(.quiet)) { --si-brillo: var(--si-brillo-acento); }
 /* La tecla elegida (en cualquier módulo: también las escenas y pestañas de STAGE), mancha de acento. */
@@ -448,7 +510,7 @@ body[data-piel="interfaz"] .viewer-roll button[aria-selected="true"] { box-shado
 .si-personal { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding: 12px 3px 2px; }
 .si-personal > button { flex: 1 1 0; min-width: 96px; min-height: 40px; padding: 0 8px !important; font-size: 10px !important; white-space: nowrap; }
 .si-personal > small { flex: 1 0 100%; font: 800 9px/1 var(--font-ui, 'Chivo', sans-serif); letter-spacing: .14em; color: var(--ink-dim); }
-body[data-piel="interfaz"] .si-personal > button { min-height: 44px; font-size: 12px !important; }
+body[data-piel="interfaz"] .si-personal > button { flex: 1 1 40%; min-height: 44px; font-size: 12px !important; }   /* (cuatro teclas: de dos en dos) */
 body[data-piel="interfaz"] .si-personal > small { font: 600 10.5px/1 var(--si-fuente); letter-spacing: 0; text-transform: lowercase; color: var(--si-suave); }
 
 /* ── Avisos sobre la pantalla (cámara, fuente de sonido) ── */

@@ -424,7 +424,7 @@
       dispatchEvent(new CustomEvent('flip:bordes', { detail: { escala: s, texturas: horneadas, ms, total: Math.round(performance.now() - t0) } }));
     }
     const pedir = () => { clearTimeout(timer); timer = setTimeout(() => { if (body.dataset.piel === 'interfaz') todas(); }, 40); };
-    new MutationObserver(pedir).observe(body, { attributes: true, attributeFilter: ['data-tema'] });
+    new MutationObserver(pedir).observe(body, { attributes: true, attributeFilter: ['data-tema', 'data-paleta'] });
     addEventListener('resize', () => { if (escala && densidad() !== escala) pedir(); });
     return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.map(p => p[0]) }) };
   })();
@@ -433,6 +433,22 @@
   const personal = el('div', { class: 'si-personal', role: 'group', 'aria-label': 'Apariencia' }, '<small>APARIENCIA</small>');
   const pielKey = el('button', { type: 'button', id: 'flipPiel', class: 'hw hw-keycap', 'aria-label': 'Cambiar entre la piel de interfaz y la de objeto' });
   personal.appendChild(pielKey);
+  // La paleta de esta piel: cuatro juegos de color sobre la misma estructura (silueta.css,
+  // body[data-paleta]). La tecla dice cuál está puesta y pasa a la siguiente; los cantos se rehornean
+  // solos, como al cambiar de tema. En la piel OBJETO no sale: allí no hay paletas.
+  const PALETAS = ['olivo', 'barro', 'petroleo', 'anil'], ROTULOS = { olivo: 'OLIVO', barro: 'BARRO', petroleo: 'PETRÓLEO', anil: 'AÑIL' }, PALETA_KEY = 'flip.paleta';
+  const paletaKey = el('button', { type: 'button', id: 'flipPaleta', class: 'hw hw-keycap' });
+  personal.appendChild(paletaKey);
+  function setPaleta(value) {
+    const paleta = PALETAS.includes(value) ? value : PALETAS[0];
+    body.dataset.paleta = paleta;
+    try { localStorage.setItem(PALETA_KEY, paleta); } catch (_) {}
+    paletaKey.textContent = 'PALETA ' + ROTULOS[paleta];
+    paletaKey.setAttribute('aria-label', 'Cambiar la paleta de color. Ahora: ' + ROTULOS[paleta].toLowerCase());
+    return paleta;
+  }
+  paletaKey.addEventListener('click', () => setPaleta(PALETAS[(PALETAS.indexOf(body.dataset.paleta) + 1) % PALETAS.length]));
+  { let guardada = ''; try { guardada = localStorage.getItem(PALETA_KEY) || ''; } catch (_) {} setPaleta(guardada); }
   for (const id of ['rolloTema', 'rolloGrano']) { const key = $(id); if (key) personal.appendChild(key); }
   launcher.appendChild(personal);
 
@@ -443,6 +459,7 @@
     // La tecla dice a qué piel se cambia al pulsarla.
     pielKey.textContent = piel === 'interfaz' ? 'PIEL OBJETO' : 'PIEL INTERFAZ';
     pielKey.setAttribute('aria-pressed', String(piel === 'interfaz'));
+    paletaKey.style.display = piel === 'interfaz' ? '' : 'none';
     // Las teclas de variante: en la banda (OBJETO) o dentro del cajón (INTERFAZ).
     if (piel === 'interfaz') cajon.querySelector('.si-cajon-variantes').appendChild(variants);
     else { hueco.after(variants); abrir(false); }
@@ -455,5 +472,5 @@
   let piel = 'interfaz';
   try { if (localStorage.getItem(KEY) === 'objeto') piel = 'objeto'; } catch (_) {}
   setPiel(piel);
-  window.flipPiel = { set: setPiel, get: () => body.dataset.piel, wink: guinar, drawer: abrir, dizzy: marear, bordes: horno.estado };
+  window.flipPiel = { set: setPiel, get: () => body.dataset.piel, paleta: value => (value === undefined ? body.dataset.paleta : setPaleta(value)), paletas: PALETAS.slice(), wink: guinar, drawer: abrir, dizzy: marear, bordes: horno.estado };
 })();

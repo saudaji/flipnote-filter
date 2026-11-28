@@ -407,7 +407,9 @@
     const B = {
       pantalla: null, pantallas: [], principal: null,
       // tramo: 'fijo', 'luz' (se suma) o el nombre de una pieza; { add } si se suma
-      seg(name, opts) { cur = segs.find(x => x.name === name) || (segs.push({ name, add: !!(opts && opts.add) || name === 'luz', v: [] }), segs[segs.length - 1]); },
+      // (velo: un tramo que se mezcla por transparencia en vez de sumarse: el humo se ve gris delante de
+      // una pantalla clara y claro delante del cielo; va con los que se suman, al final)
+      seg(name, opts) { cur = segs.find(x => x.name === name) || (segs.push({ name, add: !!(opts && (opts.add || opts.velo)) || name === 'luz', velo: !!(opts && opts.velo), v: [] }), segs[segs.length - 1]); },
       actual() { return cur.name; },
       // dibuja dentro de un giro (filas 3 × 3) y un traslado, encadenados con los de fuera
       xf(rot, t, fn) { const oR = R, oT = Tr; Tr = add(tp(t), [0, 0, 0]); R = m3(oR, rot); fn(); R = oR; Tr = oT; },
@@ -478,7 +480,7 @@
       finish() {
         const order = segs.filter(x => !x.add).concat(segs.filter(x => x.add)), groups = [];
         let at = 0;
-        for (const g of order) { const n = g.v.length / STRIDE; if (n) groups.push({ name: g.name, add: g.add, start: at, count: n }); at += n; }
+        for (const g of order) { const n = g.v.length / STRIDE; if (n) groups.push({ name: g.name, add: g.add, velo: g.velo, start: at, count: n }); at += n; }
         const data = new Float32Array(at * STRIDE);
         let k = 0;
         for (const g of order) { data.set(g.v, k); k += g.v.length; }
@@ -511,12 +513,12 @@
   }
 
   // Un cable: tramos delgados de punto a punto.
-  function cable(B, pts, col) {
-    const m = { tile: T.liso, col: col || [0.7, 0.7, 0.76] };
+  function cable(B, pts, col, grueso) {
+    const m = { tile: T.liso, col: col || [0.7, 0.7, 0.76] }, r = grueso || 0.007;
     for (let i = 1; i < pts.length; i++) {
       const p0 = pts[i - 1], d = sub(pts[i], p0), L = len(d), a = mulS(d, 1 / L), ref = Math.abs(a[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
       const c2 = norm(cross(a, ref)), c1 = cross(c2, a);
-      B.xf([a[0], c1[0], c2[0], a[1], c1[1], c2[1], a[2], c1[2], c2[2]], p0, () => B.box([0, -0.007, -0.007], [L, 0.007, 0.007], m, { ny: null }));
+      B.xf([a[0], c1[0], c2[0], a[1], c1[1], c2[1], a[2], c1[2], c2[2]], p0, () => B.box([0, -r, -r], [L, r, r], m, { ny: null }));
     }
   }
   // Un control de consola genérico (de nadie): cuerpo, dos asas, cruceta y cuatro botones de color.
@@ -618,14 +620,25 @@
   const SILUETA = { piel: [0.3, 0.24, 0.26], pelo: [0.08, 0.07, 0.09], camisa: [0.18, 0.17, 0.24], pantalon: [0.14, 0.14, 0.2], zapato: [0.06, 0.06, 0.08] };
   // Un auto cualquiera (sin marca): carrocería, cabina de vidrio oscuro, ruedas, faros y calaveras.
   // Mira hacia −z; el cofre queda arriba de la carrocería, de z −2,1 a −0,75 (altura 0,86).
-  function auto(B, pos, rot, col, lejos, detalle) {
+  // (descapotado: sin techo ni ventanas; el parabrisas es un marco con un brillo de vidrio y adentro
+  // van los asientos)
+  function auto(B, pos, rot, col, lejos, detalle, descapotado) {
     const pint = { tile: T.liso, col }, vid = { tile: T.liso, col: [0.07, 0.08, 0.13] }, neg = { tile: T.liso, col: [0.08, 0.08, 0.1] }, tapacubos = { tile: T.liso, col: [0.62, 0.62, 0.68] };
     B.xf(rotY(rot), pos, () => {
       B.box([-0.88, 0.3, -2.1], [0.88, 0.86, 2.1], pint, { ny: null });
       const lo = [[-0.84, 0.86, -0.72], [0.84, 0.86, -0.72], [0.84, 0.86, 1.15], [-0.84, 0.86, 1.15]], hi = [[-0.72, 1.36, -0.18], [0.72, 1.36, -0.18], [0.72, 1.36, 0.78], [-0.72, 1.36, 0.78]];
+      if (descapotado) {
+        const cromo = [0.6, 0.62, 0.68], piel = { tile: T.liso, col: [0.62, 0.22, 0.2] };
+        B.quad([-0.8, 0.862, 1.15], [1.6, 0, 0], [0, 0, -1.87], { tile: T.liso, col: [0.16, 0.12, 0.12] });
+        B.box([-0.78, 0.86, 0.05], [0.78, 1.02, 0.19], piel); B.box([-0.78, 0.86, 0.85], [0.78, 0.95, 0.99], piel);
+        const pb = [[-0.76, 0.99, -0.62], [0.76, 0.99, -0.62]];             // (parabrisas de carreras: bajito y delgado)
+        cable(B, [lo[0], pb[0], pb[1], lo[1]], cromo, 0.012);
+        B.seg('luz'); B.quad4(lo[1], lo[0], pb[0], pb[1], { tile: T.liso, col: [0.05, 0.06, 0.08] }); B.seg('fijo');
+      } else {
       B.quad4(lo[1], lo[0], hi[0], hi[1], vid); B.quad4(lo[3], lo[2], hi[2], hi[3], vid);
       B.quad4(lo[0], lo[3], hi[3], hi[0], vid); B.quad4(lo[2], lo[1], hi[1], hi[2], vid);
       B.quad4(hi[0], hi[3], hi[2], hi[1], pint);
+      }
       B.box([-0.9, 0.24, -2.16], [0.9, 0.42, -2.06], neg, { ny: null }); B.box([-0.9, 0.24, 2.06], [0.9, 0.42, 2.16], neg, { ny: null });
       for (const x of [-0.62, 0.62]) {
         B.box([x - 0.16, 0.6, -2.115], [x + 0.16, 0.72, -2.1], { tile: T.liso, col: [0.9, 0.88, 0.7], emis: 0.25, glow: 0.4 });
@@ -642,7 +655,7 @@
   // el parpadeo de un tubo fluorescente viejo: casi siempre encendido, con rachas de tartamudeo
   const parpadeo = t => { const k = t % 7.3; return k > 5.6 && k < 6.5 ? (Math.sin(k * 47) > 0.1 ? 1 : 0) : k > 6.5 && k < 6.75 ? 0 : 1; };
   // el encuadre del autocinema (ojo, desvío y distancia de la pantalla del fondo, mira y campo)
-  const CINE = { cam: [-5.44, 0.3, 3.74], sw: 24, sy: 3.0, desvio: 0.08, dist: 62, mira: [9.0, 1.45, -3.5], miraH: [9.0, 1.05, -3.5], fov: 36, fovH: 29.5 };
+  const CINE = { cam: [-2.02, 0.33, -1.6], per: [-0.62, 0.95, 1.12], px: 11, py: 14, pz: 38, pw: 28, rumbo: 16.5, alza: 20, alzaH: 21, fov: 46, fovH: 47 };
   const ESCENAS = {
     DORMITORIO(B) {
       const X = 2.0, Z0 = -3.0, Z1 = 1.6, H = 2.6;
@@ -1378,8 +1391,9 @@
       };
     },
 
-    // Un autocinema de noche. La cámara está FIJA, casi al ras del suelo, detrás de un convertible
-    // descapotado; la película (la cámara del usuario) va en la pantalla grande. Lo que se mueve es una
+    // Un autocinema de noche. La cámara está FIJA, casi al ras del suelo, junto al costado de un
+    // convertible descapotado y un poco detrás; la película (la cámara del usuario) va en la pantalla
+    // grande, enfrente del auto, y la persona la ve de frente (a nosotros nos da la espalda). Lo que se mueve es una
     // persona: llega caminando de la dulcería, se sienta en la orilla del cofre, sube las piernas, se
     // recuesta contra el parabrisas con un café (su vapor) en una mano y un cigarro en la otra (la brasa
     // se aviva al fumar, sube un hilo de humo, suelta la bocanada) y se queda viendo la película; al
@@ -1387,28 +1401,25 @@
     // su luz, el haz del proyector, árboles y estrellas.
     AUTOCINEMA(B) {
       const liso = col => ({ tile: T.liso, col }), metal = { tile: T.metal, col: [0.5, 0.5, 0.56] };
-      cieloCaja(B, 400, -20, 220, p => mixc([1.9, 1.3, 2.1], [0.36, 0.36, 0.6], clamp(p[1] / 70)));
+      cieloCaja(B, 400, -20, 220, p => mixc([3.0, 2.1, 2.6], [1.9, 1.8, 2.6], clamp(p[1] / 70)));
       // la grava: fina cerca (para que la lámpara deje su charco de luz), gruesa lejos y un poco más abajo
-      B.quad([-14, 0, 9], [28, 0, 0], [0, 0, -24], { tile: T.grava, col: [0.6, 0.57, 0.62], rep: [0.5, 0.5], cell: 3.5 });
-      B.quad([-60, -0.06, 60], [120, 0, 0], [0, 0, -130], { tile: T.grava, col: [0.6, 0.57, 0.62], rep: [0.5, 0.5], cell: 16 });
-      // La cámara (fija) y lo que mira: a 30 cm del suelo, delante y a la izquierda de nuestro auto, en
-      // diagonal hacia la persona. El autocinema tiene dos pantallas: nuestra fila ve la del sur (detrás
-      // de la cámara: su luz, del color de la película, le da de frente a la persona) y otra, al fondo y
-      // en ángulo, pasa la misma película: es la que se ve en el cuadro, detrás de la persona, recortándola
-      const CAM = CINE.cam, PER = [0, 1.15, 1.2];
-      const dx = PER[0] - CAM[0], dz = PER[2] - CAM[2], dl = Math.hypot(dx, dz), D = [dx / dl, 0, dz / dl];
-      const enVista = (giro, dist) => { const c = Math.cos(giro), s2 = Math.sin(giro); return [CAM[0] + (D[0] * c - D[2] * s2) * dist, 0, CAM[2] + (D[0] * s2 + D[2] * c) * dist]; };
-      const SW = CINE.sw, SH = SW * 9 / 16, SY = CINE.sy, SC = enVista(CINE.desvio, CINE.dist), giroP = Math.atan2(-D[0], -D[2]);
-      B.xf(rotY(giroP), SC, () => {
-        B.box([-SW / 2 - 0.6, SY - 0.6, -0.5], [SW / 2 + 0.6, SY + SH + 0.6, -0.05], liso([0.62, 0.62, 0.66]));
-        for (let k = 0; k <= 6; k++) { const x = -SW / 2 + k * SW / 6; B.box([x - 0.25, 0, -2.6], [x + 0.25, SY + SH, -2.1], metal, { ny: null }); }
-        B.box([-SW / 2, SY + SH * 0.5, -2.5], [SW / 2, SY + SH * 0.5 + 0.3, -2.2], metal);
-        B.screen([-SW / 2, SY, 0], [SW, 0, 0], [0, SH, 0], { div: [6, 4] });
-        // árboles en el horizonte, detrás de la pantalla
-        for (let k = 0; k < 18; k++) { const x = -80 + k * 9.5 + (k % 3) * 2, z = -14 - (k % 4) * 3, h = 7 + (k * 7 % 5); B.cil([x, 0, z], 2.6 + (k % 2), h, 5, liso([0.05, 0.09, 0.08]), { r2: 0, tapa: false }); }
-      });
-      // la dulcería, a media distancia a la izquierda del cuadro: muro claro, ventanilla encendida, toldo, letrero de neón
-      const DC = enVista(-0.46, 19), giroD = Math.atan2(CAM[0] - DC[0], CAM[2] - DC[2]);
+      B.quad([-14, 0, 9], [28, 0, 0], [0, 0, -24], { tile: T.grava, col: [0.44, 0.42, 0.47], rep: [0.5, 0.5], cell: 3.5 });
+      B.quad([-60, -0.06, 60], [120, 0, 0], [0, 0, -130], { tile: T.grava, col: [0.44, 0.42, 0.47], rep: [0.5, 0.5], cell: 16 });
+      // UNA pantalla, enfrente del auto: hacia donde apunta el cofre y hacia donde mira la persona; es la
+      // que alumbra la escena. La cámara (fija) va a 30 cm del suelo, detrás y a un lado de la persona,
+      // junto al costado del auto, mirando hacia adelante en diagonal: el auto en primer término, la
+      // persona recostada de tres cuartos por la espalda, a contraluz de la película, y la pantalla arriba
+      const CAM = CINE.cam, PER = [CINE.per[0], 1.15, 1.0];
+      const SW = CINE.pw, SH = SW * 9 / 16, SY = CINE.py, SX = CINE.px, SZ = CINE.pz;
+      B.box([SX - SW / 2 - 0.6, SY - 0.6, SZ + 0.05], [SX + SW / 2 + 0.6, SY + SH + 0.6, SZ + 0.5], liso([0.62, 0.62, 0.66]));
+      for (let k = 0; k <= 6; k++) { const x = SX - SW / 2 + k * SW / 6; B.box([x - 0.25, 0, SZ + 2.1], [x + 0.25, SY + SH, SZ + 2.6], metal, { ny: null }); }
+      for (const y of [SY * 0.5, SY + SH * 0.5]) B.box([SX - SW / 2, y, SZ + 2.2], [SX + SW / 2, y + 0.3, SZ + 2.5], metal);
+      B.screen([SX + SW / 2, SY, SZ], [-SW, 0, 0], [0, SH, 0], { div: [6, 4] });
+      // árboles en el horizonte, detrás de la pantalla
+      for (let k = 0; k < 18; k++) { const x = -78 + k * 9.5 + (k % 3) * 2, z = SZ + 14 + (k % 4) * 3, h = 7 + (k * 7 % 5); B.cil([x, 0, z], 2.6 + (k % 2), h, 5, liso([0.05, 0.09, 0.08]), { r2: 0, tapa: false }); }
+      // la dulcería, al fondo bajo la pantalla: muro claro, ventanilla encendida, toldo, letrero de neón;
+      // de ahí sale y ahí vuelve la persona (todo el camino se ve en el cuadro)
+      const DC = [-1.0, 0, 20], giroD = Math.atan2(CAM[0] - DC[0], CAM[2] - DC[2]);
       B.xf(rotY(giroD), DC, () => {
         B.box([-1.8, 0, -2.8], [1.8, 2.7, 0], liso([0.6, 0.55, 0.5]));
         B.quad([-0.9, 0.95, 0.01], [1.8, 0, 0], [0, 1.0, 0], { tile: T.liso, col: [1, 0.86, 0.6], emis: 1, glow: 0.9 });
@@ -1417,44 +1428,47 @@
         B.box([-0.7, 3.2, -1.2], [0.7, 3.65, -0.9], { tile: T.liso, col: [1, 0.4, 0.45], emis: 0.9, glow: 1 });
         B.box([-0.05, 2.85, -1.1], [0.05, 3.2, -1.0], metal, { ny: null });
       });
-      // otros autos, en filas como la nuestra (miran al sur: se les ven las calaveras rojas) y postes de bocina
+      const PUERTA = add(DC, m3v(rotY(giroD), [0, 0.95, 0.9]));
+      // otros autos en las filas de adelante (miran a la pantalla: se les ven las calaveras rojas) y postes de bocina
       const colores = [[0.5, 0.2, 0.2], [0.25, 0.35, 0.5], [0.6, 0.55, 0.42], [0.3, 0.45, 0.35], [0.55, 0.55, 0.6], [0.45, 0.3, 0.5]];
-      [[5.8, 0], [-6, -1], [-3, -10], [3, -10], [9, -10], [15, -10], [-2, -20], [6, -20], [12, -20], [19, -20]].forEach(([x, z], i) => auto(B, [x, 0, z], Math.PI + (i % 3 - 1) * 0.05, colores[i % colores.length], z < -12));
-      for (const [x, z] of [[2.9, 1.5], [8.6, 1.5], [-2.9, -8.5], [2.9, -8.5], [8.6, -8.5], [14.4, -8.5]]) { B.box([x - 0.04, 0, z - 0.04], [x + 0.04, 1.25, z + 0.04], metal, { ny: null }); B.box([x - 0.12, 1.0, z - 0.04], [x + 0.12, 1.25, z + 0.16], liso([0.12, 0.12, 0.14])); }
-      // la lámpara del estacionamiento, fuera de cuadro a la izquierda: modela el auto y a la persona
-      B.box([-3.05, 0, 0.95], [-2.95, 5.6, 1.05], metal, { ny: null }); B.box([-3.3, 5.5, 0.85], [-2.7, 5.65, 1.15], { tile: T.liso, col: [1, 0.78, 0.5], emis: 1, glow: 0.8 });
-      // la luna, alta sobre la pantalla del fondo
-      { const LC = add(enVista(0.1, 75), [0, 40, 0]), u = [-D[2], 0, D[0]], v = [0, 1, 0], r = 2.4;
-        for (let k = 0; k < 10; k++) { const a0 = k / 10 * TAU, a1 = (k + 1) / 10 * TAU, P = a => add(LC, add(mulS(u, Math.cos(a) * r), mulS(v, Math.sin(a) * r))); B.tri(LC, P(a1), P(a0), { tile: T.liso, col: [1, 0.95, 0.82], emis: 1, glow: 1 }); } }
-      // NUESTRO auto, de frente a la cámara (mira al sur): defensa, moldura y parrilla cromadas, faros redondos
+      [[5.8, 0], [-5.8, -0.5], [2.4, 8.5], [8.2, 8.5], [14, 8.5], [-12.5, 8.5], [-8.6, 17.5], [2.6, 17], [8.4, 17], [-13.5, 17], [14.2, 17]].forEach(([x, z], i) => auto(B, [x, 0, z], Math.PI + (i % 3 - 1) * 0.05, colores[i % colores.length], z > 12));
+      for (const [x, z] of [[-3.6, -0.9], [2.9, 1.0], [-0.4, 9.5], [5.3, 9.5], [11.1, 9.5]]) { B.box([x - 0.04, 0, z - 0.04], [x + 0.04, 1.25, z + 0.04], metal, { ny: null }); B.box([x - 0.12, 1.0, z - 0.16], [x + 0.12, 1.25, z + 0.04], liso([0.12, 0.12, 0.14])); }
+      // la lámpara del estacionamiento, del lado de la cámara, adelante: le alumbra el canto a la persona y el costado al auto
+      const LAMP = CINE.lamp || [-3.6, 5.6, 0.5];
+      B.box([LAMP[0] - 0.05, 0, LAMP[2] - 0.05], [LAMP[0] + 0.05, LAMP[1], LAMP[2] + 0.05], metal, { ny: null }); B.box([LAMP[0] - 0.55, LAMP[1] - 0.1, LAMP[2] - 0.15], [LAMP[0] + 0.05, LAMP[1] + 0.05, LAMP[2] + 0.15], { tile: T.liso, col: [1, 0.78, 0.5], emis: 1, glow: 0.8 });
+      // la luna, alta, del lado derecho de la pantalla
+      { const LC = [SX - SW * 0.42, SY + SH + 26, SZ + 30], d = norm(sub(CAM, LC)), u = norm(cross([0, 1, 0], d)), v = cross(d, u), r = 2.2;
+        for (let k = 0; k < 10; k++) { const a0 = k / 10 * TAU, a1 = (k + 1) / 10 * TAU, P = a => add(LC, add(mulS(u, Math.cos(a) * r), mulS(v, Math.sin(a) * r))); B.tri(LC, P(a0), P(a1), { tile: T.liso, col: [1, 0.95, 0.82], emis: 1, glow: 1 }); } }
+      // NUESTRO auto, mirando a la pantalla, descapotado: costado con moldura, rueda con tapón, cofre
       const cromo = liso([0.5, 0.52, 0.58]);
-      auto(B, [0, 0, 0], Math.PI, [0.86, 0.8, 0.68], false, true);
+      auto(B, [0, 0, 0], Math.PI, [0.74, 0.68, 0.58], false, true, true);
       for (const x of [-0.885, 0.885]) B.box([x - 0.01, 0.6, -2.05], [x + 0.01, 0.64, 2.05], cromo, { ny: null, py: null });
-      B.box([-0.92, 0.22, 2.08], [0.92, 0.38, 2.22], cromo);
-      B.quad([-0.42, 0.44, 2.105], [0.84, 0, 0], [0, 0.3, 0], { tile: T.rejilla, uv: [0, 0, 3, 1.2], col: [0.85, 0.85, 0.92] });
-      for (const x of [-0.64, 0.64]) B.xf(rotX(Math.PI / 2), [x, 0.62, 2.1], () => { B.cil([0, 0, 0], 0.11, 0.04, 8, cromo); B.cil([0, 0, 0], 0.08, 0.055, 8, { tile: T.liso, col: [1, 0.95, 0.78], emis: 0.5, glow: 0.7 }); });
+      B.box([-0.92, 0.22, 2.08], [0.92, 0.38, 2.22], cromo); B.box([-0.92, 0.22, -2.22], [0.92, 0.38, -2.08], cromo);
       // la persona (todas sus partes, piezas), su café, su cigarro con la brasa, el vapor, el humo
       const ropa = { piel: [0.72, 0.52, 0.4], pelo: [0.12, 0.08, 0.06], camisa: [0.78, 0.26, 0.26], manga: [0.78, 0.26, 0.26], pantalon: [0.42, 0.52, 0.74], zapato: [0.92, 0.92, 0.94] };
       figura(B, { pos: [0, 0.95, 0] }, ropa, { piezas: true, prefijo: 'per_' });
       B.seg('per_taza'); B.cil([0, -0.05, 0], 0.05, 0.13, 6, liso([0.95, 0.95, 0.98])); B.cil([0, 0.08, 0], 0.052, 0.012, 6, liso([0.3, 0.2, 0.15]));
       B.seg('per_cig'); B.box([-0.008, -0.09, -0.008], [0.008, 0, 0.008], liso([0.95, 0.93, 0.88])); B.box([-0.011, -0.11, -0.011], [0.011, -0.09, 0.011], { tile: T.liso, col: [1, 0.42, 0.12], emis: 0.65, glow: 1 });
       const nube = (w, h, col) => B.quad([-w / 2, 0, 0], [w, 0, 0], [0, h, 0], { tile: T.humo, uv: [0, 0, 1, 1], col });
-      B.seg('per_vapor', { add: true }); nube(0.14, 0.24, [0.26, 0.26, 0.28]); B.xf(ID3, [0.03, 0.12, 0], () => nube(0.12, 0.22, [0.2, 0.2, 0.22]));
-      B.seg('per_humo', { add: true }); for (let k = 0; k < 6; k++) B.xf(ID3, [Math.sin(k * 1.7) * 0.03 - k * 0.09, k * 0.11, 0], () => nube(0.07 + k * 0.035, 0.15, [0.2, 0.2, 0.22]));
-      B.seg('per_boca', { add: true }); nube(0.4, 0.34, [0.24, 0.24, 0.26]);
+      B.seg('per_vapor', { velo: true }); nube(0.14, 0.24, [0.62, 0.62, 0.66]); B.xf(ID3, [0.03, 0.12, 0], () => nube(0.12, 0.22, [0.6, 0.6, 0.64]));
+      // (el humo y el vapor van en «velo»: grises delante de la película clara, claros delante del cielo)
+      B.seg('per_humo', { velo: true }); for (let k = 0; k < 5; k++) B.xf(ID3, [Math.sin(k * 1.7) * 0.03 - k * 0.06, k * 0.09, 0], () => nube(0.12 + k * 0.06, 0.22 + k * 0.04, [0.56, 0.56, 0.6]));
+      B.seg('per_boca', { velo: true }); nube(0.4, 0.34, [0.6, 0.6, 0.64]);
       B.seg('fijo');
       // la coreografía: posturas clave (cadera, giro, inclinación, piernas), mezcladas suave
       const cerca = (a, b, k) => a + (b - a) * smooth(clamp(k));
       const mezcla = (A, Bp, k) => { const o = {}; for (const key of Object.keys(A)) o[key] = Array.isArray(A[key]) ? A[key].map((v, i) => cerca(v, Bp[key][i], k)) : cerca(A[key], Bp[key], k); return o; };
       const pose = (pos, yaw, lean, cad, rod) => ({ pos, yaw, lean, cad, rod, hom: [0.12, 0.12], codo: [0.15, 0.15], abre: [0.08, 0.08], cabeza: 0, cierra: [0, 0] });
-      // acostada en el cofre, recargada en el parabrisas, viendo la película (al sur); una pierna cruzada
-      const REC0 = { ...pose([-0.28, 0.95, 1.12], 0, 1.0, [1.3, 1.38], [0.45, 0.3]), cabeza: 0.75, hom: [0.3, 0.5], codo: [1.7, 1.1], abre: [0.3, 0.15] };
-      const REC = { ...REC0, cad: [2.2, 1.5], rod: [1.3, 0.1], cierra: [0, 0.25] };
-      const SENT = pose([-0.28, 0.95, 1.25], 0, 0.1, [1.35, 1.35], [0.5, 0.4]);
+      // acostada en el cofre, recargada en el parabrisas, viendo la película (de frente); una pierna cruzada
+      // (en la orilla del cofre del lado de la cámara: la pierna de ese lado doblada, pie en el cofre y
+      // rodilla alta, con el brazo del cigarro apoyado en ella; la otra pierna estirada; el café descansa)
+      const REC0 = { ...pose(CINE.per, 0, 0.85, [1.45, 1.5], [0.1, 0.05]), cabeza: 0.6, hom: [0.3, 0.3], codo: [1.2, 1.2], abre: [0.15, 0.15] };
+      const REC = { ...REC0, cad: [2.3, 1.5], rod: [1.5, 0.05], hom: [0.72, 0.3], codo: [0.3, 1.25], abre: [0.12, 0.15] };
+      const SENT = pose([CINE.per[0], 0.95, 1.25], 0, 0.1, [1.35, 1.35], [0.5, 0.4]);
       const ORILLA = pose([-0.74, 0.95, 1.7], -Math.PI / 2, 0.08, [1.5, 1.5], [1.4, 1.4]);
       const PIE = pose([-1.32, 0.95, 1.7], -Math.PI / 2, 0, [0, 0], [0, 0]);
       const PIE_E = pose([-1.32, 0.95, 1.5], Math.PI / 2, 0.05, [0, 0], [0, 0]);
-      const FUERA = [-3.5, 0.95, -6], TAZA = [-0.62, 0.875, 1.25];
+      const FUERA = PUERTA, TAZA = [-0.12, 0.875, 1.3];
       const camina = (from, to, k, t) => {
         const p = from.map((v, i) => v + (to[i] - v) * k), paso = Math.sin(t * 5.4), yaw = Math.atan2(to[0] - from[0], to[2] - from[2]);
         return { ...pose([p[0], 0.95 + Math.abs(paso) * 0.03, p[2]], yaw, 0.04, [0.45 * paso, -0.45 * paso], [0.4 * Math.max(0, -paso), 0.4 * Math.max(0, paso)]), hom: [-0.35 * paso, 0.35 * paso], codo: [0.3, 0.3] };
@@ -1469,7 +1483,7 @@
         if (f < 0.68) return [mezcla(SENT, ORILLA, (f - 0.65) / 0.03), 'se baja', true];
         if (f < 0.70) return [mezcla(ORILLA, PIE, (f - 0.68) / 0.02), 'se baja', true];
         if (f < 0.77) return [camina(PIE.pos, FUERA, (f - 0.70) / 0.07, t), 'se va', true];
-        if (f < 0.81) return [null, 'fuera', true];
+        if (f < 0.81) return [null, 'fuera', true];                 // (en la dulcería)
         if (f < 0.89) return [camina(FUERA, PIE_E.pos, (f - 0.81) / 0.08, t), 'caminando', true];
         if (f < 0.905) { const k = pulso(f, 0.89, 0.015); return [{ ...PIE_E, lean: 0.25 * k, hom: [0.12, 0.12 + 1.15 * k], codo: [0.15, 0.15 + 0.1 * k] }, 'deja el café', f < 0.898]; }
         if (f < 0.915) return [mezcla(PIE_E, PIE, (f - 0.905) / 0.01), 'se voltea', false];
@@ -1480,19 +1494,17 @@
         const P = mezcla(REC0, REC, k);
         return [{ ...P, hom: [P.hom[0], P.hom[1] + 0.7 * alcanza], codo: [P.codo[0], P.codo[1] - 1.0 * alcanza], abre: [P.abre[0], P.abre[1] - 0.6 * alcanza] }, 'toma el café', f > 0.987];
       }
-      const haciaCamara = rotY(-1.11);
+      const haciaCamara = rotY(Math.atan2(CAM[0] - PER[0], CAM[2] - PER[2]));      // (las nubes de humo y vapor miran a la cámara)
       let brasa = [0.3, 1.3, 1.0], fumando = 0;
       return {
         luces: () => [
-          { pos: [-3, 5.4, 1], col: [1.2, 0.88, 0.55], fall: 0.02 },                 // la lámpara del estacionamiento
+          { pos: sub(LAMP, [0.25, 0.2, 0]), col: [1.05, 0.77, 0.5], fall: 0.025 },   // la lámpara del estacionamiento
           { pos: brasa, col: mulS([1, 0.42, 0.12], 0.14 + 0.4 * fumando), fall: 9 },  // la brasa del cigarro, que se aviva al fumar
-          { pos: add(SC, [-D[0] * 6, SY + SH * 0.5, -D[2] * 6]), col: [0.5, 0.52, 0.66], fall: 0.0005 }, // la pantalla del fondo, que la recorta
           { pos: add(DC, [0, 2.2, 0]), col: [0.8, 0.4, 0.45], fall: 0.02 },        // el neón y la ventanilla de la dulcería
+          { pos: [-40, 60, -30], col: [0.12, 0.13, 0.22], fall: 0 },                 // la luna, de lado
         ],
-        // la luz de la película viene de la pantalla del sur, detrás de la cámara
-        luzDe: { center: [0, SY + SH / 2, 46], normal: [0, 0, -1], width: SW },
-        amb: [0.06, 0.056, 0.095], fog: [0.02, 0.02, 0.045, 35, 160], near: 0.05, far: 900,
-        scr: { power: 4.4, fall: 0.0004, kind: 2, gain: 1.3 },
+        amb: [0.07, 0.066, 0.11], fog: [0.02, 0.02, 0.045, 35, 160], near: 0.05, far: 900,
+        scr: { power: 2.2, fall: 0.0012, kind: 2, gain: 1.15 },
         ciclo: 60,
         anim: (t, A) => {
           const a = {};
@@ -1502,7 +1514,7 @@
           // acostada: respira, y de vez en cuando da un trago o una fumada
           const quieta = postura === 'acostada';
           const trago = quieta ? pulso(t % 13, 6, 2.4) : 0, fumada = quieta ? pulso(t % 17, 10, 2.6) : 0;
-          P = { ...P, lean: P.lean + (quieta ? 0.02 * Math.sin(t * 1.7) : 0), hom: [P.hom[0] + 0.5 * fumada, P.hom[1] + 0.75 * trago], codo: [P.codo[0] + 0.6 * fumada, P.codo[1] + 0.75 * trago], cabeza: P.cabeza - 0.15 * trago };
+          P = { ...P, lean: P.lean + (quieta ? 0.02 * Math.sin(t * 1.7) : 0), hom: [P.hom[0] + 0.55 * fumada, P.hom[1] + 0.75 * trago], codo: [P.codo[0] + 1.75 * fumada, P.codo[1] + 0.75 * trago], cabeza: P.cabeza - 0.15 * trago };
           const E = mueveFigura(a, 'per_', P);
           // el cigarro en la mano izquierda (la del lado de la cámara: su brasa se ve), el café en la derecha
           a.per_taza = { m: M4(ID3, enMano ? add(E.manoD, [0, 0.02, 0]) : TAZA) };
@@ -1511,16 +1523,15 @@
           a.per_cig = { m: M4(Rc, E.manoI), e: 1.6 * fumada };
           const v = (t * 0.6) % 1, taza = enMano ? E.manoD : add(TAZA, [0, -0.02, 0]);
           a.per_vapor = { m: M4(haciaCamara, add(taza, [0, 0.12 + v * 0.12, 0])), a: Math.sin(v * Math.PI) * 0.9 };
-          a.per_humo = { m: M4(m3(haciaCamara, rotZ(0.15 * Math.sin(t * 1.3))), add(tip, [0, 0.03, 0])), a: 0.75 + 0.25 * Math.sin(t * 2.1) };
+          a.per_humo = { m: M4(m3(haciaCamara, rotZ(0.15 * Math.sin(t * 1.3))), add(tip, [0, 0.03, 0])), a: (quieta ? 0.3 + 0.25 * fumada : 0.15) + 0.06 * Math.sin(t * 2.1) };
           const ex = clamp(((t % 17) - 12.4) / 2.6), boca = add(E.cabeza.t, m3v(E.cabeza.R, [0, 0.1, 0.12]));
           a.per_boca = quieta && ex > 0 && ex < 1 ? { m: M4(haciaCamara, add(boca, [0, ex * 0.4, ex * 0.2])), a: Math.sin(ex * Math.PI) * 0.9 } : { off: true };
           const top = add(E.cabeza.t, m3v(E.cabeza.R, [0, 0.29, 0])), pies = ['piernaI', 'piernaD'].map(k => add(E[k].t, m3v(E[k].R, [0, -0.47, 0])));
-          a._persona = { postura, puntos: [top, ...pies, E.manoI, E.manoD, E.cadera.t] };
+          a._persona = { postura, puntos: [top, ...pies, E.manoI, E.manoD, E.cadera.t], mira: m3v(E.cabeza.R, [0, 0, 1]), cabezaC: add(E.cabeza.t, m3v(E.cabeza.R, [0, 0.15, 0])) };
           return a;
         },
-        // la cámara no se mueve: defensa, parrilla, faro y cofre de perfil abajo; la persona recostada,
-        // recortada contra la pantalla del fondo y el cielo
-        keys: [{ eye: CAM, look: add(CAM, CINE.mira), lookH: add(CAM, CINE.miraH), fov: CINE.fov, fovH: CINE.fovH }],
+        // la cámara no se mueve (rumbo: grados hacia la izquierda desde el frente del auto; alza: hacia arriba)
+        keys: [{ eye: CAM, look: add(CAM, [Math.sin(CINE.rumbo * Math.PI / 180) * 10, Math.tan(CINE.alza * Math.PI / 180) * 10, Math.cos(CINE.rumbo * Math.PI / 180) * 10]), lookH: add(CAM, [Math.sin(CINE.rumbo * Math.PI / 180) * 10, Math.tan(CINE.alzaH * Math.PI / 180) * 10, Math.cos(CINE.rumbo * Math.PI / 180) * 10]), fov: CINE.fov, fovH: CINE.fovH }],
         vista: { fija: true },
       };
     },
@@ -1689,6 +1700,7 @@
         if (t.a < 0.25) discard;
         vec3 base = t.rgb * vCol;
         // (tipo 5: el halo de una pantalla gigante, del color de lo que enseña en ese momento)
+        if (uAdd > 1.5) { gl_FragColor = vec4(vCol, clamp(dot(t.rgb, vec3(0.3333)) * 1.8, 0.0, 1.0) * uAlpha); return; }
         if (uAdd > 0.5) { if (kind == 5.0) base *= luzPantalla() * uLuz * 0.07; gl_FragColor = vec4(base * uAlpha, 0.0); return; }
         float e = max(vMat.y, clamp((1.0 - t.a) * 2.0, 0.0, 1.0));
         // (una pieza puede avivar lo que emite: la brasa del cigarro al dar la fumada)
@@ -1941,8 +1953,7 @@
       gl.uniform3fv(u.uEye, pose.eye);
       gl.uniform2f(u.uRes, iw, ih);
       gl.uniform1f(u.uSnap, temblor > 0 ? temblor * 2 + mid : 0);
-      // (la luz puede venir de otra pantalla que la del encuadre: en el autocinema, la que está detrás de la cámara)
-      const P = esc.luzDe || esc.pantalla;
+      const P = esc.pantalla;
       // (la pantalla es una luz con área: se pone el punto de luz un poco por delante, así también
       // alcanza de refilón la pared en la que se apoya, como pasa con un tubo encendido)
       gl.uniform3fv(u.uScrPos, add(P.center, mulS(P.normal, P.width * 0.55)));
@@ -1979,11 +1990,19 @@
       };
       const groups = esc.mesh.groups;
       groups.filter(g => !g.add).forEach(dibuja);
-      const sumas = groups.filter(g => g.add);
+      const sumas = groups.filter(g => g.add && !g.velo), velos = groups.filter(g => g.velo);
       if (sumas.length) {
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
         gl.uniform1f(u.uAdd, 1);
         sumas.forEach(dibuja);
+        gl.uniform1f(u.uAdd, 0);
+        gl.depthMask(true); gl.disable(gl.BLEND);
+      }
+      if (velos.length) {
+        // (el alfa del cuadro dice qué emite luz para el resplandor: el velo no lo toca)
+        gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.depthMask(false);
+        gl.uniform1f(u.uAdd, 2);
+        velos.forEach(dibuja);
         gl.uniform1f(u.uAdd, 0);
         gl.depthMask(true); gl.disable(gl.BLEND);
       }
@@ -2038,6 +2057,9 @@
     if (anim._persona) {
       const pts = anim._persona.puntos.map(p => project(VP, p, outW, outH)).filter(Boolean);
       if (pts.length) { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); persona = { postura: anim._persona.postura, alto: Math.round(Math.max(...ys) - Math.min(...ys)), ancho: Math.round(Math.max(...xs) - Math.min(...xs)), rect: [Math.round(Math.min(...xs)), Math.round(Math.min(...ys)), Math.round(Math.max(...xs) - Math.min(...xs)), Math.round(Math.max(...ys) - Math.min(...ys))], cabeza: anim._persona.puntos[0].map(v => +v.toFixed(2)) }; }
+      // hacia dónde mira la cabeza (en planta) y qué tanto apunta al centro de la pantalla (coseno)
+      const M = anim._persona.mira, C = anim._persona.cabezaC;
+      if (persona && M && C) { const m = Math.hypot(M[0], M[2]) || 1, h = [esc.pantalla.center[0] - C[0], esc.pantalla.center[2] - C[2]], hl = Math.hypot(h[0], h[1]) || 1; persona.mira = [+(M[0] / m).toFixed(3), +(M[2] / m).toFixed(3)]; persona.haciaPantalla = +((M[0] * h[0] + M[2] * h[1]) / (m * hl)).toFixed(4); }
     }
     Object.assign(stats, { frames: stats.frames + 1, ms: performance.now() - started, variant: name, size: [iw, ih], out: [outW, outH], phase: +phase.toFixed(4), eye: pose.eye.map(v => +v.toFixed(3)), look: pose.look.map(v => +v.toFixed(3)), fov: +(pose.fovY * 180 / Math.PI).toFixed(2), roll: +pose.roll.toFixed(4), pantalla, pantallas, medidas, persona, paseo, quieto: +walk.b.toFixed(3), audio: !!audio, tris: esc.mesh.tris });
     return true;

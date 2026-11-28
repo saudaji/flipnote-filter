@@ -16,7 +16,9 @@
 //     entera y grande (≥ 45 % del ancho en vertical, ≥ 35 % en horizontal); al volver, sin salto;
 //   · ESCAPARATE: seis teles o más con la imagen, desfasadas, y la más grande ≥ 25 % del ancho en el
 //     plano de pantalla; AUTOCINEMA: cámara fija y una persona que llega caminando, deja el café, se
-//     sube, se recuesta y toma el café; acostada ocupa ≥ 30 % del ancho; TORRE: el frente de la losa
+//     sube, se recuesta y toma el café; acostada es la protagonista (≥ 22 % del ancho en vertical,
+//     ≥ 15 % en horizontal), mira hacia la pantalla (coseno ≥ 0,95 en planta) y ella y el auto tapan
+//     ≤ 15 % de la pantalla, que entra entera, en 9:16, 3:4, 4:3 y 16:9; TORRE: el frente de la losa
 //     ancho como en la foto (ancho/alto 0,7–1,0) y la pantalla ~3/4 de ese ancho;
 //   · sonido, costo por cuadro, soltar y rehacer, pérdida de la gráfica;
 //   · y, si la app ya las registra (en VIRTUAL —CONSOLA— o en CUARTO), en el visor y en su foto.
@@ -345,12 +347,28 @@ const KIT = () => {
         if (!ref) ref = fondo;
         out.push({ fase: f, ojo: c.st.eye.join(), postura: p && p.postura, alto: p ? p.alto : 0, fondo: CK.dif(ref, fondo) });
       }
-      // acostada, en el plano de pantalla (vertical y horizontal): qué tanto del ancho ocupa su cuerpo
-      const tam = {};
-      for (const [W, H] of [[540, 960], [1024, 576]]) { const c = CK.run(src, W, H, { variant: 'AUTOCINEMA', frames: 3, start: 900000, opts: { paseo: false } }); const p = c.st.persona; tam[W + '×' + H] = { postura: p && p.postura, ancho: p ? +(p.ancho / W).toFixed(3) : 0, pantalla: +(c.st.pantalla.rect[2] / W).toFixed(3) }; }
+      // acostada (plano quieto), en 9:16, 3:4, 4:3 y 16:9: hacia dónde mira, qué tanto de la pantalla tapan
+      // ella y el auto (con la cámara toda roja: dentro del cuadrilátero de la pantalla, encogido 4 %,
+      // lo que no es rojo de pantalla), y la pantalla entera y grande
+      const tam = {}, rojo = CK.scene('rojo');
+      for (const [W, H] of [[540, 960], [480, 640], [640, 480], [1024, 576]]) {
+        const r = CK.run(rojo, W, H, { variant: 'AUTOCINEMA', frames: 20, start: 900000, opts: { paseo: false } }), q = r.st.pantalla.quad, d = CK.px(r);
+        const cx = q.reduce((a, p) => a + p[0], 0) / 4, cy = q.reduce((a, p) => a + p[1], 0) / 4, qq = q.map(([x, y]) => [cx + (x - cx) * 0.96, cy + (y - cy) * 0.96]);
+        const dentro = (x, y) => { let sg = 0; for (let k = 0; k < 4; k++) { const [ax, ay] = qq[k], [bx, by] = qq[(k + 1) % 4], cr = (bx - ax) * (y - ay) - (by - ay) * (x - ax); if (cr) { if (!sg) sg = Math.sign(cr); else if (Math.sign(cr) !== sg) return false; } } return true; };
+        let n = 0, tapa = 0;
+        for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { if (!dentro(x + 0.5, y + 0.5)) continue; n++; const i = (y * W + x) * 4; if (!(d[i] > 140 && d[i] > 1.8 * d[i + 1] && d[i] > 1.8 * d[i + 2])) tapa++; }
+        const c = CK.run(src, W, H, { variant: 'AUTOCINEMA', frames: 12, start: 910000, opts: { paseo: false } }), p = c.st.persona;
+        tam[W + '×' + H] = { postura: p && p.postura, mira: p && p.mira, haciaPantalla: p && p.haciaPantalla, tapado: +(tapa / Math.max(1, n)).toFixed(3), pantallaEntera: q.every(([x, y]) => x >= 0 && x <= W && y >= 0 && y <= H), pantallaAncho: +(c.st.pantalla.rect[2] / W).toFixed(3), personaAncho: p ? +(p.ancho / W).toFixed(3) : 0 };
+      }
       return { out, tam };
     });
-    assert.ok(Object.values(cine.tam).every(t => t.postura === 'acostada' && t.ancho >= 0.3 && t.pantalla >= 0.35), 'AUTOCINEMA: acostada es la protagonista (≥ 30 % del ancho) con la pantalla entera detrás (≥ 35 %): ' + JSON.stringify(cine.tam));
+    for (const [k, t] of Object.entries(cine.tam)) {
+      const vertical = +k.split('×')[0] < +k.split('×')[1];
+      assert.ok(t.postura === 'acostada' && t.haciaPantalla >= 0.95, 'AUTOCINEMA ' + k + ': acostada, mira hacia la pantalla (coseno en planta ≥ 0,95): ' + JSON.stringify(t));
+      assert.ok(t.tapado <= 0.15, 'AUTOCINEMA ' + k + ': ella y el auto tapan ≤ 15 % de la pantalla: ' + JSON.stringify(t));
+      assert.ok(t.pantallaEntera && t.pantallaAncho >= (vertical ? 0.45 : 0.35), 'AUTOCINEMA ' + k + ': la pantalla entera y grande: ' + JSON.stringify(t));
+      assert.ok(t.personaAncho >= (vertical ? 0.22 : 0.15), 'AUTOCINEMA ' + k + ': la persona es la protagonista (≥ 22 % del ancho en vertical, ≥ 15 % en horizontal): ' + JSON.stringify(t));
+    }
     const tam = cine.tam;
     cine = cine.out;
     const ojos = new Set(cine.map(x => x.ojo)), acostada = cine.filter(x => x.postura === 'acostada').map(x => x.alto), dePie = cine.filter(x => ['caminando', 'se va', 'se baja', 'deja el café', 'se voltea'].includes(x.postura)).map(x => x.alto);
@@ -358,7 +376,7 @@ const KIT = () => {
     assert.ok(cine.every(x => x.fondo < 3), 'AUTOCINEMA: el fondo no cambia: ' + JSON.stringify(cine.map(x => x.fondo)));
     assert.ok(acostada.length && dePie.length && Math.max(...dePie) > 1.4 * Math.max(...acostada), 'AUTOCINEMA: la persona pasa de estar de pie (alta) a acostada (baja): ' + JSON.stringify(cine));
     assert.ok(['caminando', 'deja el café', 'se sube', 'se recuesta', 'toma el café', 'acostada'].every(p => cine.some(x => x.postura === p)), 'AUTOCINEMA: llega caminando, deja el café, se sube, se recuesta, toma el café y se queda acostada: ' + JSON.stringify(cine.map(x => x.postura)));
-    step('AUTOCINEMA: cámara fija, la persona llega y se acuesta (alto de su silueta en px); acostada, su ancho en el plano de pantalla', { fases: cine.map(({ fase, postura, alto, fondo }) => ({ fase, postura, alto, fondo })), acostada: tam });
+    step('AUTOCINEMA: cámara fija, la persona llega y se acuesta (alto de su silueta en px); acostada: protagonista, mira a la pantalla y la deja ver', { fases: cine.map(({ fase, postura, alto, fondo }) => ({ fase, postura, alto, fondo })), acostada: tam });
 
     // ── 8e · TORRE: proporciones de la foto (losa ancha y maciza; pantalla ~3/4 del frente) ──
     const torre = await page.evaluate(() => {

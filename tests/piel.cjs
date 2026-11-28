@@ -24,7 +24,7 @@ const CAM = { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } };
 const DYE = 'html body[data-piel] .grano.grano { background: #f0f !important; opacity: 1 !important; }';
 // Las 27 reglas de silueta.css que valen para las dos pieles (ver el punto 11). Iguales a las de antes
 // de la piel nueva, salvo una: el grano de la galería de CLON también se esconde en OBJETO.
-const HUELLA_COMUNES = { n: 27, huella: 'c3ac87f2' };
+const HUELLA_COMUNES = { n: 27, huella: '710ec1a7' };
 
 // Fracción de píxeles magenta (el grano teñido) en un rectángulo de la página.
 async function magenta(page, rect) {

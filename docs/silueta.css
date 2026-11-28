@@ -496,6 +496,10 @@ body[data-piel="interfaz"] .grano {
 }
 body[data-piel="interfaz"] .grano.leve, body[data-piel="interfaz"] #lcd > .grano, body[data-piel="interfaz"] .splash-hero > .grano { display: none !important; }
 body:not([data-piel="interfaz"]) :is(#modeDeck, #palettes, .si-cajon, .clon-galeria, .clon-capa) > .grano { display: none; }
+/* La consola de perillas esconde a todos sus hijos menos el panel puesto (console.css): su grano, no.
+   Con la consola abierta la botonera se oculta (y su grano con ella): esta capa cubre todo su sitio, de
+   lado a lado, para que la pantalla no quede lisa ahí en medio. */
+body[data-piel="interfaz"]:not([data-grano="no"]) #palettes > .grano { display: block !important; position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; width: auto !important; height: var(--deck-h) !important; }
 /* Las hojas de esquina redonda: su grano sigue la esquina (fuera de ella está el visor). */
 body[data-piel="interfaz"] .si-cajon > .grano { border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0 !important; }
 body[data-piel="interfaz"] :is(.hw-candy, #deckShutter, .hw-lcd, #deckGallery) { z-index: auto; }

@@ -4349,6 +4349,7 @@
 <script src="./sensor.js"></script>
 <script src="./auto03.js"></script>
 <script src="./silhouette.js"></script>
+<script src="./ascii.js"></script>
 <script src="./frame-runtime.js"></script>
 <script>
 // ════════════════════════════════════════════════════════════════════
@@ -10128,7 +10129,7 @@ function renderASCII(source, srcW, srcH, mirror, forUpload) {
 
   // Upload preview/export needs a ready canvas in the same tick.
   // Keep worker async for live CAM preview, but render sync for UPLOAD to avoid blank/stale frames.
-  if (!forUpload && asciiSubMode === 'classic' && _asciiWorker && !asciiHighPerf) {
+  if (!forUpload && asciiSubMode === 'classic' && _asciiWorker && !asciiHighPerf && !(window.flipAscii && flipAscii.ready())) {
     const imgData = ctxAS.getImageData(0, 0, SW, SH);
     _dispatchAsciiWorker(imgData, SW, SH, forUpload);
     return;
@@ -10164,6 +10165,10 @@ function _renderASCIISync(px, SW, SH, colsOverride, forUpload) {
     gray[i] = asciiPixelLum(px[p], px[p+1], px[p+2]);
   }
 
+  // En la gráfica (ascii.js): el carácter sale de la forma de la celda y el texto es el que se pinta.
+  // Sin WebGL 2 (o en el modo CODE) sigue el procesador de abajo, como siempre.
+  const _glText = window.flipAscii ? flipAscii.render(px, SW, SH, colsOverride, forUpload) : null;
+  if (_glText !== null) { lastAsciiText = _glText; return; }
   // Sharpness
   if (acSharpOn && acSharpVal > 0) {
     const s = acSharpVal * 0.03, tmp = new Float32Array(gray);
@@ -10988,7 +10993,7 @@ const _isMobile      = window.innerWidth <= 768 || /Mobi|Android/i.test(navigato
 const IS_ANDROID     = /Android/i.test(navigator.userAgent);
 // (un iPad dice ser un Mac: se le reconoce por tener pantalla táctil)
 const _IS_IOS        = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const ASCII_DEV_MAX     = IS_ANDROID ? 120 : (_isMobile ? 900 : 1400);
+const ASCII_DEV_MAX     = IS_ANDROID ? (window.flipAscii && window.WebGL2RenderingContext ? 160 : 120) : (_isMobile ? 900 : 1400);   // con la gráfica (ascii.js) el teléfono aguanta 160 en vivo
 // Live preview cap: still lighter than final render, but high enough to recover dense glyph texture.
 const ASCII_PREVIEW_MAX = IS_ANDROID ? 72 : (_isMobile ? 220 : 420);
 const ASCII_ANDROID_DEFAULT = 56;

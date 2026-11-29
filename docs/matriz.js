@@ -9,18 +9,23 @@
 //
 // Todo en la gráfica (WebGL 1, sin texturas de coma flotante):
 //   1 · CELDA     la cámara reducida a la rejilla (16 tomas por celda) y promediada en el tiempo, más
-//                 deprisa si algo se mueve: quieta no tiembla, en movimiento no deja estela.
-//   2 · GRADIENTE Scharr 3 × 3 de esa luz.
+//                 deprisa si algo se mueve: quieta no tiembla, en movimiento no deja estela. Se guarda
+//                 con 16 bits (dos bytes por valor): con 8, un contorno suave era una escalera.
+//   2 · GRADIENTE Scharr 3 × 3 de esa luz, también con 16 bits por componente. Con 8, en un contorno
+//                 de poco contraste el ángulo temblaba grados de un cuadro a otro y los puentes titilaban.
 //   3 · ESTADO    tensor de estructura suavizado en 9 × 9 celdas (las zonas salen anchas y decididas),
 //                 dirección del contorno y coherencia; se cuantiza a cuatro direcciones CON MEMORIA:
 //                 una celda solo cambia si la dirección nueva se pasa 8° del límite, o si la
 //                 coherencia cruza el umbral ±0,05. Sin eso la matriz hierve con el ruido del sensor.
+//                 Aquí vive también el fósforo de cada celda: enciende de golpe (12 ms) y se apaga con
+//                 cola (140 ms en FÓSFORO, 180 en ÁMBAR, 65 en HIELO): lo que se mueve deja estela.
 //   4 · MAYORÍA   cada celda toma la dirección que más se repite a su alrededor: parches limpios.
 //   5 · ENLACES   cada celda sabe si su vecino de delante y el de atrás comparten dirección.
 //   6 · DIBUJO    distancia exacta a nodo y puente de las nueve celdas de alrededor (así el cordón
 //                 pasa por la esquina de la celda sin muesca), fósforo de borde blando con núcleo
 //                 caliente; se pinta también a un cuarto, se emborrona y se suma: el resplandor ancho
-//                 que llena a medias los canales negros.
+//                 que llena a medias los canales negros. Toda la luz (halo, cuerpo, núcleo y
+//                 resplandor) se suma en lineal, con un hombro suave arriba, y se codifica al final.
 // Nada se lee de vuelta de la gráfica. La columna de DATOS (opcional) dice valores de verdad de
 // FLIP —luz, coherencia, cuadros por segundo, golpe— medidos aparte en una muestra de 32 × 18.
 //
@@ -32,7 +37,10 @@
   'use strict';
   const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
   const VERT = 'attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }';
-  const HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+  // (pack/unpack: un valor de 0 a 1 en dos bytes —alto y bajo— de una textura de 8 bits por canal)
+  const HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n' +
+    'vec2 pack(float v) { v = clamp(v, 0.0, 0.99999) * 255.0; return vec2(floor(v) / 255.0, fract(v)); }\n' +
+    'float unpack(vec2 b) { return b.x + b.y / 255.0; }\n';
   // En las texturas de la rejilla la fila 0 es la de ARRIBA de la imagen (y hacia abajo, como en
   // pantalla): así las direcciones se piensan igual que se ven. Modo 0 = |, 1 = —, 2 = /, 3 = \.
 
@@ -50,16 +58,16 @@
         acc += luma(texture2D(uSrc, uCrop.xy + f * uCrop.zw).rgb);
       }
       float l = acc / 16.0;
-      float prev = texture2D(uPrev, vUv).r;
+      float prev = unpack(texture2D(uPrev, vUv).rg);
       float a = uFresh > 0.5 ? 1.0 : mix(0.22, 0.85, smoothstep(0.04, 0.18, abs(l - prev)));
-      gl_FragColor = vec4(mix(prev, l, a), l, 0.0, 1.0);
+      gl_FragColor = vec4(pack(mix(prev, l, a)), l, 1.0);                 // RG: la luz promediada (16 bits); B: la de este cuadro
     }`;
 
-  // 2 · GRADIENTE: Scharr 3 × 3 de la luz de la celda (en RG, con 0,5 de cero).
+  // 2 · GRADIENTE: Scharr 3 × 3 de la luz de la celda (RG: gx, BA: gy, 16 bits cada uno, con 0,5 de cero).
   const GRAD = HEAD + `
     uniform sampler2D uCell; uniform vec2 uCells;
     varying vec2 vUv;
-    float L(vec2 c) { return texture2D(uCell, (clamp(c, vec2(0.0), uCells - 1.0) + 0.5) / uCells).r; }
+    float L(vec2 c) { return unpack(texture2D(uCell, (clamp(c, vec2(0.0), uCells - 1.0) + 0.5) / uCells).rg); }
     void main() {
       vec2 p = floor(vUv * uCells);
       float tl = L(p + vec2(-1.0, -1.0)), t = L(p + vec2(0.0, -1.0)), tr = L(p + vec2(1.0, -1.0));
@@ -67,14 +75,16 @@
       float bl = L(p + vec2(-1.0, 1.0)), b = L(p + vec2(0.0, 1.0)), br = L(p + vec2(1.0, 1.0));
       float gx = (3.0 * (tr + br - tl - bl) + 10.0 * (r - l)) / 32.0;
       float gy = (3.0 * (bl + br - tl - tr) + 10.0 * (b - t)) / 32.0;
-      gl_FragColor = vec4(0.5 + gx, 0.5 + gy, 0.0, 1.0);
+      gl_FragColor = vec4(pack(0.5 + gx), pack(0.5 + gy));
     }`;
   // 3 · ESTADO: tensor de estructura suavizado en 9 × 9 celdas (binomial, σ ≈ 2): las zonas salen
-  //     anchas y decididas. Dirección, coherencia y la memoria de cada celda.
+  //     anchas y decididas. Dirección, coherencia y la memoria de cada celda. En B, el fósforo de la
+  //     celda: sube hacia la luz con uOn y baja con uOff (la fracción de camino de este cuadro).
   const STATE = HEAD + `
     uniform sampler2D uGrad; uniform sampler2D uCell; uniform sampler2D uPrev; uniform vec2 uCells; uniform float uThr; uniform float uFresh;
+    uniform float uOn; uniform float uOff;
     varying vec2 vUv;
-    vec2 G(vec2 c) { return texture2D(uGrad, (clamp(c, vec2(0.0), uCells - 1.0) + 0.5) / uCells).rg - 0.5; }
+    vec2 G(vec2 c) { vec4 t = texture2D(uGrad, (clamp(c, vec2(0.0), uCells - 1.0) + 0.5) / uCells); return vec2(unpack(t.rg), unpack(t.ba)) - 0.5; }
     float W(int i) { int a = i < 0 ? -i : i; return a == 0 ? 70.0 : a == 1 ? 56.0 : a == 2 ? 28.0 : a == 3 ? 8.0 : 1.0; }
     // centro de cada dirección (ángulo de la tangente en la imagen, y hacia abajo, módulo π)
     float centerOf(float m) { return m < 0.5 ? 1.5707963 : m < 1.5 ? 0.0 : m < 2.5 ? 2.3561945 : 0.7853982; }
@@ -98,7 +108,12 @@
       bool on = fresh ? coh > uThr : (was ? coh > uThr - 0.05 : coh > uThr + 0.05);
       float m = 0.0;
       if (on) m = (!fresh && was && apart(th, centerOf(pm)) < 0.5323254) ? pm : best;   // 22,5° + 8°
-      gl_FragColor = vec4(m / 3.0, clamp(coh, 0.0, 1.0), texture2D(uCell, vUv).r, on ? 1.0 : 0.0);
+      // fósforo: enciende de golpe, se apaga con cola (al bajar, al menos un nivel por cuadro: no se queda pegado)
+      float lum = unpack(texture2D(uCell, vUv).rg), glow = prev.b;
+      if (fresh) glow = lum;
+      else if (lum >= glow) glow = mix(glow, lum, uOn);
+      else glow = max(lum, glow - max((glow - lum) * uOff, min(glow - lum, 1.0 / 255.0)));
+      gl_FragColor = vec4(m / 3.0, clamp(coh, 0.0, 1.0), glow, on ? 1.0 : 0.0);
     }`;
   // 4 · MAYORÍA: cada celda toma la dirección que más se repite a su alrededor (3 × 3; la suya
   //     cuenta doble). Sin celdas sueltas: parches limpios, como la pieza.
@@ -151,18 +166,23 @@
     }`;
 
   // 6 · DIBUJO. Se pinta dos veces: a un cuarto, para el resplandor (que se emborrona), y al tamaño
-  //     de salida, sumándole ese resplandor. uRect en píxeles del dibujo (y hacia abajo).
+  //     de salida, sumándole ese resplandor. uRect en píxeles del dibujo (y hacia abajo). Los colores
+  //     llegan en lineal; el resplandor viaja en raíz cuadrada (8 bits sin escalones en lo oscuro).
+  //     uFinal: 0 = solo la emisión, para el resplandor; 1 = la imagen, codificada para la pantalla.
   const DRAW = HEAD + `
     uniform sampler2D uLinks; uniform sampler2D uBloom; uniform vec2 uCells; uniform vec2 uOut; uniform vec4 uRect; uniform vec2 uGrid; uniform float uCellPx;
     uniform vec3 uBg; uniform vec3 uHaloC; uniform vec3 uBody; uniform vec3 uCore; uniform float uGlow; uniform float uGrow; uniform float uPulse; uniform float uBloomAmt;
+    uniform float uFinal;
     varying vec2 vUv;
+    // hombro suave: hasta 0,85 la luz pasa tal cual; arriba se acerca a 1 sin cortar
+    vec3 shoulder(vec3 x) { return mix(x, 0.85 + 0.15 * (1.0 - exp(-(x - 0.85) / 0.15)), step(0.85, x)); }
+    vec3 encode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(l * 12.92, 1.055 * pow(max(l, vec3(1e-6)), vec3(0.41666667)) - 0.055, step(0.0031308, l)); }
     vec2 stepOf(float m) { return m < 0.5 ? vec2(0.0, 1.0) : m < 1.5 ? vec2(1.0, 0.0) : m < 2.5 ? vec2(1.0, -1.0) : vec2(1.0, 1.0); }
     float seg(vec2 q, vec2 d) { float t = clamp(dot(q, d) / dot(d, d), 0.0, 1.0); return length(q - d * t); }
     void main() {
       vec2 px = vec2(gl_FragCoord.x, uOut.y - gl_FragCoord.y);
-      vec3 col;
-      if (px.x < uRect.x) col = uBg * 0.7;                                      // (la columna de datos)
-      else {
+      vec3 col = vec3(0.0);                                                     // la emisión, en lineal
+      if (px.x >= uRect.x) {
         vec2 g = (px - uRect.xy - uGrid) / uCellPx;                             // en celdas
         vec2 c0 = floor(g);
         float best = 9.0, bright = 0.0;
@@ -180,38 +200,51 @@
           if (s.b > 0.5) dist = min(dist, seg(q, -d) - rNeck);
           if (dist < best) { best = dist; bright = s.a; }
         }
-        // borde blando (el fósforo no tiene filo) y núcleo caliente
+        // borde blando (el fósforo no tiene filo) y núcleo caliente. El perfil de la perla se da en
+        // luz lineal con la forma que ya tenía a la vista (la mitad de su luz cae donde caía).
         float soft = 0.11 + 0.9 / uCellPx;                                        // (el borde de la perla se emborrona, el canal queda negro)
-        float body = smoothstep(soft, -soft, best);
+        float body = pow(smoothstep(soft, -soft, best), 2.2);
         float hot = smoothstep(-0.02, -0.16, best) * body;
-        float k = bright * (1.0 + uPulse);
-        col = uBg + uHaloC * uGlow * 0.16 * exp(-max(best, 0.0) * 9.0) * k;
+        float k = pow(bright * (1.0 + uPulse), 2.2);                              // (la luz del nodo sale de la luz de la cámara, que viene codificada)
+        col = uHaloC * uGlow * 0.16 * exp(-max(best, 0.0) * 9.0) * k;
         col += uBody * body * k;
-        col = mix(col, uCore, hot * clamp(k, 0.0, 1.0) * 0.7);
+        col = mix(col, uCore * min(k, 1.0), hot * 0.7);                          // (el núcleo también sigue la luz del nodo)
       }
-      col += texture2D(uBloom, vUv).rgb * uBloomAmt;                           // el resplandor ancho
+      if (uFinal < 0.5) { gl_FragColor = vec4(sqrt(col), 1.0); return; }      // (para el resplandor: solo la emisión)
+      vec3 b = texture2D(uBloom, vUv).rgb;
+      col += uBg * (px.x < uRect.x ? 0.456 : 1.0) + b * b * uBloomAmt;          // fondo del tubo (más oscuro en la columna de datos) y resplandor ancho
       vec2 e = vUv - 0.5;
-      col *= 1.0 - 0.32 * dot(e, e);                                           // el tubo cae un poco hacia los bordes
-      gl_FragColor = vec4(col, 1.0);
+      col *= pow(1.0 - 0.32 * dot(e, e), 2.2);                                 // el tubo cae un poco hacia los bordes
+      gl_FragColor = vec4(encode(shoulder(col)), 1.0);
     }`;
-  // El emborronado del resplandor: gaussiana de 9 tomas en 5 lecturas (filtrado lineal), por eje.
+  // El emborronado del resplandor: gaussiana de 9 tomas en 5 lecturas (filtrado lineal), por eje. Lee
+  // y escribe en raíz cuadrada; suma en lineal.
   const BLUR = HEAD + `
     uniform sampler2D uTex; uniform vec2 uStep;
     varying vec2 vUv;
+    vec3 L(vec2 uv) { vec3 c = texture2D(uTex, uv).rgb; return c * c; }
     void main() {
-      vec3 c = texture2D(uTex, vUv).rgb * 0.227027;
-      c += (texture2D(uTex, vUv + uStep * 1.384615).rgb + texture2D(uTex, vUv - uStep * 1.384615).rgb) * 0.316216;
-      c += (texture2D(uTex, vUv + uStep * 3.230769).rgb + texture2D(uTex, vUv - uStep * 3.230769).rgb) * 0.070270;
-      gl_FragColor = vec4(c, 1.0);
+      vec3 c = L(vUv) * 0.227027;
+      c += (L(vUv + uStep * 1.384615) + L(vUv - uStep * 1.384615)) * 0.316216;
+      c += (L(vUv + uStep * 3.230769) + L(vUv - uStep * 3.230769)) * 0.070270;
+      gl_FragColor = vec4(sqrt(c), 1.0);
     }`;
 
-  const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
-  // Fósforo de cada variante: fondo del tubo, halo, cuerpo y núcleo caliente.
+  // (los colores, de pantalla a luz lineal: así se suman en el dibujo)
+  const lin = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255].map(lin);
+  // Fósforo de cada variante: fondo del tubo, halo, cuerpo y núcleo caliente; off, la cola al apagarse (ms).
   const PALETTES = {
-    FOSFORO: { bg: hex('#040B06'), halo: hex('#18B85C'), body: hex('#52F08C'), core: hex('#B8FFD0'), ink: '#6BFF9E' },
-    AMBAR: { bg: hex('#0B0602'), halo: hex('#B8650A'), body: hex('#FFB838'), core: hex('#FFEBC2'), ink: '#FFC45C' },
-    HIELO: { bg: hex('#02070B'), halo: hex('#1A78B8'), body: hex('#6AE0FF'), core: hex('#D6F7FF'), ink: '#8AE8FF' },
+    FOSFORO: { bg: hex('#040B06'), halo: hex('#18B85C'), body: hex('#52F08C'), core: hex('#B8FFD0'), ink: '#6BFF9E', off: 140 },
+    AMBAR: { bg: hex('#0B0602'), halo: hex('#B8650A'), body: hex('#FFB838'), core: hex('#FFEBC2'), ink: '#FFC45C', off: 180 },
+    HIELO: { bg: hex('#02070B'), halo: hex('#1A78B8'), body: hex('#6AE0FF'), core: hex('#D6F7FF'), ink: '#8AE8FF', off: 65 },
   };
+  const ON_MS = 12;                        // el fósforo enciende casi de golpe
+  // El halo junto a la perla y el resplandor ancho, en lineal: a la vista quedan como estaban en el
+  // canal (medido en una pared lisa: el canal se llena a medias).
+  const HALO_K = 0.126, BLOOM_K = 0.06;
+  // La emisión puede pasar de 1: el hombro suave la recoge (antes el núcleo se cortaba plano en 255).
+  const GAIN = 1.2;
 
   let canvas = null, gl = null, failed = false, lost = 0, res = null, maxSide = 4096;
   const slots = new Map();                 // memoria por quién pinta (CÁMARA, STAGE, PORTAL…) y tamaño de rejilla
@@ -443,6 +476,8 @@
       gl.uniform2f(p.u.uCells, cw, ch);
       gl.uniform1f(p.u.uThr, clamp(o.flujo == null ? 0.22 : o.flujo, 0.05, 0.95));
       gl.uniform1f(p.u.uFresh, fresh ? 1 : 0);
+      const dt = fresh || slot.now == null ? 33.3 : clamp(now - slot.now, 0, 100);   // ms desde el cuadro anterior de esta rejilla
+      gl.uniform1f(p.u.uOn, 1 - Math.exp(-dt / ON_MS)); gl.uniform1f(p.u.uOff, 1 - Math.exp(-dt / pal.off));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       // 4 · mayoría
       p = res.major;
@@ -467,8 +502,9 @@
         bind(0, slot.links, d.u.uLinks); bind(1, bloomTex, d.u.uBloom);
         gl.uniform2f(d.u.uCells, cw, ch); gl.uniform2f(d.u.uOut, W, H);
         gl.uniform4f(d.u.uRect, strip * scale, 0, rw * scale, rh * scale); gl.uniform2f(d.u.uGrid, gx * scale, gy * scale); gl.uniform1f(d.u.uCellPx, cellPx * scale);
-        gl.uniform3fv(d.u.uBg, pal.bg); gl.uniform3fv(d.u.uHaloC, pal.halo); gl.uniform3fv(d.u.uBody, pal.body); gl.uniform3fv(d.u.uCore, pal.core);
+        gl.uniform3fv(d.u.uBg, pal.bg); gl.uniform3fv(d.u.uHaloC, pal.halo.map(v => v * HALO_K * GAIN)); gl.uniform3fv(d.u.uBody, pal.body.map(v => v * GAIN)); gl.uniform3fv(d.u.uCore, pal.core.map(v => v * GAIN));
         gl.uniform1f(d.u.uGlow, glow); gl.uniform1f(d.u.uGrow, grow); gl.uniform1f(d.u.uPulse, pulse); gl.uniform1f(d.u.uBloomAmt, amount);
+        gl.uniform1f(d.u.uFinal, target ? 0 : 1);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       };
       draw(bA, bw, bh, q, res.black, 0);
@@ -478,14 +514,14 @@
         gl.uniform2f(res.blur.u.uStep, sx2 / bw, sy2 / bh);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
-      draw(null, w, h, 1, bA, glow * 0.24);
+      draw(null, w, h, 1, bA, glow * BLOOM_K);
       gl.activeTexture(gl.TEXTURE0);
       ctx.save();
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, outW, outH);
       ctx.restore();
-      slot.turn = b; slot.at = started; slot.frames++; slot.mirror = !!mirror;
+      slot.turn = b; slot.at = started; slot.now = now; slot.frames++; slot.mirror = !!mirror;
       if (slot.restore) { canvas.width = slot.restore[0]; canvas.height = slot.restore[1]; slot.restore = null; }
       if (o.datos) { measure(source, sx, sy, sw, sh, now); drawData(ctx, strip / k, outH, pal.ink, audio, [cw, ch]); }
       stats.slot = key;
@@ -515,16 +551,20 @@
     const slot = slots.get(key || stats.slot);
     if (!slot) return null;
     const read = tex => { gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); const px = new Uint8Array(slot.cw * slot.ch * 4); gl.readPixels(0, 0, slot.cw, slot.ch, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return px; };
-    const st = read(slot.state[slot.turn]), mj = read(slot.maj), ln = read(slot.links);
-    const n = slot.cw * slot.ch, mode = new Array(n), raw = new Array(n), coh = new Array(n), linked = new Array(n);
-    for (let i = 0; i < n; i++) { mode[i] = Math.round(mj[i * 4] / 85); raw[i] = Math.round(st[i * 4] / 85); coh[i] = +(st[i * 4 + 1] / 255).toFixed(3); linked[i] = (ln[i * 4 + 1] > 127 ? 1 : 0) + (ln[i * 4 + 2] > 127 ? 2 : 0); }
-    // mode: lo que se ve (tras la mayoría); raw: lo que decidió cada celda con su memoria
-    return { cw: slot.cw, ch: slot.ch, mode, raw, coh, linked };
+    const st = read(slot.state[slot.turn]), mj = read(slot.maj), ln = read(slot.links), gr = read(slot.grad);
+    const n = slot.cw * slot.ch, mode = new Array(n), raw = new Array(n), coh = new Array(n), linked = new Array(n), glow = new Array(n), gx = new Float32Array(n), gy = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      mode[i] = Math.round(mj[i * 4] / 85); raw[i] = Math.round(st[i * 4] / 85); coh[i] = +(st[i * 4 + 1] / 255).toFixed(3); linked[i] = (ln[i * 4 + 1] > 127 ? 1 : 0) + (ln[i * 4 + 2] > 127 ? 2 : 0);
+      glow[i] = st[i * 4 + 2] / 255; gx[i] = gr[i * 4] / 255 + gr[i * 4 + 1] / 65025 - 0.5; gy[i] = gr[i * 4 + 2] / 255 + gr[i * 4 + 3] / 65025 - 0.5;
+    }
+    // mode: lo que se ve (tras la mayoría); raw: lo que decidió cada celda con su memoria; glow: su fósforo;
+    // gx, gy: el gradiente de su luz (16 bits).
+    return { cw: slot.cw, ch: slot.ch, mode, raw, coh, linked, glow, gx, gy };
   }
 
   window.renderMatriz = renderMatriz;
   window.flipMatriz = {
-    release, cells, palettes: Object.keys(PALETTES),
+    release, cells, palettes: Object.keys(PALETTES), gradBits: 16,
     state: () => ({ ready: !!gl, failed, lost, slots: [...slots.keys()], ...stats, ms: +stats.ms.toFixed(2), msAvg: +stats.msAvg.toFixed(2), datos: { luz: +probe.luz.toFixed(3), coh: +probe.coh.toFixed(3), fps: probe.fps } }),
   };
 })();

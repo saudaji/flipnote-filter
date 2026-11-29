@@ -4,7 +4,9 @@
 //     cada celda junto al borde elige esa dirección;
 //   · una pared lisa con ruido no tiene dirección: cae a vertical;
 //   · los cordones diagonales pasan por la esquina de la celda sin muesca;
-//   · con la escena quieta la orientación no hierve de un cuadro a otro;
+//   · con la escena quieta la orientación no hierve de un cuadro a otro, y en un contorno de poco
+//     contraste el ángulo (gradiente de 16 bits) tiembla menos de medio grado;
+//   · el fósforo enciende de golpe y se apaga con cola (más larga en ÁMBAR, más corta en HIELO);
 //   · tres fósforos (verde, ámbar, hielo); espejo; el golpe cruza las diagonales; PERSONA;
 //   · como cámara: se elige, pinta, sus mandos están en la hoja y la foto sale a tamaño completo;
 //   · EDIT guarda la variante de una capa CAM («family:variant») y los proyectos de antes cargan.
@@ -187,6 +189,65 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
     assert.ok(still.cambian < 0.3, 'con la escena quieta y ruido de sensor casi ninguna celda cambia de un cuadro a otro (%): ' + JSON.stringify(still));
     assert.ok(still.diagonales > 0.03, 'y la habitación sí tiene contornos con dirección: ' + JSON.stringify(still));
     step('escena quieta con ruido: la orientación no hierve', still);
+
+    // ── 4b · Precisión del campo: en un contorno quieto de poco contraste (0,08) con ruido de sensor, el
+    //        ángulo del tensor (calculado del gradiente de 16 bits) casi no tiembla de un cuadro a otro.
+    //        Con el gradiente en 8 bits la mediana era 0,72° y el 90 % 1,04° (medido antes del cambio).
+    const angle = await page.evaluate(() => {
+      const c2 = __mz.src.getContext('2d', { willReadFrequently: true }), W = 540, H = 720;
+      const a = 30 * Math.PI / 180, dx = Math.cos(a), dy = -Math.sin(a), L = 3000;
+      const Wt = [1, 8, 28, 56, 70, 56, 28, 8, 1];
+      let now = 450000; const seen = [];
+      for (let i = 0; i < 40; i++) {
+        c2.fillStyle = 'rgb(118,118,118)'; c2.fillRect(0, 0, W, H); c2.fillStyle = 'rgb(138,138,138)';
+        c2.beginPath(); c2.moveTo(W / 2 - dx * L, H / 2 - dy * L); c2.lineTo(W / 2 + dx * L, H / 2 + dy * L); c2.lineTo(W / 2 + dx * L - dy * L, H / 2 + dy * L + dx * L); c2.lineTo(W / 2 - dx * L - dy * L, H / 2 - dy * L + dx * L); c2.closePath(); c2.fill();
+        __mz.noise(c2, 0.03);
+        __mz.run({}, 'FOSFORO', false, now += 33);
+        if (i < 10) continue;
+        const c = flipMatriz.cells(), th = new Float32Array(c.cw * c.ch), co = new Float32Array(c.cw * c.ch);
+        for (let y = 0; y < c.ch; y++) for (let x = 0; x < c.cw; x++) {
+          let xx = 0, yy = 0, xy = 0;
+          for (let j = -4; j <= 4; j++) for (let k = -4; k <= 4; k++) { const q = Math.min(c.ch - 1, Math.max(0, y + j)) * c.cw + Math.min(c.cw - 1, Math.max(0, x + k)), w = Wt[k + 4] * Wt[j + 4] / 65536; xx += w * c.gx[q] * c.gx[q]; yy += w * c.gy[q] * c.gy[q]; xy += w * c.gx[q] * c.gy[q]; }
+          th[y * c.cw + x] = 0.5 * Math.atan2(2 * xy, xx - yy); co[y * c.cw + x] = Math.sqrt((xx - yy) ** 2 + 4 * xy * xy) / (xx + yy + 0.0006);
+        }
+        seen.push({ th, co });
+      }
+      const jit = [];
+      for (let k = 0; k < seen[0].th.length; k++) {
+        if (seen[0].co[k] < 0.3) continue;
+        let cs = 0, sn = 0; for (const f of seen) { cs += Math.cos(2 * f.th[k]); sn += Math.sin(2 * f.th[k]); }
+        jit.push(Math.sqrt(-2 * Math.log(Math.max(1e-9, Math.hypot(cs, sn) / seen.length))) / 2 * 180 / Math.PI);
+      }
+      jit.sort((p, q) => p - q);
+      return { celdas: jit.length, mediana: +jit[Math.floor(jit.length / 2)].toFixed(3), p90: +jit[Math.floor(jit.length * 0.9)].toFixed(3) };
+    });
+    assert.ok(angle.celdas > 80 && angle.mediana < 0.55 && angle.p90 < 0.95, 'el ángulo de los puentes no tiembla en un contorno de poco contraste (grados): ' + JSON.stringify(angle));
+    step('contorno de contraste 0,08 con ruido: el ángulo tiembla menos de medio grado', angle);
+
+    // ── 4c · Fósforo asimétrico: una barra blanca que avanza 20 px por cuadro enciende de golpe (frente
+    //        nítido, menos de una celda) y deja cola detrás; la cola es más larga en ÁMBAR y más corta en HIELO.
+    const trail = await page.evaluate(() => {
+      const c2 = __mz.src.getContext('2d'), W = 540, H = 720, out = {};
+      ['FOSFORO', 'AMBAR', 'HIELO'].forEach((v, n) => {
+        let now = 480000 + n * 10000;
+        const N = 16;
+        for (let i = 0; i < N; i++) { c2.fillStyle = '#080808'; c2.fillRect(0, 0, W, H); c2.fillStyle = '#f0f0f0'; c2.fillRect(40 + i * 20, 0, 60, H); __mz.run({}, v, false, now += 33.3); }
+        const st = flipMatriz.state(), cell = st.cellPx, c = flipMatriz.cells(), x0 = (W - c.cw * cell) / 2;
+        const d = __mz.out.getContext('2d', { willReadFrequently: true }).getImageData(0, 300, W, 120).data;
+        const col = [];
+        for (let x = 0; x < c.cw; x++) { let s = 0, m = 0; for (let y = 0; y < 120; y++) for (let xx = Math.round(x0 + x * cell); xx < Math.round(x0 + (x + 1) * cell); xx++) { s += d[4 * (y * W + xx) + (v === 'AMBAR' ? 0 : v === 'HIELO' ? 2 : 1)]; m++; } col.push(s / m); }
+        const barL = 40 + (N - 1) * 20, barR = barL + 60, cL = Math.ceil((barL - x0) / cell), cR = Math.floor((barR - x0) / cell) - 1;
+        let bar = 0; for (let x = cL; x <= cR; x++) bar += col[x]; bar /= cR - cL + 1;
+        const bg = (col[c.cw - 1] + col[c.cw - 2] + col[0] + col[1]) / 4, half = (bar + bg) / 2;
+        let behind = 0; for (let x = cL - 2; x >= 0 && col[x] > half; x--) behind++;    // (cL - 1 es la celda a medias bajo el borde)
+        let ahead = 0; for (let x = cR + 2; x < c.cw && col[x] > half; x++) ahead++;
+        out[v] = { cola: behind, frente: ahead, barra: Math.round(bar), fondo: Math.round(bg) };
+      });
+      return out;
+    });
+    for (const v of ['FOSFORO', 'AMBAR', 'HIELO']) assert.equal(trail[v].frente, 0, v + ': enciende de golpe, sin estela por delante: ' + JSON.stringify(trail));
+    assert.ok(trail.FOSFORO.cola >= 2 && trail.AMBAR.cola > trail.FOSFORO.cola && trail.HIELO.cola < trail.FOSFORO.cola, 'y se apaga con cola (ÁMBAR > FÓSFORO > HIELO): ' + JSON.stringify(trail));
+    step('fósforo asimétrico: frente nítido y cola detrás de lo que se mueve', trail);
 
     // ── 5 · Tres fósforos, espejo, el golpe, PERSONA ──
     const looks = await page.evaluate(() => {

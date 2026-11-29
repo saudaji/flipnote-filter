@@ -213,14 +213,20 @@ const KIT = `(${function () {
     // ── 0 · DSI antes de pintar CASKIA y DLPHN ──
     const dsiCold = await page.evaluate(() => CK.dsi());
 
-    // ── 1 · STD ──
-    const std = await page.evaluate(() => CK.std());
-    assert.equal(await page.evaluate(() => flipCaskia.state().ready), true, 'CASKIA y DLPHN se pintan en la gráfica');
-    assert.equal(std.multiToneCells, 0, 'un solo tono por celda: ' + JSON.stringify(std));
-    assert.ok(std.shadow.right > 0.08 && std.shadow.below > 0.08, 'la sombra cae abajo a la derecha: ' + JSON.stringify(std.shadow));
-    assert.ok(Math.abs(std.shadow.left) < 0.02 && Math.abs(std.shadow.above) < 0.02, 'y no arriba a la izquierda: ' + JSON.stringify(std.shadow));
-    assert.ok(std.tauOn >= 40 && std.tauOn <= 120 && std.ratio >= 2.8, 'se oscurece rápido y se aclara despacio: ' + JSON.stringify(std));
-    step('STD: un tono por celda, sombra sobre el reflector y respuesta asimétrica', std);
+    // ── 1 · STD: lo pinta el procesador, como siempre (en la gráfica perdía definición en las sombras) ──
+    const std = await page.evaluate(() => {
+      const P = FlipKit.paint('portrait', 0, { w: 640, h: 480 });
+      const huella = c => { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data; let h = 2166136261 >>> 0; for (let i = 0; i < d.length; i++) { h ^= d[i]; h = Math.imul(h, 16777619); } return h >>> 0; };
+      const pinta = off => { flipCaskia.off = off; CK.select('CASKIA', 'STD'); let now = 9000, c; for (let i = 0; i < 6; i++) c = CK.view(P, now += 33); return huella(c); };
+      const sin = pinta(true), con = pinta(false);
+      flipCaskia.off = false;
+      // (la gráfica sí pinta las demás: una vuelta de tinta electrónica la arranca)
+      CK.select('CASKIA', 'E-INK'); CK.view(P, 1);
+      return { igual: sin === con, grafica: flipCaskia.state().ready };
+    });
+    assert.equal(std.igual, true, 'CASKIA STD sale idéntica con el motor de la gráfica cargado o sin él: la pinta el procesador');
+    assert.equal(std.grafica, true, 'las demás (tinta electrónica, reloj, DLPHN) se pintan en la gráfica');
+    step('STD: la pinta el procesador, punto por punto como antes', std);
 
     // ── 2 · Tinta electrónica ──
     const eink = await page.evaluate(() => CK.eink());
@@ -260,7 +266,7 @@ const KIT = `(${function () {
     const tall = await page.evaluate(() => {
       applyCamAspect(9, 16); FlipKit.hold();
       const out = {}; let now = 50000;
-      for (const [f, v, k] of [['CASKIA', 'STD', 'std'], ['CASKIA', 'E-INK', 'eink'], ['CASKIA', 'SEIKO', 'reloj'], ['DLPHN', 'STD', 'dlp']]) {
+      for (const [f, v, k] of [['CASKIA', 'E-INK', 'eink'], ['CASKIA', 'SEIKO', 'reloj'], ['DLPHN', 'STD', 'dlp']]) {
         CK.select(f, v); for (let i = 0; i < 8; i++) CK.view(FlipKit.paint('roomLit', 0, { w: 720, h: 1280 }), now += 33);
         const st = flipCaskia.state(), grid = k === 'dlp' ? [st.dlp.cols, st.dlp.rows] : [st[k].cols, st[k].rows];
         const d = _getFlipRecordDimensions(display, { aspectRatio: _getCurrentAspectId(), resolution: 'high' }), c = document.createElement('canvas'); c.width = d.width; c.height = d.height;

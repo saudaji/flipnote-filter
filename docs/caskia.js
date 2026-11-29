@@ -348,6 +348,12 @@
   const EINK = { pulse: 220, flash: 120, ghostLight: 0.14, ghostDark: 0.05, keep: 0.6, clean: 0.03, dirty: 8, every: 20, gap: 4000, hyst: 0.35 };
   // Matrices (puntos totales y forma del punto) de las dos LCD.
   const STD_BUDGET = 160 * 144;
+  // CASKIA STD se queda en el procesador (28-nov-2026, tras verla el dueño en su teléfono: «la luz la
+  // agarra perfecto pero las sombras o siluetas no las define»). La matriz de 160 × 144 dejaba la
+  // imagen con menos de la mitad de puntos de lado a lado que antes (en vertical, 114 columnas contra
+  // 256), el hueco claro entre celdas levantaba todo lo oscuro y la sombra sobre el reflector se comía
+  // el canto de las siluetas. Lo de la gráfica se queda escrito para retomarlo con esa vara.
+  const STD_EN_GRAFICA = false;
   const RELOJ_BUDGET = 152 * 210, RELOJ_PIXEL = (16.8 / 152) / (25.2 / 210);   // 0,921 : 1
 
   const mixu = x => { x >>>= 0; x ^= x >>> 16; x = Math.imul(x, 0x7feb352d); x ^= x >>> 15; x = Math.imul(x, 0x846ca68b); x ^= x >>> 16; return x >>> 0; };
@@ -788,6 +794,7 @@
       if (family === 'DLPHN') renderDolphin(frame, w, h);
       else if (family === 'CASKIA') {
         const kind = variant === 'SEIKO' ? 'reloj' : variant === 'E-INK' ? 'eink' : 'std';
+        if (kind === 'std' && !STD_EN_GRAFICA) return false;
         const [fw, fh] = frameDims(w, h);
         const [cols, rows] = kind === 'reloj' ? matrix(RELOJ_BUDGET, RELOJ_PIXEL, fw, fh) : kind === 'std' ? matrix(STD_BUDGET, 1, fw, fh) : [fw, fh];
         // La foto y el vídeo salen del mismo estado que el visor si el visor lo está pintando ahora;

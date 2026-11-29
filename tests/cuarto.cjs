@@ -5,7 +5,10 @@
 //     las tres primeras; en las nuevas ≥ 55 % en el de presentación y ≥ 60 % en el paseo, con la
 //     pantalla clara y la mediana ≥ 0,04: de noche, pero con las cosas a la vista);
 //   · la pantalla muestra la cámara (fuente roja → pantalla roja; azul → azul) y su luz tiñe el cuarto;
-//   · imagen a bloques de la resolución interna (también en la foto grande) y ≤ 32 niveles por canal;
+//   · imagen a bloques de la resolución interna (también en la foto grande); la señal de la consola a 5
+//     bits (≤ 32 niveles por canal) y el halo encima, como lo pone el televisor: liso, sin el tramado
+//     de los 5 bits (alta frecuencia del halo < 2 niveles; con el halo antes de los 5 bits daba 3–4),
+//     y solo suma luz;
 //   · el paseo cambia el cuadro y vuelve al inicio al cabo del ciclo; con giro 0 se queda quieto;
 //   · las tres escenas son distintas; la pantalla es la protagonista del plano (≥ 25 % del ancho en
 //     el de presentación, ≥ 35 % el anuncio de la AZOTEA) en vertical y en horizontal, y grande en la
@@ -161,11 +164,13 @@ const KIT = () => {
     step('la pantalla muestra la cámara y su luz tiñe el cuarto (R−B alrededor, rojo menos azul)', Object.fromEntries(Object.entries(tinte).map(([v, r]) => [v, { pantallaRoja: r.rojo.pantalla, pantallaAzul: r.azul.pantalla, alrededorRojo: r.rojo.alrededor, alrededorAzul: r.azul.alrededor, tinte: r.tinte }])));
 
     // ── 3 · Píxel gordo y 5 bits: en el visor y en una foto 4 veces más grande ──
+    // (los niveles se cuentan en la señal de la consola, sin el halo del televisor, que va encima y es liso)
     const pixel = await page.evaluate(() => {
       const src = CK.scene('roomLit'), out = {};
       for (const [W, H, extra] of [[540, 960, {}], [1024, 576, {}], [2160, 3840, { path: 'capture', outW: 2160, outH: 3840 }]]) {
         const c = CK.run(src, W, H, { variant: 'DORMITORIO', frames: 6, opts: { giro: 0, ...extra } });
-        out[W + '×' + H] = { interna: c.st.size, ...CK.bloques(c), niveles: CK.niveles(c) };
+        const senal = CK.run(src, W, H, { variant: 'DORMITORIO', frames: 6, opts: { giro: 0, ...extra, _resplandor: false } });
+        out[W + '×' + H] = { interna: c.st.size, ...CK.bloques(c), niveles: CK.niveles(senal), nivelesConHalo: CK.niveles(c) };
       }
       return out;
     });
@@ -174,10 +179,38 @@ const KIT = () => {
       assert.ok(r.interna[0] <= 320 && r.interna[1] <= 320 && Math.max(...r.interna) === 320, k + ': imagen interna de 320 de lado largo: ' + JSON.stringify(r));
       assert.ok(r.columnas <= r.interna[0] + 1 && r.filas <= r.interna[1] + 1 && r.columnas > r.interna[0] * 0.6, k + ': la imagen sale a bloques de la resolución interna: ' + JSON.stringify(r));
       assert.ok(Math.abs(r.bloqueX - W / r.interna[0]) <= 1 && Math.abs(r.bloqueY - H / r.interna[1]) <= 1, k + ': y el bloque mide lo que toca: ' + JSON.stringify(r));
-      assert.ok(r.niveles.every(n => n <= 32 && n >= 12), k + ': ≤ 32 niveles por canal: ' + JSON.stringify(r));
+      assert.ok(r.niveles.every(n => n <= 32 && n >= 12), k + ': la señal de la consola, ≤ 32 niveles por canal: ' + JSON.stringify(r));
     }
     assert.deepEqual(pixel['2160×3840'].interna, pixel['540×960'].interna, 'la foto grande no sube la resolución interna');
-    step('píxel gordo (también en la foto) y ≤ 32 niveles por canal', pixel);
+    step('píxel gordo (también en la foto) y la señal a ≤ 32 niveles por canal (con el halo encima, más)', pixel);
+
+    // ── 3b · El resplandor va DESPUÉS de los 5 bits (lo pone el televisor): el halo sale liso ──
+    // A la resolución interna (un punto de la consola, un píxel), con y sin halo: de las dos se saca el halo
+    // de cada punto (la mezcla de pantalla, al revés) y se mide su alta frecuencia (cada punto menos la
+    // media de sus cuatro vecinos) donde el halo pesa (≥ 5 %) sobre lo oscuro (luz de la señal ≤ 0,35).
+    const halo = await page.evaluate(([TODAS]) => {
+      const src = CK.scene('roomLit'), out = {};
+      const lum = c => { const d = CK.px(c), L = new Float32Array(d.length / 4); for (let i = 0; i < L.length; i++) L[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2]; return { d, L }; };
+      for (const v of TODAS) for (const [W, H] of [[180, 320], [320, 180]]) {
+        const con = lum(CK.run(src, W, H, { variant: v, frames: 14, opts: { giro: 0 } })), sin = lum(CK.run(src, W, H, { variant: v, frames: 14, opts: { giro: 0, _resplandor: false } }));
+        const G = sin.L.map((q, i) => (q < 250 ? 255 * (1 - (255 - con.L[i]) / (255 - q)) : 0));
+        let n = 0, hf = 0, oscurece = 0;
+        for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+          const i = y * W + x;
+          for (let k = 0; k < 3; k++) if (con.d[4 * i + k] < sin.d[4 * i + k]) oscurece++;
+          if (G[i] >= 0.05 * 255 && sin.L[i] <= 0.35 * 255) { n++; const e = G[i] - (G[i - 1] + G[i + 1] + G[i - W] + G[i + W]) / 4; hf += e * e; }
+        }
+        let suma = 0; for (let i = 0; i < con.L.length; i++) suma += con.L[i] - sin.L[i];
+        out[v + ' ' + W + '×' + H] = { halo: +(n / (W * H)).toFixed(3), tramadoDelHalo: +Math.sqrt(hf / Math.max(1, n)).toFixed(2), oscurece, sumaMedia: +(suma / con.L.length).toFixed(2) };
+      }
+      return out;
+    }, [TODAS]);
+    for (const [k, r] of Object.entries(halo)) {
+      assert.ok(r.halo > 0.003, k + ': hay halo alrededor de lo que brilla: ' + JSON.stringify(r));
+      assert.ok(r.tramadoDelHalo < 2, k + ': y es liso, sin el tramado de los 5 bits (alta frecuencia < 2 niveles; un escalón de 5 bits son 8): ' + JSON.stringify(r));
+      assert.equal(r.oscurece, 0, k + ': el halo solo suma luz: ' + JSON.stringify(r));
+    }
+    step('el halo, encima de la señal ya cuantizada: liso (alta frecuencia del halo en niveles; luz que suma, media del cuadro)', halo);
 
     // ── 4 · El paseo: cambia en el tiempo, vuelve al inicio al cabo del ciclo; giro 0 lo deja quieto ──
     const paseo = await page.evaluate(() => {

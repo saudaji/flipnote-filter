@@ -25,6 +25,7 @@
 //   · color a 5 bits por canal con tramado ordenado de 4 × 4, que se ve en la penumbra;
 //   · y un resplandor ancho que sale solo de lo que emite luz (la pantalla, las luminarias, las
 //     ventanas): cada superficie lleva en el canal alfa cuánto emite y de ahí bebe el resplandor.
+//     Ese halo es del televisor, no de la consola: va encima de la señal ya cuantizada, liso.
 // La cámara 3D pasea sola por un recorrido corto y cerrado (se acerca a la pantalla, mira arriba,
 // se aleja), determinista en función del tiempo; el encuadre se abre en vertical para que la
 // pantalla y el cuarto compongan igual en un teléfono que en horizontal. Con paseo: false va, sin
@@ -1774,7 +1775,10 @@
     // (en la primera, además, solo lo que pasa de ~0,45 de luz: una pantalla oscura no deslumbra)
     vec3 tap(vec2 o) { vec4 s = texture2D(uSrc, vUv + o * uTexel); float k = s.a * smoothstep(0.32, 0.78, dot(s.rgb, vec3(0.3, 0.59, 0.11))); return s.rgb * mix(1.0, k, uFirst); }
     void main() { gl_FragColor = vec4((tap(vec2(-uSpread, -uSpread)) + tap(vec2(uSpread, -uSpread)) + tap(vec2(-uSpread, uSpread)) + tap(vec2(uSpread, uSpread))) * 0.25, 1.0); }`;
-  // Final: escena + resplandor, a 5 bits por canal con tramado ordenado de 4 × 4.
+  // Final: la señal de la consola (la escena a 5 bits por canal con tramado ordenado de 4 × 4) y, sobre
+  // ella, el resplandor. Va en ese orden porque en el aparato el halo no sale de la consola: lo pone el
+  // televisor, que recibe la señal ya cuantizada y la derrama por el cristal. Así el halo queda liso
+  // (de 8 bits) y el tramado se ve donde lo ponía la máquina: en la penumbra de la escena.
   const POST_F = HEAD + `uniform sampler2D uScene; uniform sampler2D uB1; uniform sampler2D uB2; uniform sampler2D uB3; uniform sampler2D uB4;
     uniform vec2 uRes; uniform float uDither; uniform float uBloom;
     float m2(vec2 b) { float eq = 1.0 - abs(b.x - b.y); return eq * b.x + (1.0 - eq) * (b.x * 2.0 + b.y * 3.0); }
@@ -1782,10 +1786,11 @@
     void main() {
       vec2 uv = gl_FragCoord.xy / uRes;
       vec3 c = texture2D(uScene, uv).rgb;
+      c = clamp(floor(c * 31.0 + 0.5 + bayer(gl_FragCoord.xy) * uDither) / 31.0, 0.0, 1.0);
       vec3 g = texture2D(uB1, uv).rgb * 0.12 + texture2D(uB2, uv).rgb * 0.28 + texture2D(uB3, uv).rgb * 0.55 + texture2D(uB4, uv).rgb * 0.9;
-      // (mezcla de pantalla: el halo se ve en lo oscuro alrededor del tubo y no quema lo que ya brilla)
-      c = 1.0 - (1.0 - c) * (1.0 - min(g * uBloom, 1.0));
-      c = floor(clamp(c, 0.0, 1.0) * 31.0 + 0.5 + bayer(gl_FragCoord.xy) * uDither) / 31.0;
+      // (mezcla de pantalla: el halo se ve en lo oscuro alrededor del tubo y no quema lo que ya brilla;
+      // lo que derrama por debajo de un nivel no cuenta: lejos de toda luz el negro sigue negro)
+      c = 1.0 - (1.0 - c) * (1.0 - clamp(g * uBloom - 1.0 / 255.0, 0.0, 1.0));
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }`;
 
@@ -2109,7 +2114,7 @@
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         from = t;
       });
-      // 5 · Final al lienzo de la gráfica (del tamaño interno): 5 bits y tramado.
+      // 5 · Final al lienzo de la gráfica (del tamaño interno): 5 bits y tramado, y encima el resplandor.
       if (canvas.width !== iw || canvas.height !== ih) { canvas.width = iw; canvas.height = ih; }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, iw, ih);
@@ -2119,7 +2124,8 @@
       gl.uniform1i(Q.u.uScene, 0); gl.uniform1i(Q.u.uB1, 1); gl.uniform1i(Q.u.uB2, 2); gl.uniform1i(Q.u.uB3, 3); gl.uniform1i(Q.u.uB4, 4);
       gl.uniform2f(Q.u.uRes, iw, ih);
       gl.uniform1f(Q.u.uDither, trama / FABRICA.trama);
-      gl.uniform1f(Q.u.uBloom, (esc.bloom || 1) * (1 + 0.4 * bass));
+      // (_resplandor: false solo para las pruebas: la señal de la consola sin el halo del televisor)
+      gl.uniform1f(Q.u.uBloom, o._resplandor === false ? 0 : (esc.bloom || 1) * (1 + 0.4 * bass));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.activeTexture(gl.TEXTURE0);
       // 6 · Ampliado sin suavizar al tamaño pedido.

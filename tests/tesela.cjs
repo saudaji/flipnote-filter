@@ -3,10 +3,15 @@
 //   · el banco propio tiene 32 baldosas de 8 × 8 a cuatro tonos, todas distintas; como en la pieza,
 //     los arcos van llenos (campo de cobalto, trazo claro) y el ladrillo rojo con su textura de puntos;
 //   · el color va por zonas (rojo ladrillo, arcos azules, poca plata); dentro de la figura el negro
-//     es ~30 % de los puntos, como en la pieza, con pocos huecos; las ráfagas hacen tiras de 3–6;
+//     es ~30 % de los puntos, como en la pieza, con pocos huecos;
 //   · la salida usa SOLO los colores de las cuatro sub-paletas (ni un tono intermedio);
 //   · con una persona, el borde de la figura cae en múltiplos de baldosa (ninguna baldosa a medias)
 //     y fuera de ella todo es negro;
+//   · las fallas son las de la memoria de video, a baldosa entera: con la corrupción encendida, todo
+//     punto pertenece a un glifo válido del banco; cada bloque de 16 × 16 lleva una sola sub-paleta
+//     (y la tabla de atributos rota cambia bloques enteros); el corte corre la rejilla de su fila
+//     hacia abajo; en las bandas de bits pegados, el número de baldosa lleva esos bits; en una banda
+//     llena no caben más sprites que los de la línea;
 //   · cambia a saltos (a SALTOS por segundo), no en cada cuadro; ROTURA 0 no corrompe nada y 1, mucho;
 //   · sin nadie delante (o mientras carga el detector) no se queda en negro: el cuadro entero, apagado;
 //   · con ESCUCHA, la corrupción salta con el golpe;
@@ -91,9 +96,10 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
 
     // ── 3 · Borde de la figura a baldosa entera, negro fuera ──
     // SILUETA y TOTAL en el mismo salto: cada baldosa sale entera igual que en TOTAL o entera negra.
+    // (sin rotura: el corte de las fallas corre la rejilla de abajo, y eso se mide en 3c)
     const edge = await page.evaluate(() => {
       const a = __ts.out(), b = __ts.out(), now = 60000;
-      for (let i = 0; i < 3; i++) { __ts.run(b, 'TOTAL', { path: 'borde-t' }, now); __ts.run(a, 'SILUETA', { path: 'borde-s' }, now); }
+      for (let i = 0; i < 3; i++) { __ts.run(b, 'TOTAL', { path: 'borde-t', rotura: 0 }, now); __ts.run(a, 'SILUETA', { path: 'borde-s', rotura: 0 }, now); }
       const st = flipTesela.state(), tile = st.tilePx, W = __ts.W, H = __ts.H;
       const da = __ts.pixels(a), db = __ts.pixels(b);
       let inside = 0, outside = 0, partial = 0, outsideLit = 0;
@@ -123,7 +129,7 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
     assert.ok(edge.inside > 100 && edge.outside > 300, 'hay figura y hay fondo: ' + JSON.stringify(edge));
     step('borde de la figura en múltiplos de baldosa, negro fuera', edge);
 
-    // ── 3b · Color por zonas, huecos en la figura, ráfagas en tiras ──
+    // ── 3b · Color por zonas y huecos en la figura (la imagen sin fallas) ──
     const zones = await page.evaluate(() => {
       const pals = flipTesela.palettes.map(p => new Set(p.slice(1).map(c => c.toUpperCase()).filter(c => c !== '#FFFFFF')));
       const mask = __ts.figure();
@@ -146,7 +152,7 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
       let inside = 0, black = 0, pxIn = 0, pxBlack = 0; const share = [0, 0, 0, 0]; let same = 0, pairs = 0;
       for (let k = 0; k < 3; k++) {
         const c = __ts.out();
-        __ts.run(c, 'SILUETA', { path: 'zonas', rotura: 0.55 }, 120000 + k * 1000);
+        __ts.run(c, 'SILUETA', { path: 'zonas', rotura: 0 }, 120000 + k * 1000);
         const st = flipTesela.state(), list = tiles(c, st.tilePx, st.cells[0], st.cells[1]);
         // negro punto a punto dentro de la figura
         const dd = __ts.pixels(c);
@@ -161,30 +167,116 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
         }
       }
       const lit = inside - black;
-      // ráfagas: tiras de 3 o más baldosas idénticas de lado (con ROTURA 0 y con 1).
-      // (a 336 × 672 la baldosa mide 12 puntos justos: dos baldosas iguales salen iguales punto a punto)
-      const runs = rot => {
-        const c = document.createElement('canvas'); c.width = 336; c.height = 672;
-        renderTesela(__ts.src, 720, 1280, c.getContext('2d'), false, 'TOTAL', { now: 130000, path: 'rafagas' + rot, rotura: rot, baldosa: 28 });
-        const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, 336, 672).data, cw = 28, ch = 56, sig = [];
-        for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
-          let h = 2166136261, lit = 0;
-          for (let y = cy * 12; y < cy * 12 + 12; y++) for (let x = cx * 12; x < cx * 12 + 12; x++) { const i = 4 * (y * 336 + x); if (d[i] | d[i + 1] | d[i + 2]) lit++; h ^= d[i] | d[i + 1] << 8 | d[i + 2] << 16; h = Math.imul(h, 16777619); }
-          sig.push(lit < 3 ? 0 : h >>> 0);
-        }
-        const n = new Set();
-        for (let y = 0; y < ch; y++) for (let x = 0; x + 2 < cw; x++) { const a = sig[y * cw + x]; if (a && a === sig[y * cw + x + 1] && a === sig[y * cw + x + 2]) n.add(y * cw + x + ':' + a); }
-        // (solo de lado: en columna ya hay tiras de fábrica, las del ladrillo apilado)
-        return n;
-      };
-      return { huecos: +(black / inside).toFixed(3), negroPuntos: +(pxBlack / pxIn).toFixed(3), azul: +(share[0] / lit).toFixed(2), rojo: +(share[1] / lit).toFixed(2), plata: +(share[2] / lit).toFixed(2), sombra: +(share[3] / lit).toFixed(2), vecinasMismaPaleta: +(same / pairs).toFixed(2), tiras: (() => { const r0 = runs(0), r1 = runs(1); return { rotura0: r0.size, rotura1: r1.size, nuevas: [...r1].filter(k => !r0.has(k)).length }; })() };
+      return { huecos: +(black / inside).toFixed(3), negroPuntos: +(pxBlack / pxIn).toFixed(3), azul: +(share[0] / lit).toFixed(2), rojo: +(share[1] / lit).toFixed(2), plata: +(share[2] / lit).toFixed(2), sombra: +(share[3] / lit).toFixed(2), vecinasMismaPaleta: +(same / pairs).toFixed(2) };
     });
     assert.ok(zones.huecos >= 0.04 && zones.huecos <= 0.25, 'pocos huecos enteros, como en la pieza: ' + JSON.stringify(zones));
     assert.ok(zones.negroPuntos >= 0.22 && zones.negroPuntos <= 0.45, 'dentro de la figura el negro es ~30 % de los puntos (la pieza: 0,30): ' + JSON.stringify(zones));
     assert.ok(zones.rojo >= 0.2 && zones.azul >= 0.2 && zones.plata <= 0.2, 'rojo ladrillo y arcos azules; la plata, minoría: ' + JSON.stringify(zones));
     assert.ok(zones.vecinasMismaPaleta >= 0.6, 'el color va por manchas: las vecinas comparten sub-paleta: ' + JSON.stringify(zones));
-    assert.ok(zones.tiras.nuevas >= 8, 'la rotura hace tiras nuevas de baldosas iguales (que sin rotura no están): ' + JSON.stringify(zones.tiras));
-    step('color por zonas, huecos en la figura y ráfagas en tiras', zones);
+    step('color por zonas y huecos en la figura', zones);
+
+    // ── 3c · Las fallas de la memoria, a baldosa entera ──
+    // A 512 × 896 con 32 baldosas en el lado corto, la baldosa mide 16 puntos justos (el punto del
+    // aparato, 2 × 2). Cada baldosa, en la rejilla de su fila (corrida bajo el corte), se lee como
+    // 8 × 8 tonos de UNA sub-paleta y tiene que ser un glifo del banco tal cual, volteado de lado,
+    // estirado en alto (las dos mitades del sprite alto), con fondo y sombra cambiados o un tono
+    // apagado; o entera negra. Y además:
+    //   · cada bloque de 16 × 16 del aparato (2 × 2 baldosas, alineado) lleva una sola sub-paleta;
+    //   · bajo el corte, la rejilla sin correr falla en (casi) todas las filas con figura y la corrida en ninguna;
+    //   · en una banda de bits pegados, el número de cada baldosa tiene esos bits a su valor;
+    //   · en una banda llena (SILUETA), no se pintan más sprites que los que caben en la línea.
+    const fallas = await page.evaluate(() => {
+      const T = 16, W = 512, H = 896;
+      const rowMaps = [[0, 1, 2, 3, 4, 5, 6, 7], [0, 0, 1, 1, 2, 2, 3, 3], [4, 4, 5, 5, 6, 6, 7, 7]];
+      const pats = new Map();
+      flipTesela.bank().forEach((t, g) => {
+        for (const rm of rowMaps) for (const fx of [0, 1]) for (const fill of [0, 1]) for (const dim of [0, 1]) {
+          let s = '';
+          for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { let l = t[rm[y] * 8 + (fx ? 7 - x : x)]; if (fill && l < 2) l = 1 - l; s += Math.max(0, l - dim); }
+          if (!pats.has(s)) pats.set(s, new Set());
+          pats.get(s).add(g);
+        }
+      });
+      const cmap = new Map();
+      flipTesela.palettes.forEach((p, k) => p.forEach((hex, l) => { const v = parseInt(hex.slice(1), 16); if (!cmap.has(v)) cmap.set(v, { pals: 0, level: l }); cmap.get(v).pals |= 1 << k; }));
+      function check(c, fault, noShift) {
+        const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, cw = W / T, ch = H / T;
+        const at = (x, y) => { const i = 4 * (y * W + x); return (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; };
+        const out = { tiles: 0, bad: 0, badPx: 0, sub: 0, blocks: new Map(), stuck: 0, stuckBad: 0, rowsBad: [], lit: [] };
+        const split = !noShift && fault.split;
+        for (let r = 0; r < ch; r++) {
+          const dx = split && r >= split[0] ? split[1] * 2 : 0, off = ((-dx) % T + T) % T;
+          let M = 0, V = 0;
+          for (const [y0, y1, mask, val] of fault.stuck) if (r >= y0 && r < y1) { M |= mask; V = (V & ~mask) | val; }
+          if (split && r >= split[0] && split[2]) V ^= 16 & M;
+          let rowBad = 0; const lit = new Set();
+          for (let x0 = off - T; x0 < W; x0 += T) {
+            const col = (Math.round((x0 + dx) / T) % cw + cw) % cw;
+            let pals = 15, s = '', n = 0, black = true, ok = true;
+            for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
+              const X = x0 + 2 * i, Y = r * T + 2 * j;
+              if (X < 0 || X + 1 >= W) { s += '?'; continue; }
+              const a = at(X, Y);
+              if (at(X + 1, Y) !== a || at(X, Y + 1) !== a || at(X + 1, Y + 1) !== a) out.sub++;
+              const e = cmap.get(a);
+              if (!e) { ok = false; s += '?'; continue; }
+              pals &= e.pals; s += e.level; n++;
+              if (e.level) black = false;
+            }
+            if (!n) continue;
+            out.tiles++;
+            if (!black) lit.add(col);
+            let match = null;
+            if (ok && pals) {
+              if (black) match = 'negra';
+              else if (!s.includes('?')) match = pats.get(s) || null;
+              else for (const [k, g] of pats) { let m = true; for (let q = 0; q < 64; q++) if (s[q] !== '?' && s[q] !== k[q]) { m = false; break; } if (m) { match = g; break; } }
+            }
+            if (!match) { out.bad++; rowBad++; out.badPx += 4 * n; continue; }
+            if (!black && pals !== 15) { const key = (r >> 1) + ':' + (col >> 1); out.blocks.set(key, (out.blocks.has(key) ? out.blocks.get(key) : 15) & pals); }
+            if (M && match !== 'negra' && !s.includes('?')) { out.stuck++; if (![...match].some(g => (g & M) === V)) out.stuckBad++; }
+          }
+          out.rowsBad.push(rowBad); out.lit.push(lit.size);
+        }
+        return out;
+      }
+      const agg = { cuadros: 0, baldosas: 0, malas: 0, puntosMalos: 0, subBaldosa: 0, bloques: 0, bloquesMezclados: 0, cortes: 0, filasBajoCorte: 0, filasSinCorrerMalas: 0, filasConFigura: 0, bandasPegadas: 0, baldosasPegadas: 0, pegadasMal: 0, bandasLlenas: 0, maxEnBandaLlena: 0, caben: 0, figuraMasAncha: 0, bloquesCambiados: 0 };
+      const pal = (c, fault) => { const r = check(c, fault); return r.blocks; };
+      for (const variant of ['TOTAL', 'SILUETA']) for (const rotura of [0, 0.55, 1]) for (let k = 0; k < (rotura ? 12 : 2); k++) {
+        const c = document.createElement('canvas'); c.width = W; c.height = H;
+        const now = 500000 + k * 1000 / 6 + 3, o = { path: 'fallas-' + variant, rotura, baldosa: 32, saltos: 6 };
+        for (let i = 0; i < 2; i++) renderTesela(__ts.src, 720, 1280, c.getContext('2d'), false, variant, { now, ...o });
+        const st = flipTesela.state(), fault = st.fault, r = check(c, fault);
+        agg.cuadros++; agg.baldosas += r.tiles; agg.malas += r.bad; agg.puntosMalos += r.badPx; agg.subBaldosa += r.sub;
+        agg.bloques += r.blocks.size; for (const v of r.blocks.values()) if (!v) agg.bloquesMezclados++;
+        agg.bandasPegadas += fault.stuck.length; agg.baldosasPegadas += r.stuck; agg.pegadasMal += r.stuckBad;
+        if (fault.split) {
+          agg.cortes++;
+          const r0 = check(c, fault, true);
+          for (let y = fault.split[0]; y < r.rowsBad.length; y++) { agg.filasBajoCorte++; if (r.lit[y]) { agg.filasConFigura++; if (r0.rowsBad[y] > 0) agg.filasSinCorrerMalas++; } }
+        }
+        if (st.cut) {
+          agg.caben = fault.slots; agg.bandasLlenas += fault.full.length;
+          r.lit.forEach((n, y) => { if (fault.full.includes(y >> 1)) agg.maxEnBandaLlena = Math.max(agg.maxEnBandaLlena, n); else agg.figuraMasAncha = Math.max(agg.figuraMasAncha, n); });
+        }
+        // la tabla de atributos rota: bloques que cambian de sub-paleta frente al mismo salto sin rotura (por encima del corte)
+        if (variant === 'TOTAL' && rotura === 1) {
+          const c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
+          renderTesela(__ts.src, 720, 1280, c0.getContext('2d'), false, variant, { now, ...o, rotura: 0 });
+          const b0 = pal(c0, flipTesela.state().fault);
+          for (const [key, v] of r.blocks) { const y = +key.split(':')[0] * 2; if (fault.split && y + 1 >= fault.split[0]) continue; if (b0.has(key) && v && b0.get(key) && !(v & b0.get(key))) agg.bloquesCambiados++; }
+        }
+      }
+      return agg;
+    });
+    assert.equal(fallas.puntosMalos, 0, 'con la corrupción encendida, todo punto pertenece a una baldosa válida del banco: ' + JSON.stringify(fallas));
+    assert.equal(fallas.subBaldosa, 0, 'ni un punto suelto dentro del punto del aparato: ' + JSON.stringify(fallas));
+    assert.equal(fallas.bloquesMezclados, 0, 'cada bloque de 16 × 16 alineado, una sola sub-paleta: ' + JSON.stringify(fallas));
+    assert.ok(fallas.bloquesCambiados > 20, 'la tabla de atributos rota cambia la sub-paleta de bloques enteros: ' + JSON.stringify(fallas));
+    assert.ok(fallas.cortes >= 12 && fallas.filasSinCorrerMalas >= 0.97 * fallas.filasConFigura && fallas.filasConFigura > 100, 'el corte corre la rejilla de su fila hacia abajo, y solo de ahí: ' + JSON.stringify(fallas));
+    assert.ok(fallas.baldosasPegadas > 300 && fallas.pegadasMal === 0, 'en las bandas pegadas, el número de baldosa lleva esos bits a su valor: ' + JSON.stringify(fallas));
+    assert.ok(fallas.bandasLlenas >= 6 && fallas.maxEnBandaLlena <= fallas.caben && fallas.figuraMasAncha > fallas.caben, 'en una banda llena no caben más sprites que los de la línea: ' + JSON.stringify(fallas));
+    step('las fallas, a baldosa entera: bits pegados, atributos de 16 × 16, el corte y los sprites por línea', fallas);
 
     // ── 4 · A saltos, no en cada cuadro; ROTURA 0 frente a 1 ──
     const jumps = await page.evaluate(() => {

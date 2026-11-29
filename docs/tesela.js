@@ -1,32 +1,42 @@
 // FLIP · TESELA: la figura hecha de baldosas de una memoria de video rota.
 //
 // Así pintaban las consolas de 8 y 16 bits: la pantalla es una rejilla de baldosas de 8 × 8 a cuatro
-// tonos (2 bits por punto), cada baldosa sale de un banco pequeño, y cada una lleva su sub-paleta de
-// cuatro colores y sus volteos. Cuando esa memoria se corrompe, las baldosas se desordenan en
-// ráfagas: tiras de baldosas iguales o seguidas del banco cambian a la vez, de golpe, unas cuantas
-// veces por segundo, y entre bloque y bloque se ve el negro del fondo.
+// tonos (2 bits por punto); la tabla de nombres dice qué baldosa del banco va en cada casilla, la de
+// atributos qué sub-paleta de cuatro colores lleva cada bloque de 16 × 16 (2 × 2 baldosas), y la
+// figura va en sprites, que el aparato solo sabe poner unos cuantos por línea. Cuando esa memoria
+// falla, no sale ruido punto a punto: falla por su estructura, y cada punto sigue siendo de una
+// baldosa entera del banco.
 //
 // Nada se copia de ninguna máquina: el banco (32 glifos de trazo gordo en cuatro familias —arcos,
 // ladrillo, cuadros y metal en diagonal—) está dibujado aquí punto a punto, y las sub-paletas son
 // propias. Cómo se arma la imagen:
-//   · La sub-paleta va POR ZONAS, no baldosa a baldosa: la luz y el tono de la escena muy suavizados
-//     (5 × 5 baldosas) más un campo lento que reparte zonas de ladrillo rojo y de arcos azules donde
-//     la imagen no lo decide. Lo oscuro va a SOMBRA o a hueco; PLATA queda en minoría.
+//   · La sub-paleta va POR ZONAS y por bloque de 16 × 16, como en la tabla de atributos: la luz y el
+//     tono de la escena muy suavizados alrededor del bloque más un campo lento que reparte zonas de
+//     ladrillo rojo y de arcos azules donde la imagen no lo decide. Lo muy oscuro va a SOMBRA o a
+//     hueco; PLATA queda en minoría; una baldosa oscura en un bloque claro va con un glifo ralo.
 //   · Huecos: lo muy oscuro, parte de lo oscuro y algunas baldosas sueltas quedan en negro (en la
 //     figura, de un cuarto a un tercio de las baldosas): entre bloque y bloque se ve el fondo.
 //   · Las baldosas van de dos en dos en vertical (8 × 16, como los sprites altos): las dos mitades
 //     son la misma, y en los arcos la de abajo a veces va volteada (∩ sobre ∪).
-//   · En cada salto, la ROTURA corrompe tiras de 3 a 6 baldosas, de lado o en columna: todas iguales
-//     o seguidas del banco, con otra sub-paleta y otros volteos, o en negro.
+//   · ROTURA: en cada salto, las fallas de esa memoria, todas a baldosa entera:
+//       – BITS PEGADOS en el número de baldosa: en bandas de filas, uno o dos de sus cinco bits se
+//         quedan a 0 o a 1 (cambia de familia, o toda la banda repite el mismo glifo);
+//       – ATRIBUTOS: tramos de la tabla de atributos con basura o con un bit volteado: bloques de
+//         16 × 16, alineados, con la sub-paleta equivocada (el glifo no cambia: solo su color);
+//       – EL CORTE: a media pantalla, de una fila hacia abajo todo se corre unos puntos de lado (y a
+//         veces lee la otra mitad del banco), con la rejilla fuera de su sitio;
+//       – SPRITES POR LÍNEA (SILUETA): en algunas bandas la línea se llena y solo caben los primeros
+//         sprites de la figura (uno por baldosa, ocho por cada 32 de ancho), en un orden que rota
+//         en cada salto: el resto de la línea, en negro.
 //
 //   · SILUETA: solo la persona (la máscara del detector compartido, recortada A BALDOSA: borde en
 //     escalera, nunca suave), sobre negro. Mientras el detector carga, si falla o si no hay nadie,
 //     no se queda en negro: va el cuadro entero apagado (cada baldosa un tono más oscura) y el
 //     cristal lo dice una vez.
-//   · TOTAL: todo el cuadro.
+//   · TOTAL: todo el cuadro (sin sprites: el límite por línea no le toca).
 // La escena se lee a saltos (se toma de nuevo a 6–15 por segundo, con SALTOS), así que entre salto
 // y salto la imagen no cambia ni un punto: no hierve con el ruido del sensor. Con ESCUCHA, la
-// corrupción salta solo en el golpe.
+// corrupción salta solo en el golpe, y los medios alargan las bandas de bits pegados.
 //
 //   renderTesela(fuente, anchoFuente, altoFuente, ctx2d, espejo, variante, opciones) → true si pintó
 //   opciones: { now, path, outW, outH, own, audio, baldosa (24…96 en el lado corto; 64 de fábrica: la densidad medida en la pieza, con la figura llenando el cuadro), rotura (0…1),
@@ -114,93 +124,130 @@
   const HASH = `
     float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
     float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }`;
-  // 2 · ZONAS: sub-paleta por región, densidad y huecos (se calcula con la escena, a saltos).
-  //   R sub-paleta/3 · G densidad · B hueco · A persona
+  // 2 · ZONAS: sub-paleta por bloque de 16 × 16, densidad y huecos (se calcula con la escena, a saltos).
+  //   R bits (sub-paleta 0–3, +4 hueco, +8 figura, +16 oscura) · G densidad
+  //   B y A: en SILUETA, cuántas casillas de figura hay en la fila a su izquierda y en toda la fila
+  //   (el orden de los sprites en la línea).
   const REGION = HEAD + HASH + `
-    uniform sampler2D uScene; uniform vec2 uCells; uniform float uSeed;
+    uniform sampler2D uScene; uniform vec2 uCells; uniform float uSeed; uniform float uRank;
     varying vec2 vUv;
     float vnoise(vec2 p) {
       vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(hash(i + uSeed), hash(i + vec2(1.0, 0.0) + uSeed), f.x), mix(hash(i + vec2(0.0, 1.0) + uSeed), hash(i + vec2(1.0, 1.0) + uSeed), f.x), f.y);
     }
     vec4 S(vec2 c) { return texture2D(uScene, (clamp(c, vec2(0.0), uCells - 1.0) + 0.5) / uCells); }
-    float W(int i) { return i == 0 ? 0.375 : (i == 1 || i == -1) ? 0.25 : 0.0625; }
+    float W(int i) { return i == 0 || i == 1 ? 0.25 : (i == -1 || i == 2) ? 0.1875 : 0.0625; }
     void main() {
       vec2 c = floor(vUv * uCells);
       vec4 own = S(c);
+      // el bloque de 16 × 16 (2 × 2 baldosas) decide su sub-paleta con la escena suavizada a su alrededor
+      vec2 b = floor(c * 0.5) * 2.0;
       vec3 sm = vec3(0.0);
-      for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) sm += S(c + vec2(float(i), float(j))).rgb * W(i) * W(j);
+      for (int j = -2; j <= 3; j++) for (int i = -2; i <= 3; i++) sm += S(b + vec2(float(i), float(j))).rgb * W(i) * W(j);
       float L = luma(own.rgb), Ls = luma(sm);
       float warm = clamp((sm.r - sm.b) / max(Ls, 0.08), -1.0, 1.0);
-      float zone = vnoise(c / 2.6), rare = vnoise(c / 3.0 + 17.3);
+      float zone = vnoise(b / 2.6), rare = vnoise(b / 3.0 + 17.3);
       float pal;
       if (Ls < 0.11) pal = 3.0;                                                  // sombra
       else if (Ls > 0.80) pal = 0.0;                                             // lo muy claro, arcos azul y blanco
       else pal = warm * 0.35 + (zone - 0.5) * 1.5 > 0.0 ? 1.0 : 0.0;           // ladrillo rojo o arcos azules, por zonas
       if (pal < 1.5 && rare > 0.84 && Ls > 0.18) pal = 2.0;                     // plata, en minoría
+      // un bloque con dos o más baldosas oscuras, en SOMBRA
+      float nDark = 0.0;
+      for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) nDark += luma(S(b + vec2(float(i), float(j))).rgb) < 0.16 ? 1.0 : 0.0;
+      if (nDark > 1.5) pal = 3.0;
       // huecos: lo muy oscuro, parte de lo oscuro y alguna baldosa suelta (de dos en dos, de lado)
       float h = hash(vec2(floor(c.x * 0.5), c.y) + uSeed * 3.0);
       float hole = (L < 0.08 || (L < 0.16 && h < 0.6) || (Ls < 0.18 && h < 0.55) || h < 0.1) ? 1.0 : 0.0;
-      if (L < 0.16 && pal < 2.5 && hole < 0.5) pal = 3.0;                       // lo oscuro que no es hueco, en SOMBRA
+      // lo oscuro que no es hueco, en un bloque que no es de SOMBRA: con un glifo ralo
+      float dark = L < 0.16 && pal < 2.5 && hole < 0.5 ? 1.0 : 0.0;
       // densidad: la luz (y el ladrillo, lleno: el ganchillo y los remaches mandan en sus zonas)
       float dense = pal == 3.0 ? 0.62 + 0.38 * hash(c + 5.0) : clamp(L * 1.1 + (pal == 1.0 ? 0.32 : 0.0) + (hash(c + 9.0) - 0.5) * 0.55, 0.0, 1.0);
-      gl_FragColor = vec4(pal / 3.0, dense, hole, own.a);
+      float fig = own.a >= 0.45 ? 1.0 : 0.0;
+      float rank = 0.0, total = 0.0;
+      if (uRank > 0.5) for (int i = 0; i < 256; i++) {
+        float x = float(i);
+        if (x >= uCells.x) break;
+        float f = S(vec2(x, c.y)).a >= 0.45 ? 1.0 : 0.0;
+        total += f;
+        if (x < c.x) rank += f;
+      }
+      gl_FragColor = vec4((pal + 4.0 * hole + 8.0 * fig + 16.0 * dark) / 255.0, dense, rank / 255.0, total / 255.0);
     }`;
-  // 3 · BALDOSAS, en el lienzo de salida.
+  // 3 · BALDOSAS, en el lienzo de salida, con las fallas del salto (las decide renderTesela).
   const DRAW = HEAD + HASH + `
     uniform sampler2D uRegion; uniform sampler2D uBank; uniform sampler2D uPal;
-    uniform vec2 uCells; uniform vec2 uOut; uniform float uTile; uniform float uTick; uniform float uBreak; uniform float uRun; uniform float uCut; uniform float uDim;
+    uniform vec2 uCells; uniform vec2 uOut; uniform float uTile; uniform float uTick; uniform float uCut; uniform float uDim;
+    uniform vec4 uStuck[3];     // bandas de bits pegados: fila primera, fila tras la última, bits pegados, su valor
+    uniform vec3 uSplit;        // el corte: fila (0 = no hay), corrimiento en puntos de salida, banco cambiado
+    uniform float uAttr;        // atributos: probabilidad de un tramo roto
+    uniform vec4 uFull;         // sprites por línea: las bandas llenas de este salto (-1, ninguna)
+    uniform float uSlots;       // y cuántos sprites caben en una línea
     varying vec2 vUv;
     vec4 R(vec2 c) { return texture2D(uRegion, (clamp(c, vec2(0.0), uCells - 1.0) + 0.5) / uCells); }
+    float bitOf(float v, float b) { return mod(floor(v / exp2(b)), 2.0); }
+    // el número de baldosa con unos bits pegados a su valor
+    float stick(float idx, float mask, float val) {
+      float o = 0.0;
+      for (int b = 0; b < 5; b++) { float fb = float(b); o += exp2(fb) * (bitOf(mask, fb) > 0.5 ? bitOf(val, fb) : bitOf(idx, fb)); }
+      return o;
+    }
     void main() {
       vec2 px = vec2(gl_FragCoord.x, uOut.y - gl_FragCoord.y);
-      vec2 cell = floor(px / uTile);
+      float row = floor(px.y / uTile);
+      // EL CORTE: de la fila del corte hacia abajo la tabla se lee corrida (y da la vuelta por el borde)
+      float below = uSplit.x > 0.5 && row >= uSplit.x ? 1.0 : 0.0;
+      px.x += below * uSplit.y;
+      vec2 cell = vec2(mod(floor(px.x / uTile), uCells.x), row);
       vec4 me = R(cell);
-      if (uCut > 0.5 && me.a < 0.45) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }   // fuera de la figura, negro
+      float bits = floor(me.r * 255.0 + 0.5);
+      float pal = mod(bits, 4.0), hole = mod(floor(bits / 4.0), 2.0), fig = mod(floor(bits / 8.0), 2.0), dark = floor(bits / 16.0);
+      float t = mod(uTick, 251.0);
+      if (uCut > 0.5) {
+        if (fig < 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }   // fuera de la figura, negro
+        // SPRITES POR LÍNEA: en una banda llena (de 16 puntos, lo que mide un sprite alto) solo
+        // caben los primeros; el orden rota en cada salto, y el resto no se pinta
+        float band = floor(cell.y * 0.5);
+        if (band == uFull.x || band == uFull.y || band == uFull.z || band == uFull.w) {
+          float rank = floor(me.b * 255.0 + 0.5), total = max(1.0, floor(me.a * 255.0 + 0.5));
+          float first = floor(hash(vec2(band, t + 47.0)) * total);
+          if (mod(rank - first + total, total) >= uSlots) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+        }
+      }
       // el par 8 × 16: las dos mitades eligen con la de arriba
       float pair = floor(cell.y * 0.5), half_ = cell.y - pair * 2.0;
       vec4 top = R(vec2(cell.x, pair * 2.0));
-      float pal = floor(top.r * 3.0 + 0.5), hole = me.b;
       // (el ladrillo va en columnas: cuatro baldosas iguales en alto; lo demás, de dos en dos)
       vec2 sprite = vec2(cell.x, pal == 1.0 ? floor(cell.y * 0.25) + 500.0 : pair);
       float fam = pal == 1.0 ? 1.0 : pal == 2.0 ? 3.0 : pal == 3.0 ? 2.0 : 0.0;
       if (pal < 1.5 && hash(sprite + 17.0) < (pal == 1.0 ? 0.03 : 0.08)) fam = 2.0;   // algunos cuadros entre arcos y ladrillos
       float dense = pal == 1.0 ? R(vec2(cell.x, floor(cell.y * 0.25) * 4.0)).g : top.g;
+      if (dark > 0.5) { fam = 2.0; dense = min(dense, 0.24); }                  // oscura: un cuadro ralo
       float idx = floor(clamp(dense, 0.0, 0.999) * 8.0);
       float tile = fam * 8.0 + idx;
       float fx = step(0.5, hash(sprite + 3.0));
-      float fy = 0.0;
       // los arcos son sprites altos (8 × 16): el glifo se estira por las dos mitades del par, como en la pieza
       float tall = fam == 0.0 ? 1.0 : 0.0;
       // en las zonas azules, algún sprite va hueco: el campo de cobalto en negro y lo negro en cobalto
       float fill = pal == 0.0 && hash(sprite + 29.0) < 0.15 ? 1.0 : 0.0;
-      // La rotura: en cada salto, tiras de 3 a 6 baldosas, de lado o en columna, se corrompen juntas.
-      float t = mod(uTick, 251.0);
-      float runH = 3.0 + floor(hash(vec2(cell.y, t + 1.0)) * (4.0 + uRun)), offH = floor(hash(vec2(cell.y, t + 2.0)) * 6.0);
-      float sH = floor((cell.x + offH) / runH), hH = hash(vec2(sH * 7.0 + cell.y * 131.0, t * 3.0 + 5.0));
-      float runV = 3.0 + floor(hash(vec2(cell.x, t + 3.0)) * (4.0 + uRun)), offV = floor(hash(vec2(cell.x, t + 4.0)) * 6.0);
-      float sV = floor((cell.y + offV) / runV), hV = hash(vec2(sV * 11.0 + cell.x * 173.0, t * 5.0 + 9.0));
-      bool corrH = hH < uBreak * 0.14, corrV = !corrH && hV < uBreak * 0.3;   // (más columnas que filas: el ritmo de la pieza es vertical)
-      if (corrH || corrV) {
-        float key = corrH ? sH * 13.0 + cell.y * 257.0 : sV * 17.0 + cell.x * 263.0;
-        float along = corrH ? cell.x + offH - sH * runH : cell.y + offV - sV * runV;
-        float kind = hash(vec2(key, t + 11.0));
-        if (kind < 0.16) hole = 1.0;                                            // ráfaga de negro
-        else {
-          float base = floor(hash(vec2(key, t + 13.0)) * 32.0);
-          tile = kind < 0.6 ? base : mod(base + along, 32.0);                   // iguales, o seguidas del banco
-          float pk = hash(vec2(key, t + 17.0));
-          pal = pk < 0.45 ? 1.0 : pk < 0.86 ? 0.0 : 2.0;
-          fx = step(0.5, hash(vec2(key, t + 19.0))); fy = step(0.7, hash(vec2(key, t + 23.0))); tall = 0.0;
-          fill = pal == 0.0 && hash(vec2(key, t + 29.0)) < 0.2 ? 1.0 : 0.0;
-          hole = 0.0;
-        }
+      // BITS PEGADOS: en su banda de filas, esos bits del número de baldosa valen lo que se quedó pegado
+      for (int i = 0; i < 3; i++) { vec4 s = uStuck[i]; if (cell.y >= s.x && cell.y < s.y) tile = stick(tile, s.z, s.w); }
+      // (y bajo el corte, a veces, la otra mitad del banco)
+      if (below > 0.5 && uSplit.z > 0.5) tile = mod(tile + 16.0, 32.0);
+      // ATRIBUTOS: cada byte de la tabla cubre 4 × 4 baldosas, dos bits por bloque de 2 × 2. Un tramo
+      // de bytes seguidos se escribe con basura (cada bloque, su sub-paleta al azar) o con un bit
+      // volteado (azul ↔ rojo, plata ↔ sombra). El glifo no cambia: solo su color.
+      vec2 blk = floor(cell * 0.5), byt = floor(cell * 0.25);
+      float runLen = 1.0 + floor(hash(vec2(byt.y, t + 31.0)) * 3.0);
+      float run = floor((byt.x + floor(hash(vec2(byt.y, t + 37.0)) * 3.0)) / runLen);
+      if (hash(vec2(run * 7.0 + byt.y * 131.0, t * 3.0 + 41.0)) < uAttr) {
+        if (hash(vec2(run * 3.0 + 0.5, byt.y + t * 0.61)) < 0.5) pal = floor(hash(blk * 1.7 + vec2(t * 0.37, run)) * 4.0);
+        else pal = pal + (mod(pal, 2.0) < 0.5 ? 1.0 : -1.0);
       }
       if (hole > 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
       vec2 local = floor(fract(px / uTile) * 8.0);
       if (tall > 0.5) local.y = floor((half_ * 8.0 + local.y) * 0.5);
       if (fx > 0.5) local.x = 7.0 - local.x;
-      if (fy > 0.5) local.y = 7.0 - local.y;
       vec2 at = vec2(mod(tile, 8.0), floor(tile / 8.0)) * 8.0 + local + 0.5;
       float level = floor(texture2D(uBank, at / vec2(64.0, 32.0)).r * 3.0 + 0.5);
       if (fill > 0.5 && level < 1.5) level = 1.0 - level;                           // (fondo ↔ sombra)
@@ -211,7 +258,7 @@
   let canvas = null, gl = null, failed = false, lost = 0, res = null, maxSide = 4096;
   const slots = new Map();
   const seed = 1 + Math.floor(Math.random() * 97);           // las zonas, distintas en cada sesión, quietas dentro de ella
-  const stats = { frames: 0, ms: 0, msAvg: 0, variant: '', cells: [0, 0], tilePx: 0, size: [0, 0], tick: 0, refreshes: 0, person: '', dim: false, cut: false };
+  const stats = { frames: 0, ms: 0, msAvg: 0, variant: '', cells: [0, 0], tilePx: 0, size: [0, 0], tick: 0, refreshes: 0, person: '', dim: false, cut: false, fault: null };
 
   function program(frag) {
     const make = (type, text) => {
@@ -229,7 +276,7 @@
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('TESELA: ' + gl.getProgramInfoLog(prog));
     const u = {};
     const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
-    for (let i = 0; i < count; i++) { const name = gl.getActiveUniform(prog, i).name; u[name] = gl.getUniformLocation(prog, name); }
+    for (let i = 0; i < count; i++) { const name = gl.getActiveUniform(prog, i).name; u[name.replace(/\[0\]$/, '')] = gl.getUniformLocation(prog, name); }
     return { prog, u };
   }
   function texture(filter) {
@@ -324,6 +371,37 @@
     else if (phase === 'nobody') flipShell.hint('TESELA · no veo a nadie: va el cuadro entero, apagado', 3000);
     else if (phase === 'failed') flipShell.hint('TESELA necesita conexión la primera vez para recortar a la persona', 4200);
   }
+  // ── Las fallas de un salto ─────────────────────────────────────────────────────────────
+  // Todas salen del número de salto (y de la sesión): el visor y la foto del mismo instante, iguales.
+  function random(a, b) {
+    let s = (Math.imul(a | 0, 0x9E3779B1) ^ Math.imul((b | 0) + 0x632BE5AB, 0x85EBCA77)) >>> 0;
+    return () => { s = (s + 0x6D2B79F5) >>> 0; let x = s; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  }
+  function faults(tick, rotura, mid, cw, ch, sprites) {
+    const f = { stuck: [], split: null, attr: 0, full: [], slots: Math.max(1, Math.round(8 * cw / 32)) };
+    if (!(rotura > 0)) return f;
+    const R = random(tick, seed);
+    // BITS PEGADOS: hasta tres bandas, de 2 a 10 filas (los medios las alargan); uno o dos bits, a 0 o a 1
+    for (let i = 0; i < 3; i++) {
+      const on = R() < 0.7 * rotura, y0 = Math.floor(R() * ch), rows = Math.max(1, Math.round((2 + 8 * R()) * (1 + mid) * ch / 112));
+      let mask = 1 << Math.floor(R() * 5);
+      if (R() < 0.35) mask |= 1 << Math.floor(R() * 5);
+      const val = Math.floor(R() * 32) & mask;
+      if (on) f.stuck.push([y0, Math.min(ch, y0 + rows), mask, val]);
+    }
+    // EL CORTE: en la mitad de los saltos con ROTURA 0,5 (en todos con 1), entre el 20 y el 85 % del
+    // alto; de 3 a 41 puntos del aparato de lado, nunca una baldosa justa (la rejilla queda fuera de su sitio)
+    if (R() < rotura) {
+      const row = Math.max(1, Math.round(ch * (0.2 + 0.65 * R())));
+      let dx = 3 + Math.floor(R() * 38);
+      if (dx % 8 === 0) dx++;
+      f.split = [row, R() < 0.5 ? -dx : dx, R() < 0.35 ? 1 : 0];
+    }
+    f.attr = 0.3 * rotura;
+    // SPRITES POR LÍNEA: hasta cuatro bandas de 16 puntos se llenan (en SILUETA, que es la que lleva sprites)
+    for (let i = 0; i < 4; i++) { const on = R() < 0.6 * rotura, band = Math.floor(R() * Math.ceil(ch / 2)); if (on && sprites && !f.full.includes(band)) f.full.push(band); }
+    return f;
+  }
   function pass(p, target, w, h) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, target ? res.fbo : null);
     if (target) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
@@ -378,18 +456,26 @@
         p = res.region;
         pass(p, slot.region, cw, ch);
         bind(0, slot.scene, p.u.uScene);
-        gl.uniform2f(p.u.uCells, cw, ch); gl.uniform1f(p.u.uSeed, seed);
+        gl.uniform2f(p.u.uCells, cw, ch); gl.uniform1f(p.u.uSeed, seed); gl.uniform1f(p.u.uRank, usePerson ? 1 : 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         slot.read = read; slot.key = variant + usePerson; stats.refreshes++;
       }
+      const rotura = clamp(o.rotura == null ? 0.55 : o.rotura, 0, 1);
+      const fault = faults(tick, rotura, audio ? clamp(audio.mid || 0) : 0, cw, ch, usePerson);   // (los medios alargan las bandas pegadas)
       const p = res.draw;
       pass(p, null, w, h);
       bind(0, slot.region, p.u.uRegion); bind(1, res.bank, p.u.uBank); bind(2, res.pal, p.u.uPal);
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform2f(p.u.uCells, cw, ch); gl.uniform2f(p.u.uOut, w, h); gl.uniform1f(p.u.uTile, tile);
       gl.uniform1f(p.u.uTick, tick);
-      gl.uniform1f(p.u.uBreak, clamp(o.rotura == null ? 0.55 : o.rotura, 0, 1));
-      gl.uniform1f(p.u.uRun, audio ? clamp(audio.mid || 0) * 3 : 0);      // los medios alargan las tiras (de 3–6 a 3–9)
+      const stuck = new Float32Array(12);
+      fault.stuck.forEach((s, i) => stuck.set(s, i * 4));
+      gl.uniform4fv(p.u.uStuck, stuck);
+      // (el corte se corre en puntos del aparato: ocho por baldosa)
+      gl.uniform3f(p.u.uSplit, fault.split ? fault.split[0] : 0, fault.split ? fault.split[1] * tile / 8 : 0, fault.split ? fault.split[2] : 0);
+      gl.uniform1f(p.u.uAttr, fault.attr);
+      gl.uniform4f(p.u.uFull, ...[0, 1, 2, 3].map(i => i < fault.full.length ? fault.full[i] : -1));
+      gl.uniform1f(p.u.uSlots, fault.slots);
       gl.uniform1f(p.u.uCut, usePerson ? 1 : 0);
       gl.uniform1f(p.u.uDim, dim ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -400,7 +486,7 @@
       ctx.restore();
       slot.at = started; slot.frames++; slot.mirror = !!mirror;
       if (slot.restore) { canvas.width = slot.restore[0]; canvas.height = slot.restore[1]; slot.restore = null; }
-      Object.assign(stats, { tick, dim, cut: usePerson });
+      Object.assign(stats, { tick, dim, cut: usePerson, fault: { stuck: fault.stuck.map(s => s.slice()), split: fault.split && fault.split.slice(), attr: fault.attr, full: fault.full.slice(), slots: fault.slots } });
     } catch (error) {
       return !!gl;
     }

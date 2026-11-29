@@ -255,7 +255,7 @@
       gl_FragColor = vec4(texture2D(uPal, vec2((level + 0.5) / 4.0, (pal + 0.5) / 4.0)).rgb, 1.0);
     }`;
 
-  let canvas = null, gl = null, failed = false, lost = 0, res = null, maxSide = 4096;
+  let canvas = null, gl = null, failed = false, lost = 0, res = null, maxSide = 4096, lastDraw = -1e9;
   const slots = new Map();
   const seed = 1 + Math.floor(Math.random() * 97);           // las zonas, distintas en cada sesión, quietas dentro de ella
   const stats = { frames: 0, ms: 0, msAvg: 0, variant: '', cells: [0, 0], tilePx: 0, size: [0, 0], tick: 0, refreshes: 0, person: '', dim: false, cut: false, fault: null };
@@ -411,6 +411,13 @@
   function bind(unit, tex, loc) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); if (loc) gl.uniform1i(loc, unit); }
 
   function renderTesela(source, srcW, srcH, ctx, mirror, variant, opts) {
+    // TEJIDO (tejido.js): la otra textura de TESELA, con su propio motor. La gráfica que no se usa se suelta
+    // pasado un momento sin pintar (las baldosas, al tejer; el tejido, al volver a las baldosas).
+    if (variant === 'TEJIDO') {
+      if (gl && performance.now() - lastDraw > 1500) dropGl();
+      return typeof window.renderTejido === 'function' && window.renderTejido(source, srcW, srcH, ctx, mirror, variant, opts);
+    }
+    if (window.flipTejido) flipTejido.idle(1500);
     const o = opts || {};
     const outW = Math.max(1, Math.round(o.outW || ctx.canvas.width)), outH = Math.max(1, Math.round(o.outH || ctx.canvas.height));
     if (!srcW || !srcH || !init()) return false;
@@ -484,7 +491,7 @@
       ctx.imageSmoothingEnabled = false;                                   // (los colores de la paleta, tal cual)
       ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, outW, outH);
       ctx.restore();
-      slot.at = started; slot.frames++; slot.mirror = !!mirror;
+      slot.at = started; slot.frames++; slot.mirror = !!mirror; lastDraw = started;
       if (slot.restore) { canvas.width = slot.restore[0]; canvas.height = slot.restore[1]; slot.restore = null; }
       Object.assign(stats, { tick, dim, cut: usePerson, fault: { stuck: fault.stuck.map(s => s.slice()), split: fault.split && fault.split.slice(), attr: fault.attr, full: fault.full.slice(), slots: fault.slots } });
     } catch (error) {
@@ -496,6 +503,10 @@
   }
 
   function release() {
+    if (window.flipTejido) flipTejido.release();      // (a los seis segundos sin TESELA, también la del tejido)
+    dropGl();
+  }
+  function dropGl() {
     if (!gl) return;
     const ext = gl.getExtension('WEBGL_lose_context');
     const old = canvas;

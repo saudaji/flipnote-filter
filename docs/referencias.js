@@ -129,18 +129,21 @@
     if (mark != null) toClon();
     if (!window.caches) return Promise.resolve(null);
     const url = new URL(KEY, location.href).href;
-    return caches.open(CACHE).then(cache => cache.match(url).then(res => {
-      if (!res) return null;
+    // (abrir una caché la crea: solo se abre si el service worker ya dejó una, y al acabar se quita entera;
+    //  la app no deja cachés propias sueltas)
+    const fuera = () => caches.delete(CACHE).catch(() => {});
+    return caches.has(CACHE).then(hay => !hay ? null : caches.open(CACHE).then(cache => cache.match(url).then(res => {
+      if (!res) { fuera(); return null; }
       const at = +res.headers.get('X-Flip-Llego') || 0;
-      if (mark == null && !(Date.now() - at < FRESCA_MS)) { cache.delete(url); return null; }
+      if (mark == null && !(Date.now() - at < FRESCA_MS)) { fuera(); return null; }
       return res.blob().then(blob => {
         let name = 'compartida';
         try { name = decodeURIComponent(res.headers.get('X-Flip-Nombre') || '') || name; } catch (_) {}
         const file = new File([blob], name, { type: blob.type || res.headers.get('Content-Type') || '' });
         toClon();
-        return afterSplash().then(() => take(file, 'compartir')).then(look => { R.shared.took = look ? look.id : false; cache.delete(url); return look; });
+        return afterSplash().then(() => take(file, 'compartir')).then(look => { R.shared.took = look ? look.id : false; fuera(); return look; });
       });
-    })).catch(() => null);
+    }))).catch(() => null);
   }
 
   // ── BUSCAR ───────────────────────────────────────────────────────────────────

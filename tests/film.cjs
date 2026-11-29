@@ -323,6 +323,41 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.ok(Math.abs(shutter.repeated.ancho[0] - shutter.right.ancho[0]) <= 2, 'un cuadro repetido conserva su estela (no parpadea): ' + JSON.stringify(shutter.repeated));
     step('el obturador de cine: lo que se mueve deja estela', { quieto: shutter.still.ancho, ruido: shutter.noisy.ancho, derecha24: shutter.right.ancho, derecha48: shutter.fast.ancho, abajo24: shutter.down.alto, repetido: shutter.repeated.ancho });
 
+    // ── 5e · El cuadro de cine a su hora: el cuadro de la cámara se corre por el flujo hasta el instante
+    //    de cada cuadro de cine (24 por segundo; la cámara da 30), sin imagen doble ──
+    const lead = await page.evaluate(() => {
+      const W = 1024, H = 768;
+      const scene = bx => {
+        const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true });
+        x.fillStyle = '#3a4148'; x.fillRect(0, 0, W, H);
+        for (let i = 0; i < 60; i++) { x.fillStyle = i % 3 ? '#4d565e' : '#2b3036'; x.fillRect((i * 197) % W, (i * 113) % H, 46, 30); }
+        x.fillStyle = '#e9e6dc'; x.fillRect(400 + bx, 150, 60, 380);
+        return c;
+      };
+      // la barra en la fila 300: centro (media ponderada de lo claro) y ancho (puntos por encima de la mitad)
+      const bar = () => {
+        const r = flipFilm.read(), at = px => r.data[(300 * W + px) * 4 + 1]; let lo = 255, hi = 0;
+        for (let px = 300; px < 620; px++) { lo = Math.min(lo, at(px)); hi = Math.max(hi, at(px)); }
+        let sw = 0, sx = 0, wide = 0, runs = 0, inside = false;
+        for (let px = 300; px < 620; px++) { const v = (at(px) - lo) / (hi - lo); if (v > 0.5) { wide++; if (!inside) runs++; inside = true; } else inside = false; if (v > 0.2) { sw += v; sx += v * px; } }
+        return { centro: +(sx / sw).toFixed(1), ancho: wide, tramos: runs };
+      };
+      const at = (s, amount = 0) => {
+        flipFilm.forgetMotion();
+        flipFilm.develop(scene(0), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount } });
+        flipFilm.develop(scene(24), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount, lead: s } });
+        return bar();
+      };
+      return { cero: at(0), antes: at(-1), mitad: at(-0.5), cuarto: at(-0.25), despues: at(0.5), estela: at(-0.5, 0.625) };
+    });
+    const moved = k => +(lead[k].centro - lead.cero.centro).toFixed(1);
+    assert.ok(Math.abs(moved('antes') + 24) <= 3, 'un paso entero hacia atrás: la barra donde estaba en el cuadro anterior: ' + JSON.stringify(lead));
+    assert.ok(Math.abs(moved('mitad') + 12) <= 3 && Math.abs(moved('cuarto') + 6) <= 3, 'medio paso, a medio camino; un cuarto, a un cuarto: ' + JSON.stringify([moved('mitad'), moved('cuarto')]));
+    assert.ok(Math.abs(moved('despues') - 12) <= 3, 'medio paso hacia delante, medio camino más allá: ' + moved('despues'));
+    assert.ok(['antes', 'mitad', 'cuarto', 'despues'].every(k => lead[k].tramos === 1 && Math.abs(lead[k].ancho - lead.cero.ancho) <= 3), 'una sola barra, del mismo ancho: el cuadro se corre, no se funde con otro (sin imagen doble): ' + JSON.stringify(lead));
+    assert.ok(Math.abs(moved('estela') + 12) <= 3 && lead.estela.tramos === 1, 'con el obturador abierto, la estela va centrada en ese instante: ' + JSON.stringify(lead.estela));
+    step('el cuadro de cine a su hora: se corre por el flujo, sin imagen doble', { paso: [moved('antes'), moved('mitad'), moved('cuarto'), moved('despues')], ancho: lead.cero.ancho });
+
     // ── 6 · EMPUJE y PAPEL ──
     const contrast = await page.evaluate(() => {
       const ratio = options => { const p = filmKit.patches([filmKit.gray(-1), filmKit.gray(0), filmKit.gray(1)], { stock: 'RETRATO400', ...options }); return { gamma: +(Math.log(p[2][1] / p[0][1]) / Math.log(4)).toFixed(3), mid: p[1][1] }; };
@@ -561,27 +596,32 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.ok(seenA.lit > 0.5 && seenA.colores > 40, 'el visor no queda en negro ni liso: ' + JSON.stringify(seenA));
     step('FILM se elige como una cámara más', { estado: a.s, visor: seenA });
 
-    // grabando vídeo se revela una sola vez por cuadro: lo hace el visor, al tamaño del vídeo, y el
-    // vídeo toma ese cuadro (antes: dos revelados por cuadro y la gráfica rehaciendo sus destinos)
+    // grabando vídeo se revela una sola vez por cuadro: lo revela el cuadro del vídeo, al tamaño del
+    // vídeo, y el visor enseña ese cuadro y solo mide el flujo (antes: dos revelados por cuadro y la
+    // gráfica rehaciendo sus destinos; después, el visor revelaba y el vídeo copiaba el último, con
+    // cuadros repetidos de grano quieto)
     const filming = await page.evaluate(async () => {
       const proxy = document.createElement('canvas'); proxy.width = 1440; proxy.height = 1080;
       const ctx = proxy.getContext('2d', { willReadFrequently: true }), wait = ms => new Promise(ok => setTimeout(ok, ms));
       const shot = () => { const cam = liveCamFrame(); return renderFilm(cam.source, cam.srcW, cam.srcH, ctx, false, camVariant, { path: 'capture', outW: 1440, outH: 1080, motion: true }); };
       const sum = () => { const d = ctx.getImageData(600, 400, 240, 240).data; let total = 0, hash = 0; for (let i = 0; i < d.length; i += 4) { total += d[i + 1]; hash = (hash * 31 + d[i] + d[i + 1] * 3) >>> 0; } return { media: Math.round(total / (d.length / 4)), hash }; };
-      const before = flipFilm.state(), seen = [], sizes = new Set(); let extra = 0, taken = 0;
+      const before = flipFilm.state(), seen = [], sizes = new Set(), cine = []; let extra = 0, taken = 0, from = 0;
       for (let i = 0; i < 16; i++) {
         const f0 = flipFilm.state().frame, ok = shot(), s = flipFilm.state();
-        if (i >= 6) { taken++; extra += s.frame - f0; sizes.add(s.size.join('×')); seen.push(sum()); }
+        if (i === 6) from = f0;
+        if (i >= 6) { taken++; extra += s.frame - f0; sizes.add(s.size.join('×')); seen.push(sum()); cine.push(s.cine && s.cine.m); }
         if (!ok) return { failed: true };
         await wait(45);
       }
-      const during = flipFilm.state();
+      const during = flipFilm.state(), all = during.frame - from;
       await wait(1200);
-      return { before: before.size, during: { size: during.size, reel: during.reel, filming: during.filming }, sizes: [...sizes], extra, taken, seen, after: flipFilm.state(), display: [display.width, display.height] };
+      return { before: before.size, during: { size: during.size, reel: during.reel, filming: during.filming }, sizes: [...sizes], extra, taken, all, cine, seen, after: flipFilm.state(), display: [display.width, display.height] };
     });
     assert.deepEqual([filming.during.size, filming.during.reel, filming.during.filming], [[1280, 960], [1280, 960], true], 'grabando, el visor revela al tamaño del vídeo (con tope) y lo deja en el rollo: ' + JSON.stringify(filming.during));
     assert.deepEqual(filming.sizes, ['1280×960'], 'la gráfica no cambia de tamaño entre cuadro y cuadro: ' + filming.sizes);
-    assert.equal(filming.extra, 0, 'el cuadro de vídeo no se revela otra vez: toma el del rollo (' + filming.taken + ' cuadros)');
+    assert.equal(filming.extra, filming.taken, 'cada cuadro de vídeo se revela una vez (' + filming.taken + ' cuadros)');
+    assert.ok(filming.all <= filming.taken + 1, 'y el visor, mientras, no revela: enseña el rollo (' + filming.all + ' revelados para ' + filming.taken + ' cuadros)');
+    assert.ok(filming.cine.every((m, i) => i === 0 || m > filming.cine[i - 1]), 'cada cuadro de vídeo es un cuadro de cine distinto: ' + filming.cine);
     assert.ok(filming.seen.every(v => v.media > 12) && new Set(filming.seen.map(v => v.hash)).size >= 3, 'el vídeo lleva imagen y su grano se mueve: ' + JSON.stringify(filming.seen.slice(0, 4)));
     assert.deepEqual([filming.after.size, filming.after.reel, filming.after.filming], [filming.display, null, false], 'al acabar, el visor vuelve a su tamaño y suelta el rollo: ' + JSON.stringify(filming.after));
     assert.deepEqual([filming.after.tier, filming.after.scale], [0, 1], 'sin haber ido lenta, no se baja la calidad');

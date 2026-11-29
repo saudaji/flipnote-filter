@@ -13318,7 +13318,9 @@ function _getFlipRecorderMimeCandidates(hasAudio = false) {
     : ['video/mp4;codecs=avc1', 'video/mp4'];
   // iOS and Android: prefer MP4 — avoids WebM duration=0 bug on social media.
   if (_IS_IOS || IS_ANDROID) return hasAudio ? [...mp4, ...webmAudio] : [...mp4, ...webmVideo];
-  return hasAudio ? [...webmAudio, ...mp4] : [...webmVideo, ...mp4];
+  // En la computadora también va primero H.264 (con AAC si hay sonido) cuando el navegador lo ofrece;
+  // si no, WebM, y el MP4 genérico al final.
+  return hasAudio ? [mp4[0], ...webmAudio, ...mp4.slice(1)] : [mp4[0], ...webmVideo, ...mp4.slice(1)];
 }
 function _pickFlipRecorderMime(stream) {
   const hasAudio = !!(stream && stream.getAudioTracks && stream.getAudioTracks().length);
@@ -13401,9 +13403,15 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
       options.renderFrame({
         ctx,
         canvas: proxy,
+  // Con «cine» (FILM) manda un solo reloj: cada vuelta de aquí revela su cuadro y se lo entrega al
+  // grabador en ese momento (requestFrame); el flujo del lienzo no toma cuadros por su cuenta. Así no
+  // sale ninguno repetido —con el grano quieto— ni se pierde ninguno.
+  let deliver = null;
         width: proxy.width,
         height: proxy.height,
-        now: performance.now(),
+        now: options.cine ? due : performance.now(),
+    // (el hueco de la rejilla que toca: con «cine», el cuadro se revela para esa hora, no para la de la vuelta)
+    const due = nextFrame ? nextFrame + Math.floor(Math.max(0, now - nextFrame) / interval) * interval : now - (now % interval);
         sourceCanvas,
         dims,
       });
@@ -13425,13 +13433,20 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     }
   };
   draw();
-  const stream = proxy.captureStream(fps);
+  let stream = proxy.captureStream(options.cine ? 0 : fps);
   try {
-    const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+    let track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+    if (options.cine && !(track && typeof track.requestFrame === 'function')) {
+      // (sin entrega a mano, el flujo toma los cuadros a su ritmo, como las demás cámaras)
+      try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      stream = proxy.captureStream(fps);
+      track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+    } else if (options.cine) { deliver = () => track.requestFrame(); deliver(); }
     if (track && 'contentHint' in track) track.contentHint = 'detail';
   } catch (_) {}
   return {
     canvas: proxy,
+    if (deliver) deliver();
     stream,
     stop() {
       stopped = true;
@@ -13442,6 +13457,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
       if (stream) {
         try { stream.getTracks().forEach(track => track.stop()); } catch (_) {}
       }
+    steady: !!deliver,
     }
   };
 }
@@ -13455,6 +13471,7 @@ async function _createFlipRecordingJob(canvas, fps, videoBitsPerSecond, options 
   try {
     audioReady = await flipAudioEngine.prepareForRecording(flipAudioSettings);
   } catch (_) {
+  if (options.cine) fps = options.cine;                     // (FILM graba a la cadencia del cine: 24)
     audioReady = false;
   }
   const canvasCapture = _createRecordingCanvasStream(canvas, fps, { ...options, dims });
@@ -13473,6 +13490,7 @@ async function _createFlipRecordingJob(canvas, fps, videoBitsPerSecond, options 
     canvasCapture.stop();
     flipAudioEngine.stopAfterRecording();
     throw err;
+      steady: canvasCapture.steady ? fps : 0,                // (cuadros a paso fijo: el MP4 lo declara así)
   }
 }
 
@@ -14064,10 +14082,12 @@ async function _sealFlipVideo(blob) {
   if (_flipSealed.has(blob)) return _flipSealed.get(blob);
   let out = blob;
   try {
-    if (/mp4/i.test(blob.type) && window.flipMp4) out = (await flipMp4.flatten(blob)).blob || blob;
+    if (/mp4/i.test(blob.type) && window.flipMp4) out = (await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0 })).blob || blob;
   } catch (_) { out = blob; }
   const type = String(blob.type).split(';')[0];
   if (out.type !== type) out = out.slice(0, out.size, type);
+// (las tomas grabadas a paso fijo —FILM, 24 por segundo—: el MP4 declara esa cadencia, ver mp4-flat.js)
+const _flipSteady = new WeakMap();
   _flipSealed.set(blob, out);
   _flipSealed.set(out, out);
   return out;
@@ -14173,12 +14193,14 @@ function drawHued(ctx, source, hue, sx, sy, sw, sh, dx, dy, dw, dh) {
              0.213 - c * 0.213 + n * 0.143, 0.715 + c * 0.285 + n * 0.140, 0.072 - c * 0.072 - n * 0.283,
              0.213 - c * 0.213 - n * 0.787, 0.715 - c * 0.715 + n * 0.715, 0.072 + c * 0.928 + n * 0.072];
   const img = ctx.getImageData(dx, dy, dw, dh), d = img.data;      // (Uint8ClampedArray: recorta sola a 0–255)
+// Lo que queda por girar fuera del cuadro: nada si la gráfica (sono.js) ya lo pintó girado.
+function sonoHueLeft() { return window.flipSono && flipSono.hueBaked() ? 0 : sonoHueDeg(); }
   for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2]; d[i] = m[0] * r + m[1] * g + m[2] * b; d[i + 1] = m[3] * r + m[4] * g + m[5] * b; d[i + 2] = m[6] * r + m[7] * g + m[8] * b; }
   ctx.putImageData(img, dx, dy);
 }
 // El lienzo de SONO tal como se ve (con su giro de color): él mismo si el mando está en cero.
 function sonoShown() {
-  const hue = sonoHueDeg();
+  const hue = sonoHueLeft();
   if (!hue) return sonoCvs;
   const c = document.createElement('canvas'); c.width = sonoCvs.width; c.height = sonoCvs.height;
   drawHued(c.getContext('2d'), sonoCvs, hue, 0, 0, c.width, c.height, 0, 0, c.width, c.height);
@@ -14299,13 +14321,16 @@ function _getCamRecordingOptions() {
   }
   options.renderFrame = ({ ctx, width, height, now, dims, still }) => {
     // These effects accumulate history on the live canvas; sample the exact presented frame.
-    if (camFamily === 'CASKIA' && camVariant !== 'STD') {
+    // (con la gráfica, caskia.js pinta la foto a su tamaño desde el mismo estado que el visor)
+    if (camFamily === 'CASKIA' && camVariant !== 'STD' && !(window.flipCaskia && flipCaskia.drawsCapture())) {
       ctx.drawImage(display, 0, 0, width, height);
       return;
     }
     // La FOTO no sale de la copia reducida con que se pinta el visor (en Android, 360 puntos de lado
     // corto: bastaba para la vista y la foto la heredaba). Sale de la toma del sensor si la hay
     // («still», ver sensorStill) y, si no, del cuadro de vídeo entero. El vídeo sigue con la copia rápida.
+  // FILM graba como una cámara de cine: 24 cuadros por segundo, cada uno a su hora (film.js).
+  if (camFamily === 'FILM') options.cine = 24;
     const cam = dims ? liveCamFrame() : still || { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight };
     // («motion»: es un cuadro de vídeo —la grabación manda sus medidas en «dims»—, no una foto)
     _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctx, camMirror(), {
@@ -14578,6 +14603,7 @@ btnCap.addEventListener('click', async () => {
           btnCap.classList.remove('recording'); _syncCamCaptureVisual(false);
           recorder = null;
           if(!recChunks.length){ flipToast('⚠ No se pudo guardar el video.'); return; }
+      const steadyFps = camRecordingJob.steady || 0;
           recMime = _resolveRecordedMime(recMime, recChunks);
           const ext=_videoExtFromMime(recMime);
           lastBlob=new Blob(recChunks,{type:recMime});
@@ -14590,6 +14616,7 @@ btnCap.addEventListener('click', async () => {
       _syncCamCaptureVisual(true);
       startRecTimer();
       btnCap.classList.add('recording');
+          if (steadyFps) _flipSteady.set(lastBlob, steadyFps);
     } else {
       _stopRecorderSafely(recorder); stopRecTimer();
     }

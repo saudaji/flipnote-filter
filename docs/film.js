@@ -819,6 +819,22 @@
         for (int i = 0; i < 11; i++) sum += texture(uTex, vUv + f * ((float(i) + jitter) / 11. - .5)).rgb;
         o = vec4(sum / 11., 1.);
       }`,
+    // El mismo obturador, abierto en el instante exacto de un cuadro de cine. La cámara entrega 30
+    // cuadros por segundo y el cine 24: el instante de cada cuadro de cine cae entre dos de la cámara.
+    // El cuadro de la cámara se corre por el camino que midió el flujo («uLead»: qué parte del paso
+    // entre los dos cuadros; negativa, hacia el anterior) y ahí se abre el obturador. Es un solo cuadro
+    // corrido, no dos fundidos: no hay imagen doble.
+    shutterAt: HEAD + `
+      uniform sampler2D uTex, uFlow; uniform float uAmount, uSeed, uLead;
+      void main() {
+        vec2 g = texture(uFlow, vUv).xy, f = g * uAmount, at = g * uLead; float len = length(f), far = length(at);
+        if (len > .08) f *= .08 / len;                                 // (una estela nunca cruza más del 8 % del cuadro)
+        if (far > .08) at *= .08 / far;                                // (ni el corrimiento)
+        float jitter = hash(gl_FragCoord.xy + uSeed);
+        vec3 sum = vec3(0.);
+        for (int i = 0; i < 11; i++) sum += texture(uTex, vUv - at + f * ((float(i) + jitter) / 11. - .5)).rgb;
+        o = vec4(sum / 11., 1.);
+      }`,
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
@@ -980,7 +996,7 @@
       const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('FILM: sin WebGL 2');
       G.float = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-      G.prog = G.float ? { expose: program(gl, FRAG.expose), blur: program(gl, FRAG.blur), luma: program(gl, FRAG.luma), flow: program(gl, FRAG.flow), shutter: program(gl, FRAG.shutter), first: program(gl, FRAG.first), final: program(gl, FRAG.final(false)), paper: program(gl, FRAG.paper) } : { final: program(gl, FRAG.final(true)) };
+      G.prog = G.float ? { expose: program(gl, FRAG.expose), blur: program(gl, FRAG.blur), luma: program(gl, FRAG.luma), flow: program(gl, FRAG.flow), shutter: program(gl, FRAG.shutter), shutterAt: program(gl, FRAG.shutterAt), first: program(gl, FRAG.first), final: program(gl, FRAG.final(false)), paper: program(gl, FRAG.paper) } : { final: program(gl, FRAG.final(true)) };
       const quad = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -1152,10 +1168,14 @@
           }
           M.have = true; M.cur ^= 1;
         }
+        // (grabando, el visor solo mide: el cuadro de la cámara entra al flujo y el revelado lo hace el
+        //  cuadro de cine, a su hora)
+        if (o.measure) return G.canvas;
         exposed = format.small || big ? 'Hm' : 'H';
-        const U = G.prog.shutter;
+        const lead = M.flow && shut.lead ? shut.lead : 0, U = lead ? G.prog.shutterAt : G.prog.shutter;
         target(exposed, w, h); common(U); bind(1, 'H0', U.u.uTex); bind(2, 'f1', U.u.uFlow);
         gl.uniform1f(U.u.uAmount, M.flow ? shut.amount || 0 : 0); gl.uniform1f(U.u.uSeed, o.seed || 0);
+        if (lead) gl.uniform1f(U.u.uLead, lead);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
       // 1b · cine chico: la emulsión dispersa la luz unas micras, y aquí unas micras ya son puntos
@@ -1267,7 +1287,7 @@
   }
 
   // ── La cámara FILM ──────────────────────────────────────────────────────────────────────────────
-  const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0 };
+  const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0, cine: null, flowAt: null, flowDt: 0 };
   const NF = physics.FILTERS.length - 1, NT = physics.TONERS.length - 1, NL = physics.LIGHTS.length - 1, NP = physics.PAPERS.length - 1;
   // (lo guardado antes de los dos formatos de cine chico no lleva «v»: su lista empezaba en medio cuadro)
   try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.grain = saved.grain !== false; } } catch (_) {}
@@ -1304,29 +1324,82 @@
     const el = typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement ? source : (typeof vid !== 'undefined' ? vid : null);
     if (!el || typeof el.requestVideoFrameCallback !== 'function') return null;
     if (S.clock && S.clock.el === el) return S.clock;
-    const clock = S.clock = { el, seq: 0, time: 0, used: 0, usedTime: 0, period: 0, shown: 0 };
+    const clock = S.clock = { el, seq: 0, time: 0, used: 0, usedTime: 0, usedKey: null, period: 0, shown: 0, lag: 0, lags: [], hist: [] };
     const tick = (now, meta) => {
       // (el paso de la cámara: lo que tarda de un cuadro al siguiente, aunque el visor se salte alguno)
       const at = meta && meta.mediaTime ? meta.mediaTime * 1000 : now, shown = meta && meta.presentedFrames || clock.seq + 1, step = clock.seq ? (at - clock.time) / Math.max(1, shown - clock.shown) : 0;
       if (step > 5 && step < 250) clock.period += (step - clock.period) * (clock.period ? 0.2 : 1);
+      // (de la hora de la cámara a la de la página: lo que tarda en llegar un cuadro. El aviso llega con
+      //  el refresco de la pantalla y se retrasa a saltos: se toma uno de los menores de los últimos)
+      clock.lags.push(now - at); if (clock.lags.length > 32) clock.lags.shift();
+      clock.lag = clock.lags.slice().sort((a, b) => a - b)[Math.floor(clock.lags.length / 4)];
+      clock.hist.push({ now, at }); if (clock.hist.length > 12) clock.hist.shift();
       clock.shown = shown; clock.seq++; clock.time = at;
       if (S.clock === clock && performance.now() - S.last < 1500) el.requestVideoFrameCallback(tick); else if (S.clock === clock) S.clock = null;
     };
     el.requestVideoFrameCallback(tick);
     return clock;
   }
+  // Qué cuadro de la cámara hay en «source» y si es nuevo: { key, at (su hora en el reloj de la cámara) }.
+  // Del vídeo se lee el último cuadro que avisó. En Android los motores leen la copia reducida del sensor
+  // (sensor.js), que se pide un poco antes de dibujar y se rehace a su propio paso: lleva el cuadro que
+  // había cuando se pidió, que puede no ser el último que avisó. Se reconoce cada copia por su hora y se
+  // le pone la del último cuadro que había avisado antes de que la copia estuviera lista.
+  function sourceFrame(clock, source) {
+    const copy = source !== clock.el && typeof flipSensor !== 'undefined' && flipSensor.current ? flipSensor.current(clock.el, 1e9) : null;
+    if (!copy || copy.canvas !== source) return { key: clock.seq, at: clock.time };
+    let at = null;
+    for (const h of clock.hist) if (h.now <= copy.at) at = h.at;
+    return { key: copy.at, at: at == null ? clock.time : at };
+  }
   // Qué parte del intervalo entre dos cuadros estuvo «abierto» el obturador (solo en modo vídeo).
   function shutterFor(source, started) {
     if (!S.shutter || !G.float || typeof camMode === 'undefined' || camMode !== 'video') return null;
     const clock = cameraClock(source);
     let fresh = true, dt = started - S.shotAt;
-    if (clock && clock.seq > 0) { fresh = clock.seq !== clock.used; dt = clock.time - clock.usedTime; if (fresh) { clock.used = clock.seq; clock.usedTime = clock.time; } }
+    if (clock && clock.seq > 0) {
+      const frame = sourceFrame(clock, source);
+      // (una copia nueva del mismo cuadro de la cámara no es un cuadro nuevo)
+      fresh = frame.key !== clock.usedKey && frame.at !== clock.usedTime; dt = frame.at - clock.usedTime;
+      if (fresh) { clock.used = clock.seq; clock.usedKey = frame.key; clock.usedTime = frame.at; }
+    }
     // Con poca luz la cámara del teléfono baja sola de 24 cuadros por segundo: ya está exponiendo cada
     // cuadro más tiempo que un obturador de cine, y la estela ya viene en la imagen. Ahí el nuestro se
     // cierra (del todo a 20 por segundo), para no duplicarla.
     const dim = clock && clock.period ? clamp((50 - clock.period) / (50 - 1000 / 24), 0, 1) : 1;
-    if (fresh) { S.shotAt = started; S.amount = dt > 8 && dt < 150 ? Math.min(1.25, SHUTTER_MS / dt) * dim : 0; }
+    if (fresh) { S.shotAt = started; S.amount = dt > 8 && dt < 150 ? Math.min(1.25, SHUTTER_MS / dt) * dim : 0; S.flowAt = clock && clock.seq > 0 ? clock.usedTime : null; S.flowDt = dt > 8 && dt < 150 ? dt : 0; }
     return { fresh, amount: S.amount };
+  }
+  // ── El rollo de cine (grabando) ──
+  // El vídeo de FILM va a 24 cuadros por segundo y la cámara a 30. Un solo reloj manda: el del vídeo.
+  // Cada vez que toca un cuadro se revela ese cuadro —uno, con su grano— a su hora exacta: el cuadro m
+  // es el instante m/24 s (la grabación dice cuál toca; sin ella, la hora de la llamada). La cámara no
+  // tiene ese cuadro (los suyos caen cada 1/30 s), así que se toma el último que llegó y se corre por
+  // el flujo hasta ese instante (shutterAt). El visor, mientras, solo mide el flujo con cada cuadro de
+  // la cámara —todos— y enseña el último cuadro de cine.
+  const CINE_MS = 1000 / 24;
+  function cineSlot(at) {
+    let C = S.cine;
+    if (!C || at - C.last > 400) C = S.cine = { m: -Infinity, last: at, hold: null, lag: null, lead: 0 };
+    let m = Math.round(at / CINE_MS);
+    if (m <= C.m) m = C.m + 1;                                         // (dos llamadas en el mismo hueco: el cuadro siguiente)
+    C.m = m; C.last = at;
+    return C;
+  }
+  // Qué parte del paso del flujo hay que correr el cuadro de la cámara para llegar al instante del cuadro
+  // de cine. La toma va con un retraso fijo (lo que tarda en llegar un cuadro, medido al empezar, más
+  // un margen): el instante pedido cae, como mucho, medio paso antes o después del último cuadro que
+  // llegó, lo justo para correrlo poco. El margen se centra solo, despacio (un cuarto de milisegundo por
+  // cuadro como mucho: el paso entre cuadros de cine no se nota).
+  function cineLead(C) {
+    const clock = S.clock;
+    if (!clock || !clock.seq || !S.flowDt || S.flowAt == null) return (C.lead = 0);
+    if (C.lag == null) C.lag = clock.lag;
+    if (C.hold == null) C.hold = clamp(((clock.period || 1000 / 30) - (typeof framePeriod === 'number' ? framePeriod : 1000 / 60)) / 2, 0, 40);
+    const off = C.m * CINE_MS - C.hold - C.lag - S.flowAt;            // ms del instante pedido al último cuadro medido
+    C.hold = clamp(C.hold + clamp(0.04 * off, -0.25, 0.25), -40, 80);
+    const reach = 50 / S.flowDt;                                       // (no se corre más de 50 ms)
+    return (C.lead = clamp(off / S.flowDt, -reach, reach));
   }
   // ── La ventanilla (solo cine chico, solo con el rollo corriendo) ──
   // Una cámara de SÚPER 8 no tiene garfio de registro: la película baila en la ventanilla unas
@@ -1359,18 +1432,15 @@
     const started = performance.now(), opts = options || {};
     const outW = Math.max(1, Math.round(opts.outW || ctx.canvas.width)), outH = Math.max(1, Math.round(opts.outH || ctx.canvas.height));
     const capture = opts.path === 'capture', motion = capture && !!opts.motion;      // «motion»: un cuadro de vídeo, no una foto
-    // Grabando vídeo se revela UNA vez por cuadro: lo hace la vista previa, al tamaño del vídeo (con
-    // tope), y deja el cuadro en el «rollo»; el vídeo lo toma de ahí. Antes cada cuadro se revelaba dos
-    // veces —para el visor y, más grande, para el vídeo— y con cada cambio de tamaño la gráfica rehacía
-    // todos sus destinos: el teléfono no llegaba, y además el grano del vídeo salía quieto.
+    // Grabando vídeo se revela UNA vez por cuadro, al tamaño del vídeo (con tope): lo revela el cuadro
+    // del vídeo, a su hora (ver «El rollo de cine»), y lo deja en el «rollo»; el visor enseña el rollo y
+    // entretanto solo mide el flujo. Antes lo revelaba el visor, a su paso, y el vídeo copiaba el último:
+    // con dos relojes, unos cuadros salían repetidos —con el grano quieto— y otros se perdían.
+    let C = null;
     if (motion) {
       const k = Math.min(1, VIDEO_CAP / Math.max(outW, outH));
       S.video = { w: Math.max(16, Math.round(outW * k)), h: Math.max(16, Math.round(outH * k)), until: started + 400 };
-      if (S.reel && started - S.reelAt < 250 && Math.abs(S.reel.width / S.reel.height - outW / outH) < 0.02) {
-        ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(S.reel, 0, 0, outW, outH); ctx.restore();
-        return true;
-      }
+      C = cineSlot(Number.isFinite(opts.now) ? opts.now : started);
     }
     const filming = !capture && S.video && started < S.video.until && Math.abs(S.video.w / S.video.h - outW / outH) < 0.02;
     if (!capture && S.video && !filming && started >= S.video.until) { S.video = null; if (S.reel) { S.reel.width = S.reel.height = 1; S.reel = null; } }
@@ -1382,14 +1452,29 @@
     const [sx, sy, sw, sh] = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, w, h) : [0, 0, srcW, srcH];
     const stock = physics.STOCKS[variant] ? variant : 'RETRATO400', shut = still ? null : shutterFor(source, started);
     if (!still) S.shut = shut;
-    // (la ventanilla: el cuadro se lee un pelo más adentro —para que el vaivén no enseñe el borde— y corrido)
-    const gate = filming || motion ? gateAt(started, physics.FORMATS[S.format]) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
+    // (el visor, grabando y con un cuadro de cine reciente en el rollo: solo mide)
+    const onReel = filming && !!S.reel && started - S.reelAt < 3 * CINE_MS;
+    // (la ventanilla: el cuadro se lee un pelo más adentro —para que el vaivén no enseñe el borde— y corrido.
+    //  Grabando, se mueve con los cuadros de cine; el visor, al medir, la deja donde la dejó el último)
+    const fmt = physics.FORMATS[S.format];
+    const gate = motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
     const crop = gate ? [sx / srcW + cw * (gate.over / 2 + gate.x), sy / srcH + ch * (gate.over / 2 + gate.y * w / h), cw * (1 - gate.over), ch * (1 - gate.over)] : [sx / srcW, sy / srcH, cw, ch];
+    const how = { stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
+    if (onReel) {
+      try { if (shut && (shut.fresh || !G.motion.have)) develop(source, w, h, { ...how, measure: true, seed: 0 }); }
+      catch (error) { console.warn(String(error && error.message || error)); G.failed = true; return false; }
+      ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(S.reel, 0, 0, outW, outH); ctx.restore();
+      S.last = started; pace();
+      return true;
+    }
+    if (C && shut) shut.lead = cineLead(C);
     let ready;
     try {
       // (la foto espera a su película; la vista previa sigue con la que hubiera mientras llega la nueva.
-      //  El grano de la foto es fijo; el de la vista previa y el del vídeo cambia 24 veces por segundo)
-      ready = develop(source, w, h, { stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop, seed: still ? 7.31 : (Math.floor(started / 42) % 211) * 1.37 });
+      //  El grano de la foto es fijo; el de la vista previa cambia 24 veces por segundo, y el del vídeo,
+      //  con cada cuadro de cine)
+      ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? (((C.m % 211) + 211) % 211) * 1.37 : (Math.floor(started / 42) % 211) * 1.37 });
     } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; return false; }
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
@@ -1401,8 +1486,8 @@
       ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outW, outH);
     }
     ctx.restore();
-    if (ready && filming) {
-      // el cuadro recién revelado, al rollo (de ahí lo toma el vídeo)
+    if (ready && motion) {
+      // el cuadro de cine recién revelado, al rollo (de ahí lo toma el visor)
       if (!S.reel) S.reel = document.createElement('canvas');
       if (S.reel.width !== w || S.reel.height !== h) { S.reel.width = w; S.reel.height = h; }
       S.reel.getContext('2d').drawImage(G.canvas, 0, 0); S.reelAt = started;
@@ -1462,6 +1547,6 @@
     // (pruebas) olvida el cuadro anterior del obturador
     forgetMotion() { G.motion.have = G.motion.flow = false; },
     settings: () => ({ ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, grain: S.grain }),
-    state: () => ({ worker: !!worker, waiting: waiting.size, made: made.size, gl: !!G.gl, float: G.float, failed: G.failed, lost: G.lost, frame: S.frame, ms: +S.ms.toFixed(2), film: G.film, size: G.canvas ? [G.canvas.width, G.canvas.height] : null, tier: S.tier, scale: S.scale, shutter: S.shutter, shuttering: !!S.shut, amount: +S.amount.toFixed(3), cameraMs: S.clock ? Math.round(S.clock.period) : 0, gap: Math.round(S.gap), gate: S.gate && S.gate.now ? { x: +S.gate.now.x.toFixed(5), y: +S.gate.now.y.toFixed(5), ev: +S.gate.now.ev.toFixed(4) } : null, filming: !!(S.video && performance.now() < S.video.until), reel: S.reel ? [S.reel.width, S.reel.height] : null }),
+    state: () => ({ worker: !!worker, waiting: waiting.size, made: made.size, gl: !!G.gl, float: G.float, failed: G.failed, lost: G.lost, frame: S.frame, ms: +S.ms.toFixed(2), film: G.film, size: G.canvas ? [G.canvas.width, G.canvas.height] : null, tier: S.tier, scale: S.scale, shutter: S.shutter, shuttering: !!S.shut, amount: +S.amount.toFixed(3), cameraMs: S.clock ? Math.round(S.clock.period) : 0, gap: Math.round(S.gap), gate: S.gate && S.gate.now ? { x: +S.gate.now.x.toFixed(5), y: +S.gate.now.y.toFixed(5), ev: +S.gate.now.ev.toFixed(4) } : null, filming: !!(S.video && performance.now() < S.video.until), reel: S.reel ? [S.reel.width, S.reel.height] : null, cine: S.cine ? { m: S.cine.m, lead: +(S.cine.lead || 0).toFixed(3), hold: +(S.cine.hold || 0).toFixed(1), lag: S.cine.lag == null ? null : +S.cine.lag.toFixed(1) } : null }),
   };
 })();

@@ -207,10 +207,63 @@
     return bytes;
   }
 
+  // Un cuadro sin duración (el último de la toma) dura lo que el anterior.
+  function fillDurations(track) {
+    const n = track.sizes.length;
+    for (let i = 0; i < n; i++) if (!track.durations[i]) track.durations[i] = track.durations[i - 1] || track.durations[i + 1] || 1;
+  }
+
+  // ── Cadencia fija ──
+  // Una toma de FILM revela un cuadro por cada hueco de una rejilla de 1/24 s (o se salta uno si la
+  // página se trabó), pero el grabador apunta la hora a la que se le entregó, y esa cae con los refrescos
+  // de la pantalla (a 60 Hz, 33 y 50 ms alternados), con algún retraso suelto. El archivo diría «cadencia
+  // variable» y hay reproductores que lo enseñan a tirones. Aquí cada cuadro vuelve a su hueco: se
+  // cuentan los cuadros uno por hueco y solo se deja un hueco vacío donde las horas dan, de forma
+  // sostenida —no por un cuadro suelto que llegó tarde—, un cuadro entero de más. El conjunto se deja a
+  // la hora típica de entrega: la imagen no se adelanta ni se atrasa respecto al sonido, y cada cuadro
+  // se mueve solo lo que se apartó de esa hora típica. Si las horas no parecen de una rejilla (un cuadro
+  // a más de un cuadro de su hueco), el archivo se queda con sus horas.
+  function steady(track, fps) {
+    const n = track.sizes.length;
+    if (!(fps > 0) || n < 8 || track.anyCts || track.handler !== 'vide') return null;
+    fillDurations(track);
+    const d = track.timescale / fps, times = [];
+    for (let i = 0, t = 0; i < n; i++) { times.push(t); t += track.durations[i]; }
+    // (sin el primer cuadro: al arrancar, el grabador mete el último cuadro que ya tenía, a la hora de
+    //  arrancar. Es el cuadro de antes del siguiente: va al hueco anterior)
+    const median = list => list.slice().sort((a, b) => a - b)[list.length >> 1];
+    const drift = times.map((t, i) => t - i * d);                         // cuánto se va apartando la cuenta «uno por hueco»
+    const slot = new Array(n);
+    let skipped = 0;
+    for (let i = 1; i < n; i++) {
+      const near = median(drift.slice(Math.max(1, i - 4), Math.min(n, i + 5)));
+      skipped = Math.max(skipped, Math.round((near - drift[1]) / d));    // (huecos vacíos sostenidos hasta aquí)
+      slot[i] = i + skipped;
+    }
+    slot[0] = slot[1] - 1;
+    // (la entrega típica: la media sin el 10 % más puntual ni el 10 % más tardío)
+    const late = times.map((t, i) => t - slot[i] * d), sorted = late.slice(1).sort((a, b) => a - b), mid = sorted.slice(Math.floor(sorted.length * 0.1), Math.ceil(sorted.length * 0.9));
+    const typical = mid.reduce((a, b) => a + b, 0) / mid.length;
+    if (late.slice(1).some(v => Math.abs(v - typical) >= d) || skipped > (n - 1) * 0.1) return null;
+    // (si 1/fps no cae en unidades enteras de la pista, la pista pasa a una escala que sí: fps × 1000)
+    const scale = Number.isInteger(d) ? track.timescale : Number.isInteger(fps) ? fps * 1000 : 0;
+    if (!scale) return null;
+    const step = scale / fps, durations = [];
+    for (let i = 0; i < n; i++) durations.push(i < n - 1 ? (slot[i + 1] - slot[i]) * step : step);
+    const start = Math.round(((track.start || 0) + typical + slot[0] * d) * scale / track.timescale);
+    if (scale !== track.timescale) {
+      const dv = new DataView(track.mdhd.buffer, track.mdhd.byteOffset, track.mdhd.byteLength);
+      dv.setUint32(dv.getUint8(8) === 1 ? 28 : 20, scale);
+    }
+    const shift = late.slice(1).map(v => Math.abs(v - typical) * 1000 / track.timescale).sort((a, b) => a - b);
+    track.timescale = scale; track.durations = durations; track.start = start;
+    // (ms: lo más que se movió un cuadro, y lo que se mueven 9 de cada 10; sin el del arranque)
+    return { fps, moved: +shift[shift.length - 1].toFixed(2), moved90: +shift[Math.floor(shift.length * 0.9)].toFixed(2), gaps: skipped };
+  }
+
   function buildTrack(track, movie, mapOffset, wide) {
     const n = track.sizes.length;
-    // Un cuadro sin duración (el último de la toma) dura lo que el anterior.
-    for (let i = 0; i < n; i++) if (!track.durations[i]) track.durations[i] = track.durations[i - 1] || track.durations[i + 1] || 1;
+    fillDurations(track);
     const media = track.durations.reduce((a, b) => a + b, 0);
     const toMovie = value => Math.round(value * movie.timescale / track.timescale);
     const lead = Math.max(0, Math.round(((track.start || 0) / track.timescale - movie.origin) * movie.timescale));  // empieza tarde: hueco inicial
@@ -266,7 +319,8 @@
     return box('trak', ...kids);
   }
 
-  async function flatten(blob) {
+  // opts.fps: la toma se grabó a paso fijo (FILM, 24): si los cuadros caen en esa rejilla, se declara así.
+  async function flatten(blob, opts = {}) {
     const t0 = (root.performance || Date).now();
     const type = String(blob.type || 'video/mp4').split(';')[0] || 'video/mp4';
     const same = reason => ({ blob, info: { changed: false, reason } });
@@ -287,6 +341,7 @@
     }
     const tracks = movie.order.map(id => movie.tracks.get(id)).filter(track => track.sizes.length);
     if (!tracks.length) return same('sin cuadros');
+    const fixed = opts && opts.fps ? tracks.map(track => steady(track, +opts.fps)).find(Boolean) || null : null;
     // El reloj de la película arranca con la pista que empieza antes.
     movie.origin = Math.min(...tracks.map(track => (track.start || 0) / track.timescale));
 
@@ -341,11 +396,12 @@
         ms: Math.round((root.performance || Date).now() - t0),
         seconds: +(Math.max(...tracks.map(track => track.movieDuration)) / movie.timescale).toFixed(3),
         tracks: tracks.map(track => ({ kind: track.handler, codec: track.codec, samples: track.sizes.length })),
+        steady: fixed,
       },
     };
   }
 
-  const api = { flatten };
+  const api = { flatten, steady };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.flipMp4 = api;
 })(typeof self !== 'undefined' ? self : globalThis);

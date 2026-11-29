@@ -6,6 +6,8 @@
 //   · los mismos cuadros y el mismo sonido que salieron del codificador, bit a bit
 //   · tipo «video/mp4» limpio y medidas pares
 //   · y que el conversor devuelve el original ante un archivo que no entiende o cortado
+//   · FILM graba a 24 cuadros por segundo y su archivo lo declara así (cadencia constante), con los
+//     mismos cuadros y el sonido a su sitio
 //   FLIP_URL=http://127.0.0.1:8760 node tests/video-file.cjs [carpeta-de-salida]
 'use strict';
 const assert = require('node:assert/strict');
@@ -15,7 +17,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { launch, openFlip } = require('./lib/harness.cjs');
 const { inspect } = require('./lib/mp4-boxes.cjs');
-const { flatten } = require('../docs/mp4-flat.js');
+const { flatten, steady } = require('../docs/mp4-flat.js');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-video-')));
 fs.mkdirSync(out, { recursive: true });
@@ -85,7 +87,69 @@ function check(name, shot, wantAudio) {
   step(name, { arranque: lead,  antes: before.top.join(' '), cabeceraAntes: before.mvhd.seconds, ahora: after.top.join(' '), segundos: after.mvhd.seconds, paquetes: b.length, sonido: audio ? audio.codec_name : 'sin' });
 }
 
+// La cadencia fija, con horas inventadas (escala de 30000, como la de Chrome): un cuadro por hueco de
+// 1/24 s, entregado con los refrescos de una pantalla de 60 Hz (a la hora o 8,3 ms tarde) y ruido.
+function cadence() {
+  const d = 1250, noise = k => ((k * 7919) % 61) - 30;
+  const track = (stamps) => {
+    const durations = stamps.map((t, i) => (i < stamps.length - 1 ? stamps[i + 1] - t : 0));
+    return { sizes: stamps.map(() => 1), durations, anyCts: false, handler: 'vide', timescale: 30000, start: 9000, mdhd: new Uint8Array(44) };
+  };
+  const grid = (slots, late = k => (k % 2 ? 250 : 0) + noise(k)) => [slots[0] * d + 700, ...slots.slice(1).map(k => k * d + late(k))].map(Math.round);
+  const run = (slots, late) => { const t = track(grid(slots, late)); return { r: steady(t, 24), t }; };
+  const plain = run(Array.from({ length: 120 }, (_, i) => 100 + i));
+  assert.ok(plain.r && plain.r.gaps === 0 && plain.t.durations.every(v => v === d), 'a 60 Hz: cadencia constante, sin huecos: ' + JSON.stringify(plain.r));
+  assert.ok(plain.r.moved90 <= 10, 'cada cuadro se mueve poco (9 de cada 10, ≤ 10 ms): ' + plain.r.moved90);
+  const holed = run(Array.from({ length: 120 }, (_, i) => 100 + i + (i >= 60 ? 1 : 0)));
+  assert.ok(holed.r && holed.r.gaps === 1 && holed.t.durations[59] === 2 * d && holed.t.durations.filter(v => v !== d).length === 1, 'un hueco que la página se saltó sigue siendo hueco (ese cuadro dura dos): ' + JSON.stringify(holed.r));
+  const tardy = run(Array.from({ length: 120 }, (_, i) => 100 + i), k => (k === 150 ? 1150 : (k % 2 ? 250 : 0)) + noise(k));
+  assert.ok(tardy.r && tardy.r.gaps === 0 && tardy.t.durations.every(v => v === d), 'un cuadro suelto que llegó tarde vuelve a su hueco: ' + JSON.stringify(tardy.r));
+  const thirty = track(Array.from({ length: 120 }, (_, i) => i * 1000 + noise(i)));
+  assert.equal(steady(thirty, 24), null, 'una toma a 30 por segundo no se hace pasar por una de 24');
+  step('la cadencia fija, con horas inventadas', { constante: plain.r, hueco: holed.r, tarde: tardy.r });
+}
+
+// La toma de FILM: 24 cuadros por segundo, declarados así, con los cuadros y el sonido del grabador.
+function checkFilm(name, shot) {
+  assert.match(shot.suggested, /\.mp4$/, 'se guarda como .mp4');
+  assert.equal(shot.raw.sealedType, 'video/mp4');
+  const after = inspect(shot.saved).info, probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,r_frame_rate,avg_frame_rate,start_time,duration', '-of', 'json', shot.saved]).toString());
+  const video = probe.streams.find(s => s.codec_type === 'video'), audio = probe.streams.find(s => s.codec_type === 'audio');
+  assert.deepEqual(after.top, ['ftyp', 'moov', 'mdat']);
+  assert.equal(video.codec_name, 'h264');
+  assert.ok(audio && audio.codec_name === 'aac', 'con sonido AAC');
+  assert.deepEqual([video.r_frame_rate, video.avg_frame_rate], ['24/1', '24/1'], 'cadencia constante de 24: ' + JSON.stringify(video));
+  assert.equal(after.tracks.find(t => t.handler === 'vide').sttsEntries, 1, 'una sola duración para todos los cuadros');
+  const a = packets(shot.rawFile), b = packets(shot.saved);
+  assert.equal(a.length, b.length, 'mismo número de paquetes');
+  const pick = (rows, stream) => rows.filter(r => r[0] === stream);
+  // (la pista de vídeo y la de sonido, cada una con sus cuadros idénticos, en el mismo orden)
+  for (const stream of new Set(a.map(r => r[0]))) {
+    const ra = pick(a, stream), rb = pick(b, stream);
+    assert.equal(ra.length, rb.length);
+    for (let i = 0; i < ra.length; i++) assert.equal(ra[i][5], rb[i][5], 'paquete ' + i + ' de la pista ' + stream + ' idéntico');
+  }
+  // los cuadros se mueven poco de donde los puso el grabador, y el sonido no se mueve
+  const times = (file, kind) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'packet=pts_time', '-of', 'json', file]).toString()).packets.map(p => +p.pts_time).sort((x, y) => x - y);
+  const va = times(shot.rawFile, 'v'), vb = times(shot.saved, 'v'), aa = times(shot.rawFile, 'a'), ab = times(shot.saved, 'a');
+  const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - (ab[0] - aa[0]) - t) * 1000).sort((x, y) => x - y);
+  const audioShift = Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000));
+  assert.ok(audioShift < 1, 'el sonido queda como estaba: ' + audioShift);
+  assert.ok(shifts[Math.floor(shifts.length / 2)] <= 10 && shifts[shifts.length - 1] < 1000 / 24 + 2, 'cada cuadro, junto a su sonido de antes (mediana ≤ 10 ms, ninguno más de un cuadro): ' + JSON.stringify([shifts[Math.floor(shifts.length / 2)], shifts[shifts.length - 1]]));
+  const lead = Number(video.start_time) || 0;
+  assert.ok(lead < 0.25 && Math.abs(Number(video.duration) - Number(audio.duration)) < 0.4, 'la imagen empieza con el sonido: ' + JSON.stringify([video.start_time, video.duration, audio.start_time, audio.duration]));
+  // la caja de color sigue en el archivo y dice lo que hay: primarios y matriz BT.709, rango completo
+  // (así lo escribe el codificador; la curva es la de sRGB, la del lienzo)
+  const bytes = fs.readFileSync(shot.saved), at = bytes.indexOf('colrnclx', 0, 'latin1');
+  assert.ok(at > 0, 'lleva caja de color (colr nclx)');
+  const colr = [bytes.readUInt16BE(at + 8), bytes.readUInt16BE(at + 10), bytes.readUInt16BE(at + 12), bytes[at + 14] >> 7];
+  assert.ok(colr[0] === 1 && colr[2] === 1, 'BT.709: ' + colr);
+  execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', shot.saved, '-f', 'null', '-']);
+  step(name, { cuadros: vb.length, cadencia: video.r_frame_rate, color: colr.join('/'), movidoMs: { mediana: +shifts[Math.floor(shifts.length / 2)].toFixed(1), max: +shifts[shifts.length - 1].toFixed(1) }, sonidoDesde: audio.start_time });
+}
+
 (async () => {
+  cadence();
   const browser = await launch();
   try {
     const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
@@ -118,6 +182,13 @@ function check(name, shot, wantAudio) {
       assert.deepEqual(inspect(cutFile).info.top, ['ftyp', 'moov', 'mdat']);
     }
     step('conversor: deja en paz lo que ya está bien, lo ilegible y lo cortado', { cortado: cut.info.changed ? cut.info.seconds + ' s rescatados' : cut.info.reason });
+
+    // ── FILM: 24 cuadros por segundo, a paso fijo ──
+    await page.evaluate(() => { _setCamFamily('FILM'); camVariant = 'RETRATO400'; _applyCamState(); });
+    await page.waitForFunction(() => camFamily === 'FILM' && flipFilm.state().frame > 5, null, { timeout: 20000 });
+    const film = await take(page, 'film', 4);
+    checkFilm('FILM a 24 cuadros por segundo, declarados así', film);
+    assert.deepEqual(errors, [], 'sin errores de página');
     console.log('VIDEO-FILE PASS');
   } finally { await browser.close(); }
 })().catch(error => { console.error('VIDEO-FILE FAIL\n', error); process.exit(1); });

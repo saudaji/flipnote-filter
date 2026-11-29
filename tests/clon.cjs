@@ -145,6 +145,67 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     assert.ok(/resplandor/.test(V.neon.dice) && /suave/.test(V.cian.dice), 'y lo dice: ' + V.neon.dice + ' / ' + V.cian.dice);
     step('contra la verdad: reconstruye estilos de receta conocida', Object.fromEntries(Object.entries(V).map(([k, v]) => [k, [v.lejos, v.cerca, v.otra]])));
 
+    // ── 1e · Lo que antes no se copiaba: halación roja y grano por tonos, luz según el matiz, contraste
+    //        local, aberración cromática y una impresión a cuatro tintas (clonEstilos.nuevos) ──
+    // (cada uno con su escena A —la de la referencia— y otra B. Antes de esta tanda: la película salía
+    //  sin halo —rojo menos verde junto a la lámpara −3,7 contra 12,5 de la referencia— y con grano en
+    //  el negro; el cielo oscurecido, a 13 de distancia —20,5 en el cielo—; la claridad, 4,1 y con una
+    //  «línea de tinta» que no existe)
+    const nuevos = await page.evaluate(() => {
+      const E = clonEstilos, n = 384, f = v => +(v * 100).toFixed(1), out = {};
+      const paint = (look, src) => { const c = document.createElement('canvas'); c.width = c.height = n; flipClon._render(look, src, c); return c; };
+      for (const [name, def] of Object.entries(E.nuevos)) {
+        const A = E.scenes[def.A](n), B = E.scenes[def.B](n), rA = E.styled(A, def.recipe), rB = E.styled(B, def.recipe), look = flipClon.learn(rA, n, n), cA = paint(look, A), cB = paint(look, B), dA = E.apart(cA, rA);
+        const r = out[name] = { lejos: f(dA.lejos), cerca: f(dA.cerca), otra: f(E.apart(cB, rB).lejos), resplandor: look.glow || null, suave: look.soft || 0, claridad: look.clarity || null, tinta: look.edge, grano: look.grain, trama: look.screen, dice: flipClon.describe(look) };
+        if (name === 'pelicula') {
+          // el negro absoluto (abajo a la derecha, lejos de lo que brilla), el rojo del halo junto a la lámpara y el grano por tonos
+          const black = (x, y) => x + y > 1.86 && ((x - 0.5) / 0.4427) ** 2 + ((y - 1.0417) / 0.2865) ** 2 > 1.15;
+          r.negro = [E.brightest(rA, black), E.brightest(cA, black)];
+          const ring = (x, y) => { const d = Math.hypot(x - 320 / 384, y - 60 / 384); return d > 25 / 384 && d < 45 / 384; };
+          const redness = c => { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, n, n).data; let s = 0, k = 0; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (ring((x + 0.5) / n, (y + 0.5) / n)) { s += d[4 * (y * n + x)] - d[4 * (y * n + x) + 1]; k++; } return +(s / k).toFixed(1); };
+          r.rojo = [redness(rA), redness(cA)];
+          r.halo = f(E.region(cA, rA, ring, 128));
+          r.granoTonos = [E.grainByTone(rA), E.grainByTone(cA)];
+        }
+        if (name === 'cielo') r.cielo = f(E.region(cA, rA, (x, y) => y < 0.6 && !(Math.hypot((x - 0.39) / 0.16, (y - 0.47) / 0.2) < 1) && !(x > 0.7 && y > 0.3) && !(Math.hypot(x - 0.78, y - 0.17) < 0.06) && !(x < 0.45 && y < 0.3 && y > 0.1)));
+        if (name === 'claridad' || name === 'imprenta') r.espectro = E.bandsApart(E.spectrum(cA), E.spectrum(rA));
+        if (name === 'aberracion') { const t = E.fringe(rA), c = E.fringe(cA); r.franja = [[t.rojo, t.azul], [c.rojo, c.azul]]; }
+        if (name === 'imprenta') r.picos = E.spectrum(rA).peaks.map(p => p.deg % 90);
+        // y viaja en un enlace (los looks con lo nuevo, en la segunda versión) y la copia pinta igual
+        const P = flipClon.pass, bytes = P.pack(look), copy = P.unpack(bytes);
+        r.pase = { version: bytes[0], bytes: bytes.length, igual: String(P.pack(copy)) === String(bytes), lejos: [A, B].map(src => f(E.apart(paint(copy, src), paint(look, src)).lejos)), qr: !!P.read('#CLON:' + (() => { const A41 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/+.:'; let t = ''; for (let i = 0; i < bytes.length; i += 2) { const two = i + 1 < bytes.length, v = bytes[i] + (two ? bytes[i + 1] * 256 : 0); t += A41[v % 41] + A41[Math.floor(v / 41) % 41] + (two ? A41[Math.floor(v / 1681)] : ''); } return t; })()) };
+      }
+      // un enlace hecho por la versión anterior (v131) se sigue leyendo, y pinta como el mismo look aprendido hoy
+      const old = flipClon.pass.read("#clon=AQAICUZPVE8gUk9TQQAwAAP__BIWBPMAbf-ZBiwIswAU_zgEOAn7AyL_cgEiDEUAE_7mBGAPmATY_x4A0hCDAAL-gQI6GdoGUf4RAggAPS1CxD7tDlY_QAAAPYvg3z8qfvo_gAAAP4AAAAAAAAAAAAAAAAAAAH_AAABCqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_RFodPPXCjz1FBIG801qGPQXwbzuWu5m7RJumPQXwbzuWu5m7RJumIQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACsAYECywO4BKwFfQZZBzgIRwk4Ck8LLwwgDPYOAQ88EIgSRBV7GMYeAyEEmwUVBX8F9wZZBs4HPwfJCEcIsQk4CcgKTwq8Cy8LmQwgDKAM9g17DgEOmw88D-EQiBGBEkQTfxV7F3UYxhlFHgMgAAD__gAk_90AQv--AF3_rQB2_5EAiP92AKr_WgC9_0AAvf8kALX_BwEZ_vYBEv7bAZ7-zQGP_rACmf6uAxr-ogWb_soGlv7KBvX-uAdM_qoHcP4qBwj9zwWj_csEPv3IAtr9xALa_cQC2v3EAtr9xALa_cQC2v3EAtr9xALa_cQAyABkP4B5H4B9Y4B3P4B6gIB0XYB3OIB6e391V4B4MoB7aIB2OIB6Y4B2M4B7WoB3KIB8TIB4cH91QIB6b4B1QYB6eH91TYB5w5JxS4B5ZIB2w5Jww5NvI4B-w5Nvw5JwYYB3SIB5VYB4aYB2UJh7R4B5YYB3SIB5Y556YYB3UoB4RYB5l653e6Z4Y556TJd7PJJ8Lo59IYp-WYB4VYB4UYB4ToB4S4B5SIB5SIB5RoB5RoB5RIB6RYB5RoB5SIB5SIB5S4B5S4B5IYp-LI19N5F8TJd7Wpx7Z596dqR5i6t4m7B3orF0oq5xLYd-KIB8K4B7L4B7NIB7N4B6IIl-Mo99R5V7Wpx7aKB6dKN5cKJ5TJd7MYB7orF2Mo99d6V5hKh4X516f6d4J4B8JIB8HYB9AICAAICAAICAAICAAICAAICAFICAAICAAICADoF_AICAAICAAICAAICAGH9-AICABICABICABICAHYN8AICAAICAB4CAAICAHIl-CoCAAn9-AICABYB-AICAAICAAICAAICAAICAD4R_AICAEYV-AICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAEYB-AICAAICAAICAAICAHYB9AICAGIB9AICAF4B9AICAGIB9AICAHYB9AICAAICAAICAAICAAICAAICAHIB9AICAAICAAICAAICAAICAAICAAICAFYB9AICAAICAAICAAICAAICAAICAAICAD4B-AICAAICAAICAAICAAICAAICAAA"), A = E.scenes.retrato(n), now = flipClon.learn(E.styled(A, E.recipes.neon), n, n);
+      out.viejo = old && { nombre: old.name, resplandor: old.glow, version: flipClon.pass.pack(old)[0], lejos: [A, E.scenes.cuarto(n)].map(src => f(E.apart(paint(old, src), paint(now, src)).lejos)) };
+      return out;
+    });
+    const N = nuevos;
+    // película: halación ROJA alrededor de la lámpara (sobre un fondo cualquiera, no negro) y grano que cae a cero en el negro
+    assert.ok(N.pelicula.resplandor && N.pelicula.resplandor.tint && N.pelicula.resplandor.tint[0] > 1.4 && N.pelicula.resplandor.tint[0] > 2 * N.pelicula.resplandor.tint[2], 'la halación se mide por canal (roja; la receta: 2,1 · 0,75 · 0,19): ' + JSON.stringify(N.pelicula.resplandor));
+    assert.ok(N.pelicula.rojo[1] > 5 && Math.abs(N.pelicula.rojo[1] - N.pelicula.rojo[0]) < 10 && N.pelicula.halo < 5, 'y se pinta: junto a la lámpara, el rojo de la referencia (antes −3,7 contra 12,5): ' + JSON.stringify([N.pelicula.rojo, N.pelicula.halo]));
+    assert.ok(N.pelicula.negro[0] <= 2 && N.pelicula.negro[1] <= 2, 'con grano, el negro absoluto sigue negro (nada de velo lechoso): ' + JSON.stringify(N.pelicula.negro));
+    const gt = N.pelicula.granoTonos[1];
+    assert.ok(N.pelicula.grano.tone && gt[0] != null && gt[2] != null && gt[0] <= 0.5 * gt[2], 'el grano depende de la luz: casi nada en la sombra, todo en los medios (antes, parejo): ' + JSON.stringify(N.pelicula.granoTonos));
+    // cielo: la luz depende del matiz
+    assert.ok(N.cielo.lejos < 10.5 && N.cielo.cielo < 14, 'un cielo oscurecido se copia (antes 13 de distancia, 20,5 en el cielo): ' + JSON.stringify([N.cielo.lejos, N.cielo.cielo]));
+    // claridad: contraste local medido y puesto, sin inventar línea de tinta
+    assert.ok(N.claridad.claridad && N.claridad.claridad.gain > 0.6 && N.claridad.claridad.gain < 1.6 && N.claridad.claridad.size > 0.007 && N.claridad.claridad.size < 0.018 && !N.claridad.tinta, 'el contraste local se mide (×1 a 1,2 % del ancho) y no se toma por línea de tinta: ' + JSON.stringify([N.claridad.claridad, N.claridad.tinta]));
+    assert.ok(N.claridad.lejos < 4.8 && N.claridad.espectro < 0.1, 'y se reconstruye, con su detalle (antes: 4,1 en Chrome y 5,0 en Safari, y espectro a 0,13–0,14): ' + JSON.stringify([N.claridad.lejos, N.claridad.espectro]));
+    // aberración cromática y cuatro tintas: no se clonan todavía (los filos de color y las rosetas); lo que se pide es no inventar
+    assert.ok(Math.abs(N.aberracion.franja[0][0] - 2.5) <= 0.5 && Math.abs(N.aberracion.franja[0][1] + 2.5) <= 0.5, 'el banco ve los filos de color de la referencia: ' + JSON.stringify(N.aberracion.franja));
+    assert.ok(!N.aberracion.resplandor && !N.aberracion.suave && N.aberracion.lejos < 2.4, 'y el clon no los toma por resplandor ni por suavidad: ' + JSON.stringify(N.aberracion));
+    assert.ok(N.imprenta.trama.type === 'dot' && Math.abs(N.imprenta.trama.freq - 48) < 2 && N.imprenta.lejos < 8, 'la impresión a cuatro tintas se ve como trama de puntos a 48: ' + JSON.stringify(N.imprenta.trama));
+    for (const k of ['cielo', 'claridad', 'aberracion', 'imprenta']) assert.ok(!N[k].resplandor, k + ': sin resplandor donde no lo hay');
+    // los looks nuevos viajan, y los de antes siguen llegando
+    // (la copia lleva 200 de las 600 muestras de color: con estos estilos, de mucho color, la versión
+    //  anterior ya pintaba la copia a 1,5–1,8 del original —el cielo y la impresión—; en pase.cjs, con
+    //  los de siempre, se sigue pidiendo menos de 1,2)
+    for (const [k, v] of Object.entries(N)) if (v.pase) assert.ok(v.pase.igual && v.pase.bytes < 1250 && Math.max(...v.pase.lejos) < (k === 'pelicula' ? 1.2 : 2.3) && v.pase.qr, k + ': el enlace lleva lo nuevo y la copia pinta igual: ' + JSON.stringify(v.pase));
+    assert.ok(N.pelicula.pase.version === 2 && N.claridad.pase.version === 2 && N.cielo.pase.version === 1, 'solo los looks con lo nuevo van en la segunda versión del enlace: ' + JSON.stringify([N.pelicula.pase.version, N.claridad.pase.version, N.cielo.pase.version]));
+    assert.ok(N.viejo && N.viejo.nombre === 'FOTO ROSA' && N.viejo.resplandor && N.viejo.version === 1 && Math.max(...N.viejo.lejos) < 2, 'un enlace de la versión anterior se lee y pinta como el mismo look aprendido hoy: ' + JSON.stringify(N.viejo));
+    step('lo que antes no se copiaba: halación, grano por tonos, luz por matiz, contraste local', Object.fromEntries(Object.entries(N).filter(([k]) => k !== 'viejo').map(([k, v]) => [k, [v.lejos, v.cerca, v.otra]])));
+
     // ── 1d · FIGURA: con la máscara de una persona, ella toma el look y lo demás se va al fondo ──
     // (sin máscara el look se reparte por luz: la ventana, que es lo más claro del cuarto, se enciende
     //  igual que la cara. La máscara aquí es conocida: la cabeza y el cuerpo de la escena «cuarto»)

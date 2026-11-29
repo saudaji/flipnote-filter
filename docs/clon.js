@@ -16,19 +16,23 @@
 //       · la trama: con una transformada de Fourier se busca un pico periódico; da cuántas celdas
 //         caben a lo ancho, a qué ángulo, y si son puntos (dos picos en cruz) o líneas (uno);
 //       · la rejilla de píxel (bloques planos con saltos a intervalos fijos) y su tramado;
-//       · el grano (ruido fino en las zonas lisas), las líneas de tinta y la viñeta;
+//       · el grano (ruido fino en las zonas lisas) y cuánto hay en cada tramo de luz (en el negro, nada),
+//         las líneas de tinta y la viñeta;
 //       · el reparto de color entero (una nube de muestras), para cuando a una misma luz hay varios
 //         colores —un neón cian y rosa, una foto con dominante—;
-//       · la suavidad (qué tan desenfocados están sus bordes más nítidos) y el resplandor (la luz que
-//         lo que brilla derrama sobre un fondo oscuro), que se le quita antes de medir lo demás.
+//       · la suavidad (qué tan desenfocados están sus bordes más nítidos) o, al revés, el contraste
+//         local (bordes reforzados), y el resplandor (la luz que lo que brilla derrama alrededor, sobre
+//         fondo oscuro o sobre cualquier imagen, con su color: la halación de una película es roja), que
+//         se le quita antes de medir lo demás.
 //
 //   2 · APLICAR (renderClon). Un sombreador pinta la cámara en vivo: iguala los tonos de la escena a
 //       los de la referencia (los de TU escena, medidos cada pocos cuadros), lleva el color hacia el
 //       suyo, y si la paleta es cerrada encaja cada punto en sus tintas con el tramado que tenía
 //       (puntos, líneas, ordenado o ruido), sobre su rejilla de píxel si la había; luego contorno,
 //       grano y viñeta. En color continuo, el color sale de llevar la nube de colores de la escena a
-//       la de la referencia (transporte por rebanadas, en una tabla de 16³). Antes de todo eso la
-//       escena se desenfoca si la referencia era suave, y al final se suma el resplandor.
+//       la de la referencia (transporte por rebanadas, en una tabla de 16³), y con él la luz que depende
+//       del color (un cielo más oscuro, una piel más clara). Antes de todo eso la escena se desenfoca si
+//       la referencia era suave (o se le refuerza el contraste local), y al final se suma el resplandor.
 //
 //   3 · PONERSE A PRUEBA (fit). Para no fiarse de las medidas: a la referencia se le quita el estilo
 //       (se emborrona hasta dejar solo sus manchas de color), se la vuelve a estilizar con lo
@@ -37,8 +41,12 @@
 //       final es el «parecido» que se enseña. Un look que no sabe reconstruir su propia referencia
 //       saca mala nota, y se ve.
 //
-// Lo que clona: color, tonos, trama, píxel, grano, contorno, suavidad y resplandor. Lo que no: el
-// dibujo (el trazo de una ilustración, la tipografía, el contenido). Eso pediría un modelo generativo.
+// Lo que clona: color, tonos, trama, píxel, grano, contorno, suavidad, contraste local y resplandor.
+// Lo que no: el dibujo (el trazo de una ilustración, la tipografía, el contenido), que pediría un
+// modelo generativo; ni todavía los filos de color de una lente ni una impresión a cuatro tintas (la
+// trama se toma como una sola).
+// (los colores van en OKLab con potencia 2,2, no con la curva exacta de sRGB: se probó la exacta y el
+//  parecido medido empeoraba —los umbrales del negro y del resplandor están puestos en esta—)
 // Qué parte de la escena es «la figura» solo lo sabe con la tecla FIGURA (looks de fondo liso), que
 // usa el detector de personas de FLIP; sin ella, o si no hay una persona, el look se reparte por luz.
 // Se prueba contra la verdad en tests/clon.cjs: estilos de receta conocida (tests/lib/clon-estilos.js).
@@ -299,7 +307,7 @@
   // igualan sus repartos en esa dirección (como una curva de tonos), y se repite con otras direcciones
   // hasta que casan desde todas. Lo mismo que se le hace a la nube se le hace a una rejilla de 16³
   // colores, y esa rejilla es la tabla con la que el sombreador mueve cada punto de la imagen.
-  const OT_M = 600, OT_N = 16, OT_KNOTS = 40, OT_SPAN = 0.32, OT_TURNS = 10, OT_JITTER = 0.012, OT_SMOOTH = 1;
+  const OT_M = 600, OT_N = 16, OT_KNOTS = 40, OT_SPAN = 0.32, OT_TURNS = 10, OT_JITTER = 0.012, OT_SMOOTH = 1, OT_LUMA = 0.25, OT_LUMA_NOISE = 0.01;
   // (los puestos en que se comparan los dos repartos: más juntos en los extremos, que es donde viven
   //  los brillos y las sombras pequeñas —una lámpara, un reflejo—; repartidos por igual, se los comía el vecino)
   const OT_AT = Array.from({ length: OT_KNOTS + 1 }, (_, j) => 0.5 * (1 - Math.cos(Math.PI * j / OT_KNOTS)));
@@ -369,16 +377,49 @@
       for (let i = 0; i < count; i++) { const d = shift(line[i], to); X[i * 3] += d * e[0]; X[i * 3 + 1] += d * e[1]; X[i * 3 + 2] += d * e[2]; }
       for (let o = 0; o < G3 * 3; o += 3) { const d = shift(grid[o] * e[0] + grid[o + 1] * e[1] + grid[o + 2] * e[2], to); grid[o] += d * e[0]; grid[o + 1] += d * e[1]; grid[o + 2] += d * e[2]; }
     }
-    let out = new Float32Array(G3 * 2);
-    for (let i = 0; i < G3; i++) { out[i * 2] = grid[i * 3 + 1] - otWork.home[i * 3 + 1]; out[i * 2 + 1] = grid[i * 3 + 2] - otWork.home[i * 3 + 2]; }
+    let out = new Float32Array(G3 * 3);
+    for (let i = 0; i < G3; i++) { out[i * 3] = grid[i * 3 + 1] - otWork.home[i * 3 + 1]; out[i * 3 + 1] = grid[i * 3 + 2] - otWork.home[i * 3 + 2]; out[i * 3 + 2] = grid[i * 3] - otWork.home[i * 3]; }
+    // La luz también se mueve, pero solo lo que depende del COLOR: un cielo que la referencia tiene más
+    // oscuro que el resto de lo que está a su misma luz, una piel más clara. Lo que la luz se mueve por
+    // igual en todo un nivel ya lo hace la curva de tonos (con sus topes, para que la imagen no salte):
+    // eso se le quita, nivel a nivel —la mediana de lo que se mueven los nudos donde hay escena, sin
+    // pesar por cuánta escena tienen: un cielo que ocupa media imagen no decide él solo el nivel—.
+    if (OT_LUMA) {
+      const used = new Uint8Array(G3), node = a => { const t = clamp(a / OT_SPAN, -1, 1), w = 0.5 + 0.5 * Math.sign(t) * Math.sqrt(Math.abs(t)); return clamp(Math.round(w * OT_N - 0.5), 0, OT_N - 1); };
+      for (let i = 0; i < count; i++) used[(clamp(Math.round(scene[i * 3] * (OT_N - 1)), 0, OT_N - 1) * OT_N + node(scene[i * 3 + 2])) * OT_N + node(scene[i * 3 + 1])] = 1;
+      const level = new Float32Array(OT_N).fill(NaN);
+      for (let z = 0; z < OT_N; z++) { const list = []; for (let i = z * OT_N * OT_N; i < (z + 1) * OT_N * OT_N; i++) if (used[i]) list.push(out[i * 3 + 2]); if (list.length) { list.sort((p, q) => p - q); level[z] = list[list.length >> 1]; } }
+      for (let z = 0; z < OT_N; z++) if (isNaN(level[z])) { let lo = z - 1, hi = z + 1; while (lo >= 0 && isNaN(level[lo])) lo--; while (hi < OT_N && isNaN(level[hi])) hi++; level[z] = lo >= 0 ? (hi < OT_N ? level[lo] + (level[hi] - level[lo]) * (z - lo) / (hi - lo) : level[lo]) : hi < OT_N ? level[hi] : 0; }
+      // (y lo que se mueve muy poco se toma por ruido de las rebanadas —se igualan con pocos puntos— y no se mueve)
+      // Y no se deja nudo a nudo: se resume en cuánto se mueve la luz según el MATIZ (doce sectores, con
+      // lo que da cada nudo donde hay escena, pesado por cuánto color tiene) y solo en los colores con
+      // color —en un gris el matiz no dice nada, y lo que la luz se moviera ahí sería lo que la escena
+      // tiene de distinto a la referencia, una pared gris frente a un cielo—. Así la luz no se pega al
+      // ruido de las rebanadas, y quien recibe el look por un enlace (con 200 muestras y no 600) llega a la
+      // misma tabla.
+      const SECT = 12, sum = new Float64Array(SECT), wsum = new Float64Array(SECT), sector = i => (Math.atan2(otWork.home[i * 3 + 2], otWork.home[i * 3 + 1]) / (2 * Math.PI) + 1) % 1 * SECT;
+      const colorful = i => { const t = clamp((Math.hypot(otWork.home[i * 3 + 1], otWork.home[i * 3 + 2]) - 0.03) / 0.05, 0, 1); return t * t * (3 - 2 * t); };
+      for (let i = 0; i < G3; i++) {
+        if (!used[i]) continue;
+        const wt = colorful(i);
+        if (wt <= 0) continue;
+        const at = sector(i) - 0.5, k0 = Math.floor(at), f = at - k0, d = out[i * 3 + 2] - level[Math.floor(i / (OT_N * OT_N))];
+        for (const [k, q] of [[k0, 1 - f], [k0 + 1, f]]) { const j = (k % SECT + SECT) % SECT; sum[j] += q * wt * d; wsum[j] += q * wt; }
+      }
+      const byHue = Float64Array.from(sum, (v, k) => (wsum[k] > 0.5 ? v / wsum[k] : 0));
+      for (let i = 0; i < G3; i++) {
+        const at = sector(i) - 0.5, k0 = Math.floor(at), f = at - k0, d = byHue[(k0 % SECT + SECT) % SECT] * (1 - f) + byHue[((k0 + 1) % SECT + SECT) % SECT] * f;
+        out[i * 3 + 2] = clamp(Math.sign(d) * Math.max(0, Math.abs(d) - OT_LUMA_NOISE), -OT_LUMA, OT_LUMA) * colorful(i);
+      }
+    } else for (let i = 0; i < G3; i++) out[i * 3 + 2] = 0;
     // La tabla se alisa (cada nudo con sus vecinos, en las tres direcciones): las rebanadas se igualan
     // con pocos puntos, y sin alisar dos colores casi iguales de la escena podían irse a tintes
     // distintos —bandas de color en un degradado oscuro—.
     for (let pass = 0; pass < OT_SMOOTH; pass++) for (const stride of [1, OT_N, OT_N * OT_N]) {
-      const next = new Float32Array(G3 * 2);
+      const next = new Float32Array(G3 * 3);
       for (let i = 0; i < G3; i++) {
         const at = Math.floor(i / stride) % OT_N, lo = at > 0 ? i - stride : i, hi = at < OT_N - 1 ? i + stride : i;
-        next[i * 2] = 0.25 * out[lo * 2] + 0.5 * out[i * 2] + 0.25 * out[hi * 2]; next[i * 2 + 1] = 0.25 * out[lo * 2 + 1] + 0.5 * out[i * 2 + 1] + 0.25 * out[hi * 2 + 1];
+        for (let c = 0; c < 3; c++) next[i * 3 + c] = 0.25 * out[lo * 3 + c] + 0.5 * out[i * 3 + c] + 0.25 * out[hi * 3 + c];
       }
       out = next;
     }
@@ -402,7 +443,9 @@
   // desviación del desenfoque en fracción del ancho, o 0 si la imagen es nítida.
   const SOFT_F = u => 2 * (0.5 * (1 + erf(u / Math.SQRT2)) + (Math.exp(-u * u / 2) - 1) * 0.3989423 / u - 0.5);
   function erf(x) { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x < 0 ? -y : y; }
-  function softOf(L, w, h) {
+  // out (opcional): ahí deja { clarity: { gain, size } } si los bordes, en vez de suaves, salen REFORZADOS
+  // (ver «clarityFit»).
+  function softOf(L, w, h, out) {
     if (w < 48 || h < 48) return 0;
     const W1 = w + 1, sat = new Float64Array(W1 * (h + 1));
     for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += L[y * w + x]; sat[(y + 1) * W1 + x + 1] = sat[y * W1 + x + 1] + row; } }
@@ -418,18 +461,42 @@
     for (let y = 12; y < h - 12; y += 3) for (let x = 12; x < w - 12; x += 3) if (Math.abs(jump(x, y, 8, 0)) < 0.02 && Math.abs(jump(x, y, 8, 1)) < 0.02) calm.push(Math.abs(jump(x, y, 2, 0)));
     calm.sort((p, q) => p - q);
     const noise = calm.length > 20 ? calm[calm.length >> 1] / 0.6745 : 0;
-    const top = far.slice(0, Math.max(40, Math.round(far.length * 0.25))), ratios = [];
+    const top = far.slice(0, Math.max(40, Math.round(far.length * 0.25))), ratios = [], mid = [], big = [];
     for (const [, x, y, dir] of top) {
-      let near = 0, wide = 0;
-      for (let k = -3; k <= 3; k++) { const xx = dir ? x : x + k, yy = dir ? y + k : y; near = Math.max(near, Math.abs(jump(xx, yy, 2, dir))); wide = Math.max(wide, Math.abs(jump(xx, yy, 8, dir))); }
-      ratios.push(Math.sqrt(Math.max(0, near * near - 4 * noise * noise)) / wide);
+      let near = 0, wide = 0, four = 0, broad = 0;
+      for (let k = -3; k <= 3; k++) { const xx = dir ? x : x + k, yy = dir ? y + k : y; near = Math.max(near, Math.abs(jump(xx, yy, 2, dir))); wide = Math.max(wide, Math.abs(jump(xx, yy, 8, dir))); four = Math.max(four, Math.abs(jump(xx, yy, 4, dir))); }
+      const r = Math.sqrt(Math.max(0, near * near - 4 * noise * noise)) / wide;
+      ratios.push(r);
+      // (y a 4 y a 16: con eso se sabe de qué ancho es el refuerzo; a 16 hace falta margen)
+      if (x >= 22 && y >= 22 && x < w - 22 && y < h - 22) { for (let k = -4; k <= 4; k++) { const xx = dir ? x : x + k, yy = dir ? y + k : y; broad = Math.max(broad, Math.abs(jump(xx, yy, 16, dir))); } mid.push([r, four / wide, broad / wide]); }
     }
     ratios.sort((p, q) => p - q);
     // (los bordes más nítidos de la imagen son los que dicen su nitidez: la parte alta del cociente)
     const r = ratios[Math.floor(ratios.length * (noise > 0.01 ? 0.6 : 0.75))];
+    if (out && ratios[ratios.length >> 1] > CLARITY_FROM && mid.length >= 30) {
+      const med = k => { const v = mid.map(e => e[k]).sort((p, q) => p - q); return v[v.length >> 1]; };
+      const c = clarityFit(med(0), med(1));
+      if (c) out.clarity = { gain: c.gain, size: +(c.sigma / w).toFixed(4) };
+    }
     let sigma = 0.3;
     while (sigma < 8 && SOFT_F(2 / sigma) / SOFT_F(8 / sigma) > r) sigma *= 1.06;
     return sigma >= SOFT_MIN ? +(Math.min(sigma, 6) / w).toFixed(4) : 0;
+  }
+  // Contraste local («claridad», acutancia): a la luz se le suma «gain» veces su diferencia con la luz
+  // emborronada a «sigma». Es lo contrario de la suavidad: en un borde reforzado, el salto visto de cerca
+  // es MAYOR que el visto de lejos. Un borde de verdad nunca es un escalón perfecto (la reducción ya lo
+  // suaviza medio punto), así que el salto entre cajas de lado s es F(s / ½) + gain · (F(s / ½) −
+  // F(s / √(¼ + sigma²))), con F la de la suavidad; con el de 2 y el de 4 puntos (frente al de 8) se busca
+  // el par que mejor los da. (El de 16 no sirve: a esa distancia ya hay otras cosas de la imagen.)
+  const CLARITY_FROM = 1.06, EDGE_SOFT = 0.5;
+  function clarityFit(r2, r4) {
+    let best = null;
+    const j = (s, gain, sigma) => SOFT_F(s / EDGE_SOFT) + gain * (SOFT_F(s / EDGE_SOFT) - SOFT_F(s / Math.hypot(EDGE_SOFT, sigma)));
+    for (let sigma = 0.8; sigma < 12; sigma *= 1.04) for (let gain = 0.025; gain <= 3; gain += 0.025) {
+      const j8 = j(8, gain, sigma), e = (j(2, gain, sigma) / j8 - r2) ** 2 + (j(4, gain, sigma) / j8 - r4) ** 2;
+      if (!best || e < best.e) best = { e, sigma, gain };
+    }
+    return best && best.gain >= 0.15 && best.e < 0.002 ? { gain: +best.gain.toFixed(2), sigma: best.sigma } : null;
   }
   // ¿Tiene resplandor? Sobre fondo oscuro, lo que brilla derrama luz a su alrededor. Se prueba el
   // modelo que luego pinta la cámara —imagen + cantidad × (lo que brilla, emborronado)— con varios
@@ -439,12 +506,96 @@
   // la distancia. Devuelve la cantidad, el ancho (fracción del ancho de la imagen) y la referencia
   // SIN su resplandor («bare»), que es de la que se miden los tonos y el color.
   const GLOW_FROM = 0.1, GLOW_SIZES = [0.012, 0.015, 0.019, 0.024, 0.03, 0.038, 0.048, 0.06], SOFT_MIN = 1.5;
-  const glowSource = (R, G, B, n) => { const out = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]; for (let i = 0; i < n; i++) { const y = 0.2126 * R[i] + 0.7152 * G[i] + 0.0722 * B[i], t = clamp((y - GLOW_FROM) / GLOW_FROM, 0, 1), k = t * t * (3 - 2 * t); out[0][i] = R[i] * k; out[1][i] = G[i] * k; out[2][i] = B[i] * k; } return out; };
+  const GLOW_FROMS = [0.2, 0.3, 0.42, 0.6];                       // (sin fondo oscuro: a qué luz empieza a derramar, en luz lineal)
+  // Los cuatro tramos de luz del grano (0–0,15, 0,15–0,45, 0,45–0,75 y 0,75–1, en la luz de OKLab).
+  const GRAIN_TONE = L => (L < 0.15 ? 0 : L < 0.45 ? 1 : L < 0.75 ? 2 : 3);
+  // (lo que brilla: lo que pasa de «from» de luz, entrando poco a poco hasta el doble)
+  const glowSource = (R, G, B, n, from) => { const out = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]; for (let i = 0; i < n; i++) { const y = 0.2126 * R[i] + 0.7152 * G[i] + 0.0722 * B[i], t = clamp((y - from) / from, 0, 1), k = t * t * (3 - 2 * t); out[0][i] = R[i] * k; out[1][i] = G[i] * k; out[2][i] = B[i] * k; } return out; };
+  // En una escena sin fondo oscuro (de día, un interior) no hay «lo que rodea está negro»: alrededor de
+  // lo que brilla hay imagen, y no se sabe cuánta luz es suya. Pero esa imagen cambia a su manera y el
+  // halo a la suya —siempre igual: más cerca de lo que brilla, más luz, con la forma del emborronado—.
+  // Así que se mira en ventanas pequeñas (unos tres anchos de halo): dentro de cada una lo de detrás
+  // es casi parejo, y lo que suba la luz al acercarse a lo que brilla, en proporción al halo que el
+  // modelo pondría, es resplandor. La cantidad es la mediana de lo que da cada ventana, pesada por lo
+  // que el halo cambia dentro de ella; si las ventanas no se ponen de acuerdo, no hay resplandor
+  // (es la imagen, no la luz). Se busca a media resolución: a qué luz empieza a derramar (from) y con
+  // qué ancho. Devuelve { amount, size, from, spread } o null.
+  function glowLit(Y, w, h, top, softSigma) {
+    const w2 = w >> 1, h2 = h >> 1, n2 = w2 * h2, y2 = new Float32Array(n2);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) { const i = 2 * y * w + 2 * x; y2[y * w2 + x] = (Y[i] + Y[i + 1] + Y[i + w] + Y[i + w + 1]) / 4; }
+    let best = null;
+    for (const from of GLOW_FROMS) {
+      if (from > 0.7 * top) continue;
+      const S = new Float32Array(n2);
+      let src = 0;
+      for (let i = 0; i < n2; i++) { const t = clamp((y2[i] - from) / from, 0, 1); S[i] = y2[i] * t * t * (3 - 2 * t); if (t > 0.5) src++; }
+      if (src < n2 * 0.002 || src > n2 * 0.4) continue;            // nada que brille, o brilla media imagen (eso es luz de la escena)
+      for (const size of GLOW_SIZES) {
+        if (softSigma && size < softSigma * 2.2) continue;
+        const m = glowWindows(y2, blurPlane(S.slice(), w2, h2, size * w2), w2, h2, from, Math.max(5, Math.round(3 * size * w2)));
+        if (m && (!best || m.score > best.score)) best = { ...m, size, from };
+      }
+    }
+    // (más exigente que con fondo oscuro: aquí lo de detrás también cambia, y un degradado de la imagen, un
+    //  borde desenfocado o los filos de color de una lente también suben la luz junto a lo que brilla. Un
+    //  halo de verdad explica casi todo lo que cambia la luz en sus ventanas, y en todas por igual)
+    if (!best || best.amount < 0.15 || best.amount > 3 || best.spread > 0.35 || best.gain < 0.6) return null;
+    return best;
+  }
+  // La pendiente luz ~ halo en cada ventana de lado «side» (solo en los puntos que no brillan), y lo
+  // que el halo explica de lo que varía la luz dentro de las ventanas.
+  function glowWindows(V, H, w, h, from, side) {
+    const list = [];
+    let hmax = 0;
+    for (let i = 0; i < V.length; i++) if (H[i] > hmax) hmax = H[i];
+    if (hmax < 1e-4) return null;
+    let varAll = 0, varLeft = 0;
+    for (let y0 = 0; y0 + side <= h; y0 += side) for (let x0 = 0; x0 + side <= w; x0 += side) {
+      let c = 0, sh = 0, sv = 0, shh = 0, shv = 0, svv = 0;
+      for (let y = y0; y < y0 + side; y++) for (let x = x0; x < x0 + side; x++) {
+        const i = y * w + x;
+        if (V[i] >= from * 0.5 || H[i] < 0.03 * hmax) continue;
+        c++; sh += H[i]; sv += V[i]; shh += H[i] * H[i]; shv += H[i] * V[i]; svv += V[i] * V[i];
+      }
+      if (c < side * side * 0.3) continue;
+      const vh = shh / c - (sh / c) ** 2, vv = svv / c - (sv / c) ** 2;
+      if (vh < 1e-7) continue;
+      const slope = (shv / c - (sh / c) * (sv / c)) / vh, wt = vh * c;
+      list.push([slope, wt]);
+      varAll += vv * c; varLeft += Math.max(0, vv - slope * slope * vh) * c;
+    }
+    if (list.length < 4) return null;
+    list.sort((p, q) => p[0] - q[0]);
+    let total = 0;
+    for (const e of list) total += e[1];
+    const at = q => { let acc = 0; for (const e of list) { acc += e[1]; if (acc >= q * total) return e[0]; } return list[list.length - 1][0]; };
+    const amount = at(0.5), spread = (at(0.75) - at(0.25)) / Math.max(Math.abs(amount), 1e-3), gain = varAll > 1e-9 ? 1 - varLeft / varAll : 0;
+    return { amount, spread, gain, score: gain - 0.5 * spread };
+  }
+  // La halación tiene color aunque lo que brille sea blanco (en una película, roja): con el ancho y el
+  // umbral ya elegidos, la cantidad se mide en cada canal por separado. tint: lo que cada canal lleva
+  // frente a la cantidad en luz (de media, pesando como la luz, 1). Null si los tres casi coinciden.
+  function glowTint(planes, Yfull, wf, hf, best) {
+    // (a media resolución, como la búsqueda: sobra para tres números)
+    const w = wf >> 1, h = hf >> 1, n = w * h, half = P => { const o = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = 2 * y * wf + 2 * x; o[y * w + x] = (P[i] + P[i + 1] + P[i + wf] + P[i + wf + 1]) / 4; } return o; };
+    const Y = half(Yfull), k = new Float32Array(n), out = [];
+    for (let i = 0; i < n; i++) { const t = clamp((Y[i] - best.from) / best.from, 0, 1); k[i] = t * t * (3 - 2 * t); }
+    for (const full of planes) {
+      const P = half(full), H = blurPlane(Float32Array.from(P, (v, i) => v * k[i]), w, h, best.size * w);
+      // (cada canal con su propia barrera: un punto que no brilla en luz puede tener un canal alto)
+      const m = glowWindows(Float32Array.from(P, (v, i) => (Y[i] < best.from ? v : 1e3)), H, w, h, 1e2, Math.max(5, Math.round(3 * best.size * w)));
+      out.push(m ? Math.max(0, m.amount) : best.amount);
+    }
+    const mean = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+    if (mean < 1e-3) return null;
+    const tint = out.map(v => v / mean);
+    return tint.some(v => Math.abs(v - 1) > 0.2) ? tint.map(v => +clamp(v, 0, 4).toFixed(2)) : null;
+  }
   function glowOf(data, w, h, softSigma) {
     const n = w * h, R = new Float32Array(n), Gc = new Float32Array(n), B = new Float32Array(n), Y = new Float32Array(n);
     for (let i = 0; i < n; i++) { R[i] = LIN[data[i * 4]]; Gc[i] = LIN[data[i * 4 + 1]]; B[i] = LIN[data[i * 4 + 2]]; Y[i] = 0.2126 * R[i] + 0.7152 * Gc[i] + 0.0722 * B[i]; }
     const sorted = Y.slice().sort(), top = sorted[Math.floor(0.995 * (n - 1))], ground = sorted[Math.floor(0.05 * (n - 1))];
-    if (top < 0.2 || sorted[Math.floor(0.25 * (n - 1))] > 0.02) return null;        // sin nada que brille, o sin oscuro alrededor
+    if (top < 0.2) return null;                                       // sin nada que brille
     const luma = planes => { const out = new Float32Array(n); for (let i = 0; i < n; i++) out[i] = 0.2126 * planes[0][i] + 0.7152 * planes[1][i] + 0.0722 * planes[2][i]; return out; };
     const measure = (source, size) => {
       const H = blurPlane(luma(source), w, h, size * w), ratios = [];
@@ -454,40 +605,54 @@
       const at = q => ratios[Math.floor(q * (ratios.length - 1))], amount = at(0.25);
       return { amount, size, spread: (at(0.45) - at(0.1)) / Math.max(amount, 1e-3) };
     };
-    let source = glowSource(R, Gc, B, n), best = null;
-    for (const size of GLOW_SIZES) {
-      if (softSigma && size < softSigma * 2.2) continue;            // (un borde desenfocado no es resplandor)
-      const m = measure(source, size);
-      if (m && (!best || m.spread < best.spread)) best = m;
+    // Con oscuro alrededor (un neón, una figura sobre negro): la luz de los puntos oscuros que rodean a
+    // lo que brilla, dividida entre la que el modelo pondría. Sin él: por ventanas (glowLit).
+    let best = null, from = GLOW_FROM, dark = sorted[Math.floor(0.25 * (n - 1))] <= 0.02;
+    if (dark) {
+      const source = glowSource(R, Gc, B, n, from);
+      for (const size of GLOW_SIZES) {
+        if (softSigma && size < softSigma * 2.2) continue;            // (un borde desenfocado no es resplandor)
+        const m = measure(source, size);
+        if (m && (!best || m.spread < best.spread)) best = m;
+      }
+      if (best && (best.amount < 0.08 || best.amount > 3 || best.spread > 0.6)) best = null;
+      if (best) best.from = from;
     }
-    if (!best || best.amount < 0.08 || best.amount > 3 || best.spread > 0.6) return null;
+    // (y si con fondo oscuro no casa —lo que brilla está sobre una parte clara de la imagen—, por ventanas)
+    if (!best) { dark = false; best = glowLit(Y, w, h, top, softSigma); if (best) from = best.from; }
+    if (!best) return null;
+    const tint = glowTint([R, Gc, B], Y, w, h, best) || [1, 1, 1];
     // Quitarlo: imagen − cantidad × halo. Lo que brilla se midió con el resplandor puesto, así que se
     // repite una vez con la imagen ya limpia.
-    let halo = null;
+    let source = glowSource(R, Gc, B, n, from), halo = null;
+    const gain = c => best.amount * tint[c];
     for (let pass = 0; pass < 2; pass++) {
       halo = source.map(plane => blurPlane(plane.slice(), w, h, best.size * w));
       if (pass === 0) {
-        source = glowSource(R.map((v, i) => Math.max(0, v - best.amount * halo[0][i])), Gc.map((v, i) => Math.max(0, v - best.amount * halo[1][i])), B.map((v, i) => Math.max(0, v - best.amount * halo[2][i])), n);
-        const again = measure(source, best.size);
-        if (again && again.amount > 0) best.amount = again.amount;
+        source = glowSource(R.map((v, i) => Math.max(0, v - gain(0) * halo[0][i])), Gc.map((v, i) => Math.max(0, v - gain(1) * halo[1][i])), B.map((v, i) => Math.max(0, v - gain(2) * halo[2][i])), n, from);
+        if (dark) { const again = measure(source, best.size); if (again && again.amount > 0) best.amount = again.amount; }
       }
     }
     const enc = v => Math.round(255 * Math.pow(clamp(v, 0, 1), 1 / 2.2)), bare = new Uint8ClampedArray(data);
     for (let i = 0; i < n; i++) {
       // (donde casi toda la luz era resplandor, lo que queda al quitarlo es el error de la medida, no
       //  imagen: ese punto era fondo)
-      const g = best.amount * (0.2126 * halo[0][i] + 0.7152 * halo[1][i] + 0.0722 * halo[2][i]), left = Y[i] - g, k = left < 0.3 * g ? ground / Math.max(Y[i] - g, 1e-6) : 1, cut = left < 0.3 * g && left <= 0 ? 0 : k;
-      bare[i * 4] = enc((R[i] - best.amount * halo[0][i]) * cut); bare[i * 4 + 1] = enc((Gc[i] - best.amount * halo[1][i]) * cut); bare[i * 4 + 2] = enc((B[i] - best.amount * halo[2][i]) * cut);
+      const g = 0.2126 * gain(0) * halo[0][i] + 0.7152 * gain(1) * halo[1][i] + 0.0722 * gain(2) * halo[2][i], left = Y[i] - g, k = left < 0.3 * g ? ground / Math.max(Y[i] - g, 1e-6) : 1, cut = left < 0.3 * g && left <= 0 ? 0 : k;
+      bare[i * 4] = enc((R[i] - gain(0) * halo[0][i]) * cut); bare[i * 4 + 1] = enc((Gc[i] - gain(1) * halo[1][i]) * cut); bare[i * 4 + 2] = enc((B[i] - gain(2) * halo[2][i]) * cut);
     }
-    return {
+    const out = {
       amount: +best.amount.toFixed(3), size: best.size, spread: +best.spread.toFixed(2), bare,
       // (lo que el resplandor le suma, en luz lineal, a un punto cualquiera de la referencia: x, y de 0 a 1)
-      at: (x, y) => { const i = clamp(Math.floor(y * h), 0, h - 1) * w + clamp(Math.floor(x * w), 0, w - 1); return [best.amount * halo[0][i], best.amount * halo[1][i], best.amount * halo[2][i]]; },
+      at: (x, y) => { const i = clamp(Math.floor(y * h), 0, h - 1) * w + clamp(Math.floor(x * w), 0, w - 1); return [gain(0) * halo[0][i], gain(1) * halo[1][i], gain(2) * halo[2][i]]; },
     };
+    if (from !== GLOW_FROM) out.from = from;
+    if (tint[0] !== 1 || tint[1] !== 1 || tint[2] !== 1) out.tint = tint;
+    return out;
   }
   const hex2 = v => (256 + Math.round(clamp(v + 0.5, 0, 1) * 255)).toString(16).slice(1);
   // mid: la referencia a media reducción (unos 128 puntos de lado), para los tonos de una imagen de
   // color continuo sin trama.
+  const FINE = { lum: null, grid: null, pow: null, res: null };
   function analyze(thumb, fine, sparse, soft, back, mid) {
     const n = thumb.width * thumb.height, lab = labImage(thumb.data, n);
     const sn2 = sparse ? sparse.n : n, slab = sparse ? labImage(sparse.data, sn2) : lab;
@@ -582,13 +747,16 @@
 
     // Lo fino: rejilla de píxel y trama, sobre el recorte sin reducir.
     const N = fine.n, lum = fine.lum, perWidth = fine.span / N;    // cuántas veces cabe el recorte a lo ancho
-    let grid = pixelGrid(lum, N);
+    // (la rejilla, el espectro y el grano solo dependen del recorte fino: si se vuelve a medir la misma
+    //  referencia —sin su resplandor—, se reutilizan)
+    if (FINE.lum !== lum) { FINE.lum = lum; FINE.grid = pixelGrid(lum, N); FINE.pow = spectrum(lum, N); FINE.res = null; }
+    let grid = FINE.grid;
     // (una referencia pequeña se amplió sin suavizar para medirla: esos «bloques» son del ampliado, no suyos)
     if (grid && fine.zoom > 1 && grid.period <= fine.zoom * 1.25) grid = null;
     let pixel = 0, period = 0;
     if (grid) { period = grid.period; pixel = clamp(Math.round(fine.span / period), 8, 320); }
 
-    const pow = spectrum(lum, N);
+    const pow = FINE.pow;
     let ac = 0;
     for (let i = 1; i < N * N; i++) ac += pow[i];
     const P = (u, v) => pow[((v + N) % N) * N + ((u + N) % N)];
@@ -680,12 +848,12 @@
         const soft = new Float32Array(n * n);
         for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) { const i = y * n + x; soft[i] = (img[i] * 4 + (img[i - 1] + img[i + 1] + img[i - n] + img[i + n]) * 2 + img[i - n - 1] + img[i - n + 1] + img[i + n - 1] + img[i + n + 1]) / 16; }
         let sum = 0, sum2 = 0, cnt = 0, lag = 0, prev = 0, had = false;
-        const all = new Float32Array(n * n);
+        const all = new Float32Array(n * n), tone = new Uint8Array(n * n);
         for (let y = 3; y < n - 3; y++) { had = false; for (let x = 3; x < n - 3; x++) {
           const i = y * n + x;
           if (Math.abs(soft[i + 2] - soft[i - 2]) + Math.abs(soft[i + 2 * n] - soft[i - 2 * n]) > 0.05) { had = false; continue; }
           const r = img[i] - (img[i - 1] + img[i + 1] + img[i - n] + img[i + n] + img[i - n - 1] + img[i - n + 1] + img[i + n - 1] + img[i + n + 1]) / 8;
-          sum += r; sum2 += r * r; all[cnt++] = Math.abs(r);
+          sum += r; sum2 += r * r; tone[cnt] = GRAIN_TONE(soft[i]); all[cnt++] = Math.abs(r);
           if (had) lag += r * prev;
           prev = r; had = true;
         } }
@@ -693,8 +861,17 @@
         // La fuerza sale de la MEDIANA del residuo, no de su media: el grano está en todas partes; el
         // borde de una línea de tinta deja residuos enormes en unos pocos puntos, y con la media un
         // cartel de tinta plana «tenía grano».
-        const varr = Math.max(0, sum2 / cnt - (sum / cnt) ** 2), sorted = all.subarray(0, cnt).sort();
-        return { sd: 1.4826 * sorted[cnt >> 1], rho: varr > 1e-9 ? lag / cnt / varr : 0 };
+        // (y la de cada tramo de luz por separado: el grano de una película no es igual en la sombra que
+        //  en las luces, y en el negro no hay)
+        // (se calcula solo para la escala que gana: ver «byTone»)
+        const kept = all.slice(0, cnt), varr = Math.max(0, sum2 / cnt - (sum / cnt) ** 2), sorted = all.subarray(0, cnt).sort();
+        return { sd: 1.4826 * sorted[cnt >> 1], rho: varr > 1e-9 ? lag / cnt / varr : 0, byTone: () => {
+          const many = new Int32Array(4);
+          for (let k = 0; k < cnt; k++) many[tone[k]]++;
+          const bucket = Array.from(many, m => new Float32Array(m)), at = new Int32Array(4);
+          for (let k = 0; k < cnt; k++) bucket[tone[k]][at[tone[k]]++] = kept[k];
+          return bucket.map(list => (list.length < Math.max(60, cnt * 0.03) ? null : 1.4826 * list.sort()[list.length >> 1]));
+        } };
       };
       // Cuatro escalas (1, 2, 4 y 8 puntos): el grano se ve más fuerte en la escala de su tamaño.
       const levels = [{ img: lum, n: N }];
@@ -703,7 +880,7 @@
         for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) img[y * m + x] = (up.img[2 * y * up.n + 2 * x] + up.img[2 * y * up.n + 2 * x + 1] + up.img[(2 * y + 1) * up.n + 2 * x] + up.img[(2 * y + 1) * up.n + 2 * x + 1]) / 4;
         levels.push({ img, n: m });
       }
-      const res = levels.map(l => residual(l.img, l.n)), sd = res.map(r => (r ? r.sd : 0)), one = res[0], two = res[1];
+      const res = FINE.res || (FINE.res = levels.map(l => residual(l.img, l.n))), sd = res.map(r => (r ? r.sd : 0)), one = res[0], two = res[1];
       let top = 0;
       for (let k = 1; k < 4; k++) if (sd[k] > sd[top]) top = k;
       if (analyze.debug) analyze.debug.grain = { sd: sd.map(v => +v.toFixed(4)), rho: res.map(r => (r ? +r.rho.toFixed(2) : null)) };
@@ -723,6 +900,15 @@
           grain.amount = +clamp(all * 3.2, 0, 0.5).toFixed(3);
           grain.cells = Math.round(fine.span / size);
           grain.ratio = +ratio.toFixed(2); grain.rho = +rho.toFixed(2);
+          // Por tramos de luz, relativo al de toda la imagen (1 = como la media). Un tramo sin zonas lisas
+          // toma el de su vecino. Solo se guarda si de verdad cambia con la luz (un
+          // grano parejo da ±15 % de un tramo a otro solo por cómo se mide).
+          const bt = res[top] && res[top].byTone(), base = res[top] ? res[top].sd : 0;
+          if (bt && base > 1e-5 && bt.filter(v => v != null).length >= 2) {
+            const w = bt.map(v => (v == null ? null : clamp(v / base, 0, 2.5)));
+            for (let pass = 0; pass < 3; pass++) for (let k = 0; k < 4; k++) if (w[k] == null) w[k] = k > 0 && w[k - 1] != null ? w[k - 1] : k < 3 && w[k + 1] != null ? w[k + 1] : null;
+            if (w.every(v => v != null) && w.some(v => Math.abs(v - 1) > 0.3)) grain.tone = w.map(v => +v.toFixed(2));
+          }
         }
       }
     }
@@ -797,6 +983,7 @@
     if (look.grain.amount > 0.03 && look.screen.type !== 'noise') parts.push('grano');
     if (look.figure && (look.ground || (look.limited && look.backdrop))) parts.push('figura recortada');
     if (look.soft) parts.push('suave');
+    if (look.clarity) parts.push('contraste local');
     if (look.glow) parts.push('resplandor');
     if (look.edge) parts.push('línea de tinta');
     if (look.vignette) parts.push('viñeta');
@@ -821,11 +1008,14 @@
     uniform vec3 uInk;
     uniform vec4 uDither;          // tipo (0 nada, 1 ordenado, 2 puntos, 3 líneas, 4 ruido), celdas a lo ancho, ángulo, fuerza
     uniform vec2 uGrain;           // cantidad, celdas a lo ancho
+    uniform vec4 uGrainTone;       // su fuerza en cada tramo de luz (1 = la cantidad tal cual)
     uniform vec4 uChroma;          // color medio de la escena (a, b) y de la referencia (a, b)
     uniform vec4 uGround;          // el fondo liso de la referencia: (luz, a, b, ¿lo tiene?)
-    uniform sampler2D uLut;        // cuánto se mueve el color (a, b) de cada punto: 16 rebanadas de luz, cada una de 16 × 16
+    uniform sampler2D uLut;        // cuánto se mueve el color (a, b) y la luz de cada punto: 16 rebanadas de luz, cada una de 16 × 16
     uniform sampler2D uMask;       // dónde hay una persona (0…1), sobre el mismo recorte que la fuente
     uniform vec4 uBack;            // tecla FIGURA: el color del fondo de la referencia (luz, a, b) y ¿va puesta?
+    uniform sampler2D uBlur;       // la escena emborronada al ancho del contraste local (si el look lo lleva)
+    uniform float uClarity;        // cuánto contraste local se le suma (0 = nada)
     uniform vec2 uOt;              // ¿el look trae su reparto de color? (los de antes, no: van con el color medio por nivel); y cuánto cuenta el color de la escena
     vec3 lab(vec3 c) {
       vec3 l = pow(clamp(c, 0., 1.), vec3(2.2));
@@ -867,6 +1057,11 @@
       vec3 p = lab(src);
       // Tonos: la luz de la escena, llevada a la distribución de la referencia.
       p.x = texture2D(uTone, vec2(clamp(p.x, .002, .998), .5)).r;
+      // Contraste local: la luz se aparta de la de su entorno (emborronado) «uClarity» veces más.
+      if (uClarity > 0.) {
+        float lb = texture2D(uTone, vec2(clamp(lab(texture2D(uBlur, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).rgb).x, .002, .998), .5)).r;
+        p.x = clamp(p.x + uClarity * (p.x - lb), 0., 1.);
+      }
       // Contorno, medido en la fuente.
       float e = 0., eg = 0.;
       if (uEdge > 0.) {
@@ -885,8 +1080,10 @@
       if (uOt.x > .5) {
         vec2 t = clamp(p.yz / ${OT_SPAN}, -1., 1.), w = clamp(.5 + .5 * sign(t) * sqrt(abs(t)), .03125, .96875);
         float z = clamp(p.x, 0., 1.) * 15., z0 = floor(z), z1 = min(15., z0 + 1.);
-        vec2 moved = p.yz + mix(texture2D(uLut, vec2((z0 + w.x) / 16., w.y)).rg, texture2D(uLut, vec2((z1 + w.x) / 16., w.y)).rg, z - z0) - .5;
+        vec3 dm = mix(texture2D(uLut, vec2((z0 + w.x) / 16., w.y)).rgb, texture2D(uLut, vec2((z1 + w.x) / 16., w.y)).rgb, z - z0) - .5;
+        vec2 moved = p.yz + dm.xy;
         p.yz = mix(ramped, uChroma.zw + (moved - uChroma.zw) * uSat, uOt.y);
+        p.x = clamp(p.x + (dm.z + .5 - 128. / 255.) * .5 * uOt.y, 0., 1.);                   // (la luz que depende del color: un cielo más oscuro, una piel más clara)
       } else p.yz = mix(ab, ramped, uRampMix);
       // Con fondo liso: lo que cae en su tono toma su color (un negro absoluto no lleva el tinte de la figura).
       if (uGround.w > .5) p.yz = mix(uGround.yz, p.yz, smoothstep(.02, .2, abs(p.x - uGround.x)));
@@ -904,7 +1101,12 @@
         vec2 gp = uv * vec2(gcells, gcells / aspect), gi = floor(gp), gf = gp - gi;
         gf = gf * gf * (3. - 2. * gf);
         float g = mix(mix(hash(gi + uSeed), hash(gi + vec2(1., 0.) + uSeed), gf.x), mix(hash(gi + vec2(0., 1.) + uSeed), hash(gi + vec2(1., 1.) + uSeed), gf.x), gf.y);
-        p.x += (g - .5) * uGrain.x * 1.5;
+        // (su fuerza según la luz del punto, por los cuatro tramos medidos —centros en .075, .3, .6 y
+        //  .875—; y nunca más de lo que el punto tiene de luz: en el negro absoluto no hay grano, y el
+        //  grano no lo levanta —recortado en el negro, sumaba de media y el negro salía lechoso—)
+        float gl = clamp(p.x, 0., 1.);
+        float gt = gl < .3 ? mix(uGrainTone.x, uGrainTone.y, clamp((gl - .075) / .225, 0., 1.)) : gl < .6 ? mix(uGrainTone.y, uGrainTone.z, (gl - .3) / .3) : mix(uGrainTone.z, uGrainTone.w, clamp((gl - .6) / .275, 0., 1.));
+        p.x += (g - .5) * min(uGrain.x * gt, gl * 1.2) * 1.5;
       }
       // El umbral del tramado en este punto.
       float thr = .5, fr = uDither.y * uScale;
@@ -979,7 +1181,8 @@
     uniform sampler2D uA, uB;
     uniform vec4 uBox;             // qué parte de la entrada se copia: origen y tamaño
     uniform vec2 uStep;            // al copiar, lo que mide un punto de la salida en la entrada; al desenfocar, el paso
-    uniform float uMode, uGain, uFrom;
+    uniform float uMode, uFrom;
+    uniform vec3 uGain;            // al sumar el resplandor: cuánto de cada canal (la halación puede ser roja)
     uniform float uK[5];           // los pesos del desenfoque (centro y cuatro a cada lado)
     vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
     vec3 enc(vec3 c) { return pow(clamp(c, 0., 1.), vec3(1. / 2.2)); }
@@ -1031,8 +1234,8 @@
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uChroma']) u[name] = gl.getUniformLocation(prog, name);
-      gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7);
+      for (const name of ['uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
       return true;
@@ -1125,6 +1328,8 @@
     gl.uniform1f(u.uCells, look.pixel || 0);
     gl.uniform4f(u.uDither, TYPES[look.screen.type] || 0, look.screen.freq || 0, look.screen.angle || 0, look.screen.strength || 0);
     gl.uniform2f(u.uGrain, look.grain.amount || 0, look.grain.cells || 300);
+    const gt = Array.isArray(look.grain.tone) && look.grain.tone.length === 4 ? look.grain.tone : [1, 1, 1, 1];
+    gl.uniform4f(u.uGrainTone, gt[0], gt[1], gt[2], gt[3]);
     gl.uniform1f(u.uEdge, look.edge || 0);
     gl.uniform1f(u.uVig, look.vignette || 0);
     gl.uniform1f(u.uSat, look.sat == null ? 1 : look.sat);
@@ -1164,7 +1369,7 @@
     const box = o.box || [0, 0, 1, 1];
     gl.uniform4f(v.uBox, box[0], box[1], box[2], box[3]);
     gl.uniform2f(v.uStep, o.step[0], o.step[1]);
-    gl.uniform1f(v.uMode, mode); gl.uniform1f(v.uGain, o.gain || 0); gl.uniform1f(v.uFrom, GLOW_FROM);
+    const gn = o.gain || 0; gl.uniform1f(v.uMode, mode); gl.uniform3f(v.uGain, gn[0] == null ? gn : gn[0], gn[1] == null ? gn : gn[1], gn[2] == null ? gn : gn[2]); gl.uniform1f(v.uFrom, o.from || GLOW_FROM);
     if (o.sigma) { let sum = 0; for (let i = 0; i < 5; i++) { kernel[i] = Math.exp(-i * i / (2 * o.sigma * o.sigma)); sum += i ? 2 * kernel[i] : kernel[i]; } for (let i = 0; i < 5; i++) kernel[i] /= sum; gl.uniform1fv(v.uK, kernel); }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -1193,7 +1398,9 @@
         if (follow >= 1) G.table = fresh; else for (let i = 0; i < fresh.length; i++) G.table[i] += (fresh[i] - G.table[i]) * follow;
         G.tableOf = look.ot;
         const bytes = lutBytes;
-        for (let z = 0; z < OT_N; z++) for (let y = 0; y < OT_N; y++) for (let x = 0; x < OT_N; x++) { const i = ((z * OT_N + y) * OT_N + x) * 2, o = (y * OT_N * OT_N + z * OT_N + x) * 4; bytes[o] = Math.round(clamp(G.table[i] + 0.5, 0, 1) * 255); bytes[o + 1] = Math.round(clamp(G.table[i + 1] + 0.5, 0, 1) * 255); bytes[o + 3] = 255; }
+        // (en el tercer canal, cuánto se mueve la luz —ver «transport»—, al doble y con su cero en 128: el
+        //  medio exacto de un byte no existe, y con .5 toda la imagen subía un poco de luz)
+        for (let z = 0; z < OT_N; z++) for (let y = 0; y < OT_N; y++) for (let x = 0; x < OT_N; x++) { const i = ((z * OT_N + y) * OT_N + x) * 3, o = (y * OT_N * OT_N + z * OT_N + x) * 4; bytes[o] = Math.round(clamp(G.table[i] + 0.5, 0, 1) * 255); bytes[o + 1] = Math.round(clamp(G.table[i + 1] + 0.5, 0, 1) * 255); bytes[o + 2] = Math.round(clamp(128 + G.table[i + 2] * 510, 0, 255)); bytes[o + 3] = 255; }
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.lut);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, OT_N * OT_N, OT_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       }
@@ -1201,6 +1408,7 @@
     // La suavidad de la referencia: la escena se desenfoca antes de pintarla (en un lienzo pequeño:
     // el desenfoque mide siempre unos 2 puntos de ese lienzo, sea cual sea el tamaño de la salida).
     const plain = extra.aim || extra.plain, soft = !plain && look.soft > 0 ? look.soft : 0, glow = !plain && look.glow && look.glow.amount > 0 ? look.glow : null;
+    let from = G.src;
     if (soft) {
       const aw = Math.max(32, Math.min(w, Math.round(2 / soft))), ah = Math.max(8, Math.round(aw * h / w)), a = target('a', aw, ah), b = target('b', aw, ah);
       gl.useProgram(G.post);
@@ -1210,8 +1418,23 @@
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a.tex);
-      crop = [0, 0, 1, 1];
+      crop = [0, 0, 1, 1]; from = a.tex;
     }
+    // El contraste local: la escena emborronada a su ancho (en un lienzo pequeño, como la suavidad).
+    const clar = !plain && look.clarity && look.clarity.gain > 0 && look.clarity.size > 0 ? look.clarity : null;
+    let blurred = null;
+    if (clar) {
+      const cw = Math.max(32, Math.min(w, Math.round(2 / clar.size))), ch = Math.max(8, Math.round(cw * h / w)), c1 = target('c1', cw, ch), c2 = target('c2', cw, ch);
+      gl.useProgram(G.post);
+      pass(0, from, c1, cw, ch, { box: crop, step: [crop[2] / cw, crop[3] / ch] });
+      pass(1, c1.tex, c2, cw, ch, { step: [1 / cw, 0], sigma: clar.size * cw });
+      pass(1, c2.tex, c1, cw, ch, { step: [0, 1 / ch], sigma: clar.size * cw });
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.useProgram(G.prog);
+      blurred = c1.tex;
+    }
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, blurred);
+    gl.uniform1f(u.uClarity, clar ? clar.gain : 0);
     const main = glow ? target('m', w, h) : null;
     gl.bindFramebuffer(gl.FRAMEBUFFER, main ? main.fb : null);
     gl.viewport(0, 0, w, h);
@@ -1240,10 +1463,11 @@
     if (glow) {
       const gw = Math.max(32, Math.min(Math.max(32, w >> 1), Math.round(2.4 / glow.size))), gh = Math.max(8, Math.round(gw * h / w)), g1 = target('g1', gw, gh), g2 = target('g2', gw, gh);
       gl.useProgram(G.post);
-      pass(2, main.tex, g1, gw, gh, { step: [1 / gw, 1 / gh] });
+      pass(2, main.tex, g1, gw, gh, { step: [1 / gw, 1 / gh], from: glow.from });
       pass(1, g1.tex, g2, gw, gh, { step: [1 / gw, 0], sigma: glow.size * gw });
       pass(1, g2.tex, g1, gw, gh, { step: [0, 1 / gh], sigma: glow.size * gw });
-      pass(3, main.tex, null, w, h, { step: [0, 0], plus: g1.tex, gain: glow.amount });
+      const tint = Array.isArray(glow.tint) && glow.tint.length === 3 ? glow.tint : [1, 1, 1];
+      pass(3, main.tex, null, w, h, { step: [0, 0], plus: g1.tex, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
     }
@@ -1598,7 +1822,7 @@
     if (!look.limited && !look.pixel && look.screen.type === 'none') {
       const t = light ? thumbData : asIs ? asIs.thumb : thumbData, sp = light ? sparse : asIs ? asIs.sparse : sparse, L = new Float32Array(tw * th), tmp3 = new Float32Array(3);
       for (let i = 0; i < tw * th; i++) { toLab(t[i * 4], t[i * 4 + 1], t[i * 4 + 2], tmp3, 0); L[i] = tmp3[0]; }
-      const soft = softOf(L, tw, th), glow = glowOf(t, tw, th, soft);
+      const edges = {}, soft = softOf(L, tw, th, edges), glow = glowOf(t, tw, th, soft);
       if (glow) {
         // Los tonos, el color y la paleta se miden otra vez sobre la referencia sin su resplandor: si
         // no, el halo contaba como tonos de la imagen y la cámara lo ponía dos veces.
@@ -1608,8 +1832,12 @@
         for (let k = 0; k < sn; k++) { const g = glow.at(pts[k * 5] + 0.5, pts[k * 5 + 1] + 0.5); for (let c = 0; c < 3; c++) spBare[k * 4 + c] = Math.round(255 * Math.pow(Math.max(0, LIN[sp[k * 4 + c]] - g[c]), 1 / 2.2)); }
         look = analyze({ data: glow.bare, width: tw, height: th }, { lum, n: FFT_N, span, zoom: FFT_N / side }, { data: spBare, n: sn }, { data: lowBare, n: low2.width * low2.height }, back ? { rgb: back.rgb, share: back.share, samples: backN } : null, half(glow.bare));
         look.glow = { amount: glow.amount, size: glow.size };
+        if (glow.from) look.glow.from = glow.from;
+        if (glow.tint) look.glow.tint = glow.tint;
       }
       if (soft) look.soft = soft;
+      // (con contraste local no hay línea de tinta: lo que parecía línea era su borde oscuro)
+      if (edges.clarity) { look.clarity = edges.clarity; look.edge = 0; }
     }
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
     look.name = nameOf(look);
@@ -2051,6 +2279,11 @@
   // Lo que llega es de fuera: se lee con formato fijo, cada número con su tope, y si algo no cuadra
   // no entra nada.
   const PASS_V = 1, PASS_M = 200, A41 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/+.:';
+  // (la segunda versión trae, detrás de lo de la primera, el grano por tramos de luz, a qué luz empieza el
+  //  resplandor y su color, y el contraste local. Un look que no lleva nada de eso se sigue pasando en la
+  //  primera: así lo leen también los FLIP de antes)
+  const PASS_V2 = 2, PASS_NUMS2 = ['grain.tone.0', 'grain.tone.1', 'grain.tone.2', 'grain.tone.3', 'glow.from', 'glow.tint.0', 'glow.tint.1', 'glow.tint.2', 'clarity.gain', 'clarity.size'];
+  const pathOf = (look, path) => path.split('.').reduce((o, k) => (o == null ? null : o[k]), look);
   const PASS_NUMS = ['error', 'back', 'rampMix', 'chroma', 'byLight', 'tone', 'sat', 'edge', 'vignette', 'pixel', 'soft', 'score', 'screen.freq', 'screen.angle', 'screen.strength', 'grain.amount', 'grain.cells', 'glow.amount', 'glow.size', 'mean.0', 'mean.1', 'ground.0', 'ground.1', 'ground.2', 'backdrop.0', 'backdrop.1', 'backdrop.2'];
   const SCREEN_TYPES = ['none', 'bayer', 'dot', 'line', 'noise'];
   // Las muestras de color, entresacadas: las de la figura (las primeras) y las del fondo, cada grupo por su lado.
@@ -2066,14 +2299,16 @@
   function pack(look, bare) {
     const name = new TextEncoder().encode(bare ? '' : String(look.name || '').slice(0, 18)), K = Math.min(8, look.palette.length), t = thinned(look);
     const cdf = look.cdf || [], fig = look.cdfFig || [], ramp = look.ramp || [], M = t.ot.length / 6;
-    const buf = new DataView(new ArrayBuffer(4 + name.length + K * 8 + 1 + PASS_NUMS.length * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const extra = PASS_NUMS2.map(path => { const v = pathOf(look, path); return typeof v === 'number' && isFinite(v) ? v : NaN; }), v2 = extra.some(v => !isNaN(v));
+    const buf = new DataView(new ArrayBuffer(4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
-    u8(PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0)); u8(K); u8(name.length);
+    u8(v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0)); u8(K); u8(name.length);
     name.forEach(u8);
     for (let k = 0; k < K; k++) { const c = look.palette[k]; u16(c[0] * 10000); i16(c[1] * 10000); i16(c[2] * 10000); u16(((look.shares && look.shares[k]) || 0) * 10000); }
     u8(Math.max(0, SCREEN_TYPES.indexOf(look.screen && look.screen.type)));
     for (const path of PASS_NUMS) { const [a, b] = path.split('.'), v = b == null ? look[a] : look[a] == null ? null : look[a][b]; f32(typeof v === 'number' && isFinite(v) ? +v.toFixed(5) : NaN); }
+    if (v2) extra.forEach(v => f32(isNaN(v) ? NaN : +v.toFixed(5)));
     u8(cdf.length); cdf.forEach(v => u16(v * 10000));
     u8(fig.length); fig.forEach(v => u16(v * 10000));
     u8(ramp.length); ramp.forEach(p => { i16(p[0] * 10000); i16(p[1] * 10000); });
@@ -2087,7 +2322,8 @@
       const buf = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       let o = 0;
       const u8 = () => buf.getUint8(o++), u16 = () => { o += 2; return buf.getUint16(o - 2); }, i16 = () => { o += 2; return buf.getInt16(o - 2); }, f32 = () => { o += 4; return buf.getFloat32(o - 4); };
-      if (u8() !== PASS_V) return null;
+      const version = u8();
+      if (version !== PASS_V && version !== PASS_V2) return null;
       const flags = u8(), K = u8(), nameLen = u8();
       if (K < 2 || K > 8 || o + nameLen > bytes.length) return null;
       const rawName = new TextDecoder().decode(bytes.subarray(o, o + nameLen));
@@ -2098,6 +2334,7 @@
       if (!type) return null;
       const num = {};
       for (const path of PASS_NUMS) { const v = f32(); num[path] = isFinite(v) ? +v.toFixed(5) : null; }
+      if (version === PASS_V2) for (const path of PASS_NUMS2) { const v = f32(); num[path] = isFinite(v) ? +v.toFixed(5) : null; }
       const list = (read, pairs) => { const n = u8(), out = []; for (let k = 0; k < n; k++) out.push(pairs ? [clamp(read() / 10000, -0.5, 0.5), clamp(read() / 10000, -0.5, 0.5)] : Math.min(1, read() / 10000)); return out; };
       const cdf = list(u16), cdfFig = list(u16), ramp = list(i16, true);
       if (cdf.length !== 33 || (cdfFig.length && cdfFig.length !== 33) || (ramp.length !== 16 && ramp.length !== 32)) return null;
@@ -2119,6 +2356,12 @@
       if (M && !look.limited) look.ot = ot;
       if (num.soft != null) look.soft = clamp(num.soft, 0, 0.2);
       if (num['glow.amount'] != null) look.glow = { amount: clamp(num['glow.amount'], 0, 3), size: n('glow.size', 0.03, 0.001, 0.2) };
+      const all = (key, k) => { const out = []; for (let i = 0; i < k; i++) { if (num[key + '.' + i] == null) return null; out.push(num[key + '.' + i]); } return out; };
+      const tone = all('grain.tone', 4), tint = all('glow.tint', 3);
+      if (tone) look.grain.tone = tone.map(v => clamp(v, 0, 2.5));
+      if (look.glow && num['glow.from'] != null) look.glow.from = clamp(num['glow.from'], 0.05, 1);
+      if (look.glow && tint) look.glow.tint = tint.map(v => clamp(v, 0, 4));
+      if (num['clarity.gain'] != null && num['clarity.size'] != null) look.clarity = { gain: clamp(num['clarity.gain'], 0, 3), size: clamp(num['clarity.size'], 0.001, 0.2) };
       if (flags & 2) look.figure = true;
       const name = rawName.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 18);
       look.name = name || nameOf(look);

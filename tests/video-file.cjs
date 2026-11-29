@@ -210,6 +210,35 @@ function checkFilm(name, shot) {
     assert.deepEqual(await recorders(), { made: 2, live: 0, current: null });
     step('una grabación a la vez: ni dos toques al empezar ni dos al parar dejan otra viva', await recorders());
 
+    // ── El sonido de la toma ──
+    // Sin salida física mientras nadie escucha (donde el navegador lo ofrece): es lo que evita la toma muda
+    // al volver a grabar a los pocos segundos en Android. Con el monitor puesto vuelve la salida normal.
+    const sink = () => page.evaluate(() => { const ctx = flipAudioEngine.ctx; return !ctx || typeof ctx.setSinkId !== 'function' ? null : (ctx.sinkId && ctx.sinkId.type) || String(ctx.sinkId); });
+    const mudo = await sink();
+    if (mudo !== null) {
+      assert.equal(mudo, 'none', 'el motor de sonido graba sin abrir salida física');
+      await page.evaluate(() => flipAudioEngine._setMonitoring(true)); await page.waitForTimeout(300);
+      assert.equal(await sink(), '', 'con el monitor puesto, la salida normal');
+      await page.evaluate(() => flipAudioEngine._setMonitoring(false)); await page.waitForTimeout(300);
+      assert.equal(await sink(), 'none');
+    }
+    // Si el micrófono se queda colgado, la toma arranca igual (sin sonido) y el disparador no se traba.
+    await page.evaluate(() => { window.__prepara = flipAudioEngine.prepareForRecording; flipAudioEngine.prepareForRecording = () => new Promise(() => {}); });
+    await page.waitForFunction(() => !_flipRecBusy());
+    const hungAt = Date.now();
+    await page.locator('#deckShutter').click();
+    await page.waitForFunction(() => recorder && recorder.state === 'recording', null, { timeout: 9000 });
+    const hungMs = Date.now() - hungAt;
+    assert.ok(hungMs >= 3500 && hungMs < 7000, 'arranca al vencer la espera del sonido: ' + hungMs + ' ms');
+    await page.waitForTimeout(1200);
+    const [hungFile] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.locator('#deckShutter').click()]);
+    const hungSaved = path.join(out, 'sin-microfono.mp4');
+    await hungFile.saveAs(hungSaved);
+    assert.equal(streams(hungSaved).streams.some(s => s.codec_type === 'audio'), false, 'esa toma va sin sonido');
+    await page.evaluate(() => { flipAudioEngine.prepareForRecording = window.__prepara; });
+    await page.waitForFunction(() => !recorder && !_flipRecBusy());
+    step('sonido: sin salida física al grabar, y un micrófono colgado no traba el disparador', { salida: mudo, arrancaA: hungMs });
+
     // ── Tramos de otra grabación dentro del archivo ──
     // Lo que escribían las tomas con una grabación viva de más: sus tramos intercalados, con su propio
     // reloj y su propia numeración. El conversor se queda con la grabación de la imagen y sale el mismo

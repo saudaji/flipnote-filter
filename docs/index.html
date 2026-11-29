@@ -12951,7 +12951,27 @@ class FlipAudioEngine {
     this.ctx = preferLoFi ? new AC({ sampleRate: 22050 }) : new AC();
     this.ownsContext = true;
     window.flipAudioContext = this.ctx;
+    this._sink = null;
+    await this._syncSink();
     return this.ctx;
+  }
+  // Sin salida física mientras nadie escucha. El grabador toma el sonido de un nodo del grafo, no de la
+  // bocina; pero un contexto con salida abre un flujo de salida del aparato, y ese flujo es el reloj del
+  // grafo. En Android, al cerrar una toma (se suelta el micrófono y se suspende el contexto) el sistema
+  // cambia de modo de audio y el flujo, que el navegador guarda dormido unos segundos, queda inservible:
+  // la toma siguiente, si arrancaba entre ~1 y 5 s después, salía sin pista de sonido («The AudioContext
+  // encountered an error from the audio device…»). Con la salida en «ninguna» no hay flujo que se rompa.
+  // Solo con contexto propio y con el monitor apagado; con el monitor puesto vuelve la salida normal.
+  // Donde el navegador no lo ofrece (Safari) no cambia nada.
+  _syncSink() {
+    const ctx = this.ctx;
+    if (!ctx || !this.ownsContext || typeof ctx.setSinkId !== 'function') return Promise.resolve();
+    const want = this.monitorConnected ? '' : 'none';
+    if (this._sink === want) return Promise.resolve();
+    this._sink = want;
+    let done;
+    try { done = Promise.resolve(ctx.setSinkId(want === 'none' ? { type: 'none' } : '')); } catch (_) { done = Promise.reject(); }
+    return done.catch(() => { if (this._sink === want) this._sink = null; });
   }
   async _ensureBitCrusher() {
     if (!this.ctx || this._bitCrusherReady || !this.ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return;
@@ -13196,6 +13216,7 @@ class FlipAudioEngine {
     const on = !!enabled;
     if (!this.isInitialized || !this.limiter || !this.monitorGain) {
       this.monitorConnected = on;
+      this._syncSink();
       return;
     }
     if (on === this.monitorConnected) return;
@@ -13208,6 +13229,7 @@ class FlipAudioEngine {
       try { this.limiter.disconnect(this.monitorGain); } catch (_) {}
     }
     this.monitorConnected = on;
+    this._syncSink();
   }
   applySettings(settings) {
     if (!this.isInitialized) return;
@@ -13563,6 +13585,18 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     }
   };
 }
+// El sonido de una toma, listo o no, en un tiempo acotado: si el micrófono o el motor de sonido se quedan
+// colgados, la toma arranca sin sonido en vez de no arrancar nunca (y dejar el disparador trabado).
+const FLIP_AUDIO_ESPERA_MS = 4000;
+async function _flipAudioListo() {
+  let timer = 0;
+  try {
+    return !!(await Promise.race([
+      Promise.resolve().then(() => flipAudioEngine.prepareForRecording(flipAudioSettings)).catch(() => false),
+      new Promise(resolve => { timer = setTimeout(() => { flipToast('⚠ El micrófono no respondió: la toma va sin sonido', 3200); resolve(false); }, FLIP_AUDIO_ESPERA_MS); }),
+    ]));
+  } finally { clearTimeout(timer); }
+}
 async function _createFlipRecordingJob(canvas, fps, videoBitsPerSecond, options = {}) {
   if (_flipRecStarting) throw new Error('la grabación ya está arrancando');
   _flipRecStarting++;
@@ -13576,12 +13610,7 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
   // antes y espera, al arrancar el grabador le llega un primer cuadro suelto por otro camino (otra
   // etiqueta de color): Chrome avisa de que «la descripción del códec cambia», la imagen empieza
   // medio segundo después que el sonido y arranca con dos fotogramas clave seguidos.
-  let audioReady = false;
-  try {
-    audioReady = await flipAudioEngine.prepareForRecording(flipAudioSettings);
-  } catch (_) {
-    audioReady = false;
-  }
+  const audioReady = await _flipAudioListo();
   const canvasCapture = _createRecordingCanvasStream(canvas, fps, { ...options, dims });
   const stream = createCombinedStream(canvasCapture.stream, audioReady ? flipAudioEngine : null);
   try {
@@ -13590,6 +13619,7 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
       recorder: recState.recorder,
       mime: recState.mime,
       steady: canvasCapture.steady ? fps : 0,                // (cuadros a paso fijo: el MP4 lo declara así)
+      audio: !!audioReady,                                   // (la toma debería traer sonido)
       cleanup() {
         canvasCapture.stop();
         flipAudioEngine.stopAfterRecording();
@@ -14187,12 +14217,19 @@ document.getElementById('asciiCanvasCol').addEventListener('click', () => {
 const _flipSealed = new WeakMap();
 // (las tomas grabadas a paso fijo —FILM, 24 por segundo—: el MP4 declara esa cadencia, ver mp4-flat.js)
 const _flipSteady = new WeakMap();
+// (las tomas que se grabaron con sonido: si el archivo sale sin pista de sonido, se avisa en el momento)
+const _flipConSonido = new WeakSet();
 async function _sealFlipVideo(blob) {
   if (!blob || !/^video\//i.test(blob.type || '')) return blob;
   if (_flipSealed.has(blob)) return _flipSealed.get(blob);
   let out = blob;
   try {
-    if (/mp4/i.test(blob.type) && window.flipMp4) out = (await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0 })).blob || blob;
+    if (/mp4/i.test(blob.type) && window.flipMp4) {
+      const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0 });
+      out = flat.blob || blob;
+      const tracks = flat.info && flat.info.tracks;
+      if (tracks && _flipConSonido.has(blob) && !tracks.some(track => track.kind === 'soun')) flipToast('⚠ Esta toma salió sin sonido', 3200);
+    }
   } catch (_) { out = blob; }
   const type = String(blob.type).split(';')[0];
   if (out.type !== type) out = out.slice(0, out.size, type);
@@ -14759,6 +14796,7 @@ btnCap.addEventListener('click', async () => {
           const take = new Blob(chunks,{type:mime});
           lastBlob = take;
           if (steadyFps) _flipSteady.set(take, steadyFps);
+          if (job.audio) _flipConSonido.add(take);
           // Si la toma se cerró porque la página pasó a segundo plano, se guarda al volver.
           await whenVisible();
           await saveBlob(take, _flipName('cam', ext));
@@ -20428,7 +20466,7 @@ async function _estudioGrabacion(canvas, medida, fps, bitsPerSecond) {
 async function _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond) {
   const dims = { width: medida.w, height: medida.h };
   let audioReady = false;
-  try { audioReady = await flipAudioEngine.prepareForRecording(flipAudioSettings); } catch (_) { audioReady = false; }
+  audioReady = await _flipAudioListo();
   const capture = _createRecordingCanvasStream(canvas, fps, { dims });
   const stream = createCombinedStream(capture.stream, audioReady ? flipAudioEngine : null);
   try {

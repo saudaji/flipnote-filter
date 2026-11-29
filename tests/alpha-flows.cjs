@@ -92,8 +92,14 @@ async function main() {
     const quick = [];
     const onQuick = d => quick.push(d);
     page.on('download', onQuick);
+    // (mientras una grabación arranca o se cierra, el disparador no arranca otra: el segundo toque o cae
+    //  en el arranque —y no hace nada— o ya la encuentra grabando y la para. Si cayó en el arranque, la
+    //  toma sigue a la vista y un toque más la para.)
+    await page.waitForFunction(() => !_flipRecBusy());
     await page.locator(SNAP).click();
     await page.locator(SNAP).click();
+    await page.waitForFunction(() => !_flipRecBusy());
+    if (await page.evaluate(() => !!recorder && recorder.state === 'recording')) await page.locator(SNAP).click();
     await page.waitForFunction(() => !recorder || recorder.state === 'inactive', null, { timeout: 8000 });
     await page.waitForTimeout(1500);
     page.off('download', onQuick);

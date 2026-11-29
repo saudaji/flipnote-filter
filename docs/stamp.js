@@ -35,7 +35,7 @@ const STAMP_WORK_SCALE = 0.75;
 const STAMP_LAYOUT = {
   ENGR:  { l: 9.2, r: 9.2, t: 14.2, b: 13.2 },
   INK:   { l: 8.6, r: 8.6, t: 15.0, b: 12.8 },
-  ISSUE: { l: 7.2, r: 7.2, t: 11.6, b: 12.4 },
+  ISSUE: { l: 7.2, r: 7.2, t: 13.8, b: 12.6 },
 };
 
 function _getStampCaptureSampleDims() {
@@ -146,26 +146,832 @@ function _stampPaper(paletteKey, palette, workW, workH, amount, variantKey, seed
   return paper;
 }
 
-// ── El sello como objeto: marco grabado, rótulos, dentado y matasellos ──────────────────
-// Todo lo que no es la imagen se dibuja una vez en una capa y se compone encima en cada cuadro.
+// ── El sello como objeto (sellos/etiqueta) ──────────────────────────────────────────────
+// Un sello de verdad no es una imagen plana: es un papel viejo con tinta gastada, cortado por un
+// dentado y puesto sobre la mesa. Esto lo comparten los sellos de PRINT (aquí abajo) y la ETIQUETA de
+// EDIT (etiqueta.js). Todo se dibuja UNA vez por tamaño y ajustes, en unidades del sello (u = lado
+// corto del sello / 100) y con su propia semilla: la foto en alta sale como el visor y en video nada
+// hierve de un cuadro a otro (el papel y el desgaste van quietos, pegados al sello). Dos capas:
+//   «encima» (se compone normal): la mesa oscura con la sombra del sello y el dentado; dentro del
+//            papel, lo impreso que pida quien llama, la tinta que saltó (motas, polvillo de las zonas
+//            gastadas, rayones, grietas, el pliegue) y el matasellos, con su tinta desigual;
+//   «pátina» (se compone multiplicando): el amarilleo, las manchas, los puntos de óxido, el cerco de
+//            agua, el canto tostado y sucio, la fibra y el grano del papel.
+// Sin filtros de lienzo (Safari): solo caminos, degradados, la sombra del lienzo y composición.
+const STAMP_DIENTE = 5.6;                   // paso del dentado, en unidades del sello
+// Palo seco grueso del sistema (el de cada aparato: no se baja ninguna letra).
+const STAMP_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+const FlipSello = (function () {
+  const TAU = Math.PI * 2;
+  const H = _stampHash, S = _stampSmooth;
+  const rgb = (c, a) => a === undefined || a >= 1 ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${Math.max(0, a).toFixed(3)})`;
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const INK_POST = [30, 28, 31];             // tinta del matasellos: negro de oficina, algo azulado
+  // Ruido de tres octavas, 0–1, en unidades del sello.
+  function fbm(x, y, seed) {
+    return S(x, y, seed) * 0.55 + S(x * 2.03 + 17.1, y * 2.03 + 5.3, seed + 7) * 0.3 + S(x * 4.11 + 3.7, y * 4.11 + 11.9, seed + 13) * 0.15;
+  }
+  function sheet(w, h) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+    return c;
+  }
+
+  // ── El canto: rectángulo con el dentado ────────────────────────────────────────────────
+  // El corte pasa por el centro de cada agujero: entre dos agujeros queda la punta del diente (papel
+  // rasgado, con la fibra un poco rota hacia dentro) y cada agujero muerde el canto en media luna; en las
+  // esquinas, un cuarto. Sin dentado, un corte recto con el filo apenas comido.
+  // r: { x, y, w, h } en puntos del cuadro · o: { u, seed, perf, pitch? }
+  function outline(r, o) {
+    const u = o.u, s = o.seed >>> 0, path = new Path2D();
+    const goal = (o.pitch || STAMP_DIENTE) * u;
+    const nw = Math.max(3, Math.round(r.w / goal)), nh = Math.max(3, Math.round(r.h / goal));
+    const radius = o.perf ? Math.min(r.w / nw, r.h / nh) * 0.31 : 0;
+    const corners = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+    const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    let atX = 0, atY = 0, started = false, salt = 0;
+    const put = (x, y) => { if (!started) { path.moveTo(x, y); started = true; } else path.lineTo(x, y); atX = x; atY = y; };
+    const torn = (bx, by, nx, ny, rough) => {
+      const ax = atX, ay = atY, steps = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / (0.3 * u)));
+      for (let k = 1; k < steps; k++) {
+        const t = k / steps, j = (H(salt++, 3, s) - 0.35) * rough * u;
+        put(ax + (bx - ax) * t + nx * j, ay + (by - ay) * t + ny * j);
+      }
+      put(bx, by);
+    };
+    for (let e = 0; e < 4; e++) {
+      const [px, py] = corners[e], [dx, dy] = dirs[e], nx = -dy, ny = dx;   // (n: hacia dentro del papel)
+      const n = e & 1 ? nh : nw, step = (e & 1 ? r.h : r.w) / n;
+      if (!o.perf) {
+        if (!started) put(px, py);
+        const [qx, qy] = corners[(e + 1) & 3];
+        torn(qx, qy, nx, ny, 0.14);
+        continue;
+      }
+      if (!started) put(px + dx * radius, py + dy * radius);
+      for (let k = 1; k <= n; k++) {
+        const hx = px + dx * step * k, hy = py + dy * step * k;
+        torn(hx - dx * radius, hy - dy * radius, nx, ny, 0.32);
+        if (k < n) {
+          const wob = 1 + (H(k, 41 + e, s) - 0.5) * 0.05;
+          for (let i = 1; i <= 10; i++) {
+            const t = i / 10 * Math.PI, c = Math.cos(t), sn = Math.sin(t);
+            put(hx + (-dx * c + nx * sn) * radius * wob, hy + (-dy * c + ny * sn) * radius * wob);
+          }
+        } else {
+          const [ex, ey] = dirs[(e + 1) & 3];
+          for (let i = 1; i <= 6; i++) {
+            const t = i / 6 * Math.PI / 2, c = Math.cos(t), sn = Math.sin(t);
+            put(hx + (-dx * c + ex * sn) * radius, hy + (-dy * c + ey * sn) * radius);
+          }
+        }
+      }
+    }
+    path.closePath();
+    return { path, radius, pitchX: r.w / nw, pitchY: r.h / nh, nw, nh };
+  }
+
+  // ── La mesa: el fondo oscuro, la sombra del sello y el recorte ─────────────────────────
+  // mesa 'solid': mesa negra opaca; 'clear': solo la sombra (el sello va encima de otra imagen).
+  function table(ctx, W, H, shape, o, k) {
+    const u = o.u;
+    if (o.mesa === 'solid') {
+      ctx.fillStyle = rgb(o.surface || [15, 14, 13]);
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.save();
+    ctx.shadowColor = o.mesa === 'solid' ? 'rgba(0,0,0,.9)' : 'rgba(0,0,0,.55)';
+    ctx.shadowBlur = 1.6 * u * k;
+    ctx.shadowOffsetX = 0.35 * u * k; ctx.shadowOffsetY = 0.6 * u * k;
+    ctx.fillStyle = '#000';
+    ctx.fill(shape.path);
+    ctx.restore();
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fill(shape.path);
+    ctx.restore();
+  }
+
+  // El pliegue: una línea que cruza el sello (casi siempre a lo largo del lado corto).
+  function crease(r, o) {
+    const s = o.seed >>> 0;
+    if (o.wear < 0.22 || H(1, 99, s) > 0.8) return null;
+    const along = H(2, 99, s) < 0.72 ? (r.w >= r.h ? 'v' : 'h') : (r.w >= r.h ? 'h' : 'v');
+    const at = 0.28 + H(3, 99, s) * 0.44, tilt = (H(4, 99, s) - 0.5) * 0.06;
+    if (along === 'v') { const x = r.x + r.w * at; return { x0: x - tilt * r.h / 2, y0: r.y, x1: x + tilt * r.h / 2, y1: r.y + r.h }; }
+    const y = r.y + r.h * at;
+    return { x0: r.x, y0: y - tilt * r.w / 2, x1: r.x + r.w, y1: y + tilt * r.w / 2 };
+  }
+
+  // Las arrugas: curvas largas que cruzan el papel (con el desgaste; el pliegue es otra cosa).
+  function wrinkles(r, o) {
+    const s = (o.seed ^ 0x6a09e667) >>> 0, u = o.u, n = o.wear < 0.25 ? 0 : Math.round(1 + 4.5 * o.wear), out = [];
+    for (let i = 0; i < n; i++) {
+      const x = r.x + (0.1 + 0.8 * H(i, 1, s)) * r.w, y = r.y + (0.1 + 0.8 * H(i, 2, s)) * r.h, ang = H(i, 3, s) * Math.PI;
+      const len = u * (14 + 34 * H(i, 4, s)), ca = Math.cos(ang), sa = Math.sin(ang), bend = (H(i, 5, s) - 0.5) * len * 0.5;
+      out.push([x - ca * len / 2, y - sa * len / 2, x - sa * bend, y + ca * bend, x + ca * len / 2, y + sa * len / 2, 0.5 + 0.5 * H(i, 6, s)]);
+    }
+    return out;
+  }
+  // La tinta mordida: mira lo ya impreso (en una rejilla de unos 0,3 u) y le come los cantos y le
+  // salpica motas por dentro, en color de papel. Así el desgaste muerde la letra y las franjas, no
+  // solo el fondo. (Una lectura chica, una vez por sello.)
+  function inkBite(ctx, over, r, o, k) {
+    const u = o.u, s = (o.seed ^ 0x3c6ef372) >>> 0, w = clamp01(o.wear);
+    if (w <= 0.002) return;
+    const step = Math.max(0.3 * u, Math.sqrt(r.w * r.h / 220000));
+    const cols = Math.max(4, Math.round(r.w / step)), rows = Math.max(4, Math.round(r.h / step));
+    const c = sheet(cols, rows), g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingEnabled = true;
+    g.drawImage(over, r.x * k, r.y * k, r.w * k, r.h * k, 0, 0, cols, rows);
+    const d = g.getImageData(0, 0, cols, rows).data;
+    c.width = 0; c.height = 0;
+    const P = o.paper, ink = new Uint8Array(cols * rows);
+    for (let i = 0, p = 0; p < ink.length; i += 4, p++) {
+      if (d[i + 3] < 150) continue;
+      const dr = d[i] - P[0], dg = d[i + 1] - P[1], db = d[i + 2] - P[2];
+      if (dr * dr + dg * dg + db * db > 3600) ink[p] = 1;
+    }
+    const sx = r.w / cols, sy = r.h / rows;
+    const buckets = [new Path2D(), new Path2D(), new Path2D()];
+    const pEdge = 0.12 + 0.42 * w, pIn = 0.008 + 0.045 * w;
+    for (let y = 1, p = cols + 1; y < rows - 1; y++, p += 2) for (let x = 1; x < cols - 1; x++, p++) {
+      if (!ink[p]) continue;
+      const edge = !ink[p - 1] || !ink[p + 1] || !ink[p - cols] || !ink[p + cols];
+      const h = H(x, y, s);
+      let rr = 0;
+      if (edge) {
+        // (la letra chica y las rayas finas casi no se muerden: solo lo grueso pierde los cantos)
+        let thick = 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const q = p + dy * cols + dx; if (q >= 0 && q < ink.length) thick += ink[q]; }
+        const thin = thick < 14;
+        if (h < pEdge * (thin ? 0.12 : 1)) rr = u * (0.09 + 0.3 * Math.pow(H(x, y, s + 1), 2)) * (thin ? 0.5 : H(x, y, s + 7) < 0.012 * w ? 2.4 : 1);
+      }
+      else {
+        const cluster = fbm(x * sx / u / 7, y * sy / u / 7, s + 5);
+        if (h < pIn * (0.4 + 2.2 * Math.max(0, cluster - 0.35))) rr = u * (0.05 + 0.24 * Math.pow(H(x, y, s + 2), 3));
+      }
+      if (!rr) continue;
+      const cx = r.x + (x + 0.5 + (H(x, y, s + 3) - 0.5)) * sx, cy = r.y + (y + 0.5 + (H(x, y, s + 4) - 0.5)) * sy;
+      const b = buckets[(H(x, y, s + 6) * 3) | 0];
+      b.moveTo(cx + rr, cy); b.arc(cx, cy, rr, 0, TAU);
+    }
+    ctx.save();
+    ctx.fillStyle = rgb(o.paper);
+    [0.62, 0.82, 0.97].forEach((a, i) => { ctx.globalAlpha = a; ctx.fill(buckets[i]); });
+    ctx.restore();
+  }
+
+  // ── La tinta que saltó (encima, en color de papel) ─────────────────────────────────────
+  // Donde la tinta ya no está se ve el papel: se pinta papel encima de lo impreso (sobre el papel
+  // limpio no se nota). wear 0–1.
+  function inkLoss(ctx, r, o) {
+    const u = o.u, s = o.seed >>> 0, w = o.wear;
+    if (w <= 0.002) return;
+    const Wu = r.w / u, Hu = r.h / u, area = Wu * Hu;
+    const paper = rgb(o.paper);
+    const edgeD = (px, py) => Math.min(px, py, Wu - px, Hu - py);
+    ctx.save();
+    // 0 · tinta despareja: un velo de papel, ralo y por zonas (la tinta plana nunca queda pareja)
+    {
+      const cols = 96, rows = Math.max(2, Math.round(cols * Hu / Wu)), c = sheet(cols, rows), g = c.getContext('2d');
+      const img = g.createImageData(cols, rows), d = img.data, lim = 0.52 - 0.12 * w;
+      for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < cols; x++, i += 4) {
+        const v = fbm((x + 0.5) / cols * Wu / 6.5, (y + 0.5) / rows * Hu / 6.5, s + 43);
+        d[i] = o.paper[0]; d[i + 1] = o.paper[1]; d[i + 2] = o.paper[2];
+        d[i + 3] = Math.round(255 * clamp01((v - lim) * 2.4) * (0.07 + 0.3 * w));
+      }
+      g.putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      try { ctx.imageSmoothingQuality = 'high'; } catch (_) {}
+      ctx.drawImage(c, r.x, r.y, r.w, r.h);
+      c.width = 0; c.height = 0;
+    }
+    ctx.fillStyle = paper; ctx.strokeStyle = paper; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // 1 · motas sueltas, más juntas en racimos y hacia los cantos (cuatro opacidades: cuatro caminos)
+    const bucket = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    const n = Math.round(area * (0.04 + 0.42 * w + 1.05 * w * w));
+    for (let i = 0; i < n; i++) {
+      const px = H(i, 1, s) * Wu, py = H(i, 2, s) * Hu;
+      const cluster = fbm(px / 15, py / 15, s + 31), edge = Math.exp(-edgeD(px, py) / 5.5);
+      const p = (0.1 + 3.4 * Math.max(0, cluster - 0.46)) * (0.55 + 2.0 * edge);
+      if (H(i, 3, s) > p) continue;
+      const rr = u * (0.05 + 0.4 * Math.pow(H(i, 4, s), 3));
+      const x = r.x + px * u, y = r.y + py * u, b = bucket[Math.min(3, (H(i, 5, s) * 4) | 0)];
+      b.moveTo(x + rr, y); b.arc(x, y, rr, 0, TAU);
+      if (rr > u * 0.13) {
+        const ox = (H(i, 6, s) - 0.5) * rr * 1.5, oy = (H(i, 7, s) - 0.5) * rr * 1.5;
+        b.moveTo(x + ox + rr * 0.7, y + oy); b.arc(x + ox, y + oy, rr * 0.7, 0, TAU);
+      }
+    }
+    // 2 · polvillo: donde el rodillo cargó poco, la tinta queda picada de puntitos
+    const m = Math.round(area * 2.6 * w);
+    const dust = new Path2D(), lim = 0.64 - 0.14 * w;
+    for (let i = 0; i < m; i++) {
+      const px = H(i, 11, s) * Wu, py = H(i, 12, s) * Hu;
+      const worn = fbm(px / 8, py / 8, s + 57) - lim + Math.exp(-edgeD(px, py) / 3) * 0.12;
+      if (worn <= 0 || H(i, 13, s) > worn * 7) continue;
+      const rr = u * (0.035 + 0.07 * H(i, 14, s)), x = r.x + px * u, y = r.y + py * u;
+      dust.moveTo(x + rr, y); dust.arc(x, y, rr, 0, TAU);
+    }
+    [0.5, 0.66, 0.82, 0.97].forEach((a, k) => { ctx.globalAlpha = a; ctx.fill(bucket[k]); });
+    ctx.globalAlpha = 0.6; ctx.fill(dust);
+    // 3 · rayones: trazos finos, algunos en grupo
+    const scratches = Math.round(area / 1000 * (1 + 16 * w));
+    for (let i = 0; i < scratches; i++) {
+      const x = r.x + H(i, 21, s) * r.w, y = r.y + H(i, 22, s) * r.h;
+      const ang = H(i, 23, s) < 0.5 ? (H(i, 24, s) - 0.5) * 0.7 : H(i, 24, s) * Math.PI;
+      const len = u * (1.2 + 9 * Math.pow(H(i, 25, s), 2)), bend = (H(i, 26, s) - 0.5) * len * 0.3;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const copies = H(i, 27, s) < 0.3 ? 1 + ((H(i, 28, s) * 2) | 0) : 0;
+      for (let c = 0; c <= copies; c++) {
+        const off = c * u * (0.35 + 0.4 * H(i, 29 + c, s)), l = len * (1 - c * 0.25);
+        const ox = x - sa * off, oy = y + ca * off;
+        ctx.globalAlpha = 0.35 + 0.55 * H(i, 31 + c, s);
+        ctx.lineWidth = u * (0.045 + 0.12 * H(i, 33 + c, s));
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.quadraticCurveTo(ox + ca * l / 2 - sa * bend, oy + sa * l / 2 + ca * bend, ox + ca * l, oy + sa * l);
+        ctx.stroke();
+      }
+    }
+    // 4 · grietas: la tinta seca se cuartea en una red fina (se ve sobre todo en la tinta llena)
+    const cracks = Math.round(area / 1000 * 6 * Math.pow(w, 1.2));
+    for (let i = 0; i < cracks; i++) {
+      let x = r.x + H(i, 51, s) * r.w, y = r.y + H(i, 52, s) * r.h, ang = H(i, 53, s) * TAU;
+      const steps = 6 + ((H(i, 54, s) * 20) | 0);
+      ctx.globalAlpha = 0.45 + 0.4 * H(i, 55, s);
+      ctx.lineWidth = u * (0.045 + 0.05 * H(i, 56, s));
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      const branches = [];
+      for (let k = 0; k < steps; k++) {
+        ang += (H(i * 37 + k, 57, s) - 0.5) * 1.0;
+        const st = u * (0.45 + 0.9 * H(i * 37 + k, 58, s));
+        x += Math.cos(ang) * st; y += Math.sin(ang) * st;
+        ctx.lineTo(x, y);
+        if (H(i * 37 + k, 59, s) < 0.09) branches.push([x, y, ang + (H(i * 37 + k, 60, s) < 0.5 ? 1 : -1) * (0.7 + 0.5 * H(i * 37 + k, 61, s))]);
+      }
+      for (const [bx, by, ba] of branches) {
+        let xx = bx, yy = by, a = ba;
+        ctx.moveTo(xx, yy);
+        for (let k = 0; k < 5; k++) { a += (H(k, 62, (bx * 7 + by) | 0) - 0.5) * 0.9; xx += Math.cos(a) * u * 0.7; yy += Math.sin(a) * u * 0.7; ctx.lineTo(xx, yy); }
+      }
+      ctx.stroke();
+    }
+    // 5 · el pliegue: la tinta se quiebra a lo largo del doblez, a tramos
+    const c = crease(r, o);
+    if (c) {
+      const len = Math.hypot(c.x1 - c.x0, c.y1 - c.y0), ux = (c.x1 - c.x0) / len, uy = (c.y1 - c.y0) / len;
+      for (let t = 0; t < len; t += 0.4 * u) {
+        const v = fbm(t / u / 6, 3.3, s + 77);
+        if (v < 0.42) continue;
+        ctx.globalAlpha = clamp01((v - 0.42) * 3) * (0.5 + 0.5 * w);
+        ctx.lineWidth = u * (0.1 + 0.3 * H((t / u) | 0, 78, s));
+        const j = (H((t / u) | 0, 79, s) - 0.5) * 0.25 * u;
+        ctx.beginPath();
+        ctx.moveTo(c.x0 + ux * t - uy * j, c.y0 + uy * t + ux * j);
+        ctx.lineTo(c.x0 + ux * (t + 0.45 * u) - uy * j, c.y0 + uy * (t + 0.45 * u) + ux * j);
+        ctx.stroke();
+      }
+    }
+    // 6 · las arrugas: el lomo de cada una coge luz y la tinta se quiebra a lo largo
+    ctx.lineCap = 'round';
+    for (const [x0, y0, cx, cy, x1, y1, f] of wrinkles(r, o)) {
+      ctx.globalAlpha = 0.16 + 0.22 * f * w;
+      ctx.strokeStyle = 'rgb(255,251,240)';
+      ctx.lineWidth = u * (0.25 + 0.3 * f);
+      ctx.beginPath(); ctx.moveTo(x0 - 0.3 * u, y0 - 0.3 * u); ctx.quadraticCurveTo(cx - 0.3 * u, cy - 0.3 * u, x1 - 0.3 * u, y1 - 0.3 * u); ctx.stroke();
+      ctx.strokeStyle = paper;
+      if (ctx.setLineDash) ctx.setLineDash([u * 0.5, u * 1.1]);
+      ctx.globalAlpha = 0.5 * w;
+      ctx.lineWidth = u * 0.14;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(cx, cy, x1, y1); ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  // ── El matasellos ──────────────────────────────────────────────────────────────────────
+  // pm: { kind: 'arcos' | 'ondas' | 'anillo', x, y, size (u), angle, lines? }. Se pinta en una tela
+  // chica, se le come la tinta (motas y zonas flojas) y se pone encima.
+  function postmark(ctx, o, k) {
+    const pm = o.postmark, u = o.u, s = (o.seed ^ 0x5f3759df) >>> 0;
+    const R = pm.size * u, span = R * (pm.kind === 'ondas' ? 4.2 : pm.kind === 'anillo' ? 4.6 : 2.4);
+    const side = Math.ceil(span * 2 * k), c = sheet(side, side), g = c.getContext('2d');
+    g.scale(k, k);
+    g.translate(span, span);
+    g.rotate(pm.angle || 0);
+    g.strokeStyle = g.fillStyle = rgb(INK_POST);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    if (pm.kind === 'arcos') {
+      // tres arcos concéntricos de trazos cortos, como el rodillo de una máquina de oficina
+      g.lineWidth = 0.75 * u;
+      if (g.setLineDash) g.setLineDash([1.6 * u, 0.8 * u]);
+      for (let i = 0; i < 3; i++) {
+        g.beginPath();
+        g.arc(0, 0, R * (1 + i * 0.42), Math.PI * 1.02, Math.PI * 1.5);
+        g.stroke();
+      }
+      if (g.setLineDash) g.setLineDash([]);
+    } else {
+      // cinco ondas paralelas; con 'anillo', además, el fechador de doble corona a la derecha
+      const rows = 5, gap = R * 0.34, len = pm.kind === 'anillo' ? R * 3.2 : R * 3.8;
+      const x0 = pm.kind === 'anillo' ? -R * 4.3 : -len / 2;
+      g.lineWidth = 0.42 * u;
+      g.beginPath();
+      for (let row = 0; row < rows; row++) {
+        const y = (row - (rows - 1) / 2) * gap;
+        for (let x = 0; x <= len; x += R * 0.08) {
+          const py = y + Math.sin(x / (R * 0.36)) * R * 0.11;
+          if (x === 0) g.moveTo(x0 + x, py); else g.lineTo(x0 + x, py);
+        }
+      }
+      g.stroke();
+      if (pm.kind === 'anillo') {
+        g.lineWidth = R * 0.055;
+        g.beginPath(); g.arc(0, 0, R, 0, TAU); g.stroke();
+        g.lineWidth = R * 0.03;
+        g.beginPath(); g.arc(0, 0, R * 0.64, 0, TAU); g.stroke();
+        const lines = pm.lines || [];
+        const ring = (text, start, sign, size) => {
+          g.font = `700 ${size.toFixed(2)}px ${STAMP_SANS}`;
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          const stepA = (size * 0.78) / (R * 0.82);
+          let a = start - (sign * stepA * (text.length - 1)) / 2;
+          for (const ch of text) {
+            g.save(); g.rotate(a); g.translate(0, -sign * R * 0.82); if (sign < 0) g.rotate(Math.PI);
+            g.fillText(ch, 0, 0); g.restore();
+            a += sign * stepA;
+          }
+        };
+        if (lines[0]) ring(lines[0], 0, 1, R * 0.16);
+        if (lines[1]) ring(lines[1], Math.PI, -1, R * 0.14);
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        if (lines[2]) { g.font = `800 ${(R * 0.24).toFixed(2)}px ${STAMP_SANS}`; g.fillText(lines[2], 0, -R * 0.1); }
+        if (lines[3]) { g.font = `700 ${(R * 0.17).toFixed(2)}px ${STAMP_SANS}`; g.fillText(lines[3], 0, R * 0.22); }
+      }
+    }
+    // la tinta del matasellos: entra floja por zonas y se le comen motas
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'destination-out';
+    const U = u * k;
+    for (let i = 0; i < 8; i++) {
+      const x = H(i, 3, s) * side, y = H(i, 4, s) * side, rr = U * (2 + 4 * H(i, 5, s));
+      const grad = g.createRadialGradient(x, y, 0, x, y, rr);
+      grad.addColorStop(0, `rgba(0,0,0,${(0.35 + 0.4 * H(i, 6, s)).toFixed(3)})`); grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad; g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+    const holes = new Path2D(), count = Math.round((side / U) * (side / U) * 0.9);
+    for (let i = 0; i < count; i++) {
+      const x = H(i, 7, s) * side, y = H(i, 8, s) * side, rr = U * (0.04 + 0.16 * Math.pow(H(i, 9, s), 2));
+      holes.moveTo(x + rr, y); holes.arc(x, y, rr, 0, TAU);
+    }
+    g.fillStyle = '#000'; g.fill(holes);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.84;
+    ctx.drawImage(c, (pm.x - span) * k, (pm.y - span) * k);
+    ctx.restore();
+    c.width = 0; c.height = 0;
+  }
+
+  // ── La pátina (se compone multiplicando: blanco = no cambia) ───────────────────────────
+  // age 0–1: cuánto ha envejecido el papel. Todo en unidades del sello.
+  function patina(ctx, r, o, shape, k) {
+    const u = o.u, s = (o.seed ^ 0x2545f491) >>> 0, a = clamp01(o.age), w = clamp01(o.wear || 0);
+    const Wu = r.w / u, Hu = r.h / u, area = Wu * Hu;
+    // 1 · amarilleo parejo
+    ctx.fillStyle = rgb(mix([255, 252, 246], [242, 228, 199], a));
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    // 2 · manchas de humedad: dos octavas de ruido en una tela chica, ampliada (queda suave)
+    const blot = (cols, scale, lo, alpha, color, salt) => {
+      const rows = Math.max(2, Math.round(cols * Hu / Wu)), c = sheet(cols, rows), g = c.getContext('2d');
+      const img = g.createImageData(cols, rows), d = img.data;
+      for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < cols; x++, i += 4) {
+        const v = fbm((x + 0.5) / cols * Wu / scale, (y + 0.5) / rows * Hu / scale, s + salt);
+        d[i] = color[0]; d[i + 1] = color[1]; d[i + 2] = color[2];
+        d[i + 3] = Math.round(255 * clamp01((v - lo) / (1 - lo) * 1.6) * alpha);
+      }
+      g.putImageData(img, 0, 0);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      try { ctx.imageSmoothingQuality = 'high'; } catch (_) {}
+      ctx.drawImage(c, r.x, r.y, r.w, r.h);
+      ctx.restore();
+      c.width = 0; c.height = 0;
+    };
+    blot(18, 30, 0.42, 0.12 + 0.4 * a, [158, 116, 66], 69);          // (manchas grandes de tono)
+    blot(40, 16, 0.46, 0.14 + 0.42 * a, [168, 128, 76], 71);
+    blot(120, 5.5, 0.52, 0.08 + 0.22 * a, [140, 102, 60], 73);
+    blot(64, 8, 0.6, 0.05 + 0.14 * a, [118, 108, 98], 79);          // (mugre gris, de manos)
+    // 3 · grano y fibra: una loseta de azar (1 punto ≈ 0,11 u) repetida
+    const T = 128, tile = sheet(T, T), tg = tile.getContext('2d'), ti = tg.createImageData(T, T), td = ti.data;
+    for (let i = 0, p = 0; p < T * T; p++, i += 4) {
+      const v = 255 - Math.round(H(p % T, (p / T) | 0, s + 91) * (20 + 24 * a));
+      td[i] = v; td[i + 1] = v - 2; td[i + 2] = v - 5; td[i + 3] = 255;
+    }
+    tg.putImageData(ti, 0, 0);
+    const ts = 14 * u;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    for (let y = r.y; y < r.y + r.h; y += ts) for (let x = r.x; x < r.x + r.w; x += ts) ctx.drawImage(tile, x, y, ts, ts);
+    ctx.restore();
+    tile.width = 0; tile.height = 0;
+    ctx.save();
+    ctx.lineCap = 'round';
+    const fibers = Math.round(area / 30 * (0.5 + a));
+    ctx.lineWidth = Math.max(0.5, 0.06 * u);
+    for (let i = 0; i < fibers; i++) {
+      const x = r.x + H(i, 101, s) * r.w, y = r.y + H(i, 102, s) * r.h, ang = H(i, 103, s) * Math.PI, len = u * (0.6 + 1.8 * H(i, 104, s));
+      ctx.strokeStyle = rgb([150, 122, 88], 0.08 + 0.18 * H(i, 105, s));
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + Math.cos(ang) * len * 0.5 + (H(i, 106, s) - 0.5) * len * 0.4, y + Math.sin(ang) * len * 0.5, x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // 4 · cerco de agua: una mancha grande con el borde más oscuro
+    const tides = a < 0.15 ? 0 : 1 + (H(1, 111, s) < 0.45 ? 1 : 0);
+    for (let t = 0; t < tides; t++) {
+      const cx = r.x + (0.15 + 0.7 * H(t, 112, s)) * r.w, cy = r.y + (0.15 + 0.7 * H(t, 113, s)) * r.h, R = u * (9 + 16 * H(t, 114, s));
+      const blob = new Path2D();
+      for (let i = 0; i <= 36; i++) {
+        const ang = i / 36 * TAU, rr = R * (0.62 + 0.76 * fbm(Math.cos(ang) * 2.4 + t * 9, Math.sin(ang) * 2.4, s + 115));
+        if (i === 0) blob.moveTo(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr); else blob.lineTo(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr);
+      }
+      blob.closePath();
+      ctx.fillStyle = rgb([186, 150, 98], 0.03 + 0.08 * a); ctx.fill(blob);
+      ctx.lineWidth = 0.5 * u; ctx.strokeStyle = rgb([150, 108, 60], 0.035 + 0.09 * a); ctx.stroke(blob);
+      ctx.lineWidth = 0.22 * u; ctx.strokeStyle = rgb([150, 108, 60], 0.02 + 0.06 * a);
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(0.86, 0.86); ctx.translate(-cx, -cy); ctx.stroke(blob); ctx.restore();
+    }
+    // 5 · puntos de óxido, más hacia los cantos
+    const fox = Math.round(area / 200 * (0.35 + 2.2 * a));
+    for (let i = 0; i < fox; i++) {
+      const px = H(i, 121, s) * Wu, py = H(i, 122, s) * Hu, d = Math.min(px, py, Wu - px, Hu - py);
+      if (H(i, 123, s) > 0.3 + 0.7 * Math.exp(-d / 7)) continue;
+      const x = r.x + px * u, y = r.y + py * u, rr = u * (0.2 + 1.6 * Math.pow(H(i, 124, s), 3));
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
+      const al = 0.14 + 0.4 * H(i, 125, s);
+      g.addColorStop(0, rgb([124, 80, 38], al)); g.addColorStop(0.55, rgb([140, 96, 50], al * 0.55)); g.addColorStop(1, rgb([150, 110, 60], 0));
+      ctx.fillStyle = g; ctx.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+    // 6 · el canto tostado y sucio: manchones a lo largo del borde y un filo de mugre en el corte
+    if (o.edge !== false) {
+      const per = 2 * (r.w + r.h), stepE = 1.1 * u;
+      for (let t = 0, i = 0; t < per; t += stepE, i++) {
+        let x, y;
+        if (t < r.w) { x = r.x + t; y = r.y; } else if (t < r.w + r.h) { x = r.x + r.w; y = r.y + t - r.w; }
+        else if (t < 2 * r.w + r.h) { x = r.x + r.w - (t - r.w - r.h); y = r.y + r.h; } else { x = r.x; y = r.y + r.h - (t - 2 * r.w - r.h); }
+        const v = fbm(t / u / 7, 0.5, s + 131);
+        const rr = u * (1.6 + 4.6 * v), al = (0.12 + 0.5 * a) * clamp01((v - 0.18) * 1.6);
+        if (al <= 0.004) continue;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
+        g.addColorStop(0, rgb([128, 88, 46], al)); g.addColorStop(1, rgb([140, 100, 56], 0));
+        ctx.fillStyle = g; ctx.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+      }
+      if (shape) {
+        ctx.save();
+        ctx.lineWidth = 0.7 * u;
+        ctx.strokeStyle = rgb([108, 76, 44], 0.3 + 0.35 * a);
+        ctx.stroke(shape.path);
+        ctx.restore();
+      }
+    }
+    // 6b · grietas finas del papel, con la mugre metida (se ven en el papel limpio)
+    const hair = Math.round(area / 1000 * 2.4 * a);
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let i = 0; i < hair; i++) {
+      let x = r.x + H(i, 151, s) * r.w, y = r.y + H(i, 152, s) * r.h, ang = H(i, 153, s) * TAU;
+      ctx.lineWidth = u * (0.05 + 0.05 * H(i, 154, s));
+      ctx.strokeStyle = rgb([112, 88, 62], 0.16 + 0.22 * H(i, 155, s));
+      ctx.beginPath(); ctx.moveTo(x, y);
+      const steps = 5 + ((H(i, 156, s) * 14) | 0);
+      for (let k = 0; k < steps; k++) { ang += (H(i * 31 + k, 157, s) - 0.5) * 1.1; const st = u * (0.4 + 0.8 * H(i * 31 + k, 158, s)); x += Math.cos(ang) * st; y += Math.sin(ang) * st; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    ctx.restore();
+    // 7 · mugre: puntitos oscuros sueltos
+    const dirt = new Path2D(), nd = Math.round(area / 22 * (0.15 + a));
+    for (let i = 0; i < nd; i++) {
+      const x = r.x + H(i, 141, s) * r.w, y = r.y + H(i, 142, s) * r.h, rr = u * (0.03 + 0.11 * Math.pow(H(i, 143, s), 2));
+      dirt.moveTo(x + rr, y); dirt.arc(x, y, rr, 0, TAU);
+    }
+    ctx.fillStyle = rgb([86, 64, 44], 0.42); ctx.fill(dirt);
+    // 7b · las arrugas: sombra del lado de abajo
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [x0, y0, cx, cy, x1, y1, f] of wrinkles(r, o)) {
+      ctx.strokeStyle = rgb([104, 80, 54], 0.14 + 0.2 * f * w);
+      ctx.lineWidth = u * (0.22 + 0.25 * f);
+      ctx.beginPath(); ctx.moveTo(x0 + 0.2 * u, y0 + 0.2 * u); ctx.quadraticCurveTo(cx + 0.2 * u, cy + 0.2 * u, x1 + 0.2 * u, y1 + 0.2 * u); ctx.stroke();
+      ctx.strokeStyle = rgb([150, 122, 86], 0.06 + 0.06 * w);
+      ctx.lineWidth = u * 1.8;
+      ctx.beginPath(); ctx.moveTo(x0 + 0.9 * u, y0 + 0.9 * u); ctx.quadraticCurveTo(cx + 0.9 * u, cy + 0.9 * u, x1 + 0.9 * u, y1 + 0.9 * u); ctx.stroke();
+    }
+    ctx.restore();
+    // 8 · el pliegue: sombra fina de un lado
+    const c = crease(r, o);
+    if (c) {
+      ctx.save();
+      ctx.lineWidth = 0.3 * u; ctx.strokeStyle = rgb([110, 84, 56], 0.22 + 0.25 * w);
+      ctx.beginPath(); ctx.moveTo(c.x0 + 0.25 * u, c.y0 + 0.25 * u); ctx.lineTo(c.x1 + 0.25 * u, c.y1 + 0.25 * u); ctx.stroke();
+      ctx.lineWidth = 1.6 * u; ctx.strokeStyle = rgb([150, 120, 80], 0.06 + 0.06 * w);
+      ctx.beginPath(); ctx.moveTo(c.x0 + 0.8 * u, c.y0 + 0.8 * u); ctx.lineTo(c.x1 + 0.8 * u, c.y1 + 0.8 * u); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // ── Armar las dos capas ────────────────────────────────────────────────────────────────
+  // W × H: el cuadro de salida · r: el rectángulo del papel (por el centro de los agujeros) · o:
+  //   { seed, u?, wear, age, perf, mesa: 'solid'|'clear'|'none', surface?, paper, edge?,
+  //     postmark?: { kind, x, y, size, angle, lines }, print?: ctx => (lo impreso, en puntos del cuadro) }
+  // Las telas se hacen a lo sumo de 2048 de lado (una foto más grande las amplía).
+  const MAX_SIDE = 2048;
+  function build(W, H, r, o) {
+    const k = Math.min(1, MAX_SIDE / Math.max(W, H));
+    const tw = Math.max(1, Math.round(W * k)), th = Math.max(1, Math.round(H * k));
+    const opt = Object.assign({ u: Math.min(r.w, r.h) / 100 }, o);
+    const shape = outline(r, { u: opt.u, seed: opt.seed, perf: !!opt.perf, pitch: opt.pitch });
+    const over = sheet(tw, th), g = over.getContext('2d');
+    g.scale(k, k);
+    if (opt.mesa === 'solid' || opt.mesa === 'clear') table(g, W, H, shape, opt, k);
+    g.save();
+    g.clip(shape.path);
+    if (opt.print) { opt.print(g, shape); inkBite(g, over, r, opt, k); }
+    inkLoss(g, r, opt);
+    g.restore();
+    if (opt.postmark) {
+      g.save(); g.clip(shape.path);
+      postmark(g, opt, k);
+      g.restore();
+    }
+    const pat = sheet(tw, th), p = pat.getContext('2d');
+    p.scale(k, k);
+    p.save();
+    p.clip(shape.path);
+    patina(p, r, opt, opt.edge === false ? null : shape, k);
+    p.restore();
+    return { over, patina: pat, shape, W, H, k, bytes: tw * th * 8 };
+  }
+  // Componer: la capa de encima, normal; la pátina, multiplicando.
+  function compose(ctx, item, W, H) {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    try { ctx.imageSmoothingQuality = 'high'; } catch (_) {}
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(item.over, 0, 0, W, H);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(item.patina, 0, 0, W, H);
+    ctx.restore();
+  }
+  function drop(item) { if (!item) return; for (const c of [item.over, item.patina]) { c.width = 0; c.height = 0; } }
+  // Una caché por quien la usa: pocas entradas (visor, foto, grabación) y lo que lleva unos segundos sin
+  // pedirse se suelta (una foto grande no se queda ocupando memoria).
+  function cache(limit = 3) {
+    const map = new Map();
+    return {
+      get(key, make) {
+        const now = performance.now();
+        let item = map.get(key);
+        if (!item) {
+          while (map.size >= limit) { let old = null; for (const [kk, v] of map) if (!old || v.at < old[1].at) old = [kk, v]; drop(old[1]); map.delete(old[0]); }
+          item = make();
+          map.set(key, item);
+        }
+        item.at = now;
+        for (const [kk, v] of map) if (v !== item && now - v.at > 5000) { drop(v); map.delete(kk); }
+        return item;
+      },
+      has(key) { return map.has(key); },
+      release() { for (const v of map.values()) drop(v); map.clear(); },
+      get size() { return map.size; },
+    };
+  }
+  return { outline, build, compose, cache, fbm, rgb, mix, clamp01, sheet, crease };
+})();
+
+// ── Letra de titulares (sellos/etiqueta) ────────────────────────────────────────────────
+// Palo seco negra y apretada, dibujada aquí con rutas (no depende de la letra del aparato: sale igual
+// en iPhone, Android y computadora). Cada letra es el eje de sus trazos, que se pintan con un trazo
+// muy grueso (0,25 de la altura de mayúscula) de remate plano; lo que sobresale de la línea de base,
+// de la altura de mayúscula o de la de minúscula se recorta, así las diagonales acaban en recto. Las
+// esquinas agudas se biselan y la tinta se corre un poco (sombra del mismo color): remates blandos,
+// como de imprenta. Unidades: altura de mayúscula = 1, línea de base = 0, y hacia arriba.
+// Lo que no tiene dibujo (un signo raro) sale con la letra del sistema, engordada con un contorno.
+const FlipTitular = (function () {
+  const W = 0.25;                 // grosor del trazo
+  const XH = 0.74;                // altura de minúscula
+  const DS = -0.25;               // descendente
+  const SB = 0.045;               // aire a cada lado de la letra (en total)
+  // [ancho, y de abajo, y de arriba, ruta]. Ruta: M x y · L x y · C x1 y1 x2 y2 x y · E cx cy rx ry
+  // (elipse entera) · A cx cy rx ry a0 a1 (arco en grados, sentido contrario al reloj si a1 > a0).
+  const G = {
+    A: [0.86, 0, 1, 'M .1 -.06 L .43 1.1 L .76 -.06 M .25 .28 L .61 .28'],
+    B: [0.76, 0, 1, 'M .125 -.1 L .125 1.1 M .125 .875 L .44 .875 C .7 .875 .7 .52 .44 .52 L .125 .52 M .125 .52 L .47 .52 C .75 .52 .75 .125 .47 .125 L .125 .125'],
+    C: [0.8, 0, 1, 'A .43 .5 .305 .375 42 318'],
+    D: [0.8, 0, 1, 'M .125 -.1 L .125 1.1 M .125 .875 L .38 .875 C .74 .875 .74 .125 .38 .125 L .125 .125'],
+    E: [0.66, 0, 1, 'M .66 .875 L .125 .875 L .125 .125 L .66 .125 M .125 .5 L .6 .5'],
+    F: [0.64, 0, 1, 'M .64 .875 L .125 .875 L .125 -.1 M .125 .48 L .58 .48'],
+    G: [0.84, 0, 1, 'A .43 .5 .305 .375 40 345 M .46 .42 L .735 .42 L .735 0'],
+    H: [0.82, 0, 1, 'M .125 -.1 L .125 1.1 M .695 -.1 L .695 1.1 M .125 .5 L .695 .5'],
+    I: [0.25, 0, 1, 'M .125 -.1 L .125 1.1'],
+    J: [0.62, 0, 1, 'M .495 1.1 L .495 .36 A .31 .36 .185 .23 0 -180 L .125 .44'],
+    K: [0.8, 0, 1, 'M .125 -.1 L .125 1.1 M .78 1.12 L .2 .36 M .36 .56 L .81 -.08'],
+    L: [0.62, 0, 1, 'M .125 1.1 L .125 .125 L .62 .125'],
+    M: [1.0, 0, 1, 'M .125 -.1 L .14 1.08 L .5 .06 L .86 1.08 L .875 -.1'],
+    N: [0.84, 0, 1, 'M .125 -.1 L .125 1.1 L .715 -.1 L .715 1.1'],
+    O: [0.88, 0, 1, 'E .44 .5 .315 .375'],
+    P: [0.74, 0, 1, 'M .125 -.1 L .125 .875 L .43 .875 C .72 .875 .72 .42 .43 .42 L .125 .42'],
+    Q: [0.88, 0, 1, 'E .44 .5 .315 .375 M .5 .3 L .86 -.08'],
+    R: [0.78, 0, 1, 'M .125 -.1 L .125 .875 L .43 .875 C .72 .875 .72 .45 .43 .45 L .125 .45 M .36 .45 L .76 -.08'],
+    S: [0.76, 0, 1, 'M .67 .75 C .62 .86 .51 .875 .39 .875 C .23 .875 .125 .8 .125 .69 C .125 .56 .25 .52 .39 .49 C .55 .46 .66 .42 .66 .3 C .66 .18 .55 .125 .39 .125 C .24 .125 .13 .18 .09 .29'],
+    T: [0.76, 0, 1, 'M 0 .875 L .76 .875 M .38 .875 L .38 -.1'],
+    U: [0.82, 0, 1, 'M .125 1.1 L .125 .4 C .125 .04 .695 .04 .695 .4 L .695 1.1'],
+    V: [0.84, 0, 1, 'M .05 1.12 L .42 -.08 L .79 1.12'],
+    W: [1.16, 0, 1, 'M .05 1.12 L .31 -.06 L .58 .94 L .85 -.06 L 1.11 1.12'],
+    X: [0.82, 0, 1, 'M .07 1.1 L .75 -.1 M .75 1.1 L .07 -.1'],
+    Y: [0.82, 0, 1, 'M .05 1.12 L .41 .46 L .77 1.12 M .41 .46 L .41 -.1'],
+    Z: [0.74, 0, 1, 'M .06 .875 L .65 .875 L .09 .125 L .7 .125'],
+    a: [0.7, 0, XH, 'M .14 .55 C .19 .63 .27 .615 .37 .615 C .51 .615 .58 .56 .58 .44 L .58 -.1 M .58 .36 L .35 .34 C .2 .33 .125 .27 .125 .22 C .125 .15 .19 .125 .3 .125 C .45 .125 .58 .19 .58 .3'],
+    b: [0.74, 0, 1, 'M .125 1.1 L .125 0 E .37 .37 .245 .245'],
+    c: [0.68, 0, XH, 'A .35 .37 .225 .245 48 312'],
+    d: [0.74, 0, 1, 'M .615 1.1 L .615 0 E .37 .37 .245 .245'],
+    e: [0.7, 0, XH, 'M .13 .39 L .58 .39 C .58 .56 .49 .615 .35 .615 C .2 .615 .125 .52 .125 .37 C .125 .2 .21 .125 .36 .125 C .46 .125 .53 .15 .58 .23'],
+    f: [0.5, 0, 1, 'M .25 -.1 L .25 .75 C .25 .855 .32 .875 .42 .875 L .5 .875 M .01 .615 L .48 .615'],
+    g: [0.74, DS, XH, 'E .36 .38 .235 .235 M .615 .74 L .615 0 C .615 -.13 .51 -.125 .37 -.125 C .25 -.125 .17 -.12 .13 -.06'],
+    h: [0.74, 0, 1, 'M .125 1.1 L .125 -.1 M .125 .42 C .125 .58 .23 .615 .36 .615 C .53 .615 .59 .55 .59 .42 L .59 -.1'],
+    i: [0.25, 0, 1, 'M .125 .74 L .125 -.1 M .125 .82 L .125 1.06'],
+    j: [0.36, DS, 1, 'M .235 .74 L .235 -.05 C .235 -.15 .19 -.125 .1 -.125 L -.02 -.125 M .235 .82 L .235 1.06'],
+    k: [0.72, 0, 1, 'M .125 1.1 L .125 -.1 M .64 .78 L .17 .28 M .33 .44 L .69 -.08'],
+    l: [0.25, 0, 1, 'M .125 1.1 L .125 -.1'],
+    m: [1.1, 0, XH, 'M .125 .74 L .125 -.1 M .125 .42 C .125 .58 .21 .615 .32 .615 C .47 .615 .55 .55 .55 .42 L .55 -.1 M .55 .42 C .55 .58 .63 .615 .75 .615 C .9 .615 .975 .55 .975 .42 L .975 -.1'],
+    n: [0.74, 0, XH, 'M .125 .74 L .125 -.1 M .125 .42 C .125 .58 .23 .615 .36 .615 C .53 .615 .59 .55 .59 .42 L .59 -.1'],
+    o: [0.74, 0, XH, 'E .37 .37 .245 .245'],
+    p: [0.74, DS, XH, 'M .125 .74 L .125 -.35 E .37 .37 .245 .245'],
+    q: [0.74, DS, XH, 'M .615 .74 L .615 -.35 E .37 .37 .245 .245'],
+    r: [0.5, 0, XH, 'M .125 .74 L .125 -.1 M .125 .4 C .125 .56 .21 .615 .34 .615 L .48 .615'],
+    s: [0.66, 0, XH, 'M .56 .51 C .52 .6 .43 .615 .33 .615 C .2 .615 .125 .56 .125 .48 C .125 .39 .21 .37 .33 .355 C .48 .335 .56 .3 .56 .22 C .56 .14 .47 .125 .34 .125 C .22 .125 .14 .15 .1 .24'],
+    t: [0.5, 0, 1, 'M .25 .93 L .25 .25 C .25 .145 .31 .125 .41 .125 L .49 .125 M .01 .615 L .48 .615'],
+    u: [0.74, 0, XH, 'M .125 .74 L .125 .32 C .125 .18 .21 .125 .35 .125 C .5 .125 .615 .2 .615 .33 M .615 .74 L .615 -.1'],
+    v: [0.7, 0, XH, 'M .04 .8 L .35 -.06 L .66 .8'],
+    w: [1.0, 0, XH, 'M .04 .8 L .27 -.05 L .5 .68 L .73 -.05 L .96 .8'],
+    x: [0.7, 0, XH, 'M .06 .8 L .64 -.08 M .64 .8 L .06 -.08'],
+    y: [0.7, DS, XH, 'M .04 .8 L .36 .02 M .66 .8 L .29 -.15 C .25 -.22 .19 -.25 .08 -.25'],
+    z: [0.64, 0, XH, 'M .06 .615 L .55 .615 L .09 .125 L .6 .125'],
+    0: [0.74, 0, 1, 'E .37 .5 .245 .375'],
+    1: [0.6, 0, 1, 'M .44 -.1 L .44 1.1 M .44 .93 L .1 .72'],
+    2: [0.72, 0, 1, 'M .14 .72 C .16 .85 .26 .875 .38 .875 C .53 .875 .62 .8 .62 .67 C .62 .52 .5 .45 .37 .36 L .12 .125 L .69 .125'],
+    3: [0.72, 0, 1, 'M .12 .75 C .16 .86 .26 .875 .37 .875 C .53 .875 .62 .8 .62 .69 C .62 .57 .52 .51 .35 .51 M .35 .51 C .55 .51 .665 .44 .665 .31 C .665 .17 .55 .125 .38 .125 C .24 .125 .14 .16 .09 .28'],
+    4: [0.74, 0, 1, 'M .53 -.1 L .53 .96 L .09 .3 L .74 .3'],
+    5: [0.72, 0, 1, 'M .64 .875 L .22 .875 L .17 .5 C .26 .57 .32 .6 .41 .6 C .57 .6 .665 .49 .665 .34 C .665 .19 .55 .125 .38 .125 C .24 .125 .14 .17 .09 .28'],
+    6: [0.74, 0, 1, 'E .375 .325 .25 .2 M .63 .79 C .57 .865 .49 .875 .41 .875 C .21 .875 .125 .66 .125 .42 L .125 .33'],
+    7: [0.7, 0, 1, 'M .05 .875 L .67 .875 L .29 -.1'],
+    8: [0.74, 0, 1, 'E .37 .7 .21 .175 E .37 .3 .25 .2'],
+    9: [0.74, 0, 1, 'E .365 .675 .25 .2 M .11 .21 C .17 .135 .25 .125 .33 .125 C .53 .125 .615 .34 .615 .58 L .615 .67'],
+    '-': [0.4, 0, 1, 'M .05 .42 L .35 .42'],
+    '.': [0.27, 0, 1, 'M .135 0 L .135 .25'],
+    ' ': [0.28, 0, 1, ''],
+  };
+  // Pares que se juntan más.
+  const KERN = { TA: -0.08, AT: -0.08, AV: -0.07, VA: -0.07, AW: -0.05, WA: -0.05, AY: -0.07, YA: -0.07, LT: -0.08, LV: -0.07, LY: -0.07,
+    To: -0.1, Ta: -0.1, Te: -0.1, Tr: -0.06, Tu: -0.06, Vo: -0.06, Va: -0.06, Ve: -0.06, Yo: -0.08, Ya: -0.08, Ye: -0.08, Fa: -0.05, Fo: -0.05, 'T-': -0.06, '-T': -0.06 };
+  const cache = new Map();
+  function parse(src) {
+    const p = new Path2D(), t = src.trim() ? src.trim().split(/\s+/) : [];
+    for (let i = 0; i < t.length;) {
+      const c = t[i++], n = () => parseFloat(t[i++]);
+      if (c === 'M') p.moveTo(n(), n());
+      else if (c === 'L') p.lineTo(n(), n());
+      else if (c === 'C') p.bezierCurveTo(n(), n(), n(), n(), n(), n());
+      else if (c === 'E') { const cx = n(), cy = n(), rx = n(), ry = n(); p.moveTo(cx + rx, cy); p.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); p.closePath(); }
+      else if (c === 'A') { const cx = n(), cy = n(), rx = n(), ry = n(), a0 = n() * Math.PI / 180, a1 = n() * Math.PI / 180; p.moveTo(cx + Math.cos(a0) * rx, cy + Math.sin(a0) * ry); p.ellipse(cx, cy, rx, ry, 0, a0, a1, a1 < a0); }
+    }
+    return p;
+  }
+  function glyph(ch) {
+    let g = cache.get(ch);
+    if (g !== undefined) return g;
+    const raw = G[ch];
+    g = raw ? { w: raw[0], y0: raw[1], y1: raw[2], path: parse(raw[3]) } : null;
+    cache.set(ch, g);
+    return g;
+  }
+  // Las letras con acento se arman con la base y el acento (Á, é, ñ, ü…).
+  function split(text) {
+    const out = [];
+    for (const ch of String(text).normalize('NFD')) {
+      if (/[̀-ͯ]/.test(ch)) { if (out.length) out[out.length - 1].marks.push(ch); }
+      else out.push({ ch, marks: [] });
+    }
+    return out;
+  }
+  const FALLBACK = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  // Ancho de `text` a cuerpo 1 (en altura de mayúscula = 1), con su interletra.
+  function measure(text, tracking = -0.03, ctx = null) {
+    let w = 0, prev = '';
+    const items = split(text);
+    items.forEach((it, i) => {
+      const g = glyph(it.ch);
+      if (g) w += g.w + SB;
+      else if (ctx) { ctx.save(); ctx.font = `900 1.38px ${FALLBACK}`; w += ctx.measureText(it.ch).width + SB; ctx.restore(); }
+      else w += 0.7;
+      w += (KERN[prev + it.ch] || 0) + (i < items.length - 1 ? tracking : 0);
+      prev = it.ch;
+    });
+    return w;
+  }
+  // Pinta `text` con la línea de base en y; size: altura de mayúscula en puntos. Devuelve el ancho.
+  // o: { align, tracking, maxW (si no cabe, se angosta), soft (corrido de la tinta, 0–1) }
+  function draw(ctx, text, x, y, size, color, o = {}) {
+    const tracking = o.tracking ?? -0.03, items = split(text);
+    let width = measure(text, tracking, ctx) * size;
+    const sx = o.maxW && width > o.maxW ? o.maxW / width : 1;
+    width *= sx;
+    const x0 = o.align === 'right' ? x - width : o.align === 'center' ? x - width / 2 : x;
+    ctx.save();
+    ctx.translate(x0, y);
+    ctx.scale(size * sx, -size);
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = W;
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+    ctx.miterLimit = 1.7;
+    if (o.soft !== 0) {
+      // la tinta se corre: remates blandos (la sombra no sigue la escala: va en puntos)
+      ctx.shadowColor = color;
+      ctx.shadowBlur = Math.max(0.6, size * 0.035 * (o.soft ?? 1));
+    }
+    let pen = SB / 2, prev = '';
+    for (const it of items) {
+      pen += KERN[prev + it.ch] || 0;
+      const g = glyph(it.ch);
+      if (g) {
+        ctx.save();
+        ctx.translate(pen, 0);
+        ctx.beginPath(); ctx.rect(-0.3, g.y0, g.w + 0.6, g.y1 - g.y0); ctx.clip();
+        ctx.stroke(g.path);
+        ctx.restore();
+        if (it.marks.length) marks(ctx, it, g, pen);
+        pen += g.w + SB + tracking;
+      } else {
+        // sin dibujo: la del sistema, engordada con un contorno del mismo color
+        ctx.save();
+        ctx.scale(1, -1);
+        ctx.font = `900 1.38px ${FALLBACK}`;
+        ctx.textBaseline = 'alphabetic';
+        ctx.lineWidth = 0.09; ctx.lineJoin = 'round';
+        ctx.strokeText(it.ch, pen, 0); ctx.fillText(it.ch, pen, 0);
+        const cw = ctx.measureText(it.ch).width;
+        ctx.restore();
+        pen += cw + SB + tracking;
+      }
+      prev = it.ch;
+    }
+    ctx.restore();
+    return width;
+  }
+  // Acentos: agudo, grave, diéresis, tilde (sobre la altura de la letra).
+  function marks(ctx, it, g, pen) {
+    const top = g.y1 > 0.9 ? 1.08 : XH + 0.1, cx = pen + g.w / 2;
+    ctx.save();
+    ctx.lineWidth = W * 0.8;
+    ctx.beginPath();
+    for (const m of it.marks) {
+      if (m === '́') { ctx.moveTo(cx - 0.06, top); ctx.lineTo(cx + 0.12, top + 0.2); }
+      else if (m === '̀') { ctx.moveTo(cx + 0.06, top); ctx.lineTo(cx - 0.12, top + 0.2); }
+      else if (m === '̈') { ctx.moveTo(cx - 0.16, top); ctx.lineTo(cx - 0.16, top + 0.17); ctx.moveTo(cx + 0.16, top); ctx.lineTo(cx + 0.16, top + 0.17); }
+      else if (m === '̃') { ctx.moveTo(cx - 0.24, top + 0.04); ctx.bezierCurveTo(cx - 0.12, top + 0.22, cx + 0.02, top, cx + 0.24, top + 0.16); }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  return { draw, measure, has: ch => !!G[ch], W, XH };
+})();
+
+// ── El sello: marco grabado y rótulos ──────────────────────────────────────────────────
+// Lo que no es la imagen se dibuja una vez, dentro del papel del sello, y se compone encima en cada
+// cuadro junto con el papel viejo, la tinta gastada, el dentado, la mesa y el matasellos (FlipSello):
 //   ENGR  · definitivo calcográfico: cenefa de guilloché, rosetas, rótulo en reserva sobre fondo rayado
 //   INK   · tipográfico a dos tintas: bloques planos con gótica calada y registro desplazado
-//   ISSUE · conmemorativo dentado con matasellos de primer día
+//   ISSUE · de emisión con rótulo de etiqueta: palo seco grueso, el valor y el año arriba, renglones
+//           chicos y la muestra de tintas, corrida de registro; su matasellos es el fechador
 let _stampFontEpoch = 0;
-const _stampFrameCache = new Map();
-// Suelta los marcos guardados (su memoria se libera ya, sin esperar al recolector).
-function _stampReleaseFrames() {
-  for (const frame of _stampFrameCache.values()) if (frame && frame.canvas) { frame.canvas.width = 0; frame.canvas.height = 0; }
-  _stampFrameCache.clear();
-}
-// Los marcos y, si la había, la gráfica de la plancha. La llama la app cuando la cámara lleva un rato
+// Visor y foto (y la grabación, de paso): cada entrada son dos telas del tamaño de la imagen.
+const _stampObjects = FlipSello.cache(2);
+// Suelta los sellos guardados (su memoria se libera ya, sin esperar al recolector).
+function _stampReleaseFrames() { _stampObjects.release(); }
+// Los sellos y, si la había, la gráfica de la plancha. La llama la app cuando la cámara lleva un rato
 // sin usarse (no al cambiar de tamaño: la gráfica se queda).
 function _stampRelease() {
   _stampReleaseFrames();
   if (typeof _stampGL !== 'undefined') _stampGL.release();
 }
 if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
-  const refresh = () => { _stampFontEpoch++; _stampFrameCache.clear(); };
+  const refresh = () => { _stampFontEpoch++; _stampObjects.release(); };
   Promise.all([document.fonts.load('700 24px Cinzel'), document.fonts.load('24px Canterbury')]).then(refresh, refresh);
 }
 const _stampRgb = (c, a = 1) => a >= 1 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a})`;
@@ -251,94 +1057,21 @@ function _stampRosette(ctx, cx, cy, radius, ink, paper, width) {
   ctx.beginPath(); ctx.arc(cx, cy, radius * 0.1, 0, 6.2832); ctx.fill();
   ctx.restore();
 }
-// Dentado: las perforaciones muerden el borde y dejan ver el fondo oscuro; un filo de sombra da grosor al papel.
-function _stampPerforation(ctx, outW, outH, u) {
-  const radius = u * 1.12, inset = u * 0.36;
-  ctx.save();
-  const along = (length, place) => {
-    const count = Math.max(4, Math.round(length / (radius * 3.05)));
-    for (let k = 0; k <= count; k++) place((k / count) * length);
-  };
-  const holes = (draw) => {
-    along(outW, t => { draw(t, inset); draw(t, outH - inset); });
-    along(outH, t => { draw(inset, t); draw(outW - inset, t); });
-  };
-  ctx.fillStyle = 'rgba(40,30,16,.26)';
-  ctx.beginPath(); holes((x, y) => { ctx.moveTo(x + radius * 1.16, y + u * 0.14); ctx.arc(x + u * 0.1, y + u * 0.14, radius * 1.16, 0, 6.2832); }); ctx.fill();
-  ctx.fillStyle = '#131109';
-  ctx.beginPath(); holes((x, y) => { ctx.moveTo(x + radius, y); ctx.arc(x, y, radius, 0, 6.2832); }); ctx.fill();
-  ctx.fillRect(0, 0, outW, inset); ctx.fillRect(0, outH - inset, outW, inset);
-  ctx.fillRect(0, 0, inset, outH); ctx.fillRect(outW - inset, 0, inset, outH);
-  ctx.restore();
-}
-// Matasellos de primer día: doble corona con la fecha y las ondas del rodillo, con la tinta desigual.
-function _stampPostmark(ctx, cx, cy, radius, lines, seed) {
-  const ink = 'rgba(26,24,22,.8)';
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-0.21);
-  ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineCap = 'round';
-  ctx.lineWidth = radius * 0.055;
-  ctx.beginPath(); ctx.arc(0, 0, radius, 0, 6.2832); ctx.stroke();
-  ctx.lineWidth = radius * 0.03;
-  ctx.beginPath(); ctx.arc(0, 0, radius * 0.66, 0, 6.2832); ctx.stroke();
-  // Rótulo en corona.
-  const ringText = (text, start, sign, size) => {
-    ctx.font = `700 ${size.toFixed(2)}px ${STAMP_ROMAN}`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const step = (size * 0.86) / (radius * 0.83);
-    let angle = start - (sign * step * (text.length - 1)) / 2;
-    for (const ch of text) {
-      ctx.save();
-      ctx.rotate(angle);
-      ctx.translate(0, -sign * radius * 0.83);
-      if (sign < 0) ctx.rotate(Math.PI);
-      ctx.fillText(ch, 0, 0);
-      ctx.restore();
-      angle += sign * step;
-    }
-  };
-  ringText(lines[0], 0, 1, radius * 0.17);
-  ringText(lines[1], Math.PI, -1, radius * 0.14);
-  ctx.font = `700 ${(radius * 0.25).toFixed(2)}px ${STAMP_ROMAN}`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(lines[2], 0, -radius * 0.13);
-  ctx.font = `700 ${(radius * 0.19).toFixed(2)}px ${STAMP_ROMAN}`;
-  ctx.fillText(lines[3], 0, radius * 0.2);
-  // Ondas del rodillo hacia la izquierda.
-  ctx.lineWidth = radius * 0.06;
-  ctx.beginPath();
-  for (let row = -2; row <= 2; row++) {
-    const y = row * radius * 0.3;
-    for (let x = -radius * 1.12; x >= -radius * 3.3; x -= radius * 0.06) {
-      const py = y + Math.sin(x / (radius * 0.2)) * radius * 0.085;
-      if (x === -radius * 1.12) ctx.moveTo(x, py); else ctx.lineTo(x, py);
-    }
-  }
-  ctx.stroke();
-  // Tinta desigual: se le comen motas.
-  ctx.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 260; i++) {
-    const h1 = _stampHash(i, 7, seed), h2 = _stampHash(i, 19, seed), h3 = _stampHash(i, 31, seed);
-    ctx.globalAlpha = 0.35 + h3 * 0.5;
-    ctx.beginPath();
-    ctx.arc((h1 * 4.6 - 3.4) * radius, (h2 * 2.3 - 1.15) * radius, radius * (0.012 + h3 * 0.035), 0, 6.2832);
-    ctx.fill();
-  }
-  ctx.restore();
+// El sello sobre la mesa: margen alrededor del papel, en unidades del cuadro (lado corto / 100).
+const STAMP_MESA = 3.4;
+// El papel del sello dentro de un cuadro W × H (por el centro de los agujeros). Sin marco, el cuadro.
+function _stampPaperRect(W, H, frameOn) {
+  if (!frameOn) return { x: 0, y: 0, w: W, h: H };
+  const m = STAMP_MESA * Math.min(W, H) / 100;
+  return { x: m, y: m, w: W - 2 * m, h: H - 2 * m };
 }
 
-function _stampFrame(variantKey, paletteKey, palette, outW, outH, seed) {
-  const today = new Date();
-  const day = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
-  const key = [variantKey, paletteKey, outW, outH, _stampFontEpoch, day].join(':');
-  let frame = _stampFrameCache.get(key);
-  if (frame) return frame;
-  // Dos marcos como mucho (visor y foto): cada uno es un lienzo del tamaño de la imagen.
-  if (_stampFrameCache.size > 1) _stampReleaseFrames();
-  const canvas = document.createElement('canvas');
-  canvas.width = outW; canvas.height = outH;
-  const ctx = canvas.getContext('2d');
+// El marco de cada diseño, dibujado en el papel r (en puntos del cuadro). La ventana queda vacía:
+// por ahí se ve la plancha.
+function _stampFrameArt(ctx, variantKey, palette, r, seed, today) {
+  ctx.save();
+  ctx.translate(r.x, r.y);
+  const outW = r.w, outH = r.h;
   const u = Math.min(outW, outH) / 100, L = STAMP_LAYOUT[variantKey];
   const win = { x: L.l * u, y: L.t * u, w: outW - (L.l + L.r) * u, h: outH - (L.t + L.b) * u };
   const paper = _stampRgb(palette.paper), ink = _stampRgb(palette.ink), deep = _stampRgb(palette.deep);
@@ -346,24 +1079,6 @@ function _stampFrame(variantKey, paletteKey, palette, outW, outH, seed) {
   const roman = n => { let out = ''; for (const [v, r] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) while (n >= v) { out += r; n -= v; } return out; };
   const rect = (inset, width, color) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.strokeRect(inset, inset, outW - inset * 2, outH - inset * 2); };
   ctx.lineJoin = 'miter';
-  // Pátina: el papel se tuesta hacia los bordes y junta alguna mota de óxido.
-  for (const [x0, y0, x1, y1] of [[0, 0, 0, 7 * u], [0, outH, 0, outH - 7 * u], [0, 0, 7 * u, 0], [outW, 0, outW - 7 * u, 0]]) {
-    const tone = ctx.createLinearGradient(x0, y0, x1, y1);
-    tone.addColorStop(0, 'rgba(118,82,38,.16)');
-    tone.addColorStop(1, 'rgba(118,82,38,0)');
-    ctx.fillStyle = tone;
-    ctx.fillRect(0, 0, outW, outH);
-  }
-  for (let i = 0; i < 22; i++) {
-    const h1 = _stampHash(i, 41, seed), h2 = _stampHash(i, 53, seed), h3 = _stampHash(i, 67, seed);
-    const spot = ctx.createRadialGradient(h1 * outW, h2 * outH, 0, h1 * outW, h2 * outH, u * (0.5 + h3 * 1.5));
-    spot.addColorStop(0, `rgba(126,84,36,${(0.05 + h3 * 0.07).toFixed(3)})`);
-    spot.addColorStop(1, 'rgba(126,84,36,0)');
-    ctx.fillStyle = spot;
-    ctx.fillRect(0, 0, outW, outH);
-  }
-  ctx.clearRect(win.x, win.y, win.w, win.h);
-
   if (variantKey === 'ENGR') {
     const band = 5.2 * u;
     rect(3.3 * u, 0.44 * u, deep);
@@ -403,7 +1118,6 @@ function _stampFrame(variantKey, paletteKey, palette, outW, outH, seed) {
     for (const [cx, cy, sx, sy] of [[win.x, win.y, 1, 1], [win.x + win.w, win.y, -1, 1], [win.x, win.y + win.h, 1, -1], [win.x + win.w, win.y + win.h, -1, -1]]) {
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + sx * corner, cy); ctx.quadraticCurveTo(cx, cy, cx, cy + sy * corner); ctx.closePath(); ctx.fill();
     }
-    _stampPerforation(ctx, outW, outH, u);
   } else if (variantKey === 'INK') {
     // Segunda tinta: bloques planos con el registro corrido respecto a la tinta de la imagen.
     const second = palette.second || palette.accent, flat = _stampRgb(second), dx = 0.34 * u, dy = 0.24 * u;
@@ -438,38 +1152,64 @@ function _stampFrame(variantKey, paletteKey, palette, outW, outH, seed) {
     ctx.lineWidth = 0.18 * u;
     ctx.strokeRect(2.1 * u, 2.1 * u, outW - 4.2 * u, outH - 4.2 * u);
   } else {
-    rect(4.5 * u, 0.3 * u, deep);
-    rect(5.2 * u, 0.14 * u, deep);
-    const baseTop = win.y - 1.9 * u;
-    _stampText(ctx, 'FLIP', 6.6 * u, baseTop, 4.0 * u, STAMP_ROMAN, deep, { align: 'left', spacing: 0.26 });
-    _stampText(ctx, '27', outW - 6.6 * u - 2.4 * u, baseTop, 4.0 * u, STAMP_ROMAN, deep, { align: 'right' });
-    _stampText(ctx, 'c', outW - 6.6 * u, baseTop, 2.6 * u, STAMP_ROMAN, deep, { align: 'right' });
-    _stampText(ctx, 'EMISIÓN CONMEMORATIVA', outW / 2, baseTop - 0.9 * u, Math.min(1.25 * u, outW * 0.014), STAMP_ROMAN, ink, { spacing: 0.34 });
-    const footY = win.y + win.h;
-    ctx.strokeStyle = deep; ctx.lineWidth = 0.22 * u;
-    ctx.strokeRect(win.x - 0.2 * u, win.y - 0.2 * u, win.w + 0.4 * u, win.h + 0.4 * u);
-    const dated = `${today.getDate()} ${months[today.getMonth()]} ${today.getFullYear()}`;
-    _stampText(ctx, 'PRIMER DÍA DE EMISIÓN', outW / 2, footY + 3.3 * u, 1.7 * u, STAMP_ROMAN, deep, { spacing: 0.32 });
-    _stampText(ctx, dated + '  ·  CÁMARA FL-27', outW / 2, footY + 5.7 * u, 1.25 * u, STAMP_ROMAN, ink, { spacing: 0.3 });
-    _stampPerforation(ctx, outW, outH, u);
-    _stampPostmark(ctx, outW - 15.5 * u, 17.5 * u, 8.6 * u, ['FLIP · CORREOS', 'PRIMER DÍA', `${today.getDate()} ${months[today.getMonth()]}`, String(today.getFullYear())], seed);
+    // EMISIÓN, con rótulo de etiqueta de los 80: renglones chicos arriba a la izquierda; el valor (la
+    // cifra grande, la «c» chica arriba) y el año a la derecha; al pie, el nombre grande, la fecha y la
+    // muestra de las tintas, esta en la segunda plancha (con el registro corrido).
+    const key = deep, sans = STAMP_SANS, small = 1.32 * u, right = win.x + win.w;
+    ctx.strokeStyle = key; ctx.lineWidth = 0.24 * u;
+    ctx.strokeRect(win.x - 0.25 * u, win.y - 0.25 * u, win.w + 0.5 * u, win.h + 0.5 * u);
+    ['EMISIÓN CONMEMORATIVA', 'CORREO · CÁMARA FL-27', 'TIRAJE LIMITADO'].forEach((line, i) =>
+      _stampText(ctx, line, win.x, 6.4 * u + i * 1.9 * u, small, sans, key, { align: 'left', spacing: 0.14, weight: 800 }));
+    // (las cifras y el nombre, con la letra de titulares dibujada: FlipTitular)
+    const cW = FlipTitular.draw(ctx, 'c', right, 7.6 * u, 2.6 * u, key, { align: 'right' });
+    FlipTitular.draw(ctx, '27', right - cW - 0.3 * u, 9.9 * u, 5.0 * u, key, { align: 'right' });
+    _stampText(ctx, String(today.getFullYear()), right, 12.3 * u, 1.8 * u, sans, key, { align: 'right', weight: 800, spacing: 0.06 });
+    const fy = win.y + win.h;
+    const tx = win.x + FlipTitular.draw(ctx, 'FLIP', win.x, fy + 7.7 * u, 4.8 * u, key) + 2.4 * u;
+    ctx.fillStyle = key;
+    ctx.fillRect(tx - 1.2 * u, fy + 3.0 * u, 0.24 * u, 4.8 * u);
+    _stampText(ctx, 'PRIMER DÍA DE EMISIÓN', tx, fy + 4.8 * u, small, sans, key, { align: 'left', spacing: 0.14, weight: 800 });
+    _stampText(ctx, `${today.getDate()} ${months[today.getMonth()]} ${today.getFullYear()} · ${roman(today.getFullYear())}`, tx, fy + 6.9 * u, small, sans, key, { align: 'left', spacing: 0.14, weight: 800 });
+    const chips = [palette.second || palette.accent, palette.accent, palette.ink, palette.deep];
+    ctx.save();
+    ctx.translate(0.32 * u, 0.24 * u);
+    chips.forEach((c, k) => { ctx.fillStyle = _stampRgb(c); ctx.fillRect(right - (chips.length - k) * 3.3 * u + 0.5 * u, fy + 4.5 * u, 2.8 * u, 1.35 * u); });
+    ctx.restore();
   }
-  // Solo se componen las franjas que tienen dibujo: los cuatro lados y, si lo hay, el matasellos.
-  const strips = [[0, 0, outW, Math.ceil(win.y)], [0, Math.floor(win.y + win.h), outW, outH - Math.floor(win.y + win.h)],
-    [0, Math.ceil(win.y), Math.ceil(win.x), Math.floor(win.h)], [Math.floor(win.x + win.w), Math.ceil(win.y), outW - Math.floor(win.x + win.w), Math.floor(win.h)]];
-  if (variantKey === 'ISSUE') {
-    const px = Math.max(win.x, outW - 46 * u), py = Math.ceil(win.y), ph = Math.min(win.h, 30 * u - win.y);
-    strips.push([Math.ceil(px), py, Math.floor(win.x + win.w - px), Math.floor(ph)]);
+  ctx.restore();
+}
+
+// El sello entero para un cuadro de outW × outH: el marco, el papel viejo, la tinta gastada y, con
+// marco, el dentado sobre la mesa y el matasellos. Sin marco queda la textura sobre la imagen entera.
+// (live: el visor. Mientras se arrastra DESGASTE o PAPEL no se rehace en cada muesca: el visor sigue con
+//  el último hasta que pasan 200 ms sin rehacer; la foto, en cambio, sale siempre con lo que dicen los mandos)
+let _stampLastObject = null;
+function _stampObject(variantKey, paletteKey, palette, outW, outH, seed, frameOn, live = false) {
+  const today = new Date();
+  const day = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
+  const wear = (typeof stampWearVal === 'number' ? stampWearVal : 50) / 100;
+  const age = 0.3 + 0.7 * stampPaperVal / 100;
+  const post = frameOn && (typeof stampPostmarkMode !== 'string' || stampPostmarkMode === 'ON');
+  const base = [variantKey, paletteKey, outW, outH, _stampFontEpoch, day, seed, frameOn ? 1 : 0, post ? 1 : 0].join(':');
+  const key = base + ':' + wear + ':' + age, last = _stampLastObject;
+  if (live && last && last.base === base && last.key !== key && !_stampObjects.has(key) && performance.now() - last.at < 200 && _stampObjects.has(last.key)) return last.item;
+  return _stampObjects.get(key, () => {
+    const item = _stampBuildObject(variantKey, palette, outW, outH, seed, frameOn, today, wear, age, post);
+    _stampLastObject = { base, key, item, at: performance.now() };
+    return item;
+  });
+}
+function _stampBuildObject(variantKey, palette, outW, outH, seed, frameOn, today, wear, age, post) {
+  {
+    const r = _stampPaperRect(outW, outH, frameOn), u = Math.min(r.w, r.h) / 100;
+    const months = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+    const o = { seed, u, wear, age, perf: frameOn, mesa: frameOn ? 'solid' : 'none', paper: palette.paper, edge: frameOn };
+    if (frameOn) o.print = ctx => _stampFrameArt(ctx, variantKey, palette, r, seed, today);
+    if (post) o.postmark = variantKey === 'ISSUE'
+      ? { kind: 'anillo', x: r.x + r.w - 17 * u, y: r.y + 22 * u, size: 8.4, angle: -0.21, lines: ['FLIP · CORREOS', 'PRIMER DÍA', `${today.getDate()} ${months[today.getMonth()]}`, String(today.getFullYear())] }
+      : { kind: 'arcos', x: r.x + r.w + 1.0 * u, y: r.y + r.h + 1.0 * u, size: 9.5, angle: 0 };
+    return FlipSello.build(outW, outH, r, o);
   }
-  if (variantKey === 'ENGR') {
-    // Las cantoneras entran un poco en la ventana.
-    const c = Math.ceil(2.7 * u);
-    strips.push([Math.ceil(win.x), Math.ceil(win.y), c, c], [Math.floor(win.x + win.w - c), Math.ceil(win.y), c, c],
-      [Math.ceil(win.x), Math.floor(win.y + win.h - c), c, c], [Math.floor(win.x + win.w - c), Math.floor(win.y + win.h - c), c, c]);
-  }
-  frame = { canvas, strips: strips.filter(r => r[2] > 0 && r[3] > 0) };
-  _stampFrameCache.set(key, frame);
-  return frame;
 }
 
 // ── La plancha en la gráfica (WebGL 2) ──────────────────────────────────────────────────
@@ -485,7 +1225,7 @@ function _stampFrame(variantKey, paletteKey, palette, outW, outH, seed) {
 // las dos rutas dan la misma imagen y la foto en alta sale como el visor. Sin WebGL 2, si el
 // sombreador no compila o si el sistema retira la gráfica, ese cuadro (o todos) va por el procesador.
 let _stampForceCpu = false;                 // (solo pruebas: flipStamp.ruta('cpu'))
-const _stampStats = { frames: 0, via: '', buril: false, ms: 0, msAvg: 0, msGrid: 0, work: [0, 0], out: [0, 0] };
+const _stampStats = { frames: 0, via: '', buril: false, ms: 0, msAvg: 0, msGrid: 0, msObject: 0, work: [0, 0], out: [0, 0] };
 const _stampGL = (function () {
   const GUARD = 2;                          // filas y columnas de más con el borde repetido (la ampliación lee un poco fuera)
   const VERT = `#version 300 es
@@ -999,7 +1739,7 @@ void main() {
 if (typeof window !== 'undefined') {
   window.flipStamp = {
     release: () => _stampRelease(),
-    state: () => ({ ..._stampGL.state(), ..._stampStats }),
+    state: () => ({ ..._stampGL.state(), ..._stampStats, objects: _stampObjects.size }),
     lose: () => _stampGL.lose(),
     // (solo pruebas) 'cpu' fuerza la ruta del procesador; 'mixta', la plancha en la gráfica con la
     // rejilla en el procesador (lo que pasa sin coma flotante); 'gpu' vuelve a la de fábrica.
@@ -1056,9 +1796,10 @@ function _renderStampCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
   const seed = (_camEngineCore.sessionSeed || 0) >>> 0;
   const frameOn = stampFrameMode === 'ON';
   const layout = frameOn ? STAMP_LAYOUT[variantKey] : { l: 0, r: 0, t: 0, b: 0 };
-  const unit = Math.min(workW, workH) / 100;
-  const x0 = Math.round(layout.l * unit), y0 = Math.round(layout.t * unit);
-  const x1 = workW - Math.round(layout.r * unit), y1 = workH - Math.round(layout.b * unit);
+  // (la ventana, dentro del papel del sello, que con marco deja la mesa alrededor)
+  const sheet = _stampPaperRect(workW, workH, frameOn), unit = Math.min(sheet.w, sheet.h) / 100;
+  const x0 = Math.round(sheet.x + layout.l * unit), y0 = Math.round(sheet.y + layout.t * unit);
+  const x1 = Math.round(sheet.x + sheet.w - layout.r * unit), y1 = Math.round(sheet.y + sheet.h - layout.b * unit);
 
   // 1 · Escena → luminancia en la rejilla de tono.
   const pen = state.sample;
@@ -1128,14 +1869,11 @@ function _renderStampCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
     if (gpuGrid) _stampDarkCpu(state, detail, span, edgeGain);
     _stampInkCpu(job, targetCtx);
   }
-  if (frameOn) {
-    const frame = _stampFrame(variantKey, stampPaletteMode, palette, outW, outH, seed);
-    targetCtx.save();
-    targetCtx.globalAlpha = 1;
-    targetCtx.globalCompositeOperation = 'source-over';
-    for (const [sx, sy, sw, sh] of frame.strips) targetCtx.drawImage(frame.canvas, sx, sy, sw, sh, sx, sy, sw, sh);
-    targetCtx.restore();
-  }
+  // 6 · El sello como objeto: marco, papel viejo, tinta gastada y, con marco, dentado, mesa y matasellos.
+  //     Hecho una vez por tamaño y ajustes (las dos rutas componen el mismo): aquí solo se compone.
+  const objectStart = performance.now();
+  FlipSello.compose(targetCtx, _stampObject(variantKey, stampPaletteMode, palette, outW, outH, seed, frameOn, !options.outW), outW, outH);
+  _stampStats.msObject = performance.now() - objectStart;
   const ms = performance.now() - started;
   _stampStats.frames++;
   _stampStats.via = viaGpu ? (gpuGrid ? 'gpu' : 'gpu+rejilla') : 'cpu';

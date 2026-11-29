@@ -1,6 +1,10 @@
 // El sello postal de PRENSA (GRABADO, TINTA y EMISIÓN: docs/stamp.js). La plancha se entinta en la
-// gráfica (WebGL 2) y la ruta del procesador queda de respaldo. Con escenas fijas y semillas fijas
-// se comprueba:
+// gráfica (WebGL 2) y la ruta del procesador queda de respaldo. Desde v135 el sello se ve como objeto
+// (FlipSello): papel viejo, tinta gastada, dentado de verdad sobre la mesa oscura con su sombra y
+// matasellos; eso cambia el aspecto a propósito, así que aquí ya no se fija ninguna imagen de antes: se
+// comparan las dos rutas entre sí (las dos componen el mismo objeto), la foto contra el visor, y el objeto
+// se mide en píxeles (mesa, dientes, sombra, desgaste, matasellos, quietud). Con escenas fijas y semillas
+// fijas se comprueba:
 //   · que con WebGL 2 la plancha —y la sombra de la rejilla— va por la gráfica;
 //   · que la gráfica da la misma imagen que el procesador (correlación, diferencia media y píxeles
 //     idénticos): tres variantes, cinco escenas, en horizontal (un cuadro) y en vertical (seis
@@ -17,14 +21,21 @@
 //     va por la gráfica, guarda el tono de la fase 1 (salvo las luces altas, que se rompen en trazos y
 //     puntos), no levanta el negro, no tiembla con la imagen quieta, da la foto como el visor y de
 //     verdad sigue la forma: en una esfera sombreada, sus líneas se apartan menos de las isofotas;
-//   · y, en otra página sin WebGL 2, que el sello sale por el procesador e igual.
+//   · y, en otra página sin WebGL 2, que el sello sale por el procesador e igual;
+//   · el objeto (v135): las esquinas son mesa oscura; a lo largo del canto los agujeros del dentado
+//     caen donde los pone FlipSello.outline (tantos como dientes); junto al canto de abajo y la derecha
+//     está la sombra; el DESGASTE levanta la tinta de un campo negro (y a 0 casi no); el MATASELLOS solo
+//     cambia su esquina; con la escena en movimiento, el marco, el papel y el desgaste no se mueven.
+//     Sin marco (PORTAL y STAGE lo piden así) no hay mesa ni dentado.
 // Mide además, en esta máquina, lo que cuesta un cuadro por cada ruta (no es un teléfono).
 //   FLIP_URL=http://127.0.0.1:8760 node tests/stamp.cjs [--shots carpeta]
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, saveDataUrl } = require('./lib/harness.cjs');
+const os = require('node:os');
+const { execFileSync } = require('node:child_process');
+const { launch, openFlip, saveDataUrl, probe } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -37,6 +48,7 @@ const KIT = () => {
     set(o = {}) {
       stampPaletteMode = o.palette || 'POSTAL'; stampFrameMode = o.frame || 'ON';
       stampInkVal = o.ink ?? 58; stampPaperVal = o.paper ?? 28; stampEngraveVal = o.engrave ?? 62; stampDetailVal = o.detail ?? 54;
+      stampWearVal = o.wear ?? 50; stampPostmarkMode = o.post || 'ON';
     },
     render(via, c) {
       FlipKit.hold();
@@ -176,6 +188,31 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     assert.equal(live.via, 'gpu', 'el visor en vivo, por la gráfica');
     step('el visor en vivo pinta por la gráfica', live);
 
+    // ── 1b · Video en vivo (v135): se graba, y el sello como objeto no hierve de un cuadro a otro ──
+    // Dos cuadros del video, lejos uno del otro: la franja de arriba (mesa, dentado, marco, papel y
+    // desgaste) sale igual aunque la cámara se mueva dentro de la ventana; las esquinas son mesa.
+    await page.locator('#deckModeSwitch').click();
+    await page.waitForFunction(() => camMode === 'video', null, { timeout: 8000 });
+    await page.locator('#deckShutter').click();
+    await page.waitForTimeout(2600);
+    const [rec] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.locator('#deckShutter').click()]);
+    const clipPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flip-stamp-')), 'sello' + path.extname(rec.suggestedFilename()));
+    await rec.saveAs(clipPath);
+    await page.locator('#deckModeSwitch').click();
+    const info = probe(clipPath), vs = info.streams.find(x => x.codec_type === 'video');
+    const grab = at => execFileSync('ffmpeg', ['-loglevel', 'error', '-ss', String(at), '-i', clipPath, '-frames:v', '1', '-vf', 'scale=256:-2', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+    const fa = grab(0.4), fb = grab(Math.max(0.9, +info.format.duration - 0.4)), cw = 256, ch = fa.length / cw;
+    let band = 0, n = 0, inside = 0, m = 0;
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      const d = Math.abs(fa[y * cw + x] - fb[y * cw + x]);
+      if (y < ch * 0.1) { band += d; n++; } else if (y > ch * 0.3 && y < ch * 0.7 && x > cw * 0.25 && x < cw * 0.75) { inside += d; m++; }
+    }
+    const video = { size: vs.width + 'x' + vs.height, cuadros: +vs.nb_read_frames, franja: +(band / n).toFixed(2), ventana: +(inside / m).toFixed(2), esquina: fa[2 * cw + 2] };
+    assert.ok(video.cuadros > 20, 'el video del sello se graba: ' + JSON.stringify(video));
+    assert.ok(video.franja < 3, 'la franja de arriba (mesa, dentado, marco, papel, desgaste) no hierve: ' + JSON.stringify(video));
+    assert.ok(video.esquina < 40, 'las esquinas del video son mesa: ' + JSON.stringify(video));
+    step('video del sello: se graba y el objeto no hierve (diferencia media de la franja de arriba entre dos cuadros)', video);
+
     // ── 2 · Con WebGL 2, la plancha y la rejilla van por la gráfica ──
     const first = await page.evaluate(() => { StampKit.render('gpu', { v: 'ENGR', scene: 'portrait', w: 1024, h: 768 }); return flipStamp.state(); });
     assert.ok(first.ready && !first.failed, 'el sello tiene gráfica: ' + JSON.stringify(first));
@@ -211,7 +248,11 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
         FlipKit.select('PRENSA', v);
         const base = 3e6;
         for (let i = 0; i < 40; i++) FlipKit.frame('portrait', 0, base + i * 41);           // (los niveles del visor, ya asentados)
-        const visor = FlipKit.luma(display, null, [256, 192]), visorMean = FlipKit.stats(display).mean;
+        // (luminancia media de verdad por casillas: el rayado del buril, a 256 × 192, cae cerca del paso de
+        //  muestreo y un muestreo con drawImage lo convierte en muaré, distinto en cada tamaño; desde que el
+        //  sello lleva mesa alrededor la ventana es más chica y el rayado más fino, y ese muaré ya tumbaba la
+        //  correlación aunque la foto sea el visor ampliado. La media de verdad compara la imagen.)
+        const visor = StampKit.coarse(display, 256, 192), visorMean = FlipKit.stats(display).mean;
         // ALTA como la pide la app (lado corto 1080) y MÁXIMA (lado corto 1440), por la ruta de la foto
         for (const res of ['high', 'max']) {
           let shot;
@@ -225,7 +266,7 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
           // a la medida del visor, punto a punto: el rayado de la foto es el del visor ampliado
           const big = document.createElement('canvas'); big.width = display.width; big.height = display.height;
           const g = big.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(shot, 0, 0, big.width, big.height);
-          out[v + ' ' + res + ' ' + via] = { size: shot.width + 'x' + shot.height, via: got, corr: +FlipKit.correlation(visor, FlipKit.luma(shot, null, [256, 192])).toFixed(4),
+          out[v + ' ' + res + ' ' + via] = { size: shot.width + 'x' + shot.height, via: got, corr: +FlipKit.correlation(visor, StampKit.coarse(shot, 256, 192)).toFixed(4),
             full: StampKit.diff(display, big).corr, delta: +(FlipKit.stats(shot).mean - visorMean).toFixed(2) };
         }
       }
@@ -236,7 +277,8 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
       const g = photo[v + ' ' + res + ' gpu'], c = photo[v + ' ' + res + ' cpu'], id = v + ' ' + res;
       assert.equal(g.via, 'gpu', id + ': la foto también va por la gráfica');
       assert.equal(c.via, 'cpu', id + ': la referencia, por el procesador');
-      assert.ok(g.corr > 0.9 && g.full > 0.9, id + ': la foto es el visor ampliado ' + JSON.stringify(g));
+      // corr: medias de verdad (la imagen); full: punto a punto a la medida del visor (el rayado, con su muaré)
+      assert.ok(g.corr > 0.97 && g.full > 0.82, id + ': la foto es el visor ampliado ' + JSON.stringify(g));
       assert.ok(Math.abs(g.corr - c.corr) < 0.003 && Math.abs(g.full - c.full) < 0.003, id + ': tan cerca del visor como con el procesador ' + JSON.stringify([g, c]));
       assert.ok(Math.abs(g.delta) < 3, id + ': mismo nivel que el visor ' + g.delta);
     }
@@ -261,8 +303,9 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
       return [v, { gpu: steps.map(s => s[0]), cpu: steps.map(s => s[1]), deep: +deepLuma.toFixed(1) }];
     })));
     for (const [v, w] of Object.entries(wedge)) {
-      // (TINTA llena de tinta las sombras hondas: ahí dos grises seguidos pueden dar ya la tinta plena)
-      for (let i = 1; i < w.gpu.length; i++) assert.ok(w.gpu[i] < w.gpu[i - 1] - 4 || (w.gpu[i] <= w.deep + 1.5 && w.gpu[i] <= w.gpu[i - 1]), v + ': cada gris más oscuro lleva más tinta ' + w.gpu);
+      // (TINTA llena de tinta las sombras hondas: ahí dos grises seguidos pueden dar ya la tinta plena; la
+      //  tinta plena es la del negro, con lo que el desgaste le levanta: ya no la tinta honda pelada)
+      for (let i = 1; i < w.gpu.length; i++) assert.ok(w.gpu[i] < w.gpu[i - 1] - 4 || (w.gpu[i] <= w.gpu[w.gpu.length - 1] + 1.5 && w.gpu[i] <= w.gpu[i - 1]), v + ': cada gris más oscuro lleva más tinta ' + w.gpu);
       for (let i = 0; i < w.gpu.length; i++) assert.ok(Math.abs(w.gpu[i] - w.cpu[i]) < 0.3, v + ': mismo tono que el procesador ' + w.gpu + ' / ' + w.cpu);
       assert.ok(w.gpu[0] > 200, v + ': el blanco es papel ' + w.gpu[0]);
       assert.ok(w.gpu[5] < w.deep + 32, v + ': el negro no se levanta (' + w.gpu[5] + ', tinta honda ' + w.deep + ')');
@@ -318,6 +361,88 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     assert.ok(park.ready && park.again === 'gpu', 'y vuelve al pintar');
     step('la cámara sin usar suelta la gráfica y la recupera', park);
 
+    // ── 9b · El sello como objeto (v135): mesa, dentado, sombra, desgaste, matasellos, quietud ──
+    const object = await page.evaluate(() => {
+      const luma = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const out = {};
+      for (const v of ['ENGR', 'INK', 'ISSUE']) for (const [w, h] of [[1024, 768], [768, 1024]]) {
+        const id = v + ' ' + w + 'x' + h, r = {};
+        const c = StampKit.render('gpu', { v, scene: 'portrait', w, h }).canvas, d = StampKit.data(c);
+        const at = (x, y) => luma(d, 4 * (Math.round(y) * w + Math.round(x)));
+        // mesa: las cuatro esquinas, oscuras
+        r.corners = Math.max(...[[0.005, 0.005], [0.985, 0.005], [0.005, 0.985], [0.985, 0.985]].map(([fx, fy]) => StampKit.mean(c, [fx, fy, 0.01, 0.01])));
+        // dentado: una fila justo dentro del canto de arriba cruza un agujero por cada diente
+        const R = _stampPaperRect(w, h, true), u = Math.min(R.w, R.h) / 100;
+        const shape = FlipSello.outline(R, { u, seed: _camEngineCore.sessionSeed >>> 0, perf: true });
+        let runs = 0, dark = false;
+        for (let x = R.x + shape.radius * 1.5; x < R.x + R.w - shape.radius * 1.5; x++) {
+          const isDark = at(x, R.y + shape.radius * 0.4) < 60;
+          if (isDark && !dark) runs++;
+          dark = isDark;
+        }
+        r.holes = runs; r.teeth = shape.nw;
+        // sombra: la mesa junto al canto derecho y el de abajo, más oscura que lejos del sello
+        const far = StampKit.mean(c, [0.002, 0.3, 0.008, 0.4]);
+        const near = (StampKit.mean(c, [(R.x + R.w + 0.25 * u) / w, 0.3, 0.6 * u / w, 0.4]) + StampKit.mean(c, [0.3, (R.y + R.h + 0.35 * u) / h, 0.4, 0.6 * u / h])) / 2;
+        r.shadow = +(far - near).toFixed(1);
+        out[id] = r;
+      }
+      // desgaste: campo negro en la ventana, con desgaste 0, 50 y 100 (la tinta que salta deja ver el papel)
+      const lifted = wear => {
+        const c = StampKit.render('gpu', { v: 'INK', field: 0, w: 1024, h: 768, wear, post: 'OFF' }).canvas;   // (TINTA llena el negro de tinta plena)
+        const d = c.getContext('2d').getImageData(Math.round(1024 * 0.3), Math.round(768 * 0.3), Math.round(1024 * 0.4), Math.round(768 * 0.4)).data;
+        let n = 0; for (let i = 0; i < d.length; i += 4) if (luma(d, i) > 120) n++;
+        return n / (d.length / 4);
+      };
+      out.wear = [0, 50, 100].map(v => +lifted(v).toFixed(4));
+      // matasellos: SÍ frente a NO solo cambia su esquina
+      out.post = {};
+      for (const v of ['ENGR', 'ISSUE']) {
+        const on = StampKit.render('gpu', { v, scene: 'portrait', still: true, w: 1024, h: 768, post: 'ON' }).canvas;
+        const off = StampKit.render('gpu', { v, scene: 'portrait', still: true, w: 1024, h: 768, post: 'OFF' }).canvas;
+        const a = StampKit.data(on), b = StampKit.data(off);
+        let changed = 0, outside = 0;
+        for (let y = 0, i = 0; y < 768; y++) for (let x = 0; x < 1024; x++, i += 4) {
+          if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) < 24) continue;
+          changed++;
+          const corner = v === 'ISSUE' ? x > 1024 * 0.45 && y < 768 * 0.55 : x > 1024 * 0.6 && y > 768 * 0.5;
+          if (!corner) outside++;
+        }
+        out.post[v] = { changed: +(changed / (1024 * 768)).toFixed(4), outside };
+      }
+      // quietud: con la escena en movimiento, el marco y su textura (la franja de arriba) no cambian
+      FlipKit.hold(); StampKit.set({ v: 'INK' });
+      const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 768;
+      const cx = cv.getContext('2d'), bands = [];
+      for (let i = 0; i < 8; i++) {
+        const src = FlipKit.paint('handWave', i / 12, null);
+        _renderCamEngineFrame(src, src.width, src.height, cx, false, { path: 'capture', family: 'PRENSA', variant: 'INK', now: 7e6 + i * 41, outW: 1024, outH: 768 });
+        bands.push(cx.getImageData(0, 0, 1024, Math.round(768 * 0.12)).data);
+      }
+      let moved = 0;
+      for (let k = 1; k < bands.length; k++) for (let i = 0; i < bands[k].length; i++) if (bands[k][i] !== bands[0][i]) moved++;
+      out.still = moved;
+      // sin marco: ni mesa ni dentado (la imagen llega al canto)
+      const bare = StampKit.render('gpu', { v: 'ENGR', field: 255, w: 1024, h: 768, frame: 'OFF' }).canvas;
+      out.bare = +StampKit.mean(bare, [0, 0, 0.01, 0.01]).toFixed(1);
+      StampKit.set();
+      return out;
+    });
+    for (const [id, r] of Object.entries(object)) {
+      if (!/x/.test(id)) continue;
+      assert.ok(r.corners < 26, id + ': las esquinas son mesa oscura ' + r.corners);
+      assert.ok(Math.abs(r.holes - (r.teeth - 1)) <= 1, id + ': un agujero por diente a lo largo del canto ' + JSON.stringify(r));
+      assert.ok(r.shadow > 2, id + ': la sombra del sello junto a su canto ' + r.shadow);
+    }
+    assert.ok(object.wear[0] < 0.01 && object.wear[2] > object.wear[0] + 0.02 && object.wear[1] > object.wear[0], 'el desgaste levanta la tinta: ' + object.wear);
+    for (const [v, p] of Object.entries(object.post)) {
+      assert.ok(p.changed > 0.001, v + ': el matasellos se ve ' + JSON.stringify(p));
+      assert.ok(p.outside < 40, v + ': y solo en su esquina ' + JSON.stringify(p));
+    }
+    assert.equal(object.still, 0, 'con la escena en movimiento, el marco y su textura no se mueven');
+    assert.ok(object.bare > 150, 'sin marco no hay mesa: ' + object.bare);
+    step('el sello como objeto: mesa, un agujero por diente, sombra, desgaste, matasellos en su esquina, quieto', object);
+
     // ── 10 · Costo por cuadro en esta máquina (fuente en un lienzo del procesador, como la del sensor rápido) ──
     const cost = await page.evaluate(async () => {
       const med = a => { a.sort((x, y) => x - y); return +a[a.length >> 1].toFixed(2); };
@@ -335,6 +460,19 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
         out[name + ' ' + via] = med(ms);
       }
       flipStamp.ruta('gpu');
+      // (el sello como objeto: armarlo, una vez por tamaño y ajustes; componerlo, en cada cuadro; con una
+      //  lectura de un punto para que el dibujo de verdad se haga dentro de la medida)
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 768;
+      const ctx = c.getContext('2d');
+      _stampReleaseFrames();
+      let t0 = performance.now();
+      const obj = _stampObject('ENGR', 'POSTAL', STAMP_PALETTES.POSTAL, 1024, 768, 1234, true);
+      obj.over.getContext('2d').getImageData(0, 0, 1, 1); obj.patina.getContext('2d').getImageData(0, 0, 1, 1);
+      out['objeto: armar (visor, una vez)'] = +(performance.now() - t0).toFixed(1);
+      const ms = [];
+      for (let i = 0; i < 24; i++) { t0 = performance.now(); FlipSello.compose(ctx, obj, 1024, 768); ctx.getImageData(0, 0, 1, 1); ms.push(performance.now() - t0); }
+      out['objeto: componer (visor, cada cuadro)'] = med(ms);
+      _stampReleaseFrames();
       return out;
     });
     assert.ok(cost['visor gpu'] < cost['visor cpu'] * 0.6, 'la gráfica descarga el hilo de la página: ' + JSON.stringify(cost));
@@ -363,9 +501,9 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
         // foto como el visor
         FlipKit.hold(); flipStamp.buril(true); FlipKit.select('PRENSA', v);
         for (let i = 0; i < 40; i++) FlipKit.frame('portrait', 0, 6e6 + i * 41);
-        const visor = FlipKit.luma(display, null, [256, 192]), visorMean = FlipKit.stats(display).mean;
+        const visor = StampKit.coarse(display, 256, 192), visorMean = FlipKit.stats(display).mean;
         const shot = FlipKit.exportFrame('portrait', 0, 6e6 + 41 * 41, null, 'high');
-        r.photo = { corr: +FlipKit.correlation(visor, FlipKit.luma(shot, null, [256, 192])).toFixed(4), delta: +(FlipKit.stats(shot).mean - visorMean).toFixed(2), buril: flipStamp.state().buril };
+        r.photo = { corr: +FlipKit.correlation(visor, StampKit.coarse(shot, 256, 192)).toFixed(4), delta: +(FlipKit.stats(shot).mean - visorMean).toFixed(2), buril: flipStamp.state().buril };
         flipStamp.buril();
         // ¿sigue la forma? esfera sin marco (la ventana es el cuadro entero)
         const f1 = StampKit.render('gpu', { v, scene: 'esfera', w: 1024, h: 768, frames: 6, frame: 'OFF' }).canvas;

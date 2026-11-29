@@ -112,7 +112,8 @@
     selectors.push({ knob, options, row, value });
   }
   // Teclas: los grupos de opciones que conviene ver enteros.
-  for (const [selector, label, share] of [['[data-stamppal]', '', 0], ['#oscamColorRow', 'COLOR', 3], ['#camAspect', 'FORMATO', 0],
+  // (sellos/etiqueta: el matasellos del sello de PRINT, dos teclas que comparten fila con la paleta)
+  for (const [selector, label, share] of [['[data-stamppal]', '', 3], ['[data-stamppost]', 'MATASELLOS', 1], ['#oscamColorRow', 'COLOR', 3], ['#camAspect', 'FORMATO', 0],
     ['#camStickerToolRow', '', 0], ['.cam-stk-reset-row', '', 0], ['#camStickerSelRow', '', 0]]) {
     const hit = host.querySelector(selector);
     if (!hit) continue;
@@ -177,8 +178,9 @@
       const pane = $(id);
       if (!pane) continue;
       const slots = [...pane.querySelectorAll('.cs-slot')].filter(slot => !slot.hidden && !(/^(oscamStaticOnlyRow|pressRegRow|pressPairRow)$/.test(slot.id) && !slot.classList.contains('visible')));
-      // (OSCAM lleva seis perillas y además su fila de colores: en dos filas no cabría; van las seis en una)
-      const six = id === 'oscamEditPanel' && slots.length === 6;
+      // (OSCAM lleva seis perillas y además su fila de colores: en dos filas no cabría; van las seis en una.
+      //  sellos/etiqueta: el sello de PRINT, igual: cinco perillas y el interruptor del marco, y su fila de teclas)
+      const six = (id === 'oscamEditPanel' || id === 'stampEditPanel') && slots.length === 6;
       const perRow = six ? 6 : slots.length > 5 ? Math.ceil(slots.length / 2) : Math.max(3, slots.length);
       pane.style.setProperty('--cs-n', String(perRow));
       pane.dataset.csN = String(perRow);

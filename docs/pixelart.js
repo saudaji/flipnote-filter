@@ -50,6 +50,17 @@
   const GIF_MS = 80, GIF_TOPE = 10000;     // un cuadro de GIF cada 80 ms (12,5 por segundo), 10 s como mucho
   const TINTA_B = [244, 244, 240], TINTA_N = [11, 12, 14];
   const LADO = p => Math.round(1200 / (clamp(Math.round(num(p, FABRICA.pixel)), 1, 8) + 2));
+  // ── Afinado de la conversión (v136, tras auditar una propuesta externa con las fotos reales): cada
+  //    cambio grande se apaga aquí, sin tocar nada más.
+  const CRESTAS = true;     // ramas finas: cresta o valle de un punto en la reducción, sin codos dobles ni cortes
+  const SOMBRAS = 0.6;      // curva base/detalle: abre los oscuros de en medio (0 = apagada); negro y blanco, en su sitio; los rojos, naranjas y magentas no se aclaran
+  const ESTILO = true;      // color que se pinta: en verdes y verde-amarillos, tope de croma, sombra más fría y luz más cálida; los demás colores, tal cual
+  const PINCEL = 0.12;      // en lo liso, el contorno entre dos tonos ondula en vez de ir recto (0 = recto)
+  // racimos con pesos suaves (no saltan de cuadrante de un cuadro al siguiente): APAGADO. Medido con el video
+  // del jardín baja poco el parpadeo en lo quieto (1,27 → 1,13 % de puntos por cuadro) y en un borde duro en
+  // diagonal mezcla los dos lados (deja tres colores de en medio en las esquinas de la escalera).
+  const KUW_SUAVE = false;
+  const AF = { crestas: CRESTAS, sombras: SOMBRAS, estilo: ESTILO, pincel: PINCEL, kuwSuave: KUW_SUAVE };
 
   // ══ La letra: mapa de bits propio, 5 puntos de alto en mayúscula ═════════════════════════════════
   // Filas 0–4: alto de mayúscula (minúscula de la 1 a la 4), fila 5: descendente. Los acentos de las
@@ -126,7 +137,7 @@
   }
 
   // ══ La paleta: k-medias en Oklab, estable ════════════════════════════════════════════════════════
-  const PAL = { K: 0, pedido: 0, fuente: undefined, lab: new Float32Array(3 * MAXPAL), rgb: new Uint8Array(3 * MAXPAL), at: -1e9, frozen: false, version: 0, cambios: 0 };
+  const PAL = { K: 0, pedido: 0, fuente: undefined, tlo: null, thi: null, lab: new Float32Array(3 * MAXPAL), rgb: new Uint8Array(3 * MAXPAL), at: -1e9, frozen: false, version: 0, cambios: 0 };
   const MUESTRAS = 3600;
   let muestras = new Float32Array(3 * MUESTRAS), nMuestras = 0;
   const pesos = new Float32Array(MUESTRAS);      // lo que es borde cuenta menos (y no pide color propio)
@@ -139,6 +150,18 @@
     }
     nMuestras = n;
     return n;
+  }
+  // El negro y el blanco de la escena para la curva de SOMBRAS: los percentiles 2 y 98 de la luz (Oklab) de
+  // la reducción, en «toe» (luz percibida en lo oscuro).
+  const tK1 = 0.206, tK2 = 0.03, tK3 = (1 + tK1) / (1 + tK2);
+  const toeJS = L => 0.5 * (tK3 * L - tK1 + Math.sqrt((tK3 * L - tK1) ** 2 + 4 * tK2 * tK3 * L));
+  const _lab = new Float32Array(3);
+  function extremosLuz(buf, W, H, x0, x1) {
+    const paso = Math.max(1, Math.floor(Math.sqrt((x1 - x0) * H / 3000))), Ls = [];
+    for (let y = paso >> 1; y < H; y += paso) for (let x = x0 + (paso >> 1); x < x1; x += paso) { const i = (y * W + x) * 4; aLab(buf[i], buf[i + 1], buf[i + 2], _lab, 0); Ls.push(_lab[0]); }
+    Ls.sort((a, b) => a - b);
+    const lo = Ls[Math.floor(Ls.length * 0.02)] || 0, hi = Ls[Math.floor(Ls.length * 0.98)] || 1;
+    return [toeJS(lo), toeJS(Math.max(hi, lo + 0.05))];
   }
   function error(C, K) {
     const S = muestras, n = nMuestras;
@@ -227,11 +250,36 @@
     if (osc && osc[0] < C[jo * 3]) C.set(osc, jo * 3);
     if (cla && cla[0] > C[jc * 3] && jc !== jo) C.set(cla, jc * 3);
   }
+  // ESTILO: la búsqueda usa el color de la escena (fila de búsqueda de la tabla: qué color es cada punto no
+  // cambia), pero lo que se PINTA lleva la mano de quien dibuja (fila de salida). En los verdes y
+  // verde-amarillos (el verde de clorofila de una foto al sol se vuelve neón): croma con tope suave, la
+  // sombra un poco más fría (girando por el lado del cian) y la luz un poco más cálida. Lo demás que tiene
+  // color se pinta tal cual. En lo neutro (una pared), un empujón leve en el plano de color, que no tiñe
+  // de salmón: frío en la sombra, cálido en la luz.
+  const R2D = 180 / Math.PI;
+  const difH = (a, b) => ((b - a + 540) % 360) - 180;
+  function estiliza(L, a, b, out, o) {
+    a /= CW; b /= CW;
+    const C = Math.hypot(a, b), h = (Math.atan2(b, a) * R2D + 360) % 360;
+    const tS = Math.pow(clamp((0.58 - L) / 0.45), 1.15), tL = Math.pow(clamp((L - 0.5) / 0.45), 1.15);
+    const frio = h >= 40 && h <= 280 ? 280 - h : -(((h - 280) + 360) % 360);
+    const calido = Math.abs(difH(h, 102)) < 60 ? difH(h, 102) : 0;
+    // (solo en verdes y verde-amarillos —lo que era neón—: rojos, naranjas, magentas y azules conservan su
+    //  croma y su tono, también en la sombra: un rojo en sombra es rojo oscuro, no vino rosado)
+    const sv = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
+    const wG = sv(60, 85, h) * (1 - sv(170, 195, h));
+    const dh = wG * (Math.sign(frio) * Math.min(10, 0.32 * tS * Math.abs(frio)) + Math.max(-5, Math.min(5, 0.36 * tL * calido)));
+    const h2 = (h + dh + 360) % 360, wv = Math.exp(-0.5 * (difH(h2, 135) / 25) ** 2), tope = 0.32 - (0.32 - 0.25) * wv;
+    const C2 = C + (tope * Math.tanh(C / tope) - C) * wG, ap = C2 * Math.cos(h2 / R2D), bp = C2 * Math.sin(h2 / R2D);
+    const ac = a + 0.012 * (tS * Math.cos(280 / R2D) + tL * Math.cos(102 / R2D)), bc = b + 0.012 * (tS * Math.sin(280 / R2D) + tL * Math.sin(102 / R2D));
+    const wP = clamp((C - 0.025) / 0.04), wp = wP * wP * (3 - 2 * wP);
+    aRgb(L, CW * (wp * ap + (1 - wp) * ac), CW * (wp * bp + (1 - wp) * bc), out, o);
+  }
   function ponPaleta(C, K) {
     PAL.K = K;
     PAL.lab.fill(0); PAL.lab.set(C.subarray(0, 3 * K));
     PAL.rgb.fill(0);
-    for (let j = 0; j < K; j++) aRgb(C[j * 3], C[j * 3 + 1], C[j * 3 + 2], PAL.rgb, j * 3);
+    for (let j = 0; j < K; j++) (AF.estilo ? estiliza : aRgb)(C[j * 3], C[j * 3 + 1], C[j * 3 + 2], PAL.rgb, j * 3);
     PAL.version++;
   }
   // Pone al día la paleta con las muestras (Kmax: los colores pedidos; caben menos si la escena no da
@@ -258,7 +306,43 @@
   const HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 vUv;\n';
   // 1 · Reducción: el promedio de lo que cae en cada punto (y, en el visor, limpieza de ruido en el tiempo).
   const DOWN = HEAD + `
-    uniform sampler2D uSrc, uPrev; uniform vec4 uCrop; uniform vec2 uBox, uArt, uTaps; uniform float uKeep;
+    uniform sampler2D uSrc, uPrev; uniform vec4 uCrop; uniform vec2 uBox, uArt, uTaps; uniform float uKeep, uCresta;
+    float lu(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+    vec3 lin(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+    vec3 gam(vec3 c){ c = clamp(c, 0.0, 1.0); return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+    vec3 aLab(vec3 c){ c = lin(c);
+      vec3 q = pow(max(vec3(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b, 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b, 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b), 0.0), vec3(1.0 / 3.0));
+      return vec3(0.2104542553 * q.x + 0.7936177850 * q.y - 0.0040720468 * q.z, 1.9779984951 * q.x - 2.4285922050 * q.y + 0.4505937099 * q.z, 0.0259040371 * q.x + 0.7827717662 * q.y - 0.8086757660 * q.z); }
+    vec3 deLab(vec3 o){
+      vec3 q = vec3(o.x + 0.3963377774 * o.y + 0.2158037573 * o.z, o.x - 0.1055613458 * o.y - 0.0638541728 * o.z, o.x - 0.0894841775 * o.y - 1.2914855480 * o.z); q = q * q * q;
+      return gam(vec3(4.0767416621 * q.x - 3.3077115913 * q.y + 0.2309699292 * q.z, -1.2684380046 * q.x + 2.6097574011 * q.y - 0.3413193965 * q.z, -0.0041960863 * q.x - 0.7034186147 * q.y + 1.7076147010 * q.z)); }
+    vec3 muestra(vec2 p, vec2 o){ return texture2D(uSrc, uCrop.xy + clamp(p + o, 0.0, 1.0) * uCrop.zw).rgb; }
+    // Una rama de menos de un punto: en un corte de cinco muestras (−1, −0,38, 0, +0,38, +1 celdas), un
+    // valle (o una cresta) con los dos lados más claros (o más oscuros) —un borde de dos zonas no lo es—,
+    // y su centro dentro de esta celda (parábola por las tres de en medio). x: si es; y: cuánto; z: puntaje.
+    vec4 corte(vec3 cm2, vec3 cm1, vec3 c0, vec3 cp1, vec3 cp2, out vec3 col){
+      float y0 = lu(cm2), y1 = lu(cm1), y2 = lu(c0), y3 = lu(cp1), y4 = lu(cp2);
+      float vmin = y2, iD = 2.0; vec3 cD = c0;
+      if (y1 < vmin && y1 <= y3) { vmin = y1; iD = 1.0; cD = cm1; } else if (y3 < vmin) { vmin = y3; iD = 3.0; cD = cp1; }
+      // (los lados: todo lo que queda a cada lado del extremo, el centro incluido)
+      float izqD = iD == 1.0 ? y0 : iD == 3.0 ? max(max(y0, y1), y2) : max(y0, y1);
+      float derD = iD == 1.0 ? max(y2, max(y3, y4)) : iD == 3.0 ? y4 : max(y3, y4);
+      float promD = min(izqD - vmin, derD - vmin);
+      float vmax = y2, iB = 2.0; vec3 cB = c0;
+      if (y1 > vmax && y1 >= y3) { vmax = y1; iB = 1.0; cB = cm1; } else if (y3 > vmax) { vmax = y3; iB = 3.0; cB = cp1; }
+      float izqB = iB == 1.0 ? y0 : iB == 3.0 ? min(min(y0, y1), y2) : min(y0, y1);
+      float derB = iB == 1.0 ? min(y2, min(y3, y4)) : iB == 3.0 ? y4 : min(y3, y4);
+      float promB = min(vmax - izqB, vmax - derB);
+      bool osc = promD >= promB;
+      float prom = osc ? promD : promB, i = osc ? iD : iB;
+      col = osc ? cD : cB;
+      if (prom < 0.095) return vec4(0.0);
+      float xc = i == 1.0 ? -0.38 : i == 3.0 ? 0.38 : 0.0, xl = i == 1.0 ? -1.0 : i == 3.0 ? 0.0 : -0.38, xr = i == 1.0 ? 0.0 : i == 3.0 ? 1.0 : 0.38;
+      float yl = i == 1.0 ? y0 : i == 3.0 ? y2 : y1, yc = osc ? vmin : vmax, yr = i == 1.0 ? y2 : i == 3.0 ? y4 : y3;
+      float dl = xl - xc, dr = xr - xc, num = dr * dr * (yl - yc) - dl * dl * (yr - yc), den = 2.0 * (dr * (yl - yc) - dl * (yr - yc));
+      float pos = xc + (abs(den) > 1e-5 ? clamp(num / den, -0.62, 0.62) : 0.0);
+      return vec4(abs(pos) <= 0.53 ? 1.0 : 0.0, prom, prom * max(0.1, 1.0 - 0.65 * abs(pos)), osc ? -1.0 : 1.0);
+    }
     void main(){
       float bw = uBox.y - uBox.x;
       vec2 p = vec2(clamp((vUv.x - uBox.x) / bw, 0.0, 1.0), 1.0 - vUv.y);
@@ -271,12 +355,34 @@
           acc += texture2D(uSrc, uCrop.xy + q * uCrop.zw).rgb;
         } }
       vec3 c = acc / (uTaps.x * uTaps.y);
+      float cresta = 0.0;
+      if (uCresta > 0.5) {
+        vec3 c0 = muestra(p, vec2(0.0)), ey, ex;
+        vec4 ry = corte(muestra(p, vec2(0.0, -cell.y)), muestra(p, vec2(0.0, -0.38 * cell.y)), c0, muestra(p, vec2(0.0, 0.38 * cell.y)), muestra(p, vec2(0.0, cell.y)), ey);
+        vec4 rx = corte(muestra(p, vec2(-cell.x, 0.0)), muestra(p, vec2(-0.38 * cell.x, 0.0)), c0, muestra(p, vec2(0.38 * cell.x, 0.0)), muestra(p, vec2(cell.x, 0.0)), ex);
+        bool y = ry.y >= rx.y; vec4 r = y ? ry : rx;
+        // (sobre un fondo parejo: de las cuatro muestras lejanas —una celda a cada lado—, las dos más claras
+        //  (o más oscuras, si es cresta clara) se parecen; en la textura de una hoja, no)
+        float f0 = lu(muestra(p, vec2(-cell.x, 0.0))), f1 = lu(muestra(p, vec2(cell.x, 0.0))), f2 = lu(muestra(p, vec2(0.0, -cell.y))), f3 = lu(muestra(p, vec2(0.0, cell.y)));
+        float hi1 = max(max(f0, f1), max(f2, f3)), lo1 = min(min(f0, f1), min(f2, f3));
+        float hi2 = max(min(max(f0, f1), max(f2, f3)), max(min(f0, f1), min(f2, f3)));
+        float lo2 = min(max(min(f0, f1), min(f2, f3)), min(max(f0, f1), max(f2, f3)));
+        if (r.x > 0.5 && (r.w < 0.0 ? hi1 - hi2 : lo2 - lo1) > 0.07) r.x = 0.0;
+        if (r.x > 0.5) {
+          // el color de la rama, sin el fondo que el promedio le mezcla (la luz, corregida por el puntaje)
+          vec3 lab = aLab(y ? ey : ex);
+          lab.x = clamp(lab.x + r.w * 0.42 * r.z, 0.08, 0.97);
+          c = deLab(lab);
+          cresta = 0.5 + 0.5 * clamp(r.z / 0.18, 0.02, 1.0);
+        }
+      }
       if (uKeep > 0.0) {
         vec3 pv = texture2D(uPrev, vUv).rgb, d = abs(c - pv);
         float k = uKeep * (1.0 - smoothstep(0.035, 0.11, max(d.r, max(d.g, d.b))));
         c = mix(c, pv, k);
       }
-      gl_FragColor = vec4(c, 1.0);
+      // (en alfa: 0 si no es rama; más de 0,5 si lo es, y cuánto)
+      gl_FragColor = vec4(c, cresta);
     }`;
   // 2 · RACIMOS: donde la imagen es textura de verdad (follaje, grava: los cuatro cuadrantes de 3 × 3
   //     alrededor del punto son disparejos), cada punto toma el promedio del cuadrante más parejo
@@ -287,17 +393,64 @@
   //     se queda tal cual. Luego un poco más de color y contraste. En alfa: cuánto NO se debe tramar
   //     ahí (borde, textura o línea), de 0 a 1.
   const DETAIL = HEAD + `
-    uniform sampler2D uA; uniform vec2 uTex; uniform float uSat, uCon, uSnap, uRacimo, uVer;
+    uniform sampler2D uA; uniform vec2 uTex; uniform float uSat, uCon, uSnap, uRacimo, uVer, uKuwSuave, uSombras, uTlo, uThi;
+    const float K1 = 0.206, K2 = 0.03, K3 = 1.17087379;   // la curva «toe» de Oklab (luz percibida en lo oscuro)
+    float toe(float L){ float u = K3 * L - K1; return 0.5 * (u + sqrt(u * u + 4.0 * K2 * K3 * L)); }
+    float toeInv(float r){ return (r * r + K1 * r) / (K3 * (r + K2)); }
+    float lOk(vec3 c){ float y = dot(mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)), vec3(0.2126, 0.7152, 0.0722)); return pow(max(y, 0.0), 1.0 / 3.0); }
+    vec3 lin3(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+    vec3 gam3(vec3 c){ c = clamp(c, 0.0, 1.0); return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+    vec3 aLab(vec3 c){ c = lin3(c);
+      vec3 q = pow(max(vec3(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b, 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b, 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b), 0.0), vec3(1.0 / 3.0));
+      return vec3(0.2104542553 * q.x + 0.7936177850 * q.y - 0.0040720468 * q.z, 1.9779984951 * q.x - 2.4285922050 * q.y + 0.4505937099 * q.z, 0.0259040371 * q.x + 0.7827717662 * q.y - 0.8086757660 * q.z); }
+    vec3 deLab(vec3 o){
+      vec3 q = vec3(o.x + 0.3963377774 * o.y + 0.2158037573 * o.z, o.x - 0.1055613458 * o.y - 0.0638541728 * o.z, o.x - 0.0894841775 * o.y - 1.2914855480 * o.z); q = q * q * q;
+      return gam3(vec3(4.0767416621 * q.x - 3.3077115913 * q.y + 0.2309699292 * q.z, -1.2684380046 * q.x + 2.6097574011 * q.y - 0.3413193965 * q.z, -0.0041960863 * q.x - 0.7034186147 * q.y + 1.7076147010 * q.z)); }
     float lu(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
     void main(){
-      vec3 c = texture2D(uA, vUv).rgb;
+      vec4 c4 = texture2D(uA, vUv);
+      vec3 c = c4.rgb;
+      // ramas (de la reducción): un punto de rama en un codo en L (dos vecinos de cruz que se tocan en
+      // diagonal) sobra si quitarlo no corta la rama (cruces ≤ 1) y no es punta; de dos que se disputan
+      // la esquina se va el de menor puntaje (empate: por su lugar). Se queda el color del fondo de cruz.
+      float an = texture2D(uA, vUv + vec2(0.0, uTex.y)).a, as_ = texture2D(uA, vUv - vec2(0.0, uTex.y)).a;
+      float ae = texture2D(uA, vUv + vec2(uTex.x, 0.0)).a, aw = texture2D(uA, vUv - vec2(uTex.x, 0.0)).a;
+      float ane = texture2D(uA, vUv + uTex).a, asw = texture2D(uA, vUv - uTex).a, anw = texture2D(uA, vUv + vec2(-uTex.x, uTex.y)).a, ase = texture2D(uA, vUv + vec2(uTex.x, -uTex.y)).a;
+      float rama = step(0.5, c4.a);
+      if (rama > 0.5) {
+        float qn = step(0.5, an), qs = step(0.5, as_), qe = step(0.5, ae), qw = step(0.5, aw), qne = step(0.5, ane), qsw = step(0.5, asw), qnw = step(0.5, anw), qse = step(0.5, ase);
+        bool codo = (qn > 0.5 && qe > 0.5 && qsw < 0.5) || (qe > 0.5 && qs > 0.5 && qnw < 0.5) || (qs > 0.5 && qw > 0.5 && qne < 0.5) || (qw > 0.5 && qn > 0.5 && qse < 0.5);
+        if (codo && qn + qne + qe + qse + qs + qsw + qw + qnw > 1.5) {
+          float r0 = qn, r1 = max(qne, min(qn, qe)), r2 = qe, r3 = max(qse, min(qe, qs)), r4 = qs, r5 = max(qsw, min(qs, qw)), r6 = qw, r7 = max(qnw, min(qw, qn));
+          float cr = step(r0, 0.5) * step(0.5, r1) + step(r1, 0.5) * step(0.5, r2) + step(r2, 0.5) * step(0.5, r3) + step(r3, 0.5) * step(0.5, r4)
+                   + step(r4, 0.5) * step(0.5, r5) + step(r5, 0.5) * step(0.5, r6) + step(r6, 0.5) * step(0.5, r7) + step(r7, 0.5) * step(0.5, r0);
+          vec2 px = floor(vUv / uTex);
+          float yo = c4.a + 1e-4 * mod(px.x * 7.0 + px.y * 13.0, 19.0), mn = 10.0;
+          if (qn > 0.5) mn = min(mn, an + 1e-4 * mod(px.x * 7.0 + (px.y + 1.0) * 13.0, 19.0));
+          if (qs > 0.5) mn = min(mn, as_ + 1e-4 * mod(px.x * 7.0 + (px.y - 1.0) * 13.0, 19.0));
+          if (qe > 0.5) mn = min(mn, ae + 1e-4 * mod((px.x + 1.0) * 7.0 + px.y * 13.0, 19.0));
+          if (qw > 0.5) mn = min(mn, aw + 1e-4 * mod((px.x - 1.0) * 7.0 + px.y * 13.0, 19.0));
+          if (cr < 1.5 && yo <= mn) {
+            vec3 f = vec3(0.0); float nf = 0.0;
+            if (qn < 0.5) { f += texture2D(uA, vUv + vec2(0.0, uTex.y)).rgb; nf += 1.0; }
+            if (qs < 0.5) { f += texture2D(uA, vUv - vec2(0.0, uTex.y)).rgb; nf += 1.0; }
+            if (qe < 0.5) { f += texture2D(uA, vUv + vec2(uTex.x, 0.0)).rgb; nf += 1.0; }
+            if (qw < 0.5) { f += texture2D(uA, vUv - vec2(uTex.x, 0.0)).rgb; nf += 1.0; }
+            if (nf > 0.5) c = f / nf;
+            rama = 0.0;
+          }
+        }
+      }
       float lc0 = lu(c);
       vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0), sig = vec3(0.0);
       float s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0, q0 = 0.0, q1 = 0.0, q2 = 0.0, q3 = 0.0, ns = 0.0;
       vec3 n = c, s = c, e = c, w = c, ne = c, nw = c, se = c, sw = c;
+      float nr = 0.0, fs = 0.0, fq = 0.0, fn = 0.0, quita = 0.0; vec3 fc = vec3(0.0);
       for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
-        vec3 p = texture2D(uA, vUv + vec2(float(i), float(j)) * uTex).rgb;
+        vec4 p4 = texture2D(uA, vUv + vec2(float(i), float(j)) * uTex);
+        vec3 p = p4.rgb;
         float l = lu(p), l2 = l * l;
+        if (p4.a < 0.5) { fs += l; fq += l2; fn += 1.0; fc += p; } else nr += 1.0;   // (el fondo: lo que no es rama)
         if (abs(l - lc0) < 0.075) { sig += p; ns += 1.0; }
         if (i <= 0 && j <= 0) { m0 += p; s0 += l; q0 += l2; }
         if (i >= 0 && j <= 0) { m1 += p; s1 += l; q1 += l2; }
@@ -311,6 +464,12 @@
       vec3 kw = m0; float vm = v0;
       if (v1 < vm) { vm = v1; kw = m1; } if (v2 < vm) { vm = v2; kw = m2; } if (v3 < vm) { vm = v3; kw = m3; }
       kw /= 9.0;
+      if (uKuwSuave > 0.5) {
+        // pesos suaves (Kuwahara anisótropo, q = 8): cada cuadrante pesa por lo parejo que es, sin ganador
+        float w0 = 1.0 / (max(v0, 0.0) + 0.0006), w1 = 1.0 / (max(v1, 0.0) + 0.0006), w2 = 1.0 / (max(v2, 0.0) + 0.0006), w3 = 1.0 / (max(v3, 0.0) + 0.0006);
+        w0 *= w0; w0 *= w0; w1 *= w1; w1 *= w1; w2 *= w2; w2 *= w2; w3 *= w3; w3 *= w3;
+        kw = (w0 * m0 + w1 * m1 + w2 * m2 + w3 * m3) / (9.0 * (w0 + w1 + w2 + w3));
+      }
       // textura de verdad: hasta el cuadrante más parejo es disparejo (junto a un solo borde, no)
       float racimo = uRacimo * smoothstep(0.03, 0.065, sqrt(max(vm, 0.0)));
       float t1 = 0.07, t2 = 0.12, linea = 0.0;
@@ -318,8 +477,22 @@
       if (abs(lu(n) - lc0) < t1 && abs(lu(s) - lc0) < t1 && abs(lu(w) - lc0) > t2 && abs(lu(e) - lc0) > t2) linea = 1.0;
       if (abs(lu(nw) - lc0) < t1 && abs(lu(se) - lc0) < t1 && abs(lu(ne) - lc0) > t2 && abs(lu(sw) - lc0) > t2) linea = 1.0;
       if (abs(lu(ne) - lc0) < t1 && abs(lu(sw) - lc0) < t1 && abs(lu(nw) - lc0) > t2 && abs(lu(se) - lc0) > t2) linea = 1.0;
+      // una rama es una línea: uno a tres vecinos de rama y pocas alrededor; un punto de rama suelto, o un
+      // nido de ellas (lo que da la textura fina de una hoja), no lo es: ahí mandan los racimos
+      float anillo = step(0.5, an) + step(0.5, as_) + step(0.5, ae) + step(0.5, aw) + step(0.5, ane) + step(0.5, asw) + step(0.5, anw) + step(0.5, ase);
+      float fondo = fn > 0.5 ? sqrt(max(fq / fn - (fs / fn) * (fs / fn), 0.0)) : 1.0;
+      // (y en medio de una línea: dos vecinos de rama más o menos opuestos —a 135° o más—; los trozos de rama
+      //  que da una textura no siguen ninguna dirección)
+      float pe = step(0.5, ae), pne = step(0.5, ane), pn = step(0.5, an), pnw = step(0.5, anw), pw = step(0.5, aw), psw = step(0.5, asw), ps = step(0.5, as_), pse = step(0.5, ase);
+      float sigue = pe * max(max(pnw, pw), psw) + pne * max(max(pw, psw), ps) + pn * max(max(psw, ps), pse) + pnw * max(ps, pse) + pw * pse;
+      if (rama > 0.5 && (anillo < 0.5 || sigue < 0.5 || nr > 10.5 || fondo > 0.12)) {
+        // (no era rama: el punto vuelve al color de su fondo, no al extremo que la reducción le puso)
+        rama = 0.0;
+        if (fn > 0.5) { c = fc / fn; quita = 1.0; }
+      }
+      linea = max(linea, rama);                       // (una rama de la reducción se queda tal cual)
       racimo *= 1.0 - linea;
-      vec3 sh = mix(sig / max(ns, 1.0), c, linea);
+      vec3 sh = quita > 0.5 ? c : mix(sig / max(ns, 1.0), c, linea);
       float gx = (lu(ne) + 2.0 * lu(e) + lu(se)) - (lu(nw) + 2.0 * lu(w) + lu(sw));
       float gy = (lu(nw) + 2.0 * lu(n) + lu(ne)) - (lu(sw) + 2.0 * lu(s) + lu(se));
       float edge = clamp(length(vec2(gx, gy)) * 1.2, 0.0, 1.0), borde = smoothstep(0.22, 0.55, edge);
@@ -334,9 +507,37 @@
       sh = mix(sh, kw, racimo);
       float l = lu(sh);
       sh = mix(vec3(l), sh, uSat);
-      sh = (sh - 0.5) * uCon + 0.5;
+      sh = clamp((sh - 0.5) * uCon + 0.5, 0.0, 1.0);
+      if (uSombras > 0.0) {
+        // SOMBRAS: base (bilateral en cruz de radio 2) y detalle; la base pasa por una curva que abre los
+        // oscuros de en medio (luz percibida, «toe»), con el negro y el blanco de la escena en su sitio; el
+        // detalle se refuerza en la sombra y la croma ahogada del oscuro se recupera un poco
+        vec3 lab = aLab(sh);
+        float L = lab.x, wsum = 2.0, bsum = 2.0 * L;
+        for (int k = 0; k < 8; k++) {
+          vec2 o = k == 0 ? vec2(0.0, 1.0) : k == 1 ? vec2(0.0, -1.0) : k == 2 ? vec2(1.0, 0.0) : k == 3 ? vec2(-1.0, 0.0) : k == 4 ? vec2(0.0, 2.0) : k == 5 ? vec2(0.0, -2.0) : k == 6 ? vec2(2.0, 0.0) : vec2(-2.0, 0.0);
+          float v = lOk(texture2D(uA, vUv + o * uTex).rgb), d = v - L, w = exp(-(d * d) / 0.0392);
+          wsum += w; bsum += w * v;
+        }
+        float Lb = bsum / wsum, det = L - Lb;
+        float x = clamp((toe(clamp(Lb, 0.0, 1.0)) - uTlo) / max(1e-4, uThi - uTlo), 0.0, 1.0);
+        float xl = x * (1.0 + uSombras) / (1.0 + uSombras * x);
+        float ws = clamp(1.0 - x / 0.45, 0.0, 1.0);
+        float C = length(lab.yz);
+        // (los rojos, naranjas y magentas con color de verdad no pasan por la curva: aclarados se vuelven coral
+        //  o vino rosado; un rojo en sombra es rojo oscuro)
+        float hh = degrees(atan(lab.z, lab.y)); if (hh < 0.0) hh += 360.0;
+        float wR = clamp((1.0 - smoothstep(55.0, 75.0, hh)) + smoothstep(290.0, 310.0, hh), 0.0, 1.0) * smoothstep(0.04, 0.08, C);
+        vec2 ab0 = lab.yz;
+        if (L < 0.30 && C > 0.005) lab.yz *= min(0.11, C * min(2.4, 0.25 / max(0.07, L))) / C;
+        // (a una rama no se le refuerza el detalle: ya viene con su oscuro; reforzado, se despega del resto)
+        float Lc = clamp(toeInv(uTlo + (uThi - uTlo) * xl) + (rama > 0.5 ? 1.0 : 1.0 + 0.85 * ws * ws) * det, 0.0, 0.98);
+        lab.x = mix(Lc, L, wR); lab.yz = mix(lab.yz, ab0, wR);
+        sh = deLab(lab);
+      }
       float noTramar = max(max(borde, racimo), linea);
-      gl_FragColor = vec4(clamp(sh, 0.0, 1.0), noTramar);
+      // (en alfa: 1 exacto si es una rama —ni se trama ni la limpieza la toca—; si no, cuánto no tramar)
+      gl_FragColor = vec4(sh, rama > 0.5 ? 1.0 : min(noTramar, 0.99));
       if (uVer > 0.5) gl_FragColor = vec4(borde, racimo, linea, noTramar);   // (para afinar: qué es cada zona)
     }`;
   // 3 · La paleta y el tramado. Cada punto se queda con el color más cercano de la paleta, salvo en lo
@@ -344,7 +545,7 @@
   //     (50 %). Con TRAMA alta, también 25 y 75 %. Ni en bordes ni en textura. En alfa, el número de
   //     color (+128 si ese punto es de una franja tramada: la limpieza no lo toca).
   const QUANT = HEAD + `
-    uniform sampler2D uB, uPal, uPrev; uniform float uN, uDither, uHyst, uGap, uContra, uNiveles;
+    uniform sampler2D uB, uPal, uPrev; uniform float uN, uDither, uHyst, uGap, uContra, uNiveles, uPincel;
     vec3 lin(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
     vec3 oklab(vec3 c){
       c = lin(c);
@@ -370,6 +571,12 @@
       if (i1 > i2) { float ti = i1; i1 = i2; i2 = ti; vec3 tp = p1; p1 = p2; p2 = tp; }
       vec3 e = p2 - p1; float ee = max(dot(e, e), 1e-8);
       float t0 = clamp(dot(lab - p1, e) / ee, 0.0, 1.0);
+      // PINCEL: en lo liso, un campo suave y fijo empuja el umbral entre los dos tonos: el contorno ondula
+      // como lo pondría una mano, en vez de seguir la recta que deja la luz de una pared
+      if (uPincel > 0.0 && b.a < 0.5) {
+        vec2 w = floor(gl_FragCoord.xy);
+        t0 = clamp(t0 + uPincel * (0.085 * sin(0.42 * w.x + 1.3 * cos(0.37 * w.y)) + 0.045 * cos(0.71 * w.y - 0.53 * w.x)) / 0.13, 0.0, 1.0);
+      }
       bool trama = uDither > 0.0 && sqrt(ee) < uGap && b.a < 0.5;
       float pick, duda, banda = 0.0;
       if (trama) {
@@ -387,12 +594,13 @@
         if (pi == i1) pick = 0.0; else if (pi == i2) pick = 1.0;
       }
       float idx = pick > 0.5 ? i2 : i1;
+      if (b.a > 0.995) banda = 1.0;                  // (una rama no la toca la limpieza)
       gl_FragColor = vec4(texture2D(uPal, vec2((idx + 0.5) / 64.0, 0.75)).rgb, (idx + 128.0 * banda) / 255.0);
     }`;
   // 3b · Limpieza: un punto solo, de otro color que sus cuatro vecinos (iguales entre sí), se funde
   //      con ellos; no si es de una franja tramada, ni si es un brillo fuerte (un destello se queda).
   const CLEAN = HEAD + `
-    uniform sampler2D uQ, uPal; uniform vec2 uTex; uniform float uOn;
+    uniform sampler2D uQ, uPal; uniform vec2 uTex; uniform float uOn, uDiag;
     float lu(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
     float ix(vec2 o){ return mod(floor(texture2D(uQ, vUv + o * uTex).a * 255.0 + 0.5), 128.0); }
     void main(){
@@ -401,7 +609,9 @@
       vec4 o = vec4(q.rgb, i0 / 255.0);
       if (uOn > 0.0 && a < 128.0) {
         float n = ix(vec2(0.0, 1.0)), s = ix(vec2(0.0, -1.0)), e = ix(vec2(1.0, 0.0)), w = ix(vec2(-1.0, 0.0));
-        if (n == s && s == e && e == w && n != i0) {
+        // (un punto en medio de una diagonal de su mismo color es parte de una línea: se queda)
+        float dg = uDiag > 0.5 && ((ix(vec2(1.0, 1.0)) == i0 && ix(vec2(-1.0, -1.0)) == i0) || (ix(vec2(-1.0, 1.0)) == i0 && ix(vec2(1.0, -1.0)) == i0)) ? 1.0 : 0.0;
+        if (n == s && s == e && e == w && n != i0 && dg < 0.5) {
           vec3 rn = texture2D(uPal, vec2((n + 0.5) / 64.0, 0.75)).rgb;
           if (lu(q.rgb) - lu(rn) < 0.2) o = vec4(rn, n / 255.0);
         }
@@ -786,23 +996,37 @@
       gl.uniform2f(u.uArt, W, H);
       gl.uniform2f(u.uTaps, taps[0], taps[1]);
       gl.uniform1f(u.uKeep, seguido ? 0.6 : 0);
-      draw();
-      // 2 · detalle
-      u = pass(res.detail, s.B);
-      bind(0, A.tex, u.uA);
-      gl.uniform2f(u.uTex, 1 / W, 1 / H);
-      gl.uniform1f(u.uSat, 1.12); gl.uniform1f(u.uCon, 1.04); gl.uniform1f(u.uSnap, 0.9); gl.uniform1f(u.uRacimo, o._racimo === 0 ? 0 : 1); gl.uniform1f(u.uVer, o._ver ? 1 : 0);
+      gl.uniform1f(u.uCresta, AF.crestas ? 1 : 0);
       draw();
       // la paleta: de la escena, al arrancar, cada 300 ms en el visor (si no hay GIF grabándose) y,
       // en la foto, afinada para esa toma
-      const t0 = performance.now();
-      let palFoto = null;
       // (tras un hueco, o con otro reloj —otra fuente, otro módulo—, la escena puede ser otra: se mira ya)
       const tocaPal = !PAL.frozen && (path === 'preview' || started - ultimoVisor > 500) && (now - PAL.at > 300 || now < PAL.at || !seguido);
       // (otra fuente —otra foto o video en EDIT, la otra cámara—: su paleta, de cero)
       const fid = path === 'preview' ? fuenteId(o) : PAL.fuente, nueva = fid !== PAL.fuente && !PAL.frozen;
       if (nueva) PAL.fuente = fid;
-      if (PAL.pedido !== K || foto || tocaPal || !PAL.K || nueva) {
+      const repasa = PAL.pedido !== K || foto || tocaPal || !PAL.K || nueva;
+      // SOMBRAS: el negro y el blanco de la escena (2 y 98 % de la luz, en «toe»), de la reducción misma, al
+      // ritmo de la paleta; se siguen en el tiempo (sin bombear) y no se tocan mientras se graba un GIF
+      let tlo = PAL.tlo, thi = PAL.thi;
+      if (AF.sombras && (repasa || tlo == null)) {
+        const [a2, b2] = extremosLuz(leeTarget(A), W, H, bA, W - bA);
+        if (foto || nueva || tlo == null) { tlo = a2; thi = b2; }
+        else if (!PAL.frozen) { tlo += (a2 - tlo) * 0.3; thi += (b2 - thi) * 0.3; }
+        if (!foto) { PAL.tlo = tlo; PAL.thi = thi; }
+      }
+      // 2 · detalle
+      u = pass(res.detail, s.B);
+      bind(0, A.tex, u.uA);
+      gl.uniform2f(u.uTex, 1 / W, 1 / H);
+      gl.uniform1f(u.uSat, 1.12); gl.uniform1f(u.uCon, 1.04); gl.uniform1f(u.uSnap, 0.9); gl.uniform1f(u.uRacimo, o._racimo === 0 ? 0 : 1); gl.uniform1f(u.uVer, o._ver ? 1 : 0);
+      gl.uniform1f(u.uKuwSuave, AF.kuwSuave ? 1 : 0);
+      gl.uniform1f(u.uSombras, AF.sombras && tlo != null ? AF.sombras : 0);
+      gl.uniform1f(u.uTlo, tlo == null ? 0 : tlo); gl.uniform1f(u.uThi, thi == null ? 1 : thi);
+      draw();
+      const t0 = performance.now();
+      let palFoto = null;
+      if (repasa) {
         const buf = leeTarget(s.B);
         tomaMuestras(buf, W, H, bA, W - bA);
         if (nueva && PAL.K) { actualizaPaleta(K, true); PAL.at = now; }
@@ -827,6 +1051,7 @@
       gl.uniform1f(u.uHyst, seguido && s.trama === trama ? 0.05 : 0);
       s.trama = trama;
       gl.uniform1f(u.uGap, 0.15);
+      gl.uniform1f(u.uPincel, AF.pincel);
       const alta = trama > 0.75;
       gl.uniform1f(u.uNiveles, alta ? 4 : 2);
       // (ancho de media franja, en fracción del salto entre los dos tonos: 0,03 + 0,1·TRAMA/0,75 → 0,11 de fábrica)
@@ -837,6 +1062,7 @@
       bind(0, s.R.tex, u.uQ); bind(1, res.pal, u.uPal);
       gl.uniform2f(u.uTex, 1 / W, 1 / H);
       gl.uniform1f(u.uOn, o._limpia === 0 ? 0 : 1);   // (_racimo y _limpia: 0 solo para las pruebas)
+      gl.uniform1f(u.uDiag, AF.crestas ? 1 : 0);
       draw();
       // 4 · la lámina encima, en la rejilla fina
       const tSeg = (GIF.on && GIF.foto ? now - GIF.t0 : now) / 1000;
@@ -1149,7 +1375,8 @@
   function pinta() {
     const cam = tab() === 'cam' && enCam(), ed = tab() === 'edit' && enEdit(), ajeno = ed && trazoAbierto();
     if (GIF.on && !(GIF.donde === 'cam' ? cam : ed)) gifTermina();      // (se cambió de cámara o de módulo: lo grabado se guarda)
-    const ver = (el, on) => { if (el && el.hidden === on) el.hidden = !on; };
+    // (las teclas sobre EDIT llevan su «display» en línea: «hidden» solo no las quita, hay que apagarlo también)
+    const ver = (el, on) => { if (el && el.hidden === on) el.hidden = !on; if (el && el === sobreEdit && el.style.display !== (on ? 'flex' : 'none')) el.style.display = on ? 'flex' : 'none'; };
     ver(banda, cam); ver(fila, cam); ver(aparato, cam); ver(sobreEdit, ed && !ajeno);
     if (banda && cam) setTimeout(() => { if (tab() === 'cam' && enCam() && !document.body.classList.contains('con-rapidas')) document.body.classList.add('con-rapidas'); }, 0);
     // (solo lo que cambia: quien mira estos nodos no debe recibir cambios que no lo son)
@@ -1229,7 +1456,7 @@
     if (area) {
       sobreEdit = document.createElement('div');
       sobreEdit.className = 'si-rapidas pixel-edit'; sobreEdit.setAttribute('role', 'group'); sobreEdit.setAttribute('aria-label', 'Lámina de PÍXEL FINO');
-      Object.assign(sobreEdit.style, { position: 'absolute', top: '8px', right: '8px', zIndex: 5, display: 'flex', gap: '6px' });
+      Object.assign(sobreEdit.style, { position: 'absolute', top: '8px', right: '8px', zIndex: 5, display: 'none', gap: '6px' });
       // (la muestra de la firma, junto a FIRMA; la del texto, «Aa», junto a LÁMINA)
       sobreEdit.append(tecla('firma', 'hw si-chip', 'FIRMA'), selectorTinta('tintaFirma', 'hw si-chip', ''), tecla('gif', 'hw si-chip', 'GIF'), tecla('lamina', 'hw si-chip', 'LÁMINA'), selectorTinta('tintaTexto', 'hw si-chip', 'Aa'));
       if (getComputedStyle(area).position === 'static') area.style.position = 'relative';
@@ -1294,5 +1521,8 @@
     _ultimoGif: () => GIF.ultimo && GIF.ultimo.blob,
     _gif: { empieza: gifEmpieza, termina: gifTermina },
     _glifo: glifo, _anchoTexto: anchoTexto,
+    // Para las pruebas y las hojas de antes/después: los ajustes de la conversión (CRESTAS, SOMBRAS,
+    // ESTILO, PINCEL, KUW_SUAVE), uno a uno; sin argumento, los de fábrica.
+    _afina(p) { Object.assign(AF, p || { crestas: CRESTAS, sombras: SOMBRAS, estilo: ESTILO, pincel: PINCEL, kuwSuave: KUW_SUAVE }); PAL.K = 0; PAL.pedido = 0; PAL.tlo = PAL.thi = null; return { ...AF }; },
   };
 })();

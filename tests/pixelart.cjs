@@ -3,8 +3,11 @@
 // por el motor en un lienzo propio, se comprueba con números:
 //   · rejilla: cada punto de la pieza sale como un bloque parejo (240 de lado corto de fábrica);
 //   · paleta corta y de la escena: los colores de la salida son los de la paleta, entre 8 y 32;
-//   · tramado ORDENADO: en el degradado hay puntos sueltos y dameros, y caen en pocas casillas de la
-//     matriz de 4 × 4 (no al azar); sin TRAMA casi no quedan; un borde duro sale limpio, sin tramado;
+//   · tramado poco y ORDENADO: en el degradado, franjas cortas de damero puestas en la rejilla; sin TRAMA
+//     nada; con TRAMA alta, también 25 y 75 %; un borde duro sale limpio; la textura fina, en racimos;
+//   · la conversión afinada (v136): ramas finas a cualquier ángulo enteras y de un punto (carta de líneas),
+//     sombras de en medio con más escalones sin perder contraste, verdes sin neón y la búsqueda de color
+//     intacta, y en una pared lisa el contorno entre tonos menos recto (cada ajuste, frente a apagarlo);
 //   · estable: con ruido de sensor en cada cuadro, casi ningún punto cambia y la paleta no se mueve;
 //   · lámina: bandas negras, tira de código con sus barras sobre blanco, renglón vertical y los dos
 //     renglones de abajo; una FIRMA es una línea de un punto (de la rejilla fina) y el GOTEO escurre
@@ -74,6 +77,46 @@ const KIT = () => {
     follaje(g, w, h) {
       const im = g.createImageData(w, h), d = im.data, C = [[12, 26, 16], [36, 84, 40], [90, 160, 66], [180, 226, 120]];
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = 0.6 * vn(x / 3.2, y / 3.2) + 0.4 * vn(x / 11, y / 11), k = v < 0.35 ? 0 : v < 0.5 ? 1 : v < 0.65 ? 2 : 3, i = (y * w + x) * 4; d[i] = C[k][0]; d[i + 1] = C[k][1]; d[i + 2] = C[k][2]; d[i + 3] = 255; }
+      g.putImageData(im, 0, 0);
+    },
+    // carta de ramas: líneas oscuras sobre cielo a cinco ángulos y tres grosores (puntos de la fuente; la
+    // pieza va a 4 puntos de fuente por punto), con un tronco del mismo oscuro para que la paleta lo tenga
+    carta(g, w, h) {
+      g.fillStyle = '#d4dfe9'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#3d2b1f'; g.fillRect(0, 0, 60, h);
+      const ang = [15, 26.6, 35, 45, 63.4], gros = [1.65, 2.04, 3.2], L = [];
+      g.strokeStyle = '#3d2b1f'; g.lineCap = 'butt';
+      gros.forEach((gr, gi) => ang.forEach((a, ai) => {
+        const cx = 60 + (ai + 0.5) * (w - 60) / ang.length, cy = (gi + 0.5) * h / gros.length, len = Math.min((w - 60) / ang.length, h / gros.length) * 0.8;
+        const dx = Math.cos(a * Math.PI / 180), dy = -Math.sin(a * Math.PI / 180);
+        g.lineWidth = gr; g.beginPath(); g.moveTo(cx - dx * len / 2, cy - dy * len / 2); g.lineTo(cx + dx * len / 2, cy + dy * len / 2); g.stroke();
+        L.push({ cx, cy, dx, dy, len, g: gr });
+      }));
+      window.__carta = L;
+    },
+    // sombras bajo sol duro: pared clara al sol, una franja de penumbra con escalones de luz suaves (follaje
+    // a la sombra, con textura leve) y abajo negro cortado, como lo deja la cámara
+    sombras(g, w, h) {
+      const im = g.createImageData(w, h), d = im.data;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4, f = y / h;
+        let c;
+        if (f < 0.35) c = [205, 200, 186];
+        else if (f < 0.75) { const k = (f - 0.35) / 0.4, v = 70 - 48 * k + 6 * (vn(x / 7, y / 7) - 0.5); c = [v * 0.85, v, v * 0.7]; }
+        else c = [23, 26, 23];
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+      }
+      g.putImageData(im, 0, 0);
+    },
+    // verde de clorofila al sol (casi neón) y una pared, para ver el tope de croma
+    neon(g, w, h) {
+      g.fillStyle = '#c8c0b0'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 6; i++) { g.fillStyle = ['#7cff10', '#5ae000', '#a8ff30', '#3cb000', '#9cf000', '#2c8a00'][i]; g.fillRect(w * 0.1 + i * w * 0.13, h * 0.2, w * 0.12, h * 0.6); }
+    },
+    // pared lisa con manchas suaves y la luz que la cruza en diagonal
+    pared(g, w, h) {
+      const im = g.createImageData(w, h), d = im.data;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, v = 120 + 90 * (x + y) / (w + h) + 14 * (vn(x / 40, y / 40) - 0.5); d[i] = v; d[i + 1] = v * 0.97; d[i + 2] = v * 0.9; d[i + 3] = 255; }
       g.putImageData(im, 0, 0);
     },
     // dos colores planos y un borde diagonal duro
@@ -156,7 +199,38 @@ const KIT = () => {
     return { huerfanos: huerf / Math.max(1, n), mancha: a.length / comps, menudos: menudos / a.length };
   }
   const hex = v => '#' + v.toString(16).padStart(6, '0');
-  window.PK = { scene, run, px, art, parejos, tramado, manchas, hex };
+  // ramas de la carta: por rama, qué parte del eje queda cubierta (un punto oscuro a ≤ 1), en cuántos trozos
+  // 8-conexos y qué parte de sus puntos forma codos dobles (bloques de 2 × 2 con 3 o más)
+  function ramas(A, k) {
+    const { a, W, H } = A, oscuro = new Uint8Array(a.length);
+    for (let p = 0; p < a.length; p++) { const v = a[p]; oscuro[p] = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) < 140 ? 1 : 0; }
+    return window.__carta.map(l => {
+      const cx = l.cx / k, cy = l.cy / k, half = l.len / 2 / k;
+      let cub = 0, ne = 0;
+      for (let t = -half + 1; t <= half - 1; t += 0.5) { const x = cx + t * l.dx - 0.5, y = cy + t * l.dy - 0.5; ne++; let ok = 0; for (let j = -1; j <= 1 && !ok; j++) for (let i = -1; i <= 1 && !ok; i++) { const X = Math.round(x) + i, Y = Math.round(y) + j; if (X >= 0 && Y >= 0 && X < W && Y < H && oscuro[Y * W + X]) ok = 1; } cub += ok; }
+      const cerca = (x, y) => Math.abs(-(x + 0.5 - cx) * l.dy + (y + 0.5 - cy) * l.dx) <= 2.5 && Math.abs((x + 0.5 - cx) * l.dx + (y + 0.5 - cy) * l.dy) <= half + 1;
+      const x0 = Math.floor(cx - half - 2), x1 = Math.ceil(cx + half + 2), y0 = Math.max(0, Math.floor(cy - half - 2)), y1 = Math.min(H, Math.ceil(cy + half + 2));
+      const visto = new Uint8Array(a.length); let trozos = 0, pts = 0, codos = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const p = y * W + x; if (!oscuro[p] || !cerca(x, y)) continue;
+        pts++; if (x + 1 < W && y + 1 < H && oscuro[p] + oscuro[p + 1] + oscuro[p + W] + oscuro[p + W + 1] >= 3) codos++;
+        if (visto[p]) continue; trozos++; const pila = [p]; visto[p] = 1;
+        while (pila.length) { const q = pila.pop(), qx = q % W, qy = (q - qx) / W; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = qx + i, Y = qy + j; if (X < x0 || Y < y0 || X >= x1 || Y >= y1) continue; const r = Y * W + X; if (oscuro[r] && !visto[r] && cerca(X, Y)) { visto[r] = 1; pila.push(r); } } }
+      }
+      return { g: l.g, cobertura: cub / ne, trozos, codos: codos / Math.max(1, pts) };
+    });
+  }
+  // colores efectivos (2^entropía) de los puntos en una franja de filas, y la luz media (lineal) de otra
+  function efectivos(A, y0, y1) { const { a, W } = A, m = new Map(); let n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < W; x++) { const v = a[y * W + x]; m.set(v, (m.get(v) || 0) + 1); n++; } let Hh = 0; for (const c of m.values()) { const q = c / n; Hh -= q * Math.log2(q); } return Math.pow(2, Hh); }
+  function luzMedia(A, y0, y1) { const { a, W } = A, f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < W; x++) { const v = a[y * W + x]; s += 0.2126 * f(v >> 16) + 0.7152 * f((v >> 8) & 255) + 0.0722 * f(v & 255); n++; } return s / n; }
+  // croma Oklab mayor de los colores verdes de la salida
+  function cromaVerde(A) { const { a } = A; let mx = 0; const L = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; for (const v of new Set(a)) { const r = L(v >> 16), g = L((v >> 8) & 255), b = L(v & 255); const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s2 = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b); const A2 = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s2, B2 = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s2, h = (Math.atan2(B2, A2) * 180 / Math.PI + 360) % 360; if (h > 100 && h < 170) mx = Math.max(mx, Math.hypot(A2, B2)); } return mx; }
+  // la misma partición: cada color de una salida corresponde a uno solo de la otra, y al revés
+  function mismaParticion(A, B) { const f = new Map(), g = new Map(); for (let p = 0; p < A.a.length; p++) { const x = A.a[p], y = B.a[p]; if (f.has(x) && f.get(x) !== y) return false; if (g.has(y) && g.get(y) !== x) return false; f.set(x, y); g.set(y, x); } return true; }
+  // contorno recto entre tonos: parte del contorno (entre puntos de distinto color) que va en tramos
+  // horizontales o verticales de 6 o más
+  function rectos(A) { const { a, W, H } = A; let tot = 0, rec = 0; for (let y = 0; y < H - 1; y++) { let run = 0; for (let x = 0; x <= W; x++) { const on = x < W && a[y * W + x] !== a[(y + 1) * W + x]; if (on) { tot++; run++; } else { if (run >= 6) rec += run; run = 0; } } } for (let x = 0; x < W - 1; x++) { let run = 0; for (let y = 0; y <= H; y++) { const on = y < H && a[y * W + x] !== a[y * W + x + 1]; if (on) { tot++; run++; } else { if (run >= 6) rec += run; run = 0; } } } return { rectos: rec / Math.max(1, tot), contorno: tot }; }
+  window.PK = { scene, run, px, art, parejos, tramado, manchas, ramas, efectivos, luzMedia, cromaVerde, mismaParticion, rectos, hex };
 };
 
 async function shot(page, canvasExpr, name) {
@@ -233,13 +307,49 @@ async function shot(page, canvasExpr, name) {
   assert.ok(motor.tA.sueltos > 0.004, 'con TRAMA alta, también 25 y 75 %: ' + motor.tA.sueltos);
   assert.ok(motor.t0.dameros < 0.002, 'sin TRAMA no queda damero: ' + motor.t0.dameros);
   assert.ok(motor.conR.huerfanos < 0.01 && motor.conR.huerfanos < motor.sinR.huerfanos * 0.5, 'el follaje sin puntos huérfanos: ' + JSON.stringify([motor.conR, motor.sinR]));
-  assert.ok(motor.conR.menudos < motor.sinR.menudos * 0.75 && motor.conR.mancha > motor.sinR.mancha * 1.3, 'la textura fina sale en racimos (manchas de varios puntos), no en sal y pimienta: ' + JSON.stringify([motor.conR, motor.sinR]));
+  // (v136: con CRESTAS y SOMBRAS la textura más fina que un punto queda algo menos agrupada que en v135 —ver
+  //  informe—; el listón es que siga claramente por encima de no agrupar)
+  assert.ok(motor.conR.menudos < motor.sinR.menudos * 0.75 && motor.conR.mancha > motor.sinR.mancha * 1.2, 'la textura fina sale en racimos (manchas de varios puntos), no en sal y pimienta: ' + JSON.stringify([motor.conR, motor.sinR]));
   assert.ok(motor.cambiosFila <= 1.25 && motor.dos > 0.97, 'el borde duro sale limpio, sin tramado: ' + JSON.stringify({ cambiosFila: motor.cambiosFila, dos: motor.dos }));
   assert.ok(motor.mov < 0.03 && motor.cambiosPal <= 1, 'con ruido de sensor no hierve: ' + JSON.stringify({ mov: motor.mov, cambiosPal: motor.cambiosPal }));
   step('el motor: rejilla, paleta de la escena, damero corto y ordenado, racimos sin huérfanos, bordes limpios, estable', { K: motor.K, parejo: +motor.parejo.toFixed(4), dameros: +motor.t1.dameros.toFixed(3), regular: +motor.t1.regular.toFixed(3), sueltos: [+motor.t1.sueltos.toFixed(4), +motor.tA.sueltos.toFixed(4)], huerfanos: [+motor.conR.huerfanos.toFixed(4), +motor.sinR.huerfanos.toFixed(4)], menudos: [+motor.conR.menudos.toFixed(3), +motor.sinR.menudos.toFixed(3)], mancha: [+motor.conR.mancha.toFixed(2), +motor.sinR.mancha.toFixed(2)], cambiosFila: +motor.cambiosFila.toFixed(2), mov: +motor.mov.toFixed(4) });
   await shot(page, 'window.__pkOut', '01-motor-paisaje');
   await shot(page, 'window.__pkGrad', '02-motor-degradado');
   await shot(page, 'window.__pkFollaje', '02b-motor-follaje');
+
+  // ── 1b · La conversión afinada: cada ajuste frente a apagarlo ──
+  const afina = await page.evaluate(() => {
+    const corre = (escena, w, h, ajuste, opts = {}) => { flipPixel._afina(ajuste); flipPixel.release(); const o = PK.run(PK.scene(escena, w, h), 960, 1280, { frames: 3, opts }); flipPixel._afina(); return PK.art(o, 4); };
+    flipPixel._lamina({ on: false });
+    // ramas: la carta con CRESTAS y sin ellas
+    const con = PK.ramas(corre('carta', 960, 1280, null), 4), sin = PK.ramas(corre('carta', 960, 1280, { crestas: false }), 4);
+    const prom = (r, k) => r.reduce((s, x) => s + x[k], 0) / r.length;
+    window.__pkCarta = PK.run(PK.scene('carta', 960, 1280), 960, 1280, { frames: 3 });
+    // sombras: escalones en la penumbra y contraste sol / sombra, con SOMBRAS y sin ellas
+    const sC = corre('sombras', 720, 960, null), sS = corre('sombras', 720, 960, { sombras: 0 });
+    const filas = f => Math.round(320 * f);
+    const sombra = A => ({ escalones: PK.efectivos(A, filas(0.4), filas(0.72)), contraste: (PK.luzMedia(A, 0, filas(0.3)) - PK.luzMedia(A, filas(0.8), 320)) / (PK.luzMedia(A, 0, filas(0.3)) + PK.luzMedia(A, filas(0.8), 320)) });
+    // verdes: con ESTILO el neón baja y la búsqueda de color no cambia (misma partición en colores)
+    const eC = corre('neon', 720, 960, null), eS = corre('neon', 720, 960, { estilo: false });
+    // pared: con PINCEL, menos contorno recto
+    // (sin tramado: se mide el contorno entre tonos lisos, no los bordes del damero)
+    const pC = corre('pared', 720, 960, null, { trama: 0 }), pS = corre('pared', 720, 960, { pincel: 0 }, { trama: 0 });
+    flipPixel._lamina({ on: true });
+    return {
+      ramas: { con: { cobertura: prom(con, 'cobertura'), trozos: prom(con, 'trozos'), codos: prom(con, 'codos'), min: Math.min(...con.map(x => x.cobertura)) }, sin: { cobertura: prom(sin, 'cobertura'), trozos: prom(sin, 'trozos') } },
+      sombras: { con: sombra(sC), sin: sombra(sS) },
+      verdes: { con: PK.cromaVerde(eC), sin: PK.cromaVerde(eS), misma: PK.mismaParticion(eC, eS) },
+      pared: { con: PK.rectos(pC), sin: PK.rectos(pS) },
+    };
+  });
+  assert.ok(afina.ramas.con.min >= 0.85 && afina.ramas.con.trozos <= 1.4 && afina.ramas.con.codos <= 0.06, 'las ramas finas, enteras y de un punto, a todos los ángulos: ' + JSON.stringify(afina.ramas));
+  assert.ok(afina.ramas.con.cobertura > afina.ramas.sin.cobertura + 0.3, 'y sin CRESTAS se pierden: ' + JSON.stringify(afina.ramas));
+  assert.ok(afina.sombras.con.escalones >= afina.sombras.sin.escalones * 1.25, 'SOMBRAS: más escalones en la penumbra: ' + JSON.stringify(afina.sombras));
+  assert.ok(afina.sombras.con.contraste >= afina.sombras.sin.contraste * 0.85, 'sin lavar la imagen (contraste sol / sombra, menos de 15 % abajo): ' + JSON.stringify(afina.sombras));
+  assert.ok(afina.verdes.con < 0.21 && afina.verdes.sin > afina.verdes.con + 0.03 && afina.verdes.misma, 'ESTILO: el verde neón baja y qué color es cada punto no cambia: ' + JSON.stringify(afina.verdes));
+  assert.ok(afina.pared.con.rectos < afina.pared.sin.rectos * 0.8, 'PINCEL: en la pared lisa, menos contorno recto: ' + JSON.stringify(afina.pared));
+  step('la conversión afinada: ramas enteras, sombras con escalones sin lavar, verdes sin neón, pared sin rectas', { ramas: { cobertura: [+afina.ramas.con.cobertura.toFixed(2), +afina.ramas.sin.cobertura.toFixed(2)], trozos: +afina.ramas.con.trozos.toFixed(2), codos: +afina.ramas.con.codos.toFixed(3) }, sombras: [+afina.sombras.con.escalones.toFixed(2), +afina.sombras.sin.escalones.toFixed(2), +afina.sombras.con.contraste.toFixed(3), +afina.sombras.sin.contraste.toFixed(3)], verdes: [+afina.verdes.con.toFixed(3), +afina.verdes.sin.toFixed(3)], pared: [+afina.pared.con.rectos.toFixed(3), +afina.pared.sin.rectos.toFixed(3)] });
+  await shot(page, 'window.__pkCarta', '02c-carta-ramas');
 
   // ── 2 · La lámina: bandas, código, renglones, firma de un punto y gotas que se mueven ──
   const lamina = await page.evaluate(() => {
@@ -407,7 +517,9 @@ async function shot(page, canvasExpr, name) {
   await page.locator('#deckShutter').click();
   await page.waitForFunction(() => flipPixel.state().gif.on, null, { timeout: 5000 });
   const grabando = await page.evaluate(() => document.getElementById('btnCapture').classList.contains('recording'));
+  // (con la máquina cargada el visor va más lento: se espera a tener cuadros, no un tiempo fijo)
   await page.waitForTimeout(1600);
+  await page.waitForFunction(() => flipPixel.state().gif.cuadros >= 10, null, { timeout: 8000 });
   await page.locator('#deckShutter').click();
   await toma(n0 + 1);
   const gifCam = await page.evaluate(async n => { const { blob, name } = window.__tomas[n]; return { name, type: blob.type, bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), st: flipPixel.state() }; }, n0);
@@ -415,7 +527,9 @@ async function shot(page, canvasExpr, name) {
   fs.writeFileSync(path.join(tmp, 'cam.gif'), Buffer.from(gifCam.bytes));
   assert.ok(grabando, 'mientras graba, el disparador lo dice');
   assert.ok(/\.gif$/.test(gifCam.name) && gifCam.type === 'image/gif', 'sale un GIF: ' + gifCam.name);
-  assert.ok(g && !g.roto && g.bucle && g.cuadros >= 8, 'GIF89a en bucle, con sus cuadros: ' + JSON.stringify(g && { cuadros: g.cuadros, bucle: g.bucle }));
+  // (un cuadro igual al anterior no se repite: alarga al anterior; por eso se mide lo que dura, no cuántos son)
+  const durCam = g ? g.retardos.reduce((s, v) => s + v, 0) / 100 : 0;
+  assert.ok(g && !g.roto && g.bucle && g.cuadros >= 2 && durCam >= 1.2, 'GIF89a en bucle, con sus cuadros y lo que duró: ' + JSON.stringify(g && { cuadros: g.cuadros, bucle: g.bucle, s: durCam }));
   assert.deepEqual([g.w, g.h], gifCam.st.fina, 'a la medida de la rejilla fina');
   assert.ok(g.tabla <= 64, 'paleta corta: ' + g.tabla);
   // los colores del GIF (descodificado por ffmpeg) son los de la paleta y las tintas

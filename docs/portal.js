@@ -637,26 +637,71 @@ const flipPortal = (() => {
   const VERT_FULL = `#version 300 es
 out vec2 vUv;
 void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
-  const FRAG_CAM = `#version 300 es
-precision highp float;
-in vec2 vUv; out vec4 o;
+  // La cámara en un punto del visor (0…1, de abajo arriba), de sus planos o de su textura. La pintan
+  // el fondo y también el filo de cada ventana, que necesita saber qué hay debajo para mezclar en luz.
+  const CAM_FN = `
 uniform sampler2D uA, uU, uV;
 uniform vec4 uFit; uniform float uMirror; uniform int uKind; uniform mat3 uYuv; uniform vec3 uYuvOff;
-void main() {
-  vec2 c = vec2(vUv.x, 1. - vUv.y);
+vec3 camera(vec2 uv) {
+  vec2 c = vec2(uv.x, 1. - uv.y);
   c.x = mix(c.x, 1. - c.x, uMirror);
   c = c * uFit.xy + uFit.zw;
-  vec3 rgb;
-  if (uKind == 0) rgb = texture(uA, c).rgb;
-  else if (uKind == 3) rgb = texture(uA, c).bgr;
-  else { vec2 ch = uKind == 1 ? vec2(texture(uU, c).r, texture(uV, c).r) : texture(uU, c).rg; rgb = clamp(uYuv * (vec3(texture(uA, c).r, ch) - uYuvOff), 0., 1.); }
-  o = vec4(rgb, 1.);
+  if (uKind == 0) return texture(uA, c).rgb;
+  if (uKind == 3) return texture(uA, c).bgr;
+  vec2 ch = uKind == 1 ? vec2(texture(uU, c).r, texture(uV, c).r) : texture(uU, c).rg;
+  return clamp(uYuv * (vec3(texture(uA, c).r, ch) - uYuvOff), 0., 1.);
 }`;
+  const FRAG_CAM = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;` + CAM_FN + `
+void main() { o = vec4(camera(vUv), 1.); }`;
+  // Dentro de la ventana: su estilo, más el destello blanco del instante en que nace.
   const FRAG_FX = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
-uniform sampler2D uFx;
-void main() { o = vec4(texture(uFx, vec2(vUv.x, 1. - vUv.y)).rgb, 1.); }`;
+uniform sampler2D uFx; uniform float uBurst;
+void main() { o = vec4(min(texture(uFx, vec2(vUv.x, 1. - vUv.y)).rgb + uBurst * .35, 1.), 1.); }`;
+  // El borde de la ventana: una tira a lo largo del contorno en la que cada vértice lleva su distancia
+  // a él. Con ella, cada píxel de la tira sabe qué parte cae dentro: el recorte pasa de la cámara al
+  // estilo en un punto y medio (cobertura de una caja de ese ancho, centrada en el contorno: la figura
+  // no crece ni encoge), y el filo de luz y su halo se apagan igual de suaves en sus orillas. Las mezclas
+  // de esas orillas se hacen en luz (la del sensor, no la de sus números): un borde oscuro sobre claro no
+  // se come la luz de al lado. Sale premultiplicado: lo que hay debajo pesa lo que deja pasar en gama, así
+  // que donde abajo hay otro portal el cuerpo del filo queda idéntico y solo sus orillas lo aproximan.
+  const VERT_BAND = `#version 300 es
+layout(location = 0) in vec2 aPos; layout(location = 1) in float aAcross;
+uniform vec2 uSize; out float vAcross;
+void main() { vAcross = aAcross; vec2 p = aPos / uSize; gl_Position = vec4(p.x * 2. - 1., 1. - p.y * 2., 0., 1.); }`;
+  const FRAG_BAND = `#version 300 es
+precision highp float;
+in float vAcross; out vec4 o;` + CAM_FN + `
+uniform sampler2D uFx; uniform vec2 uSize;
+uniform float uHasCam, uHasFx, uBurst, uSide, uSoft;
+uniform vec3 uColor; uniform vec4 uGlow; uniform vec2 uLine;
+vec3 dec(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
+vec3 enc(vec3 l) { return mix(l * 12.92, 1.055 * pow(l, vec3(1. / 2.4)) - .055, step(.0031308, l)); }
+float deja = 1.;                 // lo que deja ver de lo de debajo (en gama)
+vec3 layer(vec3 col, float d, float reach, float a) {
+  float f = clamp((reach - d) / uSoft + .5, 0., 1.) * step(.001, a);
+  deja *= 1. - a * f;
+  return enc(mix(dec(col), dec(mix(col, uColor, a)), f));
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / uSize;
+  vec3 under = uHasCam > .5 ? camera(uv) : vec3(0.);
+  float d = abs(vAcross);
+  vec3 col = under;
+  if (uHasFx > .5) {
+    vec3 fx = min(texture(uFx, vec2(uv.x, 1. - uv.y)).rgb + uBurst * .35, 1.);
+    float k = clamp(uSide * d / uSoft + .5, 0., 1.);
+    col = enc(mix(dec(under), dec(fx), k));
+    deja = 1. - k;
+  }
+  col = layer(col, d, uGlow.x, uGlow.y);
+  col = layer(col, d, uGlow.z, uGlow.w);
+  col = layer(col, d, uLine.x, uLine.y);
+  o = vec4(max(col - deja * under, 0.), 1. - deja);
+}`;
   const VERT_FLAT = `#version 300 es
 layout(location = 0) in vec2 aPos; uniform vec2 uSize;
 void main() { vec2 p = aPos / uSize; gl_Position = vec4(p.x * 2. - 1., 1. - p.y * 2., 0., 1.); }`;
@@ -687,10 +732,12 @@ void main() { o = uColor; }`;
     gfx.tried = true;
     try {
       const canvas = document.createElement('canvas');
-      const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, depth: false, stencil: true, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'default' });
+      // (sin muestreo múltiple: cada borde que se dibuja aquí lleva su propia cobertura, la de la tira;
+      // con él, los píxeles partidos por el contorno promediaban las dos mitades y el borde salía escalonado)
+      const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: true, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'default' });
       if (!gl) return false;
       gfx.canvas = canvas; gfx.gl = gl;
-      gfx.cam = program(VERT_FULL, FRAG_CAM); gfx.fx = program(VERT_FULL, FRAG_FX); gfx.flat = program(VERT_FLAT, FRAG_FLAT);
+      gfx.cam = program(VERT_FULL, FRAG_CAM); gfx.fx = program(VERT_FULL, FRAG_FX); gfx.flat = program(VERT_FLAT, FRAG_FLAT); gfx.band = program(VERT_BAND, FRAG_BAND);
       gfx.vaoFull = gl.createVertexArray();
       gfx.vaoFlat = gl.createVertexArray();
       gl.bindVertexArray(gfx.vaoFlat);
@@ -698,6 +745,15 @@ void main() { o = uColor; }`;
       gl.bindBuffer(gl.ARRAY_BUFFER, gfx.vbo);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      // la tira del borde: posición y distancia al contorno
+      gfx.vaoBand = gl.createVertexArray();
+      gl.bindVertexArray(gfx.vaoBand);
+      gfx.vboBand = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, gfx.vboBand);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 12, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 12, 8);
       gfx.ring = []; gfx.head = -1; gfx.lastUp = -Infinity; gfx.seq = -1; gfx.hasCam = false;
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.disable(gl.DEPTH_TEST);
@@ -811,53 +867,94 @@ void main() { o = uColor; }`;
     gl.uniform4f(pr.at('uColor'), color[0], color[1], color[2], color[3]);
     gl.drawArrays(mode, 0, points.length / 2);
   }
-  function stripOf(ring, half) {
-    const n = ring.length / 2, out = new Float32Array((n + 1) * 4);
+  // La tira del borde: a cada lado del contorno, `reach` píxeles a lo largo de la normal de cada
+  // vértice; cada vértice lleva esa distancia (+ de un lado, − del otro) para que el sombreador la interpole.
+  function bandOf(ring, reach) {
+    const n = ring.length / 2, out = new Float32Array((n + 1) * 6);
     for (let i = 0; i <= n; i++) {
-      const p = i % n, a = (p - 1 + n) % n, b = (p + 1) % n;
+      const p = i % n, a = (p - 1 + n) % n, b = (p + 1) % n, k = 6 * i;
       const tx = ring[2 * b] - ring[2 * a], ty = ring[2 * b + 1] - ring[2 * a + 1], len = Math.hypot(tx, ty) || 1;
-      const nx = -ty / len * half, ny = tx / len * half;
-      out[4 * i] = ring[2 * p] + nx; out[4 * i + 1] = ring[2 * p + 1] + ny; out[4 * i + 2] = ring[2 * p] - nx; out[4 * i + 3] = ring[2 * p + 1] - ny;
+      const nx = -ty / len * reach, ny = tx / len * reach;
+      out[k] = ring[2 * p] + nx; out[k + 1] = ring[2 * p + 1] + ny; out[k + 2] = reach;
+      out[k + 3] = ring[2 * p] - nx; out[k + 4] = ring[2 * p + 1] - ny; out[k + 5] = -reach;
     }
     return out;
   }
-  // Una ventana: su estilo recortado a la figura (plantilla de paridad: vale para cualquier polígono) y su filo de luz.
-  function drawWindow(ring, entry, w, h, look) {
-    const gl = gfx.gl, n = ring.length / 2;
-    if (entry && entry.drawn) {
+  const SOFT = 1.5;                                                           // ancho del borde suave, en píxeles del lienzo
+  function camUniforms(pr, slot) {
+    const gl = gfx.gl;
+    gl.uniform1i(pr.at('uA'), 0); gl.uniform1i(pr.at('uU'), 1); gl.uniform1i(pr.at('uV'), 2);
+    if (!slot) return;
+    gl.uniform4f(pr.at('uFit'), gfx.fit[0], gfx.fit[1], gfx.fit[2], gfx.fit[3]);
+    gl.uniform1f(pr.at('uMirror'), slot.mirror ? 1 : 0);
+    gl.uniform1i(pr.at('uKind'), slot.kind);
+    if (slot.yuv) { gl.uniformMatrix3fv(pr.at('uYuv'), false, slot.yuv); gl.uniform3f(pr.at('uYuvOff'), slot.yuvOff[0], slot.yuvOff[1], slot.yuvOff[2]); }
+  }
+  // Una ventana: su estilo recortado a la figura y su filo de luz. La plantilla lleva dos marcas: la
+  // figura (paridad: vale para cualquier polígono, también cruzado) y la tira del borde. Lo que es
+  // figura y no tira lleva el estilo tal cual; la tira se pinta aparte, cada píxel una sola vez, con su
+  // cobertura (dentro y fuera de la figura por separado: la plantilla dice de qué lado cae cada píxel).
+  // `cam`: el cuadro de cámara del fondo (para mezclar en luz con lo de debajo), o nada si es negro.
+  function drawWindow(ring, entry, w, h, look, cam) {
+    const gl = gfx.gl, n = ring.length / 2, content = !!(entry && entry.drawn);
+    const unit = Math.min(w, h) / 100, half = unit * look.width * .5;
+    const line = [half * (1 + look.burst), look.alpha];
+    const glow = look.glow > 0 ? [half * (4 + look.burst * 6), .13 * look.glow, half * 2.2, .3 * look.glow] : [0, 0, 0, 0];
+    const band = bandOf(ring, Math.max(line[0], glow[0]) + SOFT / 2 + 1), count = band.length / 3;
+    gl.activeTexture(gl.TEXTURE3);                                            // (0…2 son de la cámara del fondo)
+    if (content) {
       if (!entry.tex) { entry.tex = texture(); entry.dirty = true; }
-      if (entry.dirty) { entry.dirty = false; gl.bindTexture(gl.TEXTURE_2D, entry.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, entry.canvas); }
+      gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+      if (entry.dirty) { entry.dirty = false; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, entry.canvas); }
+    }
+    gl.enable(gl.STENCIL_TEST);
+    gl.stencilMask(0xff); gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+    gl.colorMask(false, false, false, false);
+    if (content) {
       const fan = new Float32Array((n + 2) * 2);
       let cx = 0, cy = 0;
       for (let i = 0; i < n; i++) { cx += ring[2 * i] / n; cy += ring[2 * i + 1] / n; }
       fan[0] = cx; fan[1] = cy; fan.set(ring, 2); fan[2 * n + 2] = ring[0]; fan[2 * n + 3] = ring[1];
-      gl.enable(gl.STENCIL_TEST);
-      gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
-      gl.colorMask(false, false, false, false);
-      gl.stencilFunc(gl.ALWAYS, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+      gl.stencilMask(1); gl.stencilFunc(gl.ALWAYS, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
       flat(fan, gl.TRIANGLE_FAN, [0, 0, 0, 0], w, h);
-      gl.colorMask(true, true, true, true);
-      gl.stencilFunc(gl.NOTEQUAL, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    }
+    gl.useProgram(gfx.flat.pr);
+    gl.bindVertexArray(gfx.vaoBand);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gfx.vboBand);
+    gl.bufferData(gl.ARRAY_BUFFER, band, gl.DYNAMIC_DRAW);
+    gl.uniform2f(gfx.flat.at('uSize'), w, h);
+    gl.stencilMask(2); gl.stencilFunc(gl.ALWAYS, 2, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, count);
+    gl.colorMask(true, true, true, true);
+    gl.stencilMask(0);
+    if (content) {
+      gl.stencilFunc(gl.EQUAL, 1, 3);
       gl.useProgram(gfx.fx.pr);
       gl.bindVertexArray(gfx.vaoFull);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, entry.tex);
-      gl.uniform1i(gfx.fx.at('uFx'), 0);
+      gl.uniform1i(gfx.fx.at('uFx'), 3);
+      gl.uniform1f(gfx.fx.at('uBurst'), look.burst);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (look.burst > 0) {
-        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-        flat(new Float32Array([0, 0, w, 0, w, h, 0, h]), gl.TRIANGLE_FAN, [1, 1, 1, look.burst * .35], w, h);
-        gl.disable(gl.BLEND);
-      }
-      gl.disable(gl.STENCIL_TEST);
     }
-    const unit = Math.min(w, h) / 100, half = unit * look.width * .5, c = look.color;
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    if (look.glow > 0) {
-      flat(stripOf(ring, half * (4 + look.burst * 6)), gl.TRIANGLE_STRIP, [c[0], c[1], c[2], .13 * look.glow], w, h);
-      flat(stripOf(ring, half * 2.2), gl.TRIANGLE_STRIP, [c[0], c[1], c[2], .3 * look.glow], w, h);
-    }
-    flat(stripOf(ring, half * (1 + look.burst)), gl.TRIANGLE_STRIP, [c[0], c[1], c[2], look.alpha], w, h);
-    gl.disable(gl.BLEND);
+    const pr = gfx.band;
+    gl.useProgram(pr.pr);
+    gl.bindVertexArray(gfx.vaoBand);
+    camUniforms(pr, cam);
+    gl.uniform1i(pr.at('uFx'), 3);
+    gl.uniform2f(pr.at('uSize'), w, h);
+    gl.uniform1f(pr.at('uHasCam'), cam ? 1 : 0);
+    gl.uniform1f(pr.at('uHasFx'), content ? 1 : 0);
+    gl.uniform1f(pr.at('uBurst'), look.burst);
+    gl.uniform1f(pr.at('uSoft'), SOFT);
+    gl.uniform3f(pr.at('uColor'), look.color[0], look.color[1], look.color[2]);
+    gl.uniform4f(pr.at('uGlow'), glow[0], glow[1], glow[2], glow[3]);
+    gl.uniform2f(pr.at('uLine'), line[0], line[1]);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.stencilMask(2); gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);               // pintado, se le quita la marca de tira
+    if (content) {
+      gl.uniform1f(pr.at('uSide'), 1); gl.stencilFunc(gl.EQUAL, 3, 3); gl.drawArrays(gl.TRIANGLE_STRIP, 0, count);
+      gl.uniform1f(pr.at('uSide'), -1); gl.stencilFunc(gl.EQUAL, 2, 3); gl.drawArrays(gl.TRIANGLE_STRIP, 0, count);
+    } else { gl.uniform1f(pr.at('uSide'), -1); gl.stencilFunc(gl.EQUAL, 2, 2); gl.drawArrays(gl.TRIANGLE_STRIP, 0, count); }
+    gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.stencilMask(0xff);
   }
   function windowsFor(now, w, h) {
     const list = [], unit = Math.min(w, h) / 100;
@@ -881,7 +978,8 @@ void main() { o = uColor; }`;
     gl.viewport(0, 0, w, h);
     gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST);
     gl.colorMask(true, true, true, true);
-    if (slot && slot.A) {
+    const cam = slot && slot.A ? slot : null;
+    if (cam) {
       const pr = gfx.cam;
       cover(slot.src[0], slot.src[1], w, h);
       gl.useProgram(pr.pr);
@@ -889,14 +987,11 @@ void main() { o = uColor; }`;
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, slot.A);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, slot.U || slot.A);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, slot.V || slot.U || slot.A);
-      gl.uniform1i(pr.at('uA'), 0); gl.uniform1i(pr.at('uU'), 1); gl.uniform1i(pr.at('uV'), 2);
-      gl.uniform4f(pr.at('uFit'), gfx.fit[0], gfx.fit[1], gfx.fit[2], gfx.fit[3]);
-      gl.uniform1f(pr.at('uMirror'), slot.mirror ? 1 : 0);
-      gl.uniform1i(pr.at('uKind'), slot.kind);
-      if (slot.yuv) { gl.uniformMatrix3fv(pr.at('uYuv'), false, slot.yuv); gl.uniform3f(pr.at('uYuvOff'), slot.yuvOff[0], slot.yuvOff[1], slot.yuvOff[2]); }
+      camUniforms(pr, slot);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
-    for (const item of list) drawWindow(item.ring, pool.get(item.style.key), w, h, item.look);
+    for (const item of list) drawWindow(item.ring, pool.get(item.style.key), w, h, item.look, cam);
+    gl.activeTexture(gl.TEXTURE0);
     ctx.drawImage(canvas, 0, 0, w, h);
   }
   // Sin WebGL 2: lo mismo en 2D, a la mitad de cadencia.

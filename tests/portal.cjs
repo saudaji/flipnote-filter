@@ -353,6 +353,41 @@ async function main() {
     assert.equal(st.panes, 0, 'mantener BORRAR los quita todos');
     assert.equal(await page.locator('#portalCount b').textContent(), '0');
 
+    // 11b · El borde de la ventana: suave y sin escalones. Sobre una pared lisa y con DLPHN (dentro, rojo 0;
+    // fuera, 220), cada punto cerca del contorno de un portal redondo se compara con la media de los que
+    // quedan a su misma distancia de él (franjas de 0,1 px): con el recorte de plantilla salía escalonado
+    // (residuo ≈ 8 niveles); con la cobertura de la tira, en luz, ≈ 2,5. Y la figura no cambia de tamaño:
+    // el punto en que la cobertura cruza la mitad sigue sobre el contorno.
+    await page.evaluate(() => { window.__sceneKeep = [window.__flipSceneCamera.scene, window.__flipSceneCamera.options]; window.__flipSceneCamera.scene = 'flat'; window.__flipSceneCamera.options = { value: 220 }; _setCamFamily('DLPHN'); flipPortal.form('round'); });
+    await hands(FRAME);
+    await settle(900);
+    await page.evaluate(() => flipPortal.panes.lock());
+    await hands([]);
+    await settle(1000);
+    const edge = await page.evaluate(() => {
+      const W = display.width, H = display.height, P = flipPortal.panes.list()[0].pts.map((v, i) => v * (i % 2 ? H : W));
+      const cx = (P[0] + P[2] + P[4] + P[6]) / 4, cy = (P[1] + P[3] + P[5] + P[7]) / 4;
+      const ux = (P[2] + P[4] - P[0] - P[6]) / 4, uy = (P[3] + P[5] - P[1] - P[7]) / 4, vx = (P[4] + P[6] - P[0] - P[2]) / 4, vy = (P[5] + P[7] - P[1] - P[3]) / 4;
+      const ring = []; for (let i = 0; i < 56; i++) { const a = i / 56 * Math.PI * 2; ring.push([cx + ux * Math.cos(a) + vx * Math.sin(a), cy + uy * Math.cos(a) + vy * Math.sin(a)]); }
+      // distancia con signo al polígono (dentro, negativa)
+      const dist = (x, y) => { let best = Infinity, ins = false; for (let i = 0, j = 55; i < 56; j = i++) { const [ax, ay] = ring[j], [bx, by] = ring[i], ex = bx - ax, ey = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey))); best = Math.min(best, Math.hypot(x - ax - ex * t, y - ay - ey * t)); if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) ins = !ins; } return ins ? -best : best; };
+      const d = display.getContext('2d').getImageData(0, 0, W, H).data, bins = {}, far = { in: [], out: [] };
+      const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+      for (let y = Math.max(0, Math.floor(Math.min(...ys) - 7)); y <= Math.min(H - 1, Math.max(...ys) + 7); y++) for (let x = Math.max(0, Math.floor(Math.min(...xs) - 7)); x <= Math.min(W - 1, Math.max(...xs) + 7); x++) {
+        const s = dist(x + 0.5, y + 0.5), v = d[(y * W + x) * 4];
+        if (Math.abs(s) <= 3) { const k = Math.round(s * 10); (bins[k] || (bins[k] = [])).push(v); }
+        else if (s < -5 && s > -7) far.in.push(v); else if (s > 5 && s < 7) far.out.push(v);
+      }
+      let rs = 0, rn = 0;
+      for (const a of Object.values(bins)) { const m = a.reduce((p, q) => p + q, 0) / a.length; for (const v of a) { rs += (v - m) * (v - m); rn++; } }
+      const mean = a => a.reduce((p, q) => p + q, 0) / Math.max(1, a.length);
+      return { lienzo: [W, H], dentro: +mean(far.in).toFixed(1), fuera: +mean(far.out).toFixed(1), puntos: rn, residuo: +Math.sqrt(rs / Math.max(1, rn)).toFixed(2) };
+    });
+    assert.ok(edge.dentro < 10 && edge.fuera > 200, 'la prueba del borde ve lo que espera (dentro DLPHN, fuera la pared): ' + JSON.stringify(edge));
+    assert.ok(edge.puntos > 2000 && edge.residuo < 4.5, 'el borde de la ventana es suave y sin escalones (a igual distancia del contorno, igual valor): ' + JSON.stringify(edge));
+    await page.evaluate(() => { flipPortal.panes.clear(); flipPortal.form('quad'); _setCamFamily('DSI'); [window.__flipSceneCamera.scene, window.__flipSceneCamera.options] = window.__sceneKeep; });
+    await settle(400);
+
     // 12 · Salir devuelve CAM a su estado.
     await openModule(page, 'cam');
     st = await page.evaluate(() => ({ active: flipPortal.active, module: flipShell.module(), mode: document.body.classList.contains('portal-mode'), bar: getComputedStyle(document.getElementById('portalBar')).display }));
@@ -400,7 +435,7 @@ async function main() {
       }
     }
     assert.deepEqual(errors, []);
-    console.log('PASS · portal · ' + JSON.stringify({ dentro: +greenness(inside).toFixed(1), fuera: +greenness(outside).toFixed(1), foto: photo.size.join('x'), cadencia: pace, rastreador: real.phase }));
+    console.log('PASS · portal · ' + JSON.stringify({ dentro: +greenness(inside).toFixed(1), fuera: +greenness(outside).toFixed(1), foto: photo.size.join('x'), cadencia: pace, rastreador: real.phase, borde: edge }));
   } finally {
     await browser.close();
   }

@@ -18,6 +18,7 @@ function releaseOpticalScopes() {
     if (V.drawn) V.drawn.fill(0);
     V.primed = false;
   }
+  beamRelease();
 }
 // El estado de un visor: lo crea plotOpticalScope y lo llena plotVectorBeam (state.vector).
 function createOpticalScope() {
@@ -33,10 +34,11 @@ function createOpticalScope() {
 //      único trazo con posición subpíxel, sin escalones ni líneas dobles.
 //   3. Los cruces se enlazan en cadenas. Se dibujan las más largas y contrastadas hasta
 //      agotar el recorrido que el haz puede cubrir en un cuadro.
-//   4. El haz se apaga en los saltos, se demora en extremos y esquinas (puntos brillantes)
-//      y reparte su energía: cuanto más recorrido, menos brillo.
-//   5. El fósforo guarda los trazos anteriores y los apaga con una caída rápida y una
-//      cola corta. Lo que sigue quieto acumula luz; lo que se va, se desvanece.
+//   4. Un haz recorre los trazos (ver «El haz», más abajo): su brillo sale de su velocidad, el
+//      amplificador lo sigue con retraso y un sobreimpulso suave, y entre trazos queda un retorno
+//      tenue. Cuanto más recorrido tiene la escena, menos brillo por trazo.
+//   5. El fósforo guarda la luz en lineal con una cola rápida y una larga, y se satura hacia blanco
+//      donde se acumula. Lo que sigue quieto acumula luz; lo que se va, se desvanece despacio.
 // Rejilla de análisis de VECTOR: hasta 320 columnas y unas 92 000 celdas, para que en 9:16 no
 // se dispare el coste. Con 192 columnas se perdían el texto de una pantalla o una rejilla.
 const VECTOR_CELLS = 92000, VECTOR_MAX_COLS = 320;
@@ -82,9 +84,9 @@ function vectorBlur(src, dst, tmp, cols, rows) {
 }
 
 // Devuelve las cadenas de contorno del cuadro, ya filtradas y en el orden del haz.
-// stab (0…1) es el mando ESTABILIDAD. A 1 el trazo se ancla (diagnóstico y recetas de Gemini Neon,
-// comprobados aquí con la cámara de un Pixel: el trazo se movía 0,13 celdas por cuadro con el teléfono
-// quieto y aparecían y desaparecían trazos):
+// stab (0…1) es el mando ESTABILIDAD. A 1 el trazo se ancla (diagnóstico y recetas de una auditoría
+// externa, comprobados aquí con la cámara de un teléfono: el trazo se movía 0,13 celdas por cuadro con
+// el teléfono quieto y aparecían y desaparecían trazos):
 //   · la luz de cada celda se promedia en el tiempo con una rampa continua (los tres escalones de
 //     antes hacían saltar el cruce cuando el ruido rozaba un corte), y más cuanto más estabilidad;
 //   · el umbral sigue a la escena despacio y con zona muerta (antes saltaba de golpe con la exposición);
@@ -401,6 +403,428 @@ function vectorSimplify(pts, eps) {
   return out;
 }
 
+// ── El haz ────────────────────────────────────────────────────────────
+// El trazo no se pinta: lo deposita un haz que recorre la lista de tramos como lo haría un
+// generador de vectores conectado a las placas de un osciloscopio.
+//   · Cada tramo dura un tiempo fijo, salvo que sea tan largo que el amplificador no llegue: ahí lo
+//     limita su velocidad máxima (BEAM.knee, en celdas de una rejilla de 192). La luz que deja cada
+//     tramo por unidad de largo es la corriente por el tiempo entre el largo: un tramo corto (una
+//     curva cerrada, el giro de una esquina) va despacio y brilla; uno del doble de largo, por debajo
+//     del codo, deja la mitad por unidad de largo. Nada de puntos pegados en los vértices.
+//   · El amplificador de deflexión es de segundo orden (ζ = 0,62): sigue al generador con un retraso
+//     proporcional a la velocidad, redondea apenas los quiebres rápidos y se pasa un poco de largo.
+//     Al arrancar y al terminar un trazo el haz parte del reposo y frena: ahí se demora y brilla.
+//   · Entre trazo y trazo el haz se apaga (eje Z), pero no del todo: el salto deja un retorno tenue.
+//   · El fósforo guarda la luz en coma flotante y en luz lineal, con dos colas (una rápida y una
+//     larga): lo que se va se desvanece despacio, sin escalones de 8 bits. Su emisión se satura por
+//     canal: donde se acumula luz (cruces, esquinas, trazos quietos) el color vira solo hacia blanco.
+//   · El halo del vidrio sale de esa misma luz, en lineal: donde no hay trazo cerca el negro sigue negro.
+const BEAM = {
+  knee: 6,        // codo: por debajo, tiempo fijo por tramo (celdas de 192); por encima, velocidad máxima
+  lag: 0.9,       // retraso del amplificador a velocidad máxima (celdas de 192)
+  zeta: 0.62,     // amortiguamiento: sobreimpulso suave en los quiebres
+  jump: 2.5,      // el salto apagado va a 2,5 veces la velocidad máxima
+  blank: 0.012,   // lo que deja pasar el apagado: el retorno tenue entre trazos
+  settle: 2.2,    // espera apagada en el arranque de cada trazo (en 1/ωn)
+  hold: 1.4,      // demora encendida al final de cada trazo, mientras el haz se asienta (en 1/ωn)
+  step: 1.6,      // largo máximo de un paso del haz mientras el amplificador no se ha asentado (px)
+  fast: 0.9,      // parte de la luz de un trazo quieto que vive en la cola rápida (el resto, en la larga)
+};
+
+// Recorre los trazos con el haz y devuelve los pasos que deposita: x0, y0, x1, y1, energía, σ (px).
+// lines: [{ line (px, simplificada), closed, current, sigma }] en el orden del haz. unit: px de una celda de 192.
+function vectorBeamDrive(V, lines, unit, sigmaRef) {
+  const zeta = BEAM.zeta, vmax = BEAM.knee * unit;
+  const wn = 2 * zeta * BEAM.knee / BEAM.lag, sd = zeta * wn, wd = wn * Math.sqrt(1 - zeta * zeta), lagK = 2 * zeta / wn;
+  // Energía de un paso: corriente × tiempo × K. Con K así, un trazo largo y quieto a corriente 1 deja
+  // en su centro una luz de 1 (antes de las colas del fósforo).
+  const K = vmax * 2.5066283 * sigmaRef;
+  // El paso libre del amplificador (q, q') → (q, q') para un tiempo h, exacto.
+  const freeMap = (h, m) => {
+    const e = Math.exp(-sd * h), c = Math.cos(wd * h), s = Math.sin(wd * h);
+    m[0] = e * (c + sd / wd * s); m[1] = e * s / wd; m[2] = -e * wn * wn / wd * s; m[3] = e * (c - sd / wd * s);
+    return m;
+  };
+  const table = V.beamTable && V.beamTable.wn === wn ? V.beamTable : (V.beamTable = { wn, h: [0.25, 0.4, 0.63, 1].map(k => k / wn), m: [0.25, 0.4, 0.63, 1].map(k => freeMap(k / wn, new Float64Array(4))) });
+  const tmp = new Float64Array(4);
+  let buf = V.beamBuf || (V.beamBuf = new Float32Array(6 * 4096)), n = 0;
+  const push = (x0, y0, x1, y1, e, sg) => {
+    if (6 * (n + 1) > buf.length) { const grown = new Float32Array(buf.length * 2); grown.set(buf); buf = V.beamBuf = grown; }
+    const o = 6 * n++;
+    buf[o] = x0; buf[o + 1] = y0; buf[o + 2] = x1; buf[o + 3] = y1; buf[o + 4] = e; buf[o + 5] = sg;
+  };
+  // estado: posición y velocidad del haz (px, px por unidad de tiempo) y lo que manda el generador
+  let px = 0, py = 0, vx = 0, vy = 0, ux = 0, uy = 0, total = 0, steps = 0;
+  // El generador va de (ux, uy) a (bx, by) en un tiempo T, con la corriente I; el haz lo sigue.
+  const ramp = (bx, by, T, I, sg) => {
+    const rx = (bx - ux) / T, ry = (by - uy) / T, lx = lagK * rx, ly = lagK * ry;
+    // coordenadas propias: el haz menos su respuesta forzada (la rampa con su retraso)
+    let qx = px - (ux - lx), qy = py - (uy - ly), qvx = vx - rx, qvy = vy - ry, t = 0;
+    const e0 = I * K;
+    while (t < T - 1e-9) {
+      const left = T - t;
+      const settled = Math.abs(qx) + Math.abs(qy) + (Math.abs(qvx) + Math.abs(qvy)) / wn < 0.12;   // (px: muy por debajo del ancho del haz)
+      let m, h;
+      if (settled) { h = left; m = freeMap(h, tmp); }
+      else {
+        const speed = Math.abs(rx + qvx) + Math.abs(ry + qvy) + 1e-6, want = BEAM.step / speed;
+        let k = 3; while (k > 0 && table.h[k] > want) k--;
+        if (table.h[k] >= left) { h = left; m = freeMap(h, tmp); } else { h = table.h[k]; m = table.m[k]; }
+      }
+      const nqx = m[0] * qx + m[1] * qvx, nqvx = m[2] * qx + m[3] * qvx;
+      const nqy = m[0] * qy + m[1] * qvy, nqvy = m[2] * qy + m[3] * qvy;
+      qx = nqx; qvx = nqvx; qy = nqy; qvy = nqvy; t += h;
+      const nx = ux + rx * t - lx + qx, ny = uy + ry * t - ly + qy;
+      if (I > 0) push(px, py, nx, ny, e0 * h, sg);
+      px = nx; py = ny; steps++;
+    }
+    vx = rx + qvx; vy = ry + qvy; ux = bx; uy = by; total += T;
+  };
+  const tramo = L => Math.sqrt(1 + (L / vmax) * (L / vmax));   // tiempo fijo, o el que pide la velocidad máxima
+  let first = true;
+  for (const item of lines) {
+    const pts = item.line, count = pts.length / 2;
+    if (count < 2) continue;
+    if (first) { px = ux = pts[0]; py = uy = pts[1]; vx = vy = 0; first = false; }
+    else {
+      const L = Math.hypot(pts[0] - ux, pts[1] - uy);
+      ramp(pts[0], pts[1], Math.max(0.25, L / (BEAM.jump * vmax)), BEAM.blank * item.current, sigmaRef);
+      ramp(pts[0], pts[1], BEAM.settle / wn, BEAM.blank * item.current, sigmaRef);
+    }
+    for (let i = 1; i <= (item.closed ? count : count - 1); i++) {
+      const j = i % count, bx = pts[2 * j], by = pts[2 * j + 1];
+      ramp(bx, by, tramo(Math.hypot(bx - ux, by - uy)), item.current, item.sigma);
+    }
+    ramp(ux, uy, BEAM.hold / wn, item.current, item.sigma);
+  }
+  V.beamSteps = steps; V.beamTime = total;
+  return { data: buf, count: n };
+}
+
+// La gráfica del haz: un lienzo WebGL 2 compartido. Cada visor (el de la pantalla, el de la foto,
+// el del video) tiene su fósforo propio: R la cola rápida, G la larga, en coma flotante de 16 bits
+// (RG16F; RGBA16F donde no se pueda pintar en dos canales).
+const beamGL = { gl: null, canvas: null, failed: false, lost: 0, prog: null, targets: new Map(), bigAt: 0 };
+const BEAM_QUAD = `#version 300 es
+layout(location = 0) in vec2 aCorner;
+out vec2 vUv;
+void main() { vUv = aCorner * 0.5 + 0.5; gl_Position = vec4(aCorner, 0.0, 1.0); }`;
+// Cada paso es un rectángulo alrededor del tramo; dentro, la integral exacta de un haz gaussiano a lo
+// largo del tramo: los pasos consecutivos se suman en una línea continua, sin juntas ni bolitas.
+const BEAM_SEG_VS = `#version 300 es
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec4 aSeg;
+layout(location = 2) in vec2 aES;
+uniform vec2 uSize;
+out vec2 vLocal;
+flat out vec3 vLES;
+void main() {
+  vec2 a = aSeg.xy, d = aSeg.zw - aSeg.xy;
+  float len = length(d);
+  vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0), nrm = vec2(-dir.y, dir.x);
+  float R = 3.3 * aES.y;
+  float s = mix(-R, len + R, aCorner.x * 0.5 + 0.5), t = aCorner.y * R;
+  vec2 p = a + dir * s + nrm * t;
+  vLocal = vec2(s, t); vLES = vec3(len, aES);
+  gl_Position = vec4(p.x / uSize.x * 2.0 - 1.0, 1.0 - p.y / uSize.y * 2.0, 0.0, 1.0);
+}`;
+const BEAM_SEG_FS = `#version 300 es
+precision highp float;
+in vec2 vLocal;
+flat in vec3 vLES;
+uniform vec2 uDep;
+out vec4 o;
+float erfA(float x) { float x2 = x * x; return sign(x) * sqrt(max(0.0, 1.0 - exp(-x2 * (1.2732395 + 0.147 * x2) / (1.0 + 0.147 * x2)))); }
+void main() {
+  float len = vLES.x, e = vLES.y, sg = vLES.z, s = vLocal.x, t = vLocal.y, k = 0.70710678 / sg;
+  float across = exp(-0.5 * t * t / (sg * sg)) * 0.39894228 / sg;
+  float along = len > 0.02 * sg ? 0.5 * (erfA(s * k) - erfA((s - len) * k)) / len : exp(-0.5 * s * s / (sg * sg)) * 0.39894228 / sg;
+  o = vec4(e * across * along * uDep, 0.0, 0.0);
+}`;
+const BEAM_DECAY_FS = `#version 300 es
+precision highp float;
+uniform vec2 uDecay;
+out vec4 o;
+void main() { o = vec4(uDecay, 1.0, 1.0); }`;
+// La emisión del fósforo: luz lineal que se satura por canal hacia el color caliente (casi blanco).
+const BEAM_EMIT = `
+uniform vec2 uMix; uniform float uGain; uniform vec3 uHot; uniform vec3 uRatio;
+vec3 emit(vec2 P) { return uHot * (1.0 - exp(-uGain * max(0.0, dot(P, uMix)) * uRatio)); }`;
+const BEAM_DOWN_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uP; uniform vec2 uTexel;
+${BEAM_EMIT}
+out vec4 o;
+void main() {
+  vec2 d = uTexel;
+  vec3 c = emit(texture(uP, vUv + vec2(-d.x, -d.y)).rg) + emit(texture(uP, vUv + vec2(d.x, -d.y)).rg)
+         + emit(texture(uP, vUv + vec2(-d.x, d.y)).rg) + emit(texture(uP, vUv + vec2(d.x, d.y)).rg);
+  o = vec4(c * 0.25, 1.0);
+}`;
+const BEAM_BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uT; uniform vec2 uStep;
+out vec4 o;
+void main() {
+  vec3 c = texture(uT, vUv).rgb * 0.227027;
+  c += (texture(uT, vUv + uStep * 1.384615).rgb + texture(uT, vUv - uStep * 1.384615).rgb) * 0.316216;
+  c += (texture(uT, vUv + uStep * 3.230769).rgb + texture(uT, vUv - uStep * 3.230769).rgb) * 0.070270;
+  o = vec4(c, 1.0);
+}`;
+// La composición, toda en lineal: fondo + retícula + fósforo + halo, y al final la codificación de
+// pantalla con un tramado de ±1 nivel solo donde hay luz (la cola larga no se escalona).
+const BEAM_FINAL_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uP; uniform sampler2D uB; uniform vec2 uSize; uniform float uHalo; uniform vec3 uBg; uniform vec3 uGridC;
+${BEAM_EMIT}
+out vec4 o;
+float grid() {
+  vec2 c = floor(vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y));
+  float kx = floor(c.x * 10.0 / uSize.x + 0.5), ky = floor(c.y * 8.0 / uSize.y + 0.5), g = 0.0;
+  if (kx >= 1.0 && kx <= 9.0 && c.x == floor(uSize.x * kx / 10.0 + 0.5)) g = 1.0;
+  if (ky >= 1.0 && ky <= 7.0 && c.y == floor(uSize.y * ky / 8.0 + 0.5)) g = 1.0;
+  vec2 m = c + 0.5, mid = uSize * 0.5;
+  float tick = uSize.y * 0.006;
+  if (abs(m.y - mid.y) <= tick) { float x = uSize.x / 50.0, k = floor(m.x / x + 0.5); if (k >= 1.0 && k <= 49.0) g = max(g, clamp(1.0 - abs(m.x - k * x), 0.0, 1.0)); }
+  if (abs(m.x - mid.x) <= tick) { float y = uSize.y / 40.0, k = floor(m.y / y + 0.5); if (k >= 1.0 && k <= 39.0) g = max(g, clamp(1.0 - abs(m.y - k * y), 0.0, 1.0)); }
+  return g;
+}
+float hash(uvec2 p) { p = p * uvec2(1597334673u, 3812015801u); uint n = (p.x ^ p.y) * 1597334673u; return float(n) * 2.3283064e-10; }
+void main() {
+  vec3 em = emit(texture(uP, vUv).rg);
+  vec3 light = em + texture(uB, vUv).rgb * uHalo;
+  vec3 lin = clamp(uBg + uGridC * grid() + light, 0.0, 1.0);
+  vec3 enc = mix(lin * 12.92, 1.055 * pow(max(lin, vec3(1e-6)), vec3(0.41666667)) - 0.055, step(0.0031308, lin));
+  uvec2 q = uvec2(gl_FragCoord.xy);
+  enc += (hash(q) + hash(q + uvec2(7u, 131u)) - 1.0) / 255.0 * smoothstep(0.0, 0.003, dot(light, vec3(0.3333)));
+  o = vec4(enc, 1.0);
+}`;
+
+function beamInit() {
+  if (beamGL.gl) return !beamGL.gl.isContextLost();
+  if (beamGL.failed || typeof document === 'undefined') return false;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 16;
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+    if (!gl) throw new Error('OSCAM: sin WebGL 2');
+    if (!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) throw new Error('OSCAM: sin destinos de coma flotante');
+    const compile = (vs, fs) => {
+      const p = gl.createProgram();
+      for (const [type, text] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+        const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('OSCAM: ' + gl.getShaderInfoLog(s));
+        gl.attachShader(p, s);
+      }
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('OSCAM: ' + gl.getProgramInfoLog(p));
+      const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name] = gl.getUniformLocation(p, name); }
+      return { p, u };
+    };
+    const prog = { seg: compile(BEAM_SEG_VS, BEAM_SEG_FS), decay: compile(BEAM_QUAD, BEAM_DECAY_FS), down: compile(BEAM_QUAD, BEAM_DOWN_FS), blur: compile(BEAM_QUAD, BEAM_BLUR_FS), final: compile(BEAM_QUAD, BEAM_FINAL_FS) };
+    const quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const full = gl.createVertexArray();
+    gl.bindVertexArray(full);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const inst = gl.createBuffer(), segs = gl.createVertexArray();
+    gl.bindVertexArray(segs);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, inst);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 24, 16); gl.vertexAttribDivisor(2, 1);
+    gl.bindVertexArray(null);
+    // ¿Se puede pintar y sumar en coma flotante de 16 bits? El fósforo solo necesita dos canales (las
+    // dos colas): RG16F gasta la mitad que RGBA16F. Si ninguno se puede, queda el trazo de lienzo 2D.
+    const renders = (internal, format) => {
+      const probe = gl.createTexture(), fb = gl.createFramebuffer();
+      gl.bindTexture(gl.TEXTURE_2D, probe);
+      gl.texImage2D(gl.TEXTURE_2D, 0, internal, 4, 4, 0, format, gl.HALF_FLOAT, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, probe, 0);
+      const ok = gl.getError() === gl.NO_ERROR && gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(probe);
+      return ok;
+    };
+    if (!renders(gl.RGBA16F, gl.RGBA)) throw new Error('OSCAM: sin destinos de coma flotante');
+    const two = renders(gl.RG16F, gl.RG) ? [gl.RG16F, gl.RG] : [gl.RGBA16F, gl.RGBA];
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      if (beamGL.canvas !== canvas) return;                                       // (un contexto ya soltado avisa tarde: no toca al nuevo)
+      beamGL.lost++; beamGL.gl = null; beamGL.canvas = null; beamGL.targets.clear();
+    });
+    const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS), tmax = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    const maxSide = Math.min(tmax || 4096, dims ? Math.min(dims[0], dims[1]) : 4096);
+    Object.assign(beamGL, { gl, canvas, prog, quad, full, inst, segs, instCap: 0, two, maxSide });
+    return true;
+  } catch (error) {
+    console.warn(String(error && error.message || error));
+    beamGL.failed = true; beamGL.gl = null; beamGL.canvas = null;
+    return false;
+  }
+}
+function beamRelease() {
+  const gl = beamGL.gl;
+  beamGL.targets.clear();
+  if (!gl) return;
+  const lose = gl.getExtension('WEBGL_lose_context');
+  const canvas = beamGL.canvas;
+  beamGL.gl = null; beamGL.canvas = null;
+  try { if (lose) lose.loseContext(); } catch (_) {}
+  if (canvas) { canvas.width = 1; canvas.height = 1; }
+}
+// El fósforo de un visor (y su halo a un cuarto). Tres a la vez como mucho: se va el que lleva más sin usarse.
+function beamTarget(state, w, h, now) {
+  const gl = beamGL.gl;
+  let T = beamGL.targets.get(state);
+  if (T && (T.w !== w || T.h !== h)) { beamDropTarget(T); beamGL.targets.delete(state); T = null; }
+  if (!T) {
+    if (beamGL.targets.size >= 3) {
+      let old = null;
+      for (const [key, t] of beamGL.targets) if (!old || t.at < old[1].at) old = [key, t];
+      beamDropTarget(old[1]); beamGL.targets.delete(old[0]);
+    }
+    const make = (tw, th, fmt) => {
+      const tex = gl.createTexture(), fbo = gl.createFramebuffer();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, fmt[0], tw, th, 0, fmt[1], gl.HALF_FLOAT, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      return { tex, fbo, w: tw, h: th };
+    };
+    const bw = Math.max(4, Math.ceil(w / 4)), bh = Math.max(4, Math.ceil(h / 4));
+    const rgba = [gl.RGBA16F, gl.RGBA];
+    T = { w, h, P: make(w, h, beamGL.two), B: [make(bw, bh, rgba), make(bw, bh, rgba)], fresh: true, at: now };
+    beamGL.targets.set(state, T);
+  }
+  T.at = now;
+  // el de una foto o un video que ya terminó no se queda ocupando memoria de la gráfica
+  for (const [key, t] of beamGL.targets) if (t !== T && now - t.at > 3000) { beamDropTarget(t); beamGL.targets.delete(key); }
+  return T;
+}
+function beamDropTarget(T) {
+  const gl = beamGL.gl;
+  if (!gl || !T) return;
+  for (const t of [T.P, ...T.B]) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); }
+}
+const srgbToLinear = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+
+// Pinta el cuadro con el haz en la gráfica. Devuelve false si no hay gráfica (queda el lienzo 2D).
+function drawBeamGL(state, V, lines, ctx, w, h, now, dt, reset, energy, palette, core) {
+  if (!beamInit() || w > beamGL.maxSide || h > beamGL.maxSide) return false;     // (más grande que lo que admite la gráfica: lienzo 2D)
+  const gl = beamGL.gl, canvas = beamGL.canvas, P = beamGL.prog;
+  const t0 = performance.now();
+  const unit = w / 192, sigma = core * 0.38;
+  const items = [];
+  for (const l of lines) items.push({ line: l.line, closed: l.closed, current: energy * (l.echo ? 0.22 * l.echo : l.level ? 0.55 : 1), sigma: l.level ? sigma * 0.7 : sigma });
+  const beam = vectorBeamDrive(V, items, unit, sigma);
+  // La luz por cuadro no depende de la cadencia de la cámara: a más cuadros por segundo, menos por cuadro.
+  const pace = Math.max(0.5, Math.min(2, dt * 30));
+  V.pace = reset || !V.pace ? pace : V.pace + (pace - V.pace) * 0.2;
+  const presence = typeof oscamPresenceVal === 'number' ? oscamPresenceVal : 62;
+  const tau1 = 15 + presence * 0.4, tau2 = 40 + presence * 1.2;                  // ms: cola rápida y cola larga
+  const S1 = 1 / (1 - Math.exp(-33.33 / tau1)), S2 = 1 / (1 - Math.exp(-33.33 / tau2));
+  const clock = performance.now();
+  const T = beamTarget(state, w, h, clock);
+  const fresh = reset || T.fresh;
+  T.fresh = false;
+  if (canvas.width < w || canvas.height < h) { canvas.width = Math.max(canvas.width, w); canvas.height = Math.max(canvas.height, h); }
+  if (w * h >= 0.6 * canvas.width * canvas.height) beamGL.bigAt = clock;
+  gl.disable(gl.DEPTH_TEST);
+  // 1 · el fósforo se apaga (o, en un cuadro sin historia, se borra)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, T.P.fbo);
+  gl.viewport(0, 0, w, h);
+  if (fresh) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+  else {
+    const ms = dt * 1000;
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+    gl.useProgram(P.decay.p); gl.uniform2f(P.decay.u.uDecay, Math.exp(-ms / tau1), Math.exp(-ms / tau2));
+    gl.bindVertexArray(beamGL.full); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  // 2 · el haz deposita su luz (un cuadro sin historia recibe la de un trazo quieto ya asentado)
+  if (beam.count) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, beamGL.inst);
+    const bytes = beam.count * 24;
+    if (bytes > beamGL.instCap) { beamGL.instCap = Math.max(bytes, beamGL.instCap * 2, 65536); gl.bufferData(gl.ARRAY_BUFFER, beamGL.instCap, gl.DYNAMIC_DRAW); }
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, beam.data, 0, beam.count * 6);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(P.seg.p);
+    gl.uniform2f(P.seg.u.uSize, w, h);
+    gl.uniform2f(P.seg.u.uDep, (fresh ? S1 : 1) * V.pace, (fresh ? S2 : 1) * V.pace);
+    gl.bindVertexArray(beamGL.segs);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, beam.count);
+  }
+  gl.disable(gl.BLEND);
+  // 3 · el halo: la emisión a un cuarto, emborronada (σ ≈ 6 px de salida: ceñido al trazo)
+  const lin = c => c.map(srgbToLinear);
+  const hot = lin(palette.hot), base = lin(palette.base), bg = lin(palette.bg);
+  const ratio = base.map((v, k) => v / Math.max(1e-4, hot[k]));
+  const mix = [BEAM.fast / S1, (1 - BEAM.fast) / S2];
+  const gain = 1.8;
+  const emitUniforms = p => { gl.uniform2f(p.u.uMix, mix[0], mix[1]); gl.uniform1f(p.u.uGain, gain); gl.uniform3fv(p.u.uHot, hot); gl.uniform3fv(p.u.uRatio, ratio); };
+  const [B0, B1] = T.B;
+  gl.bindVertexArray(beamGL.full);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, B0.fbo); gl.viewport(0, 0, B0.w, B0.h);
+  gl.useProgram(P.down.p); emitUniforms(P.down);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.P.tex); gl.uniform1i(P.down.u.uP, 0);
+  gl.uniform2f(P.down.u.uTexel, 1 / w, 1 / h);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.useProgram(P.blur.p); gl.uniform1i(P.blur.u.uT, 0);
+  for (const [from, to, ax, ay] of [[B0, B1, 1, 0], [B1, B0, 0, 1]]) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
+    gl.bindTexture(gl.TEXTURE_2D, from.tex);
+    gl.uniform2f(P.blur.u.uStep, ax / B0.w, ay / B0.h);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  // 4 · composición en lineal, a la esquina inferior izquierda del lienzo de la gráfica
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(P.final.p); emitUniforms(P.final);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.P.tex); gl.uniform1i(P.final.u.uP, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, B0.tex); gl.uniform1i(P.final.u.uB, 1);
+  gl.activeTexture(gl.TEXTURE0);
+  const glow = (typeof oscamTraceVal === 'number' ? oscamTraceVal : 48) / 100;
+  gl.uniform2f(P.final.u.uSize, w, h);
+  gl.uniform1f(P.final.u.uHalo, 0.08 * glow);
+  gl.uniform3fv(P.final.u.uBg, bg);
+  // la retícula: el mismo verde al 16 % sobre el fondo que antes, ahora sumado en lineal
+  gl.uniform3fv(P.final.u.uGridC, palette.bg.map((v, k) => srgbToLinear(v + (palette.base[k] - v) * 0.16) - bg[k]));
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindVertexArray(null);
+  ctx.save();
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
+  ctx.restore();
+  // un lienzo que creció para una foto vuelve a su tamaño cuando ya nadie lo usa tan grande
+  if (w * h < 0.6 * canvas.width * canvas.height && clock - beamGL.bigAt > 1500) { canvas.width = w; canvas.height = h; }
+  V.beam = { mode: 'gl', segments: beam.count, steps: V.beamSteps, time: +V.beamTime.toFixed(1), ms: performance.now() - t0, tau: [tau1, tau2] };
+  return true;
+}
+
+// Solo pruebas: la luz lineal del fósforo de un visor (E = mezcla de las dos colas), leída de la gráfica.
+function opticalScopeEnergy(ctx) {
+  const state = opticalScopes.get(ctx), T = state && beamGL.targets.get(state), gl = beamGL.gl;
+  if (!T || !gl) return null;
+  const raw = new Float32Array(T.w * T.h * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, T.P.fbo);
+  gl.readPixels(0, 0, T.w, T.h, gl.RGBA, gl.FLOAT, raw);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const presence = typeof oscamPresenceVal === 'number' ? oscamPresenceVal : 62;
+  const S1 = 1 / (1 - Math.exp(-33.33 / (15 + presence * 0.4))), S2 = 1 / (1 - Math.exp(-33.33 / (40 + presence * 1.2)));
+  const a = BEAM.fast / S1, b = (1 - BEAM.fast) / S2, out = new Float32Array(T.w * T.h);
+  // (fila 0 de la gráfica = abajo de la imagen: se voltea para que la fila 0 sea la de arriba)
+  for (let y = 0; y < T.h; y++) for (let x = 0; x < T.w; x++) { const i = 4 * ((T.h - 1 - y) * T.w + x); out[y * T.w + x] = a * raw[i] + b * raw[i + 1]; }
+  return { w: T.w, h: T.h, e: out };
+}
+
 function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
   let V = state.vector;
   if (!V || V.cols !== cols || V.rows !== rows) V = state.vector = createVectorState(cols, rows);
@@ -417,12 +841,9 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
   V.chains = chains;
   const sx = w / (cols - 1), sy = h / (rows - 1);
   const core = Math.max(1.1, w / 850) * (0.55 + oscamDetailVal / 65);
-  // Dos trazos: la estructura de la escena, firme, y el detalle, más fino y tenue.
-  const path = new Path2D(), detail = new Path2D(), dots = new Path2D(), flare = new Path2D();
-  const dot = (x, y, r) => { dots.moveTo(x + r, y); dots.arc(x, y, r, 0, 6.2832); flare.moveTo(x + r * 2.6, y); flare.arc(x, y, r * 2.6, 0, 6.2832); };
   // ESTABILIDAD por debajo de 100: el trazo, ya anclado, «se suelta» como el de un osciloscopio que
-  // pierde el enganche (capas de Gemini Neon). Se suma al dibujar, nunca al estado del filtro: al
-  // volver a 100 se queda quieto al instante. En celdas de la rejilla.
+  // pierde el enganche. Se suma al dibujar, nunca al estado del filtro: al volver a 100 se queda
+  // quieto al instante. En celdas de la rejilla.
   //   100 → 75  zumbido de la fuente (un vaivén lento) y el imán de inclinar el teléfono;
   //    75 → 40  cada trazo deriva entero y una onda lo recorre;
   //    40 → 0   el barrido se desliza y aparece un segundo trazo tenue. Con tope: la figura se reconoce.
@@ -444,7 +865,10 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
     if (m > 1e-6) { const k = 12 * Math.tanh(m / 12) / m; dx *= k; dy *= k; }
     out[0] = x + dx; out[1] = y + dy;
   };
-  const echo = w3 > 0.1 ? new Path2D() : null, moved = [0, 0], time = now / 1000;
+  const toPx = cells => { const out = new Float32Array(cells.length); for (let i = 0; i < cells.length; i += 2) { out[i] = cells[i] * sx; out[i + 1] = cells[i + 1] * sy; } return out; };
+  // Los trazos del cuadro, en píxeles y ya sin los puntos que no cambian la forma (en el orden del haz).
+  // El segundo barrido tenue (ESTABILIDAD muy baja) va al final, como una pasada aparte.
+  const lines = [], echoes = [], moved = [0, 0], time = now / 1000;
   for (const chain of chains) {
     const count = chain.points.length / 2;
     let pts = chain.points;
@@ -452,7 +876,7 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
       // (la fase de cada trazo sale de dónde está, a saltos de 12 celdas: es suya mientras no se mude)
       const box = chain.box || [pts[0], pts[1], pts[0], pts[1]];
       const phase = ((Math.round((box[0] + box[2]) / 24) * 0.618 + Math.round((box[1] + box[3]) / 24) * 0.414) % 1) * PI2;
-      const live = new Array(pts.length), late = echo ? new Array(pts.length) : null;
+      const live = new Array(pts.length), late = w3 > 0.1 && !chain.level ? new Array(pts.length) : null;
       let arc = 0;
       for (let i = 0; i < count; i++) {
         const a = i > 0 ? i - 1 : (chain.closed ? count - 1 : 0), b = i < count - 1 ? i + 1 : (chain.closed ? 0 : count - 1);
@@ -463,16 +887,41 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
         if (late) { wobble(pts[2 * i], pts[2 * i + 1], arc, -ty / tl, tx / tl, phase, time - 0.045, moved); late[2 * i] = moved[0]; late[2 * i + 1] = moved[1]; }
       }
       pts = live;
-      if (late && !chain.level) { const l2 = vectorSimplify(late, 0.16); echo.moveTo(l2[0] * sx, l2[1] * sy); for (let i = 2; i < l2.length; i += 2) echo.lineTo(l2[i] * sx, l2[i + 1] * sy); if (chain.closed) echo.closePath(); }
+      if (late) echoes.push({ line: toPx(vectorSimplify(late, 0.16)), closed: chain.closed, level: 0, echo: w3 });
     }
-    const line = vectorSimplify(pts, 0.16), target = chain.level ? detail : path;
-    target.moveTo(line[0] * sx, line[1] * sy);
-    for (let i = 2; i < line.length; i += 2) target.lineTo(line[i] * sx, line[i + 1] * sy);
-    if (chain.closed) target.closePath();
-    if (chain.level) continue;
-    // El haz se asienta donde arranca y donde termina; en un giro brusco pierde velocidad.
+    lines.push({ line: toPx(vectorSimplify(pts, 0.16)), closed: chain.closed, level: chain.level, pts });
+  }
+  // Energía por unidad de recorrido: una escena cargada se dibuja más tenue.
+  const energyNow = Math.max(0.62, Math.min(1, Math.sqrt((1000 * cols) / 192 / Math.max(1, V.structure || V.total))));
+  // (suavizado en el tiempo: cuando entra o sale un trazo largo, el brillo de toda la pantalla no pulsa)
+  const energy = V.energy = reset || !V.energy ? energyNow : V.energy + (energyNow - V.energy) * (0.18 + 0.82 * (1 - stab));
+  let drawn = false;
+  try { drawn = drawBeamGL(state, V, lines.concat(echoes), ctx, w, h, now, dt, reset, energy, palette, core); } catch (error) { console.warn(String(error && error.message || error)); beamGL.failed = true; }
+  if (!drawn) drawBeam2D(V, lines, echoes, ctx, w, h, now, reset, energy, palette, core, sx, sy);
+  ctx.save();
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.fillStyle = 'rgb(' + palette.hot.join(',') + ')';
+  ctx.font = Math.max(11, w / 57) + 'px monospace';
+  ctx.fillText('VECTOR  ·  CONTORNO', w * 0.028, h * 0.065);
+  ctx.restore();
+}
+
+// Sin WebGL 2 de coma flotante: el trazo de siempre en lienzo 2D (capas por cuadro que se apagan con
+// el tiempo, puntos de permanencia en extremos y esquinas, halo por reducción).
+function drawBeam2D(V, lines, echoes, ctx, w, h, now, reset, energy, palette, core, sx, sy) {
+  const path = new Path2D(), detail = new Path2D(), dots = new Path2D(), flare = new Path2D();
+  const dot = (x, y, r) => { dots.moveTo(x + r, y); dots.arc(x, y, r, 0, 6.2832); flare.moveTo(x + r * 2.6, y); flare.arc(x, y, r * 2.6, 0, 6.2832); };
+  const echo = echoes.length ? new Path2D() : null;
+  for (const e of echoes) { const l = e.line; echo.moveTo(l[0], l[1]); for (let i = 2; i < l.length; i += 2) echo.lineTo(l[i], l[i + 1]); if (e.closed) echo.closePath(); }
+  const w3 = echoes.length ? echoes[0].echo : 0;
+  for (const item of lines) {
+    const line = item.line, target = item.level ? detail : path, pts = item.pts, count = pts.length / 2;
+    target.moveTo(line[0], line[1]);
+    for (let i = 2; i < line.length; i += 2) target.lineTo(line[i], line[i + 1]);
+    if (item.closed) target.closePath();
+    if (item.level) continue;
     dot(pts[0] * sx, pts[1] * sy, core * 0.85);
-    if (!chain.closed) dot(pts[pts.length - 2] * sx, pts[pts.length - 1] * sy, core * 0.85);
+    if (!item.closed) dot(pts[pts.length - 2] * sx, pts[pts.length - 1] * sy, core * 0.85);
     for (let i = 3; i < count - 3; i++) {
       const ax = pts[2 * i] - pts[2 * i - 6], ay = pts[2 * i + 1] - pts[2 * i - 5];
       const bx = pts[2 * i + 6] - pts[2 * i], by = pts[2 * i + 7] - pts[2 * i + 1];
@@ -480,20 +929,15 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
       if (cos < 0.42) { dot(pts[2 * i] * sx, pts[2 * i + 1] * sy, core * 0.68); i += 5; }
     }
   }
-  // Energía por unidad de recorrido: una escena cargada se dibuja más tenue.
-  const energyNow = Math.max(0.62, Math.min(1, Math.sqrt((1000 * cols) / 192 / Math.max(1, V.structure || V.total))));
-  // (suavizado en el tiempo: cuando entra o sale un trazo largo, el brillo de toda la pantalla no pulsa)
-  const energy = V.energy = reset || !V.energy ? energyNow : V.energy + (energyNow - V.energy) * (0.18 + 0.82 * (1 - stab));
   const tauFast = 18 + oscamPresenceVal * 0.5, tauSlow = 40 + oscamPresenceVal * 1.2;
   const glow = oscamTraceVal / 100;
   const frames = V.frames;
   // Una toma suelta (foto) no tiene historia: se le da la luz acumulada de un trazo quieto.
   const settled = frames.length ? 1 : 2;
   const base = palette.base.join(','), hot = palette.hot.join(',');
-  // Cada cuadro se traza una sola vez en su propia capa; el resplandor de los cuadros anteriores
-  // se compone con imágenes. Volver a trazar toda la historia en cada cuadro (ocho trazos de
-  // miles de segmentos) dejaba la pantalla de un Pixel 10 en 20 fps. Las capas se reducen en
-  // lienzos grandes para acotar la memoria; el trazo no baja de un píxel de capa.
+  // Cada cuadro se traza una sola vez en su propia capa; el resplandor de los cuadros anteriores se
+  // compone con imágenes (volver a trazar toda la historia en cada cuadro costaba un tercio de los
+  // cuadros en un teléfono). Las capas se reducen en lienzos grandes para acotar la memoria.
   const layerScale = Math.min(1, Math.sqrt(520000 / (w * h)));
   const lw = Math.max(1, Math.round(w * layerScale)), lh = Math.max(1, Math.round(h * layerScale));
   const layer = V.pool.pop() || document.createElement('canvas');
@@ -529,7 +973,7 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
   ctx.beginPath();
   for (let k = 1; k < 10; k++) { const x = Math.round((w * k) / 10) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, h); }
   for (let k = 1; k < 8; k++) { const y = Math.round((h * k) / 8) + 0.5; ctx.moveTo(0, y); ctx.lineTo(w, y); }
-  // Divisiones menores sobre los ejes centrales, como la retícula interna de un Tektronix.
+  // Divisiones menores sobre los ejes centrales, como la retícula interna de un osciloscopio de laboratorio.
   for (let k = 1; k < 50; k++) { const x = (w * k) / 50; ctx.moveTo(x, h / 2 - h * 0.006); ctx.lineTo(x, h / 2 + h * 0.006); }
   for (let k = 1; k < 40; k++) { const y = (h * k) / 40; ctx.moveTo(w / 2 - h * 0.006, y); ctx.lineTo(w / 2 + h * 0.006, y); }
   ctx.stroke();
@@ -587,11 +1031,8 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
     ctx.fill(flare);
   }
   if (first) for (const old of frames.splice(0, first)) V.pool.push(old.layer);
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = 'rgb(' + hot + ')';
-  ctx.font = Math.max(11, w / 57) + 'px monospace';
-  ctx.fillText('VECTOR  ·  CONTORNO', w * 0.028, h * 0.065);
   ctx.restore();
+  V.beam = { mode: '2d' };
 }
 
 function plotOpticalScope(source, srcW, srcH, ctx, mirror, mode, now) {

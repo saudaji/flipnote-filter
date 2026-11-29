@@ -107,10 +107,13 @@
     };
   }
 
-  // Un moof: añade a cada pista sus cuadros con la posición que ocupan en el archivo de origen.
+  // Un moof: los cuadros de cada pista con la posición que ocupan en el archivo de origen, sin
+  // apuntarlos todavía en la pista (antes se mira de qué grabación es el tramo: ver own()).
   function parseMoof(dv, at, movie, limit) {
+    const fragment = { seq: null, parts: [] };
     let previousEnd = at, index = 0;
     for (const traf of children(dv, 8, dv.byteLength)) {
+      if (traf.type === 'mfhd') { fragment.seq = dv.getUint32(traf.body + 4); continue; }
       if (traf.type !== 'traf') continue;
       const kids = children(dv, traf.body, traf.end);
       const tfhd = child(kids, 'tfhd');
@@ -130,16 +133,11 @@
       if (!track) continue;
 
       const tfdt = child(kids, 'tfdt');
-      if (tfdt) {
-        const decode = dv.getUint8(tfdt.body) ? u64(dv, tfdt.body + 4) : dv.getUint32(tfdt.body + 4);
-        if (track.start === null) { track.start = decode; track.next = decode; }
-        else if (decode > track.next && track.durations.length) {
-          // Hueco entre tramos: el último cuadro dura hasta el siguiente, para no perder el compás.
-          track.durations[track.durations.length - 1] += decode - track.next;
-          track.next = decode;
-        }
-      } else if (track.start === null) track.start = 0;
-
+      const part = {
+        track, total: 0,
+        decode: tfdt ? (dv.getUint8(tfdt.body) ? u64(dv, tfdt.body + 4) : dv.getUint32(tfdt.body + 4)) : null,
+        sizes: [], durations: [], sync: [], cts: [], offsets: [], desc: [],
+      };
       let cursor = null;
       for (const trun of kids) {
         if (trun.type !== 'trun') continue;
@@ -157,18 +155,128 @@
           if (tf & 0x400) { sampleFlags = dv.getUint32(q); q += 4; }
           if (tf & 0x800) { offset = version ? dv.getInt32(q) : dv.getUint32(q); q += 4; }
           if (pos + size > limit) { cursor = pos; break; }      // tramo final cortado: hasta aquí
-          const key = !(sampleFlags & 0x10000);
-          track.sizes.push(size); track.durations.push(duration); track.sync.push(key);
-          track.cts.push(offset); track.offsets.push(pos); track.desc.push(desc);
-          if (offset) track.anyCts = true;
-          if (!key) track.allSync = false;
-          track.next += duration;
+          part.sizes.push(size); part.durations.push(duration); part.sync.push(!(sampleFlags & 0x10000));
+          part.cts.push(offset); part.offsets.push(pos); part.desc.push(desc);
+          part.total += duration;
           pos += size;
         }
         cursor = pos;
       }
       if (cursor !== null) previousEnd = cursor;
+      fragment.parts.push(part);
     }
+    return fragment;
+  }
+
+  // Apunta en cada pista los cuadros de un tramo.
+  function append(fragment) {
+    for (const part of fragment.parts) {
+      const track = part.track;
+      if (part.decode !== null) {
+        if (track.start === null) { track.start = part.decode; track.next = part.decode; }
+        else if (part.decode > track.next && track.durations.length) {
+          // Hueco entre tramos: el último cuadro dura hasta el siguiente, para no perder el compás.
+          track.durations[track.durations.length - 1] += part.decode - track.next;
+          track.next = part.decode;
+        }
+      } else if (track.start === null) track.start = 0;
+      for (let i = 0; i < part.sizes.length; i++) {
+        track.sizes.push(part.sizes[i]); track.durations.push(part.durations[i]); track.sync.push(part.sync[i]);
+        track.cts.push(part.cts[i]); track.offsets.push(part.offsets[i]); track.desc.push(part.desc[i]);
+        if (part.cts[i]) track.anyCts = true;
+        if (!part.sync[i]) track.allSync = false;
+      }
+      track.next += part.total;
+    }
+  }
+
+  // ── Tramos de otra grabación ──
+  // Un archivo es una sola grabación: sus tramos van numerados de corrido y el reloj de cada pista solo
+  // avanza. Si en la página quedó viva otra grabación (pasó: dos toques seguidos al disparador arrancaban
+  // dos, y la que nadie paraba seguía entregando su sonido a las tomas siguientes), sus tramos llegan
+  // intercalados con su propia numeración y su propio reloj. Leídos todos como uno, el sonido salía
+  // doble y a destiempo, o el sonido ajeno caía en la pista de imagen. Se nota porque el reloj de una
+  // pista retrocede, o porque la numeración se rompe justo donde el reloj salta. Solo entonces los
+  // tramos se reparten en cadenas —cada una sigue su numeración y su reloj— y se queda la de la imagen;
+  // devuelve null si el archivo es de una sola grabación (lo normal) o si no hay relojes para saberlo.
+  const TOLERANCE = 0.5;                        // s: lo que un reloj puede bailar entre tramos sin ser otro
+  function own(fragments) {
+    let back = false, split = false, numbered = false, previous = null;
+    const clock = new Map();
+    for (const fragment of fragments) {
+      let jump = false;
+      for (const part of fragment.parts) {
+        if (part.decode === null) return null;
+        const next = clock.get(part.track.id);
+        if (next !== undefined) {
+          const gap = (part.decode - next) / part.track.timescale;
+          if (gap < -TOLERANCE) back = true;
+          if (Math.abs(gap) > TOLERANCE) jump = true;
+        }
+        clock.set(part.track.id, part.decode + part.total);
+      }
+      if (previous !== null && fragment.seq !== null) {
+        if (fragment.seq === previous + 1) numbered = true;
+        else if (jump) split = true;
+      }
+      if (fragment.seq !== null) previous = fragment.seq;
+    }
+    if (!back && !(split && numbered)) return null;
+
+    const chains = [];
+    for (const fragment of fragments) {
+      if (!fragment.parts.length) continue;
+      let home = null, cost = Infinity;
+      for (const chain of chains) {
+        let gap = Infinity, behind = false;
+        for (const part of fragment.parts) {
+          const next = chain.clock.get(part.track.id);
+          if (next === undefined) continue;
+          const d = (part.decode - next) / part.track.timescale;
+          if (d < -TOLERANCE) behind = true;
+          gap = Math.min(gap, Math.abs(d));
+        }
+        if (behind || gap === Infinity) continue;
+        const follows = fragment.seq !== null && fragment.seq === chain.seq + 1;
+        // (quien numera de corrido se sigue por el número; si no, por el reloj)
+        if (!(follows || (!numbered && gap <= TOLERANCE))) continue;
+        const c = (follows ? 0 : 1000) + gap;
+        if (c < cost) { home = chain; cost = c; }
+      }
+      if (!home) { home = { seq: null, clock: new Map(), fragments: [], video: 0, samples: 0 }; chains.push(home); }
+      home.seq = fragment.seq;
+      home.fragments.push(fragment);
+      for (const part of fragment.parts) {
+        home.clock.set(part.track.id, part.decode + part.total);
+        if (part.track.handler === 'vide') home.video += part.sizes.length;
+        home.samples += part.sizes.length;
+      }
+    }
+    if (chains.length < 2) return null;
+    return chains;
+  }
+
+  // ¿Lo que una cadena trae en la pista de imagen es imagen? En H.264 y HEVC cada cuadro son piezas
+  // precedidas de su largo: si los largos no cuadran con el tamaño del cuadro, es otra cosa (el sonido
+  // de una grabación ajena cuyas pistas van numeradas al revés).
+  async function looksLikeVideo(blob, chain) {
+    let checked = 0;
+    for (const fragment of chain.fragments) {
+      for (const part of fragment.parts) {
+        if (part.track.handler !== 'vide') continue;
+        if (!/^(avc|hvc|hev)/.test(part.track.codec)) return true;
+        for (let i = 0; i < part.sizes.length && checked < 3; i++, checked++) {
+          const size = part.sizes[i];
+          if (size < 5) return false;
+          const dv = new DataView(await blob.slice(part.offsets[i], part.offsets[i] + size).arrayBuffer());
+          let off = 0;
+          while (off + 4 <= size) { const n = dv.getUint32(off); if (!n || off + 4 + n > size) return false; off += 4 + n; }
+          if (off !== size) return false;
+        }
+        if (checked >= 3) return true;
+      }
+    }
+    return checked > 0;
   }
 
   // ── Escritura ────────────────────────────────────────────────────────────────────────────
@@ -336,9 +444,21 @@
     const movie = parseMoov(new DataView(await blob.slice(moovBox.off, moovBox.off + moovBox.size).arrayBuffer()));
     if (!movie.mvhd || !movie.tracks.size) return same('cabecera incompleta');
     if ([...movie.tracks.values()].some(track => track.tableSamples)) return same('mezcla de índice y tramos');
+    let fragments = [], foreign = 0;
     for (const moof of moofs) {
-      parseMoof(new DataView(await blob.slice(moof.off, moof.off + moof.size).arrayBuffer()), moof.off, movie, blob.size);
+      fragments.push(parseMoof(new DataView(await blob.slice(moof.off, moof.off + moof.size).arrayBuffer()), moof.off, movie, blob.size));
     }
+    const chains = own(fragments);
+    if (chains) {
+      // (la cadena con más imagen que de verdad sea imagen; a igualdad, la que más trae)
+      chains.sort((a, b) => b.video - a.video || b.samples - a.samples);
+      let mine = null;
+      for (const chain of chains) if (!chain.video || await looksLikeVideo(blob, chain)) { mine = chain; break; }
+      if (!mine) return same('tramos de varias grabaciones');
+      foreign = fragments.length - mine.fragments.length;
+      fragments = mine.fragments;
+    }
+    for (const fragment of fragments) append(fragment);
     const tracks = movie.order.map(id => movie.tracks.get(id)).filter(track => track.sizes.length);
     if (!tracks.length) return same('sin cuadros');
     const fixed = opts && opts.fps ? tracks.map(track => steady(track, +opts.fps)).find(Boolean) || null : null;
@@ -364,8 +484,15 @@
       for (let i = 0; i < track.sizes.length; i++) {
         const span = inside(track.offsets[i]);
         if (!span || track.offsets[i] + track.sizes[i] > span.end) return same('cuadros fuera de los datos');
+        span.used = true;
       }
     }
+    if (foreign) {
+      // (los datos de la otra grabación no se copian)
+      total = 0;
+      for (const span of spans) if (span.used) { span.base = total; total += span.end - span.start; }
+    }
+    const kept = foreign ? spans.filter(span => span.used) : spans;
 
     const brands = ['isom', 'iso2'];
     if (tracks.some(track => /^avc[13]$/.test(track.codec))) brands.push('avc1');
@@ -387,12 +514,13 @@
     else hv.setUint32(0, total + 8);
     head.set([0x6d, 0x64, 0x61, 0x74], 4);
 
-    const out = new Blob([ftyp, moov, head, ...spans.map(span => blob.slice(span.start, span.end))], { type });
+    const out = new Blob([ftyp, moov, head, ...kept.map(span => blob.slice(span.start, span.end))], { type });
     return {
       blob: out,
       info: {
         changed: true,
-        fragments: moofs.length,
+        fragments: fragments.length,
+        foreign,                                           // tramos de otra grabación que se dejaron fuera
         ms: Math.round((root.performance || Date).now() - t0),
         seconds: +(Math.max(...tracks.map(track => track.movieDuration)) / movie.timescale).toFixed(3),
         tracks: tracks.map(track => ({ kind: track.handler, codec: track.codec, samples: track.sizes.length })),

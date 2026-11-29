@@ -28,6 +28,7 @@ const streams = file => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-sho
   'format=duration:stream=codec_type,codec_name,width,height,nb_read_packets', '-count_packets', '-of', 'json', file]).toString());
 
 async function take(page, name, seconds) {
+  await page.waitForFunction(() => !_flipRecBusy());              // (la toma anterior ya se cerró del todo)
   await page.locator('#deckShutter').click();
   await page.waitForFunction(() => recorder && recorder.state === 'recording', null, { timeout: 15000 });
   const started = Date.now();
@@ -182,6 +183,51 @@ function checkFilm(name, shot) {
       assert.deepEqual(inspect(cutFile).info.top, ['ftyp', 'moov', 'mdat']);
     }
     step('conversor: deja en paz lo que ya está bien, lo ilegible y lo cortado', { cortado: cut.info.changed ? cut.info.seconds + ' s rescatados' : cut.info.reason });
+
+    // ── Una grabación a la vez ──
+    // Dos toques seguidos al disparador (al empezar o al parar) arrancaban dos grabaciones; la que nadie
+    // paraba seguía viva y entregaba sus tramos a las tomas siguientes. Se cuentan los grabadores.
+    await page.evaluate(() => {
+      const Real = window.MediaRecorder; window.__recs = [];
+      window.MediaRecorder = class extends Real { constructor(...args) { super(...args); window.__recs.push(this); } };
+      window.MediaRecorder.isTypeSupported = Real.isTypeSupported.bind(Real);
+    });
+    const recorders = () => page.evaluate(() => ({ made: window.__recs.length, live: window.__recs.filter(r => r.state !== 'inactive').length, current: recorder ? recorder.state : null }));
+    const tapTwice = () => page.evaluate(() => { const shutter = document.getElementById('deckShutter'); shutter.click(); shutter.click(); });
+    await tapTwice();                                             // dos toques al empezar: una sola grabación
+    await page.waitForFunction(() => recorder && recorder.state === 'recording', null, { timeout: 15000 });
+    await page.waitForTimeout(2500);
+    assert.deepEqual(await recorders(), { made: 1, live: 1, current: 'recording' }, 'dos toques al empezar arrancan una sola grabación');
+    const [twiceFile] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), tapTwice()]);   // dos toques al parar: se para y no arranca otra
+    await page.waitForTimeout(1500);
+    assert.deepEqual(await recorders(), { made: 1, live: 0, current: null }, 'dos toques al parar no arrancan otra grabación');
+    const twiceSaved = path.join(out, 'dos-toques.mp4');
+    await twiceFile.saveAs(twiceSaved);
+    execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', twiceSaved, '-f', 'null', '-']);
+    assert.deepEqual(inspect(twiceSaved).info.top, ['ftyp', 'moov', 'mdat']);
+    const after = await take(page, 'despues', 3);                 // y la toma siguiente sale limpia
+    assert.deepEqual(inspect(after.rawFile).info.top.filter(type => type === 'ftyp' || type === 'moov'), ['ftyp', 'moov'], 'la toma siguiente trae una sola grabación');
+    assert.deepEqual(await recorders(), { made: 2, live: 0, current: null });
+    step('una grabación a la vez: ni dos toques al empezar ni dos al parar dejan otra viva', await recorders());
+
+    // ── Tramos de otra grabación dentro del archivo ──
+    // Lo que escribían las tomas con una grabación viva de más: sus tramos intercalados, con su propio
+    // reloj y su propia numeración. El conversor se queda con la grabación de la imagen y sale el mismo
+    // archivo que sin intrusos.
+    const boxes = buffer => { const list = []; for (let off = 0; off + 8 <= buffer.length;) { const size = buffer.readUInt32BE(off); if (size < 8) break; list.push({ type: buffer.toString('latin1', off + 4, off + 8), bytes: buffer.subarray(off, off + size) }); off += size; } return list; };
+    const pairs = list => { const found = []; list.forEach((box, i) => { if (box.type === 'moof' && list[i + 1] && list[i + 1].type === 'mdat') found.push(Buffer.concat([box.bytes, list[i + 1].bytes])); }); return found; };
+    const mineBoxes = boxes(raw), mine = pairs(mineBoxes), others = pairs(boxes(fs.readFileSync(after.rawFile)));
+    assert.ok(mine.length >= 2 && others.length >= 1, 'hay tramos que mezclar');
+    const mixed = [others[0], ...mineBoxes.filter(box => box.type === 'ftyp' || box.type === 'moov').map(box => box.bytes)];
+    for (let i = 0; i < Math.max(mine.length, others.length - 1); i++) { if (mine[i]) mixed.push(mine[i]); if (others[i + 1]) mixed.push(others[i + 1]); }
+    const sorted = await flatten(new Blob([Buffer.concat(mixed)], { type: 'video/mp4' }));
+    assert.equal(sorted.info.changed, true);
+    assert.equal(sorted.info.foreign, others.length, 'los tramos de la otra grabación se dejan fuera');
+    const sortedFile = path.join(out, 'mezclado.mp4');
+    fs.writeFileSync(sortedFile, Buffer.from(await sorted.blob.arrayBuffer()));
+    assert.deepEqual(packets(sortedFile), packets(long.saved), 'sale la misma toma, cuadro por cuadro, que sin intrusos');
+    assert.equal((await flatten(new Blob([raw], { type: 'video/mp4' }))).info.foreign, 0, 'una toma normal no tiene tramos ajenos');
+    step('conversor: aparta los tramos de otra grabación', { ajenos: sorted.info.foreign, propios: sorted.info.fragments });
 
     // ── FILM: 24 cuadros por segundo, a paso fijo ──
     await page.evaluate(() => { _setCamFamily('FILM'); camVariant = 'RETRATO400'; _applyCamState(); });

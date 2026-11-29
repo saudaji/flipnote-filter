@@ -13471,6 +13471,12 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   };
 }
 async function _createFlipRecordingJob(canvas, fps, videoBitsPerSecond, options = {}) {
+  if (_flipRecStarting) throw new Error('la grabación ya está arrancando');
+  _flipRecStarting++;
+  try { return await _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, options); }
+  finally { _flipRecStarting--; }
+}
+async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, options = {}) {
   if (options.cine) fps = options.cine;                     // (FILM graba a la cadencia del cine: 24)
   const dims = _getFlipRecordDimensions(canvas, options);
   // Primero el sonido, después el vídeo. Preparar el micrófono tarda; si el flujo del lienzo se abre
@@ -14232,6 +14238,27 @@ function _canvasToJpeg(canvas, quality) {
 function _videoExtFromMime(mime) {
   return /mp4/i.test(mime || '') ? 'mp4' : 'webm';
 }
+// Una grabación a la vez, de principio a fin. Arrancar tarda (hay que preparar el micrófono) y cerrar
+// también (el grabador entrega sus últimos trozos un instante después de parar). Un segundo toque al
+// disparador en cualquiera de los dos huecos arrancaba OTRA grabación: al empezar, dos a la vez, y la
+// que nadie paraba seguía viva para siempre; al parar, una nueva a la que el cierre de la anterior le
+// quitaba la imagen y el nombre. La que quedaba viva seguía entregando su sonido a las tomas
+// siguientes, que se guardaban con dos grabaciones revueltas: el carrete del teléfono las abría rotas.
+// Mientras una grabación arranca o se cierra, el disparador de video no arranca otra.
+let _flipRecStarting = 0;
+const _flipRecClosing = new Map();                             // grabador → hora a la que se pidió parar
+const FLIP_REC_CLOSE_MS = 450;                                 // (un toque doble al parar cae dentro: no arranca otra)
+function _flipRecBusy() { return _flipRecStarting > 0 || _flipRecClosing.size > 0; }
+function _flipRecClosingMark(rec) {
+  if (!rec || _flipRecClosing.has(rec)) return;
+  _flipRecClosing.set(rec, performance.now());
+  setTimeout(() => _flipRecClosing.delete(rec), 3000);        // (por si su cierre no llegara nunca)
+}
+function _flipRecClosingDone(rec) {
+  if (!_flipRecClosing.has(rec)) return;
+  const left = FLIP_REC_CLOSE_MS - (performance.now() - _flipRecClosing.get(rec));
+  if (left > 0) setTimeout(() => _flipRecClosing.delete(rec), left); else _flipRecClosing.delete(rec);
+}
 function _stopRecorderSafely(rec) {
   if (!rec || rec.state === 'inactive') return;
   try { rec.__flipPrepareStop?.(); } catch (_) {}
@@ -14247,6 +14274,7 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
   let finishTimer = 0;
   const requestStopFinalize = (delay = finalizeDelay + 420) => {
     stopSeen = true;
+    _flipRecClosingMark(rec);
     scheduleFinalize(delay);
   };
   const scheduleFinalize = (delay = finalizeDelay) => {
@@ -14256,7 +14284,13 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
       if (finished) return;
       finished = true;
       finishTimer = 0;
-      try { await onFinalize(); }
+      // (la toma queda recogida en el primer tramo de onFinalize, antes de su primera espera: desde ahí
+      //  ya se puede arrancar otra, aunque esta siga sellándose y guardándose)
+      try {
+        let closing;
+        try { closing = onFinalize(); } finally { _flipRecClosingDone(rec); }
+        await closing;
+      }
       catch (err) { console.error('Recorder finalize failed', err); }
     }, Math.max(0, delay));
   };
@@ -14266,10 +14300,12 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
   };
   rec.onstop = () => {
     stopSeen = true;
+    _flipRecClosingMark(rec);
     scheduleFinalize(finalizeDelay);
   };
   rec.onerror = () => {
     stopSeen = true;
+    _flipRecClosingMark(rec);
     scheduleFinalize(0);
   };
   rec.__flipPrepareStop = requestStopFinalize;
@@ -14592,37 +14628,48 @@ btnCap.addEventListener('click', async () => {
       if (typeof display.captureStream !== 'function') {
         flipToast('⚠ Recording not available. Use Chrome on Android.'); return;
       }
-      recChunks=[]; lastBlob=null;
+      if (_flipRecBusy()) return;                                  // la anterior aún arranca o se cierra
+      // Cada toma con lo suyo —su grabador, su flujo y sus trozos—: el cierre de una toma solo recoge y
+      // suelta lo de esa toma, nunca lo de la siguiente.
+      const chunks = [];
+      let job = null;
+      recChunks = chunks; lastBlob=null;
       try {
-        camRecordingJob = await _createFlipRecordingJob(
+        job = await _createFlipRecordingJob(
           display,
           camFpsEnabled ? Math.max(1, camFpsTarget) : 30,
           6_000_000,
           _getCamRecordingOptions()
         );
-        recorder = camRecordingJob.recorder;
-        recMime = camRecordingJob.mime;
-      } catch(e){ camRecordingJob = null; flipToast('⚠ Error: '+e.message);return; }
-      const steadyFps = camRecordingJob.steady || 0;
-      const releaseRecorderFinalize = _bindRecorderFinalize(recorder, {
-        addChunk: chunk => recChunks.push(chunk),
+      } catch(e){ flipToast('⚠ Error: '+e.message);return; }
+      const rec = job.recorder;
+      let mime = job.mime;
+      camRecordingJob = job; recorder = rec; recMime = mime;
+      const steadyFps = job.steady || 0;
+      const releaseRecorderFinalize = _bindRecorderFinalize(rec, {
+        addChunk: chunk => chunks.push(chunk),
         onFinalize: async () => {
           releaseRecorderFinalize();
-          if (camRecordingJob) { camRecordingJob.cleanup(); camRecordingJob = null; }
-          stopRecTimer();
-          btnCap.classList.remove('recording'); _syncCamCaptureVisual(false);
-          recorder = null;
-          if(!recChunks.length){ flipToast('⚠ No se pudo guardar el video.'); return; }
-          recMime = _resolveRecordedMime(recMime, recChunks);
-          const ext=_videoExtFromMime(recMime);
-          lastBlob=new Blob(recChunks,{type:recMime});
-          if (steadyFps) _flipSteady.set(lastBlob, steadyFps);
+          job.cleanup();
+          if (camRecordingJob === job) camRecordingJob = null;
+          if (recorder === rec) {
+            recorder = null;
+            stopRecTimer();
+            btnCap.classList.remove('recording'); _syncCamCaptureVisual(false);
+          }
+          if(!chunks.length){ flipToast('⚠ No se pudo guardar el video.'); return; }
+          mime = _resolveRecordedMime(mime, chunks);
+          recMime = mime;
+          const ext=_videoExtFromMime(mime);
+          const take = new Blob(chunks,{type:mime});
+          lastBlob = take;
+          if (steadyFps) _flipSteady.set(take, steadyFps);
           // Si la toma se cerró porque la página pasó a segundo plano, se guarda al volver.
           await whenVisible();
-          await saveBlob(lastBlob, _flipName('cam', ext));
+          await saveBlob(take, _flipName('cam', ext));
         }
       });
-      recorder.start(250);
+      rec.start(250);
       _syncCamCaptureVisual(true);
       startRecTimer();
       btnCap.classList.add('recording');
@@ -14909,6 +14956,7 @@ document.getElementById('btnVidExport').addEventListener('click', async () => {
     _stopRecorderSafely(_vidExportRec);
     return;
   }
+  if (_flipRecBusy()) return;
   if (typeof upCanvas.captureStream !== 'function') {
     flipToast('⚠️ Tu navegador no soporta grabación de canvas. Usa Chrome.');
     return;
@@ -15051,6 +15099,7 @@ document.getElementById('btnAsciiCapture').addEventListener('click', async () =>
     // Toggle video recording
     const asciiCapBtn = document.getElementById('btnAsciiCapture');
     if (!asciiRecorder || asciiRecorder.state === 'inactive') {
+      if (_flipRecBusy()) return;
       asciiRecChunks = [];
       asciiRecordingHighQuality = true;
       _asciiAdaptiveFpsCap = 0;
@@ -18151,6 +18200,7 @@ let _ctxScrAudioBuf;
       await saveBlob(await _canvasToJpeg(scrashCvs), _flipName('glitch', 'jpg'));
     } else {
       if (!scrashRecorder || scrashRecorder.state === 'inactive') {
+        if (_flipRecBusy()) return;
         const _chunks = []; scrashRecChunks = _chunks;
         let scrashRecordingJob = null;
         try {
@@ -20060,6 +20110,7 @@ if (screen.width > 768) {
   };
   btnSflowRec.addEventListener('click', async () => {
     if (_sfRecorder && _sfRecorder.state !== 'inactive') { _stopRecorderSafely(_sfRecorder); return; }
+    if (_flipRecBusy()) return;
     if (!_sfActive) { flipToast('⚠ Enciende la cámara primero (CAM)'); return; }
     _sfRecChunks = [];
     try {
@@ -20258,6 +20309,12 @@ function _estudioTrasToma() {
 // Grabar el lienzo visible a una medida exacta (_createFlipRecordingJob la redondea a BAJA/MEDIA/ALTA).
 // Mismo orden que aquella: primero el sonido, después el video.
 async function _estudioGrabacion(canvas, medida, fps, bitsPerSecond) {
+  if (_flipRecStarting) throw new Error('la grabación ya está arrancando');
+  _flipRecStarting++;
+  try { return await _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond); }
+  finally { _flipRecStarting--; }
+}
+async function _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond) {
   const dims = { width: medida.w, height: medida.h };
   let audioReady = false;
   try { audioReady = await flipAudioEngine.prepareForRecording(flipAudioSettings); } catch (_) { audioReady = false; }
@@ -20414,6 +20471,7 @@ _fusionLoop.maxFps = 24;
   };
   btnFusionRec.addEventListener('click', async () => {
     if (_fuRecorder && _fuRecorder.state !== 'inactive') { _stopRecorderSafely(_fuRecorder); return; }
+    if (_flipRecBusy()) return;
     if (!fusionRunning) { flipToast('⚠ Enciende la cámara primero'); return; }
     _fuRecChunks = [];
     try {
@@ -21160,6 +21218,7 @@ _editLoop.maxFps = 24;
   };
   btnEditRec.addEventListener('click', async () => {
     if (_edRecorder && _edRecorder.state !== 'inactive') { _stopRecorderSafely(_edRecorder); return; }
+    if (_flipRecBusy()) return;
     _edRecChunks = [];
     try {
       const nat = _editSourceDims();

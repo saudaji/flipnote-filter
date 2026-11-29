@@ -323,18 +323,21 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.ok(Math.abs(shutter.repeated.ancho[0] - shutter.right.ancho[0]) <= 2, 'un cuadro repetido conserva su estela (no parpadea): ' + JSON.stringify(shutter.repeated));
     step('el obturador de cine: lo que se mueve deja estela', { quieto: shutter.still.ancho, ruido: shutter.noisy.ancho, derecha24: shutter.right.ancho, derecha48: shutter.fast.ancho, abajo24: shutter.down.alto, repetido: shutter.repeated.ancho });
 
-    // ── 5e · El cuadro de cine a su hora: el cuadro de la cámara se corre por el flujo hasta el instante
-    //    de cada cuadro de cine (24 por segundo; la cámara da 30), sin imagen doble ──
+    // ── 5e · El cuadro de cine a su hora (24 por segundo; la cámara da 30): el cuadro de la cámara se
+    //    corre ENTERO lo que se movió el conjunto, sin deformarse. Si barre la cámara, llega al instante
+    //    pedido; si solo se mueve algo dentro del cuadro, no se corre nada (antes cada punto iba con su
+    //    flujo y la imagen se bamboleaba por secciones) ──
     const lead = await page.evaluate(() => {
       const W = 1024, H = 768;
-      const scene = bx => {
+      // «bx»: lo que se corre la barra; «todo»: lo que se corre el cuadro entero (barrido de cámara)
+      const scene = (bx, todo = 0) => {
         const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true });
         x.fillStyle = '#3a4148'; x.fillRect(0, 0, W, H);
-        for (let i = 0; i < 60; i++) { x.fillStyle = i % 3 ? '#4d565e' : '#2b3036'; x.fillRect((i * 197) % W, (i * 113) % H, 46, 30); }
-        x.fillStyle = '#e9e6dc'; x.fillRect(400 + bx, 150, 60, 380);
+        for (let i = 0; i < 60; i++) { x.fillStyle = i % 3 ? '#4d565e' : '#2b3036'; const px = ((i * 197) % W + todo + W) % W; x.fillRect(px, (i * 113) % H, 46, 30); x.fillRect(px - W, (i * 113) % H, 46, 30); }
+        x.fillStyle = '#e9e6dc'; x.fillRect(400 + bx + todo, 150, 60, 380);
         return c;
       };
-      // la barra en la fila 300: centro (media ponderada de lo claro) y ancho (puntos por encima de la mitad)
+      // la barra en la fila 300: centro (media ponderada de lo claro), ancho (puntos por encima de la mitad) y tramos
       const bar = () => {
         const r = flipFilm.read(), at = px => r.data[(300 * W + px) * 4 + 1]; let lo = 255, hi = 0;
         for (let px = 300; px < 620; px++) { lo = Math.min(lo, at(px)); hi = Math.max(hi, at(px)); }
@@ -342,21 +345,22 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
         for (let px = 300; px < 620; px++) { const v = (at(px) - lo) / (hi - lo); if (v > 0.5) { wide++; if (!inside) runs++; inside = true; } else inside = false; if (v > 0.2) { sw += v; sx += v * px; } }
         return { centro: +(sx / sw).toFixed(1), ancho: wide, tramos: runs };
       };
-      const at = (s, amount = 0) => {
+      // (barrido de 8 puntos por cuadro: dentro del tope de corrimiento, 1,2 % del cuadro)
+      const at = (s, barre, amount = 0) => {
         flipFilm.forgetMotion();
-        flipFilm.develop(scene(0), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount } });
-        flipFilm.develop(scene(24), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount, lead: s } });
+        flipFilm.develop(scene(0, 0), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount } });
+        flipFilm.develop(barre ? scene(0, 8) : scene(24, 0), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount, lead: s } });
         return bar();
       };
-      return { cero: at(0), antes: at(-1), mitad: at(-0.5), cuarto: at(-0.25), despues: at(0.5), estela: at(-0.5, 0.625) };
+      // ¿se deforma? Dos filas lejos una de otra tienen que correrse lo mismo
+      return { barrido: { cero: at(0, true), antes: at(-1, true), mitad: at(-0.5, true), despues: at(0.5, true) }, suelto: { cero: at(0, false), antes: at(-1, false), mitad: at(-0.5, false), estela: at(-0.5, false, 0.625) } };
     });
-    const moved = k => +(lead[k].centro - lead.cero.centro).toFixed(1);
-    assert.ok(Math.abs(moved('antes') + 24) <= 3, 'un paso entero hacia atrás: la barra donde estaba en el cuadro anterior: ' + JSON.stringify(lead));
-    assert.ok(Math.abs(moved('mitad') + 12) <= 3 && Math.abs(moved('cuarto') + 6) <= 3, 'medio paso, a medio camino; un cuarto, a un cuarto: ' + JSON.stringify([moved('mitad'), moved('cuarto')]));
-    assert.ok(Math.abs(moved('despues') - 12) <= 3, 'medio paso hacia delante, medio camino más allá: ' + moved('despues'));
-    assert.ok(['antes', 'mitad', 'cuarto', 'despues'].every(k => lead[k].tramos === 1 && Math.abs(lead[k].ancho - lead.cero.ancho) <= 3), 'una sola barra, del mismo ancho: el cuadro se corre, no se funde con otro (sin imagen doble): ' + JSON.stringify(lead));
-    assert.ok(Math.abs(moved('estela') + 12) <= 3 && lead.estela.tramos === 1, 'con el obturador abierto, la estela va centrada en ese instante: ' + JSON.stringify(lead.estela));
-    step('el cuadro de cine a su hora: se corre por el flujo, sin imagen doble', { paso: [moved('antes'), moved('mitad'), moved('cuarto'), moved('despues')], ancho: lead.cero.ancho });
+    const moved = (g, k) => +(lead[g][k].centro - lead[g].cero.centro).toFixed(1);
+    assert.ok(Math.abs(moved('barrido', 'antes') + 8) <= 1.5 && Math.abs(moved('barrido', 'mitad') + 4) <= 1.5 && Math.abs(moved('barrido', 'despues') - 4) <= 1.5, 'cuando barre la cámara, el cuadro entero llega al instante pedido (un paso atrás, medio, medio adelante): ' + JSON.stringify([moved('barrido', 'antes'), moved('barrido', 'mitad'), moved('barrido', 'despues')]));
+    assert.ok(Math.abs(moved('suelto', 'antes')) <= 1.5 && Math.abs(moved('suelto', 'mitad')) <= 1.5, 'cuando solo se mueve algo dentro del cuadro, nada se corre (el fondo quieto no se arrastra): ' + JSON.stringify([moved('suelto', 'antes'), moved('suelto', 'mitad')]));
+    assert.ok(['barrido', 'suelto'].every(g => Object.keys(lead[g]).every(k => k === 'estela' || (lead[g][k].tramos === 1 && Math.abs(lead[g][k].ancho - lead[g].cero.ancho) <= 3))), 'una sola barra, del mismo ancho: el cuadro se corre entero, no se deforma ni se funde con otro: ' + JSON.stringify(lead));
+    assert.ok(Math.abs(lead.suelto.estela.centro - lead.suelto.cero.centro) <= 16, 'con el obturador abierto la estela se queda con la barra (su forma la cuida la prueba del obturador): ' + JSON.stringify(lead.suelto.estela));
+    step('el cuadro de cine a su hora: se corre entero con el barrido, sin deformarse', { barrido: [moved('barrido', 'antes'), moved('barrido', 'mitad'), moved('barrido', 'despues')], suelto: [moved('suelto', 'antes'), moved('suelto', 'mitad')], ancho: lead.barrido.cero.ancho });
 
     // ── 6 · EMPUJE y PAPEL ──
     const contrast = await page.evaluate(() => {

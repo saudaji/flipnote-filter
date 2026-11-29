@@ -821,19 +821,37 @@
       }`,
     // El mismo obturador, abierto en el instante exacto de un cuadro de cine. La cámara entrega 30
     // cuadros por segundo y el cine 24: el instante de cada cuadro de cine cae entre dos de la cámara.
-    // El cuadro de la cámara se corre por el camino que midió el flujo («uLead»: qué parte del paso
-    // entre los dos cuadros; negativa, hacia el anterior) y ahí se abre el obturador. Es un solo cuadro
-    // corrido, no dos fundidos: no hay imagen doble.
+    // El cuadro de la cámara se corre ENTERO, lo que se movió el conjunto («uGlobal», un solo vector para
+    // todo el cuadro; «uLead»: qué parte del paso entre los dos cuadros) y ahí se abre el obturador. Antes
+    // cada punto se corría con su propio flujo: donde el flujo se equivoca —el canto de lo que se mueve,
+    // lo liso— la imagen se deformaba por secciones, un bamboleo que se notaba al fijarse. Corrida
+    // entera no puede deformarse: un barrido de cámara queda a paso parejo y lo que se mueve dentro del
+    // cuadro lleva la hora del cuadro de la cámara, con su estela.
     shutterAt: HEAD + `
-      uniform sampler2D uTex, uFlow; uniform float uAmount, uSeed, uLead;
+      uniform sampler2D uTex, uFlow, uGlobal; uniform float uAmount, uSeed, uLead;
       void main() {
-        vec2 g = texture(uFlow, vUv).xy, f = g * uAmount, at = g * uLead; float len = length(f), far = length(at);
+        vec2 f = texture(uFlow, vUv).xy * uAmount, at = texture(uGlobal, vec2(.5)).xy * uLead; float len = length(f), far = length(at);
         if (len > .08) f *= .08 / len;                                 // (una estela nunca cruza más del 8 % del cuadro)
-        if (far > .08) at *= .08 / far;                                // (ni el corrimiento)
+        if (far > .012) at *= .012 / far;                              // (ni el corrimiento, más del 1,2 %: lo que se ve de orilla repetida)
         float jitter = hash(gl_FragCoord.xy + uSeed);
         vec3 sum = vec3(0.);
         for (int i = 0; i < 11; i++) sum += texture(uTex, vUv - at + f * ((float(i) + jitter) / 11. - .5)).rgb;
         o = vec4(sum / 11., 1.);
+      }`,
+    // El movimiento del conjunto: un solo vector. Si casi todo el cuadro se mueve a la vez y hacia el
+    // mismo lado (la cámara barre), es la media de lo que se mueve; si se mueve solo una parte (alguien
+    // que pasa, una mano) o cada cosa por su lado, es cero. Entra y sale suave, sin saltos.
+    conjunto: HEAD + `
+      uniform sampler2D uFlow;
+      void main() {
+        vec2 sum = vec2(0.); float mag = 0., n = 0.;
+        for (int y = 0; y < 6; y++) for (int x = 0; x < 8; x++) {
+          vec2 f = texture(uFlow, (vec2(float(x), float(y)) + .5) / vec2(8., 6.)).xy; float l = length(f);
+          if (l > .0012) { sum += f; mag += l; n += 1.; }
+        }
+        float share = n / 48., agree = n > 0. ? length(sum) / max(mag, 1e-6) : 0.;
+        vec2 g = n > 0. ? sum / n : vec2(0.);
+        o = vec4(g * smoothstep(.4, .6, share) * smoothstep(.75, .92, agree), 0., 1.);
       }`,
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
@@ -996,13 +1014,13 @@
       const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('FILM: sin WebGL 2');
       G.float = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-      G.prog = G.float ? { expose: program(gl, FRAG.expose), blur: program(gl, FRAG.blur), luma: program(gl, FRAG.luma), flow: program(gl, FRAG.flow), shutter: program(gl, FRAG.shutter), shutterAt: program(gl, FRAG.shutterAt), first: program(gl, FRAG.first), final: program(gl, FRAG.final(false)), paper: program(gl, FRAG.paper) } : { final: program(gl, FRAG.final(true)) };
+      G.prog = G.float ? { expose: program(gl, FRAG.expose), blur: program(gl, FRAG.blur), luma: program(gl, FRAG.luma), flow: program(gl, FRAG.flow), shutter: program(gl, FRAG.shutter), shutterAt: program(gl, FRAG.shutterAt), conjunto: program(gl, FRAG.conjunto), first: program(gl, FRAG.first), final: program(gl, FRAG.final(false)), paper: program(gl, FRAG.paper) } : { final: program(gl, FRAG.final(true)) };
       const quad = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       const tex = (target, filter) => { const t = gl.createTexture(); gl.bindTexture(target, t); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE); return t; };
       G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
-      for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
+      for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1', 'fg']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
       canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); G.gl = null; G.lost++; G.film = null; G.motion.have = G.motion.flow = false; G.motion.w = 0; });
       G.canvas = canvas; G.gl = gl;
       return true;
@@ -1149,7 +1167,7 @@
       if (shut) {
         const M = G.motion, qw = Math.max(16, w >> 2), qh = Math.max(16, h >> 2), bind = (unit, name, at) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, G.tex[name]); gl.uniform1i(at, unit); };
         if (M.w !== w || M.h !== h) { M.w = w; M.h = h; M.have = false; M.flow = false; }
-        if (!M.flow) { target('f1', 2, 2); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }      // (sin medida todavía: nada se mueve)
+        if (!M.flow) { for (const name of ['f1', 'fg']) { target(name, 2, 2); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } }      // (sin medida todavía: nada se mueve)
         if (shut.fresh || !M.have) {
           const now = M.cur ? 'Y1' : 'Y0', prev = M.cur ? 'Y0' : 'Y1';
           target(now, qw, qh); common(G.prog.luma); bind(1, 'H0', G.prog.luma.u.uTex); gl.uniform2f(G.prog.luma.u.uStep, 1 / w, 1 / h);
@@ -1164,6 +1182,7 @@
               gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
               init = name;
             }
+            { const P = G.prog.conjunto; target('fg', 2, 2); common(P); bind(1, 'f1', P.u.uFlow); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }   // (el movimiento del conjunto)
             M.flow = true;
           }
           M.have = true; M.cur ^= 1;
@@ -1175,7 +1194,7 @@
         const lead = M.flow && shut.lead ? shut.lead : 0, U = lead ? G.prog.shutterAt : G.prog.shutter;
         target(exposed, w, h); common(U); bind(1, 'H0', U.u.uTex); bind(2, 'f1', U.u.uFlow);
         gl.uniform1f(U.u.uAmount, M.flow ? shut.amount || 0 : 0); gl.uniform1f(U.u.uSeed, o.seed || 0);
-        if (lead) gl.uniform1f(U.u.uLead, lead);
+        if (lead) { gl.uniform1f(U.u.uLead, lead); bind(3, 'fg', U.u.uGlobal); }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
       // 1b · cine chico: la emulsión dispersa la luz unas micras, y aquí unas micras ya son puntos
@@ -1374,8 +1393,8 @@
   // El vídeo de FILM va a 24 cuadros por segundo y la cámara a 30. Un solo reloj manda: el del vídeo.
   // Cada vez que toca un cuadro se revela ese cuadro —uno, con su grano— a su hora exacta: el cuadro m
   // es el instante m/24 s (la grabación dice cuál toca; sin ella, la hora de la llamada). La cámara no
-  // tiene ese cuadro (los suyos caen cada 1/30 s), así que se toma el último que llegó y se corre por
-  // el flujo hasta ese instante (shutterAt). El visor, mientras, solo mide el flujo con cada cuadro de
+  // tiene ese cuadro (los suyos caen cada 1/30 s), así que se toma el último que llegó y se corre, entero,
+  // lo que se movió el conjunto hasta ese instante (shutterAt). El visor, mientras, solo mide el flujo con cada cuadro de
   // la cámara —todos— y enseña el último cuadro de cine.
   const CINE_MS = 1000 / 24;
   function cineSlot(at) {

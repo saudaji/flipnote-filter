@@ -1,4 +1,4 @@
-const CACHE = 'flipnote-filter-v132-motores';
+const CACHE = 'flipnote-filter-v133-caskia-film';
 const ASSETS = [
   './index.html', './manifest.json', './icon-192.png', './icon-512.png', './frame-runtime.js', './stamp.js', './optical-scope.js', './press.js',
   './night-vision.js', './auto03.js', './vfd.js', './caskia.js', './ascii.js', './flow.js', './glitch.js', './sono.js', './sensor.js', './silhouette.js', './silhouette-worker.js', './shell.css', './shell.js', './silueta.css', './silueta.js', './escucha.js', './consola.js', './reaccion.js', './clon.js', './carrete.js', './qr.js', './matriz.js', './tesela.js', './chispa.js', './brasa.js', './cuarto.js', './gusano.js', './espectro.js',

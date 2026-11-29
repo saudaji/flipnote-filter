@@ -1,14 +1,14 @@
 'use strict';
 
-// AUTO 03 · NIGHT — emulación de la visión nocturna de una videocámara de consumo
-// (Sony Handycam NightShot / Super NightShot, 1998-2003). El teléfono solo aporta luz
+// AUTO 03 · NIGHT — emulación de la visión nocturna de una videocámara de consumo con
+// iluminador infrarrojo y obturador lento (1998-2003). El teléfono solo aporta luz
 // visible: aquí no hay infrarrojo, se reconstruye la respuesta de aquella cámara.
 //
 // Cadena, en luz lineal:
 //   sensor      mezcla monocroma con peso en rojo (lo más cercano al IR cercano)
 //   iluminador  punto caliente central con caída hacia las esquinas
 //   AGC         ganancia según la luz medida, con inercia
-//   obturador   integración de cuadros cuando falta luz (Super NightShot)
+//   obturador   integración de cuadros cuando falta luz (obturador lento)
 //   ruido       proporcional a la ganancia, promediado por la integración
 //   CCD         saturación, halo y smear vertical de las fuentes puntuales
 //   cámara      curva de tono con negro profundo y realce horizontal de bordes
@@ -16,8 +16,17 @@
 //               original va del verde al verde azulado según el modelo)
 // La trama del ruido, el halo y el smear se definen sobre una rejilla lógica de 256
 // columnas: una foto a más resolución conserva la escala que se ve en el visor.
+//
+// Fase 2 (APAGADA de fábrica, ver INFRARROJO): lo que el sensor sin filtro veía en el
+// infrarrojo cercano y la mezcla de canales no da. Las hojas reflejan ahí la mitad de la luz
+// (la clorofila no la absorbe): el follaje sale claro, casi blanco. El cielo azul es luz
+// dispersada, que cae con la cuarta potencia de la longitud de onda: en el infrarrojo apenas
+// queda, y sale oscuro. La piel también refleja más que en el visible.
 
 const nightVision = (() => {
+  // Fase 2: con false, la imagen de hoy. (nightVision.real la cambia en vivo para la hoja de
+  // comparación; no hay mando ni aviso.)
+  const INFRARROJO = false;
   const LOGICAL_W = 256;
   const BLOOM_W = 64;
   // Tinte por luminancia de salida: sombras profundas, medios cian, altas luces pálidas.
@@ -33,10 +42,26 @@ const nightVision = (() => {
     for (let c = 0; c < 3; c++) tint[v * 3 + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * t);
   }
   // sRGB → lineal, ya ponderado por la respuesta espectral del sensor sin filtro IR.
-  const linR = new Float32Array(256), linG = new Float32Array(256), linB = new Float32Array(256);
+  const linR = new Float32Array(256), linG = new Float32Array(256), linB = new Float32Array(256), lin = new Float32Array(256);
   for (let i = 0; i < 256; i++) {
-    const c = i / 255, lin = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    linR[i] = lin * 0.5; linG[i] = lin * 0.38; linB[i] = lin * 0.12;
+    const c = i / 255;
+    lin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    linR[i] = lin[i] * 0.5; linG[i] = lin[i] * 0.38; linB[i] = lin[i] * 0.12;
+  }
+  // Fase 2 · lo que el sensor ve en el infrarrojo cercano, estimado desde el color visible (luz
+  // lineal). La base pesa sobre todo el rojo, que es lo que mejor sigue al infrarrojo en lo que no
+  // es planta (piel, tela, paredes); lo neutro da lo mismo que la mezcla de hoy. Donde el verde
+  // domina sobre rojo y azul (clorofila), la hoja refleja unas cuatro veces su verde visible. El
+  // cielo es oscuro por ser luz dispersada, no por ser azul (una tela azul no se apaga: el índigo
+  // es casi transparente al infrarrojo): solo se apaga el azul dominante de la parte alta del
+  // cuadro, «up» (1 arriba, 0 de media altura para abajo), a poco más de una décima parte.
+  const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+  function infrared(r, g, b, up) {
+    const R = lin[r], G = lin[g], B = lin[b];
+    const base = 0.66 * R + 0.28 * G + 0.06 * B;
+    const leaf = G > R && G > B ? smooth((G - (R > B ? R : B)) / (G + 0.004) / 0.45) : 0;
+    const sky = up > 0 && B > R && B > G ? up * smooth((B - (R > G ? R : G)) / (B + 0.004) / 0.5) : 0;
+    return (base + (4 * G - base) * leaf) * (1 - 0.88 * sky);
   }
   const TONE_N = 2048, TONE_MAX = 1.6;
   const toneCache = new Map();
@@ -145,12 +170,13 @@ const nightVision = (() => {
 
     // 1 · Sensor: señal monocroma lineal; las zonas quemadas de la entrada alimentan el smear.
     column.fill(0);
-    const toLogical = LOGICAL_W / w;
+    const toLogical = LOGICAL_W / w, ir = !!api.real;
     let meter = 0, weight = 0;
     for (let y = 0, p = 0; y < h; y++) {
+      const up = ir ? smooth((0.55 - y / h) / 0.25) : 0;
       for (let x = 0; x < w; x++, p++) {
         const i = p << 2, r = src[i], g = src[i + 1], b = src[i + 2];
-        const s = linR[r] + linG[g] + linB[b];
+        const s = ir ? infrared(r, g, b, up) : linR[r] + linG[g] + linB[b];
         signal[p] = s;
         if (r > 238 && g > 238 && b > 228) column[(x * toLogical) | 0] += 1;
         const lit = s * spot[p];
@@ -294,5 +320,6 @@ const nightVision = (() => {
   }
   function reset(ctx) { states.delete(ctx); }
 
-  return { render, snapshot, reset, exposureFor, tint };
+  const api = { render, snapshot, reset, exposureFor, tint, real: INFRARROJO };
+  return api;
 })();

@@ -4347,6 +4347,7 @@
 <script src="./stamp.js"></script>
 <script src="./night-vision.js"></script>
 <script src="./sensor.js"></script>
+<script src="./auto03.js"></script>
 <script src="./silhouette.js"></script>
 <script src="./frame-runtime.js"></script>
 <script>
@@ -8446,6 +8447,8 @@ function _renderAuto03Core(source, srcW, srcH, targetCtx, mirror, now = 0, optio
   const cfg = _getAuto03Profile();
   const [sx, sy, sw, sh] = cropCoordsForDims(srcW, srcH, sampleW, sampleH);
   renderTarget.ctx.save();
+  // DAY y FLASH en la gráfica (auto03.js) si la hay; si no, el bucle de aquí abajo.
+  if (window.flipAuto03 && flipAuto03.render(source, srcW, srcH, targetCtx, mirror, now, { sampleW, sampleH, outW, outH, flash: renderVariant() === 'FLASH', cfg: _getAuto03Profile() })) { _drawAuto03Stamp(targetCtx, outW, outH); return; }
   renderTarget.ctx.clearRect(0, 0, sampleW, sampleH);
   if (mirror) { renderTarget.ctx.translate(sampleW, 0); renderTarget.ctx.scale(-1, 1); }
   renderTarget.ctx.drawImage(source, sx, sy, sw, sh, 0, 0, sampleW, sampleH);

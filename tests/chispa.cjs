@@ -8,7 +8,11 @@
 //     avanza a saltos de ~9 por segundo y MAREA en continuo; y NO es estática de televisión (la
 //     misma medida, sobre ruido de televisión de verdad, falla);
 //   · el anclaje: con la escena desplazándose, el patrón de granos se desplaza con ella; con
-//     anclaje 0 se queda pegado a la pantalla; y el flujo medido es el desplazamiento real;
+//     anclaje 0 se queda pegado a la pantalla; y el flujo medido es el desplazamiento real, también a
+//     8 px por cuadro, en el primer cuadro de un arranque brusco y en el vaivén de la mano;
+//   · la piel: el detector la encuentra clara u oscura, y no en paredes beige;
+//   · el resplandor en luz lineal: lo que se junta no se recorta en blanco plano, y con la gráfica
+//     sin media precisión flotante (8 bits) sale casi igual;
 //   · MAREA pone los destellos sobre las crestas y no en zonas planas;
 //   · tamaño relativo: en una foto grande los granos miden lo mismo respecto al cuadro;
 //   · persona, sonido, costo por cuadro, soltar la gráfica; y, si la app ya la tiene registrada,
@@ -280,7 +284,25 @@ const KIT = () => {
     }
     return m;
   }
-  window.CK = { scene, run, px, lumaOf, hsv, zones, corr, shiftCorr, highpass, blobs, runLength, world, smoothMask };
+  // Muestrario: caras sombreadas (luz arriba a la izquierda, sombra abajo) de piel muy clara a muy
+  // oscura, y paños de pared beige con un degradado suave.
+  const PIELES = ['#f3d6c6', '#eac0a6', '#e0ac8c', '#c98f6c', '#a8714f', '#8a5a3c', '#6a4129', '#4a2c1e', '#33201a'];
+  const PAREDES = ['#d6cfc2', '#e8dcc8', '#d9c7a7', '#c8b89a', '#e6d5b8', '#ddd0b4', '#cbbd9f', '#f0e6d2', '#bfae8e', '#a39b8f'];
+  function swatches(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'), all = [...PIELES.map(x => ['piel', x]), ...PAREDES.map(x => ['pared', x])], cols = 4, rows = Math.ceil(all.length / cols), cw = w / cols, ch = h / rows, boxes = [];
+    g.fillStyle = '#404040'; g.fillRect(0, 0, w, h);
+    all.forEach(([kind, hex], i) => {
+      const x = (i % cols) * cw, y = Math.floor(i / cols) * ch, cx = x + cw / 2, cy = y + ch / 2, rx = cw * 0.4, ry = ch * 0.42;
+      const rgb = [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16)), sh = f => 'rgb(' + rgb.map(v => Math.min(255, Math.round(v * f))).join(',') + ')';
+      if (kind === 'piel') { const gr = g.createRadialGradient(cx - rx * 0.3, cy - ry * 0.35, rx * 0.05, cx, cy, Math.max(rx, ry) * 1.05); gr.addColorStop(0, sh(1.1)); gr.addColorStop(0.55, sh(1)); gr.addColorStop(1, sh(0.72)); g.fillStyle = gr; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, 7); g.fill(); }
+      else { const gr = g.createLinearGradient(x, y, x + cw, y + ch); gr.addColorStop(0, sh(1.04)); gr.addColorStop(1, sh(0.92)); g.fillStyle = gr; g.fillRect(x + cw * 0.08, y + ch * 0.06, cw * 0.84, ch * 0.88); }
+      boxes.push({ kind, hex, x: cx - rx * 0.6, y: cy - ry * 0.6, w: rx * 1.2, h: ry * 1.2 });
+    });
+    c.boxes = boxes;
+    return c;
+  }
+  window.CK = { scene, run, px, lumaOf, hsv, zones, corr, shiftCorr, highpass, blobs, runLength, world, smoothMask, swatches };
 };
 
 (async () => {
@@ -435,6 +457,19 @@ const KIT = () => {
     assert.ok(piel.peor <= 0.4 && piel.peor >= 0.02, 'en un retrato, la cara cubierta por granos encendidos no pasa del 40 % (y algo brilla): ' + JSON.stringify(piel));
     step('piel: iluminador, no costra', piel);
 
+    // ── 1e · El detector de piel: clara u oscura, y no en paredes beige (la depuración «piel» pinta
+    //         cuánto de piel ve en cada punto) ──
+    const detector = await page.evaluate(() => {
+      const W = 540, H = 960, src = CK.swatches(W, H), c = document.createElement('canvas'); c.width = W; c.height = H;
+      renderChispa(src, W, H, c.getContext('2d', { willReadFrequently: true }), false, 'LENTEJA', { now: 1000, debug: 'piel' });
+      const d = CK.px(c);
+      return src.boxes.map(b => { let s2 = 0, n = 0; for (let y = Math.round(b.y); y < b.y + b.h; y += 2) for (let x = Math.round(b.x); x < b.x + b.w; x += 2) { s2 += d[4 * (y * W + x)] / 255; n++; } return { tipo: b.kind, color: b.hex, piel: +(s2 / n).toFixed(2) }; });
+    });
+    const pieles = detector.filter(x => x.tipo === 'piel'), paredes = detector.filter(x => x.tipo === 'pared');
+    assert.ok(pieles.slice(1).every(x => x.piel >= 0.8) && pieles[0].piel >= 0.3, 'el detector encuentra la piel de clara a muy oscura: ' + JSON.stringify(pieles));
+    assert.ok(paredes.every(x => x.piel <= 0.1), 'y no se dispara con paredes beige: ' + JSON.stringify(paredes));
+    step('detector de piel: clara y oscura, sin paredes beige', detector);
+
     // ── 2 · Cruces: pocas a la vez ──
     const cruces = await page.evaluate(() => {
       const counts = [];
@@ -516,6 +551,29 @@ const KIT = () => {
     assert.ok(Math.abs(anclaje.fabrica.mejor - anclaje.fabrica.esperado) <= 1.5 && anclaje.fabrica.corr > 0.45, 'de fábrica (0,85) viaja al 85 %: ' + JSON.stringify(anclaje.fabrica));
     assert.ok(anclaje.pantalla.mejor === 0 && anclaje.pantalla.quieto > 0.8, 'con anclaje 0 se queda pegado a la pantalla: ' + JSON.stringify(anclaje.pantalla));
     step('anclaje: los granos viajan con la escena', anclaje);
+
+    // ── 4a · Seguimiento: a 8 px por cuadro (continuo), en el primer cuadro de un arranque brusco de
+    //         48 px y en un vaivén de ±16 px de un cuadro a otro (el cuadro anterior ya no sirve de
+    //         pista): el flujo medido es el desplazamiento real (pirámide de tres pisos) ──
+    const seguimiento = await page.evaluate(() => {
+      const out = {};
+      for (const [W, H] of [[1024, 576], [540, 960]]) {
+        const src = CK.scene('textura', W, H, 0), c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d', { willReadFrequently: true });
+        const go = (steps, at) => {
+          flipChispa.release();
+          let off = 0, flow = null;
+          for (let i = 0; i < steps.length; i++) { off += steps[i]; CK.scene('textura', W, H, off, src); renderChispa(src, W, H, ctx, false, 'LENTEJA', { now: 310000 + i * 33.333, anclaje: 1 }); if (i === at) flow = flipChispa._flow(); }
+          return flow;
+        };
+        const err = (f, v) => +(Math.abs(-f.vx - v) / Math.abs(v)).toFixed(3);
+        const cont = go([0, 0, 0, 0, 8, 8, 8, 8, 8, 8, 8, 8], 11), jump = go([0, 0, 0, 0, 48, 48], 4);
+        let zig = 0; flipChispa.release(); { let off = 0; for (let i = 0; i < 14; i++) { const v = i < 4 ? 0 : i % 2 ? 16 : -16; off += v; CK.scene('textura', W, H, off, src); renderChispa(src, W, H, ctx, false, 'LENTEJA', { now: 320000 + i * 33.333, anclaje: 1 }); if (i >= 6) zig = Math.max(zig, err(flipChispa._flow(), v)); } }
+        out[W + '×' + H] = { a8px: err(cont, 8), arranque48px: err(jump, 48), vaiven16px: zig };
+      }
+      return out;
+    });
+    for (const [k, v] of Object.entries(seguimiento)) assert.ok(v.a8px < 0.05 && v.arranque48px < 0.1 && v.vaiven16px < 0.1, k + ': el error de seguimiento queda bajo el 5 % a 8 px por cuadro y bajo el 10 % en el arranque brusco y en el vaivén: ' + JSON.stringify(v));
+    step('seguimiento rápido (error relativo del flujo)', seguimiento);
 
     // ── 4b · Movimiento desigual (una mano que saluda delante de la pared): arrastrar el anclaje
     //         lo cizalla; los granos no se vuelven remolinos ni rayas. Se mide sobre el mapa de
@@ -688,6 +746,33 @@ const KIT = () => {
     assert.ok(sonido.cruces.golpe > sonido.cruces.sin * 1.5, 'el golpe enciende una oleada de cruces: ' + JSON.stringify(sonido.cruces));
     step('sonido', sonido);
 
+    // ── 8b · El resplandor en luz lineal: lo que se junta no se recorta en blanco plano (interior claro
+    //         con ventana, lo blanco de la escena); y sin media precisión flotante (8 bits con raíz)
+    //         sale casi igual ──
+    const resplandor = await page.evaluate(() => {
+      const W = 540, H = 960, src = CK.scene('ventana', W, H, 0), sd = CK.px(src), T = 951000 + 7 * 33.333;
+      // (el mismo instante en los dos: la segunda pasada, con la gráfica rehecha, no adelanta el reloj)
+      const one = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; renderChispa(src, W, H, c.getContext('2d', { willReadFrequently: true }), false, 'LENTEJA', { now: T }); return { d: CK.px(c), media16: flipChispa.state().luz16 }; };
+      flipChispa.release(); { const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'); for (let i = 0; i < 8; i++) renderChispa(src, W, H, ctx, false, 'LENTEJA', { now: 951000 + i * 33.333 }); }
+      const a = one();
+      const get = WebGLRenderingContext.prototype.getExtension;
+      WebGLRenderingContext.prototype.getExtension = function (name) { return /half_float/.test(name) ? null : get.call(this, name); };
+      let b;
+      try { flipChispa.release(); b = one(); } finally { WebGLRenderingContext.prototype.getExtension = get; flipChispa.release(); }
+      let n = 0, flat = 0, top = 0, diff = 0, milky = 0;
+      for (let i = 0; i < W * H; i++) {
+        const k = 4 * i, r = a.d[k], g = a.d[k + 1], bl = a.d[k + 2];
+        diff += Math.abs(r - b.d[k]) + Math.abs(g - b.d[k + 1]) + Math.abs(bl - b.d[k + 2]);
+        if (!(sd[k] > 235 && sd[k + 1] > 235 && sd[k + 2] > 235)) continue;
+        n++; if (Math.min(r, g, bl) >= 250) flat++; if (Math.max(r, g, bl) >= 254) top++;
+        const [, sat] = CK.hsv(r, g, bl); if (0.299 * r + 0.587 * g + 0.114 * bl > 200 && sat < 0.12) milky++;
+      }
+      return { blancoPlano: +(flat / n).toFixed(4), canalTope: +(top / n).toFixed(4), lechoso: +(milky / n).toFixed(3), mediaFlotante: [a.media16, b.media16], difMedia8bits: +(diff / (W * H * 3)).toFixed(2) };
+    });
+    assert.ok(resplandor.blancoPlano < 0.01 && resplandor.canalTope < 0.02 && resplandor.lechoso < 0.25, 'el resplandor no recorta en blanco plano ni lechoso (antes: 7,8 % plano, 33,5 % con un canal al tope, 32 % lechoso): ' + JSON.stringify(resplandor));
+    assert.ok(resplandor.mediaFlotante[1] === false && resplandor.difMedia8bits < 0.5, 'sin media precisión flotante sale casi igual (8 bits con raíz): ' + JSON.stringify(resplandor));
+    step('resplandor en luz lineal, con hombro, y respaldo de 8 bits', resplandor);
+
     // ── 9 · Costo por cuadro, foto a resolución pedida, soltar y rehacer ──
     const costo = await page.evaluate(() => {
       const out = {};
@@ -703,13 +788,20 @@ const KIT = () => {
       }
       const big = document.createElement('canvas'); big.width = 2560; big.height = 1440;
       const okBig = renderChispa(CK.scene('nubes', 1280, 720, 0), 1280, 720, big.getContext('2d'), false, 'LENTEJA', { path: 'capture', outW: 2560, outH: 1440, now: 900000 });
+      // la toma del sensor (4096 × 3072) a la foto MÁXIMA
+      const sensor = document.createElement('canvas'); sensor.width = 4096; sensor.height = 3072; sensor.getContext('2d').drawImage(CK.scene('nubes', 1024, 768, 0), 0, 0, 4096, 3072);
+      const tall = document.createElement('canvas'); tall.width = 1440; tall.height = 2560; const tctx = tall.getContext('2d', { willReadFrequently: true });
+      const t0 = performance.now(), okSensor = renderChispa(sensor, 4096, 3072, tctx, false, 'LENTEJA', { path: 'capture', outW: 1440, outH: 2560, now: 900050 });
+      const sd = tctx.getImageData(0, 0, 1440, 2560).data; let lit = 0; for (let i = 0; i < sd.length; i += 64) lit += Math.max(sd[i], sd[i + 1], sd[i + 2]) > 40;
+      const sensorRes = { ok: okSensor, ms: +(performance.now() - t0).toFixed(1), conImagen: +(lit / (sd.length / 64)).toFixed(3), tam: flipChispa.state().size };
       const before = flipChispa.state().gl;
       flipChispa.release();
       const released = flipChispa.state().gl;
       const again = renderChispa(CK.scene('nubes', 512, 288, 0), 512, 288, document.createElement('canvas').getContext('2d'), false, 'MAREA', { now: 900100 });
-      return { msPorCuadro: out, foto2560: okBig, suelta: [before, released, flipChispa.state().gl, again] };
+      return { msPorCuadro: out, foto2560: okBig, sensor: sensorRes, suelta: [before, released, flipChispa.state().gl, again] };
     });
     assert.ok(costo.foto2560, 'pinta una foto de 2560 × 1440');
+    assert.ok(costo.sensor.ok && costo.sensor.conImagen > 0.9 && costo.sensor.tam.join() === '1440,2560', 'pinta la foto con la toma del sensor de 4096 × 3072: ' + JSON.stringify(costo.sensor));
     assert.deepEqual(costo.suelta, [true, false, true, true], 'la gráfica se suelta y se rehace al volver a pintar');
     assert.ok(Object.values(costo.msPorCuadro).every(ms => ms < 120), 'costo por cuadro razonable: ' + JSON.stringify(costo.msPorCuadro));
     step('costo, foto grande, soltar y rehacer', costo);

@@ -13,14 +13,16 @@
 //
 // Lo que separa esto de la estática de televisión: cada grano es más grande que un píxel, dura
 // encendido lo que dura su pulso (no cambia a cada cuadro) y VIAJA con la imagen. Para eso se mide
-// el movimiento (flujo óptico de Lucas y Kanade en una rejilla de 64 × 36) y se arrastran unas
+// el movimiento (flujo óptico de Lucas y Kanade en una rejilla de 64 × 36, en pirámide de tres pisos
+// para que un arranque brusco o el vaivén de la mano no lo pierdan) y se arrastran unas
 // coordenadas de anclaje que deciden qué grano cae en cada punto: al mover la cámara las
 // lentejuelas se quedan en la nube o en el vestido, no en el vidrio. Las coordenadas se arrastran
 // en dos capas que se reinician por turnos y se relevan grano a grano (como el brillo ya parpadea,
 // el relevo no se ve): un paneo largo no estira la brillantina sin fin; y donde el arrastre se
 // cizalla (una mano que saluda delante de la pared) esa capa cede el sitio a una quieta.
-// Todo en WebGL 1 sin extensiones: los números finos (luz, flujo, anclaje) se guardan partidos en
-// dos bytes de una textura RGBA8.
+// Todo en WebGL 1: los números finos (luz, flujo, anclaje) se guardan partidos en dos bytes de una
+// textura RGBA8. El resplandor se suma en luz lineal, en media precisión flotante si la gráfica la
+// tiene (y en 8 bits con raíz cuadrada si no).
 //
 //   renderChispa(fuente, anchoFuente, altoFuente, ctx2d, espejo, variante, opciones) → false sin gráfica
 //   opciones (todas opcionales; de 0 a 1 salvo ritmo):
@@ -61,9 +63,10 @@ float unpack16(vec2 c) { return c.x + c.y / 255.0; }
 // Desplazamiento de anclaje: ±2 cuadros por eje.
 vec4 encD(vec2 d) { return vec4(pack16(d.x * 0.25 + 0.5), pack16(d.y * 0.25 + 0.5)); }
 vec2 decD(vec4 c) { return (vec2(unpack16(c.rg), unpack16(c.ba)) - 0.5) * 4.0; }
-// Flujo: ±4 celdas por cuadro en 12 bits por eje (8 + 4) y la confianza en el cuarto byte.
+// Flujo: ±8 celdas por cuadro en 12 bits por eje (8 + 4) y la confianza en el cuarto byte. (Con
+// 4094 pasos el cero cae justo en uno: un sesgo de medio paso, quieta la imagen, la hacía derivar.)
 vec4 encF(vec2 v, float conf) {
-  vec2 t = floor(clamp(v * 0.125 + 0.5, 0.0, 1.0) * 4095.0 + 0.5);
+  vec2 t = floor(clamp(v * 0.0625 + 0.5, 0.0, 1.0) * 4094.0 + 0.5);
   vec2 hi = floor(t / 16.0); vec2 lo = t - hi * 16.0;
   return vec4(hi / 255.0, (lo.x * 16.0 + lo.y) / 255.0, conf);
 }
@@ -71,8 +74,11 @@ vec3 decF(vec4 c) {
   vec2 hi = floor(c.rg * 255.0 + 0.5); float b = floor(c.b * 255.0 + 0.5);
   float lx = floor(b / 16.0);
   vec2 t = hi * 16.0 + vec2(lx, b - lx * 16.0);
-  return vec3((t / 4095.0 - 0.5) * 8.0, c.a);
+  return vec3((t / 4094.0 - 0.5) * 16.0, c.a);
 }
+// Luz lineal (la que se suma de verdad) y vuelta, con una curva de potencia (basta para mezclar luz).
+vec3 toLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
+vec3 toGam(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 `;
   // 1 · La imagen a un cuarto: recorte, espejo y un gaussiano de 4 × 4 tomas. De ella salen la
   //     zona de cada grano (luz, color) —nunca del píxel suelto, que trae el ruido del sensor— y
@@ -94,9 +100,12 @@ void main() {
   //     «bailaría» de un cuadro a otro), y su gradiente con la derivada de esa misma ventana, que
   //     es lo que de verdad cambia la luz al moverse la imagen (las diferencias entre celdas
   //     vecinas se quedaban cortas y el flujo salía hasta un 30 % más rápido que la escena).
-  //     Luz en 16 bits (R, G); gradiente en 8 bits por eje (B, A).
-  const LUM = COMMON + `
-uniform sampler2D uSrc; uniform vec4 uCrop; uniform vec2 uStep;
+  //     Luz en 16 bits (R, G); gradiente en 8 bits por eje (B, A), con la escala de su piso.
+  //     Los pisos de arriba de la pirámide (la rejilla a la mitad y a la cuarta parte) se sacan igual,
+  //     pero de la luz del piso de abajo, que ya viene suave (de la imagen, con tomas tan separadas,
+  //     el detalle fino se colaba como ruido).
+  const LUM = fromLum => COMMON + '#define FROM_LUM ' + (fromLum ? 1 : 0) + `
+uniform sampler2D uSrc; uniform vec4 uCrop; uniform vec2 uStep; uniform float uGs;
 const float R = 1.65;
 float win(float o) { float c = cos(1.5707963 * o / R); return c * c; }
 float dwin(float o) { return 1.5707963 / R * sin(3.1415927 * o / R); }
@@ -106,17 +115,24 @@ void main() {
   for (int j = 0; j < 10; j++) for (int i = 0; i < 10; i++) {
     vec2 o = (vec2(float(i), float(j)) - 4.5) / 3.0;
     float wx = win(o.x), wy = win(o.y);
+#if FROM_LUM
+    float v = unpack16(texture2D(uSrc, uv + uStep * o).rg);
+#else
     float v = luma(texture2D(uSrc, uv + uStep * o).rgb);
+#endif
     l += wx * wy * v; ws += wx * wy;
     g += vec2(dwin(o.x) * wy, wx * dwin(o.y)) * v;
   }
-  gl_FragColor = vec4(pack16(l / ws), clamp(g / ws * 1.5 + 0.5, 0.0, 1.0));
+  gl_FragColor = vec4(pack16(l / ws), clamp(g / ws * uGs + 0.5, 0.0, 1.0));
 }`;
-  // 3 · Flujo de Lucas y Kanade en ventana de 5 × 5. Se parte del flujo del cuadro anterior
-  //     redondeado a celdas enteras (el movimiento casi siempre sigue; y a celda entera no hay que
-  //     interpolar, que también sesga) y se mide solo lo que falta, que ya es menos de media celda.
+  // 3 · Flujo de Lucas y Kanade en ventana de 5 × 5, en pirámide de tres pisos (rejilla entera, a la
+  //     mitad y a la cuarta parte), como en el obturador de película. El piso más grueso parte de su
+  //     propio flujo del cuadro anterior; cada piso más fino parte del de arriba, al doble. La
+  //     partida se redondea a celdas enteras (a celda entera no hay que interpolar, que también
+  //     sesga) y se mide solo lo que falta, que ya es menos de una celda. Así un arranque brusco o un
+  //     vaivén de la mano no se pierden: el cuadro anterior ya no es la única pista.
   const FLOW = COMMON + `
-uniform sampler2D uCur; uniform sampler2D uPrev; uniform sampler2D uPred; uniform vec2 uGrid; uniform float uUsePred;
+uniform sampler2D uCur; uniform sampler2D uPrev; uniform sampler2D uPred; uniform vec2 uGrid; uniform float uUsePred, uGs;
 void main() {
   vec2 c0 = gl_FragCoord.xy;
   vec2 k = floor(decF(texture2D(uPred, vUv)).xy * uUsePred + 0.5);
@@ -124,15 +140,18 @@ void main() {
   for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
     vec2 o = vec2(float(i), float(j));
     vec4 cc = texture2D(uCur, (c0 + o) / uGrid), pp = texture2D(uPrev, (c0 + o - k) / uGrid);
-    vec2 g = (cc.ba + pp.ba - 1.0) / 3.0;
+    vec2 g = (cc.ba + pp.ba - 1.0) / (2.0 * uGs);
     float it = unpack16(cc.rg) - unpack16(pp.rg);
     float w = exp(-dot(o, o) * 0.18);
     a11 += w * g.x * g.x; a12 += w * g.x * g.y; a22 += w * g.y * g.y; b1 += w * g.x * it; b2 += w * g.y * it;
   }
   float det = a11 * a22 - a12 * a12;
-  vec2 v = k - vec2(a22 * b1 - a12 * b2, a11 * b2 - a12 * b1) / det;
+  vec2 d = -vec2(a22 * b1 - a12 * b2, a11 * b2 - a12 * b1) / det;
+  float md = length(d);
+  if (md > 1.5) d *= 1.5 / md;                  // (lo que falta nunca pasa de celda y media)
+  vec2 v = k + d;
   float m = length(v);
-  if (m > 3.5) v *= 3.5 / m;
+  if (m > 7.5) v *= 7.5 / m;
   float tr = a11 + a22;
   float lmin = max(0.5 * tr - sqrt(max(0.25 * tr * tr - det, 0.0)) - 2e-4, 0.0);
   gl_FragColor = encF(v, lmin / (lmin + 0.0015));
@@ -226,29 +245,58 @@ void main() {
   // 7 · El resplandor de LENTEJA: lo encendido se copia a un cuarto, se emborrona y se suma (como
   //     la pirámide de BRASA). Los granos encendidos se funden en manchitas que brillan y tiñen a
   //     sus vecinos, y la luz cruza el borde de la nube: sin esto la nube se leía como confeti gris.
-  const GLOW_DOWN = COMMON + `
+  //     Todo en luz lineal: así manda la energía de cada grano (un destello pesa cinco veces lo que un
+  //     grano de medio tono; con los valores de pantalla pesaba dos) y el resplandor se junta
+  //     alrededor de los destellos en vez de tender un velo parejo sobre toda la brillantina. Se
+  //     guarda en media precisión flotante si la gráfica la tiene; si no, en 8 bits con raíz cuadrada
+  //     (en lineal puro los halos débiles saldrían a escalones desde el negro).
+  const GLOW_HEAD = enc => COMMON + '#define ENC ' + (enc ? 1 : 0) + `
+#if ENC
+vec3 enc(vec3 c) { return sqrt(clamp(c, 0.0, 1.0)); }       // (la luz de un grano nunca pasa de 1)
+vec3 dec(vec3 c) { return c * c; }
+#else
+vec3 enc(vec3 c) { return c; }
+vec3 dec(vec3 c) { return c; }
+#endif
+`;
+  const GLOW_DOWN = enc => GLOW_HEAD(enc) + `
 uniform sampler2D uTex; uniform vec2 uStep;
+vec3 tap(vec2 o) { vec4 c = texture2D(uTex, vUv + uStep * o); return toLin(c.rgb) * c.a; }   // (solo lo que es brillantina)
 void main() {
-  vec4 a = texture2D(uTex, vUv + uStep * vec2(-0.25, -0.25)), b = texture2D(uTex, vUv + uStep * vec2(0.25, -0.25));
-  vec4 c2 = texture2D(uTex, vUv + uStep * vec2(-0.25, 0.25)), d = texture2D(uTex, vUv + uStep * vec2(0.25, 0.25));
-  vec3 c = 0.25 * (a.rgb * a.a + b.rgb * b.a + c2.rgb * c2.a + d.rgb * d.a);      // (solo lo que es brillantina)
-  gl_FragColor = vec4(c * smoothstep(0.2, 0.6, luma(c)), 1.0);
+  vec3 c = 0.25 * (tap(vec2(-0.25, -0.25)) + tap(vec2(0.25, -0.25)) + tap(vec2(-0.25, 0.25)) + tap(vec2(0.25, 0.25)));
+  gl_FragColor = vec4(enc(c * smoothstep(0.03, 0.32, luma(c))), 1.0);
 }`;
-  const GLOW_BLUR = COMMON + `
+  // (Las tomas caen en el centro de cada texel y se mezclan ya decodificadas: mezclar raíces con el
+  // filtro de la textura sesga a la baja, y en 8 bits el resplandor salía más apagado.)
+  const GLOW_BLUR = enc => GLOW_HEAD(enc) + `
 uniform sampler2D uTex; uniform vec2 uDir;
+vec3 T(float k) { return dec(texture2D(uTex, vUv + uDir * k).rgb); }
 void main() {
-  vec3 c = texture2D(uTex, vUv).rgb * 0.2270270;
-  c += (texture2D(uTex, vUv + uDir * 1.3846154).rgb + texture2D(uTex, vUv - uDir * 1.3846154).rgb) * 0.3162162;
-  c += (texture2D(uTex, vUv + uDir * 3.2307692).rgb + texture2D(uTex, vUv - uDir * 3.2307692).rgb) * 0.0702703;
-  gl_FragColor = vec4(c, 1.0);
+  vec3 c = T(0.0) * 0.2270270 + (T(1.0) + T(-1.0)) * 0.1945946 + (T(2.0) + T(-2.0)) * 0.1216216 + (T(3.0) + T(-3.0)) * 0.0540541 + (T(4.0) + T(-4.0)) * 0.0162162;
+  gl_FragColor = vec4(enc(c), 1.0);
 }`;
-  const GLOW_ADD = COMMON + `
-uniform sampler2D uFull; uniform sampler2D uGlow; uniform float uGlowK;
-void main() { gl_FragColor = vec4(clamp(texture2D(uFull, vUv).rgb + texture2D(uGlow, vUv).rgb * uGlowK, 0.0, 1.0), 1.0); }`;
+  // …y se suma en lineal, con un hombro suave: por encima de 0,72 la luz se comprime hacia 1 sin
+  // tocar el matiz (se escala el canal más alto y los otros a la par). Sumar y recortar volvía blanco
+  // plano lo que se juntaba; ahora un racimo de destellos de color sigue de su color. Debajo del
+  // hombro nada cambia: lo negro sigue negro.
+  const GLOW_ADD = enc => GLOW_HEAD(enc) + `
+uniform sampler2D uFull; uniform sampler2D uGlow; uniform float uGlowK; uniform vec2 uGlowSize;
+vec3 G(vec2 t) { return dec(texture2D(uGlow, (t + 0.5) / uGlowSize).rgb); }
+void main() {
+  // (el resplandor, a un cuarto, se amplía mezclando sus cuatro texels ya en lineal)
+  vec2 p = vUv * uGlowSize - 0.5, i = floor(p), w = p - i;
+  vec3 gl = mix(mix(G(i), G(i + vec2(1.0, 0.0)), w.x), mix(G(i + vec2(0.0, 1.0)), G(i + 1.0), w.x), w.y) * uGlowK;
+  vec3 c = toLin(texture2D(uFull, vUv).rgb) + gl;
+  float m = max(max(c.r, c.g), c.b);
+  const float K = 0.72;
+  if (m > K) c *= (K + (1.0 - K) * (1.0 - exp(-(m - K) / (1.0 - K)))) / m;
+  // (medio escalón de tramado: el halo débil no se pinta a franjas)
+  gl_FragColor = vec4(toGam(c) + (hash12(gl_FragCoord.xy) - 0.5) / 255.0 * step(0.0005, max(max(gl.r, gl.g), gl.b)), 1.0);
+}`;
   // La luz de la brillantina (calibrada contra la luz de las nubes de la referencia: media,
-  // percentiles 10/50/90/95 y puntos casi negros, dentro de la nube): resplandor que se suma, brillo
-  // del grano en su pico y luz del fondo bajo las lentejuelas.
-  const LUZ = { resplandor: 2.6, pulso: 0.3, fondo: 1.0 };
+  // percentiles 10/50/90/95 y puntos casi negros, dentro de la nube): resplandor que se suma (en luz
+  // lineal), brillo del grano en su pico y luz del fondo bajo las lentejuelas.
+  const LUZ = { resplandor: 3.4, pulso: 0.3, fondo: 1.0 };
   // 6 · El cuadro final, a la resolución de salida.
   const FINAL = mode => COMMON + '#define MAREA ' + mode + `
 uniform sampler2D uSrc; uniform sampler2D uQ; uniform sampler2D uA; uniform sampler2D uB; uniform sampler2D uMask; uniform sampler2D uStretch; uniform sampler2D uHues; uniform sampler2D uScene;
@@ -264,6 +312,19 @@ vec3 rgb2hsv(vec3 c) {
   vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
   float d = q.x - min(q.w, q.y);
   return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-5)), d / (q.x + 1e-5), q.x);
+}
+// ¿Es piel? En Oklab, que separa la luz del color como el ojo: la piel, clara u oscura, es un color
+// con algo de rojo (a > 0,02), matiz entre el rojo anaranjado y el amarillo (de 30° a 80°) y un
+// croma moderado PARA SU LUZ (la piel oscura tiene poco croma absoluto, y en HSV se perdía por la
+// luz: quedaba fuera de 0,4 para abajo). Una pared beige tiene la misma luz y el matiz vecino, pero
+// casi nada de rojo (a < 0,008): queda fuera.
+float skinOf(vec3 c) {
+  vec3 l = toLin(c);
+  vec3 lms = pow(max(vec3(dot(l, vec3(0.4122215, 0.5363325, 0.0514460)), dot(l, vec3(0.2119035, 0.6806995, 0.1073970)), dot(l, vec3(0.0883025, 0.2817188, 0.6299787))), vec3(1e-6)), vec3(1.0 / 3.0));
+  float L = dot(lms, vec3(0.2104543, 0.7936178, -0.0040720)), a = dot(lms, vec3(1.9779985, -2.4285922, 0.4505937)), b = dot(lms, vec3(0.0259040, 0.7827718, -0.8086758));
+  float C = length(vec2(a, b)), h = degrees(atan(b, a)), cl = C / max(L, 0.05);
+  return smoothstep(0.008, 0.018, a) * smoothstep(18.0, 30.0, h) * (1.0 - smoothstep(78.0, 88.0, h))
+       * smoothstep(0.03, 0.05, cl) * (1.0 - smoothstep(0.26, 0.34, cl)) * smoothstep(0.14, 0.2, L) * (1.0 - smoothstep(0.93, 0.98, L));
 }
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -471,13 +532,14 @@ void main() {
   // la brillantina se vuelve iluminador: uno de cada cuatro granos, más finos, color champaña, y
   // la cara a la vista; el brillo fuerte queda en sus luces altas (frente, pómulo, nariz: picos
   // locales de luz, o lo más claro del cuadro).
-  float skin = (1.0 - smoothstep(0.05, 0.1, min(abs(hsv.x - 0.055), 1.0 - abs(hsv.x - 0.055))))
-             * smoothstep(0.15, 0.25, hsv.y) * (1.0 - smoothstep(0.62, 0.75, hsv.y)) * smoothstep(0.25, 0.4, hsv.z);
+  float skin = skinOf(qc);
+  if (uDebug > 6.5) { gl_FragColor = vec4(vec3(skin), 1.0); return; }
   // (pico de verdad: más claro que todo lo de alrededor; junto a una ceja oscura no cuenta)
   float lift = max(smoothstep(0.008, 0.04, L - Lmax), smoothstep(0.8, 0.94, L));
   float soften = skin * (1.0 - lift);
-  // (la gente es figura: la piel lleva su iluminador aunque la compuerta de la escena la deje fuera)
-  mLuz = max(mLuz, 0.8 * skin * smoothstep(uThr, uThr + 0.16, L) * g);
+  // (la gente es figura: la piel lleva su iluminador aunque la compuerta de la escena la deje fuera;
+  // la luz que pide es la de la piel, no la de la escena: una piel oscura también lo lleva)
+  mLuz = max(mLuz, 0.8 * skin * smoothstep(uThr * 0.4, uThr * 0.4 + 0.12, L) * g);
   float keep = 1.0 - 0.75 * soften, fine = mix(1.0, 0.75, soften);
   gTop = vec4(0.0); gTopArc = vec3(0.0); gHalo = 0.0; gGlow = 0.0; gCov = 0.0;
   grains(aA, sA, wa, keep, fine, max(edgeP, mSoft));
@@ -623,15 +685,29 @@ void main() {
     for (let i = 0; i < count; i++) { const name = gl.getActiveUniform(prog, i).name; u[name] = gl.getUniformLocation(prog, name); }
     return { prog, u };
   }
-  function texture(filter, w, h) {
+  function texture(filter, w, h, type) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (w) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    if (w) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, type || gl.UNSIGNED_BYTE, null);
     return tex;
+  }
+  // ¿Media precisión flotante, filtrable y a la que se pueda pintar? (WebGL 1: tres extensiones, y
+  // aun así hay que probar el destino: hay gráficas que la anuncian y no dejan pintar en ella.)
+  function halfFloat() {
+    const ext = gl.getExtension('OES_texture_half_float');
+    if (!ext || !gl.getExtension('OES_texture_half_float_linear')) return 0;
+    gl.getExtension('EXT_color_buffer_half_float');
+    const tex = texture(gl.LINEAR, 4, 4, ext.HALF_FLOAT_OES), fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && !gl.getError();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo); gl.deleteTexture(tex);
+    return ok ? ext.HALF_FLOAT_OES : 0;
   }
   // El reparto de matices de la diamantina, medido en las nubes de la referencia (doce tramos de
   // 30°, del rojo al magenta): mucho naranja y amarillo, mucho azul, poco verde. La tabla da, para
@@ -648,8 +724,8 @@ void main() {
     return out;
   }
   // Una textura a la que se puede pintar, ya limpia con el color dado (el «cero» de cada código).
-  function target(w, h, filter, clear) {
-    const t = { tex: texture(filter, w, h), fbo: gl.createFramebuffer(), w, h };
+  function target(w, h, filter, clear, type) {
+    const t = { tex: texture(filter, w, h, type), fbo: gl.createFramebuffer(), w, h, type };
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
     if (clear) { gl.viewport(0, 0, w, h); gl.clearColor(clear[0], clear[1], clear[2], clear[3]); gl.clear(gl.COLOR_BUFFER_BIT); }
@@ -657,14 +733,14 @@ void main() {
   }
   function drop(t) { if (t && gl) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); } }
   // Texturas de trabajo del tamaño de la salida (visor y foto se turnan: se rehacen si cambia).
-  function sized(key, w, h) {
+  function sized(key, w, h, type) {
     const t = res.sized[key];
-    if (t && t.w === w && t.h === h) return t;
+    if (t && t.w === w && t.h === h && t.type === type) return t;
     drop(t);
-    return (res.sized[key] = target(w, h, gl.LINEAR));
+    return (res.sized[key] = target(w, h, gl.LINEAR, null, type));
   }
   const ZERO_D = [127 / 255, 0.5, 127 / 255, 0.5];      // desplazamiento cero
-  const ZERO_F = [128 / 255, 128 / 255, 0, 0];          // flujo cero, sin confianza
+  const ZERO_F = [127 / 255, 127 / 255, 1, 0];          // flujo cero (2047 de 4094), sin confianza
 
   function init() {
     if (gl) return true;
@@ -677,8 +753,10 @@ void main() {
       if (!gl) throw new Error('CHISPA: sin WebGL');
       // Si el sistema retira la gráfica (al volver de segundo plano), la siguiente vuelta la rehace.
       canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); lost++; gl = null; canvas = null; res = null; for (const k of Object.keys(paths)) delete paths[k]; });
+      const half = halfFloat();
       res = {
-        quarter: program(QUARTER), lum: program(LUM), flow: program(FLOW), smooth: program(SMOOTH), advect: program(ADVECT), stretch: program(STRETCH), cdf: program(CDF), thresh: program(THRESH), glowDown: program(GLOW_DOWN), glowBlur: program(GLOW_BLUR), glowAdd: program(GLOW_ADD), sized: {},
+        quarter: program(QUARTER), lum: program(LUM(false)), lumUp: program(LUM(true)), flow: program(FLOW), smooth: program(SMOOTH), advect: program(ADVECT), stretch: program(STRETCH), cdf: program(CDF), thresh: program(THRESH),
+        glowDown: program(GLOW_DOWN(!half)), glowBlur: program(GLOW_BLUR(!half)), glowAdd: program(GLOW_ADD(!half)), glowType: half || gl.UNSIGNED_BYTE, sized: {},
         final: [program(FINAL(0)), program(FINAL(1))],
         src: texture(gl.LINEAR), mask: texture(gl.LINEAR), maskOf: null,
       };
@@ -715,10 +793,17 @@ void main() {
     let P = paths[path];
     if (!P) P = paths[path] = { fw: 0, fh: 0, qw: 0, qh: 0, i: 0, last: null, lastC: null };
     if (P.fw !== fw || P.fh !== fh) {
-      for (const t of [P.raw, P.flow, P.st, ...(P.lum || []), ...(P.A || []), ...(P.B || [])]) drop(t);
-      P.lum = [target(fw, fh, gl.NEAREST), target(fw, fh, gl.NEAREST)];
-      P.raw = target(fw, fh, gl.NEAREST, ZERO_F);
-      P.flow = target(fw, fh, gl.NEAREST, ZERO_F);
+      for (const t of [P.st, ...(P.A || []), ...(P.B || [])]) drop(t);
+      for (const L of P.levels || []) for (const t of [L.raw, L.flow, ...L.lum]) drop(t);
+      // la pirámide del flujo: la rejilla entera, a la mitad y a la cuarta parte (la luz de cada piso
+      // se lee con filtro lineal desde el de arriba: la luz en dos bytes se interpola bien)
+      P.levels = [1, 2, 4].map(s => {
+        const w = Math.max(4, Math.round(fw / s)), h = Math.max(4, Math.round(fh / s));
+        return { w, h, gs: 1.5 / s, lum: [target(w, h, gl.LINEAR), target(w, h, gl.LINEAR)], raw: target(w, h, gl.NEAREST, ZERO_F), flow: target(w, h, gl.NEAREST, ZERO_F) };
+      });
+      P.lum = P.levels[0].lum;
+      P.raw = P.levels[0].raw;
+      P.flow = P.levels[0].flow;
       P.A = [target(fw * 2, fh * 2, gl.LINEAR, ZERO_D), target(fw * 2, fh * 2, gl.LINEAR, ZERO_D)];
       P.B = [target(fw * 2, fh * 2, gl.LINEAR, ZERO_D), target(fw * 2, fh * 2, gl.LINEAR, ZERO_D)];
       P.st = target(fw * 2, fh * 2, gl.LINEAR, [0, 0, 0, 1]);
@@ -840,22 +925,33 @@ void main() {
     const moving = anchor > 0.001, freshFlow = P.fresh || !P.wasMoving;
     P.wasMoving = moving;
     if (moving) {
-      u = useProgram(res.lum, P.lum[cur]);
-      bind(0, res.src, u.uSrc);
-      gl.uniform4fv(u.uCrop, cropU);
-      gl.uniform2f(u.uStep, cropU[2] / P.fw, cropU[3] / P.fh);
-      drawQuad();
-      u = useProgram(res.flow, P.raw);
-      bind(0, P.lum[cur].tex, u.uCur);
-      bind(1, P.lum[freshFlow ? cur : prev].tex, u.uPrev);
-      bind(2, P.flow.tex, u.uPred);
-      gl.uniform2f(u.uGrid, P.fw, P.fh);
-      gl.uniform1f(u.uUsePred, freshFlow ? 0 : 1);
-      drawQuad();
-      u = useProgram(res.smooth, P.flow);
-      bind(0, P.raw.tex, u.uRaw);
-      gl.uniform2f(u.uGrid, P.fw, P.fh);
-      drawQuad();
+      const Ls = P.levels;
+      // la luz de cada piso: el primero de la imagen, los de arriba del piso de abajo
+      Ls.forEach((L, l) => {
+        u = useProgram(l ? res.lumUp : res.lum, L.lum[cur]);
+        bind(0, l ? Ls[l - 1].lum[cur].tex : res.src, u.uSrc);
+        gl.uniform4fv(u.uCrop, l ? [0, 0, 1, 1] : cropU);
+        gl.uniform2f(u.uStep, (l ? 1 : cropU[2]) / L.w, (l ? 1 : cropU[3]) / L.h);
+        gl.uniform1f(u.uGs, L.gs);
+        drawQuad();
+      });
+      // del piso más grueso (que parte de su propio flujo del cuadro anterior) al más fino (que
+      // parte del de arriba, al doble)
+      for (let l = Ls.length - 1; l >= 0; l--) {
+        const L = Ls[l], top = l === Ls.length - 1;
+        u = useProgram(res.flow, L.raw);
+        bind(0, L.lum[cur].tex, u.uCur);
+        bind(1, L.lum[freshFlow ? cur : prev].tex, u.uPrev);
+        bind(2, top ? L.flow.tex : Ls[l + 1].flow.tex, u.uPred);
+        gl.uniform2f(u.uGrid, L.w, L.h);
+        gl.uniform1f(u.uUsePred, freshFlow ? 0 : top ? 1 : 2);
+        gl.uniform1f(u.uGs, L.gs);
+        drawQuad();
+        u = useProgram(res.smooth, L.flow);
+        bind(0, L.raw.tex, u.uRaw);
+        gl.uniform2f(u.uGrid, L.w, L.h);
+        drawQuad();
+      }
     }
     // 5 · Anclaje: cada capa se reinicia cuando su peso pasa por cero.
     let resetA = P.fresh, resetB = P.fresh;
@@ -908,7 +1004,7 @@ void main() {
     }
 
     // 6 · Final.
-    const fin = res.final[marea ? 1 : 0], debug = { facetas: 1, cruces: 2, cuadros: 2, pulso: 3, destellos: 4, compuerta: 5, estrellitas: 6 }[o.debug] || 0;
+    const fin = res.final[marea ? 1 : 0], debug = { facetas: 1, cruces: 2, cuadros: 2, pulso: 3, destellos: 4, compuerta: 5, estrellitas: 6, piel: 7 }[o.debug] || 0;
     const glow = !marea && !debug;
     const full = glow ? sized('full', W, H) : null;
     u = useProgram(fin, full, W, H);
@@ -949,11 +1045,11 @@ void main() {
     drawQuad();
     // 7 · Resplandor (LENTEJA): a un cuarto, emborronado en dos pasadas, y sumado.
     if (glow) {
-      const gw = Math.max(4, Math.round(W / 4)), gh = Math.max(4, Math.round(H / 4)), g1 = sized('g1', gw, gh), g2 = sized('g2', gw, gh);
+      const gw = Math.max(4, Math.round(W / 4)), gh = Math.max(4, Math.round(H / 4)), g1 = sized('g1', gw, gh, res.glowType), g2 = sized('g2', gw, gh, res.glowType);
       u = useProgram(res.glowDown, g1); bind(0, full.tex, u.uTex); gl.uniform2f(u.uStep, 1 / gw, 1 / gh); drawQuad();
       u = useProgram(res.glowBlur, g2); bind(0, g1.tex, u.uTex); gl.uniform2f(u.uDir, 1 / gw, 0); drawQuad();
       u = useProgram(res.glowBlur, g1); bind(0, g2.tex, u.uTex); gl.uniform2f(u.uDir, 0, 1 / gh); drawQuad();
-      u = useProgram(res.glowAdd, null, W, H); bind(0, full.tex, u.uFull); bind(1, g1.tex, u.uGlow); gl.uniform1f(u.uGlowK, LUZ.resplandor); drawQuad();
+      u = useProgram(res.glowAdd, null, W, H); bind(0, full.tex, u.uFull); bind(1, g1.tex, u.uGlow); gl.uniform1f(u.uGlowK, LUZ.resplandor); gl.uniform2f(u.uGlowSize, gw, gh); drawQuad();
     }
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -966,22 +1062,25 @@ void main() {
   }
 
   // Para las pruebas: el flujo medido (media en píxeles de salida por cuadro, solo donde hay confianza).
-  function flowProbe(path, raw) {
+  //  (level: el piso de la pirámide, 0 el más fino; también da el mayor módulo medido)
+  function flowProbe(path, raw, level) {
     const P = paths[path || 'preview'];
     if (!gl || !P) return null;
-    const n = P.fw * P.fh, px = new Uint8Array(n * 4);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, (raw ? P.raw : P.flow).fbo);
-    gl.readPixels(0, 0, P.fw, P.fh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const Lv = P.levels[level || 0], fw = Lv.w, fh = Lv.h;
+    const n = fw * fh, px = new Uint8Array(n * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, (raw ? Lv.raw : Lv.flow).fbo);
+    gl.readPixels(0, 0, fw, fh, gl.RGBA, gl.UNSIGNED_BYTE, px);
     // (sin las dos celdas del borde, por donde entra imagen nueva; mediana, que no la mueven los raros)
     const xs = [], ys = [];
-    let sw = 0;
-    for (let y = 2; y < P.fh - 2; y++) for (let x = 2; x < P.fw - 2; x++) {
-      const i = y * P.fw + x, b = px[4 * i + 2], lx = b >> 4, ly = b & 15;
-      xs.push(((px[4 * i] * 16 + lx) / 4095 - 0.5) * 8); ys.push(((px[4 * i + 1] * 16 + ly) / 4095 - 0.5) * 8); sw += px[4 * i + 3] / 255;
+    let sw = 0, mx = 0;
+    for (let y = 2; y < fh - 2; y++) for (let x = 2; x < fw - 2; x++) {
+      const i = y * fw + x, b = px[4 * i + 2], lx = b >> 4, ly = b & 15;
+      const vx = ((px[4 * i] * 16 + lx) / 4094 - 0.5) * 16, vy = ((px[4 * i + 1] * 16 + ly) / 4094 - 0.5) * 16;
+      xs.push(vx); ys.push(vy); sw += px[4 * i + 3] / 255; mx = Math.max(mx, Math.hypot(vx, vy));
     }
     const med = a => a.sort((p, q) => p - q)[a.length >> 1];
     const [W, H] = stats.size;
-    return { vx: med(xs) * W / P.fw, vy: med(ys) * H / P.fh, conf: sw / xs.length };
+    return { vx: med(xs) * W / fw, vy: med(ys) * H / fh, conf: sw / xs.length, max: mx * W / fw };
   }
 
   // Para las pruebas: la compuerta de la escena que está usando LENTEJA (lee la gráfica: solo pruebas).
@@ -1006,7 +1105,7 @@ void main() {
   window.renderChispa = renderChispa;
   window.flipChispa = {
     FABRICA, release,
-    state: () => ({ gl: !!gl, failed, lost, canvas: canvas ? [canvas.width, canvas.height] : null, fps: +S.fps.toFixed(1), beat: +S.beat.toFixed(3), ...stats, ms: +stats.ms.toFixed(2) }),
+    state: () => ({ gl: !!gl, failed, lost, canvas: canvas ? [canvas.width, canvas.height] : null, fps: +S.fps.toFixed(1), beat: +S.beat.toFixed(3), luz16: !!(gl && res && res.glowType !== gl.UNSIGNED_BYTE), ...stats, ms: +stats.ms.toFixed(2) }),
     _flow: flowProbe, _umbral: sceneProbe,
   };
 })();

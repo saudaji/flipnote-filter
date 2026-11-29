@@ -20058,10 +20058,15 @@ const ctxFusion = fusionCanvas.getContext('2d');
 // Resolve this frame's source canvas: live video (BLOQUE 1 — never mirrored,
 // real camera orientation everywhere) or, with no camera, the EXT AUDIO
 // waveform frame. Returns null when neither is available.
-function _fusionGetSrcCanvas() {
-  const w = 640, h = 480;
-  if (!_fusionSrc) _fusionSrc = document.createElement('canvas');
-  if (_fusionSrc.width !== w || _fusionSrc.height !== h) { _fusionSrc.width = w; _fusionSrc.height = h; }
+// ESTUDIO: a la proporción de la cámara (sin cámara, la de las tomas); mientras graba, a la del video.
+let _fusionRecDims = null;
+const _fusionArea = document.getElementById('fusionArea');
+const FUSION_STEPS = [{ engine: 'cam' }, { engine: 'glitch' }];
+function _fusionNativa() {
+  return vid.videoWidth ? { w: vid.videoWidth, h: vid.videoHeight } : _estudioMedidaSinFuente();
+}
+function _fusionGetSrcCanvas(w = 640, h = 480) {
+  _fusionSrc = _estudioBuf(_fusionSrc, w, h);
   if (vid.videoWidth) {
     const fctx = _fusionSrc.getContext('2d');
     const cam = camSourceForEngines();
@@ -20080,16 +20085,15 @@ function _fusionLoop(ts) {
   _fusionLoopAlive = true;
   const minInterval = 1000 / 24 - 6;      // el ritmo lo marca el tope del bucle (maxFps)
   if (ts - _fusionLastFrameMs >= minInterval) {
-    const srcCanvas = _fusionGetSrcCanvas();
+    const nat = _fusionNativa();
+    const m = _fusionRecDims || _estudioMedida(nat.w, nat.h, 'vista', _fusionArea);
+    const srcCanvas = _fusionGetSrcCanvas(m.w, m.h);
     if (srcCanvas) {
-      runPipeline(
-        [{ engine: 'cam' }, { engine: 'glitch' }],
-        srcCanvas,
-        ctxFusion,
+      _estudioLienzoVisible(fusionCanvas, _fusionArea, m.w, m.h);
+      _estudioCuadro(FUSION_STEPS, srcCanvas, _estudioMedida(nat.w, nat.h, 'look'),
         // F4: en móvil el MIC modula FUSION sin reemplazar la cámara (extMicOnlyMode).
         ((extAudioMode || extMicOnlyMode) && extAnalyser) ? FlipAudioReact.read() : null,
-        ts
-      );
+        ts, _fusionRecDims ? { video: true } : null, fusionCanvas, ctxFusion);
     }
     _fusionLastFrameMs = ts;
   }
@@ -20107,6 +20111,171 @@ _fusionLoop.maxFps = 24;
   // function the CAM family tray buttons call too).
   const famRow = document.getElementById('fusionFamRow');
   Object.keys(CAM_FAMILIES).forEach(fam => {
+// ════════════════════════════════════════════════════════════════════
+// ESTUDIO (FUSIÓN y CAPAS) a la medida de su fuente. Antes todo pasaba por 640 × 480 en 4:3: una foto
+// de 12 megapíxeles o un video vertical salían recortados y chicos. Ahora manda la proporción de la
+// fuente: la vista previa cabe en el visor sin pasar de 640 × 480 en área (lo que costaba antes), la
+// foto sale a la medida de la fuente (hasta 4096 de lado) y el video a la del video (hasta 1080 de lado
+// corto). En la toma las cámaras pintan por su camino de foto, como en CÁMARA.
+// ════════════════════════════════════════════════════════════════════
+const ESTUDIO_AREA_VISTA = 640 * 480, ESTUDIO_LADO_FOTO = 4096, ESTUDIO_CORTO_VIDEO = 1080;
+const _estudioPar = n => Math.max(2, Math.round(n / 2) * 2);
+function _estudioVisor(area) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3), w = area && area.clientWidth, h = area && area.clientHeight;
+  return w > 0 && h > 0 ? { w: w * dpr, h: h * dpr } : null;
+}
+// Medida de trabajo para una fuente sw × sh. uso: 'vista' (además cabe en el visor `area`), 'look' (la
+// escala a la que se ve, la misma en cualquier aparato), 'foto' o 'video'. Siempre en medidas pares.
+function _estudioMedida(sw, sh, uso, area) {
+  if (!(sw > 0 && sh > 0)) { sw = 640; sh = 480; }
+  let k;
+  if (uso === 'foto') k = Math.min(1, ESTUDIO_LADO_FOTO / Math.max(sw, sh));
+  else if (uso === 'video') k = Math.min(1, ESTUDIO_CORTO_VIDEO / Math.min(sw, sh));
+  else {
+    k = Math.sqrt(ESTUDIO_AREA_VISTA / (sw * sh));
+    const box = uso === 'vista' ? _estudioVisor(area) : null;
+    if (box) k = Math.min(k, box.w / sw, box.h / sh);
+  }
+  return { w: _estudioPar(sw * k), h: _estudioPar(sh * k) };
+}
+// Las fuentes de sonido no tienen medida propia: toman el formato y la resolución de las tomas.
+function _estudioMedidaSinFuente() {
+  const d = _getFlipRecordDimensions(null, { photo: true });
+  return { w: d.width, h: d.height };
+}
+function _estudioBuf(c, w, h) {
+  if (!c) c = document.createElement('canvas');
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  return c;
+}
+// El lienzo que se ve: a la medida de trabajo y encajado entero en su hueco.
+function _estudioLienzoVisible(canvas, area, w, h) {
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; canvas._estudioCss = ''; }
+  const aw = area.clientWidth, ah = area.clientHeight, key = aw + 'x' + ah;
+  if (!aw || !ah || canvas._estudioCss === key) return;
+  canvas._estudioCss = key;
+  const k = Math.min(aw / w, ah / h);
+  canvas.style.width = Math.floor(w * k) + 'px';
+  canvas.style.height = Math.floor(h * k) + 'px';
+}
+// Las cámaras de siempre (DSi, AUTO 03, DLPHN, CASKIA, VFD) muestrean una rejilla de 256 puntos de
+// ancho con la proporción del visor de CÁMARA: con otra proporción recortarían y estirarían. Mientras
+// pintan un paso de ESTUDIO se les da la rejilla de la proporción del cuadro —la misma que tendrían en
+// CÁMARA con ese formato— y al terminar se les devuelve la suya. El visor queda impar: ESTUDIO trabaja
+// en medidas pares y así ninguna confunde el cuadro con el visor de CÁMARA ni usa las capas de este.
+const ESTUDIO_REJILLA_FIJA = { dsi: 1, auto03: 1, dolphin: 1, caskia: 1, vfd: 1 };
+let _estudioLowBuf = null;
+function _estudioPasoCam(src, ctx, params, audio, t, toma) {
+  const family = params.family && CAM_FAMILIES[params.family] ? params.family : undefined;
+  const variant = family && params.variant && CAM_FAMILIES[family].variants.some(v => v.id === params.variant) ? params.variant : undefined;
+  const sound = audio ? { bass: audio.bass || 0, mid: audio.mid || 0, treble: audio.treble || 0, beat: audio.beat || 0 } : undefined;
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  const opts = { path: toma ? 'capture' : 'preview', now: t, family, variant, audio: sound };
+  if (toma) { opts.outW = w; opts.outH = h; opts.resolution = flipAudioSettings.resolution; if (toma.video) opts.motion = true; }
+  const fam = family || camFamily;
+  const renderer = _getCamEngineProfile(fam, variant || (family && family !== camFamily ? CAM_FAMILIES[family].variants[0].id : camVariant)).renderer;
+  const sw = 256, sh = Math.max(64, Math.min(512, Math.round(256 * h / w) & ~1));
+  if (!ESTUDIO_REJILLA_FIJA[renderer] || (sw === DSI_W && sh === DSI_H)) {
+    _renderCamEngineFrame(src, src.width, src.height, ctx, false, opts);
+    return;
+  }
+  const keep = [DSI_W, DSI_H, OUT_W, OUT_H, lowBuf];
+  const set = _camLayerSets[renderer], parked = !!(set && set.parked);
+  if (!_estudioLowBuf || _estudioLowBuf.length !== sw * sh * 4) _estudioLowBuf = new Uint8ClampedArray(sw * sh * 4);
+  DSI_W = sw; DSI_H = sh; OUT_W = sw * SCALE + 1; OUT_H = sh * SCALE + 1; lowBuf = _estudioLowBuf;
+  small.width = sw; small.height = sh; ctxS.imageSmoothingEnabled = false;
+  if (parked) set.parked = false;                  // (sus capas del tamaño del visor no se usan aquí: no se rehacen)
+  try {
+    _renderCamEngineFrame(src, src.width, src.height, ctx, false, opts);
+  } finally {
+    [DSI_W, DSI_H, OUT_W, OUT_H, lowBuf] = keep;
+    small.width = DSI_W; small.height = DSI_H; ctxS.imageSmoothingEnabled = false;
+    if (parked) set.parked = true;
+  }
+}
+// GLITCH mide en puntos (ondas, goteos, desfases): a otra escala sería otro. Trabaja a la escala con
+// que se ve y se amplía a la medida de la toma.
+let _estudioLookA = null, _estudioLookB = null;
+function _estudioAEscala(engine, src, ctx, params, audio, t, look) {
+  const a = (_estudioLookA = _estudioBuf(_estudioLookA, look.w, look.h));
+  const b = (_estudioLookB = _estudioBuf(_estudioLookB, look.w, look.h));
+  const actx = a.getContext('2d');
+  actx.imageSmoothingEnabled = true; actx.imageSmoothingQuality = 'high';
+  actx.drawImage(src, 0, 0, look.w, look.h);
+  const bctx = b.getContext('2d');
+  bctx.save();
+  try { engine.renderStep(a, bctx, params, audio, t); } finally { bctx.restore(); }
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(b, 0, 0, ctx.canvas.width, ctx.canvas.height);
+}
+// La cadena: fuente → pasos → devuelve el lienzo del último. `pair`: dos lienzos de la medida de la
+// fuente (en la toma, el segundo puede ser la fuente misma). `toma`: { foto } o { video }.
+function _estudioCadena(steps, src, look, audio, t, toma, pair) {
+  const w = src.width, h = src.height;
+  let cur = src, n = 0;
+  for (const step of steps) {
+    const engine = FLIP_STEP_ENGINES[step.engine];
+    if (!engine) continue;
+    const dst = _estudioBuf(pair[n & 1], w, h);
+    const ctx = dst.getContext('2d');
+    ctx.save();
+    try {
+      if (step.engine === 'cam') _estudioPasoCam(cur, ctx, step.params || {}, audio, t, toma);
+      else if (step.engine === 'glitch' && (w !== look.w || h !== look.h)) _estudioAEscala(engine, cur, ctx, step.params || {}, audio, t, look);
+      else engine.renderStep(cur, ctx, step.params || {}, audio, t);
+    } finally { ctx.restore(); }
+    cur = dst; n++;
+  }
+  return cur;
+}
+let _estudioA = null, _estudioB = null, _estudioFallo = '';
+// Un cuadro de la vista previa (o del video que se graba) en el lienzo visible.
+function _estudioCuadro(steps, src, look, audio, t, toma, canvas, ctx) {
+  try {
+    const pair = [(_estudioA = _estudioBuf(_estudioA, src.width, src.height)), (_estudioB = _estudioBuf(_estudioB, src.width, src.height))];
+    const out = _estudioCadena(steps, src, look, audio, t, toma, pair);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(out, 0, 0, canvas.width, canvas.height);
+  } catch (error) {
+    const msg = String(error && error.message || error);
+    if (_estudioFallo !== msg) { _estudioFallo = msg; console.error('ESTUDIO: ' + msg); }
+  }
+}
+// La foto: la cadena a la medida de la toma sobre `src` (que se reutiliza como segundo lienzo).
+async function _estudioFoto(steps, src, look, audio) {
+  const other = _estudioBuf(null, src.width, src.height);
+  try {
+    const out = _estudioCadena(steps, src, look, audio, performance.now(), { foto: true }, [other, src]);
+    return await _canvasToJpeg(out, src.width * src.height > 2500000 ? 0.95 : undefined);
+  } finally {
+    other.width = other.height = 0; src.width = src.height = 0;
+    _estudioTrasToma();
+  }
+}
+// Tras una toma: la memoria de la toma se olvida y las cachés del tamaño de la toma se sueltan.
+function _estudioTrasToma() {
+  _resetCamEngineState('capture');
+  for (const r of ['dolphin', 'caskia', 'vfd']) { const set = _camLayerSets[r]; if (set && set.drop) set.drop(); }
+  _dropCanvasCache(_dsiScanCache);
+  if (_estudioLookA) { _estudioLookA.width = _estudioLookA.height = 0; _estudioLookB.width = _estudioLookB.height = 0; }
+}
+// Grabar el lienzo visible a una medida exacta (_createFlipRecordingJob la redondea a BAJA/MEDIA/ALTA).
+// Mismo orden que aquella: primero el sonido, después el video.
+async function _estudioGrabacion(canvas, medida, fps, bitsPerSecond) {
+  const dims = { width: medida.w, height: medida.h };
+  let audioReady = false;
+  try { audioReady = await flipAudioEngine.prepareForRecording(flipAudioSettings); } catch (_) { audioReady = false; }
+  const capture = _createRecordingCanvasStream(canvas, fps, { dims });
+  const stream = createCombinedStream(capture.stream, audioReady ? flipAudioEngine : null);
+  try {
+    const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(bitsPerSecond, dims, fps));
+    return { recorder: recState.recorder, mime: recState.mime, cleanup() { capture.stop(); flipAudioEngine.stopAfterRecording(); } };
+  } catch (err) {
+    capture.stop(); flipAudioEngine.stopAfterRecording();
+    throw err;
+  }
+}
+
     const btn = document.createElement('button');
     btn.className = 'fusion-fam-pill' + (fam === camFamily ? ' active' : '');
     btn.textContent = CAM_FAMILIES[fam].displayLabel || CAM_FAMILIES[fam].label;
@@ -20150,7 +20319,9 @@ _fusionLoop.maxFps = 24;
   document.getElementById('btnFusionSnap').addEventListener('click', async () => {
     if (!fusionRunning) { flipToast('⚠ Enciende la cámara primero'); return; }
     flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
-    await saveBlob(await _canvasToJpeg(fusionCanvas), _flipName('fusion', 'jpg'));
+    let blob = null;
+    try { blob = await _fusionFoto(); } catch (e) { console.error('FUSION foto: ' + (e && e.message || e)); }
+    await saveBlob(blob || await _canvasToJpeg(fusionCanvas), _flipName('fusion', 'jpg'));
   });
 
   // ── Video record — pattern copied from FLOW's btnSflowRec ──────────
@@ -20167,7 +20338,9 @@ _fusionLoop.maxFps = 24;
     if (!fusionRunning) { flipToast('⚠ Enciende la cámara primero'); return; }
     _fuRecChunks = [];
     try {
-      _fuRecJob = await _createFlipRecordingJob(fusionCanvas, 30, 6_000_000, {});
+      const nat = _fusionNativa();
+      _fusionRecDims = _estudioMedida(nat.w, nat.h, 'video');   // (el bucle pinta ya a la medida del video)
+      _fuRecJob = await _estudioGrabacion(fusionCanvas, _fusionRecDims, 30, 6_000_000);
       _fuRecorder = _fuRecJob.recorder;
       _fuRecMime = _fuRecJob.mime;
     } catch (e) {
@@ -20212,6 +20385,20 @@ _fusionLoop.maxFps = 24;
 // GLITCH), reorderable and bypassable, through the PIPELINE KEYSTONE
 // (runPipeline, see FLIP_STEP_ENGINES above). Own rAF loop, like FUSION
 // and FLOW. Non-destructive: the source media is only ever read into a
+  // La foto sale del cuadro entero de la cámara, a su medida (hasta 4096 de lado).
+  async function _fusionFoto() {
+    const nat = _fusionNativa(), m = _estudioMedida(nat.w, nat.h, 'foto');
+    const src = _estudioBuf(null, m.w, m.h), sctx = src.getContext('2d');
+    sctx.imageSmoothingQuality = 'high';
+    if (vid.videoWidth) sctx.drawImage(vid, 0, 0, m.w, m.h);
+    else {
+      const v = _estudioMedida(nat.w, nat.h, 'vista', _fusionArea), live = _fusionGetSrcCanvas(v.w, v.h);
+      if (!live) { src.width = src.height = 0; return null; }
+      sctx.drawImage(live, 0, 0, m.w, m.h);
+    }
+    const audio = ((extAudioMode || extMicOnlyMode) && extAnalyser) ? FlipAudioReact.read() : null;
+    return _estudioFoto(FUSION_STEPS, src, _estudioMedida(nat.w, nat.h, 'look'), audio);
+  }
 // working canvas per frame, never mutated.
 //
 // GLITCH params in EDIT (BLOQUE 5): each GLITCH layer row has a ⚙ button
@@ -20237,6 +20424,7 @@ const EDIT_MAX_LAYERS = 4;
 const layerCameraFamilies = Object.entries(CAM_FAMILIES)
   .map(([id, config]) => [id, config.displayLabel || config.label]);
 // La variante de una capa CAM («family:variant»): la guardada si es de esa familia; si no (proyectos
+      _fusionRecDims = null; _estudioTrasToma();
 // de antes, que solo guardaban la familia), ninguna, y la capa pinta la de fábrica de la familia.
 // Va como declaración de función: loadSettings la usa antes de llegar aquí.
 function _editCamVariant(family, variant) {
@@ -20244,6 +20432,7 @@ function _editCamVariant(family, variant) {
   return cfg && variant && cfg.variants.some(v => v.id === variant && !v.oculta) ? variant : undefined;
 }
 // Defaults mirror the GLITCH tab's own slider defaults (see `let scrChromaVal = 0, ...`
+        _fusionRecDims = null; _estudioTrasToma();
 // near _applyScrash) but are a fresh object per layer — never shared.
 function _editDefaultGlitchParams() {
   return { chroma: 0, drip: 0, neon: 0, wave: 0, crush: 0, hue: 0, grain: 0, chaos: 0, smear: 0, spark: 0, rgb: 0, audioReact: 100, animate: false, speed: 5 };
@@ -20312,10 +20501,19 @@ function drawCover(ctx, srcEl, sw, sh, w, h) {
   ctx.drawImage(srcEl, (w - dw) / 2, (h - dh) / 2, dw, dh);
 }
 
-function _editGetSrcCanvas() {
-  const w = 640, h = 480;
-  if (!_editSrcCanvas) _editSrcCanvas = document.createElement('canvas');
-  if (_editSrcCanvas.width !== w || _editSrcCanvas.height !== h) { _editSrcCanvas.width = w; _editSrcCanvas.height = h; }
+// ESTUDIO: medida nativa de la fuente de CAPAS (la de la cámara, la foto o el video; las fuentes de
+// sonido, la de las tomas). El cuadro de trabajo tiene su proporción; mientras graba, la del video.
+function _editSourceDims() {
+  const t = editSource.type;
+  if (t === 'cam' && vid.videoWidth) return { w: vid.videoWidth, h: vid.videoHeight };
+  if (t === 'photo' && _editPhotoImg) return { w: _editPhotoImg.width || _editPhotoImg.naturalWidth, h: _editPhotoImg.height || _editPhotoImg.naturalHeight };
+  if (t === 'video' && editVideoEl.videoWidth) return { w: editVideoEl.videoWidth, h: editVideoEl.videoHeight };
+  return _estudioMedidaSinFuente();
+}
+const _editArea = document.getElementById('editArea');
+let _editRecDims = null, _editLastSrc = null;
+function _editGetSrcCanvas(w = 640, h = 480) {
+  _editSrcCanvas = _estudioBuf(_editSrcCanvas, w, h);
   const ctx = _editSrcCanvas.getContext('2d');
   if (editSource.type === 'cam') {
     if (!vid.videoWidth) return null;
@@ -20343,11 +20541,11 @@ function _editGetSrcCanvas() {
     return _getExtAudioSourceFrame(w, h);
   }
   if (editSource.type === 'sono') {
-    _editRenderSonoSource(ctx, w, h, performance.now());
+    if (!_editSonoReal(ctx)) _editRenderSonoSource(ctx, w, h, performance.now());
     return _editSrcCanvas;
   }
   if (editSource.type === 'wmp') {
-    _editRenderWmpSource(ctx, w, h, performance.now());
+    if (!_editWmpReal(ctx)) _editRenderWmpSource(ctx, w, h, performance.now());
     return _editSrcCanvas;
   }
   return null;
@@ -20417,14 +20615,40 @@ function _editStepParams(step) {
 }
 
 function _editLoop(ts) {
-  if (!editRunning) return;
+// SONO y WMP de verdad: los pinta sono.js (su gráfica) con los mandos que tengan en su módulo y el
+// sonido que oye CAPAS. Sin sono.js, sin gráfica o si algo falla, queda el dibujo de abajo.
+function _editSonoReal(ctx) {
+  if (!window.flipSono || typeof flipSono.sono !== 'function') return false;
+  try {
+    return !!flipSono.sono(ctx, { preset: sonoPreset, mix: sonoMixVal / 100, chaos: sonoChaosVal / 100, hue: sonoHueDeg(), blend: sonoBlendMode,
+      audio: analyzeAudio(), t: performance.now() / 1000, pal: _getPal(false), bayer: BAYER8, grad: ASCII_GRADIENTS.normal });
+  } catch (_) { return false; }
+}
+function _editWmpReal(ctx) {
+  const an = ((extAudioMode || extMicOnlyMode) && extAnalyser) ? extAnalyser : wmpAnalyser;
+  if (!an || !window.flipSono || typeof flipSono.wmp !== 'function') return false;
+  try {
+    const { freqData, timeData } = sampleAudio(an);
+    let sumSq = 0;
+    for (let i = 0; i < freqData.length; i++) sumSq += (freqData[i] / 255) ** 2;
+    return !!flipSono.wmp(ctx, { preset: wmpPreset, slots: null, freq: freqData, time: timeData, sr: an.context ? an.context.sampleRate : 48000, fft: an.fftSize,
+      sens: 0.4 + (wmpSensVal / 100) * 1.6, trails: wmpTrailsVal / 100, t: performance.now() * 0.0006, rms: Math.sqrt(sumSq / freqData.length), lite: false });
+  } catch (_) { return false; }
+}
+  if (!editRunning) {
+    // (al salir de CAPAS se suelta la gráfica de SONO/WMP que pidió, salvo si se va a esos módulos)
+    if ((editSource.type === 'sono' || editSource.type === 'wmp') && window.flipSono && flipSono.release && activeTab !== 'sono' && activeTab !== 'wmp') flipSono.release(editSource.type);
+    return;
+  }
   const minInterval = 1000 / 24 - 6;      // el ritmo lo marca el tope del bucle (maxFps)
   if (ts - _editLastFrameMs >= minInterval) {
-    const srcCanvas = _editGetSrcCanvas();
+    const nat = _editSourceDims();
+    const m = _editRecDims || _estudioMedida(nat.w, nat.h, 'vista', _editArea);
+    const srcCanvas = _editLastSrc = _editGetSrcCanvas(m.w, m.h);
     if (srcCanvas) {
-      const steps = editSteps.filter(s => s.on).map(s => ({ engine: s.engine, params: _editStepParams(s) }));
-      const audio = ((extAudioMode || extMicOnlyMode) && extAnalyser) ? FlipAudioReact.read() : null;
-      runPipeline(steps, srcCanvas, ctxEdit, audio, ts);
+      _estudioLienzoVisible(editCanvas, _editArea, m.w, m.h);
+      _estudioCuadro(_editActiveSteps(), srcCanvas, _estudioMedida(nat.w, nat.h, 'look'), _editAudio(), ts,
+        _editRecDims ? { video: true } : null, editCanvas, ctxEdit);
     }
     _editLastFrameMs = ts;
   }
@@ -20481,6 +20705,12 @@ _editLoop.maxFps = 24;
   }
   function _editSyncPersisted() {
     _editSyncPersistedState();
+function _editActiveSteps() {
+  return editSteps.filter(s => s.on).map(s => ({ engine: s.engine, params: _editStepParams(s) }));
+}
+function _editAudio() {
+  return ((extAudioMode || extMicOnlyMode) && extAnalyser) ? FlipAudioReact.read() : null;
+}
     saveSettings();
   }
 
@@ -20765,6 +20995,8 @@ _editLoop.maxFps = 24;
           im.onerror = err => { URL.revokeObjectURL(url); rej(err); };
           im.src = url;
         });
+    // (la gráfica de SONO/WMP que pidió CAPAS se suelta al cambiar de fuente: el sistema limita cuántas hay)
+    if (window.flipSono && flipSono.release) { if (type !== 'sono') flipSono.release('sono'); if (type !== 'wmp') flipSono.release('wmp'); }
         if (revision !== editImportRevision) { img.close?.(); return; }
         _editPhotoImg?.close?.();
         _editPhotoImg = img;
@@ -20835,7 +21067,9 @@ _editLoop.maxFps = 24;
   // ── Photo snap ───────────────────────────────────────────────────────
   document.getElementById('btnEditSnap').addEventListener('click', async () => {
     flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
-    await saveBlob(await _canvasToJpeg(editCanvas), _flipName('edit', 'jpg'));
+    let blob = null;
+    try { blob = await _editFoto(); } catch (e) { console.error('EDIT foto: ' + (e && e.message || e)); }
+    await saveBlob(blob || await _canvasToJpeg(editCanvas), _flipName('edit', 'jpg'));
   });
 
   // ── Video record — pattern copied from FUSION/FLOW's recorder flow ───
@@ -20851,7 +21085,9 @@ _editLoop.maxFps = 24;
     if (_edRecorder && _edRecorder.state !== 'inactive') { _stopRecorderSafely(_edRecorder); return; }
     _edRecChunks = [];
     try {
-      _edRecJob = await _createFlipRecordingJob(editCanvas, 30, 6_000_000, {});
+      const nat = _editSourceDims();
+      _editRecDims = _estudioMedida(nat.w, nat.h, 'video');      // (el bucle pinta ya a la medida del video)
+      _edRecJob = await _estudioGrabacion(editCanvas, _editRecDims, 30, 6_000_000);
       _edRecorder = _edRecJob.recorder;
       _edRecMime = _edRecJob.mime;
     } catch (e) {
@@ -20898,6 +21134,18 @@ _editLoop.maxFps = 24;
     _editRenderLayers();
     _editSetSourcePill(editSource.type);
     _editSyncAudioGainUI();
+  // La foto a la medida de la fuente (hasta 4096 de lado): la foto o el cuadro del video enteros, el
+  // cuadro entero de la cámara; las fuentes de sonido, su último cuadro ampliado.
+  async function _editFoto() {
+    const nat = _editSourceDims(), m = _estudioMedida(nat.w, nat.h, 'foto'), t = editSource.type;
+    const el = t === 'photo' ? _editPhotoImg : t === 'video' ? (editVideoEl.videoWidth ? editVideoEl : null) : t === 'cam' ? (vid.videoWidth ? vid : null) : _editLastSrc;
+    if (!el) return null;
+    const src = _estudioBuf(null, m.w, m.h), sctx = src.getContext('2d');
+    sctx.imageSmoothingQuality = 'high';
+    sctx.fillStyle = '#000'; sctx.fillRect(0, 0, m.w, m.h);
+    sctx.drawImage(el, 0, 0, m.w, m.h);
+    return _estudioFoto(_editActiveSteps(), src, _estudioMedida(nat.w, nat.h, 'look'), _editAudio());
+  }
     if (_editRestoredNoFile) {
       _editRestoredNoFile = false;
       flipToast('EDIT: la fuente guardada (foto/video) no persiste el archivo — volviendo a CAM');
@@ -20921,6 +21169,7 @@ function _flipOsTickClock() {
 }
 function _flipOsStartClock() {
   if (_flipOsState.clockTimer) clearInterval(_flipOsState.clockTimer);
+      _editRecDims = null; _estudioTrasToma();
   _flipOsTickClock();
   _flipOsState.clockTimer = setInterval(_flipOsTickClock, 60_000);
 }
@@ -20928,6 +21177,7 @@ function _flipOsBuildDesktopIcons() {
   return FLIP_OS_MODULES.map(module => `
     <button class="flip-os-icon" type="button" data-flip-os-module="${module.key}" aria-label="${module.title}">
       <span class="flip-os-icon-box">${module.short}</span>
+        _editRecDims = null; _estudioTrasToma();
       <span class="flip-os-icon-label">${module.title}</span>
     </button>
   `).join('');

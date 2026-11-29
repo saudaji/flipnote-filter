@@ -3405,6 +3405,7 @@
     <button class="cam-fam-btn"        data-family="ESPECTRO" title="ESPECTRO — Arcoíris sobre negro"><strong>ESPECTRO</strong><small>La luz en anillos de arcoíris sobre negro, como un colorizador de video</small></button>
     <button class="cam-fam-btn"        data-family="FILM" title="FILM — Película revelada de verdad"><strong>FILM</strong><small>Película revelada de verdad: negativos, diapositivas, experimentales y blanco y negro</small></button>
     <button class="cam-fam-btn"        data-family="CLON" title="CLON — Copia el look de una imagen"><strong>CLON</strong><small>Enséñale una imagen y arma una cámara con su look</small></button>
+    <button class="cam-fam-btn"        data-family="ESCANER" title="ESCÁNER — Guarda texturas"><strong>ESCÁNER</strong><small>Apunta a una superficie: sale de frente, con la luz pareja, y queda en tus texturas</small></button><!-- texturas -->
   </div>
 </div>
 
@@ -3633,6 +3634,12 @@
       <span class="stamp-val" id="vStampPaper">28</span>
       <input type="range" id="stampPaper" min="0" max="100" value="28">
     </div>
+    <!-- sellos/etiqueta: cuánta tinta saltó (motas, rayones, grietas, el pliegue) -->
+    <div class="stamp-ctrl-row">
+      <span class="stamp-lbl">DESGASTE</span>
+      <span class="stamp-val" id="vStampWear">50</span>
+      <input type="range" id="stampWear" min="0" max="100" value="50">
+    </div>
     <div class="stamp-row">
       <span class="stamp-lbl">PALETTE</span>
       <div class="stamp-group">
@@ -3648,6 +3655,14 @@
       <div class="stamp-group">
         <button class="stamp-btn" data-stampframe="OFF">OFF</button>
         <button class="stamp-btn active" data-stampframe="ON">ISSUE</button>
+      </div>
+    </div>
+    <!-- sellos/etiqueta: el matasellos (con marco) -->
+    <div class="stamp-row">
+      <span class="stamp-lbl">MATASELLOS</span>
+      <div class="stamp-group">
+        <button class="stamp-btn" data-stamppost="OFF">NO</button>
+        <button class="stamp-btn active" data-stamppost="ON">SÍ</button>
       </div>
     </div>
   </div>
@@ -4336,17 +4351,25 @@
 <!-- Cámaras nuevas en la gráfica (WebGL 1). Si una falta, su cámara cae a AUTO 03. -->
 <script src="./matriz.js"></script>
 <script src="./tesela.js"></script>
+<script src="./tejido.js"></script><!-- TEJIDO: la textura de punto de TESELA (variante TEJIDO) -->
 <script src="./chispa.js"></script>
 <script src="./brasa.js"></script>
 <script src="./cuarto.js"></script>
+<!-- PÍXEL FINO (variante de VIRTUAL): su motor y su codificador de GIF -->
+<script src="./gif.js"></script>
+<script src="./pixelart.js"></script>
 <script src="./gusano.js"></script>
 <script src="./espectro.js"></script>
+<script src="./texturas.js"></script><script src="./escaner.js"></script><!-- texturas: la biblioteca de texturas y la cámara ESCÁNER -->
 <script src="./sono.js"></script>
 <script src="./reaccion.js"></script>
 <script src="./qr.js"></script>
 <script src="./clon.js"></script>
+<!-- referencias: traer a CLON una imagen de fuera (buscar en Pinterest, pegar, soltar, compartir a FLIP) -->
+<script src="./referencias.js"></script>
 <script src="./film.js"></script>
 <script src="./stamp.js"></script>
+<script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
 <script src="./night-vision.js"></script>
 <script src="./auto03.js"></script>
 <script src="./vfd.js"></script>
@@ -5176,6 +5199,16 @@ const FX_CAM_CTRLS = {
     { id:'rotura', label:'ROTURA', min:0, max:100, def:55, k:0.01 },
     { id:'saltos', label:'SALTOS', min:0, max:15, def:6, unit:' Hz' },
   ],
+  // TEJIDO (tejido.js): la otra textura de TESELA, con su juego propio. PUNTADAS en el lado corto; PUNTO,
+  // de media (columnas de V) o de trama (rejilla); REPARTO, qué va en cada hilo; los colores, en COLOR.
+  // (cinco, para que quepan en una fila; el halo es fijo y leve, y con ESCUCHA lo sube el bajo)
+  'TESELA:TEJIDO': [
+    { id:'puntadas', label:'PUNTADAS', min:60, max:200, def:120 },
+    { id:'punto', label:'PUNTO', min:0, max:1, def:0, options:['MEDIA', 'TRAMA'] },
+    { id:'reparto', label:'REPARTO', min:0, max:2, def:0, options:['FIGURA', 'TONO', 'MATIZ'] },
+    { id:'negro', label:'NEGRO', min:0, max:100, def:5, k:0.01 },
+    { id:'sueltos', label:'SUELTOS', min:0, max:100, def:50, k:0.01 },
+  ],
   'CHISPA:LENTEJA': [
     { id:'persona', label:'PERSONA', min:0, max:2, def:0, options:['TODO', 'PERSONA', 'FONDO'] },
     { id:'densidad', label:'DENSIDAD', min:0, max:100, def:78, k:0.01 },
@@ -5219,12 +5252,26 @@ const FX_CAM_CTRLS = {
     { id:'croma', label:'CROMA', min:0, max:100, def:60, k:0.01 },
     { id:'ciclo', label:'CICLO', min:0, max:100, def:30, k:0.01 },
   ],
+  // PÍXEL FINO (pixelart.js), variante de VIRTUAL: tamaño del píxel (el lado corto de la pieza es
+  // 1200 / (PÍXEL + 2): 3 = 240), colores de la paleta y cuánto tramado.
+  PIXEL: [
+    { id:'pixel', label:'PÍXEL', min:1, max:8, def:3 },
+    { id:'colores', label:'COLORES', min:8, max:48, def:32 },
+    { id:'trama', label:'TRAMA', min:0, max:100, def:60, k:0.01 },
+  ],
 };
+// texturas: ESCÁNER (escaner.js): cuánto empareja la luz (0 = como la ve la cámara) y cuánto afina el detalle.
+FX_CAM_CTRLS.ESCANER = [
+  { id:'luz', label:'LUZ PAREJA', min:0, max:100, def:100, k:0.01 },
+  { id:'detalle', label:'DETALLE', min:0, max:100, def:45, k:0.01 },
+];
 const fxCamVals = {};
 for (const [key, list] of Object.entries(FX_CAM_CTRLS)) { fxCamVals[key] = {}; for (const c of list) fxCamVals[key][c.id] = c.def; }
 // La clave de la tabla para una cámara: la familia, o familia:variante si guarda un juego por variante.
 function _fxCamKey(fam, variant) {
   if (_esCuarto(fam, variant)) return 'CUARTO';
+  if (_esPixel(fam, variant)) return 'PIXEL';
+  if (FX_CAM_CTRLS[fam + ':' + variant] && FX_CAM_CTRLS[fam]) return fam + ':' + variant;   // (TEJIDO: una variante con juego propio en una familia que tiene el suyo)
   if (FX_CAM_CTRLS[fam]) return fam;
   const key = fam + ':' + variant;
   return FX_CAM_CTRLS[key] ? key : (Object.keys(FX_CAM_CTRLS).find(k => k.startsWith(fam + ':')) || null);
@@ -5245,7 +5292,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const knob = (key, id, band, span) => { const c = FX_CAM_CTRLS[key].find(x => x.id === id); return { get: () => fxCamVals[key][id], set: v => { fxCamVals[key][id] = v; }, band, span, min: c.min, max: c.max, step: true }; };
   Object.assign(ear.mapa, {
     MATRIZ: { dice: 'El bajo trenza diagonales, los agudos encienden el fósforo y el golpe invierte los cordones', mandos: [knob('MATRIZ', 'flujo', 'bass', -14), knob('MATRIZ', 'halo', 'high', 35)] },
-    TESELA: { dice: 'El bajo rompe más baldosas y la memoria salta con cada golpe', mandos: [knob('TESELA', 'rotura', 'bass', 35)] },
+    // (TEJIDO: el bajo enciende el halo y el golpe suelta hilos; los dos los lee tejido.js de opciones.audio)
+    TESELA: (() => { const baldosas = [knob('TESELA', 'rotura', 'bass', 35)], tejido = [];
+      return { get dice() { return camVariant === 'TEJIDO' ? 'El bajo enciende el halo de los hilos y cada golpe los suelta' : 'El bajo rompe más baldosas y la memoria salta con cada golpe'; },
+        get mandos() { return camVariant === 'TEJIDO' ? tejido : baldosas; } }; })(),
     CHISPA: { dice: 'El golpe enciende destellos y el sonido aviva la brillantina', mandos: [] },
     BRASA: { dice: 'El bajo corre las luces y el golpe las arrastra en ráfaga', mandos: [] },
     // VIRTUAL solo se mueve con el sonido en sus escenarios en 3D («solo» dice para qué variante vale: la puesta, si es uno de ellos)
@@ -5266,7 +5316,8 @@ function _fxCamAudio() {
 // Opciones comunes { now, path, outW, outH, audio? } y los mandos de su tabla. El marco de BRASA solo
 // cuando pinta la cámara propia (visor, foto y video de CÁMARA: «own»); en STAGE, PORTAL, FUSION y
 // EDIT va apagado. Sin su archivo, sin gráfica, si falla o si devuelve falso, queda AUTO 03.
-const FX_CAM_FN = { matriz: 'renderMatriz', tesela: 'renderTesela', chispa: 'renderChispa', brasa: 'renderBrasa', cuarto: 'renderCuarto', gusano: 'renderGusano', espectro: 'renderEspectro' };
+const FX_CAM_FN = { matriz: 'renderMatriz', tesela: 'renderTesela', chispa: 'renderChispa', brasa: 'renderBrasa', cuarto: 'renderCuarto', gusano: 'renderGusano', espectro: 'renderEspectro', pixel: 'renderPixel' };
+FX_CAM_FN.escaner = 'renderEscaner';   // texturas
 const _fxCamFailed = {};
 function _fxCamOptions(frame) {
   const o = frame.options || {}, fam = frame.profile.family;
@@ -5310,6 +5361,8 @@ let stampDetailVal = 54;
 let stampPaperVal = 28;
 let stampPaletteMode = 'POSTAL';
 let stampFrameMode = 'ON';
+let stampWearVal = 50;          // sellos/etiqueta: desgaste de la tinta (stamp.js · FlipSello)
+let stampPostmarkMode = 'ON';   // sellos/etiqueta: matasellos con el marco
 let _caskiaEInkPrimed = false;
 let _caskiaSeikoPrimed = false;
 
@@ -5404,6 +5457,8 @@ const CAM_FAMILIES = {
       { id:'AUTOCINEMA', label:'AUTOCINEMA', hint:'AUTOCINEMA · tu imagen es la película del autocinema; tú, acostado en el cofre.' },
       { id:'ESCAPARATE', label:'ESCAPARATE', hint:'ESCAPARATE · tu imagen en un muro de teles en la vitrina, de noche.' },
       { id:'TAQUERIA', label:'TAQUERÍA', hint:'TAQUERÍA · tu imagen en la tele del puesto, entre el trompo y la plancha.' },
+      // PÍXEL FINO (pixelart.js, ver _esPixel): píxel art de detalle con su lámina; sale también en GIF.
+      { id:'PIXEL', label:'PÍXEL FINO', hint:'PÍXEL FINO · píxel art de detalle: paleta corta sacada de la escena, tramado a la vista y una lámina con tu texto y tu firma. También en GIF.' },
     ],
     editMode:'consola',
     paletteContext:null,
@@ -5430,6 +5485,8 @@ const CAM_FAMILIES = {
     variants:[
       { id:'SILUETA', label:'SILUETA', hint:'SILUETA · la persona hecha de baldosas de memoria rota, sobre negro. Si no hay nadie, va el cuadro entero, atenuado.' },
       { id:'TOTAL', label:'TOTAL', hint:'TOTAL · todo el cuadro en baldosas: para paisajes y objetos.' },
+      // TEJIDO (tejido.js): otra textura; sus tres colores, en la página COLOR (contexto TEJIDO, ver tejido.js)
+      { id:'TEJIDO', label:'TEJIDO', hint:'TEJIDO · la imagen tejida a dos hilos sobre negro: la persona en un hilo y lo demás en el otro.' },
     ],
     editMode:'fx',
     paletteContext:null,
@@ -5516,6 +5573,19 @@ const CAM_FAMILIES = {
     editMode:'consola',
     paletteContext:null,
   },
+  // texturas: ESCÁNER (escaner.js) endereza la superficie, empareja la luz y guarda la textura en la
+  // biblioteca (texturas.js). PLANA la enseña de frente; CONTINUA, ya repetida sin costura.
+  ESCANER: {
+    label:'ESCÁNER',
+    displayLabel:'ESCÁNER',
+    variants:[
+      { id:'PLANA', label:'PLANA', hint:'PLANA · la superficie de frente, con la luz pareja. Dispara y queda en tus texturas.' },
+      { id:'CONTINUA', label:'CONTINUA', hint:'CONTINUA · la misma superficie, repetida sin costura.' },
+    ],
+    grupo:'custom',
+    editMode:'fx',
+    paletteContext:null,
+  },
 };
 
 // Las variantes de PRINT que son el sello postal (las pinta stamp.js, con su propio panel de ajustes).
@@ -5525,6 +5595,8 @@ function _esSello(fam = camFamily, variant = camVariant) { return fam === 'PRENS
 // y la tecla PASEO). Antes eran su propia cámara, CUARTO: los ajustes guardados con ella se mudan aquí.
 const CUARTO_VARIANTS = new Set(['DORMITORIO', 'OFICINA', 'AZOTEA', 'TORRE', 'AUTOBUS', 'AUTOCINEMA', 'ESCAPARATE', 'TAQUERIA']);
 function _esCuarto(fam = camFamily, variant = camVariant) { return fam === 'CONSOLA' && CUARTO_VARIANTS.has(variant); }
+// PÍXEL FINO, la variante de VIRTUAL que pinta pixelart.js (mandos PIXEL de la hoja «fx», teclas FIRMA/GIF/ARCHIVO).
+function _esPixel(fam = camFamily, variant = camVariant) { return fam === 'CONSOLA' && variant === 'PIXEL'; }
 // Cuadros por segundo de cada cámara (el escenario en 3D va a 30 aunque VIRTUAL vaya a 24).
 function _camCadence(fam = camFamily, variant = camVariant) { return _esCuarto(fam, variant) ? 30 : (cameraCadence[fam] || 24); }
 
@@ -5552,6 +5624,7 @@ const CAMERA_ENGINE_RENDERERS = Object.freeze({
   ESPECTRO: 'espectro',
   FILM: 'film',
   CLON: 'clon',
+  ESCANER: 'escaner',                   // texturas
 });
 const _camEngineCore = {
   sessionSeed: ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0),
@@ -5575,7 +5648,7 @@ function _getCamEngineProfile(fam = camFamily, variant = camVariant) {
     familyLabel: familyCfg.displayLabel || familyCfg.label || fam,
     variant: variantCfg.id,
     variantLabel: variantCfg.label || variantCfg.id,
-    renderer: _esSello(fam, variantCfg.id) ? 'stamp' : _esCuarto(fam, variantCfg.id) ? 'cuarto' : CAMERA_ENGINE_RENDERERS[fam] || CAMERA_ENGINE_RENDERERS.DSI,
+    renderer: _esSello(fam, variantCfg.id) ? 'stamp' : _esCuarto(fam, variantCfg.id) ? 'cuarto' : _esPixel(fam, variantCfg.id) ? 'pixel' : CAMERA_ENGINE_RENDERERS[fam] || CAMERA_ENGINE_RENDERERS.DSI,
     internalId: variantCfg.internalId || familyCfg.internalId || null,
     subtitle: variantCfg.subtitle || familyCfg.subtitle || null,
   };
@@ -5801,6 +5874,8 @@ function drawCameraFrame(frame) {
     case 'cuarto':
     case 'gusano':
     case 'espectro':
+    case 'pixel':                       // (PÍXEL FINO, variante de VIRTUAL: pixelart.js)
+    case 'escaner':                     // (texturas: ESCÁNER, escaner.js)
       return _renderFxCam(frame);
     case 'press':
       if (!(window.renderPress && renderPress(frame.source, frame.srcW, frame.srcH, frame.targetCtx, frame.mirror, frame.profile.variant,
@@ -5844,8 +5919,11 @@ function _getCamEditMode() {
   if (camFamily === 'CASKIA' && camVariant !== 'SEIKO') return null;
   if (_esSello()) return 'stamp';
   if (_esCuarto()) return 'fx';                 // (los escenarios en 3D de VIRTUAL: mandos de CUARTO y PASEO)
+  if (_esPixel()) return 'fx';                  // (PÍXEL FINO: mandos PIXEL)
   return fam.editMode;
 }
+// (TESELA · TEJIDO añade su contexto, 'TEJIDO', envolviendo esta y las funciones de paleta y ranuras de
+// abajo desde tejido.js: tres colores, HILO 1 en «ink», HILO 2 en «paper» y FONDO)
 function _getCamPaletteContext() {
   const fam = _getCamFamilyConfig();
   if (camFamily === 'VFD' && camVariant === 'STD') return 'VFD';
@@ -6314,6 +6392,9 @@ function _applyCamState() {
   document.getElementById('vStampDetail').textContent = stampDetailVal;
   document.getElementById('stampPaper').value = stampPaperVal;
   document.getElementById('vStampPaper').textContent = stampPaperVal;
+  document.getElementById('stampWear').value = stampWearVal;                     // sellos/etiqueta
+  document.getElementById('vStampWear').textContent = stampWearVal;
+  document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => btn.classList.toggle('active', btn.dataset.stamppost === stampPostmarkMode));
   document.querySelectorAll('.stamp-btn[data-stamppal]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.stamppal === stampPaletteMode);
   });
@@ -6509,6 +6590,7 @@ document.getElementById('dsiCelda').addEventListener('input', event => {
   ['stampInk', 'vStampInk', 'stampInkVal'],
   ['stampDetail', 'vStampDetail', 'stampDetailVal'],
   ['stampPaper', 'vStampPaper', 'stampPaperVal'],
+  ['stampWear', 'vStampWear', 'stampWearVal'],   // sellos/etiqueta
 ].forEach(([inputId, valueId, stateKey]) => {
   const input = document.getElementById(inputId);
   const valueEl = document.getElementById(valueId);
@@ -6519,6 +6601,7 @@ document.getElementById('dsiCelda').addEventListener('input', event => {
     else if (stateKey === 'stampInkVal') stampInkVal = next;
     else if (stateKey === 'stampDetailVal') stampDetailVal = next;
     else if (stateKey === 'stampPaperVal') stampPaperVal = next;
+    else if (stateKey === 'stampWearVal') stampWearVal = next;
     saveSettings();
   });
 });
@@ -6535,6 +6618,14 @@ document.querySelectorAll('.stamp-btn[data-stampframe]').forEach(btn => {
     stampFrameMode = btn.dataset.stampframe || 'ON';
     document.querySelectorAll('.stamp-btn[data-stampframe]').forEach(b =>
       b.classList.toggle('active', b.dataset.stampframe === stampFrameMode));
+    saveSettings();
+  });
+});
+// sellos/etiqueta: el matasellos
+document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    stampPostmarkMode = btn.dataset.stamppost === 'OFF' ? 'OFF' : 'ON';
+    document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(b => b.classList.toggle('active', b.dataset.stamppost === stampPostmarkMode));
     saveSettings();
   });
 });
@@ -7682,9 +7773,10 @@ _camLayerSets.film = { used: 0, parked: false, canvases: () => [], build: () => 
 _camLayerSets.clon = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipClon) flipClon.release(); } };
 _camLayerSets.consola = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipConsola) flipConsola.release(); } };
 // Las cámaras nuevas, igual: cada una suelta su gráfica (window.flipMatriz.release(), etc.) a los seis segundos sin uso.
-for (const [renderer, api] of [['matriz', 'flipMatriz'], ['tesela', 'flipTesela'], ['chispa', 'flipChispa'], ['brasa', 'flipBrasa'], ['cuarto', 'flipCuarto'], ['gusano', 'flipGusano'], ['espectro', 'flipEspectro']]) {
+for (const [renderer, api] of [['matriz', 'flipMatriz'], ['tesela', 'flipTesela'], ['chispa', 'flipChispa'], ['brasa', 'flipBrasa'], ['cuarto', 'flipCuarto'], ['gusano', 'flipGusano'], ['espectro', 'flipEspectro'], ['pixel', 'flipPixel']]) {
   _camLayerSets[renderer] = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { const m = window[api]; if (m && typeof m.release === 'function') m.release(); } };
 }
+_camLayerSets.escaner = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipEscaner) flipEscaner.release(); } };   // texturas
 _camLayerSets.stamp = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (typeof _stampRelease === 'function') _stampRelease(); } };
 _camLayerSets.oscam = { used: 0, parked: false, canvases: () => [], build: () => {},
   drop: () => { if (typeof releaseOpticalScopes === 'function') releaseOpticalScopes(); } };
@@ -10994,6 +11086,7 @@ let asciiUploading = false;
 let camFpsEnabled = true, camFpsTarget = 8, camLastFrameMs = 0;
 let customCameraFps = false;
 const cameraCadence = { DSI:8, AUTO03:30, DLPHN:24, CASKIA:15, VFD:30, OSCAM:30, PRENSA:24, CONSOLA:24, MATRIZ:30, TESELA:30, CHISPA:30, BRASA:30, GUSANO:30, ESPECTRO:30, FILM:30, CLON:30 };
+cameraCadence.ESCANER = 30;   // texturas
 function syncCameraCadence() {
   document.getElementById('camFpsVal').textContent = camFpsTarget;
   document.getElementById('camFpsSlider').value = camFpsTarget;
@@ -14436,6 +14529,7 @@ async function cameraPhoto() {
 //  pedido, y con el cuadro de vídeo de 720 la trama fina, las líneas y los destellos salían de una
 //  imagen reescalada. Las cámaras de punto gordo —DSI, CASKIA, VFD…— no ganan nada y se quedan como están.)
 const SENSOR_STILL_FAMILIES = new Set(['FILM', 'CLON', 'PRENSA', 'ESPECTRO', 'CHISPA', 'BRASA']), SENSOR_STILL_SIDE = 4096;
+SENSOR_STILL_FAMILIES.add('ESCANER');   // texturas: el escaneo sale de la toma completa del sensor
 let _lastPhotoInfo = null, _sensorCapture = null, _photoBusy = false;
 function flipPhotoInfo() { return _lastPhotoInfo ? { ..._lastPhotoInfo } : null; }
 function _stillLuma(source, sx, sy, sw, sh, w, h, slot) {
@@ -14584,7 +14678,7 @@ function startRecTimer() {
     btnCap.querySelector('.btn-icon').textContent = mm+':'+ss;
     if (s >= 110) btnCap.style.color = '#ff4444';
     _syncActiveNavButton('cam', 'btnCapture', 1, 'STOP');
-    if (s >= 120) { clearInterval(recTimer); _stopRecorderSafely(recorder); }
+    if (s >= ((window.flipPixel && flipPixel.tope('cam')) || 120)) { clearInterval(recTimer); _stopRecorderSafely(recorder); }   // (PÍXEL FINO: bucles de 10 s)
   }, 1000);
 }
 function stopRecTimer() {
@@ -14613,6 +14707,7 @@ btnCap.addEventListener('click', async () => {
     flipToast('Activa la cámara o abre EDIT para usar un archivo.');
     return;
   }
+  if (window.flipPixel && flipPixel.disparo('cam')) return;       // (PÍXEL FINO con la tecla GIF: el disparador graba un GIF)
   if (camMode === 'foto') {
     // Take photo
     if (_photoBusy) return;                                        // la toma anterior aún se está revelando
@@ -18679,6 +18774,7 @@ function saveSettings() {
       caskiaSeikoGhostVal, caskiaSeikoDitherVal, caskiaSeikoContrastVal, caskiaSeikoTintVal, caskiaSeikoSoftnessVal,
       auto03ToneMode, auto03SharpMode, auto03NoiseMode, auto03StampMode,
       stampEngraveVal, stampInkVal, stampDetailVal, stampPaperVal, stampPaletteMode, stampFrameMode,
+      stampWearVal, stampPostmarkMode,   // sellos/etiqueta
       dsiTramaVal, dsiCeldaVal,
       pressDotVal, pressInkVal, pressPaperVal, pressRegVal, pressPairVal,
       fxCamVals,
@@ -18800,6 +18896,16 @@ function loadSettings() {
       stampPaperVal = Math.max(0, Math.min(100, Math.round(s.stampPaperVal)));
       const e = document.getElementById('stampPaper');
       if (e) { e.value = stampPaperVal; document.getElementById('vStampPaper').textContent = stampPaperVal; }
+    }
+    // sellos/etiqueta: desgaste y matasellos
+    if (Number.isFinite(s.stampWearVal)) {
+      stampWearVal = Math.max(0, Math.min(100, Math.round(s.stampWearVal)));
+      const e = document.getElementById('stampWear');
+      if (e) { e.value = stampWearVal; document.getElementById('vStampWear').textContent = stampWearVal; }
+    }
+    if (s.stampPostmarkMode === 'ON' || s.stampPostmarkMode === 'OFF') {
+      stampPostmarkMode = s.stampPostmarkMode;
+      document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(b => b.classList.toggle('active', b.dataset.stamppost === stampPostmarkMode));
     }
     if (s.stampPaletteMode && STAMP_PALETTES[s.stampPaletteMode]) {
       stampPaletteMode = s.stampPaletteMode;
@@ -18956,7 +19062,9 @@ function loadSettings() {
       const srcType = validSrc.includes(s.editPipeline.source?.type) ? s.editPipeline.source.type : 'cam';
       let steps = Array.isArray(s.editPipeline.steps) ? s.editPipeline.steps : [];
       steps = steps
-        .filter(st => st && (st.engine === 'cam' || st.engine === 'glitch' || st.engine === 'ascii' || st.engine === 'flowblob'))
+        .filter(st => st && (st.engine === 'cam' || st.engine === 'glitch' || st.engine === 'ascii' || st.engine === 'flowblob'
+          || st.engine === 'trazo'   // trazo: la capa de dibujo (docs/trazo.js)
+          || (st.engine === 'etiqueta' && window.flipEtiqueta)))   // sellos/etiqueta: la capa de etiqueta (docs/etiqueta.js)
         .slice(0, 4) // EDIT_MAX_LAYERS — literal here: loadSettings() runs (line ~19103) before that
                      // const's declaration point (~line 20390s), so referencing the const would TDZ-throw
         .map(st => {
@@ -18965,6 +19073,9 @@ function loadSettings() {
           else if (st.engine === 'glitch') out.params = _editClampGlitchParams(st.params);
           else if (st.engine === 'ascii') out.params = _editClampAsciiParams(st.params);
           else if (st.engine === 'flowblob') out.params = _editClampFlowParams(st.params);
+          // trazo: solo su id (los trazos van en su propia llave) y su fondo
+          else if (st.engine === 'trazo') out.params = { id: String((st.params && st.params.id) || '').slice(0, 40), fondo: !!(st.params && st.params.fondo) };
+          else if (st.engine === 'etiqueta') out.params = flipEtiqueta.clamp(st.params);   // sellos/etiqueta
           return out;
         });
       if (!steps.length) steps = [{ engine: 'glitch', on: true, params: _editDefaultGlitchParams() }];
@@ -20754,6 +20865,9 @@ function _editStepParams(step) {
   if (step.engine === 'glitch') return { glitch: step.params || _editDefaultGlitchParams() };
   if (step.engine === 'ascii') return step.params || _editDefaultAsciiParams();
   if (step.engine === 'flowblob') return step.params || _editDefaultFlowParams();
+  if (step.engine === 'trazo') return step.params || {};   // trazo: { id, fondo }
+  if (step.engine === 'etiqueta') return step.params || {};   // sellos/etiqueta (docs/etiqueta.js)
+  if (step.engine === 'textura') return step.params || {};   // texturas: { id, modo, escala, fuerza } (docs/texturas.js)
   return {};
 }
 
@@ -20794,6 +20908,9 @@ _editLoop.maxFps = 24;
   let _editRestoredNoFile = false;
   const persisted = window._editPipeline;
   const _validEngines = { cam: 1, glitch: 1, ascii: 1, flowblob: 1 };
+  _validEngines.trazo = 1;   // trazo: la capa de dibujo (docs/trazo.js)
+  if (window.flipEtiqueta) _validEngines.etiqueta = 1;   // sellos/etiqueta: la capa de etiqueta (docs/etiqueta.js)
+  if (window.flipTexturas) _validEngines.textura = 1;   // texturas: la capa TEXTURA (docs/texturas.js)
   if (persisted && Array.isArray(persisted.steps)) {
     editSteps = persisted.steps
       .filter(s => s && _validEngines[s.engine])
@@ -20804,6 +20921,9 @@ _editLoop.maxFps = 24;
         else if (s.engine === 'glitch') step.params = _editClampGlitchParams(s.params);
         else if (s.engine === 'ascii') step.params = _editClampAsciiParams(s.params);
         else if (s.engine === 'flowblob') step.params = _editClampFlowParams(s.params);
+        else if (s.engine === 'trazo') step.params = Object.assign({}, s.params);   // trazo
+        else if (s.engine === 'etiqueta') step.params = flipEtiqueta.clamp(s.params);   // sellos/etiqueta
+        else if (s.engine === 'textura') step.params = flipTexturas.capa.clamp(s.params);   // texturas
         return step;
       });
     if (!editSteps.length) editSteps = [{ engine: 'glitch', on: true, params: _editDefaultGlitchParams() }];
@@ -20828,6 +20948,9 @@ _editLoop.maxFps = 24;
         else if (s.engine === 'glitch') out.params = s.params;
         else if (s.engine === 'ascii') out.params = s.params;
         else if (s.engine === 'flowblob') out.params = s.params;
+        else if (s.engine === 'trazo') out.params = s.params;   // trazo
+        else if (s.engine === 'etiqueta') out.params = s.params;   // sellos/etiqueta
+        else if (s.engine === 'textura') out.params = s.params;   // texturas
         return out;
       }),
     };
@@ -20836,6 +20959,11 @@ _editLoop.maxFps = 24;
     _editSyncPersistedState();
     saveSettings();
   }
+  // trazo: docs/trazo.js añade su capa y repinta la lista con esto
+  window._editTrazoRefresh = () => { _editRenderLayers(); _editSyncPersisted(); };
+  // sellos/etiqueta: docs/etiqueta.js repinta la lista (al abrir su panel) o solo guarda (al escribir)
+  window._editRefresh = () => { _editRenderLayers(); _editSyncPersisted(); };
+  window._editPersist = () => { _editSyncPersisted(); };
 
   // ── Layer list UI ────────────────────────────────────────────────────
   function _editLayerLabel(step) {
@@ -20848,6 +20976,9 @@ _editLoop.maxFps = 24;
     if (step.engine === 'glitch') return 'GLITCH';
     if (step.engine === 'ascii') return 'ASCII';
     if (step.engine === 'flowblob') return 'FLOW';
+    if (step.engine === 'trazo') return 'TRAZO';   // trazo
+    if (step.engine === 'etiqueta') return 'ETIQUETA';   // sellos/etiqueta
+    if (step.engine === 'textura') return window.flipTexturas ? flipTexturas.etiqueta(step) : 'TEXTURA';   // texturas
     return step.engine;
   }
   function _editFamPanelHtml(i, step) {
@@ -20936,6 +21067,7 @@ _editLoop.maxFps = 24;
         ${step.engine === 'glitch' ? `<button class="edit-layer-cfg${glitchOpen ? ' active' : ''}" data-i="${i}" data-act="glitchtoggle" title="parámetros">⚙</button>` : ''}
         ${step.engine === 'ascii' ? `<button class="edit-layer-cfg${asciiOpen ? ' active' : ''}" data-i="${i}" data-act="asciitoggle" title="parámetros">⚙</button>` : ''}
         ${step.engine === 'flowblob' ? `<button class="edit-layer-cfg${flowOpen ? ' active' : ''}" data-i="${i}" data-act="flowtoggle" title="parámetros">⚙</button>` : ''}
+        ${step.engine === 'trazo' ? `<button class="edit-layer-cfg${_editExpandedPanel && _editExpandedPanel.kind === 'trazo' && _editExpandedPanel.i === i ? ' active' : ''}" data-i="${i}" data-act="trazotoggle" title="dibujar">✎</button>` : ''}
         <button class="edit-layer-btn" data-i="${i}" data-act="up" ${i === 0 ? 'disabled' : ''}>▲</button>
         <button class="edit-layer-btn" data-i="${i}" data-act="down" ${i === editSteps.length - 1 ? 'disabled' : ''}>▼</button>
         <button class="edit-layer-btn remove" data-i="${i}" data-act="remove">✕</button>
@@ -20945,6 +21077,10 @@ _editLoop.maxFps = 24;
       if (glitchOpen) list.insertAdjacentHTML('beforeend', _editGlitchPanelHtml(i, step));
       if (asciiOpen) list.insertAdjacentHTML('beforeend', _editAsciiPanelHtml(i, step));
       if (flowOpen) list.insertAdjacentHTML('beforeend', _editFlowPanelHtml(i, step));
+      // trazo: el panel de dibujo (pinceles, tintas, grosor…) lo arma docs/trazo.js
+      if (step.engine === 'trazo' && _editExpandedPanel && _editExpandedPanel.kind === 'trazo' && _editExpandedPanel.i === i && window.flipTrazo) list.appendChild(flipTrazo.panel(i, step));
+      if (window.flipEtiqueta) flipEtiqueta.decorate(row, list, step, i);   // sellos/etiqueta: su tecla ⚙ y su panel
+      if (window.flipTexturas) flipTexturas.decorate(row, list, step, i);   // texturas: su tecla ⚙ y su panel
     });
     const full = editSteps.length >= EDIT_MAX_LAYERS;
     document.getElementById('btnEditAddCam').disabled = full;
@@ -20998,6 +21134,8 @@ _editLoop.maxFps = 24;
       _editExpandedPanel = (_editExpandedPanel && _editExpandedPanel.kind === 'ascii' && _editExpandedPanel.i === i) ? null : { i, kind: 'ascii' };
     } else if (act === 'flowtoggle') {
       _editExpandedPanel = (_editExpandedPanel && _editExpandedPanel.kind === 'flow' && _editExpandedPanel.i === i) ? null : { i, kind: 'flow' };
+    } else if (act === 'trazotoggle') {   // trazo: abrir o cerrar su panel (abierto, el visor dibuja)
+      _editExpandedPanel = (_editExpandedPanel && _editExpandedPanel.kind === 'trazo' && _editExpandedPanel.i === i) ? null : { i, kind: 'trazo' };
     } else if (act === 'setfam') {
       if (editSteps[i].family !== btn.dataset.fam) editSteps[i].variant = undefined;
       editSteps[i].family = btn.dataset.fam;
@@ -21093,6 +21231,20 @@ _editLoop.maxFps = 24;
     if (editSource.type === 'cam') { editSource = { type: 'photo' }; _editSetSourcePill('photo'); }
     if (activeTab !== 'edit') switchTab('edit'); else syncCameraGate();
     document.getElementById('editFileInput').click();
+  };
+  // PÍXEL FINO (pixelart.js): su tecla ARCHIVO pone su capa en CAPAS sin borrar lo armado: reutiliza la
+  // que ya haya (y la enciende); si no, la añade encima, con sitio; solo si CAPAS está vacío (o con la capa
+  // de fábrica sin tocar) queda la suya sola. false: CAPAS lleno, no se tocó nada.
+  window._editCapaCam = function (family, variant) {
+    const ya = editSteps.find(s => s.engine === 'cam' && s.family === family && s.variant === variant);
+    if (ya) { if (!ya.on) { ya.on = true; _editRenderLayers(); _editSyncPersisted(); } return true; }
+    const fabrica = editSteps.length === 1 && editSteps[0].engine === 'glitch' && editSteps[0].on && JSON.stringify(editSteps[0].params) === JSON.stringify(_editDefaultGlitchParams());
+    if (!editSteps.length || fabrica) editSteps = [{ engine: 'cam', on: true, family, variant }];
+    else if (editSteps.length < EDIT_MAX_LAYERS) editSteps.push({ engine: 'cam', on: true, family, variant });
+    else return false;
+    _editExpandedPanel = null;
+    _editRenderLayers(); _editSyncPersisted();
+    return true;
   };
   document.getElementById('editSrcVideo').addEventListener('click', () => {
     document.getElementById('editFileInput').click();
@@ -21201,6 +21353,7 @@ _editLoop.maxFps = 24;
     return _estudioFoto(_editActiveSteps(), src, _estudioMedida(nat.w, nat.h, 'look'), _editAudio());
   }
   document.getElementById('btnEditSnap').addEventListener('click', async () => {
+    if (window.flipPixel && flipPixel.disparo('edit')) return;     // (capa PÍXEL FINO con la tecla GIF: un GIF)
     flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
     let blob = null;
     try { blob = await _editFoto(); } catch (e) { console.error('EDIT foto: ' + (e && e.message || e)); }
@@ -21218,6 +21371,7 @@ _editLoop.maxFps = 24;
   };
   btnEditRec.addEventListener('click', async () => {
     if (_edRecorder && _edRecorder.state !== 'inactive') { _stopRecorderSafely(_edRecorder); return; }
+    if (window.flipPixel && flipPixel.disparo('edit')) return;     // (capa PÍXEL FINO con la tecla GIF: un GIF)
     if (_flipRecBusy()) return;
     _edRecChunks = [];
     try {
@@ -21252,7 +21406,7 @@ _editLoop.maxFps = 24;
       const mm = String(edS / 60 | 0).padStart(2, '0'), ss = String(edS % 60).padStart(2, '0');
       btnEditRec.querySelector('.btn-label').textContent = mm + ':' + ss;
       if (edS >= 110) btnEditRec.style.color = '#ff4444';
-      if (edS >= 120) { clearInterval(_edRecTimer); _stopRecorderSafely(_edRecorder); }
+      if (edS >= ((window.flipPixel && flipPixel.tope('edit')) || 120)) { clearInterval(_edRecTimer); _stopRecorderSafely(_edRecorder); }   // (PÍXEL FINO: 10 s)
     }, 1000);
     btnEditRec.classList.add('recording');
     btnEditRec.querySelector('.btn-icon').textContent = '⏹';
@@ -21611,6 +21765,7 @@ window.__flipMainReady = true;                              // el guion llegó h
 <script src="./rest.js"></script>
 <script src="./portal.js"></script>
 <script src="./stage.js"></script>
+<script src="./trazo.js"></script><!-- trazo: dibujar en ESTUDIO (CAPAS) -->
 <script>
 // ¿Arrancó todo? El motor y la carcasa son imprescindibles; PORTAL, STAGE y las teclas pueden faltar
 // (un navegador viejo que no entienda alguno): la cámara funciona sin ellos.

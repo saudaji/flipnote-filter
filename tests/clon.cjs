@@ -506,7 +506,8 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     await objeto.page.waitForFunction(() => camFamily === 'CLON');
     await objeto.page.waitForTimeout(600);
     const fila = await objeto.page.evaluate(() => { const row = document.querySelector('.clon-teclas'), r = row.getBoundingClientRect(); return { visible: !row.hidden && r.height > 20, teclas: [...row.querySelectorAll('button:not([hidden])')].map(k => k.textContent.trim()), cabe: r.right <= innerWidth + 1, banda: getComputedStyle(document.querySelector('.clon-rapidas')).display }; });
-    assert.deepEqual(fila, { visible: true, teclas: ['CAPTURAR', 'ABRIR', 'LOOKS0'], cabe: true, banda: 'none' }, 'en OBJETO, tres teclas del aparato');
+    // (BUSCAR la pone referencias.js junto a ABRIR: buscar una referencia fuera de FLIP; la prueba en referencias.cjs)
+    assert.deepEqual(fila, { visible: true, teclas: ['CAPTURAR', 'ABRIR', 'BUSCAR', 'LOOKS0'], cabe: true, banda: 'none' }, 'en OBJETO, sus teclas en una fila del aparato');
     await objeto.page.locator('.clon-teclas [data-clon="copiar"]').click();
     await objeto.page.waitForFunction(() => flipClon.state().looks === 1 && !flipClon.state().busy, null, { timeout: 15000 });
     await objeto.page.locator('.clon-teclas [data-clon="galeria"]').click();

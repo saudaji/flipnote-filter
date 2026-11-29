@@ -1841,6 +1841,9 @@
     }
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
     look.name = nameOf(look);
+    // «texturas»: los rasgos de la textura de la referencia (su detalle fino, sin el color: el color es el
+    // de su dibujo), para buscarle una parecida en la biblioteca (texturas.js). No se guarda con el look.
+    if (window.flipTexturas && flipTexturas.rasgos) { try { Object.defineProperty(look, '_tex', { value: { rasgos: flipTexturas.rasgos(fd, FFT_N, FFT_N, { sinColor: true }), lado: side / ref.canvas.width }, enumerable: false, configurable: true, writable: true }); } catch (_) {} }
     // La miniatura para la galería: el centro de la referencia, 96 × 96 (unos 3 KB; no sale del teléfono).
     try {
       const mini = surface({ canvas: null, ctx: null }, 96, 96), m = Math.min(tw, th);
@@ -1929,7 +1932,7 @@
       let look = null;
       try {
         look = keep(learn(source, sw, sh, region));
-        if (look) { S.aim = false; S.revealAt = performance.now(); entered(look); }
+        if (look) { S.aim = false; S.revealAt = performance.now(); entered(look); texturaBusca(look); }   // («texturas»)
         else if (S.full) { say(MAX_LOOKS + ' favoritos · quita una estrella o borra uno para guardar otro look', 6500); gallery(true); }
       }
       catch (error) { console.warn('CLON:', error); say('No pude leer esa imagen', 2600); }
@@ -1939,6 +1942,45 @@
       resolve(look);
     }, 60));
   }
+
+  // ── «texturas»: una textura guardada parecida a la de la referencia, como el grano del look ──
+  // Si la biblioteca de texturas (texturas.js, la llena ESCÁNER) tiene una cuyo detalle casa con el de
+  // la referencia, el look la usa en lugar de su grano de ruido: su relieve va encima de la imagen, a la
+  // escala y con la fuerza del detalle de la referencia. Se ve en una ficha con su nombre, que la quita
+  // (y vuelve el grano de antes). Solo si la referencia tiene detalle repartido por todas partes (una
+  // textura, no los bordes de un dibujo), sin píxel, y si es de tintas contadas, sin trama (un cartel de
+  // semitono a dos tintas: su trama es el look, y una trama de puntos se parece a un tejido). En color
+  // continuo, una trama que CLON creyó ver es la de la superficie (un tejido regular): la textura la
+  // sustituye, y también vuelve al quitarla. Sin biblioteca o sin una parecida, el look es el de siempre.
+  const TEX_UMBRAL = 0.3, TEX_HOMOGENEO = 0.5, TEX_DETALLE = 0.01;
+  const TEX_SIN_TRAMA = { type: 'none', freq: 0, angle: 0, strength: 0 };
+  function texturaBusca(look) {
+    const t = look && look._tex, lib = window.flipTexturas;
+    if (!t || !t.rasgos || !lib || typeof lib.parecida !== 'function') return Promise.resolve(null);
+    if (t.rasgos.homogeneidad < TEX_HOMOGENEO || t.rasgos.detalle < TEX_DETALLE || look.pixel || (look.limited && look.screen && look.screen.type !== 'none')) return Promise.resolve(null);
+    return lib.parecida(t.rasgos, TEX_UMBRAL).then(m => {
+      if (!m || !S.looks.includes(look) || look.textura) return null;
+      const grano = m.rasgos && m.rasgos.grano > 0 ? m.rasgos.grano : 0.1;
+      look.textura = { id: m.id, nombre: m.nombre, lado: +clamp(t.rasgos.grano * t.lado / grano, 0.03, 2).toFixed(4), fuerza: +clamp(t.rasgos.detalle / 0.081, 0.15, 1).toFixed(3), grano: (look.grain && look.grain.amount) || 0, distancia: m.distancia };
+      look.grain = { ...look.grain, amount: 0 };
+      if (look.screen && look.screen.type !== 'none') { look.textura.trama = look.screen; look.screen = { ...TEX_SIN_TRAMA }; }
+      G.look = null; save(); if (mine()) apply(); paint();
+      return look.textura;
+    }).catch(() => null);
+  }
+  // El look tal como era sin la textura (para quitarla y para pasarlo a otra persona).
+  const texturaFuera = look => (look.textura ? { ...look, grain: { ...look.grain, amount: look.textura.grano || 0 }, screen: look.textura.trama || look.screen } : look);
+  function texturaQuita(id) {
+    const look = S.looks.find(l => l.id === id);
+    if (!look || !look.textura) return false;
+    const was = texturaFuera(look);
+    look.grain = was.grain; look.screen = was.screen;
+    delete look.textura;
+    G.look = null; save(); if (mine()) apply(); paint();
+    return true;
+  }
+  // (si la textura se borra de la biblioteca, el look vuelve a su grano)
+  addEventListener('flip-texturas', e => { const d = e.detail || {}; if (d.tipo === 'remove') for (const l of S.looks.slice()) if (l.textura && +l.textura.id === +d.id) texturaQuita(l.id); });
 
   // ── FIGURA: la cámara sabe qué es persona y qué es fondo ─────────────────────
   // Sin esto, «una figura clara sobre negro» se traduce por luz: lo claro de la escena brilla y lo
@@ -2074,6 +2116,7 @@
     ctx.imageSmoothingEnabled = !(look && (look.pixel || look.limited));
     ctx.drawImage(G.canvas, 0, 0, outW, outH);
     ctx.restore();
+    if (look && look.textura && !aim && window.flipTexturas) flipTexturas.sobre(ctx, look.textura, outW, outH);   // «texturas»
     S.frame++;
     S.ms += (performance.now() - started - S.ms) * 0.1;
     return true;
@@ -2113,20 +2156,26 @@
       picker.addEventListener('change', () => {
         const file = picker.files && picker.files[0];
         picker.value = '';
-        if (!file) return;
-        const url = URL.createObjectURL(file), img = new Image();
-        img.onload = () => {
-          // Una referencia enorme se reduce (la trama fina de un escaneo gigante no cabría en vivo de todos modos).
-          const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = surface({ canvas: null, ctx: null }, Math.max(16, Math.round(img.naturalWidth * k)), Math.max(16, Math.round(img.naturalHeight * k)));
-          c.ctx.drawImage(img, 0, 0, c.canvas.width, c.canvas.height);
-          URL.revokeObjectURL(url);
-          scanPass(c.canvas).then(text => (text && arrive(text)) || adopt(c.canvas, c.canvas.width, c.canvas.height));   // (una captura del QR de un look: se recibe tal cual)
-        };
-        img.onerror = () => { URL.revokeObjectURL(url); say('No pude abrir esa imagen', 2400); };
-        img.src = url;
+        if (file) openFile(file);
       });
     }
     picker.click();
+  }
+  // Un archivo de imagen, venga de ABRIR o (referencias.js) pegado, soltado o compartido a FLIP: todos
+  // por aquí, para que el análisis sea el mismo. Devuelve el look que entró (o null).
+  function openFile(file) {
+    return new Promise(resolve => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        // Una referencia enorme se reduce (la trama fina de un escaneo gigante no cabría en vivo de todos modos).
+        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = surface({ canvas: null, ctx: null }, Math.max(16, Math.round(img.naturalWidth * k)), Math.max(16, Math.round(img.naturalHeight * k)));
+        c.ctx.drawImage(img, 0, 0, c.canvas.width, c.canvas.height);
+        URL.revokeObjectURL(url);
+        scanPass(c.canvas).then(text => (text && arrive(text)) || adopt(c.canvas, c.canvas.width, c.canvas.height)).then(resolve, () => resolve(null));   // (una captura del QR de un look: se recibe tal cual)
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); say('No pude abrir esa imagen', 2400); resolve(null); };
+      img.src = url;
+    });
   }
   // ── La galería: todos los looks guardados (diseño de tarjeta, gestos, tacto y mascota: Gemini Neon) ──
   // Una hoja que sube desde abajo y deja el visor a la vista: al tocar un look se pone en la cámara
@@ -2297,6 +2346,7 @@
   }
   // («bare»: sin nombre ni lo que cada quien le pone —la figura—; para saber si dos looks son el mismo)
   function pack(look, bare) {
+    look = texturaFuera(look);   // «texturas»: la textura es de este teléfono; el look viaja con su grano (y su trama)
     const name = new TextEncoder().encode(bare ? '' : String(look.name || '').slice(0, 18)), K = Math.min(8, look.palette.length), t = thinned(look);
     const cdf = look.cdf || [], fig = look.cdfFig || [], ramp = look.ramp || [], M = t.ot.length / 6;
     const extra = PASS_NUMS2.map(path => { const v = pathOf(look, path); return typeof v === 'number' && isFinite(v) ? v : NaN; }), v2 = extra.some(v => !isNaN(v));
@@ -2620,6 +2670,8 @@
       cut.hidden = !(on && cur && backOf(cur) && !S.aim);
       cut.classList.toggle('is-on', !!(cur && cur.figure)); cut.setAttribute('aria-pressed', cur && cur.figure ? 'true' : 'false');
       cut.setAttribute('aria-label', 'Figura: la persona toma el look y lo demás se va al fondo');
+      const tx = host.querySelector('[data-clon="textura"]');   // «texturas»: la ficha de la textura del look
+      if (tx) { const t = on && cur && !S.aim ? cur.textura : null; tx.hidden = !t; if (t) { tx.lastChild.textContent = t.nombre + ' ✕'; tx.setAttribute('aria-label', 'Quitar la textura ' + t.nombre); } }
     }
     if (sheet && !sheet.hidden) galleryPaint();
   }
@@ -2636,6 +2688,9 @@
       host.querySelector('[data-clon="abrir"]').addEventListener('click', openKey);
       host.querySelector('[data-clon="galeria"]').addEventListener('click', () => gallery());
       host.querySelector('[data-clon="figura"]').addEventListener('click', figureKey);
+      // «texturas»: la ficha de la textura que lleva el look; tocarla la quita
+      host.insertAdjacentHTML('beforeend', '<button class="hw ' + (host === band ? 'si-chip' : 'hw-keycap') + ' clon-textura is-on" type="button" data-clon="textura" data-feel="switch" hidden><span>TEXTURA</span></button>');
+      host.querySelector('[data-clon="textura"]').addEventListener('click', () => { const c = current(); if (c) texturaQuita(c.id); });
     }
     for (const id of ['deckLooks', 'deckVariants']) { const node = $(id); if (node) new MutationObserver(() => queueMicrotask(() => { if (mine() && !current() && S.looks.length) { camVariant = S.looks[S.looks.length - 1].id; apply(); } paint(); })).observe(node, { subtree: true, attributes: true, attributeFilter: ['class'] }); }
     // Al abrir FLIP los ajustes se leen antes de que este archivo cargue, cuando CLON aún no tiene sus
@@ -2662,6 +2717,7 @@
     G.look = null;
     draw(own ? figureLook(look) : look, source, [0, 0, 1, 1], out.width, out.height, scene, { mirror: false, aim: false, reveal: 2, seed: 0.3, mask: own ? mask : null, back: own ? backOf(look) : null });
     out.getContext('2d').drawImage(G.canvas, 0, 0, out.width, out.height);
+    if (look.textura && window.flipTexturas) flipTexturas.sobre(out.getContext('2d'), look.textura, out.width, out.height);   // «texturas»
     return true;
   }
 
@@ -2674,7 +2730,10 @@
     _render: renderOn,
     learn: (source, w, h, region) => learn(source, w || source.width, h || source.height, region),
     adopt: (source, w, h, region) => adopt(source, w || source.width, h || source.height, region),
+    openFile,                              // referencias: una imagen pegada, soltada o compartida entra como con ABRIR
     keep, forget, restore, rename, fav, use, gallery, capture, MAX: MAX_LOOKS,
+    // «texturas»: buscarle al look una textura parecida en la biblioteca (lo hace solo al aprender) y quitársela
+    textura: { busca: id => texturaBusca(S.looks.find(l => l.id === id)), quita: texturaQuita, rasgos: id => { const l = S.looks.find(x => x.id === id); return l && l._tex ? l._tex : null; } },
     // pasar un look: su enlace, su QR, leer uno de un texto, y recibirlo (entra a la galería y se pone)
     pass: { link: id => { const l = S.looks.find(x => x.id === id); return l ? passLink(l) : ''; }, qr: id => { const l = S.looks.find(x => x.id === id); return l ? passQr(l) : null; }, qrText: id => { const l = S.looks.find(x => x.id === id); return l ? passBase() + '#CLON:' + b41(pack(l)) : ''; }, read: readPass, pack, unpack, send: passSend },
     arrive, order: () => order, shown: () => (S.shown || []).slice(),

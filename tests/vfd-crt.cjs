@@ -109,7 +109,8 @@ async function main() {
       const frames = 60;
       for (let i = 0; i < frames; i++) {
         _renderCamEngineFrame(src, 640, 480, ctxD, false, { path: 'preview', now: 5600000 + i * 190 });
-        const d = ctxS.getImageData(0, 0, DSI_W, DSI_H).data, edges = [];
+        // (lo que se ve, a la rejilla de la señal: una línea de barrido por fila)
+        const d = FlipKit.pixels(display, null, [DSI_W, DSI_H]), edges = [];
         for (let y = 0; y < DSI_H; y++) {
           // El borde es donde empieza una tirada de cuatro puntos encendidos (una chispa suelta no cuenta).
           const lit = x => d[(y * DSI_W + x) * 4] + d[(y * DSI_W + x) * 4 + 1] + d[(y * DSI_W + x) * 4 + 2] >= 200;
@@ -142,17 +143,21 @@ async function main() {
           ctx.putImageData(image, 0, 0);
           _renderCamEngineFrame(src, 640, 480, ctxD, false, { path: 'preview', now: base + i * 1000 / 30 });
         }
-        const stats = FlipKit.stats(display);
-        results.push({ name, mean: +stats.mean.toFixed(1), max: stats.max, std: +stats.std.toFixed(1) });
+        // (puntos encendidos contados en el lienzo mismo: sin la reducción de cada navegador)
+        const stats = FlipKit.stats(display), d = ctxD.getImageData(0, 0, display.width, display.height).data;
+        let lit = 0;
+        for (let p = 0; p < d.length; p += 4) if (Math.max(d[p], d[p + 1], d[p + 2]) > 60) lit++;
+        results.push({ name, mean: +stats.mean.toFixed(1), max: Math.round(stats.max), std: +stats.std.toFixed(1), lit: +(lit / (d.length / 4)).toFixed(4) });
       }
       return results;
     });
     const by = Object.fromEntries(range.map(r => [r.name, r]));
-    assert.ok(by.penumbra.std > 6, 'en penumbra sigue habiendo imagen: ' + JSON.stringify(by.penumbra));
+    // (sin haz no hay luz: el negro del tubo es negro y en penumbra la imagen son los contornos punteados)
+    assert.ok(by.penumbra.lit > 0.0003 && by.penumbra.max > 100, 'en penumbra sigue habiendo imagen: ' + JSON.stringify(by.penumbra));
     assert.ok(by.normal.std > 12 && by.quemada.std > 12, 'con luz normal y quemada hay imagen');
     assert.ok(by.negro.mean < 30, 'con la lente tapada, negro de tubo: ' + by.negro.mean);
     assert.ok(by.blanco.mean > 60, 'contra un foco, la pantalla se quema: ' + by.blanco.mean);
-    step('de la penumbra al foco', Object.fromEntries(range.map(r => [r.name, r.mean])));
+    step('de la penumbra al foco', { ...Object.fromEntries(range.map(r => [r.name, r.mean])), penumbraEncendida: by.penumbra.lit });
 
     // ── 5 · Los cuatro formatos, con las teclas de la consola de ajustes (sección CUADRO) ──
     await page.evaluate(() => { cameraRunning = true; requestAnimationFrame(cameraLoop); });
@@ -176,8 +181,19 @@ async function main() {
 
     // ── 6 · Foto con el disparador: el archivo es lo que se veía ──
     await page.waitForTimeout(500);
-    const visor = await page.evaluate(() => Array.from(FlipKit.luma(display, null, [64, 48])));
+    // (lo que enseñaba el visor en el instante en que se pinta la foto: la escena se mueve, y entre una
+    //  instantánea tomada antes de tocar y la foto pasan cientos de milisegundos según la carga)
+    await page.evaluate(() => {
+      const real = _renderCamEngineFrame;
+      window.__visorAlDisparar = null;
+      _renderCamEngineFrame = function (...args) {
+        if (args[5] && args[5].path === 'capture' && !window.__visorAlDisparar) { window.__visorAlDisparar = Array.from(FlipKit.luma(display, null, [64, 48])); _renderCamEngineFrame = real; }
+        return real.apply(this, args);
+      };
+    });
     const photo = await download(page, () => page.locator(SNAP).click(), 'foto-crt');
+    const visor = await page.evaluate(() => window.__visorAlDisparar);
+    assert.ok(visor, 'la foto pasa por el motor de la cámara');
     const still = probe(photo).streams[0];
     assert.ok(still.width >= 640 && still.height >= 480, 'foto ' + still.width + 'x' + still.height);
     const match = await page.evaluate(async ({ bytes, visor }) => {

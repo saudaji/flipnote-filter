@@ -3,6 +3,9 @@
 //   · que reproduce el tono: más tinta cuanto más oscuro, del papel limpio al casi negro;
 //   · que el color sobrevive a la separación (un rojo sale rojo; un gris, gris) y que DIARIO es
 //     de una sola tinta;
+//   · medido en luz, como lo ve el ojo de lejos: que en RISO cada tinta de cada par sale sola y
+//     llena, que en CMYK el gris medio sale neutro y con su tono y el verde y el azul guardan su
+//     croma, que DIARIO da el gris con su luz y que la fibra del papel no levanta el negro;
 //   · que la perilla PUNTO cambia el tamaño del punto, y que el punto es proporcional a la imagen
 //     (la foto grande es el visor ampliado, no otra trama);
 //   · que REGISTRO descuadra las planchas (aparecen flecos de color en un borde negro);
@@ -35,6 +38,20 @@ const KIT = () => {
       const ctx = out.getContext('2d', { willReadFrequently: true });
       _renderCamEngineFrame(source, source.width, source.height, ctx, mirror, { path, family: 'PRENSA', variant, outW: w, outH: h, now: 1000 });
       return out;
+    },
+    // Media en luz (lo que ve el ojo de lejos: la trama se promedia en luz, no en valores sRGB),
+    // de la caja central si no se dice otra.
+    LIN: Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }),
+    light(canvas, box) {
+      const [x, y, w, h] = box || [Math.round(canvas.width * 0.2), Math.round(canvas.height * 0.2), Math.round(canvas.width * 0.6), Math.round(canvas.height * 0.6)];
+      const d = canvas.getContext('2d').getImageData(x, y, w, h).data, L = PressKit.LIN, n = d.length / 4;
+      let r = 0, g = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) { r += L[d[i]]; g += L[d[i + 1]]; b += L[d[i + 2]]; }
+      return [r / n, g / n, b / n];
+    },
+    oklab([r, g, b]) {
+      const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+      return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
     },
     // Media de color, luminancia, proporción de píxeles «de tinta» y de píxeles con color.
     stats(canvas, box) {
@@ -133,6 +150,50 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
     assert.ok(colour.news.dark > 0.25 && colour.news.dark < 0.75 && colour.news.mid < 0.3, 'DIARIO, a medio gris: tinta o papel, poco intermedio ' + JSON.stringify(colour.news));
     assert.ok(colour.risoWarm.rgb[0] > colour.risoWarm.rgb[2] + 15 && colour.risoCool.rgb[2] > colour.risoCool.rgb[0] + 15, 'RISO: lo cálido tira a la tinta viva y lo frío a la oscura ' + colour.risoWarm.rgb + ' / ' + colour.risoCool.rgb);
     step('color: los primarios sobreviven a la separación; DIARIO, una tinta', { rojo: colour.red.rgb, verde: colour.green.rgb, azul: colour.blue.rgb, gris: colour.gray.rgb, papel: colour.paper.rgb });
+
+    // ── 2b · La separación, medida en luz ──
+    // Lo ideal en un papel es el color de la cámara multiplicado por el del papel (el blanco es
+    // papel). RISO: cada tinta de cada par, dada tal cual, sale sola y llena (sin velo de la otra).
+    // CMYK: el gris medio sale neutro y con su tono; verde y azul guardan su croma hasta donde
+    // llegan las tintas de offset (el azul de cobalto queda fuera de su gama: a tinta llena, cian
+    // y magenta dan como mucho dos tercios de su croma). DIARIO: el gris sale con su luz.
+    const truth = await page.evaluate(() => {
+      const toLin = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      const css = rgb => 'rgb(' + rgb.join(',') + ')';
+      const dE = (p, q) => 100 * Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+      const riso = flipPress.PAIRS.flatMap((pair, i) => {
+        PressKit.set({ pressPair: i });
+        const paper = PressKit.light(PressKit.print(PressKit.field('#ffffff'), 'RISO'));
+        return [['A', pair.a], ['B', pair.b]].map(([ink, colour]) => {
+          const rgb = colour.map(v => Math.round(v * 255));
+          const got = PressKit.light(PressKit.print(PressKit.field(css(rgb)), 'RISO'));
+          const solid = rgb.map((v, c) => toLin(v / 255) * paper[c]);
+          return { par: pair.id, tinta: ink, dE: +dE(PressKit.oklab(got), PressKit.oklab(solid)).toFixed(2) };
+        });
+      });
+      PressKit.set({ pressPair: 0 });
+      const judge = (rgb, variant) => {
+        const paper = PressKit.light(PressKit.print(PressKit.field('#ffffff'), variant));
+        const got = PressKit.light(PressKit.print(PressKit.field(css(rgb)), variant)), ideal = rgb.map((v, c) => toLin(v / 255) * paper[c]);
+        const g = PressKit.oklab(got), w = PressKit.oklab(ideal), Y = v => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+        return { da: +(g[1] - w[1]).toFixed(4), db: +(g[2] - w[2]).toFixed(4), dL: +(g[0] - w[0]).toFixed(4), croma: +(Math.hypot(g[1], g[2]) / Math.hypot(w[1], w[2])).toFixed(3), ev: +Math.log2(Y(got) / Y(ideal)).toFixed(3) };
+      };
+      // Una tinta llena (el negro de DIARIO; en RISO, la oscura dada con su propio color): la fibra
+      // del papel no levanta ningún píxel (ni un velo claro ni motas). En CMYK el negro rico lleva la
+      // trama de cian, magenta y amarillo bajo el negro: esa textura es de la imprenta, no del papel.
+      const black = (variant, colour) => { const c = PressKit.print(PressKit.field(colour), variant), d = c.getContext('2d').getImageData(72, 54, 576, 432).data, ys = [];
+        for (let i = 0; i < d.length; i += 4) ys.push(0.2126 * PressKit.LIN[d[i]] + 0.7152 * PressKit.LIN[d[i + 1]] + 0.0722 * PressKit.LIN[d[i + 2]]);
+        ys.sort((a, b) => a - b); const mean = ys.reduce((s, v) => s + v, 0) / ys.length; return +(ys[Math.floor(ys.length * 0.999)] / mean).toFixed(3); };
+      return { riso, gris: judge([128, 128, 128], 'CMYK'), verde: judge([0, 180, 70], 'CMYK'), azul: judge([30, 80, 210], 'CMYK'), diario: judge([128, 128, 128], 'DIARIO'), negro: { DIARIO: black('DIARIO', '#000000'), RISO: black('RISO', css(flipPress.PAIRS[0].a.map(v => Math.round(v * 255)))) } };
+    });
+    for (const r of truth.riso) assert.ok(r.dE < 3.5, 'RISO: la tinta pura sale sola y llena: ' + JSON.stringify(r));
+    assert.ok(Math.abs(truth.gris.da) < 0.008 && Math.abs(truth.gris.db) < 0.008, 'CMYK: el gris medio sale neutro sobre su papel: ' + JSON.stringify(truth.gris));
+    assert.ok(Math.abs(truth.gris.dL) < 0.025, 'CMYK: el gris medio sale con su tono: ' + JSON.stringify(truth.gris));
+    assert.ok(truth.verde.croma > 0.72, 'CMYK: el verde guarda su croma: ' + JSON.stringify(truth.verde));
+    assert.ok(truth.azul.croma > 0.5, 'CMYK: el azul guarda su croma hasta el borde de la gama: ' + JSON.stringify(truth.azul));
+    assert.ok(Math.abs(truth.diario.ev) < 0.4, 'DIARIO: el gris medio sale con su luz (en papel prensa el negro no llega a negro): ' + JSON.stringify(truth.diario));
+    assert.ok(truth.negro.DIARIO < 1.3 && truth.negro.RISO < 1.3, 'el grano del papel no levanta la tinta llena: ' + JSON.stringify(truth.negro));
+    step('separación en luz: tintas puras, gris neutro, croma', { riso: truth.riso.map(r => r.dE), gris: truth.gris, verde: truth.verde.croma, azul: truth.azul.croma, diario: truth.diario.ev, negro: truth.negro });
 
     // ── 3 · El punto ──
     const dot = await page.evaluate(() => {

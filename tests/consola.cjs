@@ -147,7 +147,8 @@ const fakeFace = () => {
       window.renderCuarto = realC; window.renderConsola = realV;
       return { ids, labels, res, engine };
     }, ESCENARIOS);
-    assert.deepEqual(v.ids, ['B128', 'B32', 'NOCHE', ...ESCENARIOS], 'VIRTUAL lleva once variantes, en su orden');
+    // (y al final PÍXEL FINO, que pinta pixelart.js: su prueba es tests/pixelart.cjs)
+    assert.deepEqual(v.ids, ['B128', 'B32', 'NOCHE', ...ESCENARIOS, 'PIXEL'], 'VIRTUAL lleva doce variantes, en su orden');
     assert.ok(v.labels.includes('AUTOBÚS') && v.labels.includes('TAQUERÍA'), 'con sus rótulos: ' + v.labels);
     assert.equal(v.res.B128.motor, 'consola', '128 BITS la pinta consola.js');
     assert.equal(v.res.B128.cadencia, 24);

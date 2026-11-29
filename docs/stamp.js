@@ -766,7 +766,12 @@ const FlipTitular = (function () {
   const W = 0.25;                 // grosor del trazo
   const XH = 0.74;                // altura de minúscula
   const DS = -0.25;               // descendente
-  const SB = 0.045;               // aire a cada lado de la letra (en total)
+  // Aire de cada lado: se mide en la letra (ver metrics); SPACE es el blanco medio que se busca a cada
+  // lado y DEPTH el tope de lo que cuenta un hueco (una «T» o una «c» no se van a comer a la vecina).
+  // MINGAP: lo menos que puede quedar entre dos letras en cualquier fila (que el brazo de una «r» o de
+  // una «F» no toque a la siguiente).
+  let SPACE = 0.075, DEPTH = 0.13, MINGAP = 0.025;
+  const REF = 160;
   // [ancho, y de abajo, y de arriba, ruta]. Ruta: M x y · L x y · C x1 y1 x2 y2 x y · E cx cy rx ry
   // (elipse entera) · A cx cy rx ry a0 a1 (arco en grados, sentido contrario al reloj si a1 > a0).
   const G = {
@@ -838,7 +843,8 @@ const FlipTitular = (function () {
   };
   // Pares que se juntan más.
   const KERN = { TA: -0.08, AT: -0.08, AV: -0.07, VA: -0.07, AW: -0.05, WA: -0.05, AY: -0.07, YA: -0.07, LT: -0.08, LV: -0.07, LY: -0.07,
-    To: -0.1, Ta: -0.1, Te: -0.1, Tr: -0.06, Tu: -0.06, Vo: -0.06, Va: -0.06, Ve: -0.06, Yo: -0.08, Ya: -0.08, Ye: -0.08, Fa: -0.05, Fo: -0.05, 'T-': -0.06, '-T': -0.06 };
+    To: -0.1, Ta: -0.1, Te: -0.1, Tr: -0.06, Tu: -0.06, Vo: -0.06, Va: -0.06, Ve: -0.06, Yo: -0.08, Ya: -0.08, Ye: -0.08, Fa: -0.05, Fo: -0.05,
+    'T-': -0.11, '-T': -0.11, 'V-': -0.08, '-V': -0.08, 'Y-': -0.08, '-Y': -0.08, '-1': -0.13, '-7': -0.06 };
   const cache = new Map();
   function parse(src) {
     const p = new Path2D(), t = src.trim() ? src.trim().split(/\s+/) : [];
@@ -857,8 +863,64 @@ const FlipTitular = (function () {
     if (g !== undefined) return g;
     const raw = G[ch];
     g = raw ? { w: raw[0], y0: raw[1], y1: raw[2], path: parse(raw[3]) } : null;
+    if (g) Object.assign(g, metrics(g, ch));
     cache.set(ch, g);
     return g;
+  }
+  // Espaciado óptico, medido una vez por letra en la letra ya dibujada: en la franja que manda (la de
+  // la minúscula en las minúsculas, la de la mayúscula en lo demás, la propia en el guion y el punto),
+  // fila por fila, cuánto blanco queda entre el canto de la tinta y la tinta, con tope DEPTH; el lado
+  // recibe lo que le falte para llegar a SPACE. Así un asta recta («l», «i», «n») lleva más aire que una
+  // curva («o») o un lado abierto («c», «T», «r»), y el hueco que se ve entre dos letras sale parejo. Va
+  // en unidades de la letra: igual a cualquier tamaño (antes el aire era el mismo para todas, y entre
+  // dos astas quedaba casi nada mientras una «c» dejaba un hueco).
+  function metrics(g, ch) {
+    const pad = 0.5, wpx = Math.ceil((g.w + 2 * pad) * REF), hpx = Math.ceil(1.75 * REF), base = Math.round(1.4 * REF);
+    const c = document.createElement('canvas'); c.width = wpx; c.height = hpx;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.translate(pad * REF, base); x.scale(REF, -REF);
+    x.lineWidth = W; x.lineCap = 'butt'; x.lineJoin = 'miter'; x.miterLimit = 1.7;
+    x.beginPath(); x.rect(-0.3, g.y0, g.w + 0.6, g.y1 - g.y0); x.clip();
+    x.stroke(g.path);
+    const d = x.getImageData(0, 0, wpx, hpx).data;
+    c.width = 0; c.height = 0;
+    const left = new Float32Array(hpx).fill(-1), right = new Float32Array(hpx).fill(-1);
+    let inkL = Infinity, inkR = -Infinity, top = hpx, bottom = -1;
+    for (let yy = 0; yy < hpx; yy++) {
+      let l = -1, r = -1;
+      for (let xx = 0, i = yy * wpx * 4 + 3; xx < wpx; xx++, i += 4) if (d[i] > 127) { if (l < 0) l = xx; r = xx + 1; }
+      if (l < 0) continue;
+      left[yy] = l; right[yy] = r;
+      if (l < inkL) inkL = l; if (r > inkR) inkR = r;
+      if (yy < top) top = yy; bottom = yy;
+    }
+    if (!isFinite(inkL)) return { shift: 0, lsb: 0, rsb: 0, adv: g.w + 2 * SPACE, pl: null, pr: null };
+    let y0, y1;
+    if (ch === '-' || ch === '.') { y0 = top; y1 = bottom + 1; }
+    else { y0 = Math.round(base - (/[a-z]/.test(ch) ? XH : 1) * REF); y1 = base; }
+    let sumL = 0, sumR = 0;
+    for (let yy = y0; yy < y1; yy++) {
+      sumL += left[yy] < 0 ? DEPTH : Math.min(DEPTH, (left[yy] - inkL) / REF);
+      sumR += right[yy] < 0 ? DEPTH : Math.min(DEPTH, (inkR - right[yy]) / REF);
+    }
+    const n = Math.max(1, y1 - y0), ink = (inkR - inkL) / REF;
+    // (el guion va casi pegado: es una raya a media altura, sin astas que lo aparten)
+    const lsb = ch === '-' ? 0.015 : SPACE - sumL / n, rsb = ch === '-' ? 0.015 : SPACE - sumR / n;
+    // los perfiles (cuánto se mete cada fila desde el canto de la tinta), para no chocar con la vecina
+    const pl = new Float32Array(hpx).fill(NaN), pr = new Float32Array(hpx).fill(NaN);
+    for (let yy = 0; yy < hpx; yy++) if (left[yy] >= 0) { pl[yy] = (left[yy] - inkL) / REF; pr[yy] = (inkR - right[yy]) / REF; }
+    return { shift: lsb - (inkL / REF - pad), lsb, rsb, adv: lsb + ink + rsb, pl, pr };
+  }
+  // Lo que hay que apartar a b de a para que en ninguna fila queden a menos de MINGAP (con el hueco
+  // `between` entre los cantos de tinta de las dos).
+  function clash(a, b, between) {
+    if (!a.pr || !b.pl) return 0;
+    let min = Infinity;
+    for (let y = 0; y < a.pr.length; y++) {
+      const ra = a.pr[y], lb = b.pl[y];
+      if (ra === ra && lb === lb) { const gap = between + ra + lb; if (gap < min) min = gap; }
+    }
+    return min < MINGAP ? MINGAP - min : 0;
   }
   // Las letras con acento se arman con la base y el acento (Á, é, ñ, ü…).
   function split(text) {
@@ -870,25 +932,41 @@ const FlipTitular = (function () {
     return out;
   }
   const FALLBACK = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
-  // Ancho de `text` a cuerpo 1 (en altura de mayúscula = 1), con su interletra.
-  function measure(text, tracking = -0.03, ctx = null) {
-    let w = 0, prev = '';
-    const items = split(text);
+  // (la del sistema se mide y se pinta a cuerpo 100 y se escala: a cuerpos de 1 punto el navegador
+  //  redondea los anchos)
+  let probe = null;
+  function fallbackWidth(ch) {
+    probe = probe || document.createElement('canvas').getContext('2d');
+    probe.font = `900 138px ${FALLBACK}`;
+    return probe.measureText(ch).width / 100;
+  }
+  // Las letras de `text` puestas en fila, a cuerpo 1 (altura de mayúscula = 1): dónde empieza cada una
+  // (x: donde se pinta su dibujo; ink0/ink1: su tinta) y el ancho total de tinta a tinta (sin el aire del
+  // primer lado izquierdo ni del último derecho: así alinea con lo demás).
+  function layout(text, tracking = -0.03) {
+    const items = split(text), out = [];
+    let pen = 0, prev = '';
     items.forEach((it, i) => {
       const g = glyph(it.ch);
-      if (g) w += g.w + SB;
-      else if (ctx) { ctx.save(); ctx.font = `900 1.38px ${FALLBACK}`; w += ctx.measureText(it.ch).width + SB; ctx.restore(); }
-      else w += 0.7;
-      w += (KERN[prev + it.ch] || 0) + (i < items.length - 1 ? tracking : 0);
+      pen += KERN[prev + it.ch] || 0;
+      if (i === 0) pen -= g ? g.lsb : SPACE;
+      const before = out[out.length - 1];
+      if (g && before && before.g) pen += clash(before.g, g, pen + g.lsb - before.ink1);
+      if (g) { out.push({ it, g, x: pen + g.shift, ink0: pen + g.lsb, ink1: pen + g.adv - g.rsb }); pen += g.adv; }
+      else { const cw = fallbackWidth(it.ch); out.push({ it, g: null, x: pen + SPACE, ink0: pen + SPACE, ink1: pen + SPACE + cw }); pen += cw + 2 * SPACE; }
+      if (i < items.length - 1) pen += tracking;
       prev = it.ch;
     });
-    return w;
+    const last = out[out.length - 1];
+    return { glyphs: out, width: last ? last.ink1 : 0 };
   }
+  // Ancho de `text` a cuerpo 1 (en altura de mayúscula = 1), con su interletra.
+  function measure(text, tracking = -0.03) { return layout(text, tracking).width; }
   // Pinta `text` con la línea de base en y; size: altura de mayúscula en puntos. Devuelve el ancho.
   // o: { align, tracking, maxW (si no cabe, se angosta), soft (corrido de la tinta, 0–1) }
   function draw(ctx, text, x, y, size, color, o = {}) {
-    const tracking = o.tracking ?? -0.03, items = split(text);
-    let width = measure(text, tracking, ctx) * size;
+    const tracking = o.tracking ?? -0.03, lay = layout(text, tracking);
+    let width = lay.width * size;
     const sx = o.maxW && width > o.maxW ? o.maxW / width : 1;
     width *= sx;
     const x0 = o.align === 'right' ? x - width : o.align === 'center' ? x - width / 2 : x;
@@ -905,32 +983,27 @@ const FlipTitular = (function () {
       ctx.shadowColor = color;
       ctx.shadowBlur = Math.max(0.6, size * 0.035 * (o.soft ?? 1));
     }
-    let pen = SB / 2, prev = '';
-    for (const it of items) {
-      pen += KERN[prev + it.ch] || 0;
-      const g = glyph(it.ch);
+    lay.glyphs.forEach(({ it, g, x }, i) => {
+      if (o.only && !o.only(i)) return;                  // (solo pruebas: pintar unas letras sí y otras no)
       if (g) {
         ctx.save();
-        ctx.translate(pen, 0);
+        ctx.translate(x, 0);
         ctx.beginPath(); ctx.rect(-0.3, g.y0, g.w + 0.6, g.y1 - g.y0); ctx.clip();
         ctx.stroke(g.path);
         ctx.restore();
-        if (it.marks.length) marks(ctx, it, g, pen);
-        pen += g.w + SB + tracking;
+        if (it.marks.length) marks(ctx, it, g, x);
       } else {
         // sin dibujo: la del sistema, engordada con un contorno del mismo color
         ctx.save();
-        ctx.scale(1, -1);
-        ctx.font = `900 1.38px ${FALLBACK}`;
+        ctx.translate(x, 0);
+        ctx.scale(0.01, -0.01);
+        ctx.font = `900 138px ${FALLBACK}`;
         ctx.textBaseline = 'alphabetic';
-        ctx.lineWidth = 0.09; ctx.lineJoin = 'round';
-        ctx.strokeText(it.ch, pen, 0); ctx.fillText(it.ch, pen, 0);
-        const cw = ctx.measureText(it.ch).width;
+        ctx.lineWidth = 9; ctx.lineJoin = 'round';
+        ctx.strokeText(it.ch, 0, 0); ctx.fillText(it.ch, 0, 0);
         ctx.restore();
-        pen += cw + SB + tracking;
       }
-      prev = it.ch;
-    }
+    });
     ctx.restore();
     return width;
   }
@@ -949,7 +1022,9 @@ const FlipTitular = (function () {
     ctx.stroke();
     ctx.restore();
   }
-  return { draw, measure, has: ch => !!G[ch], W, XH };
+  return { draw, measure, layout, has: ch => !!G[ch], W, XH, get DEPTH() { return DEPTH; },
+    // (solo pruebas: probar otro aire; borra lo medido)
+    _tune(o) { if (o.SPACE != null) SPACE = o.SPACE; if (o.DEPTH != null) DEPTH = o.DEPTH; if (o.MINGAP != null) MINGAP = o.MINGAP; if (o.KERN) Object.assign(KERN, o.KERN); cache.clear(); } };
 })();
 
 // ── El sello: marco grabado y rótulos ──────────────────────────────────────────────────

@@ -35,7 +35,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, saveDataUrl, probe } = require('./lib/harness.cjs');
+const { launch, openFlip, saveDataUrl, probe, ENGINE } = require('./lib/harness.cjs');
+// Con la sesión de la Mac bloqueada el WebKit de Playwright no acepta toques («html intercepts pointer
+// events»): allí la tecla se pulsa con su evento de clic, que es lo que escuchan.
+const tap = (page, selector) => ENGINE === 'webkit' ? page.locator(selector).dispatchEvent('click') : page.locator(selector).click();
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -171,7 +174,8 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser);
+    const { page, errors } = await openFlip(browser, { boot: ENGINE !== 'webkit' });
+    if (ENGINE === 'webkit') { await tap(page, '#btnSplashOriginal'); await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 }); }
     await page.addInitScript(KIT);
     await page.evaluate(KIT);
     await page.evaluate(async () => { await document.fonts.ready; await new Promise(r => setTimeout(r, 200)); });
@@ -191,14 +195,14 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     // ── 1b · Video en vivo (v135): se graba, y el sello como objeto no hierve de un cuadro a otro ──
     // Dos cuadros del video, lejos uno del otro: la franja de arriba (mesa, dentado, marco, papel y
     // desgaste) sale igual aunque la cámara se mueva dentro de la ventana; las esquinas son mesa.
-    await page.locator('#deckModeSwitch').click();
+    await tap(page, '#deckModeSwitch');
     await page.waitForFunction(() => camMode === 'video', null, { timeout: 8000 });
-    await page.locator('#deckShutter').click();
+    await tap(page, '#deckShutter');
     await page.waitForTimeout(2600);
-    const [rec] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.locator('#deckShutter').click()]);
+    const [rec] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), tap(page, '#deckShutter')]);
     const clipPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flip-stamp-')), 'sello' + path.extname(rec.suggestedFilename()));
     await rec.saveAs(clipPath);
-    await page.locator('#deckModeSwitch').click();
+    await tap(page, '#deckModeSwitch');
     const info = probe(clipPath), vs = info.streams.find(x => x.codec_type === 'video');
     const grab = at => execFileSync('ffmpeg', ['-loglevel', 'error', '-ss', String(at), '-i', clipPath, '-frames:v', '1', '-vf', 'scale=256:-2', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
     const fa = grab(0.4), fb = grab(Math.max(0.9, +info.format.duration - 0.4)), cw = 256, ch = fa.length / cw;
@@ -531,13 +535,13 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     // ── 12 · Sin WebGL 2: el procesador, con la misma imagen ──
     const refs = await page.evaluate(cases => cases.map(c => StampKit.render('gpu', c).canvas.toDataURL('image/png')), CASES.slice(0, 4));
     assert.deepEqual(errors, [], 'sin errores en la página');
-    const bare = await openFlip(browser, { context: { serviceWorkers: 'block' } });
+    const bare = await openFlip(browser, { context: { serviceWorkers: 'block' }, boot: false });
     await bare.context.addInitScript(() => {
       const original = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === 'webgl2' ? null : original.call(this, kind, ...rest); };
     });
     await bare.page.reload();
-    await bare.page.locator('#btnSplashOriginal').click();
+    await tap(bare.page, '#btnSplashOriginal');
     await bare.page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
     await bare.page.evaluate(KIT);
     await bare.page.evaluate(async () => { await document.fonts.ready; await new Promise(r => setTimeout(r, 200)); });

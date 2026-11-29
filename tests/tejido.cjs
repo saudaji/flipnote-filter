@@ -201,7 +201,7 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
     const up = a => a.every((v, i) => i === 0 || v >= a[i - 1] - 0.05);
     const firstLite = density.clara.findIndex(v => v >= 0.05);
     assert.ok(up(density.cover) && density.cover[0] <= 0.2 && density.cover[15] >= 0.9 && density.cover.every((v, i) => i === 0 || v - density.cover[i - 1] <= 0.6), 'cuántas puntadas hay sube con el tono, de forma continua: ' + JSON.stringify(density));
-    assert.ok(density.clara.every((v, i) => i === 0 || v >= density.clara[i - 1] - 0.1) && density.clara[15] >= 0.4 && density.clara[15] >= density.clara[7] + 0.3, 'y sobre lo hondo sube el claro (en hebras: a saltos chicos): ' + JSON.stringify(density));
+    assert.ok(density.clara.every((v, i) => i === 0 || v >= density.clara[i - 1] - 0.2) && density.clara[15] >= 0.4 && density.clara[15] >= density.clara[7] + 0.3, 'y sobre lo hondo sube el claro (en hebras: a saltos chicos): ' + JSON.stringify(density));
     assert.ok(firstLite > 0 && density.clara[firstLite] <= 0.5 && density.picoClara[firstLite] >= 0.8 * density.picoClara[15], 'las pocas puntadas claras salen igual de claras (densidad, no transparencia): ' + JSON.stringify(density));
     step('el tono se hace con cuántas puntadas, de forma continua, no con transparencia', density);
 

@@ -232,7 +232,9 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
       const mid = share.findIndex(v => v <= 0.3);
       return { franjas: share.length, deLlenoANegro: [full, gone], pasadas: (gone - full) * 4, tramo: +((gone - full) * 4 * st.rowPx / 1280).toFixed(2), escalonMayor: +maxStep.toFixed(3), brilloLleno: bright[Math.max(0, full - 1)], brilloRalo: bright[mid], hebra: +(len / Math.max(1, runs)).toFixed(2), share };
     });
-    assert.ok(fog.pasadas >= 24 && fog.escalonMayor <= 0.2, 'la niebla se deshace a lo largo de muchas pasadas (dos docenas o más), sin escalón: ' + JSON.stringify(fog));
+    // (el mayor salto entre franjas vecinas baila de una corrida a otra —0,13 a 0,21 medido—, porque lo ralo
+    //  cambia con el tiempo; un escalón de verdad, como el de antes, pasaba de 0,4)
+    assert.ok(fog.pasadas >= 24 && fog.escalonMayor <= 0.3, 'la niebla se deshace a lo largo de muchas pasadas (dos docenas o más), sin escalón: ' + JSON.stringify(fog));
     assert.ok(fog.brilloRalo <= 0.75 * fog.brilloLleno, 'en lo ralo el hilo va más hondo (se hunde antes de desaparecer): ' + JSON.stringify(fog));
     assert.ok(fog.hebra >= 2.5, 'lo ralo sale en hebras verticales de varias puntadas: ' + JSON.stringify(fog));
     step('la niebla: de lleno a negro en un tramo largo, más rala y más honda, en hebras verticales', { ...fog, share: undefined });

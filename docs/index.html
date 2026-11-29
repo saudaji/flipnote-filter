@@ -4352,6 +4352,8 @@
 <script src="./ascii.js"></script>
 <script src="./frame-runtime.js"></script>
 <script>
+<script src="./flow.js"></script>
+<script src="./glitch.js"></script>
 // ════════════════════════════════════════════════════════════════════
 // La salida de STAGE es otra página (stage-out.html): esta nunca arranca como ventana de salida.
 const IS_STAGE_OUT = false;
@@ -18530,10 +18532,11 @@ function _scrashLoop(t) {
     // Camera + ext audio simultaneously: also feed audioMod so the live feed reacts to the music.
     // F4: incluye extMicOnlyMode — mic móvil modula GLITCH sin apagar la cámara.
     const camAudioMod = ((extAudioMode || extMicOnlyMode) && extAnalyser) ? _scrashReadAudioBands(extAnalyser) : undefined;
-    _applyScrash(_ctxScrTmp, ctxScrash, SW, SH, elapsed, camAudioMod);
+    // En la gráfica (glitch.js) si la hay; si no, el procesador de siempre.
+    if (!(window.FlipGlitch && FlipGlitch.render(_scrTmp, ctxScrash, SW, SH, elapsed, camAudioMod))) _applyScrash(_ctxScrTmp, ctxScrash, SW, SH, elapsed, camAudioMod);
   } else if ((extAudioMode || extMicOnlyMode) && extAnalyser) {
     const audioMod = _renderScrashAudioSource(SW, SH, elapsed);
-    _applyScrash(_ctxScrTmp, ctxScrash, SW, SH, elapsed, audioMod);
+    if (!(window.FlipGlitch && FlipGlitch.render(_scrTmp, ctxScrash, SW, SH, elapsed, audioMod))) _applyScrash(_ctxScrTmp, ctxScrash, SW, SH, elapsed, audioMod);
   }
 
   _scrRafId = 1; scheduleFrame(_scrashLoop);
@@ -19477,6 +19480,7 @@ if (screen.width > 768) {
       const pal = _getPal(false);
       inkHex = `rgb(${pal.ink[0]},${pal.ink[1]},${pal.ink[2]})`;
     } else {
+  // En la gráfica (flow.js): los glifos siguen el movimiento real de la imagen. Devuelve false si no
       inkHex = SF_COLOR_MAP[_sfColorKey] || '#ffffff';
     }
 
@@ -19496,6 +19500,7 @@ if (screen.width > 768) {
     const grid = _sfBuildGrid(CW, CH);
 
     // ── Render aura characters (additive light, no shadowBlur) ───────
+    if (_sfGpu(null, CW, CH, 0, maskArr, dist, maskW, maskH)) return;
     sfCtx.textAlign = 'center';
     sfCtx.textBaseline = 'middle';
 
@@ -19651,7 +19656,7 @@ if (screen.width > 768) {
     const detected = flipSilhouette.latest();
     if (!detected) {
       const [sx, sy, sw, sh] = cropCoordsForDims(VW, VH, CW, CH);
-      sfCtx.drawImage(camSrc, sx, sy, sw, sh, 0, 0, CW, CH);
+      if (!_sfGpu(camSrc, VW, VH, fast ? fast.at : 0, null)) sfCtx.drawImage(camSrc, sx, sy, sw, sh, 0, 0, CW, CH);
       const phase = flipSilhouette.status();
       if (phase.phase === 'failed') _sfBadge('FLOW — ' + phase.message);
       else if (phase.phase === 'loading') _sfBadge('FLOW — cargando el detector de siluetas…');
@@ -19701,6 +19706,7 @@ if (screen.width > 768) {
       dh = CH; dw = CH * vAspect; dx = (CW - dw) / 2; dy = 0;
     } else {
       dw = CW; dh = CW / vAspect; dx = 0; dy = (CH - dh) / 2;
+    if (_sfGpu(camSrc, VW, VH, fast ? fast.at : 0, maskArr, dist, maskW, maskH, _sfMaskSeq + ':' + _sfVectorsKey)) return;
     }
     // Each glyph samples the same point in the full camera frame as the cover crop.
     const scaleX = maskW / dw, scaleY = maskH / dh;

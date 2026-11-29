@@ -72,10 +72,15 @@ async function main() {
         originalText(ch, x, y);
       };
     });
-    // FLOW arranca solo al entrar en el módulo.
+    // FLOW arranca solo al entrar en el módulo. En la gráfica (flow.js) los glifos no pasan por
+    // fillText: sus posiciones se leen del propio motor.
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="sflow"]').click();
-    await page.waitForFunction(() => window.flowGlyphs.length >= 5);
+    await page.waitForFunction(() => {
+      const probe = window.FlipFlow && FlipFlow.stats().gpu && FlipFlow.probe();
+      if (probe) window.flowGlyphs = probe.particles.filter(p => p.kind === 'contorno').map(p => p.x / sflowCanvas.width);
+      return window.flowGlyphs.length >= 5;
+    });
     const center = await page.evaluate(
       () => flowGlyphs.reduce((a, b) => a + b, 0) / flowGlyphs.length,
     );

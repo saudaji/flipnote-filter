@@ -15,7 +15,13 @@
 //     cristal (sueltos donde llegó poca luz), la emulsión quita nitidez, y el tono no se mueve;
 //   · EL OBTURADOR DE CINE (vídeo): lo que se mueve deja estela a lo largo de su camino, lo quieto no
 //     cambia y el ruido del sensor no se toma por movimiento;
-//   · EMPUJE y PAPEL mueven el contraste hacia donde dicen;
+//   · EMPUJE y PAPEL mueven el contraste hacia donde dicen; en color el empuje cruza las capas (sombras
+//     frías, luces cálidas) y la diapositiva empujada pierde negro;
+//   · LUZ (solo color): la luz de la escena expone cada capa de más o de menos; el blanco y negro no la tiene;
+//   · LA HALACIÓN EN ANILLO (color): alrededor de una luz chica, un aro del radio del rebote en el soporte;
+//   · PAPEL · SALA (negativos de color): la copia de proyección deja el gris al 18 % y no aplasta −2 pasos;
+//   · NITIDEZ POR CAPA de ½ CUADRO en adelante (color, en foto): la capa roja es la más suave;
+//   · EL GRANO baja con el formato en los seis, a tamaño de visor y de foto, y en color no levanta el negro;
 //   · CADA PELÍCULA ES LO QUE DICE: el blanco y negro no tiene color y cambia con FILTRO y VIRADO; la
 //     ortocromática no ve el rojo; la diapositiva tiene más color y EXPOSICIÓN la aclara de verdad; la
 //     que no se blanqueó casi no tiene color; la cruzada tiñe luces y sombras al revés; el rollo al
@@ -376,6 +382,127 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.ok(swapGreen[2] > swapGreen[1] * 1.5 && swapRed[0] > swapRed[1] * 2 && swapRed[0] > swapRed[2] * 2 && swapYellow[2] > swapYellow[1] * 1.5, 'PÚRPURA: el verde y el amarillo cambian de sitio; el rojo, no: ' + JSON.stringify(kinds.swap.slice(0, 4)));
     step('cada película es lo que dice: blanco y negro con filtros y virados, diapositivas, y las experimentales', { croma: kinds.chroma, diapositiva: kinds.slide, alReves: kinds.flipped[1], cruzada: kinds.cross[2] });
 
+    // ── 6c · LUZ: la luz de la escena (solo color) ──
+    const light = await page.evaluate(() => {
+      const P = flipFilm.physics, g = m => m.map(r => r[0] + r[1] + r[2]);
+      // cuánto recibe de más o de menos cada capa (en pasos), frente a la luz para la que está hecha la película
+      const ev = (stock, opts) => { const a = g(P.prepare(stock, {}).E), b = g(P.prepare(stock, opts).E); return b.map((v, i) => +Math.log2(v / a[i]).toFixed(2)); };
+      const mid = (stock, light) => filmKit.patches([filmKit.gray(0)], { stock, light })[0];
+      return {
+        names: P.LIGHTS.map(l => l.name),
+        retrato: [0, 1, 2, 3, 4].map(l => mid('RETRATO400', l)), cine: [0, 1, 2, 3, 4].map(l => mid('CINE500T', l)), viva: mid('VIVA50', 1),
+        mono: [0, 3].map(l => filmKit.patches([filmKit.gray(-2), filmKit.gray(0), filmKit.gray(2)], { stock: 'BNORTO80', light: l })), monoE: ev('BNORTO80', { light: 1 }),
+        fluor: ev('RETRATO400', { light: 2 }), warmBody: ev('RETRATO400', { scene: 4150 }), cineDay: ev('CINE500T', { light: 3 }), retratoTungsten: ev('RETRATO400', { light: 1 }),
+      };
+    });
+    assert.deepEqual(light.names, ['AUTO', 'TUNGSTENO', 'FLUOR', 'DÍA', 'SOMBRA']);
+    assert.deepEqual(light.retrato[3], light.retrato[0], 'una película de día bajo luz de día es AUTO');
+    assert.deepEqual(light.cine[1], light.cine[0], 'la de tungsteno bajo tungsteno es AUTO');
+    assert.ok(light.retrato[0].every(v => Math.abs(v - 0.18) < 0.01), 'AUTO deja el gris gris: ' + light.retrato[0]);
+    assert.ok(light.retrato[1][0] > light.retrato[1][2] * 3, 'la de día bajo tungsteno sale ámbar: ' + light.retrato[1]);
+    assert.ok(light.cine[3][2] > light.cine[3][0] * 3, 'la de tungsteno a la luz del día sale azul: ' + light.cine[3]);
+    assert.ok(light.retrato[4][2] > light.retrato[4][0] * 1.4, 'a la sombra, fría: ' + light.retrato[4]);
+    assert.ok(light.viva[0] > light.viva[2] * 5, 'la diapositiva no tiene copia que lo corrija: bajo tungsteno, naranja: ' + light.viva);
+    // (la exposición por capa: los mismos pasos que corrige un filtro de conversión de verdad, unos 1,8 entre rojo y azul)
+    assert.ok(light.cineDay[2] - light.cineDay[0] > 1.6 && light.cineDay[2] - light.cineDay[0] < 2.0 && light.retratoTungsten[0] - light.retratoTungsten[2] > 1.6, 'tungsteno contra día: unos 1,8 pasos entre la capa roja y la azul: ' + JSON.stringify([light.cineDay, light.retratoTungsten]));
+    // el tubo fluorescente: sus rayas de mercurio le dan a la capa verde lo que un cuerpo negro del mismo tono no le da
+    const green = e => e[1] - (e[0] + e[2]) / 2;
+    assert.ok(green(light.fluor) > green(light.warmBody) + 0.15, 'FLUOR tira al verde: ' + JSON.stringify([light.fluor, light.warmBody]));
+    assert.deepEqual(light.mono[1], light.mono[0], 'el blanco y negro no tiene LUZ');
+    assert.deepEqual(light.monoE, [0, 0, 0]);
+    step('LUZ: la luz de la escena cambia la exposición de cada capa (solo en color)', { retratoTungsteno: light.retrato[1], cineDia: light.cine[3], fluor: light.fluor });
+
+    // ── 6d · La halación en anillo (color): la luz que rebota en el soporte vuelve a partir de un radio ──
+    const ring = await page.evaluate(() => {
+      const P = flipFilm.physics, W = 1024, H = 768, out = {};
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+      x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.fillStyle = '#fff'; x.fillRect(W / 2 - 2, H / 2 - 2, 5, 5);
+      for (const stock of ['CINE500T', 'RETRATO400', 'BNNOCHE3200']) {
+        // (modo 2: la exposición de la capa roja, en log10 H; en SÚPER 8 el radio del rebote son unos 41 puntos)
+        flipFilm.develop(c, { stock, format: 0, grain: false, mode: 2 });
+        const e = flipFilm.read(), rT = P.tirOf(P.FORMATS[0]) / (P.FORMATS[0].mm * 1000 / W), at = f => { const o = ((H / 2) * W + Math.round(W / 2 + f * rT)) * 4; return +(e.data[o] / 255 * 6 - 3).toFixed(2); };
+        out[stock] = { dentro: at(0.3), anillo: at(1), fuera: at(2.5) };
+      }
+      out.radios = P.FORMATS.map(f => Math.round(P.tirOf(f)));
+      return out;
+    });
+    assert.deepEqual(ring.radios, [233, 233, 247, 247, 192, 271], 'el radio del rebote, del soporte de cada formato (micras)');
+    assert.ok(ring.CINE500T.anillo > ring.CINE500T.dentro + 0.25 && ring.CINE500T.anillo > ring.CINE500T.fuera, 'sin capa antihalo, alrededor de una luz chica queda un anillo, no una mancha: ' + JSON.stringify(ring.CINE500T));
+    assert.ok(ring.CINE500T.anillo - ring.CINE500T.dentro > ring.RETRATO400.anillo - ring.RETRATO400.dentro + 0.15, 'con capa antihalo, el anillo apenas se hunde por dentro: ' + JSON.stringify([ring.CINE500T, ring.RETRATO400]));
+    assert.ok(ring.BNNOCHE3200.dentro > ring.BNNOCHE3200.anillo, 'el blanco y negro conserva su halo de siempre (mancha y cola): ' + JSON.stringify(ring.BNNOCHE3200));
+    step('la halación en anillo: el rebote en el soporte deja un aro alrededor de una luz chica', ring);
+
+    // ── 6e · PAPEL · SALA: la copia de proyección (solo negativos de color) ──
+    const sala = await page.evaluate(async () => {
+      const P = flipFilm.physics, evs = [-5, -4, -3, -2, -1, 0, 1, 2], lum = p => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+      const film = P.prepare('CINE500T', {}), table = P.printTable(film, 32, 1, 0, { cine: true });
+      await flipFilm.ready('CINE500T', 0, 3);
+      const gpu = filmKit.patches(evs.map(filmKit.gray), { stock: 'CINE500T', paper: 3 }), id = flipFilm.state().film;
+      const ref = evs.map(ev => P.develop(film, table, filmKit.gray(ev), 0).print);
+      filmKit.patches([filmKit.gray(0)], { stock: 'BNORTO80', paper: 3 });
+      return { names: P.PAPERS.map(p => p.name), y: gpu.map(lum), gpu, ref, id, mono: flipFilm.state().film, normal: filmKit.patches(evs.map(filmKit.gray), { stock: 'CINE500T', paper: 1 }).map(lum) };
+    });
+    assert.deepEqual(sala.names, ['SUAVE', 'NORMAL', 'DURO', 'SALA']);
+    assert.equal(sala.id, 'CINE500T:0:3:0:0', 'la tabla de la copia de proyección');
+    assert.equal(sala.mono, 'BNORTO80:0:2:0:0', 'el blanco y negro no tiene SALA: se queda en su papel duro');
+    assert.ok(Math.abs(sala.y[5] - 0.18) < 0.01, 'SALA: el gris medio al 18 %: ' + sala.y[5]);
+    assert.ok(sala.y[3] > 0.024, 'SALA: −2 pasos no se aplastan (aún se ven abiertos): ' + sala.y.map(v => v.toFixed(4)));
+    assert.ok(sala.y[0] < 0.0115, 'SALA: el negro, de terciopelo: ' + sala.y[0]);
+    for (let i = 1; i < sala.y.length; i++) assert.ok(sala.y[i] > sala.y[i - 1], 'SALA: la escala sube siempre: ' + sala.y.map(v => v.toFixed(4)));
+    assert.ok(sala.gpu[3][2] > sala.gpu[3][0] && sala.gpu[7][0] > sala.gpu[7][2], 'SALA: sombras pizarra (al cian) y luces crema: ' + JSON.stringify([sala.gpu[3], sala.gpu[7]]));
+    const salaGap = Math.max(...sala.gpu.map((p, i) => Math.max(...p.map((v, c) => Math.abs(v - Math.min(1, Math.max(0, sala.ref[i][c])))))));
+    assert.ok(salaGap < 0.02, 'SALA: la gráfica coincide con la referencia: ' + salaGap.toFixed(4));
+    step('PAPEL · SALA: la copia de proyección no aplasta las sombras', { sala: sala.y.map(v => +v.toFixed(4)), normal: sala.normal.map(v => +v.toFixed(4)) });
+
+    // ── 6f · EMPUJE por capa (color): el gris sigue gris, sombras frías y luces cálidas; la diapositiva pierde negro ──
+    const pushed = await page.evaluate(() => ({
+      cine: [0, 2].map(push => filmKit.patches([filmKit.gray(-2), filmKit.gray(0), filmKit.gray(2)], { stock: 'CINE500T', push })),
+      viva: [0, 2].map(push => filmKit.patches([filmKit.gray(-2), filmKit.gray(0)], { stock: 'VIVA50', push })),
+    }));
+    const [cine0, cine2] = pushed.cine;
+    assert.ok(Math.max(...cine2[1]) - Math.min(...cine2[1]) < 0.01, 'empujada, el gris medio sigue gris: ' + cine2[1]);
+    assert.ok(cine2[0][2] > cine2[0][0] * 1.15 && cine0[0][2] < cine0[0][0] * 1.05, 'empujada dos pasos, las sombras se enfrían: ' + JSON.stringify([cine0[0], cine2[0]]));
+    assert.ok(cine2[2][0] > cine2[2][2] * 1.04, 'y las luces se calientan: ' + cine2[2]);
+    assert.ok(pushed.viva[1][0][1] > pushed.viva[0][0][1] * 1.15, 'la diapositiva empujada pierde densidad máxima (el negro se abre): ' + JSON.stringify(pushed.viva.map(v => v[0])));
+    step('EMPUJE por capa: el cruce de color del forzado', { sombras: cine2[0], luces: cine2[2], diapositiva: pushed.viva[1][0] });
+
+    // ── 6g · Nitidez de ½ CUADRO en adelante (color, en foto): la capa roja, al fondo, es la más suave ──
+    const sharp = await page.evaluate(() => {
+      const EW = 2560, c = document.createElement('canvas'); c.width = EW; c.height = 64; const x = c.getContext('2d');
+      x.fillStyle = 'rgb(60,60,60)'; x.fillRect(0, 0, EW / 2, 64); x.fillStyle = 'rgb(200,200,200)'; x.fillRect(EW / 2, 0, EW / 2, 64);
+      const widths = (stock, format) => {
+        flipFilm.develop(c, { stock, format, grain: false }); const r = flipFilm.read();
+        return [0, 1, 2].map(k => { const at = px => filmKit.toLin(r.data[(32 * EW + px) * 4 + k]), lo = at(EW / 2 - 200), hi = at(EW / 2 + 200); const cross = f => { const t = lo + f * (hi - lo); for (let px = EW / 2 - 30; px < EW / 2 + 30; px++) { const a = at(px), b = at(px + 1); if ((a - t) * (b - t) <= 0 && a !== b) return px + (t - a) / (b - a); } return NaN; }; return +(cross(0.9) - cross(0.1)).toFixed(2); });
+      };
+      return { medio: widths('RETRATO400', 2), seis: widths('RETRATO400', 4), orto: widths('BNORTO80', 2) };
+    });
+    assert.ok(sharp.medio[0] > sharp.medio[2] + 0.3 && sharp.medio[0] > sharp.seis[0] + 0.3, 'en una foto de ½ CUADRO la capa roja se ve más suave que la azul (y que en 6 × 7): ' + JSON.stringify(sharp));
+    assert.ok(Math.max(...sharp.orto) - Math.min(...sharp.orto) < 0.01, 'el blanco y negro, igual en las tres: ' + JSON.stringify(sharp.orto));
+    step('nitidez por capa de ½ CUADRO en adelante', sharp);
+
+    // ── 6h · El grano, en los seis formatos y a dos tamaños (visor y foto): más chico, más grano ──
+    const ladder = await page.evaluate(() => {
+      const flat = (v, W, H) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); const s = Math.round(255 * Math.pow(v, 1 / 2.2)); x.fillStyle = `rgb(${s},${s},${s})`; x.fillRect(0, 0, W, H); return c; };
+      const stat = (canvas, opts) => {
+        flipFilm.develop(canvas, opts); const r = flipFilm.read(), W = r.w, H = r.h;
+        let n = 0, m = 0, q = 0; for (let y = 20; y < H - 20; y++) for (let x = 20; x < W - 20; x++) { const g = r.data[(y * W + x) * 4 + 1]; m += g; q += g * g; n++; }
+        let bn = 0, bm = 0, bq = 0; for (let y = 20; y + 4 <= H - 20; y += 4) for (let x = 20; x + 4 <= W - 20; x += 4) { let a = 0; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) a += r.data[((y + j) * W + x + i) * 4 + 1]; a /= 16; bm += a; bq += a * a; bn++; }
+        return { media: +(m / n).toFixed(1), sd: +Math.sqrt(Math.max(0, q / n - (m / n) ** 2)).toFixed(2), grueso: +Math.sqrt(Math.max(0, bq / bn - (bm / bn) ** 2)).toFixed(2) };
+      };
+      const out = {};
+      for (const [W, H] of [[1024, 256], [2560, 400]]) { const mid = flat(0.18, W, H); for (const stock of ['RETRATO400', 'CINE500T', 'BNORTO80', 'BNNOCHE3200']) out[stock + '@' + W] = [0, 1, 2, 3, 4, 5].map(format => stat(mid, { stock, format, grain: true })); }
+      // el negro de color con grano en cine chico: no se levanta (el grano no lo vuelve lechoso)
+      const dark = flat(0.18 / 8, 1024, 256);
+      out.sombra = ['RETRATO400', 'CINE500T'].map(stock => [0, 1].map(format => [stat(dark, { stock, format, grain: true }).media, stat(dark, { stock, format, grain: false }).media]));
+      return out;
+    });
+    for (const [key, rows] of Object.entries(ladder)) {
+      if (key === 'sombra') continue;
+      for (let i = 1; i < 6; i++) assert.ok(rows[i].sd < rows[i - 1].sd && rows[i].grueso < rows[i - 1].grueso, key + ': cuanto más chico el formato, más grano, fino y grueso (del súper 8 al 4 × 5): ' + rows.map(r => r.sd + '/' + r.grueso).join(' '));
+    }
+    for (const pair of ladder.sombra.flat()) assert.ok(pair[0] - pair[1] <= 0.3, 'en cine chico el grano no levanta el negro de una copia de color: ' + JSON.stringify(ladder.sombra));
+    step('el grano baja con el formato en los seis, a 1024 y a 2560 puntos', Object.fromEntries(Object.entries(ladder).filter(([k]) => k !== 'sombra').map(([k, rows]) => [k, rows.map(r => r.sd + '/' + r.grueso).join(' ')])));
+
     // ── 7 · La cámara ──
     // los tres cajones: de fábrica se está en DIGITAL, con las cámaras de siempre
     const drawers = () => page.evaluate(() => ({
@@ -516,7 +643,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     step('las películas cambian la imagen', { retrato: seenA.mean, calido: seenB.mean });
 
     // cada película enseña las perillas que le tocan: el blanco y negro, siete (con FILTRO y VIRADO, en
-    // dos filas que caben); la diapositiva, cuatro (no lleva papel)
+    // dos filas que caben; sin LUZ); la diapositiva, cinco (no lleva papel); el negativo de color, seis
     const shown = () => page.evaluate(() => ({
       knobs: [...document.querySelectorAll('#filmEditPanel .cs-slot')].filter(el => el.offsetParent).map(el => el.querySelector('[class$="-lbl"]').textContent + ' ' + el.querySelector('[class$="-val"]').textContent),
       // (ningún rótulo queda tapado por las teclas de abajo)
@@ -532,6 +659,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     const mono = await shown();
     assert.deepEqual(mono.knobs, ['EXPOSICIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'FILTRO SIN', 'VIRADO NEUTRO', 'GRANO SÍ'], 'blanco y negro: siete perillas');
     assert.ok(mono.clear, 'las siete caben sin taparse');
+    assert.equal(await page.evaluate(() => document.getElementById('filmPaper').max), '2', 'el papel del blanco y negro llega a DURO (sin SALA)');
     await page.evaluate(() => { for (const [id, v] of [['filmFilter', 3], ['filmToner', 3]]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } });
     await page.waitForFunction(() => flipFilm.state().film === 'BNCLASICO400:0:1:3:3', null, { timeout: 8000 });
     await page.waitForTimeout(300);
@@ -544,7 +672,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#deckAdjust').click();
     await page.waitForTimeout(500);
     const slide = await shown();
-    assert.deepEqual(slide.knobs, ['EXPOSICIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'GRANO SÍ'], 'diapositiva: cuatro perillas (sin papel)');
+    assert.deepEqual(slide.knobs, ['EXPOSICIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'LUZ AUTO', 'GRANO SÍ'], 'diapositiva: cinco perillas (sin papel, con LUZ)');
+    assert.ok(slide.clear, 'las cinco caben sin taparse');
     await page.keyboard.press('Escape');
     await pickCamera(page, 'FILM', 'CINE500T');
     await page.waitForFunction(() => flipFilm.state().film.startsWith('CINE500T'), null, { timeout: 8000 });
@@ -554,7 +683,9 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#deckAdjust').click();
     await page.waitForTimeout(500);
     const knobs = await page.evaluate(() => [...document.querySelectorAll('#filmEditPanel .cs-slot')].filter(el => el.offsetParent).map(el => el.querySelector('[class$="-lbl"]').textContent + ' ' + el.querySelector('[class$="-val"]').textContent));
-    assert.deepEqual(knobs, ['EXPOSICIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'GRANO SÍ'], 'un negativo de color: cinco perillas, con su valor');
+    assert.deepEqual(knobs, ['EXPOSICIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'LUZ AUTO', 'GRANO SÍ'], 'un negativo de color: seis perillas, con su valor');
+    assert.ok((await shown()).clear, 'las seis caben sin taparse');
+    assert.equal(await page.evaluate(() => document.getElementById('filmPaper').max), '3', 'el papel de un negativo de color llega a SALA');
     const before = await view();
     await page.locator('#filmEditPanel .cs-knob').first().focus();
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
@@ -563,10 +694,20 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.ok(after.s.ev > 1.2 && after.s.ev < 1.5 && after.text === '+1.3', 'la perilla de EXPOSICIÓN va por tercios de paso: ' + JSON.stringify(after));
     const seenUp = await view();
     assert.ok(Math.abs(seenUp.mean[1] - before.mean[1]) < 30, 'con más exposición la copia no se quema (la ampliadora la centra): ' + JSON.stringify([before.mean, seenUp.mean]));
+    // LUZ, por su perilla: la luz no rehace las tablas (solo cambia la exposición de cada capa)
+    const viaKnob = await page.evaluate(async () => {
+      const set = v => { const el = document.getElementById('filmLight'); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const before = flipFilm.state().film;
+      set(3); await new Promise(ok => setTimeout(ok, 400));
+      const out = { text: document.getElementById('vFilmLight').textContent, s: flipFilm.settings().light, before, film: flipFilm.state().film };
+      set(0); await new Promise(ok => setTimeout(ok, 300));
+      return out;
+    });
+    assert.deepEqual([viaKnob.text, viaKnob.s, viaKnob.film], ['DÍA', 3, viaKnob.before], 'la perilla LUZ cambia la luz sin rehacer las tablas: ' + JSON.stringify(viaKnob));
     await page.evaluate(() => { for (const [id, v] of [['filmPush', 1], ['filmFormat', 0], ['filmPaper', 2], ['filmGrain', 0]]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } });
     await page.keyboard.press('Escape');
-    assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, grain: false });
-    step('las cinco perillas: EXPOSICIÓN, EMPUJE, FORMATO, PAPEL, GRANO', knobs);
+    assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, light: 0, grain: false });
+    step('las seis perillas: EXPOSICIÓN, EMPUJE, FORMATO, PAPEL, LUZ, GRANO', knobs);
 
     // la foto
     await page.locator('#deckShutter').click();

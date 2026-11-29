@@ -6,9 +6,14 @@
 //   · las filas de puntos NO son paralelas en todo el cuadro: el ángulo de las costillas que se ven
 //     varía 60° o más a lo ancho de la imagen (hay curvas que se abren en abanico);
 //   · el punto mide ~1/80 del lado corto;
-//   · los canales son casi binarios y sin gris fangoso; el menta (los remates en escalera) ocupa
-//     del 3 al 6 % del cuadro;
-//   · los bordes van en escalón (sin suavizado: ninguna transición blanda entre celdas);
+//   · los canales son casi binarios y sin gris fangoso (cada punto es un color de la paleta, o ese
+//     mismo color a la sombra de un pliegue nuevo); el menta (los remates en escalera) ocupa del 3 al
+//     6 % del cuadro;
+//   · los bordes van en escalón (sin suavizado: ningún color de mezcla entre punto y punto);
+//   · la sombra de contacto: un pliegue viejo se oscurece pegado al canto del nuevo que lo tapa, y
+//     cada vez menos hacia fuera;
+//   · en la foto grande cada punto sale con su forma exacta (el casquete mide el 42 % del punto), no
+//     a escalones de celda;
 //   · determinista con la misma secuencia de relojes; sigue cambiando en el tiempo; avanza con el
 //     reloj y no con el número de llamadas;
 //   · FIGURA 1 con una figura dibujada que se desplaza deja rastro con su forma; con FIGURA 0 la
@@ -56,9 +61,15 @@ const KIT = () => {
   }
   const px = c => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
   const isColor = (d, i) => Math.max(d[i], d[i + 1], d[i + 2]) > 50;
+  // ¿Es un color de la paleta, o ese color a la sombra? (la sombra quita hasta la mitad de la luz en
+  // lineal: en pantalla, el mismo color por un factor de 0,73 a 1)
+  const PALETA = () => Object.values(flipGusano.COLOR).map(h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)));
+  function onPalette(PAL, r, g, b) {
+    return PAL.some(p => { const k = Math.max(r, g, b) / Math.max(...p); return k > 0.7 && k < 1.04 && Math.abs(p[0] * k - r) + Math.abs(p[1] * k - g) + Math.abs(p[2] * k - b) < 24; });
+  }
   function measure(c) {
     const d = px(c), W = c.width, H = c.height, n = W * H;
-    const PAL = Object.values(flipGusano.COLOR).map(h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)));
+    const PAL = PALETA();
     let onPal = 0, color = 0, binary = 0, gray = 0, mint = 0, th = 0, tv = 0, diffPairs = 0, soft = 0, runs = 0, runLen = 0;
     for (let y = 0; y < H; y++) {
       let run = 0;
@@ -67,17 +78,19 @@ const KIT = () => {
         if (c0) {
           color++; run++;
           const r = d[i], g = d[i + 1], b = d[i + 2];
-          // (casi binario: cada canal, apagado o encendido; el menta lleva su azul a media luz, 151)
-          if ([r, g, b].every(v => v < 60 || v > 140)) binary++;
-          if (PAL.some(p => Math.abs(p[0] - r) + Math.abs(p[1] - g) + Math.abs(p[2] - b) < 24)) onPal++;
+          // (casi binario: cada canal, apagado o encendido; el menta lleva su azul a media luz, 151, y
+          // a la sombra, 110)
+          if ([r, g, b].every(v => v < 60 || v > 100)) binary++;
+          if (onPalette(PAL, r, g, b)) onPal++;
           if (Math.min(r, g, b) > 60 && Math.max(r, g, b) - Math.min(r, g, b) < 30) gray++;
           if (g > 150 && r < 120 && g - r > 80 && b > 80 && b < 200) mint++;
         } else if (run) { runs++; runLen += run; run = 0; }
         if (x > 0) {
           const j = i - 4;
           if (c0 !== isColor(d, j)) th++;
+          // (blanda: un salto en el que uno de los dos no es ni negro ni de la paleta: una mezcla)
           const dm = Math.max(Math.abs(d[i] - d[j]), Math.abs(d[i + 1] - d[j + 1]), Math.abs(d[i + 2] - d[j + 2]));
-          if (dm > 0) { diffPairs++; if (dm <= 40) soft++; }
+          if (dm > 0) { diffPairs++; if ((c0 && !onPalette(PAL, d[i], d[i + 1], d[i + 2])) || (isColor(d, j) && !onPalette(PAL, d[j], d[j + 1], d[j + 2]))) soft++; }
         }
         if (y > 0 && c0 !== isColor(d, i - 4 * W)) tv++;
       }
@@ -106,7 +119,34 @@ const KIT = () => {
     for (let i = 1; i < a.length; i++) gap = Math.max(gap, a[i] - a[i - 1]);
     return +(180 - gap).toFixed(1);
   }
-  window.GK = { black, figure, run, px, measure, differ, colorCols, arc, spread };
+  // La sombra: la luz lineal de cada punto de color (respecto a la de su color en la paleta) según su
+  // distancia, en puntos, al punto mucho más nuevo más cercano (de otro pliegue: más de «reciente»
+  // estampas después). La edad sale de la depuración «edad» del motor.
+  function shadow(c, ages, dotPx) {
+    const W = c.width, H = c.height, d = px(c), a = px(ages), PAL = PALETA(), rec = flipGusano.SOMBRA.reciente;
+    const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    const Y = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    const age = i => a[4 * i] * 256 + a[4 * i + 1], R = Math.ceil(dotPx * 7), out = Array.from({ length: 8 }, () => [0, 0]);
+    for (let y = R; y < H - R; y += 3) for (let x = R; x < W - R; x += 3) {
+      const i = y * W + x, o = 4 * i, a0 = age(i);
+      if (!isColor(d, o) || a0 >= 65535) continue;
+      let best = 1e9;
+      for (let dy = -R; dy <= R; dy += 2) for (let dx = -R; dx <= R; dx += 2) { const aj = age((y + dy) * W + x + dx); if (aj < 65535 && a0 - aj > rec) best = Math.min(best, Math.hypot(dx, dy)); }
+      let p = PAL[0], bd = 1e9; for (const q of PAL) { const k = Math.max(d[o], d[o + 1], d[o + 2]) / Math.max(...q), e = Math.abs(q[0] * k - d[o]) + Math.abs(q[1] * k - d[o + 1]) + Math.abs(q[2] * k - d[o + 2]); if (e < bd) { bd = e; p = q; } }
+      const b = out[Math.min(7, Math.floor(best / dotPx))];
+      b[0]++; b[1] += Y(d[o], d[o + 1], d[o + 2]) / Y(...p);
+    }
+    return out.map(([n, s]) => n ? +(s / n).toFixed(3) : null);
+  }
+  // El casquete (el otro color, arriba a la izquierda de cada punto): tramos de rojo entre negro y
+  // azul, o de azul entre negro y rojo, por filas. Su ancho exacto es el 42 % del ancho del punto.
+  function caps(c) {
+    const W = c.width, H = c.height, d = px(c), out = [];
+    const cls = i => { const r = d[i], g = d[i + 1], b = d[i + 2]; return Math.max(r, g, b) <= 50 ? 0 : r > b + 60 && g < 80 ? 1 : b > r + 60 && g < 80 ? 2 : 3; };
+    for (let y = 0; y < H; y += 2) { let x = 1; while (x < W) { const i = 4 * (y * W + x), k = cls(i); if ((k === 1 || k === 2) && cls(i - 4) === 0) { let e = x; while (e < W && cls(4 * (y * W + e)) === k) e++; if (e < W && cls(4 * (y * W + e)) === 3 - k) out.push(e - x); x = e; continue; } x++; } }
+    return out;
+  }
+  window.GK = { black, figure, run, px, measure, differ, colorCols, arc, spread, shadow, caps };
 };
 
 (async () => {
@@ -152,11 +192,23 @@ const KIT = () => {
 
     // ── 2 · Canales casi binarios, sin gris; menta en los cantos; bordes en escalón ──
     const color = sola['540×960'];
-    assert.ok(color.binario >= 0.97 && color.paleta >= 0.97, 'cada canal va apagado o encendido (casi binario) y cada punto es rojo, azul o menta puros, sin mezclas: ' + JSON.stringify(color));
+    assert.ok(color.binario >= 0.97 && color.paleta >= 0.97, 'cada canal va apagado o encendido (casi binario) y cada punto es rojo, azul o menta puros (o a la sombra), sin mezclas: ' + JSON.stringify(color));
     assert.ok(color.gris <= 0.003, 'sin gris fangoso (R≈G≈B): ' + JSON.stringify(color));
     assert.ok(Object.values(sola).every(m => m.menta >= 0.03 && m.menta <= 0.065), 'el menta de los remates ocupa del 3 al 6 % del cuadro: ' + JSON.stringify(Object.values(sola).map(m => m.menta)));
     assert.ok(color.blandas <= 0.01, 'bordes en escalón, sin transiciones blandas: ' + JSON.stringify(color));
     step('canales casi binarios, sin gris, menta y bordes duros', { binario: color.binario, paleta: color.paleta, gris: color.gris, menta: color.menta, blandas: color.blandas });
+
+    // ── 2b · La sombra de contacto: el pliegue viejo se oscurece pegado al canto del nuevo ──
+    const sombra = await page.evaluate(() => {
+      const W = 540, H = 960, c = GK.run(W, H, { frames: 120 }), ages = document.createElement('canvas'); ages.width = W; ages.height = H;
+      // (la depuración pinta el lienzo del visor tal cual, sin estampar más)
+      renderGusano(GK.black, 64, 64, ages.getContext('2d'), false, 'STD', { now: 20000 + 119 * 33.333, debug: 'edad' });
+      const dotPx = flipGusano.state().punto;
+      return { punto: dotPx, porDistancia: GK.shadow(c, ages, dotPx), sombra: flipGusano.SOMBRA };
+    });
+    const sd = sombra.porDistancia;
+    assert.ok(sd[0] <= 0.8 && sd[0] < sd[1] && sd[1] < sd[2] && sd[7] >= 0.93, 'pegado al canto de un pliegue nuevo, el viejo pierde luz (lineal), y cada vez menos hacia fuera: ' + JSON.stringify(sombra));
+    step('sombra de contacto bajo el pliegue nuevo (luz lineal respecto a la de su color, por distancia en puntos)', sombra);
 
     // ── 3 · Determinista; sigue cambiando; avanza con el reloj, no con las llamadas ──
     const tiempo = await page.evaluate(() => {
@@ -210,18 +262,27 @@ const KIT = () => {
       const f = document.createElement('canvas'); f.width = 1080; f.height = 1920;
       renderGusano(GK.black, 64, 64, f.getContext('2d'), false, 'STD', { now: 60000 + 79 * 33.333, path: 'capture', outW: 1080, outH: 1920 });
       const sf = flipGusano.state();
-      // celda a celda (en el centro de cada celda de la rejilla), visor y foto
+      // píxel a píxel: el punto del visor es uno de los cuatro de su cuadrito en la foto al doble (los
+      // puntos se pintan con su forma exacta en los dos: la foto es el mismo cuadro con más detalle)
       const [gw, gh] = sv.grid, pv = GK.px(v), pf = GK.px(f);
-      let bad = 0;
-      for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
-        const a = 4 * (Math.floor((j + 0.5) * 960 / gh) * 540 + Math.floor((i + 0.5) * 540 / gw)), b = 4 * (Math.floor((j + 0.5) * 1920 / gh) * 1080 + Math.floor((i + 0.5) * 1080 / gw));
-        if (pv[a] !== pf[b] || pv[a + 1] !== pf[b + 1] || pv[a + 2] !== pf[b + 2]) bad++;
+      let bad = 0, n = 0;
+      for (let y = 0; y < 960; y += 3) for (let x = 0; x < 540; x += 3) {
+        const a = 4 * (y * 540 + x); n++;
+        let ok = false;
+        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const b = 4 * ((2 * y + dy) * 1080 + 2 * x + dx); if (pv[a] === pf[b] && pv[a + 1] === pf[b + 1] && pv[a + 2] === pf[b + 2]) ok = true; }
+        if (!ok) bad++;
       }
-      return { rejillaVisor: sv.grid, rejillaFoto: sf.grid, celdaVisor: sv.celda, celdaFoto: sf.celda, compartido: sf.compartido, distintos: +(bad / (gw * gh)).toFixed(4), lienzos: sf.lienzos };
+      // y el casquete de cada punto, en la foto: con su ancho exacto (el 42 % del punto), no a escalones de celda
+      const big = document.createElement('canvas'); big.width = 1440; big.height = 2560;
+      renderGusano(GK.black, 64, 64, big.getContext('2d'), false, 'STD', { now: 60000 + 79 * 33.333, path: 'capture', outW: 1440, outH: 2560 });
+      const s2 = flipGusano.state(), w = 0.42 * 0.92 * 1.25 * s2.punto, cs = GK.caps(big);
+      return { rejillaVisor: sv.grid, rejillaFoto: sf.grid, celdaVisor: sv.celda, celdaFoto: sf.celda, compartido: sf.compartido, distintos: +(bad / n).toFixed(4), lienzos: sf.lienzos,
+        foto1440: { casquete: +w.toFixed(1), casquetes: cs.length, exactos: +(cs.filter(v => Math.abs(v - w) <= 1).length / cs.length).toFixed(3) } };
     });
     assert.deepEqual(prop.rejillaVisor, prop.rejillaFoto, 'la rejilla es la misma en el visor y en la foto al doble: ' + JSON.stringify(prop));
     assert.ok(Math.abs(prop.celdaFoto[0] - 2 * prop.celdaVisor[0]) < 0.01 && Math.abs(prop.celdaFoto[1] - 2 * prop.celdaVisor[1]) < 0.01, 'la celda (y el punto) mide el doble en la foto al doble: ' + JSON.stringify(prop));
-    assert.ok(prop.compartido && prop.distintos < 0.002, 'con el visor vivo la foto es el cuadro del visor, celda por celda: ' + JSON.stringify(prop));
+    assert.ok(prop.compartido && prop.distintos < 0.002, 'con el visor vivo la foto es el cuadro del visor (cada punto del visor está en su cuadrito de la foto): ' + JSON.stringify(prop));
+    assert.ok(prop.foto1440.exactos > 0.5, 'en la foto grande los puntos salen con su forma exacta: el casquete mide el 42 % del punto (a escalones de celda medía 6 o 12 px): ' + JSON.stringify(prop.foto1440));
     step('proporción y foto desde el visor', prop);
 
     // ── 6 · Sonido: los graves empujan el recorrido; el golpe turna el color ──

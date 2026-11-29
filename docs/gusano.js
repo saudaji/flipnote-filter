@@ -6,10 +6,14 @@
 // es un SELLO que se estampa opaco, paso a paso, a lo largo de una curva, sobre un lienzo que nunca
 // se borra (el algoritmo del pintor).
 //   · El lienzo es una rejilla de PUNTOS: un punto mide 1/80 del lado corto (un poco más ancho que
-//     alto) y el lienzo guarda, por punto, qué es: rojo, azul (con o sin su filo verde), menta o
-//     nada. Se pinta sin filtrar. Al mostrarlo, cada punto se dibuja en bloques duros: el cuerpo de
-//     su color, un casquete del otro color arriba a la izquierda y, a veces, un filo verde abajo a
-//     la derecha; entre punto y punto, negro.
+//     alto) y el lienzo guarda, por celda, qué es: rojo, azul (con o sin su filo verde), menta o
+//     nada, y dónde cae dentro de su punto. Se pinta sin filtrar. Al mostrarlo, cada punto se dibuja
+//     con su forma exacta al tamaño de salida, a bordes duros: el cuerpo de su color, un casquete del
+//     otro color arriba a la izquierda y, a veces, un filo verde abajo a la derecha; entre punto y
+//     punto, negro. (Una foto grande ya no lo enseña a escalones de celda.)
+//   · Donde un pliegue nuevo tapa a uno viejo, el nuevo le echa una sombra de contacto: el viejo se
+//     oscurece pegado al canto del nuevo y cada vez menos hasta tres puntos más allá. Para saber qué
+//     es viejo, el lienzo guarda también qué estampa pintó cada celda.
 //   · El sello es una COSTILLA: una barra del grosor de una fila de puntos y de un 27 % del lado
 //     corto de largo, atravesada al camino con una inclinación fija (65° respecto a la marcha).
 //     Sus puntos alternan rojo y azul; en tramos del camino gana el rojo, en otros el azul. En un
@@ -58,6 +62,12 @@
   const LARGO = 0.15;         // media costilla, en lados cortos (30 % de largo entero)
   const SESGO = 65 * Math.PI / 180;   // la costilla, atravesada al camino: 65° respecto a la marcha
   const NEGRO = 3;            // largo del remate negro, en puntos
+  // La sombra de contacto que echa un pliegue nuevo sobre el viejo que tapa: llega a tres puntos más
+  // allá de los extremos de cada costilla y quita, pegada al canto, la mitad de la luz (en lineal),
+  // cada vez menos hacia fuera. RECIENTE: lo pintado hace menos estampas que esto es del mismo
+  // pliegue y no se sombrea.
+  const SOMBRA = { largo: 3.3, fondo: 0.5 };
+  const RECIENTE = 40;
 
   const VERT = 'attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }';
   // Convención: el punto (x, y) cuenta y desde ARRIBA; en la textura del lienzo, v = 0 es la fila de
@@ -71,36 +81,46 @@ varying vec2 vUv;
 `;
   // La pasada de estampado: deriva (corrimiento entero, solo con el sello de la cámara) y hasta 8
   // costillas, en orden, opacas.
+  // El lienzo no guarda colores sino qué hay en cada celda, para que la pasada final pinte cada punto
+  // con su forma exacta a cualquier tamaño (en una foto grande los puntos salían a escalones de celda):
+  //   · R: la clase (negro, punto de costilla rojo o azul, menta lleno, punto de la rejilla derecha
+  //     rojo o azul), si lleva filo verde, y la sombra que le echó encima un pliegue más nuevo (0–15);
+  //   · G, B: dónde cae el centro de la celda dentro de la caja de su punto (de 0 a 1);
+  //   · A: el ángulo de la costilla que la pintó (para medirlo).
+  // Y en un segundo lienzo, la estampa que la pintó (16 bits): así una costilla nueva sabe si lo que
+  // tiene al lado es de su mismo pliegue o de uno viejo, sobre el que echa su sombra de contacto.
   const STAMP = HEAD + `
-uniform sampler2D uPrev; uniform sampler2D uMask;
-uniform vec2 uGrid; uniform vec2 uShift; uniform float uN, uNegro, uD;
+uniform sampler2D uPrev; uniform sampler2D uPrevAge; uniform sampler2D uMask;
+uniform vec2 uGrid; uniform vec2 uShift; uniform float uN, uNegro, uD, uOut, uRecent, uShadeR;
 uniform vec2 uAnchor, uCoarse;  // la rejilla de puntos derecha (escalera menta y sello de la cámara): ancla y celda, en celdas del lienzo
 uniform vec2 uBox;              // la caja del punto, en fracciones del paso
-uniform vec3 uRed, uBlue, uMint, uGreen;
 uniform vec4 uA[${MAXS}];   // centro de la costilla (celdas) · dirección de la costilla (unidad, en altos de celda)
-uniform vec4 uB[${MAXS}];   // media costilla (altos de celda; < 0: sello de la cámara) · parte roja del tramo · radio en el que recoge la figura · fase de los puntos
+uniform vec4 uB[${MAXS}];   // media costilla (altos de celda; < 0: sello de la cámara) · parte roja del tramo · radio en el que recoge la figura · número de estampa
 bool figIn(vec2 p) { return p.x >= 0.0 && p.y >= 0.0 && p.x < uGrid.x && p.y < uGrid.y && texture2D(uMask, p / uGrid).r > 0.5; }
+float kind, green, shade, age; vec2 f;
 // El punto k: alternan rojo y azul (con el tramo muy rojo o muy azul gana uno); uno de cada tres
-// lleva su filo verde. En su caja (f de 0 a 1): el cuerpo de su color, un casquete del otro
-// arriba a la izquierda y el filo abajo a la derecha. Fuera de la caja, negro.
-vec3 dot3(vec2 f, float k, float share) {
-  if (f.x < 0.0 || f.y < 0.0 || f.x >= 1.0 || f.y >= 1.0) return vec3(0.0);
+// lleva su filo verde. Fuera de su caja, negro.
+void setDot(vec2 ff, float k, float share, float grid, float stamp) {
+  age = stamp; shade = 0.0;
+  if (ff.x < 0.0 || ff.y < 0.0 || ff.x >= 1.0 || ff.y >= 1.0) { kind = 0.0; green = 0.0; f = vec2(0.0); return; }
   bool red = mod(k, 2.0) < 0.5 ? share > 0.25 : share > 0.75;
-  vec3 body = red ? uRed : uBlue, other = red ? uBlue : uRed;
-  if (f.x < 0.42 && f.y < 0.5) return other;
-  if (f.x > 0.64 && f.y > 0.58 && abs(mod(k, 3.0) - 1.0) < 0.5) return uGreen;
-  return body;
+  kind = (red ? 1.0 : 2.0) + 3.0 * grid; green = abs(mod(k, 3.0) - 1.0) < 0.5 ? 1.0 : 0.0; f = ff;
 }
+void setSolid(float k, vec2 ff, float stamp) { kind = k; green = 0.0; f = ff; shade = 0.0; age = stamp; }
 void main() {
   vec2 cell = floor(vUv * uGrid);
   vec2 pc = cell - uShift;
-  vec4 prev = vec4(0.0);
-  if (pc.x >= 0.0 && pc.y >= 0.0 && pc.x < uGrid.x && pc.y < uGrid.y) prev = texture2D(uPrev, (pc + 0.5) / uGrid);
-  vec3 col = prev.rgb;
+  vec4 prev = vec4(0.0), pa = vec4(0.0);
+  if (pc.x >= 0.0 && pc.y >= 0.0 && pc.x < uGrid.x && pc.y < uGrid.y) { prev = texture2D(uPrev, (pc + 0.5) / uGrid); pa = texture2D(uPrevAge, (pc + 0.5) / uGrid); }
+  float code = floor(prev.r * 255.0 + 0.5), kg = floor(code / 16.0);
+  shade = code - kg * 16.0; kind = floor(kg / 2.0); green = kg - kind * 2.0;
+  f = (prev.gb - 0.005) / 0.99;
+  age = floor(pa.r * 255.0 + 0.5) * 256.0 + floor(pa.g * 255.0 + 0.5);
   // (en alfa, el ángulo de la costilla que pintó cada punto, de 0 a 180° → de 0 a 1: para medirlo)
   float an = prev.a;
   vec2 cc = cell + 0.5;
   vec2 asp = vec2(${ASPECTO.toFixed(2)}, 1.0);
+  vec2 dotBox = uBox * vec2(${(PUNTO / ASPECTO).toFixed(6)}, 1.0) * uD;      // la caja del punto, en celdas
   // la celda de la rejilla de puntos derecha en la que cae este punto del lienzo
   vec2 lt = (cc - uAnchor) / uCoarse, ct = floor(lt);
   for (int i = 0; i < ${MAXS}; i++) {
@@ -110,7 +130,7 @@ void main() {
       // El sello de la cámara: la figura en su sitio, punto a punto en la rejilla derecha; el de
       // arriba de cada columna, menta (sin sombra: lo que hay detrás son sus copias anteriores).
       vec2 tc = uAnchor + (ct + 0.5) * uCoarse;
-      if (figIn(tc)) col = !figIn(tc - vec2(0.0, uCoarse.y)) ? uMint : dot3((fract(lt) - 0.5) / uBox + 0.5, ct.x, B.y);
+      if (figIn(tc)) { if (!figIn(tc - vec2(0.0, uCoarse.y))) setSolid(3.0, fract(lt), B.w); else setDot((fract(lt) - 0.5) / uBox + 0.5, ct.x, B.y, 1.0, B.w); }
       continue;
     }
     vec2 rel = (cc - A.xy) * asp;
@@ -118,31 +138,91 @@ void main() {
     // el remate menta: las celdas enteras de la rejilla derecha en las que cae el extremo de la
     // costilla (uno o dos puntos; una tras otra, sus celdas hacen la escalera del canto)
     float da = uD * (abs(A.z) * ${PUNTO.toFixed(2)} + abs(A.w));           // paso de los puntos a lo largo de la costilla
+    float capEnd = B.x + da * (1.6 + uNegro);
+    float ang = fract(atan(A.w, A.z) / 3.14159265 + 1.0);
     vec2 cap = A.xy + (B.x + 0.5 * da) * A.zw / asp, cap2 = A.xy + (B.x + 1.1 * da) * A.zw / asp;
-    if (all(equal(floor((cap - uAnchor) / uCoarse), ct)) || all(equal(floor((cap2 - uAnchor) / uCoarse), ct))) { col = uMint; an = fract(atan(A.w, A.z) / 3.14159265 + 1.0); continue; }
-    if (abs(w) <= 0.5 * uD) {
-      if (s >= -B.x && s < B.x) {
-        // los puntos, derechos en pantalla, centrados en su sitio a lo largo de la costilla
-        float kk = floor((s + B.x) / da);
-        vec3 hc = vec3(0.0);
-        for (int j = -1; j <= 1; j++) {
-          float k = kk + float(j);
-          vec2 dd = rel - (-B.x + (k + 0.5) * da) * A.zw;
-          vec3 d3 = dot3(dd / (uBox * vec2(${PUNTO.toFixed(2)}, 1.0) * uD) + 0.5, k + B.w, B.y);
-          if (d3 != vec3(0.0)) { hc = d3; break; }
-        }
-        col = hc;
-      } else if (s >= B.x && s < B.x + da * (1.6 + uNegro)) col = vec3(0.0);   // el remate negro
-      else if (B.z > 0.0 && dot(rel, rel) < B.z * B.z && figIn(cc)) col = dot3((fract(lt) - 0.5) / uBox + 0.5, ct.x, B.y);
-    } else if (B.z > 0.0 && dot(rel, rel) < B.z * B.z && figIn(cc)) col = dot3((fract(lt) - 0.5) / uBox + 0.5, ct.x, B.y);   // la figura que recoge al pasar
-    if (abs(w) <= 0.5 * uD && s >= -B.x && s < B.x + da * (1.6 + uNegro)) an = fract(atan(A.w, A.z) / 3.14159265 + 1.0);
+    if (all(equal(floor((cap - uAnchor) / uCoarse), ct)) || all(equal(floor((cap2 - uAnchor) / uCoarse), ct))) { setSolid(3.0, fract(lt), B.w); an = ang; continue; }
+    bool band = abs(w) <= 0.5 * uD;
+    if (band && s >= -B.x && s < B.x) {
+      // los puntos, derechos en pantalla, centrados en su sitio a lo largo de la costilla
+      float kk = floor((s + B.x) / da);
+      setSolid(0.0, vec2(0.0), B.w);
+      for (int j = -1; j <= 1; j++) {
+        float k = kk + float(j);
+        vec2 dd = rel - (-B.x + (k + 0.5) * da) * A.zw;
+        setDot(dd / (uBox * vec2(${PUNTO.toFixed(2)}, 1.0) * uD) + 0.5, k, B.y, 0.0, B.w);
+        if (kind > 0.5) break;
+      }
+      an = ang;
+    } else if (band && s >= B.x && s < capEnd) { setSolid(0.0, vec2(0.0), B.w); an = ang; }   // el remate negro
+    else if (B.z > 0.0 && dot(rel, rel) < B.z * B.z && figIn(cc)) setDot((fract(lt) - 0.5) / uBox + 0.5, ct.x, B.y, 1.0, B.w);   // la figura que recoge al pasar
+    else if (band && kind > 0.5 && mod(B.w - age + 65536.0, 65536.0) > uRecent) {
+      // La sombra de contacto: justo más allá de los extremos de la costilla nueva, sobre un punto de
+      // un pliegue viejo (de su mismo pliegue no: esos son de hace unas pocas estampas). Se mide
+      // desde el centro del punto viejo, así todo el punto lleva la misma sombra.
+      vec2 ctr = cc - (f - 0.5) * (kind == 3.0 ? uCoarse : dotBox);
+      float sc = dot((ctr - A.xy) * asp, A.zw), dd = sc < -B.x ? -B.x - sc : sc - capEnd;
+      shade = max(shade, floor(15.0 * clamp(1.0 - dd / uShadeR, 0.0, 1.0) + 0.5));
+    }
   }
-  gl_FragColor = vec4(col, an);
+  if (uOut < 0.5) gl_FragColor = vec4(((kind * 2.0 + green) * 16.0 + shade) / 255.0, f * 0.99 + 0.005, an);
+  else gl_FragColor = vec4(floor(age / 256.0) / 255.0, mod(age, 256.0) / 255.0, 0.0, 1.0);
 }`;
-  // La pasada final: el lienzo, sin filtrar, al tamaño de salida.
+  // La pasada final: cada píxel de salida mira su celda y pinta el punto que hay en ella con su forma
+  // exacta (la caja del punto, su casquete y su filo, medidos desde donde cae el píxel); si el píxel
+  // queda fuera de ese punto, puede ser de un punto vecino que asoma (si ese vecino no perdió el centro
+  // de esta celda frente a lo que la tapó). En el centro de cada celda sale lo mismo que se estampó;
+  // entre centros, el borde va donde va el punto y no donde acaba la celda. Bordes duros, sin
+  // suavizado: los colores siguen siendo los de la paleta. La sombra se aplica en luz lineal.
   const FINAL = HEAD + `
-uniform sampler2D uState; uniform float uDebug;
-void main() { vec4 c = texture2D(uState, vec2(vUv.x, 1.0 - vUv.y)); gl_FragColor = vec4(uDebug > 0.5 ? vec3(c.a) : c.rgb, 1.0); }`;
+uniform sampler2D uState; uniform sampler2D uAge; uniform vec2 uGrid, uDotBox, uCoarse; uniform float uDebug, uKNow, uShadeK;
+uniform vec3 uRed, uBlue, uMint, uGreen;
+vec4 at(vec2 c) { return (c.x < 0.0 || c.y < 0.0 || c.x >= uGrid.x || c.y >= uGrid.y) ? vec4(0.0) : texture2D(uState, (c + 0.5) / uGrid); }
+float kindOf(vec4 t) { return floor(floor(floor(t.r * 255.0 + 0.5) / 16.0) / 2.0); }
+vec2 fOf(vec4 t) { return (t.gb - 0.005) / 0.99; }
+vec2 boxOf(float k) { return k == 3.0 ? uCoarse : uDotBox; }
+bool inside(vec2 f) { return f.x >= 0.0 && f.y >= 0.0 && f.x < 1.0 && f.y < 1.0; }
+vec3 paintDot(vec4 t, float k, vec2 f) {
+  float code = floor(t.r * 255.0 + 0.5), kg = floor(code / 16.0), sh = code - kg * 16.0, green = kg - k * 2.0;
+  vec3 c;
+  if (k == 3.0) c = uMint;
+  else {
+    bool red = k == 1.0 || k == 4.0;
+    vec3 body = red ? uRed : uBlue, other = red ? uBlue : uRed;
+    c = (f.x < 0.42 && f.y < 0.5) ? other : (green > 0.5 && f.x > 0.64 && f.y > 0.58) ? uGreen : body;
+  }
+  return pow(pow(c, vec3(2.2)) * (1.0 - uShadeK * sh / 15.0), vec3(1.0 / 2.2));
+}
+void main() {
+  vec2 q = vec2(vUv.x, 1.0 - vUv.y) * uGrid, c = floor(q);
+  vec4 t = at(c);
+  if (uDebug > 0.5) {
+    if (uDebug < 1.5) { gl_FragColor = vec4(vec3(t.a), 1.0); return; }
+    // (la edad: cuántas estampas hace que se pintó; 65535 en lo negro)
+    vec4 a = texture2D(uAge, (c + 0.5) / uGrid);
+    float r = mod(uKNow - (floor(a.r * 255.0 + 0.5) * 256.0 + floor(a.g * 255.0 + 0.5)) + 65536.0, 65536.0);
+    if (kindOf(t) < 0.5) r = 65535.0;
+    gl_FragColor = vec4(floor(r / 256.0) / 255.0, mod(r, 256.0) / 255.0, 0.0, 1.0); return;
+  }
+  float k = kindOf(t);
+  vec2 f = fOf(t) + (q - c - 0.5) / boxOf(k);
+  vec3 col = vec3(0.0);
+  if (k > 0.5 && inside(f)) col = paintDot(t, k, f);
+  else {
+    bool done = false;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      if (done || (i == 0 && j == 0)) continue;
+      vec2 n = c + vec2(float(i), float(j));
+      vec4 tn = at(n); float kn = kindOf(tn);
+      if (kn < 0.5) continue;
+      vec2 bn = boxOf(kn), fn = fOf(tn) + (q - n - 0.5) / bn;
+      if (!inside(fn) || inside(fOf(tn) + (c - n) / bn)) continue;
+      col = paintDot(tn, kn, fn);
+      done = true;
+    }
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
 
   let canvas = null, gl = null, failed = false, lost = 0, res = null;
   const states = new Map();        // por camino y tamaño de rejilla: cada uno con su lienzo y su reloj
@@ -268,10 +348,10 @@ void main() { vec4 c = texture2D(uState, vec2(vUv.x, 1.0 - vUv.y)); gl_FragColor
       if (ctl.figura > 0.5) figR = half * (1 + 2.5 * (ctl.figura - 0.5));
     }
     P.angles.push(Math.atan2(ay, ax));
-    return { A: [x * CORTO / ASPECTO, y * CORTO, ax, ay], B: [Math.max(1, half), shareOf(t, P.beatShift), figR, 0] };
+    return { A: [x * CORTO / ASPECTO, y * CORTO, ax, ay], B: [Math.max(1, half), shareOf(t, P.beatShift), figR, P.k % 65536] };
   }
   // Una estampa con la figura de la cámara en su sitio.
-  const figStamp = (P, t) => ({ A: [0, 0, 0, 0], B: [-1, shareOf(t, P.beatShift), 0, 0] });
+  const figStamp = (P, t) => ({ A: [0, 0, 0, 0], B: [-1, shareOf(t, P.beatShift), 0, P.k % 65536] });
 
   // La marcha: avanza el reloj del lienzo hasta tEnd y apunta, en orden, corrimientos y costillas.
   // Las costillas caen a distancia fija sobre el camino (se interpola el punto exacto dentro del
@@ -310,14 +390,14 @@ void main() { vec4 c = texture2D(uState, vec2(vUv.x, 1.0 - vUv.y)); gl_FragColor
     const t = now / 1000;
     const stale = P && (t < P.t - 1e-6 || t - P.t > HIST);
     if (!P || stale) {
-      if (P) { drop(P.tex[0]); drop(P.tex[1]); }
+      if (P) for (const t of [...P.tex, ...P.age]) drop(t);
       // (con el sello de la cámara no hay historia que inventar: el rastro empieza ahora)
       const t0 = ctl.fig ? t : t - HIST;
-      P = { key, gw, gh, tex: [target(gw, gh), target(gw, gh)], cur: 0, t: t0, phi: t0 * ctl.omega, dist: 0, k: 0, dfy: 0, ax: 0, ay: 0, figAcc: 0, beatShift: 0, used: 0, fresh: true, angles: [] };
+      P = { key, gw, gh, tex: [target(gw, gh), target(gw, gh)], age: [target(gw, gh), target(gw, gh)], cur: 0, t: t0, phi: t0 * ctl.omega, dist: 0, k: 0, dfy: 0, ax: 0, ay: 0, figAcc: 0, beatShift: 0, used: 0, fresh: true, angles: [] };
       [P.px, P.py] = pathPos(P.phi, ctl.F);
       states.set(key, P);
       // como mucho cuatro lienzos vivos (visor, foto y alguna capa de otro tamaño)
-      if (states.size > 4) { let old = null; for (const s of states.values()) if (s !== P && (!old || s.used < old.used)) old = s; if (old) { drop(old.tex[0]); drop(old.tex[1]); states.delete(old.key); } }
+      if (states.size > 4) { let old = null; for (const s of states.values()) if (s !== P && (!old || s.used < old.used)) old = s; if (old) { for (const t of [...old.tex, ...old.age]) drop(t); states.delete(old.key); } }
     } else P.fresh = false;
     P.used = performance.now();
     return P;
@@ -337,7 +417,8 @@ void main() { vec4 c = texture2D(uState, vec2(vUv.x, 1.0 - vUv.y)); gl_FragColor
     gl.uniform1f(u.uD, ctl.d);
     gl.uniform2f(u.uCoarse, PUNTO * ctl.d / ASPECTO, ctl.d);
     gl.uniform2f(u.uBox, 0.92, 0.88);
-    gl.uniform3fv(u.uRed, rgb(COLOR.rojo)); gl.uniform3fv(u.uBlue, rgb(COLOR.azul)); gl.uniform3fv(u.uMint, rgb(COLOR.menta)); gl.uniform3fv(u.uGreen, rgb(COLOR.verde));
+    gl.uniform1f(u.uRecent, RECIENTE);
+    gl.uniform1f(u.uShadeR, SOMBRA.largo * ctl.d);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, res.mask); gl.uniform1i(u.uMask, 1);
     const A = new Float32Array(4 * MAXS), B = new Float32Array(4 * MAXS);
     while (i < events.length) {
@@ -346,15 +427,19 @@ void main() { vec4 c = texture2D(uState, vec2(vUv.x, 1.0 - vUv.y)); gl_FragColor
       ax += sx; ay += sy;
       while (i < events.length && events[i].stamp && n < MAXS) { const s = events[i].stamp; A.set(s.A, 4 * n); B.set(s.B, 4 * n); n++; i++; }
       if (!n && !sx && !sy) continue;
-      const src = P.tex[P.cur], dst = P.tex[1 - P.cur];
-      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-      gl.viewport(0, 0, P.gw, P.gh);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex); gl.uniform1i(u.uPrev, 0);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, P.tex[P.cur].tex); gl.uniform1i(u.uPrev, 0);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, P.age[P.cur].tex); gl.uniform1i(u.uPrevAge, 2);
       gl.uniform2f(u.uShift, sx, sy);
       gl.uniform2f(u.uAnchor, ax, ay);
       gl.uniform1f(u.uN, n);
       gl.uniform4fv(u.uA, A); gl.uniform4fv(u.uB, B);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.viewport(0, 0, P.gw, P.gh);
+      // (dos pasadas iguales: una escribe qué hay en cada celda; la otra, qué estampa lo pintó)
+      for (const [out, dst] of [[0, P.tex[1 - P.cur]], [1, P.age[1 - P.cur]]]) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+        gl.uniform1f(u.uOut, out);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
       P.cur = 1 - P.cur;
       passes++;
     }
@@ -475,7 +560,15 @@ void main() { vec4 c = texture2D(uState, vec2(vUv.x, 1.0 - vUv.y)); gl_FragColor
     const u = res.final.u;
     gl.useProgram(res.final.prog);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, P.tex[P.cur].tex); gl.uniform1i(u.uState, 0);
-    gl.uniform1f(u.uDebug, o.debug === 'angulo' ? 1 : 0);   // (para las pruebas: el ángulo de cada costilla, en gris)
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, P.age[P.cur].tex); gl.uniform1i(u.uAge, 1);
+    gl.uniform2f(u.uGrid, P.gw, P.gh);
+    gl.uniform2f(u.uDotBox, 0.92 * PUNTO * ctl.d / ASPECTO, 0.88 * ctl.d);
+    gl.uniform2f(u.uCoarse, PUNTO * ctl.d / ASPECTO, ctl.d);
+    gl.uniform3fv(u.uRed, rgb(COLOR.rojo)); gl.uniform3fv(u.uBlue, rgb(COLOR.azul)); gl.uniform3fv(u.uMint, rgb(COLOR.menta)); gl.uniform3fv(u.uGreen, rgb(COLOR.verde));
+    gl.uniform1f(u.uShadeK, SOMBRA.fondo);
+    gl.uniform1f(u.uKNow, P.k % 65536);
+    // (para las pruebas: el ángulo de cada costilla, en gris; o la edad de cada punto, en estampas)
+    gl.uniform1f(u.uDebug, o.debug === 'angulo' ? 1 : o.debug === 'edad' ? 2 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -501,7 +594,7 @@ void main() { vec4 c = texture2D(uState, vec2(vUv.x, 1.0 - vUv.y)); gl_FragColor
 
   window.renderGusano = renderGusano;
   window.flipGusano = {
-    FABRICA, COLOR: { ...COLOR }, release,
+    FABRICA, COLOR: { ...COLOR }, SOMBRA: { ...SOMBRA, reciente: RECIENTE }, release,
     state: () => ({ gl: !!gl, failed, lost, canvas: canvas ? [canvas.width, canvas.height] : null, lienzos: states.size, fps: +S.fps.toFixed(1), beat: +S.beat.toFixed(3), ...stats, ms: +stats.ms.toFixed(2) }),
   };
 })();

@@ -1,6 +1,11 @@
 // La cámara BRASA (retrato que arde). Con escenas dibujadas aquí, pasadas por el motor en un lienzo
 // propio, se comprueba con números:
-//   · la salida vive sobre la rampa térmica (carbón → siena → oro → blanco azufre);
+//   · la salida vive sobre la rampa térmica (carbón → siena → oro → blanco azufre) o, en ARDOR, sobre
+//     la cola de brasa que se enfría (lo que suman el arrastre y el resplandor);
+//   · esa cola va de amarillo a rojo hondo sin pasar por gris, y el negro lejos de las luces no se
+//     levanta (la suma es en luz lineal);
+//   · la letra sale nítida en la foto grande (el atlas se pinta a su tamaño);
+//   · la foto con la toma del sensor (hasta 4096 de lado) sale;
 //   · el texto como trama solo aparece en los medios tonos (no en el negro ni en lo quemado);
 //   · el arrastre alarga las luces en horizontal y no en vertical, y con arrastre 0 no hay;
 //   · la rejilla mide ~5 px en el visor y lo mismo, relativo, en una foto grande;
@@ -58,10 +63,13 @@ const KIT = () => {
   }
   const px = c => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
   const lumaOf = c => { const d = px(c), n = d.length / 4, L = new Float32Array(n); for (let i = 0; i < n; i++) L[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2]; return L; };
-  // La rampa, muestreada fina: distancia de cada color a la curva.
-  function rampDistance(c, ramp) {
-    const pts = [], stops = [0, 0.32, 0.70, 1], col = ramp.map(h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)));
-    for (let i = 0; i <= 512; i++) { const x = i / 512; let k = x < 0.32 ? 0 : x < 0.70 ? 1 : 2; const t = (x - stops[k]) / (stops[k + 1] - stops[k]); pts.push(col[k].map((v, j) => v + (col[k + 1][j] - v) * t)); }
+  // La rampa, muestreada fina: distancia de cada color a la curva. Con la cola (ARDOR), a la familia
+  // de curvas entre la rampa y la cola (cada punto lleva su parte de brasa encendida).
+  const curve = (cols, stops) => x => { let k = 0; while (k < stops.length - 2 && x >= stops[k + 1]) k++; const t = (x - stops[k]) / (stops[k + 1] - stops[k]); return cols[k].map((v, j) => v + (cols[k + 1][j] - v) * t); };
+  function rampDistance(c, ramp, cola) {
+    const hex = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)), col = ramp.map(hex), R = curve(col, [0, 0.32, 0.70, 1]);
+    const T = cola ? curve([col[0], ...cola.colores.map(hex), col[3]], cola.paradas) : null, pts = [];
+    for (let i = 0; i <= 512; i++) { const x = i / 512, a = R(x); if (!T) { pts.push(a); continue; } const b = T(x); for (let m = 0; m <= 8; m++) pts.push(a.map((v, j) => v + (b[j] - v) * m / 8)); }
     const d = px(c), ds = [];
     for (let i = 0; i < d.length; i += 4 * 7) { let best = 1e9; for (const p of pts) { const e = (d[i] - p[0]) ** 2 + (d[i + 1] - p[1]) ** 2 + (d[i + 2] - p[2]) ** 2; if (e < best) best = e; } ds.push(Math.sqrt(best)); }
     ds.sort((a, b) => a - b);
@@ -94,12 +102,41 @@ const KIT = () => {
     // ── 1 · La salida vive sobre la rampa térmica ──
     const rampa = await page.evaluate(() => {
       const out = {};
-      for (const name of ['retrato', 'cuarto', 'radial']) out[name] = BK.rampDistance(BK.run(BK.scene(name, 720, 1280), 540, 960, { frames: 6 }), flipBrasa.RAMPAS.ARDOR);
+      for (const name of ['retrato', 'cuarto', 'radial']) out[name] = BK.rampDistance(BK.run(BK.scene(name, 720, 1280), 540, 960, { frames: 6 }), flipBrasa.RAMPAS.ARDOR, flipBrasa.COLA);
       out.ceniza = BK.rampDistance(BK.run(BK.scene('retrato', 720, 1280), 540, 960, { frames: 3, variant: 'CENIZA' }), flipBrasa.RAMPAS.CENIZA);
       return out;
     });
     for (const [name, r] of Object.entries(rampa)) assert.ok(r.media < 4 && r.p95 < 12 && r.p99 < 25, name + ': el color no sale de la rampa: ' + JSON.stringify(r));
-    step('la salida vive sobre la rampa térmica (distancia en niveles de 0 a 255)', rampa);
+    step('la salida vive sobre la rampa térmica o su cola de brasa (distancia en niveles de 0 a 255)', rampa);
+
+    // ── 1b · La cola se enfría de amarillo a rojo hondo sin pasar por gris (ARDOR); en CENIZA no hay
+    //         cola: sigue gris. Y el negro lejos de las luces es el mismo con resplandor o sin él. ──
+    const cola = await page.evaluate(() => {
+      const W = 540, H = 960, src = BK.scene('luces', 720, 1280);
+      const hsv = (r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let h = 0; if (d > 0) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, mx ? d / mx : 0, mx / 255]; };
+      const tail = variant => {
+        const out = BK.run(src, W, H, { frames: 10, variant, opts: { arrastre: 1, texto: 0, rejilla: 0 } }), d = BK.px(out), s = Math.round(Math.min(W, H) * 0.022);
+        const bins = Array.from({ length: 8 }, () => [0, 0, 0]);
+        for (let yy = 0; yy < 6; yy++) for (let xx = 0; xx < 4; xx++) {
+          const cx = Math.round(W * (0.2 + 0.2 * xx)), cy = Math.round(H * (0.12 + 0.15 * yy));
+          for (let y = cy - 2; y <= cy + 2; y++) for (let x = 0; x < W; x++) {
+            if (Math.abs(x - cx) < s * 1.5) continue;                       // (la hebra, fuera de la luz)
+            const i = 4 * (y * W + x), [h, sat, v] = hsv(d[i], d[i + 1], d[i + 2]);
+            if (v < 0.12) continue;
+            const b = bins[Math.min(7, Math.floor(v * 8))]; b[0]++; b[1] += sat; b[2] += h > 180 ? h - 360 : h;
+          }
+        }
+        return bins.map(([n, sat, h], k) => n > 50 ? { luz: +(k / 8).toFixed(2), sat: +(sat / n).toFixed(2), matiz: Math.round(h / n) } : null).filter(Boolean);
+      };
+      const black = ardor => { const out = BK.run(BK.scene('luces', 720, 1280), W, H, { frames: 6, opts: { ardor } }), d = BK.px(out); let s2 = 0, n = 0; for (let y = 10; y < 60; y++) for (let x = 10; x < 50; x++) { const i = 4 * (y * W + x); s2 += d[i] + d[i + 1] + d[i + 2]; n += 3; } return +(s2 / n).toFixed(2); };
+      return { ardor: tail('ARDOR'), ceniza: tail('CENIZA'), negro: { conResplandor: black(1), sinResplandor: black(0) } };
+    });
+    const hot = cola.ardor.filter(b => b.luz < 0.875), top = cola.ardor[cola.ardor.length - 1], low = cola.ardor.filter(b => b.luz >= 0.125 && b.luz < 0.5);
+    assert.ok(hot.length >= 4 && hot.every(b => b.sat >= 0.75), 'la cola no pasa por gris: saturada en todos sus tramos de luz: ' + JSON.stringify(cola.ardor));
+    assert.ok(top.matiz >= 25 && low.length && low.every(b => b.matiz <= 12), 'la cola se enfría de amarillo (lo más claro) a rojo hondo (lo más oscuro): ' + JSON.stringify(cola.ardor));
+    assert.ok(cola.ceniza.every(b => b.sat <= 0.2), 'en CENIZA no hay cola de color: ' + JSON.stringify(cola.ceniza));
+    assert.ok(Math.abs(cola.negro.conResplandor - cola.negro.sinResplandor) < 0.5, 'el negro lejos de las luces no se levanta con el resplandor: ' + JSON.stringify(cola.negro));
+    step('la cola se enfría de amarillo a rojo hondo, sin gris; el negro no se levanta', cola);
 
     // ── 2 · El texto solo en los medios tonos ──
     const texto = await page.evaluate(() => {
@@ -177,6 +214,30 @@ const KIT = () => {
     assert.ok(rejilla.sinRejilla === 0 || rejilla.acSin3 < 0.1, 'con REJILLA 0 no hay trama: ' + JSON.stringify(rejilla));
     step('rejilla ortogonal (1/180 del ancho)', rejilla);
 
+    // ── 4b · La letra nítida en la foto grande: la tinta sola, por filas; en cada borde de letra, qué
+    //         parte del salto se da en un solo píxel (con el atlas de 512 ampliado, 0,62 y 0,48) ──
+    const letra = await page.evaluate(() => {
+      const edge = c => {
+        const d = BK.px(c), W = c.width, H = c.height, out = [];
+        for (let y = 0; y < H; y += 3) for (let x = 3; x < W - 3; x++) {
+          const i = y * W + x, step = Math.abs(d[4 * (i + 1)] - d[4 * i]);
+          if (step < 20) continue;
+          let mn = 255, mx = 0; for (let k = -2; k <= 3; k++) { const v = d[4 * (i + k)]; mn = Math.min(mn, v); mx = Math.max(mx, v); }
+          if (mx - mn < 60) continue;
+          let best = 0; for (let k = -2; k <= 2; k++) best = Math.max(best, Math.abs(d[4 * (i + k + 1)] - d[4 * (i + k)]));
+          if (step < best) continue;
+          out.push(step / (mx - mn)); x += 2;
+        }
+        out.sort((p, q) => p - q);
+        return { bordes: out.length, mediana: +out[out.length >> 1].toFixed(3) };
+      };
+      const out = {}, src = BK.scene('medio', 720, 1280);
+      for (const [W, H] of [[540, 960], [1440, 2560], [2160, 3840]]) { out[W + '×' + H] = edge(BK.run(src, W, H, { frames: 2, opts: { arrastre: 0, debug: 'texto', path: W > 540 ? 'capture' : 'preview' } })); out[W + '×' + H].atlas = flipBrasa.state().atlasFoto; }
+      return out;
+    });
+    assert.ok(letra['1440×2560'].mediana >= 0.8 && letra['2160×3840'].mediana >= 0.7 && letra['1440×2560'].atlas > 512, 'la letra sale nítida en la foto grande (el salto del borde, en un píxel): ' + JSON.stringify(letra));
+    step('letra nítida en la foto grande', letra);
+
     // ── 5 · Marco: barras con hora que cambia; sin marco, la imagen ocupa todo ──
     const marco = await page.evaluate(async () => {
       const W = 540, H = 960, src = BK.scene('retrato', 720, 1280), c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -229,13 +290,20 @@ const KIT = () => {
       }
       const big = document.createElement('canvas'); big.width = 2560; big.height = 1440;
       const okBig = renderBrasa(BK.scene('cuarto', 1280, 720), 1280, 720, big.getContext('2d'), false, 'ARDOR', { path: 'capture', outW: 2560, outH: 1440, now: 60000, marco: true });
+      // la toma del sensor (4096 × 3072) a la foto MÁXIMA
+      const sensor = document.createElement('canvas'); sensor.width = 4096; sensor.height = 3072; sensor.getContext('2d').drawImage(BK.scene('cuarto', 1024, 768), 0, 0, 4096, 3072);
+      const tall = document.createElement('canvas'); tall.width = 1440; tall.height = 2560;
+      const t0 = performance.now(), okSensor = renderBrasa(sensor, 4096, 3072, tall.getContext('2d'), false, 'ARDOR', { path: 'capture', outW: 1440, outH: 2560, now: 60050 });
+      tall.getContext('2d').getImageData(0, 0, 1, 1);
+      const sensorMs = +(performance.now() - t0).toFixed(1), sensorRampa = BK.rampDistance(tall, flipBrasa.RAMPAS.ARDOR, flipBrasa.COLA);
       const before = flipBrasa.state().gl;
       flipBrasa.release();
       const released = flipBrasa.state().gl;
       const again = renderBrasa(BK.scene('cuarto', 640, 360), 640, 360, document.createElement('canvas').getContext('2d'), false, 'ARDOR', { now: 60100 });
-      return { msPorCuadro: out, foto2560: okBig, suelta: [before, released, flipBrasa.state().gl, again] };
+      return { msPorCuadro: out, foto2560: okBig, sensor: { ok: okSensor, ms: sensorMs, rampa: sensorRampa }, suelta: [before, released, flipBrasa.state().gl, again] };
     });
     assert.ok(costo.foto2560, 'pinta una foto de 2560 × 1440');
+    assert.ok(costo.sensor.ok && costo.sensor.rampa.media < 4, 'pinta la foto con la toma del sensor de 4096 × 3072: ' + JSON.stringify(costo.sensor));
     assert.deepEqual(costo.suelta, [true, false, true, true], 'la gráfica se suelta y se rehace al volver a pintar');
     assert.ok(Object.values(costo.msPorCuadro).every(ms => ms < 120), 'costo por cuadro razonable: ' + JSON.stringify(costo.msPorCuadro));
     step('costo, foto grande, soltar y rehacer', costo);
@@ -298,14 +366,14 @@ const KIT = () => {
       await pickCamera(app.page, 'BRASA');
       await app.page.waitForFunction(() => camFamily === 'BRASA' && flipBrasa.state().frames > 10, null, { timeout: 15000 });
       await app.page.waitForTimeout(600);
-      const visor = await app.page.evaluate(() => ({ st: flipBrasa.state(), rampa: BK.rampDistance(display, flipBrasa.RAMPAS.ARDOR) }));
+      const visor = await app.page.evaluate(() => ({ st: flipBrasa.state(), rampa: BK.rampDistance(display, flipBrasa.RAMPAS.ARDOR, flipBrasa.COLA) }));
       assert.ok(visor.st.gl && visor.rampa.media < 6, 'el visor pinta con BRASA: ' + JSON.stringify({ rampa: visor.rampa, marco: visor.st.marco.on, ms: visor.st.ms }));
       if (shots) await app.page.screenshot({ path: path.join(shots, 'brasa-app.png') });
       const [download] = await Promise.all([app.page.waitForEvent('download', { timeout: 20000 }), app.page.locator('#deckShutter').click()]);
       const photo = await app.page.evaluate(async bytes => {
         const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], { type: 'image/jpeg' }));
         const c = document.createElement('canvas'); c.width = bitmap.width; c.height = bitmap.height; c.getContext('2d').drawImage(bitmap, 0, 0);
-        return { size: [bitmap.width, bitmap.height], rampa: BK.rampDistance(c, flipBrasa.RAMPAS.ARDOR), marco: flipBrasa.state().marco.on };
+        return { size: [bitmap.width, bitmap.height], rampa: BK.rampDistance(c, flipBrasa.RAMPAS.ARDOR, flipBrasa.COLA), marco: flipBrasa.state().marco.on };
       }, fs.readFileSync(await download.path()).toString('base64'));
       if (shots) saveDataUrl(path.join(shots, 'brasa-foto.jpg'), 'data:image/jpeg;base64,' + fs.readFileSync(await download.path()).toString('base64'));
       assert.ok(photo.size[0] >= 540 && photo.rampa.media < 8, 'la foto sale a su tamaño y sobre la rampa: ' + JSON.stringify(photo));

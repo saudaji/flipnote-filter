@@ -1,7 +1,9 @@
 // FLIP · BRASA: el retrato que arde.
 //
 // La imagen se lee solo por su luz y se lleva a una rampa térmica de cuatro paradas (carbón →
-// siena → oro → blanco azufre). Encima, cuatro cosas que la hacen arder:
+// siena → oro → blanco azufre). Lo que suman el arrastre y el resplandor se suma en luz lineal y, en
+// ARDOR, se pinta con la cola de una brasa que se enfría (azufre → amarillo → naranja → rojo hondo).
+// Encima, cuatro cosas que la hacen arder:
 //   · ARRASTRE  las luces se corren en hebras horizontales: por bandas de renglones, a ráfagas, y
 //               solo lo que pasa de un umbral de luz (no es ordenar píxeles: es un arrastre de 12
 //               lecturas a media resolución, que cuesta poco y se ve igual).
@@ -33,6 +35,10 @@
     CENIZA: ['#0E0D0C', '#4A4440', '#A9A096', '#F2EEE6'],
   };
   const PARADAS = [0, 0.32, 0.70, 1];
+  // La cola de la brasa que se enfría (ARDOR): lo que suman el arrastre y el resplandor va de blanco
+  // azufre a amarillo, naranja y rojo hondo; los extremos son los de la rampa (carbón y azufre).
+  const COLA = { paradas: [0, 0.10, 0.30, 0.52, 0.76, 1], colores: ['#330603', '#8C1208', '#DB4D0F', '#FFB333'] };
+  const glsl = hex => 'vec3(' + [1, 3, 5].map(k => (parseInt(hex.slice(k, k + 2), 16) / 255).toFixed(4)).join(', ') + ')';
   const FUENTE = 'IBM Plex Mono';          // la cargan ya las pantallas de la app; sin ella, monoespaciada
   // El texto de la trama: propio, sobre luz, óptica y cámara.
   const RENGLONES = [
@@ -90,10 +96,20 @@ float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float inBox(vec2 p, vec4 b) { return step(b.x, p.x) * step(p.x, b.z) * step(b.y, p.y) * step(p.y, b.w); }
 `;
+  // Luz lineal: el arrastre y el resplandor son luz que se suma, y se suman en lineal. Se guardan en
+  // 8 bits como raíz cuadrada (hasta 4 de luz): en lineal puro, los halos débiles sobre el negro
+  // saldrían a escalones.
+  const LIN = `
+float toLin(float x) { return pow(max(x, 0.0), 2.2); }
+float enc(float x) { return sqrt(max(x, 0.0) * 0.25); }
+float dec(float x) { return x * x * 4.0; }
+`;
   // 1 · Media resolución con el arrastre: cada píxel mira hacia atrás en su renglón (12 lecturas)
   //     y se queda con la luz que pasa del umbral, más débil cuanto más lejos. Ráfagas por banda
   //     de renglones, que cambian 8 veces por segundo; el golpe enciende varias bandas a la vez.
-  const SMEAR = HEAD + `
+  //     La hebra se mide en luz lineal (R, codificada: lo que suma a la luz de aquí), apagándose con
+  //     la distancia como se apaga una brasa (en G, la luz de la base, en pantalla).
+  const SMEAR = HEAD + LIN + `
 uniform sampler2D uSrc; uniform vec4 uCrop; uniform vec2 uRes; uniform vec2 uStep; uniform float uSmear, uT8, uBurst, uBurstSeed; uniform vec4 uFace;
 vec3 S(vec2 uv) { return texture2D(uSrc, uCrop.xy + uv * uCrop.zw).rgb; }
 void main() {
@@ -104,49 +120,50 @@ void main() {
   burst = max(burst, uBurst * step(0.7, hash12(vec2(floor(uv.y * 14.0), uBurstSeed))));
   float dir = hash12(vec2(floor(uv.y * 24.0), 7.1)) > 0.5 ? 1.0 : -1.0;
   float amt = uSmear * (1.0 - 0.6 * inBox(uv, uFace));
-  vec3 sm = base; float best = l0;
+  float b0 = toLin(l0), trail = b0;
   if (amt > 0.004) {
     float span = (0.04 + 0.18 * burst) * amt;
     for (int i = 1; i <= 12; i++) {
       float f = float(i) / 12.0;
-      vec3 s = S(vec2(clamp(uv.x - dir * f * span, 0.0, 1.0), uv.y));
-      float ls = luma(s);
-      float w = smoothstep(0.52, 0.82, ls) * (1.0 - f * 0.78);
-      if (ls * w > best * 0.92) { sm = mix(sm, s, w * 0.85); best = max(best, ls * w); }
+      float ls = luma(S(vec2(clamp(uv.x - dir * f * span, 0.0, 1.0), uv.y)));
+      // (la luz que pasa del umbral se corre sobre la de aquí, más débil cuanto más lejos)
+      trail = max(trail, mix(b0, toLin(ls), smoothstep(0.52, 0.82, ls) * (1.0 - f * 0.78) * 0.8));
     }
   }
-  gl_FragColor = vec4(sm, l0);
+  gl_FragColor = vec4(enc(trail - b0), l0, 0.0, 1.0);      // (solo lo que la hebra suma: sin hebra, cero justo)
 }`;
-  // 2 · Las luces que desbordan, a un cuarto.
-  const BRIGHT = HEAD + `
+  // 2 · Las luces que desbordan, a un cuarto (en lineal: lo que pasa de la mitad de la luz).
+  const BRIGHT = HEAD + LIN + `
 uniform sampler2D uTex; uniform vec2 uStep;
+float T(vec2 o) { vec4 c = texture2D(uTex, vUv + uStep * o); return toLin(c.g) + dec(c.r); }
 void main() {
-  float l = 0.25 * (luma(texture2D(uTex, vUv + uStep * vec2(-0.25, -0.25)).rgb) + luma(texture2D(uTex, vUv + uStep * vec2(0.25, -0.25)).rgb)
-                  + luma(texture2D(uTex, vUv + uStep * vec2(-0.25, 0.25)).rgb) + luma(texture2D(uTex, vUv + uStep * vec2(0.25, 0.25)).rgb));
-  gl_FragColor = vec4(vec3(smoothstep(0.5, 1.0, l) * (0.5 + l)), 1.0);
+  float y = 0.25 * (T(vec2(-0.25, -0.25)) + T(vec2(0.25, -0.25)) + T(vec2(-0.25, 0.25)) + T(vec2(0.25, 0.25)));
+  gl_FragColor = vec4(vec3(enc(max(y - 0.3, 0.0) * 1.4)), 1.0);
 }`;
-  const DOWN = HEAD + `
+  const DOWN = HEAD + LIN + `
 uniform sampler2D uTex; uniform vec2 uStep;
-void main() {
-  vec3 c = texture2D(uTex, vUv + uStep * vec2(-0.25, -0.25)).rgb + texture2D(uTex, vUv + uStep * vec2(0.25, -0.25)).rgb
-         + texture2D(uTex, vUv + uStep * vec2(-0.25, 0.25)).rgb + texture2D(uTex, vUv + uStep * vec2(0.25, 0.25)).rgb;
-  gl_FragColor = vec4(c * 0.25, 1.0);
-}`;
-  // Desenfoque gaussiano de 9 tomas en 5 lecturas lineales.
-  const BLUR = HEAD + `
+float T(vec2 o) { return dec(texture2D(uTex, vUv + uStep * o).r); }
+void main() { gl_FragColor = vec4(vec3(enc(0.25 * (T(vec2(-0.25, -0.25)) + T(vec2(0.25, -0.25)) + T(vec2(-0.25, 0.25)) + T(vec2(0.25, 0.25))))), 1.0); }`;
+  // Desenfoque gaussiano de 9 tomas en 5 lecturas lineales (en luz lineal).
+  const BLUR = HEAD + LIN + `
 uniform sampler2D uTex; uniform vec2 uDir;
+float T(vec2 uv) { return dec(texture2D(uTex, uv).r); }
 void main() {
-  vec3 c = texture2D(uTex, vUv).rgb * 0.2270270;
-  c += (texture2D(uTex, vUv + uDir * 1.3846154).rgb + texture2D(uTex, vUv - uDir * 1.3846154).rgb) * 0.3162162;
-  c += (texture2D(uTex, vUv + uDir * 3.2307692).rgb + texture2D(uTex, vUv - uDir * 3.2307692).rgb) * 0.0702703;
-  gl_FragColor = vec4(c, 1.0);
+  float c = T(vUv) * 0.2270270;
+  c += (T(vUv + uDir * 1.3846154) + T(vUv - uDir * 1.3846154)) * 0.3162162;
+  c += (T(vUv + uDir * 3.2307692) + T(vUv - uDir * 3.2307692)) * 0.0702703;
+  gl_FragColor = vec4(vec3(enc(c)), 1.0);
 }`;
   // 3 · El cuadro: luz → texto → rejilla → rampa, todo sobre la luz (así el color nunca sale de
   //     la rampa, salvo un leve halo cobrizo alrededor de las luces quemadas).
-  const FINAL = HEAD + `
+  //     La luz de la base va por la rampa como siempre; lo que suman el arrastre y el resplandor se
+  //     suma en luz lineal (con un hombro suave arriba: lo que se junta no se recorta en blanco
+  //     plano) y, en ARDOR, se pinta con su propia cola, la de una brasa que se enfría: blanco
+  //     azufre, amarillo, naranja y rojo hondo, sin pasar por el siena pardo de la rampa.
+  const FINAL = HEAD + LIN + `
 uniform sampler2D uSrc; uniform sampler2D uHalf; uniform sampler2D uB4; uniform sampler2D uB16; uniform sampler2D uAtlas;
 uniform vec4 uCrop; uniform vec2 uRes; uniform vec4 uFace;
-uniform float uUnit, uText, uArdor, uGrid, uT3, uJump, uScroll, uFlash, uDebug, uP, uGW, uTexel;
+uniform float uUnit, uText, uArdor, uGrid, uT3, uJump, uScroll, uFlash, uDebug, uP, uGW, uTexel, uWrap, uTail;
 uniform vec3 uR0, uR1, uR2, uR3;
 vec3 ramp(float x) {
   x = clamp(x, 0.0, 1.0);
@@ -154,23 +171,38 @@ vec3 ramp(float x) {
   if (x < 0.70) return mix(uR1, uR2, (x - 0.32) / 0.38);
   return mix(uR2, uR3, (x - 0.70) / 0.30);
 }
+// La cola que se enfría (mismos extremos que la rampa: carbón abajo, blanco azufre arriba).
+vec3 tail(float x) {
+  x = clamp(x, 0.0, 1.0);
+  const vec3 C1 = ${glsl(COLA.colores[0])}, C2 = ${glsl(COLA.colores[1])}, C3 = ${glsl(COLA.colores[2])}, C4 = ${glsl(COLA.colores[3])};
+  if (x < ${COLA.paradas[1].toFixed(2)}) return mix(uR0, C1, x / ${COLA.paradas[1].toFixed(2)});
+  if (x < ${COLA.paradas[2].toFixed(2)}) return mix(C1, C2, (x - ${COLA.paradas[1].toFixed(2)}) / ${(COLA.paradas[2] - COLA.paradas[1]).toFixed(2)});
+  if (x < ${COLA.paradas[3].toFixed(2)}) return mix(C2, C3, (x - ${COLA.paradas[2].toFixed(2)}) / ${(COLA.paradas[3] - COLA.paradas[2]).toFixed(2)});
+  if (x < ${COLA.paradas[4].toFixed(2)}) return mix(C3, C4, (x - ${COLA.paradas[3].toFixed(2)}) / ${(COLA.paradas[4] - COLA.paradas[3]).toFixed(2)});
+  return mix(C4, uR3, (x - ${COLA.paradas[4].toFixed(2)}) / ${(1 - COLA.paradas[4]).toFixed(2)});
+}
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
   vec2 px = uv * uRes;
   vec3 src = texture2D(uSrc, uCrop.xy + uv * uCrop.zw).rgb;
   vec4 hf = texture2D(uHalf, uv);
-  float L = smoothstep(0.03, 0.95, max(luma(src), luma(hf.rgb)));   // el arrastre solo aclara
-  float glow = uArdor * (0.5 * texture2D(uB4, uv).r + 0.9 * texture2D(uB16, uv).r) * (1.0 + uFlash);
+  float L = smoothstep(0.03, 0.95, luma(src));
+  // lo que el arrastre suma por encima de la base (solo aclara) y el resplandor, en luz lineal
+  float add = dec(hf.r);
+  float glow = uArdor * (0.5 * dec(texture2D(uB4, uv).r) + 0.9 * dec(texture2D(uB16, uv).r)) * (1.0 + uFlash) * 0.5;
+  glow *= smoothstep(0.006, 0.04, glow);        // (el resplandor lejano y débil no levanta el negro: en lineal, una pizca ya se ve)
   // Texto: diminuto (medio píxel de salida por punto del atlas en un visor de 540: la letra se
   // queda en trama antes que en texto, como en la referencia), cada renglón con sus cortes y, a
-  // ráfagas, un salto de lado.
+  // ráfagas, un salto de lado. (En una foto grande el atlas viene pintado a su tamaño: sin mipmaps
+  // ni lado de potencia de dos, y la vuelta se da aquí.)
   vec2 tp = px / uTexel;
   tp.x += uScroll;
   float rowId = floor(tp.y / 13.0);
   float bandRnd = hash12(vec2(rowId, uT3));
   float rowGate = smoothstep(0.18, 0.55, hash12(vec2(rowId, floor(tp.x / 170.0 + bandRnd * 4.0))));
   float jump = step(uJump, bandRnd) * (bandRnd - uJump) * 2.5 * 512.0;
-  float ink = texture2D(uAtlas, vec2(tp.x + floor(tp.y / 512.0) * 316.4 + jump, tp.y) / 512.0).r;
+  vec2 auv = vec2(tp.x + floor(tp.y / 512.0) * 316.4 + jump, tp.y) / 512.0;
+  float ink = texture2D(uAtlas, uWrap > 0.5 ? fract(auv) : auv).r;
   float bell = exp(-pow((L - 0.34) / 0.17, 2.0));                   // campana en los medios tonos
   float tm = bell * mix(0.25, 1.0, rowGate) * uText * (1.0 - 0.5 * inBox(uv, uFace));
   if (uDebug > 0.5) { gl_FragColor = vec4(vec3(ink * tm), 1.0); return; }
@@ -182,9 +214,14 @@ void main() {
   Lt *= 1.0 - uGrid * 0.34 * groove;
   vec2 cell = floor(px / uP);
   Lt += (mod(mod(cell.x, 2.0) * 2.0 + mod(cell.y, 2.0) * 3.0, 4.0) / 4.0 - 0.375) * 0.04 * uGrid;
-  float T = Lt + glow;
-  vec3 col = ramp(T);
-  col += vec3(0.66, 0.16, 0.09) * smoothstep(0.05, 0.5, texture2D(uB4, uv).r) * (1.0 - smoothstep(0.55, 1.0, T)) * 0.14 * uArdor;
+  // la suma, en lineal, con el hombro (por encima de 0,7 se comprime hacia 1)
+  float e = add + glow, y = toLin(clamp(Lt, 0.0, 1.0)) + e;
+  if (y > 0.7) y = 0.7 + 0.3 * (1.0 - exp(-(y - 0.7) / 0.3));
+  float T = pow(y, 1.0 / 2.2);
+  // (cuánto de este punto es brasa encendida: de ahí su color de cola; el resplandor tiñe la mitad)
+  float burn = uTail * smoothstep(0.0, 0.85, (add + 0.5 * glow) / max(y, 1e-4));
+  vec3 col = mix(ramp(T), tail(T), burn);
+  col += vec3(0.66, 0.16, 0.09) * smoothstep(0.05, 0.5, enc(glow)) * (1.0 - smoothstep(0.55, 1.0, T)) * 0.14 * uArdor * (1.0 - uTail);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
@@ -192,6 +229,8 @@ void main() {
   const S = { t: 0, scroll: 0, last: {}, previewReal: -1e9, beat: 0, beatSeed: 0, fps: 0 };
   const stats = { frames: 0, ms: 0, variant: '', size: [0, 0], image: [0, 0, 0, 0], half: [0, 0] };
   const atlas = { canvas: null, font: '', gen: 0, checkedAt: -1e9, wake: false, loadAsked: false, uploaded: null };
+  // El atlas a tamaño de foto (solo cuando la foto pide la letra más grande que el atlas de 512).
+  const bigAtlas = { n: 0, gen: -1, uploaded: null };
   let frame = { on: false };
 
   function program(frag) {
@@ -245,10 +284,10 @@ void main() {
       gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
       if (!gl) throw new Error('BRASA: sin WebGL');
       // Si el sistema retira la gráfica (al volver de segundo plano), la siguiente vuelta la rehace.
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); lost++; gl = null; canvas = null; res = null; atlas.uploaded = null; });
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); lost++; gl = null; canvas = null; res = null; atlas.uploaded = null; bigAtlas.uploaded = null; });
       res = {
         smear: program(SMEAR), bright: program(BRIGHT), down: program(DOWN), blur: program(BLUR), final: program(FINAL),
-        src: texture(gl.LINEAR), atlas: texture(gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT), targets: {},
+        src: texture(gl.LINEAR), atlas: texture(gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT), atlasBig: texture(gl.LINEAR), targets: {},
       };
       const quad = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -278,14 +317,19 @@ void main() {
     try { document.fonts.addEventListener('loadingdone', () => { atlas.wake = true; }); } catch (_) {}
     for (const weight of ['400', '600']) { try { document.fonts.load(weight + ' 10px "' + FUENTE + '"', 'Luz ñ').then(() => { atlas.wake = true; }, () => {}); } catch (_) {} }
   }
-  function paintAtlas() {
-    const ready = fontReady();
-    if (!atlas.canvas) { atlas.canvas = document.createElement('canvas'); atlas.canvas.width = atlas.canvas.height = 512; }
-    const g = atlas.canvas.getContext('2d');
+  // Pinta los renglones en un lienzo de n × n (512 de fábrica). El reparto de palabras en renglones
+  // se hace una vez, en el de 512, y se guarda: el atlas grande pone el mismo texto en el mismo sitio
+  // (medida a otro tamaño, la letra hinteada corta algún renglón en otra palabra).
+  function paintLines(c, n, ready) {
+    if (c.width !== n) { c.width = c.height = n; }
+    const g = c.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512);
+    g.fillStyle = '#000'; g.fillRect(0, 0, n, n);
+    g.setTransform(n / 512, 0, 0, n / 512, 0, 0);
     g.fillStyle = '#fff'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
     g.font = '400 10px ' + (ready ? '"' + FUENTE + '", monospace' : 'monospace');
+    if (n !== 512 && atlas.lines) { for (const [text, x, y] of atlas.lines) g.fillText(text, x, y); return; }
+    atlas.lines = [];
     // Renglones de largo desigual, con sangrías y algún renglón en blanco (fin de párrafo).
     let seed = 2911;
     const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) | 0; return (seed >>> 8) / 16777216; };
@@ -302,7 +346,13 @@ void main() {
         if (!text) break;
       }
       g.fillText(text, indent, 10 + line * 13);
+      atlas.lines.push([text, indent, 10 + line * 13]);
     }
+  }
+  function paintAtlas() {
+    const ready = fontReady();
+    if (!atlas.canvas) atlas.canvas = document.createElement('canvas');
+    paintLines(atlas.canvas, 512, ready);
     atlas.font = ready ? FUENTE : 'monospace';
     atlas.gen++;
     atlas.uploaded = null;
@@ -321,6 +371,20 @@ void main() {
       gl.generateMipmap(gl.TEXTURE_2D);
       atlas.uploaded = res;
     }
+  }
+  // En una foto grande la letra del atlas de 512 salía ampliada (un punto del atlas, más de un píxel
+  // de la foto) y borrosa. Ahí se pinta otro atlas a dos puntos por píxel de la foto (se reduce a la
+  // mitad, como el del visor, y queda nítida). Sin potencia de dos: sin mipmaps, en un solo canal, y
+  // la vuelta la da el sombreador. El lienzo donde se pinta se suelta en cuanto sube a la gráfica.
+  function ensureBigAtlas(n) {
+    if (bigAtlas.uploaded === res && bigAtlas.n === n && bigAtlas.gen === atlas.gen) return;
+    const c = document.createElement('canvas');
+    paintLines(c, n, atlas.font === FUENTE);
+    gl.bindTexture(gl.TEXTURE_2D, res.atlasBig);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, c);
+    c.width = c.height = 1;
+    bigAtlas.n = n; bigAtlas.gen = atlas.gen; bigAtlas.uploaded = res;
   }
 
   // ── El marco: una ventana de programa de mapa de bits, de diseño propio ────────────────────
@@ -510,7 +574,11 @@ void main() {
     u = pass(res.blur, s16); bind(0, s16b.tex, u.uTex); gl.uniform2f(u.uDir, 0, 2.4 / sh16); draw();
     // 3 · El cuadro.
     u = pass(res.final, null, iw, ih);
-    bind(0, res.src, u.uSrc); bind(1, half.tex, u.uHalf); bind(2, q.tex, u.uB4); bind(3, s16.tex, u.uB16); bind(4, res.atlas, u.uAtlas);
+    const texel = iw / 1080, big = texel > 1.05;
+    if (big) ensureBigAtlas(Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE), Math.round(1024 * texel)));
+    bind(0, res.src, u.uSrc); bind(1, half.tex, u.uHalf); bind(2, q.tex, u.uB4); bind(3, s16.tex, u.uB16); bind(4, big ? res.atlasBig : res.atlas, u.uAtlas);
+    gl.uniform1f(u.uWrap, big ? 1 : 0);
+    gl.uniform1f(u.uTail, v === 'ARDOR' ? 1 : 0);
     gl.uniform4fv(u.uCrop, cropU);
     gl.uniform2f(u.uRes, iw, ih);
     gl.uniform4fv(u.uFace, faceU);
@@ -519,7 +587,7 @@ void main() {
     const P = Math.max(3, Math.round(iw / 180));
     gl.uniform1f(u.uP, P);
     gl.uniform1f(u.uGW, Math.max(1, Math.round(P / 5)));
-    gl.uniform1f(u.uTexel, iw / 1080);
+    gl.uniform1f(u.uTexel, texel);
     gl.uniform1f(u.uText, texto);
     gl.uniform1f(u.uArdor, glowAmt);
     gl.uniform1f(u.uGrid, rejilla);
@@ -545,7 +613,7 @@ void main() {
     }
     ctx.restore();
     stats.rejilla = P;
-    Object.assign(stats, { frames: stats.frames + 1, ms: performance.now() - started, variant: v, size: [W, H], image: frame.image, half: [hw, hh], face: !!face });
+    Object.assign(stats, { frames: stats.frames + 1, ms: performance.now() - started, variant: v, size: [W, H], image: frame.image, half: [hw, hh], face: !!face, atlasFoto: big ? bigAtlas.n : 0 });
     return true;
   }
 
@@ -554,14 +622,14 @@ void main() {
     if (!gl) return;
     const ext = gl.getExtension('WEBGL_lose_context');
     const old = canvas;
-    gl = null; canvas = null; res = null; atlas.uploaded = null;
+    gl = null; canvas = null; res = null; atlas.uploaded = null; bigAtlas.uploaded = null;
     try { if (ext) ext.loseContext(); } catch (_) {}
     if (old) { old.width = 1; old.height = 1; }
   }
 
   window.renderBrasa = renderBrasa;
   window.flipBrasa = {
-    FABRICA, RAMPAS: Object.fromEntries(Object.entries(RAMPAS).map(([k, r]) => [k, r.slice()])), PARADAS, release,
+    FABRICA, RAMPAS: Object.fromEntries(Object.entries(RAMPAS).map(([k, r]) => [k, r.slice()])), PARADAS, COLA: { paradas: COLA.paradas.slice(), colores: COLA.colores.slice() }, release,
     state: () => ({ gl: !!gl, failed, lost, canvas: canvas ? [canvas.width, canvas.height] : null, fps: +S.fps.toFixed(1), beat: +S.beat.toFixed(3), atlas: { font: atlas.font, gen: atlas.gen }, marco: { ...frame }, ...stats, ms: +stats.ms.toFixed(2) }),
     // Para las pruebas: el atlas tal cual (para mirarlo) y forzar a revisar la letra.
     _atlas: () => atlas.canvas,

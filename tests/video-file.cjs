@@ -217,7 +217,7 @@ function checkFilm(name, shot) {
     const boxes = buffer => { const list = []; for (let off = 0; off + 8 <= buffer.length;) { const size = buffer.readUInt32BE(off); if (size < 8) break; list.push({ type: buffer.toString('latin1', off + 4, off + 8), bytes: buffer.subarray(off, off + size) }); off += size; } return list; };
     const pairs = list => { const found = []; list.forEach((box, i) => { if (box.type === 'moof' && list[i + 1] && list[i + 1].type === 'mdat') found.push(Buffer.concat([box.bytes, list[i + 1].bytes])); }); return found; };
     const mineBoxes = boxes(raw), mine = pairs(mineBoxes), others = pairs(boxes(fs.readFileSync(after.rawFile)));
-    assert.ok(mine.length >= 2 && others.length >= 1, 'hay tramos que mezclar');
+    assert.ok(mine.length >= 1 && others.length >= 1, 'hay tramos que mezclar');   // (según el navegador, la toma larga sale en uno o en varios tramos)
     const mixed = [others[0], ...mineBoxes.filter(box => box.type === 'ftyp' || box.type === 'moov').map(box => box.bytes)];
     for (let i = 0; i < Math.max(mine.length, others.length - 1); i++) { if (mine[i]) mixed.push(mine[i]); if (others[i + 1]) mixed.push(others[i + 1]); }
     const sorted = await flatten(new Blob([Buffer.concat(mixed)], { type: 'video/mp4' }));

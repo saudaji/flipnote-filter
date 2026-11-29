@@ -95,18 +95,18 @@ function _stampScreens(key, variant, workW, workH, imageH, engrave, seed) {
 }
 
 const _stampPaperCache = new Map();
-// Papel fijo al soporte: tono irregular, grano y fibras cortas en coordenadas del cuadro.
-function _stampPaper(paletteKey, palette, workW, workH, amount, variantKey, seed) {
-  const id = [paletteKey, workW, workH, amount, variantKey, seed].join(':');
-  let paper = _stampPaperCache.get(id);
-  if (paper) return paper;
-  if (_stampPaperCache.size > 6) _stampPaperCache.clear();
+// Cuánto marcan el tono irregular y el grano del papel.
+function _stampPaperStrength(amount, variantKey) {
+  return (variantKey === 'ISSUE' ? 1.5 : 1) * (0.35 + amount * 1.3);
+}
+// La hoja con sus fibras cortas, aún sin tono ni grano (las dos rutas parten de este mismo dibujo).
+function _stampPaperFibers(palette, workW, workH, amount, variantKey, seed) {
   const canvas = document.createElement('canvas');
   canvas.width = workW; canvas.height = workH;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = 'rgb(' + palette.paper.join(',') + ')';
   ctx.fillRect(0, 0, workW, workH);
-  const strength = (variantKey === 'ISSUE' ? 1.5 : 1) * (0.35 + amount * 1.3);
+  const strength = _stampPaperStrength(amount, variantKey);
   ctx.strokeStyle = 'rgba(' + palette.fiber.join(',') + ',' + Math.min(0.9, 0.34 * strength).toFixed(3) + ')';
   ctx.lineWidth = Math.max(0.6, workH / 900);
   ctx.lineCap = 'round';
@@ -121,7 +121,18 @@ function _stampPaper(paletteKey, palette, workW, workH, amount, variantKey, seed
       x + Math.cos(angle) * length, y + Math.sin(angle) * length);
     ctx.stroke();
   }
+  return { canvas, ctx };
+}
+// Papel fijo al soporte: tono irregular, grano y fibras cortas en coordenadas del cuadro.
+function _stampPaper(paletteKey, palette, workW, workH, amount, variantKey, seed) {
+  const id = [paletteKey, workW, workH, amount, variantKey, seed].join(':');
+  let paper = _stampPaperCache.get(id);
+  if (paper) return paper;
+  if (_stampPaperCache.size > 6) _stampPaperCache.clear();
+  const { canvas, ctx } = _stampPaperFibers(palette, workW, workH, amount, variantKey, seed);
+  const strength = _stampPaperStrength(amount, variantKey);
   const image = ctx.getImageData(0, 0, workW, workH);
+  canvas.width = 0; canvas.height = 0;
   const data = image.data;
   const tone = 5 * strength, grain = 2.2 * strength;
   for (let y = 0, i = 0; y < workH; y++) {
@@ -143,9 +154,15 @@ function _stampPaper(paletteKey, palette, workW, workH, amount, variantKey, seed
 let _stampFontEpoch = 0;
 const _stampFrameCache = new Map();
 // Suelta los marcos guardados (su memoria se libera ya, sin esperar al recolector).
-function _stampRelease() {
+function _stampReleaseFrames() {
   for (const frame of _stampFrameCache.values()) if (frame && frame.canvas) { frame.canvas.width = 0; frame.canvas.height = 0; }
   _stampFrameCache.clear();
+}
+// Los marcos y, si la había, la gráfica de la plancha. La llama la app cuando la cámara lleva un rato
+// sin usarse (no al cambiar de tamaño: la gráfica se queda).
+function _stampRelease() {
+  _stampReleaseFrames();
+  if (typeof _stampGL !== 'undefined') _stampGL.release();
 }
 if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
   const refresh = () => { _stampFontEpoch++; _stampFrameCache.clear(); };
@@ -318,7 +335,7 @@ function _stampFrame(variantKey, paletteKey, palette, outW, outH, seed) {
   let frame = _stampFrameCache.get(key);
   if (frame) return frame;
   // Dos marcos como mucho (visor y foto): cada uno es un lienzo del tamaño de la imagen.
-  if (_stampFrameCache.size > 1) _stampRelease();
+  if (_stampFrameCache.size > 1) _stampReleaseFrames();
   const canvas = document.createElement('canvas');
   canvas.width = outW; canvas.height = outH;
   const ctx = canvas.getContext('2d');
@@ -455,6 +472,543 @@ function _stampFrame(variantKey, paletteKey, palette, outW, outH, seed) {
   return frame;
 }
 
+// ── La plancha en la gráfica (WebGL 2) ──────────────────────────────────────────────────
+// En el procesador quedan la lectura de la escena en la rejilla de 256 columnas, su luminancia y los
+// niveles (el histograma): poco trabajo, y los mismos bytes con gráfica o sin ella. El resto va a la
+// gráfica:
+//   · la sombra por punto con su memoria y los bordes, en la rejilla (si el aparato pinta en coma
+//     flotante; si no, los calcula el procesador y se suben);
+//   · las tres pantallas de líneas y el papel, tallados una vez por tamaño, cada uno en una textura;
+//   · la plancha: con la tabla de los 256 tonos, un sombreador hace punto por punto la misma cuenta
+//     entera que la ruta del procesador, a la resolución de trabajo.
+// El resultado se amplía al tamaño de salida con el mismo drawImage que usa el procesador, así que
+// las dos rutas dan la misma imagen y la foto en alta sale como el visor. Sin WebGL 2, si el
+// sombreador no compila o si el sistema retira la gráfica, ese cuadro (o todos) va por el procesador.
+let _stampForceCpu = false;                 // (solo pruebas: flipStamp.ruta('cpu'))
+const _stampStats = { frames: 0, via: '', buril: false, ms: 0, msAvg: 0, msGrid: 0, work: [0, 0], out: [0, 0] };
+const _stampGL = (function () {
+  const GUARD = 2;                          // filas y columnas de más con el borde repetido (la ampliación lee un poco fuera)
+  const VERT = `#version 300 es
+layout(location = 0) in vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
+  // El azar de la ruta del procesador (_stampHash y _stampSmooth), con la misma aritmética entera.
+  const HEAD = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+out vec4 fragColor;
+uint u32(int v) { return uint(v + 0x40000000) - 0x40000000u; }
+float hash01(int x, int y, uint seed) {
+  uint n = ((u32(x + 11) ^ seed) * 0x2c1b3c6du) ^ ((u32(y + 23) ^ (seed >> 5u)) * 0x297a2d39u);
+  n = (n ^ (n >> 15u)) * 0x85ebca6bu;
+  n ^= n >> 13u;
+  return float(n >> 8u) * (1.0 / 16777216.0);
+}
+float smoothN(float x, float y, uint seed) {
+  float xf = floor(x), yf = floor(y), fx = x - xf, fy = y - yf;
+  int xi = int(xf), yi = int(yf);
+  float ux = fx * fx * (3.0 - 2.0 * fx), uy = fy * fy * (3.0 - 2.0 * fy);
+  float a = hash01(xi, yi, seed), b = hash01(xi + 1, yi, seed), c = hash01(xi, yi + 1, seed), d = hash01(xi + 1, yi + 1, seed);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+`;
+  // Talla de las tres pantallas (como _stampScreens): 0 en el eje de cada línea, 255 a media separación.
+  const SCREENS = HEAD + `
+uniform uint uSeed;
+uniform vec3 uCos, uSin, uSpacing, uRough;
+uniform float uWobble, uWave;
+float screen(vec2 p, float c, float s, float spacing, uint salt, float rough) {
+  float along = (p.x * c + p.y * s) / spacing, across = (-p.x * s + p.y * c) / spacing;
+  // Pulso de la mano: cada línea se desvía despacio; en ISSUE todas ondulan a la vez.
+  float q = across + (smoothN(along / 9.0, across / 5.0, uSeed + salt) - 0.5) * uWobble * 2.0;
+  if (uWave != 0.0) q += sin(along / 3.4) * uWave * 0.5;
+  float v = abs(2.0 * (q - floor(q)) - 1.0) * 255.0;
+  // La línea fina se rompe en rayas cortas.
+  v += (smoothN(along * 1.7, floor(q) * 3.1, uSeed + salt + 7u) - 0.35) * rough;
+  return floor(clamp(v, 0.0, 255.0));
+}
+void main() {
+  vec2 p = floor(gl_FragCoord.xy);
+  fragColor = vec4(screen(p, uCos.x, uSin.x, uSpacing.x, 1u, uRough.x), screen(p, uCos.y, uSin.y, uSpacing.y, 2u, uRough.y),
+    screen(p, uCos.z, uSin.z, uSpacing.z, 3u, uRough.z), 255.0) / 255.0;
+}`;
+  // El papel (como _stampPaper): la hoja con sus fibras, más el tono irregular y el grano.
+  const PAPER = HEAD + `
+uniform sampler2D uFiber;
+uniform uint uSeed;
+uniform float uWorkH, uTone, uGrain;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec3 base = floor(texelFetch(uFiber, p, 0).rgb * 255.0 + 0.5);
+  float shade = (smoothN(float(p.x) / uWorkH * 7.0, float(p.y) / uWorkH * 7.0, uSeed + 91u) - 0.5) * uTone + (hash01(p.x, p.y, uSeed + 17u) - 0.5) * uGrain;
+  fragColor = vec4(clamp(floor(base + vec3(shade, shade, shade * 1.15) + 0.5), 0.0, 255.0) / 255.0, 1.0);
+}`;
+  // Sombra por punto y bordes en la rejilla (como _stampDarkCpu): desenfoque de 3 × 3, gradiente,
+  // tono local con su curva y la memoria del cuadro anterior. Escribe la sombra y los bordes en una
+  // textura de dos canales en coma flotante (r: sombra, g: bordes), la misma que lee la plancha.
+  const GRID = HEAD + `
+uniform sampler2D uLum, uPrev;
+uniform ivec2 uGrid;
+uniform float uHi, uSpan, uDetail, uGain, uMemory;
+float lumAt(int x, int y) { return floor(texelFetch(uLum, ivec2(x, y), 0).r * 255.0 + 0.5); }
+float blurAt(int x, int y) {
+  int xl = max(x - 1, 0), xr = min(x + 1, uGrid.x - 1), yu = max(y - 1, 0), yd = min(y + 1, uGrid.y - 1);
+  return (lumAt(xl, yu) + lumAt(x, yu) + lumAt(xr, yu) + lumAt(xl, y) + lumAt(x, y) + lumAt(xr, y) + lumAt(xl, yd) + lumAt(x, yd) + lumAt(xr, yd)) / 9.0;
+}
+void main() {
+  int x = int(gl_FragCoord.x), y = int(gl_FragCoord.y);
+  float gx = blurAt(min(x + 1, uGrid.x - 1), y) - blurAt(max(x - 1, 0), y);
+  float gy = blurAt(x, min(y + 1, uGrid.y - 1)) - blurAt(x, max(y - 1, 0));
+  float local = lumAt(x, y) * (0.45 + uDetail * 0.4) + blurAt(x, y) * (0.55 - uDetail * 0.4);
+  float d = (uHi - local) / uSpan;
+  d = d <= 0.0 ? 0.0 : d >= 1.0 ? 255.0 : pow(d, 0.9) * 255.0;
+  if (uMemory > 0.5) { float prev = texelFetch(uPrev, ivec2(x, y), 0).r, delta = d - prev; d = prev + delta * (abs(delta) > 26.0 ? 1.0 : 0.5); }
+  fragColor = vec4(d, floor(min(255.0, (abs(gx) + abs(gy)) * uGain)), 0.0, 1.0);
+}`;
+  // La plancha entintada (como el bucle de _stampInkCpu), en el mismo orden y con los mismos redondeos.
+  const MAIN = HEAD + `
+uniform sampler2D uGridTex, uLut, uScreen, uPaper;
+uniform ivec2 uWork, uGrid;
+uniform ivec4 uWin;
+uniform float uSharp, uPlate;
+void main() {
+  int x = min(int(gl_FragCoord.x), uWork.x - 1), y = max(uWork.y - 1 - int(gl_FragCoord.y), 0);
+  ivec2 p = ivec2(x, y);
+  vec3 paper = floor(texelFetch(uPaper, p, 0).rgb * 255.0 + 0.5);
+  fragColor = vec4(paper / 255.0, 1.0);
+  if (x < uWin.x || y < uWin.y || x >= uWin.z || y >= uWin.w) return;
+  // La sombra de la rejilla, ampliada por interpolación bilineal con pesos de 0 a 255.
+  float gw = float(uGrid.x), gh = float(uGrid.y);
+  float gx = clamp((float(x - uWin.x) + 0.5) / float(uWin.z - uWin.x) * gw - 0.5, 0.0, gw - 1.001);
+  float gy = clamp((float(y - uWin.y) + 0.5) / float(uWin.w - uWin.y) * gh - 0.5, 0.0, gh - 1.001);
+  int c = int(gx), r = int(gy);
+  float w = floor((gx - float(c)) * 255.0 + 0.5), wy = floor((gy - float(r)) * 255.0 + 0.5);
+  vec2 g00 = texelFetch(uGridTex, ivec2(c, r), 0).rg, g10 = texelFetch(uGridTex, ivec2(c + 1, r), 0).rg;
+  vec2 g01 = texelFetch(uGridTex, ivec2(c, r + 1), 0).rg, g11 = texelFetch(uGridTex, ivec2(c + 1, r + 1), 0).rg;
+  float up = floor((g00.r * (255.0 - w) + g10.r * w) / 255.0), dn = floor((g01.r * (255.0 - w) + g11.r * w) / 255.0);
+  float eu = floor((g00.g * (255.0 - w) + g10.g * w) / 256.0), ed = floor((g01.g * (255.0 - w) + g11.g * w) / 256.0);
+  int d = int(floor((up * (255.0 - wy) + dn * wy) / 256.0)), e = int(floor((eu * (255.0 - wy) + ed * wy) / 256.0));
+  vec4 t = texelFetch(uLut, ivec2(d, 0), 0);
+  vec3 s = floor(texelFetch(uScreen, p, 0).rgb * 255.0 + 0.5);
+  float cover = 128.0 + max(t.x - s.x, max(t.y - s.y, t.z - s.z)) * uSharp;
+  // El perfilado solo carga tinta del lado oscuro del borde.
+  cover = max(max(cover, floor(texelFetch(uLut, ivec2(e, 0), 0).w * float(d) / 128.0)), uPlate);
+  if (cover <= 0.0) return;
+  float a = min(floor(cover), 255.0);
+  vec3 ink = texelFetch(uLut, ivec2(d, 1), 0).rgb;
+  fragColor = vec4((paper + floor((ink - paper) * a / 256.0)) / 255.0, 1.0);
+}`;
+
+  // Fase 2 · el buril que sigue la forma (ver _stampFlow). Las tres fases llegan de la malla gruesa
+  // (B-spline cúbica: la línea se curva sin quiebres); el resto, como la plancha de la fase 1.
+  const MAIN2 = HEAD + `
+uniform sampler2D uGridTex, uLut, uPaper, uFlow, uNoise;
+uniform ivec2 uWork, uGrid;
+uniform ivec4 uWin;
+uniform float uSharp, uPlate, uWobble, uWave, uRough;
+uniform vec2 uFlowSize, uN1, uN2, uT1;
+uniform vec3 uPitch;
+uniform uint uSeed;
+vec4 flowAt(vec2 st) {
+  vec2 i = floor(st - 0.5), f = st - 0.5 - i, f2 = f * f, f3 = f2 * f;
+  vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, w3 = f3 / 6.0;
+  vec2 g0 = w0 + w1, g1 = w2 + w3, p0 = (i - 0.5 + w1 / g0) / uFlowSize, p1 = (i + 1.5 + w3 / g1) / uFlowSize;
+  return g0.y * (g0.x * texture(uFlow, p0) + g1.x * texture(uFlow, vec2(p1.x, p0.y)))
+       + g1.y * (g0.x * texture(uFlow, vec2(p0.x, p1.y)) + g1.x * texture(uFlow, p1));
+}
+float noiseAt(vec2 q) { return texture(uNoise, (q + 0.5) * (1.0 / 256.0)).r; }
+void main() {
+  int x = min(int(gl_FragCoord.x), uWork.x - 1), y = max(uWork.y - 1 - int(gl_FragCoord.y), 0);
+  ivec2 p = ivec2(x, y);
+  vec2 P = vec2(p);
+  // Las fases, antes de cualquier rama (las derivadas piden los cuatro puntos de cada cuadrito).
+  vec2 st = vec2((float(x - uWin.x) + 0.5) / float(uWin.z - uWin.x), (float(y - uWin.y) + 0.5) / float(uWin.w - uWin.y)) * uFlowSize;
+  vec4 F = flowAt(st);
+  float a = dot(P, uT1) / uPitch.z + F.z, ap = a * uPitch.z / uPitch.x;
+  // Pulso de la mano: cada línea se desvía despacio; en ISSUE todas ondulan a la vez.
+  float q1 = dot(P, uN1) / uPitch.x + F.x;
+  q1 += (noiseAt(vec2(ap / 9.0, q1 / 5.0)) - 0.5) * uWobble * 2.0 + sin(ap / 3.4) * uWave * 0.5;
+  float q2 = dot(P, uN2) / uPitch.y + F.y;
+  q2 += (noiseAt(vec2(ap / 9.0 + 97.0, q2 / 5.0 + 41.0)) - 0.5) * uWobble * 2.0 + sin(ap / 3.4) * uWave * 0.5;
+  // El borde del surco, con su nitidez de siempre aunque las líneas se junten o se abran.
+  float k1 = clamp(1.0 / (uPitch.x * length(vec2(dFdx(q1), dFdy(q1))) + 1e-4), 0.5, 2.0);
+  float k2 = clamp(1.0 / (uPitch.y * length(vec2(dFdx(q2), dFdy(q2))) + 1e-4), 0.5, 2.0);
+  vec3 paper = floor(texelFetch(uPaper, p, 0).rgb * 255.0 + 0.5);
+  fragColor = vec4(paper / 255.0, 1.0);
+  if (x < uWin.x || y < uWin.y || x >= uWin.z || y >= uWin.w) return;
+  float gw = float(uGrid.x), gh = float(uGrid.y);
+  float gx = clamp((float(x - uWin.x) + 0.5) / float(uWin.z - uWin.x) * gw - 0.5, 0.0, gw - 1.001);
+  float gy = clamp((float(y - uWin.y) + 0.5) / float(uWin.w - uWin.y) * gh - 0.5, 0.0, gh - 1.001);
+  int c = int(gx), r = int(gy);
+  float w = floor((gx - float(c)) * 255.0 + 0.5), wy = floor((gy - float(r)) * 255.0 + 0.5);
+  vec2 g00 = texelFetch(uGridTex, ivec2(c, r), 0).rg, g10 = texelFetch(uGridTex, ivec2(c + 1, r), 0).rg;
+  vec2 g01 = texelFetch(uGridTex, ivec2(c, r + 1), 0).rg, g11 = texelFetch(uGridTex, ivec2(c + 1, r + 1), 0).rg;
+  float up = floor((g00.r * (255.0 - w) + g10.r * w) / 255.0), dn = floor((g01.r * (255.0 - w) + g11.r * w) / 255.0);
+  float eu = floor((g00.g * (255.0 - w) + g10.g * w) / 256.0), ed = floor((g01.g * (255.0 - w) + g11.g * w) / 256.0);
+  int d = int(floor((up * (255.0 - wy) + dn * wy) / 256.0)), e = int(floor((eu * (255.0 - wy) + ed * wy) / 256.0));
+  vec4 t = texelFetch(uLut, ivec2(d, 0), 0);
+  // Tallas (con su rebaba), contratallas en rombo y, en lo más hondo, un punto en el centro de cada
+  // rombo que crece con la sombra (el blanco que queda entre las tallas se cierra sin perder el dibujo).
+  float line = floor(q1);
+  float c1 = abs(2.0 * fract(q1) - 1.0) * 255.0, c2 = abs(2.0 * fract(q2) - 1.0) * 255.0;
+  float s1 = c1 + (noiseAt(vec2(ap * 1.7, line * 3.1)) - 0.35) * uRough * 0.4;
+  float s2 = c2 + (noiseAt(vec2(ap * 1.7 + 53.0, floor(q2) * 3.1)) - 0.35) * uRough * 0.25;
+  float s3 = 510.0 - c1 - c2;
+  // En las luces la talla se rompe en trazos cada vez más cortos y, en lo más claro, en puntos; cada
+  // línea con su propio paso, y la marca se carga en el centro: el buril entra, ahonda y sale.
+  float duty = mix(0.25, 1.0, smoothstep(0.065, 0.17, float(d) / 255.0)), t1 = t.x;
+  if (duty < 0.999 && t1 > 0.0) {
+    float ph = a + hash01(int(line), 7, uSeed), k = floor(ph), fr = ph - k, len = duty * (0.8 + 0.4 * hash01(int(k), int(line), uSeed + 3u));
+    t1 = fr < len ? t1 * pow(sin(3.14159265 * fr / len), 0.6) * pow(duty, -0.75) : -600.0;
+  }
+  float cover = 128.0 + max((t1 - s1) * k1, max((t.y - s2) * k2, (t.z - s3) * min(k1, k2))) * uSharp;
+  cover = max(max(cover, floor(texelFetch(uLut, ivec2(e, 0), 0).w * float(d) / 128.0)), uPlate);
+  if (cover <= 0.0) return;
+  float alpha = min(floor(cover), 255.0);
+  vec3 ink = texelFetch(uLut, ivec2(d, 1), 0).rgb;
+  fragColor = vec4((paper + floor((ink - paper) * alpha / 256.0)) / 255.0, 1.0);
+}`;
+  // Media precisión para la malla gruesa (la gráfica la filtra sin extensiones).
+  const half = (() => {
+    const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+    return v => {
+      f32[0] = v; const x = u32[0], sign = (x >>> 16) & 0x8000, e = ((x >>> 23) & 0xff) - 112, m = x & 0x7fffff;
+      if (e <= 0) return e < -10 ? sign : sign | (((m | 0x800000) >> (1 - e)) + 0x1000) >> 13;
+      return e >= 31 ? sign | 0x7c00 : sign | ((e << 10) + ((m + 0x1000) >> 13));
+    };
+  })();
+
+  let canvas = null, gl = null, failed = false, lost = 0, misses = 0, res = null, maxSide = 4096, fullAt = 0, inits = 0;
+  let mixed = false;                        // (solo pruebas: la rejilla en el procesador aunque la gráfica pueda)
+  const baked = { screens: new Map(), paper: new Map() };     // id → { tex, at }
+  // La sombra con memoria, por cada destino que pinta (visor, foto, grabación): dos texturas que se
+  // turnan (la del cuadro anterior y la de este), con la sombra y los bordes.
+  const slots = new Map();                                    // estado del destino → { dark: [a, b], turn, frame, at }
+
+  function program(frag) {
+    const make = (type, text) => {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, text);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error('STAMP: ' + gl.getShaderInfoLog(shader));
+      return shader;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, make(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(prog, make(gl.FRAGMENT_SHADER, frag));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('STAMP: ' + gl.getProgramInfoLog(prog));
+    const u = {};
+    const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < count; i++) { const name = gl.getActiveUniform(prog, i).name; u[name] = gl.getUniformLocation(prog, name); }
+    return { prog, u };
+  }
+  // Textura sin filtro (se lee punto a punto): las de coma flotante no admiten otro.
+  function texture() {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+  function drop() {
+    gl = null; canvas = null; res = null;
+    baked.screens.clear(); baked.paper.clear(); slots.clear();
+  }
+  function init() {
+    if (gl) return true;
+    if (failed) return false;
+    try {
+      canvas = document.createElement('canvas');
+      canvas.width = 16; canvas.height = 16;
+      const opts = { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'low-power' };
+      gl = canvas.getContext('webgl2', opts);
+      if (!gl) throw new Error('STAMP: sin WebGL 2');
+      // Si el sistema retira la gráfica (pasa al volver de segundo plano), la siguiente vuelta la rehace;
+      // mientras, el cuadro va por el procesador. (Un lienzo ya soltado no cuenta.)
+      const mine = canvas;
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); if (mine === canvas) { lost++; drop(); } });
+      const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS), tmax = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      maxSide = Math.max(512, Math.min(dims ? Math.min(dims[0], dims[1]) : 4096, tmax || 4096));
+      // La sombra en la gráfica pide poder pintar en coma flotante; sin eso, la rejilla se queda en el procesador.
+      const floats = !!gl.getExtension('EXT_color_buffer_float');
+      res = { main: program(MAIN), screens: program(SCREENS), paper: program(PAPER), grid: floats ? program(GRID) : null,
+        gridTex: texture(), lum: texture(), lut: texture(), main2: null, flow: null, noise: null, noiseSeed: -1, fbo: gl.createFramebuffer(), gridFbo: gl.createFramebuffer(), gw: 0, gh: 0, lw: 0, lh: 0, lutKey: '' };
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      const quad = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+      inits++;
+      return true;
+    } catch (error) {
+      console.warn(error && error.message || error);
+      failed = true;
+      release();
+      return false;
+    }
+  }
+  // Pinta una textura de work × alto con un programa (talla de pantallas o de papel).
+  function bake(prog, w, h, setUniforms) {
+    const tex = texture();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteTexture(tex); throw new Error('STAMP: textura de talla incompleta'); }
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(prog.prog);
+    setUniforms(prog.u);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return tex;
+  }
+  // Lo tallado se guarda por tamaño y ajustes; lo que lleva unos segundos sin usarse se suelta
+  // (una foto grande deja texturas grandes que el visor no necesita).
+  function cached(map, id, now, make) {
+    let item = map.get(id);
+    if (!item) {
+      while (map.size >= 3) { let old = null; for (const [k, v] of map) if (!old || v.at < old[1].at) old = [k, v]; gl.deleteTexture(old[1].tex); map.delete(old[0]); }
+      item = { tex: make(), at: now };
+      map.set(id, item);
+    }
+    item.at = now;
+    return item.tex;
+  }
+  function dropSlot(slot) { gl.deleteTexture(slot.dark[0]); gl.deleteTexture(slot.dark[1]); }
+  function sweep(now) {
+    for (const map of [baked.screens, baked.paper]) for (const [k, v] of map) if (now - v.at > 4000) { gl.deleteTexture(v.tex); map.delete(k); }
+    for (const [k, slot] of slots) if (now - slot.at > 4000) { dropSlot(slot); slots.delete(k); }
+  }
+  function slotFor(state, now) {
+    let slot = slots.get(state);
+    if (slot && (slot.w !== state.gridW || slot.h !== state.gridH)) { dropSlot(slot); slots.delete(state); slot = null; }
+    if (!slot) {
+      while (slots.size >= 3) { let old = null; for (const [k, s] of slots) if (!old || s.at < old[1].at) old = [k, s]; dropSlot(old[1]); slots.delete(old[0]); }
+      const plane = () => { const tex = texture(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, state.gridW, state.gridH, 0, gl.RG, gl.FLOAT, null); return tex; };
+      slot = { w: state.gridW, h: state.gridH, dark: [plane(), plane()], turn: 0, frame: -1, at: now };
+      slots.set(state, slot);
+    }
+    slot.at = now;
+    return slot;
+  }
+  // La sombra y los bordes de este cuadro, calculados en la gráfica a partir de la luminancia de la rejilla.
+  function gridPass(job, now) {
+    const { state, gridW, gridH } = job;
+    const slot = slotFor(state, now);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, res.lum);
+    if (res.lw !== gridW || res.lh !== gridH) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gridW, gridH, 0, gl.RED, gl.UNSIGNED_BYTE, state.lum);
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gridW, gridH, gl.RED, gl.UNSIGNED_BYTE, state.lum);
+    res.lw = gridW; res.lh = gridH;
+    const memory = slot.frame === state.frame - 1, prev = slot.dark[slot.turn], next = slot.dark[1 - slot.turn];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, res.gridFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, next, 0);
+    if (!slot.checked) {
+      // (si este aparato no pinta ahí, la rejilla vuelve al procesador y la plancha sigue en la gráfica)
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); res.grid = null; throw new Error('STAMP: rejilla incompleta'); }
+      slot.checked = true;
+    }
+    const g = res.grid, u = g.u;
+    gl.viewport(0, 0, gridW, gridH);
+    gl.useProgram(g.prog);
+    bind(0, res.lum, u.uLum); bind(1, prev, u.uPrev);
+    gl.uniform2i(u.uGrid, gridW, gridH);
+    gl.uniform1f(u.uHi, job.hi);
+    gl.uniform1f(u.uSpan, job.span);
+    gl.uniform1f(u.uDetail, job.detail);
+    gl.uniform1f(u.uGain, job.edgeGain);
+    gl.uniform1f(u.uMemory, memory ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    slot.turn = 1 - slot.turn; slot.frame = state.frame;
+    return next;
+  }
+  function screensFor(job, now) {
+    const { variant, workW, workH, y0, y1, engrave, seed } = job;
+    return cached(baked.screens, [job.variantKey, workW, workH, y1 - y0, engrave, seed].join(':'), now, () => bake(res.screens, workW, workH, u => {
+      const pitch = (y1 - y0) / (variant.lines * (0.72 + engrave * 0.56)), angles = [variant.angle, variant.cross, variant.third];
+      gl.uniform1ui(u.uSeed, seed >>> 0);
+      gl.uniform3fv(u.uCos, angles.map(Math.cos));
+      gl.uniform3fv(u.uSin, angles.map(Math.sin));
+      gl.uniform3f(u.uSpacing, pitch, pitch * 1.12, pitch * 1.05);
+      gl.uniform3f(u.uRough, variant.rough, variant.rough * 0.6, variant.rough * 0.5);
+      gl.uniform1f(u.uWobble, variant.wobble);
+      gl.uniform1f(u.uWave, variant.wave || 0);
+    }));
+  }
+  function paperFor(job, now) {
+    const { palette, paletteKey, workW, workH, paperAmount, variantKey, seed } = job;
+    return cached(baked.paper, [paletteKey, workW, workH, paperAmount, variantKey, seed].join(':'), now, () => {
+      const fibers = _stampPaperFibers(palette, workW, workH, paperAmount, variantKey, seed);
+      const sheet = texture();
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, fibers.canvas);
+      fibers.canvas.width = 0; fibers.canvas.height = 0;
+      const strength = _stampPaperStrength(paperAmount, variantKey);
+      try {
+        return bake(res.paper, workW, workH, u => {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, sheet);
+          gl.uniform1i(u.uFiber, 0);
+          gl.uniform1ui(u.uSeed, seed >>> 0);
+          gl.uniform1f(u.uWorkH, workH);
+          gl.uniform1f(u.uTone, 5 * strength);
+          gl.uniform1f(u.uGrain, 2.2 * strength);
+        });
+      } finally { gl.deleteTexture(sheet); }
+    });
+  }
+  // Fase 2: la malla gruesa de las fases (filtrada) y una retícula de azar que se repite.
+  function phaseTwo(job) {
+    if (res.main2 === false) return null;
+    if (!res.main2) {
+      try { res.main2 = program(MAIN2); } catch (error) { console.warn(error && error.message || error); res.main2 = false; return null; }
+      const linear = wrap => { const tex = texture(); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap); return tex; };
+      res.flow = linear(gl.CLAMP_TO_EDGE); res.noise = linear(gl.REPEAT);
+    }
+    const flow = job.flow, n = flow.cols * flow.rows, data = res.flowData && res.flowData.length === 4 * n ? res.flowData : (res.flowData = new Uint16Array(4 * n));
+    for (let i = 0; i < n; i++) { data[4 * i] = half(flow.H[0][i]); data[4 * i + 1] = half(flow.H[1][i]); data[4 * i + 2] = half(flow.H[2][i]); data[4 * i + 3] = half(flow.strength[i]); }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, res.flow);
+    if (res.flowW !== flow.cols || res.flowH !== flow.rows) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, flow.cols, flow.rows, 0, gl.RGBA, gl.HALF_FLOAT, data); res.flowW = flow.cols; res.flowH = flow.rows; }
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, flow.cols, flow.rows, gl.RGBA, gl.HALF_FLOAT, data);
+    if (res.noiseSeed !== job.seed) {
+      const lattice = new Uint8Array(256 * 256);
+      for (let y = 0, i = 0; y < 256; y++) for (let x = 0; x < 256; x++, i++) lattice[i] = Math.floor(_stampHash(x, y, job.seed + 201) * 256);
+      gl.bindTexture(gl.TEXTURE_2D, res.noise);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, lattice);
+      res.noiseSeed = job.seed;
+    }
+    return res.main2;
+  }
+  function bind(unit, tex, location) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(location, unit);
+  }
+
+  // ¿Puede pintar la gráfica este tamaño? Y, si puede, ¿calcula ella también la rejilla?
+  // null: este cuadro va entero por el procesador.
+  function plan(workW, workH) {
+    if (!init() || workW + GUARD > maxSide || workH + GUARD > maxSide) return null;
+    return { grid: !!res.grid && !mixed };
+  }
+  function draw(job, targetCtx) {
+    if (!gl || !res) return false;
+    const { state, workW, workH, gridW, gridH } = job;
+    const needW = workW + GUARD, needH = workH + GUARD;
+    try {
+      const now = performance.now();
+      // El lienzo crece cuando hace falta (una foto grande) y vuelve al tamaño del visor cuando lo
+      // grande lleva unos segundos sin pedirse; si visor y grabación se turnan, no se rehace en cada cuadro.
+      if (canvas.width < needW || canvas.height < needH) { canvas.width = Math.max(canvas.width, needW); canvas.height = Math.max(canvas.height, needH); }
+      if (needW >= canvas.width * 0.8 && needH >= canvas.height * 0.8) fullAt = now;
+      else if (now - fullAt > 3000) { canvas.width = needW; canvas.height = needH; fullAt = now; }
+      const main2 = job.flow ? phaseTwo(job) : null;
+      const screens = main2 ? null : screensFor(job, now), paper = paperFor(job, now);
+      // La rejilla de este cuadro: la calcula la gráfica o se sube la del procesador (sombra en coma
+      // flotante, tal cual, y bordes, en dos canales).
+      let grid;
+      if (job.gpuGrid) grid = gridPass(job, now);
+      else {
+        const n = gridW * gridH, pair = res.pair && res.pair.length === 2 * n ? res.pair : (res.pair = new Float32Array(2 * n));
+        for (let i = 0, k = 0; i < n; i++, k += 2) { pair[k] = state.dark[i]; pair[k + 1] = state.edge[i]; }
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, res.gridTex);
+        if (res.gw !== gridW || res.gh !== gridH) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, gridW, gridH, 0, gl.RG, gl.FLOAT, pair);
+        else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gridW, gridH, gl.RG, gl.FLOAT, pair);
+        res.gw = gridW; res.gh = gridH;
+        grid = res.gridTex;
+      }
+      // La tabla de tonos: umbrales de las tres pantallas y del perfilado, y el color de la tinta.
+      if (res.lutKey !== job.tablesKey) {
+        const lut = new Float32Array(256 * 2 * 4);
+        for (let v = 0; v < 256; v++) {
+          lut.set([state.t1[v], state.t2[v], state.t3[v], state.contour[v]], v * 4);
+          lut.set([state.inkR[v], state.inkG[v], state.inkB[v], 0], 1024 + v * 4);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, res.lut);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, 2, 0, gl.RGBA, gl.FLOAT, lut);
+        res.lutKey = job.tablesKey;
+      }
+      // La plancha, en la esquina inferior izquierda del lienzo, con el borde repetido alrededor.
+      const main = main2 || res.main, u = main.u;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, needW, needH);
+      gl.useProgram(main.prog);
+      if (main2) {
+        const f = job.flow, v = job.variant;
+        bind(0, grid, u.uGridTex); bind(1, res.lut, u.uLut); bind(2, paper, u.uPaper); bind(3, res.flow, u.uFlow); bind(4, res.noise, u.uNoise);
+        gl.uniform2f(u.uFlowSize, f.cols, f.rows);
+        gl.uniform2f(u.uN1, Math.cos(f.base), Math.sin(f.base));
+        gl.uniform2f(u.uN2, Math.cos(f.base + f.lozenge), Math.sin(f.base + f.lozenge));
+        gl.uniform2f(u.uT1, Math.cos(f.a0), Math.sin(f.a0));
+        gl.uniform3f(u.uPitch, f.pitch, f.pitch2, f.dash);
+        gl.uniform1f(u.uWobble, v.wobble); gl.uniform1f(u.uWave, v.wave || 0); gl.uniform1f(u.uRough, v.rough);
+        gl.uniform1ui(u.uSeed, job.seed >>> 0);
+      } else { bind(0, grid, u.uGridTex); bind(1, res.lut, u.uLut); bind(2, screens, u.uScreen); bind(3, paper, u.uPaper); }
+      gl.uniform2i(u.uWork, workW, workH);
+      gl.uniform2i(u.uGrid, gridW, gridH);
+      gl.uniform4i(u.uWin, job.x0, job.y0, job.x1, job.y1);
+      gl.uniform1f(u.uSharp, job.sharp);
+      gl.uniform1f(u.uPlate, job.variant.plate);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.activeTexture(gl.TEXTURE0);
+      if (gl.isContextLost()) return false;
+      _stampPresent(targetCtx, canvas, 0, canvas.height - workH, workW, workH, job.outW, job.outH);
+      sweep(now);
+      misses = 0;
+      return true;
+    } catch (error) {
+      // Un tropiezo suelto: ese cuadro va por el procesador. Si se repite, la gráfica se deja.
+      console.warn(error && error.message || error);
+      if (++misses >= 3) { failed = true; release(); }
+      return false;
+    }
+  }
+
+  // Soltar la gráfica cuando la cámara deja de usarse.
+  function release() {
+    const old = canvas, ctx = gl;
+    drop();
+    if (!ctx) return;
+    try { const ext = ctx.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); } catch (_) {}
+    if (old) { old.width = 1; old.height = 1; }
+  }
+  // (solo pruebas) El sistema retira la gráfica: se pierde el contexto como al volver de segundo plano.
+  function lose() {
+    const ext = gl && gl.getExtension('WEBGL_lose_context');
+    if (!ext) return false;
+    ext.loseContext();
+    return true;
+  }
+  return {
+    plan, draw, release, lose,
+    mix: on => { mixed = !!on; },
+    state: () => ({ ready: !!gl, failed, lost, inits, gridOnGpu: !!(res && res.grid) && !mixed, phaseTwo: !!(res && res.main2), canvas: canvas ? [canvas.width, canvas.height] : null,
+      baked: [baked.screens.size, baked.paper.size], slots: slots.size }),
+  };
+})();
+if (typeof window !== 'undefined') {
+  window.flipStamp = {
+    release: () => _stampRelease(),
+    state: () => ({ ..._stampGL.state(), ..._stampStats }),
+    lose: () => _stampGL.lose(),
+    // (solo pruebas) 'cpu' fuerza la ruta del procesador; 'mixta', la plancha en la gráfica con la
+    // rejilla en el procesador (lo que pasa sin coma flotante); 'gpu' vuelve a la de fábrica.
+    ruta: which => { _stampForceCpu = which === 'cpu'; _stampGL.mix(which === 'mixta'); return _stampForceCpu ? 'cpu' : which === 'mixta' ? 'mixta' : 'gpu'; },
+    // (solo pruebas) el buril que sigue la forma; de fábrica, lo que diga STAMP_BURIL_FORMA.
+    buril: on => { _stampBuril = on === undefined ? STAMP_BURIL_FORMA : !!on; return _stampBuril; },
+  };
+}
+
 const _stampStates = new WeakMap();
 function _stampState(targetCtx, gridW, gridH, workW, workH) {
   let state = _stampStates.get(targetCtx);
@@ -464,26 +1018,32 @@ function _stampState(targetCtx, gridW, gridH, workW, workH) {
       c.width = w; c.height = h;
       return c.getContext('2d', read ? { willReadFrequently: true } : undefined);
     };
-    const ink = canvas(workW, workH, false);
     state = {
       gridW, gridH, workW, workH,
-      sample: canvas(gridW, gridH, true), ink, inkImage: new ImageData(workW, workH),
-      lum: new Float32Array(gridW * gridH), blur: new Float32Array(gridW * gridH), dark: new Float32Array(gridW * gridH),
+      // La plancha en el procesador (ink, inkImage, ink32) solo se arma si hace falta: con gráfica no se usa.
+      sample: canvas(gridW, gridH, true), ink: null, inkImage: null, ink32: null,
+      // (la luminancia es entera, 0–255: en un byte cabe tal cual y así se sube a la gráfica)
+      lum: new Uint8Array(gridW * gridH), blur: new Float32Array(gridW * gridH), dark: new Float32Array(gridW * gridH),
       edge: new Uint8Array(gridW * gridH), hist: new Uint32Array(256),
       // Dos filas de la rejilla ya interpoladas en horizontal; el bucle solo mezcla en vertical.
       rowA: new Uint8Array(workW), rowB: new Uint8Array(workW), edgeA: new Uint8Array(workW), edgeB: new Uint8Array(workW),
       column: new Uint16Array(workW), weight: new Uint8Array(workW),
       t1: new Int16Array(256), t2: new Int16Array(256), t3: new Int16Array(256), contour: new Int16Array(256),
       inkR: new Uint8Array(256), inkG: new Uint8Array(256), inkB: new Uint8Array(256),
-      lo: 0, hi: 255, primed: false,
+      // frame cuenta los cuadros pintados; darkFrame, el último cuya sombra calculó el procesador (su
+      // memoria vale solo si es la del cuadro anterior: si entretanto pintó la gráfica, empieza de nuevo).
+      lo: 0, hi: 255, primed: false, frame: 0, darkFrame: -1,
     };
-    state.ink32 = new Uint32Array(state.inkImage.data.buffer);
+    // Si el estado se rehace (otro tamaño), la plancha vieja del procesador se suelta ya.
+    const old = _stampStates.get(targetCtx);
+    if (old && old.ink) { old.ink.canvas.width = 0; old.ink.canvas.height = 0; }
     _stampStates.set(targetCtx, state);
   }
   return state;
 }
 
 function _renderStampCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
+  const started = performance.now();
   const outW = Math.max(1, Math.round(options.outW || targetCtx.canvas?.width || OUT_W));
   const outH = Math.max(1, Math.round(options.outH || targetCtx.canvas?.height || OUT_H));
   const gridW = STAMP_GRID_W, gridH = Math.max(32, Math.round(STAMP_GRID_W * outH / outW));
@@ -509,7 +1069,7 @@ function _renderStampCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
   pen.drawImage(source, sx, sy, sw, sh, 0, 0, gridW, gridH);
   pen.restore();
   const src = pen.getImageData(0, 0, gridW, gridH).data;
-  const { lum, blur, dark, edge: edges, hist } = state;
+  const { lum, hist } = state;
   const n = gridW * gridH;
   hist.fill(0);
   for (let p = 0, i = 0; p < n; p++, i += 4) {
@@ -525,51 +1085,16 @@ function _renderStampCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
   if (!state.primed) { state.lo = lo; state.hi = hi; }
   else { state.lo += (lo - state.lo) * 0.2; state.hi += (hi - state.hi) * 0.2; }
   const span = Math.max(72, state.hi - state.lo);
-  // 3 · Sombra por punto, con memoria donde la escena no se mueve: la línea no tiembla con el ruido.
-  const edgeGain = 1.5 + detail * 1.6;
-  for (let y = 0, p = 0; y < gridH; y++) {
-    const up = (y > 0 ? y - 1 : y) * gridW, dn = (y < gridH - 1 ? y + 1 : y) * gridW, row = y * gridW;
-    for (let x = 0; x < gridW; x++, p++) {
-      const xl = x > 0 ? x - 1 : x, xr = x < gridW - 1 ? x + 1 : x;
-      blur[p] = (lum[up + xl] + lum[up + x] + lum[up + xr] + lum[row + xl] + lum[p] + lum[row + xr] + lum[dn + xl] + lum[dn + x] + lum[dn + xr]) / 9;
-    }
-  }
-  for (let y = 0, p = 0; y < gridH; y++) {
-    const up = (y > 0 ? y - 1 : y) * gridW, dn = (y < gridH - 1 ? y + 1 : y) * gridW, row = y * gridW;
-    for (let x = 0; x < gridW; x++, p++) {
-      const gx = blur[row + (x < gridW - 1 ? x + 1 : x)] - blur[row + (x > 0 ? x - 1 : x)];
-      const gy = blur[dn + x] - blur[up + x];
-      const edge = (gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy);
-      const local = lum[p] * (0.45 + detail * 0.4) + blur[p] * (0.55 - detail * 0.4);
-      let d = (state.hi - local) / span;
-      d = d <= 0 ? 0 : d >= 1 ? 255 : Math.pow(d, 0.9) * 255;
-      if (state.primed) { const delta = d - dark[p]; d = dark[p] + delta * (delta > 26 || delta < -26 ? 1 : 0.5); }
-      dark[p] = d;
-      edges[p] = Math.min(255, edge * edgeGain);
-    }
-  }
   state.primed = true;
-  // 4 · La sombra se amplía a la resolución de trabajo por interpolación bilineal, sin canvas
-  //     intermedio ni lecturas: cada columna de trabajo conoce su celda y su peso.
-  const { rowA, rowB, edgeA, edgeB, column, weight } = state;
-  const spanX = x1 - x0, spanY = y1 - y0;
-  for (let x = x0; x < x1; x++) {
-    const g = Math.max(0, Math.min(gridW - 1.001, (x - x0 + 0.5) / spanX * gridW - 0.5));
-    column[x] = g | 0; weight[x] = Math.round((g - (g | 0)) * 255);
-  }
-  const fillRow = (row, shadeOut, edgeOut) => {
-    const base = row * gridW;
-    for (let x = x0; x < x1; x++) {
-      const c = base + column[x], w = weight[x];
-      shadeOut[x] = (dark[c] * (255 - w) + dark[c + 1] * w) / 255;
-      edgeOut[x] = (edges[c] * (255 - w) + edges[c + 1] * w) >> 8;
-    }
-  };
-  let loadedRow = -2;
+  state.frame++;
+  // 3 · Sombra por punto y bordes: en la gráfica si puede hacerlo; si no, aquí.
+  const edgeGain = 1.5 + detail * 1.6;
+  const plan = _stampForceCpu ? null : _stampGL.plan(workW, workH);
+  const gpuGrid = !!(plan && plan.grid);
+  if (!gpuGrid) _stampDarkCpu(state, detail, span, edgeGain);
+  const gridMs = performance.now() - started;
 
-  // 5 · Pantallas, papel y umbrales de la variante.
-  const screens = _stampScreens(variantKey, variant, workW, workH, y1 - y0, engrave, seed);
-  const paper = _stampPaper(stampPaletteMode, palette, workW, workH, paperAmount, variantKey, seed);
+  // 4 · Umbrales de la variante: cuánta tinta pide cada tono en cada pantalla y su color.
   const { t1, t2, t3, inkR, inkG, inkB, contour } = state;
   const load = 0.82 + inkAmount * 0.42;
   for (let v = 0; v < 256; v++) {
@@ -588,7 +1113,238 @@ function _renderStampCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
     const e = (v - 70) / 90;
     contour[v] = e <= 0 ? 0 : Math.min(235, e * e * (3 - 2 * Math.min(1, e)) * 235 * variant.contour);
   }
-  const sharp = screens.pitch * 0.5 * variant.soft;
+  // Separación de las líneas principales, en puntos de trabajo (la misma con que se tallan las pantallas).
+  const pitch = (y1 - y0) / (variant.lines * (0.72 + engrave * 0.56));
+  const sharp = pitch * 0.5 * variant.soft;
+
+  // 5 · Entintar la plancha: en la gráfica si la hay; si no (o si se pierde a media vuelta), aquí.
+  //     Con el buril que sigue la forma (fase 2, solo en la gráfica), antes su dirección y sus fases.
+  const flow = _stampBuril && plan ? _stampFlow(state, variant, x1 - x0, y1 - y0, pitch) : null;
+  const job = { state, variantKey, variant, palette, paletteKey: stampPaletteMode, engrave, paperAmount, seed,
+    workW, workH, gridW, gridH, x0, y0, x1, y1, sharp, outW, outH, tablesKey: [variantKey, stampPaletteMode, inkAmount].join(':'),
+    gpuGrid, hi: state.hi, span, detail, edgeGain, flow };
+  const viaGpu = !!plan && _stampGL.draw(job, targetCtx);
+  if (!viaGpu) {
+    if (gpuGrid) _stampDarkCpu(state, detail, span, edgeGain);
+    _stampInkCpu(job, targetCtx);
+  }
+  if (frameOn) {
+    const frame = _stampFrame(variantKey, stampPaletteMode, palette, outW, outH, seed);
+    targetCtx.save();
+    targetCtx.globalAlpha = 1;
+    targetCtx.globalCompositeOperation = 'source-over';
+    for (const [sx, sy, sw, sh] of frame.strips) targetCtx.drawImage(frame.canvas, sx, sy, sw, sh, sx, sy, sw, sh);
+    targetCtx.restore();
+  }
+  const ms = performance.now() - started;
+  _stampStats.frames++;
+  _stampStats.via = viaGpu ? (gpuGrid ? 'gpu' : 'gpu+rejilla') : 'cpu';
+  _stampStats.buril = !!(viaGpu && flow && _stampGL.state().phaseTwo);
+  _stampStats.ms = ms; _stampStats.msGrid = gridMs;
+  _stampStats.msAvg = _stampStats.msAvg ? _stampStats.msAvg * 0.9 + ms * 0.1 : ms;
+  _stampStats.work = [workW, workH]; _stampStats.out = [outW, outH];
+}
+
+// Sombra por punto, con memoria donde la escena no se mueve (la línea no tiembla con el ruido), y
+// fuerza de los bordes, en la rejilla. La memoria es la del cuadro anterior si lo calculó también el
+// procesador; si no (primer cuadro, o venía pintando la gráfica), se empieza sin ella.
+function _stampDarkCpu(state, detail, span, edgeGain) {
+  const { gridW, gridH, lum, blur, dark, edge: edges } = state;
+  const memory = state.darkFrame === state.frame - 1;
+  state.darkFrame = state.frame;
+  for (let y = 0, p = 0; y < gridH; y++) {
+    const up = (y > 0 ? y - 1 : y) * gridW, dn = (y < gridH - 1 ? y + 1 : y) * gridW, row = y * gridW;
+    for (let x = 0; x < gridW; x++, p++) {
+      const xl = x > 0 ? x - 1 : x, xr = x < gridW - 1 ? x + 1 : x;
+      blur[p] = (lum[up + xl] + lum[up + x] + lum[up + xr] + lum[row + xl] + lum[p] + lum[row + xr] + lum[dn + xl] + lum[dn + x] + lum[dn + xr]) / 9;
+    }
+  }
+  for (let y = 0, p = 0; y < gridH; y++) {
+    const up = (y > 0 ? y - 1 : y) * gridW, dn = (y < gridH - 1 ? y + 1 : y) * gridW, row = y * gridW;
+    for (let x = 0; x < gridW; x++, p++) {
+      const gx = blur[row + (x < gridW - 1 ? x + 1 : x)] - blur[row + (x > 0 ? x - 1 : x)];
+      const gy = blur[dn + x] - blur[up + x];
+      const edge = (gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy);
+      const local = lum[p] * (0.45 + detail * 0.4) + blur[p] * (0.55 - detail * 0.4);
+      let d = (state.hi - local) / span;
+      d = d <= 0 ? 0 : d >= 1 ? 255 : Math.pow(d, 0.9) * 255;
+      if (memory) { const delta = d - dark[p]; d = dark[p] + delta * (delta > 26 || delta < -26 ? 1 : 0.5); }
+      dark[p] = d;
+      edges[p] = Math.min(255, edge * edgeGain);
+    }
+  }
+}
+
+// ── Fase 2 · el buril que sigue la forma (APAGADA de fábrica) ───────────────────────────
+// El grabador no tira rayas rectas sobre un retrato: la talla corre a lo largo de la forma. Aquí:
+//   · la dirección sale del tensor de estructura de la imagen (gradientes de la rejilla, sus
+//     productos promediados y suavizados en una malla gruesa de 32 columnas, y con memoria en el
+//     tiempo): la talla corre por la tangente donde la forma es clara y vuelve al ángulo de la
+//     variante donde la imagen es lisa;
+//   · cada familia de líneas es una fase cuyo gradiente apunta a la normal de esa dirección; la fase
+//     se obtiene por mínimos cuadrados (Gauss-Seidel sobre la malla gruesa, partiendo de la del cuadro
+//     anterior), así las líneas se curvan sin romperse y se juntan o se abren donde la forma lo pide;
+//   · las tallas cruzan a 40° de las principales (rombo) y se cuentan con la misma fase;
+//   · una tercera fase a lo largo de la línea sirve para cortarla en las luces: trazos y puntos.
+// En la gráfica, el grosor del surco sigue saliendo de la tabla de tonos (como en la fase 1); en las
+// sombras más hondas entra un punto en el centro de cada rombo, y el papel y el perfilado no cambian.
+// Sin gráfica, el sello sigue en la fase 1.
+const STAMP_BURIL_FORMA = false;
+let _stampBuril = STAMP_BURIL_FORMA;        // (solo pruebas: flipStamp.buril(true), para la hoja de comparación)
+const STAMP_FLOW_COLS = 32;
+const STAMP_LOZENGE = 40 * Math.PI / 180;   // ángulo entre tallas y contratallas
+// La dirección de la forma sobre la malla gruesa y las tres fases (principal, cruzada y a lo largo).
+function _stampFlow(state, variant, spanX, spanY, pitch) {
+  const { gridW, gridH, lum } = state;
+  const cols = STAMP_FLOW_COLS, rows = Math.max(3, Math.round(cols * spanY / spanX)), n = cols * rows;
+  const bw = gridW >> 2, bh = Math.ceil(gridH / 4);
+  let flow = state.flow;
+  if (!flow || flow.cols !== cols || flow.rows !== rows || flow.bw !== bw || flow.bh !== bh) {
+    flow = state.flow = { cols, rows, bw, bh, block: new Float32Array(bw * bh),
+      J: new Float32Array(3 * n), raw: new Float32Array(3 * n), tmp: new Float32Array(3 * n), weight: new Float32Array(n), local: new Float32Array(n), form: new Float32Array(n),
+      f: new Float32Array(6 * n), H: [new Float32Array(n), new Float32Array(n), new Float32Array(n)], strength: new Float32Array(n), frame: -1,
+      ex: new Float32Array(n), ey: new Float32Array(n), inv: new Float32Array(n), wx: new Float32Array(n), wy: new Float32Array(n) };
+  }
+  const memory = flow.frame === state.frame - 1;
+  flow.frame = state.frame;
+  // 1 · Medias de 4 × 4 de la rejilla y su gradiente; sus productos, promediados en cada celda.
+  const { block, raw, tmp, weight, J } = flow;
+  block.fill(0);
+  for (let y = 0; y < gridH; y++) {
+    const by = (y >> 2) * bw;
+    for (let bx = 0, i = y * gridW; bx < bw; bx++, i += 4) block[by + bx] += lum[i] + lum[i + 1] + lum[i + 2] + lum[i + 3];
+  }
+  for (let by = 0; by < bh; by++) { const k = 1 / (4 * Math.min(4, gridH - 4 * by)); for (let bx = 0; bx < bw; bx++) block[by * bw + bx] *= k; }
+  // (la dirección se mide en puntos de trabajo, que guardan la proporción de la ventana; la fuerza, en
+  //  puntos de la rejilla, que no dependen del tamaño de salida: así la foto en alta se curva como el visor)
+  const sx = spanX / bw, sy = spanY / bh, unit = spanX / gridW;
+  raw.fill(0); weight.fill(0);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const xl = x > 0 ? x - 1 : x, xr = x < bw - 1 ? x + 1 : x, yu = y > 0 ? y - 1 : y, yd = y < bh - 1 ? y + 1 : y;
+    const gx = unit * (block[y * bw + xr] - block[y * bw + xl]) / ((xr - xl) * sx || 1), gy = unit * (block[yd * bw + x] - block[yu * bw + x]) / ((yd - yu) * sy || 1);
+    const c = Math.min(rows - 1, Math.floor((y + 0.5) * rows / bh)) * cols + Math.min(cols - 1, Math.floor((x + 0.5) * cols / bw));
+    raw[3 * c] += gx * gx; raw[3 * c + 1] += gx * gy; raw[3 * c + 2] += gy * gy; weight[c]++;
+  }
+  // (la fuerza de la forma en cada celda, sin suavizar: decide dónde la talla puede curvarse)
+  const { local, form } = flow;
+  for (let c = 0; c < n; c++) {
+    const w = weight[c] || 1; raw[3 * c] /= w; raw[3 * c + 1] /= w; raw[3 * c + 2] /= w;
+    const e = Math.sqrt(raw[3 * c] + raw[3 * c + 2]);
+    local[c] = memory ? local[c] + (e - local[c]) * 0.25 : e;
+  }
+  // 2 · Suavizado gaussiano del tensor (σ ≈ 1,6 celdas: un 5 % del ancho), separable, y memoria en el tiempo.
+  const K = [1, 0.823, 0.458, 0.173, 0.044], R = K.length - 1;
+  const blur = (from, to, dx, dy) => {
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      let a = 0, b = 0, d = 0, w = 0;
+      for (let k = -R; k <= R; k++) {
+        const xx = Math.max(0, Math.min(cols - 1, x + k * dx)), yy = Math.max(0, Math.min(rows - 1, y + k * dy)), i = 3 * (yy * cols + xx), kw = K[k < 0 ? -k : k];
+        a += from[i] * kw; b += from[i + 1] * kw; d += from[i + 2] * kw; w += kw;
+      }
+      const o = 3 * (y * cols + x);
+      to[o] = a / w; to[o + 1] = b / w; to[o + 2] = d / w;
+    }
+  };
+  blur(raw, tmp, 1, 0);
+  blur(tmp, raw, 0, 1);
+  if (memory) for (let i = 0; i < 3 * n; i++) J[i] += (raw[i] - J[i]) * 0.25;
+  else J.set(raw);
+  // 3 · Normal de cada familia: la del ángulo de la variante, girada hacia la normal de la forma (la
+  //     dirección del gradiente dominante) tanto como la forma es clara. Más allá de 72° de giro el
+  //     efecto se apaga hasta 90°: la orientación de una línea no tiene sentido y así no hay saltos.
+  const a0 = variant.angle, cross = variant.cross - variant.angle, side = Math.atan2(Math.sin(2 * cross), Math.cos(2 * cross)) >= 0 ? 1 : -1;
+  const base = a0 + Math.PI / 2, lozenge = side * STAMP_LOZENGE;
+  const pitch2 = pitch * 1.12, dash = pitch * 2.6;
+  const { f, strength } = flow;
+  const turnFull = 72 * Math.PI / 180, turnZero = Math.PI / 2;
+  for (let c = 0; c < n; c++) {
+    const jxx = J[3 * c], jxy = J[3 * c + 1], jyy = J[3 * c + 2];
+    const tr = jxx + jyy, root = Math.sqrt((jxx - jyy) * (jxx - jyy) + 4 * jxy * jxy);
+    const coherence = tr > 1e-6 ? root / tr : 0;            // (λ1 − λ2) / (λ1 + λ2)
+    const energy = Math.sqrt(Math.max(0, (tr + root) / 2)); // fuerza del gradiente dominante, en tono por punto de la rejilla
+    const e = Math.min(1, Math.max(0, (energy - 0.3) / 1.55));
+    const s = Math.sqrt(coherence) * e * e * (3 - 2 * e);
+    strength[c] = s;
+    const theta = 0.5 * Math.atan2(2 * jxy, jxx - jyy);     // dirección del gradiente dominante
+    let delta = theta - base; delta -= Math.PI * Math.round(delta / Math.PI);
+    const ad = Math.abs(delta), fade = ad <= turnFull ? 1 : 1 - (t => t * t * (3 - 2 * t))(Math.min(1, (ad - turnFull) / (turnZero - turnFull)));
+    const turn = delta * s * fade, nu = base + turn;
+    // gradiente buscado de la corrección de cada fase (fase = recta de la variante + corrección)
+    f[6 * c] = (Math.cos(nu) - Math.cos(base)) / pitch; f[6 * c + 1] = (Math.sin(nu) - Math.sin(base)) / pitch;
+    f[6 * c + 2] = (Math.cos(nu + lozenge) - Math.cos(base + lozenge)) / pitch2; f[6 * c + 3] = (Math.sin(nu + lozenge) - Math.sin(base + lozenge)) / pitch2;
+    f[6 * c + 4] = (Math.cos(nu - Math.PI / 2) - Math.cos(a0)) / dash; f[6 * c + 5] = (Math.sin(nu - Math.PI / 2) - Math.sin(a0)) / dash;
+  }
+  // 4 · Cada corrección por mínimos cuadrados (Gauss-Seidel con sobrerrelajación). Cada celda se ata
+  //     a sus vecinas según cuánta forma tienen las dos —la figura y el fondo son dos sistemas de
+  //     líneas que se encuentran en el contorno, como en la plancha— y el fondo liso se ancla a cero:
+  //     sigue con su rayado recto, sin halo alrededor de la figura, y no resbala con lo que se mueve.
+  const { ex, ey, inv, wx, wy } = flow;
+  for (let c = 0; c < n; c++) { const g = Math.min(1, Math.max(0, (local[c] - 0.26) / 1.3)); form[c] = g * g * (3 - 2 * g); }
+  for (let y = 0, c = 0; y < rows; y++) for (let x = 0; x < cols; x++, c++) {
+    wx[c] = x < cols - 1 ? 0.25 + Math.min(form[c], form[c + 1]) : 0;
+    wy[c] = y < rows - 1 ? 0.25 + Math.min(form[c], form[c + cols]) : 0;
+  }
+  for (let y = 0, c = 0; y < rows; y++) for (let x = 0; x < cols; x++, c++) {
+    const anchor = 0.0005 + 3 * (1 - form[c]) ** 2;
+    inv[c] = 1 / (wx[c] + (x > 0 ? wx[c - 1] : 0) + wy[c] + (y > 0 ? wy[c - cols] : 0) + anchor);
+  }
+  // (sin memoria —la foto, o el primer cuadro— se parte de cero y se itera más, con más relajación)
+  const hx = spanX / cols, hy = spanY / rows, omega = memory ? 1.5 : 1.85, iterations = memory ? 8 : 90;
+  for (let fam = 0; fam < 3; fam++) {
+    const H = flow.H[fam], o = 2 * fam;
+    if (!memory) H.fill(0);
+    // salto buscado de la corrección entre cada celda y su vecina de la derecha (ex) y de abajo (ey)
+    for (let i = 0; i < n; i++) {
+      ex[i] = (i + 1) % cols ? hx * (f[6 * i + o] + f[6 * (i + 1) + o]) / 2 : 0;
+      ey[i] = i + cols < n ? hy * (f[6 * i + o + 1] + f[6 * (i + cols) + o + 1]) / 2 : 0;
+    }
+    for (let it = 0; it < iterations; it++) {
+      for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < cols; x++, i++) {
+        let sum = 0;
+        if (x > 0) sum += wx[i - 1] * (H[i - 1] + ex[i - 1]);
+        if (x < cols - 1) sum += wx[i] * (H[i + 1] - ex[i]);
+        if (y > 0) sum += wy[i - cols] * (H[i - cols] + ey[i - cols]);
+        if (y < rows - 1) sum += wy[i] * (H[i + cols] - ey[i]);
+        H[i] += omega * (sum * inv[i] - H[i]);
+      }
+    }
+  }
+  return { cols, rows, H: flow.H, strength, pitch, pitch2, dash, base, lozenge, a0 };
+}
+
+// La plancha entintada en el procesador: la ruta de siempre, y el respaldo sin gráfica.
+function _stampInkCpu(job, targetCtx) {
+  const { state, variantKey, variant, palette, paletteKey, engrave, paperAmount, seed, workW, workH, gridW, gridH, x0, y0, x1, y1, sharp, outW, outH } = job;
+  if (!state.ink) {
+    const c = document.createElement('canvas');
+    c.width = workW; c.height = workH;
+    state.ink = c.getContext('2d');
+    state.inkImage = new ImageData(workW, workH);
+    state.ink32 = new Uint32Array(state.inkImage.data.buffer);
+  }
+  const { dark, edge: edges } = state;
+  // La sombra se amplía a la resolución de trabajo por interpolación bilineal, sin canvas
+  // intermedio ni lecturas: cada columna de trabajo conoce su celda y su peso.
+  const { rowA, rowB, edgeA, edgeB, column, weight } = state;
+  const spanX = x1 - x0, spanY = y1 - y0;
+  for (let x = x0; x < x1; x++) {
+    const g = Math.max(0, Math.min(gridW - 1.001, (x - x0 + 0.5) / spanX * gridW - 0.5));
+    column[x] = g | 0; weight[x] = Math.round((g - (g | 0)) * 255);
+  }
+  const fillRow = (row, shadeOut, edgeOut) => {
+    const base = row * gridW;
+    for (let x = x0; x < x1; x++) {
+      const c = base + column[x], w = weight[x];
+      shadeOut[x] = (dark[c] * (255 - w) + dark[c + 1] * w) / 255;
+      edgeOut[x] = (edges[c] * (255 - w) + edges[c + 1] * w) >> 8;
+    }
+  };
+  let loadedRow = -2;
+
+  // Pantallas y papel de la variante (se calculan una vez por tamaño y se guardan).
+  const screens = _stampScreens(variantKey, variant, workW, workH, y1 - y0, engrave, seed);
+  const paper = _stampPaper(paletteKey, palette, workW, workH, paperAmount, variantKey, seed);
+  const { t1, t2, t3, inkR, inkG, inkB, contour } = state;
   const { s1, s2, s3 } = screens;
   const out = state.ink32;
   out.set(paper);
@@ -623,23 +1379,19 @@ function _renderStampCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
     }
   }
   state.ink.putImageData(state.inkImage, 0, 0);
-
+  _stampPresent(targetCtx, state.ink.canvas, 0, 0, workW, workH, outW, outH);
+}
+// La plancha (a resolución de trabajo) se amplía al tamaño de salida. Las dos rutas pasan por aquí:
+// mismo filtro de ampliación, así que la gráfica y el procesador dan la misma imagen.
+function _stampPresent(targetCtx, image, sx, sy, sw, sh, outW, outH) {
   targetCtx.save();
   targetCtx.globalAlpha = 1;
   targetCtx.globalCompositeOperation = 'source-over';
   targetCtx.filter = 'none';
   targetCtx.imageSmoothingEnabled = true;
   try { targetCtx.imageSmoothingQuality = 'high'; } catch (_) {}
-  targetCtx.drawImage(state.ink.canvas, 0, 0, outW, outH);
+  targetCtx.drawImage(image, sx, sy, sw, sh, 0, 0, outW, outH);
   targetCtx.restore();
-  if (frameOn) {
-    const frame = _stampFrame(variantKey, stampPaletteMode, palette, outW, outH, seed);
-    targetCtx.save();
-    targetCtx.globalAlpha = 1;
-    targetCtx.globalCompositeOperation = 'source-over';
-    for (const [sx, sy, sw, sh] of frame.strips) targetCtx.drawImage(frame.canvas, sx, sy, sw, sh, sx, sy, sw, sh);
-    targetCtx.restore();
-  }
 }
 function renderStamp(source, srcW, srcH, targetCtx, mirror, options = {}) {
   _renderStampCore(source, srcW, srcH, targetCtx, mirror, options);

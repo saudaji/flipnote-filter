@@ -1,0 +1,429 @@
+// El sello postal de PRENSA (GRABADO, TINTA y EMISIÓN: docs/stamp.js). La plancha se entinta en la
+// gráfica (WebGL 2) y la ruta del procesador queda de respaldo. Con escenas fijas y semillas fijas
+// se comprueba:
+//   · que con WebGL 2 la plancha —y la sombra de la rejilla— va por la gráfica;
+//   · que la gráfica da la misma imagen que el procesador (correlación, diferencia media y píxeles
+//     idénticos): tres variantes, cinco escenas, en horizontal (un cuadro) y en vertical (seis
+//     cuadros, con la memoria del tono), con otra paleta, sin marco y con los mandos movidos;
+//   · que la ruta mixta (rejilla en el procesador, la de un aparato que no pinta en coma flotante) también;
+//   · que la foto en ALTA y en MÁXIMA sale como el visor;
+//   · que con la imagen quieta dos cuadros seguidos son idénticos (la línea no tiembla);
+//   · que la cuña de grises va del papel a la tinta llena sin saltos y que el negro no se levanta;
+//   · que si el sistema retira la gráfica ese cuadro sale igual por el procesador y la gráfica vuelve;
+//   · que cambiar de tamaño (visor, foto, grabación) no suelta ni rehace la gráfica;
+//   · que al soltar las capas de la cámara (sin uso) se suelta la gráfica, y que vuelve al pintar;
+//   · que el visor en vivo pinta por la gráfica;
+//   · que el buril que sigue la forma (fase 2) está APAGADO de fábrica y, encendido para la prueba,
+//     va por la gráfica, guarda el tono de la fase 1 (salvo las luces altas, que se rompen en trazos y
+//     puntos), no levanta el negro, no tiembla con la imagen quieta, da la foto como el visor y de
+//     verdad sigue la forma: en una esfera sombreada, sus líneas se apartan menos de las isofotas;
+//   · y, en otra página sin WebGL 2, que el sello sale por el procesador e igual.
+// Mide además, en esta máquina, lo que cuesta un cuadro por cada ruta (no es un teléfono).
+//   FLIP_URL=http://127.0.0.1:8760 node tests/stamp.cjs [--shots carpeta]
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { launch, openFlip, saveDataUrl } = require('./lib/harness.cjs');
+
+const at = process.argv.indexOf('--shots');
+const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
+if (shots) fs.mkdirSync(shots, { recursive: true });
+const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
+
+// En la página: pinta una escena por el sello, por la ruta pedida, en un lienzo propio.
+const KIT = () => {
+  window.StampKit = {
+    set(o = {}) {
+      stampPaletteMode = o.palette || 'POSTAL'; stampFrameMode = o.frame || 'ON';
+      stampInkVal = o.ink ?? 58; stampPaperVal = o.paper ?? 28; stampEngraveVal = o.engrave ?? 62; stampDetailVal = o.detail ?? 54;
+    },
+    render(via, c) {
+      FlipKit.hold();
+      StampKit.set(c);
+      flipStamp.ruta(via);
+      flipStamp.buril(!!c.buril);
+      const out = document.createElement('canvas'); out.width = c.w; out.height = c.h;
+      const ctx = out.getContext('2d');
+      for (let i = 0; i < (c.frames || 1); i++) {
+        const src = c.field != null ? StampKit.field(c.field) : c.scene === 'esfera' ? StampKit.sphere() : FlipKit.paint(c.scene, c.still ? 0 : i / 24, null);
+        _renderCamEngineFrame(src, src.width, src.height, ctx, false, { path: 'capture', family: 'PRENSA', variant: c.v, now: 1e6 + i * 41, outW: c.w, outH: c.h });
+      }
+      const st = flipStamp.state();
+      flipStamp.ruta('gpu');
+      flipStamp.buril();
+      StampKit.set();
+      return { canvas: out, via: st.via, buril: st.buril };
+    },
+    // Una esfera sombreada, con la luz arriba a la izquierda.
+    sphere() {
+      const c = StampKit._sphere || (StampKit._sphere = document.createElement('canvas'));
+      c.width = 640; c.height = 480;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.fillStyle = '#8a8478'; g.fillRect(0, 0, 640, 480);
+      const grad = g.createRadialGradient(250, 160, 8, 320, 240, 175);
+      grad.addColorStop(0, '#f4f1ea'); grad.addColorStop(0.55, '#9a958c'); grad.addColorStop(1, '#1d1c1a');
+      g.fillStyle = grad; g.beginPath(); g.arc(320, 240, 175, 0, 7); g.fill();
+      return c;
+    },
+    // Orientación por casillas (tensor de estructura): ángulo del gradiente dominante, su fuerza y su coherencia.
+    orient(canvas, cell) {
+      const w = canvas.width, h = canvas.height, d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+      const L = new Float32Array(w * h);
+      for (let i = 0, p = 0; p < L.length; i += 4, p++) L[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const cols = Math.floor(w / cell), rows = Math.floor(h / cell), out = [];
+      for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
+        let a = 0, b = 0, c2 = 0;
+        for (let y = cy * cell + 1; y < (cy + 1) * cell - 1; y++) for (let x = cx * cell + 1; x < (cx + 1) * cell - 1; x++) {
+          const gx = L[y * w + x + 1] - L[y * w + x - 1], gy = L[(y + 1) * w + x] - L[(y - 1) * w + x];
+          a += gx * gx; b += gx * gy; c2 += gy * gy;
+        }
+        const tr = a + c2, root = Math.sqrt((a - c2) ** 2 + 4 * b * b);
+        out.push({ angle: 0.5 * Math.atan2(2 * b, a - c2), energy: Math.sqrt(tr / (cell * cell)), coherence: tr > 0 ? root / tr : 0 });
+      }
+      return out;
+    },
+    // Cuánto se apartan las líneas de tinta de las isofotas de la escena (media ponderada, en grados).
+    follow(output, source, cell = 32) {
+      const scaled = document.createElement('canvas'); scaled.width = output.width; scaled.height = output.height;
+      const g = scaled.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(source, 0, 0, scaled.width, scaled.height);
+      const ink = StampKit.orient(output, cell), scene = StampKit.orient(scaled, cell);
+      let sum = 0, weight = 0;
+      for (let i = 0; i < ink.length; i++) {
+        const s0 = scene[i], k = ink[i];
+        if (s0.energy < 0.6 || s0.coherence < 0.5 || k.coherence < 0.3) continue;
+        let dev = k.angle - s0.angle; dev -= Math.PI * Math.round(dev / Math.PI);
+        const w = s0.energy * s0.coherence;
+        sum += Math.abs(dev) * w; weight += w;
+      }
+      return +(sum / (weight || 1) * 180 / Math.PI).toFixed(1);
+    },
+    field(gray) {
+      const c = StampKit._field || (StampKit._field = document.createElement('canvas'));
+      c.width = 640; c.height = 480;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.fillStyle = `rgb(${gray},${gray},${gray})`; g.fillRect(0, 0, 640, 480);
+      return c;
+    },
+    data(canvas) { return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; },
+    // Luminancia de dos imágenes del mismo tamaño: correlación, diferencia media, media absoluta,
+    // proporción de píxeles idénticos y la mayor diferencia de un canal.
+    diff(a, b) {
+      const da = a.data ? a.data : StampKit.data(a), db = b.data ? b.data : StampKit.data(b);
+      let sum = 0, abs = 0, same = 0, max = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+      const n = da.length / 4;
+      for (let i = 0; i < da.length; i += 4) {
+        const la = 0.299 * da[i] + 0.587 * da[i + 1] + 0.114 * da[i + 2], lb = 0.299 * db[i] + 0.587 * db[i + 1] + 0.114 * db[i + 2];
+        const dd = Math.max(Math.abs(da[i] - db[i]), Math.abs(da[i + 1] - db[i + 1]), Math.abs(da[i + 2] - db[i + 2]));
+        if (dd === 0) same++; if (dd > max) max = dd;
+        sum += lb - la; abs += Math.abs(lb - la); sa += la; sb += lb; saa += la * la; sbb += lb * lb; sab += la * lb;
+      }
+      const ma = sa / n, mb = sb / n, va = saa / n - ma * ma, vb = sbb / n - mb * mb;
+      return { corr: +(va * vb > 0 ? (sab / n - ma * mb) / Math.sqrt(va * vb) : 1).toFixed(6), mean: +(sum / n).toFixed(4), abs: +(abs / n).toFixed(4), same: +(same / n).toFixed(4), max };
+    },
+    // Luminancia media por casillas (media de verdad, no un muestreo).
+    coarse(canvas, cols, rows) {
+      const w = canvas.width, h = canvas.height, d = StampKit.data(canvas);
+      const sum = new Float64Array(cols * rows), count = new Float64Array(cols * rows);
+      for (let y = 0; y < h; y++) {
+        const row = Math.min(rows - 1, Math.floor(y * rows / h)) * cols;
+        for (let x = 0; x < w; x++) { const i = 4 * (y * w + x), k = row + Math.min(cols - 1, Math.floor(x * cols / w)); sum[k] += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; count[k]++; }
+      }
+      return Array.from(sum, (v, i) => v / count[i]);
+    },
+    mean(canvas, box) {
+      const [x, y, w, h] = box.map((v, i) => Math.round(v * (i % 2 ? canvas.height : canvas.width)));
+      const d = canvas.getContext('2d').getImageData(x, y, w, h).data;
+      let s = 0; for (let i = 0; i < d.length; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      return s / (d.length / 4);
+    },
+    small(canvas, w = 480) {
+      const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * canvas.height / canvas.width);
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(canvas, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.85);
+    },
+  };
+};
+
+const CASES = [];
+for (const v of ['ENGR', 'INK', 'ISSUE']) for (const scene of ['portrait', 'ramp', 'roomLit', 'cup', 'hand']) {
+  CASES.push({ v, scene, w: 1024, h: 768 });
+  CASES.push({ v, scene, w: 768, h: 1024, frames: 6 });
+}
+for (const v of ['ENGR', 'INK', 'ISSUE']) {
+  CASES.push({ v, scene: 'roomLit', w: 1024, h: 768, frames: 4, palette: 'NOIR', frame: 'OFF' });
+  CASES.push({ v, scene: 'cup', w: 1024, h: 768, frames: 4, palette: 'COBALT', ink: 90, paper: 80, engrave: 20, detail: 90 });
+}
+const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.frames : ''}${c.palette ? ' ' + c.palette : ''}${c.frame ? ' sin marco' : ''}${c.ink ? ' mandos' : ''}`;
+
+(async () => {
+  const browser = await launch();
+  try {
+    const { page, errors } = await openFlip(browser);
+    await page.addInitScript(KIT);
+    await page.evaluate(KIT);
+    await page.evaluate(async () => { await document.fonts.ready; await new Promise(r => setTimeout(r, 200)); });
+
+    // ── 1 · El visor en vivo, con la cámara de verdad encendida ──
+    const live = await page.evaluate(async () => {
+      FlipKit.select('PRENSA', 'ENGR');
+      const from = flipStamp.state().frames;
+      await new Promise(r => setTimeout(r, 1500));
+      const st = flipStamp.state();
+      return { frames: st.frames - from, via: st.via, out: st.out, display: [display.width, display.height] };
+    });
+    assert.ok(live.frames >= 5, 'el visor en vivo pinta el sello: ' + JSON.stringify(live));
+    assert.equal(live.via, 'gpu', 'el visor en vivo, por la gráfica');
+    step('el visor en vivo pinta por la gráfica', live);
+
+    // ── 2 · Con WebGL 2, la plancha y la rejilla van por la gráfica ──
+    const first = await page.evaluate(() => { StampKit.render('gpu', { v: 'ENGR', scene: 'portrait', w: 1024, h: 768 }); return flipStamp.state(); });
+    assert.ok(first.ready && !first.failed, 'el sello tiene gráfica: ' + JSON.stringify(first));
+    assert.equal(first.via, 'gpu', 'la plancha y la sombra de la rejilla se pintan en la gráfica: ' + first.via);
+    step('la plancha y la rejilla, en la gráfica', { canvas: first.canvas, baked: first.baked });
+
+    // ── 3 · Gráfica = procesador ──
+    const worst = { corr: 1, abs: 0, same: 1, max: 0 };
+    for (const via of ['gpu', 'mixta']) {
+      const rows = await page.evaluate(({ cases, via }) => cases.map(c => {
+        const a = StampKit.render('cpu', c), b = StampKit.render(via, c);
+        return { c, viaA: a.via, viaB: b.via, ...StampKit.diff(a.canvas, b.canvas) };
+      }), { cases: CASES, via });
+      for (const r of rows) {
+        const id = label(r.c) + ' · ' + via;
+        assert.equal(r.viaA, 'cpu', id + ': la referencia va por el procesador');
+        assert.equal(r.viaB, via === 'gpu' ? 'gpu' : 'gpu+rejilla', id + ': la ruta pedida');
+        assert.ok(r.corr >= 0.9999, id + ': correlación ' + r.corr);
+        assert.ok(r.abs <= 0.05 && Math.abs(r.mean) <= 0.02, id + ': diferencia media ' + r.abs + ' / ' + r.mean);
+        assert.ok(r.same >= 0.99, id + ': píxeles idénticos ' + r.same);
+        worst.corr = Math.min(worst.corr, r.corr); worst.abs = Math.max(worst.abs, r.abs); worst.same = Math.min(worst.same, r.same); worst.max = Math.max(worst.max, r.max);
+      }
+    }
+    step('la gráfica da la misma imagen que el procesador (' + CASES.length * 2 + ' casos, lo peor)', worst);
+
+    // ── 4 · La foto en ALTA y en MÁXIMA, como el visor ──
+    // Por las dos rutas: la gráfica tiene que dejar la foto tan cerca del visor como el procesador.
+    const photo = await page.evaluate(() => {
+      const out = {};
+      for (const v of ['ENGR', 'INK', 'ISSUE']) for (const via of ['cpu', 'gpu']) {
+        FlipKit.hold();
+        flipStamp.ruta(via);
+        FlipKit.select('PRENSA', v);
+        const base = 3e6;
+        for (let i = 0; i < 40; i++) FlipKit.frame('portrait', 0, base + i * 41);           // (los niveles del visor, ya asentados)
+        const visor = FlipKit.luma(display, null, [256, 192]), visorMean = FlipKit.stats(display).mean;
+        // ALTA como la pide la app (lado corto 1080) y MÁXIMA (lado corto 1440), por la ruta de la foto
+        for (const res of ['high', 'max']) {
+          let shot;
+          if (res === 'high') shot = FlipKit.exportFrame('portrait', 0, base + 41 * 41, null, 'high');
+          else {
+            shot = document.createElement('canvas'); shot.width = 1920; shot.height = 1440;
+            const src = FlipKit.paint('portrait', 0, null);
+            _renderCamEngineFrame(src, src.width, src.height, shot.getContext('2d'), false, { path: 'capture', now: base + 42 * 41, resolution: 'max', outW: 1920, outH: 1440 });
+          }
+          const got = flipStamp.state().via;
+          // a la medida del visor, punto a punto: el rayado de la foto es el del visor ampliado
+          const big = document.createElement('canvas'); big.width = display.width; big.height = display.height;
+          const g = big.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(shot, 0, 0, big.width, big.height);
+          out[v + ' ' + res + ' ' + via] = { size: shot.width + 'x' + shot.height, via: got, corr: +FlipKit.correlation(visor, FlipKit.luma(shot, null, [256, 192])).toFixed(4),
+            full: StampKit.diff(display, big).corr, delta: +(FlipKit.stats(shot).mean - visorMean).toFixed(2) };
+        }
+      }
+      flipStamp.ruta('gpu');
+      return out;
+    });
+    for (const v of ['ENGR', 'INK', 'ISSUE']) for (const res of ['high', 'max']) {
+      const g = photo[v + ' ' + res + ' gpu'], c = photo[v + ' ' + res + ' cpu'], id = v + ' ' + res;
+      assert.equal(g.via, 'gpu', id + ': la foto también va por la gráfica');
+      assert.equal(c.via, 'cpu', id + ': la referencia, por el procesador');
+      assert.ok(g.corr > 0.9 && g.full > 0.9, id + ': la foto es el visor ampliado ' + JSON.stringify(g));
+      assert.ok(Math.abs(g.corr - c.corr) < 0.003 && Math.abs(g.full - c.full) < 0.003, id + ': tan cerca del visor como con el procesador ' + JSON.stringify([g, c]));
+      assert.ok(Math.abs(g.delta) < 3, id + ': mismo nivel que el visor ' + g.delta);
+    }
+    step('la foto en ALTA y en MÁXIMA sale como el visor, igual que con el procesador', photo);
+
+    // ── 5 · Imagen quieta: dos cuadros seguidos idénticos ──
+    const still = await page.evaluate(() => ['ENGR', 'INK', 'ISSUE'].map(v => {
+      const a = StampKit.render('gpu', { v, scene: 'portrait', still: true, w: 1024, h: 768, frames: 30 });
+      const b = StampKit.render('gpu', { v, scene: 'portrait', still: true, w: 1024, h: 768, frames: 31 });
+      return [v, StampKit.diff(a.canvas, b.canvas).same];
+    }));
+    for (const [v, same] of still) assert.equal(same, 1, v + ': con la imagen quieta el cuadro no cambia ' + same);
+    step('con la imagen quieta, la línea no tiembla', Object.fromEntries(still));
+
+    // ── 6 · Cuña de grises: del papel a la tinta llena, y el negro no se levanta ──
+    const wedge = await page.evaluate(() => Object.fromEntries(['ENGR', 'INK', 'ISSUE'].map(v => {
+      const deep = _getStampPalette().deep, deepLuma = 0.299 * deep[0] + 0.587 * deep[1] + 0.114 * deep[2];
+      const steps = [255, 204, 153, 102, 51, 0].map(g => {
+        const gpu = StampKit.render('gpu', { v, field: g, w: 1024, h: 768 }).canvas, cpu = StampKit.render('cpu', { v, field: g, w: 1024, h: 768 }).canvas;
+        return [+StampKit.mean(gpu, [0.3, 0.3, 0.4, 0.4]).toFixed(1), +StampKit.mean(cpu, [0.3, 0.3, 0.4, 0.4]).toFixed(1)];
+      });
+      return [v, { gpu: steps.map(s => s[0]), cpu: steps.map(s => s[1]), deep: +deepLuma.toFixed(1) }];
+    })));
+    for (const [v, w] of Object.entries(wedge)) {
+      // (TINTA llena de tinta las sombras hondas: ahí dos grises seguidos pueden dar ya la tinta plena)
+      for (let i = 1; i < w.gpu.length; i++) assert.ok(w.gpu[i] < w.gpu[i - 1] - 4 || (w.gpu[i] <= w.deep + 1.5 && w.gpu[i] <= w.gpu[i - 1]), v + ': cada gris más oscuro lleva más tinta ' + w.gpu);
+      for (let i = 0; i < w.gpu.length; i++) assert.ok(Math.abs(w.gpu[i] - w.cpu[i]) < 0.3, v + ': mismo tono que el procesador ' + w.gpu + ' / ' + w.cpu);
+      assert.ok(w.gpu[0] > 200, v + ': el blanco es papel ' + w.gpu[0]);
+      assert.ok(w.gpu[5] < w.deep + 32, v + ': el negro no se levanta (' + w.gpu[5] + ', tinta honda ' + w.deep + ')');
+    }
+    step('cuña: del papel a la tinta, el negro en su sitio', wedge);
+
+    // ── 7 · El sistema retira la gráfica ──
+    const loss = await page.evaluate(async () => {
+      const c = { v: 'ISSUE', scene: 'cup', still: true, w: 1024, h: 768 };
+      FlipKit.hold(); StampKit.set(c);
+      const out = document.createElement('canvas'); out.width = c.w; out.height = c.h;
+      const ctx = out.getContext('2d');
+      const frame = i => { const src = FlipKit.paint('cup', 0, null); _renderCamEngineFrame(src, src.width, src.height, ctx, false, { path: 'capture', family: 'PRENSA', variant: c.v, now: 2e6 + i * 41, outW: c.w, outH: c.h }); return { data: StampKit.data(out), via: flipStamp.state().via }; };
+      for (let i = 0; i < 20; i++) frame(i);
+      const before = frame(20), lostBefore = flipStamp.state().lost;
+      const lost = flipStamp.lose();
+      const during = frame(21);
+      await new Promise(r => setTimeout(r, 120));
+      const after = frame(22);
+      const st = flipStamp.state();
+      StampKit.set();
+      return { lost, lostBefore, before: before.via, during: during.via, after: after.via, count: st.lost, ready: st.ready, same: StampKit.diff(before, during), back: StampKit.diff(before, after) };
+    });
+    assert.ok(loss.lost, 'se pudo retirar la gráfica (WEBGL_lose_context)');
+    assert.equal(loss.before, 'gpu');
+    assert.equal(loss.during, 'cpu', 'sin gráfica, el cuadro va por el procesador');
+    assert.equal(loss.after, 'gpu', 'la gráfica vuelve al cuadro siguiente');
+    assert.equal(loss.count, loss.lostBefore + 1, 'la pérdida se cuenta una vez');
+    assert.ok(loss.same.corr > 0.999 && loss.back.corr > 0.999, 'el cuadro sale igual sin gráfica y al volver: ' + JSON.stringify([loss.same, loss.back]));
+    step('si el sistema retira la gráfica, el cuadro sale igual y la gráfica vuelve', { durante: loss.same, despues: loss.back });
+
+    // ── 8 · Cambiar de tamaño (visor, foto ALTA, foto MÁXIMA, grabación) no rehace la gráfica ──
+    const sizes = await page.evaluate(() => {
+      const before = flipStamp.state();
+      for (const [w, h] of [[1024, 768], [1440, 1080], [1920, 1440], [1024, 768], [768, 1024], [1440, 1080]]) StampKit.render('gpu', { v: 'ISSUE', scene: 'cup', w, h });
+      const after = flipStamp.state();
+      return { before: [before.inits, before.lost], after: [after.inits, after.lost], ready: after.ready };
+    });
+    assert.ok(sizes.ready && sizes.after[0] === sizes.before[0] && sizes.after[1] === sizes.before[1], 'la gráfica no se suelta ni se rehace al cambiar de tamaño: ' + JSON.stringify(sizes));
+    step('cambiar de tamaño no rehace la gráfica', sizes);
+
+    // ── 9 · Soltar las capas de la cámara suelta la gráfica; al pintar, vuelve ──
+    const park = await page.evaluate(() => {
+      StampKit.render('gpu', { v: 'ENGR', scene: 'portrait', w: 1024, h: 768 });
+      const before = flipStamp.state().ready;
+      _parkCamLayers(_camLayerSets.stamp);
+      const parked = flipStamp.state();
+      _camLayerSets.stamp.parked = false;
+      const again = StampKit.render('gpu', { v: 'ENGR', scene: 'portrait', w: 1024, h: 768 });
+      return { before, parked: parked.ready, canvas: parked.canvas, again: again.via, ready: flipStamp.state().ready };
+    });
+    assert.ok(park.before && !park.parked && park.canvas === null, 'al soltar las capas de STAMP se suelta su gráfica: ' + JSON.stringify(park));
+    assert.ok(park.ready && park.again === 'gpu', 'y vuelve al pintar');
+    step('la cámara sin usar suelta la gráfica y la recupera', park);
+
+    // ── 10 · Costo por cuadro en esta máquina (fuente en un lienzo del procesador, como la del sensor rápido) ──
+    const cost = await page.evaluate(async () => {
+      const med = a => { a.sort((x, y) => x - y); return +a[a.length >> 1].toFixed(2); };
+      const srcs = [0, 1, 2, 3].map(i => { const s = FlipKit.paint('portrait', i / 24, null); const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d', { willReadFrequently: true }).drawImage(s, 0, 0); return c; });
+      const out = {};
+      for (const [name, w, h] of [['visor', 1024, 768], ['ALTA 3:4', 1080, 1440]]) for (const via of ['cpu', 'gpu']) {
+        FlipKit.hold(); flipStamp.ruta(via);
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        const frame = i => _renderCamEngineFrame(srcs[i & 3], 640, 480, ctx, false, { path: 'capture', family: 'PRENSA', variant: 'ENGR', now: 4e6 + i * 41, outW: w, outH: h });
+        for (let i = 0; i < 6; i++) frame(i);
+        await new Promise(r => setTimeout(r, 20));
+        const ms = [];
+        for (let i = 6; i < 30; i++) { const t0 = performance.now(); frame(i); ms.push(performance.now() - t0); }
+        out[name + ' ' + via] = med(ms);
+      }
+      flipStamp.ruta('gpu');
+      return out;
+    });
+    assert.ok(cost['visor gpu'] < cost['visor cpu'] * 0.6, 'la gráfica descarga el hilo de la página: ' + JSON.stringify(cost));
+    step('ms del hilo de la página por cuadro (esta máquina, no un teléfono)', cost);
+
+    if (shots) {
+      const pics = await page.evaluate(() => ['ENGR', 'INK', 'ISSUE'].flatMap(v => ['cpu', 'gpu'].map(via => [v + '-' + via, StampKit.small(StampKit.render(via, { v, scene: 'portrait', w: 1024, h: 768 }).canvas)])));
+      for (const [name, url] of pics) saveDataUrl(path.join(shots, 'stamp-' + name + '.jpg'), url);
+      step('capturas en ' + shots);
+    }
+
+    // ── 11 · Fase 2: el buril que sigue la forma (apagado de fábrica) ──
+    const two = await page.evaluate(() => {
+      const out = { factory: STAMP_BURIL_FORMA, factoryRender: StampKit.render('gpu', { v: 'ENGR', scene: 'portrait', w: 1024, h: 768 }).buril };
+      for (const v of ['ENGR', 'INK', 'ISSUE']) {
+        const r = { };
+        const on = StampKit.render('gpu', { v, scene: 'portrait', w: 1024, h: 768, frames: 6, buril: true });
+        r.via = on.via; r.buril = on.buril;
+        // tono: cuña de campos planos, fase 1 frente a fase 2
+        const grays = [230, 204, 153, 102, 51, 0];
+        r.wedge = grays.map(g => [1, 2].map(f => +StampKit.mean(StampKit.render('gpu', { v, field: g, w: 1024, h: 768, buril: f === 2 }).canvas, [0.3, 0.3, 0.4, 0.4]).toFixed(1)));
+        // imagen quieta
+        const a = StampKit.render('gpu', { v, scene: 'portrait', still: true, w: 1024, h: 768, frames: 30, buril: true });
+        const b = StampKit.render('gpu', { v, scene: 'portrait', still: true, w: 1024, h: 768, frames: 31, buril: true });
+        r.still = StampKit.diff(a.canvas, b.canvas).same;
+        // foto como el visor
+        FlipKit.hold(); flipStamp.buril(true); FlipKit.select('PRENSA', v);
+        for (let i = 0; i < 40; i++) FlipKit.frame('portrait', 0, 6e6 + i * 41);
+        const visor = FlipKit.luma(display, null, [256, 192]), visorMean = FlipKit.stats(display).mean;
+        const shot = FlipKit.exportFrame('portrait', 0, 6e6 + 41 * 41, null, 'high');
+        r.photo = { corr: +FlipKit.correlation(visor, FlipKit.luma(shot, null, [256, 192])).toFixed(4), delta: +(FlipKit.stats(shot).mean - visorMean).toFixed(2), buril: flipStamp.state().buril };
+        flipStamp.buril();
+        // ¿sigue la forma? esfera sin marco (la ventana es el cuadro entero)
+        const f1 = StampKit.render('gpu', { v, scene: 'esfera', w: 1024, h: 768, frames: 6, frame: 'OFF' }).canvas;
+        const f2 = StampKit.render('gpu', { v, scene: 'esfera', w: 1024, h: 768, frames: 6, frame: 'OFF', buril: true }).canvas;
+        r.follow = [StampKit.follow(f1, StampKit.sphere()), StampKit.follow(f2, StampKit.sphere())];
+        out[v] = r;
+      }
+      out.after = StampKit.render('gpu', { v: 'ENGR', scene: 'portrait', w: 1024, h: 768 }).buril;
+      return out;
+    });
+    assert.equal(two.factory, false, 'el buril que sigue la forma viene apagado de fábrica');
+    assert.equal(two.factoryRender, false, 'y de fábrica se pinta la fase 1');
+    assert.equal(two.after, false, 'y vuelve a la fase 1 al terminar');
+    for (const v of ['ENGR', 'INK', 'ISSUE']) {
+      const r = two[v];
+      assert.ok(r.via === 'gpu' && r.buril, v + ': la fase 2 va por la gráfica ' + JSON.stringify([r.via, r.buril]));
+      r.wedge.forEach(([f1, f2], i) => assert.ok(Math.abs(f2 - f1) <= (i === 0 ? 10 : 4), v + ': la fase 2 guarda el tono de la fase 1 ' + JSON.stringify(r.wedge)));
+      assert.ok(r.wedge[5][1] <= r.wedge[5][0] + 1, v + ': el negro no se levanta ' + JSON.stringify(r.wedge[5]));
+      assert.equal(r.still, 1, v + ': con la imagen quieta la fase 2 no cambia ' + r.still);
+      assert.ok(r.photo.buril && r.photo.corr > 0.9 && Math.abs(r.photo.delta) < 3, v + ': la foto con la fase 2 es el visor ' + JSON.stringify(r.photo));
+      assert.ok(r.follow[1] < r.follow[0] - 5, v + ': las líneas de la fase 2 siguen la forma (desvío frente a las isofotas, fase 1 / fase 2, en grados): ' + r.follow);
+    }
+    step('fase 2 (apagada de fábrica): tono, negro, quietud, foto y forma (desvío de las isofotas en grados, f1 → f2)', Object.fromEntries(['ENGR', 'INK', 'ISSUE'].map(v => [v, { forma: two[v].follow, foto: two[v].photo.corr, cuña: two[v].wedge }])));
+
+    // ── 12 · Sin WebGL 2: el procesador, con la misma imagen ──
+    const refs = await page.evaluate(cases => cases.map(c => StampKit.render('gpu', c).canvas.toDataURL('image/png')), CASES.slice(0, 4));
+    assert.deepEqual(errors, [], 'sin errores en la página');
+    const bare = await openFlip(browser, { context: { serviceWorkers: 'block' } });
+    await bare.context.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === 'webgl2' ? null : original.call(this, kind, ...rest); };
+    });
+    await bare.page.reload();
+    await bare.page.locator('#btnSplashOriginal').click();
+    await bare.page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
+    await bare.page.evaluate(KIT);
+    await bare.page.evaluate(async () => { await document.fonts.ready; await new Promise(r => setTimeout(r, 200)); });
+    const fallback = await bare.page.evaluate(async ({ cases, refs }) => {
+      const out = [];
+      for (let i = 0; i < cases.length; i++) {
+        const img = new Image(); img.src = refs[i]; await img.decode();
+        const ref = document.createElement('canvas'); ref.width = cases[i].w; ref.height = cases[i].h;
+        ref.getContext('2d').drawImage(img, 0, 0);
+        const r = StampKit.render('gpu', cases[i]);
+        out.push({ via: r.via, ...StampKit.diff(ref, r.canvas) });
+      }
+      return { out, st: flipStamp.state() };
+    }, { cases: CASES.slice(0, 4), refs });
+    assert.ok(fallback.st.failed && !fallback.st.ready, 'sin WebGL 2 la gráfica no se intenta más: ' + JSON.stringify(fallback.st));
+    for (const r of fallback.out) {
+      assert.equal(r.via, 'cpu', 'sin WebGL 2, por el procesador');
+      assert.ok(r.corr >= 0.9999 && r.same >= 0.99, 'y con la misma imagen que la gráfica: ' + JSON.stringify(r));
+    }
+    assert.deepEqual(bare.errors, [], 'sin errores en la página sin WebGL 2');
+    step('sin WebGL 2, el sello sale por el procesador e igual', fallback.out);
+    await bare.context.close();
+    console.log('PASS · stamp');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

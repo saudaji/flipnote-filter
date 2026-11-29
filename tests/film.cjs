@@ -562,7 +562,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#deckGroups [data-group="custom"]').click();
     await page.waitForFunction(() => camFamily === 'CLON', null, { timeout: 5000 });
     const d2 = await drawers();
-    assert.deepEqual([d2.on, d2.tiles], [['custom'], ['CLON']], 'CUSTOM: el clonador');
+    assert.deepEqual([d2.on, d2.tiles], [['custom'], ['CLON', 'ESCANER']], 'CUSTOM: el clonador y el escáner de texturas');   // (texturas: ESCÁNER)
     await page.locator('#deckGroups [data-group="digital"]').click();
     await page.waitForFunction(() => camFamily === 'DSI', null, { timeout: 5000 });
     await pickCamera(page, 'VFD');

@@ -6,7 +6,7 @@
 //   · duerme (ojo cerrado) mientras la cámara descansa;
 //   · entrecierra el ojo con poca luz y lo abre de más con mucha; la escena lo decide;
 //   · agitar el teléfono la marea (y el sensor reconoce una sacudida, no un giro cualquiera);
-//   · dos toques en la placa: doble guiño;
+//   · (v137: la placa del pie y su doble guiño se fueron: el modelo repetido junto a la mascota era relleno);
 //   · sale del disparador: su cara en los avisos del visor y, dormida, en la tecla TOMA vacía.
 // Y de la piel OBJETO: las piezas del render existen, el ojo cae donde debe, la pupila se pone roja
 // en video y grabando no hay cara. El verde es el mismo en las dos pieles.
@@ -99,16 +99,9 @@ async function reacciones(page, piel) {
   assert.equal(await page.evaluate(() => document.getElementById('deckShutter').classList.contains('mareo')), false, 'se le pasa');
   await page.evaluate(() => document.getElementById('deckShutter').style.setProperty('--lt', '0deg'));
 
-  // Doble guiño en la placa.
-  const placa = await page.locator(part.placa).first().boundingBox();
-  await page.evaluate(() => { window.__g = []; if (!window.__gWatch) window.__gWatch = new MutationObserver(() => window.__g.push(document.getElementById('deckShutter').classList.contains('guino'))).observe(document.getElementById('deckShutter'), { attributes: true, attributeFilter: ['class'] }) || true; });
-  await page.mouse.click(placa.x + placa.width / 2, placa.y + placa.height / 2);
-  await page.waitForTimeout(90);
-  await page.mouse.click(placa.x + placa.width / 2, placa.y + placa.height / 2);
-  await page.waitForTimeout(500);
-  const guinos = await page.evaluate(() => window.__g.filter((v, i, a) => v && !a[i - 1]).length);
-  assert.equal(guinos, 2, piel + ': dos toques en la placa, dos guiños');
-  step(piel + ': mira, guarda, reacciona a la luz, duerme, se marea y guiña', { carrete: [derecha, izquierda], poca: luces.poca.ojoY, mucha: luces.mucha.ojoX });
+  // (v137) Sin placa del pie: ni «FLIP · FL-27» (INTERFAZ) ni la firma «FLIP FL-27» (OBJETO) junto a la mascota.
+  assert.equal(await page.locator(part.placa).count(), 0, piel + ': sin placa del modelo en el pie');
+  step(piel + ': mira, guarda, reacciona a la luz, duerme y se marea; sin placa en el pie', { carrete: [derecha, izquierda], poca: luces.poca.ojoY, mucha: luces.mucha.ojoX });
 }
 
 (async () => {

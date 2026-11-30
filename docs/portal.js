@@ -104,7 +104,7 @@ const flipPortal = (() => {
       if (rec.error && first === 'GPU') { remember('CPU'); rec = await spawn('CPU'); }      // la GPU dejó de servir
       if (rec.error) {
         trk.phase = 'failed'; trk.error = rec.error;
-        trk.message = navigator.onLine === false ? 'El seguimiento de manos necesita conexión la primera vez.' : 'No se pudo cargar el seguimiento de manos. Toca el visor para reintentar.';
+        trk.message = navigator.onLine === false ? 'Sin conexión: las manos no cargan.' : 'No se pudo cargar el seguimiento de manos. Toca el visor para reintentar.';
         return false;
       }
       if (trk.phase !== 'loading') { kill(rec); return false; }                              // se salió mientras cargaba
@@ -487,7 +487,7 @@ const flipPortal = (() => {
   const EXTRA = {
     ASCII: { label: 'ASCII', hint: 'Dentro de la ventana, la imagen en caracteres.' },
     SONO: { label: 'SONO', hint: 'Dentro de la ventana, anillos que siguen el sonido.', audio: true },
-    WMP: { label: 'WMP', hint: 'Dentro de la ventana, el espectro del sonido.', audio: true },
+    WMP: { label: 'ESCENAS', hint: 'Dentro de la ventana, el espectro del sonido.', audio: true },   // (textos v137: «WMP» → «escenas»; la clave sigue)
   };
   function ensureAudio() {
     if (state.audioReady || typeof _buildExtAudioChain !== 'function') return;
@@ -1157,7 +1157,10 @@ void main() { o = uColor; }`;
       <button class="hw hw-keycap" id="portalForm" type="button" aria-label="Forma de la ventana"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d=""/></svg></button>
       <span class="hw-lcd" id="portalCount" aria-live="polite"><b>0</b></span>
       <button class="hw hw-keycap" id="portalErase" type="button" aria-label="Borrar el portal elegido o el último"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7"/></svg><span>BORRAR</span></button>`;
-    host.appendChild(bar);
+    // (modulos v137) Las teclas van en la banda de la cámara, en el sitio de la variante (PORTAL no tiene), nunca
+    // encima de la imagen. Lo que sí va sobre la imagen es lo que señala algo de ella: el aro de quieto y la ✕ de un portal.
+    const deckHost = document.getElementById('camDeck'), fila = document.getElementById('deckGroups');
+    if (deckHost && fila && fila.parentElement === deckHost) deckHost.insertBefore(bar, fila); else if (deckHost) deckHost.prepend(bar); else host.appendChild(bar);
     drop = document.createElement('button');
     drop.id = 'portalDrop'; drop.type = 'button'; drop.className = 'hw'; drop.setAttribute('aria-label', 'Borrar este portal');
     drop.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';

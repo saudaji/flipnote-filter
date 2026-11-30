@@ -52,6 +52,10 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
     const open = await visor();
     assert.deepEqual([open.titulo, open.tomas, open.marcadas], ['CARRETE', 3, 0], 'el carrete enseña las tres, sin marcas ni cuentas: ' + JSON.stringify(open));
     assert.doesNotMatch(open.titulo + open.meta, /sin guardar|pendiente/i, 'y no habla de tomas sin guardar');
+    // (textos v137: sin nombre de archivo ni peso; en iPhone queda solo cómo llevarla a Fotos)
+    assert.doesNotMatch(open.meta, /flip_|\.jpe?g|\bKB\b|\bMB\b/i, 'sin nombre de archivo ni peso: ' + open.meta);
+    if (IOS) assert.equal(open.meta, 'Compartir › Guardar imagen la lleva a Fotos', 'en iPhone, cómo llega a Fotos');
+    else assert.equal(open.meta, '', 'en Android ya salió sola: nada que leer');
     if (IOS) assert.deepEqual([open.fila, open.todo, open.bajar], [true, 'Guardar todo en Fotos', ''], 'en iPhone, lo único que queda es llevarlas a Fotos, todas de un toque: ' + JSON.stringify(open));
     else assert.deepEqual([open.fila, open.bajar], [false, 'Bajar'], 'en Android ya salieron solas: no hay nada que sacar: ' + JSON.stringify(open));
     await page.locator('#viewerRoll [data-toma]').nth(2).click();
@@ -112,7 +116,7 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
       });
       await abre();
       const sin = await visor();
-      assert.deepEqual([sin.carpeta, sin.quitar], ['guardarlas solas en una carpeta del teléfono', false], 'el carrete ofrece elegir una carpeta: ' + JSON.stringify(sin));
+      assert.deepEqual([sin.carpeta, sin.quitar], ['guardar en una carpeta', false], 'el carrete ofrece elegir una carpeta, en corto (textos v137): ' + JSON.stringify(sin));
       await page.locator('#viewerFolder').click();
       await page.waitForFunction(() => /FLIP$/.test(document.getElementById('viewerFolder').textContent));
       const con = await visor();

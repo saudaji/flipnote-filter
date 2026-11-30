@@ -88,9 +88,9 @@ const rectOf = (page, selector) => page.evaluate(sel => {
     // ── Es una opción: la tecla GRANO del lanzador lo quita, lo dice y se recuerda ──
     await page.locator('#shellModule').click();
     const key = page.locator('#rolloGrano');
-    assert.equal((await key.textContent()).trim(), 'SIN GRANO');
+    assert.equal((await key.textContent()).trim(), 'CON GRANO', 'la ficha dice lo que está puesto (textos v137)');
     await key.click();
-    assert.equal((await key.textContent()).trim(), 'CON GRANO');
+    assert.equal((await key.textContent()).trim(), 'SIN GRANO');
     await page.locator('#launcherClose').click();
     await page.waitForTimeout(300);
     const off = await magenta(page, await rectOf(page, '#camDeck'));

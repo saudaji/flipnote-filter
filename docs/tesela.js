@@ -367,7 +367,7 @@
     if (phase === person.said || !window.flipShell || !flipShell.hint) return;
     if (phase === 'nobody' && now - person.saidAt < 6000) return;
     person.said = phase; person.saidAt = now;
-    if (phase === 'loading') flipShell.hint('TESELA · cargando el recorte de persona…', 2400);
+    if (phase === 'loading') flipShell.hint('buscando a la persona…', 2400);   // (camara v137: sin el nombre de la cámara, que ya está en la tira)
     else if (phase === 'nobody') flipShell.hint('TESELA · no veo a nadie: va el cuadro entero, apagado', 3000);
     else if (phase === 'failed') flipShell.hint('TESELA necesita conexión la primera vez para recortar a la persona', 4200);
   }

@@ -50,7 +50,7 @@ const contrast = (a, b) => {
       await document.fonts.ready;
       const title = document.querySelector('.rollo-titulo');
       return { flip: document.body.dataset.flip, theme: document.body.dataset.tema, title: title.naturalWidth > 0, titleShown: (r => r.width > 2 && r.height > 2)(document.querySelector('.splash-title').getBoundingClientRect()), titleName: title.alt, ident: (() => { const v = document.querySelector('.rollo-vivo'), h = document.querySelector('.splash-hero'); if (!v || !h) return 0; const a = v.getBoundingClientRect(), b = h.getBoundingClientRect(); const dentro = a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom && a.width > 120; return dentro && v.querySelectorAll('.rv-capa').length === 4 ? document.getAnimations().filter(x => x.animationName && x.animationName.startsWith('rv-') && x.playState === 'running').length : 0; })(),
-        font: getComputedStyle(document.querySelector('.splash-door-label')).fontFamily, chivo: document.fonts.check('800 12px Chivo'), tag: document.querySelector('.splash-tag').textContent.trim() };
+        font: getComputedStyle(document.querySelector('.splash-door-label')).fontFamily, chivo: document.fonts.check('800 12px Chivo'), tag: !!document.querySelector('.splash-tag') };
     });
     assert.equal(cover.flip, 'rollo-en-anil');
     assert.equal(cover.theme, 'principal', 'la carcasa de fábrica es la clara');
@@ -58,25 +58,30 @@ const contrast = (a, b) => {
     assert.ok(cover.title && cover.ident >= 10, 'la marca carga y el logo de la portada está vivo, dentro de su pantalla: ' + cover.ident);
     assert.ok(/Chivo/.test(cover.font) && cover.chivo, 'la serigrafía va en Chivo, servida por la app: ' + cover.font);
     if (shots) await page.screenshot({ path: path.join(shots, 'marca-portada.png') });
-    step('portada: marca, logo vivo y tipografía', { rótulo: cover.tag, animaciones: cover.ident });
+    assert.equal(cover.tag, false, 'sin el rótulo «FL-27 · cámara digital» (textos v137)');
+    step('portada: marca, logo vivo y tipografía', { animaciones: cover.ident });
 
     // ── 2 · Arranque en la pantallita ──
     await page.locator('#btnSplashOriginal').click();
     await page.waitForSelector('#shellLcd .rollo-matriz', { timeout: 3000 });
     const still = await page.evaluate(() => document.getAnimations().filter(x => x.animationName && x.animationName.startsWith('rv-')).length);
     assert.equal(still, 0, 'con la cámara encendida, el logo de la portada ya no se anima');
-    const seen = [];
-    for (let i = 0; i < 14; i++) {
-      seen.push(await page.evaluate(() => { const m = document.querySelector('#shellLcd .rollo-matriz'); return m ? m.querySelectorAll('rect').length : -1; }));
-      await page.waitForTimeout(200);
+    // (v137: la secuencia acaba en el logo —la camarita se abre, guiña y sale FLIP—, sin «FL-27» ni «LISTO»: tres
+    //  cuadros distintos por su dibujo —el guiño tiene tantos puntos como el ojo abierto—, y se va antes de 2 s)
+    const seen = [], t0 = Date.now();
+    for (let i = 0; i < 24; i++) {
+      seen.push(await page.evaluate(() => { const m = document.querySelector('#shellLcd .rollo-matriz'); return m ? [...m.querySelectorAll('rect')].map(r => r.getAttribute('x') + ',' + r.getAttribute('y')).join(';') : null; }));
+      if (seen[seen.length - 1] === null) break;
+      await page.waitForTimeout(90);
     }
-    const frames = new Set(seen.filter(n => n >= 0));
-    assert.ok(frames.size >= 4, 'la secuencia pasa por varios cuadros: ' + seen.join(' '));
+    const dura = Date.now() - t0;
+    const frames = new Set(seen.filter(f => f));
+    assert.ok(frames.size >= 3 && dura < 2400, 'la secuencia pasa por varios cuadros y acaba pronto: ' + JSON.stringify({ cuadros: frames.size, ms: dura, puntos: seen.map(f => f === null ? -1 : f ? f.split(';').length : 0) }));
     await page.waitForFunction(() => !document.querySelector('#shellLcd .rollo-matriz'), null, { timeout: 4000 });
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
     const lcd = await page.evaluate(() => document.getElementById('lcdLook').textContent);
     assert.match(lcd, /DSI/i, 'al acabar, la pantallita vuelve a decir la cámara: ' + lcd);
-    step('arranque: matriz de puntos y vuelta al estado', { puntos: [...frames].join(' '), pantallita: lcd });
+    step('arranque: matriz de puntos (acaba en el logo) y vuelta al estado', { cuadros: frames.size, ms: dura, pantallita: lcd });
 
     // ── 3 · Piezas de la marca ──
     const pieces = await page.evaluate(() => {
@@ -84,8 +89,7 @@ const contrast = (a, b) => {
       return { shutter: url(document.getElementById('deckShutter'), '::before'), adjust: url(document.getElementById('deckAdjust'), '::before'), flip: url(document.getElementById('deckFlip'), '::before'),
         on: url(document.querySelector('#deckVariants .hw-keycap.is-on, .deck-variants .hw-keycap.is-on') || document.querySelector('.hw-keycap.is-on'), '::before'),
         key: url(document.querySelector('.hw-keycap:not(.is-on):not([data-color])'), '::before'), shell: getComputedStyle(document.getElementById('camBody')).backgroundImage,
-        foot: !!document.querySelector('#camDeck .rollo-pie'), footImage: (s => s.maskImage || s.webkitMaskImage)(getComputedStyle(document.querySelector('#camDeck .rollo-pie'))),
-        footPlace: (() => { const f = document.querySelector('#camDeck .rollo-pie').getBoundingClientRect(), sh = document.getElementById('deckShutter').getBoundingClientRect(); return { derecha: f.left > innerWidth * 0.6, pequena: f.width <= 64 && f.height <= 16, lejosDelDisparador: f.left > sh.right || f.top > sh.bottom + 4 }; })() };
+        foot: !!document.querySelector('#camDeck .rollo-pie') };
     });
     assert.match(pieces.shutter, /materiales\/mascota-cuerpo\.webp/);
     assert.match(pieces.adjust, /materiales\/boton-mandarina\.webp/);
@@ -93,23 +97,23 @@ const contrast = (a, b) => {
     assert.match(pieces.on, /materiales\/tecla-anil\.webp/);
     assert.match(pieces.key, /materiales\/tecla\.webp/);
     assert.match(pieces.shell, /materiales\/shell-top\.webp.*materiales\/shell-bottom\.webp.*materiales\/shell-mid\.webp/);
-    assert.match(pieces.footImage, /firma-fl-27\.svg/, 'la firma del pie: la palabra y el modelo, sin el símbolo');
-    assert.deepEqual(pieces.footPlace, { derecha: true, pequena: true, lejosDelDisparador: true }, 'pequeña, en la esquina, fuera del camino del disparador');
-    step('disparador, botones, teclas, carcasa y firma son los de la marca');
+    // (v137: sin la firma «FLIP FL-27» del pie: el modelo repetido y el logo junto a la mascota eran relleno)
+    assert.equal(pieces.foot, false, 'sin firma del modelo en el pie');
+    step('disparador, botones, teclas y carcasa son los de la marca; sin firma en el pie');
 
     // ── 4 · Carcasa oscura ──
     await page.locator('#shellModule').click();
     const key = page.locator('#rolloTema');
-    assert.equal((await key.textContent()).trim(), 'TEMA OSCURO');
+    assert.equal((await key.textContent()).trim(), 'TEMA CLARO', 'la ficha dice el tema puesto');
     await key.click();
-    assert.equal((await key.textContent()).trim(), 'TEMA CLARO', 'la tecla dice a cuál se cambia');
+    assert.equal((await key.textContent()).trim(), 'TEMA OSCURO', 'un toque lo cambia y la ficha lo dice (textos v137: antes decía a cuál se cambiaba)');
     await page.locator('#launcherClose').click();
     await page.waitForTimeout(400);
     const dark = await page.evaluate(() => {
       const css = (el, prop, pseudo) => getComputedStyle(el, pseudo)[prop];
       return { theme: document.body.dataset.tema, shell: css(document.getElementById('camBody'), 'backgroundImage'), bezel: css(document.getElementById('lcd'), 'borderImageSource'),
         tray: css(document.querySelector('.deck-looks'), 'borderImageSource'), lcd: css(document.querySelector('.hw-lcd'), 'borderImageSource', '::before'),
-        foot: css(document.querySelector('#camDeck .rollo-pie'), 'backgroundColor'), print: css(document.querySelector('#camDeck .hw-print'), 'color'),
+        print: css(document.querySelector('#camDeck .hw-print'), 'color'),
         keyInk: css(document.querySelector('.hw-keycap:not(.is-on):not([data-color])'), 'color') };
     });
     assert.equal(dark.theme, 'oscuro');
@@ -117,7 +121,6 @@ const contrast = (a, b) => {
     assert.match(dark.bezel, /bezel-oscuro\.webp/);
     assert.match(dark.tray, /tray-oscuro\.webp/);
     assert.match(dark.lcd, /lcd-oscuro\.webp/);
-    assert.ok(contrast(dark.foot, 'rgb(45, 49, 77)') >= 3, 'la firma del pie se pinta clara sobre la carcasa oscura: ' + dark.foot);
     assert.ok(contrast(dark.print, 'rgb(45, 49, 77)') >= 4.5, 'la serigrafía se lee sobre la carcasa oscura: ' + dark.print);
     assert.ok(contrast(dark.keyInk, 'rgb(255, 243, 220)') >= 4.5, 'la tinta de una tecla clara sigue siendo oscura: ' + dark.keyInk);
     // La hoja de ajustes es una pieza clara: sus textos no pueden heredar la tinta invertida.

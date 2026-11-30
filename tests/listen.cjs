@@ -107,14 +107,15 @@ const print = page => page.evaluate(() => {
     assert.equal(await page.evaluate(() => document.body.dataset.escucha), 'no');
     await page.locator('.si-abrir').click();
     await page.waitForTimeout(300);
-    const row = await page.evaluate(() => ({ texto: document.querySelector('.si-escucha-dice').textContent, alto: Math.round(document.getElementById('escuchaOn').getBoundingClientRect().height), dentro: document.getElementById('escuchaGolpe').getBoundingClientRect().right <= innerWidth }));
-    assert.ok(/micrófono/i.test(row.texto) && row.alto >= 44 && row.dentro, 'la fila ESCUCHA en el cajón: ' + JSON.stringify(row));
+    // (v137: sin rótulo ni frase que expliquen: las dos teclas se leen solas)
+    const row = await page.evaluate(() => ({ teclas: [document.getElementById('escuchaOn').innerText.trim(), document.getElementById('escuchaGolpe').innerText.trim()], frase: !!document.querySelector('.si-escucha-dice'), rotulo: !!document.querySelector('.si-escucha > small'), alto: Math.round(document.getElementById('escuchaOn').getBoundingClientRect().height), dentro: document.getElementById('escuchaGolpe').getBoundingClientRect().right <= innerWidth, enteras: [...document.querySelectorAll('.si-escucha .si-chip')].every(b => b.scrollWidth <= b.clientWidth + 1) }));
+    assert.ok(row.teclas[0] === 'sigue el sonido' && row.teclas[1] === 'dispara al golpe' && !row.frase && !row.rotulo && row.alto >= 44 && row.dentro && row.enteras, 'la fila ESCUCHA en el cajón: ' + JSON.stringify(row));
     await page.locator('#escuchaOn').click();
     await page.waitForFunction(() => flipEscucha.on && flipEscucha.state().mic, null, { timeout: 12000 });
     await page.waitForTimeout(3500);
-    const real = await page.evaluate(() => ({ ...flipEscucha.state(), rotulo: (document.querySelector('.si-audio i') || {}).textContent, chip: document.getElementById('escuchaOn').classList.contains('is-on'), descansa: document.body.classList.contains('is-resting') }));
+    const real = await page.evaluate(() => ({ ...flipEscucha.state(), oye: document.getElementById('shellMic').dataset.oye, dice: document.getElementById('shellMic').getAttribute('aria-label'), chip: document.getElementById('escuchaOn').classList.contains('is-on'), descansa: document.body.classList.contains('is-resting') }));
     assert.ok(real.mic && real.chip, 'la escucha abrió el micrófono');
-    assert.equal(real.rotulo, 'Escucha', 'la barra lo dice');
+    assert.ok(real.oye === 'escucha' && /escuchando/.test(real.dice), 'la barra lo dice (la ficha del micrófono, encendida; sin palabras a la vista): ' + JSON.stringify({ oye: real.oye, dice: real.dice }));
     assert.ok(Math.max(real.peak.bass, real.peak.mid, real.peak.high) > 0.2, 'el oído mide el pitido del micrófono de prueba: ' + JSON.stringify(real.peak));
     await page.locator('#escuchaOn').click();
     await page.waitForFunction(() => !flipEscucha.on && !flipEscucha.state().mic, null, { timeout: 6000 });

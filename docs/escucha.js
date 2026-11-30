@@ -203,11 +203,13 @@
   const cajon = $('siCajon');
   let fila = null;
   if (cajon && window.flipShell) {
-    fila = flipShell.el('div', { class: 'si-cajon-fila si-escucha' }, `<small>ESCUCHA</small>
-      <div class="si-filtros" role="group" aria-label="Cámaras que escuchan">
-        <button class="hw si-chip" type="button" id="escuchaOn" aria-pressed="false">ESCUCHAR</button>
-        <button class="hw si-chip" type="button" id="escuchaGolpe" aria-pressed="false">AL GOLPE</button>
-      </div><p class="si-escucha-dice" aria-live="polite"></p>`);
+    // (camara v137: sin el rótulo ESCUCHA ni la frase que explicaba: las dos teclas se leen solas y su estado es
+    //  el de la tecla encendida; lo que mueve cada cámara lo dice el aviso al encender)
+    fila = flipShell.el('div', { class: 'si-cajon-fila si-escucha' }, `
+      <div class="si-filtros" role="group" aria-label="La cámara escucha el lugar">
+        <button class="hw si-chip" type="button" id="escuchaOn" aria-pressed="false">SIGUE EL SONIDO</button>
+        <button class="hw si-chip" type="button" id="escuchaGolpe" aria-pressed="false">DISPARA AL GOLPE</button>
+      </div>`);
     cajon.insertBefore(fila, cajon.querySelector(':scope > .grano'));
     $('escuchaOn').addEventListener('click', () => set(!S.on));
     $('escuchaGolpe').addEventListener('click', () => { S.golpe = !S.golpe; save(); paint(); });
@@ -217,8 +219,7 @@
     const on = $('escuchaOn'), golpe = $('escuchaGolpe'), m = mapaDe(camFamily);
     on.classList.toggle('is-on', S.on); on.setAttribute('aria-pressed', String(S.on));
     golpe.classList.toggle('is-on', S.golpe); golpe.setAttribute('aria-pressed', String(S.golpe));
-    fila.querySelector('.si-escucha-dice').textContent = !S.on ? 'El sonido del lugar mueve la cámara. Usa el micrófono; nada se sube.'
-      : (m ? m.dice + '.' : 'Esta cámara todavía no se mueve con el sonido.') + (S.golpe ? ' El disparador espera el golpe.' : '');
+    on.setAttribute('aria-label', 'La cámara sigue el sonido del lugar' + (S.on ? (m ? ': ' + m.dice : ': esta cámara todavía no se mueve con él') : ''));
   }
   body.dataset.escucha = 'no';
   paint();

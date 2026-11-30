@@ -36,10 +36,7 @@ body[data-flip="rollo-en-anil"] :is(.hw-keycap.is-on,.hw-keycap[data-color="cora
 body[data-flip="rollo-en-anil"] .hw-candy[data-color="white"] { color: var(--flip-tinta-tecla); }
 body[data-flip="rollo-en-anil"] .hw-candy[data-color="mustard"] { color: var(--flip-tinta-secundario-1); }
 body[data-flip="rollo-en-anil"] :is(.hw-candy[data-color="mint"],.hw-candy.is-on) { color: var(--flip-tinta-secundario-3); }
-body[data-flip="rollo-en-anil"] .launcher-card small { color: #62536A; }
-body[data-flip="rollo-en-anil"] .launcher-card.is-on small { color: var(--flip-tinta-acento); }
 body[data-flip="rollo-en-anil"] .launcher-card em { color: var(--rollo-ico-ink, #FFF3DC); background: var(--tone); }
-body[data-flip="rollo-en-anil"] .launcher-card[data-module="stage"] u { background: var(--flip-pro-fondo); color: var(--flip-pro-tinta); }
 body[data-flip="rollo-en-anil"] .splash-title {
   padding: 7px 12px;
   background: var(--flip-acento);
@@ -81,8 +78,6 @@ body[data-flip="rollo-en-anil"] .splash-title {
 @keyframes rv-ojo-d { 0%, 28% { transform: none; } 29.5% { transform: scaleY(.1); } 31%, 76% { transform: none; } 77.5% { transform: scaleY(.1); } 79%, 100% { transform: none; } }
 @keyframes rv-letra { 0%, 90% { transform: none; } 93% { transform: translateY(-10%); } 96.5%, 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .rollo-vivo, .rollo-vivo * { animation: none !important; } }
-.rollo-ident-listo b { display: none; }
-.rollo-ident-listo u { color: #D6E5AA; }
 /* La firma del aparato: solo la palabra y el modelo, pequeña, en la esquina de abajo a la derecha,
    a la altura de los tornillos. Sin el símbolo y lejos del disparador: el símbolo ya ES el
    disparador (la mascota) y repetirlo justo debajo sobraba. Se pinta con la tinta suave del tema. */
@@ -99,10 +94,6 @@ body[data-flip="rollo-en-anil"] .splash-title {
   pointer-events: none;
 }
 .rollo-matriz svg { display: block; width: auto; height: 100%; max-width: 100%; }
-.rollo-badge {
-  display: block; width: min(126px, 35vw); height: auto; padding: 1px; flex: none;
-  border-radius: 5px; background: var(--flip-pro-fondo);
-}
 #rolloTema { margin-inline-start: auto; margin-inline-end: 8px; font-size: 9px; }
 body[data-flip="rollo-en-anil"] :is(#cameraGate button:not(.quiet), .action-primary) {
   background: var(--flip-acento); color: var(--flip-tinta-acento);
@@ -116,14 +107,9 @@ body[data-flip="rollo-en-anil"][data-tema="oscuro"] :is(#shellLauncher,#shellVie
     background-color: var(--flip-carcasa);
   }
 }
-body[data-flip="rollo-en-anil"] :is(.splash-door-sub,#cameraGate p,.launcher-card small,.rig-note) {
+body[data-flip="rollo-en-anil"] :is(#cameraGate p,.rig-note) {
   font-family: var(--flip-fuente-texto) !important;
 }
-body[data-flip="rollo-en-anil"] .splash-tag i {
-  background: linear-gradient(90deg, #008048 0 33%, #F77F50 33% 66%, #90C578 66%);
-}
-body[data-flip="rollo-en-anil"] #btnSplashOriginal .splash-door-sub { opacity: 1 !important; }
-body[data-flip="rollo-en-anil"] #btnSplashStage .splash-door-sub { opacity: 1 !important; }
 body[data-flip="rollo-en-anil"] #rigRec { color: #242646; }
 body[data-flip="rollo-en-anil"] #rigMic.is-on { color: var(--flip-tinta-secundario-3); }
 body[data-flip="rollo-en-anil"] #rigTap { color: var(--flip-tinta-secundario-2); }

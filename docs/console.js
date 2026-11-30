@@ -34,7 +34,8 @@
   bar.innerHTML = SECTIONS.map(([key, label]) => `<button class="cs-key" type="button" role="tab" data-sec="${key}">${label}</button>`).join('');
   host.appendChild(bar);
   const done = $('btnCamEditClose');
-  if (done) { done.classList.add('cs-key'); bar.appendChild(done); }
+  // (camara v137: se cierra con la misma ✕ que MODOS y CARRETE, no con «LISTO»)
+  if (done) { done.classList.add('cs-key', 'cs-cerrar'); done.setAttribute('aria-label', 'Cerrar los ajustes'); if (window.flipShell && flipShell.icon) done.innerHTML = flipShell.icon('close'); bar.appendChild(done); }
 
   const knobs = [], toggles = [], selectors = [];
   const labelOf = row => { const el = row.querySelector('[class$="-lbl"], .cs-lbl, .zoom-meta > :first-child, .fps-toggle > label'); return el ? el.textContent.trim() : ''; };
@@ -193,7 +194,8 @@
   function layout() {
     const deck = $('camDeck');
     const room = deck ? deck.getBoundingClientRect().height : 256;
-    const unit = clamp(Math.min((innerWidth - 12) / 384, (room - 8) / 240), 0.72, 1.22);
+    // (camara v137: la placa mide 384 × 276 —antes 240—: las teclas y las pestañas pasan a 42 de alto, el dedo; ver gestos.js)
+    const unit = clamp(Math.min((innerWidth - 12) / 384, (room - 8) / 276), 0.72, 1.22);
     host.style.setProperty('--cu', unit.toFixed(4) + 'px');
     // El marco de las teclas, en píxeles enteros de la pantalla: si no, se le ven las costuras.
     const dpr = window.devicePixelRatio || 1, snap = n => (Math.max(1, Math.round(n * unit * dpr)) / dpr).toFixed(4) + 'px';
@@ -332,7 +334,8 @@
     tipped = true;
     try { localStorage.setItem('flip.console.tip', '1'); } catch (_) {}
     const shell = window.flipShell;
-    if (shell && shell.hint) shell.hint('Arrastra una perilla arriba o abajo. Dos toques: su valor de fábrica.', 4200);
+    // (camara v137: sin el letrero «Arrastra una perilla…», que además tapaba el visor: la perilla se descubre al tocarla)
+    void shell;
   }
   let wasOpen = false;
   new MutationObserver(() => {
@@ -356,10 +359,11 @@
   const K = (...items) => ({ knobs: items });
   const Y = (keys, label, perRow) => ({ keys, label, perRow });
   const RACKS = {
-    sonoHUD: { pages: [{ rows: [K('.sono-presets|MODO', '.sono-row2', '#sonoMix', '#sonoChaos', '#sonoHue'), Y('.flip-presets-row', 'PREAJUSTES')] }], lamp: '#sonoAmpDot' },
+    sonoHUD: { pages: [{ rows: [K('.sono-presets|MODO', '.sono-row2', '#sonoMix', '#sonoChaos', '#sonoHue')] }], lamp: '#sonoAmpDot' },   // (textos v137: sin la fila PREAJUSTES)
     wmpHUD: { pages: [{ rows: [Y('.wmp-presets', 'VISUAL'), { split: [K('#wmpSens', '#wmpTrails'), Y('.flip-presets-row', 'AMBIENTE')] }] }] },
     fusionHUD: { pages: [{ rows: [{ split: [K('#fusionReact'), Y('#fusionFamRow', 'CÁMARA', 4)] }] }] },
-    sflowHUD: { pages: [{ rows: [K('#sflowDensity', '#sflowFill', '#sflowThresh', '#sflowDim', '#sflowTrail')] }], tail: ['#btnSflowReset'] },
+    // (modulos v137: los colores y el aura de FLOW vivían en su barra propia; ahora, con la botonera común, aquí)
+    sflowHUD: { pages: [{ rows: [K('#sflowDensity', '#sflowFill', '#sflowThresh', '#sflowDim', '#sflowTrail'), { split: [Y('#sflowColorWrap', 'COLOR'), Y('#sflowAuraWrap', 'AURA')] }] }], tail: ['#btnSflowReset'] },
     scrashControls: { pages: [
       { name: 'MODO', rows: [Y('.flip-presets-row', 'PREAJUSTES'), Y('.scrash-quick-card:nth-child(1) .sc-top-row', 'PALETA'), Y('.scrash-quick-card:nth-child(2) .sc-top-row', 'FORMATO')] },
       { name: 'DETALLE', rows: [K('#scrChroma', '#scrNeon', '#scrHue', '#scrAudioReact', '#scrSpeed'), K('#scrDrip', '#scrWave', '#scrCrush', '#scrGrain', '#scrChaos')] },
@@ -386,6 +390,8 @@
   function rackKey(R, src, className) {
     const key = make('button', 'cs-key ' + (className || ''));
     key.type = 'button';
+    // (modulos v137: una muestra de color lleva su color: la tecla de FLOW enseña el color, no un «●»)
+    if (src.dataset.sflowColor) { key.dataset.sflowColor = src.dataset.sflowColor; key.setAttribute('aria-label', src.getAttribute('aria-label') || src.title || src.dataset.sflowColor); }
     R.keys.push({ el: key, src });
     return key;
   }
@@ -448,7 +454,10 @@
     if (R.lamp) R.rack.append(R.lamp);
   }
   function layoutRack(R) {
-    const unit = clamp((innerWidth - 12) / 384, 0.72, 1.22), dpr = window.devicePixelRatio || 1;
+    // (modulos v137) La placa se mide contra el sitio que tiene: a lo ancho de la pantalla (como siempre) o, en
+    // una columna (el teléfono en horizontal, GLITCH en la computadora), contra esa columna: así no se sale.
+    const box = R.hud.clientWidth, col = box > 40 && box < innerWidth - 1;
+    const unit = col ? clamp((box - 12) / 384, 0.55, 1.22) : clamp((innerWidth - 12) / 384, 0.72, 1.22), dpr = window.devicePixelRatio || 1;
     const snap = n => (Math.max(1, Math.round(n * unit * dpr)) / dpr).toFixed(4) + 'px';
     R.hud.style.setProperty('--cu', unit.toFixed(4) + 'px');
     R.hud.style.setProperty('--cs-kb', snap(18));

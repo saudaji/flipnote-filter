@@ -58,6 +58,7 @@ async function cameraMedia(browser) {
   const { context, page, errors } = await openFlip(browser, { sceneCamera: { scene: 'room', w: 1280, h: 720, freeze: 2 } });
   // 1 · Audio: se activa desde el panel de ajustes, como lo haría el usuario.
   await page.locator('#shellSettings').click();
+  await page.locator('#flipSegAudio').click();              // (textos v137: OFF · ON · LO-FI viven en la pestaña AUDIO)
   await page.locator('[data-audio-mode="on"]').click();
   await page.evaluate(() => _toggleFlipSettings(false));
   await page.locator('#deckLooks [data-family="AUTO03"]').click();
@@ -75,6 +76,7 @@ async function cameraMedia(browser) {
   assert.ok(meanVolume > -60, 'nivel de audio ' + meanVolume + ' dB');
   step('vídeo con audio', { codec: video.codec_name + '+' + audio.codec_name, size: video.width + 'x' + video.height, frames: Number(video.nb_read_frames), duration: +duration.toFixed(2), channels: audio.channels, meanVolume });
   await page.locator('#shellSettings').click();
+  await page.locator('#flipSegAudio').click();
   await page.locator('[data-audio-mode="off"]').click();
   await page.evaluate(() => _toggleFlipSettings(false));
   const mic = await page.evaluate(() => window.__flipSceneCameraState.audioLive);

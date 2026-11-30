@@ -79,8 +79,8 @@ async function main() {
     assert.ok(dura('interfaz', 'keyDown') < dura('objeto', 'keyDown') && dura('interfaz', 'shutterFire') < dura('objeto', 'shutterFire'), 'la voz de INTERFAZ es más corta');
     assert.equal((await page.evaluate(() => flipFeel.state())).voice, 'interfaz', 'la piel de fábrica habla con su voz');
     // Cada pieza nueva tiene su tacto: ninguna tecla cae al botón genérico ni se queda muda.
-    const mapa = await page.evaluate(() => Object.fromEntries(['.launcher-modo', '.launcher-sub', '.si-chip', '.si-variante', '.si-abrir', '[data-mode-label]', '#deckShutter', '#deckModeSwitch'].map(sel => [sel, flipFeel.kindOf(document.querySelector(sel))])));
-    assert.deepEqual(mapa, { '.launcher-modo': 'primary', '.launcher-sub': 'key', '.si-chip': 'key', '.si-variante': 'key', '.si-abrir': 'key', '[data-mode-label]': 'switch', '#deckShutter': 'shutter', '#deckModeSwitch': 'switch' });
+    const mapa = await page.evaluate(() => Object.fromEntries(['.launcher-modo', '.launcher-sub', '.deck-filtro', '.si-variante', '.si-abrir', '[data-mode-label]', '#deckShutter', '#deckModeSwitch'].map(sel => [sel, flipFeel.kindOf(document.querySelector(sel))])));
+    assert.deepEqual(mapa, { '.launcher-modo': 'primary', '.launcher-sub': 'key', '.deck-filtro': 'switch', '.si-variante': 'key', '.si-abrir': 'key', '[data-mode-label]': 'switch', '#deckShutter': 'shutter', '#deckModeSwitch': 'switch' });
 
     // 1 · Botón redondo (secundario): baja y sube, sordo, con un pulso corto.
     await press('#deckAdjust');

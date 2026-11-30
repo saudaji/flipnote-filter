@@ -107,11 +107,13 @@ const visible = (page, sel) => page.evaluate(s => [...document.querySelectorAll(
     await frames(page, 8);
     await page.evaluate(KIT);
     const entered = await page.evaluate(() => {
-      const shutter = document.getElementById('deckShutter'), r = shutter && shutter.getBoundingClientRect();
-      const over = r ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null;
-      return { modulo: flipShell.module(), tapa: !!(over && over.closest('#labEstampillas')), fuente: flipLab.state().fuente, ancho: flipLab.state().ancho };
+      // (modulos v137: tapa la tira de cámaras; el disparador que queda a la vista es el de la botonera común)
+      const looks = document.getElementById('deckLooks'), r = looks && looks.getBoundingClientRect();
+      const over = r && r.width ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null;
+      const tapa = !over || !!over.closest('#labEstampillas, #modeDeck') || getComputedStyle(looks).visibility === 'hidden';
+      return { modulo: flipShell.module(), tapa, boton: !!document.getElementById('deckShutter').closest('#modeDeck'), fuente: flipLab.state().fuente, ancho: flipLab.state().ancho };
     });
-    assert.deepEqual(entered, { modulo: 'estampillas', tapa: true, fuente: 'cam', ancho: false }, 'el laboratorio, abierto, tapa la cámara y lee de ella');
+    assert.deepEqual(entered, { modulo: 'estampillas', tapa: true, boton: true, fuente: 'cam', ancho: false }, 'el laboratorio, abierto, tapa la cámara, lee de ella y lleva la botonera común');
     step('1 · se entra por el lanzador; tapa los mandos de la cámara; le llegan cuadros de la cámara', { tarjeta: card, ...entered });
 
     // ── 2 · La estampilla grande; los mandos abajo; una sección cada vez ──
@@ -256,7 +258,9 @@ const visible = (page, sel) => page.evaluate(s => [...document.querySelectorAll(
       await file.saveAs(target);
       return target;
     };
-    const jpg = await download(() => tap(page, '#labShutter'), 'estampilla-foto');
+    // (modulos v137: la foto y el video, con la botonera común: la mascota y FOTO/VIDEO, como en todos los módulos)
+    assert.ok(await page.locator('#modeDeck #deckShutter').isVisible() && !(await page.locator('#labShutter').isVisible()), 'el disparador de ESTAMPILLAS es el de todos');
+    const jpg = await download(() => tap(page, '#deckShutter'), 'estampilla-foto');
     const photo = await page.evaluate(async b64 => {
       const bm = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: 'image/jpeg' }));
       const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const g = c.getContext('2d'); g.drawImage(bm, 0, 0);
@@ -266,15 +270,15 @@ const visible = (page, sel) => page.evaluate(s => [...document.querySelectorAll(
       return { w: bm.width, h: bm.height, esquina: Math.round(corner[corner.length >> 1]), contraste: Math.round(mid[Math.floor(mid.length * 0.95)] - mid[Math.floor(mid.length * 0.05)]) };
     }, fs.readFileSync(jpg).toString('base64'));
     assert.ok(Math.max(photo.w, photo.h) === 2400 && photo.esquina < 30 && photo.contraste > 120, 'la foto sale grande, con la estampilla sobre la mesa: ' + JSON.stringify(photo));
-    await tap(page, '#labMode');
-    await tap(page, '#labShutter');
+    await tap(page, '#deckModeSwitch');
+    await tap(page, '#deckShutter');
     await page.waitForFunction(() => flipLab.state().recording, null, { timeout: 10000 });
     await page.waitForTimeout(2200);
-    const clip = await download(() => tap(page, '#labShutter'), 'estampilla-video');
+    const clip = await download(() => tap(page, '#deckShutter'), 'estampilla-video');
     const info = probe(clip), v = info.streams.find(s => s.codec_type === 'video');
     assert.ok(v && v.width > 0 && +v.nb_read_frames > 10, 'el video sale con cuadros: ' + JSON.stringify(v));
     await page.waitForFunction(() => !flipLab.state().recording, null, { timeout: 10000 });
-    await tap(page, '#labMode');
+    await tap(page, '#deckModeSwitch');
     step('8 · foto y video por las vías de la app', { foto: photo, video: { w: v.width, h: v.height, cuadros: +v.nb_read_frames, s: +(+info.format.duration).toFixed(2) } });
 
     // ── Costo (teléfono): una estampilla y la hoja ──

@@ -128,11 +128,12 @@ async function main() {
     assert.equal(stamp.frame, 'ON', 'el marco del sello sigue como estaba');
     assert.ok(stamp.status.amount > 0.95);
     // 6 · Las diapositivas propias: ASCII y sonido.
-    for (const look of ['ASCII', 'SONO', 'WMP']) {
+    // (textos v137: la diapositiva WMP se llama «escenas» donde se ve; su clave sigue siendo WMP)
+    for (const [look, rotulo] of [['ASCII', 'ASCII'], ['SONO', 'SONO'], ['WMP', 'ESCENAS']]) {
       await page.locator('#deckLooks [data-look="' + look + '"]').click();
       await settle(500);
       st = await page.evaluate(() => ({ ...flipPortal.status(), lcd: document.getElementById('lcdLook').textContent }));
-      assert.equal(st.look, look); assert.ok(st.lcd.includes(look), 'la pantallita dice ' + st.lcd);
+      assert.equal(st.look, look); assert.ok(st.lcd.includes(rotulo), 'la pantallita dice ' + st.lcd);
     }
     await page.locator('#deckLooks [data-family="DSI"]').click();
     await settle(400);

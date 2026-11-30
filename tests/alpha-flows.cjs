@@ -202,12 +202,14 @@ async function main() {
     await openModule(page, 'sflow');
     await page.waitForFunction(() => window.__flipSceneCameraState.live === 1 && document.getElementById('sflowCanvas').width > 0, null, { timeout: 15000 });
     await page.waitForTimeout(1500);
-    // Los ajustes de FLOW vienen plegados y su botón los abre y los vuelve a plegar.
+    // Los ajustes de FLOW vienen plegados y AJUSTES de la botonera común los abre y los vuelve a plegar
+    // (modulos v137: FLOW usa la botonera de todos; ya no hay ficha AJUSTES encima de su imagen).
     const flowHud = () => page.evaluate(() => getComputedStyle(document.getElementById('sflowHUD')).display !== 'none');
     assert.equal(await flowHud(), false, 'los ajustes de FLOW empiezan plegados');
-    await page.locator('#sflowAdjust').click();
+    assert.equal(await page.locator('#sflowAdjust').count(), 0, 'sin ficha AJUSTES sobre la imagen de FLOW');
+    await page.locator('#deckAdjust').click();
     assert.ok(await flowHud(), 'AJUSTES no abre los ajustes de FLOW');
-    await page.locator('#sflowAdjust').click();
+    await page.locator('#deckAdjust').click();
     assert.equal(await flowHud(), false, 'AJUSTES no pliega los ajustes de FLOW');
     const flow = await page.evaluate(() => FlipKit.stats(document.getElementById('sflowCanvas')).std);
     assert.ok(flow > 2, 'FLOW dibuja con la cámara de la app: σ ' + flow);

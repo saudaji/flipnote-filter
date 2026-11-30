@@ -347,11 +347,9 @@
     body.flip-os #flipOsAppHost .sc-val,
     body.flip-os #flipOsAppHost .progress-info,
     body.flip-os #flipOsAppHost .editor-pane-note,
-    body.flip-os #flipOsAppHost .flip-settings-help,
     body.flip-os #flipOsAppHost .flip-settings-monitor-note,
     body.flip-os #flipOsAppHost .drop-zone p,
-    body.flip-os #flipOsAppHost .drop-zone strong,
-    body.flip-os #flipOsAppHost .flip-settings-status {
+    body.flip-os #flipOsAppHost .drop-zone strong {
       color:var(--flip-text-dim) !important;
     }
     body.flip-os #flipOsAppHost .ac-row,
@@ -1631,9 +1629,6 @@
     .splash-door-label {
       font-size:clamp(15px,3.6vw,20px); letter-spacing:2px; text-transform:uppercase;
     }
-    .splash-door-sub {
-      font-size:clamp(10px,2.6vw,13px); letter-spacing:1px; opacity:0.7;
-    }
     .splash-title {
       font-family:'BN Monica', sans-serif;
       font-size:clamp(48px,12vw,96px); color:#c8a000;
@@ -2648,29 +2643,7 @@
     #loadBarFill { height:100%; background:var(--paper); width:0%; transition:width .15s; }
     #loadPct { color:var(--paper); font-family:monospace; font-size:10px; letter-spacing:1px; }
 
-    /* ── Android thermal controls ── */
-    #androidRow { display:none; flex-direction:column; gap:4px; align-items:stretch; padding:2px 0; }
-    #btnHighPerf {
-      width:100%; background:none; border:1px solid #ff7700;
-      color:#ff7700; font-family:monospace; font-size:9px; font-weight:bold;
-      letter-spacing:1px; text-transform:uppercase; padding:5px; cursor:pointer; transition:.15s;
-    }
-    #btnHighPerf.active { background:rgba(255,119,0,.2); color:#ffaa44; border-color:#ffaa44; }
-    #btnHighPerf:active { opacity:.7; }
-    #btnSmoothMode {
-      width:100%; background:none; border:1px solid var(--mid);
-      color:var(--mid); font-family:monospace; font-size:9px; font-weight:bold;
-      letter-spacing:1px; text-transform:uppercase; padding:5px; cursor:pointer; transition:.15s;
-      margin-bottom:6px;
-    }
-    #btnSmoothMode.active { background:rgba(155,188,15,.15); color:var(--paper); border-color:var(--paper); }
-    #btnSmoothMode:active { opacity:.7; }
-    #thermalToast {
-      display:none; position:fixed; bottom:104px; left:50%; transform:translateX(-50%);
-      background:#cc4400; color:#fff; font-family:monospace; font-size:10px;
-      letter-spacing:1px; padding:6px 14px; z-index:200; white-space:nowrap; pointer-events:none;
-    }
-    #thermalToast.visible { display:block; }
+    /* (textos v137: sin los ajustes de rendimiento de ASCII ni su aviso de ritmo, que nadie mostraba) */
 
     /* ── V50: Quick presets ── */
     .flip-presets-row {
@@ -2846,15 +2819,6 @@
     @keyframes flipToastOut {
       from { opacity: 1; }
       to   { opacity: 0; transform: translateY(-6px); }
-    }
-    /* Restyle thermalToast to match new toast system */
-    #thermalToast {
-      font-family: monospace !important;
-      background: rgba(15, 15, 15, 0.88) !important;
-      border-radius: 6px !important;
-      border: 1px solid rgba(255,80,0,0.4) !important;
-      letter-spacing: 0.5px !important;
-      font-size: 11px !important;
     }
 
     /* ── V50: Progressive Disclosure ── */
@@ -3121,14 +3085,7 @@
           <div class="typo-helper-copy" id="typoHelperCopy">Drag on the canvas to part the type. STKR pins shapes, PHOTO clips real images, GYRO nudges softly, and ASTRD drifts like moon dust.</div>
         </div>
       </div>
-      <div class="ac-row" id="asciiPerfWarn" style="display:none;">
-        <span style="color:#ff8844;font-size:9px;font-family:monospace;">⚠ Preview cadence adapting</span>
-      </div>
-      <button id="btnSmoothMode">⚡ Live Smooth</button>
-      <div id="androidRow">
-        <span style="color:#ff7700;font-size:9px;font-family:monospace;letter-spacing:1px;">📱 Optimizado para móvil (preview adaptivo)</span>
-        <button id="btnHighPerf">⚡ Live Max</button>
-      </div>
+      <!-- (textos v137: fuera los ajustes de rendimiento «Live Smooth / Live Max» con emoji y su aviso en inglés) -->
     </div>
 
     <div class="editor-pane-tabs" role="tablist" aria-label="ASCII editor panes">
@@ -3136,7 +3093,6 @@
       <button class="editor-pane-btn" data-ascii-pane-btn="image" type="button">Image</button>
       <button class="editor-pane-btn" data-ascii-pane-btn="fx" type="button">FX</button>
     </div>
-    <div class="editor-pane-note" id="asciiPaneNote">Choose the character system first. Density, font and frame define the core read of the image.</div>
 
     <div id="advanced-ascii">
       <div class="ac-section classic-ascii-only ascii-pane active" data-ascii-pane="type">
@@ -3320,35 +3276,25 @@
   <div class="splash-doors">
     <button class="splash-door" id="btnSplashOriginal">
       <span class="splash-door-label">ENCENDER CÁMARA</span>
-      <span class="splash-door-sub">Fotos y video con cámaras de otra época</span>
     </button>
-    <!-- Sin cámara: primero una sola tecla; al tocarla se abre en dos. Ninguna pide la cámara. -->
-    <div class="splash-par" id="splashSinCamara">
-      <button class="splash-door" id="btnSplashSinCamara" aria-expanded="false" aria-controls="splashParTeclas">
-        <span class="splash-door-label">SONIDO O ARCHIVO</span>
-        <span class="splash-door-sub">Tu música o tus fotos y videos, sin cámara</span>
+    <!-- Sin cámara, a la vista y de un toque: música o un archivo propio. Ninguna pide la cámara.
+         (textos v137: fuera la tecla intermedia «sonido o archivo» y los subtítulos que repetían el título) -->
+    <div class="splash-par-teclas">
+      <button class="splash-door" id="btnSplashSono">
+        <span class="splash-door-label">MÚSICA</span>
       </button>
-      <div class="splash-par-teclas" id="splashParTeclas" hidden>
-        <button class="splash-door" id="btnSplashSono">
-          <span class="splash-door-label">MÚSICA</span>
-          <span class="splash-door-sub">Micrófono o archivo</span>
-        </button>
-        <button class="splash-door" id="btnSplashArchivo">
-          <span class="splash-door-label">FOTO O VIDEO</span>
-          <span class="splash-door-sub">Abre un archivo</span>
-        </button>
-      </div>
+      <button class="splash-door" id="btnSplashArchivo">
+        <span class="splash-door-label">FOTO O VIDEO</span>
+      </button>
     </div>
     <button class="splash-door" id="btnSplashStage">
       <span class="splash-door-label">FLIP STAGE</span>
-      <span class="splash-door-sub">Mezclar en vivo y proyectar en otra pantalla</span>
     </button>
   </div>
   <p class="splash-nota">Todo se procesa en tu dispositivo. Nada se sube.</p>
 </div>
 
 <div id="flash"></div>
-<div id="thermalToast">⚠ Ajustando ritmo del preview</div>
 
 <!-- Global loading overlay -->
 <div id="loadOverlay">
@@ -3576,6 +3522,11 @@
       <span class="film-lbl">EXPOSICIÓN</span>
       <span class="film-val" id="vFilmEv">0</span>
       <input type="range" id="filmEv" min="-6" max="6" step="1" value="0">
+    </div>
+    <div class="film-ctrl-row">
+      <span class="film-lbl">LUCES</span>
+      <span class="film-val" id="vFilmLuces">7</span>
+      <input type="range" id="filmLuces" min="0" max="10" step="1" value="7">
     </div>
     <div class="film-ctrl-row">
       <span class="film-lbl">EMPUJE</span>
@@ -3864,10 +3815,11 @@
     <div class="scrash-quick-card">
       <div class="scrash-quick-label">Palette</div>
       <div class="sc-top-row">
-        <button id="btnScrPyNone" class="sc-py-btn active">GLT</button>
-        <button id="btnScrPyPy"   class="sc-py-btn">PY</button>
-        <button id="btnScrPySpy"  class="sc-py-btn">SPY</button>
-        <button id="btnScrPyIde"  class="sc-py-btn">IDE</button>
+        <!-- (modulos v137: GLT · PY · SPY · IDE → nombres de color en español; los ids no cambian) -->
+        <button id="btnScrPyNone" class="sc-py-btn active" aria-label="Paleta original">ORIGINAL</button>
+        <button id="btnScrPyPy"   class="sc-py-btn" aria-label="Paleta azul y oro">AZUL Y ORO</button>
+        <button id="btnScrPySpy"  class="sc-py-btn" aria-label="Paleta pastel">PASTEL</button>
+        <button id="btnScrPyIde"  class="sc-py-btn" aria-label="Paleta apagada">APAGADA</button>
       </div>
     </div>
     <!-- Aspect ratio selector -->
@@ -4064,7 +4016,7 @@
 <!-- WMP source/permission overlay -->
 <div id="wmpPerm" class="fuente-sonido">
   <strong class="wmp-perm-title">Elige la fuente de sonido</strong>
-  <p>WMP mueve los visuales con tu micrófono o con un archivo de audio.</p>
+  <p>Las escenas se mueven con tu micrófono o con un archivo de audio.</p>
   <div class="wmp-src-row">
     <button type="button" class="wmp-src-btn" id="btnWmpMicPerm">MICRÓFONO</button>
     <label class="wmp-src-btn quiet" id="btnWmpFilePerm" for="wmpFileInputPerm">ARCHIVO DE AUDIO</label>
@@ -5409,7 +5361,7 @@ const CAM_FAMILIES = {
     variants:[
       { id:'STD', label:'STD' },
       { id:'E-INK', label:'E-INK' },
-      { id:'SEIKO', label:'SEIKO', internalId:'seiko_t001', subtitle:'TV Watch LCD' },
+      { id:'SEIKO', label:'CUARZO', internalId:'seiko_t001', subtitle:'TV Watch LCD' },   // (nombres v137: el rótulo deja de ser una marca; el id se queda, va en looks guardados)
     ],
     editMode:'caskia',
     paletteContext:null,
@@ -5441,7 +5393,7 @@ const CAM_FAMILIES = {
     variants:[
       { id:'CMYK', label:'CMYK', hint:'CMYK · cuatricromía: cian, magenta, amarillo y negro, cada tinta con su trama girada.' },
       { id:'DIARIO', label:'DIARIO', hint:'DIARIO · una sola tinta negra y trama gruesa sobre papel de periódico.' },
-      { id:'RISO', label:'RISO', hint:'RISO · dos tintas planas que se pisan, como en una duplicadora de fanzine.' },
+      { id:'RISO', label:'FANZINE', hint:'FANZINE · dos tintas planas que se pisan, como en una duplicadora.' },   // (nombres v137: ídem)
       // estampillas (estampilla.js): los ids de siempre, con lo que pintan ahora
       { id:'ENGR', label:'CREMA', hint:'CREMA · estampilla de papel crema: tu imagen en un recuadro y franjas de arcoíris en diagonal.' },
       { id:'INK', label:'NEGRA', hint:'NEGRA · estampilla de tinta negra plena: tu imagen de fondo y franjas en curva.' },
@@ -6186,12 +6138,7 @@ document.querySelectorAll('.pcs-slot').forEach(el => {
   el.addEventListener('click', () => {
     const slot = _getCurrentSlotArray()[idx];
     _selectSlot(idx);
-    if (slot) {
-      _loadSlotIntoEditors(slot);
-      flipToast('Slot ' + (idx + 1) + ' loaded');
-    } else {
-      flipToast('Slot ' + (idx + 1) + ' selected');
-    }
+    if (slot) _loadSlotIntoEditors(slot);   // (textos v137: sin aviso que confirma el toque)
   });
 });
 document.getElementById('btnSlotSave').addEventListener('click', () => {
@@ -6200,28 +6147,26 @@ document.getElementById('btnSlotSave').addEventListener('click', () => {
   let idx = _activeSlotByContext[ctxKey];
   if (idx < 0 || slots[idx]) idx = slots.findIndex(slot => !slot);
   if (idx < 0) {
-    flipToast('All slots are full. Select one and tap REPLACE.');
+    flipToast('Ya no caben más: elige una ranura para reemplazarla.');
     return;
   }
   _saveIntoSlot(idx, false);
-  flipToast('Saved to slot ' + (idx + 1));
 });
 document.getElementById('btnSlotReplace').addEventListener('click', () => {
   const ctxKey = _getCurrentSlotContext();
   const idx = _activeSlotByContext[ctxKey];
   if (idx < 0) {
-    flipToast('Select a slot first.');
+    flipToast('Primero elige una ranura.');
     return;
   }
   _saveIntoSlot(idx, true);
-  flipToast('Slot ' + (idx + 1) + ' replaced');
 });
 document.getElementById('btnSlotDelete').addEventListener('click', () => {
   const slots = _getCurrentSlotArray();
   const ctxKey = _getCurrentSlotContext();
   const idx = _activeSlotByContext[ctxKey];
   if (idx < 0 || !slots[idx]) {
-    flipToast('Select a filled slot first.');
+    flipToast('Primero elige una ranura con color.');
     return;
   }
   slots[idx] = null;
@@ -6229,7 +6174,6 @@ document.getElementById('btnSlotDelete').addEventListener('click', () => {
   _saveCustomSlots();
   _renderCustomSlots();
   saveSettings();
-  flipToast('Slot ' + (idx + 1) + ' deleted');
 });
 
 _loadCustomSlots();
@@ -9303,7 +9247,7 @@ function _removeTypoSticker(sticker) {
 function _placeTypoSticker(shape, pos) {
   if (!STICKER_SHAPES[shape]) return null;
   if (stickerState.stickers.length >= TYPO_STICKER_LIMIT) {
-    flipToast('⚠ STKR limit reached');
+    flipToast('Ya no caben más pegatinas.');
     return null;
   }
   const radius = stickerState.defaultRadius;
@@ -9481,7 +9425,7 @@ function _ensurePhotoStickerInput() {
       const selected = stickerState.selectedSticker;
       const reuseSticker = !!(selected && stickerState.stickers.includes(selected));
       if (!reuseSticker && stickerState.stickers.length >= TYPO_STICKER_LIMIT) {
-        flipToast('⚠ STKR limit reached');
+        flipToast('Ya no caben más pegatinas.');
         return;
       }
       const photoUrl = URL.createObjectURL(file);
@@ -9504,7 +9448,7 @@ function _ensurePhotoStickerInput() {
       if (asciiStaticSrc) _commitTypoInteractionFrame();
     } catch (err) {
       console.warn('Photo sticker failed', err);
-      flipToast('⚠ PHOTO STKR failed');
+      flipToast('No se pudo poner la foto.');
     }
   });
   document.body.appendChild(input);
@@ -9516,7 +9460,7 @@ function openPhotoStickerPicker() {
   try {
     _ensurePhotoStickerInput().click();
   } catch (_) {
-    flipToast('⚠ PHOTO picker unavailable');
+    flipToast('No se pudieron abrir tus fotos.');
   }
 }
 
@@ -9533,17 +9477,7 @@ function _syncTypoFieldValue() {
 function _syncAsciiEditorPane() {
   document.querySelectorAll('[data-ascii-pane]').forEach(el => el.classList.toggle('active', el.dataset.asciiPane === asciiEditorPane));
   document.querySelectorAll('[data-ascii-pane-btn]').forEach(btn => btn.classList.toggle('active', btn.dataset.asciiPaneBtn === asciiEditorPane));
-  const note = document.getElementById('asciiPaneNote');
-  if (note) {
-    const notes = {
-      type: asciiSubMode === 'typo'
-        ? 'Choose the letter feel, field size and stickers first. This is where TYPO gets its shape.'
-        : 'Choose the character system first. Density, font and frame define the core read of the image.',
-      image: 'Shape exposure, contrast and color here. This stage decides how much image detail survives into the letters.',
-      fx: 'Finish with threshold, sharpness, edges and Python overlays only after the type system feels right.'
-    };
-    note.textContent = notes[asciiEditorPane] || notes.type;
-  }
+  // (textos v137: sin la frase en inglés que explicaba cada pestaña)
 }
 function _setAsciiEditorPane(pane) {
   asciiEditorPane = pane;
@@ -9594,7 +9528,7 @@ function _stopTypoGyro(resetMotion = false) {
 }
 async function _ensureTypoGyroPermission() {
   if (!typoGyroState.supported) {
-    flipToast('⚠ GYRO unavailable on this device');
+    flipToast('Este aparato no tiene sensor de movimiento.');
     return false;
   }
   if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -9602,12 +9536,12 @@ async function _ensureTypoGyroPermission() {
       const res = await DeviceOrientationEvent.requestPermission();
       typoGyroPermission = res === 'granted' ? 'granted' : 'denied';
       if (res !== 'granted') {
-        flipToast('⚠ GYRO permission denied');
+        flipToast('Sin permiso de movimiento.');
         return false;
       }
     } catch (_) {
       typoGyroPermission = 'denied';
-      flipToast('⚠ GYRO permission blocked');
+      flipToast('El permiso de movimiento está bloqueado.');
       return false;
     }
   } else {
@@ -10822,7 +10756,7 @@ function cameraFailed(error) {
   syncCameraGate(error);
   const gate = document.getElementById('cameraGate');
   if (gate && !gate.hidden) return;
-  flipToast('⚠ ' + cameraGateMessage(error)[0]);
+  flipToast(cameraGateMessage(error)[0]);
 }
 let cameraGateError = null, cameraParked = false, cameraIdle = false;
 function cameraGateMessage(error) {
@@ -10831,7 +10765,7 @@ function cameraGateMessage(error) {
     case 'NotAllowedError': case 'SecurityError':
       return ['Cámara bloqueada', _IS_IOS
         ? 'Safari no dio permiso. En la barra de direcciones abre el menú de la página › Ajustes del sitio web › Cámara › Permitir, y vuelve a intentarlo. Si no aparece: Ajustes del iPhone › Apps › Safari › Cámara.'
-        : 'El navegador no dio permiso. Toca el candado de la barra de direcciones, permite la cámara y vuelve a intentarlo.'];
+        : 'Permite la cámara en el candado de la barra.'];   // (textos v137: más corto; la tecla de abajo ya dice «activar cámara»)
     case 'NotFoundError': case 'OverconstrainedError':
       return ['Sin cámara', 'No se encontró una cámara disponible en este dispositivo.'];
     case 'NotReadableError': case 'AbortError':
@@ -12116,17 +12050,6 @@ function flipToast(message, duration = 3000) {
   setTimeout(() => toast.remove(), duration);
 }
 
-// Watch asciiPerfWarn: if it becomes visible (inside collapsed panel), fire a toast
-(function() {
-  const el = document.getElementById('asciiPerfWarn');
-  if (!el) return;
-  let _lastVisible = false;
-  new MutationObserver(() => {
-    const isVisible = el.style.display !== 'none' && el.style.display !== '';
-    if (isVisible && !_lastVisible) flipToast('⚠ Ajustando ritmo del preview');
-    _lastVisible = isVisible;
-  }).observe(el, { attributes: true, attributeFilter: ['style'] });
-})();
 
 // V50: Unified bottom nav
 // Helper: read icon text from original button
@@ -12338,10 +12261,11 @@ function _flipResolutionId(options = {}) {
   const id = options.resolution || ((flipAudioSettings && flipAudioSettings.resolution) || 'medium');
   return id === 'max' && !options.photo ? 'high' : id;
 }
+// (textos v137: nombres que se leen solos, aprobados; los ids y lo que se guarda no cambian)
 const FLIP_AUDIO_MODE_OPTIONS = [
-  { id:'off', label:'OFF' },
-  { id:'on', label:'ON' },
-  { id:'lofi', label:'LO-FI' },
+  { id:'off', label:'sin sonido', aria:'Grabar sin sonido' },
+  { id:'on', label:'micrófono', aria:'Grabar el sonido del micrófono' },
+  { id:'lofi', label:'con efecto', aria:'Grabar el micrófono con efecto' },
 ];
 // (Dónde se guarda ya no se elige: toda toma cae sola en el carrete —shell.js— y, donde el aparato lo
 // deja sin trámite, también fuera de FLIP. No hay opciones que ofrecer.)
@@ -12545,27 +12469,6 @@ function _injectFlipSettingsStyles() {
       border-radius: 999px;
       background: #555;
     }
-    .flip-settings-topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 0 16px 12px;
-      position: relative;
-      z-index: 1;
-    }
-    .flip-settings-title {
-      font-family: monospace;
-      font-size: 11px;
-      letter-spacing: 0.18em;
-      text-transform: uppercase;
-      color: var(--flip-text-primary);
-    }
-    .flip-settings-status {
-      font-family: monospace;
-      font-size: 10px;
-      color: var(--flip-text-secondary);
-    }
     .flip-settings-segments {
       display: flex;
       gap: 6px;
@@ -12607,6 +12510,8 @@ function _injectFlipSettingsStyles() {
     .flip-settings-section { display: none; }
     .flip-settings-section.active { display: block; }
     .flip-settings-block { margin-bottom: 18px; }
+    /* (textos v137: sin rótulo encima, el primer bloque no se pega al borde de la hoja que se desliza) */
+    .flip-settings-section > .flip-settings-block:first-child { padding-top: 6px; }
     .flip-settings-block h3 {
       font-family: monospace;
       font-size: 10px;
@@ -12715,15 +12620,13 @@ function _injectFlipSettingsStyles() {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px 10px;
     }
-    .flip-settings-monitor-note,
-    .flip-settings-help {
+    .flip-settings-monitor-note {
       font-family: monospace;
       font-size: 10px;
       color: var(--flip-text-secondary);
       line-height: 1.5;
       margin-top: 8px;
     }
-    .flip-settings-help strong,
     .flip-settings-monitor-note strong { color: var(--flip-text-primary); }
     .flip-knob-wrap {
       display: flex;
@@ -13211,7 +13114,7 @@ class FlipAudioEngine {
       return true;
     } catch (err) {
       this.state = 'UNAVAILABLE';
-      flipToast('⚠ Mic access required');
+      flipToast('Hace falta el micrófono.');
       console.warn('FlipAudioEngine mic init failed:', err);
       return false;
     }
@@ -13243,7 +13146,7 @@ class FlipAudioEngine {
     if (on) {
       this.limiter.connect(this.monitorGain);
       this.monitorGain.connect(this.ctx.destination);
-      flipToast('🎧 Use headphones to avoid feedback', 2600);
+      flipToast('Usa audífonos para que no se acople.', 2600);
     } else {
       try { this.monitorGain.disconnect(); } catch (_) {}
       try { this.limiter.disconnect(this.monitorGain); } catch (_) {}
@@ -13329,10 +13232,9 @@ class FlipAudioEngine {
     }
     this._buildGraph();
     const micReady = await this._ensureMicStream();
-    if (!micReady) { _updateFlipAudioStatus(); return false; }
+    if (!micReady) return false;
     this.applySettings(settings);
     this.state = 'READY';
-    _updateFlipAudioStatus();
     return true;
   }
   async prepareForRecording(settings) {
@@ -13347,7 +13249,6 @@ class FlipAudioEngine {
       if (this.ctx && this.ctx.state === 'suspended') await this.ctx.resume();
     } catch (_) {}
     this.state = 'RECORDING';
-    _updateFlipAudioStatus();
     return true;
   }
   stopAfterRecording() {
@@ -13357,7 +13258,6 @@ class FlipAudioEngine {
     if (this.ownsContext && !this.monitorConnected && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
     }
-    _updateFlipAudioStatus();
   }
   async destroy() {
     Object.values(this.irTimers).forEach(id => clearTimeout(id));
@@ -13613,7 +13513,7 @@ async function _flipAudioListo() {
   try {
     return !!(await Promise.race([
       Promise.resolve().then(() => flipAudioEngine.prepareForRecording(flipAudioSettings)).catch(() => false),
-      new Promise(resolve => { timer = setTimeout(() => { flipToast('⚠ El micrófono no respondió: la toma va sin sonido', 3200); resolve(false); }, FLIP_AUDIO_ESPERA_MS); }),
+      new Promise(resolve => { timer = setTimeout(() => { flipToast('El micrófono no respondió: la toma va sin sonido.', 3200); resolve(false); }, FLIP_AUDIO_ESPERA_MS); }),
     ]));
   } finally { clearTimeout(timer); }
 }
@@ -13652,19 +13552,7 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
   }
 }
 
-function _setFlipAudioStatus(message) {
-  if (_flipSettingsDom?.status) _flipSettingsDom.status.textContent = message;
-}
-function _updateFlipAudioStatus() {
-  let label = 'AUDIO OFF';
-  if (flipAudioSettings.audioMode !== 'off') {
-    label = flipAudioEngine.state === 'UNAVAILABLE' ? 'MIC NEEDED'
-      : flipAudioEngine.state === 'RECORDING' ? 'REC READY'
-      : flipAudioEngine.state === 'READY' ? 'MIC READY'
-      : 'AUDIO ARM';
-  }
-  _setFlipAudioStatus(label);
-}
+// (textos v137: sin el estado «AUDIO OFF / MIC READY…» arriba de la hoja: repetía las teclas de la misma hoja)
 function _ensureFlipSettingsUI() {
   if (_flipSettingsDom) return _flipSettingsDom;
   _injectFlipSettingsStyles();
@@ -13673,10 +13561,7 @@ function _ensureFlipSettingsUI() {
     <div id="flipSettingsBackdrop" class="flip-settings-backdrop"></div>
     <section id="flipSettingsPanel" class="flip-settings-panel" aria-hidden="true">
       <div class="flip-settings-handle-wrap"><div id="flipSettingsHandle" class="flip-settings-handle"></div></div>
-      <div class="flip-settings-topbar">
-        <div class="flip-settings-title">FORMATO Y AUDIO</div>
-        <div id="flipSettingsStatus" class="flip-settings-status">AUDIO OFF</div>
-      </div>
+      <!-- (textos v137: sin el título «formato y audio»: repetía las dos pestañas de debajo) -->
       <div class="flip-settings-segments">
         <button id="flipSegFormat" type="button" class="active">FORMATO</button>
         <button id="flipSegAudio" type="button">AUDIO</button>
@@ -13692,7 +13577,6 @@ function _ensureFlipSettingsUI() {
     backdrop: document.getElementById('flipSettingsBackdrop'),
     panel: document.getElementById('flipSettingsPanel'),
     handle: document.getElementById('flipSettingsHandle'),
-    status: document.getElementById('flipSettingsStatus'),
     segFormat: document.getElementById('flipSegFormat'),
     segAudio: document.getElementById('flipSegAudio'),
     secFormat: document.getElementById('flipSettingsFormat'),
@@ -13701,14 +13585,12 @@ function _ensureFlipSettingsUI() {
   _renderFlipSettingsSections();
   _bindFlipSettingsPanel();
   _syncFlipSettingsUI();
-  _updateFlipAudioStatus();
   return _flipSettingsDom;
 }
 function _renderFlipSettingsSections() {
   if (!_flipSettingsDom) return;
   _flipSettingsDom.secFormat.innerHTML = `
     <div class="flip-settings-block">
-      <h3>Proporción</h3>
       <div id="flipFormatTiles" class="flip-settings-tiles"></div>
     </div>
     <div class="flip-settings-block">
@@ -13716,18 +13598,17 @@ function _renderFlipSettingsSections() {
       <div id="flipResolutionPills" class="flip-settings-pills"></div>
     </div>
     <div class="flip-settings-block">
-      <h3>Audio</h3>
-      <div id="flipAudioModePills" class="flip-settings-pills"></div>
-      <p class="flip-settings-help"><strong>OFF</strong> graba sin sonido. <strong>ON</strong> graba el micrófono limpio. <strong>LO-FI</strong> le pasa la cadena de efectos de FLIP.</p>
-    </div>
-    <div class="flip-settings-block">
       <h3>Teclas</h3>
       <div id="flipFeelPills" class="flip-settings-pills"></div>
-      <p class="flip-settings-help">Cada tecla suena y vibra según lo que hace. Mientras grabas, <strong>callan solas</strong> para no colarse en el vídeo.</p>
     </div>
   `;
+  // (textos v137: sin «Proporción» —los dibujos de cuadro lo dicen— ni las dos frases que explicaban; las teclas
+  //  OFF · ON · LO-FI dejan FORMATO, donde «audio» salía cuatro veces, y abren la pestaña AUDIO)
   if (window.flipFeel) flipFeel.mount(_flipSettingsDom.secFormat.querySelector('#flipFeelPills'));
   _flipSettingsDom.secAudio.innerHTML = `
+    <div class="flip-settings-block">
+      <div id="flipAudioModePills" class="flip-settings-pills"></div>
+    </div>
     <div id="flipAudioCards"></div>
   `;
 
@@ -13763,13 +13644,14 @@ function _renderFlipSettingsSections() {
     resolutionPills.appendChild(btn);
   });
 
-  const audioModePills = _flipSettingsDom.secFormat.querySelector('#flipAudioModePills');
+  const audioModePills = _flipSettingsDom.secAudio.querySelector('#flipAudioModePills');
   FLIP_AUDIO_MODE_OPTIONS.forEach(opt => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'flip-settings-pill';
     btn.dataset.audioMode = opt.id;
     btn.textContent = opt.label;
+    btn.setAttribute('aria-label', opt.aria);
     btn.addEventListener('click', async () => {
       if (opt.id === 'lofi') flipAudioSettings.effects.lofi.enabled = true;
       flipAudioSettings.audioMode = opt.id;
@@ -13778,7 +13660,6 @@ function _renderFlipSettingsSections() {
       if (!keepMode) flipAudioSettings.audioMode = 'off';
       saveFlipAudioSettings();
       _syncFlipSettingsUI();
-      _updateFlipAudioStatus();
     });
     audioModePills.appendChild(btn);
   });
@@ -13829,7 +13710,6 @@ function _renderFlipSettingsSections() {
       saveFlipAudioSettings();
       flipAudioEngine.applySettings(flipAudioSettings);
       _syncFlipSettingsUI();
-      _updateFlipAudioStatus();
     });
     const knobRoot = card.querySelector('[data-effect-knobs]');
     def.params.forEach(param => {
@@ -13858,7 +13738,7 @@ function _renderFlipSettingsSections() {
       <div class="flip-settings-card-title">MONITOR</div>
       <button type="button" class="flip-settings-toggle" id="flipMonitorToggle">OFF</button>
     </div>
-    <p class="flip-settings-monitor-note">🎧 Hear effects live. <strong>Use headphones</strong> to avoid feedback.</p>
+    <p class="flip-settings-monitor-note">Usa audífonos: sin ellos se acopla.</p>
   `;
   cardsRoot.appendChild(monitorCard);
   monitorCard.querySelector('#flipMonitorToggle').addEventListener('click', async () => {
@@ -13868,14 +13748,13 @@ function _renderFlipSettingsSections() {
     flipAudioEngine.applySettings(flipAudioSettings);
     saveFlipAudioSettings();
     _syncFlipSettingsUI();
-    _updateFlipAudioStatus();
   });
 }
 function _syncFlipSettingsUI() {
   if (!_flipSettingsDom) return;
   _flipSettingsDom.secFormat.querySelectorAll('[data-aspect]').forEach(btn => btn.classList.toggle('active', btn.dataset.aspect === flipAudioSettings.aspectRatio));
   _flipSettingsDom.secFormat.querySelectorAll('[data-resolution]').forEach(btn => btn.classList.toggle('active', btn.dataset.resolution === flipAudioSettings.resolution));
-  _flipSettingsDom.secFormat.querySelectorAll('[data-audio-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.audioMode === flipAudioSettings.audioMode));
+  _flipSettingsDom.secAudio.querySelectorAll('[data-audio-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.audioMode === flipAudioSettings.audioMode));
   _flipSettingsDom.secFormat.querySelectorAll('[data-save-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.saveMode === flipAudioSettings.saveMode));
   FLIP_AUDIO_CARD_DEFS.forEach(def => {
     const fx = flipAudioSettings.effects[def.id];
@@ -13988,10 +13867,10 @@ function _renderPresets(container, presets) {
   if (!container) return;
   const row = document.createElement('div');
   row.className = 'flip-presets-row';
-  presets.forEach(({ name, settings }) => {
+  presets.forEach(({ name, label, settings }) => {
     const chip = document.createElement('button');
     chip.className = 'flip-preset-chip';
-    chip.textContent = name;
+    chip.textContent = label || name;   // (modulos v137: el rótulo en español; el nombre interno no cambia)
     chip.addEventListener('click', () => {
       row.querySelectorAll('.flip-preset-chip').forEach(c => c.classList.remove('active'));
       chip.classList.add('active');
@@ -14033,10 +13912,10 @@ const FLIP_PRESETS = {
     { name: 'GHOST',  settings: { acBright:80,  acContrast:90,  acSat:30,  acHue:200, acGray:60, acSepia:0, acInvert:0, acChars:60 } },
   ],
   scrash: [
-    { name: 'SUBTLE',  settings: { scrChroma:8,  scrDrip:0,  scrNeon:10, scrWave:3,  scrCrush:0,  scrHue:0,   scrGrain:5,  scrChaos:8  } },
-    { name: 'CHAOS',   settings: { scrChroma:35, scrDrip:50, scrNeon:60, scrWave:20, scrCrush:30, scrHue:120, scrGrain:40, scrChaos:80 } },
-    { name: 'MELT',    settings: { scrChroma:20, scrDrip:80, scrNeon:0,  scrWave:25, scrCrush:10, scrHue:0,   scrGrain:20, scrChaos:30 } },
-    { name: 'PLASMA',  settings: { scrChroma:45, scrDrip:10, scrNeon:80, scrWave:8,  scrCrush:5,  scrHue:240, scrGrain:0,  scrChaos:50 } },
+    { name: 'SUBTLE', label: 'SUAVE',  settings: { scrChroma:8,  scrDrip:0,  scrNeon:10, scrWave:3,  scrCrush:0,  scrHue:0,   scrGrain:5,  scrChaos:8  } },
+    { name: 'CHAOS', label: 'CAOS',   settings: { scrChroma:35, scrDrip:50, scrNeon:60, scrWave:20, scrCrush:30, scrHue:120, scrGrain:40, scrChaos:80 } },
+    { name: 'MELT', label: 'DERRETIR',    settings: { scrChroma:20, scrDrip:80, scrNeon:0,  scrWave:25, scrCrush:10, scrHue:0,   scrGrain:20, scrChaos:30 } },
+    { name: 'PLASMA', label: 'PLASMA',  settings: { scrChroma:45, scrDrip:10, scrNeon:80, scrWave:8,  scrCrush:5,  scrHue:240, scrGrain:0,  scrChaos:50 } },
   ],
   upload: [
     { name: 'NATURAL', settings: { upAcBright:100, upAcContrast:100, upAcSat:100, upAcHue:0, upAcExposure:0, upAcShadows:0, upAcHighlights:0 } },
@@ -14044,12 +13923,7 @@ const FLIP_PRESETS = {
     { name: 'RETRO',   settings: { upAcBright:95,  upAcContrast:100, upAcSat:60,  upAcHue:20, upAcExposure:5, upAcShadows:10, upAcHighlights:0 } },
     { name: 'POP',     settings: { upAcBright:110, upAcContrast:120, upAcSat:160, upAcHue:0, upAcExposure:0, upAcShadows:0, upAcHighlights:15 } },
   ],
-  sono: [
-    { name: 'BLEND 0',  settings: { sonoMix: 0   } },
-    { name: 'BLEND 50', settings: { sonoMix: 50  } },
-    { name: 'BLEND 100',settings: { sonoMix: 100 } },
-    { name: 'CHAOS',    settings: { sonoChaos: 80, sonoHue: 120 } },
-  ],
+  // (textos v137: sin los preajustes de SONO «BLEND 0 · 50 · 100 · CHAOS»: eran valores de las perillas de encima)
   wmp: [
     { name: 'CHILL',  settings: { wmpSens:30,  wmpTrails:70 } },
     { name: 'REACT',  settings: { wmpSens:150, wmpTrails:20 } },
@@ -14061,7 +13935,6 @@ const FLIP_PRESETS = {
 _renderPresets(document.getElementById('asciiPanel'),   FLIP_PRESETS.ascii);
 _renderPresets(document.getElementById('scrashControls'), FLIP_PRESETS.scrash);
 _renderPresets(document.getElementById('upPanel'),      FLIP_PRESETS.upload);
-_renderPresets(document.getElementById('sonoHUD'),      FLIP_PRESETS.sono);
 _renderPresets(document.getElementById('wmpHUD'),       FLIP_PRESETS.wmp);
 _normalizeScrashHudDom();
 
@@ -14248,7 +14121,7 @@ async function _sealFlipVideo(blob) {
       const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0 });
       out = flat.blob || blob;
       const tracks = flat.info && flat.info.tracks;
-      if (tracks && _flipConSonido.has(blob) && !tracks.some(track => track.kind === 'soun')) flipToast('⚠ Esta toma salió sin sonido', 3200);
+      if (tracks && _flipConSonido.has(blob) && !tracks.some(track => track.kind === 'soun')) flipToast('Esta toma salió sin sonido.', 3200);
     }
   } catch (_) { out = blob; }
   const type = String(blob.type).split(';')[0];
@@ -14778,7 +14651,7 @@ btnCap.addEventListener('click', async () => {
     // Toggle video recording
     if (!recorder || recorder.state === 'inactive') {
       if (typeof display.captureStream !== 'function') {
-        flipToast('⚠ Recording not available. Use Chrome on Android.'); return;
+        flipToast('Este navegador no puede grabar video.'); return;
       }
       if (_flipRecBusy()) return;                                  // la anterior aún arranca o se cierra
       // Cada toma con lo suyo —su grabador, su flujo y sus trozos—: el cierre de una toma solo recoge y
@@ -14793,7 +14666,7 @@ btnCap.addEventListener('click', async () => {
           6_000_000,
           _getCamRecordingOptions()
         );
-      } catch(e){ flipToast('⚠ Error: '+e.message);return; }
+      } catch(e){ flipToast('No se pudo empezar a grabar.');return; }
       const rec = job.recorder;
       let mime = job.mime;
       camRecordingJob = job; recorder = rec; recMime = mime;
@@ -14809,7 +14682,7 @@ btnCap.addEventListener('click', async () => {
             stopRecTimer();
             btnCap.classList.remove('recording'); _syncCamCaptureVisual(false);
           }
-          if(!chunks.length){ flipToast('⚠ No se pudo guardar el video.'); return; }
+          if(!chunks.length){ flipToast('No se pudo guardar el video.'); return; }
           mime = _resolveRecordedMime(mime, chunks);
           recMime = mime;
           const ext=_videoExtFromMime(mime);
@@ -14832,7 +14705,7 @@ btnCap.addEventListener('click', async () => {
   }
 });
 document.getElementById('btnShare').addEventListener('click', async () => {
-  if(!lastBlob){flipToast('Record a video first.');return;}
+  if(!lastBlob){flipToast('Primero graba un video.');return;}
   const shareMime = _resolveRecordedMime(recMime, lastBlob ? [lastBlob] : []);
   await _shareOrDownload(lastBlob,'flipnote_'+Date.now()+'.'+_videoExtFromMime(shareMime));
 });
@@ -14940,7 +14813,7 @@ async function handleFile(file){
   if(!file)return;
   const isVideo=file.type.startsWith('video/') || (!file.type && /\.(mov|mp4|m4v|webm|hevc)$/i.test(file.name||''));
   const isImage=file.type.startsWith('image/') || (!file.type && /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(file.name||''));
-  if(!isVideo&&!isImage){flipToast('⚠ Unsupported format.');return;}
+  if(!isVideo&&!isImage){flipToast('Ese archivo no se puede abrir.');return;}
   fpsRow.style.display=isVideo?'flex':'none';
   // Show loading bar immediately with filename
   const shortName=(file.name||'archivo').slice(0,32);
@@ -15111,7 +14984,7 @@ document.getElementById('btnVidExport').addEventListener('click', async () => {
   }
   if (_flipRecBusy()) return;
   if (typeof upCanvas.captureStream !== 'function') {
-    flipToast('⚠️ Tu navegador no soporta grabación de canvas. Usa Chrome.');
+    flipToast('Este navegador no puede grabar video.');
     return;
   }
   const duration = _vidSourceDuration || await _resolveFiniteVideoDuration(uploadVid) || 0;
@@ -15123,7 +14996,7 @@ document.getElementById('btnVidExport').addEventListener('click', async () => {
     mime = exportRecordingJob.mime;
   } catch (e) {
     if (exportRecordingJob) exportRecordingJob.cleanup();
-    flipToast('⚠️ Error: ' + e.message);
+    flipToast('No se pudo empezar a grabar.');
     return;
   }
   _vidExportChunks = [];
@@ -15142,7 +15015,7 @@ document.getElementById('btnVidExport').addEventListener('click', async () => {
       btn.textContent = '⏺ REC'; btn.style.borderColor = ''; btn.style.color = '';
       uploadProcessing = false;
       setProgress(100, '✓ Listo'); setTimeout(() => showProgress(false), 1500);
-      if (!_vidExportChunks.length) { flipToast('⚠️ No se grabó ningún frame.'); return; }
+      if (!_vidExportChunks.length) { flipToast('No se grabó nada.'); return; }
       mime = _resolveRecordedMime(mime, _vidExportChunks);
       const ext = _videoExtFromMime(mime);
       const blob = new Blob(_vidExportChunks, { type: mime });
@@ -15202,13 +15075,6 @@ document.getElementById('btnSplashOriginal').addEventListener('click', e => {
 });
 
 // Entrar sin cámara: música (SONO) o un archivo propio (EDIT). Ninguna de las dos la pide.
-document.getElementById('btnSplashSinCamara').addEventListener('click', e => {
-  e.stopPropagation();
-  e.currentTarget.hidden = true;
-  e.currentTarget.setAttribute('aria-expanded', 'true');
-  document.getElementById('splashParTeclas').hidden = false;
-  document.getElementById('btnSplashSono').focus({ preventScroll: true });
-});
 document.getElementById('btnSplashSono').addEventListener('click', e => {
   e.stopPropagation();
   splash.classList.add('hidden');
@@ -15266,7 +15132,7 @@ document.getElementById('btnAsciiCapture').addEventListener('click', async () =>
       } catch (e) {
         asciiRecordingHighQuality = false;
         if (asciiRecordingJob) asciiRecordingJob.cleanup();
-        flipToast('⚠ Error: ' + e.message);
+        flipToast('No se pudo empezar a grabar.');
         return;
       }
       let asciiRecTimer = null;
@@ -15279,7 +15145,7 @@ document.getElementById('btnAsciiCapture').addEventListener('click', async () =>
           asciiRecorder = null;
           clearInterval(asciiRecTimer); asciiCapBtn.style.color = '';
           asciiCapBtn.classList.remove('recording'); _syncAsciiCaptureVisual(false);
-          if (!asciiRecChunks.length) { flipToast('⚠ No se pudo guardar el video ASCII.'); return; }
+          if (!asciiRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
           asciiRecMime = _resolveRecordedMime(asciiRecMime, asciiRecChunks);
           const ext = _videoExtFromMime(asciiRecMime);
           const blob = new Blob(asciiRecChunks, { type: asciiRecMime });
@@ -15618,7 +15484,7 @@ document.getElementById('btnAsciiModeTypo').addEventListener('click', () => {
       asciiCols = asciiClassicCols;
       _writeAsciiPresetPreference(asciiSubMode);
       _syncTypoCamUI();
-      flipToast('⚠ TYPO unavailable — using classic ASCII');
+      flipToast('La tipografía no cargó: va el ASCII clásico.');
     }
     asciiSettingsChanged();
     saveSettings();
@@ -15745,7 +15611,7 @@ document.querySelectorAll('[data-sticker-tool]').forEach(btn => btn.addEventList
 }));
 const btnTypoDeleteSticker = document.getElementById('btnTypoDeleteSticker');
 if (btnTypoDeleteSticker) btnTypoDeleteSticker.addEventListener('click', () => {
-  if (_removeTypoSticker(stickerState.selectedSticker)) flipToast('Sticker deleted');
+  _removeTypoSticker(stickerState.selectedSticker);   // (textos v137: sin aviso que confirma el toque)
 });
 
 const typoPhotoThreshEl = document.getElementById('typoPhotoThresh');
@@ -15760,7 +15626,7 @@ if (typoPhotoThreshEl) {
       if (asciiStaticSrc) _commitTypoInteractionFrame();
       saveSettings();
     } catch (_) {
-      flipToast('⚠ PHOTO threshold failed');
+      flipToast('No se pudo recortar la foto.');
     }
   });
 }
@@ -15815,7 +15681,7 @@ document.getElementById('acCopy').addEventListener('click', () => {
       await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
       const btn=document.getElementById('acCopy'), orig=btn.textContent;
       btn.textContent='✓ COPIED'; setTimeout(()=>btn.textContent=orig, 1500);
-    } catch(_) { flipToast('Copy not supported — use PNG instead.'); }
+    } catch(_) { flipToast('No se pudo copiar: guárdala como imagen.'); }
   });
 });
 document.getElementById('acTxt').addEventListener('click', () => {
@@ -15847,7 +15713,7 @@ document.getElementById('acReset').addEventListener('click', () => {
   document.getElementById('acQuality' ).value='none';
   typoFontPreset='sans'; typoPaletteKey='classic'; typoColorMode='tint'; typoInkKey='auto'; typoPaperKey='auto'; asciiInkKey='auto'; asciiPaperKey='auto'; typoInkCustom='#F4F1E8'; typoPaperCustom='#0A0A0A'; asciiInkCustom='#F4F1E8'; asciiPaperCustom='#0A0A0A'; _resetTypoState({ clearStickers:true, closeTray:true, clearSelection:true }); _syncTypoCamUI();
   // Reset Smooth Mode
-  _asciiSmoothMode=false; document.getElementById('btnSmoothMode').classList.remove('active');
+  _asciiSmoothMode=false;
   // Reset pythonization
   pySubMode='off'; pyPalIdx=0; chaosVal=0;
   _pyModeBtns.forEach((b,i)=>document.getElementById(b).classList.toggle('active',i===0));
@@ -16392,7 +16258,7 @@ async function startSonoMic() {
     scheduleFrame(sonoLoop);
     return true;
   } catch(e) {
-    flipToast('⚠ Mic access denied: ' + e.message);
+    flipToast('Sin permiso de micrófono.');
     return false;
   }
 }
@@ -16476,7 +16342,6 @@ document.getElementById('btnAsciiDefault').addEventListener('click', () => {
   const sl = document.getElementById('acChars');
   if (sl) sl.max = ASCII_DEV_MAX;
   _syncAsciiColsUI();
-  document.getElementById('asciiPerfWarn').style.display = 'none';
   _asciiAdaptiveFpsCap = 0;
   _asciiFpsHist = [];
   _asciiLastFT = 0;
@@ -16494,7 +16359,6 @@ if (IS_ANDROID) {
   asciiClassicCols = ASCII_ANDROID_DEFAULT;
   asciiCols = asciiClassicCols;
   _syncAsciiColsUI();
-  document.getElementById('androidRow').style.display = 'flex';
 } else if (_isMobile) {
   // Mobile non-Android: allow up to ASCII_DEV_MAX (750)
   const sl = document.getElementById('acChars');
@@ -16503,52 +16367,7 @@ if (IS_ANDROID) {
   if (slUp) slUp.max = ASCII_DEV_MAX;
 }
 
-// High-perf toggle (Android only)
-document.getElementById('btnHighPerf').addEventListener('click', () => {
-  asciiHighPerf = !asciiHighPerf;
-  document.getElementById('btnHighPerf').classList.toggle('active', asciiHighPerf);
-  _asciiAndroidLastT = 0; // reset timestamp so next frame renders immediately
-  _asciiAdaptiveFpsCap = 0;
-  _asciiFpsHist = [];
-  _asciiLastFT = 0;
-  if (asciiHighPerf) {
-    const sl = document.getElementById('acChars');
-    if (sl) sl.max = ASCII_DEV_MAX; // unlock slider max
-  } else {
-    const sl = document.getElementById('acChars');
-    if (sl) sl.max = ASCII_DEV_MAX;
-    _setAsciiModeCols(Math.min(asciiCols, ASCII_DEV_MAX));
-    _syncAsciiColsUI();
-  }
-  asciiSettingsChanged();
-});
-
-// Smooth Mode: preset for maximum fluidity
-document.getElementById('btnSmoothMode').addEventListener('click', () => {
-  _asciiSmoothMode = !_asciiSmoothMode;
-  document.getElementById('btnSmoothMode').classList.toggle('active', _asciiSmoothMode);
-  if (_asciiSmoothMode) {
-    // Apply smooth preset
-    const optCols = asciiSubMode === 'typo' ? (IS_ANDROID ? 34 : (_isMobile ? 48 : 64)) : (IS_ANDROID ? 30 : (_isMobile ? 40 : 60));
-    _setAsciiModeCols(optCols);
-    acSharpOn = false; acEdgeOn = false;
-    acQualityVal = 'none'; acGradientVal = 'normal'; acSpaceVal = 1;
-    // Update UI
-    const slC = document.getElementById('acChars');
-    if (slC) slC.value = optCols;
-    document.getElementById('vChars').textContent = optCols;
-    document.getElementById('cbSharp').checked  = false; document.getElementById('acSharp').disabled  = true;
-    document.getElementById('cbEdge').checked   = false; document.getElementById('acEdge').disabled   = true;
-    document.getElementById('acQuality').value  = 'none';
-    document.getElementById('acGradient').value = 'normal';
-    document.getElementById('acSpace').value    = 1; document.getElementById('vSpace').textContent = 1;
-  }
-  _asciiAdaptiveFpsCap = 0;
-  _asciiFpsHist = [];
-  _asciiLastFT = 0;
-  asciiSettingsChanged();
-  saveSettings();
-});
+// (textos v137: sin las teclas «Live Max» y «Live Smooth»; asciiHighPerf y _asciiSmoothMode se quedan en falso)
 
 // ASCII: font selector
 document.getElementById('acFont').addEventListener('change', e => {
@@ -16602,7 +16421,7 @@ async function sonoLoadFile(file) {
   if (!file) return;
   // iOS may report empty MIME type for audio files — skip strict check
   if (file.type && !file.type.startsWith('audio/') && !file.type.startsWith('video/')) {
-    flipToast('⚠ Audio files only (MP3, WAV, OGG…)'); return;
+    flipToast('Solo archivos de audio (MP3, WAV, OGG…).'); return;
   }
   // Stop mic if running
   if (sonoMicStream) { sonoMicStream.getTracks().forEach(t => t.stop()); sonoMicStream = null; }
@@ -16643,7 +16462,7 @@ sonoFileInput.addEventListener('change', e => {
   const f = e.target.files[0];
   if (!f) { e.target.value = ''; return; }
   if (f.size > 50 * 1024 * 1024) {
-    flipToast('⚠ File too large (max 50 MB)');
+    flipToast('Archivo muy grande: hasta 50 MB.');
     e.target.value = ''; return;
   }
   _withProgress(f, file => {
@@ -16653,7 +16472,7 @@ sonoFileInput.addEventListener('change', e => {
       sonoLoadFile(file);
     } catch(err) {
       hideLoadOverlay();
-      flipToast('⚠ Could not load file: ' + (err.message || err));
+      flipToast('No se pudo abrir el archivo.');
     }
   });
   e.target.value = '';
@@ -16698,7 +16517,7 @@ document.getElementById('btnSonoCapture').addEventListener('click', async () => 
 });
 
 document.getElementById('btnSonoShare').addEventListener('click', async () => {
-  if (!sonoLastBlob) { flipToast('Record a video first.'); return; }
+  if (!sonoLastBlob) { flipToast('Primero graba un video.'); return; }
   await _shareOrDownload(sonoLastBlob, _flipName('sono', _videoExtFromMime(sonoRecMime)));
 });
 
@@ -16733,7 +16552,7 @@ const btnSonoRec = document.getElementById('btnSonoRec');
 btnSonoRec.addEventListener('click', async () => {
   if (!sonoRecorder || sonoRecorder.state === 'inactive') {
     if (typeof sonoCvs.captureStream !== 'function') {
-      flipToast('⚠ Recording not available. Use Chrome on Android.'); return;
+      flipToast('Este navegador no puede grabar video.'); return;
     }
     sonoRecChunks = []; sonoLastBlob = null;
 
@@ -16756,7 +16575,7 @@ btnSonoRec.addEventListener('click', async () => {
       sonoRecMime = sonoRecorder.mimeType || sonoMime || '';
     } catch(e) {
       sonoCanvasCapture.stop();
-      flipToast('⚠ Error: ' + e.message); return;
+      flipToast('No se pudo empezar a grabar.'); return;
     }
 
     const releaseSonoFinalize = _bindRecorderFinalize(sonoRecorder, {
@@ -16771,7 +16590,7 @@ btnSonoRec.addEventListener('click', async () => {
         btnSonoRec.querySelector('.btn-label').textContent = 'REC';
         btnSonoRec.classList.remove('recording');
         btnSonoRec.querySelector('.btn-icon').textContent = '⏺';
-        if (!sonoRecChunks.length) { flipToast('⚠ No se pudo guardar el video SONO.'); return; }
+        if (!sonoRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         sonoRecMime = _resolveRecordedMime(sonoRecMime, sonoRecChunks);
         const ext = _videoExtFromMime(sonoRecMime);
         sonoLastBlob = new Blob(sonoRecChunks, { type: sonoRecMime });
@@ -17776,7 +17595,7 @@ const btnWmpRec = document.getElementById('btnWmpRec');
 btnWmpRec.addEventListener('click', async () => {
   if (!wmpRecorder || wmpRecorder.state === 'inactive') {
     if (typeof wmpCvs.captureStream !== 'function') {
-      flipToast('⚠ Recording not available. Use Chrome on Android.'); return;
+      flipToast('Este navegador no puede grabar video.'); return;
     }
     wmpRecChunks = []; wmpLastBlob = null;
 
@@ -17799,7 +17618,7 @@ btnWmpRec.addEventListener('click', async () => {
       wmpRecMime = wmpRecorder.mimeType || wmpMime || '';
     } catch(e) {
       wmpCanvasCapture.stop();
-      flipToast('⚠ Error: ' + e.message); return;
+      flipToast('No se pudo empezar a grabar.'); return;
     }
 
     const releaseWmpFinalize = _bindRecorderFinalize(wmpRecorder, {
@@ -17814,7 +17633,7 @@ btnWmpRec.addEventListener('click', async () => {
         btnWmpRec.querySelector('.btn-label').textContent = 'REC';
         btnWmpRec.classList.remove('recording');
         btnWmpRec.querySelector('.btn-icon').textContent = '⏺';
-        if (!wmpRecChunks.length) { flipToast('⚠ No se pudo guardar el video WMP.'); return; }
+        if (!wmpRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         wmpRecMime = _resolveRecordedMime(wmpRecMime, wmpRecChunks);
         const ext = _videoExtFromMime(wmpRecMime);
         wmpLastBlob = new Blob(wmpRecChunks, { type: wmpRecMime });
@@ -18098,7 +17917,7 @@ function _micWatchTrackDeath(track) {
       await stopMicOnly();
       const btn = document.getElementById('btnMicMobile');
       if (btn) { btn.classList.remove('active'); btn.textContent = '🎙'; }
-      flipToast('⚠ MIC se desconectó');
+      flipToast('Se desconectó el micrófono.');
     }
   };
   _micDeathHandler = onDeath;
@@ -18167,7 +17986,7 @@ function _startMicLevelFeedback() {
       if (rms < 0.01) {
         _micNoSignalWarned = true;
         btn.textContent = '🎙⚠';
-        flipToast('🎙 sin señal — revisa permisos o sube SENSIBILIDAD');
+        flipToast('Sin señal del micrófono: revisa el permiso o sube la sensibilidad.');
       } else {
         _micNoSignalWarned = true; // señal detectada al menos una vez, no repetir el chequeo
       }
@@ -18362,7 +18181,7 @@ let _ctxScrAudioBuf;
           scrashRecMime = scrashRecordingJob.mime;
         } catch (e) {
           if (scrashRecordingJob) scrashRecordingJob.cleanup();
-          flipToast('⚠ Error: ' + e.message);
+          flipToast('No se pudo empezar a grabar.');
           return;
         }
         let scrashRecTimer = null;
@@ -18375,7 +18194,7 @@ let _ctxScrAudioBuf;
             clearInterval(scrashRecTimer); snapBtn.style.color = '';
             snapBtn.classList.remove('recording');
             _syncScrashCaptureVisual(false);
-            if (!_chunks.length) { flipToast('⚠ No se pudo guardar el video GLITCH.'); return; }
+            if (!_chunks.length) { flipToast('No se pudo guardar el video.'); return; }
             scrashRecMime = _resolveRecordedMime(scrashRecMime, _chunks);
             const ext = _videoExtFromMime(scrashRecMime);
             const blob = new Blob(_chunks, { type: scrashRecMime });
@@ -19119,15 +18938,16 @@ function loadSettings() {
     // engines/max-3/source type; photo/video never restore an actual file
     // — _initEdit falls back to 'cam' with a toast when it finds those.
     if (s.editPipeline && typeof s.editPipeline === 'object') {
-      const validSrc = ['cam','photo','video','audio','sono','wmp'];
+      const validSrc = ['cam','photo','video','audio','sono','wmp','textura','color'];   // estudio v137: fondo de textura o de color
       const srcType = validSrc.includes(s.editPipeline.source?.type) ? s.editPipeline.source.type : 'cam';
       let steps = Array.isArray(s.editPipeline.steps) ? s.editPipeline.steps : [];
       steps = steps
         .filter(st => st && (st.engine === 'cam' || st.engine === 'glitch' || st.engine === 'ascii' || st.engine === 'flowblob'
           || st.engine === 'trazo'   // trazo: la capa de dibujo (docs/trazo.js)
           || (st.engine === 'etiqueta' && window.flipEtiqueta)   // sellos/etiqueta: la capa de etiqueta (docs/etiqueta.js)
-          || (st.engine === 'textura' && window.flipTexturas)))   // estudio: TEXTURA también vuelve al recargar (antes se perdía aquí)
-        .slice(0, 4) // EDIT_MAX_LAYERS — literal here: loadSettings() runs (line ~19103) before that
+          || (st.engine === 'textura' && window.flipTexturas)   // estudio: TEXTURA también vuelve al recargar (antes se perdía aquí)
+          || st.engine === 'texto'))   // estudio v137: el texto suelto
+        .slice(0, 6) // EDIT_MAX_LAYERS — literal here: loadSettings() runs (line ~19103) before that
                      // const's declaration point (~line 20390s), so referencing the const would TDZ-throw
         .map(st => {
           const out = { engine: st.engine, on: st.on !== false };
@@ -19139,11 +18959,13 @@ function loadSettings() {
           else if (st.engine === 'trazo') out.params = { id: String((st.params && st.params.id) || '').slice(0, 40), fondo: !!(st.params && st.params.fondo) };
           else if (st.engine === 'etiqueta') out.params = flipEtiqueta.clamp(st.params);   // sellos/etiqueta
           else if (st.engine === 'textura') out.params = flipTexturas.capa.clamp(st.params);   // estudio (TEXTURA)
+          else if (st.engine === 'texto') out.params = st.params && typeof st.params === 'object' ? st.params : {};   // estudio v137 (se acota en _initEdit)
           if (st.xf && typeof st.xf === 'object') out.xf = _editClampXf(st.xf);   // estudio: su sitio en el lienzo
           return out;
         });
-      // estudio: una pila vacía se respeta (CAPAS arranca vacío)
-      window._editPipeline = { source: { type: srcType }, steps };
+      // estudio: una pila vacía se respeta (CAPAS arranca vacío) · v137: el fondo de textura o de color, con su textura o su color
+      const src0 = s.editPipeline.source || {};
+      window._editPipeline = { source: srcType === 'textura' ? { type: srcType, id: src0.id, escala: src0.escala } : srcType === 'color' ? { type: srcType, color: src0.color } : { type: srcType }, steps };
     }
     // STAGE control state (window._stageState — see declaration near
     // saveSettings; the STAGE block reads this once on init). Single
@@ -19222,14 +19044,12 @@ window._syncExtAudioToggleUI = _syncExtAudioToggleUI;
         if (bar) bar.style.width = '0%';
         flipAudioSettings.micEnabled = false;
         saveFlipAudioSettings();
-        flipToast('🎙 MIC apagado');
       } else {
         try {
           await startMicOnly();
           _extStartLevelMeter(); // panel's NIVEL DE SEÑAL meter — generic, reads extAnalyser
           flipAudioSettings.micEnabled = true;
           saveFlipAudioSettings();
-          flipToast('🎙 MIC activo — los modos reaccionan al sonido');
         } catch (err) {
           _extShowErr(err?.message || String(err));
           console.error('[MicOnly] error:', err);
@@ -19337,7 +19157,6 @@ if (screen.width > 768) {
     if (slider) slider.value = extInGainVal;
     if (label) label.textContent = extInGainVal.toFixed(1) + 'x';
     if (window.flipFeel) flipFeel.tap('key', 'down');
-    flipToast('🎙 sensibilidad ' + extInGainVal + 'x');
   }
 
   btn.addEventListener('pointerdown', () => {
@@ -19361,7 +19180,6 @@ if (screen.width > 768) {
       _setBtnState(false);
       flipAudioSettings.micEnabled = false;
       saveFlipAudioSettings();
-      flipToast('🎙 MIC apagado');
       if (typeof window._syncExtAudioToggleUI === 'function') window._syncExtAudioToggleUI();
       return;
     }
@@ -19371,11 +19189,10 @@ if (screen.width > 768) {
       _setBtnState(true);
       flipAudioSettings.micEnabled = true;
       saveFlipAudioSettings();
-      flipToast('🎙 MIC activo — los modos reaccionan al sonido');
     } catch (err) {
       _setBtnState(false);
       console.error('[MicOnly] error:', err);
-      flipToast('⚠ Permiso de mic denegado: ' + (err?.message || err));
+      flipToast('Sin permiso de micrófono.');
     }
     if (typeof window._syncExtAudioToggleUI === 'function') window._syncExtAudioToggleUI();
   });
@@ -20252,7 +20069,6 @@ if (screen.width > 768) {
     _sfSyncSliderUI('sflowTrail',   'vSflowTrail',   SFP.trail,   '%');
     _sfPretextCache = null;
     saveSettings();
-    flipToast('FLOW reset');
   });
 
   // ── HUD layout sync: keeps #sflowArea's bottom clear of #sflowHUD ────
@@ -20269,7 +20085,7 @@ if (screen.width > 768) {
 
   // ── Photo snap ──────────────────────────────────────────────────────
   document.getElementById('btnSflowSnap').addEventListener('click', async () => {
-    if (!_sfActive) { flipToast('⚠ Enciende la cámara primero (CAM)'); return; }
+    if (!_sfActive) { flipToast('Enciende la cámara primero.'); return; }
     flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
     await saveBlob(await _canvasToJpeg(sfCanvas), _flipName('flow', 'jpg'));
   });
@@ -20286,7 +20102,7 @@ if (screen.width > 768) {
   btnSflowRec.addEventListener('click', async () => {
     if (_sfRecorder && _sfRecorder.state !== 'inactive') { _stopRecorderSafely(_sfRecorder); return; }
     if (_flipRecBusy()) return;
-    if (!_sfActive) { flipToast('⚠ Enciende la cámara primero (CAM)'); return; }
+    if (!_sfActive) { flipToast('Enciende la cámara primero.'); return; }
     _sfRecChunks = [];
     try {
       _sfRecJob = await _createFlipRecordingJob(sfCanvas, 30, 6_000_000, {});
@@ -20294,7 +20110,7 @@ if (screen.width > 768) {
       _sfRecMime = _sfRecJob.mime;
     } catch (e) {
       if (_sfRecJob) { _sfRecJob.cleanup(); _sfRecJob = null; }
-      flipToast('⚠ Error: ' + e.message); return;
+      flipToast('No se pudo empezar a grabar.'); return;
     }
     const releaseSfFinalize = _bindRecorderFinalize(_sfRecorder, {
       addChunk: chunk => _sfRecChunks.push(chunk),
@@ -20303,7 +20119,7 @@ if (screen.width > 768) {
         if (_sfRecJob) { _sfRecJob.cleanup(); _sfRecJob = null; }
         _sfRecorder = null;
         _sfRecResetUI();
-        if (!_sfRecChunks.length) { flipToast('⚠ No se pudo guardar el video FLOW.'); return; }
+        if (!_sfRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         _sfRecMime = _resolveRecordedMime(_sfRecMime, _sfRecChunks);
         const blob = new Blob(_sfRecChunks, { type: _sfRecMime });
         await saveBlob(blob, _flipName('flow', _videoExtFromMime(_sfRecMime)));
@@ -20630,7 +20446,7 @@ _fusionLoop.maxFps = 24;
     return _estudioFoto(FUSION_STEPS, src, _estudioMedida(nat.w, nat.h, 'look'), audio);
   }
   document.getElementById('btnFusionSnap').addEventListener('click', async () => {
-    if (!fusionRunning) { flipToast('⚠ Enciende la cámara primero'); return; }
+    if (!fusionRunning) { flipToast('Enciende la cámara primero.'); return; }
     flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
     let blob = null;
     try { blob = await _fusionFoto(); } catch (e) { console.error('FUSION foto: ' + (e && e.message || e)); }
@@ -20649,7 +20465,7 @@ _fusionLoop.maxFps = 24;
   btnFusionRec.addEventListener('click', async () => {
     if (_fuRecorder && _fuRecorder.state !== 'inactive') { _stopRecorderSafely(_fuRecorder); return; }
     if (_flipRecBusy()) return;
-    if (!fusionRunning) { flipToast('⚠ Enciende la cámara primero'); return; }
+    if (!fusionRunning) { flipToast('Enciende la cámara primero.'); return; }
     _fuRecChunks = [];
     try {
       const nat = _fusionNativa();
@@ -20660,7 +20476,7 @@ _fusionLoop.maxFps = 24;
     } catch (e) {
       if (_fuRecJob) { _fuRecJob.cleanup(); _fuRecJob = null; }
       _fusionRecDims = null; _estudioTrasToma();
-      flipToast('⚠ Error: ' + e.message); return;
+      flipToast('No se pudo empezar a grabar.'); return;
     }
     const releaseFuFinalize = _bindRecorderFinalize(_fuRecorder, {
       addChunk: chunk => _fuRecChunks.push(chunk),
@@ -20670,7 +20486,7 @@ _fusionLoop.maxFps = 24;
         _fusionRecDims = null; _estudioTrasToma();
         _fuRecorder = null;
         _fuRecResetUI();
-        if (!_fuRecChunks.length) { flipToast('⚠ No se pudo guardar el video FUSION.'); return; }
+        if (!_fuRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         _fuRecMime = _resolveRecordedMime(_fuRecMime, _fuRecChunks);
         const blob = new Blob(_fuRecChunks, { type: _fuRecMime });
         await saveBlob(blob, _flipName('fusion', _videoExtFromMime(_fuRecMime)));
@@ -20722,7 +20538,7 @@ let _editSrcCanvas = null;
 let _editPhotoImg = null;   // HTMLImageElement | ImageBitmap, source type:'photo'
 let _editLastFrameMs = 0;
 let _editExpandedPanel = null; // { i, kind: 'fam'|'glitch'|'ascii'|'flow' } | null — only one panel open at a time
-const EDIT_MAX_LAYERS = 4;
+const EDIT_MAX_LAYERS = 6;   // estudio v137: el fondo ya no gasta una capa; dibujo, etiqueta y textos caben
 const layerCameraFamilies = Object.entries(CAM_FAMILIES)
   .map(([id, config]) => [id, config.displayLabel || config.label]);
 // La variante de una capa CAM («family:variant»): la guardada si es de esa familia; si no (proyectos
@@ -20814,6 +20630,9 @@ function _editSourceDims() {
   if (t === 'cam' && vid.videoWidth) return { w: vid.videoWidth, h: vid.videoHeight };
   if (t === 'photo' && _editPhotoImg) return { w: _editPhotoImg.width || _editPhotoImg.naturalWidth, h: _editPhotoImg.height || _editPhotoImg.naturalHeight };
   if (t === 'video' && editVideoEl.videoWidth) return { w: editVideoEl.videoWidth, h: editVideoEl.videoHeight };
+  // estudio v137: un fondo de color o de textura toma el formato de las tomas, a lo largo de la pantalla
+  // (el teléfono en vertical, vertical; la computadora, horizontal), como haría la cámara
+  if (t === 'textura' || t === 'color') { const d = _estudioMedidaSinFuente(); return (innerHeight > innerWidth) === (d.h > d.w) ? d : { w: d.h, h: d.w }; }
   return _estudioMedidaSinFuente();
 }
 const _editArea = document.getElementById('editArea');
@@ -20854,6 +20673,8 @@ function _editGetSrcCanvas(w = 640, h = 480) {
     if (!_editWmpReal(ctx)) _editRenderWmpSource(ctx, w, h, performance.now());
     return _editSrcCanvas;
   }
+  // estudio v137: el FONDO de color liso o de textura (lo pinta estudio-tacto.js)
+  if ((editSource.type === 'textura' || editSource.type === 'color') && window.flipEstudio && flipEstudio.pintarFondo(ctx, w, h)) return _editSrcCanvas;
   return null;
 }
 // SONO y WMP de verdad: los pinta sono.js (su gráfica) con los mandos que tengan en su módulo y el
@@ -20940,6 +20761,7 @@ function _editStepParams(step) {
   if (step.engine === 'trazo') return step.params || {};   // trazo: { id, fondo }
   if (step.engine === 'etiqueta') return step.xf ? Object.assign({}, step.params, { xf: step.xf }) : (step.params || {});   // sellos/etiqueta (docs/etiqueta.js) · estudio: con su sitio en el lienzo (xf)
   if (step.engine === 'textura') return step.params || {};   // texturas: { id, modo, escala, fuerza } (docs/texturas.js)
+  if (step.engine === 'texto') return Object.assign({}, step.params, { xf: step.xf });   // estudio v137: el texto suelto { t, c, caja } y su sitio
   return {};
 }
 
@@ -20984,6 +20806,7 @@ _editLoop.maxFps = 24;
   _validEngines.trazo = 1;   // trazo: la capa de dibujo (docs/trazo.js)
   if (window.flipEtiqueta) _validEngines.etiqueta = 1;   // sellos/etiqueta: la capa de etiqueta (docs/etiqueta.js)
   if (window.flipTexturas) _validEngines.textura = 1;   // texturas: la capa TEXTURA (docs/texturas.js)
+  _validEngines.texto = 1;   // estudio v137: el texto suelto (docs/estudio-tacto.js)
   if (persisted && Array.isArray(persisted.steps)) {
     editSteps = persisted.steps
       .filter(s => s && _validEngines[s.engine])
@@ -20997,6 +20820,7 @@ _editLoop.maxFps = 24;
         else if (s.engine === 'trazo') step.params = Object.assign({}, s.params);   // trazo
         else if (s.engine === 'etiqueta') step.params = flipEtiqueta.clamp(s.params);   // sellos/etiqueta
         else if (s.engine === 'textura') step.params = flipTexturas.capa.clamp(s.params);   // texturas
+        else if (s.engine === 'texto') step.params = { t: String((s.params && s.params.t) || '').slice(0, 130), c: /^#[0-9a-f]{6}$/i.test(s.params && s.params.c) ? s.params.c : '#ffffff', caja: !!(s.params && s.params.caja) };   // estudio v137
         if (s.xf && typeof s.xf === 'object') step.xf = _editClampXf(s.xf);   // estudio: su sitio en el lienzo
         return step;
       });
@@ -21010,6 +20834,10 @@ _editLoop.maxFps = 24;
       window._editFuenteGuardada = srcType;
     } else if (['cam', 'audio', 'sono', 'wmp'].includes(srcType)) {
       editSource = { type: srcType };
+    } else if (srcType === 'textura' && persisted.source.id != null) {   // estudio v137: el fondo de textura (su tesela la trae estudio-tacto.js)
+      editSource = { type: 'textura', id: +persisted.source.id, escala: +persisted.source.escala || 0.34 };
+    } else if (srcType === 'color' && /^#[0-9a-f]{6}$/i.test(persisted.source.color)) {   // estudio v137: el fondo de color liso
+      editSource = { type: 'color', color: persisted.source.color };
     } else {
       editSource = { type: 'cam' };
     }
@@ -21018,7 +20846,7 @@ _editLoop.maxFps = 24;
 
   function _editSyncPersistedState() {
     window._editPipeline = {
-      source: { type: editSource.type },
+      source: editSource.type === 'textura' ? { type: 'textura', id: editSource.id, escala: editSource.escala } : editSource.type === 'color' ? { type: 'color', color: editSource.color } : { type: editSource.type },   // estudio v137
       steps: editSteps.map(s => {
         const out = { engine: s.engine, on: s.on };
         if (s.engine === 'cam') { out.family = s.family; if (s.variant) out.variant = s.variant; }
@@ -21028,6 +20856,7 @@ _editLoop.maxFps = 24;
         else if (s.engine === 'trazo') out.params = s.params;   // trazo
         else if (s.engine === 'etiqueta') out.params = s.params;   // sellos/etiqueta
         else if (s.engine === 'textura') out.params = s.params;   // texturas
+        else if (s.engine === 'texto') out.params = s.params;   // estudio v137
         if (s.xf) out.xf = s.xf;   // estudio
         return out;
       }),
@@ -21043,6 +20872,8 @@ _editLoop.maxFps = 24;
   // sellos/etiqueta: docs/etiqueta.js repinta la lista (al abrir su panel) o solo guarda (al escribir)
   window._editRefresh = () => { _editRenderLayers(); _editSyncPersisted(); };
   window._editPersist = () => { _editSyncPersisted(); };
+  // estudio v137: poner el FONDO de color o de textura ({ type:'color', color } | { type:'textura', id, escala })
+  window._editPonFuente = src => { editSource = Object.assign({}, src); _editSetSourcePill(src.type); _editSyncPersisted(); };
 
   // ── Layer list UI ────────────────────────────────────────────────────
   function _editLayerLabel(step) {
@@ -21055,7 +20886,8 @@ _editLoop.maxFps = 24;
     if (step.engine === 'glitch') return 'GLITCH';
     if (step.engine === 'ascii') return 'ASCII';
     if (step.engine === 'flowblob') return 'FLOW';
-    if (step.engine === 'trazo') return 'TRAZO';   // trazo
+    if (step.engine === 'trazo') return 'DIBUJO';   // trazo (estudio v137: la capa se llama como lo que se hace en ella)
+    if (step.engine === 'texto') return 'TEXTO';   // estudio v137
     if (step.engine === 'etiqueta') return 'ETIQUETA';   // sellos/etiqueta
     if (step.engine === 'textura') return window.flipTexturas ? flipTexturas.etiqueta(step) : 'TEXTURA';   // texturas
     return step.engine;
@@ -21288,13 +21120,13 @@ _editLoop.maxFps = 24;
   document.getElementById('editSrcSono').addEventListener('click', () => {
     editSource = { type: 'sono' };
     _editSetSourcePill('sono');
-    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activa el micrófono o EXT AUDIO para que reaccione al sonido');
+    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('Activa el micrófono para que reaccione al sonido.');
     _editSyncPersisted();
   });
   document.getElementById('editSrcWmp').addEventListener('click', () => {
     editSource = { type: 'wmp' };
     _editSetSourcePill('wmp');
-    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activa el micrófono o EXT AUDIO para que reaccione al sonido');
+    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('Activa el micrófono para que reaccione al sonido.');
     _editSyncPersisted();
   });
   document.getElementById('editSrcCam').addEventListener('click', () => {
@@ -21334,7 +21166,7 @@ _editLoop.maxFps = 24;
   document.getElementById('editSrcAudio').addEventListener('click', () => {
     editSource = { type: 'audio' };
     _editSetSourcePill('audio');
-    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activa el micrófono o EXT AUDIO para que reaccione al sonido');
+    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('Activa el micrófono para que reaccione al sonido.');
     _editSyncPersisted();
   });
 
@@ -21368,7 +21200,7 @@ _editLoop.maxFps = 24;
         _editSetSourcePill('photo');
         _editSyncPersisted();
         return 'photo';
-      } catch (_) { flipToast('⚠ No se pudo cargar la imagen'); }
+      } catch (_) { flipToast('No se pudo abrir la imagen.'); }
     } else if (file.type.startsWith('video/')) {
       editVideoEl.pause();
       if (editVideoEl.hasAttribute('src')) URL.revokeObjectURL(editVideoEl.src);
@@ -21391,7 +21223,7 @@ _editLoop.maxFps = 24;
       _editSyncPersisted();
       return 'video';
     } else {
-      flipToast('⚠ Archivo no soportado');
+      flipToast('Ese archivo no se puede abrir.');
     }
     return null;
   }
@@ -21441,7 +21273,8 @@ _editLoop.maxFps = 24;
     const src = _estudioBuf(null, m.w, m.h), sctx = src.getContext('2d');
     sctx.imageSmoothingQuality = 'high';
     sctx.fillStyle = '#000'; sctx.fillRect(0, 0, m.w, m.h);
-    sctx.drawImage(el, 0, 0, m.w, m.h);
+    // estudio v137: el fondo de color o de textura se pinta a la medida de la foto (no la vista ampliada)
+    if (!((t === 'textura' || t === 'color') && window.flipEstudio && flipEstudio.pintarFondo(sctx, m.w, m.h))) sctx.drawImage(el, 0, 0, m.w, m.h);
     return _estudioFoto(_editActiveSteps(), src, _estudioMedida(nat.w, nat.h, 'look'), _editAudio());
   }
   document.getElementById('btnEditSnap').addEventListener('click', async () => {
@@ -21475,7 +21308,7 @@ _editLoop.maxFps = 24;
     } catch (e) {
       if (_edRecJob) { _edRecJob.cleanup(); _edRecJob = null; }
       _editRecDims = null; _estudioTrasToma();
-      flipToast('⚠ Error: ' + e.message); return;
+      flipToast('No se pudo empezar a grabar.'); return;
     }
     const releaseEdFinalize = _bindRecorderFinalize(_edRecorder, {
       addChunk: chunk => _edRecChunks.push(chunk),
@@ -21485,7 +21318,7 @@ _editLoop.maxFps = 24;
         _editRecDims = null; _estudioTrasToma();
         _edRecorder = null;
         _edRecResetUI();
-        if (!_edRecChunks.length) { flipToast('⚠ No se pudo guardar el video EDIT.'); return; }
+        if (!_edRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         _edRecMime = _resolveRecordedMime(_edRecMime, _edRecChunks);
         const blob = new Blob(_edRecChunks, { type: _edRecMime });
         await saveBlob(blob, _flipName('edit', _videoExtFromMime(_edRecMime)));
@@ -21857,7 +21690,8 @@ window.__flipMainReady = true;                              // el guion llegó h
 <script src="./stage.js"></script>
 <script src="./trazo.js"></script><!-- trazo: dibujar en ESTUDIO (CAPAS) -->
 <script src="./estudio-tacto.js"></script><!-- estudio: cómo se toca ESTUDIO (tira, hojas, pantalla completa, deshacer, mover en el lienzo) -->
-<script src="./favoritos.js"></script><script src="./gestos.js"></script><!-- gestos: favoritos y su ráfaga; zoom con dos dedos, cuadro a un toque, deslizar entre favoritos, sonido de las teclas -->
+<script src="./bitacora.js"></script><!-- bitácora: qué se tocó y cómo; se queda en el aparato -->
+<script src="./colores.js"></script><script src="./favoritos.js"></script><script src="./gestos.js"></script><!-- gestos: favoritos y su ráfaga; zoom con dos dedos, cuadro a un toque, deslizar entre favoritos, sonido de las teclas; camara v137: colores.js = el riel de COLOR; gestos.js coloca los dos rieles en el marco -->
 <script>
 // ¿Arrancó todo? El motor y la carcasa son imprescindibles; PORTAL, STAGE y las teclas pueden faltar
 // (un navegador viejo que no entienda alguno): la cámara funciona sin ellos.

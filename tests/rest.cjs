@@ -4,7 +4,8 @@
 //     «cámara apagada»; al cerrar vuelve la imagen. Un vistazo rápido no la toca;
 //   · con el lanzador abierto un rato: igual; al elegir un módulo con cámara vuelve, y al elegir
 //     uno sin cámara (SONO) no se enciende;
-//   · reposo: quieto y sin toques → avisa en la pantallita, apaga la cámara y lo dice; el toque
+//   · reposo: quieto y sin toques → un instante antes atenúa la imagen (sin cuenta atrás en la pantallita), apaga
+//     la cámara y lo dice en corto; el toque
 //     que despierta no pulsa lo que hay debajo; también despierta al mover el teléfono;
 //   · no hay reposo si el teléfono se mueve, si se graba, en STAGE, con PORTAL ni sin sensor;
 //   · en reposo, ir a otra app y volver no enciende la cámara.
@@ -98,8 +99,11 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
 
     // ── 4 · Reposo: quieto y sin toques ──
     await pose('quieto');
-    await page.waitForFunction(() => /REPOSO EN/.test(document.getElementById('lcdParam').textContent) && document.getElementById('shellLcd').classList.contains('is-readout'), null, { timeout: 5000 });
-    const warning = await page.evaluate(() => document.getElementById('lcdParam').textContent + ' ' + document.getElementById('lcdValue').textContent);
+    // (textos v137: el aviso es la imagen que se atenúa; la pantallita ya no cuenta «REPOSO EN n S», que salía cortada)
+    await page.waitForFunction(() => document.body.classList.contains('reposo-pronto'), null, { timeout: 5000 });
+    await page.waitForTimeout(600);                                   // (la imagen se atenúa en 0,6 s)
+    const warning = await page.evaluate(() => ({ pronto: document.body.classList.contains('reposo-pronto'), opacidad: +getComputedStyle(document.getElementById('display')).opacity, pantallita: document.getElementById('lcdParam').textContent + ' ' + document.getElementById('lcdValue').textContent }));
+    assert.ok(warning.pronto && warning.opacidad < 0.8 && !/REPOSO/i.test(warning.pantallita), 'antes del reposo se atenúa la imagen, sin cuenta atrás: ' + JSON.stringify(warning));
     await page.waitForFunction(() => document.body.classList.contains('is-resting'), null, { timeout: 5000 });
     await page.waitForTimeout(300);
     now = await state();
@@ -107,6 +111,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.equal(await drawsIn(600), 0, 'en reposo no se dibuja');
     const note = await page.evaluate(() => document.querySelector('#restVeil .rest-note').innerText.replace(/\s+/g, ' ').trim());
     assert.match(note, /EN REPOSO/i);
+    assert.equal(note.toLowerCase(), 'en reposo toca para seguir', 'la nota, corta (textos v137): ' + note);
+    assert.equal(await page.evaluate(() => document.body.classList.contains('reposo-pronto')), false, 'en reposo ya no lleva la clase del aviso');
     if (shots) await page.screenshot({ path: path.join(shots, 'reposo.png') });
     // Ir a otra app y volver no enciende la cámara.
     for (const hidden of [true, false]) {

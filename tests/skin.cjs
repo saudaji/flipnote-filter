@@ -24,7 +24,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
       marco: getComputedStyle(document.getElementById('lcd')).display, key: document.getElementById('flipPiel').textContent.trim() }));
     assert.equal(base.piel, 'interfaz', 'la piel de fábrica');
     assert.equal(base.marco, 'none', 'sin marco de aparato alrededor del visor');
-    assert.equal(base.key, 'PIEL OBJETO', 'la tecla dice a qué piel se cambia');
+    assert.equal(base.key, 'PIEL INTERFAZ', 'la ficha dice la piel puesta (textos v137: antes decía a cuál se cambiaba)');
     const top = await box(page, '#shellTop'), deck = await box(page, '#camDeck'), glass = await box(page, '#osd');
     assert.deepEqual([glass.x, glass.r], [0, base.vw], 'el visor llega de borde a borde');
     assert.ok(Math.abs(glass.y - top.b) <= 1 && Math.abs(glass.b - deck.y) <= 1, 'el visor va de la barra a la banda: ' + JSON.stringify({ top: top.b, glass, deck: deck.y }));
@@ -93,27 +93,38 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     const before = await box(page, '#display');
     await page.locator('.si-abrir').click();
     await page.waitForTimeout(300);
-    const drawer = await page.evaluate(() => ({ display: getComputedStyle(document.getElementById('siCajon')).display, filtros: [...document.querySelectorAll('#siCajon [data-filtro]')].map(chip => chip.dataset.filtro),
-      on: [...document.querySelectorAll('#siCajon [data-filtro].is-on')].map(chip => chip.dataset.filtro), alto: Math.min(...[...document.querySelectorAll('#siCajon button')].filter(b => b.getBoundingClientRect().width).map(b => Math.round(b.getBoundingClientRect().height))),
+    // (modulos v137: los filtros ya no van en el cajón: van en la fila de cámaras y filtros, siempre a la vista;
+    //  el cajón se queda con las variantes)
+    const drawer = await page.evaluate(() => ({ display: getComputedStyle(document.getElementById('siCajon')).display, filtrosEnCajon: document.querySelectorAll('#siCajon [data-filtro]').length,
+      alto: Math.min(...[...document.querySelectorAll('#siCajon button')].filter(b => b.getBoundingClientRect().width).map(b => Math.round(b.getBoundingClientRect().height))),
       expanded: document.querySelector('.si-abrir').getAttribute('aria-expanded') }));
     assert.notEqual(drawer.display, 'none', 'el cajón se abre');
-    assert.deepEqual(drawer.filtros, ['cam', 'portal', 'ascii', 'sflow', 'scrash'], 'los filtros del modo CÁMARA');
-    assert.deepEqual(drawer.on, ['cam']);
+    assert.equal(drawer.filtrosEnCajon, 0, 'el cajón no repite los filtros');
     assert.ok(drawer.alto >= 44, 'teclas del cajón de 44 px: ' + drawer.alto);
     assert.equal(drawer.expanded, 'true');
     assert.deepEqual(await box(page, '#display'), before, 'abrir el cajón no mueve ni encoge la imagen');
-    await page.locator('#siCajon [data-filtro="ascii"]').click();
+    await page.locator('.si-abrir').click();
+    await page.waitForTimeout(300);
+    const fila = await page.evaluate(() => { const vis = el => el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
+      return { teclas: [...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => k.dataset.group || k.dataset.filtro), on: [...document.querySelectorAll('#deckGroups .deck-group.is-on')].filter(vis).map(k => k.dataset.group || k.dataset.filtro),
+        alto: Math.min(...[...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => Math.round(k.getBoundingClientRect().height))) }; });
+    assert.deepEqual(fila.teclas, ['film', 'digital', 'custom', 'portal', 'ascii', 'sflow', 'scrash'], 'la fila: los tres cajones y los filtros del modo CÁMARA');
+    assert.deepEqual(fila.on, ['digital'], 'encendido el cajón puesto');
+    assert.ok(fila.alto >= 44, 'teclas de la fila de 44 px: ' + fila.alto);
+    await page.locator('#deckGroups [data-filtro="ascii"]').click();
     await page.waitForTimeout(700);
-    const after = await page.evaluate(() => ({ module: flipShell.module(), abierto: document.body.classList.contains('banda-abierta') }));
-    assert.deepEqual(after, { module: 'ascii', abierto: false }, 'un filtro lleva a su módulo y cierra el cajón');
-    await page.evaluate(() => flipShell.goModule('cam'));
-    await page.waitForTimeout(600);
-    step('la banda dice la variante; el cajón abre los filtros sin mover la imagen', { variante: band.variante });
+    const after = await page.evaluate(() => { const vis = el => el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
+      return { module: flipShell.module(), enBotonera: !!document.getElementById('deckGroups').closest('#modeDeck'), teclas: [...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => k.dataset.group || k.dataset.filtro), on: [...document.querySelectorAll('#deckGroups .is-on')].filter(vis).map(k => k.dataset.filtro) }; });
+    assert.deepEqual(after, { module: 'ascii', enBotonera: true, teclas: ['cam', 'portal', 'ascii', 'sflow', 'scrash'], on: ['ascii'] }, 'un toque lleva al filtro; ahí la fila sigue a la vista con CÁMARAS para volver');
+    await page.locator('#deckGroups [data-filtro="cam"]').click();
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => flipShell.module()), 'cam', 'CÁMARAS vuelve a las cámaras de un toque');
+    step('la banda dice la variante; los filtros a la vista, ida y vuelta a un toque', { variante: band.variante, fila: fila.teclas });
 
     // ── Grano: opcional, encima de todo (también del disparador) menos de la imagen ──
     // Se tiñe el grano de magenta y se cuentan píxeles: donde hay grano todo sale magenta.
     const grain = await page.evaluate(() => { const style = getComputedStyle(document.querySelector('#shellTop > .grano')); return { on: document.body.dataset.grano, tesela: style.backgroundImage.includes('brand/silueta/grano.webp'), key: document.getElementById('rolloGrano').textContent.trim() }; });
-    assert.deepEqual(grain, { on: 'si', tesela: true, key: 'SIN GRANO' }, 'grano de película en la piel nueva');
+    assert.deepEqual(grain, { on: 'si', tesela: true, key: 'CON GRANO' }, 'grano de película en la piel nueva (la ficha dice lo que está puesto)');
     const dye = await page.addStyleTag({ content: 'html body[data-piel] .grano.grano { background: #f0f !important; opacity: 1 !important; }' });
     await page.waitForTimeout(250);
     const magenta = async (selector, inset = 3) => {
@@ -130,9 +141,10 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         return +(hit / (d.length / 4)).toFixed(3);
       }, shot);
     };
-    const cover = { barra: await magenta('#shellTop'), disparador: await magenta('#deckShutter', 14), teclas: await magenta('#deckAdjust'), banda: await magenta('.si-banda-cabeza'), placa: await magenta('.si-placa'),
+    const cover = { barra: await magenta('#shellTop'), disparador: await magenta('#deckShutter', 14), teclas: await magenta('#deckAdjust'), banda: await magenta('.si-banda-cabeza'), grupos: await magenta('.deck-groups'),   // (v137: sin placa del pie; los cajones de cámaras son la otra barra de la banda)
+     
       imagen: await magenta('#display'), miniatura: await magenta('.look.is-on i', 5), toma: await magenta('#deckGallery b', 5) };   // (5 px hacia dentro: la miniatura y la toma tienen esquina de 12 y lo de fuera de la esquina es la barra)
-    for (const name of ['barra', 'disparador', 'teclas', 'banda', 'placa']) assert.ok(cover[name] > 0.98, 'el grano cubre ' + name + ': ' + JSON.stringify(cover));
+    for (const name of ['barra', 'disparador', 'teclas', 'banda', 'grupos']) assert.ok(cover[name] > 0.98, 'el grano cubre ' + name + ': ' + JSON.stringify(cover));
     for (const name of ['imagen', 'miniatura', 'toma']) assert.equal(cover[name], 0, 'ni una mota sobre ' + name + ': ' + JSON.stringify(cover));
     await page.evaluate(() => flipGrano.set(false));
     assert.equal(await magenta('#shellTop'), 0, 'SIN GRANO lo quita');
@@ -149,7 +161,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
       banda: getComputedStyle(document.querySelector('.si-banda-cabeza')).display }));
     // (la fila que sigue a las variantes es la de teclas de REACCIÓN; las cámaras nuevas le añaden otras clases, p. ej. consola-teclas)
     assert.ok(/^deck-variants reaccion-teclas\b/.test(objeto.antes), 'las variantes vuelven a su sitio en OBJETO: ' + objeto.antes);
-    assert.deepEqual({ ...objeto, antes: undefined }, { piel: 'objeto', marco: true, silueta: 'none', variantes: 'camDeck', antes: undefined, key: 'PIEL INTERFAZ', banda: 'none' }, 'la piel OBJETO vuelve entera');
+    assert.deepEqual({ ...objeto, antes: undefined }, { piel: 'objeto', marco: true, silueta: 'none', variantes: 'camDeck', antes: undefined, key: 'PIEL OBJETO', banda: 'none' }, 'la piel OBJETO vuelve entera');
     await page.reload();
     await page.waitForTimeout(700);
     assert.equal(await page.evaluate(() => document.body.dataset.piel), 'objeto', 'la piel elegida se recuerda');

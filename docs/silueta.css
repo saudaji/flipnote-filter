@@ -211,6 +211,8 @@ body[data-piel="interfaz"] :is(.hw-keycap, .hw-candy, .launcher-sub, .si-chip) {
    el texto no (las pruebas leen textContent). */
 body[data-piel="interfaz"] :is(.hw-keycap, .hw-candy) { text-transform: none !important; }
 body[data-piel="interfaz"] :is(#flipPiel, #flipPaleta, #rolloTema, #rolloGrano, .launcher-sub:not([data-module="ascii"]), .si-chip:not([data-filtro="ascii"])) { text-transform: lowercase !important; }
+/* (textos v137: las teclas de PORTAL y las pestañas de ESTAMPILLAS, en minúsculas como todo lo demás en esta piel) */
+body[data-piel="interfaz"] :is(#portalLock, #portalErase) span, body[data-piel="interfaz"] #labEstampillas .lab-tab { text-transform: lowercase !important; }
 /* Lo encendido (en acento) lleva un halo tenue: la luz de la pieza, no una sombra. */
 body[data-piel="interfaz"] :is(.hw-keycap.is-on, .si-chip.is-on, .si-chip[aria-pressed="true"], .launcher-card.is-on, .splash-door.principal, .viewer-actions button.primary, .flip-settings-panel button.active, .clon-tecla.is-acento, .clon-estrella.is-on, .clon-carta.is-on, #cameraGate button:not(.quiet), .fuente-sonido :is(button, label):not(.quiet)) { --si-brillo: var(--si-brillo-acento); }
 /* La tecla elegida (en cualquier módulo: también las escenas y pestañas de STAGE), mancha de acento. */
@@ -248,10 +250,11 @@ body[data-piel="interfaz"] .rollo-matriz { color: var(--si-tinta); background: v
 body[data-piel="interfaz"] :is(#shellMic, #shellAudio, #shellSettings) { --si-m: transparent; --si-canto: none; }
 body[data-piel="interfaz"] :is(#shellAudio, #shellSettings) { width: 44px !important; height: 44px !important; --si-iy: 4px; --si-ix: 4px; }
 body[data-piel="interfaz"] :is(#shellAudio, #shellSettings):active { --si-m: var(--si-tecla); --si-canto: ''; }
-body[data-piel="interfaz"] #shellMic { width: auto !important; height: 44px !important; display: flex !important; align-items: center; gap: 7px; padding: 0 4px !important; }
+/* (camara v137: el micrófono es una ficha de icono, sin «audio · Silencio»: 44 × 44, como el engrane) */
+body[data-piel="interfaz"] #shellMic { width: 44px !important; height: 44px !important; display: flex !important; align-items: center; justify-content: center; gap: 0; padding: 0 !important; --si-iy: 4px; --si-ix: 4px; }
 body[data-piel="interfaz"] #shellMic > svg { flex: 0 0 auto; }
 /* Con el micrófono abierto, el ícono va en una píldora de acento. */
-body[data-piel="interfaz"] #shellMic.is-on > svg { box-sizing: content-box; padding: 5px; margin: -5px; background: var(--si-acento); color: var(--si-sobre-acento); border-radius: 999px; box-shadow: none; }
+body[data-piel="interfaz"] :is(#shellMic.is-on, #shellMic[data-oye="escucha"]) > svg { box-sizing: content-box; padding: 5px; margin: -5px; background: var(--si-acento); color: var(--si-sobre-acento); border-radius: 999px; box-shadow: none; }
 .si-audio { display: none; }
 body[data-piel="interfaz"] .si-audio { display: grid; gap: 4px; text-align: left; flex: 0 0 auto; }
 body[data-piel="interfaz"] .si-audio b { font: 600 10px/1 var(--si-fuente); letter-spacing: 0; text-transform: lowercase; color: var(--si-suave); }
@@ -268,12 +271,12 @@ body[data-piel="interfaz"] .si-banda-cabeza {
      entre dos piezas de la banda asomaba una raya del crema del pupitre) */
   box-shadow: 0 -1px 0 var(--si-banda), 0 1px 0 var(--si-banda);
 }
-body[data-piel="interfaz"] .si-variante { display: grid; gap: 5px; text-align: left; min-height: 44px; align-content: center; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+body[data-piel="interfaz"] .si-variante { display: grid; gap: 5px; text-align: left; min-height: 44px; min-width: 44px; align-content: center; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 body[data-piel="interfaz"] .si-variante small { font: 600 10.5px/1 var(--si-fuente); letter-spacing: 0; text-transform: lowercase; font-variant-numeric: tabular-nums; color: var(--si-banda-suave); }
 body[data-piel="interfaz"] .si-variante b { font: 800 18px/1 var(--si-fuente); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 /* (sin filete entre la variante y el resto: la separación es el aire) */
 body[data-piel="interfaz"] .si-banda-cabeza > i { width: 1px; height: 27px; background: transparent; }
-body[data-piel="interfaz"] .si-abrir { justify-self: end; grid-column: 4; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 6px; color: var(--si-banda-tinta); background: none; border: 0; cursor: pointer; font: 800 12.5px/1 var(--si-fuente); letter-spacing: -.015em; text-transform: lowercase; }
+body[data-piel="interfaz"] .si-abrir { justify-self: end; grid-column: 4; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; min-width: 44px; padding: 0 6px; color: var(--si-banda-tinta); background: none; border: 0; cursor: pointer; font: 800 12.5px/1 var(--si-fuente); letter-spacing: -.015em; text-transform: lowercase; }
 body[data-piel="interfaz"] .si-abrir svg { width: 12px; height: 12px; transition: transform .16s ease; }
 body[data-piel="interfaz"].banda-abierta .si-abrir svg { transform: rotate(180deg); }
 /* El cajón (variantes y filtros) es una hoja que sube sobre el visor; cerrado no existe. */
@@ -332,16 +335,17 @@ body[data-piel="interfaz"] #deckShutter.mirando:not(.guino, :active) .silueta .o
 /* Los tres cajones de cámaras: tres fichas sobre la tira. La puesta es una cápsula marfil con la
    letra de la banda (16,5:1); las otras, solo la palabra. Fila de 34 px; cada ficha mide 44 de alto
    para el dedo (sobresale 5 px por arriba y por abajo) y su mancha, 26. */
-body[data-piel="interfaz"] .deck-groups { display: flex; gap: 4px; height: 34px; margin: 0 !important; padding: 0 9px !important; align-items: center; background: var(--si-banda) !important; border-radius: 0 !important; box-shadow: 0 1px 0 var(--si-banda) !important; position: relative; }
-body[data-piel="interfaz"] .deck-group { --si-m: transparent; --si-canto: none; --si-iy: 9px; height: 44px; margin: -5px 0 !important; padding: 0 12px !important; font: 800 11.5px/1 var(--si-fuente) !important; font-stretch: normal; letter-spacing: -.01em !important; text-transform: lowercase; font-variant-numeric: tabular-nums; color: var(--si-banda-suave) !important; display: flex; align-items: center; }
+body[data-piel="interfaz"] .deck-groups { display: flex; gap: 4px; height: 38px; margin: 0 !important; padding: 0 9px !important; align-items: center; background: var(--si-banda) !important; border-radius: 0 !important; box-shadow: 0 1px 0 var(--si-banda) !important; position: relative; }
+/* (camara v137: la fila mide 38 y la caja de 44 sale 3 por arriba y 3 por abajo: ya no pisa la banda ni la tira de cámaras) */
+body[data-piel="interfaz"] .deck-group { --si-m: transparent; --si-canto: none; --si-iy: 9px; height: 44px; margin: -3px 0 !important; padding: 0 12px !important; font: 800 11.5px/1 var(--si-fuente) !important; font-stretch: normal; letter-spacing: -.01em !important; text-transform: lowercase; font-variant-numeric: tabular-nums; color: var(--si-banda-suave) !important; display: flex; align-items: center; }
 body[data-piel="interfaz"] .deck-group.is-on { --si-m: var(--si-banda-ficha); --si-f: var(--si-f-banda-ficha); --si-canto: ''; color: var(--si-banda-ficha-tinta) !important; }
 body[data-piel="interfaz"] .deck-group:active { transform: scale(.94); opacity: 1; }
 body[data-piel="interfaz"] .deck-group:focus-visible { outline: 2.5px solid var(--si-acento); outline-offset: -3px; }
-body[data-piel="interfaz"] .deck-looks { position: relative; background: var(--si-banda); margin: 0 !important; padding: 2px 0 8px !important; height: auto !important; border: 0 !important; border-image: none !important; border-radius: 0 !important; }
+body[data-piel="interfaz"] .deck-looks { position: relative; background: var(--si-banda); margin: 0 !important; padding: 4px 0 8px !important; height: auto !important; border: 0 !important; border-image: none !important; border-radius: 0 !important; }
 body[data-piel="interfaz"] .deck-looks-track { counter-reset: camara; }
 body[data-piel="interfaz"] .look { counter-increment: camara; }
 /* El número de la cámara puesta, en cifras tabulares y en la tinta suave de la banda. */
-body[data-piel="interfaz"] .look.is-on span::after { content: ' ' counter(camara, decimal-leading-zero); font: 600 12px/1 var(--si-fuente); letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--si-banda-suave); }
+/* (camara v137: sin el número de catálogo «01» tras el nombre de la cámara puesta: nadie lo usaba) */
 body[data-piel="interfaz"] .deck-looks::before { display: none !important; }
 body[data-piel="interfaz"] .deck-looks-track { position: static !important; inset: auto !important; display: flex; gap: 11px !important; padding: 0 calc(50% - 91px) !important; height: 98px !important; border-radius: 0 !important; -webkit-mask-image: none !important; mask-image: none !important; overflow-x: auto; scroll-snap-type: x proximity; align-items: flex-start; }
 body[data-piel="interfaz"] .look { flex: 0 0 82px !important; width: 82px !important; height: 98px !important; padding: 0 !important; display: grid; grid-template-rows: 54px 1fr; background: none !important; box-shadow: none !important; border-radius: 0 !important; scroll-snap-align: center; transition: flex-basis .18s ease, width .18s ease; color: var(--si-banda-tinta) !important; }
@@ -403,7 +407,8 @@ body[data-piel="interfaz"] .deck-mode .hw-switch { grid-row: 2; }
 body[data-piel="interfaz"] .deck-mode .hw-print b[data-mode-label="video"] { grid-row: 3; }
 /* FOTO/VIDEO: pista de 44 × 22 en mancha de tecla y perilla de tinta de 16 (nunca verde). La caja mide
    52 × 44 (el dedo) y no ocupa más que la pista: márgenes negativos. La pista es una mancha más. */
-body[data-piel="interfaz"] .hw-switch { --si-iy: 11px; --si-ix: 4px; width: 52px !important; height: 44px !important; margin: -11px -4px !important; padding: 0 !important; box-sizing: border-box; position: relative; isolation: isolate; overflow: visible; }
+/* (camara v137: la caja del dedo ya no se mete en «foto» / «video»: cede 6 px arriba y abajo, no 11) */
+body[data-piel="interfaz"] .hw-switch { --si-iy: 11px; --si-ix: 4px; width: 52px !important; height: 44px !important; margin: -6px -4px !important; padding: 0 !important; box-sizing: border-box; position: relative; isolation: isolate; overflow: visible; }
 body[data-piel="interfaz"] .hw-switch i { position: absolute !important; inset: auto !important; left: 7px !important; top: 14px !important; background-image: none !important; transform: none; width: 16px !important; height: 16px !important; border-radius: 50% !important; background: var(--si-tinta) !important; box-shadow: none !important; transition: transform .14s cubic-bezier(.3, .7, .3, 1); }
 body[data-piel="interfaz"] .hw-switch i::before, body[data-piel="interfaz"] .hw-switch i::after { content: none !important; }
 body[data-piel="interfaz"] .hw-switch[aria-checked="true"] i { transform: translateX(22px) !important; background: var(--si-tinta) !important; box-shadow: none !important; }
@@ -457,7 +462,7 @@ body[data-piel="interfaz"] :is(.rig-tabs, .rig-modos) .rig-modo { font-size: 10p
 #deckShutter.espera .silueta .ojo { transform: scaleY(.16); opacity: 0; }
 #deckShutter.espera .silueta .cerrado { opacity: 1; }
 body[data-escucha="si"][data-piel="interfaz"] #deckShutter .silueta { transform: scale(calc(1 + var(--pulso, 0) * .08)); transform-origin: 50% 55%; transition: transform .07s linear; }
-body[data-piel="interfaz"] .si-escucha .si-chip { flex: 0 1 132px; }
+body[data-piel="interfaz"] .si-escucha .si-chip { flex: 0 1 auto; max-width: none; }
 body[data-piel="interfaz"] .si-consola .si-chip { flex: 0 1 190px; max-width: 190px; }
 body[data-piel="interfaz"] .si-escucha-dice { margin: 0; padding: 0 4px; font: 500 12px/1.35 var(--si-fuente); letter-spacing: -.005em; color: var(--si-banda-suave); }
 @media (prefers-reduced-motion: reduce) { body[data-escucha="si"] #deckShutter .silueta { transform: none !important; } }
@@ -468,13 +473,14 @@ body[data-piel="interfaz"] .si-placa { display: flex; align-items: center; justi
 body[data-piel="interfaz"] .si-placa svg { height: 13px; width: auto; }
 body[data-piel="interfaz"] .si-placa b { font: 700 11px/1 var(--si-fuente); letter-spacing: .02em; }
 body[data-piel="interfaz"] #modeDeck .si-placa { display: none; }
+/* (camara v137: sin la placa del pie, el margen de abajo del teléfono lo pone la botonera) */
+body[data-piel="interfaz"] #camDeck { padding-bottom: env(safe-area-inset-bottom, 0px) !important; }
 
 /* ── Lanzador, portada y visor de la toma ──
    Tarjetas de esquina de 22 en mancha de papel; la del modo puesto, en acento. */
 body[data-piel="interfaz"] :is(.launcher-card, .splash-door) { --si-m: var(--si-carta); --si-f: var(--si-f-carta); --si-r: var(--si-r-puerta); color: var(--si-tinta) !important; }
 body[data-piel="interfaz"] :is(.launcher-card.is-on, .splash-door.principal) { --si-m: var(--si-acento); --si-f: var(--si-f-acento); color: var(--si-sobre-acento) !important; }
-body[data-piel="interfaz"] .launcher-card small, body[data-piel="interfaz"] .splash-door-sub { color: var(--si-suave) !important; opacity: 1 !important; font: 500 12px/1.35 var(--si-fuente) !important; letter-spacing: -.005em !important; }
-body[data-piel="interfaz"] :is(.launcher-card.is-on small, .launcher-card.is-on strong, .splash-door.principal *) { color: var(--si-sobre-acento) !important; }
+body[data-piel="interfaz"] :is(.launcher-card.is-on strong, .splash-door.principal *) { color: var(--si-sobre-acento) !important; }
 body[data-piel="interfaz"] .launcher-card strong, body[data-piel="interfaz"] .splash-door-label { font: 800 16px/1 var(--si-fuente) !important; font-stretch: normal !important; letter-spacing: -.025em !important; text-transform: lowercase !important; font-variant-numeric: tabular-nums; }
 body[data-piel="interfaz"] .launcher-card em { background: var(--si-tinta) !important; box-shadow: none !important; color: var(--si-sobre-tinta) !important; border-radius: 999px !important; }
 body[data-piel="interfaz"] .launcher-card.is-on em { background: var(--si-sobre-acento) !important; color: var(--si-acento) !important; }
@@ -482,21 +488,16 @@ body[data-piel="interfaz"] .launcher-sub { flex: 1 1 0; min-width: 56px; min-hei
 body[data-piel="interfaz"] .launcher-sub.is-on { --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); color: var(--si-sobre-tinta) !important; }
 body[data-piel="interfaz"] .launcher-card.is-on .launcher-sub { --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc); color: var(--si-sobre-acento) !important; }
 body[data-piel="interfaz"] .launcher-card.is-on .launcher-sub.is-on { --si-m: var(--si-marfil); --si-f: var(--si-f-marfil); color: var(--si-noche) !important; }
-body[data-piel="interfaz"] .launcher-head h2, body[data-piel="interfaz"] .splash-tag { color: var(--si-tinta) !important; font-family: var(--si-fuente) !important; }
+body[data-piel="interfaz"] .launcher-head h2 { color: var(--si-tinta) !important; font-family: var(--si-fuente) !important; }
 body[data-piel="interfaz"] .launcher-head h2 { font: 800 16px/1 var(--si-fuente) !important; letter-spacing: -.025em !important; text-transform: lowercase; }
-body[data-piel="interfaz"] .launcher-card u { background: var(--si-tinta) !important; color: var(--si-sobre-tinta) !important; border-radius: 999px !important; padding: 4px 7px; font: 700 9px/1 var(--si-fuente) !important; letter-spacing: .02em !important; }
 body[data-piel="interfaz"] .splash-title { background: none !important; box-shadow: none !important; padding: 0 !important; margin-bottom: 10px !important; }
 body[data-piel="interfaz"] .splash-title img { filter: none; width: 96px; }
 body[data-piel="interfaz"]:not([data-tema="oscuro"]) .splash-title img { filter: brightness(0) saturate(100%) invert(13%) sepia(30%) saturate(1500%) hue-rotate(205deg) brightness(92%); }
-body[data-piel="interfaz"] .splash-tag { font: 700 11px/1 var(--si-fuente) !important; letter-spacing: 0 !important; text-transform: none !important; }
-body[data-piel="interfaz"] .splash-tag i { display: none; }
 body[data-piel="interfaz"] .splash-nota { color: var(--si-suave); font: 500 12px/1.35 var(--si-fuente); letter-spacing: -.005em; }
 body[data-piel="interfaz"] .splash-hero { border: 0 !important; border-image: none !important; left: 0; right: 0; top: 0; bottom: var(--portada-pie); }
 body[data-piel="interfaz"] .splash-hero::before { content: none !important; }   /* sin pantalla aparte: la portada es una sola hoja */
 body[data-piel="interfaz"] .splash-hero .rv-letra path { fill: var(--si-tinta); }
 body[data-piel="interfaz"] .splash-hero .rollo-vivo::before { background: radial-gradient(closest-side, var(--si-luz-hoja), transparent); }
-body[data-piel="interfaz"] .splash-hero u { color: var(--si-suave) !important; }
-body[data-piel="interfaz"] .splash-hero u { font: 700 11px/1 var(--si-fuente) !important; letter-spacing: .02em !important; }
 body[data-piel="interfaz"] .viewer-stage { box-shadow: none !important; border-radius: 0 !important; background: var(--si-banda) !important; margin-inline: -14px; }
 body[data-piel="interfaz"] .viewer-actions button { min-height: 50px; font: 800 12.5px/1 var(--si-fuente) !important; letter-spacing: -.015em !important; text-transform: lowercase !important; color: var(--si-tinta) !important; }
 body[data-piel="interfaz"] .viewer-actions button.primary { --si-m: var(--si-acento); --si-f: var(--si-f-acento); color: var(--si-sobre-acento) !important; }
@@ -509,9 +510,7 @@ body[data-piel="interfaz"] .viewer-roll button { border-radius: var(--si-r-mini)
 body[data-piel="interfaz"] .viewer-roll button[aria-selected="true"] { box-shadow: 0 0 0 3px var(--si-acento); }
 .si-personal { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding: 12px 3px 2px; }
 .si-personal > button { flex: 1 1 0; min-width: 96px; min-height: 40px; padding: 0 8px !important; font-size: 10px !important; white-space: nowrap; }
-.si-personal > small { flex: 1 0 100%; font: 800 9px/1 var(--font-ui, 'Chivo', sans-serif); letter-spacing: .14em; color: var(--ink-dim); }
 body[data-piel="interfaz"] .si-personal > button { flex: 1 1 40%; min-height: 44px; font-size: 12px !important; }   /* (cuatro teclas: de dos en dos) */
-body[data-piel="interfaz"] .si-personal > small { font: 600 10.5px/1 var(--si-fuente); letter-spacing: 0; text-transform: lowercase; color: var(--si-suave); }
 
 /* ── Avisos sobre la pantalla (cámara, fuente de sonido) ── */
 body[data-piel="interfaz"] :is(#cameraGate, .fuente-sonido) { background: var(--si-pantalla) !important; }
@@ -829,11 +828,7 @@ body[data-piel="interfaz"].si-bordes-listos .flip-settings-panel::before {
 }
 body[data-piel="interfaz"] #flipSettingsPanel > .grano { border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0 !important; }
 body[data-piel="interfaz"] .flip-settings-handle { width: 36px; height: 4px; border-radius: 999px; background: var(--si-tinta); opacity: .3; }
-body[data-piel="interfaz"] .flip-settings-title { font: 800 15px/1 var(--si-fuente) !important; font-stretch: normal !important; letter-spacing: -.025em !important; text-transform: lowercase !important; color: var(--si-tinta) !important; }
-body[data-piel="interfaz"] .flip-settings-status { font: 600 11px/1 var(--si-fuente) !important; letter-spacing: 0 !important; font-variant-numeric: tabular-nums; color: var(--si-suave) !important; }
 body[data-piel="interfaz"] .flip-settings-panel h3 { font: 600 10.5px/1 var(--si-fuente) !important; letter-spacing: 0 !important; text-transform: lowercase !important; color: var(--si-suave) !important; }
-body[data-piel="interfaz"] .flip-settings-help { font: 500 12px/1.4 var(--si-fuente) !important; letter-spacing: -.005em !important; color: var(--si-suave) !important; }
-body[data-piel="interfaz"] .flip-settings-help strong { color: var(--si-tinta) !important; font-weight: 700; }
 body[data-piel="interfaz"] .flip-settings-panel button { min-height: 44px; color: var(--si-tinta) !important; font: 800 12.5px/1 var(--si-fuente) !important; letter-spacing: -.015em !important; text-transform: lowercase !important; }
 /* (OFF · ON · LO-FI y las proporciones son códigos: se quedan como están) */
 body[data-piel="interfaz"] .flip-settings-panel :is(#flipAudioModePills, #flipFormatTiles) button { text-transform: none !important; }
@@ -882,3 +877,24 @@ body[data-piel="interfaz"] .clon-mini { position: relative; z-index: 4; }
 body[data-piel="interfaz"] .clon-capa { z-index: 5; }
 body[data-piel="interfaz"] .clon-capa > .grano { z-index: 1 !important; }
 body[data-piel="interfaz"] #clonQr { position: relative; z-index: 2; }
+
+/* ── (modulos v137) La fila de cámaras y filtros ──
+   Los tres cajones (film · digital · custom) y, tras un aire, los filtros (portal · ascii · flow · glitch); en un
+   filtro, una sola tecla «cámaras» en lugar de los cajones. Misma ficha que los cajones: la puesta, cápsula. */
+body[data-piel="interfaz"] .deck-groups { gap: 2px !important; padding: 0 5px !important; overflow-x: auto; overflow-y: visible; scrollbar-width: none; }
+body[data-piel="interfaz"] .deck-groups::-webkit-scrollbar { display: none; }
+body[data-piel="interfaz"] .deck-groups .deck-group { flex: 0 0 auto; min-width: 44px; justify-content: center; padding: 0 9px !important; font-size: 11.5px !important; }
+body[data-piel="interfaz"] .deck-groups .deck-sep { flex: 1 1 6px; min-width: 6px; }
+@media (max-width: 380px) { body[data-piel="interfaz"] .deck-groups .deck-group { padding: 0 7px !important; font-size: 11px !important; } }
+body[data-piel="interfaz"] #portalBar { height: 50px; gap: 8px; background: var(--si-banda); }
+body[data-piel="interfaz"].con-filtros #modeDeck { gap: 0; padding-top: 2px; }
+@media (orientation: landscape) and (max-height: 540px) {
+  body[data-piel="interfaz"] #modeDeck .deck-main { flex: 0 0 auto !important; height: auto !important; min-height: 92px; padding: 0 6px !important; }
+  body[data-piel="interfaz"] #portalBar .hw-keycap { font-size: 11.5px !important; }
+  body[data-piel="interfaz"] .deck-groups { padding: 0 2px !important; }
+  body[data-piel="interfaz"] .deck-groups .deck-group { padding: 0 6px !important; font-size: 10.5px !important; }
+  body[data-piel="interfaz"] .deck-groups .deck-sep { flex: 1 1 2px; min-width: 2px; }
+  body[data-piel="interfaz"] #portalBar { height: 44px; }
+}
+/* (ASCII es una sigla: se queda como está, como en MODOS) */
+body[data-piel="interfaz"] .deck-group[data-filtro="ascii"] { text-transform: none !important; }

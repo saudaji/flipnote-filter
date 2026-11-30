@@ -2031,7 +2031,7 @@ void main() {
     const current = store.scenes[store.scene];
     const elapsed = rec.on ? Math.floor((now - rec.t0) / 1000) : 0;
     put('lcdLook', ui.readout.until > now && ui.readout.text ? ui.readout.text : rec.on ? 'REC ' + String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0') : 'E' + (store.scene + 1) + ' ' + current.name);
-    put('lcdFps', Math.round(clock.fps) + ' FPS  ' + Math.round(bpmNow()) + ' BPM');
+    put('lcdFps', Math.round(bpmNow()) + ' BPM');   // (textos v137: el tempo sirve para tocar; los cuadros por segundo no)
     put('lcdFormat', ASPECTS[store.global.aspect] + ' ' + Math.min(eng.w, eng.h) + 'P');
   }
 
@@ -2044,15 +2044,16 @@ void main() {
           <div class="rig-screen" id="rigScreen">
             <canvas id="stageCanvas" width="960" height="540"></canvas>
             <i class="rig-cross" id="rigCross"></i>
-            <div class="rig-tally"><span id="rigTallyLive"><i></i>EN VIVO</span><span id="rigTallyOut">SALIDA</span><span id="rigTallyRec"><i></i>REC</span></div>
-            <div class="rig-tally rig-tally-right"><span id="rigTallyAudio" class="is-off" role="button" tabindex="0" aria-label="Escuchar música: enciende el micrófono"><b>ESCUCHAR MÚSICA</b><em class="vu"><u></u></em></span></div>
+
             <div class="rig-note" id="rigNote" role="status"></div>
             <div class="rig-clean-hint" id="rigCleanHint">Arrastra: PAD X · Y &nbsp;·&nbsp; Doble toque: siguiente escena &nbsp;·&nbsp; Atrás: salir</div>
           </div>
+          <!-- (modulos v137: EN VIVO y ESCUCHAR MÚSICA, bajo la imagen, dentro del monitor: nada fijo encima de ella) -->
+          <div class="rig-estado"><div class="rig-tally"><span id="rigTallyLive"><i></i>EN VIVO</span><span id="rigTallyOut">SALIDA</span><span id="rigTallyRec"><i></i>REC</span></div><div class="rig-tally rig-tally-right"><span id="rigTallyAudio" class="is-off" role="status" aria-label="Escuchar música: enciende el micrófono"><b>ESCUCHAR MÚSICA</b><em class="vu"><u></u></em></span></div></div>
         </div>
         <div class="rig-side">
         <div class="rig-deck">
-          <div class="rig-row rig-row-scenes"><span class="hw-print">ESCENAS</span><div class="rig-modos" id="rigModos" role="tablist" aria-label="Vista"><button class="hw hw-keycap rig-modo" data-color="gray" type="button" role="tab" data-page="easy"><span>FÁCIL</span></button><button class="hw hw-keycap rig-modo" data-color="gray" type="button" id="rigTaller" aria-label="Taller: el sintetizador completo"><span>TALLER</span></button></div>${window.flipRollo ? `<img class="rollo-badge" src="${flipRollo.url('marca/placa-vs-27-clara.svg')}" alt="STAGE VS-27 PRO">` : '<span class="hw-print rig-badge">VS-27 · PRO</span>'}</div>
+          <div class="rig-row rig-row-scenes"><span class="hw-print">ESCENAS</span><div class="rig-modos" id="rigModos" role="tablist" aria-label="Vista"><button class="hw hw-keycap rig-modo" data-color="gray" type="button" role="tab" data-page="easy"><span>FÁCIL</span></button><button class="hw hw-keycap rig-modo" data-color="gray" type="button" id="rigTaller" aria-label="Taller: el sintetizador completo"><span>TALLER</span></button></div></div>
           <div class="rig-scenes" id="rigScenes" role="radiogroup" aria-label="Escenas">${Array.from({ length: SCENE_COUNT }, (_, i) => i).map(i => `<button class="hw hw-keycap" type="button" role="radio" data-scene="${i}" data-feel="key" aria-label="Escena ${i + 1}"><span>${i + 1}</span><em></em></button>`).join('')}</div>
           <div class="rig-tabs" id="rigTabs" role="tablist" aria-label="Módulos">${PAGES.filter(page => page.id !== 'easy').map(page => `<button class="hw hw-keycap rig-tab" data-color="gray" type="button" role="tab" data-page="${page.id}"><span>${page.label}</span></button>`).join('')}</div>
           <p class="rig-coach" id="rigCoach" role="status"></p>
@@ -2061,8 +2062,9 @@ void main() {
           <div class="rig-jacks" id="rigJacks" aria-label="Moduladores">${SOURCES.map(([key, label, tone]) => `<button class="hw rig-jack" type="button" data-src="${key}"${LIVE_KEYS.includes(key) ? ' data-live' : ''} data-feel="soft" style="--tone:${tone}" aria-label="Modulador ${label}"><i class="led"></i><b class="socket"></b><span class="hw-print">${label}</span></button>`).join('')}</div>
         </div>
           <div class="rig-transport">
-            <div class="hw-labeled"><button class="hw hw-candy" data-color="coral" id="rigRec" type="button" data-feel="primary" aria-label="Grabar la salida">${icon('rec')}</button><span class="hw-print">REC</span></div>
+            <div class="hw-labeled"><button class="hw rig-toma" id="rigToma" type="button" aria-label="Abrir el carrete"><b></b></button><span class="hw-print">CARRETE</span></div>
             <div class="hw-labeled"><button class="hw hw-candy" data-color="white" id="rigPhoto" type="button" aria-label="Foto de la salida">${icon(window.flipRollo ? 'foto' : 'cam')}</button><span class="hw-print">FOTO</span></div>
+            <div class="hw-labeled"><button class="hw hw-candy" data-color="coral" id="rigRec" type="button" data-feel="primary" aria-label="Grabar la salida">${icon('video')}</button><span class="hw-print">VIDEO</span></div>
             <button class="hw hw-keycap" data-color="coral" id="rigOut" type="button" data-feel="primary" aria-label="Abrir la salida limpia">${window.flipRollo ? icon('salida') : svg('out')}<span>SALIDA</span></button>
             <button class="hw hw-keycap" data-color="mustard" id="rigTap" type="button" aria-label="Marcar el tempo"><span>TAP</span><em id="rigBpm">120</em></button>
             <div class="hw-labeled"><button class="hw hw-candy" id="rigMic" type="button" aria-label="Micrófono: reacción al sonido" aria-pressed="false">${icon('mic')}</button><span class="hw-print">MIC</span></div>
@@ -2113,7 +2115,7 @@ void main() {
     if (!node) return;
     clearTimeout(coachTimer);
     const easy = ui.page === 'easy';
-    const base = easy ? (ui.pick ? 'Elige qué mueve «' + facil(ui.pick) + '»' : live.r.length ? 'Desliza una barra, o toca su color para cambiar qué la mueve.' : 'Toca «+ CONECTAR» en un efecto para que siga la música.')
+    const base = easy ? (ui.pick ? 'Elige qué mueve «' + facil(ui.pick) + '»' : live.r.length ? '' : 'Toca «+ CONECTAR» en un efecto para que siga la música.')
       : ui.armed ? SRC[ui.armed].label + ' › ahora toca la perilla que quieres que mueva' : live.r.length ? 'Toca una fuente y luego una perilla para conectar otro cable' : '1 · Toca una fuente de abajo     2 · Toca la perilla que quieres que mueva';
     node.textContent = text || base;
     node.classList.toggle('is-armed', !!ui.armed && !text);
@@ -2206,7 +2208,7 @@ void main() {
     ui.rig.classList.toggle('is-recording', rec.on);
     ui.rig.classList.toggle('has-output', !!out.ctx || state.clean);
     $('rigRec').setAttribute('aria-label', rec.on ? 'Detener la grabación' : 'Grabar la salida');
-    $('rigRec').innerHTML = icon(rec.on ? 'stop' : 'rec');
+    $('rigRec').innerHTML = icon(rec.on ? 'stop' : 'video');   // (modulos v137: el mismo icono de video que la botonera común)
     ui.panel.querySelectorAll('[data-act]').forEach(key => {
       const act = key.dataset.act;
       key.classList.toggle('is-on', (act === 'hands' && hands.on) || (act === 'sync' && !!live.d['lfo.sync']) || (act === 'black' && ui.black) || (act === 'window' && !!out.ctx) || (act === 'clean' && state.clean));
@@ -2463,6 +2465,14 @@ void main() {
     // Transporte.
     $('rigRec').addEventListener('click', () => (rec.on ? recStop() : recStart()));
     $('rigPhoto').addEventListener('click', photo);
+    // (modulos v137) El carrete, a un toque también aquí: la misma tecla que la botonera común (su miniatura).
+    const gallery = document.getElementById('deckGallery'), toma = $('rigToma');
+    if (gallery && toma) {
+      const pinta = () => { const face = gallery.querySelector('b'); toma.classList.toggle('has-shot', gallery.classList.contains('has-shot')); toma.classList.toggle('is-video', gallery.classList.contains('is-video')); toma.querySelector('b').style.backgroundImage = gallery.classList.contains('has-shot') && face ? face.style.backgroundImage : ''; };
+      new MutationObserver(pinta).observe(gallery, { attributes: true, subtree: true, attributeFilter: ['class', 'style'] });
+      pinta();
+      toma.addEventListener('click', () => gallery.click());
+    }
     $('rigOut').addEventListener('click', () => (COARSE ? clean(!state.clean) : openWindow()));
     $('rigTap').addEventListener('click', event => { if (midi.learn) learnTarget('t:tap', event.currentTarget); else tap(); });
     $('rigMic').addEventListener('click', () => (audio.on ? audioOff() : audioOn()));

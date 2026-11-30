@@ -18,7 +18,7 @@
 
   const cfg = {
     idle: 60000,                              // ms quieto y sin toques antes del reposo
-    warn: 10000,                              // ms de aviso previo en la pantallita
+    warn: 3000,                               // ms antes del reposo en que la imagen se atenúa (textos v137: sin cuenta atrás)
     tick: 2500,                               // cada cuánto se mira
     tilt: 2.5,                                // grados de cambio de postura que cuentan como «lo mueven»
     wakeTilt: 6,                              // grados para despertarlo al levantarlo
@@ -91,7 +91,7 @@
     node.hidden = true;
     node.setAttribute('role', 'button');
     node.setAttribute('aria-label', 'Cámara en reposo. Toca para seguir.');
-    node.innerHTML = '<div class="rest-note"><i></i><b>EN REPOSO</b><span>Toca la pantalla o levanta el teléfono</span></div>';
+    node.innerHTML = '<div class="rest-note"><i></i><b>EN REPOSO</b><span>Toca para seguir</span></div>';   // (textos v137: más corto)
     document.body.appendChild(node);
     // El toque que despierta no pulsa lo que haya debajo: el velo lo recoge entero y se retira al soltar.
     node.addEventListener('pointerdown', event => { event.preventDefault(); event.stopPropagation(); wake(true); });
@@ -108,7 +108,11 @@
     const now = tab();
     return CAMERA_TABS.has(now) || now === 'edit';
   }
+  // Un instante antes del reposo la imagen se atenúa (shell.css, body.reposo-pronto): avisa sin letrero ni cuenta
+  // atrás. (textos v137: antes la pantallita contaba «REPOSO EN n S» y salía cortada)
+  const soon = on => { if (document.body.classList.contains('reposo-pronto') !== on) document.body.classList.toggle('reposo-pronto', on); };
   function rest() {
+    soon(false);
     st.resting = true;
     st.rests++;
     st.restPosture = st.posture ? st.posture.slice() : null;
@@ -139,12 +143,10 @@
   }
   function check() {
     try {
-      if (!st.motion || !eligible()) return;
+      if (!st.motion || !eligible()) { soon(false); return; }
       const quiet = performance.now() - Math.max(st.lastInput, st.lastMove);
       if (quiet >= cfg.idle) { rest(); return; }
-      if (quiet >= cfg.idle - cfg.warn && window.flipShell) {
-        flipShell.readout('REPOSO EN', Math.max(1, Math.round((cfg.idle - quiet) / 1000)) + ' S', null);
-      }
+      soon(quiet >= cfg.idle - cfg.warn);
     } catch (_) {}
   }
   let timer = setInterval(check, cfg.tick);
@@ -152,6 +154,7 @@
   // ── Qué cuenta como «lo están usando» ───────────────────────────────────────
   function onInput(event) {
     st.lastInput = performance.now();
+    soon(false);
     // Con el teclado (o cualquier cosa que no sea el velo) también despierta, sin hacer nada más.
     if (st.resting && !(event.target && event.target.closest && event.target.closest('#restVeil'))) {
       if (event.type === 'keydown') { event.preventDefault(); event.stopPropagation(); }
@@ -170,6 +173,7 @@
     if (Math.abs(event.beta - posture[0]) > cfg.tilt || Math.abs(event.gamma - posture[1]) > cfg.tilt) {
       st.posture = [event.beta, event.gamma];
       st.lastMove = now;
+      soon(false);
     }
     const at = st.restPosture;
     if (st.resting && at && (Math.abs(event.beta - at[0]) > cfg.wakeTilt || Math.abs(event.gamma - at[1]) > cfg.wakeTilt)) wake(false);

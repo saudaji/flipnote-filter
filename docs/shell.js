@@ -59,19 +59,21 @@
     ['cam', 'CAM', 'Cámara y filtros', '#ec5b45'], ['portal', 'PORTAL', 'Abre una ventana con las manos', '#8b79d6'],
     ['ascii', 'ASCII', 'Imagen con caracteres', '#566679'], ['sflow', 'FLOW', 'Siluetas y tipografía', '#33b09f'],
     ['scrash', 'GLITCH', 'Distorsión de imagen', '#f08a2d'], ['fusion', 'FUSION', 'Cámara + glitch', '#2f78dc'],
-    ['sono', 'SONO', 'Ondas de sonido', '#3ca956'], ['wmp', 'WMP', 'Visualizador musical', '#f0ae2b'],
-    ['edit', 'EDIT', 'Edición por capas', '#7d7768'], ['stage', 'STAGE', 'Central de visuales en vivo', '#3b3c3f'],
+    ['sono', 'SONO', 'Ondas de sonido', '#3ca956'], ['wmp', 'ESCENAS', 'Visualizador musical', '#f0ae2b'],   // (textos v137: «WMP» → «escenas», como en MODOS; el id sigue siendo wmp)
+    ['edit', 'EDIT', 'Por capas', '#7d7768'], ['stage', 'STAGE', 'Central de visuales en vivo', '#3b3c3f'],   // (estudio v137: «Edición por capas» no cabía en la pantallita del teléfono)
     ['estampillas', 'ESTAMPILLAS', 'Laboratorio de estampillas', '#c8553d'],   // estampillas (laboratorio.js)
   ];
   if (window.flipRollo) for (const item of MODULES) if (flipRollo.palette[item[0]]) item[3] = flipRollo.palette[item[0]][0];   // (estampillas: la que no trae color se queda con el suyo)
   // Cuatro modos, y dentro de cada uno sus variantes (los diez módulos del motor). Quien abre el
-  // lanzador elige entre cuatro cosas, no entre diez: [id, nombre, qué es, icono, [[módulo, rótulo]…]].
+  // lanzador elige entre cuatro cosas, no entre diez: [id, nombre, null, icono, [[módulo, rótulo]…]].
+  // (textos v137: el tercer campo era un subtítulo que repetía el nombre o las variantes; se quitó y el hueco
+  //  se queda para no mover los índices que leen silueta.js y otros)
   const MODES = [
-    ['camara', 'CÁMARA', 'Cámaras de otra época, ASCII, glitch y PORTAL', 'cam', [['cam', 'RETRO'], ['portal', 'PORTAL'], ['ascii', 'ASCII'], ['sflow', 'FLOW'], ['scrash', 'GLITCH']]],
-    ['sono', 'SONO', 'Tu música, en imagen', 'sono', [['sono', 'ONDAS'], ['wmp', 'ESCENAS']]],
-    ['estudio', 'ESTUDIO', 'Fotos y videos por capas', 'edit', [['edit', 'CAPAS'], ['fusion', 'FUSIÓN']]],
-    ['estampillas', 'ESTAMPILLAS', 'Tu imagen impresa en una estampilla', 'stamp', [['estampillas', 'LABORATORIO']]],   // estampillas (laboratorio.js)
-    ['stage', 'STAGE', 'Visuales en vivo y proyección', 'stage', [['stage', 'STAGE']]],
+    ['camara', 'CÁMARA', null, 'cam', [['cam', 'CÁMARAS'], ['portal', 'PORTAL'], ['ascii', 'ASCII'], ['sflow', 'FLOW'], ['scrash', 'GLITCH']]],
+    ['sono', 'SONO', null, 'sono', [['sono', 'ONDAS'], ['wmp', 'ESCENAS']]],
+    ['estudio', 'ESTUDIO', null, 'edit', [['edit', 'CAPAS'], ['fusion', 'FUSIÓN']]],
+    ['estampillas', 'ESTAMPILLAS', null, 'stamp', [['estampillas', 'LABORATORIO']]],   // estampillas (laboratorio.js)
+    ['stage', 'STAGE', null, 'stage', [['stage', 'STAGE']]],
   ];
   const modeOf = key => MODES.find(mode => mode[4].some(sub => sub[0] === key)) || MODES[0];
   const lastOf = mode => { try { const key = localStorage.getItem('flip.modo.' + mode[0]); if (mode[4].some(sub => sub[0] === key)) return key; } catch (_) {} return mode[4][0][0]; };
@@ -99,7 +101,7 @@
     <div class="deck-looks"><div class="deck-looks-track" id="deckLooks" role="listbox" aria-label="Cámaras"></div></div>
     <div class="deck-main">
       <div class="deck-left">
-        <button class="hw" id="deckGallery" type="button" aria-label="Ver la última toma"><b>${icon('image')}</b></button>
+        <button class="hw" id="deckGallery" type="button" aria-label="Abrir el carrete"><b>${icon('image')}</b></button>
         <div class="deck-mode">
           <span class="hw-print"><b data-mode-label="foto">FOTO</b><b data-mode-label="video">VIDEO</b></span>
           <button class="hw hw-switch" id="deckModeSwitch" type="button" role="switch" aria-checked="false" aria-label="Foto o video"><i></i></button>
@@ -108,32 +110,30 @@
       <button class="hw" id="deckShutter" type="button" aria-label="Disparar"><i></i></button>
       <div class="deck-right">
         <div class="hw-labeled"><button class="hw hw-candy" data-color="mustard" id="deckAdjust" type="button" aria-label="Ajustes de esta cámara">${icon('sliders')}</button><span class="hw-print">AJUSTES</span></div>
-        <div class="hw-labeled"><button class="hw hw-candy" data-color="mint" id="deckFlip" type="button" aria-label="Cambiar entre cámara frontal y trasera">${icon('flip')}</button><span class="hw-print">GIRAR</span></div>
+        <div class="hw-labeled"><button class="hw hw-candy" data-color="mint" id="deckFlip" type="button" aria-label="Cambiar entre cámara frontal y trasera">${icon('flip')}</button><span class="hw-print"></span></div>
       </div>
     </div>`);
   const launcher = el('div', { id: 'shellLauncher', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modos de FLIP' }, `
     <div class="launcher-head"><h2>MODOS</h2><button class="hw hw-candy sm" id="launcherClose" type="button" aria-label="Cerrar">${icon('close')}</button></div>
-    <div class="launcher-grid">${MODES.map(([id, title, sub, ico, subs]) => subs.length === 1
-      ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-module="${subs[0][0]}"><em>${icon(ico)}</em><strong>${title}</strong><small>${sub}</small>${id === 'stage' ? '<u>PRO</u>' : ''}</button>`
-      : `<div class="launcher-card" data-mode="${id}"><button class="hw launcher-modo" type="button" data-go-mode="${id}"><em>${icon(ico)}</em><strong>${title}</strong><small>${sub}</small></button>` +
+    <div class="launcher-grid">${MODES.map(([id, title, , ico, subs]) => subs.length === 1
+      ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-module="${subs[0][0]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
+      : `<div class="launcher-card" data-mode="${id}"><button class="hw launcher-modo" type="button" data-go-mode="${id}"><em>${icon(ico)}</em><strong>${title}</strong></button>` +
         `<div class="launcher-subs" role="group" aria-label="Variantes de ${title}">${subs.map(([key, label]) => `<button class="hw launcher-sub" type="button" data-module="${key}">${label}</button>`).join('')}</div></div>`).join('')}</div>`);
-  const viewer = el('div', { id: 'shellViewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Última toma' }, `
-    <div class="launcher-head"><h2 id="viewerTitle">ÚLTIMA TOMA</h2><button class="hw hw-candy sm" id="viewerClose" type="button" aria-label="Cerrar">${icon('close')}</button></div>
+  // (textos v137: un solo nombre, «carrete», en la tecla, el título y el lector de pantalla; antes TOMA / ÚLTIMA TOMA / CARRETE)
+  const viewer = el('div', { id: 'shellViewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Carrete' }, `
+    <div class="launcher-head"><h2 id="viewerTitle">CARRETE</h2><button class="hw hw-candy sm" id="viewerClose" type="button" aria-label="Cerrar">${icon('close')}</button></div>
     <div class="viewer-stage" id="viewerStage"></div>
-    <div class="viewer-roll" id="viewerRoll" role="listbox" aria-label="Tomas del carrete" hidden></div>
+    <div class="viewer-roll" id="viewerRoll" role="listbox" aria-label="Carrete" hidden></div>
     <div class="viewer-meta" id="viewerMeta"></div>
     <div class="viewer-actions"><button type="button" id="viewerSave">Guardar otra vez</button><button type="button" id="viewerDelete" hidden>Borrar</button><button type="button" class="primary" id="viewerShare">Compartir</button></div>
     <div class="viewer-actions" id="viewerAllRow" hidden><button type="button" class="primary" id="viewerAll">Guardar todo</button></div>
     <div class="viewer-carpeta" id="viewerFolderRow" hidden><button type="button" id="viewerFolder"></button><button type="button" id="viewerFolderOff" hidden>quitar</button></div>`);
   document.body.append(top, lcd, osd, deck, launcher, viewer);
 
-  // La portada: el aparato saluda en su pantalla.
+  // La portada: su pantalla lleva el logo vivo (activar.js). (textos v137: sin «hola», «FL-27 · LISTA» ni el
+  // rótulo «FL-27 · cámara digital»: estado que no informa y el modelo repetido.)
   const splashEl = $('splash');
-  if (splashEl) {
-    splashEl.prepend(el('div', { class: 'splash-hero', 'aria-hidden': 'true' }, '<b>hola</b><u>FL-27 · LISTA</u>'));
-    const title = splashEl.querySelector('.splash-title');
-    if (title) title.after(el('div', { class: 'splash-tag' }, '<i></i>FL-27 · cámara digital'));
-  }
+  if (splashEl) splashEl.prepend(el('div', { class: 'splash-hero', 'aria-hidden': 'true' }));
   if (window.flipRollo) flipRollo.mount(splashEl, deck, launcher);
 
   // ── Grano mate ──────────────────────────────────────────────────────────────
@@ -198,14 +198,15 @@
     document.body.dataset.grano = on ? 'si' : 'no';
     try { localStorage.setItem(GRANO_KEY, on ? 'si' : 'no'); } catch (_) {}
     const key = $('rolloGrano');
-    if (key) { key.textContent = on ? 'SIN GRANO' : 'CON GRANO'; key.setAttribute('aria-pressed', String(on)); }
+    // La ficha dice lo que está puesto; un toque lo cambia (textos v137: antes decía la acción).
+    if (key) { key.textContent = on ? 'CON GRANO' : 'SIN GRANO'; key.setAttribute('aria-label', 'Grano mate: ' + (on ? 'puesto' : 'quitado') + '. Toca para cambiarlo'); }
     if (on) grano();
   };
   let granoOn = true;
   try { granoOn = localStorage.getItem(GRANO_KEY) !== 'no'; } catch (_) {}
   const head = launcher.querySelector('.launcher-head');
   if (head) {
-    const key = el('button', { type: 'button', id: 'rolloGrano', class: 'hw hw-keycap', 'aria-label': 'Poner o quitar el grano mate del aparato' });
+    const key = el('button', { type: 'button', id: 'rolloGrano', class: 'hw hw-keycap' });
     key.addEventListener('click', () => setGrano(document.body.dataset.grano === 'no'));
     head.insertBefore(key, head.querySelector('#launcherClose'));
   }
@@ -241,7 +242,10 @@
     osd.style.setProperty('--frame-y', ((glass.height - image.height) / 2 + image.height * 0.07).toFixed(1) + 'px');
   }
   new ResizeObserver(frameMarks).observe(display);
-  new ResizeObserver(measureDeck).observe(deck);
+  // (modulos v137: medido en el cuadro siguiente: medir dentro del aviso cambia el tamaño del visor, que otro
+  //  observador vigila, y Safari lo da por error de página «ResizeObserver loop»)
+  let deckPendiente = 0;
+  new ResizeObserver(() => { if (!deckPendiente) deckPendiente = requestAnimationFrame(() => { deckPendiente = 0; measureDeck(); }); }).observe(deck);
   window.addEventListener('resize', () => requestAnimationFrame(measureDeck));
   window.addEventListener('orientationchange', () => setTimeout(measureDeck, 250));
 
@@ -254,7 +258,18 @@
   const GROUPS = [['film', 'FILM'], ['digital', 'DIGITAL'], ['custom', 'CUSTOM']];
   const groupOf = family => (CAM_FAMILIES[family] && CAM_FAMILIES[family].grupo) || 'digital';
   const groups = $('deckGroups');
-  groups.innerHTML = GROUPS.map(([id, label]) => `<button class="deck-group" type="button" role="tab" data-group="${id}"><span>${label}</span></button>`).join('');
+  // (modulos v137) Los filtros del modo CÁMARA van en la misma fila que los cajones de cámaras: un solo
+  // selector de «qué cámara», siempre a la vista dentro del modo, con lo puesto encendido. Entrar a un filtro
+  // y volver a las cámaras es un toque. Los nombres son los de MODOS (no se renombra nada).
+  // En las cámaras la fila enseña sus tres cajones; en un filtro, una sola tecla CÁMARAS que vuelve a ellas.
+  // («RETRO» pasó a llamarse «cámaras»: decisión de producto.)
+  const FILTROS = MODES[0][4].filter(([key]) => key !== 'cam'), CAMARAS = MODES[0][4].find(([key]) => key === 'cam');
+  groups.innerHTML = GROUPS.map(([id, label]) => `<button class="deck-group" type="button" role="tab" data-group="${id}"><span>${label}</span></button>`).join('') +
+    `<button class="deck-group deck-filtro deck-camaras" type="button" role="tab" data-filtro="cam"><span>${CAMARAS[1]}</span></button>` +
+    '<i class="deck-sep" aria-hidden="true"></i>' +
+    FILTROS.map(([key, label]) => `<button class="deck-group deck-filtro" type="button" role="tab" data-filtro="${key}"><span>${label}</span></button>`).join('');
+  groups.setAttribute('aria-label', 'Cámaras y filtros');
+  const groupsHome = groups.nextElementSibling;   // (la tira: la fila vuelve aquí al salir de un filtro)
   let camOfGroup = {};
   try { camOfGroup = JSON.parse(localStorage.getItem('flip.grupos') || '{}') || {}; } catch (_) {}
   Object.entries(CAM_FAMILIES).forEach(([key, cfg]) => {
@@ -273,9 +288,20 @@
     if (variant && variant !== camVariant && _getCamFamilyConfig().variants.some(v => v.id === variant)) { camVariant = variant; _applyCamState(); saveSettings(); }
   }
   groups.addEventListener('click', event => {
+    const filtro = event.target.closest('[data-filtro]');
+    if (filtro) { if (window.flipShell) flipShell.goModule(filtro.dataset.filtro); return; }
     const key = event.target.closest('[data-group]');
     if (!key) return;
     const group = key.dataset.group;
+    // (modulos v137) Desde un filtro, un cajón vuelve a las cámaras, a la última de ese cajón.
+    if (window.flipShell && flipShell.module() !== 'cam') {
+      flipShell.goModule('cam');
+      if (groupOf(camFamily) !== group) {
+        const [family, variant] = String(camOfGroup[group] || '').split(':');
+        pickCam(CAM_FAMILIES[family] && groupOf(family) === group ? family : Object.keys(CAM_FAMILIES).find(k => groupOf(k) === group), variant);
+      }
+      return;
+    }
     if (document.body.dataset.look) return;                          // (una cámara propia de PORTAL no es de ningún cajón)
     if (group === groupOf(camFamily)) { const on = looks.querySelector('.look.is-on'); if (on) on.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); return; }
     const [family, variant] = String(camOfGroup[group] || '').split(':');
@@ -340,11 +366,7 @@
       tile.setAttribute('aria-selected', String(on));
       if (tile.dataset.group) tile.hidden = tile.dataset.group !== group;
     });
-    groups.querySelectorAll('[data-group]').forEach(key => {
-      const on = key.dataset.group === group;
-      key.classList.toggle('is-on', on);
-      key.setAttribute('aria-selected', String(on));
-    });
+    paintFiltros();
     const mine = camFamily + (cfg.porVariante ? ':' + camVariant : '');
     if (camOfGroup[group] !== mine) { camOfGroup[group] = mine; try { localStorage.setItem('flip.grupos', JSON.stringify(camOfGroup)); } catch (_) {} }
     if (shownFamily !== mine + custom) {
@@ -368,8 +390,18 @@
     });
     const variantLabel = all.find(v => v.id === camVariant)?.label || '';
     const name = lookLabel.text || (cfg.soloVariante && variantLabel && camVariant !== 'NUEVO' ? variantLabel : (cfg.displayLabel || cfg.label) + (list.length > 1 || (cfg.porVariante && variantLabel) ? ' · ' + variantLabel : ''));
-    $('lcdLook').textContent = (document.body.classList.contains('portal-mode') ? 'PORTAL ' : '') + name;
+    $('lcdLook').textContent = name;   // (camara v137: sin el prefijo «PORTAL »: la fila de PORTAL ya está a la vista)
     syncFormat();
+  }
+  // (modulos v137) La fila de cámaras y filtros: en las cámaras se enciende su cajón; en un filtro, el filtro.
+  function paintFiltros() {
+    const here = window.flipShell ? flipShell.module() : 'cam', enCam = here === 'cam', group = groupOf(camFamily);
+    groups.dataset.en = enCam ? 'camaras' : 'filtro';
+    groups.querySelectorAll('.deck-group').forEach(key => {
+      const on = key.dataset.filtro ? key.dataset.filtro === here : enCam && key.dataset.group === group;
+      key.classList.toggle('is-on', on);
+      key.setAttribute('aria-selected', String(on));
+    });
   }
   function syncFormat() {
     const res = { low: 'SD', medium: 'HD', high: 'HD+', max: 'MÁX' }[flipAudioSettings?.resolution] || '';
@@ -378,6 +410,7 @@
 
   const btnMode = $('btnRecord'), btnShot = $('btnCapture');
   function syncMode() {
+    if (typeof deckOf === 'function' && deckOf()) return paintDeck();   // (modulos v137: ESTAMPILLAS vive sobre CAM con su propia botonera)
     const video = camMode === 'video';
     document.body.classList.toggle('cam-video', video);
     $('deckModeSwitch').setAttribute('aria-checked', String(video));
@@ -405,7 +438,17 @@
     fusion: { snap: 'btnFusionSnap', rec: 'btnFusionRec', hud: true },
     sono: { snap: 'btnSonoCapture', rec: 'btnSonoRec', hud: true, source: () => $('sonoPerm').classList.toggle('visible') },
     wmp: { snap: 'btnWmpCapture', rec: 'btnWmpRec', hud: true, source: () => $('wmpPerm').classList.toggle('visible') },
-    edit: { snap: 'btnEditSnap', rec: 'btnEditRec', hud: true, open: true, source: () => $('editFileInput').click() },
+    // estudio v137: en ESTUDIO la tecla de contexto es FONDO y abre lo mismo que la miniatura FONDO de la tira
+    edit: { snap: 'btnEditSnap', rec: 'btnEditRec', hud: true, open: true, sourceLabel: 'FONDO', source: () => (window.flipEstudio && flipEstudio.abrirFondo ? flipEstudio.abrirFondo() : $('editFileInput').click()) },
+    // (modulos v137) FLOW deja su barra propia: foto, video y girar son los suyos, detrás de la botonera común;
+    // sus colores y su aura van en su consola (AJUSTES).
+    sflow: { snap: 'btnSflowSnap', rec: 'btnSflowRec', hud: true, flip: 'btnSflowFlip' },
+    // (modulos v137) ESTAMPILLAS (vive sobre CAM): su disparador, su foto/video y su girar, en el sitio de todos.
+    estampillas: { shoot: 'labShutter', toggle: 'labMode', flip: 'labFlip',
+      video: () => { const s = $('labShutter'); return !!s && (s.classList.contains('is-video') || s.classList.contains('is-rec')); },
+      recording: () => { const s = $('labShutter'); return !!s && s.classList.contains('is-rec'); },
+      adjust: () => { if (window.flipLab && flipLab.ajustes) flipLab.ajustes(); paintDeck(); },
+      pressed: () => !!(window.flipLab && flipLab.ajustesAbiertos && flipLab.ajustesAbiertos()) },
   };
   // WMP tiene dos mandos propios que no caben en la botonera común: reproducir o pausar el
   // archivo, y la pantalla completa. Van sobre su pantalla, abajo a la izquierda.
@@ -431,9 +474,11 @@
   document.body.appendChild(modeDeck);
   const deckVideo = {}, consoleOpen = {};
   for (const [tab, spec] of Object.entries(DECKS)) consoleOpen[tab] = !!spec.open;
-  const deckOf = () => (activeTab !== 'cam' && DECKS[activeTab]) || null;
-  const deckRecording = spec => { const node = $(spec.rec || spec.shoot); return !!node && node.classList.contains('recording'); };
-  const deckIsVideo = spec => (spec.video ? spec.video() : !!deckVideo[activeTab]);
+  // (modulos v137: la botonera es la del módulo que se ve, también si vive sobre CAM: ESTAMPILLAS)
+  const here = () => (typeof overlay === 'string' && overlay) || activeTab;
+  const deckOf = () => (here() !== 'cam' && DECKS[here()]) || null;
+  const deckRecording = spec => { if (spec.recording) return spec.recording(); const node = $(spec.rec || spec.shoot); return !!node && node.classList.contains('recording'); };
+  const deckIsVideo = spec => (spec.video ? spec.video() : !!deckVideo[here()]);
   function paintDeck() {
     const spec = deckOf();
     if (!spec) return;
@@ -443,16 +488,21 @@
     $('deckModeSwitch').setAttribute('aria-checked', String(video));
     deckMain.querySelectorAll('[data-mode-label]').forEach(label => label.classList.toggle('is-on', (label.dataset.modeLabel === 'video') === video));
     $('deckShutter').setAttribute('aria-label', recording ? 'Detener la grabación' : video ? 'Grabar video' : 'Tomar foto');
-    $('deckAdjust').setAttribute('aria-pressed', String(spec.hud ? !!consoleOpen[activeTab] : false));
+    $('deckAdjust').setAttribute('aria-pressed', String(spec.pressed ? spec.pressed() : spec.hud ? !!consoleOpen[here()] : false));
+    // (modulos v137) El reloj de la grabación, también en la pantallita (FLOW lo lleva en el rótulo de su botón).
+    const recNode = recording && $(spec.rec || spec.shoot);
+    const time = recNode ? ((recNode.querySelector('.btn-label') || {}).textContent || (recNode.querySelector('.btn-icon') || {}).textContent || '').trim() : '';
+    if (/^\d\d:\d\d$/.test(time)) { $('lcdRecTime').textContent = 'REC ' + time; $('osdRecTime').textContent = time; }
   }
   // La consola de un módulo (sus perillas) se abre y se cierra con AJUSTES, como en la cámara.
   function setConsole(tab, open) {
     if (!DECKS[tab] || !DECKS[tab].hud) return;
     consoleOpen[tab] = !!open;
-    if (tab !== activeTab) return;
+    if (tab !== here()) return;
     document.documentElement.dataset.consola = open ? 'abierta' : 'cerrada';
     if (tab === 'scrash' && typeof _syncScrashHudVisibility === 'function') _syncScrashHudVisibility();
     if (tab === 'sono' && typeof _syncSonoLayoutVars === 'function') _syncSonoLayoutVars();
+    if (tab === 'sflow') { document.documentElement.classList.toggle('flow-hud-closed', !open); if (window._sfSyncHudLayout) window._sfSyncHudLayout(); }
     if (window._editSyncHudLayout) window._editSyncHudLayout();
     window.dispatchEvent(new Event('resize'));
     paintDeck();
@@ -466,25 +516,38 @@
     } else {
       if (deckMain.parentElement !== modeDeck) modeDeck.appendChild(deckMain);
       document.documentElement.dataset.consola = !spec.hud || consoleOpen[tab] ? 'abierta' : 'cerrada';
+      observa(spec);
     }
+    // (modulos v137) En un filtro de CÁMARA (ASCII, FLOW, GLITCH) la fila de cámaras y filtros viaja con la
+    // botonera: siempre a la vista para cambiar de filtro o volver a las cámaras de un toque.
+    const enFiltro = FILTROS.some(([key]) => key === tab) && tab !== 'portal';
+    document.body.classList.toggle('con-filtros', enFiltro);
+    if (enFiltro) { if (groups.parentElement !== modeDeck) modeDeck.insertBefore(groups, deckMain); }
+    else if (groups.parentElement !== deck) deck.insertBefore(groups, groupsHome);
+    paintFiltros();
     // El botón de contexto: GIRAR la cámara o elegir la FUENTE (un archivo, el micrófono).
     const context = $('deckFlip'), source = !!(spec && spec.source);
     context.querySelector('svg').outerHTML = icon(source ? 'folder' : 'flip');
     context.setAttribute('aria-label', source ? 'Elegir la fuente' : 'Cambiar entre cámara frontal y trasera');
-    context.parentElement.querySelector('.hw-print').textContent = source ? 'FUENTE' : 'GIRAR';
+    context.parentElement.querySelector('.hw-print').textContent = source ? (spec.sourceLabel || 'FUENTE') : '';   // (camara v137: GIRAR sin rótulo: el icono de flechas se lee solo)   // (estudio v137: sourceLabel)
     if (spec) paintDeck(); else syncMode();
   }
-  for (const spec of Object.values(DECKS)) {
+  // (los botones de un módulo que se arma tarde, como ESTAMPILLAS, se vigilan al entrar en él)
+  const vigilados = new WeakSet();
+  function observa(spec) {
     for (const id of [spec.toggle, spec.shoot, spec.snap, spec.rec]) {
       const node = id && $(id);
-      if (node) new MutationObserver(paintDeck).observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+      if (!node || vigilados.has(node)) continue;
+      vigilados.add(node);
+      new MutationObserver(paintDeck).observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
     }
   }
+  for (const spec of Object.values(DECKS)) observa(spec);
   const flipMode = () => {
     const spec = deckOf();
     if (!spec) return btnMode.click();
     if (deckRecording(spec)) return;
-    if (spec.toggle) $(spec.toggle).click(); else deckVideo[activeTab] = !deckVideo[activeTab];
+    if (spec.toggle) $(spec.toggle).click(); else deckVideo[here()] = !deckVideo[here()];
     paintDeck();
   };
   $('deckModeSwitch').addEventListener('click', flipMode);
@@ -498,15 +561,65 @@
     const spec = deckOf();
     if (!spec) return btnShot.click();
     if (spec.shoot) return $(spec.shoot).click();
-    $(deckRecording(spec) || deckVideo[activeTab] ? spec.rec : spec.snap).click();
+    $(deckRecording(spec) || deckVideo[here()] ? spec.rec : spec.snap).click();
   });
-  $('deckFlip').addEventListener('click', () => { const spec = deckOf(); if (spec && spec.source) spec.source(); else _toggleCamera(); });
+  $('deckFlip').addEventListener('click', () => { const spec = deckOf(); if (spec && spec.source) spec.source(); else if (spec && spec.flip && $(spec.flip)) $(spec.flip).click(); else _toggleCamera(); });
   $('deckAdjust').addEventListener('click', () => {
     const spec = deckOf();
     if (!spec) return _toggleCamEdit();
     if (spec.adjust) return spec.adjust();
-    setConsole(activeTab, !consoleOpen[activeTab]);
+    setConsole(here(), !consoleOpen[here()]);
   });
+
+  // ── (modulos v137) La pantalla de cada módulo, a la medida de su sitio ──────
+  // La botonera común mide lo que mide (con la fila de filtros, más): su alto va a --mode-deck-h y las pantallas
+  // de los módulos acaban ahí (shell.css). En horizontal la botonera va en la columna de la derecha, como en la
+  // cámara, y la pantalla ocupa todo el alto a la izquierda. Cada motor sigue calculando el tamaño de su lienzo a
+  // su manera; después, aquí, el lienzo se encaja entero (sin recortar ni deformar) en la caja de su pantalla.
+  const LANDSCAPE = matchMedia('(orientation: landscape) and (max-height: 540px)');
+  const ENCAJE = { ascii: ['asciiArea', 'asciiCanvas'], scrash: ['scrashArea', 'scrashCanvas'], sono: ['sonoArea', 'sonoCanvas'], wmp: ['wmpArea', 'wmpCanvas'] };
+  let deckH = -1;
+  function medirModeDeck() {
+    // (en horizontal la botonera ocupa la columna entera: lo que cuenta es desde su primera fila hasta el pie)
+    const r = modeDeck.getBoundingClientRect(), first = [...modeDeck.children].find(c => !c.classList.contains('grano'));
+    const h = document.body.classList.contains('modo-pupitre') && r.height ? Math.round(LANDSCAPE.matches && first ? r.bottom - first.getBoundingClientRect().top + 6 : r.height) : 0;
+    if (h && h !== deckH) { deckH = h; document.documentElement.style.setProperty('--mode-deck-h', h + 'px'); encajar(); }
+  }
+  function encajar() {
+    const tab = typeof activeTab === 'string' ? activeTab : '', pair = ENCAJE[tab];
+    if (!pair || !document.body.classList.contains('modo-pupitre')) return;
+    const area = $(pair[0]), canvas = $(pair[1]);
+    if (!area || !canvas || !canvas.width || !canvas.height) return;
+    // WMP: su pantalla acaba donde empieza su consola (console.css usa --wmpHUD-h, que no siempre llegaba a medirse
+    // y la consola, más alta, tapaba la imagen y su pantalla completa). Se mide aquí, y solo se escribe si cambia.
+    if (tab === 'wmp') {
+      const hud = $('wmpHUD'), hh = hud && getComputedStyle(hud).display !== 'none' ? Math.round(hud.getBoundingClientRect().height) : 0;
+      if (hh && document.documentElement.style.getPropertyValue('--wmpHUD-h') !== hh + 'px') { document.documentElement.style.setProperty('--wmpHUD-h', hh + 'px'); return encajarLuego(); }
+    }
+    if (tab === 'ascii' && document.body.classList.contains('ascii-edit') && !LANDSCAPE.matches) return;   // (su panel va dentro de la pantalla)
+    if (tab === 'wmp' && (document.fullscreenElement || document.body.classList.contains('wmp-pseudo-full'))) return;
+    const box = area.getBoundingClientRect(), cs = getComputedStyle(area);
+    const w = box.width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    const h = box.height - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    if (w < 40 || h < 40) return;
+    let cw = w, ch = h;
+    if (tab !== 'wmp') { const k = canvas.width / canvas.height; if (w / h > k) cw = h * k; else ch = w / k; }   // (WMP llena su pantalla: así lo dibuja)
+    cw = Math.floor(cw); ch = Math.floor(ch);
+    if (canvas.style.width !== cw + 'px') canvas.style.width = cw + 'px';
+    if (canvas.style.height !== ch + 'px') canvas.style.height = ch + 'px';
+    // WMP: reproducir y pantalla completa, en la franja de debajo de su imagen (nunca encima de ella).
+    const transport = tab === 'wmp' && $('wmpTransport');
+    if (transport) { transport.style.top = Math.round(box.top + h + 4) + 'px'; transport.style.left = Math.round(box.left + 10) + 'px'; }
+  }
+  // (lo que observan los ResizeObserver se mide y se escribe en el cuadro siguiente, y solo si cambió: escribir
+  //  dentro del aviso cambia el tamaño de lo observado y Safari lo da por error de página)
+  let encajePendiente = 0;
+  const encajarLuego = () => { if (encajePendiente) return; encajePendiente = requestAnimationFrame(() => { encajePendiente = 0; medirModeDeck(); encajar(); }); };
+  new ResizeObserver(encajarLuego).observe(modeDeck);
+  for (const [areaId] of Object.values(ENCAJE)) { const area = $(areaId); if (area) new ResizeObserver(encajarLuego).observe(area); }
+  addEventListener('resize', encajarLuego);
+  if (typeof relayout === 'function') { const relayoutBase = relayout; relayout = function () { const r = relayoutBase.apply(this, arguments); encajar(); return r; }; }
+  if (typeof window._scrashResizeCanvas === 'function') { const base = window._scrashResizeCanvas; window._scrashResizeCanvas = function () { const r = base.apply(this, arguments); encajar(); return r; }; }
 
   // Cuadros por segundo y batería, a la pantallita.
   const fpsSource = $('fps');
@@ -607,7 +720,7 @@
     RESO: 'RESONANCIA', SENSITIVITY: 'SENSIBILIDAD', 'LINE WIDTH': 'GROSOR', LOCK: 'FIJACIÓN', GLOW: 'RESPLANDOR', STABILITY: 'ESTABILIDAD', SCAN: 'BARRIDO', GHOST: 'FANTASMA',
     DITHER: 'TRAMADO', TINT: 'TINTE', SOFT: 'SUAVIDAD', TONE: 'TONO', SHARP: 'NITIDEZ', NOISE: 'RUIDO', STAMP: 'FECHA', DENSITY: 'DENSIDAD', FLOW: 'FLUJO',
     CONTOUR: 'CONTORNO', MOTION: 'MOVIMIENTO', SIZE: 'TAMAÑO', FILL: 'RELLENO', SMOOTH: 'SUAVIZADO', MIX: 'MEZCLA', THRESH: 'UMBRAL', DIM: 'FONDO', TRAIL: 'ESTELA',
-    'RESET ALL': 'RESTABLECER TODO', RESET: 'RESTABLECER', STICKERS: 'PEGATINAS', ZOOM: 'ZOOM', FPS: 'CUADROS/S' };
+    'RESET ALL': 'QUITAR TODAS', RESET: 'RESTABLECER', STICKERS: 'PEGATINAS', ZOOM: 'ZOOM', FPS: 'CUADROS/S' };
   function translate(root) {
     root.querySelectorAll('[class$="-lbl"], .sfh-lbl, .zoom-label, .ac-title, button, label[for]').forEach(node => {
       if (node.children.length) return;
@@ -622,17 +735,14 @@
   });
 
   // ── FLOW: los ajustes se pliegan para dejar sitio a la imagen ───────────────
-  const flowArea = $('sflowArea');
-  if (flowArea) {
+  // (modulos v137) Se abren y se cierran con AJUSTES de la botonera común, como en los demás módulos (ya no hay
+  // ficha encima de la imagen). Sus colores y su aura, que iban en su barra propia, pasan a su consola.
+  const flowArea = $('sflowArea'), flowHud = $('sflowHUD');
+  if (flowArea && flowHud) {
     document.documentElement.classList.add('flow-hud-closed');
-    const chip = el('button', { class: 'hw', id: 'sflowAdjust', type: 'button', 'aria-expanded': 'false' }, `${icon('sliders')}<span>AJUSTES</span>`);
-    flowArea.appendChild(chip);
-    chip.addEventListener('click', () => {
-      const closed = document.documentElement.classList.toggle('flow-hud-closed');
-      chip.setAttribute('aria-expanded', String(!closed));
-      if (window._sfSyncHudLayout) window._sfSyncHudLayout();
-      window.dispatchEvent(new Event('resize'));
-    });
+    const COLORES = { palette: 'Color de la paleta', white: 'Blanco', green: 'Verde', cyan: 'Cian', orange: 'Naranja' };
+    document.querySelectorAll('[data-sflow-color]').forEach(b => b.setAttribute('aria-label', COLORES[b.dataset.sflowColor] || b.dataset.sflowColor));
+    for (const id of ['sflowColorWrap', 'sflowAuraWrap']) { const wrap = $(id); if (wrap) flowHud.insertBefore(wrap, $('btnSflowReset')); }
   }
 
   // ── El carrete ───────────────────────────────────────────────────────────────
@@ -721,7 +831,6 @@
   function paintRoll() {
     const strip = $('viewerRoll'), pending = roll.filter(c => !c.saved).length, on = roll.length > 0;
     strip.hidden = !on;
-    $('viewerTitle').textContent = on ? 'CARRETE' : 'ÚLTIMA TOMA';
     strip.innerHTML = roll.map(c => `<button type="button" role="option" class="${c.video ? 'es-video' : ''}" data-toma="${c.id}" aria-selected="${cur && cur.id === c.id}" aria-label="${c.video ? 'Video' : 'Foto'}" style="${c.thumb ? `background-image:url(${c.thumb})` : ''}"></button>`).join('');
     // Lo único que puede faltar por salir de FLIP: en iPhone, llevarlas a Fotos (una hoja con todas las
     // nuevas); con carpeta, las que esperaban su permiso. Donde todo sale solo, esta fila no existe.
@@ -733,7 +842,7 @@
     $('viewerSave').textContent = on ? 'Bajar' : 'Guardar otra vez';
     // La carpeta: se elige una vez y desde entonces las tomas se escriben ahí solas, sin descarga ni aviso.
     $('viewerFolderRow').hidden = !(hasRoll() && flipCarrete.carpeta.disponible());
-    $('viewerFolder').textContent = dir ? 'se guardan solas en: ' + dir.nombre : 'guardarlas solas en una carpeta ' + (typeof IS_ANDROID !== 'undefined' && IS_ANDROID ? 'del teléfono' : 'de este equipo');
+    $('viewerFolder').textContent = dir ? 'se guardan solas en: ' + dir.nombre : 'guardar en una carpeta';   // (textos v137: más corto)
     $('viewerFolderOff').hidden = !dir;
     prepareBatch();
   }
@@ -746,11 +855,12 @@
     if (cur.video) { node.controls = true; node.playsInline = true; node.loop = true; node.autoplay = true; }
     else node.alt = 'Toma hecha con FLIP';
     stage.appendChild(node);
-    const size = cur.blob.size > 1048576 ? (cur.blob.size / 1048576).toFixed(1) + ' MB' : Math.round(cur.blob.size / 1024) + ' KB';
     const card = cur.id != null ? roll.find(c => c.id === cur.id) : null;
     // (en iPhone una descarga va a Archivos, no a Fotos: a Fotos se llega con COMPARTIR, y por eso ahí no se ofrece BAJAR)
     const comparte = !!(navigator.canShare && navigator.canShare({ files: [fileOf(cur)] }));
-    $('viewerMeta').textContent = `${cur.filename} · ${size}` + (card ? (iOS() && !card.saved ? ' · Compartir › Guardar imagen la lleva a Fotos' : '') : iOS() ? ' · COMPARTIR › Guardar imagen lo lleva a Fotos' : ' · guardado en Descargas');
+    // Solo lo que hace falta saber: en iPhone, cómo llega a Fotos; sin carrete, dónde quedó.
+    // (textos v137: sin nombre de archivo ni peso: nadie decide con eso)
+    $('viewerMeta').textContent = iOS() ? (!card || !card.saved ? 'Compartir › Guardar imagen la lleva a Fotos' : '') : card ? '' : 'guardado en Descargas';
     $('viewerShare').hidden = !comparte;
     $('viewerSave').hidden = iOS() && comparte && !!card;
   }
@@ -893,10 +1003,11 @@
     $('shellModule').querySelector('svg').outerHTML = icon(mode[3]);
     $('shellModule').setAttribute('aria-label', 'Cambiar de modo: ' + mode[1]);
     document.body.dataset.modo = mode[0];
-    syncDeck(tab);
-    if (tab === 'cam') { syncCam(); syncMode(); requestAnimationFrame(measureDeck); }
+    syncDeck(key);   // (modulos v137: el módulo que se ve, también si vive sobre CAM)
+    if (tab === 'cam') { syncCam(); if (deckOf()) paintDeck(); else syncMode(); requestAnimationFrame(measureDeck); }
     else {
-      $('lcdLook').textContent = entry ? entry[1] : String(key).toUpperCase();
+      // (camara v137: la pantallita calla cuando repetiría la tecla de modo: SONO · SONO, ESTAMPILLAS · ESTAMPILLAS)
+      $('lcdLook').textContent = entry ? (entry[1] === mode[1] ? '' : entry[1]) : String(key).toUpperCase();
       $('lcdFps').textContent = entry ? entry[2].toUpperCase().slice(0, 22) : '';
     }
   }
@@ -908,7 +1019,7 @@
     hint, syncCam, syncTab, measureDeck, openLauncher, openViewer, icon, el, goModule,
     module: currentModule, mode: () => modeOf(currentModule())[0], modes: MODES,
     // La consola de perillas de un módulo: abrirla o cerrarla, y saber si lo está.
-    console: (open, tab = activeTab) => setConsole(tab, open), consoleOpen: (tab = activeTab) => !DECKS[tab] || !DECKS[tab].hud || !!consoleOpen[tab],
+    console: (open, tab = here()) => setConsole(tab, open), consoleOpen: (tab = here()) => !DECKS[tab] || !DECKS[tab].hud || !!consoleOpen[tab],
     // Registra un módulo que vive sobre una pestaña del motor: { tab, enter(), exit() }.
     overlay(key, spec) { overlays[key] = spec; },
     onLook(handler) { lookHandlers.push(handler); },

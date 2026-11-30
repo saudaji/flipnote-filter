@@ -478,8 +478,7 @@
     fxCamVals.CUARTO.paseo = on ? 1 : 0;
     if (typeof _syncFxCamUI === 'function') _syncFxCamUI();
     if (typeof saveSettings === 'function') saveSettings();
-    walkPaint();
-    if (window.flipShell && flipShell.hint) flipShell.hint(on ? 'PASEO · la cámara recorre el escenario' : 'QUIETA · la cámara se queda frente a la pantalla', 1800);
+    walkPaint();   // (textos v137: sin aviso encima de la imagen: la tecla ya dice PASEO o QUIETA)
   }
   function walkPaint() {
     const on = scenario(), go = walking();

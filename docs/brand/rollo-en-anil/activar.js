@@ -6,7 +6,7 @@
   const sequence = {
   "columnas": 36,
   "filas": 11,
-  "duracionMs": 2400,
+  "duracionMs": 1450,
   "reducido": {
     "frame": "flip",
     "duracionMs": 150
@@ -27,14 +27,6 @@
     {
       "desdeMs": 730,
       "frame": "flip"
-    },
-    {
-      "desdeMs": 1450,
-      "frame": "modelo"
-    },
-    {
-      "desdeMs": 1930,
-      "frame": "estado"
     }
   ],
   "modo": {
@@ -240,9 +232,10 @@
     document.body.dataset.tema = theme;
     const toggle = document.getElementById('rolloTema');
     if (toggle) {
-      toggle.setAttribute('aria-pressed', String(theme === 'oscuro'));
-      // La tecla dice a qué tema se cambia al pulsarla (vale para las dos pieles).
-      toggle.textContent = theme === 'oscuro' ? 'TEMA CLARO' : 'TEMA OSCURO';
+      // La ficha dice el tema puesto; un toque pasa al otro (vale para las dos pieles).
+      // (textos v137: antes decía a cuál se cambiaba; ahora las cuatro fichas de apariencia dicen su estado)
+      toggle.textContent = theme === 'oscuro' ? 'TEMA OSCURO' : 'TEMA CLARO';
+      toggle.setAttribute('aria-label', 'Tema: ' + (theme === 'oscuro' ? 'oscuro' : 'claro') + '. Toca para cambiarlo');
     }
     try { localStorage.setItem(storageKey, theme); } catch (_) {}
   }
@@ -344,24 +337,16 @@
       hero.prepend(ident());
       hero.classList.add('rollo-ident-listo');
     }
-    if (deck) {
-      const plate = document.createElement('span');
-      plate.className = 'rollo-pie';
-      plate.setAttribute('aria-label', 'FLIP FL-27');
-      plate.setAttribute('role', 'img');
-      deck.appendChild(plate);
-    }
+    // (camara v137: sin la firma «FLIP FL-27» del pie: el modelo repetido y el logo junto a la mascota)
     const head = launcher && launcher.querySelector('.launcher-head');
     if (head) {
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.id = 'rolloTema';
       toggle.className = 'hw hw-keycap';
-      toggle.setAttribute('aria-label', 'Cambiar entre tema claro y oscuro');
-      toggle.textContent = document.body.dataset.tema === 'oscuro' ? 'TEMA CLARO' : 'TEMA OSCURO';
-      toggle.setAttribute('aria-pressed', String(document.body.dataset.tema === 'oscuro'));
       toggle.addEventListener('click', () => setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
       head.insertBefore(toggle, head.querySelector('#launcherClose'));
+      setTheme(document.body.dataset.tema);   // (pone el rótulo y su nombre para el lector de pantalla)
     }
   }
 

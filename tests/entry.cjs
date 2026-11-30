@@ -1,6 +1,7 @@
 // Entrar a FLIP y quedarse sin cámara: lo que tiene que seguir siendo verdad.
-//   · la portada ofrece tres entradas y dice que nada se sube; la del medio se abre en MÚSICA y
-//     FOTO O VIDEO, y por ninguna de las dos se pide la cámara;
+//   · la portada ofrece sus cuatro entradas a la vista (ENCENDER CÁMARA, MÚSICA, FOTO O VIDEO, FLIP STAGE), sin
+//     tecla intermedia, sin subtítulos ni rótulos del modelo, caben sin encimarse y dice que nada se sube; por
+//     MÚSICA ni por FOTO O VIDEO se pide la cámara;
 //   · elegir la fuente de sonido (SONO y WMP) está en español y con las teclas del aparato;
 //   · con la cámara denegada, la puerta de cámara sale en todos los módulos que la usan, dentro de
 //     su pantalla y sin avisos en inglés; «usar un archivo» abre el selector y no vuelve a pedirla;
@@ -59,14 +60,23 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     // ── 1 · La portada y la entrada sin cámara ──
     let { page, errors, context } = await openFlip(browser, { sceneCamera: SCENE, boot: false });
     await watchCamera(page, false);
-    const cover = await page.evaluate(() => ({
-      doors: [...document.querySelectorAll('.splash-doors > .splash-door, .splash-doors > .splash-par > .splash-door')].filter(d => !d.hidden).map(d => d.querySelector('.splash-door-label').textContent.trim()),
-      note: document.querySelector('.splash-nota').textContent.trim(),
-    }));
-    assert.deepEqual(cover.doors, ['ENCENDER CÁMARA', 'SONIDO O ARCHIVO', 'FLIP STAGE'], 'tres entradas');
+    const cover = await page.evaluate(() => {
+      const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+      const doors = [...document.querySelectorAll('.splash-doors .splash-door')].filter(d => d.getClientRects().length);
+      const rects = doors.map(box), cruces = [];
+      for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) { const a = rects[i], b = rects[j]; if (Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1) cruces.push(i + '×' + j); }
+      const hero = box(document.querySelector('.splash-hero')), nota = box(document.querySelector('.splash-nota'));
+      return {
+        doors: doors.map(d => d.textContent.replace(/\s+/g, ' ').trim()),
+        note: document.querySelector('.splash-nota').textContent.trim(),
+        relleno: [...document.querySelectorAll('#splash .splash-door-sub, #splash .splash-tag, #splash .splash-hero > b, #splash .splash-hero > u')].length + (/FL-27|LISTA|hola/i.test(document.getElementById('splash').innerText) ? 1 : 0),
+        cabe: { cruces, pantallaArriba: hero.b <= rects[0].t + 1, notaAbajo: rects.every(r => r.b <= nota.t + 1), dentro: nota.b <= innerHeight && rects.every(r => r.l >= 0 && r.r <= innerWidth) },
+      };
+    });
+    assert.deepEqual(cover.doors, ['ENCENDER CÁMARA', 'MÚSICA', 'FOTO O VIDEO', 'FLIP STAGE'], 'cuatro entradas a la vista, sin tecla intermedia ni subtítulos: ' + JSON.stringify(cover.doors));
+    assert.equal(cover.relleno, 0, 'sin «FL-27 · LISTA», «hola», el rótulo del modelo ni subtítulos que repiten el título');
+    assert.deepEqual(cover.cabe, { cruces: [], pantallaArriba: true, notaAbajo: true, dentro: true }, 'las entradas caben sin encimarse, bajo la pantalla y sobre la nota: ' + JSON.stringify(cover.cabe));
     assert.equal(cover.note, 'Todo se procesa en tu dispositivo. Nada se sube.');
-    await page.locator('#btnSplashSinCamara').click();
-    assert.ok(await page.locator('#btnSplashSono').isVisible() && await page.locator('#btnSplashArchivo').isVisible(), 'la del medio se abre en dos');
     await page.locator('#btnSplashSono').click();
     await page.waitForFunction(() => document.body.dataset.tab === 'sono');
     await page.waitForTimeout(500);
@@ -83,12 +93,11 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     const wmp = await page.evaluate(() => document.getElementById('wmpPerm').textContent.replace(/\s+/g, ' '));
     assert.ok(/ELIGE LA FUENTE DE SONIDO/i.test(wmp) && !ENGLISH.test(wmp), 'WMP también: ' + wmp);
     assert.equal(await asked(page), 0);
-    step('portada: tres entradas; MÚSICA entra sin cámara y pregunta la fuente en español');
+    step('portada: cuatro entradas a la vista; MÚSICA entra sin cámara y pregunta la fuente en español');
     await context.close();
 
     ({ page, errors, context } = await openFlip(browser, { sceneCamera: SCENE, boot: false }));
     await watchCamera(page, false);
-    await page.locator('#btnSplashSinCamara').click();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('#btnSplashArchivo').click()]);
     assert.ok(chooser, 'FOTO O VIDEO abre el selector de archivos');
     await page.waitForTimeout(600);

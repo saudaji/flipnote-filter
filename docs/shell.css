@@ -706,11 +706,7 @@ body:not([data-tab="cam"]) #palettes [class$="-title"], body:not([data-tab="cam"
 body:not([data-tab="cam"]) #palettes .cam-sticker-header { color: var(--ink-dim) !important; font: 700 10.5px/1 var(--font-ui) !important; letter-spacing: .12em !important; border-color: rgba(90, 80, 50, .18) !important; }
 
 .flip-settings-panel *, .flip-settings-panel button { font-family: var(--font-ui) !important; }
-.flip-settings-title { font: 800 13px/1 var(--font-ui) !important; font-stretch: 110%; letter-spacing: .12em !important; color: var(--ink) !important; }
-.flip-settings-status { font: 800 11px/1 var(--font-dot) !important; color: var(--ink-dim) !important; }
 .flip-settings-panel h3 { font: 700 10.5px/1 var(--font-ui) !important; letter-spacing: .12em !important; color: var(--ink-dim) !important; }
-.flip-settings-help { font: 500 12.5px/1.45 var(--font-ui) !important; color: var(--ink-dim) !important; letter-spacing: 0 !important; }
-.flip-settings-help strong { color: var(--ink) !important; }
 .flip-settings-panel [class*="shape"], .flip-settings-tile i, .flip-settings-tile span { border-color: var(--ink) !important; color: var(--ink) !important; }
 /* La hoja de formato y audio es una tapa del mismo aparato: el mismo plástico con su grano y las
    mismas teclas renderizadas (antes eran degradados de CSS, y se notaba). */
@@ -935,16 +931,15 @@ body.portal-mode #osdHint { bottom: 52px; }
 }
 .launcher-card em svg { width: 18px; height: 18px; }
 .launcher-card strong { font: 800 14px/1 var(--font-ui); font-stretch: 108%; letter-spacing: .08em; }
-.launcher-card small { font: 500 12px/1.3 var(--font-ui); color: var(--ink-dim); }
 .launcher-card.is-on { box-shadow: 0 0 0 3px var(--coral), 0 4px 0 #005A32, 0 10px 18px rgba(28, 46, 117, .25), inset 0 1px 0 #fff; }
 /* Cuatro modos: una tarjeta por modo, a lo ancho, con sus variantes dentro. Un solo color: el
    añil de la tarjeta en uso. Los iconos van en tinta. */
 .launcher-grid { grid-template-columns: 1fr !important; gap: 12px !important; }
 .launcher-card { min-height: 0 !important; padding: 13px 13px 13px !important; gap: 11px !important; }
-button.launcher-card, .launcher-modo { display: grid !important; grid-template-columns: 38px 1fr; grid-template-rows: auto auto; column-gap: 12px; row-gap: 4px; align-items: center; text-align: left; width: 100%; }
-button.launcher-card em, .launcher-modo em { grid-row: 1 / span 2; width: 38px; height: 38px; }
-button.launcher-card strong, .launcher-modo strong { align-self: end; font: 800 16px/1 var(--font-ui); font-stretch: 108%; letter-spacing: .08em; }
-button.launcher-card small, .launcher-modo small { align-self: start; font: 500 12.5px/1.3 var(--font-ui); color: var(--ink-dim); }
+/* (textos v137: sin subtítulo, el icono y el nombre van en una sola fila) */
+button.launcher-card, .launcher-modo { display: grid !important; grid-template-columns: 38px 1fr; column-gap: 12px; align-items: center; text-align: left; width: 100%; }
+button.launcher-card em, .launcher-modo em { width: 38px; height: 38px; }
+button.launcher-card strong, .launcher-modo strong { font: 800 16px/1 var(--font-ui); font-stretch: 108%; letter-spacing: .08em; }
 .launcher-modo { position: relative; z-index: 1; min-height: 44px; }
 .launcher-card em { --tone: #242646; --rollo-ico-ink: #FFF3DC; }
 .launcher-card.is-on em { --tone: #FFF3DC; --rollo-ico-ink: #008048; }
@@ -958,8 +953,6 @@ button.launcher-card small, .launcher-modo small { align-self: start; font: 500 
 .launcher-card.is-on .launcher-sub { color: #FFF3DC; background: rgba(255, 243, 220, .12); box-shadow: inset 0 0 0 1.5px rgba(255, 243, 220, .34); }
 .launcher-card.is-on .launcher-sub.is-on { color: #008048; background: #FFF3DC; box-shadow: none; }
 @media (min-width: 720px) { .launcher-grid { grid-template-columns: 1fr 1fr !important; max-width: 860px; margin-inline: auto; width: 100%; } }
-.launcher-card u { position: absolute; top: 12px; right: 11px; text-decoration: none; padding: 4px 6px; border-radius: 4px; font: 800 8px/1 var(--font-ui); letter-spacing: .12em; background: var(--ink); color: var(--cream-hi); }
-.launcher-card.is-on u.use { background: var(--coral); color: #fff; }
 
 /* ── Visor de la última toma ─────────────────────────────────────────────── */
 #shellViewer {
@@ -990,20 +983,15 @@ button.launcher-card small, .launcher-modo small { align-self: start; font: 500 
   gap: 0 !important; padding: 0 22px calc(46px + env(safe-area-inset-bottom, 0px)) !important; z-index: 500 !important;
 }
 #splash.hidden { display: none !important; }
-/* Lo que ocupa el pie de la portada (placa, rótulo, tres entradas y la nota): de ahí para arriba es la pantalla. */
-#splash { --portada-pie: 392px; }
-#splash > .splash-title, #splash > .splash-tag, #splash > .splash-doors { position: relative; }
+/* Lo que ocupa el pie de la portada (tres filas de entradas y la nota): de ahí para arriba es la pantalla.
+   (textos v137: sin el rótulo «FL-27 · cámara digital» ni los subtítulos de las entradas el pie mide menos y la pantalla crece) */
+#splash { --portada-pie: 300px; }
+#splash > .splash-title, #splash > .splash-doors { position: relative; }
 .splash-hero {
   position: absolute !important; left: 22px; right: 22px; top: calc(26px + env(safe-area-inset-top, 0px)); bottom: var(--portada-pie); min-height: 150px;
   border-style: solid; border-width: var(--bw22, 22px); border-color: transparent; border-image: url('./body/bezel.webp') 66 / var(--bw22, 22px) stretch;
 }
 .splash-hero::before { content: ''; position: absolute; inset: -11.5px; border-radius: 7.5px; background: radial-gradient(120% 90% at 30% 10%, #1c1e21, #0b0c0d 60%); box-shadow: inset 0 0 24px rgba(0, 0, 0, .7); }
-.splash-hero b {
-  position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
-  font: 900 clamp(46px, 17vw, 76px)/1 var(--font-dot); letter-spacing: .02em; color: #f4f1ea; text-shadow: 0 0 18px rgba(244, 241, 234, .35);
-}
-.splash-hero b::after { content: '_'; animation: lcd-blink 1s steps(2, jump-none) infinite; color: var(--coral); }
-.splash-hero u { position: absolute; left: 0; right: 0; bottom: 6px; text-decoration: none; text-align: center; font: 800 10px/1 var(--font-dot); letter-spacing: .14em; color: rgba(244, 241, 234, .5); }
 .splash-title {
   align-self: flex-start; margin: 0 0 6px 2px !important; padding: 7px 13px 6px; border-radius: 7px;
   font: italic 900 30px/1 var(--font-ui) !important; font-stretch: 118%; letter-spacing: .04em !important;
@@ -1014,12 +1002,8 @@ button.launcher-card small, .launcher-modo small { align-self: start; font: 500 
    grande y repetirlo sobraba. El nombre sigue estando para quien usa lector de pantalla (la pantalla
    de arriba es decorativa), pero no se pinta. */
 #splash > .splash-title { position: absolute !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip-path: inset(50%) !important; background: none !important; box-shadow: none !important; }
-.splash-tag { align-self: flex-start; margin: 12px 0 16px 3px; font: 700 8.5px/1.5 var(--font-ui); letter-spacing: .2em; color: var(--ink-dim); text-transform: uppercase; }
-.splash-tag i { display: inline-block; width: 26px; height: 7px; margin-right: 8px; vertical-align: middle; border-radius: 1px; background: linear-gradient(90deg, var(--coral) 0 25%, var(--mustard) 25% 50%, var(--mint) 50% 75%, var(--blue) 75%); }
 .splash-doors { width: 100% !important; max-width: 420px !important; display: flex !important; flex-direction: column !important; gap: 11px !important; }
-.splash-par, .splash-par-teclas { width: 100%; }
-.splash-par-teclas { display: flex; gap: 10px; }
-.splash-par-teclas[hidden], .splash-door[hidden] { display: none !important; }
+.splash-par-teclas { width: 100%; display: flex; gap: 10px; }
 .splash-par-teclas .splash-door { flex: 1 1 0; min-width: 0; padding-left: 13px !important; padding-right: 10px !important; }
 .splash-nota { position: relative; width: 100%; max-width: 420px; margin: 13px 0 0; text-align: center; font: 500 11.5px/1.3 var(--font-ui); letter-spacing: .01em; color: var(--ink-dim); }
 .splash-door {
@@ -1033,7 +1017,6 @@ button.launcher-card small, .launcher-modo small { align-self: start; font: 500 
 #btnSplashOriginal { background: linear-gradient(180deg, #0A9A5B, #008048) !important; color: #fff !important; box-shadow: 0 5px 0 #005A32, 0 12px 22px rgba(28, 46, 117, .3), inset 0 1px 0 rgba(255, 255, 255, .45) !important; }
 #btnSplashOriginal:active { box-shadow: 0 1px 0 #005A32, inset 0 1px 0 rgba(255, 255, 255, .45) !important; }
 .splash-door-label { font: 800 14px/1 var(--font-ui) !important; font-stretch: 108%; letter-spacing: .1em !important; color: inherit !important; text-shadow: none !important; }
-.splash-door-sub { font: 500 12.5px/1.3 var(--font-ui) !important; letter-spacing: .01em !important; color: inherit !important; opacity: .78 !important; text-transform: none !important; }
 
 /* ── Pantallas anchas (tableta, ordenador): carcasa lisa y mandos agrupados al centro ──
    La carcasa renderizada está hecha a la medida de un teléfono; estirada a todo el ancho, su
@@ -1099,7 +1082,6 @@ button.launcher-card small, .launcher-modo small { align-self: start; font: 500 
 #btnSplashOriginal, #btnSplashOriginal:active { background: none !important; box-shadow: none !important; }
 /* La elegida, coral: el módulo en uso, encender la cámara, compartir. */
 .launcher-card.is-on, #btnSplashOriginal, .viewer-actions button.primary { color: #fff !important; }
-.launcher-card.is-on small { color: rgba(255, 255, 255, .86); }
 .launcher-card.is-on::before, .launcher-card.is-on::after, #btnSplashOriginal::before, #btnSplashOriginal::after, .viewer-actions button.primary::before, .viewer-actions button.primary::after { border-image-source: url('./brand/rollo-en-anil/materiales/tecla-anil.webp'); }
 .launcher-card.is-on:active::before, .launcher-card.is-on:active::after, #btnSplashOriginal:active::before, #btnSplashOriginal:active::after, .viewer-actions button.primary:active::before, .viewer-actions button.primary:active::after { border-image-source: url('./brand/rollo-en-anil/materiales/tecla-anil-pulsada.webp'); }
 
@@ -1119,6 +1101,8 @@ button.launcher-card small, .launcher-modo small { align-self: start; font: 500 
 .rest-note span { grid-column: 1 / -1; font: 700 8.5px/1.3 var(--font-ui); letter-spacing: .14em; color: rgba(239, 233, 216, .6); text-align: center; }
 body.is-resting :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas),
 body.is-waking :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas) { opacity: .16; }
+/* Un instante antes del reposo la imagen se atenúa: el aviso es la imagen misma, sin cuenta atrás (rest.js; textos v137). */
+body.reposo-pronto :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas) { opacity: .45; transition: opacity .6s ease-out; }
 
 /* ── Grano mate ──────────────────────────────────────────────────────────────
    El aparato no es un color plano de pantalla: cada material lleva su grano.
@@ -1280,4 +1264,146 @@ body:not([data-piel="interfaz"]) #deckShutter.llena { --pup: 1.16; }
 @media (prefers-reduced-motion: reduce) {
   .clon-galeria, .clon-deshacer, .clon-pildora, .clon-carta.vuelve, .clon-estrella.is-on, .clon-borra.is-seguro, .clon-abre-galeria.clon-sello { animation: none; }
   #deckShutter .m3-pupila { transform: none; }
+}
+
+/* ══ (modulos v137) Una sola botonera, los filtros a un toque y el teléfono en horizontal ══════════════════════
+   · La fila de cajones de la cámara (film · digital · custom) lleva también los filtros del modo CÁMARA
+     (portal · ascii · flow · glitch): un solo selector de «qué cámara», con lo puesto encendido. En un filtro
+     los tres cajones se vuelven una sola tecla CÁMARAS, y la fila viaja con la botonera común (#modeDeck).
+   · Las pantallas de los módulos acaban donde empieza la botonera (--mode-deck-h, que mide shell.js) y su
+     consola; en horizontal, la botonera y la consola van en la columna derecha, como en la cámara. */
+.deck-groups { display: flex !important; }
+body:not([data-piel="interfaz"]) .deck-groups { height: 28px; }   /* (piel OBJETO: 28 px, que la flecha del ratón y el dedo la atinen) */
+.deck-groups .deck-group { flex: 1 1 0; }
+.deck-groups .deck-sep { flex: 0 0 5px; }
+.deck-groups[data-en="camaras"] .deck-camaras, .deck-groups[data-en="filtro"] [data-group] { display: none !important; }
+/* PORTAL: sus teclas (fijar, forma, borrar) van en la banda, en el sitio de la variante, no sobre la imagen. */
+#portalBar { position: static; left: auto; bottom: auto; transform: none; justify-content: center; flex: none; min-height: 40px; padding: 0 4px; }
+body.portal-mode :is(#deckVariants, .si-banda-cabeza) { display: none !important; }
+body.portal-mode #osdHint { bottom: 14px; }
+/* La botonera común con su fila de filtros encima. */
+body.con-filtros #modeDeck { flex-direction: column; align-items: stretch; justify-content: flex-end; height: auto; gap: 4px; padding-top: 4px; }
+body.con-filtros #modeDeck .deck-groups { margin: 0 2px; }
+/* FLOW deja su barra propia: la botonera común hace foto, video y girar con los botones de FLOW. */
+body.modo-pupitre #barSflow { display: none !important; }
+body.modo-pupitre #sflowAdjust { display: none !important; }
+/* Sus colores y su aura, en su consola (teclas de la placa con su color). */
+#sflowHUD .cs-key[data-sflow-color] { font-size: 17px !important; }
+#sflowHUD .cs-rack .cr-split { margin-top: calc(10 * var(--cu)); }   /* (los valores de las perillas no tocan las muestras) */
+#sflowHUD .cs-key[data-sflow-color="palette"] { color: #b8ff29 !important; }
+#sflowHUD .cs-key[data-sflow-color="white"] { color: #ffffff !important; text-shadow: 0 0 1px #000 !important; }
+#sflowHUD .cs-key[data-sflow-color="green"] { color: #39e75f !important; }
+#sflowHUD .cs-key[data-sflow-color="cyan"] { color: #29d9f0 !important; }
+#sflowHUD .cs-key[data-sflow-color="orange"] { color: #ff7a2e !important; }
+/* En vertical, las pantallas de los filtros acaban donde empieza la botonera (que ahora lleva la fila). */
+@media not all and (orientation: landscape) and (max-height: 540px) {
+  html body.con-filtros #asciiArea { bottom: var(--mode-deck-h, 150px) !important; }
+  html body.con-filtros #scrashControls { bottom: var(--mode-deck-h, 150px) !important; }
+  html body.con-filtros #scrashArea { bottom: var(--mode-deck-h, 150px) !important; }
+  html body.con-filtros.scrash-hud-open #scrashArea { bottom: calc(var(--mode-deck-h, 150px) + var(--scrashControls-h, 184px)) !important; }
+  html body.con-filtros #sflowArea { top: var(--shell-top) !important; left: 0 !important; right: 0 !important; bottom: calc(var(--mode-deck-h, 150px) + var(--sflow-hud-h, 0px)) !important; }
+  html body.con-filtros #sflowHUD { bottom: var(--mode-deck-h, 150px) !important; }
+}
+/* WMP: reproducir y pantalla completa van en una franja bajo su imagen (shell.js la coloca), no encima. */
+html body[data-tab="wmp"] #wmpArea { padding-bottom: 52px !important; box-sizing: border-box; }
+html body[data-tab="wmp"] #wmpTransport { bottom: auto !important; }
+/* ESTAMPILLAS vive sobre la cámara: su botonera común va por encima de su hoja. */
+body.lab-estampillas #modeDeck { z-index: 26; }
+body.lab-estampillas.modo-pupitre #camDeck { visibility: hidden; }
+
+@media (orientation: landscape) and (max-height: 540px) {
+  /* La botonera común: al pie de la columna derecha (la barra de arriba ya está en lo alto de esa columna). */
+  /* (ocupa la columna entera bajo la barra, como el pupitre de la cámara; su contenido va al pie. Así ESTUDIO,
+     que mira si el pupitre va en columna, deja a su lienzo todo el alto) */
+  html body #modeDeck { left: auto; right: 0; top: 46px; bottom: 0; width: var(--deck-w); height: auto; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 6px; padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  html body #modeDeck .deck-main { flex: 0 0 auto !important; height: auto !important; min-height: 92px; grid-template-columns: 1fr 88px 1fr !important; padding: 0 !important; }
+  /* (en la columna no cabe el altavoz de entradas: tampoco va en el teléfono en vertical) */
+  #shellAudio { display: none !important; }
+  /* ESTAMPILLAS lleva sus opciones en la misma columna: la botonera se queda en su pie, sin taparlas. */
+  html body.lab-estampillas #modeDeck { top: auto; }
+  /* PORTAL: sus cuatro teclas caben en la columna */
+  #portalBar { gap: 4px; padding: 0; }
+  #portalBar .hw-keycap { padding: 0 7px 1px 6px !important; gap: 3px !important; }
+  #portalBar .hw-keycap svg { width: 12px !important; height: 12px !important; }
+  html body #modeDeck #deckShutter { transform: none; }
+  /* La fila de cámaras y filtros (piel OBJETO): en la columna no caben siete en una fila: dos renglones. */
+  body:not([data-piel="interfaz"]) .deck-groups { flex-wrap: wrap; height: auto; row-gap: 2px; }
+  body:not([data-piel="interfaz"]) .deck-groups .deck-group { flex: 1 1 22%; height: 20px; }
+  body:not([data-piel="interfaz"]) .deck-groups .deck-sep { display: none; }
+  /* La pantalla de cada módulo: a la izquierda, a todo el alto. */
+  html[data-consola] body.modo-pupitre[data-tab] :is(#asciiArea, #scrashArea, #fusionArea, #sonoArea, #wmpArea, #sflowArea, #sonoPerm, #wmpPerm) { top: 0 !important; bottom: 0 !important; left: 0 !important; right: var(--deck-w) !important; }
+  html body.modo-pupitre #asciiArea { flex-direction: row !important; }
+  /* La consola de cada módulo: en la columna, entre la barra de arriba y la botonera, con su desplazamiento. */
+  html body.modo-pupitre :is(#scrashControls, #sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #asciiPanel) {
+    position: fixed !important; top: 46px !important; bottom: var(--mode-deck-h, 150px) !important; left: auto !important; right: 0 !important;
+    width: var(--deck-w) !important; height: auto !important; max-height: none !important; min-height: 0 !important; overflow-x: hidden !important; overflow-y: auto !important; z-index: 22 !important;
+    border-top: 0 !important; box-shadow: none !important;
+  }
+  html body.modo-pupitre :is(#sonoProgress, #wmpFileBar) { left: 0 !important; right: var(--deck-w) !important; bottom: 0 !important; z-index: 22; }
+  html[data-consola] body.modo-pupitre.sono-file[data-tab] #sonoArea { bottom: 56px !important; }
+  html[data-consola] body.modo-pupitre.wmp-file[data-tab] #wmpArea { bottom: 60px !important; }
+  /* WMP y la carcasa: la pantalla de WMP no lleva marco que se coma la columna. */
+  html body.modo-pupitre #asciiCanvasCol { display: contents !important; }
+  /* ESTUDIO: su hoja (FONDO, AÑADIR, una capa) va en la columna, como la consola de los demás: no le quita ancho
+     al lienzo. Dibujando, sus herramientas siguen ocupando la columna (estudio-tacto.js). */
+  html body[data-tab="edit"] { --deck-w: 300px; }   /* (la hoja de ESTUDIO está hecha a 300 de ancho: la columna, en ESTUDIO, también) */
+  html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno):not(.es-dibujando) #editHUD { right: 0 !important; width: var(--deck-w) !important; top: 46px !important; bottom: var(--mode-deck-h, 120px) !important; border-radius: 0 !important; z-index: 22 !important; }
+  html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno):not(.es-dibujando) #editArea { right: var(--deck-w) !important; }
+  html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno):not(.es-dibujando) #estudioBarra { right: var(--deck-w) !important; }
+}
+
+/* ── (modulos v137) El panel de ASCII, vestido como las demás consolas ──────────────────────────────────────
+   Era una hoja clara de otra época, con su letra y sus letreros. Ahora lleva la placa de las consolas (en
+   OBJETO, la placa anodizada con sus teclas renderizadas; en INTERFAZ, la tierra de la banda con fichas en
+   mancha). Mismos mandos, mismas funciones; fuera las frases que explicaban. */
+#typoHelperCopy, #scrashPaneNote { display: none !important; }
+body:not([data-piel="interfaz"]) #asciiPanel {
+  --paper: #e9e3d2; --mid: #a9a49a; --dark: rgba(0, 0, 0, .3);
+  background: #2a2c31 !important; color: #e9e3d2 !important;
+  border: 1px solid transparent !important; border-image: url('./body/console-plate.webp') 78 fill / 26px / 0 stretch !important;
+  box-shadow: none !important; padding: 12px 14px 16px !important;
+}
+body:not([data-piel="interfaz"]) #asciiPanel :is(span, label, div, p, summary, small, strong, h3, h4, legend) { color: #e9e3d2 !important; }
+body:not([data-piel="interfaz"]) #asciiPanel :is([class$="-lbl"], [class$="-label"], [class$="-title"], .typo-inline-head) { color: #b9b4a8 !important; font: 700 9.5px/1.2 var(--font-ui) !important; letter-spacing: .12em !important; }
+body:not([data-piel="interfaz"]) #asciiPanel :is([class$="-val"], [class$="-value"]) { color: var(--mustard) !important; }
+body:not([data-piel="interfaz"]) #asciiPanel :is(button, label.asp-btn, select) {
+  min-height: 40px; border: 1px solid transparent !important; border-radius: 0 !important; background: none !important; box-shadow: none !important;
+  border-image: url('./body/console-key.webp') 72 fill / 18px / 4px stretch !important; color: #e9e3d2 !important;
+  font: 700 9.5px/1 var(--font-ui) !important; letter-spacing: .08em !important; text-transform: uppercase;
+}
+body:not([data-piel="interfaz"]) #asciiPanel :is(button, label.asp-btn):active { border-image-source: url('./body/console-key-down.webp') !important; transform: none; }
+body:not([data-piel="interfaz"]) #asciiPanel :is(button, label.asp-btn):is(.active, .on, .selected, [aria-pressed="true"], [aria-selected="true"]) { border-image-source: url('./body/console-key-on.webp') !important; color: #fff !important; background: none !important; }
+body:not([data-piel="interfaz"]) #asciiPanel select { background: #1b1c1e !important; border-image: none !important; border-radius: 8px !important; padding: 0 10px !important; }
+body[data-piel="interfaz"] #asciiPanel {
+  --paper: var(--si-banda-tinta); --mid: var(--si-banda-suave); --dark: var(--si-banda-tecla);
+  background: var(--si-banda) !important; color: var(--si-banda-tinta) !important; border: 0 !important; box-shadow: none !important;
+  font-family: var(--si-fuente) !important; padding: 12px 12px 16px !important;
+}
+body[data-piel="interfaz"] #asciiPanel * { font-family: var(--si-fuente) !important; }
+body[data-piel="interfaz"] #asciiPanel :is(span, label, div, p, summary, small, strong, h3, h4, legend) { color: var(--si-banda-tinta) !important; }
+body[data-piel="interfaz"] #asciiPanel :is([class$="-lbl"], [class$="-label"], [class$="-title"], .typo-inline-head) { color: var(--si-banda-suave) !important; font: 600 11px/1.2 var(--si-fuente) !important; letter-spacing: 0 !important; text-transform: lowercase !important; }
+body[data-piel="interfaz"] #asciiPanel :is([class$="-val"], [class$="-value"]) { color: var(--si-banda-tinta) !important; font: 800 12px/1 var(--si-fuente) !important; }
+body[data-piel="interfaz"] #asciiPanel :is(button, label.asp-btn, select) {
+  min-height: 40px; border: 0 !important; border-radius: 999px !important; background: var(--si-banda-tecla) !important; box-shadow: none !important; color: var(--si-banda-tinta) !important;
+  font: 800 12px/1 var(--si-fuente) !important; letter-spacing: -.01em !important; text-transform: lowercase;
+}
+body[data-piel="interfaz"] #asciiPanel :is(button, label.asp-btn):active { transform: scale(.955); filter: brightness(var(--si-pulsa-banda, 1.1)); }
+body[data-piel="interfaz"] #asciiPanel :is(button, label.asp-btn):is(.active, .on, .selected, [aria-pressed="true"], [aria-selected="true"]) { background: var(--si-acento) !important; color: var(--si-sobre-acento) !important; box-shadow: var(--si-brillo-acento) !important; }
+body[data-piel="interfaz"] #asciiPanel select { padding: 0 12px !important; }
+body[data-piel="interfaz"] #asciiPanel :is([class*="-card"], [class*="-panel"], [class*="-section"], [class*="-row"], [class*="-group"]) { background: transparent !important; border-color: var(--si-banda-tecla) !important; }
+
+/* ── (modulos v137) El carrete en horizontal: la foto a la izquierda a todo el alto; título, tira y acciones en
+   la columna de la derecha (antes la foto quedaba en una franja de ~90 px). ── */
+@media (orientation: landscape) and (max-height: 540px) {
+  #shellViewer.is-open { display: grid; grid-template-columns: minmax(0, 1fr) var(--deck-w); grid-template-rows: auto auto auto auto auto 1fr; column-gap: 12px; row-gap: 8px; align-content: start; padding: 10px 12px; }
+  #shellViewer > .viewer-stage { grid-column: 1; grid-row: 1 / -1; margin: 6px; min-height: 0; height: calc(100vh - 32px); }
+  #shellViewer > :not(.viewer-stage):not(.grano) { grid-column: 2; min-width: 0; }
+  #shellViewer > .launcher-head { padding-bottom: 2px; }
+  #shellViewer .viewer-actions { flex-wrap: wrap; gap: 8px; }
+  #shellViewer .viewer-actions button { flex: 1 1 40%; min-height: 44px; }
+  #shellViewer .viewer-roll { flex-wrap: nowrap; }
+}
+/* En pantallas anchas la botonera común se agrupa al centro, como la de la cámara (no repartida por las esquinas). */
+@media (min-width: 600px) and (min-height: 541px) {
+  html body #modeDeck { padding-left: max(11px, calc((100vw - 640px) / 2)) !important; padding-right: max(11px, calc((100vw - 640px) / 2)) !important; }
 }

@@ -317,6 +317,20 @@ const flipLab = (function () {
   #labEstampillas .lab-tab { flex: 1; min-width: 0; height: 34px; padding: 0 2px; border: 0; background: none; color: var(--si-suave, #62534B); font-size: 10.5px; letter-spacing: .06em; border-radius: 8px; }
   #labEstampillas .lab-tab.is-on { color: var(--si-tinta, #2B1E18); box-shadow: inset 0 -3px 0 var(--si-acento, #008048); }
   #labEstampillas.lab-limpio:not(.lab-ancho) .lab-dock { display: none; }
+  /* (modulos v137) La botonera común (última toma, foto/video, la mascota, ajustes, girar) va debajo, en el
+     sitio de todos los módulos: de esta fila salen el disparador, foto/video y girar, que ahora son suyos. */
+  body.modo-pupitre #labEstampillas { bottom: var(--mode-deck-h, 104px); }
+  body.modo-pupitre #labEstampillas :is(#labFlip, #labShutter, #labMode) { display: none; }
+  /* En el teléfono, lo que queda de esa fila (la imagen, guardar el diseño y la colección) va al final de la fila de
+     opciones, con sus pestañas: no le quita una fila de alto a la estampilla. */
+  #labEstampillas .lab-centro { position: relative; }
+  @media not all and (orientation: landscape) and (max-height: 540px) {
+  body.modo-pupitre #labEstampillas:not(.lab-ancho) .lab-bar { position: absolute; right: 4px; bottom: 53px; padding: 0; gap: 4px; z-index: 1; background: var(--si-fondo, #EEE8D8); box-shadow: -10px 0 10px -4px var(--si-fondo, #EEE8D8); }
+  body.modo-pupitre #labEstampillas:not(.lab-ancho) .lab-bar .lab-btn { width: 40px; height: 40px; }
+  body.modo-pupitre #labEstampillas:not(.lab-ancho) .lab-bar .lab-btn svg { width: 19px; height: 19px; }
+  body.modo-pupitre #labEstampillas:not(.lab-ancho) .lab-opciones { padding-right: 140px; box-sizing: border-box; }
+  body.modo-pupitre #labEstampillas.lab-limpio:not(.lab-ancho) .lab-bar { display: none; }
+  }
 
   /* teléfono bajo (un iPhone con sus barras): todo un poco más apretado, que la estampilla no pierda alto */
   @media (max-height: 700px) and (orientation: portrait) {
@@ -327,6 +341,9 @@ const flipLab = (function () {
     #labEstampillas:not(.lab-ancho) .lab-wear input { height: 24px; }
     #labEstampillas:not(.lab-ancho) .lab-tab { height: 32px; }
     #labEstampillas:not(.lab-ancho) .lab-bar { padding-top: 5px; padding-bottom: calc(7px + env(safe-area-inset-bottom, 0px)); }
+    body.modo-pupitre #labEstampillas:not(.lab-ancho) .lab-bar { bottom: 38px; padding: 0; }
+    body.modo-pupitre #labEstampillas:not(.lab-ancho) .lab-opciones { height: 60px; }
+    body.modo-pupitre #labEstampillas:not(.lab-ancho) .lab-tab { height: 28px; }
     #labEstampillas:not(.lab-ancho) .lab-btn { width: 42px; height: 42px; }
     #labEstampillas:not(.lab-ancho) .lab-shutter { width: 58px; height: 58px; }
     #labEstampillas:not(.lab-ancho) .lab-shutter i { width: 44px; height: 44px; }
@@ -369,6 +386,9 @@ const flipLab = (function () {
     #labEstampillas:not(.lab-ancho) .lab-opciones { height: auto; min-height: 74px; }
     #labEstampillas:not(.lab-ancho) .lab-sec-body { flex-wrap: wrap; overflow: visible; }
     #labEstampillas:not(.lab-ancho) .lab-tabs { flex-wrap: wrap; }
+    /* (modulos v137) la botonera común ocupa el pie de la columna: la estampilla, todo el alto */
+    body.modo-pupitre #labEstampillas { bottom: 0; }
+    body.modo-pupitre #labEstampillas:not(.lab-ancho) .lab-bar { margin-bottom: var(--mode-deck-h, 150px); }
   }
   `;
   // (los iconos de la piel, y dos propios: guardar en la colección y la colección)
@@ -901,6 +921,9 @@ const flipLab = (function () {
     state: () => ({ active: state.active, ancho: state.ancho, sec: state.sec, fuente: state.fuente, video: state.video, recording: !!state.rec, limpio: !!(root && root.classList.contains('lab-limpio')),
       design: state.design && JSON.parse(JSON.stringify(state.design)), coleccion: coleList().length, deshacer: hist.past.length, rehacer: hist.future.length, ...stats }),
     set: design => { remember(); state.design = clampDesign(design); persist(); syncUi(); },
+    // (modulos v137) AJUSTES de la botonera común: enseña u oculta las opciones de la estampilla (en el teléfono).
+    ajustes: () => { if (root && !state.ancho) { closeEditor(); root.classList.toggle('lab-limpio'); place(); } },
+    ajustesAbiertos: () => !!(root && !root.classList.contains('lab-limpio')),
     useFile,
     rects: () => lastLayout && lastLayout.rects.map(R => { const r = canvas.getBoundingClientRect(), k = r.width / canvas.width; return { x: r.left + R.x * k, y: r.top + R.y * k, w: R.w * k, h: R.h * k }; }),
     textBox: field => {

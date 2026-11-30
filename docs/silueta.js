@@ -3,7 +3,7 @@
 //   · el selector de piel (INTERFAZ de fábrica, OBJETO como alternativa; se recuerda);
 //   · el disparador con la silueta de la cámara, que cierra el ojo al pulsarlo;
 //   · la cabecera de la banda (variante + «cámaras y filtros») y su cajón;
-//   · los puntos de la tira de cámaras, el rótulo TOMA, el estado del audio y la placa.
+//   · los puntos de la tira de cámaras y el estado del micrófono (v137: sin rótulo TOMA ni placa).
 // Los estilos están en silueta.css y cuelgan de body[data-piel="interfaz"].
 (() => {
   'use strict';
@@ -103,12 +103,16 @@
 
   // ── Barra de arriba: la tecla de modo lleva la rejilla de «todos los modos» ──
   $('shellModule').insertAdjacentHTML('beforeend', '<svg class="si-rejilla" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="5" height="5" rx=".8"/><rect x="9.5" y="1.5" width="5" height="5" rx=".8"/><rect x="1.5" y="9.5" width="5" height="5" rx=".8"/><rect x="9.5" y="9.5" width="5" height="5" rx=".8"/></svg>');
-  // El micrófono dice su estado con palabras.
+  // El micrófono dice su estado como ficha (camara v137: sin «AUDIO» ni «Silencio»): el icono en una píldora de
+  // acento cuando oye (micrófono abierto o ESCUCHA); su estado, para el lector de pantalla, en aria-label y data-oye.
   const mic = $('shellMic');
   if (mic && !mic.hidden) {
-    const label = el('span', { class: 'si-audio' }, '<b>AUDIO</b><i></i>');
-    mic.appendChild(label);
-    const paint = () => { label.lastChild.textContent = body.dataset.escucha === 'si' ? 'Escucha' : mic.classList.contains('is-on') ? 'Micrófono' : 'Silencio'; };
+    const paint = () => {
+      const estado = body.dataset.escucha === 'si' ? 'escucha' : mic.classList.contains('is-on') ? 'micrófono' : 'apagado';
+      if (mic.dataset.oye !== estado) mic.dataset.oye = estado;
+      const label = 'Micrófono: ' + (estado === 'escucha' ? 'escuchando el lugar' : estado === 'micrófono' ? 'encendido' : 'apagado');
+      if (mic.getAttribute('aria-label') !== label) mic.setAttribute('aria-label', label);
+    };
     new MutationObserver(paint).observe(mic, { attributes: true, attributeFilter: ['class'] });
     new MutationObserver(paint).observe(body, { attributes: true, attributeFilter: ['data-escucha'] });
     paint();
@@ -116,13 +120,14 @@
 
   // ── La banda: variante a la izquierda, «cámaras y filtros» a la derecha ─────
   const cabeza = el('div', { class: 'si-banda-cabeza' }, `
-    <button class="si-variante" type="button"><small>VARIANTE</small><b></b></button><i aria-hidden="true"></i>
-    <button class="si-abrir" type="button" aria-controls="siCajon" aria-expanded="false" aria-label="Cámaras y filtros"><span>CÁMARAS Y FILTROS</span>${icon('chev')}</button>`);
+    <button class="si-variante" type="button"><b></b></button><i aria-hidden="true"></i>
+    <button class="si-abrir" type="button" aria-controls="siCajon" aria-expanded="false" aria-label="Cámaras y filtros">${icon('chev')}</button>`);
+  // (camara v137: sin «VARIANTE n/m», sin «CÁMARA» de relleno y «cámaras y filtros» se queda en su flecha)
   // El cajón sube sobre el visor: no cambia el tamaño de la imagen al abrirlo.
-  const camara = shell.modes.find(mode => mode[0] === 'camara');
+  // (modulos v137: sin la fila FILTROS: los filtros van en la fila de cámaras y filtros de la banda, siempre a la
+  //  vista; aquí repetían lo mismo con otro dibujo. El cajón se queda con las variantes y ESCUCHA.)
   const cajon = el('div', { class: 'si-cajon', id: 'siCajon' }, `
-    <div class="si-cajon-fila si-cajon-variantes"><small>VARIANTE</small></div>
-    <div class="si-cajon-fila"><small>FILTROS</small><div class="si-filtros" role="group" aria-label="Filtros de cámara">${camara[4].map(([key, label]) => `<button class="hw si-chip" type="button" data-filtro="${key}">${label}</button>`).join('')}</div></div>`);
+    <div class="si-cajon-fila si-cajon-variantes"></div>`);
   const hueco = document.createComment('variantes');           // dónde viven las variantes en la piel OBJETO
   variants.before(hueco);
   deck.prepend(cajon, cabeza);
@@ -162,10 +167,8 @@
   function pintarBanda() {
     const on = variants.querySelector('[data-variant].is-on'), count = variants.querySelectorAll('[data-variant]').length;
     const tile = looks.querySelector('.look.is-on');
-    const name = cabeza.querySelector('.si-variante b'), small = cabeza.querySelector('.si-variante small');
+    const name = cabeza.querySelector('.si-variante b');
     // Una cámara sin variantes dice su nombre: la banda nunca queda con un hueco.
-    const keys = [...variants.querySelectorAll('[data-variant]')];
-    small.textContent = count > 1 && on ? 'VARIANTE ' + (keys.indexOf(on) + 1) + '/' + count : 'CÁMARA';
     cabeza.querySelector('.si-variante').setAttribute('aria-label', count > 1 && on ? 'Variante ' + on.textContent.trim() + '. Toca para pasar a la siguiente' : 'Cámaras y filtros');
     const antes = name.textContent;
     name.textContent = count > 1 && on ? on.textContent.trim() : (tile ? tile.textContent.trim() : '');
@@ -178,33 +181,13 @@
   new MutationObserver(pintarLuego).observe(variants, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
   new MutationObserver(pintarLuego).observe(looks, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
 
-  // ── Botonera: el rótulo TOMA y la placa ─────────────────────────────────────
+  // ── Botonera ──────────────────────────────────────────────────────────────────
+  // (camara v137: sin el rótulo TOMA —la miniatura ya enseña la última toma— y sin la placa «FLIP · FL-27» del
+  //  pie, ni su doble guiño: el modelo repetido y el logo junto a la mascota eran relleno; el sitio es del visor)
   const gallery = $('deckGallery');
   const toma = el('div', { class: 'si-toma' });
   gallery.before(toma);
-  toma.append(gallery, el('span', { class: 'hw-print' }, 'TOMA'));
-  const placa = el('div', { class: 'si-placa', role: 'img', 'aria-label': 'FLIP FL-27' }, `
-    <svg viewBox="0 0 177 54" aria-hidden="true"><g fill="currentColor" fill-rule="evenodd" transform="translate(1 4)">
-      <path d="M0 12Q0 3 10 3H33Q40 3 40 10Q40 16 33 16H15V22H29Q36 22 36 28Q36 34 29 34H15V39Q15 46 8 46Q0 46 0 39Z" transform="translate(7 0) rotate(-4 20 23)"/>
-      <path d="M0 11Q0 3 8 3Q15 3 15 11V31Q15 34 19 34H33Q40 34 40 40Q40 46 33 46H13Q0 46 0 34Z" transform="translate(52 0) rotate(2 20 23)"/>
-      <path d="M13 0Q20 1 20 7Q20 13 12 13Q4 13 4 7Q4 0 13 0ZM3 22Q3 17 11 17Q18 17 18 23V39Q18 46 10 46Q3 46 3 39Z" transform="translate(95 -1) rotate(-5 10 23)"/>
-      <path d="M0 12Q0 3 9 3H24Q44 3 44 20Q44 36 24 36H15V39Q15 46 8 46Q0 46 0 39ZM15 16V24H24Q29 24 29 20Q29 16 24 16Z" transform="translate(123 0) rotate(2 21 23)"/>
-    </g></svg><b>FL-27</b>`);
-  deck.appendChild(placa);
-  // Dos toques en la placa: la camarita guiña dos veces. No sirve para nada; da gusto.
-  let placaAt = 0;
-  // (en la piel OBJETO la placa es la del pie del aparato)
-  const dobleGuino = event => {
-    const now = performance.now();
-    if (now - placaAt > 340) { placaAt = now; return; }
-    placaAt = 0;
-    const cerrar = on => shutter.classList.toggle('guino', on);
-    clearTimeout(guinoTimer);
-    cerrar(true); setTimeout(() => cerrar(false), 90); setTimeout(() => cerrar(true), 170); setTimeout(() => cerrar(false), 260);
-    if (window.flipFeel) { flipFeel.tap('wink', 'down', event.clientX); setTimeout(() => flipFeel.tap('key', 'up', event.clientX), 110); }
-  };
-  placa.addEventListener('pointerup', dobleGuino);
-  addEventListener('pointerup', event => { if (event.target && event.target.closest && event.target.closest('#camDeck .rollo-pie')) dobleGuino(event); });
+  toma.append(gallery);
 
   // El grano de esta piel va encima de cada barra: el cajón y la botonera de los demás modos son
   // barras que la piel OBJETO no cuenta (allí el grano les llega de la carcasa de fondo).
@@ -430,8 +413,10 @@
   })();
 
   // ── Apariencia: piel, tema y grano, juntos al pie del lanzador ──────────────
-  const personal = el('div', { class: 'si-personal', role: 'group', 'aria-label': 'Apariencia' }, '<small>APARIENCIA</small>');
-  const pielKey = el('button', { type: 'button', id: 'flipPiel', class: 'hw hw-keycap', 'aria-label': 'Cambiar entre la piel de interfaz y la de objeto' });
+  // (textos v137: las cuatro con una sola lógica —cada ficha dice lo que está puesto y un toque lo cambia— y
+  //  sin el rótulo «APARIENCIA»: las fichas se leen solas; el grupo conserva su nombre para el lector de pantalla)
+  const personal = el('div', { class: 'si-personal', role: 'group', 'aria-label': 'Apariencia' });
+  const pielKey = el('button', { type: 'button', id: 'flipPiel', class: 'hw hw-keycap' });
   personal.appendChild(pielKey);
   // La paleta de esta piel: cuatro juegos de color sobre la misma estructura (silueta.css,
   // body[data-paleta]). La tecla dice cuál está puesta y pasa a la siguiente; los cantos se rehornean
@@ -444,7 +429,7 @@
     body.dataset.paleta = paleta;
     try { localStorage.setItem(PALETA_KEY, paleta); } catch (_) {}
     paletaKey.textContent = 'PALETA ' + ROTULOS[paleta];
-    paletaKey.setAttribute('aria-label', 'Cambiar la paleta de color. Ahora: ' + ROTULOS[paleta].toLowerCase());
+    paletaKey.setAttribute('aria-label', 'Paleta: ' + ROTULOS[paleta].toLowerCase() + '. Toca para cambiarla');
     return paleta;
   }
   paletaKey.addEventListener('click', () => setPaleta(PALETAS[(PALETAS.indexOf(body.dataset.paleta) + 1) % PALETAS.length]));
@@ -456,9 +441,9 @@
     const piel = value === 'objeto' ? 'objeto' : 'interfaz';
     body.dataset.piel = piel;
     try { localStorage.setItem(KEY, piel); } catch (_) {}
-    // La tecla dice a qué piel se cambia al pulsarla.
-    pielKey.textContent = piel === 'interfaz' ? 'PIEL OBJETO' : 'PIEL INTERFAZ';
-    pielKey.setAttribute('aria-pressed', String(piel === 'interfaz'));
+    // La ficha dice la piel puesta; un toque pasa a la otra (textos v137: antes decía a cuál se cambiaba).
+    pielKey.textContent = piel === 'interfaz' ? 'PIEL INTERFAZ' : 'PIEL OBJETO';
+    pielKey.setAttribute('aria-label', 'Piel: ' + piel + '. Toca para cambiarla');
     paletaKey.style.display = piel === 'interfaz' ? '' : 'none';
     // Las teclas de variante: en la banda (OBJETO) o dentro del cajón (INTERFAZ).
     if (piel === 'interfaz') cajon.querySelector('.si-cajon-variantes').appendChild(variants);

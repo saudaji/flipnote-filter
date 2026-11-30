@@ -755,7 +755,8 @@
     texto: { s: null, x: null, y: null, oculto: false },      // s: null = el de fábrica (frase + fecha)
     codigo: { s: null, x: null, y: null, oculto: false },     // s: null = el de fábrica
     grupos: [],                                 // [{ tipo: 'firma'|'goteo', trazos: [[x, y, x, y…]], dx, dy, semilla }]
-    modo: null,                                 // null | 'firma' | 'goteo': el dedo dibuja
+    modo: null,                                 // null | 'firma' | 'goteo': el dedo dibuja (FIRMA puesta)
+    pluma: 'firma',                             // con qué se firma la próxima vez: 'firma' (línea) | 'goteo'
     tintaTexto: '#f4f4f0', tintaFirma: '#f4f4f0',   // las tintas que se eligen (blanco de fábrica)
     version: 1,
   };
@@ -764,6 +765,7 @@
     if (g && typeof g === 'object') {
       if (typeof g.on === 'boolean') L.on = g.on;
       if (typeof g.gif === 'boolean') L.gif = g.gif;
+      if (g.pluma === 'goteo') L.pluma = 'goteo';
       for (const k of ['tintaTexto', 'tintaFirma']) if (typeof g[k] === 'string' && /^#[0-9a-f]{6}$/i.test(g[k])) L[k] = g[k].toLowerCase();
       for (const k of ['texto', 'codigo']) if (g[k] && typeof g[k] === 'object') {
         const e = g[k];
@@ -778,7 +780,7 @@
     L.version++;
     clearTimeout(guardaTimer);
     guardaTimer = setTimeout(() => {
-      try { localStorage.setItem(CLAVE, JSON.stringify({ on: L.on, gif: L.gif, texto: L.texto, codigo: L.codigo, grupos: L.grupos, tintaTexto: L.tintaTexto, tintaFirma: L.tintaFirma })); } catch (_) {}
+      try { localStorage.setItem(CLAVE, JSON.stringify({ on: L.on, gif: L.gif, pluma: L.pluma, texto: L.texto, codigo: L.codigo, grupos: L.grupos, tintaTexto: L.tintaTexto, tintaFirma: L.tintaFirma })); } catch (_) {}
     }, 250);
   }
   const dos = n => String(n).padStart(2, '0');
@@ -1233,15 +1235,53 @@
   }
   const activa = () => (tab() === 'cam' && enCam()) || (tab() === 'edit' && enEdit());
 
-  // ══ La mano: dibujar, mover, quitar y escribir sobre la imagen ═══════════════════════════════════
+  // ══ La mano: dibujar, elegir, mover, quitar y escribir sobre la imagen ═══════════════════════════
   // Sobre el visor de CÁMARA (#display) o el lienzo de EDIT (#editCanvas), y solo con PÍXEL FINO en
-  // pantalla. Con la tecla FIRMA puesta, el dedo dibuja; si no, solo se toma el dedo que cae sobre algo
-  // de la lámina: arrastrar un texto, el código o una firma los mueve (fuera del cuadro, se quitan) y
-  // tocar un texto lo deja escribir ahí mismo, con el teclado del teléfono. Lo demás sigue a quien
-  // escuche debajo (las pegatinas de CÁMARA, la capa TRAZO de ESTUDIO). Con el panel de la capa TRAZO
-  // abierto, el visor de EDIT es de esa capa: aquí no se toca nada.
-  let mano = null, editor = null;
+  // pantalla. FIRMANDO (tecla FIRMA, que pasa a LISTO), el dedo dibuja; si no, solo se toma el dedo que
+  // cae sobre algo de la lámina: tocar una firma la ELIGE (contorno y su ✕), tocar el texto o el código
+  // lo deja escribir ahí mismo con el teclado (con su tinta y su ✕ al lado) y arrastrar cualquiera lo
+  // mueve (fuera del cuadro, se quita). Lo que se quita deja un ↶ en su sitio unos segundos. Lo demás
+  // sigue a quien escuche debajo (las pegatinas de CÁMARA, la capa TRAZO de ESTUDIO, los gestos del
+  // visor). Con el panel de la capa TRAZO abierto, el visor de EDIT es de esa capa: aquí no se toca nada.
+  // Nada de esto se pinta en la imagen: el contorno, la ✕ y el ↶ son de la pantalla y se van solos.
+  let mano = null, editor = null, sel = null, vuelve = null, tragado = null, enBarra = false;
+  const VUELVE_MS = 5000;
   const lienzo = () => document.getElementById(tab() === 'edit' ? 'editCanvas' : 'display');
+  // Una caja de la rejilla fina, en la pantalla: [x, y, ancho, alto] (con un poco de aire alrededor).
+  function aPantalla(R, aire = 0) {
+    const el = lienzo();
+    if (!el || !R || !MASK.FW) return null;
+    const r = el.getBoundingClientRect(), sx = r.width / MASK.FW, sy = r.height / MASK.FH;
+    return [r.left + R[0] * sx - aire, r.top + R[1] * sy - aire, R[2] * sx + 2 * aire, R[3] * sy + 2 * aire];
+  }
+  // DESHACER: una foto de la lámina antes de cada trazo y de cada cosa que se quita, mueve o reescribe
+  // (firmas, texto y código; no las tintas ni las teclas). Vive en la memoria: no sobrevive a recargar.
+  const HIST = [];
+  const fotoLamina = () => JSON.stringify({ grupos: L.grupos.map(g => ({ tipo: g.tipo, trazos: g.trazos, dx: g.dx, dy: g.dy, semilla: g.semilla })), texto: L.texto, codigo: L.codigo });
+  function recuerda() { HIST.push(fotoLamina()); if (HIST.length > 80) HIST.shift(); return HIST.length; }
+  function deshaz() {
+    if (editor) cierraEditor(true);
+    const s = HIST.pop();
+    if (!s) return false;
+    const o = JSON.parse(s);
+    L.grupos = o.grupos; L.texto = o.texto; L.codigo = o.codigo;
+    sel = null; vuelve = null;
+    guarda(); pinta(); sigue();
+    return true;
+  }
+  // Quitar lo elegido (una firma, el texto o el código) de un toque, sin preguntar: en su sitio queda ↶.
+  function quita(obj) {
+    if (!obj) return false;
+    const R = MASK.rects || {}, caja = aPantalla(obj.tipo === 'grupo' ? (R.grupos || [])[obj.i] : R[obj.tipo]);
+    if (editor) cierraEditor(true);
+    if (obj.tipo === 'grupo' ? !L.grupos[obj.i] : L[obj.tipo].oculto) return false;
+    recuerda();
+    if (obj.tipo === 'grupo') L.grupos.splice(obj.i, 1); else L[obj.tipo].oculto = true;
+    sel = null;
+    vuelve = caja ? { caja, hasta: performance.now() + VUELVE_MS } : null;
+    guarda(); pinta(); sigue();
+    return true;
+  }
   function aCuadro(e, el) { const r = el.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, r }; }
   function toca(p) {
     if (!MASK.FW) return null;
@@ -1255,21 +1295,24 @@
   }
   const trazoAbierto = () => { try { return !!(window.flipTrazo && flipTrazo.state && flipTrazo.state().armed); } catch (_) { return false; } };
   function onDown(e) {
+    // (el toque que cierra el teclado no hace nada más: ni elige, ni dibuja, ni pasa a los gestos)
+    if (tragado === e) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (e.button > 0 || !activa() || editor) return;
     const el = lienzo();
     if (!el || e.currentTarget !== el || (el.id === 'editCanvas' && trazoAbierto())) return;
     const p = aCuadro(e, el);
     if (L.modo) {
+      recuerda();
       const g = L.grupos[L.grupos.length - 1];
       let grupo = g && g.tipo === L.modo && g.abierto ? g : null;
       if (!grupo) { L.grupos.forEach(x => { x.abierto = false; }); grupo = { tipo: L.modo, trazos: [], dx: 0, dy: 0, semilla: 1 + Math.floor(Math.random() * 9999), abierto: true }; L.grupos.push(grupo); if (L.grupos.length > 24) L.grupos.shift(); }
       grupo.trazos.push([+p.x.toFixed(4), +p.y.toFixed(4)]);
-      mano = { tipo: 'dibuja', id: e.pointerId, grupo, el };
+      mano = { tipo: 'dibuja', id: e.pointerId, grupo, el, hist: true };
     } else {
       const hit = toca(p);
-      if (!hit) return;
+      if (!hit) { if (sel) { sel = null; sigue(); } return; }
       const R = MASK.rects, r = hit.tipo === 'grupo' ? R.grupos[hit.i] : R[hit.tipo];
-      mano = { tipo: 'mueve', hit, id: e.pointerId, x0: p.x, y0: p.y, el, movido: false, cx: (r[0] + r[2] / 2) / MASK.FW, cy: (r[1] + r[3] / 2) / MASK.FH, ox: r[0] / MASK.FW, oy: r[1] / MASK.FH,
+      mano = { tipo: 'mueve', hit, id: e.pointerId, x0: p.x, y0: p.y, el, movido: false, hist: false, cx: (r[0] + r[2] / 2) / MASK.FW, cy: (r[1] + r[3] / 2) / MASK.FH, ox: r[0] / MASK.FW, oy: r[1] / MASK.FH,
         gdx: hit.tipo === 'grupo' ? L.grupos[hit.i].dx : 0, gdy: hit.tipo === 'grupo' ? L.grupos[hit.i].dy : 0 };
     }
     try { el.setPointerCapture(e.pointerId); } catch (_) {}
@@ -1285,7 +1328,13 @@
     } else {
       const dx = p.x - mano.x0, dy = p.y - mano.y0;
       if (!mano.movido && Math.hypot(dx * p.r.width, dy * p.r.height) < 6) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-      mano.movido = true;
+      if (!mano.movido) {
+        mano.movido = true;
+        if (!mano.hist) { recuerda(); mano.hist = true; }
+        // (lo que se arrastra queda elegido: el contorno lo sigue)
+        sel = mano.hit.tipo === 'grupo' ? { tipo: 'grupo', i: mano.hit.i } : null;
+        sigue();
+      }
       const snapX = v => Math.round(v * MASK.FW / 2) * 2 / MASK.FW, snapY = v => Math.round(v * MASK.FH / 2) * 2 / MASK.FH;
       if (mano.hit.tipo === 'grupo') { const g = L.grupos[mano.hit.i]; g.dx = snapX(mano.gdx + dx); g.dy = snapY(mano.gdy + dy); }
       else { const el = L[mano.hit.tipo]; el.x = snapX(mano.ox + dx); el.y = snapY(mano.oy + dy); }
@@ -1298,50 +1347,152 @@
     const m = mano;
     mano = null;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (m.tipo === 'dibuja') { const tr = m.grupo.trazos[m.grupo.trazos.length - 1]; if (tr.length < 4) tr.push(tr[0] + 0.5 / Math.max(1, MASK.FW), tr[1]); guarda(); return; }
-    if (!m.movido) { if (m.hit.tipo !== 'grupo') abreEditor(m.hit.tipo); return; }
-    // fuera del cuadro (su centro), se quita
+    if (m.tipo === 'dibuja') { const tr = m.grupo.trazos[m.grupo.trazos.length - 1]; if (tr.length < 4) tr.push(tr[0] + 0.5 / Math.max(1, MASK.FW), tr[1]); guarda(); pinta(); return; }
+    if (!m.movido) {
+      // tocar una firma la elige (contorno y su ✕); tocar el texto o el código lo deja escribir ahí mismo
+      if (m.hit.tipo === 'grupo') { sel = { tipo: 'grupo', i: m.hit.i }; vuelve = null; sigue(); }
+      else abreEditor(m.hit.tipo);
+      return;
+    }
+    // fuera del cuadro (su centro), se quita: en su sitio (lo más cerca, dentro del cuadro) queda ↶
     const p = aCuadro(e, m.el), cx = m.cx + (p.x - m.x0), cy = m.cy + (p.y - m.y0);
     if (cx < 0 || cx > 1 || cy < 0 || cy > 1) {
+      const R = MASK.rects || {}, caja = aPantalla(m.hit.tipo === 'grupo' ? (R.grupos || [])[m.hit.i] : R[m.hit.tipo]);
       if (m.hit.tipo === 'grupo') L.grupos.splice(m.hit.i, 1);
       else { const el = L[m.hit.tipo]; el.oculto = true; el.x = el.y = null; }
+      sel = null;
+      vuelve = caja ? { caja, hasta: performance.now() + VUELVE_MS } : null;
     }
-    guarda();
+    guarda(); pinta(); sigue();
   }
   // Escribir ahí mismo: un campo invisible sobre el texto; lo que se escribe sale ya en la letra de la
-  // lámina. Intro o tocar fuera lo deja; vacío, se quita.
-  function abreEditor(cual) {
+  // lámina. Al lado, su tinta y su ✕. Intro o tocar fuera lo deja; Esc lo devuelve como estaba; vacío,
+  // se quita (TEXTO lo devuelve). El de fábrica se abre todo elegido: lo que se escriba lo sustituye.
+  function abreEditor(cual, foto) {
     const el = lienzo();
-    if (!el || !MASK.rects[cual]) return;
-    const r = el.getBoundingClientRect(), R = MASK.rects[cual];
+    if (!el || !MASK.rects[cual]) return false;
+    sel = null; vuelve = null;
     const ta = document.createElement('textarea');
     ta.className = 'pixel-editor';
     ta.setAttribute('aria-label', cual === 'texto' ? 'Texto de la lámina' : 'Texto del código');
+    ta.setAttribute('enterkeyhint', 'done');
     ta.value = cual === 'texto' ? textoDe() : codigoDe();
-    const sx = r.width / MASK.FW, sy = r.height / MASK.FH;
-    // (el del código, que va en vertical, se escribe en horizontal: un renglón que sale de su esquina)
-    const ew = cual === 'codigo' ? Math.min(r.width * 0.75, 280) : Math.max(80, Math.min(r.width, R[2] * sx + 8));
-    const ex = cual === 'codigo' ? r.left + (R[0] + R[2]) * sx - ew : r.left + R[0] * sx - 4;
-    Object.assign(ta.style, { position: 'fixed', zIndex: 60, left: Math.max(0, ex) + 'px', top: Math.max(0, r.top + R[1] * sy - 4) + 'px',
-      width: ew + 'px', height: Math.max(28, cual === 'codigo' ? 28 : R[3] * sy + 8) + 'px',
-      background: 'transparent', color: 'transparent', caretColor: '#fff', border: '1px dashed rgba(255,255,255,.55)', borderRadius: '2px', outline: 'none', resize: 'none',
-      font: '16px/1.2 monospace', padding: '2px', overflow: 'hidden', touchAction: 'manipulation' });
-    const antes = L[cual].s;
-    const pon = () => { L[cual].s = ta.value.slice(0, 200); L.version++; };
-    ta.addEventListener('input', pon);
-    let cerrado = false;
-    const cierra = (vale) => {
-      if (cerrado) return; cerrado = true;
-      if (!vale) L[cual].s = antes;
-      else if (!ta.value.trim()) { L[cual].oculto = true; L[cual].s = null; L[cual].x = L[cual].y = null; }
-      editor = null; ta.remove(); guarda();
-    };
-    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (cual === 'codigo' || !ev.shiftKey)) { ev.preventDefault(); cierra(true); } else if (ev.key === 'Escape') cierra(false); });
-    ta.addEventListener('blur', () => cierra(true));
+    Object.assign(ta.style, { position: 'fixed', zIndex: 60, left: '0px', top: '0px', width: '80px', height: '28px',
+      background: 'transparent', color: 'transparent', caretColor: '#fff', border: '1px dashed rgba(255,255,255,.75)', boxShadow: '0 0 0 1px rgba(9,10,11,.35)', borderRadius: '2px', outline: 'none', resize: 'none',
+      font: '16px/1.2 monospace', padding: '2px', overflow: 'hidden', touchAction: 'manipulation', boxSizing: 'border-box' });
+    const fabrica = L[cual].s == null;
+    editor = { ta, cual, antes: L[cual].s, n0: foto || recuerda(), reaparece: !!foto };
+    ta.addEventListener('input', () => { L[cual].s = ta.value.slice(0, 200); L.version++; });
+    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (cual === 'codigo' || !ev.shiftKey)) { ev.preventDefault(); cierraEditor(true); } else if (ev.key === 'Escape') { ev.preventDefault(); cierraEditor(false); } });
+    // (soltar el campo —la tecla «Listo» del teclado del iPhone— lo deja escrito; no si el dedo fue a su tinta)
+    ta.addEventListener('blur', () => setTimeout(() => { if (editor && editor.ta === ta && !enBarra) cierraEditor(true); }, 0));
     document.body.appendChild(ta);
-    editor = ta;
+    colocaEditor();
     ta.focus();
-    try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_) {}
+    try { if (fabrica) ta.select(); else ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_) {}
+    sigue();
+    return true;
+  }
+  function cierraEditor(vale) {
+    const ed = editor;
+    if (!ed) return;
+    editor = null;
+    const { ta, cual } = ed;
+    if (!vale) { L[cual].s = ed.antes; if (ed.reaparece) L[cual].oculto = true; }
+    else if (!ta.value.trim()) { L[cual].oculto = true; L[cual].s = null; L[cual].x = L[cual].y = null; }
+    // (si nada cambió, la foto para deshacer que se tomó al abrir sobra)
+    if (HIST.length === ed.n0 && HIST[ed.n0 - 1] === fotoLamina()) HIST.pop();
+    ta.remove();
+    L.version++; guarda(); pinta(); sigue();
+  }
+  // La caja del campo, sobre lo que se escribe (el código, que va en vertical, se escribe en horizontal:
+  // un renglón que sale de su esquina). Sigue al texto mientras crece.
+  function colocaEditor() {
+    const el = lienzo(), R = MASK.rects[editor.cual];
+    if (!el || !R) return null;
+    const r = el.getBoundingClientRect(), sx = r.width / MASK.FW, sy = r.height / MASK.FH, cod = editor.cual === 'codigo';
+    const w = cod ? Math.min(r.width * 0.75, 280) : Math.max(80, Math.min(r.width, R[2] * sx + 8)), h = Math.max(28, cod ? 28 : R[3] * sy + 8);
+    const x = Math.round(clamp(cod ? r.left + (R[0] + R[2]) * sx - w : r.left + R[0] * sx - 4, Math.max(0, r.left), Math.max(0, r.right - w)));
+    const y = Math.round(clamp(r.top + R[1] * sy - 4, Math.max(0, r.top), Math.max(0, r.bottom - h)));
+    const st = editor.ta.style, pon = (k, v) => { if (st[k] !== v) st[k] = v; };
+    pon('left', x + 'px'); pon('top', y + 'px'); pon('width', Math.round(w) + 'px'); pon('height', Math.round(h) + 'px');
+    return [x, y, w, h];
+  }
+  // Lo que está elegido, en la pantalla: el contorno de la firma, y la barrita de al lado (✕, la tinta del
+  // texto, o ↶ en el sitio de lo que se acaba de quitar). Se pone al día con cada cuadro mientras haya algo.
+  let capa = null, contorno = null, barra = null, bQuita = null, bVuelve = null, bTinta = null;
+  function posiciona() {
+    if (!capa) return false;
+    const el = lienzo(), ok = activa() && el;
+    let caja = null, cont = null, que = '';
+    if (editor && ok) {
+      caja = colocaEditor(); que = caja ? 'editor' : '';
+      // (todo elegido —lo que se escriba lo sustituye—: la caja se llena un poco, como una selección)
+      const ta = editor.ta, todo = ta.value.length > 0 && ta.selectionStart === 0 && ta.selectionEnd === ta.value.length;
+      if (ta.classList.contains('todo') !== todo) ta.classList.toggle('todo', todo);
+    }
+    else if (sel && ok && !L.modo) { caja = aPantalla((MASK.rects.grupos || [])[sel.i], 4); if (caja) { cont = caja; que = 'sel'; } else sel = null; }
+    else if (vuelve && ok && performance.now() < vuelve.hasta) { caja = vuelve.caja; que = 'vuelve'; }
+    else vuelve = null;
+    if (!ok) sel = null;
+    const pon = (n, k, v) => { if (n.style[k] !== v) n.style[k] = v; };
+    if (contorno.hidden !== !cont) contorno.hidden = !cont;
+    if (cont) { pon(contorno, 'left', Math.round(cont[0]) + 'px'); pon(contorno, 'top', Math.round(cont[1]) + 'px'); pon(contorno, 'width', Math.round(cont[2]) + 'px'); pon(contorno, 'height', Math.round(cont[3]) + 'px'); }
+    if (barra.hidden !== !que) barra.hidden = !que;
+    if (!que) return false;
+    if (bQuita.hidden !== (que === 'vuelve')) bQuita.hidden = que === 'vuelve';
+    if (bVuelve.hidden !== (que !== 'vuelve')) bVuelve.hidden = que !== 'vuelve';
+    if (bTinta.hidden !== (que !== 'editor')) bTinta.hidden = que !== 'editor';
+    bQuita.setAttribute('aria-label', que === 'sel' ? 'Quitar la firma' : editor && editor.cual === 'codigo' ? 'Quitar el código' : 'Quitar el texto');
+    const r = el.getBoundingClientRect(), bw = barra.offsetWidth || 34, bh = barra.offsetHeight || 34, m = 4;
+    let x, y;
+    if (que === 'editor') {
+      // (encima del campo, a su derecha; si no cabe arriba, debajo: nunca encima de lo que se escribe)
+      x = caja[0] + caja[2] - bw; y = caja[1] - bh - 6;
+      if (y < r.top + m) y = caja[1] + caja[3] + 6;
+    } else { x = caja[0] + caja[2] - bw / 2; y = caja[1] - bh / 2; }      // (en la esquina de arriba a la derecha)
+    x = clamp(x, r.left + m, Math.max(r.left + m, r.right - bw - m)); y = clamp(y, r.top + m, Math.max(r.top + m, r.bottom - bh - m));
+    pon(barra, 'left', Math.round(x) + 'px'); pon(barra, 'top', Math.round(y) + 'px');
+    return true;
+  }
+  let rafSel = 0;
+  function paso() { rafSel = 0; if (posiciona()) rafSel = requestAnimationFrame(paso); }
+  function sigue() { posiciona(); if (!rafSel) rafSel = requestAnimationFrame(paso); }
+  // Tocar fuera de lo elegido lo suelta; fuera del campo, lo deja escrito (y ese toque no hace nada más).
+  function fuera(e) {
+    const t = e.target;
+    enBarra = !!(capa && capa.contains(t));
+    if (enBarra) return;
+    if (editor && t === editor.ta) return;
+    let cambio = false;
+    if (editor) { cierraEditor(true); tragado = e; cambio = true; }
+    if (vuelve) { vuelve = null; cambio = true; }
+    if (sel && t !== lienzo()) { sel = null; cambio = true; }
+    if (cambio) sigue();
+  }
+  function montaCapa() {
+    if (capa || !document.body) return;
+    capa = document.createElement('div');
+    capa.className = 'pixel-capa';
+    capa.innerHTML = '<div class="pixel-contorno" hidden></div><div class="pixel-barra" role="group" aria-label="Lo elegido de la lámina" hidden></div>';
+    contorno = capa.firstChild; barra = capa.lastChild;
+    const mini = (que, icono, rotulo) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pixel-mini'; b.dataset.pixel = que; b.innerHTML = icono; b.setAttribute('aria-label', rotulo);
+      // (sin quitarle el foco al campo: el teclado del teléfono no se cierra por tocar aquí)
+      b.addEventListener('pointerdown', ev => ev.preventDefault());
+      return b;
+    };
+    bTinta = selectorTinta('tintaTexto', 'pixel-mini', '');
+    bTinta.dataset.pixel = 'tinta-editor';
+    bQuita = mini('quita', ICONO.quita, 'Quitar');
+    bVuelve = mini('vuelve', ICONO.deshacer, 'Deshacer');
+    bQuita.addEventListener('click', ev => { ev.stopPropagation(); acciones.quita(); });
+    bVuelve.addEventListener('click', ev => { ev.stopPropagation(); vuelve = null; deshaz(); });
+    barra.append(bTinta, bQuita, bVuelve);
+    document.body.appendChild(capa);
+    addEventListener('pointerdown', fuera, true);
+    addEventListener('resize', () => sigue());
   }
   // (en el propio lienzo y antes que sus demás oyentes: si el dedo es de la lámina, no les llega)
   function escucha(el) {
@@ -1354,40 +1505,85 @@
   }
 
   // ══ Las teclas ═══════════════════════════════════════════════════════════════════════════════════
-  // INTERFAZ: en la banda junto a la variante, FIRMA (apagada → línea → GOTEO), GIF y ARCHIVO; en el
-  // cajón, LÁMINA. OBJETO: las mismas, teclas del aparato bajo las variantes. EDIT: FIRMA, GIF y LÁMINA
-  // en la esquina de su lienzo, solo con una capa PÍXEL FINO y sin el panel de la capa TRAZO abierto.
-  const MODOS = [null, 'firma', 'goteo'];
+  // Fuera de la imagen, en la zona de teclas de la variante. Dos juegos que se turnan en el mismo sitio:
+  //   · de siempre: GIF, (ARCHIVO, LÁMINA), TEXTO (abre el teclado sobre el texto) y FIRMA (a firmar);
+  //   · firmando: BORRAR (todas las firmas, sin preguntar: ↶ las devuelve), (GOTEO, la pluma que gotea,
+  //     y su tinta), ↶ (el último trazo) y LISTO, que es la misma tecla FIRMA, en el mismo sitio, encendida.
+  // INTERFAZ: en la banda junto a la variante, GIF · TEXTO · FIRMA y, firmando, BORRAR · ↶ · LISTO (más no
+  // caben sin cortar el nombre de la variante); en el cajón, LÁMINA, ARCHIVO, GOTEO y las dos tintas.
+  // OBJETO: teclas del aparato bajo las variantes, las dos tandas enteras (con LÁMINA, y la tinta de la
+  // firma mientras se firma). EDIT: junto a su lienzo, solo con una capa PÍXEL FINO y sin el panel de la
+  // capa TRAZO abierto.
+  const ICO = d => '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const ICONO = {
+    texto: ICO('<path d="M2.5 3.5h8M6.5 3.5v9"/><path d="M12.8 7v6.2"/>'),
+    firma: ICO('<path d="M1.6 11.6c1.5-3.6 2.5-6.4 3.6-6 1.2.5-1.3 5.5.3 5.3 1.3-.2 2-3.9 3.3-3.6 1 .3-.3 2.6.7 2.8.8.2 1.8-1.1 2.9-1.6"/><path d="M1.8 14h12.4" stroke-width="1.2" opacity=".55"/>'),
+    listo: ICO('<path d="M3 8.6l3.2 3.1L13 4.8"/>'),
+    deshacer: ICO('<path d="M5.6 3.4L2.6 6.4l3 3"/><path d="M3.1 6.4h6.4a3.6 3.6 0 0 1 0 7.2H7.2"/>'),
+    quita: ICO('<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>'),
+  };
+  const ROTULO = { texto: 'TEXTO', firma: 'FIRMA', gif: 'GIF', archivo: 'ARCHIVO', lamina: 'LÁMINA', goteo: 'GOTEO', borrar: 'BORRAR', deshacer: '' };
+  // (TEXTO abre el teclado aunque la lámina esté apagada o el texto quitado: lo vuelve a poner, y el de
+  //  fábrica se abre todo elegido para que lo escrito lo sustituya)
+  function ponTexto() {
+    if (editor) { editor.ta.focus(); return; }
+    let foto = 0;
+    if (!L.on || L.texto.oculto) { foto = recuerda(); L.on = true; L.texto.oculto = false; L.version++; guarda(); }
+    if (MASK.FW) dibujaLamina(MASK.FW, MASK.FH, performance.now() / 1000);
+    if (!abreEditor('texto', foto) && foto) HIST.pop();
+    pinta();
+  }
   const acciones = {
-    firma() { L.modo = MODOS[(MODOS.indexOf(L.modo) + 1) % MODOS.length]; L.grupos.forEach(g => { g.abierto = false; }); pinta(); },
+    texto() { ponTexto(); },
+    // FIRMA ↔ LISTO: empieza a firmar con la pluma de la vez pasada; LISTO deja de firmar
+    firma() { if (editor) cierraEditor(true); L.modo = L.modo ? null : L.pluma === 'goteo' ? 'goteo' : 'firma'; L.grupos.forEach(g => { g.abierto = false; }); sel = null; vuelve = null; pinta(); sigue(); },
+    goteo() { L.pluma = L.pluma === 'goteo' ? 'firma' : 'goteo'; if (L.modo) { L.modo = L.pluma; L.grupos.forEach(g => { g.abierto = false; }); } guarda(); pinta(); },
+    deshacer() { deshaz(); },
+    borrar() { if (!L.grupos.length) return; if (editor) cierraEditor(true); recuerda(); L.grupos = []; sel = null; guarda(); pinta(); sigue(); },
+    quita() { return quita(editor ? { tipo: editor.cual } : sel); },
     gif() { if (GIF.on) return; L.gif = !L.gif; guarda(); pinta(); },
     lamina() { L.on = !L.on; if (L.on) { for (const k of ['texto', 'codigo']) if (L[k].oculto) { L[k].oculto = false; L[k].x = L[k].y = null; } } guarda(); pinta(); },
     archivo() { abreArchivo(); },
   };
   // ARCHIVO: la capa PÍXEL FINO en EDIT sin borrar lo que haya armado (index.html, _editCapaCam) y el selector.
   function abreArchivo() {
+    // (desde el cajón de la piel INTERFAZ: se cierra, como al elegir una variante; se va a EDIT)
+    if (document.body.classList.contains('banda-abierta')) { const ab = document.querySelector('.si-abrir'); if (ab) ab.click(); }
     const ok = typeof window._editCapaCam === 'function' ? window._editCapaCam(FAMILIA, VARIANTE) : true;
     if (ok === false && typeof flipToast === 'function') flipToast('CAPAS está lleno: quita una capa para PÍXEL FINO.');
     if (typeof window._editOpenFile === 'function') window._editOpenFile();
   }
-  const teclas = [];                                   // { el, que }
+  const teclas = [];                                   // { el, que, juego: 'siempre' | 'firmando' | undefined (las dos) }
   let banda = null, fila = null, aparato = null, sobreEdit = null, tocoEdit = false;
   function pinta() {
     const cam = tab() === 'cam' && enCam(), ed = tab() === 'edit' && enEdit(), ajeno = ed && trazoAbierto();
     if (GIF.on && !(GIF.donde === 'cam' ? cam : ed)) gifTermina();      // (se cambió de cámara o de módulo: lo grabado se guarda)
+    if (editor && !(cam || (ed && !ajeno))) cierraEditor(true);
     // (las teclas sobre EDIT llevan su «display» en línea: «hidden» solo no las quita, hay que apagarlo también)
     const ver = (el, on) => { if (el && el.hidden === on) el.hidden = !on; if (el && el === sobreEdit && el.style.display !== (on ? 'flex' : 'none')) el.style.display = on ? 'flex' : 'none'; };
     ver(banda, cam); ver(fila, cam); ver(aparato, cam); ver(sobreEdit, ed && !ajeno);
     if (banda && cam) setTimeout(() => { if (tab() === 'cam' && enCam() && !document.body.classList.contains('con-rapidas')) document.body.classList.add('con-rapidas'); }, 0);
+    const firmando = !!L.modo && (cam || (ed && !ajeno));
+    if (document.body.classList.contains('pixel-firmando') !== firmando) document.body.classList.toggle('pixel-firmando', firmando);
     // (solo lo que cambia: quien mira estos nodos no debe recibir cambios que no lo son)
     const pon = (el, attr, v) => { if (el.getAttribute(attr) !== v) el.setAttribute(attr, v); };
-    for (const { el, que, largo } of teclas) {
-      const on = que === 'firma' ? !!L.modo : que === 'gif' ? L.gif : que === 'lamina' ? L.on : false;
+    const enMarcha = !!L.modo;
+    for (const t of teclas) {
+      const { el, que } = t, va = t.juego ? (t.juego === 'firmando') === enMarcha : true;
+      if (el.hidden === va) el.hidden = !va;
+      if (que === 'tinta') continue;
+      const on = que === 'firma' ? enMarcha : que === 'gif' ? L.gif : que === 'lamina' ? L.on : que === 'goteo' ? L.pluma === 'goteo' : false;
       if (el.classList.contains('is-on') !== on) el.classList.toggle('is-on', on);
-      if (que !== 'archivo') pon(el, 'aria-pressed', String(on));
-      const txt = que !== 'firma' ? null : largo ? 'FIRMA: ' + (L.modo === 'goteo' ? 'GOTEO' : L.modo ? 'LÍNEA' : 'NO') : L.modo === 'goteo' ? 'GOTEO' : 'FIRMA';
-      if (txt && el.textContent !== txt) el.textContent = txt;
+      if (['firma', 'gif', 'lamina', 'goteo'].includes(que)) pon(el, 'aria-pressed', String(on));
+      if (que === 'firma') {
+        const v = enMarcha ? 'listo' : 'firma';
+        if (el.dataset.cara !== v) { el.dataset.cara = v; el.innerHTML = ICONO[v] + '<span>' + (enMarcha ? 'LISTO' : 'FIRMA') + '</span>'; el.setAttribute('aria-label', enMarcha ? 'Listo: dejar de firmar' : 'Firmar con el dedo'); }
+      }
+      if (que === 'deshacer' && el.disabled !== !HIST.length) el.disabled = !HIST.length;
+      if (que === 'borrar' && el.disabled !== !L.grupos.length) el.disabled = !L.grupos.length;
     }
+    // (en la piel OBJETO la letra de la fila se ajusta a cuántas teclas lleva, como la de las variantes)
+    if (aparato) { const n = String([...aparato.children].filter(c => !c.hidden).length); if (aparato.dataset.count !== n) aparato.dataset.count = n; }
     for (const { el, cual, input } of selectores) {
       const v = L[cual];
       if (input.value !== v) input.value = v;
@@ -1402,6 +1598,8 @@
     if (e && quiere && e.style.touchAction !== 'none') { e.style.touchAction = 'none'; tocoEdit = true; }
     else if (e && !quiere && tocoEdit && !ajeno) { e.style.touchAction = ''; tocoEdit = false; }
     else if (ajeno) tocoEdit = false;
+    if (sobreEdit && ed && !ajeno) colocaEdit();
+    sigue();
   }
   // La tinta del texto y la de la firma, con el selector de color del sistema (como «color libre» de
   // ASCII): la tecla lleva la muestra y el selector va dentro, encima de toda la tecla.
@@ -1409,7 +1607,7 @@
   function selectorTinta(cual, clase, rotulo) {
     const b = document.createElement('label');
     b.className = clase + ' pixel-tinta'; b.dataset.pixel = cual === 'tintaTexto' ? 'tinta-texto' : 'tinta-firma';
-    Object.assign(b.style, { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '6px', overflow: 'hidden' });
+    Object.assign(b.style, { position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', overflow: 'hidden' });
     b.innerHTML = '<i aria-hidden="true" style="display:inline-block;width:14px;height:14px;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.35)"></i>' + (rotulo ? '<span>' + rotulo + '</span>' : '') +
       '<input type="color" style="position:absolute;inset:0;width:100%;height:100%;opacity:0.001;border:0;padding:0;cursor:pointer">';
     const input = b.querySelector('input');
@@ -1420,20 +1618,79 @@
     selectores.push({ el: b, cual, input });
     return b;
   }
-  function tecla(que, clase, texto, largo) {
+  function tecla(que, clase, juego) {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = clase; b.dataset.pixel = que; b.textContent = texto;
+    b.type = 'button'; b.className = clase; b.dataset.pixel = que;
+    b.innerHTML = (ICONO[que] || '') + (ROTULO[que] ? '<span>' + ROTULO[que] + '</span>' : '');
+    if (que === 'deshacer') b.setAttribute('aria-label', 'Deshacer el último trazo');
+    if (que === 'texto') b.setAttribute('aria-label', 'Escribir el texto de la lámina');
     b.addEventListener('click', ev => { ev.stopPropagation(); acciones[que](); });
-    teclas.push({ el: b, que, largo });
+    teclas.push({ el: b, que, juego });
     return b;
+  }
+  // (una muestra de tinta que solo sale con uno de los dos juegos)
+  function tintaDe(cual, clase, juego) { const b = selectorTinta(cual, clase, ''); teclas.push({ el: b, que: 'tinta', juego }); return b; }
+  // Los dos juegos, en el orden de la fila: FIRMA y LISTO caen en el mismo sitio (el último).
+  const juegos = (clase, siempre, firmando) => [...siempre.map(q => q === 'tinta-firma' ? tintaDe('tintaFirma', clase, 'siempre') : tecla(q, clase, 'siempre')),
+    ...firmando.map(q => q === 'tinta-firma' ? tintaDe('tintaFirma', clase, 'firmando') : tecla(q, clase, 'firmando')), tecla('firma', clase)];
+  // EDIT: las teclas, en columna junto al lienzo y fuera de la imagen si hay sitio (a su derecha, en la
+  // computadora); si no, dentro de su borde de abajo a la derecha (en el teléfono el lienzo llega a los dos
+  // lados): ahí no tapan ni el texto de la lámina, abajo a la izquierda, ni el código, arriba.
+  function colocaEdit() {
+    const area = document.getElementById('editArea'), c = document.getElementById('editCanvas');
+    if (!area || !c) return;
+    // (las cuentas, desde la caja que de verdad las contiene; el sitio libre, el del área de EDIT)
+    const op = sobreEdit.offsetParent || area, o = op.getBoundingClientRect(), a = area.getBoundingClientRect(), r = c.getBoundingClientRect(), w = sobreEdit.offsetWidth, h = sobreEdit.offsetHeight;
+    if (!r.width || !w) return;
+    const st = sobreEdit.style, pon = (k, v) => { if (st[k] !== v) st[k] = v; };
+    const libre = a.right - r.right;
+    let x, y;
+    if (libre >= w + 16) { x = r.right + 10; y = r.bottom - h; }
+    else { x = r.right - w - 8; y = r.bottom - h - 8; }
+    x -= o.left - op.clientLeft + 0; y -= o.top - op.clientTop + 0;
+    pon('left', Math.round(Math.max(0, x)) + 'px'); pon('top', Math.round(Math.max(0, y)) + 'px'); pon('right', 'auto');
+  }
+  // Lo propio de estas teclas y de lo elegido (lo demás lo ponen las clases de cada piel).
+  function estilo() {
+    if (document.getElementById('pixelCss')) return;
+    const css = document.createElement('style');
+    css.id = 'pixelCss';
+    css.textContent = `
+:is(.pixel-rapidas, .pixel-teclas, .pixel-edit, .pixel-barra) [hidden], .pixel-capa [hidden] { display: none !important; }
+:is(.pixel-rapidas, .pixel-teclas, .pixel-edit, .pixel-barra) svg { width: 15px; height: 15px; flex: none; display: block; }
+body[data-piel="interfaz"] .pixel-rapidas .si-chip { padding: 0 9px !important; gap: 5px; }
+body[data-piel="interfaz"] .pixel-rapidas [data-pixel="deshacer"] { min-width: 44px; justify-content: center; }
+body[data-piel="interfaz"] .pixel-rapidas .si-chip:disabled { opacity: .38 !important; }
+.pixel-teclas .hw-keycap { gap: 5px !important; white-space: nowrap; }
+.pixel-teclas .hw-keycap:disabled { opacity: .45; }
+.pixel-capa { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 61; pointer-events: none; }
+.pixel-contorno { position: fixed; box-sizing: border-box; border: 1.5px dashed rgba(244, 241, 234, .95); border-radius: 3px; box-shadow: 0 0 0 1px rgba(9, 10, 11, .5), inset 0 0 0 1px rgba(9, 10, 11, .3); pointer-events: none; }
+.pixel-barra { position: fixed; display: flex; gap: 6px; pointer-events: auto; }
+.pixel-mini { box-sizing: border-box; position: relative; min-width: 34px; height: 34px; padding: 0; border: 0; border-radius: 17px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: rgba(9, 10, 11, .62); color: #F4F1EA; font: 800 11px/1 var(--si-fuente, var(--font-ui, system-ui, sans-serif)); letter-spacing: .04em; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.pixel-mini::after { content: ''; position: absolute; inset: -5px; }
+.pixel-mini:disabled { opacity: .38; cursor: default; }
+.pixel-mini:active:not(:disabled) { transform: scale(.94); }
+.pixel-mini.is-on { background: var(--si-acento, #008048); color: var(--si-sobre-acento, #fff5e4); }
+.pixel-mini.pixel-ancha { height: 36px; padding: 0 11px; }
+.pixel-mini.pixel-ancha[data-pixel="deshacer"], .pixel-mini.pixel-tinta { padding: 0; width: 36px; }
+.pixel-mini i { border-radius: 50% !important; }
+.pixel-tinta i { flex: none; }
+.pixel-editor::selection { background: transparent; color: transparent; }
+.pixel-editor.todo { background: rgba(244, 241, 234, .2) !important; }
+body[data-piel="interfaz"] .pixel-mini:not(.is-on) { background: var(--si-visor-pildora, rgba(9, 10, 11, .62)); }
+body.pixel-firmando:is([data-tab="cam"]) #display, body.pixel-firmando[data-tab="edit"] #editCanvas { cursor: crosshair; }
+`;
+    document.head.appendChild(css);
   }
   function monta() {
     if (banda || !document.body) return;
+    montaCapa();
     const cabeza = document.querySelector('.si-banda-cabeza');
     if (cabeza) {
       banda = document.createElement('div');
       banda.className = 'si-rapidas pixel-rapidas'; banda.setAttribute('role', 'group'); banda.setAttribute('aria-label', 'Lámina de PÍXEL FINO');
-      banda.append(tecla('firma', 'hw si-chip', 'FIRMA'), tecla('gif', 'hw si-chip', 'GIF'), tecla('archivo', 'hw si-chip', 'ARCHIVO'));
+      banda.append(...juegos('hw si-chip', ['gif', 'texto'], ['borrar', 'deshacer']));
       cabeza.insertBefore(banda, cabeza.querySelector('.si-abrir'));
     }
     const cajon = document.getElementById('siCajon');
@@ -1441,27 +1698,33 @@
       fila = document.createElement('div');
       fila.className = 'si-cajon-fila si-pixel';
       fila.innerHTML = '<small>PÍXEL FINO</small><div class="si-filtros"></div>';
-      fila.lastChild.append(tecla('lamina', 'hw si-chip', 'LÁMINA'), selectorTinta('tintaTexto', 'hw si-chip', 'TEXTO'), selectorTinta('tintaFirma', 'hw si-chip', 'FIRMA'));
+      fila.lastChild.append(tecla('lamina', 'hw si-chip'), tecla('archivo', 'hw si-chip'), tecla('goteo', 'hw si-chip'), selectorTinta('tintaTexto', 'hw si-chip', 'TEXTO'), selectorTinta('tintaFirma', 'hw si-chip', 'FIRMA'));
       cajon.insertBefore(fila, cajon.querySelector(':scope > .grano'));
     }
     const tira = document.querySelector('#camDeck .deck-groups') || document.querySelector('#camDeck .deck-looks');
     if (tira) {
       aparato = document.createElement('div');
       aparato.className = 'deck-variants reaccion-teclas pixel-teclas'; aparato.setAttribute('role', 'group'); aparato.setAttribute('aria-label', 'Lámina de PÍXEL FINO');
-      aparato.append(tecla('firma', 'hw hw-keycap', 'FIRMA: NO', true), tecla('gif', 'hw hw-keycap', 'GIF'), tecla('lamina', 'hw hw-keycap', 'LÁMINA'), tecla('archivo', 'hw hw-keycap', 'ARCHIVO'),
-        selectorTinta('tintaTexto', 'hw hw-keycap', 'TEXTO'), selectorTinta('tintaFirma', 'hw hw-keycap', 'FIRMA'));
+      aparato.append(...juegos('hw hw-keycap', ['gif', 'archivo', 'lamina', 'texto'], ['borrar', 'goteo', 'tinta-firma', 'deshacer']));
       tira.before(aparato);
     }
     const area = document.getElementById('editArea');
     if (area) {
       sobreEdit = document.createElement('div');
-      sobreEdit.className = 'si-rapidas pixel-edit'; sobreEdit.setAttribute('role', 'group'); sobreEdit.setAttribute('aria-label', 'Lámina de PÍXEL FINO');
-      Object.assign(sobreEdit.style, { position: 'absolute', top: '8px', right: '8px', zIndex: 5, display: 'none', gap: '6px' });
-      // (la muestra de la firma, junto a FIRMA; la del texto, «Aa», junto a LÁMINA)
-      sobreEdit.append(tecla('firma', 'hw si-chip', 'FIRMA'), selectorTinta('tintaFirma', 'hw si-chip', ''), tecla('gif', 'hw si-chip', 'GIF'), tecla('lamina', 'hw si-chip', 'LÁMINA'), selectorTinta('tintaTexto', 'hw si-chip', 'Aa'));
+      sobreEdit.className = 'pixel-edit'; sobreEdit.setAttribute('role', 'group'); sobreEdit.setAttribute('aria-label', 'Lámina de PÍXEL FINO');
+      // (una columna: abajo a la derecha no tapa ni el texto —abajo a la izquierda— ni el código —arriba—)
+      Object.assign(sobreEdit.style, { position: 'absolute', top: '8px', right: '8px', zIndex: 5, display: 'none', gap: '6px', flexDirection: 'column', alignItems: 'stretch' });
+      sobreEdit.append(...juegos('pixel-mini pixel-ancha', ['gif', 'lamina', 'texto'], ['borrar', 'goteo', 'tinta-firma', 'deshacer']));
       if (getComputedStyle(area).position === 'static') area.style.position = 'relative';
       area.appendChild(sobreEdit);
+      // (el lienzo cambia de medida con la fuente y con la ventana: las teclas lo siguen, un cuadro después)
+      let cola = 0;
+      const recoloca = () => { if (!cola) cola = requestAnimationFrame(() => { cola = 0; if (tab() === 'edit' && sobreEdit.style.display !== 'none') colocaEdit(); }); };
+      addEventListener('resize', recoloca);
+      const lz = document.getElementById('editCanvas');
+      if (lz && typeof ResizeObserver === 'function') { new ResizeObserver(recoloca).observe(lz); new ResizeObserver(recoloca).observe(area); }
     }
+    estilo();
     escucha(document.getElementById('display'));
     escucha(document.getElementById('editCanvas'));
     const repinta = () => queueMicrotask(pinta);
@@ -1517,19 +1780,22 @@
       try { if (m.el && m.el.releasePointerCapture) m.el.releasePointerCapture(m.id); } catch (_) {}
       if (m.tipo === 'dibuja') { m.grupo.trazos.pop(); if (!m.grupo.trazos.length) L.grupos = L.grupos.filter(g => g !== m.grupo); }
       else if (m.movido) { if (m.hit.tipo === 'grupo') { const g = L.grupos[m.hit.i]; if (g) { g.dx = m.gdx; g.dy = m.gdy; } } else { const e = L[m.hit.tipo]; if (e) { e.x = m.ox; e.y = m.oy; } } }
+      if (m.hist) HIST.pop();                   // (y su foto para deshacer, que ya no hace falta)
       L.version++;
+      pinta();
       return true;
     },
     state: () => ({
       gl: !!gl, failed, lost, ...stats, ms: +stats.ms.toFixed(2), msGl: +stats.msGl.toFixed(2), msPal: +stats.msPal.toFixed(2),
       K: PAL.K, paleta: Array.from({ length: PAL.K }, (_, j) => [PAL.rgb[j * 3], PAL.rgb[j * 3 + 1], PAL.rgb[j * 3 + 2]]), cambiosPaleta: PAL.cambios, congelada: PAL.frozen,
-      lamina: { on: L.on, gif: L.gif, modo: L.modo, grupos: L.grupos.length, rects: MASK.rects, gotas: MASK.gotas, texto: textoDe(), codigo: codigoDe() },
+      lamina: { on: L.on, gif: L.gif, modo: L.modo, pluma: L.pluma, grupos: L.grupos.length, rects: MASK.rects, gotas: MASK.gotas, texto: textoDe(), codigo: codigoDe(),
+        textoPuesto: L.on && !L.texto.oculto, version: L.version, deshacer: HIST.length, elegida: sel ? sel.i : null, escribiendo: editor ? editor.cual : null, vuelve: !!vuelve },
       gif: { on: GIF.on, cuadros: GIF.cuadros, armando: GIF.armando, ultimo: GIF.ultimo ? { ...GIF.ultimo, blob: undefined } : null },
     }),
     // Para las pruebas: la lámina a mano, un trazo, y el último GIF.
     _lamina(patch) { if (patch) { Object.assign(L, patch); guarda(); pinta(); } return { ...L }; },
     _trazo(tipo, puntos) { L.grupos.push({ tipo, trazos: [puntos.slice()], dx: 0, dy: 0, semilla: 7 }); guarda(); },
-    _borraTrazos() { L.grupos = []; guarda(); },
+    _borraTrazos() { L.grupos = []; HIST.length = 0; sel = null; vuelve = null; if (editor) cierraEditor(false); guarda(); pinta(); },
     _ultimoGif: () => GIF.ultimo && GIF.ultimo.blob,
     _gif: { empieza: gifEmpieza, termina: gifTermina },
     _glifo: glifo, _anchoTexto: anchoTexto,

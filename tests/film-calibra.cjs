@@ -101,4 +101,94 @@ try {
   assert.equal(cli('ajusta','BNORTO80').status,2);
   assert.ok(!fs.existsSync(path.join(tmp,'propuesta-BNORTO80.json')));
 } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
-console.log('FILM CALIBRA PASS');
+const { convertir, ejecutar } = require('../tools/calibra/de-fichas.cjs');
+const fuente = { titulo:'Cuña sintética', url:'ejemplo' };
+const serie = {dmin:0.2, dmax:1.4, logE_min:-2, logE_max:0,
+  puntos:[[-2,0.2],[-1,0.8],[0,1.4]], gamma:0.6};
+const mag = (valor, unidad) => ({valor, unidad, pagina:1, tolerancia:{logE:0.02,densidad:0.05}});
+const tira = (arquetipo,cv) => ({arquetipo, referencia:'INVENTADA', fuente, curva_caracteristica:cv});
+const grisImpresa = tira(1,mag({R:serie,G:serie,B:serie},'ref. 18% gris = -1.25'));
+const plataSintetica = tira(14,mag(serie,'log H absoluto'));
+const inversa = { ...serie, puntos:[[-2,1.4],[-1,0.8],[0,0.2]], gamma:-0.6 };
+const diapoSintetica = tira(8,mag({G:inversa,B:inversa,R:{...inversa,puntos:[[-2,1.4],[-1,1],[0,0.2]]}},'log H absoluto'));
+const sintetico = {peliculas:[grisImpresa,plataSintetica,diapoSintetica]};
+const convertida = convertir(sintetico).peliculas;
+const cc=convertida.RETRATO400;
+cerca(cc.eje.origen,-1.25);
+cerca(cc.objetivos['curva.G.D@0.25'].valor,0.8);
+assert.ok(!Object.hasOwn(cc.objetivos,'curva.R.dmax'));
+assert.equal(cc.objetivos['tramo.R@-0.25:0.75'].unidad,'D/logH');
+const eb=convertida.BNCLASICO400.eje, ed=convertida.REPORTAJE64.eje;
+cerca(eb.xFicha, -2+0.1/0.6);
+cerca(eb.xFicha-eb.origen,medir('BNCLASICO400',P.STOCKS.BNCLASICO400,['curva.V.velocidad'])['curva.V.velocidad'].valor);
+cerca(ed.xFicha,-1-0.2/0.6);
+for(const canal of ['G','R','B']){
+  const ruta='curva.'+canal+'.D@'+Number((-1-ed.origen).toFixed(5));
+  cerca(convertida.REPORTAJE64.objetivos[ruta].valor,canal==='R'?1:0.8);
+}
+const repetida=structuredClone(sintetico);
+repetida.peliculas[0].curva_caracteristica.valor.R.puntos.reverse();
+assert.throws(()=>convertir(repetida),/cuña inválida/);
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'calibra-eje-'));
+try {
+  const entrada=path.join(dir,'entrada.json'), salida=path.join(dir,'objetivos.json');
+  fs.writeFileSync(entrada,JSON.stringify(sintetico));
+  ejecutar(entrada,salida);
+  assert.deepEqual(JSON.parse(fs.readFileSync(salida)).peliculas,convertida);
+  fs.writeFileSync(path.join(dir,'revision-calibra.json'),'{"sha256":"otra","revision":[]}');
+  assert.throws(()=>ejecutar(entrada,salida),/otra transcripción/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(salida)).peliculas,convertida);
+} finally { fs.rmSync(dir,{recursive:true,force:true}); }
+const calibradas = new Set(['RETRATO400','CALIDO200','CALLE400','AMBAR160','REPORTAJE64','BNCLASICO400','CINE500T','CINE250D','PLATA200','PURPURA400','BNFINO100']);
+assert.equal(P.CALIBRACION,'fabrica');
+assert.throws(()=>P.perfilDe('RETRATO400','otra'),/desconocida/);
+for(const id of Object.keys(P.STOCKS)){
+  const fabrica=P.prepare(id), explicita=P.prepare(id,{calibracion:'fabrica'}), variante=P.prepare(id,{calibracion:'v138'});
+  assert.equal(fabrica.stock,P.STOCKS[id]);
+  assert.equal(fabrica.stock,explicita.stock);
+  assert.equal(fabrica.stock!==variante.stock,calibradas.has(id));
+  assert.deepEqual(P.curveTable(fabrica).density,P.curveTable(explicita).density);
+  const curvaVariante=P.curveTable(variante).density;
+  if(calibradas.has(id)) assert.notDeepEqual(curvaVariante,P.curveTable(fabrica).density);
+  else assert.deepEqual(curvaVariante,P.curveTable(fabrica).density);
+}
+for(const id of ['RETRATO400','AMBAR160']){
+  const stock=P.perfilDe(id,'v138'), mtf=medir(id,stock,['mtf50.grande.R','mtf50.chico.R']);
+  cerca(mtf['mtf50.grande.R'].valor,mtf['mtf50.chico.R'].valor);
+}
+const reves = convertir({peliculas:[{...grisImpresa,arquetipo:11}]}).peliculas.REVES200;
+assert.ok(Object.values(reves.objetivos).every(o => o.diagnostico));
+const simulada = convertir({peliculas:[{...grisImpresa,arquetipo:10}]}), observadas = compara(simulada).PLATA200;
+const delLook = observadas.find(r => r.magnitud==='look.curva.R.D@0.25');
+const nominal = observadas.find(r => r.magnitud==='curva.R.D@0.25');
+assert.equal(delLook.diagnostico,true);
+assert.ok(Math.abs(delLook.nuestro-nominal.nuestro)>0.05);
+assert.equal(P.perfilDe('PLATA200','v138').silver,P.STOCKS.PLATA200.silver);
+assert.deepEqual(P.perfilDe('PURPURA400','v138').swap,P.STOCKS.PURPURA400.swap);
+async function pruebaNavegador() {
+  const {launch,openFlip}=require('./lib/harness.cjs'), browser=await launch();
+  try {
+    const {page}=await openFlip(browser);
+    const cambiadas=await page.evaluate(async ()=>{
+      FlipKit.hold();
+      const escena=FlipKit.paint('roomLit',1,{w:256,h:144}), cambiadas=[];
+      async function firma(stock){
+        await flipFilm.ready(stock,0,1,0,0);
+        if(!flipFilm.develop(escena,{stock,format:3,seed:7.31,paper:1})) throw Error('Fallo al revelar '+stock);
+        return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',flipFilm.read().data))).join('.');
+      }
+      if(flipFilm.calibracion()!=='fabrica') throw Error('Valor inicial de calibración');
+      for(const id of Object.keys(flipFilm.physics.STOCKS)){
+        const a=await firma(id);
+        flipFilm.calibracion('v138');
+        if(await firma(id)!==a) cambiadas.push(id);
+        flipFilm.calibracion('fabrica');
+        if(await firma(id)!==a) throw Error('No se restauró '+id);
+      }
+      return cambiadas;
+    });
+    assert.deepEqual(new Set(cambiadas),calibradas);
+  } finally { await browser.close(); }
+}
+(process.argv.includes('--navegador') ? pruebaNavegador() : Promise.resolve())
+  .then(()=>console.log('FILM CALIBRA PASS')).catch(e=>{console.error(e);process.exitCode=1;});

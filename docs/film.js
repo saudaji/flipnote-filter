@@ -102,7 +102,8 @@
     //   · «shoot»: cargar el rollo al revés: la luz entra por la base naranja y llega primero a la capa roja;
     //   · «swap»: una película cuyas capas forman el tinte de otra (colores cambiados de sitio).
     const NEG_EXTRA = [[[440, 30, 0.14], [540, 35, 0.18]], [[435, 26, 0.22]], []];
-    const NEG_DYES = [dye(665, 48, NEG_EXTRA[0]), dye(542, 30, NEG_EXTRA[1]), dye(442, 34)];
+    const tintesDe = delta => [dye(665 + delta[0], 48, NEG_EXTRA[0]), dye(542 + delta[1], 30, NEG_EXTRA[1]), dye(442 + delta[2], 34)];
+    const NEG_DYES = tintesDe([0, 0, 0]);
     // La máscara naranja: el acoplador de cada capa es de color —absorbe justo donde su tinte absorbe de
     // más— y se gasta al formarse el tinte. Así la absorción de más queda casi constante (el velo
     // naranja) en vez de ensuciar los colores. «MASK» es qué parte de esa absorción alcanza a cancelar.
@@ -293,6 +294,130 @@
         contrast: 1.1, paper: { toe: 1.6, shoulder: 1.9 },
       },
     };
+    // Emulsiones de prueba. Cada tabla se prepara una vez y las variantes comparten el
+    // mismo recorrido que la fábrica en la cámara, el hilo de copia y el densitómetro.
+    const CALIBRACION = 'fabrica';
+    const ajustesV138 = {
+      AMBAR160: {
+        gray: -0.3675,
+        gamma: [0.66875, 0.83375, 0.62],
+        dmax: [2.37890625, 3.03359375, 3.440625],
+        desfase: [0.0328125, 0, 0.4284375],
+        baseD: [0.0625, 0.076875, 0],
+        tinteNm: [20.3515625, -3.4765625, 5.625],
+        bandas: [[-15, 1.072491551, 1.14313774, 0], [0, 1.059626025, 1.178989133, 0], [20, 0.3474764484, 0.6775348778, -61]],
+        sigmaCapas: [5.354017861, 2.796875002, 3.287554827],
+      },
+      BNCLASICO400: {
+        gray: 0.09152832031,
+        gamma: [0.6841699219, 0.6841699219, 0.6841699219],
+        dmax: [2.370288086, 2.370288086, 2.370288086],
+        dmin: [0.2008789063, 0.2008789063, 0.2008789063],
+      },
+      BNFINO100: {
+        gray: 0.0875,
+        gamma: [0.848125, 0.848125, 0.848125],
+        dmax: [2.320605469, 2.320605469, 2.320605469],
+        dmin: [0, 0, 0],
+      },
+      CALIDO200: {
+        gray: -0.319375,
+        gamma: [0.665, 0.61125, 0.681875],
+        dmax: [2.269140625, 2.955078125, 3.188671875],
+        desfase: [-0.0646875, 0, 0.01875],
+        baseD: [0.118125, 0.0259375, 0.169375],
+        tinteNm: [10.2734375, -2.5, 13.73046875],
+      },
+      CALLE400: {
+        gray: -0.3953125,
+        gamma: [0.648125, 0.575, 0.59],
+        dmax: [2.4640625, 2.820703125, 3.21875],
+        desfase: [0.04875, 0, 0.3346875],
+        baseD: [0.1328125, 0.0615625, 0.1446875],
+        tinteNm: [17.67578125, 4.21875, 17.8125],
+        bandas: [[5, 0.7998905265, 1.216901871, 0], [5, 0.9842278866, 1.598444466, 0], [25, 0.7471823055, 0.4340545587, -61]],
+      },
+      CINE250D: {
+        gray: -0.58625,
+        gamma: [0.73, 0.4, 0.73],
+        dmax: [1.8984375, 2.71875, 2.6],
+        desfase: [-0.5625, 0, -0.5175],
+        baseD: [0.13125, 0, 0.16375],
+      },
+      CINE500T: {
+        gray: -1.01625,
+        gamma: [0.6225, 0.4, 0.595],
+        dmax: [1.903125, 2.9296875, 2.5765625],
+        desfase: [-0.8, 0, -0.748125],
+        baseD: [0.1125, 0, 0.02625],
+      },
+      PLATA200: {
+        gray: 0.0075,
+        gamma: [0.575, 0.47125, 0.5775],
+        dmax: [1.421875, 2.45390625, 2.5328125],
+        desfase: [-0.2728125, 0, -0.07125],
+        baseD: [0.138125, 0, 0.036875],
+        factorGrano: 8,
+      },
+      PURPURA400: {
+        gray: -0.0225,
+        gamma: [0.68375, 0.83, 1.01625],
+        dmax: [2.06171875, 2.8640625, 3.80546875],
+        desfase: [-0.0525, 0, 0.06],
+        baseD: [0.0475, 0, 0],
+        tinteNm: [13.1640625, 2.734375, 16.71875],
+        factorGrano: 6.51171875,
+      },
+      REPORTAJE64: {
+        gray: 0.549375,
+        gamma: [1.3175, 1.4975, 1.35375],
+        gananciaDiapo: [1.161218532, 0.8995091534, 0.7974064081],
+        desfase: [0.06375, 0, -0.075],
+        baseD: [0.1975, 0.216875, 0.2175],
+        factorGrano: 3.55078125,
+      },
+      RETRATO400: {
+        gray: -0.5703125,
+        gamma: [0.56375, 0.664375, 0.825625],
+        dmax: [2.299609375, 2.790234375, 3.5453125],
+        desfase: [0.0571875, 0, -0.0853125],
+        baseD: [0.0521875, 0.0075, 0],
+        tinteNm: [16.23046875, -9.53125, 7.05078125],
+        bandas: [[10, 1.497744316, 0.6839666032, 0], [0, 0.9801886682, 1.547655062, 0], [-45, 0.3624153293, 0.6966753966, 65]],
+        sigmaCapas: [4.804887824, 3.071977461, 2.602647571],
+      },
+    };
+    function desplaza(curva, lambda) {
+      const pos = (lambda - L0) / STEP;
+      if (pos < 0 || pos > N - 1) return 0;
+      const i = Math.floor(pos);
+      return curva[i] + (pos - i) * (curva[Math.min(N - 1, i + 1)] - curva[i]);
+    }
+    function bandasDe(stock, bandas) {
+      return stock.sens.map((curva, c) => {
+        const pico = LAM[curva.indexOf(Math.max(...curva))], [delta, izq, der, meseta = 0] = bandas[c];
+        return spec(l => {
+          const d = l - pico - delta, inicio = Math.min(0, meseta), fin = Math.max(0, meseta);
+          if (meseta && d >= inicio && d <= fin) {
+            const t = d/meseta;
+            return desplaza(curva, pico) * (1 - 0.012*t - 0.045*Math.sin(Math.PI*t)**2);
+          }
+          const cola = (meseta > 0 && d > fin) || (meseta < 0 && d < inicio);
+          return (cola ? 0.988 : 1) * desplaza(curva, pico + (d < 0 ? (d-inicio)/izq : (d-fin)/der));
+        });
+      });
+    }
+    function perfilDe(key, modo = CALIBRACION) {
+      if (modo !== 'fabrica' && modo !== 'v138') throw Error('Calibración desconocida');
+      return modo === 'v138' && Object.hasOwn(ajustesV138, key) ? perfilesV138[key] : STOCKS[key];
+    }
+    const perfilesV138 = Object.fromEntries(Object.entries(ajustesV138).map(([key, ajuste]) => {
+      const stock = { ...STOCKS[key], ...ajuste };
+      if (ajuste.bandas) stock.sens = bandasDe(STOCKS[key], ajuste.bandas);
+      if (ajuste.factorGrano) stock.grain = { ...stock.grain, rho: stock.grain.rho.map(r => r * ajuste.factorGrano) };
+      return [key, stock];
+    }));
+
     // El soporte de la copia de color (contraste normal). Es un material de mucha densidad —el negro
     // de una copia de cine, no el de un papel mate—: con 2,25 de densidad máxima el negro de la escena
     // se quedaba en gris oscuro (L* 15) y toda la imagen parecía tener un velo; con 2,85 baja a L* 7,
@@ -362,7 +487,7 @@
     const LENS = [6.2, 4.2, 4.5, 4.2, 6.3, 8.5], SCATTER_BIG = [1.42, 1, 0.75], SCATTER_MIN = 0.38;   // (la ley de «se dibuja si se ve» la usa también el papel)
     const spreadOf = (film, fmt, upp) => {
       if (film.mono || fmt < 2) return null;
-      const s = film.stock.scatter || SCATTER[film.stock.kind], sig = SCATTER_BIG.map(f => Math.hypot(LENS[fmt], s * f) / upp);
+      const s = film.stock.scatter || SCATTER[film.stock.kind], sig = SCATTER_BIG.map((f,c) => Math.hypot(LENS[fmt], film.stock.sigmaCapas ? film.stock.sigmaCapas[c] : s * f) / upp);
       return Math.max(sig[0], sig[1], sig[2]) >= SCATTER_MIN ? sig : null;
     };
     // El alcance del baño (micras): hasta dónde llega el revelador gastado en una máquina con agitación
@@ -444,7 +569,7 @@
     // options: { push: −1…2 (empuje), scene: kelvin de la luz de la escena (por defecto, la de la
     //            película), light: 0…4 (la perilla LUZ; solo en color, y manda sobre «scene»),
     //            filter: 0…4 (filtro de color; solo en blanco y negro) }
-    function prepare(key, options = {}, stock = STOCKS[key]) {
+    function prepare(key, options = {}, stock = perfilDe(key, options.calibracion)) {
       if (!stock) throw new Error('FILM: no conozco la película ' + key);
       const push = clamp(options.push || 0, -1, 2), mono = stock.kind === 'mono', reversal = stock.kind === 'reversal';
       const filter = mono ? clamp(Math.round(options.filter || 0), 0, FILTERS.length - 1) : 0, glass = FILTERS[filter].t;
@@ -461,13 +586,15 @@
       // la copia) y levanta el velo.
       const centre = -stock.gray - (reversal ? 0.30103 : 0.18) * push;    // log10 H del centro de la curva, con el gris medio en 0
       const how = pushOf(stock);
-      const curves = [0, 1, 2].map(c => layerCurve(stock.dmin[c] + (reversal ? 0 : (how ? how.fog[c] : 0.03) * Math.max(0, push)), stock.dmax[c] + (reversal ? how.dmax[c] * Math.max(0, push) : 0), stock.gamma[c] * (1 + (how && how.gamma ? how.gamma[c] : 0.16) * push), centre, stock.sub || SUB, reversal));
+      const curves = [0, 1, 2].map(c => layerCurve(stock.dmin[c] + (reversal ? 0 : (how ? how.fog[c] : 0.03) * Math.max(0, push)), stock.dmax[c] + (reversal ? how.dmax[c] * Math.max(0, push) : 0), stock.gamma[c] * (1 + (how && how.gamma ? how.gamma[c] : 0.16) * push), stock.desfase ? centre + stock.desfase[c] : centre, stock.sub || SUB, reversal));
       // El gris medio expuesto con «ev» pasos de más o de menos, y empujado: su densidad en cada capa.
       const grayAt = ev => curves.map(cv => cv.D(0.30103 * (ev - push)));
       // Lo que la ampliadora corrige al copiar un negativo expuesto de más o de menos (en una
       // diapositiva no hay copia: nada).
       const shiftAt = ev => (reversal ? [0, 0, 0] : grayAt(ev).map((d, c) => (d - grayAt(0)[c]) / curves[c].range));
-      return { key, stock, push, filter, light: lamp, mono, reversal, E, curves, grayAt, shiftAt };
+      const baseExtra = stock.baseD && spec((l, i) => BASES.reduce((d, b, c) => d + stock.baseD[c] * b[i], 0));
+      const tintes = stock.tinteNm ? tintesDe(stock.tinteNm) : NEG_DYES;
+      return { key, stock, push, filter, light: lamp, mono, reversal, E, curves, grayAt, shiftAt, baseExtra, tintes };
     }
 
     // ── La copia: de la película a la imagen, como tabla ──
@@ -506,8 +633,8 @@
       const gain = [1, 1, 1], offset = [0, 0, 0];
       let base = [1, 1, 1];
       const through = n => spec((l, i) => {                              // n: densidad de cada capa, de 0 a 1 de su recorrido
-        let d = 0.06, ag = 0;
-        for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * (n[c] * NEG_DYES[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
+        let d = film.baseExtra ? 0.06 + film.baseExtra[i] : 0.06, ag = 0;
+        for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * (n[c] * film.tintes[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
         return Math.pow(10, -d - silver * ag / 3);
       });
       const print = nn => {
@@ -548,8 +675,8 @@
       let base = [1, 1, 1];
       // (la plata que no se blanqueó dispersa el haz de la copiadora más que los tintes: pesa un 28 % más)
       const through = n => spec((l, i) => {
-        let d = 0.06, ag = 0;
-        for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * (n[c] * NEG_DYES[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
+        let d = film.baseExtra ? 0.06 + film.baseExtra[i] : 0.06, ag = 0;
+        for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * (n[c] * film.tintes[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
         return Math.pow(10, -d - 1.28 * silver * ag / 3);
       });
       const print = nn => {
@@ -581,12 +708,17 @@
     function slidePrint(film) {
       // («clear»: con luz de sobra la película queda limpia del todo; una logística nunca llega)
       const { stock, curves } = film, see = viewer(D65), gain = [1, 1, 1], dyeOf = stock.swap || [0, 1, 2], flare = 0.003, clear = 0.03;
-      const through = n => spec((l, i) => { let d = 0; for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * Math.max(0, (1 - n[c] - clear) / (1 - clear)) * SLIDE_DYES[q][i]; } return D65[i] * Math.pow(10, -d); });
+      const through = n => spec((l, i) => { let d = film.baseExtra ? film.baseExtra[i] : 0; for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * Math.max(0, (1 - n[c] - clear) / (1 - clear)) * SLIDE_DYES[q][i]; } return D65[i] * Math.pow(10, -d); });
       const white = see(through([1, 1, 1]));
       const print = n => { const c = see(through(n)); return [0, 1, 2].map(k => (c[k] / white[k] + flare) / (1 + flare)); };
       const grayN = film.grayAt(0).map((d, c) => (d - curves[c].dmin) / curves[c].range);
-      for (let it = 0; it < 80; it++) { const g = print(grayN); for (let k = 0; k < 3; k++) gain[k] = clamp(gain[k] * Math.pow(0.745 / Math.max(0.02, -Math.log10(Math.max(1e-4, g[k]))), 0.8), 0.1, 4); }
-      if (stock.tint) for (let k = 0; k < 3; k++) gain[k] *= stock.tint[k];
+      if (stock.gananciaDiapo) {
+        // Una diapositiva medida conserva su carga de tinte al variar la exposición del gris.
+        for (let k = 0; k < 3; k++) gain[k] = stock.gananciaDiapo[k];
+      } else {
+        for (let it = 0; it < 80; it++) { const g = print(grayN); for (let k = 0; k < 3; k++) gain[k] = clamp(gain[k] * Math.pow(0.745 / Math.max(0.02, -Math.log10(Math.max(1e-4, g[k]))), 0.8), 0.1, 4); }
+        if (stock.tint) for (let k = 0; k < 3; k++) gain[k] *= stock.tint[k];
+      }
       return { print, grayN, gain, through, offset: [0, 0, 0] };
     }
 
@@ -759,7 +891,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { negativePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { CALIBRACION, perfilDe, bandasDe, negativePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = physics; return; }
@@ -767,7 +899,7 @@
   // medio segundo largo en un teléfono) para que cambiar de película no detenga la cámara.
   if (typeof window === 'undefined') {
     self.onmessage = event => {
-      const { id, key, push, grade, toner, cine } = event.data, table = physics.printTable(physics.prepare(key, { push }), 32, grade, toner, { half: true, cine });
+      const { id, key, push, grade, toner, cine } = event.data, table = physics.printTable(physics.prepare(key, { push, calibracion: event.data.calibracion }), 32, grade, toner, { half: true, cine });
       self.postMessage({ id, data: table.data }, [table.data.buffer]);
     };
     return;
@@ -1145,9 +1277,9 @@
   // Las tablas de una película (curvas, grano y copia), calculadas una vez y subidas a la GPU.
   // La tabla de copia se pide al hilo aparte; si no lo hay (o falla), se calcula aquí mismo.
   const made = new Map(), waiting = new Map();
-  let worker = null, workerDead = false;
+  let worker = null, workerDead = false, calibracion = physics.CALIBRACION;
   function put(id, data) {
-    const [key, push, paper, filter, toner] = id.split(':'), film = physics.prepare(key, { push: +push, filter: +filter });
+    const [key, push, paper, filter, toner, modo] = id.split(':'), film = physics.prepare(key, { push: +push, filter: +filter, calibracion: modo });
     made.set(id, { id, film, curves: physics.curveTable(film), print: { size: 32, half: !film.mono, data: data || physics.printTable(film, 32, physics.PAPERS[+paper].grade, +toner, { half: true, cine: physics.PAPERS[+paper].cine }).data } });
     if (made.size > 24) made.delete(made.keys().next().value);
     return made.get(id);
@@ -1166,8 +1298,8 @@
     if (busy || !queue.length) return;
     if (!worker) { for (const id of queue.splice(0)) finish(id, null); return; }
     busy = queue.shift();
-    const [key, push, paper, , toner] = busy.split(':');
-    worker.postMessage({ id: busy, key, push: +push, grade: physics.PAPERS[+paper].grade, toner: +toner, cine: !!physics.PAPERS[+paper].cine });
+    const [key, push, paper, , toner, modo] = busy.split(':');
+    worker.postMessage({ id: busy, key, calibracion: modo, push: +push, grade: physics.PAPERS[+paper].grade, toner: +toner, cine: !!physics.PAPERS[+paper].cine });
   }
   function ask(id, urgent) {
     if (made.has(id)) return Promise.resolve(made.get(id));
@@ -1191,7 +1323,7 @@
   // en su valor de fábrica (una diapositiva no lleva papel; el filtro y el virado son del blanco y negro;
   // la copia de proyección es solo de los negativos de color: el blanco y negro se queda en su papel duro).
   const papersOf = kind => (kind === 'negative' ? physics.PAPERS.length - 1 : 2);
-  const idOf = (key, push, paper, filter, toner) => { const kind = physics.STOCKS[key].kind, mono = kind === 'mono'; return [key, push, kind === 'reversal' ? 1 : Math.min(paper, papersOf(kind)), mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':'); };
+  const idOf = (key, push, paper, filter, toner) => { const kind = physics.STOCKS[key].kind, mono = kind === 'mono'; return [key, push, kind === 'reversal' ? 1 : Math.min(paper, papersOf(kind)), mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':') + (physics.perfilDe(key, calibracion) === physics.STOCKS[key] ? '' : ':v138'); };
   // Deja en la GPU las tablas de esa película. Si aún se están calculando: con «sync» las calcula en el
   // acto; sin él, devuelve la película que ya estaba cargada (o nada, si no había ninguna).
   function loadFilm(key, push, paper, filter, toner, sync) {
@@ -1218,7 +1350,7 @@
   function exposureFor(film, light) {
     if (!light || film.mono) return film.E;
     const id = film.key + ':' + film.push + ':' + light;
-    if (!lit.has(id)) { lit.set(id, physics.prepare(film.key, { push: film.push, light }).E); if (lit.size > 32) lit.delete(lit.keys().next().value); }
+    if (!lit.has(id)) { lit.set(id, physics.prepare(film.key, { push: film.push, light }, film.stock).E); if (lit.size > 32) lit.delete(lit.keys().next().value); }
     return lit.get(id);
   }
   // LUCES: sus números para el sombreador, una vez por película, empuje y posición.
@@ -1303,7 +1435,7 @@
       }
       // 1b · cine chico: la emulsión dispersa la luz unas micras, y aquí unas micras ya son puntos
       if (format.small) {
-        const spread = (stock.scatter || physics.SCATTER[stock.kind]) / upp, by = film.mono ? [1, 1, 1] : physics.SCATTER_LAYER, sig = by.map(f => Math.max(0.3, spread * f));
+        const spread = (stock.scatter || physics.SCATTER[stock.kind]) / upp, by = film.mono ? [1, 1, 1] : physics.SCATTER_LAYER, sig = by.map((f,c) => Math.max(0.3, stock.sigmaCapas ? stock.sigmaCapas[c] / upp : spread * f));
         blur(exposed, 's1', w, h, 1 / w, 0, 0, sig);
         blur('s1', 'H', w, h, 0, 1 / h, 0, sig);
       } else if (big) {
@@ -1661,6 +1793,15 @@
   window.renderFilm = renderFilm;
   window.flipFilm = {
     physics, release, syncUI,
+    calibracion(modo) {
+      if (modo === undefined) return calibracion;
+      if (modo !== 'fabrica' && modo !== 'v138') throw Error('Calibración desconocida');
+      if (modo !== calibracion) {
+        calibracion = modo; G.film = null; lit.clear(); shoulders.clear();
+        G.motion.have = G.motion.flow = false; S.reel = null;
+      }
+      return calibracion;
+    },
     // Revela una imagen suelta (pruebas y, más adelante, una foto abierta). Devuelve el lienzo del motor.
     develop(source, options = {}) {
       if (!ensureGl()) return null;

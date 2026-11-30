@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
-const { P, medir, fmt } = require('./mide.cjs');
+const { P, medir, fmt, materialNominal } = require('./mide.cjs');
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function validar(doc) {
@@ -20,7 +20,13 @@ function validar(doc) {
 }
 
 function filas(id, ficha, stock = P.STOCKS[id]) {
-  const medidas = medir(id, stock, Object.keys(ficha.objetivos));
+  const rutas = Object.keys(ficha.objetivos);
+  const medidas = medir(id, ficha.materialNominal ? materialNominal(stock) : stock, rutas.filter(k => !k.startsWith('look.')));
+  const look = rutas.filter(k => k.startsWith('look.')).map(k => k.slice(5));
+  if (look.length) {
+    const final = medir(id,stock,look);
+    for (const ruta of look) if (Object.hasOwn(final,ruta)) medidas['look.'+ruta]=final[ruta];
+  }
   return Object.entries(ficha.objetivos).map(([magnitud, o]) => {
     if (!Object.hasOwn(medidas, magnitud)) throw Error(id + ': magnitud desconocida o inaplicable: ' + magnitud);
     const { valor: nuestro, unidad } = medidas[magnitud];
@@ -28,27 +34,28 @@ function filas(id, ficha, stock = P.STOCKS[id]) {
     const error = nuestro === null ? null : nuestro - o.valor;
     const dentro = error === null ? null : Math.abs(error) <= o.tolerancia +
       4 * Number.EPSILON * Math.max(Math.abs(nuestro), Math.abs(o.valor), o.tolerancia);
-    return { magnitud, nuestro, objetivo: o.valor, tolerancia: o.tolerancia, unidad, error, dentro, peso: o.peso ?? 1, fuente: o.fuente };
+    return { ...(o.aproximado ? {aproximado:true} : {}), ...(o.diagnostico ? {diagnostico:true} : {}), magnitud, nuestro, objetivo: o.valor, tolerancia: o.tolerancia, unidad, error, dentro, peso: o.peso ?? 1, fuente: o.fuente };
   });
 }
 
-function compara(doc) {
+function compara(doc, perfil = 'fabrica') {
   validar(doc);
-  return Object.fromEntries(Object.entries(doc.peliculas).map(([id, ficha]) => [id, filas(id, ficha)]));
+  return Object.fromEntries(Object.entries(doc.peliculas).map(([id, ficha]) => [id, filas(id, ficha, P.perfilDe(id,perfil))]));
 }
 
 function tabla(datos) {
-  return Object.entries(datos).map(([id, rows]) => [id, 'magnitud\tnuestro\tobjetivo\ttolerancia\terror\t¿dentro?\tunidad\tfuente',
+  return Object.entries(datos).map(([id, rows]) => [id, 'magnitud\tnuestro\tobjetivo\ttolerancia\terror\t¿dentro?\tunidad\talcance\tfuente',
     ...rows.map(r => [r.magnitud, fmt(r.nuestro), fmt(r.objetivo), fmt(r.tolerancia), fmt(r.error),
-      r.dentro === null ? 'N/D' : r.dentro ? 'sí' : 'no', r.unidad, r.fuente].join('\t'))].join('\n')).join('\n\n');
+      r.dentro === null ? 'N/D' : r.dentro ? 'sí' : 'no', r.unidad, r.diagnostico ? 'diagnóstico' : r.aproximado ? 'aproximado' : 'comparable', r.fuente].join('\t'))].join('\n')).join('\n\n');
 }
 
 const leer = archivo => JSON.parse(fs.readFileSync(archivo, 'utf8'));
 if (require.main === module) {
   try {
-    const [archivo, modo, ...otros] = process.argv.slice(2);
-    if (!archivo || (modo && modo !== '--json') || otros.length) throw Error('Uso: node compara.cjs objetivos.json [--json]');
-    const datos = compara(leer(archivo));
+    const [archivo, ...opciones] = process.argv.slice(2);
+    const modo = opciones.includes('--json');
+    if (!archivo || opciones.some(o => !['--json','--v138'].includes(o))) throw Error('Uso: node compara.cjs objetivos.json [--json] [--v138]');
+    const datos = compara(leer(archivo), opciones.includes('--v138') ? 'v138' : 'fabrica');
     console.log(modo ? JSON.stringify(datos, null, 2) : tabla(datos));
     if (Object.values(datos).flat().some(r => r.dentro !== true)) process.exitCode = 1;
   } catch (e) { console.error(e.message); process.exitCode = 2; }

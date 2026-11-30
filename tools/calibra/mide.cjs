@@ -91,7 +91,7 @@ function instrumento(f, copia) {
     const { D } = P.develop(f, null, gris, x / log2, 0);
     return D.map((d, i) => (d - f.curves[i].dmin) / f.curves[i].range);
   };
-  return { lee, mideVisual, estado };
+  return { lee, mideVisual, estado, transmite };
 }
 
 function rms(f, inst, D) {
@@ -117,6 +117,11 @@ function rms(f, inst, D) {
   return 1000 * Math.sqrt(varianza / (Math.PI * 24 ** 2));
 }
 
+// Referencia en proceso normal para los looks con plata retenida o tintes permutados.
+function materialNominal(stock) {
+  return stock.silver || stock.swap ? { ...stock, silver: 0, swap: undefined } : stock;
+}
+
 function medir(key, stock = P.STOCKS[key], solicitadas) {
   if (!Object.hasOwn(P.STOCKS, key)) throw Error('Película desconocida: ' + key);
   const f = P.prepare(key, {}, stock), medidas = {};
@@ -128,11 +133,60 @@ function medir(key, stock = P.STOCKS[key], solicitadas) {
   };
   const canales = f.mono ? ['V'] : CANALES;
   let copia, inst;
-  if (['curva','mascara','rms','rmsTotal','copia'].some(pide)) {
+  if (['curva','tramo','neutro','mascara','rms','rmsTotal','copia'].some(pide)) {
     copia = f.mono ? P.monoPrint(f, 1, 0) : f.reversal ? P.slidePrint(f) : P.negativePrint(f, 1);
     inst = instrumento(f, copia);
   }
-  if (pide('curva')) {
+  if (pide('equilibrio') && f.mono) {
+    const exp = scene => P.prepare(key,{scene},stock).E[0].reduce((s,v)=>s+v,0);
+    put('equilibrio.compensacion2850', Math.log2(exp(5500)/exp(2850)), 'EV');
+  }
+  if (pide('equilibrio') && !f.mono) put('equilibrio.K', stock.balance, 'K');
+  if (pide('neutro') && !f.mono && !f.reversal) {
+    const densidad = n => inst.transmite(n).map(t => -Math.log10(t));
+    const medio = densidad(inst.estado(0)), velo = densidad(igual(0));
+    const visible = (a, min, max) => a.filter((_, i) => P.LAM[i] >= min && P.LAM[i] <= max);
+    put('neutro.baseMin', Math.min(...visible(velo, 400, 700)), 'D');
+    for (const [k, min, max] of [['Y',400,500],['M',500,600],['C',600,700]]) {
+      const banda = visible(medio, min, max), alto = Math.max(...banda);
+      put('neutro.' + k + '.pico', visible(P.LAM,min,max)[banda.indexOf(alto)], 'nm');
+      put('neutro.' + k + '.densidad', alto, 'D');
+    }
+  }
+  // Para ajustar muestras dispersas basta evaluar los dos extremos de cada celda
+  // de la misma malla del barrido completo. Las capas comparten la lectura óptica.
+  const dispersas = solicitadas && solicitadas.filter(k => k.startsWith('curva.') || k.startsWith('tramo.'));
+  const soloPuntos = dispersas && dispersas.every(k => k.includes('.D@') || k.startsWith('tramo.'));
+  if (dispersas?.length) {
+    const memo = new Map();
+    function muestra(i) {
+      if (!memo.has(i)) memo.set(i, inst.lee(inst.estado(-6 + i * 0.025)));
+      return memo.get(i);
+    }
+    function densidad(c, x) {
+      if (!Number.isFinite(x) || x < -6 || x > 8) throw Error('logH fuera de la malla');
+      const t = (x + 6) / 0.025, i = Math.floor(t), a = muestra(i)[c];
+      return a + (t-i) * (muestra(Math.min(560,i+1))[c] - a);
+    }
+    for (const ruta of dispersas.filter(k => k.includes('.D@') || k.startsWith('tramo.'))) {
+      const punto = /^curva\.([RGBV])\.D@(-?\d+(?:\.\d+)?)$/.exec(ruta);
+      const tramo = /^tramo\.([RGBV])@(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)$/.exec(ruta);
+      const c = canales.indexOf((punto || tramo || [])[1]);
+      if (c < 0) throw Error('Canal o ruta inválidos: ' + ruta);
+      if (punto) put(ruta, densidad(c, +punto[2]), 'D');
+      else {
+        const a = +tramo[2], b = +tramo[3], centro = (a+b)/2;
+        if (b <= a) throw Error('Intervalo vacío');
+        let xy = 0, xx = 0;
+        for (let j=0; j<=12; j++) {
+          const x = a + (b-a)*j/12;
+          xy += (x-centro)*densidad(c,x); xx += (x-centro)**2;
+        }
+        put(ruta, xy/xx, 'D/logH');
+      }
+    }
+  }
+  if (pide('curva') && !soloPuntos) {
     const min = inst.lee(igual(f.reversal ? 1 : 0)), max = inst.lee(igual(f.reversal ? 0 : 1));
     const bajo = -6, alto = 8, paso = 0.025;
     const muestras = Array.from({length: 1 + Math.round((alto - bajo) / paso)}, (_, i) => inst.lee(inst.estado(bajo + i * paso)));
@@ -157,12 +211,12 @@ function medir(key, stock = P.STOCKS[key], solicitadas) {
     if (pide('mtf50')) {
       const s = stock.scatter || P.SCATTER[stock.kind];
       for (const [tipo, factor] of [['chico', f.mono ? 1 : P.SCATTER_LAYER[c]], ['grande', P.SCATTER_BIG[c]]]) {
-        put('mtf50.' + tipo + '.' + k, f.mono && tipo === 'grande' ? null : 1000 * Math.sqrt(Math.log(2)/2) / (Math.PI * s * factor), 'ciclos/mm');
+        put('mtf50.' + tipo + '.' + k, f.mono && tipo === 'grande' ? null : 1000 * Math.sqrt(Math.log(2)/2) / (Math.PI * (stock.sigmaCapas ? stock.sigmaCapas[c] : s * factor)), 'ciclos/mm');
       }
     }
   });
   if (pide('tinte') && !f.mono) {
-    const tintes = f.reversal ? P.SLIDE_DYES : P.NEG_DYES;
+    const tintes = f.reversal ? P.SLIDE_DYES : f.tintes;
     ['C','M','Y'].forEach((k,i) => {
       for (const [campo,v] of Object.entries(banda(P.LAM,tintes[i]))) put('tinte.' + k + '.' + campo, v, 'nm');
     });
@@ -224,4 +278,4 @@ if (require.main === module) {
     console.log(args.length ? JSON.stringify(datos, null, 2) : tablas(datos));
   }
 }
-module.exports = { P, FORMATOS, PARCHES, CANALES, medir, banda, curva, fmt };
+module.exports = { P, materialNominal, FORMATOS, PARCHES, CANALES, medir, banda, curva, fmt };

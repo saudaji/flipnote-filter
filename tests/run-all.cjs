@@ -9,7 +9,7 @@ const TESTS = [
   ['material-audit.cjs', '--strict'], ['alpha-flows.cjs'], ['alpha-media.cjs'], ['alpha-performance.cjs', '--seconds', '3', '--soak', '24'],
   ['portal.cjs'], ['feel.cjs'], ['console.cjs'], ['stage.cjs'], ['vfd-crt.cjs'], ['boot-guard.cjs'], ['webkit-smoke.cjs'],
   ['video-file.cjs'], ['object.cjs'], ['pace.cjs'], ['rest.cjs'], ['dither.cjs'], ['brand.cjs'], ['landing.cjs'], ['grain.cjs'], ['entry.cjs'], ['modes.cjs'],
-  ['auto03.cjs'], ['stamp.cjs'], ['ascii.cjs'], ['estudio.cjs'], ['flow.cjs'], ['caskia.cjs'], ['sono.cjs'], ['vfd.cjs'], ['referencias.cjs'], ['trazo.cjs'], ['tejido.cjs'], ['pixelart.cjs'], ['etiqueta.cjs'], ['texturas.cjs'], ['skin.cjs'], ['mascot.cjs'], ['listen.cjs'], ['neon.cjs'], ['reaccion.cjs'], ['clon.cjs'], ['film.cjs'], ['ios.cjs'], ['consola.cjs'], ['live.cjs'], ['sync.cjs'], ['press.cjs'],
+  ['auto03.cjs'], ['stamp.cjs'], ['ascii.cjs'], ['estudio.cjs'], ['flow.cjs'], ['caskia.cjs'], ['sono.cjs'], ['vfd.cjs'], ['referencias.cjs'], ['trazo.cjs'], ['tejido.cjs'], ['pixelart.cjs'], ['etiqueta.cjs'], ['texturas.cjs'], ['escaner.cjs'], ['laboratorio.cjs'], ['estudio-tacto.cjs'], ['gestos.cjs'], ['skin.cjs'], ['mascot.cjs'], ['listen.cjs'], ['neon.cjs'], ['reaccion.cjs'], ['clon.cjs'], ['film.cjs'], ['ios.cjs'], ['consola.cjs'], ['live.cjs'], ['sync.cjs'], ['press.cjs'],
 ];
 let failed = 0;
 for (const [file, ...args] of TESTS) {

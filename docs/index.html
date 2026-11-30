@@ -3614,8 +3614,9 @@
     </div>
   </div>
   <div id="stampEditPanel" style="display:none;">
+    <!-- estampillas: el sello de PRINT es una estampilla (estampilla.js); ENGRAVE pasa a TRAMA y DETAIL se guarda (grabado clásico) -->
     <div class="stamp-ctrl-row">
-      <span class="stamp-lbl">ENGRAVE</span>
+      <span class="stamp-lbl">TRAMA</span>
       <span class="stamp-val" id="vStampEngrave">62</span>
       <input type="range" id="stampEngrave" min="0" max="100" value="62">
     </div>
@@ -3624,7 +3625,7 @@
       <span class="stamp-val" id="vStampInk">58</span>
       <input type="range" id="stampInk" min="0" max="100" value="58">
     </div>
-    <div class="stamp-ctrl-row">
+    <div class="stamp-ctrl-row" hidden>
       <span class="stamp-lbl">DETAIL</span>
       <span class="stamp-val" id="vStampDetail">54</span>
       <input type="range" id="stampDetail" min="0" max="100" value="54">
@@ -3641,20 +3642,26 @@
       <input type="range" id="stampWear" min="0" max="100" value="50">
     </div>
     <div class="stamp-row">
-      <span class="stamp-lbl">PALETTE</span>
+      <span class="stamp-lbl">FRANJAS</span>
       <div class="stamp-group">
-        <button class="stamp-btn active" data-stamppal="POSTAL">GREEN</button>
-        <button class="stamp-btn" data-stamppal="COBALT">COBALT</button>
-        <button class="stamp-btn" data-stamppal="SEPIA">SEPIA</button>
-        <button class="stamp-btn" data-stamppal="OXIDE">OXIDE</button>
-        <button class="stamp-btn" data-stamppal="NOIR">NOIR</button>
+        <button class="stamp-btn active" data-stamppal="ARCOIRIS">ARCOÍRIS</button>
+        <button class="stamp-btn" data-stamppal="ATARDECER">OCASO</button>
+        <button class="stamp-btn" data-stamppal="MAR">MAR</button>
+        <button class="stamp-btn" data-stamppal="NEON">NEÓN</button>
+        <button class="stamp-btn" data-stamppal="OTONO">OTOÑO</button>
       </div>
+    </div>
+    <!-- estampillas: el rótulo grande de la estampilla -->
+    <div class="stamp-row" id="stampNameRow">
+      <span class="stamp-lbl">NOMBRE</span>
+      <input type="text" id="stampName" maxlength="14" autocomplete="off" spellcheck="false" aria-label="Nombre de la estampilla">
+      <button class="stamp-btn" id="stampLab" type="button" aria-label="Diseñar esta estampilla en ESTAMPILLAS">DISEÑAR</button><!-- estampillas: entrada al laboratorio -->
     </div>
     <div class="stamp-row">
       <span class="stamp-lbl">FRAME</span>
       <div class="stamp-group">
-        <button class="stamp-btn" data-stampframe="OFF">OFF</button>
-        <button class="stamp-btn active" data-stampframe="ON">ISSUE</button>
+        <button class="stamp-btn" data-stampframe="OFF">NO</button>
+        <button class="stamp-btn active" data-stampframe="ON">SÍ</button>
       </div>
     </div>
     <!-- sellos/etiqueta: el matasellos (con marco) -->
@@ -4370,6 +4377,8 @@
 <script src="./film.js"></script>
 <script src="./stamp.js"></script>
 <script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
+<script src="./estampilla.js"></script><!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
+<script src="./laboratorio.js"></script><!-- estampillas: la sección ESTAMPILLAS, el laboratorio (v136) -->
 <script src="./night-vision.js"></script>
 <script src="./auto03.js"></script>
 <script src="./vfd.js"></script>
@@ -5359,10 +5368,11 @@ let stampEngraveVal = 62;
 let stampInkVal = 58;
 let stampDetailVal = 54;
 let stampPaperVal = 28;
-let stampPaletteMode = 'POSTAL';
+let stampPaletteMode = 'ARCOIRIS';   // estampillas: el juego de franjas (los de antes se traducen)
 let stampFrameMode = 'ON';
 let stampWearVal = 50;          // sellos/etiqueta: desgaste de la tinta (stamp.js · FlipSello)
 let stampPostmarkMode = 'ON';   // sellos/etiqueta: matasellos con el marco
+let stampNameText = '';         // estampillas: el rótulo grande ('' = el de fábrica de cada estampilla)
 let _caskiaEInkPrimed = false;
 let _caskiaSeikoPrimed = false;
 
@@ -5432,9 +5442,11 @@ const CAM_FAMILIES = {
       { id:'CMYK', label:'CMYK', hint:'CMYK · cuatricromía: cian, magenta, amarillo y negro, cada tinta con su trama girada.' },
       { id:'DIARIO', label:'DIARIO', hint:'DIARIO · una sola tinta negra y trama gruesa sobre papel de periódico.' },
       { id:'RISO', label:'RISO', hint:'RISO · dos tintas planas que se pisan, como en una duplicadora de fanzine.' },
-      { id:'ENGR', label:'GRABADO', hint:'GRABADO · un sello postal grabado a buril, con su marco y su papel.' },
-      { id:'INK', label:'TINTA', hint:'TINTA · el mismo sello, entintado a mano: más mancha y menos línea.' },
-      { id:'ISSUE', label:'EMISIÓN', hint:'EMISIÓN · sello de emisión, con su rótulo y su valor.' },
+      // estampillas (estampilla.js): los ids de siempre, con lo que pintan ahora
+      { id:'ENGR', label:'CREMA', hint:'CREMA · estampilla de papel crema: tu imagen en un recuadro y franjas de arcoíris en diagonal.' },
+      { id:'INK', label:'NEGRA', hint:'NEGRA · estampilla de tinta negra plena: tu imagen de fondo y franjas en curva.' },
+      { id:'ISSUE', label:'SOL', hint:'SOL · estampilla con un sol de franjas y tu imagen dentro del sol.' },
+      { id:'MIA', label:'TUYA', hint:'TUYA · la estampilla (o el pliego) que diseñaste en ESTAMPILLAS.' },   // estampillas (laboratorio.js)
     ],
     editMode:'press',
     paletteContext:null,
@@ -5579,7 +5591,7 @@ const CAM_FAMILIES = {
     label:'ESCÁNER',
     displayLabel:'ESCÁNER',
     variants:[
-      { id:'PLANA', label:'PLANA', hint:'PLANA · la superficie de frente, con la luz pareja. Dispara y queda en tus texturas.' },
+      { id:'PLANA', label:'PLANA', hint:'PLANA · la superficie de frente, con la luz pareja. Escanea y queda en tus texturas.' },
       { id:'CONTINUA', label:'CONTINUA', hint:'CONTINUA · la misma superficie, repetida sin costura.' },
     ],
     grupo:'custom',
@@ -5589,7 +5601,7 @@ const CAM_FAMILIES = {
 };
 
 // Las variantes de PRINT que son el sello postal (las pinta stamp.js, con su propio panel de ajustes).
-const SELLO_VARIANTS = new Set(['ENGR', 'INK', 'ISSUE']);
+const SELLO_VARIANTS = new Set(['ENGR', 'INK', 'ISSUE', 'MIA']);   // estampillas: MIA = TUYA, la del laboratorio
 function _esSello(fam = camFamily, variant = camVariant) { return fam === 'PRENSA' && SELLO_VARIANTS.has(variant); }
 // Las variantes de VIRTUAL que son un escenario en 3D (las pinta cuarto.js, con sus mandos de la hoja «fx»
 // y la tecla PASEO). Antes eran su propia cámara, CUARTO: los ajustes guardados con ella se mudan aquí.
@@ -6395,6 +6407,7 @@ function _applyCamState() {
   document.getElementById('stampWear').value = stampWearVal;                     // sellos/etiqueta
   document.getElementById('vStampWear').textContent = stampWearVal;
   document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => btn.classList.toggle('active', btn.dataset.stamppost === stampPostmarkMode));
+  if (window.flipEstampilla) flipEstampilla.syncPanel();                          // estampillas: NOMBRE
   document.querySelectorAll('.stamp-btn[data-stamppal]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.stamppal === stampPaletteMode);
   });
@@ -6628,6 +6641,11 @@ document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => {
     document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(b => b.classList.toggle('active', b.dataset.stamppost === stampPostmarkMode));
     saveSettings();
   });
+});
+// estampillas: el rótulo grande se escribe aquí (vacío: el de fábrica de cada estampilla)
+document.getElementById('stampName').addEventListener('input', event => {
+  stampNameText = String(event.target.value || '').slice(0, 14);
+  saveSettings();
 });
 [
   ['caskiaGhost', 'vCaskiaGhost', 'caskiaSeikoGhostVal'],
@@ -11320,6 +11338,8 @@ function cameraLoop(t) {
     scheduleFrame(cameraLoop, 0, true);
     return;
   }
+  // estampillas: con el laboratorio abierto (laboratorio.js) la cámara solo alimenta su estampilla.
+  if (window.flipLab && flipLab.active) { const drew = flipLab.frame(t); scheduleFrame(cameraLoop, 0, !drew); return; }
   // PORTAL dibuja la cámara fluida y aplica la cadencia de cada emulador solo dentro de la ventana.
   const portalOn = !!(window.flipPortal && window.flipPortal.active);
   // Con dibujo acelerado PORTAL va a la cadencia de la pantalla y lee la cámara por su cuenta.
@@ -18813,6 +18833,7 @@ function saveSettings() {
       auto03ToneMode, auto03SharpMode, auto03NoiseMode, auto03StampMode,
       stampEngraveVal, stampInkVal, stampDetailVal, stampPaperVal, stampPaletteMode, stampFrameMode,
       stampWearVal, stampPostmarkMode,   // sellos/etiqueta
+      stampNameText,   // estampillas
       dsiTramaVal, dsiCeldaVal,
       pressDotVal, pressInkVal, pressPaperVal, pressRegVal, pressPairVal,
       fxCamVals,
@@ -18945,8 +18966,10 @@ function loadSettings() {
       stampPostmarkMode = s.stampPostmarkMode;
       document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(b => b.classList.toggle('active', b.dataset.stamppost === stampPostmarkMode));
     }
+    if (typeof s.stampNameText === 'string') stampNameText = s.stampNameText.slice(0, 14);   // estampillas
     if (s.stampPaletteMode && STAMP_PALETTES[s.stampPaletteMode]) {
-      stampPaletteMode = s.stampPaletteMode;
+      // (estampillas: las paletas de antes del sello pasan a su juego de franjas)
+      stampPaletteMode = ({ POSTAL: 'ARCOIRIS', COBALT: 'MAR', SEPIA: 'OTONO', OXIDE: 'ATARDECER', NOIR: 'NEON' })[s.stampPaletteMode] || s.stampPaletteMode;
       document.querySelectorAll('.stamp-btn[data-stamppal]').forEach(b => b.classList.toggle('active', b.dataset.stamppal === stampPaletteMode));
     }
     if (s.stampFrameMode && ['OFF','ON'].includes(s.stampFrameMode)) {
@@ -19102,7 +19125,8 @@ function loadSettings() {
       steps = steps
         .filter(st => st && (st.engine === 'cam' || st.engine === 'glitch' || st.engine === 'ascii' || st.engine === 'flowblob'
           || st.engine === 'trazo'   // trazo: la capa de dibujo (docs/trazo.js)
-          || (st.engine === 'etiqueta' && window.flipEtiqueta)))   // sellos/etiqueta: la capa de etiqueta (docs/etiqueta.js)
+          || (st.engine === 'etiqueta' && window.flipEtiqueta)   // sellos/etiqueta: la capa de etiqueta (docs/etiqueta.js)
+          || (st.engine === 'textura' && window.flipTexturas)))   // estudio: TEXTURA también vuelve al recargar (antes se perdía aquí)
         .slice(0, 4) // EDIT_MAX_LAYERS — literal here: loadSettings() runs (line ~19103) before that
                      // const's declaration point (~line 20390s), so referencing the const would TDZ-throw
         .map(st => {
@@ -19114,9 +19138,11 @@ function loadSettings() {
           // trazo: solo su id (los trazos van en su propia llave) y su fondo
           else if (st.engine === 'trazo') out.params = { id: String((st.params && st.params.id) || '').slice(0, 40), fondo: !!(st.params && st.params.fondo) };
           else if (st.engine === 'etiqueta') out.params = flipEtiqueta.clamp(st.params);   // sellos/etiqueta
+          else if (st.engine === 'textura') out.params = flipTexturas.capa.clamp(st.params);   // estudio (TEXTURA)
+          if (st.xf && typeof st.xf === 'object') out.xf = _editClampXf(st.xf);   // estudio: su sitio en el lienzo
           return out;
         });
-      if (!steps.length) steps = [{ engine: 'glitch', on: true, params: _editDefaultGlitchParams() }];
+      // estudio: una pila vacía se respeta (CAPAS arranca vacío)
       window._editPipeline = { source: { type: srcType }, steps };
     }
     // STAGE control state (window._stageState — see declaration near
@@ -20406,7 +20432,8 @@ function _estudioAEscala(engine, src, ctx, params, audio, t, look) {
 }
 // La cadena: fuente → pasos → devuelve el lienzo del último. `pair`: dos lienzos de la medida de la
 // fuente (en la toma, el segundo puede ser la fuente misma). `toma`: { foto } o { video }.
-function _estudioCadena(steps, src, look, audio, t, toma, pair) {
+// `alPaso(n, lienzo)`: la vista de CAPAS lo pasa para las miniaturas de su tira (el resultado tras cada paso).
+function _estudioCadena(steps, src, look, audio, t, toma, pair, alPaso) {
   const w = src.width, h = src.height;
   let cur = src, n = 0;
   for (const step of steps) {
@@ -20421,15 +20448,16 @@ function _estudioCadena(steps, src, look, audio, t, toma, pair) {
       else engine.renderStep(cur, ctx, step.params || {}, audio, t);
     } finally { ctx.restore(); }
     cur = dst; n++;
+    if (alPaso) alPaso(n - 1, dst);
   }
   return cur;
 }
 let _estudioA = null, _estudioB = null, _estudioFallo = '';
 // Un cuadro de la vista previa (o del video que se graba) en el lienzo visible.
-function _estudioCuadro(steps, src, look, audio, t, toma, canvas, ctx) {
+function _estudioCuadro(steps, src, look, audio, t, toma, canvas, ctx, alPaso) {
   try {
     const pair = [(_estudioA = _estudioBuf(_estudioA, src.width, src.height)), (_estudioB = _estudioBuf(_estudioB, src.width, src.height))];
-    const out = _estudioCadena(steps, src, look, audio, t, toma, pair);
+    const out = _estudioCadena(steps, src, look, audio, t, toma, pair, alPaso);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(out, 0, 0, canvas.width, canvas.height);
   } catch (error) {
@@ -20689,7 +20717,7 @@ _fusionLoop.maxFps = 24;
 // ════════════════════════════════════════════════════════════════════
 let editRunning = false;
 let editSource = { type: 'cam' };
-let editSteps = [{ engine: 'glitch', on: true, params: _editDefaultGlitchParams() }];
+let editSteps = [];   // estudio: CAPAS arranca vacío (antes, una GLITCH en cero que no hacía nada a la vista)
 let _editSrcCanvas = null;
 let _editPhotoImg = null;   // HTMLImageElement | ImageBitmap, source type:'photo'
 let _editLastFrameMs = 0;
@@ -20747,6 +20775,12 @@ function _editClampFlowParams(p) {
     aura: ['s', 'm', 'l'].includes(p.aura) ? p.aura : d.aura,
     ink: (p.ink && p.ink in TYPO_INKS) ? p.ink : d.ink,
   };
+}
+// estudio: el sitio de un objeto de capa en el lienzo (hoy, la estampilla de ETIQUETA): corrimiento del centro
+// en fracciones del cuadro, escala y giro (radianes). Va como declaración: loadSettings la usa antes.
+function _editClampXf(o) {
+  const num = (v, lo, hi, fb) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fb;
+  return { x: num(o && o.x, -1.5, 1.5, 0), y: num(o && o.y, -1.5, 1.5, 0), s: num(o && o.s, 0.1, 3, 1), r: num(o && o.r, -Math.PI * 4, Math.PI * 4, 0) };
 }
 
 const editCanvas = document.getElementById('editCanvas');
@@ -20904,7 +20938,7 @@ function _editStepParams(step) {
   if (step.engine === 'ascii') return step.params || _editDefaultAsciiParams();
   if (step.engine === 'flowblob') return step.params || _editDefaultFlowParams();
   if (step.engine === 'trazo') return step.params || {};   // trazo: { id, fondo }
-  if (step.engine === 'etiqueta') return step.params || {};   // sellos/etiqueta (docs/etiqueta.js)
+  if (step.engine === 'etiqueta') return step.xf ? Object.assign({}, step.params, { xf: step.xf }) : (step.params || {});   // sellos/etiqueta (docs/etiqueta.js) · estudio: con su sitio en el lienzo (xf)
   if (step.engine === 'textura') return step.params || {};   // texturas: { id, modo, escala, fuerza } (docs/texturas.js)
   return {};
 }
@@ -20928,8 +20962,9 @@ function _editLoop(ts) {
     const srcCanvas = _editLastSrc = _editGetSrcCanvas(m.w, m.h);
     if (srcCanvas) {
       _estudioLienzoVisible(editCanvas, _editArea, m.w, m.h);
+      const alPaso = window.flipEstudio ? flipEstudio.paso(srcCanvas, ts) : null;   // estudio: las miniaturas de la tira
       _estudioCuadro(_editActiveSteps(), srcCanvas, _estudioMedida(nat.w, nat.h, 'look'), _editAudio(), ts,
-        _editRecDims ? { video: true } : null, editCanvas, ctxEdit);
+        _editRecDims ? { video: true } : null, editCanvas, ctxEdit, alPaso);
     }
     _editLastFrameMs = ts;
   }
@@ -20962,13 +20997,17 @@ _editLoop.maxFps = 24;
         else if (s.engine === 'trazo') step.params = Object.assign({}, s.params);   // trazo
         else if (s.engine === 'etiqueta') step.params = flipEtiqueta.clamp(s.params);   // sellos/etiqueta
         else if (s.engine === 'textura') step.params = flipTexturas.capa.clamp(s.params);   // texturas
+        if (s.xf && typeof s.xf === 'object') step.xf = _editClampXf(s.xf);   // estudio: su sitio en el lienzo
         return step;
       });
-    if (!editSteps.length) editSteps = [{ engine: 'glitch', on: true, params: _editDefaultGlitchParams() }];
+    // estudio: la GLITCH de fábrica sin tocar (en cero, no hacía nada) no cuenta como capa: CAPAS queda vacío
+    // (el mismo criterio que _editCapaCam usa para «CAPAS vacío»).
+    if (editSteps.length === 1 && editSteps[0].engine === 'glitch' && editSteps[0].on && JSON.stringify(editSteps[0].params) === JSON.stringify(_editDefaultGlitchParams())) editSteps = [];
     const srcType = persisted.source && persisted.source.type;
     if (srcType === 'photo' || srcType === 'video') {
-      editSource = { type: 'cam' };
-      _editRestoredNoFile = true;
+      // estudio: el archivo vuelve de su guardado (estudio-tacto.js lo lee y lo pone; si no está, CAM)
+      editSource = { type: srcType };
+      window._editFuenteGuardada = srcType;
     } else if (['cam', 'audio', 'sono', 'wmp'].includes(srcType)) {
       editSource = { type: srcType };
     } else {
@@ -20989,6 +21028,7 @@ _editLoop.maxFps = 24;
         else if (s.engine === 'trazo') out.params = s.params;   // trazo
         else if (s.engine === 'etiqueta') out.params = s.params;   // sellos/etiqueta
         else if (s.engine === 'textura') out.params = s.params;   // texturas
+        if (s.xf) out.xf = s.xf;   // estudio
         return out;
       }),
     };
@@ -20996,6 +21036,7 @@ _editLoop.maxFps = 24;
   function _editSyncPersisted() {
     _editSyncPersistedState();
     saveSettings();
+    if (window.flipEstudio) flipEstudio.cambio();   // estudio: cada cambio guardado entra en DESHACER
   }
   // trazo: docs/trazo.js añade su capa y repinta la lista con esto
   window._editTrazoRefresh = () => { _editRenderLayers(); _editSyncPersisted(); };
@@ -21125,6 +21166,7 @@ _editLoop.maxFps = 24;
     document.getElementById('btnEditAddGlitch').disabled = full;
     document.getElementById('btnEditAddAscii').disabled = full;
     document.getElementById('btnEditAddFlow').disabled = full;
+    if (window.flipEstudio) flipEstudio.filas(list);   // estudio: la fila de la capa elegida es la cabeza de su hoja; la tira se repinta
     if (window._editSyncHudLayout) window._editSyncHudLayout();
   }
 
@@ -21160,10 +21202,12 @@ _editLoop.maxFps = 24;
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
     const i = +btn.dataset.i, act = btn.dataset.act;
+    // estudio: al cambiar el orden, el panel abierto sigue a su capa; quitar la última deja CAPAS vacío (DESHACER la devuelve)
+    const _editPanelSigue = (a, b) => { if (_editExpandedPanel && _editExpandedPanel.i === a) _editExpandedPanel = { i: b, kind: _editExpandedPanel.kind }; else if (_editExpandedPanel && _editExpandedPanel.i === b) _editExpandedPanel = { i: a, kind: _editExpandedPanel.kind }; };
     if (act === 'bypass') { editSteps[i].on = !editSteps[i].on; }
-    else if (act === 'up' && i > 0) { const t = editSteps[i - 1]; editSteps[i - 1] = editSteps[i]; editSteps[i] = t; if (_editExpandedPanel) _editExpandedPanel = null; }
-    else if (act === 'down' && i < editSteps.length - 1) { const t = editSteps[i + 1]; editSteps[i + 1] = editSteps[i]; editSteps[i] = t; if (_editExpandedPanel) _editExpandedPanel = null; }
-    else if (act === 'remove') { editSteps.splice(i, 1); if (!editSteps.length) editSteps.push({ engine: 'glitch', on: true, params: _editDefaultGlitchParams() }); _editExpandedPanel = null; }
+    else if (act === 'up' && i > 0) { const t = editSteps[i - 1]; editSteps[i - 1] = editSteps[i]; editSteps[i] = t; _editPanelSigue(i, i - 1); }
+    else if (act === 'down' && i < editSteps.length - 1) { const t = editSteps[i + 1]; editSteps[i + 1] = editSteps[i]; editSteps[i] = t; _editPanelSigue(i, i + 1); }
+    else if (act === 'remove') { editSteps.splice(i, 1); _editExpandedPanel = null; }
     else if (act === 'famtoggle') {
       _editExpandedPanel = (_editExpandedPanel && _editExpandedPanel.kind === 'fam' && _editExpandedPanel.i === i) ? null : { i, kind: 'fam' };
     } else if (act === 'glitchtoggle') {
@@ -21244,13 +21288,13 @@ _editLoop.maxFps = 24;
   document.getElementById('editSrcSono').addEventListener('click', () => {
     editSource = { type: 'sono' };
     _editSetSourcePill('sono');
-    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activá EXT AUDIO o el mic para reaccionar al sonido');
+    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activa el micrófono o EXT AUDIO para que reaccione al sonido');
     _editSyncPersisted();
   });
   document.getElementById('editSrcWmp').addEventListener('click', () => {
     editSource = { type: 'wmp' };
     _editSetSourcePill('wmp');
-    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activá EXT AUDIO o el mic para reaccionar al sonido');
+    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activa el micrófono o EXT AUDIO para que reaccione al sonido');
     _editSyncPersisted();
   });
   document.getElementById('editSrcCam').addEventListener('click', () => {
@@ -21290,7 +21334,7 @@ _editLoop.maxFps = 24;
   document.getElementById('editSrcAudio').addEventListener('click', () => {
     editSource = { type: 'audio' };
     _editSetSourcePill('audio');
-    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activá EXT AUDIO o el mic para reaccionar al sonido');
+    if (!((extAudioMode || extMicOnlyMode) && extAnalyser)) flipToast('🎙 Activa el micrófono o EXT AUDIO para que reaccione al sonido');
     _editSyncPersisted();
   });
 
@@ -21298,6 +21342,13 @@ _editLoop.maxFps = 24;
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file) return;
+    const type = await _editImportarArchivo(file);
+    if (type && window.flipEstudio) flipEstudio.importado(file, type);   // estudio: se guarda para volver a abrirlo, y entra en DESHACER
+  });
+  // estudio: poner un archivo (foto o video) como fuente; también lo usa estudio-tacto.js al volver (el archivo
+  // guardado) y al deshacer. Devuelve 'photo' o 'video' si entró.
+  window._editImportar = file => _editImportarArchivo(file);
+  async function _editImportarArchivo(file) {
     const revision = ++editImportRevision;
     if (file.type.startsWith('image/')) {
       try {
@@ -21310,12 +21361,13 @@ _editLoop.maxFps = 24;
           im.onerror = err => { URL.revokeObjectURL(url); rej(err); };
           im.src = url;
         });
-        if (revision !== editImportRevision) { img.close?.(); return; }
+        if (revision !== editImportRevision) { img.close?.(); return null; }
         _editPhotoImg?.close?.();
         _editPhotoImg = img;
         editSource = { type: 'photo' };
         _editSetSourcePill('photo');
         _editSyncPersisted();
+        return 'photo';
       } catch (_) { flipToast('⚠ No se pudo cargar la imagen'); }
     } else if (file.type.startsWith('video/')) {
       editVideoEl.pause();
@@ -21331,16 +21383,18 @@ _editLoop.maxFps = 24;
           if (editSource.type === 'video') { editSource = { type:'cam' }; _editSetSourcePill('cam'); _editSyncPersisted(); }
           flipToast('No se pudo reproducir este video.');
         }
-        return;
+        return null;
       }
-      if (revision !== editImportRevision) return;
+      if (revision !== editImportRevision) return null;
       editSource = { type: 'video' };
       _editSetSourcePill('video');
       _editSyncPersisted();
+      return 'video';
     } else {
       flipToast('⚠ Archivo no soportado');
     }
-  });
+    return null;
+  }
 
   // ── Audio source sensitivity — mirrors #extGainSlider/#extGainVal and
   // writes extInGainVal + the live gain node, same pattern as the desktop
@@ -21464,10 +21518,8 @@ _editLoop.maxFps = 24;
     _editRenderLayers();
     _editSetSourcePill(editSource.type);
     _editSyncAudioGainUI();
-    if (_editRestoredNoFile) {
-      _editRestoredNoFile = false;
-      flipToast('EDIT: la fuente guardada (foto/video) no persiste el archivo — volviendo a CAM');
-    }
+    // estudio: la foto o el video de fuente vuelven de su guardado (estudio-tacto.js); ya no hay letrero
+    if (window.flipEstudio) flipEstudio.entrar();
     if (editSource.type === 'cam' && !stream && !extAudioMode) {
       startCamera(facingMode).catch(cameraFailed);
     }
@@ -21804,6 +21856,8 @@ window.__flipMainReady = true;                              // el guion llegó h
 <script src="./portal.js"></script>
 <script src="./stage.js"></script>
 <script src="./trazo.js"></script><!-- trazo: dibujar en ESTUDIO (CAPAS) -->
+<script src="./estudio-tacto.js"></script><!-- estudio: cómo se toca ESTUDIO (tira, hojas, pantalla completa, deshacer, mover en el lienzo) -->
+<script src="./favoritos.js"></script><script src="./gestos.js"></script><!-- gestos: favoritos y su ráfaga; zoom con dos dedos, cuadro a un toque, deslizar entre favoritos, sonido de las teclas -->
 <script>
 // ¿Arrancó todo? El motor y la carcasa son imprescindibles; PORTAL, STAGE y las teclas pueden faltar
 // (un navegador viejo que no entienda alguno): la cámara funciona sin ellos.

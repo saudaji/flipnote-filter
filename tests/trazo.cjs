@@ -118,6 +118,9 @@ const COLLAGE = `(() => {
   await module(page, 'edit');
   await page.waitForFunction(() => activeTab === 'edit' && editRunning, null, { timeout: 10000 });
   await page.evaluate(() => { editSteps.length = 0; window._editTrazoRefresh(); });
+  // (v136 · ESTUDIO al tacto: en el teléfono las teclas de añadir viven en la hoja de «+», y dibujar es a
+  //  pantalla completa con las herramientas abajo. La prueba toca lo mismo por donde ahora está.)
+  if (await page.evaluate(() => window.flipEstudio && flipEstudio.estado().movil)) await tap(page, '#estudioMas');
   await tap(page, '#btnEditAddTrazo');
   await page.waitForSelector('.trazo-panel', { state: 'visible', timeout: 5000 });
   const id = await trazoId(page);
@@ -305,42 +308,55 @@ const COLLAGE = `(() => {
   }
 
   // 4 · DESHACER, BORRAR, MOVER, FONDO NEGRO, apagar la capa, orden de capas.
-  await tap(page, pill('deshacer'));
+  // (v136: DESHACER es el global de ESTUDIO, siempre a la vista sobre el lienzo —el del panel de TRAZO ya no se
+  //  enseña en el teléfono—, y MOVER es tocar el trazo y arrastrarlo: LISTO deja de dibujar y el trazo se elige
+  //  con el dedo. Lo que se comprueba es lo mismo: qué quita y qué devuelve, que se arrastra el trazo tocado,
+  //  que pasa al frente y que queda elegido.)
+  const movil = await page.evaluate(() => flipEstudio.estado().movil);
+  const DESHACER = '#estudioDeshacer';
+  await tap(page, DESHACER);
   assert.equal(await count(page, id), 3, 'DESHACER quita el último trazo');
   await tap(page, pill('borrar'));
   assert.equal(await count(page, id), 0, 'BORRAR sin trazo elegido vacía la capa');
-  await tap(page, pill('deshacer'));
+  await tap(page, DESHACER);
   assert.equal(await count(page, id), 3, 'DESHACER devuelve la capa entera');
-  await tap(page, pill('mover'));
+  await tap(page, movil ? '#estudioDibujar' : pill('mover'));   // LISTO (teléfono) · MOVER (computadora, como siempre)
+  await page.waitForTimeout(400);                                // (sin las herramientas, el lienzo crece: se le deja asentarse)
   const before = (await page.evaluate(i => flipTrazo.strokes(i), id)).find(s => s.b === 'trama');
   await drag(page, [[0.35, 0.65], [0.42, 0.62], [0.5, 0.6]]);
-  const moved = await page.evaluate(i => ({ list: flipTrazo.strokes(i), sel: flipTrazo.state().sel }), id);
+  const moved = await page.evaluate(i => ({ list: flipTrazo.strokes(i), sel: flipEstudio.estado().movil ? (flipEstudio.estado().obj || {}).sid : flipTrazo.state().sel }), id);
   const after = moved.list.find(s => s.b === 'trama');
   assert.ok(after.dx > before.dx + 0.05, 'MOVER arrastra el trazo tocado: ' + JSON.stringify({ before: before.dx, after: after.dx }));
   assert.equal(moved.list[moved.list.length - 1].b, 'trama', 'lo movido pasa al frente');
   assert.equal(moved.sel, after.id, 'queda elegido');
-  await tap(page, pill('deshacer'));
+  await tap(page, DESHACER);
   assert.equal((await page.evaluate(i => flipTrazo.strokes(i), id)).find(s => s.b === 'trama').dx, before.dx, 'DESHACER devuelve el trazo a su sitio');
-  await tap(page, pill('mover'));
+  await tap(page, movil ? '#estudioDibujar' : pill('mover'));   // DIBUJAR otra vez · suelta MOVER
+  await page.waitForSelector(pill('fondo'), { state: 'visible', timeout: 5000 });
   await tap(page, pill('fondo'));
   await page.waitForTimeout(400);
   const black = await page.evaluate(() => ({ fondo: editSteps.find(s => s.engine === 'trazo').params.fondo, corner: FlipKit.stats(editCanvas, [0, 0, 0.06, 0.06]) }));
   assert.ok(black.fondo === true && black.corner.r + black.corner.g + black.corner.b < 30, 'FONDO NEGRO: la capa pinta sobre negro ' + JSON.stringify(black));
   if (evid) await page.screenshot({ path: path.join(evid, 'ui-fondo-negro.png'), scale: 'css' });
   // (apagada la capa, el dedo ya no dibuja)
+  // (v136: en el teléfono las teclas de la capa son la cabeza de su hoja, fuera de la pantalla completa: SALIR
+  //  y la hoja de la capa elegida queda abajo; abrir otra capa es tocar su miniatura en la tira.)
+  if (movil) await tap(page, '#estudioSalir');
   await tap(page, '#editLayersList [data-act="bypass"][data-i="0"]');
   await drag(page, [[0.2, 0.8], [0.3, 0.85], [0.4, 0.8]]);
   assert.equal(await count(page, id), 3, 'con la capa apagada el visor no dibuja');
   await tap(page, '#editLayersList [data-act="bypass"][data-i="0"]');
   // orden: una capa CAM debajo y luego encima del dibujo
+  if (movil) await tap(page, '#estudioMas');
   await tap(page, '#btnEditAddCam');
   await tap(page, '#editLayersList [data-act="up"][data-i="1"]');
   const order = await page.evaluate(() => editSteps.map(s => s.engine));
   assert.deepEqual(order, ['cam', 'trazo'], 'la capa TRAZO se ordena con las demás');
-  await tap(page, '#editLayersList [data-act="trazotoggle"][data-i="1"]');
+  await tap(page, movil ? '#estudioTira .es-tile[data-i="1"]' : '#editLayersList [data-act="trazotoggle"][data-i="1"]');
   await page.waitForSelector('.trazo-panel', { state: 'visible', timeout: 5000 });
+  if (movil) { await tap(page, '#estudioSalir'); await tap(page, '#estudioTira .es-tile[data-i="0"]'); }
   await tap(page, '#editLayersList [data-act="remove"][data-i="0"]');
-  await tap(page, '#editLayersList [data-act="trazotoggle"][data-i="0"]');
+  await tap(page, movil ? '#estudioTira .es-tile[data-i="0"]' : '#editLayersList [data-act="trazotoggle"][data-i="0"]');
   await page.waitForSelector('.trazo-panel', { state: 'visible', timeout: 5000 });
   step('DESHACER, BORRAR, MOVER, FONDO NEGRO, apagar y ordenar', { orden: order, movido: +(after.dx - before.dx).toFixed(3) });
 
@@ -376,10 +392,14 @@ const COLLAGE = `(() => {
   step('texturas guardadas como pincel y relleno', { tecla: 'prueba-1', relleno: texLook });
 
   // 6 · La foto y el video de ESTUDIO llevan el dibujo. (MOVER con un trazo elegido: su marco no sale en la toma.)
-  await tap(page, pill('mover'));
+  // (v136, teléfono: LISTO, el trazo se elige tocándolo —su contorno es de la página, no del lienzo— y SALIR deja el
+  //  disparador a la vista.)
+  await tap(page, movil ? '#estudioDibujar' : pill('mover'));
+  await page.waitForTimeout(400);
   await drag(page, [[0.35, 0.65], [0.35, 0.65]]);
-  const selected = await page.evaluate(() => flipTrazo.state().sel);
+  const selected = await page.evaluate(() => flipEstudio.estado().movil ? (flipEstudio.estado().obj || {}).sid : flipTrazo.state().sel);
   assert.ok(selected, 'hay un trazo elegido');
+  if (movil) await tap(page, '#estudioSalir');
   await page.evaluate(() => flipTrazo.resetStats());
   await page.waitForTimeout(1500);
   const live = await page.evaluate(() => flipTrazo.stats());

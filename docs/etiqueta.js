@@ -34,6 +34,10 @@
     mesa: [['NEGRA', 'MESA NEGRA'], ['IMAGEN', 'SOBRE LA IMAGEN']],
     borde: [['DIENTES', 'DENTADO'], ['RECTO', 'RECTO']],
     matasellos: [['SI', 'SÍ'], ['NO', 'NO']],
+    // estampillas (laboratorio): cómo se imprime la foto (como foto entibiada, o en las tintas de la
+    // estampilla) y dónde va (lo de siempre según la plantilla, en recuadro, de fondo o dentro del disco)
+    impresion: [['FOTO', 'FOTO'], ['TINTAS', 'TINTAS']],
+    ventana: [['AUTO', 'AUTO'], ['RECUADRO', 'RECUADRO'], ['FONDO', 'FONDO'], ['DISCO', 'DISCO']],
   };
   const TEXTOS = [
     ['nombre', 'NOMBRE', 18, 1], ['numero', 'NÚMERO', 10, 1], ['valor', 'VALOR', 6, 1], ['anio', 'AÑO', 6, 1],
@@ -44,7 +48,7 @@
   function defaults() {
     return {
       plantilla: 'DIAGONAL', formato: 'VERTICAL', papel: 'CREMA', paleta: 'ARCOIRIS', colores: null,
-      foto: 'NO', mesa: 'NEGRA', borde: 'DIENTES', matasellos: 'SI', desgaste: 65,
+      foto: 'NO', mesa: 'NEGRA', borde: 'DIENTES', matasellos: 'SI', desgaste: 65, impresion: 'FOTO', ventana: 'AUTO',
       nombre: 'Flipcolor', numero: 'T-120', valor: '27c', anio: String(new Date().getFullYear()),
       arriba: 'CINTA DE VIDEO\nGRADO SUPERIOR\nBAJO RUIDO\nCOLOR BRILLANTE',
       renglones: 'ALTA FIDELIDAD\nSONIDO ESTÉREO\n2-4-6 HORAS\nTRES VELOCIDADES',
@@ -510,10 +514,13 @@
     // las franjas: van por encima de la foto, como impresas sobre ella.
     // (en papel, el recuadro va encima de las franjas, como una foto pegada: se corta después)
     let win = null, frame = null, s = round ? sunOf(p, R, L) : null;
-    const boxed = photo && !round && !dark;
+    // (estampillas: p.ventana elige dónde; AUTO es lo de siempre: el disco, el fondo negro o el recuadro)
+    let where = p.ventana === 'RECUADRO' || p.ventana === 'FONDO' || p.ventana === 'DISCO' ? p.ventana : round ? 'DISCO' : dark ? 'FONDO' : 'RECUADRO';
+    if (where === 'DISCO' && !round) where = 'RECUADRO';
+    const boxed = photo && where === 'RECUADRO', inDisc = photo && where === 'DISCO';
     if (photo) {
-      if (round) { win = disc(s); frame = { x: s.cx - s.r, y: s.cy - s.r, w: 2 * s.r, h: 2 * s.r }; }
-      else if (dark) { win = field; frame = P; }
+      if (where === 'DISCO') { win = disc(s); frame = { x: s.cx - s.r, y: s.cy - s.r, w: 2 * s.r, h: 2 * s.r }; }
+      else if (where === 'FONDO') { win = dark ? field : (() => { const q = new Path2D(); q.rect(P.x, P.y, P.w, P.h); return q; })(); frame = P; }
       else { frame = box(R, L.foto); win = new Path2D(); win.rect(frame.x, frame.y, frame.w, frame.h); }
       if (!boxed) { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.fill(win); ctx.restore(); }
     }
@@ -529,7 +536,7 @@
       clip.rect(left, cy0, cx1 - left, bottom - cy0);
     }
     ctx.clip(clip, 'evenodd');
-    art[p.plantilla](ctx, R, L, cols, photo, gap, p);
+    art[p.plantilla](ctx, R, L, cols, inDisc, gap, p);
     ctx.restore();
     if (L.chips) {
       const [cx, cy, cw, ch, pila] = L.chips;
@@ -548,7 +555,7 @@
       ctx.strokeRect(frame.x - 0.6 * u, frame.y - 0.6 * u, frame.w + 1.2 * u, frame.h + 1.2 * u);
     }
     // con la foto en el sol, las rayas del corte van encima de la foto
-    if (photo && round && p.plantilla !== 'ESPACIO') {
+    if (inDisc && p.plantilla !== 'ESPACIO') {
       if (p.plantilla === 'HORIZONTE') { ctx.save(); ctx.beginPath(); ctx.rect(R.x - R.w, R.y - R.h, R.w * 3, s.hz - (R.y - R.h)); ctx.clip(); sunGaps(ctx, s, gap); ctx.restore(); }
       else sunGaps(ctx, s, gap);
     }
@@ -571,7 +578,7 @@
     const [lx, ly, ls, lstep] = L.lema;
     const [qx, qy] = p.plantilla === 'CURVA' && L.lemaCurva ? L.lemaCurva : [lx, ly];
     lines(ctx, p.lema, X(qx), Y(qy), F(ls), F(lstep), key, { maxW: R.w * 0.36 });
-    return win ? { path: win, box: frame } : null;
+    return win ? { path: win, box: frame, where } : null;
   }
 
   // ── Armar y pintar ──────────────────────────────────────────────────────────────────────
@@ -580,16 +587,18 @@
   const stats = { frames: 0, builds: 0, ms: 0, msAvg: 0 };
   function keyOf(p, W, Hh) {
     return [W, Hh, p.plantilla, p.formato, p.papel, p.paleta, (p.colores || []).join(','), p.foto, p.mesa, p.borde, p.matasellos,
-      p.desgaste, p.nombre, p.numero, p.valor, p.anio, p.arriba, p.renglones, p.lema, p.seed].join('|');
+      p.desgaste, p.nombre, p.numero, p.valor, p.anio, p.arriba, p.renglones, p.lema, p.seed, p.ventana].join('|');
   }
-  function build(W, Hh, p) {
-    const R = geometry(W, Hh, p.formato), u = Math.min(R.w, R.h) / 100, wear = p.desgaste / 100, L = LAYOUT[p.formato];
+  // (estampillas: rect, el sello en otro sitio del cuadro —un pliego—; o, la mesa, el dentado y el canto)
+  function build(W, Hh, p, rect, ov) {
+    const R = rect || geometry(W, Hh, p.formato), u = Math.min(R.w, R.h) / 100, wear = p.desgaste / 100, L = LAYOUT[p.formato];
     let win = null;
     const o = {
       seed: p.seed, u, wear, age: 0.22 + 0.78 * wear, perf: p.borde === 'DIENTES', mesa: p.mesa === 'NEGRA' ? 'solid' : 'clear',
       surface: MESA, paper: PAPER, edge: true,
       print: ctx => { win = print(ctx, R, p, u); },
     };
+    if (ov) Object.assign(o, ov);
     if (p.matasellos === 'SI') {
       const [kind, fx, fy, size] = p.plantilla === 'SOL' && p.formato === 'VERTICAL' ? ['ondas', 0.62, 0.21, 6.5] : L.post;
       o.postmark = { kind, x: R.x + R.w * fx + (kind === 'arcos' ? 1.2 * u : 0), y: R.y + R.h * fy + (kind === 'arcos' ? 1.2 * u : 0), size, angle: kind === 'ondas' ? -0.12 : 0 };
@@ -622,7 +631,10 @@
     // (debajo, siempre algo opaco: el canto del papel deja pasar lo de abajo en sus puntos a medias)
     if (p.mesa === 'IMAGEN' && src) cover(ctx, src, 0, 0, W, Hh);
     else { ctx.fillStyle = p.mesa === 'IMAGEN' ? '#000' : rgb(MESA); ctx.fillRect(0, 0, W, Hh); }
-    if (p.foto === 'SI' && item.window && src) {
+    const xf = params && params.xf && typeof params.xf === 'object' ? params.xf : null;   // estudio: la estampilla movida (abajo)
+    if (xf) estudioXf(ctx, item.R, W, Hh, xf);                                            // estudio: la foto impresa va con ella
+    if (p.foto === 'SI' && item.window && src && p.impresion === 'TINTAS' && window.flipEstampilla) flipEstampilla.printLabel(ctx, src, p, item.window, true);   // estampillas
+    else if (p.foto === 'SI' && item.window && src) {
       // la foto impresa: la imagen, entibiada hacia el papel, dentro de su ventana
       const B = item.window.box;
       ctx.save();
@@ -635,9 +647,56 @@
       ctx.restore();
     }
     ctx.restore();
+    if (xf) { ctx.save(); estudioXf(ctx, item.R, W, Hh, xf); }   // estudio
     FlipSello.compose(ctx, item, W, Hh);
+    if (xf) ctx.restore();                                       // estudio
     const ms = performance.now() - t0;
     stats.frames++; stats.ms = ms; stats.msAvg = stats.msAvg ? stats.msAvg * 0.9 + ms * 0.1 : ms;
+  }
+  // estudio: ESTUDIO mueve, escala y gira la estampilla con los dedos (params.xf = { x, y, s, r }: corrimiento
+  // del centro en fracciones del cuadro, escala y giro en radianes). Sin xf todo sale exactamente como antes.
+  function estudioXf(ctx, R, W, Hh, xf) {
+    const s = Math.max(0.1, Math.min(3, +xf.s || 1)), cx = R.x + R.w / 2, cy = R.y + R.h / 2;
+    ctx.translate(cx + (+xf.x || 0) * W, cy + (+xf.y || 0) * Hh); ctx.rotate(+xf.r || 0); ctx.scale(s, s); ctx.translate(-cx, -cy);
+  }
+
+  // ── Estampillas (laboratorio): un sello en un rectángulo cualquiera del cuadro ─────────────────
+  // Para los pliegos: cada sello se arma en su propia tela (de su medida, no la del cuadro) y se pone en
+  // su sitio; la foto entra por su ventana. ov: { perf, mesa, edge } para los sellos pegados de una hoja.
+  const stamps = FlipSello.cache(12);
+  function drawStamp(ctx, src, params, R, ov, live, mirror) {
+    const p = clamp(params), pad = Math.ceil(0.06 * Math.min(R.w, R.h)), w = Math.ceil(R.w + 2 * pad), h = Math.ceil(R.h + 2 * pad);
+    const local = { x: pad, y: pad, w: R.w, h: R.h };
+    const key = keyOf(p, w, h) + '|' + R.w.toFixed(1) + 'x' + R.h.toFixed(1) + '|' + JSON.stringify(ov || {});
+    const item = stamps.get(key, () => build(w, h, p, local, ov));
+    ctx.save();
+    ctx.translate(R.x - pad, R.y - pad);
+    if (p.foto === 'SI' && item.window && src) {
+      // (dentro del papel: el planeta o el sol que se salen del sello no pintan la mesa ni al vecino)
+      ctx.save();
+      if (item.shape) ctx.clip(item.shape.path);
+      if (p.impresion === 'TINTAS' && window.flipEstampilla) flipEstampilla.printLabel(ctx, src, p, item.window, live, mirror);
+      else { const B = item.window.box; ctx.clip(item.window.path); cover(ctx, src, B.x, B.y, B.w, B.h); }
+      ctx.restore();
+    }
+    FlipSello.compose(ctx, item, w, h);
+    ctx.restore();
+    return item;
+  }
+  // Dónde está cada texto de un sello puesto en R (para tocarlo y escribir ahí mismo).
+  function hitBoxes(params, R) {
+    const p = clamp(params), L = LAYOUT[p.formato], X = f => R.x + R.w * f, Y = f => R.y + R.h * f, F = f => R.h * f;
+    const block = (spec, lines, wFrac) => ({ x: X(spec[0]), y: Y(spec[1]) - F(spec[2]) * 0.9, w: R.w * wFrac, h: F(spec[3]) * (lines - 1) + F(spec[2]) * 1.1 });
+    const [lx, ly] = p.plantilla === 'CURVA' && L.lemaCurva ? L.lemaCurva : [L.lema[0], L.lema[1]];
+    return {
+      nombre: { x: X(L.nombre[0]), y: Y(L.nombre[1]) - F(L.nombre[2]) * 0.78, w: R.w * L.nombre[3], h: F(L.nombre[2]) * 0.86 },
+      numero: { x: X(L.numero[0]), y: Y(L.numero[1]) - F(L.numero[2]) * 0.78, w: R.w * L.numero[3], h: F(L.numero[2]) * 0.86 },
+      valor: { x: X(L.valor[0]) - F(L.valor[2]) * 1.5, y: Y(L.valor[1]) - F(L.valor[2]) * 0.78, w: F(L.valor[2]) * 1.5, h: F(L.valor[2]) * 0.86 },
+      anio: { x: X(L.valor[0]) - F(L.valor[2]) * 1.0, y: Y(L.valor[1]) + F(L.valor[2]) * 0.06, w: F(L.valor[2]) * 1.0, h: F(L.valor[2]) * 0.36 },
+      arriba: block(L.arriba, 4, 0.5),
+      renglones: block(L.renglones, 4, 0.5),
+      lema: block([lx, ly, L.lema[2], L.lema[3]], 3, 0.36),
+    };
   }
 
   // ── La capa en EDIT ─────────────────────────────────────────────────────────────────────
@@ -781,10 +840,15 @@
   else register();
 
   window.flipEtiqueta = {
-    defaults, clamp, render, decorate, panelHtml, geometry, build,
+    defaults, clamp, render, decorate, panelHtml, geometry, build, drawStamp, hitBoxes, formatos: () => Object.assign({}, FORMATOS),
+    plantillas: () => OPCIONES.plantilla.map(o => o.slice()), textos: () => TEXTOS.map(t => t.slice()),
     paletas: () => JSON.parse(JSON.stringify(PALETAS)),
     layout: formato => LAYOUT[formato],
-    release: () => objects.release(),
+    release: () => { objects.release(); stamps.release(); },
     state: () => ({ ...stats, cached: objects.size }),
+    // Las piezas de la imprenta, para las estampillas de cámara de PRINT (estampilla.js): la letra, las
+    // franjas, el sol, la marca y los colores. (Las mismas: lo que cambie aquí cambia allá.)
+    kit: { text, lines, value, headline, mark, art, box, sun, sunGaps, stars, sparkle, halftone, ridges, hexRgb,
+      INK, FIELD, PAPER, PALETAS },
   };
 })();

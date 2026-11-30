@@ -1,7 +1,7 @@
 // ETIQUETA (EDIT · docs/etiqueta.js): gráficos de etiqueta de cinta de video de los 80 y 90, impresos
 // como sello con el mismo papel viejo, tinta gastada, dentado y matasellos que los sellos de PRINT
 // (FlipSello, en stamp.js). Se comprueba, medido en píxeles:
-//   1 · la capa existe en EDIT: «+ CAPA ETIQUETA» la añade con su panel abierto; las teclas cambian la
+//   1 · la capa existe en EDIT (en la computadora): «+ CAPA ETIQUETA» la añade con su panel abierto; las teclas cambian la
 //       plantilla y el papel, lo que se escribe llega a la etiqueta y se guarda (y vuelve al recargar)
 //   2 · la estructura: mesa oscura en las esquinas, el papel claro, un agujero por diente a lo largo del
 //       canto (con BORDE RECTO, ninguno), las franjas con sus colores donde la plantilla las pone, el
@@ -68,7 +68,9 @@ const KIT = () => {
 
 (async () => {
   const browser = await launch();
-  const opened = await openFlip(browser, { boot: ENGINE !== 'webkit' });
+  // (en la computadora: en el teléfono, ESTUDIO añade la etiqueta como pegatina que se toca y se mueve con
+  //  los dedos —lo prueba estudio-tacto.cjs—; su panel de teclas, el que se mide aquí, es el de la computadora)
+  const opened = await openFlip(browser, { boot: ENGINE !== 'webkit', desktop: true });
   const { context, page, errors } = opened;
   try {
     if (ENGINE === 'webkit') { await tap(page, '#btnSplashOriginal'); await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 }); }
@@ -81,8 +83,17 @@ const KIT = () => {
     if (ENGINE === 'webkit') { await tap(page, '#shellModule'); await tap(page, '#shellLauncher [data-module="edit"]'); } else await openModule(page, 'edit');
     await page.waitForFunction(() => typeof editRunning !== 'undefined' && editRunning, null, { timeout: 10000 });
     await page.evaluate(() => { editSteps.forEach(s => { s.on = false; }); });
+    // (v136 · ESTUDIO al tacto: en el teléfono «+ CAPA ETIQUETA» vive en la hoja de «+», y la etiqueta nueva llega
+    //  elegida, como pegatina sobre la imagen y a media medida, con sus mandos en AJUSTES. La prueba los abre y la
+    //  pone en la mesa negra y entera, que es lo que mide desde siempre.)
+    const movil = await page.evaluate(() => !!(window.flipEstudio && flipEstudio.estado().movil));
+    if (movil) await tap(page, '#estudioMas');
     await tap(page, '#btnEditAddEtiqueta');
-    await page.waitForFunction(() => editSteps.some(s => s.engine === 'etiqueta') && document.querySelector('.edit-etq-panel'), null, { timeout: 5000 });
+    await page.waitForFunction(() => editSteps.some(s => s.engine === 'etiqueta'), null, { timeout: 5000 });
+    if (movil) await tap(page, '#editLayersList [data-etq-toggle]');
+    await page.waitForFunction(() => document.querySelector('.edit-etq-panel'), null, { timeout: 5000 });
+    await tap(page, '.edit-etq-panel [data-etq="mesa"][data-val="NEGRA"]');
+    await page.evaluate(() => { const s = editSteps.find(x => x.engine === 'etiqueta'); delete s.xf; window._editPersist(); });
     await tap(page, '.edit-etq-panel [data-etq="plantilla"][data-val="CURVA"]');
     await tap(page, '.edit-etq-panel [data-etq="papel"][data-val="NEGRO"]');
     const nameBox = page.locator('.edit-etq-panel input[data-etq-text="nombre"]');
@@ -99,6 +110,8 @@ const KIT = () => {
     assert.deepEqual([ui.plantilla, ui.papel, ui.nombre], ['CURVA', 'NEGRO', 'Lumenta'], 'las teclas y el texto llegan a la capa');
     assert.deepEqual(ui.saved, { plantilla: 'CURVA', nombre: 'Lumenta' }, 'y se guardan');
     // la vista de EDIT pinta la etiqueta: mesa negra en las esquinas, el sello claro en su canto
+    // (ESTUDIO la añade como pegatina chica sobre la imagen; aquí, con su mesa negra y en su sitio de siempre)
+    await page.evaluate(() => { const s = editSteps.find(x => x.engine === 'etiqueta'); s.params = flipEtiqueta.clamp(Object.assign({}, s.params, { mesa: 'NEGRA' })); delete s.xf; window._editPersist(); });
     const view = await page.evaluate(async () => {
       await new Promise(r => setTimeout(r, 600));
       const w = editCanvas.width, h = editCanvas.height, R = flipEtiqueta.geometry(w, h, 'VERTICAL');

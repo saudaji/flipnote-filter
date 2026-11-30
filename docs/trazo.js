@@ -144,7 +144,10 @@ const flipTrazo = (() => {
 
   // ── Guardado (en su propia llave: las capas solo guardan su id y su fondo) ─────
   let saveTimer = 0;
-  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
+  function save() {
+    clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400);
+    try { window.dispatchEvent(new Event('flip-trazo-cambio')); } catch (_) {}   // estudio: el deshacer global de ESTUDIO se entera
+  }
   function saveNow() {
     try {
       let alive = null;
@@ -1073,6 +1076,32 @@ const flipTrazo = (() => {
     add(id, o) { const st = makeStroke(o); if (st.p.length < 2) return null; finalize(st); layer(id).strokes.push(st); pushUndo(layer(id), { k: 'add', st }); save(); return st.id; },
     clear(id) { const L = layer(id); L.strokes = []; L.undo = []; save(); },
     undo, erase, saveNow,
+    // estudio: lo que ESTUDIO (estudio-tacto.js) necesita para tocar los trazos sobre el lienzo (elegir,
+    // mover, escalar, girar, quitar) y para su deshacer global (foto de la capa y vuelta a ella). Las
+    // coordenadas son las de los trazos: lados cortos, con el centro del cuadro en 0,0.
+    tacto: {
+      hit(id, x, y) { const st = hitTest(layer(id), [x, y]); return st ? st.id : null; },
+      box(id, sid) {
+        const st = layer(id).strokes.find(s => s.id === sid);
+        if (!st) return null;
+        const b = bboxN(st), r = reach(st);
+        return [b[0] + st.dx - r, b[1] + st.dy - r, b[2] + st.dx + r, b[3] + st.dy + r];
+      },
+      pose(id, sid) { const st = layer(id).strokes.find(s => s.id === sid); return st ? { p: st.p, dx: st.dx, dy: st.dy } : null; },
+      set(id, sid, o) {
+        const st = layer(id).strokes.find(s => s.id === sid);
+        if (!st) return false;
+        if (o.p) st.p = o.p.map(round4);
+        st.dx = round4(+o.dx || 0); st.dy = round4(+o.dy || 0);
+        st._bb = st._bbN = st._rs = st._rsK = st._in = st._inK = st._px = st._pxK = st._nc = st._tr = st._sp = null;
+        return true;
+      },
+      front(id, sid) { const L = layer(id), i = L.strokes.findIndex(s => s.id === sid); if (i >= 0) L.strokes.push(L.strokes.splice(i, 1)[0]); },
+      quitar(id, sid) { const L = layer(id), i = L.strokes.findIndex(s => s.id === sid); if (i < 0) return false; L.strokes.splice(i, 1); if (S.sel === sid) S.sel = null; save(); return true; },
+      snap(id) { return layer(id).strokes.map(st => ({ b: st.b, f: st.f, c: st.c, z: st.z, s: st.s, dx: st.dx, dy: st.dy, p: st.p, tx: st.tx })); },
+      restore(id, list) { const L = layer(id); L.strokes = (list || []).map(o => makeStroke(o)).filter(st => st.p.length >= 2); L.undo = []; S.sel = null; S.live = null; save(); },
+      commit() { save(); },
+    },
   };
 })();
 window.flipTrazo = flipTrazo;

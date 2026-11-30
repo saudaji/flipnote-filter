@@ -218,7 +218,10 @@ const flipEstampilla = (function () {
       acc = 0;
       while (hi > 0 && (acc += hist[hi]) < 768 * 0.03) hi--;
       const L0 = lo / 255, H0 = Math.max(L0 + 0.25, hi / 255);
-      if (!live || st.n === 0) { st.lo = L0; st.hi = H0; } else { st.lo += (L0 - st.lo) * 0.25; st.hi += (H0 - st.hi) * 0.25; }
+      // (en el visor: un cambio chico de luz se sigue suave, para que el video no respire; uno grande —otra
+      //  escena— se toma de golpe, para que la foto que se dispara enseguida salga como se estaba viendo)
+      const otra = Math.abs(L0 - st.lo) > 0.2 || Math.abs(H0 - st.hi) > 0.2;
+      if (!live || st.n === 0 || otra) { st.lo = L0; st.hi = H0; } else { st.lo += (L0 - st.lo) * 0.25; st.hi += (H0 - st.hi) * 0.25; }
     } catch (_) {}
     st.n++;
     return st;

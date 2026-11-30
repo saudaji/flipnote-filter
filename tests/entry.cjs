@@ -124,6 +124,8 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     assert.deepEqual(after, { tab: 'edit', gate: false });
     assert.equal(await asked(page), before, 'y no vuelve a pedir la cámara');
     // En EDIT, volver a la fuente CAM sin permiso enseña la puerta (antes, un aviso suelto).
+    // (v136 · ESTUDIO al tacto: en el teléfono las fuentes suben al tocar la miniatura de la fuente)
+    if (!(await page.locator('#editSrcCam').isVisible())) await page.locator('#estudioTira [data-es="fuente"]').click();
     await page.locator('#editSrcCam').click();
     await page.waitForFunction(() => !document.getElementById('cameraGate').hidden, null, { timeout: 8000 });
     step('cámara denegada: puerta en todos los módulos y «usar un archivo» sin volver a pedirla', seen);

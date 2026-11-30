@@ -763,8 +763,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#deckAdjust').click();
     await page.waitForTimeout(500);
     const mono = await shown();
-    assert.deepEqual(mono.knobs, ['EXPOSICIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'FILTRO SIN', 'VIRADO NEUTRO', 'GRANO SÍ'], 'blanco y negro: siete perillas');
-    assert.ok(mono.clear, 'las siete caben sin taparse');
+    assert.deepEqual(mono.knobs, ['EXPOSICIÓN 0', 'RESPLANDOR 0', 'DIFUSIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'FILTRO SIN', 'VIRADO NEUTRO', 'GRANO SÍ'], 'blanco y negro: nueve perillas');
+    assert.ok(mono.clear, 'las nueve caben sin taparse');
     assert.equal(await page.evaluate(() => document.getElementById('filmPaper').max), '2', 'el papel del blanco y negro llega a DURO (sin SALA)');
     await page.evaluate(() => { for (const [id, v] of [['filmFilter', 3], ['filmToner', 3]]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } });
     await page.waitForFunction(() => flipFilm.state().film === 'BNCLASICO400:0:1:3:3', null, { timeout: 8000 });
@@ -778,8 +778,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#deckAdjust').click();
     await page.waitForTimeout(500);
     const slide = await shown();
-    assert.deepEqual(slide.knobs, ['EXPOSICIÓN 0', 'LUCES 7', 'EMPUJE 0', 'FORMATO 35 MM', 'LUZ AUTO', 'GRANO SÍ'], 'diapositiva: seis perillas (sin papel, con LUZ y LUCES)');
-    assert.ok(slide.clear, 'las seis caben sin taparse');
+    assert.deepEqual(slide.knobs, ['EXPOSICIÓN 0', 'LUCES 7', 'RESPLANDOR 0', 'DIFUSIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'LUZ AUTO', 'GRANO SÍ'], 'diapositiva: ocho perillas (sin papel, con LUZ, LUCES y óptica)');
+    assert.ok(slide.clear, 'las ocho caben sin taparse');
     await page.keyboard.press('Escape');
     await pickCamera(page, 'FILM', 'CINE500T');
     await page.waitForFunction(() => flipFilm.state().film.startsWith('CINE500T'), null, { timeout: 8000 });
@@ -789,8 +789,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#deckAdjust').click();
     await page.waitForTimeout(500);
     const knobs = await page.evaluate(() => [...document.querySelectorAll('#filmEditPanel .cs-slot')].filter(el => el.offsetParent).map(el => el.querySelector('[class$="-lbl"]').textContent + ' ' + el.querySelector('[class$="-val"]').textContent));
-    assert.deepEqual(knobs, ['EXPOSICIÓN 0', 'LUCES 7', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'LUZ AUTO', 'GRANO SÍ'], 'un negativo de color: siete perillas, con su valor');
-    assert.ok((await shown()).clear, 'las siete caben sin taparse');
+    assert.deepEqual(knobs, ['EXPOSICIÓN 0', 'LUCES 7', 'RESPLANDOR 0', 'DIFUSIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'LUZ AUTO', 'GRANO SÍ'], 'un negativo de color: nueve perillas, con su valor');
+    assert.ok((await shown()).clear, 'las nueve caben sin taparse');
     assert.equal(await page.evaluate(() => document.getElementById('filmPaper').max), '3', 'el papel de un negativo de color llega a SALA');
     const before = await view();
     await page.locator('#filmEditPanel .cs-knob').first().focus();
@@ -832,8 +832,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     for (const way of ['visor', 'foto', 'video']) assert.ok(lucesKnob[0][way] < 0.015 && lucesKnob[7][way] > 0.03, 'LUCES vale igual en ' + way + ': ' + JSON.stringify([lucesKnob[0], lucesKnob[7]]));
     await page.evaluate(() => { for (const [id, v] of [['filmPush', 1], ['filmFormat', 0], ['filmPaper', 2], ['filmGrain', 0]]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } });
     await page.keyboard.press('Escape');
-    assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, light: 0, luces: 4, grain: false });
-    step('las siete perillas: EXPOSICIÓN, LUCES, EMPUJE, FORMATO, PAPEL, LUZ, GRANO', knobs);
+    assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, light: 0, luces: 4, resplandor: 0, difusion: 0, grain: false });
+    step('las nueve perillas: EXPOSICIÓN, LUCES, RESPLANDOR, DIFUSIÓN, EMPUJE, FORMATO, PAPEL, LUZ, GRANO', knobs);
 
     // la foto
     await page.locator('#deckShutter').click();

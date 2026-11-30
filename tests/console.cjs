@@ -145,6 +145,12 @@ async function main() {
       await page.waitForTimeout(500);
       await openModule(page, key);
       await page.waitForTimeout(1100);
+      // Si WMP pide la fuente de sonido, ciérrala con FUENTE para poder usar la consola.
+      const source = page.locator('#wmpPerm');
+      if (key === 'wmp' && await source.isVisible()) {
+        await page.locator('#deckFlip').click();
+        await source.waitFor({ state: 'hidden' });
+      }
       // (modulos v137: FLOW ya no tiene ficha propia sobre su imagen: su consola se abre con AJUSTES, como las demás)
       // La consola viene cerrada: se abre con AJUSTES, como lo haría una persona.
       if (await page.evaluate(() => !!(window.flipShell && flipShell.consoleOpen && !flipShell.consoleOpen()))) { await page.locator('#deckAdjust').click(); await page.waitForTimeout(500); }

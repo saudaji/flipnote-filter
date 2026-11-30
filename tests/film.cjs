@@ -832,7 +832,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     for (const way of ['visor', 'foto', 'video']) assert.ok(lucesKnob[0][way] < 0.015 && lucesKnob[7][way] > 0.03, 'LUCES vale igual en ' + way + ': ' + JSON.stringify([lucesKnob[0], lucesKnob[7]]));
     await page.evaluate(() => { for (const [id, v] of [['filmPush', 1], ['filmFormat', 0], ['filmPaper', 2], ['filmGrain', 0]]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } });
     await page.keyboard.press('Escape');
-    assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, light: 0, luces: 4, grain: false });
+    assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, light: 0, luces: 4, cyan: 0, magenta: 0, yellow: 0, copy: 0, grain: false });
     step('las siete perillas: EXPOSICIÓN, LUCES, EMPUJE, FORMATO, PAPEL, LUZ, GRANO', knobs);
 
     // la foto

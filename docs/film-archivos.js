@@ -39,7 +39,7 @@
 
   if (inWorker) {
     root.flipFilmArchiveWorker = true;
-    importScripts('./film.js');
+    importScripts('./film-optica.js', './film.js');
     const engine = root.flipFilmArchive;
     root.onmessage = async ({ data: { file, look, seed, maxPixels } }) => {
       if (!engine.available()) { root.postMessage({ unavailable: true }); return; }

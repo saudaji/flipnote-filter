@@ -3,19 +3,23 @@
 // (la capa TEXTURA). Se prueba con superficies sintéticas de las que se sabe la verdad
 // (tests/lib/texturas-escenas.js): un rectángulo con textura, inclinado y proyectado con una cámara de
 // verdad, con la luz de un lado y la sombra del teléfono, sobre una mesa. Lo que tiene que seguir siendo verdad:
-//   · DE FRENTE: encuentra la superficie (esquinas a menos de un 1,2 % de las de verdad), la endereza a
-//     su proporción real (a menos de un 4 %) y lo que sale casa con la textura limpia (correlación del
+//   · LO QUE SE VE ES LO QUE SE ESCANEA (v137): sin pedirlo no busca bordes —la hoja sobre la mesa sale
+//     entera, con la mesa, a la proporción de la imagen y punto por punto la imagen (correlación > 0,98)—;
+//     con un recuadro sale exactamente ese recorte (> 0,98; corrido un 8 %, mucho menos);
+//   · DE FRENTE con sus cuatro esquinas dadas: las afina (a menos de un 1,2 % de las de verdad), la endereza
+//     a su proporción real (a menos de un 4 %) y lo que sale casa con la textura limpia (correlación del
 //     detalle > 0,7; el recorte sin enderezar no pasa de 0,35);
 //   · LUZ PAREJA: un papel liso con un lado claro, otro oscuro y la sombra sale parejo (la variación de
 //     la luz baja más de cinco veces);
 //   · SIN COSTURA: la tesela repetida no tiene salto en su borde (el salto a través del borde es como el
 //     de dos vecinos del interior), y el recorte tal cual sí lo tendría;
-//   · SIN SUPERFICIE: si la textura llena el cuadro (una pared), la zona es el cuadro entero;
+//   · SIN SUPERFICIE: si la textura llena el cuadro (una pared), la zona es el cuadro entero (sin margen);
 //   · LA BIBLIOTECA guarda, lista, da la imagen a un tamaño, renombra, borra y avisa; y parecida()
 //     encuentra la textura correcta entre varias aunque la segunda foto sea de otro ángulo, con otra luz
 //     y a otra distancia; y no inventa una que no está;
-//   · EN LA APP: la cámara ESCÁNER enseña la superficie enderezada y la mirilla; al disparar la textura
-//     entra a la biblioteca (y la foto sale); la tira y la galería la enseñan; ESTUDIO la recibe como capa;
+//   · EN LA APP: la cámara ESCÁNER enseña la cámara tal cual (sin cuadrilátero ni ficha); al disparar la
+//     textura entra a la biblioteca (y no sale foto); la tira y la galería la enseñan; FONDO la deja de
+//     fondo en ESTUDIO y ESTUDIO la recibe también como capa; la gravedad endereza AL ESCANEAR, no el visor;
 //   · CLON sin biblioteca (o sin parecido) sale idéntico; con una textura parecida la usa como su grano,
 //     lo enseña en una ficha que la quita, y no confunde una trama de semitono con una tela.
 // v136 (ESCÁNER II):
@@ -46,7 +50,7 @@ const ESC = path.join(__dirname, 'lib', 'texturas-escenas.js');
 const REFS = path.join(__dirname, 'lib', 'clon-refs.js');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 // Las hojas de evidencia van a la carpeta de evidencia si existe (no al repositorio).
-const EVID = process.env.TEXTURAS_EVIDENCIA || path.join(__dirname, '..', '..', 'alpha2-evidence', 'v136', 'escaner');
+const EVID = process.env.TEXTURAS_EVIDENCIA || path.join(__dirname, '..', '..', 'alpha2-evidence', 'v137', 'escaner');
 const shots = fs.existsSync(path.dirname(EVID)) ? (fs.mkdirSync(EVID, { recursive: true }), EVID) : null;
 const tag = ENGINE === 'webkit' ? '-webkit' : '';
 
@@ -77,6 +81,9 @@ const KIT = () => {
       for (let sy = -4; sy <= 4; sy++) for (let sx = -4; sx <= 4; sx++) { let ab = 0, aa = 0, bb = 0; for (let y = 10; y < Hh - 10; y++) for (let x = 10; x < W - 10; x++) { const a = A[y * W + x], b = B[(y + sy) * W + x + sx]; ab += a * b; aa += a * a; bb += b * b; } best = Math.max(best, ab / Math.sqrt(aa * bb)); }
       return +best.toFixed(3);
     },
+    // correlación directa de la luz de dos imágenes al mismo tamaño (sin corrimiento): ¿es el mismo recorte?
+    // (del mismo tamaño, punto por punto: reducirlas con drawImage las emborrona distinto según de qué lienzo vengan)
+    nccImg(a, b) { const same = a.width === b.width && a.height === b.height, W = same ? a.width : 256, Hh = same ? a.height : Math.max(16, Math.round(256 * a.height / a.width)), A = TK.lum(a, W, Hh), B = TK.lum(b, W, Hh); let ma = 0, mb = 0; for (let i = 0; i < A.length; i++) { ma += A[i]; mb += B[i]; } ma /= A.length; mb /= B.length; let ab = 0, aa = 0, bb = 0; for (let i = 0; i < A.length; i++) { const x = A[i] - ma, y = B[i] - mb; ab += x * y; aa += x * x; bb += y * y; } return +(ab / Math.sqrt(aa * bb)).toFixed(4); },
     // variación de la luz: el coeficiente de variación de la imagen en 8 × 8 casillas
     cv(cv) { const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = true; try { x.imageSmoothingQuality = 'high'; } catch (_) {} x.drawImage(cv, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data, a = []; for (let i = 0; i < 64; i++) a.push(d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114); const m = a.reduce((p, q) => p + q) / 64; return +(Math.sqrt(a.reduce((p, q) => p + (q - m) ** 2, 0) / 64) / m).toFixed(4); },
     std(cv) { const L = TK.lum(cv, Math.min(cv.width, 320), Math.round(Math.min(cv.width, 320) * cv.height / cv.width)); let s = 0, q = 0; for (const v of L) { s += v; q += v * v; } const m = s / L.length; return Math.sqrt(Math.max(0, q / L.length - m * m)); },
@@ -170,15 +177,15 @@ const KIT = () => {
     await page.evaluate(KIT);
     assert.ok(await page.evaluate(() => !!(window.flipEscaner && window.flipTexturas && window.renderEscaner && CAM_FAMILIES.ESCANER)), 'ESCÁNER y la biblioteca cargan y la cámara está registrada');
 
-    // ── 1 · De frente y con la luz pareja ──
+    // ── 1 · Lo que se ve es lo que se escanea (v137); de frente con sus esquinas; la luz pareja ──
     const motor = await page.evaluate(([A]) => {
       const out = {};
-      // papel liso: la luz sola
+      // papel liso con sus esquinas: la luz sola
       const liso = texEscenas.vista(1280, 960, { tex: 'liso', ...A, aspecto: 1.3 });
-      const conLuz = flipEscaner.escanear(liso.canvas), sinLuz = flipEscaner.escanear(liso.canvas, { luz: 0 });
+      const conLuz = flipEscaner.escanear(liso.canvas, { quad: liso.quad }), sinLuz = flipEscaner.escanear(liso.canvas, { quad: liso.quad, luz: 0 });
       out.liso = { antes: TK.cv(sinLuz.rect), despues: TK.cv(conLuz.rect), err: Math.max(...conLuz.quad.map((v, i) => Math.abs(v - liso.quad[i]))) };
       for (const tex of ['tela', 'grano', 'puntos', 'veta']) {
-        const o = { tex, ...A }, v = texEscenas.vista(1280, 960, o), t0 = performance.now(), r = flipEscaner.escanear(v.canvas), ms = performance.now() - t0;
+        const o = { tex, ...A }, v = texEscenas.vista(1280, 960, o), t0 = performance.now(), r = flipEscaner.escanear(v.canvas, { quad: v.quad }), ms = performance.now() - t0;
         const W = 320, Hh = Math.round(320 * r.rect.height / r.rect.width), truth = TK.verdad(o, W, Hh, 0.025);
         // el recorte sin enderezar: la caja que encierra la superficie, tal cual
         const xs = v.quad.filter((_, i) => i % 2 === 0), ys = v.quad.filter((_, i) => i % 2 === 1), bx = Math.min(...xs) * 1280, by = Math.min(...ys) * 960, bw = (Math.max(...xs) - Math.min(...xs)) * 1280, bh = (Math.max(...ys) - Math.min(...ys)) * 960;
@@ -189,36 +196,37 @@ const KIT = () => {
           hoja: TK.hoja(v.canvas, r.rect, r.tesela),
         };
       }
-      // una madera con su filo derecho a oscuras sobre una mesa del mismo tono (como en el visor de un
-      // teléfono en vertical: el cuadro de 720 × 1280 recortado a 4:3): el filo solo se ve por la textura
-      const oscura = { tex: 'veta', aspecto: 1.0, cabeceo: 22, guinada: -8, giro: 4, tam: 0.8, z: 2.2, repite: 2 }, vo = texEscenas.vista(720, 1280, oscura);
-      const recorte = document.createElement('canvas'); recorte.width = 720; recorte.height = 540; recorte.getContext('2d').drawImage(vo.canvas, 0, 370, 720, 540, 0, 0, 720, 540);
-      const ro = flipEscaner.escanear(recorte), verdadO = vo.quad.map((q, i) => i % 2 ? (q * 1280 - 370) / 540 : q);
-      out.oscura = { found: ro.found, porTextura: !!(ro.deteccion && ro.deteccion.textura), err: +Math.max(...ro.quad.map((q, i) => Math.abs(q - verdadO[i]))).toFixed(4), hoja: TK.hoja(recorte, ro.rect, ro.tesela) };
-      // la textura llena el cuadro: no hay bordes de superficie
+      // sin pedirlo, no busca bordes: la misma hoja sobre la mesa sale entera, con la mesa (lo que se ve)
+      const v0 = texEscenas.vista(1280, 960, { tex: 'tela', ...A }), r0 = flipEscaner.escanear(v0.canvas, { luz: 0, detalle: 0 });
+      out.entero = { found: r0.found, deteccion: r0.deteccion, quad: r0.quad, crop: r0.crop, tam: [r0.rect.width, r0.rect.height], aspecto: r0.aspecto, ncc: TK.nccImg(r0.rect, v0.canvas) };
+      // el recuadro: exactamente ese recorte (contra el mismo recorte hecho a mano, y contra uno corrido un 8 %)
+      const R = [0.18, 0.27, 0.42, 0.36], rr = flipEscaner.escanear(v0.canvas, { recuadro: R, luz: 0, detalle: 0 });
+      const recorte = (fx, fy) => { const c = document.createElement('canvas'); c.width = Math.round(1280 * R[2]); c.height = Math.round(960 * R[3]); c.getContext('2d').drawImage(v0.canvas, 1280 * fx, 960 * fy, 1280 * R[2], 960 * R[3], 0, 0, c.width, c.height); return c; };
+      out.recuadro = { found: rr.found, crop: rr.crop, aspecto: rr.aspecto, verdad: +((1280 * R[2]) / (960 * R[3])).toFixed(4), ncc: TK.nccImg(rr.rect, recorte(R[0], R[1])), corrido: TK.nccImg(rr.rect, recorte(R[0] + 0.08, R[1])), hoja: TK.hoja(v0.canvas, rr.rect, rr.tesela) };
+      // la textura llena el cuadro (una pared): la zona es el cuadro entero
       const lleno = texEscenas.vista(1280, 960, { tex: 'grano', lleno: true, repite: 3, aspecto: 1 }), rl = flipEscaner.escanear(lleno.canvas);
       out.lleno = { found: rl.found, quad: rl.quad, w: rl.rect.width, h: rl.rect.height };
       return out;
     }, [VISTA_A]);
-    assert.ok(motor.liso.err < 0.012, 'encuentra el papel liso: ' + motor.liso.err);
+    assert.ok(motor.liso.err < 0.012, 'el papel liso con sus esquinas: ' + motor.liso.err);
     assert.ok(motor.liso.antes > 0.08 && motor.liso.despues < motor.liso.antes / 5, 'la luz despareja sale pareja (variación ' + motor.liso.antes + ' → ' + motor.liso.despues + ')');
     step('luz pareja', { antes: motor.liso.antes, despues: motor.liso.despues, veces: +(motor.liso.antes / motor.liso.despues).toFixed(1) });
     for (const tex of ['tela', 'grano', 'puntos']) {
       const m = motor[tex];
-      assert.ok(m.found && m.err < 0.012, tex + ': encuentra la superficie (error de esquina ' + m.err + ')');
+      assert.ok(m.found && m.err < 0.012, tex + ': con sus esquinas, las afina sin irse (error de esquina ' + m.err + ')');
       assert.ok(Math.abs(m.aspecto / m.verdad - 1) < 0.04, tex + ': su proporción real ' + m.verdad + ', midió ' + m.aspecto);
       assert.ok(m.ncc > 0.7 && m.nccCrudo < 0.35, tex + ': sale de frente (correlación con la textura limpia ' + m.ncc + '; sin enderezar ' + m.nccCrudo + ')');
       assert.ok(m.costura.tesela.salto < 1.3 && m.costura.tesela.franja < 1.6, tex + ': la tesela no tiene costura: ' + JSON.stringify(m.costura.tesela));
       assert.ok(m.costura.cruda.salto > 1.8, tex + ': (y el recorte tal cual sí la tendría: ' + m.costura.cruda.salto + ')');
     }
-    // (la veta, con el borde derecho a oscuras sobre una mesa del mismo tono, es el caso difícil: se pide menos)
+    // (la veta corre hacia un lado: su detalle se parece menos al de la verdad tras enderezar)
     assert.ok(motor.veta.found && motor.veta.err < 0.02 && motor.veta.ncc > 0.45 && motor.veta.costura.tesela.salto < 1.3, 'veta: ' + JSON.stringify({ err: motor.veta.err, ncc: motor.veta.ncc, costura: motor.veta.costura.tesela }));
-    // (con menos precisión: el borde de textura sale emborronado; en Chromium ~3 %, con el motor de Safari ~8 %)
-    assert.ok(motor.oscura.found && motor.oscura.porTextura && motor.oscura.err < 0.09, 'un filo oscuro contra una mesa oscura se encuentra por la textura: ' + JSON.stringify({ ...motor.oscura, hoja: undefined }));
-    if (shots) saveDataUrl(path.join(shots, 'hoja-veta-oscura' + tag + '.jpg'), motor.oscura.hoja);
-    assert.ok(!motor.lleno.found && Math.abs(motor.lleno.quad[0] - 0.03) < 0.01 && Math.abs(motor.lleno.quad[4] - 0.97) < 0.01, 'si la textura llena el cuadro, la zona es el cuadro entero: ' + JSON.stringify(motor.lleno));
-    step('de frente, a su proporción y sin costura', Object.fromEntries(['tela', 'grano', 'puntos', 'veta'].map(t => [t, { esquina: motor[t].err, prop: motor[t].aspecto + '/' + motor[t].verdad, ncc: motor[t].ncc + ' (crudo ' + motor[t].nccCrudo + ')', costura: motor[t].costura.tesela.salto + ' (cruda ' + motor[t].costura.cruda.salto + ')', ms: motor[t].ms }]).concat([['vetaOscura', { esquina: motor.oscura.err, porTextura: motor.oscura.porTextura }]])));
-    if (shots) for (const tex of ['tela', 'grano', 'puntos', 'veta']) saveDataUrl(path.join(shots, 'hoja-' + tex + tag + '.jpg'), motor[tex].hoja);
+    const ent = motor.entero, rec = motor.recuadro;
+    assert.ok(!ent.found && ent.deteccion === null && ent.quad.join() === '0,0,1,0,1,1,0,1' && Math.abs(ent.aspecto / (4 / 3) - 1) < 0.01 && ent.ncc > 0.98, 'sin pedirlo no busca bordes: lo que se ve sale entero, punto por punto: ' + JSON.stringify(ent));
+    assert.ok(!rec.found && Math.abs(rec.aspecto / rec.verdad - 1) < 0.01 && rec.ncc > 0.98 && rec.corrido < rec.ncc - 0.25, 'con un recuadro sale exactamente ese recorte (y no otro de al lado): ' + JSON.stringify({ ...rec, hoja: undefined }));
+    assert.ok(!motor.lleno.found && motor.lleno.quad.join() === '0,0,1,0,1,1,0,1', 'si la textura llena el cuadro, la zona es el cuadro entero: ' + JSON.stringify(motor.lleno));
+    step('lo que se ve es lo que se escanea; de frente con sus esquinas, a su proporción y sin costura', Object.fromEntries(['tela', 'grano', 'puntos', 'veta'].map(t => [t, { esquina: motor[t].err, prop: motor[t].aspecto + '/' + motor[t].verdad, ncc: motor[t].ncc + ' (crudo ' + motor[t].nccCrudo + ')', costura: motor[t].costura.tesela.salto + ' (cruda ' + motor[t].costura.cruda.salto + ')', ms: motor[t].ms }]).concat([['entero', { aspecto: ent.aspecto, ncc: ent.ncc }], ['recuadro', { crop: rec.crop, aspecto: rec.aspecto + '/' + rec.verdad, ncc: rec.ncc, corrido: rec.corrido }]])));
+    if (shots) { for (const t of ['tela', 'grano', 'puntos', 'veta']) saveDataUrl(path.join(shots, 'hoja-' + t + tag + '.jpg'), motor[t].hoja); saveDataUrl(path.join(shots, 'hoja-recuadro' + tag + '.jpg'), rec.hoja); }
 
     // ── 1c · Luz pareja que no tiñe (v136) ──
     // Sobre textura: empareja sin mover el color medio (tono < 2°, croma < 5 %) ni teñir punto por punto.
@@ -227,9 +235,11 @@ const KIT = () => {
     const luz = await page.evaluate(([A]) => {
       const out = { tex: {}, no: {} }, esc = (c, o) => flipEscaner.escanear(c, { arriba: null, aprende: false, ...(o || {}) });
       const scenes = {};
-      for (const tex of ['tela', 'veta', 'grano', 'puntos', 'ladrillo', 'piel', 'liso']) scenes[tex] = texEscenas.vista(1280, 960, { tex, ...A }).canvas;
-      for (const tex of ['grano', 'piel', 'ladrillo']) scenes['pared-' + tex] = texEscenas.vista(1280, 960, { tex, lleno: true, repite: 3, aspecto: 1 }).canvas;
-      for (const [name, c] of Object.entries(scenes)) { const r1 = esc(c), r0 = esc(c, { luz: 0 }); out.tex[name] = { k: +r1.textura.k.toFixed(3), mal: r1.textura.mal, ...TK.compara(r1.rect, r0.rect), luz: [TK.cv(r0.rect), TK.cv(r1.rect)] }; }
+      // (v137: las hojas sobre la mesa, con sus esquinas dadas —sin pedirlo no se buscan—)
+      for (const tex of ['tela', 'veta', 'grano', 'puntos', 'ladrillo', 'piel', 'liso']) { const v = texEscenas.vista(1280, 960, { tex, ...A }); scenes[tex] = [v.canvas, { quad: v.quad }]; }
+      // (las paredes, en la zona sin hallar de la v136 —el cuadro con un margen del 3 %—: aquí se mide la luz, no la zona)
+      for (const tex of ['grano', 'piel', 'ladrillo']) scenes['pared-' + tex] = [texEscenas.vista(1280, 960, { tex, lleno: true, repite: 3, aspecto: 1 }).canvas, { detectar: false }];
+      for (const [name, [c, q]] of Object.entries(scenes)) { const r1 = esc(c, q), r0 = esc(c, { ...q, luz: 0 }); out.tex[name] = { k: +r1.textura.k.toFixed(3), mal: r1.textura.mal, ...TK.compara(r1.rect, r0.rect), luz: [TK.cv(r0.rect), TK.cv(r1.rect)] }; }
       const desk = texEscenas.escritorio(1280, 960), v135 = () => { Object.assign(flipEscaner.CFG, { luzSinTinte: false, mideTextura: false }); try { return esc(desk, { detectar: false }); } finally { Object.assign(flipEscaner.CFG, { luzSinTinte: true, mideTextura: true }); } };
       const d0 = esc(desk, { detectar: false, luz: 0 }), d1 = esc(desk, { detectar: false }), dv = v135();
       flipEscaner.CFG.mideTextura = false; const dl = esc(desk, { detectar: false }); flipEscaner.CFG.mideTextura = true;
@@ -281,7 +291,10 @@ const KIT = () => {
     // grano en la banda (una mezcla lineal sí: ~0,75) y no mueve el histograma. Las que se repiten, corren
     // hacia un lado o tienen elementos grandes siguen por el periodo y el corte.
     const tes = await page.evaluate(([A]) => {
-      const out = { azar: {}, clase: {} }, esc = (o, x) => flipEscaner.escanear(texEscenas.vista(1280, 960, { ...A, ...o }).canvas, { arriba: null, aprende: false, canvas: false, ...(x || {}) });
+      // (aquí se mide el algoritmo de la tesela, no la zona: el mismo recorte que en la v136 —la superficie hallada por
+      //  sus bordes, que se sigue pudiendo pedir con { detectar: true }—; la métrica de costura es de una sola línea y
+      //  depende de dónde cae el corte: con las esquinas de verdad, el motor de Safari da 1,08 en el cemento)
+      const out = { azar: {}, clase: {} }, esc = (o, x) => flipEscaner.escanear(texEscenas.vista(1280, 960, { ...A, ...o }).canvas, { arriba: null, aprende: false, canvas: false, detectar: true, ...(x || {}) });
       for (const tex of ['cemento', 'naranja']) {
         const r = esc({ tex, repite: 0.87 }), rect = r.rect, t0 = performance.now(), ta = flipEscaner.teselaAzar(rect.data, rect.w, rect.h), ms = performance.now() - t0;
         const tp = flipEscaner.teselaPeriodo(rect.data, rect.w, rect.h), tl = flipEscaner.teselaAzar(rect.data, rect.w, rect.h, true);
@@ -374,7 +387,7 @@ const KIT = () => {
       // la cámara de verdad tiene otra focal (0,7): sin memoria se supone la típica; una hoja con bordes la enseña
       for (const tilt of [15, 25, 35]) out.sinMemoria[tilt] = run(mesa(tilt, 0.7), 'mesa').m;
       const hoja = texEscenas.vista(W, Hh, { tex: 'tela', aspecto: 1.25, cabeceo: 28, guinada: 12, giro: 6, tam: 1.1, repite: 3, f: 0.7 });
-      const rq = flipEscaner.escanear(hoja.canvas, { arriba: null });
+      const rq = flipEscaner.escanear(hoja.canvas, { arriba: null, quad: hoja.quad });
       out.focal = { found: rq.found, de: rq.focal, valor: flipEscaner.focal.valor() };
       for (const tilt of [15, 25, 35]) out.aprendida[tilt] = run(mesa(tilt, 0.7), 'mesa').m;
       // ruido de ±0,5° por eje en la lectura (el peor de seis sorteos)
@@ -398,7 +411,9 @@ const KIT = () => {
       out.combina = {};
       for (const tilt of [25, 35]) {
         const o = { tex: 'tela', aspecto: 1.3, cabeceo: tilt, guinada: 0, giro: 5, tam: 1.1, z: 2.6, repite: 3, f: 0.7 }, v = texEscenas.vista(W, Hh, o);
-        const sin = flipEscaner.escanear(v.canvas, { arriba: null, aprende: false }), con = flipEscaner.escanear(v.canvas, { arriba: texEscenas.gravedad(o, 'mesa'), aprende: false });
+        // (las esquinas de verdad, sin afinar: con guiñada 0 dos lados son paralelos y no dicen la focal; afinadas, un
+        //  error de décimas de punto los cruza lejos y la focal que «dicen» es falsa —el motor de Safari: 7,9 %—)
+        const sin = flipEscaner.escanear(v.canvas, { arriba: null, aprende: false, quad: v.quad, afinar: false }), con = flipEscaner.escanear(v.canvas, { arriba: texEscenas.gravedad(o, 'mesa'), aprende: false, quad: v.quad, afinar: false });
         out.combina[tilt] = { found: sin.found && con.found, sin: sin.focal + ' ' + +(Math.abs(sin.aspecto / 1.3 - 1) * 100).toFixed(1) + '%', con: con.focal + ' ' + +(Math.abs(con.aspecto / 1.3 - 1) * 100).toFixed(1) + '%', errSin: Math.abs(sin.aspecto / 1.3 - 1), errCon: Math.abs(con.aspecto / 1.3 - 1) };
       }
       // la hoja de MESA a 35°: la cámara, la v135 (sin sensor: el cuadro entero tal cual) y la v136
@@ -436,7 +451,7 @@ const KIT = () => {
       out.vacia = (await flipTexturas.list()).length;
       const ids = {};
       for (const tex of ['tela', 'veta', 'grano', 'puntos']) {
-        const r = flipEscaner.escanear(texEscenas.vista(1280, 960, { tex, ...A }).canvas);
+        const v = texEscenas.vista(1280, 960, { tex, ...A }), r = flipEscaner.escanear(v.canvas, { quad: v.quad });
         ids[tex] = await flipTexturas.add({ blob: await flipTexturas.encode(r.tesela), cruda: await flipTexturas.encode(r.rect), continua: true, rasgos: r.rasgos });
       }
       const list = await flipTexturas.list();
@@ -451,7 +466,7 @@ const KIT = () => {
       // parecida: otra foto (otro ángulo, otra luz, más lejos) de cada una
       out.parecida = {};
       for (const tex of ['tela', 'veta', 'grano', 'puntos', 'ladrillo']) {
-        const r = flipEscaner.escanear(texEscenas.vista(1280, 960, { tex, ...B }).canvas), m = await flipTexturas.parecida(r.rasgos);
+        const v = texEscenas.vista(1280, 960, { tex, ...B }), r = flipEscaner.escanear(v.canvas, { quad: v.quad }), m = await flipTexturas.parecida(r.rasgos);
         out.parecida[tex] = m ? { id: m.id, d: m.distancia, bien: m.id === ids[tex] } : null;
       }
       await flipTexturas.remove(ids.puntos);
@@ -479,15 +494,18 @@ const KIT = () => {
     // ── 3 · En la app: la cámara ESCÁNER ──
     await page.evaluate(() => { texEscenas.instalar(); Object.assign(window.__flipSceneCamera, { scene: 'superficie', freeze: 0, options: { tex: 'tela', aspecto: 1.25, cabeceo: 26, guinada: 10, giro: 5, tam: 0.75, z: 2.2, repite: 3 } }); });
     await pickCamera(page, 'ESCANER');
-    await page.waitForFunction(() => camFamily === 'ESCANER' && flipEscaner.state().found && flipEscaner.state().frame > 30, null, { timeout: 20000 });
+    await page.waitForFunction(() => camFamily === 'ESCANER' && flipEscaner.state().frame > 30, null, { timeout: 20000 });
     await page.waitForTimeout(1200);
+    const dets0 = await page.evaluate(() => flipEscaner.state().dets);      // (las pruebas del motor de arriba sí pidieron el cuadrilátero)
     await page.evaluate(() => { window.__escMs = []; const t = setInterval(() => window.__escMs.push(flipEscaner.state().ms), 100); setTimeout(() => clearInterval(t), 3000); });
     await page.waitForTimeout(3200);
     const visor = await page.evaluate(() => {
       const st = flipEscaner.state(), ms = window.__escMs.slice().sort((a, b) => a - b);
       return { st, ms: ms[Math.floor(ms.length / 2)], fps: typeof camFpsTarget !== 'undefined' ? camFpsTarget : null, band: !!document.querySelector('.tex-rapidas:not([hidden]), .tex-teclas:not([hidden])'), std: TK.std(display) };
     });
-    assert.ok(visor.st.gl && visor.st.found && visor.std > 4, 'el visor enseña la superficie enderezada: ' + JSON.stringify({ st: visor.st, std: visor.std }));
+    // (v137: el visor enseña la cámara tal cual —sin buscar bordes, sin ficha—; lo que se ve es lo que se escanea)
+    const sinFicha = await page.evaluate(() => document.querySelectorAll('.esc-ficha').length === 0);
+    assert.ok(visor.st.gl && !visor.st.found && visor.st.dets === dets0 && sinFicha && visor.std > 4, 'el visor enseña la cámara tal cual, sin buscar cuadrilátero ni ficha: ' + JSON.stringify({ st: visor.st, dets0, std: visor.std, sinFicha }));
     assert.ok(visor.band, 'las teclas de la biblioteca están a la vista en ESCÁNER');
     step('ESCÁNER en el visor', { quad: visor.st.quad, msCuadro: visor.ms, msDeteccion: visor.st.detMs, hilo: visor.st.worker });
     if (shots) await page.screenshot({ path: path.join(shots, 'app-escaner' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 82 });
@@ -513,10 +531,18 @@ const KIT = () => {
     if (shots) await page.screenshot({ path: path.join(shots, 'app-galeria' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 82 });
     assert.ok(gal.cartas === 4 && gal.elegida === nueva.c.nombre, 'la galería tiene las cuatro y la nueva elegida: ' + JSON.stringify(gal));
     await page.locator('#texGaleria .clon-carta.is-on').click();                                   // (tocar la elegida no cambia nada)
-    await page.locator('#texGaleria [data-tex="estudio"]').click();
-    await page.waitForFunction(() => activeTab === 'edit' && editSteps.some(s => s.engine === 'textura'), null, { timeout: 8000 });
+    // (v137) FONDO: la textura de fondo en ESTUDIO (ESTUDIO la toma como su fuente; si no, una capa TEXTURA en modo FONDO al fondo)
+    await page.locator('#texGaleria [data-tex="fondo"]').click();
+    await page.waitForFunction(() => activeTab === 'edit', null, { timeout: 8000 });
+    await page.waitForTimeout(300);
+    const fondo = await page.evaluate(() => { const s0 = editSteps[0]; return { fuente: typeof editSource !== 'undefined' ? editSource : null, capa0: s0 && s0.engine === 'textura' ? s0.params : null }; });
+    assert.ok((fondo.fuente && fondo.fuente.type === 'textura' && fondo.fuente.id === nueva.c.id) || (fondo.capa0 && fondo.capa0.modo === 'fondo' && fondo.capa0.id === nueva.c.id), 'FONDO deja la textura de fondo en ESTUDIO: ' + JSON.stringify(fondo));
+    if (shots) await page.screenshot({ path: path.join(shots, 'app-fondo-estudio' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 72 });
+    // y como capa (en relieve) con la tecla + CAPA TEXTURA de ESTUDIO (en el teléfono vive en su hoja «+»)
+    await page.evaluate(() => document.getElementById('btnEditAddTextura').click());
+    await page.waitForFunction(() => editSteps.some(s => s.engine === 'textura' && s.params.modo === 'relieve'), null, { timeout: 8000 });
     const estudio = await page.evaluate(id => {
-      const step = editSteps.find(s => s.engine === 'textura');
+      const step = editSteps.find(s => s.engine === 'textura' && s.params.modo === 'relieve');
       return { id: step.params.id, fila: [...document.querySelectorAll('#editLayersList .edit-layer-name')].map(n => n.textContent), panel: !!document.querySelector('#editLayersList .tex-capa-panel'), add: !!document.getElementById('btnEditAddTextura') && !document.getElementById('btnEditAddTextura').hidden };
     }, nueva.c.id);
     assert.ok(estudio.id === nueva.c.id && estudio.fila.some(t => t === 'TEXTURA · ' + nueva.c.nombre) && estudio.panel && estudio.add, 'ESTUDIO recibe la textura como capa (con su panel y la tecla + CAPA TEXTURA): ' + JSON.stringify(estudio));
@@ -534,8 +560,8 @@ const KIT = () => {
       return out;
     }, nueva.c.id);
     assert.ok(capa.relieve > 4 && capa.tinta > 4 && capa.fondo > 4, 'la capa TEXTURA pinta la textura en sus tres modos: ' + JSON.stringify(capa));
-    step('la galería la pasa a ESTUDIO como capa', { capa: estudio.fila, desviacion: capa });
-    await page.evaluate(() => { const i = editSteps.findIndex(s => s.engine === 'textura'); if (i >= 0) editSteps.splice(i, 1); if (window._editRefresh) window._editRefresh(); });
+    step('FONDO la deja de fondo en ESTUDIO, y también va como capa', { fondo: fondo.fuente && fondo.fuente.type === 'textura' ? 'fuente de ESTUDIO' : 'capa FONDO', capa: estudio.fila, desviacion: capa });
+    await page.evaluate(() => { for (let i = editSteps.length - 1; i >= 0; i--) if (editSteps[i].engine === 'textura') editSteps.splice(i, 1); if (window._editPonFuente && editSource.type === 'textura') window._editPonFuente({ type: 'cam' }); if (window._editRefresh) window._editRefresh(); });
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="cam"]').click();
     await page.waitForFunction(() => activeTab === 'cam' && vid.videoWidth > 0, null, { timeout: 10000 });
@@ -596,27 +622,38 @@ const KIT = () => {
     assert.ok(/LLENA/.test(cabeza) && !libre.clase && !libre.llena && /TEXTURAS/.test(libre.ficha), 'la galería dice que está llena y, al borrar una, la ficha vuelve: ' + JSON.stringify({ cabeza, libre }));
     step('llena: no se borra ninguna, la ficha lo enseña y la galería deja borrar', { ficha: llena.ficha, cuota: cuota.codigo, cabeza, despues: libre.ficha, emergentes: llena.emergentes });
 
-    // ── 3c · El nivel en el visor (v136): un muro que llena el cuadro y la gravedad simulada ──
-    await page.evaluate(() => { const o = { tex: 'ladrillo', cabeceo: 20, guinada: 16, giro: 8, tam: 7, aspecto: 1, z: 2.2, repite: 10 }; Object.assign(window.__flipSceneCamera, { scene: 'superficie', freeze: 0, options: o }); flipEscaner.sensor.simula(texEscenas.gravedad(o, 'mesa')); });
+    // ── 3c · La gravedad (v137): endereza AL ESCANEAR, no en el visor ──
+    // Un muro que llena el cuadro, visto inclinado, con la gravedad de esa pose simulada: el visor sigue siendo
+    // la cámara tal cual (sus cuadros, iguales con y sin sensor) y sin ficha; lo que se guarda sí sale de frente
+    // (MESA: su zona ya no es el rectángulo de lo visible). Sin sensor, lo visible entero, tal cual.
+    const MURO = { tex: 'ladrillo', cabeceo: 20, guinada: 16, giro: 8, tam: 7, aspecto: 1, z: 2.2, repite: 10 };
+    await page.evaluate(o => { Object.assign(window.__flipSceneCamera, { scene: 'superficie', freeze: 0, options: o }); flipEscaner.sensor.simula(null); }, MURO);
+    await page.waitForTimeout(1200);
+    const pixVisor = () => page.evaluate(() => { const c = document.createElement('canvas'); c.width = 160; c.height = 120; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(display, 0, 0, 160, 120); return Array.from(x.getImageData(0, 0, 160, 120).data); });
+    // (la luz pareja del visor se acerca sin brincos a la de la escena nueva: se espera a que el visor quede quieto)
+    const difDe = (a, b) => { let d = 0; for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i])); return d; };
+    const quieto = async () => { let a = await pixVisor(); for (let k = 0; k < 24; k++) { await page.waitForTimeout(250); const b = await pixVisor(), d = difDe(a, b); a = b; if (d <= 1) return a; } return a; };
+    const visSin = await quieto();
+    await page.evaluate(o => flipEscaner.sensor.simula(texEscenas.gravedad(o, 'mesa')), MURO);
     await page.waitForFunction(() => flipEscaner.state().modo === 'mesa', null, { timeout: 10000 });
-    await page.waitForTimeout(800);
-    const fichaDe = () => page.evaluate(() => [...document.querySelectorAll('.esc-ficha')].filter(b => b.offsetParent).map(b => ({ t: b.textContent, on: b.classList.contains('is-on') }))[0] || null);
-    const nivel = await page.evaluate(() => ({ st: flipEscaner.state(), std: TK.std(display) }));
-    const fichaMesa = await fichaDe();
-    assert.ok(nivel.st.modo === 'mesa' && !nivel.st.found && nivel.std > 4 && fichaMesa && fichaMesa.t === 'MESA' && fichaMesa.on, 'el visor endereza con la gravedad y la ficha dice MESA: ' + JSON.stringify({ nivel, fichaMesa }));
-    if (shots) await page.screenshot({ path: path.join(shots, 'app-nivel-mesa' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 82 });
-    await page.locator('.esc-ficha:visible').first().click();
-    await page.waitForFunction(() => flipEscaner.state().modo === 'libre', null, { timeout: 5000 });
-    await page.waitForTimeout(300);
-    const fichaApagada = await fichaDe();
-    await page.locator('.esc-ficha:visible').first().click();
-    await page.waitForFunction(() => flipEscaner.state().modo === 'mesa', null, { timeout: 5000 });
+    await page.waitForTimeout(700);
+    const visCon = await pixVisor(), difVisor = difDe(visSin, visCon);
+    if (shots) await page.screenshot({ path: path.join(shots, 'app-gravedad-visor' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 72 });
+    const esRect = q => [0, 0, 1, 0, 1, 1, 0, 1].every((v, i) => Math.abs(q[i] - v) < 0.005);
+    await page.evaluate(() => { window.__texAltas = 0; });
+    await page.locator('#deckShutter').click();
+    await page.waitForFunction(() => window.__texAltas >= 1 && !flipEscaner.escaneando(), null, { timeout: 15000 });
+    const conG = await page.evaluate(() => ({ guardo: flipEscaner.state().lastSave, ficha: document.querySelectorAll('.esc-ficha').length }));
     await page.evaluate(() => flipEscaner.sensor.simula(null));
     await page.waitForFunction(() => flipEscaner.state().modo === 'libre', null, { timeout: 5000 });
     await page.waitForTimeout(300);
-    const fichaSin = await fichaDe();
-    assert.ok(fichaApagada && !fichaApagada.on && fichaApagada.t === 'NIVEL' && fichaSin && !fichaSin.on, 'la ficha apaga y enciende el nivel; sin sensor, el visor vuelve a lo de antes: ' + JSON.stringify({ fichaApagada, fichaSin }));
-    step('el nivel en el visor', { modo: nivel.st.modo, ficha: [fichaMesa.t, fichaApagada.t, fichaSin.t], msCuadro: nivel.st.ms });
+    await page.locator('#deckShutter').click();
+    await page.waitForFunction(() => window.__texAltas >= 2 && !flipEscaner.escaneando(), null, { timeout: 15000 });
+    const sinG = await page.evaluate(() => ({ guardo: flipEscaner.state().lastSave, visor: +(display.width / display.height).toFixed(4) }));
+    assert.ok(difVisor <= 1 && conG.ficha === 0, 'la gravedad no mueve el visor (los cuadros con y sin sensor, iguales) y no hay ficha: ' + JSON.stringify({ difVisor, ficha: conG.ficha }));
+    assert.ok(conG.guardo.modo === 'mesa' && !esRect(conG.guardo.vista), 'al escanear, la gravedad endereza (MESA: la zona de frente dentro de lo visible): ' + JSON.stringify(conG.guardo));
+    assert.ok(sinG.guardo.modo === 'libre' && esRect(sinG.guardo.vista) && Math.abs(sinG.guardo.aspect / sinG.visor - 1) < 0.01, 'sin sensor, lo visible tal cual: ' + JSON.stringify(sinG));
+    step('la gravedad endereza al escanear, no en el visor', { difVisor, conSensor: { modo: conG.guardo.modo, aspecto: conG.guardo.aspect, vista: conG.guardo.vista }, sinSensor: { modo: sinG.guardo.modo, aspecto: sinG.guardo.aspect } });
     // un escritorio con cosas en el visor: la luz pareja se apaga sola (k → 0)
     await page.evaluate(() => Object.assign(window.__flipSceneCamera, { scene: 'escritorio', freeze: 0, options: {} }));
     await page.waitForFunction(() => flipEscaner.state().k != null && flipEscaner.state().k < 0.15, null, { timeout: 8000 });
@@ -643,11 +680,13 @@ const KIT = () => {
     page.off('download', onDl);
     const barApp = await page.evaluate(async () => { const st = flipEscaner.barrido.estado(), c = (await flipTexturas.list())[0]; return { ultimo: st.ultimo, textura: { id: c.id, w: c.w, h: c.h, nombre: c.nombre }, ficha: ([...document.querySelectorAll('.esc-ficha')].filter(b => b.offsetParent).map(b => b.textContent)[0]) || '' }; });
     await page.evaluate(() => { flipEscaner.sensor.simula(null); window.__barridoT0 = 0; });
-    assert.ok(durante.st.on && durante.st.claves >= 3 && /BARRIDO/.test(durante.ficha), 'mantener pulsado barre: la ficha cuenta los cuadros: ' + JSON.stringify(durante));
+    assert.ok(durante.st.on && durante.st.claves >= 3 && durante.ficha === '', 'mantener pulsado barre (sin ficha que cambie: la guía es lo que se juntó, en el visor): ' + JSON.stringify(durante));
     assert.ok(barApp.ultimo && barApp.ultimo.claves >= 3 && barApp.ultimo.id === barApp.textura.id && barApp.ultimo.w > 405 * 1.4, 'al soltar, la textura del barrido (más grande que un cuadro) entra a la biblioteca: ' + JSON.stringify(barApp));
     assert.deepEqual(descargas, [], 'y ese toque no saca la foto suelta');
     step('el barrido en la app', { durante: durante.st, ficha: durante.ficha, ultimo: barApp.ultimo, textura: barApp.textura });
-    assert.deepEqual(errors, [], 'sin errores de página: ' + errors.join(' | '));
+    // (el aviso «ResizeObserver loop…» del motor de Safari es ruido de los observadores de la banda, como en tests/gestos.cjs)
+    const errs = errors.filter(e => !/ResizeObserver loop/.test(e));
+    assert.deepEqual(errs, [], 'sin errores de página: ' + errs.join(' | '));
     await context.close();
 
     // ── 4 · CLON ──
@@ -685,7 +724,7 @@ const KIT = () => {
     const clon = await app.page.evaluate(async ([A]) => {
       const ids = {};
       for (const tex of ['tela', 'grano', 'veta']) {
-        const r = flipEscaner.escanear(texEscenas.vista(1280, 960, { tex, ...A }).canvas);
+        const v = texEscenas.vista(1280, 960, { tex, ...A }), r = flipEscaner.escanear(v.canvas, { quad: v.quad });
         ids[tex] = await flipTexturas.add({ blob: await flipTexturas.encode(r.tesela), continua: true, rasgos: r.rasgos });
       }
       const out = { ids };
@@ -732,7 +771,8 @@ const KIT = () => {
     assert.equal(clon.trama, null, 'una trama de semitono no es una tela');
     if (shots) saveDataUrl(path.join(shots, 'clon-sin-con-textura' + tag + '.jpg'), clon.antesDespues);
     step('CLON usa la textura parecida, la enseña y la quita', { textura: { nombre: clon.textura.nombre, lado: clon.textura.lado, fuerza: clon.textura.fuerza, distancia: clon.textura.distancia }, cambio: clon.cambio, fichaTocada: clon.tocoFicha });
-    assert.deepEqual(app.errors, [], 'sin errores de página (CLON): ' + app.errors.join(' | '));
+    const errsClon = app.errors.filter(e => !/ResizeObserver loop/.test(e));
+    assert.deepEqual(errsClon, [], 'sin errores de página (CLON): ' + errsClon.join(' | '));
     await app.context.close();
 
     console.log('\nTEXTURAS: todo en orden');

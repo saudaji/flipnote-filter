@@ -511,6 +511,43 @@ const flipTexturas = (() => {
     if (abrir !== false && typeof switchTab === 'function' && typeof activeTab !== 'undefined' && activeTab !== 'edit') switchTab('edit');
     return true;
   }
+  // v137: la tesela repetible como lienzo a un lado largo dado (las no continuas, en espejo 2 × 2), sin teñir.
+  async function tesela(id, lado) {
+    id = +id;
+    const side = Math.max(16, Math.min(4096, Math.round(lado || 1024)));
+    await load();
+    const info = (index || []).find(c => c.id === id);
+    if (!info) return null;
+    const mirror = !info.continua, bm = await bitmap(id, mirror ? Math.round(side / 2) : side);
+    if (!bm) return null;
+    const c = document.createElement('canvas'), w = bm.width, h = bm.height;
+    c.width = mirror ? w * 2 : w; c.height = mirror ? h * 2 : h;
+    const x = c.getContext('2d');
+    if (!mirror) x.drawImage(bm, 0, 0);
+    else for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { x.setTransform(sx, 0, 0, sy, sx < 0 ? w * 2 : 0, sy < 0 ? h * 2 : 0); x.drawImage(bm, 0, 0); }
+    return c;
+  }
+  // v137: la textura como FONDO de trabajo en ESTUDIO (un toque desde la galería o la tira). Lanza
+  // «flip-textura-fondo» (cancelable: ESTUDIO lo toma con preventDefault); si nadie lo toma, una capa
+  // TEXTURA en modo FONDO al fondo de la pila. Luego abre ESTUDIO. Contrato: alpha2-evidence/v137/escaner/INTERFAZ-FONDO.md
+  async function comoFondo(id, opts) {
+    const o = opts || {}, c = (await load()).find(x => x.id === +id);
+    if (!c) return false;
+    const tile = await tesela(c.id, 1024);
+    if (!tile) return false;
+    const detail = { id: c.id, nombre: c.nombre, continua: c.continua, tesela: tile, lado: tile.width, escala: ESCALAS.media, w: c.w, h: c.h, thumb: c.thumb, origen: o.origen || 'api' };
+    let taken = false;
+    try { const ev = new CustomEvent('flip-textura-fondo', { detail, cancelable: true }); window.dispatchEvent(ev); taken = ev.defaultPrevented; } catch (_) {}
+    if (!taken && typeof editSteps !== 'undefined') {
+      const p = Object.assign(capaDefaults(c.id), { modo: 'fondo', fuerza: 100 }), first = editSteps[0];
+      if (first && first.engine === 'textura' && first.params && first.params.modo === 'fondo') first.params = capaClamp(Object.assign({}, first.params, { id: c.id }));
+      else if (typeof EDIT_MAX_LAYERS === 'undefined' || editSteps.length < EDIT_MAX_LAYERS) editSteps.unshift({ engine: 'textura', on: true, params: p });
+      refresh(); persist();
+    }
+    if (sheet && !sheet.hidden) gallery(false);
+    if (o.abrir !== false && typeof switchTab === 'function' && typeof activeTab !== 'undefined' && activeTab !== 'edit') switchTab('edit');
+    return true;
+  }
   function syncAddKey() {
     const add = $('btnEditAddTextura');
     if (!add) return;
@@ -614,27 +651,34 @@ const flipTexturas = (() => {
     shown = shown.filter(id => ids.includes(id));
     now.forEach((id, k) => { if (shown.includes(id)) return; if (order !== 'a-z') shown.unshift(id); else shown.splice(k ? shown.indexOf(now[k - 1]) + 1 : 0, 0, id); });
   }
-  function keysHtml(cls, objeto) {
-    return (objeto ? `<button class="hw ${cls} tex-abrir" type="button" data-tex="abrir" data-feel="key"><span>ABRIR</span></button>` : '') +
-      `<span class="tex-tira" role="list" aria-label="Texturas"></span><button class="hw ${cls} clon-abre-galeria tex-abre" type="button" data-tex="galeria" data-feel="drawerOpen" aria-haspopup="dialog"><span>TEXTURAS</span><em>0</em></button>`;
+  // v137: la tira (la elegida), FONDO (un toque: la elegida de fondo en ESTUDIO) y TEXTURAS. ABRIR vive en la galería.
+  function keysHtml(cls) {
+    return `<span class="tex-tira" role="list" aria-label="Texturas"></span><button class="hw ${cls} tex-fondo" type="button" data-tex="fondo" data-feel="key" hidden><span>FONDO</span></button>` +
+      `<button class="hw ${cls} clon-abre-galeria tex-abre" type="button" data-tex="galeria" data-feel="drawerOpen" aria-haspopup="dialog"><span>TEXTURAS</span><em>0</em></button>`;
   }
+  // (v137: solo se escribe lo que cambió —una escritura igual también avisa a quien observa la banda y la hace recolocar—)
+  const pon = (el, prop, v) => { if (el[prop] !== v) el[prop] = v; };
+  const attr = (el, k, v) => { if (el.getAttribute(k) !== v) el.setAttribute(k, v); };
   function paintKeys() {
     const on = mine(), list = index || [];
     fixChosen();
     for (const host of [band, row]) {
       if (!host) continue;
-      host.hidden = !on;
-      // (en la banda de INTERFAZ, la elegida; en la fila de OBJETO, la elegida y las dos más nuevas)
+      pon(host, 'hidden', !on);
+      // (v137: en la banda de INTERFAZ y en la fila de OBJETO, la elegida; luego FONDO y TEXTURAS)
       const band0 = host.classList.contains('si-rapidas'), strip = host.querySelector('.tex-tira'), chip = band0 ? 'si-chip' : 'hw-keycap', cur = current();
-      const show = band0 ? (cur ? [cur] : []) : [cur].concat(list.filter(c => !cur || c.id !== cur.id)).filter(Boolean).slice(0, 3);
-      strip.innerHTML = show.map(c => `<button class="hw ${chip} tex-mini-tecla${cur && c.id === cur.id ? ' is-on' : ''}" type="button" data-tex="elige" data-id="${c.id}" role="listitem" aria-label="${esc(c.nombre)}${cur && c.id === cur.id ? ', elegida' : ''}"><i style="background-image:url(${c.thumb})"></i></button>`).join('');
+      const show = cur ? [cur] : [];
+      const html = show.map(c => `<button class="hw ${chip} tex-mini-tecla${cur && c.id === cur.id ? ' is-on' : ''}" type="button" data-tex="elige" data-id="${c.id}" role="listitem" aria-label="${esc(c.nombre)}${cur && c.id === cur.id ? ', elegida' : ''}"><i style="background-image:url(${c.thumb})"></i></button>`).join('');
+      if (strip._html !== html) { strip._html = html; strip.innerHTML = html; }   // (sin rehacer lo que no cambió)
+      const fondo = host.querySelector('[data-tex="fondo"]');
+      if (fondo) { pon(fondo, 'hidden', !cur); if (cur) attr(fondo, 'aria-label', 'Poner «' + cur.nombre + '» de fondo en ESTUDIO'); }
       const key = host.querySelector('[data-tex="galeria"]'), full = estaLlena();
-      key.querySelector('span').textContent = full ? 'LLENA' : 'TEXTURAS';
-      key.querySelector('em').textContent = String(list.length);
+      pon(key.querySelector('span'), 'textContent', full ? 'LLENA' : 'TEXTURAS');
+      pon(key.querySelector('em'), 'textContent', String(list.length));
       key.classList.toggle('tiene', list.length > 0);
       key.classList.toggle('is-llena', full);
       key.classList.toggle('is-on', !!sheet && !sheet.hidden);
-      key.setAttribute('aria-label', full ? 'Texturas llena: ' + list.length + ' guardadas; borra alguna para guardar otra' : 'Texturas: ' + list.length + ' guardadas');
+      attr(key, 'aria-label', full ? 'Texturas llena: ' + list.length + ' guardadas; borra alguna para guardar otra' : 'Texturas: ' + list.length + ' guardadas');
     }
   }
   const estaLlena = () => lleno || (index ? index.length : 0) >= tope.items;
@@ -675,7 +719,7 @@ const flipTexturas = (() => {
     document.body.classList.toggle('tex-galeria-abierta', want);
     const b = $('deckShutter'); if (b) b.classList.toggle('hojea', want);
     if (want) {
-      pillHide();
+      pillHide(); ajustaHoja();
       load().then(() => { arrange(true); paintAll(); const on = sheet.querySelector('.clon-carta.is-on'); if (on) on.scrollIntoView({ block: 'nearest' }); if (focusName) setTimeout(() => sheet.querySelector('.tex-nombre').focus(), 60); });
     } else {
       sheet.classList.remove('escribiendo');
@@ -684,6 +728,16 @@ const flipTexturas = (() => {
       paintKeys();
     }
     return want;
+  }
+  // (v137) En computadora la hoja va a la derecha del visor: si el visor deja menos de 330 px, la hoja cabe en lo que deja (sin taparlo).
+  function ajustaHoja() {
+    if (!sheet) return;
+    let w = '';
+    try {
+      const v = $('display');
+      if (!sheet.hidden && v && matchMedia('(min-width:900px) and (min-height:560px)').matches) { const libre = Math.floor(innerWidth - v.getBoundingClientRect().right - 24); if (libre >= 240 && libre < 330) w = libre + 'px'; }
+    } catch (_) {}
+    if (sheet.style.width !== w) sheet.style.width = w;
   }
   // BORRAR: un segundo toque la quita; DESHACER la devuelve durante seis segundos (con la hoja abierta o cerrada).
   async function borrar(x) {
@@ -728,7 +782,7 @@ const flipTexturas = (() => {
       const c = current();
       tap('lookSeat');
       for (const host of [band, row]) { const k = host && host.querySelector('[data-tex="galeria"]'); if (k) { k.classList.remove('clon-sello'); void k.offsetWidth; k.classList.add('clon-sello'); } const m = host && host.querySelector('.tex-mini-tecla.is-on'); if (m) { m.classList.remove('tex-llega'); void m.offsetWidth; m.classList.add('tex-llega'); } }
-      if (c) pillShow('guardado', c.nombre + ' · ' + describe(c).split(' · ').slice(-1)[0], ['renombrar', 'RENOMBRAR'], 5200, c.thumb);
+      // (v137: sin píldora encima del visor: la textura ya voló a la tira y quedó elegida; su nombre, en la galería)
       return c;
     });
   }
@@ -756,6 +810,10 @@ const flipTexturas = (() => {
     const css = document.createElement('style');
     css.textContent =
       '.tex-tira{display:flex;gap:6px}' +
+      // (v137) FONDO: solo con una textura elegida (el display de las teclas pisaría [hidden])
+      '.tex-fondo[hidden],.tex-abrir[hidden]{display:none !important}' +
+      // (en la fila de OBJETO, TEXTURAS con su cuenta necesita más que FONDO y LUZ: si no, se corta)
+      '.tex-teclas .tex-abre{flex:1.55 1 0}' +
       '.tex-abre.is-llena em,body[data-piel="interfaz"] .clon-abre-galeria.tex-abre.is-llena em{background:#B5770A;color:#FFF3DF}' +
       '.tex-mini-tecla{padding:0 !important;width:44px;min-width:44px !important;justify-content:center}' +
       '.tex-mini-tecla i{display:block;width:30px;height:30px;border-radius:7px;background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}' +
@@ -790,12 +848,12 @@ const flipTexturas = (() => {
     if (!window.flipShell || band) return;
     style();
     const head = document.querySelector('.si-banda-cabeza'), tray = document.querySelector('#camDeck .deck-groups') || document.querySelector('#camDeck .deck-looks');
-    if (head) { band = flipShell.el('div', { class: 'si-rapidas tex-rapidas', role: 'group', 'aria-label': 'Texturas' }, keysHtml('si-chip', false)); head.insertBefore(band, head.querySelector('.si-abrir')); }
-    if (tray) { row = flipShell.el('div', { class: 'deck-variants reaccion-teclas tex-teclas', role: 'group', 'aria-label': 'Texturas' }, keysHtml('hw-keycap', true)); tray.before(row); }
+    if (head) { band = flipShell.el('div', { class: 'si-rapidas tex-rapidas', role: 'group', 'aria-label': 'Texturas' }, keysHtml('si-chip')); head.insertBefore(band, head.querySelector('.si-abrir')); }
+    if (tray) { row = flipShell.el('div', { class: 'deck-variants reaccion-teclas tex-teclas', role: 'group', 'aria-label': 'Texturas' }, keysHtml('hw-keycap')); tray.before(row); }
     sheet = flipShell.el('div', { class: 'clon-galeria tex-galeria', id: 'texGaleria', role: 'dialog', 'aria-label': 'Galería de texturas', hidden: '' }, `
-      <header class="clon-cabeza"><i class="clon-asa" aria-hidden="true"></i><small>TEXTURAS</small><b class="tex-cuenta"></b><button class="hw clon-tecla clon-orden" type="button" data-tex="orden" data-feel="key" aria-label="Cambiar el orden" hidden></button><button class="hw clon-tecla" type="button" data-tex="cerrar" data-feel="key">LISTO</button></header>
+      <header class="clon-cabeza"><i class="clon-asa" aria-hidden="true"></i><small>TEXTURAS</small><b class="tex-cuenta"></b><button class="hw clon-tecla clon-orden" type="button" data-tex="orden" data-feel="key" aria-label="Cambiar el orden" hidden></button><button class="hw clon-tecla tex-abrir" type="button" data-tex="abrir" data-feel="key" aria-label="Abrir una foto y escanearla">ABRIR</button><button class="hw clon-tecla" type="button" data-tex="cerrar" data-feel="key">LISTO</button></header>
       <div class="clon-elegido"><button class="hw clon-tecla clon-estrella" type="button" data-tex="fav" data-feel="switch" aria-pressed="false" aria-label="Favorita">★</button><input class="tex-nombre" type="text" maxlength="18" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="Nombre de la textura"><button class="hw clon-tecla clon-borra" type="button" data-tex="borrar" data-feel="none">BORRAR</button>
-        <div class="tex-usar"><button class="hw clon-tecla" type="button" data-tex="estudio" data-feel="key" aria-label="Usarla en ESTUDIO">ESTUDIO</button><button class="hw clon-tecla" type="button" data-tex="clon" data-feel="key" aria-label="Usarla en CLON">CLON</button><button class="hw clon-tecla" type="button" data-tex="exportar" data-feel="key" aria-label="Exportarla como imagen">EXPORTAR</button></div><p class="tex-dice"></p></div>
+        <div class="tex-usar"><button class="hw clon-tecla is-acento" type="button" data-tex="fondo" data-feel="primary" aria-label="Ponerla de fondo en ESTUDIO">FONDO</button><button class="hw clon-tecla" type="button" data-tex="clon" data-feel="key" aria-label="Usarla en CLON">CLON</button><button class="hw clon-tecla" type="button" data-tex="exportar" data-feel="key" aria-label="Exportarla como imagen">EXPORTAR</button></div><p class="tex-dice"></p></div>
       <div class="clon-rejilla" role="listbox" aria-label="Texturas guardadas"></div>
       <div class="clon-vacio"><i class="clon-cara" aria-hidden="true"></i><b>TODAVÍA NO HAY TEXTURAS</b><p>Apunta a una tela, un papel o una pared y toca el disparador. Aquí caben hasta ${tope.items}.</p><div><button class="hw clon-tecla is-acento" type="button" data-tex="escanear" data-feel="primary">ESCANEAR</button><button class="hw clon-tecla" type="button" data-tex="abrir" data-feel="key">ABRIR FOTO</button></div></div>
       <div class="clon-deshacer" hidden><i class="clon-cara" aria-hidden="true"></i><span></span><button class="hw clon-tecla" type="button" data-tex="deshacer" data-feel="none">DESHACER</button><u class="clon-tiempo" aria-hidden="true"></u></div>`);
@@ -831,12 +889,14 @@ const flipTexturas = (() => {
       else if (what === 'borrar') borrar(event.clientX);
       else if (what === 'deshacer') deshacer(event.clientX);
       else if (what === 'estudio' && cur) { gallery(false); aEstudio(cur.id); }
+      else if (what === 'fondo' && cur) comoFondo(cur.id, { origen: 'galeria' });
       else if (what === 'clon' && cur) { gallery(false); usarEnClon(cur.id); }
       else if (what === 'exportar' && cur) exportar(cur.id);
       else if (what === 'escanear') gallery(false);
       else if (what === 'abrir') abrirFoto();
     });
     addEventListener('keydown', event => { if (event.key === 'Escape' && sheet && !sheet.hidden) gallery(false); });
+    addEventListener('resize', ajustaHoja);
     // tocar fuera (el visor) la cierra
     addEventListener('pointerdown', event => { if (sheet && !sheet.hidden && !event.target.closest('#texGaleria, #texPildora, [data-tex="galeria"], .tex-rapidas, .tex-teclas')) { tap('soft', event.clientX); gallery(false); } }, true);
     // y bajar la cabecera: la hoja sigue al dedo y, pasado un tramo, se va
@@ -852,6 +912,7 @@ const flipTexturas = (() => {
         const key = event.target.closest('[data-tex]');
         if (!key) return;
         if (key.dataset.tex === 'abrir') { abrirFoto(); return; }
+        if (key.dataset.tex === 'fondo') { const c = current(); if (c) { tap('key', event.clientX); comoFondo(c.id, { origen: 'tira' }); } return; }
         if (key.dataset.tex === 'elige') { choose(+key.dataset.id); gallery(true); return; }
         if (key.dataset.tex === 'galeria') gallery();
       });
@@ -879,6 +940,8 @@ const flipTexturas = (() => {
     rasgos: rasgosDe, distancia, sobre, aEstudio, decorate, etiqueta, gallery,
     // v136: la elegida, la llegada de una nueva (escaneada o abierta), la estrella, ABRIR y lo que el visor enseña con la galería abierta
     elegida: () => { fixChosen(); return chosen; }, elige: id => { choose(id); return chosen; }, llega, favorito, abrir: abrirFoto, escanearArchivo, usarEnClon, _mirando: mirando,
+    // v137: la textura como fondo de ESTUDIO (evento «flip-textura-fondo») y su tesela repetible a un lado
+    comoFondo, tesela,
     capa: { defaults: capaDefaults, clamp: capaClamp, render: renderCapa },
     MAX_ITEMS, UMBRAL,
     // { count, bytes, llena, tope }; y (pruebas) _tope(items, bytes) baja el tope

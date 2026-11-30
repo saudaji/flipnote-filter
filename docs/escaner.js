@@ -36,6 +36,12 @@
 // focal recordada), §3 luz pareja sin tinte que baja sola fuera de texturas (y la de linterna), §4b la
 // tesela de una textura al azar, §5 el barrido (mantener pulsado), §6 el disparador escanea y la LUZ.
 //
+// v137 (lo que se ve es lo que se escanea): el visor ya no busca bordes ni endereza en vivo. Enseña la
+// cámara tal cual (con la luz pareja) y esa es la zona: lo visible entero, o el recuadro que la persona
+// marque a mano (§7: arrastrar en diagonal sobre el visor; se mueve, se escala y se quita; nunca se mueve
+// solo). La gravedad endereza en el momento de escanear, no en el visor. Sin fichas que cambien solas.
+// (El cuadrilátero automático —§1— queda solo para quien lo pida a escanear() con { detectar: true }.)
+//
 //   renderEscaner(fuente, w, h, ctx, espejo, variante, opciones)    la cámara (opciones.luz, .detalle)
 //   flipEscaner.escanear(imagen)   → { rect, tesela, quad, aspecto, costura, rasgos }   un disparo entero
 //   flipEscaner.detectar(rgba, w, h) · .tesela(rgba, w, h) · .costura(rgba, w, h) · .state() · .release()
@@ -53,7 +59,8 @@
   //   escanea     el disparador escanea (pasada de luz, la textura vuela a la tira; sin foto al carrete)
   //   linterna    la tecla LUZ y la luz pareja de linterna
   //   tomaSensor  escanear de la toma completa del sensor (si la cámara la da) en vez del cuadro del visor
-  const CFG = { gravedad: true, luzSinTinte: true, mideTextura: true, teselaAzar: true, barrido: true, escanea: true, linterna: true, tomaSensor: true };
+  //   recuadro    (v137) el recuadro a mano sobre el visor; sin él, siempre lo visible entero
+  const CFG = { gravedad: true, luzSinTinte: true, mideTextura: true, teselaAzar: true, barrido: true, escanea: true, linterna: true, tomaSensor: true, recuadro: true };
 
   // ══ 1 · LA ZONA ════════════════════════════════════════════════════════════
   // Autocontenida (sin nada de fuera): se manda tal cual al hilo aparte. px: RGBA de w × h. Devuelve
@@ -492,7 +499,9 @@
   }
   // (la persona puede apagar el nivel con la ficha; se recuerda)
   const NIVEL_KEY = 'flip.escaner.nivel';
-  let nivelOn = (() => { try { return localStorage.getItem(NIVEL_KEY) !== '0'; } catch (_) { return true; } })();
+  // (v137: ya no hay ficha que lo apague —la gravedad solo endereza al escanear y no mueve el visor—; un «apagado»
+  //  guardado por la v136 no se respeta, porque ya no habría cómo volver a encenderlo)
+  const nivelOn = true;
   const liveUp = () => (CFG.gravedad && nivelOn && SEN.up && (SEN.fake || now() - SEN.at < 1500) ? SEN.up : null);
 
   // La focal (fracción del lado largo): la que deducen los cuadriláteros con perspectiva clara se
@@ -669,6 +678,8 @@
 
   // El cuadrilátero de toda la zona visible (sin un borde de un 3 %): cuando no hay una superficie recortada.
   const FULL = [0.03, 0.03, 0.97, 0.03, 0.97, 0.97, 0.03, 0.97];
+  // (v137) Lo visible entero, sin margen: lo que se ve es lo que se escanea.
+  const ENTERO = [0, 0, 1, 0, 1, 1, 0, 1];
   // Una superficie recortada se toma un 2,5 % por dentro de sus bordes (como hace un escáner): el borde
   // mismo trae la mesa de alrededor, y en la tesela sería una raya.
   const INSET = 0.025;
@@ -1351,68 +1362,81 @@ void main() {
     W.onDone = r => { S.detMs += ((r.ms || 0) - S.detMs) * 0.2; S.dets++; st.last = r; follow(st, r, keep.px, keep.w, keep.h); };
     W.worker.postMessage({ px, w: img.w, h: img.h, seq: S.dets, sinTextura: linterna() }, [px.buffer]);
   }
-  const mirilla = { canvas: null };
+  // v137: el visor enseña la cámara tal cual —lo visible, sin buscar bordes ni enderezar— con la luz pareja
+  // y el detalle afinado, y eso es lo que se escanea. CONTINUA: la zona (lo visible o el recuadro) repetida.
+  // Lo único que se pinta encima de la imagen responde a un toque: la pasada al escanear, la textura
+  // elegida con la galería abierta y la guía mientras se barre. El recuadro va en su capa (§7).
   function renderEscaner(source, srcW, srcH, ctx, mirror, variant, options) {
     if (!ensureGl()) return false;
     const t0 = performance.now(), o = options || {}, capture = o.path === 'capture';
     const outW = Math.max(1, Math.round(o.outW || ctx.canvas.width)), outH = Math.max(1, Math.round(o.outH || ctx.canvas.height));
     const crop = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, outW, outH) : [0, 0, srcW, srcH];
     const flat = o.luz == null ? 1 : clamp(+o.luz, 0, 1), sharp = (o.detalle == null ? 0.45 : clamp(+o.detalle, 0, 1)) * 0.9;
-    // La zona: en el visor se sigue; en la foto de la cámara propia, la última que se vio en el visor.
     let st = states.get(source);
-    if (capture && o.own && S.own && performance.now() - S.own.detAt < 3000) st = S.own;
     if (!st) { st = {}; if (!capture) states.set(source, st); }
-    if (!capture) { if (o.own) sensorOn(); st.geo = { srcW, srcH, crop, mirror, up: liveUp() }; }
-    if (!st.quad) detectNow(st, source, crop);
-    else if (!capture && performance.now() - (st.detAt || 0) > 90) detectLive(st, source, crop);
-    if (o.own && !capture) S.own = st;
-    if (capture && o.own && !o.motion) st = sharpened(st, source, crop);   // (la foto: las esquinas afinadas en la toma grande)
-    S.found = !!st.found;
-    // La zona (cuadrilátero, gravedad o el cuadro entero); en la foto, la gravedad de ese momento sobre la toma grande.
-    const z = zona(st, srcW, srcH, crop, mirror, liveUp());
-    let gain = st.gain, kTex = st.k == null ? 1 : st.k;
-    if (capture && !st.found && z.g) { const img = detImage(source, crop); gain = gainsOf(img.px, img.w, img.h, z.view); kTex = texturaDe(img.px, img.w, img.h, z.view).k; }
-    if (o.own) { S.modo = z.modo; S.from = z.from; S.k = kTex; S.flat = flat; S.sharp = sharp; if (!capture) { fichaPaint(z.modo); escVivo(); } }
-    const flatK = flat * (CFG.mideTextura ? kTex : 1);
-    const quad = z.view, ar = z.aspect, cap = capture ? PHOTO_CAP : PREVIEW_CAP, k = Math.min(1, cap / Math.max(outW, outH));
+    if (!capture && o.own) { sensorOn(); tick(); }
+    const tiled = variant === 'CONTINUA', zq = o.own && REC.on ? recQuad(mirror) : ENTERO, quad = tiled ? zq : ENTERO;
+    // (la luz se mide en lo que se pinta cada LUZ_MS y se acerca sin brincos: con la cámara quieta, nada cambia)
+    if (!st.gain || st.quadKey !== quad.join() || performance.now() - (st.detAt || 0) > LUZ_MS) medirLuz(st, source, srcW, srcH, crop, quad, mirror);
+    const kTex = st.k == null ? 1 : st.k, flatK = flat * (CFG.mideTextura ? kTex : 1);
+    if (o.own) { S.modo = st.modoG || 'libre'; S.from = st.modoG ? 'gravedad' : null; S.k = kTex; S.flat = flat; S.sharp = sharp; }
+    const cap = capture ? PHOTO_CAP : PREVIEW_CAP, k = Math.min(1, cap / Math.max(outW, outH));
     const w = Math.max(16, Math.round(outW * k)), h = Math.max(16, Math.round(outH * k));
-    const tiled = variant === 'CONTINUA';
-    const reps = tiled ? (() => { const across = 2, tw = w / across, th = tw / ar; return [across, h / th]; })() : null;
-    const marca = CFG.escanea && !capture && o.own && !tiled, fit = tiled ? [1, 1] : marca ? containFit(ar, w / h, 1.08) : coverFit(ar, w / h);
+    const ar = zoneAspect(quad, crop), reps = tiled ? (() => { const across = 2, tw = w / across, th = tw / ar; return [across, h / th]; })() : null;
     // (con la galería de texturas abierta, el visor enseña la elegida grande y repetida)
     const viendo = !capture && o.own && window.flipTexturas && typeof flipTexturas._mirando === 'function' ? flipTexturas._mirando() : null;
-    drawRect(source, srcW, srcH, w, h, { quad, crop, gain, flat: flatK, sharp, mode: tiled ? 1 : 0, mirror, fit, reps, dim: marca ? 0.32 : 0 });
+    drawRect(source, srcW, srcH, w, h, { quad, crop, gain: st.gain, flat: flatK, sharp, mode: tiled ? 1 : 0, mirror, fit: [1, 1], reps, dim: 0 });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(G.canvas, 0, 0, outW, outH);
     ctx.restore();
-    // (lo que se va a guardar: sus esquinas; y la pasada de luz al escanear)
-    const zr = (() => { const off = [(1 - fit[0]) / 2, (1 - fit[1]) / 2]; return [-off[0] / fit[0] * outW, -off[1] / fit[1] * outH, (1 - off[0]) / fit[0] * outW, (1 - off[1]) / fit[1] * outH]; })();
     if (viendo) drawVista(ctx, viendo, outW, outH);
-    else if (marca) drawEsquinas(ctx, zr, outW, outH);
+    // (la pasada de luz al escanear recorre lo que se escanea: el recuadro, o lo visible)
+    const zr = !tiled && o.own && REC.on ? [REC.x * outW, REC.y * outH, (REC.x + REC.w) * outW, (REC.y + REC.h) * outH] : [0, 0, outW, outH];
     const tp = SCAN.at && !capture && o.own ? (performance.now() - SCAN.at) / SCAN_MS : 9;
-    if (tp < 1.25 && !viendo) drawPasada(ctx, tiled ? [0, 0, outW, outH] : zr, tp);
-    // La mirilla: lo que ve la cámara y la zona encontrada (solo en el visor de la cámara propia).
-    // (en un barrido: cada dos cuadros, uno al mosaico; la mirilla enseña lo que ya se juntó)
+    if (tp < 1.25 && !viendo) drawPasada(ctx, zr, tp);
+    // (en un barrido: cada dos cuadros, uno al mosaico; arriba a la izquierda, lo que ya se juntó)
     if (!capture && o.own && BAR.on && (BAR.skip ^= 1)) { try { barAlimenta(source, srcW, srcH, crop, mirror, liveUp()); } catch (error) { console.warn('ESCÁNER: barrido', error); } }
-    if (!capture && o.own && !viendo) { if (BAR.on && BAR.keys.length) drawGuia(ctx, outW, outH); else drawMirilla(ctx, source, crop, z.modo === 'bordes' ? st.quad : quad, z.modo !== 'libre', mirror, outW, outH, z.modo === 'bordes', tp < 1 ? tp : null); }
-    // Una foto de la cámara propia: la textura entra a la biblioteca (la toma no espera a que se guarde).
-    if (capture && o.own && !o.motion) { try { learnFocal(st, z, srcW, srcH, crop); keepShot(source, srcW, srcH, crop, { ...st, view: quad, gain }, flatK, sharp, ar); } catch (error) { console.warn('ESCÁNER: no se guardó la textura', error); } }
+    if (!capture && o.own && !viendo && BAR.on && BAR.keys.length) drawGuia(ctx, outW, outH);
+    if (!capture && o.own && REC.on) recPlace();
+    // (sin la llave escanea —como en la v135—, una foto de la cámara propia deja la textura de su zona)
+    if (capture && o.own && !o.motion && !CFG.escanea) { try { keepShot(source, srcW, srcH, crop, { gain: st.gain, view: zq, quad: zq, found: false }, flatK, sharp, zoneAspect(zq, crop)); } catch (error) { console.warn('ESCÁNER: no se guardó la textura', error); } }
     S.frame++;
     S.ms += (performance.now() - t0 - S.ms) * 0.1;
     return true;
   }
-  // La ficha de estado (junto a las teclas de la biblioteca): con qué se endereza —MESA o PARED (la
-  // gravedad), BORDES (el cuadrilátero)— o NIVEL (apagado, o en iPhone esperando el permiso: tocarla lo
-  // pide) o SIN NIVEL. Tocarla enciende o apaga el nivel.
-  const FICHA = { nodes: [], key: '', at: 0, since: 0 };
-  function fichaMount() {
-    if (FICHA.nodes.length && FICHA.nodes[0].isConnected) { document.body.classList.add('con-rapidas-esc'); return true; }
-    const hosts = document.querySelectorAll('.tex-rapidas, .tex-teclas');
-    if (!hosts.length) return false;
-    FICHA.nodes = [];
-    // (con la ficha, en la banda el nombre de la variante cede sitio como con las teclas rápidas de otras cámaras)
+  // La proporción de una zona sin perspectiva (un rectángulo de lo visible), en puntos de la fuente.
+  const zoneAspect = (q, crop) => Math.max(1e-3, (q[2] - q[0]) * crop[2]) / Math.max(1e-3, (q[5] - q[1]) * crop[3]);
+  // La luz pareja del visor: la ganancia de la rejilla sobre lo que se pinta, acercada a la de antes (una
+  // zona nueva empieza de cero), y si es una textura (k). Y, solo para decirlo, lo que hará la gravedad al escanear.
+  const LUZ_MS = 140;
+  function medirLuz(st, source, srcW, srcH, crop, quad, mirror) {
+    const img = detImage(source, crop), g = gainsOf(img.px, img.w, img.h, quad), t = texturaDe(img.px, img.w, img.h, quad), key = quad.join(), same = !!st.gain && st.quadKey === key;
+    if (same) for (let i = 0; i < g.length; i++) g[i] = st.gain[i] + (g[i] - st.gain[i]) * 0.35;
+    // (la misma ganancia que ya está —cámara quieta—: se deja la de antes y la gráfica no la vuelve a subir)
+    let moved = !same;
+    if (same) for (let i = 0; i < g.length && !moved; i++) if (Math.abs(g[i] - st.gain[i]) > 1e-4) moved = true;
+    if (moved) st.gain = g;
+    st.quadKey = key; st.tex = t;
+    st.k = st.k == null || !same ? t.k : Math.abs(t.k - st.k) < 1e-3 ? st.k : st.k + (t.k - st.k) * 0.35;
+    st.detAt = performance.now();
+    const zg = CFG.gravedad ? zonaGravedad(upCamara(liveUp(), mirror), srcW, srcH, crop, st.modoG, null, 0) : null;
+    st.modoG = zg ? zg.modo : null;
+  }
+  // Cada 200 ms mientras ESCÁNER pinta: el disparador dice ESCANEAR, la LUZ al día, el recuadro en su sitio.
+  // (v137: ya no hay ficha de estado —MESA, PARED, BORDES, NIVEL— que cambie sola)
+  const FICHA = { key: '', since: 0, at: 0 };
+  function tick() {
+    const t = now();
+    escVivo();
+    if (t - FICHA.at < 200) return;
+    FICHA.at = t;
+    escBoton(true); luzSync(); recSync();
+    if (!document.body.classList.contains('con-rapidas-esc') && document.querySelector('.tex-rapidas, .tex-teclas')) bandaCss();
+  }
+  // (con las teclas de ESCÁNER en la banda, el nombre de la variante cede sitio como con las teclas rápidas de otras cámaras)
+  function bandaCss() {
     if (!document.getElementById('escFichaCss')) {
       const css = document.createElement('style'); css.id = 'escFichaCss';
       css.textContent = 'body[data-piel="interfaz"].con-rapidas-esc .si-banda-cabeza{grid-template-columns:minmax(56px,1fr) 0 auto auto;column-gap:8px}' +
@@ -1422,67 +1446,18 @@ void main() {
       document.head.appendChild(css);
     }
     document.body.classList.add('con-rapidas-esc');
-    for (const host of hosts) {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'hw ' + (host.classList.contains('si-rapidas') ? 'si-chip' : 'hw-keycap') + ' esc-ficha'; b.dataset.feel = 'switch';
-      b.innerHTML = '<span>NIVEL</span>';
-      b.addEventListener('click', () => {
-        if (SEN.permiso === 'pedir' || SEN.permiso === 'pidiendo') return;     // (el permiso lo pide el toque mismo)
-        nivelOn = !nivelOn;
-        try { localStorage.setItem(NIVEL_KEY, nivelOn ? '1' : '0'); } catch (_) {}
-        FICHA.key = '';
-      });
-      host.insertBefore(b, host.firstChild);
-      FICHA.nodes.push(b);
-    }
-    return true;
-  }
-  function fichaPaint(modo) {
-    const t = now();
-    if (t - FICHA.at < 200) return;
-    escBoton(true); luzSync();
-    if (!fichaMount()) return;
-    FICHA.at = t;
-    if (!FICHA.since) FICHA.since = t;
-    const sinSensor = SEN.permiso === 'no' || SEN.permiso === 'no hay' || (!SEN.up && !SEN.gs && !SEN.motion && SEN.permiso !== 'pedir') || (!SEN.up && t - FICHA.since > 2500 && SEN.permiso !== 'pedir');
-    const label = BAR.uniendo ? 'UNIENDO' : BAR.on ? 'BARRIDO ' + BAR.keys.length : modo === 'mesa' ? 'MESA' : modo === 'pared' ? 'PARED' : modo === 'bordes' ? 'BORDES' : !CFG.gravedad || (nivelOn && sinSensor) ? 'SIN NIVEL' : 'NIVEL';
-    const on = modo !== 'libre' || BAR.on || BAR.uniendo, key = label + on + nivelOn;
-    if (key === FICHA.key) return;
-    FICHA.key = key;
-    const say = BAR.on || BAR.uniendo ? (BAR.uniendo ? 'Uniendo el barrido' : 'Barrido: ' + BAR.keys.length + ' cuadros') : { MESA: 'Nivel: de frente a la mesa', PARED: 'Nivel: de frente a la pared', BORDES: 'Enderezado por los bordes', NIVEL: SEN.permiso === 'pedir' ? 'Nivel: toca para usar el sensor' : nivelOn ? 'Nivel encendido' : 'Nivel apagado', 'SIN NIVEL': 'Sin sensor de nivel' }[label];
-    for (const b of FICHA.nodes) { b.firstChild.textContent = label; b.classList.toggle('is-on', on); b.setAttribute('aria-label', say); b.setAttribute('aria-pressed', nivelOn ? 'true' : 'false'); }
-  }
-  function drawMirilla(ctx, source, crop, quad, found, mirror, W, H, dots, pasada) {
-    if (dots === undefined) dots = found;
-    const [sx, sy, sw, sh] = crop, side = Math.round(Math.min(W, H) * 0.3), mw = side, mh = Math.round(side * sh / sw);
-    const pad = Math.round(Math.min(W, H) * 0.035), x0 = pad, y0 = Math.round(H * 0.11);
-    ctx.save();
-    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x0 - 2, y0 - 2, mw + 4, mh + 4);
-    if (mirror) { ctx.translate(x0 * 2 + mw, 0); ctx.scale(-1, 1); }
-    ctx.drawImage(source, sx, sy, sw, sh, x0, y0, mw, mh);
-    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x0, y0, mw, mh);
-    ctx.beginPath();
-    for (let k = 0; k < 4; k++) { const X = x0 + quad[k * 2] * mw, Y = y0 + quad[k * 2 + 1] * mh; if (k) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }
-    ctx.closePath();
-    ctx.save(); ctx.clip(); ctx.drawImage(source, sx, sy, sw, sh, x0, y0, mw, mh); ctx.restore();
-    ctx.lineWidth = Math.max(1.5, side / 90); ctx.strokeStyle = found ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.45)';
-    ctx.stroke();
-    // (al escanear, la línea de luz recorre también la zona en la mirilla)
-    if (pasada != null) { const Hq = squareToQuad(quad), e = pasada < 0.5 ? 2 * pasada * pasada : 1 - Math.pow(-2 * pasada + 2, 2) / 2, a = mapH(Hq, 0, e), b2 = mapH(Hq, 1, e); ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = Math.max(2, side / 70); ctx.shadowColor = '#fff'; ctx.shadowBlur = 6; ctx.beginPath(); ctx.moveTo(x0 + a[0] * mw, y0 + a[1] * mh); ctx.lineTo(x0 + b2[0] * mw, y0 + b2[1] * mh); ctx.stroke(); ctx.restore(); }
-    if (dots) { ctx.fillStyle = '#fff'; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(x0 + quad[k * 2] * mw, y0 + quad[k * 2 + 1] * mh, Math.max(2, side / 40), 0, Math.PI * 2); ctx.fill(); } }
-    ctx.restore();
   }
 
   // ══ El disparo ═════════════════════════════════════════════════════════════
   // El rectángulo enderezado a la medida de la biblioteca (lado largo hasta LIB_LONG, sin pasar del
   // detalle que la fuente tiene de verdad), leído de la gráfica: { data, w, h }.
-  function rectPixels(source, srcW, srcH, crop, quad, gain, flat, sharp, ar, upload) {
+  function rectPixels(source, srcW, srcH, crop, quad, gain, flat, sharp, ar, upload, mirror) {
     const [, , sw, sh] = crop;
     const q = quad.map((v, i) => v * (i % 2 ? sh : sw)), side = (a, b) => Math.hypot(q[a * 2] - q[b * 2], q[a * 2 + 1] - q[b * 2 + 1]);
     const span = Math.max(side(0, 1), side(3, 2), side(0, 3), side(1, 2));
     const long = Math.round(clamp(span, 64, LIB_LONG)), w = ar >= 1 ? long : Math.max(16, Math.round(long * ar)), h = ar >= 1 ? Math.max(16, Math.round(long / ar)) : long;
-    drawRect(source, srcW, srcH, w, h, { quad, crop, gain, flat, sharp, mode: 0, mirror: false, fit: [1, 1], upload });
+    // (mirror: como la ve el visor de la cámara de frente)
+    drawRect(source, srcW, srcH, w, h, { quad, crop, gain, flat, sharp, mode: 0, mirror: !!mirror, fit: [1, 1], upload });
     const gl = G.gl, raw = new Uint8Array(w * h * 4), data = new Uint8ClampedArray(w * h * 4);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
     for (let y = 0; y < h; y++) data.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);   // (la gráfica lee de abajo arriba)
@@ -1500,7 +1475,10 @@ void main() {
   function escanear(source, opts) {
     const o = opts || {};
     if (!ensureGl()) return null;
-    const srcW = source.videoWidth || source.width, srcH = source.videoHeight || source.height, crop = o.crop || [0, 0, srcW, srcH];
+    const srcW = source.videoWidth || source.width, srcH = source.videoHeight || source.height;
+    let crop = o.crop || [0, 0, srcW, srcH];
+    // (v137) opts.recuadro [x, y, ancho, alto] en fracciones de lo visible: solo esa zona
+    if (Array.isArray(o.recuadro) && o.recuadro.length === 4) { const [rx, ry, rw, rh] = o.recuadro; crop = [crop[0] + rx * crop[2], crop[1] + ry * crop[3], rw * crop[2], rh * crop[3]]; }
     const t0 = performance.now();
     // la gravedad: la que se le pase (opts.arriba, en los ejes del aparato; null, ninguna) o la del sensor
     const up = o.arriba !== undefined ? o.arriba : liveUp(), mirror = !!o.espejo;
@@ -1510,8 +1488,9 @@ void main() {
   function escanearCon(source, o, srcW, srcH, crop, t0, up, mirror) {
     let st0 = { geo: { srcW, srcH, crop, mirror, up } };
     if (o.quad) { st0.quad = o.quad.slice(); st0.found = true; st0.view = inset(st0.quad, INSET); const img = detImage(source, crop); st0.gain = gainsOf(img.px, img.w, img.h, st0.view); }
-    else if (o.detectar === false) { st0.quad = FULL.slice(); st0.view = st0.quad; st0.found = false; const img = detImage(source, crop); st0.gain = gainsOf(img.px, img.w, img.h, st0.view); }   // (como cuando no halla zona)
-    else detectNow(st0, source, crop);
+    // (v137: el cuadrilátero automático solo si se pide; si no, lo visible entero —o el recuadro—, como en el visor)
+    else if (o.detectar === true) detectNow(st0, source, crop);
+    else { const q = o.detectar === false ? FULL : ENTERO; st0.quad = q.slice(); st0.view = st0.quad; st0.found = false; const img = detImage(source, crop); st0.gain = gainsOf(img.px, img.w, img.h, st0.view); }
     const st = o.afinar === false ? st0 : sharpened(st0, source, crop);
     // (PARED: el giro que queda, medido otra vez en la imagen grande)
     if (!st.found && CFG.gravedad && up && !mirror) { const b = imagenGrande(source, crop, 1024); st.guinada = 0; st.yawMiss = 0; medirGuinada(st, sampler(b.px, b.w, b.h, crop), 256); }
@@ -1519,7 +1498,7 @@ void main() {
     const gain = !st.found && z.g ? gainsOf(img.px, img.w, img.h, z.view) : st.gain, tex = texturaDe(img.px, img.w, img.h, z.view);
     if (o.aprende !== false) learnFocal(st, z, srcW, srcH, crop);
     const flat = (o.luz == null ? 1 : o.luz) * (CFG.mideTextura ? tex.k : 1), sharp = (o.detalle == null ? 0.45 : o.detalle) * 0.9;
-    const rect = rectPixels(source, srcW, srcH, crop, z.view, gain, flat, sharp, z.aspect, true);
+    const rect = rectPixels(source, srcW, srcH, crop, z.view, gain, flat, sharp, z.aspect, true, !!o.espejoSalida);
     if (flat > 0 && linterna()) quitaBrillo(rect.data, rect.w, rect.h);
     if (flat > 0) aplanar(rect.data, rect.w, rect.h, flat);
     const t1 = performance.now(), tile = tesela(rect.data, rect.w, rect.h), t2 = performance.now();
@@ -1528,8 +1507,8 @@ void main() {
       quad: st.quad.map(v => +v.toFixed(4)), vista: z.view.map(v => +v.toFixed(5)), modo: z.modo, guinada: +((st.guinada || 0) * 180 / Math.PI).toFixed(2), found: !!st.found, afinada: !!st.refined, deteccion: st0.last || null,
       aspecto: +z.aspect.toFixed(4), focal: z.from, textura: tex, kf: z.g ? +z.g.kf.toFixed(4) : z.dims ? +z.dims.k.toFixed(4) : null,
       rect: o.canvas === false ? rect : toCanvas(rect), tesela: o.canvas === false ? tile : toCanvas(tile),
-      costura: { cruda: costura(rect.data, rect.w, rect.h), tesela: costura(tile.data, tile.w, tile.h) }, periodo: tile.periodo,
-      rasgos, ms: { rect: Math.round(t1 - t0), tesela: Math.round(t2 - t1) },
+      costura: { cruda: costura(rect.data, rect.w, rect.h), tesela: costura(tile.data, tile.w, tile.h) }, periodo: tile.periodo, rama: tile.rama || null,
+      rasgos, crop: crop.map(v => +v.toFixed(2)), ms: { rect: Math.round(t1 - t0), tesela: Math.round(t2 - t1) },
     };
   }
   // La foto de ESCÁNER: el rectángulo y la tesela se arman ya (en el mismo toque, de la toma) y se
@@ -1962,25 +1941,30 @@ void main() {
   // La toma (la del sensor si la cámara la da: más detalle; si no, el cuadro del visor), su zona (la que
   // se veía en el visor, afinada) y la tesela. → { tc, rc, guardar () → promesa del id en la biblioteca }
   function capturaTextura(source, srcW, srcH, outW, outH, mirror) {
-    const crop = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, outW, outH) : [0, 0, srcW, srcH];
-    let st = S.own && performance.now() - (S.own.detAt || 0) < 3000 ? S.own : null;
-    if (!st) { st = { geo: { srcW, srcH, crop, mirror, up: liveUp() } }; detectNow(st, source, crop); }
-    st = sharpened(st, source, crop);
-    const z = zona(st, srcW, srcH, crop, mirror, liveUp());
-    let gain = st.gain, kTex = st.k == null ? 1 : st.k;
-    if (!st.found && z.g) { const img = detImage(source, crop); gain = gainsOf(img.px, img.w, img.h, z.view); kTex = texturaDe(img.px, img.w, img.h, z.view).k; }
-    learnFocal(st, z, srcW, srcH, crop);
-    const flat = (S.flat == null ? 1 : S.flat) * (CFG.mideTextura ? kTex : 1), sharp = S.sharp == null ? 0.405 : S.sharp;
-    const rect = rectPixels(source, srcW, srcH, crop, z.view, gain, flat, sharp, z.aspect, true);
-    if (flat > 0 && linterna()) quitaBrillo(rect.data, rect.w, rect.h);
-    if (flat > 0) aplanar(rect.data, rect.w, rect.h, flat);
-    const tile = tesela(rect.data, rect.w, rect.h), lib = window.flipTexturas, rc = toCanvas(rect), tc = toCanvas(tile);
-    S.lastSave = { at: Date.now(), w: tile.w, h: tile.h, found: !!st.found, aspect: +z.aspect.toFixed(3), modo: z.modo, rama: tile.rama };
+    // (v137) lo que se veía: lo visible (con el zoom de los gestos) o el recuadro; la gravedad endereza aquí, al escanear
+    const crop = zonaVista(srcW, srcH, outW, outH, mirror);
+    const r = escanearCon(source, { luz: S.flat == null ? 1 : S.flat, detalle: S.sharp == null ? 0.45 : S.sharp / 0.9, espejoSalida: mirror }, srcW, srcH, crop, performance.now(), liveUp(), mirror);
+    const lib = window.flipTexturas, rc = r.rect, tc = r.tesela;
+    S.lastSave = { at: Date.now(), w: tc.width, h: tc.height, found: false, aspect: r.aspecto, modo: r.modo, rama: r.rama, recuadro: REC.on, crop: r.crop, vista: r.vista };
     // (se guarda cuando la textura ya llegó a la tira: no antes, o la tira la enseñaría mientras vuela)
-    const rasgos = lib && lib.rasgos ? rasgosDe(lib, tile, rect) : null;
     const guardar = () => (!lib || typeof lib.add !== 'function' ? Promise.resolve(null)
-      : Promise.all([lib.encode(tc), lib.encode(rc)]).then(([blob, cruda]) => lib.add({ blob, cruda, continua: true, rasgos })).then(id => { S.saved++; S.lastSave.id = id; return id; }));
-    return { tc, rc, guardar, modo: z.modo };
+      : Promise.all([lib.encode(tc), lib.encode(rc)]).then(([blob, cruda]) => lib.add({ blob, cruda, continua: true, rasgos: r.rasgos })).then(id => { S.saved++; S.lastSave.id = id; return id; }));
+    return { tc, rc, guardar, modo: r.modo };
+  }
+  // Lo visible del visor en puntos de la fuente (la cámara entera, sin el zoom): el recorte centrado de los
+  // motores, el zoom de dos dedos (docs/gestos.js recorta la fuente antes del motor; aquí, lo mismo con su
+  // estado) y, si lo hay, el recuadro (en el visor; con la cámara de frente el visor va espejado).
+  function zonaVista(srcW, srcH, outW, outH, mirror) {
+    let [sx, sy, sw, sh] = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, outW, outH) : [0, 0, srcW, srcH];
+    let g = null; try { g = window.flipGestos && typeof flipGestos.estado === 'function' ? flipGestos.estado() : null; } catch (_) { g = null; }
+    const d = g && +g.digital > 1.0005 ? +g.digital : 1;
+    if (d > 1 && Array.isArray(g.c)) {
+      const fx = sw / srcW, fy = sh / srcH, hx = fx / 2 - fx / (2 * d), hy = fy / 2 - fy / (2 * d);
+      const cx = clamp(+g.c[0], 0.5 - hx, 0.5 + hx), cy = clamp(+g.c[1], 0.5 - hy, 0.5 + hy), w = sw / d, h = sh / d;
+      sx = clamp(cx * srcW - w / 2, 0, srcW - w); sy = clamp(cy * srcH - h / 2, 0, srcH - h); sw = w; sh = h;
+    }
+    if (REC.on) { const fx = mirror ? 1 - REC.x - REC.w : REC.x; sx += fx * sw; sy += REC.y * sh; sw *= REC.w; sh *= REC.h; }
+    return [sx, sy, sw, sh];
   }
   async function escanearAhora(x) {
     if (SCAN.busy) return null;
@@ -2051,13 +2035,6 @@ void main() {
     } else { ctx.fillStyle = 'rgba(255,255,255,' + (0.28 * Math.max(0, 1 - (t - 1) * 4)).toFixed(3) + ')'; ctx.fillRect(r[0], r[1], r[2] - r[0], r[3] - r[1]); }
     ctx.restore();
   }
-  // Las esquinas de lo que se va a guardar (r: su rectángulo en el visor).
-  function drawEsquinas(ctx, r, W, H) {
-    const L = Math.max(10, Math.min(W, H) * 0.06), lw = Math.max(2, Math.min(W, H) / 220);
-    ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = lw; ctx.lineCap = 'round';
-    for (const [x, y, sx, sy] of [[r[0], r[1], 1, 1], [r[2], r[1], -1, 1], [r[2], r[3], -1, -1], [r[0], r[3], 1, -1]]) { ctx.beginPath(); ctx.moveTo(x + sx * L, y); ctx.lineTo(x, y); ctx.lineTo(x, y + sy * L); ctx.stroke(); }
-    ctx.restore();
-  }
   // Con la galería abierta, la textura elegida grande y repetida en el visor (como un look de CLON se ve en vivo).
   function drawVista(ctx, tile, W, H) {
     ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -2080,7 +2057,9 @@ void main() {
       css.textContent = 'body.escaner-activo:not(.tex-galeria-abierta) #deckShutter:not(.mirando){--mira-y:1.7px}' +
         '.esc-luz[hidden],.esc-ficha[hidden]{display:none !important}' +
         '.esc-luz.is-on,body[data-piel="interfaz"] .esc-luz.is-on{--si-m:var(--si-acento,#008048);color:var(--si-sobre-acento,#FFF3DF) !important}' +
-        '.esc-luz span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:currentColor;opacity:.45;vertical-align:1px}.esc-luz.is-on span::before{opacity:1;box-shadow:0 0 6px currentColor}';
+        '.esc-luz span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:currentColor;opacity:.45;vertical-align:1px}.esc-luz.is-on span::before{opacity:1;box-shadow:0 0 6px currentColor}' +
+        // (v137, piel OBJETO: ESCANEAR es más largo que FOTO y se pegaba a VIDEO en la serigrafía de 62 px)
+        'body.escaner-activo:not([data-piel="interfaz"]) .deck-mode .hw-print{width:auto;gap:7px;letter-spacing:.06em}';
       document.head.appendChild(css);
     }
   }
@@ -2149,11 +2128,197 @@ void main() {
       if (fuera) {
         if (LUZ.on) luzPon(false);
         LUZ.puede = false; luzPaint();
+        if (REC.layer && !REC.layer.hidden) REC.layer.hidden = true;        // (v137: el recuadro se queda guardado, sin verse fuera de ESCÁNER)
         if (performance.now() - LUZ.vivo > 700 || typeof camFamily === 'undefined' || camFamily !== 'ESCANER') { escBoton(false); clearInterval(LUZ.timer); LUZ.timer = 0; }
       }
     }, 400);
   }
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && LUZ.on) luzPon(false); });
+
+  // ══ 7 · EL RECUADRO (v137) ═════════════════════════════════════════════════
+  // De fábrica se escanea lo que se ve, entero. Si se quiere una zona, se marca a mano, y es opcional:
+  // arrastrar en diagonal sobre el visor dibuja un recuadro; arrastrarlo por dentro lo mueve; de una
+  // esquina, o con dos dedos, cambia de tamaño; la × lo quita. Nunca se mueve solo: queda donde la persona
+  // lo dejó (en fracciones del visor) hasta que lo cambie o lo quite. Vive en una capa sobre el visor (no
+  // se pinta en la imagen: no sale en un video); fuera de él, la imagen en penumbra.
+  // Con los gestos de docs/gestos.js (sin tocar ese archivo, por sus eventos): un deslizar de lado sigue
+  // siendo de los favoritos y dos dedos fuera del recuadro, del zoom. El recuadro empieza solo cuando el dedo
+  // va en diagonal (los dos ejes pasan de REC_GO), y ese dedo ya no llega a los gestos al soltarse; si entra
+  // un segundo dedo (el zoom), el dibujo se deshace. Un dedo sobre el recuadro es del recuadro.
+  const REC = { on: false, x: 0, y: 0, w: 0, h: 0, layer: null, box: null, pend: null, draw: false, prev: null, grab: null, pins: new Map(), pos: '', box0: '' };
+  const REC_MIN = 72, REC_GO = 14;
+  const recQuad = mirror => { const x0 = mirror ? 1 - REC.x - REC.w : REC.x; return [x0, REC.y, x0 + REC.w, REC.y, x0 + REC.w, REC.y + REC.h, x0, REC.y + REC.h]; };
+  const visorEl = () => document.getElementById('display');
+  const recFeel = (kind, x) => { try { if (window.flipFeel && flipFeel.tap) flipFeel.tap(kind, 'down', x); } catch (_) {} };
+  function recPuede() {
+    const b = document.body;
+    return !!(CFG.recuadro && b && escActivo() && !b.classList.contains('tex-galeria-abierta') && !b.classList.contains('cam-video') && !b.classList.contains('is-recording') && !BAR.on && !BAR.uniendo);
+  }
+  function recMount() {
+    if (REC.layer && REC.layer.isConnected) return true;
+    if (!document.body) return false;
+    if (!document.getElementById('escRecCss')) {
+      const css = document.createElement('style'); css.id = 'escRecCss';
+      css.textContent = '.esc-marco{position:fixed;left:0;top:0;width:0;height:0;z-index:5;overflow:hidden;pointer-events:none}.esc-marco[hidden]{display:none !important}' +
+        '.esc-recuadro{position:absolute;box-sizing:border-box;border:1.5px solid rgba(255,255,255,.95);border-radius:3px;box-shadow:0 0 0 200vmax rgba(8,9,10,.46);pointer-events:auto;touch-action:none;cursor:move;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}' +
+        '.esc-asa{position:absolute;width:44px;height:44px;touch-action:none}.esc-asa::before{content:"";position:absolute;width:16px;height:16px;border:0 solid #fff}' +
+        '.esc-asa[data-asa="0"]{left:-22px;top:-22px;cursor:nwse-resize}.esc-asa[data-asa="0"]::before{left:20px;top:20px;border-width:3.5px 0 0 3.5px}' +
+        '.esc-asa[data-asa="1"]{right:-22px;top:-22px;cursor:nesw-resize}.esc-asa[data-asa="1"]::before{right:20px;top:20px;border-width:3.5px 3.5px 0 0}' +
+        '.esc-asa[data-asa="2"]{right:-22px;bottom:-22px;cursor:nwse-resize}.esc-asa[data-asa="2"]::before{right:20px;bottom:20px;border-width:0 3.5px 3.5px 0}' +
+        '.esc-asa[data-asa="3"]{left:-22px;bottom:-22px;cursor:nesw-resize}.esc-asa[data-asa="3"]::before{left:20px;bottom:20px;border-width:0 0 3.5px 3.5px}' +
+        '.esc-quita{position:absolute;top:-40px;left:50%;width:30px;height:30px;margin-left:-15px;padding:0;border:0;border-radius:50%;background:rgba(8,9,10,.62);color:#F4F1EA;font:700 17px/30px var(--si-fuente,var(--font-ui,system-ui));text-align:center;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}' +
+        '.esc-recuadro.quita-abajo .esc-quita{top:auto;bottom:-40px}.esc-recuadro.quita-dentro .esc-quita{top:6px}' +
+        '.esc-recuadro.dibujando .esc-asa,.esc-recuadro.dibujando .esc-quita{display:none}';
+      document.head.appendChild(css);
+    }
+    const layer = document.createElement('div');
+    layer.id = 'escMarco'; layer.className = 'esc-marco'; layer.hidden = true;
+    layer.innerHTML = '<div class="esc-recuadro" role="group" aria-label="Recuadro que se escanea">' + [0, 1, 2, 3].map(k => '<i class="esc-asa" data-asa="' + k + '" aria-hidden="true"></i>').join('') + '<button class="esc-quita" type="button" data-feel="key" aria-label="Quitar el recuadro">×</button></div>';
+    document.body.appendChild(layer);
+    const box = layer.firstChild;
+    REC.layer = layer; REC.box = box;
+    box.addEventListener('pointerdown', e => {
+      if (e.target.closest('.esc-quita') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault(); e.stopPropagation();
+      try { box.setPointerCapture(e.pointerId); } catch (_) {}
+      REC.pins.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const asa = e.target.closest('[data-asa]');
+      recAgarra(asa && REC.pins.size === 1 ? +asa.dataset.asa : null);
+    });
+    box.addEventListener('pointermove', e => { const p = REC.pins.get(e.pointerId); if (!p || !REC.grab) return; p.x = e.clientX; p.y = e.clientY; recMueve(); if (e.cancelable) e.preventDefault(); });
+    const suelta = e => { if (!REC.pins.delete(e.pointerId)) return; if (REC.pins.size) recAgarra(null); else REC.grab = null; };
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(type, suelta);
+    box.querySelector('.esc-quita').addEventListener('click', e => { e.stopPropagation(); recQuita(e.clientX); });
+    return true;
+  }
+  // La capa justo encima de la imagen del visor y el recuadro en sus fracciones (solo se escribe si cambió).
+  function recPlace() {
+    if (!REC.on && (!REC.layer || REC.layer.hidden)) return;
+    if (!recMount()) return;
+    const show = REC.on && recPuede();
+    if (REC.layer.hidden === show) REC.layer.hidden = !show;
+    if (!show) return;
+    const v = visorEl();
+    if (!v) return;
+    const r = v.getBoundingClientRect(), pos = [r.left, r.top, r.width, r.height].map(n => Math.round(n * 100) / 100), key = pos.join(',');
+    if (key !== REC.pos) { REC.pos = key; Object.assign(REC.layer.style, { left: pos[0] + 'px', top: pos[1] + 'px', width: pos[2] + 'px', height: pos[3] + 'px' }); }
+    const bx = [REC.x * r.width, REC.y * r.height, REC.w * r.width, REC.h * r.height].map(n => Math.round(n * 100) / 100), bk = bx.join(',');
+    if (bk !== REC.box0) {
+      REC.box0 = bk; Object.assign(REC.box.style, { left: bx[0] + 'px', top: bx[1] + 'px', width: bx[2] + 'px', height: bx[3] + 'px' });
+      // (la × va FUERA del recuadro —arriba; si no cabe, abajo—: dentro, un dedo que mueve o escala la tocaría)
+      const arriba = bx[1] >= 40, abajo = !arriba && r.height - bx[1] - bx[3] >= 40;
+      REC.box.classList.toggle('quita-abajo', abajo); REC.box.classList.toggle('quita-dentro', !arriba && !abajo);
+    }
+  }
+  function recSync() { if (REC.on || (REC.layer && !REC.layer.hidden)) recPlace(); }
+  function recAgarra(asa) {
+    const v = visorEl();
+    if (!v) return;
+    const pts = [...REC.pins.values()].map(p => ({ x: p.x, y: p.y }));
+    REC.grab = { r: v.getBoundingClientRect(), pts, rect: { x: REC.x, y: REC.y, w: REC.w, h: REC.h }, asa: pts.length === 1 ? asa : null, modo: pts.length >= 2 ? 'pinza' : asa != null ? 'asa' : 'mueve' };
+  }
+  function recMueve() {
+    const g = REC.grab, r = g.r, W = r.width, H = r.height, pts = [...REC.pins.values()], mw = Math.min(1, REC_MIN / W), mh = Math.min(1, REC_MIN / H);
+    let { x, y, w, h } = g.rect;
+    if (g.modo === 'mueve' || pts.length < 2 && g.modo === 'pinza') {
+      x = clamp(x + (pts[0].x - g.pts[0].x) / W, 0, 1 - w); y = clamp(y + (pts[0].y - g.pts[0].y) / H, 0, 1 - h);
+    } else if (g.modo === 'asa') {
+      // (la esquina contraria queda quieta; la que se toma sigue al dedo, sin voltearse ni bajar del mínimo)
+      const cs = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], mc = cs[g.asa], fc = cs[(g.asa + 2) % 4];
+      let nx = clamp(mc[0] + (pts[0].x - g.pts[0].x) / W, 0, 1), ny = clamp(mc[1] + (pts[0].y - g.pts[0].y) / H, 0, 1);
+      nx = mc[0] >= fc[0] ? clamp(Math.max(nx, fc[0] + mw), 0, 1) : clamp(Math.min(nx, fc[0] - mw), 0, 1);
+      ny = mc[1] >= fc[1] ? clamp(Math.max(ny, fc[1] + mh), 0, 1) : clamp(Math.min(ny, fc[1] - mh), 0, 1);
+      x = Math.min(fc[0], nx); y = Math.min(fc[1], ny); w = Math.abs(nx - fc[0]); h = Math.abs(ny - fc[1]);
+    } else {
+      // (dos dedos: escala alrededor de su medio, que se puede llevar a otro lado)
+      const d0 = Math.max(8, Math.hypot(g.pts[0].x - g.pts[1].x, g.pts[0].y - g.pts[1].y)), d1 = Math.max(8, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)), s = d1 / d0;
+      const pw = clamp(w * W * s, Math.min(W, REC_MIN), W), ph = clamp(h * H * s, Math.min(H, REC_MIN), H);
+      const cx = (x + w / 2) * W + ((pts[0].x + pts[1].x) - (g.pts[0].x + g.pts[1].x)) / 2, cy = (y + h / 2) * H + ((pts[0].y + pts[1].y) - (g.pts[0].y + g.pts[1].y)) / 2;
+      w = pw / W; h = ph / H; x = clamp(cx / W - w / 2, 0, 1 - w); y = clamp(cy / H - h / 2, 0, 1 - h);
+    }
+    Object.assign(REC, { x, y, w, h });
+    recPlace();
+  }
+  // (lo que había antes del dibujo, si el dibujo no siguió)
+  function recVuelve() { if (REC.prev) Object.assign(REC, REC.prev, { on: true }); else REC.on = false; REC.prev = null; }
+  function recCancela() { if (REC.draw) recVuelve(); REC.pend = null; REC.draw = false; if (REC.box) REC.box.classList.remove('dibujando'); recPlace(); }
+  // (un recuadro dibujado chico crece hasta el mínimo alrededor de su centro; un toque —casi nada— no deja ninguno)
+  function recMinimo() {
+    const v = visorEl(), r = v ? v.getBoundingClientRect() : null;
+    if (!r || !r.width) return;
+    const mw = Math.min(1, REC_MIN / r.width), mh = Math.min(1, REC_MIN / r.height);
+    if (REC.w * r.width < 24 && REC.h * r.height < 24) { recVuelve(); return; }
+    if (REC.w < mw) { const c = REC.x + REC.w / 2; REC.w = mw; REC.x = clamp(c - mw / 2, 0, 1 - mw); }
+    if (REC.h < mh) { const c = REC.y + REC.h / 2; REC.h = mh; REC.y = clamp(c - mh / 2, 0, 1 - mh); }
+  }
+  function recQuita(x) {
+    REC.on = false; REC.prev = null; REC.grab = null; REC.pins.clear();
+    if (REC.layer) REC.layer.hidden = true;
+    recFeel('key', x);
+  }
+  if (typeof addEventListener === 'function') {
+    // (estos tres van en captura en window y se registran antes que los de docs/gestos.js: ven el dedo primero)
+    addEventListener('pointerdown', e => {
+      const t = e.target;
+      // un segundo dedo mientras uno agarra el recuadro: los dos son del recuadro (se escala), no del zoom
+      if (REC.grab && REC.pins.size === 1 && !REC.pins.has(e.pointerId) && t && t.id === 'display' && REC.box) {
+        e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault();
+        try { REC.box.setPointerCapture(e.pointerId); } catch (_) {}
+        REC.pins.set(e.pointerId, { x: e.clientX, y: e.clientY }); recAgarra(null);
+        return;
+      }
+      if (REC.pend) { if (e.pointerId !== REC.pend.id) recCancela(); return; }   // (un segundo dedo: es del zoom)
+      if (!CFG.recuadro || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (!t || t.id !== 'display' || !recPuede()) return;
+      if (typeof camStickerSelId !== 'undefined' && camStickerSelId !== null) return;
+      REC.pend = { id: e.pointerId, x0: e.clientX, y0: e.clientY };
+    }, true);
+    addEventListener('pointermove', e => {
+      const p = REC.pend;
+      if (!p || e.pointerId !== p.id) return;
+      if (document.body.classList.contains('ges-pellizco')) { recCancela(); return; }
+      const dx = e.clientX - p.x0, dy = e.clientY - p.y0;
+      if (!REC.draw) {
+        if (Math.abs(dx) < REC_GO || Math.abs(dy) < REC_GO) return;
+        REC.draw = true; REC.prev = REC.on ? { x: REC.x, y: REC.y, w: REC.w, h: REC.h } : null;
+        if (recMount()) REC.box.classList.add('dibujando');
+        recFeel('soft', e.clientX);
+      }
+      const v = visorEl();
+      if (!v) return;
+      const r = v.getBoundingClientRect(), fx = X => clamp((X - r.left) / r.width, 0, 1), fy = Y => clamp((Y - r.top) / r.height, 0, 1);
+      const ax = fx(p.x0), ay = fy(p.y0), bx = fx(e.clientX), by = fy(e.clientY);
+      Object.assign(REC, { on: true, x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) });
+      recPlace();
+      if (e.cancelable) e.preventDefault();
+    }, true);
+    const fin = e => {
+      const p = REC.pend;
+      if (!p || e.pointerId !== p.id) return;
+      REC.pend = null;
+      if (!REC.draw) return;
+      REC.draw = false;
+      if (REC.box) REC.box.classList.remove('dibujando');
+      if (e.type === 'pointercancel') recVuelve(); else { recMinimo(); REC.prev = null; }
+      e.stopImmediatePropagation();                  // (ese dedo no sigue a los gestos: no es un deslizar entre favoritos ni un toque)
+      recPlace();
+    };
+    addEventListener('pointerup', fin, true);
+    addEventListener('pointercancel', fin, true);
+    addEventListener('resize', () => recSync());
+  }
+  // (pruebas y quien lo necesite) el recuadro en fracciones del visor
+  function recPon(x, y, w, h) {
+    const v = visorEl(), r = v ? v.getBoundingClientRect() : { width: 400, height: 300 }, mw = Math.min(1, REC_MIN / r.width), mh = Math.min(1, REC_MIN / r.height);
+    const W = clamp(+w || 0, mw, 1), H = clamp(+h || 0, mh, 1);
+    Object.assign(REC, { on: true, w: W, h: H, x: clamp(+x || 0, 0, 1 - W), y: clamp(+y || 0, 0, 1 - H), prev: null });
+    recPlace();
+    return recEstado();
+  }
+  function recEstado() {
+    const b = REC.box && REC.layer && !REC.layer.hidden ? REC.box.getBoundingClientRect() : null;
+    return { on: REC.on, x: +REC.x.toFixed(4), y: +REC.y.toFixed(4), w: +REC.w.toFixed(4), h: +REC.h.toFixed(4), visible: !!b, caja: b ? [b.left, b.top, b.width, b.height].map(n => +n.toFixed(2)) : null };
+  }
 
   window.renderEscaner = renderEscaner;
   window.flipEscaner = {
@@ -2161,6 +2326,8 @@ void main() {
     // (pruebas) escanear como el disparador; la linterna
     escaneaAhora: x => escanearAhora(x), escaneando: () => SCAN.busy, luz: { estado: () => ({ quiere: LUZ.quiere, on: LUZ.on, puede: LUZ.puede }), pon: on => { LUZ.quiere = !!on; try { localStorage.setItem(LUZ_KEY, on ? '1' : '0'); } catch (_) {} luzSync(); return LUZ.quiere; } },
     detectar: (px, w, h) => detectarQuad(px, w, h),
+    // (v137) el recuadro a mano: pon(x, y, ancho, alto) en fracciones del visor · quita() · estado() · zona(): lo que se escanearía, en puntos de la fuente
+    recuadro: { pon: recPon, quita: () => { recQuita(); return recEstado(); }, estado: recEstado, zona: () => { const d = document.getElementById('display'); return typeof vid !== 'undefined' && vid && vid.videoWidth ? zonaVista(vid.videoWidth, vid.videoHeight, d ? d.width : vid.videoWidth, d ? d.height : vid.videoHeight, typeof camMirror === 'function' ? camMirror() : false).map(v => +v.toFixed(2)) : null; } },
     VARIANTES: ['PLANA', 'CONTINUA'],
     CFG, _yaw: YAWDBG,
     // (pruebas) el costo de cada pieza nueva sobre una imagen (ms por vez)

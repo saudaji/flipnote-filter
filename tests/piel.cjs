@@ -427,6 +427,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       await p.locator('#btnSplashOriginal').click();
       await p.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
       await p.waitForTimeout(1500);
+      await p.evaluate(() => document.fonts.ready);   // (el ancho de un rótulo depende de que su letra ya haya cargado: se espera, o la medida baila entre corridas)
+      await p.waitForTimeout(150);
       const r = await p.evaluate(() => {
         const P = ['display', 'position', 'width', 'height', 'background-color', 'background-image', 'color', 'font-family', 'font-size', 'font-weight', 'letter-spacing', 'text-transform', 'border-top-left-radius', 'border-image-source', 'box-shadow', 'clip-path', 'opacity', 'z-index', 'padding-top', 'image-rendering', 'visibility', 'content'];
         const out = {}, seen = {};

@@ -194,6 +194,7 @@ function checkFilm(name, shot) {
     });
     const recorders = () => page.evaluate(() => ({ made: window.__recs.length, live: window.__recs.filter(r => r.state !== 'inactive').length, current: recorder ? recorder.state : null }));
     const tapTwice = () => page.evaluate(() => { const shutter = document.getElementById('deckShutter'); shutter.click(); shutter.click(); });
+    await page.waitForFunction(() => !_flipRecBusy(), null, { timeout: 8000 });   // (la toma anterior acaba de cerrarse: durante ese cierre el disparador no arranca otra, a propósito)
     await tapTwice();                                             // dos toques al empezar: una sola grabación
     await page.waitForFunction(() => recorder && recorder.state === 'recording', null, { timeout: 15000 });
     await page.waitForTimeout(2500);

@@ -692,8 +692,11 @@ body[data-tab="cam"] #palettes #palFreeBox input[type="color"] { height: calc(42
     ajusta($('shellModuleName'), propio, 8.5, enSuCaja);
     // (OBJETO: las teclas del aparato con su palabra; la letra encoge un poco antes que cortarla)
     if (body.dataset.piel !== 'interfaz') for (const k of document.querySelectorAll('#camDeck .deck-variants .hw-keycap')) {
-      if (!visto(k)) continue;
       const t = [...k.children].find(c => c.tagName === 'SPAN' && c.textContent.trim()) || k;
+      // (una tecla sin caja —escondida ella o su fila— no se mide: se le quita la letra encogida que traiga, o al
+      //  mostrarse se quedaría chica aunque ya quepa; y la que sí se ve se vuelve a medir desde su tamaño entero)
+      if (!visto(k) || !k.clientWidth) { t.style.removeProperty('font-size'); continue; }
+      t.style.removeProperty('font-size');
       if (t === k || t.scrollWidth > t.clientWidth || k.scrollWidth > k.clientWidth) ajusta(t, propio, 7.5, x => x.scrollWidth <= x.clientWidth && k.scrollWidth <= k.clientWidth);
     }
   }

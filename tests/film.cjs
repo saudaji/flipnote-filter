@@ -605,7 +605,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     // ── 7 · La cámara ──
     // los tres cajones: de fábrica se está en DIGITAL, con las cámaras de siempre
     const drawers = () => page.evaluate(() => ({
-      on: [...document.querySelectorAll('#deckGroups .is-on')].map(k => k.dataset.group), tabs: [...document.querySelectorAll('#deckGroups [data-group]')].map(k => k.textContent.trim()),
+      on: [...document.querySelectorAll('#deckGroups [data-group].is-on')].map(k => k.dataset.group)   /* (v137: en la misma fila van también los filtros) */, tabs: [...document.querySelectorAll('#deckGroups [data-group]')].map(k => k.textContent.trim()),
       tiles: [...document.querySelectorAll('#deckLooks .look[data-group]')].filter(t => getComputedStyle(t).display !== 'none').map(t => t.dataset.family + (t.dataset.variant ? ':' + t.dataset.variant : '')),
       cam: camFamily + ':' + camVariant, lcd: document.getElementById('lcdLook').textContent,
     }));
@@ -847,7 +847,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     const kept = await page.evaluate(() => ({ variante: camVariant, s: flipFilm.settings(), film: flipFilm.state().film }));
     assert.deepEqual([kept.variante, kept.s.push, kept.s.format, kept.s.paper, kept.s.luces, kept.s.grain], ['CINE500T', 1, 0, 2, 4, false], 'al volver, la película y sus ajustes siguen puestos (LUCES también): ' + JSON.stringify(kept));
     assert.equal(kept.film, 'CINE500T:1:2:0:0', '(el filtro y el virado no le tocan a un negativo de color)');
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#deckGroups .is-on')].map(k => k.dataset.group)), ['film'], 'y la tira abre en su cajón');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#deckGroups [data-group].is-on')].map(k => k.dataset.group)), ['film'], 'y la tira abre en su cajón');
     step('la película y sus ajustes se guardan', kept);
 
     // al cambiar de cámara, suelta la gráfica (pasados unos segundos sin usarse)

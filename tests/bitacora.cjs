@@ -40,8 +40,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     });
     const tras = await page.evaluate(() => flipBitacora.lee());
     assert.ok(/#bitacoraPrueba/.test(tras[tras.length - 1].sobre) && !JSON.stringify(tras).includes('secreto'), 'tocar un campo apunta el campo, no lo escrito: ' + tras[tras.length - 1].sobre);
-    // el tope y la recarga
-    await page.evaluate(() => { for (let i = 0; i < 700; i++) { dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, clientX: 5, clientY: 5 })); dispatchEvent(new PointerEvent('pointerup', { pointerId: 9, clientX: 5, clientY: 5 })); } });
+    // el tope y la recarga (los eventos, sobre un elemento, como llegan los toques de verdad)
+    await page.evaluate(() => { for (let i = 0; i < 700; i++) { document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, clientX: 5, clientY: 5, bubbles: true })); document.body.dispatchEvent(new PointerEvent('pointerup', { pointerId: 9, clientX: 5, clientY: 5, bubbles: true })); } });
     const n = await page.evaluate(() => flipBitacora.lee().length);
     assert.equal(n, 600, 'no pasa de 600 entradas');
     await page.waitForTimeout(1800);

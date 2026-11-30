@@ -75,7 +75,9 @@ const rectOf = (page, selector) => page.evaluate(sel => {
     assert.ok(ring > 0.8, 'el aro del marco lleva grano: ' + ring.toFixed(3));
     assert.equal(glass, 0, 'el cristal, no');
     const seam = await magenta(page, { x: 30, y: lcd.y + lcd.height, width: 300, height: 2 }, 0);
-    assert.ok(seam > 0.95, 'ni una franja de carcasa sin grano entre el marco y el pupitre: ' + seam.toFixed(3));
+    // (v137: son 2 px, unas 7 filas de pantalla a densidad 3,4; el canto del marco puede caer a media fila y esa
+    //  fila sale suavizada, no magenta pura: se admite una. Una costura sin grano daría casi 0.)
+    assert.ok(seam > 0.8, 'ni una franja de carcasa sin grano entre el marco y el pupitre: ' + seam.toFixed(3));
     // Y no se sale de la carcasa: nada en el canto negro ni fuera de sus esquinas redondeadas.
     const view = page.viewportSize();
     const rim = await magenta(page, { x: 0, y: 200, width: 2, height: 300 }, 0);

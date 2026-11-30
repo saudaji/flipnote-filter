@@ -30,6 +30,7 @@ async function launch(options = {}) {
     '--use-fake-device-for-media-stream',
     '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required',
+    '--mute-audio',                                   // (las pruebas no suenan por las bocinas de quien trabaja al lado)
     ...(options.args || []),
   ];
   return chromium.launch({
@@ -48,6 +49,7 @@ async function openFlip(browser, options = {}) {
   });
   await context.addInitScript({ path: path.join(__dirname, '..', 'scenes.js') });
   await context.addInitScript({ path: path.join(__dirname, 'page-kit.js') });
+  await context.addInitScript({ path: path.join(__dirname, 'silencio.js') });   // (las pruebas no suenan por las bocinas)
   // piel: 'objeto' abre la carcasa de aparato (de fábrica FLIP abre la piel INTERFAZ). Se fija antes
   // de cargar, una sola vez por contexto: si la prueba cambia de piel después, se respeta.
   if (options.piel) await context.addInitScript(piel => { try { if (!sessionStorage.getItem('flip.prueba.piel')) { localStorage.setItem('flip.piel', piel); sessionStorage.setItem('flip.prueba.piel', '1'); } } catch (_) {} }, options.piel);

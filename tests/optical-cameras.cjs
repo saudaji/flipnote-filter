@@ -5,7 +5,7 @@ const { chromium } = require('playwright-core');
 async function main() {
   const browser = await chromium.launch({
     channel: 'chrome',
-    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'],
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

@@ -39,6 +39,7 @@ async function main() {
     const context = await browser.newContext({ ...devices['iPhone 15'] });
     await context.addInitScript({ path: path.join(__dirname, 'scenes.js') });
     await context.addInitScript({ path: path.join(__dirname, 'lib', 'page-kit.js') });
+    await context.addInitScript({ path: path.join(__dirname, 'lib', 'silencio.js') });
     await context.addInitScript(config => { window.__flipSceneCamera = config; }, { scene: 'roomLit', w: 1280, h: 720, fps: 30 });
     await context.addInitScript({ path: path.join(__dirname, 'lib', 'scene-camera.js') });
     const page = await context.newPage();

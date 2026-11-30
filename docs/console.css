@@ -36,6 +36,7 @@ body[data-tab="cam"] #palettes > * { display: none !important; }
 body[data-tab="cam"] #palettes > #csSections { display: flex !important; }
 body[data-tab="cam"] #palettes[data-sec="cam"] > .cs-pane[id$="EditPanel"][style*="block"],
 body[data-tab="cam"] #palettes[data-sec="head"] > #filmEditPanel[style*="block"],
+body[data-tab="cam"] #palettes[data-sec="film-out"] > #filmEditPanel[style*="block"],
 body[data-tab="cam"] #palettes[data-sec="frame"] > #camMobileUtilityDock,
 body[data-tab="cam"] #palettes[data-sec="stickers"] > #camStickerPanel,
 body[data-tab="cam"] #palettes[data-sec="color"] > #palColorTabs { display: flex !important; }
@@ -54,6 +55,8 @@ body[data-tab="cam"] #palettes .cs-slot {
 body[data-tab="cam"] #palettes .cs-slot[hidden] { display: none !important; }   /* (una perilla que a esta cámara no le toca) */
 body[data-tab="cam"] #palettes[data-sec="cam"] #filmEditPanel > [data-film-copy],
 body[data-tab="cam"] #palettes[data-sec="head"] #filmEditPanel > .cs-slot:not([data-film-copy]) { display: none !important; }
+body[data-tab="cam"] #palettes[data-sec="film-out"] #filmEditPanel > .cs-slot,
+body[data-tab="cam"] #palettes:not([data-sec="film-out"]) #filmOutputKeys { display: none !important; }
 body[data-tab="cam"] #palettes .cs-pane[data-cs-rows="2"] .cs-slot { height: calc(89 * var(--cu)); }
 body[data-tab="cam"] #palettes .cs-slot > input[type="range"],
 body[data-tab="cam"] #palettes .cs-slot input[type="checkbox"] {

@@ -20,7 +20,7 @@
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const FAMILY_PANES = ['dsiEditPanel', 'dlpEditPanel', 'oscamEditPanel', 'caskiaEditPanel', 'auto03EditPanel', 'stampEditPanel', 'pressEditPanel', 'filmEditPanel', 'fxEditPanel'];
   const PANES = FAMILY_PANES.concat(['camMobileUtilityDock', 'camStickerPanel', 'palColorTabs']);
-  const SECTIONS = [['cam', 'CÁMARA'], ['head', 'CABEZAL'], ['color', 'COLOR'], ['frame', 'CUADRO'], ['stickers', 'PEGATINAS']];
+  const SECTIONS = [['cam', 'CÁMARA'], ['head', 'CABEZAL'], ['film-out', 'SALIDA'], ['color', 'COLOR'], ['frame', 'CUADRO'], ['stickers', 'PEGATINAS']];
   const SWEEP = 270;                           // recorrido de una perilla, en grados
   const TRAVEL = 170;                          // píxeles de arrastre vertical para recorrerla entera
 
@@ -160,6 +160,7 @@
   function available(sec) {
     if (sec === 'cam') return FAMILY_PANES.some(id => { const pane = $(id); return pane && pane.style.display === 'block'; });
     if (sec === 'head') return filmPane && filmPane.style.display === 'block' && !!filmPane.querySelector('[data-film-copy]:not([hidden])');
+    if (sec === 'film-out') return filmPane && filmPane.style.display === 'block';
     if (sec === 'color') return visible($('palColorTabs'));
     return true;
   }

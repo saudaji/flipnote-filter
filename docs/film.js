@@ -786,9 +786,11 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = physics; return; }
+  const archiveWorker = typeof window === 'undefined' && self.flipFilmArchiveWorker;
+  globalThis.flipFilmPhysics = physics;
   // Este mismo archivo, cargado como hilo aparte, solo calcula la tabla de copia (es lo único lento:
   // medio segundo largo en un teléfono) para que cambiar de película no detenga la cámara.
-  if (typeof window === 'undefined') {
+  if (typeof window === 'undefined' && !archiveWorker) {
     self.onmessage = event => {
       const id = event.data, [key, push] = id.split(':', 2), film = physics.prepare(key, { push: +push });
       const data = printData(id, film);
@@ -796,7 +798,6 @@
     };
     return;
   }
-  window.flipFilmPhysics = physics;
 
   // ══ EL REVELADO, EN LA GPU ═════════════════════════════════════════════════════════════════════
   // Once pasadas por cuadro (WebGL 2, con destinos de media precisión flotante):
@@ -1112,7 +1113,8 @@
       vec3 srgb = mix(12.92 * lin, 1.055 * pow(max(lin, 0.), vec3(1. / 2.4)) - .055, step(.0031308, lin));
       o = vec4(srgb + (hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.yx + uSeed + 19.7) - 1.) / 255., 1.);
     }`;
-  const G = { canvas: null, gl: null, float: false, prog: {}, tex: {}, fbo: {}, size: {}, failed: false, lost: 0, film: null, motion: { w: 0, h: 0, cur: 0, have: false, flow: false } };
+  const gpuState = () => ({ canvas: null, gl: null, float: false, prog: {}, tex: {}, fbo: {}, size: {}, failed: false, lost: 0, film: null, motion: { w: 0, h: 0, cur: 0, have: false, flow: false } });
+  let G = gpuState();
   function program(gl, frag) {
     const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('FILM: sombreador: ' + gl.getShaderInfoLog(sh)); return sh; };
     const p = gl.createProgram();
@@ -1127,7 +1129,7 @@
     if (G.gl) return true;
     if (G.failed) return false;
     try {
-      const canvas = document.createElement('canvas');
+      const state = G, canvas = archiveWorker ? new OffscreenCanvas(16, 16) : document.createElement('canvas');
       canvas.width = canvas.height = 16;
       const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('FILM: sin WebGL 2');
@@ -1139,17 +1141,20 @@
       const tex = (target, filter) => { const t = gl.createTexture(); gl.bindTexture(target, t); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE); return t; };
       G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
       for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1', 'fg']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); G.gl = null; G.lost++; G.film = null; G.motion.have = G.motion.flow = false; G.motion.w = 0; });
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); state.gl = null; state.lost++; state.film = null; state.motion.have = state.motion.flow = false; state.motion.w = 0; });
       G.canvas = canvas; G.gl = gl;
       return true;
     } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; G.gl = null; return false; }
   }
+  function releaseGpu(state) {
+    const lose = state.gl && state.gl.getExtension('WEBGL_lose_context');
+    state.gl = null; state.film = null; state.motion.have = state.motion.flow = false; state.motion.w = 0;
+    if (lose) lose.loseContext();
+    if (state.canvas) { state.canvas.width = state.canvas.height = 1; state.canvas = null; }
+  }
   function release() {
     if (!G.gl) return;
-    const lose = G.gl.getExtension('WEBGL_lose_context');
-    G.gl = null; G.film = null; G.motion.have = G.motion.flow = false; G.motion.w = 0;
-    if (lose) lose.loseContext();
-    if (G.canvas) { G.canvas.width = G.canvas.height = 1; G.canvas = null; }
+    releaseGpu(G);
     if (S.reel) { S.reel.width = S.reel.height = 1; S.reel = null; }
     S.video = null;
   }
@@ -1505,7 +1510,7 @@
     };
     S.probe = requestAnimationFrame(tick);
   }
-  const VIDEO_CAP = 1280, SHUTTER_MS = 1000 / 48;                     // el obturador de 180° a 24 cuadros: 1/48 de segundo abierto
+  const PHOTO_CAP = 2560, VIDEO_CAP = 1280, SHUTTER_MS = 1000 / 48;   // el obturador de 180° a 24 cuadros: 1/48 de segundo abierto
   // El reloj de la cámara: cuándo llega un cuadro NUEVO y cuánto después del anterior. (El visor puede
   // repintar el mismo cuadro; medir movimiento entre un cuadro y él mismo daría «nada se mueve» y la
   // estela parpadearía.)
@@ -1635,7 +1640,7 @@
     if (!capture && S.video && !filming && started >= S.video.until) { S.video = null; if (S.reel) { S.reel.width = S.reel.height = 1; S.reel = null; } }
     // Resolución interna: la de la salida, con tope. La vista previa se revela a su tamaño de verdad
     // (1024 puntos): revelada más pequeña y ampliada después, el grano llegaba emborronado, hecho velo.
-    const still = capture && !motion, cap = still ? 2560 : 1280, scale = Math.min(1, cap / Math.max(outW, outH)) * (still ? 1 : S.scale);
+    const still = capture && !motion, cap = still ? PHOTO_CAP : VIDEO_CAP, scale = Math.min(1, cap / Math.max(outW, outH)) * (still ? 1 : S.scale);
     const w = filming ? Math.max(16, Math.round(S.video.w * S.scale)) : motion ? Math.max(16, Math.round(S.video.w * S.scale)) : Math.max(16, Math.round(outW * scale));
     const h = filming ? Math.max(16, Math.round(S.video.h * S.scale)) : motion ? Math.max(16, Math.round(S.video.h * S.scale)) : Math.max(16, Math.round(outH * scale));
     const [sx, sy, sw, sh] = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, w, h) : [0, 0, srcW, srcH];
@@ -1687,6 +1692,17 @@
     return true;
   }
 
+  // Revela una imagen suelta entera. El archivo y el visor tienen contextos independientes.
+  function developOne(source, options = {}) {
+    if (!ensureGl()) return null;
+    const w = options.w || source.width || source.videoWidth, h = options.h || source.height || source.videoHeight;
+    return develop(source, w, h, { stock: options.stock || 'RETRATO400', ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: false, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0 });
+  }
+  if (archiveWorker) {
+    self.flipFilmArchive = { develop: developOne, photoCap: PHOTO_CAP, available: () => ensureGl() && G.float };
+    return;
+  }
+
   // La película de siempre se va calculando en cuanto la app está quieta, para que entrar a FILM sea inmediato.
   setTimeout(() => { try { ask(mine(typeof camFamily !== 'undefined' && camFamily === 'FILM' && physics.STOCKS[camVariant] ? camVariant : 'RETRATO400')); } catch (_) {} }, 1800);
 
@@ -1712,8 +1728,9 @@
   //  virado son del blanco y negro; la luz de la escena, del color)
   function kindNow() { const stock = typeof camFamily !== 'undefined' && camFamily === 'FILM' && physics.STOCKS[camVariant]; return stock ? stock.kind : 'negative'; }
   function syncUI() {
-    const kind = kindNow(), paper = $('filmPaper');
+    const kind = kindNow(), paper = $('filmPaper'), lut = $('filmLut');
     if (paper && +paper.max !== papersOf(kind)) paper.max = String(papersOf(kind));      // (SALA, solo en los negativos de color)
+    if (lut && lut.hidden !== (kind === 'mono')) lut.hidden = kind === 'mono';
     for (const [id, out, get, , text, when] of KNOBS) {
       const input = $(id), value = get(); if (!input) continue;
       if (+input.value !== value) input.value = value;
@@ -1727,12 +1744,18 @@
 
   window.renderFilm = renderFilm;
   window.flipFilm = {
-    physics, release, syncUI,
-    // Revela una imagen suelta (pruebas y, más adelante, una foto abierta). Devuelve el lienzo del motor.
-    develop(source, options = {}) {
-      if (!ensureGl()) return null;
-      const w = options.w || source.width || source.videoWidth, h = options.h || source.height || source.videoHeight;
-      return develop(source, w, h, { stock: options.stock || 'RETRATO400', ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: false, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0 });
+    physics, release, syncUI, develop: developOne, photoCap: PHOTO_CAP,
+    // Si el navegador no ofrece la gráfica en el trabajador, se presta el motor a un contexto aparte.
+    archiveRenderer() {
+      const state = gpuState();
+      return {
+        develop(source, options) {
+          const camera = G;
+          G = state;
+          try { return developOne(source, options); } finally { G = camera; }
+        },
+        close: () => releaseGpu(state),
+      };
     },
     // Lee el lienzo del motor (RGBA de 8 bits, de arriba abajo).
     read() { const gl = G.gl, w = G.canvas.width, h = G.canvas.height, raw = new Uint8Array(w * h * 4), out = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw); for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); return { data: out, w, h }; },

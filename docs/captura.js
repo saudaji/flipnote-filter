@@ -32,6 +32,11 @@
   const METER_EVERY_MS = 110;           // ~9 Hz de muestreo ligero
   const METER_W = 64, METER_H = 36;     // 2304 puntos
   const MAX_STILL_SIDE = 2560;          // mismo tope de foto que film.js
+  const SWEEP_MAX_MS = 2850;            // tope del barrido al encender, por reloj de pared, pase lo que pase
+  const SWEEP_RETRY_MS = 3400;          // tope de un reintento oportunista (escena quieta, ya protegida)
+  const SWEEP_FIRST_MS = 450;           // si el barrido no ha bajado la exposición para entonces, manda el control
+  const ALIGN_MAX_SHIFT = 0.12;         // traslación máxima entre las dos fotos (fracción del encuadre)
+  const ALIGN_MIN_SCORE = 0.62;         // coincidencia mínima (media de correlación logarítmica y mapa de mediana)
 
   // Inversa exacta de sRGB (256 entradas, 0..1).
   const SRGB_LUT = new Float32Array(256);
@@ -89,6 +94,11 @@
     sweeping: false,
     attempted: false,
     sweepTask: null,
+    sweepId: 0,
+    sweepStart: 0,
+    sweepSeen: 0,
+    reintento: false,
+    sweepRetry: false,
     zeroAt: 0,
     heldHigh: 0,
     targetEv: 0,
@@ -120,6 +130,15 @@
   const isFilmActive = () => (typeof camFamily !== 'undefined' && camFamily === 'FILM')
     && !window.flipPortal?.active
     && (typeof activeTab === 'undefined' || activeTab === 'cam');
+
+  // El elemento de vídeo de la pista. En Android el visor de FILM recibe el cuadro reducido del
+  // sensor rápido (un canvas, sin videoWidth): el barrido necesita los cuadros del propio vídeo.
+  function videoDe(source) {
+    if (source && source.videoWidth) return source;
+    const v = typeof vid !== 'undefined' ? vid : null;
+    if (!v || !v.videoWidth || !S.track) return null;
+    try { return v.srcObject?.getVideoTracks?.()[0] === S.track ? v : null; } catch (_) { return null; }
+  }
 
   function snapStep(value, cap) {
     if (!cap || value === 0) return 0;
@@ -336,6 +355,7 @@
     const restaurar = track && S.cap && (S.proteger || S.targetEv || S.appliedEv || S.busyPhoto || colas.has(track));
     S.targetEv = S.appliedEv = S.safeSince = S.lastCmdAt = 0;
     if (S.sweeping) S.attempted=false;
+    S.sweepId++; S.reintento=false;
     S.retryFrames=[]; S.pending = null; S.sweeping=false; S.needsSweep=false; S.heldHigh=0;
     if (restaurar) {
       S.zeroAt=performance.now(); S.cmdCount++;
@@ -527,18 +547,35 @@
   }
 
   function startSweep(source) {
-    if (S.needsSweep && source?.videoWidth) {
-      S.needsSweep=false;
-      S.attempted=true;
-      S.sweepTask=commission(source);
-    }
+    if (!S.needsSweep) return;
+    S.needsSweep=false;
+    const video=videoDe(source);
+    // Sin vídeo propio no hay barrido ahora: el control sigue con la curva que hay y se reintenta luego.
+    if (!video) { S.retryAt=performance.now()+S.retryDelay; return; }
+    S.attempted=true;
+    S.sweepTask=commission(video,S.reintento);
+    S.reintento=false;
   }
 
-  async function commission(video) {
-    const session=sesion, track=S.track, cap=S.cap, key=S.devKey;
-    const start=performance.now(), deadline=start+2940;
-    const valid=()=>session===sesion && S.proteger && track===S.track;
-    S.sweeping=true;
+  // Suelta la cámara al control: el barrido en curso queda invalidado en su siguiente espera,
+  // aunque esa espera no vuelva nunca. La curva se queda como estaba y se reintenta más tarde.
+  function cortarBarrido(motivo) {
+    if (!S.sweeping) return;
+    S.sweepId++; S.sweeping=false;
+    S.crfInfo={...S.crfInfo,motivo};
+    S.retryAt=performance.now()+S.retryDelay;
+    S.retryDelay=Math.min(300000,2*S.retryDelay);
+    S.lastCmdAt=0;
+  }
+
+  async function commission(video,reintento=false) {
+    const id=++S.sweepId, session=sesion, track=S.track, cap=S.cap, key=S.devKey;
+    const plazo=reintento ? SWEEP_RETRY_MS : SWEEP_MAX_MS;
+    const start=performance.now(), deadline=start+plazo;
+    const valid=()=>id===S.sweepId && session===sesion && S.proteger && track===S.track;
+    S.sweeping=true; S.sweepStart=start; S.sweepRetry=reintento;
+    // Tope por reloj de pared: no depende de que lleguen cuadros ni de que resuelva ninguna promesa.
+    const tope=setTimeout(()=>{ if(id===S.sweepId) cortarBarrido('Tope de calibración'); },plazo);
     const initialEv=S.targetEv, frames=[];
     let previous, current=initialEv, reason='Sin cobertura tonal estable';
     try {
@@ -609,12 +646,18 @@
       applyProtectedEv(chosen,performance.now(),last.p50,last.meanLuma);
       S.heldHigh=(safe || last).margen;
     } catch(error) {
-      if(valid()) { S.crfInfo={...genericInfo(),motivo:String(error)}; desactivar(); }
-    } finally { if(session===sesion) S.sweeping=false; }
+      if(!valid()) return;
+      // Una orden rechazada es de la cámara: sin control de exposición no hay PROTEGER.
+      // Cualquier otro fallo es de la calibración, y la calibración nunca apaga el control.
+      if(String(error.message)==='Orden rechazada') { S.crfInfo={...genericInfo(),motivo:String(error)}; desactivar(); }
+      else cortarBarrido(String(error.message || error));
+    } finally { clearTimeout(tope); if(id===S.sweepId) S.sweeping=false; }
   }
 
   function probeForRetry(source,m,now) {
-    if (!S.retryAt || now<S.retryAt || !source.videoWidth || now-S.lastProbe<250) return;
+    if (!S.retryAt || now<S.retryAt || now-S.lastProbe<250) return;
+    source=videoDe(source);
+    if (!source) return;
     S.lastProbe=now;
     const recording=(typeof recorder!=='undefined' && recorder && recorder.state!=='inactive') ||
       (typeof _flipRecBusy==='function' && _flipRecBusy());
@@ -630,7 +673,7 @@
     }
     if(!S.quietSince) S.quietSince=now;
     if(now-S.quietSince>=1200) {
-      S.needsSweep=true; S.retryAt=S.quietSince=0; S.retryFrames=[];
+      S.needsSweep=true; S.reintento=true; S.retryAt=S.quietSince=0; S.retryFrames=[];
     }
   }
 
@@ -644,18 +687,28 @@
       if (tr) onTrack(tr);
     }
 
-    startSweep(source);
-    if (S.proteger && S.cap && !S.busyPhoto && !S.sweeping && !S.needsSweep) {
-      const due = S.lastMeterAt === 0 || (now - S.lastMeterAt >= METER_EVERY_MS) || S.pending;
+    if (S.proteger) startSweep(source);
+    // El medidor no se detiene nunca con PROTEGER encendida: ni la calibración ni su espera lo frenan.
+    if (S.proteger && S.cap && !S.busyPhoto) {
+      // Si el barrido aún no protege las luces cuando ya debería, el control toma la cámara.
+      // (un reintento parte ya protegido y visita el cero a propósito)
+      if (S.sweeping && !S.sweepRetry && S.targetEv >= 0 && S.lastClip >= CLIP_TARGET && now - S.sweepStart > SWEEP_FIRST_MS)
+        cortarBarrido('Barrido sin respuesta a tiempo');
+      const due = S.lastMeterAt === 0 || (now - S.lastMeterAt >= METER_EVERY_MS) || (S.pending && !S.sweeping);
       if (due) {
         S.lastMeterAt = now;
         const m = measureSource(source, srcW, srcH);
         if (m) {
-          probeForRetry(source,m,now);
           S.lastClip = m.clipFrac;
           S.lastP99 = m.p99;
           S.lastP50 = m.p50;
           S.lastLuma = m.meanLuma;
+        }
+        if (m && S.sweeping) {
+          // El barrido manda en la cámara; la imagen sigue su transición aunque el barrido no reciba cuadros.
+          if (S.pending && now - S.sweepSeen > 200) S.appliedEv = observedEv(S.pending, m.p50);
+        } else if (m) {
+          probeForRetry(source,m,now);
 
           // Seguir la transición óptica real en la imagen para no pegar saltos de brillo.
           if (S.pending) {
@@ -724,7 +777,7 @@
   const median=a=>a.slice().sort((x,y)=>x-y)[a.length>>1];
 
   function blockSample(video) {
-    const f=measureSource(video,video.videoWidth,video.videoHeight,true);
+    const f=measureSource(video,video.videoWidth || video.width,video.videoHeight || video.height,true);
     if (!f) throw Error('Sin cuadro de cámara');
     const bins=Array.from({length:BLOCKS},()=>[]);
     for(let i=0;i<f.codes.length;i++) bins[blockOf(i)].push(f.codes[i]);
@@ -782,7 +835,7 @@
       if(prevTime===video.currentTime) continue;
       prevTime=video.currentTime;
       const frame=blockSample(video);
-      if(S.sweeping && S.pending) S.appliedEv=observedEv(S.pending,frame.p50);
+      if(S.sweeping && S.pending) { S.appliedEv=observedEv(S.pending,frame.p50); S.sweepSeen=performance.now(); }
       frames.push(frame);
       if(frames.length>8) frames.shift();
       const elapsed=performance.now()-start;
@@ -832,96 +885,123 @@
     return c;
   }
 
-  // Muestrea una imagen a una rejilla chica RGBA para alinear y estimar la curva.
-  function sampleRgba(source, w, h) {
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const cx = c.getContext('2d', { willReadFrequently: true });
-    cx.drawImage(source, 0, 0, w, h);
-    return cx.getImageData(0, 0, w, h).data;
+  // Reduce una imagen a una rejilla chica promediando por área. drawImage reduce sin promediar
+  // (también en el navegador del teléfono un salto grande toma unos pocos píxeles sueltos por celda): se
+  // reduce a mitades, cada mitad promedia 2 × 2, y el último paso es menor que el doble.
+  function reducirLienzo(source, w, h) {
+    let c = source, cw = source.width, ch = source.height;
+    while (cw / 2 >= w && ch / 2 >= h) {
+      const n = document.createElement('canvas');
+      n.width = Math.round(cw / 2); n.height = Math.round(ch / 2);
+      const nx = n.getContext('2d');
+      nx.imageSmoothingEnabled = true;
+      nx.drawImage(c, 0, 0, n.width, n.height);
+      if (c !== source) c.width = c.height = 1;
+      c = n; cw = n.width; ch = n.height;
+    }
+    const f = document.createElement('canvas');
+    f.width = w; f.height = h;
+    const fx = f.getContext('2d', { willReadFrequently: true });
+    fx.imageSmoothingEnabled = true;
+    try { fx.imageSmoothingQuality = 'high'; } catch (_) {}
+    fx.drawImage(c, 0, 0, w, h);
+    if (c !== source) c.width = c.height = 1;
+    return f;
+  }
+  const rgbaDe = c => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
+
+  // Rejilla con la forma de la foto: lado largo `lado`, lado corto múltiplo de 12 (parches del
+  // detector de movimiento de 4 × 3).
+  function rejilla(w, h, lado) {
+    const corto = Math.max(12, Math.round(lado * Math.min(w, h) / Math.max(w, h) / 12) * 12);
+    return w >= h ? [lado, corto] : [corto, lado];
   }
 
-  function lumaAndGrad(rgba, w, h) {
-    const n = w * h;
-    const y = new Float32Array(n);
-    const mx = new Uint8Array(n);
+  // Lo que la alineación compara de cada exposición: log2 de la luminancia (una ganancia de
+  // exposición es un desplazamiento), qué puntos tienen señal (ni recortados ni hundidos en negro)
+  // y la mediana. El mapa de mediana (de qué lado de su propia mediana cae cada punto) no depende
+  // de la exposición ni del mapa de tonos del teléfono mientras este conserve el orden.
+  function registroDe(rgba, w, h) {
+    const n = w * h, L = new Float32Array(n), ok = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
-      const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
-      y[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      mx[i] = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const r = rgba[4 * i], g = rgba[4 * i + 1], b = rgba[4 * i + 2];
+      const y = .2126 * r + .7152 * g + .0722 * b, mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      L[i] = Math.log2(y + 4);
+      if (mx < 250 && y > 6) ok[i] = 1;
     }
-    const gx = new Float32Array(n), gy = new Float32Array(n);
-    for (let j = 1; j < h - 1; j++) {
-      const row = j * w;
-      for (let i = 1; i < w - 1; i++) {
-        const p = row + i;
-        gx[p] = y[p + 1] - y[p - 1];
-        gy[p] = y[p + w] - y[p - w];
-      }
-    }
-    return { y, mx, gx, gy };
+    return { w, h, L, ok, med: L.slice().sort()[n >> 1] };
   }
 
-  // Registrar por el signo de los bordes compartidos. Los bordes que sólo ve una de las
-  // exposiciones y la amplitud que les da el procesado de cada toma no votan el desplazamiento.
+  // Coincidencia entre la oscura y la clara movida (dx, dy): media de la correlación de log2 de la
+  // luminancia en los puntos con señal en ambas y del acuerdo del mapa de mediana (fuera de una banda
+  // de ±0,12 pasos alrededor de cada mediana).
+  function coincidencia(a, b, dx, dy) {
+    const { w, h } = a;
+    let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, votos = 0, acuerdo = 0;
+    const y0 = Math.max(0, -dy), y1 = Math.min(h, h - dy), x0 = Math.max(0, -dx), x1 = Math.min(w, w - dx);
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const i = y * w + x, j = (y + dy) * w + x + dx;
+        const u = a.L[i] - a.med, v = b.L[j] - b.med;
+        if (Math.abs(u) >= .12 && Math.abs(v) >= .12) { votos++; if ((u > 0) === (v > 0)) acuerdo++; }
+        if (!a.ok[i] || !b.ok[j]) continue;
+        const p = a.L[i], q = b.L[j];
+        n++; sa += p; sb += q; saa += p * p; sbb += q * q; sab += p * q;
+      }
+    }
+    const area = (y1 - y0) * (x1 - x0);
+    const mapa = votos >= .2 * area ? 2 * acuerdo / votos - 1 : 0;
+    const varianza = Math.sqrt(Math.max(0, saa - sa * sa / n) * Math.max(0, sbb - sb * sb / n));
+    const corr = n >= .12 * w * h && varianza > 0 ? (sab - sa * sb / n) / varianza : null;
+    return { s: corr == null ? mapa : (corr + mapa) / 2, corr, mapa };
+  }
+
+  // Registro por traslación global entre dos exposiciones distintas. Antes se votaba con el signo de
+  // los bordes en una rejilla muestreada sin promediar: en el teléfono el muestreo tomaba píxeles
+  // sueltos y las bandas del parpadeo LED cambiaban de una foto a otra, y un par quieto puntuaba 0,3.
   function alinearTomas(srcDark, srcBright) {
-    const cw = 96, ch = 54, fw = 192, fh = 108;
-    const dC = lumaAndGrad(sampleRgba(srcDark, cw, ch), cw, ch);
-    const bC = lumaAndGrad(sampleRgba(srcBright, cw, ch), cw, ch);
-
-    const scoreShift = (a, b, w, h, dx, dy) => {
-      const x0 = Math.max(2, -dx + 2), x1 = Math.min(w - 2, w - 2 - dx);
-      const y0 = Math.max(2, -dy + 2), y1 = Math.min(h - 2, h - 2 - dy);
-      let dot = 0, cnt = 0;
-      for (let y = y0; y < y1; y++) {
-        const ra = y * w, rb = (y + dy) * w + dx;
-        for (let x = x0; x < x1; x++) {
-          const pa = ra + x, pb = rb + x;
-          if (b.mx[pb] >= 248 && a.mx[pa] >= 248) continue;
-          const ax = a.gx[pa], ay = a.gy[pa], bx = b.gx[pb], by = b.gy[pb];
-          if (Math.abs(ax)>2 && Math.abs(bx)>2) { dot+=Math.sign(ax*bx); cnt++; }
-          if (Math.abs(ay)>2 && Math.abs(by)>2) { dot+=Math.sign(ay*by); cnt++; }
-        }
+    const W = srcDark.width, H = srcDark.height;
+    // Tres niveles (lado largo 48, 96 y 192): búsqueda amplia en el chico, afinado en los otros.
+    const [fw, fh] = rejilla(W, H, 192);
+    const nivel = lado => [Math.max(8, Math.round(lado * W / Math.max(W, H))), Math.max(8, Math.round(lado * H / Math.max(W, H)))];
+    const finoD = reducirLienzo(srcDark, fw, fh), finoB = reducirLienzo(srcBright, fw, fh);
+    const rgbaD = rgbaDe(finoD), rgbaB = rgbaDe(finoB);
+    const mejor = (a, b, xs, ys, cx = 0, cy = 0) => {
+      let best = null;
+      for (let dy = cy - ys; dy <= cy + ys; dy++) for (let dx = cx - xs; dx <= cx + xs; dx++) {
+        const c = coincidencia(a, b, dx, dy);
+        if (!best || c.s > best.s + 1e-9 || (Math.abs(c.s - best.s) <= 1e-9 && dx * dx + dy * dy < best.dx * best.dx + best.dy * best.dy))
+          best = { ...c, dx, dy };
       }
-      return cnt>=Math.max(64,w*h*.025) ? dot/cnt : 0;
+      return best;
     };
-
-    let bestDx = 0, bestDy = 0, bestC = -2;
-    for (let dy = -6; dy <= 6; dy++) {
-      for (let dx = -10; dx <= 10; dx++) {
-        const s = scoreShift(dC, bC, cw, ch, dx, dy);
-        if (s > bestC || (s===bestC && dx*dx+dy*dy<bestDx*bestDx+bestDy*bestDy)) { bestC = s; bestDx = dx; bestDy = dy; }
-      }
+    let paso = null, pw = 0, ph = 0;
+    for (const lado of [48, 96]) {
+      const [w, h] = nivel(lado);
+      const a = registroDe(rgbaDe(reducirLienzo(finoD, w, h)), w, h), b = registroDe(rgbaDe(reducirLienzo(finoB, w, h)), w, h);
+      paso = paso ? mejor(a, b, 2, 2, Math.round(paso.dx * w / pw), Math.round(paso.dy * h / ph))
+        : mejor(a, b, Math.ceil(ALIGN_MAX_SHIFT * w) + 1, Math.ceil(ALIGN_MAX_SHIFT * h) + 1);
+      pw = w; ph = h;
     }
-
-    const rgbaD = sampleRgba(srcDark, fw, fh);
-    const rgbaB = sampleRgba(srcBright, fw, fh);
-    const dF = lumaAndGrad(rgbaD, fw, fh);
-    const bF = lumaAndGrad(rgbaB, fw, fh);
-
-    let fdx = bestDx * 2, fdy = bestDy * 2, fCorr = -2;
-    for (let dy = bestDy * 2 - 2; dy <= bestDy * 2 + 2; dy++) {
-      for (let dx = bestDx * 2 - 2; dx <= bestDx * 2 + 2; dx++) {
-        const s = scoreShift(dF, bF, fw, fh, dx, dy);
-        if (s > fCorr || (s===fCorr && dx*dx+dy*dy<fdx*fdx+fdy*fdy)) { fCorr = s; fdx = dx; fdy = dy; }
-      }
-    }
+    const fino = mejor(registroDe(rgbaD, fw, fh), registroDe(rgbaB, fw, fh), 2, 2,
+      Math.round(paso.dx * fw / pw), Math.round(paso.dy * fh / ph));
+    finoD.width = finoD.height = finoB.width = finoB.height = 1;
+    const fdx = fino.dx, fdy = fino.dy;
+    const base = { dx: fdx, dy: fdy, corr: round(fino.s, 3), lum: fino.corr == null ? null : round(fino.corr, 3),
+      mapa: round(fino.mapa, 3), fw, fh, rgbaD, rgbaB };
 
     const shiftFrac = Math.hypot(fdx / fw, fdy / fh);
-    if (shiftFrac > 0.06) {
-      return { ok: false, motivo: 'desplazamiento grande (' + round(shiftFrac * 100, 1) + ' %)', dx: fdx, dy: fdy, corr: round(fCorr, 3), fw, fh, rgbaD, rgbaB };
+    if (shiftFrac > ALIGN_MAX_SHIFT) {
+      return { ...base, ok: false, motivo: 'desplazamiento grande (' + round(shiftFrac * 100, 1) + ' %)' };
     }
-    if (fCorr < 0.72) {
-      return { ok: false, motivo: 'baja coincidencia global (' + round(fCorr, 2) + ')', dx: fdx, dy: fdy, corr: round(fCorr, 3), fw, fh, rgbaD, rgbaB };
+    if (fino.s < ALIGN_MIN_SCORE) {
+      return { ...base, ok: false, motivo: 'baja coincidencia global (' + round(fino.s, 2) + ')' };
     }
-
     return {
+      ...base,
       ok: true,
-      dx: fdx, dy: fdy,
       dxUv: fdx / fw,
       dyUv: -fdy / fh,                  // en WebGL con UNPACK_FLIP_Y la Y va hacia arriba
-      corr: round(fCorr, 3),
-      fw, fh, rgbaD, rgbaB,
     };
   }
 
@@ -945,23 +1025,109 @@
     return byZone.length>=3 ? median(byZone) : null;
   }
 
+  // Por encima de CLARA_UTIL la clara apenas entra en la fusión (el sombreador la desvanece desde
+  // 0,68 y su hombro ya no sigue la curva); por debajo de SOMBRA_UTIL la protegida es casi ruido.
+  const CLARA_UTIL = 205, SOMBRA_UTIL = 24;
+
   // Medir el desacuerdo después de registrar y normalizar la exposición real.
-  // Un cambio cromático o una pérdida de estructura también cuenta como movimiento.
+  // El teléfono revela cada foto con su propio mapa de tonos local: la razón entre la clara y la
+  // protegida no es una sola en todo el encuadre (en el teléfono de pruebas, con +2 pasos, va de −0,8 a +1,8 pasos
+  // según la zona en una escena quieta). Con una razón global casi todo parecía movimiento. Aquí la
+  // razón es un campo suave por celdas y canales, que también usa el sombreador para igualar la
+  // clara; el movimiento es lo que se aparta de ese campo. Un cambio cromático o una pérdida de
+  // estructura también cuenta como movimiento.
   function motionMask(al,lut,ratio) {
-    const {fw,fh,dx,dy,rgbaD,rgbaB}=al, w=16,h=12;
+    const {fw,fh,dx,dy,rgbaD,rgbaB}=al, [w,h]=fw>=fh ? [16,12] : [12,16];
     const patchWidth=4, patchHeight=3, pitch=fw/patchWidth;
+    // Sin sumar un piso: un piso fijo sesga hacia abajo la razón de los tonos oscuros y la fusión
+    // saldría más clara. La protegida solo cuenta desde SOMBRA_UTIL, donde ya tiene señal.
+    const lr=(u,v)=>Math.log2(Math.max(lut[v],1e-4)/Math.max(lut[u],1e-4));
+    const dentro=(x,y)=>x+dx>=0 && x+dx<fw && y+dy>=0 && y+dy<fh;
+    const celda=(x,y)=>Math.floor(y*h/fh)*w+Math.floor(x*w/fw);
+    // 1 · Razón de cada celda y canal (mediana de los puntos con señal en ambas tomas). Por canal:
+    // el teléfono equilibra el color de cada toma por su cuenta y las tiras de luz tiñen zonas enteras.
+    const minCoverage=.50*(fw/w)*(fh/h), global=Math.log2(ratio);
+    const muestras=[0,1,2].map(()=>Array.from({length:w*h},()=>[]));
+    for(let y=1;y<fh-1;y++) for(let x=1;x<fw-1;x++) {
+      if(!dentro(x,y)) continue;
+      const a=4*(y*fw+x), b=4*((y+dy)*fw+x+dx), k=celda(x,y);
+      for(let c=0;c<3;c++) {
+        const u=rgbaD[a+c], v=rgbaB[b+c];
+        if(u>=SOMBRA_UTIL && u<=245 && v<=CLARA_UTIL) muestras[c][k].push(lr(u,v));
+      }
+    }
+    const salto=new Float32Array(w*h);
+    const campos=muestras.map(porCelda=>{
+      const propia=porCelda.map(m=>m.length>=minCoverage ? median(m) : null);
+      const aparte=propia.map((m,i)=>{
+        if(m==null) return 0;
+        const x=i%w, y=Math.floor(i/w), v=[];
+        for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++) {
+          const yy=y+j, xx=x+k;
+          if((j||k) && yy>=0 && yy<h && xx>=0 && xx<w && propia[yy*w+xx]!=null) v.push(propia[yy*w+xx]);
+        }
+        return v.length>=3 ? Math.abs(m-median(v)) : 0;
+      });
+      aparte.forEach((v,i)=>{ if(v>salto[i]) salto[i]=v; });
+      // 2 · Campo suave: mediana 3 × 3 sin las celdas que se apartan; los huecos toman a sus vecinas.
+      let campo=propia.map((_,i)=>{
+        const x=i%w, y=Math.floor(i/w), v=[];
+        for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++) {
+          const yy=y+j, xx=x+k, q=yy*w+xx;
+          if(yy>=0 && yy<h && xx>=0 && xx<w && propia[q]!=null && aparte[q]<=.5) v.push(propia[q]);
+        }
+        return v.length ? median(v) : null;
+      });
+      for(let vuelta=0;vuelta<w+h && campo.some(v=>v==null);vuelta++) {
+        campo=campo.map((v,i)=>{
+          if(v!=null) return v;
+          const x=i%w, y=Math.floor(i/w), n=[];
+          for(const [xx,yy] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]])
+            if(yy>=0 && yy<h && xx>=0 && xx<w && campo[yy*w+xx]!=null) n.push(campo[yy*w+xx]);
+          return n.length ? n.reduce((a,b)=>a+b,0)/n.length : null;
+        });
+      }
+      return campo.map(v=>clamp(v==null ? global : v,global-3,global+1.5));
+    });
+    // Interpolación bilineal entre centros de celda, como la textura del sombreador.
+    const enCampo=(c,x,y)=>{
+      const campo=campos[c];
+      const cx=clamp((x+.5)*w/fw-.5,0,w-1), cy=clamp((y+.5)*h/fh-.5,0,h-1);
+      const x0=Math.floor(cx), y0=Math.floor(cy), x1=Math.min(w-1,x0+1), y1=Math.min(h-1,y0+1), ax=cx-x0, ay=cy-y0;
+      return (1-ay)*((1-ax)*campo[y0*w+x0]+ax*campo[y0*w+x1])+ay*((1-ax)*campo[y1*w+x0]+ax*campo[y1*w+x1]);
+    };
+    // 3 · Error frente al campo, por punto y canal.
     const changed=new Uint8Array(pitch*(fh/patchHeight));
     const cells=Array.from({length:w*h},()=>({errors:[],n:0,x:0,y:0,xx:0,yy:0,xy:0}));
     for(let y=1;y<fh-1;y++) for(let x=1;x<fw-1;x++) {
-      if(x+dx<0 || x+dx>=fw || y+dy<0 || y+dy>=fh) continue;
+      if(!dentro(x,y)) continue;
       const a=4*(y*fw+x),b=4*((y+dy)*fw+x+dx);
-      const cell=cells[Math.floor(y*h/fh)*w+Math.floor(x*w/fw)];
+      const cell=cells[celda(x,y)];
       let error=0,usable=false;
       for(let c=0;c<3;c++) {
-        const u=rgbaD[a+c],v=rgbaB[b+c];
-        if(u<10 || v>245 || u>245) continue;
-        const predicted=lut[u]*ratio, seen=lut[v];
-        error=Math.max(error,Math.abs(Math.log2((seen+.014)/(predicted+.014))));
+        const u=rgbaD[a+c];
+        if(u>245) continue;
+        // Lo que la clara debería mostrar según la protegida y el campo, con la holgura del ruido de
+        // la protegida (±4 códigos). En la sombra honda el pie del revelado aplasta el negro: un código
+        // bajo de la protegida solo dice «a lo sumo esto», y solo cuenta un cambio grande (una
+        // pantalla que se enciende), no el ruido ni el negro aplastado.
+        const r=2**enCampo(c,x,y), lo=Math.max(lut[Math.max(0,u-4)]*r,1e-4);
+        const hi=Math.max(lut[Math.min(255,Math.max(u+4,2*SOMBRA_UTIL))]*r,1e-4);
+        const fuera=v=>{
+          // Cerca del blanco la clara solo dice «al menos esto».
+          if(v>CLARA_UTIL) return Math.max(0,Math.log2(lut[CLARA_UTIL]/hi));
+          const visto=Math.max(lut[v],1e-4);
+          return Math.max(0,Math.log2(visto/hi),Math.log2(lo/visto));
+        };
+        // Tolerar un punto de holgura: en un borde muy marcado (una tira de luz) un tercio de punto
+        // de registro ya da un error enorme, y eso no es movimiento.
+        let mejor=fuera(rgbaB[b+c]);
+        for(let oy=-1;oy<=1 && mejor>.2;oy++) for(let ox=-1;ox<=1;ox++) {
+          const yy=y+dy+oy, xx=x+dx+ox;
+          if((!ox && !oy) || yy<0 || yy>=fh || xx<0 || xx>=fw) continue;
+          mejor=Math.min(mejor,fuera(rgbaB[4*(yy*fw+xx)+c]));
+        }
+        error=Math.max(error,mejor);
         usable=true;
       }
       if(usable) {
@@ -972,7 +1138,6 @@
       if(u<8 || v>245) continue;
       cell.n++; cell.x+=u;cell.y+=v;cell.xx+=u*u;cell.yy+=v*v;cell.xy+=u*v;
     }
-    const minCoverage=.50*(fw/w)*(fh/h);
     const errors=cells.map(c=>c.errors.length>=minCoverage ? median(c.errors) : 0);
     const typical=median(errors), limit=Math.max(.55,typical+3*median(errors.map(e=>Math.abs(e-typical))));
     const moving=cells.map((c,i)=>{
@@ -983,17 +1148,31 @@
     });
     // Un objeto delgado puede cambiar sólo una fracción de la celda. Exigir
     // desacuerdo en casi todo un parche 4 × 3 descarta ruido y bordes de un píxel.
+    // Una celda cuya razón se aparta de sus vecinas sin desacuerdo general (una tira de luz que
+    // parpadea, un reflejo) se trata como lo delgado.
+    const delgado=Uint8Array.from(salto,v=>v>.5 ? 1 : 0);
     for(let i=0;i<changed.length;i++) if(changed[i]>=10) {
       const x=(i%pitch)*patchWidth,y=Math.floor(i/pitch)*patchHeight;
-      moving[Math.floor(y*h/fh)*w+Math.floor(x*w/fw)]=true;
+      delgado[celda(x,y)]=1;
     }
     const data=new Uint8Array(w*h).fill(255);
-    // Proteger los dos contornos del objeto, incluido un bloque de margen.
-    for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(moving[y*w+x]) {
-      for(let j=Math.max(0,y-1);j<=Math.min(h-1,y+1);j++)
-        data.fill(0,j*w+Math.max(0,x-1),j*w+Math.min(w,x+2));
+    // Proteger los dos contornos del objeto, incluido un bloque de margen. Lo delgado (una tira de
+    // luz que parpadea, el borde de un objeto) se protege con su cruz de vecinas.
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+      if(moving[y*w+x]) {
+        for(let j=Math.max(0,y-1);j<=Math.min(h-1,y+1);j++)
+          data.fill(0,j*w+Math.max(0,x-1),j*w+Math.min(w,x+2));
+      } else if(delgado[y*w+x]) {
+        for(const [xx,yy] of [[x,y],[x-1,y],[x+1,y],[x,y-1],[x,y+1]])
+          if(xx>=0 && xx<w && yy>=0 && yy<h) data[yy*w+xx]=0;
+      }
     }
-    return {w,h,data,protected:data.filter(x=>!x).length};
+    // El campo viaja al sombreador en 8 bits por canal: log2 de la razón entre −4 y +4 pasos.
+    const razon={w,h,data:new Uint8Array(4*w*h).fill(255)};
+    for(let i=0;i<w*h;i++) for(let c=0;c<3;c++) razon.data[4*i+c]=Math.round(255*clamp((campos[c][i]+4)/8,0,1));
+    const todos=campos.flat();
+    return {w,h,data,protected:data.filter(x=>!x).length,razon,
+      campoEV:[round(Math.min(...todos),2),round(Math.max(...todos),2)]};
   }
 
   function wantsBracket() {
@@ -1011,7 +1190,7 @@
     S.busyPhoto = true;
     // El obturador tiene prioridad. Invalidar el barrido antes de su siguiente orden.
     if (S.sweeping || S.needsSweep) {
-      ++sesion; S.sweeping=S.needsSweep=false;
+      ++sesion; S.sweepId++; S.sweeping=S.needsSweep=false;
       S.retryAt=performance.now()+S.retryDelay;
       const canceledAt=sesion;
       await colas.get(track);
@@ -1125,7 +1304,7 @@
 
       // 3) Alinear y rechazar movimiento excesivo.
       const al = alinearTomas(canvasDark, canvasBright);
-      info.alineacion = { ok: al.ok, dx: al.dx, dy: al.dy, corr: al.corr, motivo: al.motivo || null };
+      info.alineacion = { ok: al.ok, dx: al.dx, dy: al.dy, corr: al.corr, lum: al.lum, mapa: al.mapa, rejilla: [al.fw, al.fh], motivo: al.motivo || null };
 
       if (!al.ok) return protegida(al.motivo);
 
@@ -1139,7 +1318,7 @@
 
       if (!rEff) return protegida('Separación de exposición insuficiente o sin confirmar en las fotos');
       const mask=motionMask(al,S.crf,rEff);
-      info.zonas={protegidas:mask.protected,total:mask.w*mask.h};
+      info.zonas={protegidas:mask.protected,total:mask.w*mask.h,campoEV:mask.campoEV};
       if(mask.protected===mask.data.length) return protegida('Movimiento en todo el encuadre');
       const gainBright = gainDark / rEff;
       info.ok = true;
@@ -1156,6 +1335,7 @@
           dark: canvasDark,
           bright: canvasBright,
           mask,
+          razon: mask.razon,
           dxUv: al.dxUv,
           dyUv: al.dyUv,
           gainDark,
@@ -1267,6 +1447,7 @@
       cmdCount: S.cmdCount,
       ocupada: S.busyPhoto,
       calibrando: !!(S.needsSweep || S.sweeping),
+      msBarrido: S.sweeping ? round(performance.now() - S.sweepStart, 0) : null,
       meterMs: round(S.meterMs, 3),
       crf: S.crfInfo,
       lastBracket: S.lastBracket,

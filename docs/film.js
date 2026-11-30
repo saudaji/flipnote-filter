@@ -849,7 +849,7 @@
     exposeLuces: HEAD + EXPOSE_LUCES + `void main() { o = vec4(exposure(vUv), 1.); }`,
     // Horquilla en luz lineal (captura.js): funde la toma protegida (luces) y la clara (sombras) en RGBA16F.
     exposeHdr: HEAD + `
-      uniform sampler2D uSrc, uSrc2, uCrf, uMask; uniform float uHasMask; uniform vec4 uCrop; uniform vec2 uShiftUv;
+      uniform sampler2D uSrc, uSrc2, uCrf, uMask, uRazon; uniform float uHasMask, uHasRazon; uniform vec4 uCrop; uniform vec2 uShiftUv;
       uniform float uMirror, uGain, uGainDark, uGainBright, uHasBright; uniform mat3 uE;
       ${TO_FILM}
       vec3 crfOf(vec3 c) {
@@ -864,7 +864,8 @@
           vec2 uvB = uvD + uShiftUv;
           if (uvB.x >= 0. && uvB.x <= 1. && uvB.y >= 0. && uvB.y <= 1.) {
             vec3 cB = texture(uSrc2, uvB).rgb;
-            vec3 linB = crfOf(cB) * uGainBright;
+            // (con campo de razón: la clara se iguala zona por zona, como la reveló el teléfono)
+            vec3 linB = crfOf(cB) * (uHasRazon > .5 ? uGainDark / exp2(texture(uRazon, vec2(uvD.x, 1. - uvD.y)).rgb * 8. - 4.) : vec3(uGainBright));
             float wB = 1. - smoothstep(.68, .90, max(cB.r, max(cB.g, cB.b)));
             if (uHasMask > .5) wB *= texture(uMask,vec2(uvD.x,1.-uvD.y)).r;
             lin = mix(lin, linB, wB);
@@ -1388,6 +1389,18 @@
         } else gl.bindTexture(gl.TEXTURE_2D,G.tex.src);
         gl.uniform1i(X.u.uMask,4);
         gl.uniform1f(X.u.uHasMask,hdr.mask ? 1 : 0);
+        gl.activeTexture(gl.TEXTURE5);
+        if (hdr.razon) {
+          if (!G.tex.razon) G.tex.razon=gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D,G.tex.razon);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,hdr.razon.w,hdr.razon.h,0,gl.RGBA,gl.UNSIGNED_BYTE,hdr.razon.data);
+        } else gl.bindTexture(gl.TEXTURE_2D,G.tex.src);
+        gl.uniform1i(X.u.uRazon,5);
+        gl.uniform1f(X.u.uHasRazon,hdr.razon ? 1 : 0);
         const c = o.crop || [0, 0, 1, 1];
         gl.uniform4f(X.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);
         gl.uniform2f(X.u.uShiftUv, hdr.dxUv || 0, hdr.dyUv || 0);

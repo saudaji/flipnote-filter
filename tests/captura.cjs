@@ -130,6 +130,78 @@ async function shutterDuringSweep(browser) {
   } finally {await context.close();}
 }
 
+// Como en Android: el visor de FILM recibe el cuadro reducido del sensor (un canvas, no el vídeo).
+// La calibración no puede frenar ni el control ni el medidor: primero una escena que nunca se asienta,
+// después cuadros de vídeo que no avisan nunca (promesas que no resuelven).
+async function calibracionNoBloquea(browser) {
+  const {page,context,errors}=await preparar(browser,true,{inestable:.35});
+  try {
+    const r=await page.evaluate(async()=>{
+      const q=pruebaRango, fuente=document.createElement('canvas'); fuente.width=fuente.height=320;
+      const fx=fuente.getContext('2d'), salida=q.cvs.getContext('2d'), tr=vid.srcObject.getVideoTracks()[0];
+      async function corrida() {
+        const t0=performance.now(); let objetivo=null, aplicada=null, fin=null, maximo=0, s;
+        flipCaptura.set({proteger:true});
+        const inicio=flipCaptura.state().calibrando;
+        while(performance.now()-t0<3300) {
+          fx.drawImage(vid,0,0,320,320); renderFilm(fuente,320,320,salida,false,'RETRATO400',{});
+          s=flipCaptura.state(); const t=performance.now()-t0;
+          maximo=Math.max(maximo,s.clipPct);
+          if(objetivo==null && q.raw()<.5) objetivo=Math.round(t);
+          if(aplicada==null && s.appliedEv<0) aplicada=Math.round(t);
+          if(fin==null && !s.calibrando) fin=Math.round(t);
+          await q.wait(30);
+        }
+        const out={inicio,objetivo,aplicada,fin,calibrando:s.calibrando,crf:s.crf.origen,motivo:s.crf.motivo,
+          maximo,clip:s.clipPct,ev:s.targetEv};
+        flipCaptura.set({proteger:false}); await q.wait(700);
+        out.salida=[tr.getSettings().exposureCompensation,tr.getSettings().exposureMode];
+        return out;
+      }
+      const nunca=await corrida();
+      // Otra pista para la misma cámara (vuelve a calibrar) y cuadros de vídeo que ya no llegan.
+      __flipSceneCamera.inestable=0;
+      flipCaptura.onRelease(); flipCaptura.onTrack(tr); await q.wait(700);
+      vid.requestVideoFrameCallback=()=>0; vid.cancelVideoFrameCallback=()=>{};
+      try { return {nunca,colgada:await corrida()}; }
+      finally { delete vid.requestVideoFrameCallback; delete vid.cancelVideoFrameCallback; }
+    });
+    console.log('CALIBRACIÓN NO BLOQUEA',JSON.stringify(r));
+    for (const c of [r.nunca,r.colgada]) {
+      assert.equal(c.inicio,true,'la calibración arranca');
+      assert.ok(c.aplicada!=null && c.aplicada<=1200 && c.objetivo!=null && c.objetivo<=1200,'protege con la curva genérica');
+      assert.ok(c.fin!=null && c.fin<3000 && !c.calibrando,'la calibración termina antes de 3 s');
+      assert.equal(c.crf,'generica'); assert.ok(c.ev<0);
+      assert.ok(c.maximo>=4 && c.clip<.5,'el medidor sigue vivo: vio el recorte y luego su caída');
+      assert.deepEqual(c.salida,[0,'continuous']);
+    }
+    assert.deepEqual(errors,[]);
+  } finally {await context.close();}
+}
+
+// Par sintético con lo que hacía fallar la alineación del teléfono: fotos mucho más grandes que el
+// visor, con ruido propio punto a punto, bandas de parpadeo en otra fase y un mapa de tonos local en
+// la clara. Reducidas sin promediar, el voto de bordes era ruido; ahora el par quieto se funde y casi
+// todo el encuadre aprovecha la toma clara.
+async function parTelefono(browser) {
+  const {page,context,errors}=await preparar(browser,true,{fotoTelefono:3});
+  try {
+    const r=await page.evaluate(async()=>{
+      const q=pruebaRango;flipCaptura.set({proteger:true});
+      do {await q.pasos(80);} while(flipCaptura.state().calibrando);
+      await q.pasos(850);
+      const f=await q.foto(), b=flipCaptura.state().lastBracket;
+      flipCaptura.set({proteger:false});
+      return {modo:b.modo,motivo:b.motivo,alineacion:b.alineacion,zonas:b.zonas,rEff:b.rEff,ms:Math.round(f.ms),origen:f.origen,dim:b.dimensiones};
+    });
+    console.log('PAR DE TELÉFONO',JSON.stringify(r));
+    assert.equal(r.modo,'horquilla',JSON.stringify(r));
+    assert.ok(r.alineacion.ok && r.alineacion.dx===0 && r.alineacion.dy===0 && r.alineacion.corr>=.62);
+    assert.ok(r.zonas.protegidas<=48,'fusión por zonas, no toda protegida');
+    assert.deepEqual(errors,[]);
+  } finally {await context.close();}
+}
+
 async function interior(browser) {
   const {page,context,errors}=await preparar(browser,true,{interior:true,escenaPlana:true});
   try {
@@ -204,6 +276,7 @@ async function interior(browser) {
   const browser=await launch();
   try {
     if (process.argv.includes('--interior')) {await interiorNatural(browser);await shutterDuringSweep(browser);return await interior(browser);}
+    if (process.argv.includes('--nuevos')) {await calibracionNoBloquea(browser);return await parTelefono(browser);}
     if (process.argv.includes('--coste')) return await coste(browser);
     const {page,context,errors}=await preparar(browser,true);
     assert.deepEqual(await page.evaluate(()=>[flipCaptura.state().proteger,flipCaptura.state().falsoColor,document.querySelector('#btnFilmProteger').hidden]),[false,false,false]);
@@ -440,6 +513,7 @@ async function interior(browser) {
     assert.deepEqual(colgada,['ended',0,false]);
     console.log('RESPALDOS',JSON.stringify({colgada,video:grabado,traslado:traslado.alineacion,espera:sinMeseta.msAsentar,crf:crf.crf,fallos,limitado,respaldo}));
     await interiorNatural(browser);await shutterDuringSweep(browser);await interior(browser);
+    await calibracionNoBloquea(browser);await parTelefono(browser);
     console.log('CAPTURA PASS · '+ENGINE);
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

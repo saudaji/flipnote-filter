@@ -1,6 +1,7 @@
 // Cámara simulada para las pruebas: si existe window.__flipSceneCamera, getUserMedia
 // devuelve un canvas.captureStream() que dibuja una escena de tests/scenes.js.
-// Campos: scene, options, w, h, fps, freeze (segundos fijos), torch (LED simulado),
+// Campos: scene, options, w, h, fps, freeze (segundos fijos), torch (LED simulado), con «rango»:
+// inestable (la escena respira sin asentarse), fotoTelefono (fotos grandes con ruido, bandas y tono local),
 // deny (número de solicitudes de vídeo que se rechazan antes de conceder), exclusive (como muchos
 // teléfonos: no abre una cámara mientras otra sigue encendida).
 (function () {
@@ -27,9 +28,33 @@
         const segunda=++this.shots===2;
         const copia = sensor.imagen(ev, segunda ? Number(cfg.movimiento || 0) : 0,segunda);
         state.tomas.push({ ev, tiempo: performance.now(), lampara:sensor.lampara });
+        if (cfg.fotoTelefono) return new Promise(ok => fotoDeTelefono(copia, segunda).toBlob(ok, 'image/jpeg', .92));
         return new Promise(ok => copia.toBlob(ok, 'image/png'));
       }
     };
+  }
+  // Foto como la entrega un teléfono (fotoTelefono: veces el tamaño del visor): mucho más grande que
+  // el visor, con ruido propio punto a punto, las bandas del parpadeo de las luces en otra fase en cada
+  // toma y, en la clara, un mapa de tonos local que la comprime de un lado. Reducida sin promediar,
+  // cada celda toma unos pocos puntos sueltos; reducida por área, queda la escena.
+  function fotoDeTelefono(src, segunda) {
+    const k = cfg.fotoTelefono, W = src.width * k, H = src.height * k;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.imageSmoothingEnabled = true; x.drawImage(src, 0, 0, W, H);
+    const im = x.getImageData(0, 0, W, H), p = im.data, fase = segunda ? 2.1 : .4;
+    let ruido = segunda ? 977 : 311;
+    for (let y = 0; y < H; y++) {
+      const banda = 1 + .03 * Math.sin(2 * Math.PI * 6.3 * y / H + fase);
+      for (let i = 0; i < W; i++) {
+        const local = segunda ? 2 ** (-.8 * i / W + .25 * Math.sin(3 * y / H)) : 1;
+        ruido = (Math.imul(ruido, 1664525) + 1013904223) >>> 0;
+        const n = ((ruido >>> 24) - 128) / 128 * 24, q = 4 * (y * W + i);
+        for (let ch = 0; ch < 3; ch++) p[q + ch] = p[q + ch] * banda * local + n;
+      }
+    }
+    x.putImageData(im, 0, 0);
+    return c;
   }
   function sensorLineal(w, h, estrecha) {
     let inicial = 0, destino = 0, orden = -Infinity;
@@ -158,6 +183,12 @@
       if (sensor) {
         const ev=sensor.ev();
         ctx.drawImage(sensor.imagen(now.visorOscuro ? Math.min(ev,now.evOscuro) : ev),0,0);
+        // Escena que nunca se asienta: la parte baja respira despacio y sin parar (las luces altas,
+        // arriba, quedan como están).
+        if (now.inestable) {
+          ctx.fillStyle = 'rgba(0,0,0,' + (now.inestable * (.5 + .5 * Math.sin(2 * Math.PI * performance.now() / 1600))) + ')';
+          ctx.fillRect(0, Math.round(.3 * h), w, h);
+        }
         ctx.fillStyle = (pulse ^= 1) ? '#000' : '#010101'; ctx.fillRect(0,0,1,1);
       } else if (now.freeze != null) {
         // Escena congelada: se pinta una vez y se reutiliza, para no cargar el coste a la app.

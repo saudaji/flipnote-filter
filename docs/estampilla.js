@@ -108,7 +108,7 @@ const flipEstampilla = (function () {
     if (!k) return { path: rectPath(R), box: R };
     const { PAPER, INK, FIELD } = sep || k, vertical = R.w < R.h, cols = sep ? sep.cols : p.cols;
     const pm = 4.4 * u, P = { x: R.x + pm, y: R.y + pm, w: R.w - 2 * pm, h: R.h - 2 * pm };
-    const dark = p.diseno === 'NEGRA', key = dark ? PAPER : INK, T = p.textos;
+    const dark = p.diseno === 'NEGRA', key = sep ? INK : dark ? PAPER : INK, T = p.textos;
     ctx.fillStyle = rgb(PAPER);
     ctx.fillRect(R.x - u, R.y - u, R.w + 2 * u, R.h + 2 * u);
     let field = null;
@@ -410,9 +410,10 @@ void main() {
     const p = settings(variant), frameOn = typeof stampFrameMode !== 'string' || stampFrameMode === 'ON';
     const seed = ((typeof _camEngineCore !== 'undefined' && _camEngineCore.sessionSeed) || 0) >>> 0;
     const live = !options.outW;
-    // v138 · papel (papel.js): la CREMA con el papel como material; sin gráfica, en el procesador o con la llave
-    // en 'plano', lo de siempre (abajo)
-    if (!forceCpu && window.flipPapel && flipPapel.activo(p.diseno) && flipPapel.render(papelJob(source, srcW, srcH, targetCtx, mirror, outW, outH, p, frameOn, seed, live))) {
+    // Si la gráfica se pierde en este cuadro, sale por la misma ruta del procesador que el sello plano.
+    const papel = !forceCpu && window.flipPapel && flipPapel.activo(p.diseno)
+      && flipPapel.render(papelJob(source, srcW, srcH, targetCtx, mirror, outW, outH, p, frameOn, seed, live));
+    if (papel === true || papel === 'espera') {
       const ms = performance.now() - t0;
       stats.frames++; stats.via = 'gpu'; stats.papel = 'fisico'; stats.ms = ms; stats.msAvg = stats.msAvg ? stats.msAvg * 0.9 + ms * 0.1 : ms; stats.out = [outW, outH];
       return true;
@@ -425,7 +426,7 @@ void main() {
     targetCtx.globalAlpha = 1; targetCtx.globalCompositeOperation = 'source-over';
     targetCtx.fillStyle = rgb((kit() || {}).PAPER || [236, 224, 199]);
     targetCtx.fillRect(0, 0, outW, outH);
-    let img = forceCpu ? null : GL.draw(source, srcW, srcH, crop, mirror, bw, bh, q), via = 'gpu';
+    let img = forceCpu || papel === 'perdida' ? null : GL.draw(source, srcW, srcH, crop, mirror, bw, bh, q), via = 'gpu';
     if (!img) { img = whole(cpuDraw(source, crop, mirror, bw, bh, q)); via = 'cpu'; }
     targetCtx.clip(item.win.path);
     targetCtx.imageSmoothingEnabled = via === 'gpu';
@@ -458,27 +459,35 @@ void main() {
     return {
       source, srcW, srcH, ctx, mirror, W, H, p, frameOn, seed, live, year, R, u,
       compose: (g, sep) => compose(g, p, R, u, year, sep),
+      negra: p.diseno === 'NEGRA',
+      field: p.diseno === 'NEGRA' ? (g, win) => g.fill(win.path) : null,
       postmark: frameOn && p.post ? postmarkOf(p, R, u) : null,
-      quant: (B, R2) => printQ(p, R2, B, source, srcW, srcH, ctx, live),
+      quant: (win, R2) => ({ ...printQ(p, R2, win.box, source, srcW, srcH, ctx, live), opaque: p.diseno === 'NEGRA' ? 1 : 0 }),
     };
   }
   function release() { objects.release(); GL.release(); lastObject = null; if (window.flipPapel) flipPapel.release(); }
   // La foto de una ETIQUETA (y del laboratorio) impresa en las tintas de su estampilla: en el sol o el
   // planeta, en sus colores cálidos; sobre la tinta negra, en tintas claras; en papel, papel → color → negro.
-  function printLabel(ctx, src, p, win, live, mirror) {
+  function labelQ(src, srcW, srcH, ctx, p, win, live) {
     const k = kit();
-    if (!k || !src || !win) return;
-    const srcW = src.videoWidth || src.width, srcH = src.videoHeight || src.height;
-    if (!srcW || !srcH) return;
     const cols = (p.colores || k.PALETAS[p.paleta] && k.PALETAS[p.paleta].c || k.PALETAS.ARCOIRIS.c).map(k.hexRgb);
     const dark = p.papel === 'NEGRO' || p.plantilla === 'ESPACIO' || p.plantilla === 'PRISMA';
     const diseno = win.where === 'DISCO' && p.plantilla !== 'ESPACIO' ? 'SOL' : dark && win.where !== 'RECUADRO' ? 'NEGRA' : 'CREMA';
-    const B = win.box, bw = Math.max(1, Math.round(B.w)), bh = Math.max(1, Math.round(B.h)), crop = cropFor(srcW, srcH, B);
+    const B = win.box, crop = cropFor(srcW, srcH, B);
     const lv = levels(src, crop, ctx, live);
     const q = {
       inks: inks({ diseno, cols }, diseno === 'SOL' ? Math.min(cols.length, 5) : 4), lo: diseno === 'NEGRA' ? lv.lo + (lv.hi - lv.lo) * 0.5 : lv.lo, hi: lv.hi,
       gamma: diseno === 'NEGRA' ? 1.6 : 1.2, detail: 0.9, cell: Math.max(1, Math.min(B.w, B.h) / 160), dither: 0.9, mode: 'plana',
     };
+    return { crop, q, diseno };
+  }
+  function printLabel(ctx, src, p, win, live, mirror) {
+    const k = kit();
+    if (!k || !src || !win) return;
+    const srcW = src.videoWidth || src.width, srcH = src.videoHeight || src.height;
+    if (!srcW || !srcH) return;
+    const { crop, q, diseno } = labelQ(src, srcW, srcH, ctx, p, win, live);
+    const B = win.box, bw = Math.max(1, Math.round(B.w)), bh = Math.max(1, Math.round(B.h));
     // (de fondo sobre la tinta negra: donde va la letra la imagen se hunde en el negro antes de imprimirse,
     //  como el cielo oscuro detrás del rótulo; así sale en las mismas tintas planas y la letra se lee)
     let from = src, fw = srcW, fh = srcH, fc = crop, fm = !!mirror;
@@ -551,12 +560,15 @@ void main() {
     box.placeholder = t.nombre;
   }
   if (typeof window !== 'undefined') window.flipEstampilla = {
-    render, release, syncPanel, printLabel, lote: on => GL.batch(on), diseno: v => DISENO[v], textos: v => TEXTOS[v], juegos: () => JUEGOS.slice(),
+    render, release, syncPanel, printLabel, labelQ, lote: on => GL.batch(on), diseno: v => DISENO[v], textos: v => TEXTOS[v], juegos: () => JUEGOS.slice(),
     state: () => ({ ...stats, ...GL.state(), objects: objects.size }),
     // (solo pruebas) la ruta ('cpu' o 'gpu'), la técnica de la imagen ('plana' o 'puntos'), perder la gráfica
     ruta: w => { forceCpu = w === 'cpu'; return forceCpu ? 'cpu' : 'gpu'; },
     modo: m => { modo = m === 'puntos' ? 'puntos' : 'plana'; objects.release(); return modo; },
-    lose: () => { const lost = GL.lose(); if (window.flipPapel) flipPapel.lose(); return lost; },
+    lose: () => {
+      const lost = GL.lose(), paperLost = window.flipPapel && flipPapel.lose();
+      return !!(lost || paperLost);
+    },
     // v138 · papel: la llave para comparar el papel ('fisico' | 'plano'; sin nada, el de fábrica: PAPEL_FISICO)
     material: m => window.flipPapel ? flipPapel.material(m === undefined ? 'fabrica' : m) : 'plano',
     // (solo pruebas) las tintas con que se imprime la imagen de una estampilla, con los ajustes de ahora

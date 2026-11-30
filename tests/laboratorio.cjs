@@ -202,7 +202,7 @@ const visible = (page, sel) => page.evaluate(s => [...document.querySelectorAll(
     assert.equal((await lab(page)).coleccion, 2, 'dos diseños guardados');
     await tap(page, '#labCole');
     await page.waitForFunction(() => document.querySelectorAll('#labColeGrid canvas').length === 2, null, { timeout: 5000 });
-    await page.waitForTimeout(400);
+    await page.waitForFunction(() => [...document.querySelectorAll('#labColeGrid canvas')].every(c => c.dataset.papel === 'fisico'), null, { timeout: 15000 });
     if (shots) await page.screenshot({ path: path.join(shots, 'tel-6-coleccion.jpg'), type: 'jpeg', quality: 80, scale: 'css' });
     const inked = await page.evaluate(() => [...document.querySelectorAll('#labColeGrid canvas')].map(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 16) s += d[i]; return Math.round(s / (d.length / 16)); }));
     // (la segunda de la lista es la hoja, guardada primero)
@@ -251,7 +251,11 @@ const visible = (page, sel) => page.evaluate(s => [...document.querySelectorAll(
     step('7 · DISEÑAR (panel de PRINT) abre el laboratorio con la de fábrica', { plantilla: fab.stamps[0].plantilla, papel: fab.stamps[0].papel, nombre: fab.stamps[0].nombre });
 
     // ── 8 · Foto y video ──
-    await frames(page, 6);
+    await page.locator('#labEstampillas input[type="file"]').setInputFiles(png);
+    await page.waitForFunction(() => flipLab.state().fuente === 'foto', null, { timeout: 10000 });
+    await page.evaluate(() => flipPapel.luz({ az: 220, el: 28 }));
+    await frames(page, 16);
+    const vistaFoto = await page.evaluate(() => LabKit.snap());
     const download = async (action, name) => {
       const [file] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), action()]);
       const target = path.join(out, name + path.extname(file.suggestedFilename()));
@@ -261,15 +265,18 @@ const visible = (page, sel) => page.evaluate(s => [...document.querySelectorAll(
     // (modulos v137: la foto y el video, con la botonera común: la mascota y FOTO/VIDEO, como en todos los módulos)
     assert.ok(await page.locator('#modeDeck #deckShutter').isVisible() && !(await page.locator('#labShutter').isVisible()), 'el disparador de ESTAMPILLAS es el de todos');
     const jpg = await download(() => tap(page, '#deckShutter'), 'estampilla-foto');
-    const photo = await page.evaluate(async b64 => {
+    const photo = await page.evaluate(async ({ b64, vista }) => {
       const bm = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: 'image/jpeg' }));
       const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const g = c.getContext('2d'); g.drawImage(bm, 0, 0);
       const lumas = (x, y, w, h) => { const d = g.getImageData(x, y, w, h).data, out = []; for (let i = 0; i < d.length; i += 16) out.push((d[i] + d[i + 1] + d[i + 2]) / 3); return out.sort((a, b) => a - b); };
       const corner = lumas(0, 0, 20, 20), mid = lumas(bm.width * 0.2, bm.height * 0.1, bm.width * 0.6, bm.height * 0.5);
       // (en la mesa, oscuro; en la estampilla, del papel o la letra clara a la tinta oscura: mucho contraste)
-      return { w: bm.width, h: bm.height, esquina: Math.round(corner[corner.length >> 1]), contraste: Math.round(mid[Math.floor(mid.length * 0.95)] - mid[Math.floor(mid.length * 0.05)]) };
-    }, fs.readFileSync(jpg).toString('base64'));
-    assert.ok(Math.max(photo.w, photo.h) === 2400 && photo.esquina < 30 && photo.contraste > 120, 'la foto sale grande, con la estampilla sobre la mesa: ' + JSON.stringify(photo));
+      const thumb = document.createElement('canvas'); thumb.width = 48; thumb.height = 64;
+      const tg = thumb.getContext('2d'); tg.drawImage(bm, 0, 0, 48, 64);
+      const visor = LabKit.diff(vista, tg.getImageData(0, 0, 48, 64).data);
+      return { w: bm.width, h: bm.height, visor, esquina: Math.round(corner[corner.length >> 1]), contraste: Math.round(mid[Math.floor(mid.length * 0.95)] - mid[Math.floor(mid.length * 0.05)]) };
+    }, { b64: fs.readFileSync(jpg).toString('base64'), vista: vistaFoto });
+    assert.ok(Math.max(photo.w, photo.h) === 2400 && photo.esquina < 30 && photo.contraste > 120 && photo.visor < 8, 'la foto sale grande, con la estampilla sobre la mesa: ' + JSON.stringify(photo));
     await tap(page, '#deckModeSwitch');
     await tap(page, '#deckShutter');
     await page.waitForFunction(() => flipLab.state().recording, null, { timeout: 10000 });
@@ -281,15 +288,65 @@ const visible = (page, sel) => page.evaluate(s => [...document.querySelectorAll(
     await tap(page, '#deckModeSwitch');
     step('8 · foto y video por las vías de la app', { foto: photo, video: { w: v.width, h: v.height, cuadros: +v.nb_read_frames, s: +(+info.format.duration).toFixed(2) } });
 
-    // ── Costo (teléfono): una estampilla y la hoja ──
+    // ── Una estampilla y una hoja de seis, con la misma luz y un horneado por diseño ──
+    const paper = await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 840; c.height = 1080;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      const templates = ['DIAGONAL', 'ESCALON', 'SOL', 'HORIZONTE', 'ESPACIO', 'PRISMA'];
+      const stamps = templates.map((plantilla, i) => ({ ...flipEtiqueta.defaults(), plantilla, seed: 62 + i, desgaste: 0, foto: 'NO' }));
+      const probe = pliego => {
+        const d = { pliego, stamps }, n0 = flipPapel.state().horneado.n;
+        flipPapel.luz({ az: 40, el: 24 });
+        const L = flipLab.paint(g, c.width, c.height, d, null);
+        const R = L.rects[0], x = Math.round(R.x + R.w * 0.37), y = Math.round(R.y + R.h * 0.37);
+        const ht = flipPapel.textura('alt', [x, y, 36, 36]), nr = flipPapel.textura('nrm', [x, y, 36, 36]);
+        const values = new Set(), da = g.getImageData(x, y, 36, 36).data;
+        let pendiente = 0, vecino = 0, lejano = 0;
+        for (let i = 0; i < ht.data.length; i += 4) {
+          const h = 256 * ht.data[i] + ht.data[i + 1];
+          values.add(h);
+          if ((i / 4) % 36 < 35) vecino += Math.abs(h - 256 * ht.data[i + 4] - ht.data[i + 5]);
+          const j = (i + 4 * 379) % ht.data.length;
+          lejano += Math.abs(h - 256 * ht.data[j] - ht.data[j + 1]);
+          pendiente += Math.hypot(nr.data[i] - 128, nr.data[i + 1] - 128);
+        }
+        flipLab.paint(g, c.width, c.height, d, null);
+        const quieta = LabKit.diff(da, g.getImageData(x, y, 36, 36).data);
+        flipPapel.luz({ az: 220, el: 24 });
+        flipLab.paint(g, c.width, c.height, d, null);
+        const luz = LabKit.diff(da, g.getImageData(x, y, 36, 36).data);
+        let agujeros = null;
+        if (L.sheet) {
+          const S = L.sheet, u = Math.min(R.w, R.h) / 100;
+          const sy = S.h / Math.max(3, Math.round(S.h / (5.6 * u)));
+          const p = flipPapel.textura('alt', [Math.round(S.x + R.w), Math.round(S.y + 2 * sy), 1, 1]);
+          const q = flipPapel.textura('alt', [Math.round(S.x + R.w + sy * 0.49), Math.round(S.y + 2 * sy), 1, 1]);
+          agujeros = [p.data[2], q.data[2]];
+        }
+        return { horneados: flipPapel.state().horneado.n - n0, via: flipPapel.state().via, alturas: values.size, pendiente: +(pendiente / (36 * 36)).toFixed(2), fibra: +(vecino / lejano).toFixed(2), quieta, luz, agujeros };
+      };
+      flipPapel.olvidar();
+      return [probe('1'), probe('HOJA')];
+    });
+    for (const p of paper) assert.ok(p.horneados === 1 && p.via === 'laboratorio' && p.alturas > 140 && p.pendiente > 0.5 && p.fibra < 0.95 && p.quieta === 0 && p.luz > 0.35, JSON.stringify(p));
+    assert.ok(paper[1].agujeros[0] < 25 && paper[1].agujeros[1] > 230, 'los agujeros perforan el papel continuo: ' + JSON.stringify(paper[1]));
+    step('relieve, luz estable y perforaciones reales, con un horneado por objeto', paper);
+
+    // ── Costo estabilizado (teléfono): una estampilla y la hoja ──
     const cost = await page.evaluate(async () => {
       const med = a => { a.sort((x, y) => x - y); return +a[a.length >> 1].toFixed(2); };
-      const c = document.getElementById('labCanvas'), g = c.getContext('2d'), src = camSourceForEngines().source || vid;
-      const run = async d => { flipLab.paint(g, c.width, c.height, d, src, { live: true }); g.getImageData(0, 0, 1, 1); await new Promise(r => setTimeout(r, 30)); const ms = []; for (let i = 0; i < 20; i++) { const t0 = performance.now(); flipLab.paint(g, c.width, c.height, d, src, { live: true }); g.getImageData(0, 0, 1, 1); ms.push(performance.now() - t0); } return med(ms); };
+      const view = document.getElementById('labCanvas'), c = document.createElement('canvas'); c.width = view.width; c.height = view.height;
+      const g = c.getContext('2d'), src = camSourceForEngines().source || vid;
+      const run = async d => {
+        for (let i = 0; i < 35; i++) { await new Promise(requestAnimationFrame); flipLab.paint(g, c.width, c.height, d, src, { live: true }); }
+        const ms = [];
+        for (let i = 0; i < 20; i++) { const t0 = performance.now(); flipLab.paint(g, c.width, c.height, d, src, { live: true }); g.getImageData(0, 0, 1, 1); ms.push(performance.now() - t0); }
+        return med(ms);
+      };
       const d = flipLab.state().design;
       return { lienzo: c.width + '×' + c.height, una: await run({ ...d, pliego: '1' }), hoja: await run({ ...d, pliego: 'HOJA' }) };
     });
-    step('ms por cuadro en esta máquina (no un teléfono), con la cámara', cost);
+    step('ms por cuadro en esta máquina (con lectura, cámara)', cost);
     assert.deepEqual(errors, [], 'sin errores de página (teléfono)');
 
     // ════════════ COMPUTADORA ════════════

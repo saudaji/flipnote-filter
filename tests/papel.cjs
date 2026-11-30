@@ -11,7 +11,7 @@
 //   5 · la foto (ALTA) sale como el visor, con la luz del momento
 //   6 · cada estampilla (semilla) tiene su papel; la misma semilla, el mismo
 //   7 · la llave: con 'plano', CREMA, NEGRA y SOL salen como en la versión publicada punto por punto (la app
-//       servida desde git, ref FLIP_REF, por defecto origin/main); la NEGRA, también con el papel físico encendido
+//       servida desde git, ref FLIP_REF, por defecto origin/main); también en el laboratorio.
 //   8 · lo que cuesta: horneado (repartido en el visor, de un tirón en la foto) y cada cuadro, antes y ahora
 //   9 · en la computadora, el cursor sobre el visor es la lámpara; quieto o fuera del visor, nada se mueve
 //  10 · las puntas de los dientes: desgarradas y suaves, con fibras que asoman; sin damero ni puntos sueltos
@@ -114,18 +114,27 @@ const BATERIA = async (page, plano) => page.evaluate(async plano => {
   await document.fonts.ready;
   if (plano && window.flipEstampilla && flipEstampilla.material) flipEstampilla.material('plano');
   const out = {};
+  const fixtures = [];
   for (const v of ['ENGR', 'INK', 'ISSUE']) for (const [w, h] of [[1024, 768], [768, 1024]]) for (const wear of [0, 50, 100]) {
+    fixtures.push({ name: v + ' ' + w + 'x' + h + ' d' + wear, v, w, h, wear });
+  }
+  for (const pliego of ['1', 'HOJA']) fixtures.push({ name: 'LAB ' + pliego, pliego, w: 840, h: 1080 });
+  for (const { name, v, w, h, wear, pliego } of fixtures) {
     FlipKit.hold(0x2468ace);
     stampPaletteMode = 'ARCOIRIS'; stampFrameMode = 'ON'; stampNameText = ''; stampInkVal = 58; stampPaperVal = 28; stampEngraveVal = 62; stampWearVal = wear; stampPostmarkMode = 'ON';
     const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const src = FlipKit.paint('roomLit', 0, null);
-    _renderCamEngineFrame(src, src.width, src.height, c.getContext('2d'), false, { path: 'capture', family: 'PRENSA', variant: v, now: 1e6, outW: w, outH: h });
+    const src = FlipKit.paint('roomLit', 0, null), g = c.getContext('2d');
+    if (pliego) {
+      const plantillas = ['DIAGONAL', 'ESCALON', 'SOL', 'HORIZONTE', 'ESPACIO', 'PRISMA'];
+      const stamps = plantillas.map((plantilla, i) => ({ ...flipEtiqueta.defaults(), plantilla, seed: 75 + i, papel: i % 2 ? 'NEGRO' : 'CREMA', foto: 'SI' }));
+      flipLab.paint(g, w, h, { pliego, stamps }, src, { still: true });
+    } else _renderCamEngineFrame(src, src.width, src.height, g, false, { path: 'capture', family: 'PRENSA', variant: v, now: 1e6, outW: w, outH: h });
     const d = c.getContext('2d').getImageData(0, 0, w, h).data;
     const buf = await crypto.subtle.digest('SHA-256', d.buffer);
     // (y una firma fina: la luz media de casillas de 8 × 8 puntos, para el motor que no repite bit a bit)
     const cols = w / 8, rows = h / 8, sig = new Float32Array(cols * rows);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = 4 * (y * w + x); sig[((y / 8) | 0) * cols + ((x / 8) | 0)] += (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 64; }
-    out[v + ' ' + w + 'x' + h + ' d' + wear] = { h: Array.from(new Uint8Array(buf).slice(0, 8), x => x.toString(16).padStart(2, '0')).join(''), sig: Array.from(sig, x => Math.round(x * 100) / 100) };
+    out[name] = { h: Array.from(new Uint8Array(buf).slice(0, 8), x => x.toString(16).padStart(2, '0')).join(''), sig: Array.from(sig, x => Math.round(x * 100) / 100) };
   }
   return out;
 }, plano);
@@ -477,7 +486,31 @@ const BATERIA = async (page, plano) => page.evaluate(async plano => {
       step('en la computadora, el cursor sobre el visor mueve la luz; quieto o fuera, nada se mueve', cur);
     }
 
-    // ── 7 · La llave: 'plano' es la CREMA de antes punto por punto; NEGRA y SOL, sin cambio ──
+    // ── NEGRA: la plancha negra cubre el papel y la tinta clara deja poros dentro de las plenas ──
+    const negra = await page.evaluate(() => {
+      PapelKit.set({ wear: 0, post: 'OFF', name: 'IIIII' });
+      flipPapel.luz({ az: 225, el: 28 });
+      const a = PapelKit.render({ v: 'INK', w: 1360, h: 1800 });
+      flipPapel.luz({ az: 45, el: 28 });
+      const b = PapelKit.render({ v: 'INK', w: 1360, h: 1800 });
+      const albedo = flipPapel.textura('alb'), nrm = flipPapel.textura('nrm');
+      const l = PapelKit.texLuma(albedo), { w, h, R } = albedo;
+      const da = PapelKit.luma(a), db = PapelKit.luma(b);
+      let oscuras = 0, claras = 0, poros = 0, normales = 0, luz = 0;
+      for (let y = Math.round(R.y + R.h * 0.08); y < R.y + R.h * 0.25; y++) for (let x = Math.round(R.x + R.w * 0.07); x < R.x + R.w * 0.83; x++) {
+        const p = y * w + x, k = p * 4;
+        if (l[p] < 48) oscuras++;
+        if (l[p] > 180) claras++;
+        if (l[p] < 172 && [p - 3, p + 3, p - 3 * w, p + 3 * w].every(i => l[i] > 182)) poros++;
+        if (Math.abs(nrm.data[k] - 128) + Math.abs(nrm.data[k + 1] - 128) > 2) normales++;
+        luz += Math.abs(da[p] - db[p]);
+      }
+      return { via: flipEstampilla.state().papel, oscuras, claras, poros, normales, luz: Math.round(luz) };
+    });
+    assert.ok(negra.via === 'fisico' && negra.oscuras > 20000 && negra.claras > 3000 && negra.poros > 40 && negra.normales > 10000 && negra.luz > 20000, JSON.stringify(negra));
+    step('la NEGRA: campo impreso, tinta clara cubriente con poros y relieve que responde a la luz', negra);
+
+    // ── 7 · La llave: la cámara y el laboratorio vuelven al papel de la referencia ──
     // (cada batería en una página nueva: una foto grande antes deja la gráfica de estampilla.js más grande y
     //  el cuadro siguiente ya no es idéntico bit a bit —144 puntos a ±1, de antes de esta versión—)
     assert.deepEqual(errors, [], 'sin errores en la página');
@@ -499,25 +532,24 @@ const BATERIA = async (page, plano) => page.evaluate(async plano => {
       assert.deepEqual(errs, [], 'sin errores en la página ' + (ref || 'de la copia'));
       return out;
     };
-    const ahoraPlano = await fresca(null, true), ahoraFisico = await fresca(null, false), antes = await fresca(REF, false);
+    const ahoraPlano = await fresca(null, true), ahoraFisico = await fresca(null, false), antes = await fresca(REF, true);
     // Chromium: punto por punto (la huella SHA-256 de los bytes). El motor de Safari de las pruebas no repite bit a
     // bit el mismo cuadro entre dos cargas de la página (ni la versión publicada consigo misma): ahí, la firma fina
     // (luz media de casillas de 8 × 8 puntos) con a lo sumo medio nivel de diferencia en cualquier casilla.
     const exacto = ENGINE !== 'webkit';
     const dif = (a, b) => { let m = 0; for (let i = 0; i < a.sig.length; i++) m = Math.max(m, Math.abs(a.sig[i] - b.sig[i])); return m; };
     const igual = (a, b) => exacto ? a.h === b.h : dif(a, b) <= 0.5;
-    const distintos = [], fisicoIgual = [], peor = { plano: 0, otras: 0, crema: 1e9 };
+    const distintos = [], fisicoIgual = [], peor = { plano: 0, fisico: Infinity };
     for (const k of Object.keys(antes)) {
       peor.plano = Math.max(peor.plano, dif(ahoraPlano[k], antes[k]));
-      const fis = k.startsWith('ENGR') || k.startsWith('ISSUE');   // (CREMA y SOL llevan el papel físico; la NEGRA, no)
-      if (!fis) peor.otras = Math.max(peor.otras, dif(ahoraFisico[k], antes[k])); else peor.crema = Math.min(peor.crema, dif(ahoraFisico[k], antes[k]));
+      peor.fisico = Math.min(peor.fisico, dif(ahoraFisico[k], antes[k]));
       if (!igual(ahoraPlano[k], antes[k])) distintos.push(k);
-      if (!fis && !igual(ahoraFisico[k], antes[k])) distintos.push(k + ' (con el físico)');
-      if (fis && igual(ahoraFisico[k], antes[k])) fisicoIgual.push(k);
+      if (igual(ahoraFisico[k], antes[k])) fisicoIgual.push(k);
     }
-    assert.deepEqual(distintos, [], 'con la llave en plano todo sale como en ' + REF + ' (y la NEGRA también con el físico)');
-    assert.deepEqual(fisicoIgual, [], 'y con el físico, la CREMA y el SOL sí cambian');
-    step('la llave: plano = ' + REF + (exacto ? ' punto por punto' : ' (firma fina, ≤ 0,5 de nivel)') + ' (' + Object.keys(antes).length + ' casos); la NEGRA intacta; CREMA y SOL físicas, distintas', { 'peor casilla (niveles)': { plano: +peor.plano.toFixed(2), 'NEGRA con el físico': +peor.otras.toFixed(2), 'CREMA y SOL físicas, la que menos cambia': +peor.crema.toFixed(2) } });
+    assert.deepEqual(distintos, [], 'con la llave en plano todo sale como en ' + REF);
+    assert.deepEqual(fisicoIgual, [], 'el material cambia los tres diseños de cámara y el laboratorio');
+    step('la llave: plano = ' + REF + (exacto ? ' punto por punto' : ' (firma de 8 × 8, ≤ 0,5 de nivel)') + ' (' + Object.keys(antes).length + ' casos)',
+      { peorPlano: +peor.plano.toFixed(2), menorCambioFisico: +peor.fisico.toFixed(2) });
 
     console.log('PASS · papel');
   } finally {

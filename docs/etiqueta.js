@@ -483,14 +483,16 @@
   // ── Lo impreso ──────────────────────────────────────────────────────────────────────────
   // El papel, el fondo negro (si lo lleva), el hueco de la foto, la plancha de color (corrida de
   // registro) y la plancha negra con la letra. Devuelve la ventana de la foto (o null).
-  function print(ctx, R, p, u) {
+  function print(ctx, R, p, u, plate) {
     // (ESPACIO y PRISMA van siempre en tinta negra: son de noche)
     const L = LAYOUT[p.formato], cols = colorsOf(p), dark = p.papel === 'NEGRO' || p.plantilla === 'ESPACIO' || p.plantilla === 'PRISMA', photo = p.foto === 'SI';
     const key = dark ? PAPER : INK, gap = dark ? FIELD : PAPER;
     const X = f => R.x + R.w * f, Y = f => R.y + R.h * f, F = f => R.h * f;
     const pm = 4.4 * u, P = { x: R.x + pm, y: R.y + pm, w: R.w - 2 * pm, h: R.h - 2 * pm };
-    ctx.fillStyle = rgb(PAPER);
-    ctx.fillRect(R.x - u, R.y - u, R.w + 2 * u, R.h + 2 * u);
+    if (!plate) {
+      ctx.fillStyle = rgb(PAPER);
+      ctx.fillRect(R.x - u, R.y - u, R.w + 2 * u, R.h + 2 * u);
+    }
     // el fondo de tinta negra, con el canto comido
     let field = null;
     if (dark) {
@@ -504,8 +506,7 @@
       edge(P.x + P.w, P.y + P.h, P.x, P.y + P.h, 0, -1, 3); edge(P.x, P.y + P.h, P.x, P.y, 1, 0, 4);
       pts.forEach(([x, y], i) => i ? field.lineTo(x, y) : field.moveTo(x, y));
       field.closePath();
-      ctx.fillStyle = rgb(FIELD);
-      ctx.fill(field);
+      if (!plate) { ctx.fillStyle = rgb(FIELD); ctx.fill(field); }
     }
     const round = p.plantilla === 'SOL' || p.plantilla === 'HORIZONTE' || p.plantilla === 'ESPACIO';
     const free = round || p.plantilla === 'PRISMA';
@@ -522,63 +523,76 @@
       if (where === 'DISCO') { win = disc(s); frame = { x: s.cx - s.r, y: s.cy - s.r, w: 2 * s.r, h: 2 * s.r }; }
       else if (where === 'FONDO') { win = dark ? field : (() => { const q = new Path2D(); q.rect(P.x, P.y, P.w, P.h); return q; })(); frame = P; }
       else { frame = box(R, L.foto); win = new Path2D(); win.rect(frame.x, frame.y, frame.w, frame.h); }
-      if (!boxed) { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.fill(win); ctx.restore(); }
+      if (!plate && !boxed) { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.fill(win); ctx.restore(); }
     }
-    // plancha de color, con el registro corrido; las franjas no pasan por la marca ni salen del margen
-    ctx.save();
-    ctx.translate(0.3 * u, 0.22 * u);
-    ctx.save();
-    const clip = new Path2D(), A = free ? { x: P.x, y: P.y, w: P.w, h: P.h } : box(R, L.art);
-    const left = Math.max(A.x, P.x), top = Math.max(A.y, P.y), bottom = P.y + P.h, right = R.x + R.w * 1.05;
-    clip.rect(left, top, right - left, bottom - top);
-    if (L.cut && !free) {
-      const C = box(R, L.cut), cx1 = Math.min(right, C.x + C.w), cy0 = Math.max(top, C.y);
-      clip.rect(left, cy0, cx1 - left, bottom - cy0);
+    const image = win ? { path: win, box: frame, where } : null;
+    if (plate === 'campo') return { field, window: image };
+    const ink = plate === 'llave' ? [255, 0, 0] : key;
+    if (plate !== 'llave') {
+      // plancha de color, con el registro corrido; las franjas no pasan por la marca ni salen del margen
+      ctx.save();
+      ctx.translate(0.3 * u, 0.22 * u);
+      ctx.save();
+      const clip = new Path2D(), A = free ? { x: P.x, y: P.y, w: P.w, h: P.h } : box(R, L.art);
+      const left = Math.max(A.x, P.x), top = Math.max(A.y, P.y), bottom = P.y + P.h, right = R.x + R.w * 1.05;
+      clip.rect(left, top, right - left, bottom - top);
+      if (L.cut && !free) {
+        const C = box(R, L.cut), cx1 = Math.min(right, C.x + C.w), cy0 = Math.max(top, C.y);
+        clip.rect(left, cy0, cx1 - left, bottom - cy0);
+      }
+      ctx.clip(clip, 'evenodd');
+      art[p.plantilla](ctx, R, L, cols, inDisc, gap, p);
+      ctx.restore();
+      if (L.chips) {
+        const [cx, cy, cw, ch, pila] = L.chips;
+        cols.forEach((c, k) => {
+          ctx.fillStyle = rgb(c);
+          if (pila) ctx.fillRect(X(cx), Y(cy) + k * F(ch) * 1.35, R.w * cw, F(ch));
+          else ctx.fillRect(X(cx) + k * R.w * cw * 1.24, Y(cy), R.w * cw, F(ch));
+        });
+      }
+      ctx.restore();
     }
-    ctx.clip(clip, 'evenodd');
-    art[p.plantilla](ctx, R, L, cols, inDisc, gap, p);
-    ctx.restore();
-    if (L.chips) {
-      const [cx, cy, cw, ch, pila] = L.chips;
-      cols.forEach((c, k) => {
-        ctx.fillStyle = rgb(c);
-        if (pila) ctx.fillRect(X(cx), Y(cy) + k * F(ch) * 1.35, R.w * cw, F(ch));
-        else ctx.fillRect(X(cx) + k * R.w * cw * 1.24, Y(cy), R.w * cw, F(ch));
-      });
-    }
-    ctx.restore();
     if (boxed) {
-      ctx.fillStyle = rgb(PAPER);
-      ctx.fillRect(frame.x - 1.6 * u, frame.y - 1.6 * u, frame.w + 3.2 * u, frame.h + 3.2 * u);
-      ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.fill(win); ctx.restore();
-      ctx.strokeStyle = rgb(key); ctx.lineWidth = 0.35 * u;
-      ctx.strokeRect(frame.x - 0.6 * u, frame.y - 0.6 * u, frame.w + 1.2 * u, frame.h + 1.2 * u);
+      if (plate !== 'llave') {
+        if (plate) ctx.clearRect(frame.x - 1.6 * u, frame.y - 1.6 * u, frame.w + 3.2 * u, frame.h + 3.2 * u);
+        else {
+          ctx.fillStyle = rgb(PAPER);
+          ctx.fillRect(frame.x - 1.6 * u, frame.y - 1.6 * u, frame.w + 3.2 * u, frame.h + 3.2 * u);
+        }
+        ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.fill(win); ctx.restore();
+      }
+      if (plate !== 'color') {
+        ctx.strokeStyle = rgb(ink); ctx.lineWidth = 0.35 * u;
+        ctx.strokeRect(frame.x - 0.6 * u, frame.y - 0.6 * u, frame.w + 1.2 * u, frame.h + 1.2 * u);
+      }
     }
     // con la foto en el sol, las rayas del corte van encima de la foto
-    if (inDisc && p.plantilla !== 'ESPACIO') {
+    if (plate !== 'llave' && inDisc && p.plantilla !== 'ESPACIO') {
       if (p.plantilla === 'HORIZONTE') { ctx.save(); ctx.beginPath(); ctx.rect(R.x - R.w, R.y - R.h, R.w * 3, s.hz - (R.y - R.h)); ctx.clip(); sunGaps(ctx, s, gap); ctx.restore(); }
       else sunGaps(ctx, s, gap);
     }
     // plancha negra: cordilleras, reglas, letra, marca
-    if (p.plantilla === 'HORIZONTE') ridges(ctx, R, L, s, dark ? [30, 66, 60] : [22, 52, 46], dark ? [196, 186, 164] : PAPER, dark ? [110, 160, 142] : PAPER, u);
-    if (L.regla) { ctx.fillStyle = rgb(key); ctx.fillRect(X(L.regla[0]), Y(L.regla[1]), R.w * L.regla[2], F(L.regla[3])); }
-    if (L.regla2) { ctx.fillStyle = rgb(key); ctx.fillRect(X(L.regla2[0]), Y(L.regla2[1]), R.w * L.regla2[2], F(L.regla2[3])); }
+    if (plate !== 'llave' && p.plantilla === 'HORIZONTE') ridges(ctx, R, L, s, dark ? [30, 66, 60] : [22, 52, 46], dark ? [196, 186, 164] : PAPER, dark ? [110, 160, 142] : PAPER, u);
+    if (plate === 'color') return image;
+    if (L.regla) { ctx.fillStyle = rgb(ink); ctx.fillRect(X(L.regla[0]), Y(L.regla[1]), R.w * L.regla[2], F(L.regla[3])); }
+    if (L.regla2) { ctx.fillStyle = rgb(ink); ctx.fillRect(X(L.regla2[0]), Y(L.regla2[1]), R.w * L.regla2[2], F(L.regla2[3])); }
     const [nx, ny, nmax, nw] = L.nombre;
-    headline(ctx, p.nombre, X(nx), Y(ny), F(nmax), R.w * nw, key);
+    headline(ctx, p.nombre, X(nx), Y(ny), F(nmax), R.w * nw, ink);
     const [mx, my, mmax, mw] = L.numero;
-    headline(ctx, p.numero, X(mx), Y(my), F(mmax), R.w * mw, key);
+    headline(ctx, p.numero, X(mx), Y(my), F(mmax), R.w * mw, ink);
     const [ax, ay, as, astep] = L.arriba;
-    lines(ctx, p.arriba, X(ax), Y(ay), F(as), F(astep), key, { maxW: R.w * 0.5 });
+    lines(ctx, p.arriba, X(ax), Y(ay), F(as), F(astep), ink, { maxW: R.w * 0.5 });
     const [rx, ry, rs, rstep] = L.renglones;
-    lines(ctx, p.renglones, X(rx), Y(ry), F(rs), F(rstep), key, { maxW: R.w * 0.5 });
+    lines(ctx, p.renglones, X(rx), Y(ry), F(rs), F(rstep), ink, { maxW: R.w * 0.5 });
     const [vx, vy, vs] = L.valor;
-    value(ctx, p.valor, p.anio, X(vx), Y(vy), F(vs), key);
+    value(ctx, p.valor, p.anio, X(vx), Y(vy), F(vs), ink);
     const [kx, ky, kw] = L.marca;
-    mark(ctx, X(kx), Y(ky), R.w * kw, key, u);
+    mark(ctx, X(kx), Y(ky), R.w * kw, ink, u);
     const [lx, ly, ls, lstep] = L.lema;
     const [qx, qy] = p.plantilla === 'CURVA' && L.lemaCurva ? L.lemaCurva : [lx, ly];
-    lines(ctx, p.lema, X(qx), Y(qy), F(ls), F(lstep), key, { maxW: R.w * 0.36 });
-    return win ? { path: win, box: frame, where } : null;
+    lines(ctx, p.lema, X(qx), Y(qy), F(ls), F(lstep), ink, { maxW: R.w * 0.36 });
+    return image;
   }
 
   // ── Armar y pintar ──────────────────────────────────────────────────────────────────────
@@ -590,8 +604,13 @@
       p.desgaste, p.nombre, p.numero, p.valor, p.anio, p.arriba, p.renglones, p.lema, p.seed, p.ventana].join('|');
   }
   // (estampillas: rect, el sello en otro sitio del cuadro —un pliego—; o, la mesa, el dentado y el canto)
+  function postmarkOf(p, R, u) {
+    if (p.matasellos !== 'SI') return null;
+    const [kind, fx, fy, size] = p.plantilla === 'SOL' && p.formato === 'VERTICAL' ? ['ondas', 0.62, 0.21, 6.5] : LAYOUT[p.formato].post;
+    return { kind, x: R.x + R.w * fx + (kind === 'arcos' ? 1.2 * u : 0), y: R.y + R.h * fy + (kind === 'arcos' ? 1.2 * u : 0), size, angle: kind === 'ondas' ? -0.12 : 0 };
+  }
   function build(W, Hh, p, rect, ov) {
-    const R = rect || geometry(W, Hh, p.formato), u = Math.min(R.w, R.h) / 100, wear = p.desgaste / 100, L = LAYOUT[p.formato];
+    const R = rect || geometry(W, Hh, p.formato), u = Math.min(R.w, R.h) / 100, wear = p.desgaste / 100;
     let win = null;
     const o = {
       seed: p.seed, u, wear, age: 0.22 + 0.78 * wear, perf: p.borde === 'DIENTES', mesa: p.mesa === 'NEGRA' ? 'solid' : 'clear',
@@ -599,10 +618,7 @@
       print: ctx => { win = print(ctx, R, p, u); },
     };
     if (ov) Object.assign(o, ov);
-    if (p.matasellos === 'SI') {
-      const [kind, fx, fy, size] = p.plantilla === 'SOL' && p.formato === 'VERTICAL' ? ['ondas', 0.62, 0.21, 6.5] : L.post;
-      o.postmark = { kind, x: R.x + R.w * fx + (kind === 'arcos' ? 1.2 * u : 0), y: R.y + R.h * fy + (kind === 'arcos' ? 1.2 * u : 0), size, angle: kind === 'ondas' ? -0.12 : 0 };
-    }
+    if (p.matasellos === 'SI') o.postmark = postmarkOf(p, R, u);
     stats.builds++;
     const item = FlipSello.build(W, Hh, R, o);
     item.window = win; item.R = R;
@@ -840,7 +856,8 @@
   else register();
 
   window.flipEtiqueta = {
-    defaults, clamp, render, decorate, panelHtml, geometry, build, drawStamp, hitBoxes, formatos: () => Object.assign({}, FORMATOS),
+    defaults, clamp, render, decorate, panelHtml, geometry, build, drawStamp, hitBoxes,
+    planchas: { print, postmarkOf }, formatos: () => Object.assign({}, FORMATOS),
     plantillas: () => OPCIONES.plantilla.map(o => o.slice()), textos: () => TEXTOS.map(t => t.slice()),
     paletas: () => JSON.parse(JSON.stringify(PALETAS)),
     layout: formato => LAYOUT[formato],

@@ -59,7 +59,8 @@ const flipLab = (function () {
   const read = (key, fb) => { try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fb : v; } catch (_) { return fb; } };
   const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch (_) {} };
   let saveTimer = 0;
-  function persist() { clearTimeout(saveTimer); saveTimer = setTimeout(() => write(STORE, state.design), 250); }
+  let designVersion = 0;
+  function persist() { designVersion++; clearTimeout(saveTimer); saveTimer = setTimeout(() => write(STORE, state.design), 250); }
   function current() { return state.design.stamps[state.design.sel]; }
   const round = p => p.plantilla === 'SOL' || p.plantilla === 'HORIZONTE' || p.plantilla === 'ESPACIO';
   // Dónde va la imagen de verdad (AUTO: el disco, el fondo negro o el recuadro; el disco, solo si lo hay).
@@ -168,58 +169,181 @@ const flipLab = (function () {
 
   // ── Pintar un diseño (la vista, la foto, la cámara, la colección) ─────────────────────────────
   const sheets = typeof FlipSello !== 'undefined' ? FlipSello.cache(3) : null;
-  let mini = null;
+  let mini = null, miniSource = null, miniSize = '';
   // Con varias estampillas, la imagen se achica una vez por cuadro y todas la leen de ahí (no se sube
   // la cámara entera seis veces a la gráfica).
-  function shared(src, L) {
+  function shared(src, L, still) {
     const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
     if (!sw || !sh) return src;
     const need = Math.max(...L.rects.map(R => Math.max(R.w, R.h))) * 1.1, k = Math.min(1, need / Math.max(sw, sh));
     if (k > 0.8) return src;
     if (!mini) mini = document.createElement('canvas');
     const w = Math.max(16, Math.round(sw * k)), h = Math.max(16, Math.round(sh * k));
+    const size = w + ':' + h;
+    if (still && miniSource === src && miniSize === size) return mini;
     if (mini.width !== w || mini.height !== h) { mini.width = w; mini.height = h; }
     const g = mini.getContext('2d');
     g.imageSmoothingEnabled = true;
     try { g.imageSmoothingQuality = 'medium'; } catch (_) {}
     g.drawImage(src, 0, 0, w, h);
+    miniSource = still ? src : null; miniSize = size;
     return mini;
   }
-  function paint(g, W, H, d, src, o = {}) {
-    const e = E();
-    g.save();
-    g.fillStyle = MESA;
-    g.fillRect(0, 0, W, H);
-    const L = layout(d, W, H), hoja = d.pliego === 'HOJA', drag = o.drag;
-    if (src && L.rects.length > 1) src = shared(src, L);
-    const lote = !!(src && L.rects.length > 1 && window.flipEstampilla && flipEstampilla.lote);
-    if (lote) flipEstampilla.lote(true);
+  // Un horneado por composición. En HOJA la silueta de papel es continua salvo las perforaciones.
+  function sheetShape(L, u, seed) {
+    const S = L.sheet, R0 = L.rects[0];
+    const shape = FlipSello.outline(S, { u, seed, perf: true });
+    const { path, radius, pitchX, pitchY, nw, nh } = shape;
+    const holes = new Set();
+    const hole = (x, y) => {
+      const key = Math.round(x * 16) + ':' + Math.round(y * 16);
+      if (!holes.has(key)) { holes.add(key); path.moveTo(x + radius, y); path.arc(x, y, radius, 0, Math.PI * 2); }
+    };
+    for (let c = 1; c < L.cols; c++) for (let k = 1; k < nh; k++) hole(S.x + c * R0.w, S.y + k * pitchY);
+    for (let r = 1; r < L.rows; r++) for (let k = 1; k < nw; k++) hole(S.x + k * pitchX, S.y + r * R0.h);
+    return shape;
+  }
+  function bounds(rs) {
+    const x = Math.min(...rs.map(r => r.x)), y = Math.min(...rs.map(r => r.y));
+    return { x, y, w: Math.max(...rs.map(r => r.x + r.w)) - x, h: Math.max(...rs.map(r => r.y + r.h)) - y };
+  }
+  function* plates(g, stamps, rects, W, H) {
+    const { ga, gb, gc, gd } = g, { print, postmarkOf } = E().planchas, windows = [];
+    const post = FlipSello.sheet(W, H), pg = post.getContext('2d');
     try {
-      const one = (i, R, ov) => {
-        if (drag && drag.i === i) return;   // (la que se arrastra va al final, sobre las demás)
-        const p = hoja ? Object.assign({}, d.stamps[i], { formato: d.stamps[0].formato }) : d.stamps[i];
-        e.drawStamp(g, src, p, R, ov, !!o.live, !!o.mirror);
+      for (let i = 0; i < rects.length; i++) {
+        const p = stamps[i], R = rects[i], u = Math.min(R.w, R.h) / 100;
+        const dark = p.papel === 'NEGRO' || p.plantilla === 'ESPACIO' || p.plantilla === 'PRISMA';
+        const { field, window } = print(null, R, p, u, 'campo');
+        windows.push(window ? { ...window, p } : null);
+        for (const ctx of [ga, gb, gc, gd]) {
+          ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
+        }
+        print(ga, R, p, u, 'llave');
+        print(gb, R, p, u, 'color');
+        gc.globalCompositeOperation = 'lighter';
+        gc.fillStyle = `rgb(0,${(dark ? 128 : 0) + Math.round(p.desgaste * 1.27)},0)`;
+        gc.fillRect(R.x, R.y, R.w, R.h);
+        if (field) {
+          if (window && window.where === 'RECUADRO') {
+            const B = window.box, cut = new Path2D();
+            cut.rect(R.x, R.y, R.w, R.h); cut.rect(B.x - 1.6 * u, B.y - 1.6 * u, B.w + 3.2 * u, B.h + 3.2 * u);
+            gc.clip(cut, 'evenodd');
+          }
+          gc.fillStyle = '#f00'; gc.fill(field);
+        }
+        if (window) {
+          ga.globalCompositeOperation = 'lighter'; ga.fillStyle = '#00f'; ga.fill(window.path);
+          gd.fillStyle = `rgb(0,0,${40 * (i + 1)})`; gd.fill(window.path);
+        }
+        for (const ctx of [ga, gb, gc, gd]) ctx.restore();
+        const mark = postmarkOf(p, R, u);
+        if (mark) {
+          pg.save(); pg.beginPath(); pg.rect(R.x, R.y, R.w, R.h); pg.clip();
+          FlipSello.postmark(pg, { postmark: mark, seed: p.seed, u }, 1);
+          pg.restore();
+        }
+        yield;
+      }
+      pg.globalCompositeOperation = 'source-in'; pg.fillStyle = '#00f'; pg.fillRect(0, 0, W, H);
+      gc.save(); gc.globalCompositeOperation = 'lighter'; gc.drawImage(post, 0, 0); gc.restore();
+      return windows;
+    } finally { post.width = post.height = 0; }
+  }
+  const labJobs = new WeakMap();
+  function physical(g, W, H, d, L, src, o) {
+    if (!window.flipPapel || !flipPapel.activo('LAB') || o.drag || o.skipMaterial) return false;
+    const hoja = !!L.sheet, multi = L.rects.length > 1;
+    // En el visor, el relieve y su pasada de luz usan menos puntos. La foto conserva la medida de salida.
+    const pixels = o.live ? (multi ? 620000 : 900000) : (multi ? 1800000 : 2800000);
+    const scale = Math.min(1, Math.sqrt(pixels / (W * H)));
+    const w = Math.max(1, Math.round(W * scale)), h = Math.max(1, Math.round(H * scale));
+    let labJob = labJobs.get(d);
+    if (!labJob || labJob.w !== w || labJob.h !== h || labJob.version !== designVersion) {
+      const l = w === W && h === H ? L : layout(d, w, h);
+      const stamps = l.rects.map((_, i) => hoja ? { ...d.stamps[i], formato: d.stamps[0].formato } : d.stamps[i]);
+      const p = stamps[0], R = l.sheet || bounds(l.rects), seed = p.seed, wear = p.desgaste / 100;
+      const u = Math.min(l.rects[0].w, l.rects[0].h) / 100;
+      const key = JSON.stringify([d.pliego, stamps]);
+      const base = [d.pliego, stamps.map(p => p.formato).join(',')].join(':');
+      const shape = () => {
+        if (hoja) return sheetShape(l, u, seed);
+        const path = new Path2D();
+        l.rects.forEach((r, i) => path.addPath(FlipSello.outline(r, {
+          u: Math.min(r.w, r.h) / 100, perf: stamps[i].borde === 'DIENTES', seed: stamps[i].seed,
+        }).path));
+        return { path };
       };
-      if (hoja) {
-        // el papel común (su dentado por fuera, su pátina), y encima las estampillas sin dentado propio
-        const S = L.sheet, R0 = L.rects[0], u = Math.min(R0.w, R0.h) / 100, seed = d.stamps[0].seed, wear = d.stamps[0].desgaste / 100;
-        const key = [W, H, S.x, S.y, S.w, S.h, seed, wear].join(':');
-        const sheet = sheets.get(key, () => FlipSello.build(W, H, S, { seed, u, wear, age: 0.22 + 0.78 * wear, perf: true, mesa: 'solid', surface: [11, 10, 9], paper: [236, 224, 199], edge: true }));
-        g.drawImage(sheet.over, 0, 0, W, H);
-        L.rects.forEach((R, i) => one(i, R, { perf: false, mesa: 'none', edge: false }));
-        // las líneas de agujeros entre estampilla y estampilla, al paso del dentado de fuera: la mesa se ve por ellos
-        const goal = 5.6 * u, nw = Math.max(3, Math.round(S.w / goal)), nh = Math.max(3, Math.round(S.h / goal));
-        const sx = S.w / nw, sy = S.h / nh, rad = Math.min(sx, sy) * 0.31;
-        g.fillStyle = MESA;
-        g.beginPath();
-        for (let c = 1; c < L.cols; c++) { const x = S.x + c * R0.w; for (let k = 0; k <= nh; k++) { g.moveTo(x + rad, S.y + k * sy); g.arc(x, S.y + k * sy, rad, 0, Math.PI * 2); } }
-        for (let r = 1; r < L.rows; r++) { const y = S.y + r * R0.h; for (let k = 0; k <= nw; k++) { g.moveTo(S.x + k * sx + rad, y); g.arc(S.x + k * sx, y, rad, 0, Math.PI * 2); } }
-        g.fill();
-        g.globalCompositeOperation = 'multiply';
-        g.drawImage(sheet.patina, 0, 0, W, H);
-        g.globalCompositeOperation = 'source-over';
-      } else L.rects.forEach((R, i) => one(i, R, null));
-    } finally { if (lote) flipEstampilla.lote(false); }
+      labJob = {
+        w, h, version: designVersion, W: w, H: h, R, u, seed, frameOn: true, key, base, shape,
+        p: { diseno: 'LAB', cols: [], wear, age: 0.22 + 0.78 * wear },
+        // Por debajo de un punto, las fibras finas se suman en el fieltro y la cáscara horneados.
+        density: multi ? Math.max(0.12, Math.min(1, Math.round(u / 9 * 10) / 10)) : 1,
+        plates: gg => plates(gg, stamps, l.rects, w, h),
+      };
+      labJobs.set(d, labJob);
+    }
+    const sw = src && (src.videoWidth || src.width), sh = src && (src.videoHeight || src.height);
+    return flipPapel.render({
+      ...labJob, ctx: g, outW: o.live ? w : W, outH: o.live ? h : H, dstW: W, dstH: H, source: sw && sh ? src : null, srcW: sw, srcH: sh,
+      live: !!o.live, thumb: !!o.thumb, mirror: !!o.mirror, still: !!o.still, incremental: !!o.incremental, pose: o.pose,
+      quant: win => {
+        if (o.still && win.src === src) return win.ink;
+        const q = flipEstampilla.labelQ(src, sw, sh, win, win.p, win, !!o.live && !o.still);
+        let opaque = q.diseno === 'NEGRA' ? 1 : 0;
+        if (opaque && win.where === 'FONDO') opaque = win.p.formato === 'HORIZONTAL' ? -2 : 2;
+        if (q.diseno === 'SOL' && win.p.papel === 'NEGRO') opaque = 3;
+        const ink = { crop: q.crop, q: q.q, opaque };
+        if (o.still) { win.src = src; win.ink = ink; }
+        return ink;
+      },
+    });
+  }
+  const readyCanvases = new WeakMap();
+  function paint(g, W, H, d, src, o = {}) {
+    const e = E(), L = layout(d, W, H), hoja = !!L.sheet, drag = o.drag;
+    const papel = physical(g, W, H, d, L, src, o);
+    const sizeKey = W + ':' + H;
+    const sameSize = readyCanvases.get(g) === sizeKey;
+    readyCanvases.set(g, sizeKey);
+    if (papel === 'espera') {
+      if (!sameSize) { g.fillStyle = MESA; g.fillRect(0, 0, W, H); }
+      return L;
+    }
+    g.save();
+    if (papel !== true) {
+      if (src && L.rects.length > 1) src = shared(src, L);
+      g.fillStyle = MESA;
+      g.fillRect(0, 0, W, H);
+      const lote = !!(src && L.rects.length > 1 && window.flipEstampilla && flipEstampilla.lote);
+      if (lote) flipEstampilla.lote(true);
+      try {
+        const one = (i, R, ov) => {
+          if (drag && drag.i === i) return;   // (la que se arrastra va al final, sobre las demás)
+          const p = hoja ? Object.assign({}, d.stamps[i], { formato: d.stamps[0].formato }) : d.stamps[i];
+          e.drawStamp(g, src, p, R, ov, !!o.live, !!o.mirror);
+        };
+        if (hoja) {
+          // el papel común (su dentado por fuera, su pátina), y encima las estampillas sin dentado propio
+          const S = L.sheet, R0 = L.rects[0], u = Math.min(R0.w, R0.h) / 100, seed = d.stamps[0].seed, wear = d.stamps[0].desgaste / 100;
+          const key = [W, H, S.x, S.y, S.w, S.h, seed, wear].join(':');
+          const sheet = sheets.get(key, () => FlipSello.build(W, H, S, { seed, u, wear, age: 0.22 + 0.78 * wear, perf: true, mesa: 'solid', surface: [11, 10, 9], paper: [236, 224, 199], edge: true }));
+          g.drawImage(sheet.over, 0, 0, W, H);
+          L.rects.forEach((R, i) => one(i, R, { perf: false, mesa: 'none', edge: false }));
+          // las líneas de agujeros entre estampilla y estampilla, al paso del dentado de fuera: la mesa se ve por ellos
+          const goal = 5.6 * u, nw = Math.max(3, Math.round(S.w / goal)), nh = Math.max(3, Math.round(S.h / goal));
+          const sx = S.w / nw, sy = S.h / nh, rad = Math.min(sx, sy) * 0.31;
+          g.fillStyle = MESA;
+          g.beginPath();
+          for (let c = 1; c < L.cols; c++) { const x = S.x + c * R0.w; for (let k = 0; k <= nh; k++) { g.moveTo(x + rad, S.y + k * sy); g.arc(x, S.y + k * sy, rad, 0, Math.PI * 2); } }
+          for (let r = 1; r < L.rows; r++) { const y = S.y + r * R0.h; for (let k = 0; k <= nw; k++) { g.moveTo(S.x + k * sx + rad, y); g.arc(S.x + k * sx, y, rad, 0, Math.PI * 2); } }
+          g.fill();
+          g.globalCompositeOperation = 'multiply';
+          g.drawImage(sheet.patina, 0, 0, W, H);
+          g.globalCompositeOperation = 'source-over';
+        } else L.rects.forEach((R, i) => one(i, R, null));
+      } finally { if (lote) flipEstampilla.lote(false); }
+    }
     if (o.marca) {
       // (en la vista: la elegida, con un filete; adonde caería lo que se arrastra, con otro; en las tomas no sale)
       const lw = Math.max(2, Math.min(W, H) * 0.005);
@@ -746,12 +870,14 @@ const flipLab = (function () {
   const stats = { frames: 0, ms: 0, msAvg: 0 };
   function frame(t) {
     if (!state.active || !canvas) return false;
-    if (t - state.lastT < 1000 / 30 - 4) return false;
-    state.lastT = t;
+    const period = 1000 / 30, elapsed = t - state.lastT;
+    if (elapsed < period - 4) return false;
+    // Conserva la cadencia de 30 Hz aunque un cuadro llegue entre dos refrescos del aparato.
+    state.lastT = elapsed < period * 2 ? state.lastT + period : t;
     const t0 = performance.now();
     size();
     const s = source();
-    lastLayout = paint(ctx, canvas.width, canvas.height, state.design, s.src, { live: true, mirror: s.mirror, marca: !state.rec, drag: state.rec ? null : state.drag, dropAt: state.rec ? -1 : state.dropAt });
+    lastLayout = paint(ctx, canvas.width, canvas.height, state.design, s.src, { live: true, mirror: s.mirror, still: state.fuente === 'foto', marca: !state.rec, drag: state.rec ? null : state.drag, dropAt: state.rec ? -1 : state.dropAt });
     const ms = performance.now() - t0;
     stats.frames++; stats.ms = ms; stats.msAvg = stats.msAvg ? stats.msAvg * 0.9 + ms * 0.1 : ms;
     return true;
@@ -765,8 +891,23 @@ const flipLab = (function () {
     if (typeof saveBlob !== 'function') return;
     const W0 = canvas.width, H0 = canvas.height, k = 2400 / Math.max(W0, H0), W = Math.round(W0 * k), H = Math.round(H0 * k);
     const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const s = source();
-    paint(c.getContext('2d'), W, H, state.design, s.src, { live: false, mirror: s.mirror });
+    const g = c.getContext('2d'), d = clampDesign(state.design), s = source();
+    const L = layout(d, W, H), pose = window.flipPapel && flipPapel.luz();
+    // Se congela el cuadro al disparar: la fuente, el diseño y la luz pueden cambiar mientras se hornea.
+    let image = s.src, frozen = null;
+    if (image && window.flipPapel && flipPapel.activo('LAB')) {
+      frozen = FlipSello.sheet(image.videoWidth || image.width, image.videoHeight || image.height);
+      frozen.getContext('2d').drawImage(image, 0, 0);
+      image = frozen;
+    }
+    const options = { mirror: s.mirror, still: true, incremental: true, pose };
+    let result = physical(g, W, H, d, L, image, options);
+    while (result === 'espera') {
+      await new Promise(requestAnimationFrame);
+      result = physical(g, W, H, d, L, image, options);
+    }
+    if (result !== true) paint(g, W, H, d, image, { ...options, skipMaterial: true });
+    if (frozen) frozen.width = frozen.height = 0;
     let blob = null;
     try { blob = typeof _canvasToJpeg === 'function' ? await _canvasToJpeg(c, 0.94) : await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.94)); } catch (_) {}
     c.width = c.height = 0;
@@ -810,16 +951,60 @@ const flipLab = (function () {
     if (typeof flipToast === 'function') flipToast('Guardada en la colección');
     if (state.coleOpen) renderCole();
   }
-  function openCole(open) { state.coleOpen = open; cole.classList.toggle('is-open', open); if (open) renderCole(); }
+  function openCole(open) {
+    state.coleOpen = open;
+    cole.classList.toggle('is-open', open);
+    if (open) renderCole();
+    else if (window.flipPapel) flipPapel.cerrarColeccion();
+  }
   function renderCole() {
     const grid = root.querySelector('#labColeGrid'), list = coleList();
+    if (window.flipPapel) flipPapel.cerrarColeccion();
     grid.innerHTML = list.length ? list.map(it => `<div class="lab-item" data-id="${it.id}"><canvas width="240" height="300" data-cole="abrir" data-id="${it.id}" role="button" aria-label="Abrir ${String(it.nombre || '').replace(/[<>"&]/g, '')}"></canvas>
       <div>${['camara:CÁMARA', 'estudio:ESTUDIO', 'borrar:BORRAR'].map(x => { const [a, l] = x.split(':'); return `<button type="button" class="lab-chip" data-cole="${a}" data-id="${it.id}">${l}</button>`; }).join('')}</div></div>`).join('')
       : '<div class="lab-vacia">VACÍA</div>';
-    // (una a una, para no trabar el toque)
-    const canvases = [...grid.querySelectorAll('canvas')];
-    const next = () => { const c = canvases.shift(); if (!c || !c.isConnected) return; const it = list.find(x => x.id === c.dataset.id); if (it) paint(c.getContext('2d'), c.width, c.height, clampDesign(it.design), null, {}); setTimeout(next, 0); };
-    next();
+    // Las vistas planas aparecen mientras se hornea la colección. Se repinta lo visible al mover la luz.
+    const entries = [...grid.querySelectorAll('canvas')].map((c, i) => ({
+      c, d: clampDesign(list[i].design), g: c.getContext('2d'), W: c.width, H: c.height,
+    }));
+    if (!entries.length) return;
+    const current = () => state.coleOpen && entries[0].c.isConnected;
+    const visible = c => {
+      const r = c.getBoundingClientRect();
+      return r.bottom >= 0 && r.top < innerHeight && r.right >= 0 && r.left < innerWidth;
+    };
+    let index = 0;
+    const plano = () => {
+      if (!current() || index >= entries.length) return;
+      const { c, d, g, W, H } = entries[index++];
+      if (!c.dataset.papel) paint(g, W, H, d, null, { skipMaterial: true });
+      requestAnimationFrame(plano);
+    };
+    let light = '', queue = [], target = null;
+    const fisico = () => {
+      if (!current()) return;
+      if (!window.flipPapel) return;
+      const { modo, dir, ojo, lamp } = flipPapel.luz();
+      const nextLight = [flipPapel.material(), modo, dir, ojo, lamp].join(':');
+      if (nextLight !== light || (!target && !queue.length)) {
+        light = nextLight;
+        queue = entries.filter(({ c, light: used }) => used !== light && visible(c));
+      }
+      if (target || queue.length) {
+        target = target || queue.shift();
+        const { c, d, g, W, H } = target;
+        const rendered = physical(g, W, H, d, layout(d, W, H), null, { live: true, thumb: true });
+        if (rendered !== 'espera') {
+          if (rendered !== true) paint(g, W, H, d, null, { skipMaterial: true });
+          c.dataset.papel = rendered === true ? 'fisico' : 'plano';
+          target.light = light;
+          target = null;
+        }
+      }
+      requestAnimationFrame(fisico);
+    };
+    plano();
+    requestAnimationFrame(fisico);
   }
   function coleAction(act, id, el) {
     const list = coleList(), it = list.find(x => x.id === id);

@@ -444,8 +444,7 @@
     // options: { push: −1…2 (empuje), scene: kelvin de la luz de la escena (por defecto, la de la
     //            película), light: 0…4 (la perilla LUZ; solo en color, y manda sobre «scene»),
     //            filter: 0…4 (filtro de color; solo en blanco y negro) }
-    function prepare(key, options = {}) {
-      const stock = STOCKS[key];
+    function prepare(key, options = {}, stock = STOCKS[key]) {
       if (!stock) throw new Error('FILM: no conozco la película ' + key);
       const push = clamp(options.push || 0, -1, 2), mono = stock.kind === 'mono', reversal = stock.kind === 'reversal';
       const filter = mono ? clamp(Math.round(options.filter || 0), 0, FILTERS.length - 1) : 0, glass = FILTERS[filter].t;
@@ -532,7 +531,7 @@
       if (cross) { for (let k = 0; k < 3; k++) gain[k] *= cross[k]; for (let it = 0; it < 40; it++) centre(); }
       if (stock.warm) offset[2] += stock.warm;
       if (stock.cast) for (let k = 0; k < 3; k++) offset[k] += stock.cast[k];
-      return { print, grayN, gain, offset };
+      return { print, grayN, gain, offset, through };
     }
 
     // La copia de proyección: el negativo, a través de la copiadora, sobre el positivo; y el positivo,
@@ -588,7 +587,7 @@
       const grayN = film.grayAt(0).map((d, c) => (d - curves[c].dmin) / curves[c].range);
       for (let it = 0; it < 80; it++) { const g = print(grayN); for (let k = 0; k < 3; k++) gain[k] = clamp(gain[k] * Math.pow(0.745 / Math.max(0.02, -Math.log10(Math.max(1e-4, g[k]))), 0.8), 0.1, 4); }
       if (stock.tint) for (let k = 0; k < 3; k++) gain[k] *= stock.tint[k];
-      return { print, grayN, gain, offset: [0, 0, 0] };
+      return { print, grayN, gain, through, offset: [0, 0, 0] };
     }
 
     // Blanco y negro: el negativo de plata es neutro; el papel lo vuelve positivo y el virado le da color.
@@ -760,7 +759,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { negativePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = physics; return; }

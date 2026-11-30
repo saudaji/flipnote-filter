@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "nota": "Datos INVENTADOS para probar el arnés.",
+  "peliculas": {
+    "RETRATO400": {
+      "parametros": ["scatter"],
+      "objetivos": {
+        "mtf50.grande.G": {"valor": 40, "unidad": "ciclos/mm", "tolerancia": 0.5, "peso": 2, "fuente": "INVENTADO · ensayo de dispersión"},
+        "sens.R.pico": {"valor": 640, "unidad": "nm", "tolerancia": 5, "fuente": "INVENTADO · ensayo de banda"}
+      }
+    }
+  }
+}

@@ -49,7 +49,7 @@ function ajusta(doc, id) {
   for (const k of ['baseD','tinteNm','desfase']) if (ficha.parametros?.some(p => p.startsWith(k+'.'))) stock[k] = [0,0,0];
   if (ficha.parametros?.some(p => p.startsWith('gananciaDiapo.'))) {
     if (stock.kind !== 'reversal') throw Error('La carga de diapositiva requiere material reversible');
-    stock.gananciaDiapo = P.slidePrint(P.prepare(id)).gain.slice();
+    stock.gananciaDiapo = P.slidePrint(P.prepare(id,{calibracion:'fabrica'})).gain.slice();
   }
   const coords = coordenadas(stock);
   const grupos = new Set(Object.keys(ficha.objetivos).map(k => k.split('.')[0]));

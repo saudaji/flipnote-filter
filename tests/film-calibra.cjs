@@ -140,17 +140,19 @@ try {
   assert.deepEqual(JSON.parse(fs.readFileSync(salida)).peliculas,convertida);
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 const calibradas = new Set(['RETRATO400','CALIDO200','CALLE400','AMBAR160','REPORTAJE64','BNCLASICO400','CINE500T','CINE250D','PLATA200','PURPURA400','BNFINO100']);
-assert.equal(P.CALIBRACION,'fabrica');
+const aprobadas = new Set(['RETRATO400', 'CALIDO200', 'CALLE400', 'AMBAR160', 'BNFINO100', 'BNCLASICO400']);
+assert.deepEqual(Object.keys(P.CALIBRACION).sort(),Object.keys(P.STOCKS).sort());
 assert.throws(()=>P.perfilDe('RETRATO400','otra'),/desconocida/);
 for(const id of Object.keys(P.STOCKS)){
-  const fabrica=P.prepare(id), explicita=P.prepare(id,{calibracion:'fabrica'}), variante=P.prepare(id,{calibracion:'v138'});
-  assert.equal(fabrica.stock,P.STOCKS[id]);
-  assert.equal(fabrica.stock,explicita.stock);
-  assert.equal(fabrica.stock!==variante.stock,calibradas.has(id));
-  assert.deepEqual(P.curveTable(fabrica).density,P.curveTable(explicita).density);
+  const normal=P.prepare(id), historica=P.prepare(id,{calibracion:'fabrica'}), variante=P.prepare(id,{calibracion:'v138'});
+  assert.equal(historica.stock,P.STOCKS[id]);
+  const esperada = aprobadas.has(id) ? variante : historica;
+  assert.equal(normal.stock,esperada.stock);
+  assert.equal(historica.stock!==variante.stock,calibradas.has(id));
+  assert.deepEqual(P.curveTable(normal).density,P.curveTable(esperada).density);
   const curvaVariante=P.curveTable(variante).density;
-  if(calibradas.has(id)) assert.notDeepEqual(curvaVariante,P.curveTable(fabrica).density);
-  else assert.deepEqual(curvaVariante,P.curveTable(fabrica).density);
+  if(calibradas.has(id)) assert.notDeepEqual(curvaVariante,P.curveTable(historica).density);
+  else assert.deepEqual(curvaVariante,P.curveTable(historica).density);
 }
 for(const id of ['RETRATO400','AMBAR160']){
   const stock=P.perfilDe(id,'v138'), mtf=medir(id,stock,['mtf50.grande.R','mtf50.chico.R']);
@@ -169,7 +171,7 @@ async function pruebaNavegador() {
   const {launch,openFlip}=require('./lib/harness.cjs'), browser=await launch();
   try {
     const {page}=await openFlip(browser);
-    const cambiadas=await page.evaluate(async ()=>{
+    const cambiadas=await page.evaluate(async aprobadas=>{
       FlipKit.hold();
       const escena=FlipKit.paint('roomLit',1,{w:256,h:144}), cambiadas=[];
       async function firma(stock){
@@ -177,16 +179,22 @@ async function pruebaNavegador() {
         if(!flipFilm.develop(escena,{stock,format:3,seed:7.31,paper:1})) throw Error('Fallo al revelar '+stock);
         return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',flipFilm.read().data))).join('.');
       }
-      if(flipFilm.calibracion()!=='fabrica') throw Error('Valor inicial de calibración');
+      if(flipFilm.calibracion()!=='normal') throw Error('Valor inicial de calibración');
       for(const id of Object.keys(flipFilm.physics.STOCKS)){
+        const normal=await firma(id);
+        flipFilm.calibracion('fabrica');
         const a=await firma(id);
         flipFilm.calibracion('v138');
-        if(await firma(id)!==a) cambiadas.push(id);
+        const v=await firma(id);
+        if(v!==a) cambiadas.push(id);
+        if(normal !== (aprobadas.includes(id) ? v : a)) throw Error('Perfil normal incorrecto: '+id);
         flipFilm.calibracion('fabrica');
         if(await firma(id)!==a) throw Error('No se restauró '+id);
+        flipFilm.calibracion('normal');
+        if(await firma(id)!==normal) throw Error('No se restauró el mapa de '+id);
       }
       return cambiadas;
-    });
+    },[...aprobadas]);
     assert.deepEqual(new Set(cambiadas),calibradas);
   } finally { await browser.close(); }
 }

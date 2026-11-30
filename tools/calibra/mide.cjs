@@ -122,7 +122,7 @@ function materialNominal(stock) {
   return stock.silver || stock.swap ? { ...stock, silver: 0, swap: undefined } : stock;
 }
 
-function medir(key, stock = P.STOCKS[key], solicitadas) {
+function medir(key, stock = P.perfilDe(key), solicitadas) {
   if (!Object.hasOwn(P.STOCKS, key)) throw Error('Película desconocida: ' + key);
   const f = P.prepare(key, {}, stock), medidas = {};
   const grupos = solicitadas && new Set(solicitadas.map(k => k.split('.')[0]));

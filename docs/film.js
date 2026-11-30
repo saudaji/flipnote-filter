@@ -23,9 +23,10 @@
 //                              de proyección —SALA—)
 //                        ─► F · el papel por dentro: la luz camina bajo los tintes de la copia (en foto)
 //
-// Diseño: FILM-viabilidad-y-arquitectura (Claude) con la auditoría de Gemini Neon. Los parámetros de
-// cada película son de ARRANQUE (Neon los dio citando fichas públicas; no están cotejados uno a uno):
-// son películas propias, descritas por lo que son, sin nombres ni marcas de nadie.
+// El mapa CALIBRACION elige el perfil normal de cada película, también en favoritos y looks.
+// RETRATO, CÁLIDO, CALLE, ÁMBAR, FINO y CLÁSICO usan las emulsiones medidas de v138.
+// Para pruebas, flipFilm.calibracion('fabrica' | 'v138') fuerza un juego en esta página.
+// 'normal' restaura el mapa. Las películas sin variante usan siempre su emulsión original.
 //
 // Este archivo tiene dos mitades: la física (pura, sin navegador: se prueba con Node) y el revelado
 // en WebGL 2 con la cámara de FLIP.
@@ -294,9 +295,26 @@
         contrast: 1.1, paper: { toe: 1.6, shoulder: 1.9 },
       },
     };
-    // Emulsiones de prueba. Cada tabla se prepara una vez y las variantes comparten el
+    // Perfil normal por película. Cada tabla se prepara una vez y las variantes comparten el
     // mismo recorrido que la fábrica en la cámara, el hilo de copia y el densitómetro.
-    const CALIBRACION = 'fabrica';
+    const CALIBRACION = Object.freeze({
+      RETRATO400: 'v138',
+      CALIDO200: 'v138',
+      CINE500T: 'fabrica',
+      CALLE400: 'v138',
+      AMBAR160: 'v138',
+      CINE250D: 'fabrica',
+      VIVA50: 'fabrica',
+      REPORTAJE64: 'fabrica',
+      CRUZADO100: 'fabrica',
+      PLATA200: 'fabrica',
+      REVES200: 'fabrica',
+      PURPURA400: 'fabrica',
+      BNFINO100: 'v138',
+      BNCLASICO400: 'v138',
+      BNORTO80: 'fabrica',
+      BNNOCHE3200: 'fabrica',
+    });
     const ajustesV138 = {
       AMBAR160: {
         gray: -0.3675,
@@ -407,7 +425,8 @@
         });
       });
     }
-    function perfilDe(key, modo = CALIBRACION) {
+    function perfilDe(key, modo = 'normal') {
+      if (modo === 'normal') modo = CALIBRACION[key] || 'fabrica';
       if (modo !== 'fabrica' && modo !== 'v138') throw Error('Calibración desconocida');
       return modo === 'v138' && Object.hasOwn(ajustesV138, key) ? perfilesV138[key] : STOCKS[key];
     }
@@ -1277,9 +1296,9 @@
   // Las tablas de una película (curvas, grano y copia), calculadas una vez y subidas a la GPU.
   // La tabla de copia se pide al hilo aparte; si no lo hay (o falla), se calcula aquí mismo.
   const made = new Map(), waiting = new Map();
-  let worker = null, workerDead = false, calibracion = physics.CALIBRACION;
+  let worker = null, workerDead = false, calibracion = 'normal';
   function put(id, data) {
-    const [key, push, paper, filter, toner, modo] = id.split(':'), film = physics.prepare(key, { push: +push, filter: +filter, calibracion: modo });
+    const [key, push, paper, filter, toner, modo] = id.split(':'), film = physics.prepare(key, { push: +push, filter: +filter, calibracion: modo || 'fabrica' });
     made.set(id, { id, film, curves: physics.curveTable(film), print: { size: 32, half: !film.mono, data: data || physics.printTable(film, 32, physics.PAPERS[+paper].grade, +toner, { half: true, cine: physics.PAPERS[+paper].cine }).data } });
     if (made.size > 24) made.delete(made.keys().next().value);
     return made.get(id);
@@ -1299,7 +1318,7 @@
     if (!worker) { for (const id of queue.splice(0)) finish(id, null); return; }
     busy = queue.shift();
     const [key, push, paper, , toner, modo] = busy.split(':');
-    worker.postMessage({ id: busy, key, calibracion: modo, push: +push, grade: physics.PAPERS[+paper].grade, toner: +toner, cine: !!physics.PAPERS[+paper].cine });
+    worker.postMessage({ id: busy, key, calibracion: modo || 'fabrica', push: +push, grade: physics.PAPERS[+paper].grade, toner: +toner, cine: !!physics.PAPERS[+paper].cine });
   }
   function ask(id, urgent) {
     if (made.has(id)) return Promise.resolve(made.get(id));
@@ -1795,7 +1814,7 @@
     physics, release, syncUI,
     calibracion(modo) {
       if (modo === undefined) return calibracion;
-      if (modo !== 'fabrica' && modo !== 'v138') throw Error('Calibración desconocida');
+      if (modo !== 'normal' && modo !== 'fabrica' && modo !== 'v138') throw Error('Calibración desconocida');
       if (modo !== calibracion) {
         calibracion = modo; G.film = null; lit.clear(); shoulders.clear();
         G.motion.have = G.motion.flow = false; S.reel = null;

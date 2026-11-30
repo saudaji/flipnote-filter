@@ -32,6 +32,10 @@
 // fundido en el sombreador, para que vaya en vivo; la tesela que se guarda usa el corte bueno).
 // Sin gráfica (WebGL) devuelve false y la cámara cae a AUTO 03, como las demás.
 //
+// v136 (ESCÁNER II), cada pieza con su llave en CFG: §0 la gravedad (enderezar sin bordes, MESA/PARED,
+// focal recordada), §3 luz pareja sin tinte que baja sola fuera de texturas (y la de linterna), §4b la
+// tesela de una textura al azar, §5 el barrido (mantener pulsado), §6 el disparador escanea y la LUZ.
+//
 //   renderEscaner(fuente, w, h, ctx, espejo, variante, opciones)    la cámara (opciones.luz, .detalle)
 //   flipEscaner.escanear(imagen)   → { rect, tesela, quad, aspecto, costura, rasgos }   un disparo entero
 //   flipEscaner.detectar(rgba, w, h) · .tesela(rgba, w, h) · .costura(rgba, w, h) · .state() · .release()
@@ -40,12 +44,22 @@
   const DET_LONG = 192, GRID = 24, GAIN_MIN = 0.55, GAIN_MAX = 1.8, LIB_LONG = 1280, PREVIEW_CAP = 900, PHOTO_CAP = 2560;
   const TILE_OV = 0.16, LIVE_OV = 0.14;
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  // Las piezas de la v136, cada una con su llave (false = como en la v135):
+  //   gravedad     enderezar sin bordes con la gravedad del teléfono (MESA y PARED)
+  //   luzSinTinte  la luz pareja con una sola ganancia para los tres canales (no cambia el color)
+  //   mideTextura  la luz pareja baja sola hasta cero si lo que se ve no es una textura
+  //   teselaAzar   la tesela de una textura al azar: periódica + suave y mezcla que conserva el histograma
+  //   barrido      mantener pulsado y pasar el teléfono: una textura más grande que un cuadro
+  //   escanea     el disparador escanea (pasada de luz, la textura vuela a la tira; sin foto al carrete)
+  //   linterna    la tecla LUZ y la luz pareja de linterna
+  //   tomaSensor  escanear de la toma completa del sensor (si la cámara la da) en vez del cuadro del visor
+  const CFG = { gravedad: true, luzSinTinte: true, mideTextura: true, teselaAzar: true, barrido: true, escanea: true, linterna: true, tomaSensor: true };
 
   // ══ 1 · LA ZONA ════════════════════════════════════════════════════════════
   // Autocontenida (sin nada de fuera): se manda tal cual al hilo aparte. px: RGBA de w × h. Devuelve
   // { quad: [x0,y0, x1,y1, x2,y2, x3,y3] en fracciones del cuadro (arriba izq., arriba der., abajo der.,
   //   abajo izq.) o null, score, lines }.
-  function detectarQuad(px, w, h) {
+  function detectarQuad(px, w, h, sinTextura) {
     const n = w * h, R = new Float32Array(n), Gc = new Float32Array(n), B = new Float32Array(n);
     for (let i = 0; i < n; i++) { R[i] = px[i * 4]; Gc[i] = px[i * 4 + 1]; B[i] = px[i * 4 + 2]; }
     const tmp = new Float32Array(n);
@@ -244,7 +258,7 @@
       return { quad: out, score: +best.score.toFixed(3), lines: lines.length, sup: best.sup.map(v => +v.toFixed(2)), reg: best.reg.map(v => +v.toFixed(2)), textura: useE };
     }
     const first = search(false);
-    if (first.quad) return first;
+    if (first.quad || sinTextura) return first;                      // (con la linterna, su caída no es un filo: sin la vuelta por textura)
     const second = search(true);
     return second.quad ? second : first;
   }
@@ -317,7 +331,7 @@
   function workerReady() {
     if (W.worker || W.failed) return !!W.worker;
     try {
-      const code = 'const detectarQuad = ' + detectarQuad.toString() + ';\nself.onmessage = e => { const d = e.data; const t0 = performance.now(); const r = detectarQuad(d.px, d.w, d.h); r.ms = performance.now() - t0; r.seq = d.seq; self.postMessage(r); };';
+      const code = 'const detectarQuad = ' + detectarQuad.toString() + ';\nself.onmessage = e => { const d = e.data; const t0 = performance.now(); const r = detectarQuad(d.px, d.w, d.h, d.sinTextura); r.ms = performance.now() - t0; r.seq = d.seq; self.postMessage(r); };';
       const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
       W.worker = new Worker(url);
       URL.revokeObjectURL(url);
@@ -349,7 +363,8 @@
     const c14 = crs(m1, m4), k2 = dot(c14, m3) / dot(crs(m2, m4), m3), k3 = dot(c14, m2) / dot(crs(m3, m4), m2);
     const n2 = [k2 * m2[0] - m1[0], k2 * m2[1] - m1[1], k2 * m2[2] - m1[2]], n3 = [k3 * m3[0] - m1[0], k3 * m3[1] - m1[1], k3 * m3[2] - m1[2]];
     const long = Math.max(iw, ih);
-    let f = 0.8 * long, from = 'tipica';
+    // (sin esquinas que la digan, la focal recordada de otros cuadriláteros: v136; antes, siempre la típica)
+    let f = (CFG.gravedad ? focal() : 0.8) * long, from = 'tipica';
     const zz = n2[2] * n3[2];
     if (Math.abs(zz) > 1e-9) {
       const f2 = -(n2[0] * n3[0] + n2[1] * n3[1]) / zz;
@@ -357,8 +372,301 @@
     }
     const num = (n2[0] * n2[0] + n2[1] * n2[1]) / (f * f) + n2[2] * n2[2], den = (n3[0] * n3[0] + n3[1] * n3[1]) / (f * f) + n3[2] * n3[2];
     const a = Math.sqrt(num / den);
-    return { aspect: Number.isFinite(a) && a > 0.1 && a < 10 ? a : 1, f: Math.round(f), from };
+    // la inclinación de la superficie (grados): con poca, las esquinas no dicen bien la focal
+    const nn = cross3([n2[0] / f, n2[1] / f, n2[2]], [n3[0] / f, n3[1] / f, n3[2]]), tilt = Math.acos(Math.min(1, Math.abs(nn[2]) / (Math.hypot(nn[0], nn[1], nn[2]) || 1))) * 180 / Math.PI;
+    return { aspect: Number.isFinite(a) && a > 0.1 && a < 10 ? a : 1, f: Math.round(f), k: f / long, from, tilt: Number.isFinite(tilt) ? +tilt.toFixed(1) : 0 };
   }
+  // ══ 0 · LA GRAVEDAD ════════════════════════════════════════════════════════
+  // Hacia dónde queda «arriba» en el teléfono, en los ejes del aparato como los da el navegador (x a la
+  // derecha, y hacia lo alto de la pantalla, z saliendo de la pantalla; en reposo, boca arriba, (0, 0, 1)).
+  // Una sola capa: GravitySensor donde existe (Chrome de Android: ya viene filtrada), devicemotion donde
+  // no (Safari de iPhone, con el permiso pedido dentro del toque con que se entra a ESCÁNER o se dispara).
+  // El signo de devicemotion no se da por sabido: se vota contra deviceorientation (beta y gamma dicen
+  // dónde está arriba sin ambigüedad) y, mientras no hay votos, se toma la pose de escanear más probable
+  // (la cámara mira hacia abajo o al frente; el teléfono no va de cabeza).
+  const SEN = { up: null, at: 0, n: 0, fuente: 'ninguna', permiso: '', sign: 0, votos: 0, pose: 0, raw: null, rawAt: 0, gs: null, motion: false, fake: false, on: false };
+  const SEN_TAU = 0.12;                                           // (s: el filtro de devicemotion, que trae la sacudida de la mano)
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  function senFeed(raw, t, filtered) {
+    const m = Math.hypot(raw[0], raw[1], raw[2]);
+    if (!(m > 1)) return;                                         // (m/s²: por debajo de 1 no es la gravedad)
+    SEN.raw = raw; SEN.rawAt = t;
+    // el signo: votado contra la orientación; si no, el de la pose probable (y + z ≥ 0 con el signo bueno)
+    const p = (raw[1] + raw[2]) / m;
+    if (Math.abs(p) > 0.5) SEN.pose += (Math.sign(p) - SEN.pose) * 0.1;
+    const sign = SEN.sign || (SEN.fuente === 'gravedad' ? 1 : SEN.pose < 0 ? -1 : 1);
+    const u = [sign * raw[0] / m, sign * raw[1] / m, sign * raw[2] / m];
+    if (!SEN.up || filtered || t - SEN.at > 500) SEN.up = u;
+    else {
+      const a = 1 - Math.exp(-Math.max(0.001, (t - SEN.at) / 1000) / SEN_TAU), v = SEN.up.map((x, i) => x + (u[i] - x) * a), k = Math.hypot(v[0], v[1], v[2]) || 1;
+      SEN.up = [v[0] / k, v[1] / k, v[2] / k];
+    }
+    SEN.at = t; SEN.n++;
+  }
+  function onMotion(e) {
+    if (SEN.fake) return;
+    const a = e && e.accelerationIncludingGravity;
+    if (!a || a.x == null || a.y == null || a.z == null) return;
+    if (SEN.fuente === 'ninguna') SEN.fuente = 'movimiento';
+    if (SEN.fuente === 'movimiento') senFeed([+a.x, +a.y, +a.z], now(), false);
+  }
+  function onOrientation(e) {
+    if (SEN.fake || !e || e.beta == null || e.gamma == null || !SEN.raw || now() - SEN.rawAt > 250 || SEN.sign) return;
+    const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180, up = [-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)];
+    const r = SEN.raw, d = (r[0] * up[0] + r[1] * up[1] + r[2] * up[2]) / Math.hypot(r[0], r[1], r[2]);
+    if (Math.abs(d) > 0.6) SEN.votos += Math.sign(d);
+    if (Math.abs(SEN.votos) >= 3) SEN.sign = Math.sign(SEN.votos);
+  }
+  // (iPhone: el permiso solo se puede pedir dentro de un toque; se sabe desde que carga la página)
+  const NEEDS_ASK = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+  if (NEEDS_ASK && typeof GravitySensor !== 'function') SEN.permiso = 'pedir';
+  function startMotion() {
+    if (SEN.motion || typeof addEventListener !== 'function') return;
+    if (typeof DeviceMotionEvent === 'undefined') { SEN.permiso = SEN.permiso || 'no hay'; return; }
+    if (NEEDS_ASK && SEN.permiso !== 'si') { if (SEN.permiso !== 'no' && SEN.permiso !== 'pidiendo') SEN.permiso = 'pedir'; return; }
+    addEventListener('devicemotion', onMotion);
+    addEventListener('deviceorientation', onOrientation);
+    SEN.motion = true;
+  }
+  function startGravity() {
+    if (typeof GravitySensor !== 'function') return false;
+    try {
+      const s = new GravitySensor({ frequency: 60 });
+      s.addEventListener('reading', () => { if (SEN.fake || s.x == null) return; SEN.fuente = 'gravedad'; senFeed([s.x, s.y, s.z], now(), true); });
+      // (sin sensor de verdad o sin permiso: devicemotion)
+      s.addEventListener('error', () => { try { s.stop(); } catch (_) {} if (SEN.gs === s) SEN.gs = null; if (SEN.fuente === 'gravedad') SEN.fuente = 'ninguna'; startMotion(); });
+      s.start();
+      SEN.gs = s;
+      return true;
+    } catch (_) { return false; }
+  }
+  function sensorOn() {
+    if (SEN.on) return;
+    SEN.on = true; FICHA.since = 0;
+    if (!CFG.gravedad) return;
+    startGravity();
+    startMotion();                                                // (las dos: la orientación vota el signo también con GravitySensor)
+  }
+  function sensorOff() {
+    if (!SEN.on) return;
+    SEN.on = false;
+    if (SEN.gs) { try { SEN.gs.stop(); } catch (_) {} SEN.gs = null; }
+    if (SEN.motion) { removeEventListener('devicemotion', onMotion); removeEventListener('deviceorientation', onOrientation); SEN.motion = false; }
+    if (!SEN.fake) { SEN.up = null; if (SEN.fuente !== 'ninguna') SEN.fuente = 'ninguna'; }
+  }
+  function askPermission() {
+    if (SEN.permiso !== 'pedir' || !NEEDS_ASK) return;
+    SEN.permiso = 'pidiendo';
+    let asks;
+    try {
+      asks = [DeviceMotionEvent.requestPermission()];
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') asks.push(DeviceOrientationEvent.requestPermission().catch(() => 'denied'));
+    } catch (_) { SEN.permiso = 'no'; return; }
+    Promise.all(asks).then(([m]) => { SEN.permiso = m === 'granted' ? 'si' : 'no'; if (SEN.permiso === 'si' && SEN.on) startMotion(); }).catch(() => { SEN.permiso = 'no'; });
+  }
+  // El toque con que se entra a ESCÁNER (su diapositiva), se dispara en ESCÁNER o se toca su ficha.
+  if (typeof addEventListener === 'function') {
+    const onTap = e => {
+      if (SEN.permiso !== 'pedir') return;
+      const t = e.target && e.target.closest ? e.target : null;
+      if (t && (t.closest('[data-family="ESCANER"], .esc-ficha') || (t.closest('#deckShutter') && typeof camFamily !== 'undefined' && camFamily === 'ESCANER'))) askPermission();
+    };
+    addEventListener('click', onTap, true);
+    addEventListener('touchend', onTap, true);
+  }
+  // El giro de la pantalla respecto a los ejes del sensor (la imagen de la cámara gira con ella).
+  // (window.orientation primero: en un teléfono va contra su posición natural, como los ejes del sensor;
+  //  screen.orientation.angle va contra la del monitor, y el motor de Safari en una Mac dice 90 en vertical)
+  function screenAngle() {
+    if (typeof window.orientation === 'number') return window.orientation;
+    try { if (screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle; } catch (_) {}
+    return 0;
+  }
+  // «Arriba» en los ejes de la cámara de atrás (x a la derecha de la imagen, y hacia abajo, z hacia la
+  // escena), o null (sin sensor, sin lectura reciente o con la cámara de frente: sus ejes no se dan por sabidos).
+  function upCamara(dev, mirror) {
+    if (!dev || mirror) return null;
+    const a = screenAngle() * Math.PI / 180, ix = dev[0] * Math.cos(a) - dev[1] * Math.sin(a), iu = dev[0] * Math.sin(a) + dev[1] * Math.cos(a);
+    const m = Math.hypot(ix, iu, dev[2]) || 1;
+    return [ix / m, -iu / m, -dev[2] / m];
+  }
+  // (la persona puede apagar el nivel con la ficha; se recuerda)
+  const NIVEL_KEY = 'flip.escaner.nivel';
+  let nivelOn = (() => { try { return localStorage.getItem(NIVEL_KEY) !== '0'; } catch (_) { return true; } })();
+  const liveUp = () => (CFG.gravedad && nivelOn && SEN.up && (SEN.fake || now() - SEN.at < 1500) ? SEN.up : null);
+
+  // La focal (fracción del lado largo): la que deducen los cuadriláteros con perspectiva clara se
+  // recuerda (mediana de las últimas 9); sin ninguna, la de un teléfono típico (0,8).
+  const FOCAL_KEY = 'flip.escaner.focal', FOCAL_TIPICA = 0.8;
+  let focalList = null;
+  function focales() {
+    if (focalList) return focalList;
+    try { const v = JSON.parse(localStorage.getItem(FOCAL_KEY) || 'null'); focalList = v && Array.isArray(v.k) ? v.k.filter(x => x > 0.4 && x < 1.9).slice(-9) : []; } catch (_) { focalList = []; }
+    return focalList;
+  }
+  function focal() {
+    const l = focales().slice().sort((a, b) => a - b);
+    return l.length ? l[l.length >> 1] : FOCAL_TIPICA;
+  }
+  function recordFocal(k) {
+    if (!(k > 0.4 && k < 1.9)) return;
+    const l = focales(); l.push(+k.toFixed(4)); while (l.length > 9) l.shift();
+    try { localStorage.setItem(FOCAL_KEY, JSON.stringify({ k: l })); } catch (_) {}
+  }
+
+  // 3 × 3 (filas)
+  const mul3 = (A, B) => { const C = new Array(9); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i * 3 + j] = A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j]; return C; };
+  const tr3 = A => [A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]];
+  const app3 = (H, x, y) => { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w, w]; };
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit3 = a => { const m = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / m, a[1] / m, a[2] / m]; };
+  // La rotación de la cámara que la deja mirando de frente a la superficie. MESA (la cámara mira hacia
+  // abajo o hacia arriba: |z·arriba| > 0,72): la normal es la gravedad, giro mínimo (Rodrigues). PARED
+  // (|z·arriba| < 0,6): la normal es horizontal, la de la dirección en que mira la cámara; se corrigen el
+  // cabeceo y el alabeo (lo vertical sale vertical) y el giro que queda (mirar la pared de lado) se deja.
+  // Entre las dos, la de antes. → { R, modo } (R por filas: los ejes nuevos en los de la cámara).
+  function rotacionGravedad(upc, antes, guinada) {
+    const c = upc[2], ac = Math.abs(c);
+    const modo = ac > 0.72 ? 'mesa' : ac < 0.6 ? 'pared' : antes === 'mesa' || antes === 'pared' ? antes : ac > 0.66 ? 'mesa' : 'pared';
+    if (modo === 'pared' && guinada) {
+      // (el giro que queda, medido en una textura que se repite: se gira la cámara de frente sobre la vertical)
+      const r = rotacionGravedad(upc, 'pared', 0).R, cs = Math.cos(guinada), sn = Math.sin(guinada);
+      return { R: mul3([cs, 0, sn, 0, 1, 0, -sn, 0, cs], r), modo };
+    }
+    if (modo === 'mesa') {
+      const n = c < 0 ? [-upc[0], -upc[1], -upc[2]] : upc.slice();          // (hacia la superficie)
+      const v = cross3(n, [0, 0, 1]), k = 1 / (1 + n[2]);
+      const Vx = [0, -v[2], v[1], v[2], 0, -v[0], -v[1], v[0], 0], V2 = mul3(Vx, Vx);
+      return { R: [1, 0, 0, 0, 1, 0, 0, 0, 1].map((x, i) => x + Vx[i] + V2[i] * k), modo };
+    }
+    const n = unit3([-c * upc[0], -c * upc[1], 1 - c * upc[2]]), Y = [-upc[0], -upc[1], -upc[2]], X = cross3(Y, n);
+    return { R: [X[0], X[1], X[2], Y[0], Y[1], Y[2], n[0], n[1], n[2]], modo };
+  }
+  // La homografía de la imagen de la fuente a la de la cámara girada (misma focal y centro).
+  function homografiaGravedad(R, f, cx, cy) {
+    const K = [f, 0, cx, 0, f, cy, 0, 0, 1], Ki = [1 / f, 0, -cx / f, 0, 1 / f, -cy / f, 0, 0, 1];
+    return { H: mul3(mul3(K, R), Ki), Hi: mul3(mul3(K, tr3(R)), Ki) };
+  }
+  // La zona de frente que da la gravedad: el mayor rectángulo de la vista girada que cabe en lo visible
+  // (centrado donde cae el centro de lo visible), llevado de vuelta a la fuente. srcW × srcH la fuente
+  // (centro óptico al medio, focal kf · lado largo), crop lo visible. → { quad (fracciones de crop), aspect, modo, H, f } o null.
+  function zonaGravedad(upc, srcW, srcH, crop, antes, kf, guinada) {
+    if (!upc) return null;
+    const { R, modo } = rotacionGravedad(upc, antes, guinada), f = (kf || focal()) * Math.max(srcW, srcH);
+    const { H, Hi } = homografiaGravedad(R, f, srcW / 2, srcH / 2);
+    const [sx, sy, sw, sh] = crop, eps = 0.08;
+    // lo visible, recortado donde la vista girada lo vería por detrás (o casi en el horizonte)
+    let poly = [[sx, sy], [sx + sw, sy], [sx + sw, sy + sh], [sx, sy + sh]];
+    const wOf = p => H[6] * p[0] + H[7] * p[1] + H[8];
+    const clip = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], wa = wOf(a) - eps, wb = wOf(b) - eps;
+      if (wa >= 0) clip.push(a);
+      if ((wa >= 0) !== (wb >= 0)) { const t = wa / (wa - wb); clip.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    if (clip.length < 3) return null;
+    poly = clip.map(p => app3(H, p[0], p[1]));
+    const ctr = app3(H, sx + sw / 2, sy + sh / 2);
+    if (!(ctr[2] > eps)) return null;
+    let area = 0;
+    for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; area += a[0] * b[1] - b[0] * a[1]; }
+    const sg = area >= 0 ? 1 : -1;
+    const inside = (x, y) => { for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; if (sg * ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) < 0) return false; } return true; };
+    const fits = (a, t) => inside(ctr[0] - a * t, ctr[1] - t) && inside(ctr[0] + a * t, ctr[1] - t) && inside(ctr[0] + a * t, ctr[1] + t) && inside(ctr[0] - a * t, ctr[1] + t);
+    let best = null;
+    const lim = 4 * Math.max(sw, sh);
+    for (let k = 0; k <= 32; k++) {
+      const a = Math.pow(2, -2 + 4 * k / 32);
+      if (!fits(a, 1)) continue;
+      let lo = 1, hi = lim / Math.max(1, a);
+      for (let it = 0; it < 26; it++) { const m = (lo + hi) / 2; if (fits(a, m)) lo = m; else hi = m; }
+      if (!best || a * lo * lo > best.a * best.t * best.t) best = { a, t: lo };
+    }
+    if (!best) return null;
+    const t = best.t * 0.97, a = best.a, quad = [];
+    for (const [ux, uy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const p = app3(Hi, ctr[0] + ux * a * t, ctr[1] + uy * t);
+      quad.push((p[0] - sx) / sw, (p[1] - sy) / sh);
+    }
+    return { quad, aspect: a, modo, H, Hi, f, kf: f / Math.max(srcW, srcH), rect: [ctr[0], ctr[1], a * t, t], cx: srcW / 2, guinada: modo === 'pared' ? guinada || 0 : 0 };
+  }
+  // PARED: el giro que queda (mirar la pared de lado), solo en una textura que se repite hacia arriba
+  // (ladrillo, azulejo, tela, papel tapiz). Con la cámara ya derecha, cada columna de la pared está a una
+  // sola distancia, y el periodo vertical en la imagen crece en línea recta de un lado al otro:
+  // p(u) ∝ cos ψ + sen ψ · u (u = (x − cx) / f). Se mide en cinco franjas (autocorrelación vertical) y
+  // tan ψ = pendiente / ordenada. Sin un periodo claro y parejo en las cinco, null: no se inventa.
+  // lum(x, y): la luz en un punto de la fuente; g: la zona de la gravedad sin giro.
+  const YAWDBG = { last: null };
+  function guinadaPeriodica(lum, g, rows) {
+    if (!g || g.modo !== 'pared') return null;
+    const NY = rows || 128, [rcx, rcy, hw, hh] = g.rect, NX = Math.max(40, Math.round(NY * hw / hh)), L = new Float32Array(NX * NY);
+    // (cuatro muestras por punto: sin el falso periodo de las rayas finas)
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      let s = 0;
+      for (const [a, b] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) { const p = app3(g.Hi, rcx - hw + 2 * hw * (i + a) / NX, rcy - hh + 2 * hh * (j + b) / NY); s += lum(p[0], p[1]); }
+      L[j * NX + i] = s / 4;
+    }
+    // sin lo que cambia despacio (la luz que quedó): menos su media en una ventana de 1/6 del alto
+    const Rb = Math.max(3, Math.round(NY / 12)), Hp = new Float32Array(NX * NY);
+    for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) { let s = 0, c = 0; for (let d = -Rb; d <= Rb; d++) { const y = j + d; if (y < 0 || y >= NY) continue; s += L[y * NX + i]; c++; } Hp[j * NX + i] = L[j * NX + i] - s / c; }
+    // la autocorrelación vertical de cada franja (normalizada) y su u
+    const K = 7, sw = Math.floor(NX / K), top = NY >> 1, R = [], us = [];
+    for (let k = 0; k < K; k++) {
+      const x0 = k * sw, x1 = x0 + sw, r = new Float32Array(top + 1);
+      for (let d = 0; d <= top; d++) { let s = 0; for (let j = 0; j + d < NY; j++) for (let i = x0; i < x1; i++) s += Hp[j * NX + i] * Hp[(j + d) * NX + i]; r[d] = s / ((NY - d) * sw); }
+      if (!(r[0] > 1e-6)) return null;
+      for (let d = top; d >= 0; d--) r[d] /= r[0];
+      R.push(r); us.push((rcx - hw + 2 * hw * (x0 + sw / 2) / NX - g.cx) / g.f);
+    }
+    const at = (r, d) => { if (d < 1 || d >= top) return -1; const i = d | 0, f = d - i; return r[i] * (1 - f) + r[i + 1] * f; };
+    const um = us.reduce((s, v) => s + v, 0) / K;
+    // para cada giro y cada periodo en el centro, el periodo que tocaría en cada franja; la nota: la
+    // autocorrelación media allí y en sus armónicos (todos dicen el mismo giro, y los lejanos lo afinan)
+    const score = (P0, psi) => {
+      const c = Math.cos(psi), sn = Math.sin(psi), base = c + sn * um;
+      let s = 0, n = 0, low = 1, half = 0;
+      for (let k = 0; k < K; k++) {
+        const p = P0 * (c + sn * us[k]) / base;
+        if (!(p > 2)) return null;
+        const r1 = at(R[k], p); low = Math.min(low, r1);
+        let v = 1; for (const q of [0.2, 0.35, 0.5, 0.65, 0.8]) v = Math.min(v, at(R[k], p * q)); half += v;
+        for (let h = 1; h * p < top - 1 && h <= 4; h++) { s += at(R[k], h * p); n++; }
+      }
+      return n ? { s: s / n, low, half: half / K } : null;
+    };
+    let best = null;
+    for (let P0 = 3; P0 <= NY / 4; P0 += 0.25) for (let deg = -36; deg <= 36; deg += 1) {
+      const m = score(P0, deg * Math.PI / 180);
+      if (m && (!best || m.s > best.s)) best = { ...m, P0, deg };
+    }
+    YAWDBG.last = best ? { s: +best.s.toFixed(3), low: +best.low.toFixed(3), half: +best.half.toFixed(3), P0: best.P0, deg: best.deg } : null;
+    // un periodo de verdad: alto en todas las franjas y un valle hondo dentro de cada periodo
+    if (!best || best.s < 0.4 || best.low < 0.3 || best.half > best.s - 0.35) return null;
+    // fino: el giro en pasos de 0,1° alrededor (con el periodo libre cerca)
+    let fine = best;
+    for (let deg = best.deg - 1.5; deg <= best.deg + 1.5; deg += 0.1) for (let P0 = best.P0 - 0.5; P0 <= best.P0 + 0.5; P0 += 0.05) { const m = score(P0, deg * Math.PI / 180); if (m && m.s > fine.s) fine = { ...m, P0, deg }; }
+    // que el giro se note: lejos de él la nota baja (con pocos periodos, el giro no se deja ver)
+    const side = Math.max(...[-6, 6].map(dd => { let b = -1; for (let P0 = fine.P0 * 0.9; P0 <= fine.P0 * 1.1; P0 += 0.1) { const m = score(P0, (fine.deg + dd) * Math.PI / 180); if (m) b = Math.max(b, m.s); } return b; }));
+    Object.assign(YAWDBG.last, { fino: +fine.deg.toFixed(2), lado: +side.toFixed(3) });
+    if (fine.s - side < 0.04) return null;
+    const psi = fine.deg * Math.PI / 180;
+    return Math.abs(psi) > 0.62 ? null : psi;
+  }
+  // Con un cuadrilátero hallado: su proporción vista de frente por la gravedad (solo si, de frente, sus
+  // esquinas salen rectas: la superficie es la mesa y no un libro inclinado sobre ella). → aspect o null.
+  function aspectoGravedad(g, quad, crop) {
+    if (!g || g.modo !== 'mesa') return null;
+    const [sx, sy, sw, sh] = crop, P = [0, 1, 2, 3].map(k => app3(g.H, sx + quad[k * 2] * sw, sy + quad[k * 2 + 1] * sh));
+    if (P.some(p => !(p[2] > 0))) return null;
+    for (let k = 0; k < 4; k++) {
+      const a = P[(k + 3) % 4], b = P[k], c = P[(k + 1) % 4], ux = a[0] - b[0], uy = a[1] - b[1], vx = c[0] - b[0], vy = c[1] - b[1];
+      const cs = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1);
+      if (Math.abs(cs) > 0.1) return null;                         // (más de ~6° fuera de escuadra)
+    }
+    const d = (i, j) => Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]);
+    return (d(0, 1) + d(3, 2)) / (d(0, 3) + d(1, 2));
+  }
+
   // El cuadrilátero de toda la zona visible (sin un borde de un 3 %): cuando no hay una superficie recortada.
   const FULL = [0.03, 0.03, 0.97, 0.03, 0.97, 0.97, 0.03, 0.97];
   // Una superficie recortada se toma un 2,5 % por dentro de sus bordes (como hace un escáner): el borde
@@ -370,6 +678,9 @@
     return out;
   }
 
+  // (la linterna encendida: la luz viene del teléfono; escanear() la puede fingir con opts.linterna)
+  let TORCH_FORZADA = null;
+  const linterna = () => CFG.linterna && (TORCH_FORZADA != null ? TORCH_FORZADA : typeof LUZ !== 'undefined' && LUZ.on);
   // ══ 3 · LUZ PAREJA ═════════════════════════════════════════════════════════
   // De la imagen chica (RGBA dw × dh, la zona visible) y el cuadrilátero (fracciones), la ganancia de
   // cada nodo de una rejilla GRID × GRID sobre el rectángulo: media / luz local, con tope. RGB intercalado.
@@ -385,6 +696,10 @@
       }
       const o = (j * GRID + i) * 3; cell[o] = r / (S * S); cell[o + 1] = g / (S * S); cell[o + 2] = b / (S * S);
     }
+    // v136: la luz es la luminancia, la misma ganancia para los tres canales (la v135 dividía canal por
+    // canal: donde una cosa de color ocupaba una casilla, teñía de su contrario)
+    const lumCells = CFG.luzSinTinte ? cell.slice() : null;
+    if (lumCells) for (let k = 0; k < GRID * GRID; k++) { const y = cell[k * 3] * 0.299 + cell[k * 3 + 1] * 0.587 + cell[k * 3 + 2] * 0.114; cell[k * 3] = cell[k * 3 + 1] = cell[k * 3 + 2] = y; }
     // luz = la rejilla suavizada (gaussiana de 1,8 celdas —un 7,5 % del lado—, normalizada en los bordes):
     // lo que cambia más despacio que eso es luz; lo que se repite más seguido (la veta, el tejido), textura
     const sig = 1.8, K = 6, ker = [];
@@ -407,17 +722,53 @@
     for (let k = 0; k < GRID * GRID; k++) for (let c = 0; c < 3; c++) mean[c] += light[k * 3 + c];
     for (let c = 0; c < 3; c++) mean[c] /= GRID * GRID;
     const gain = new Float32Array(GRID * GRID * 3);
-    for (let k = 0; k < GRID * GRID; k++) for (let c = 0; c < 3; c++) gain[k * 3 + c] = clamp(mean[c] / Math.max(4, light[k * 3 + c]), GAIN_MIN, GAIN_MAX);
+    const gmin = linterna() ? 0.25 : GAIN_MIN, gmax = linterna() ? 4 : GAIN_MAX;       // (con la linterna la luz cae mucho más: más recorrido)
+    for (let k = 0; k < GRID * GRID; k++) for (let c = 0; c < 3; c++) gain[k * 3 + c] = clamp(mean[c] / Math.max(4, light[k * 3 + c]), gmin, gmax);
+    if (lumCells) keepMean(gain, cell, GRID * GRID);
     return gain;
+  }
+  // (que el brillo medio no cambie: Σ ganancia · luz = Σ luz; y = la luminancia por casilla, repetida en los 3)
+  function keepMean(gain, y, n) {
+    let num = 0, den = 0;
+    for (let k = 0; k < n; k++) { num += gain[k * 3] * y[k * 3]; den += y[k * 3]; }
+    const m = num > 0 ? den / num : 1;
+    for (let k = 0; k < n * 3; k++) gain[k] *= m;
+  }
+  // ¿Es una textura? En 6 × 6 casillas de la zona: el color de cada una (cromaticidad: la luz no la
+  // cambia) y su detalle relativo (el salto de luz al vecino entre la luz: la sombra tampoco lo cambia).
+  // En una textura las casillas se parecen; en un escritorio con cosas, no. La luz pareja se aplica por
+  // k: 1 en una textura, baja sola hasta 0 en lo que no lo es. → { k, color, detalle }
+  const TEX_C0 = 0.022, TEX_D0 = 0.55, TEX_B0 = 0.85, TEX_B1 = 1.35;
+  function texturaDe(px, dw, dh, quad) {
+    const NC = 6, NS = 8, Hq = squareToQuad(quad.map((v, i) => v * (i % 2 ? dh : dw))), D = new Float32Array(NC * NC), CR = new Float32Array(NC * NC), CG = new Float32Array(NC * NC), soft = linterna() ? 3 : 12;
+    const L = o => px[o] * 0.299 + px[o + 1] * 0.587 + px[o + 2] * 0.114;
+    for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) {
+      let d = 0, cr = 0, cg = 0;
+      for (let sy = 0; sy < NS; sy++) for (let sx = 0; sx < NS; sx++) {
+        const [x, y] = mapH(Hq, (i + (sx + 0.5) / NS) / NC, (j + (sy + 0.5) / NS) / NC);
+        const X = clamp(Math.round(x), 0, dw - 2), Y = clamp(Math.round(y), 0, dh - 2), o = (Y * dw + X) * 4, l = L(o);
+        d += (Math.abs(l - L(o + 4)) + Math.abs(l - L(o + dw * 4))) / (l + soft);
+        const s = px[o] + px[o + 1] + px[o + 2] + 12; cr += (px[o] + 4) / s; cg += (px[o + 1] + 4) / s;
+      }
+      const c = j * NC + i; D[c] = d / (NS * NS); CR[c] = cr / (NS * NS); CG[c] = cg / (NS * NS);
+    }
+    const n = NC * NC, avg = a => a.reduce((s, v) => s + v, 0) / n, sd = (a, m) => Math.sqrt(a.reduce((s, v) => s + (v - m) * (v - m), 0) / n);
+    const dm = avg(D), detalle = sd(D, dm) / Math.max(1e-4, dm), color = Math.hypot(sd(CR, avg(CR)), sd(CG, avg(CG)));
+    // (casi sin detalle —un papel liso— su reparto es ruido: no cuenta)
+    // (con la linterna, su brillo al centro destiñe esas casillas: el color pesa menos)
+    const bad = Math.max(color / (TEX_C0 * (linterna() ? 2.5 : 1)), detalle / TEX_D0 * clamp((dm - 0.012) / 0.02, 0, 1));
+    return { k: clamp((TEX_B1 - bad) / (TEX_B1 - TEX_B0), 0, 1), color: +color.toFixed(4), detalle: +detalle.toFixed(3), medio: +dm.toFixed(4), mal: +bad.toFixed(2) };
   }
 
   // Segunda pasada, ya en el recorte (al disparar, en la CPU): la misma idea a más resolución (rejilla
   // de 32, gaussiana de 1,5 celdas —un 4,7 % del lado—), con un tope más corto (×0,75 a ×1,33). Lo que la
   // primera dejó de una sombra chica se va; la veta y el tejido, que se repiten más seguido, se quedan.
-  function aplanar(d, w, h) {
-    const N2 = 32, cell = new Float32Array(N2 * N2 * 3), cnt = new Float32Array(N2 * N2);
+  function aplanar(d, w, h, fuerza) {
+    const N2 = 32, cell = new Float32Array(N2 * N2 * 3), cnt = new Float32Array(N2 * N2), s = fuerza == null ? 1 : fuerza;
+    if (!(s > 0)) return d;
     for (let y = 0; y < h; y++) { const cy = Math.min(N2 - 1, (y * N2 / h) | 0); for (let x = 0; x < w; x++) { const cx = Math.min(N2 - 1, (x * N2 / w) | 0), k = cy * N2 + cx, i = (y * w + x) * 4; cell[k * 3] += d[i]; cell[k * 3 + 1] += d[i + 1]; cell[k * 3 + 2] += d[i + 2]; cnt[k]++; } }
     for (let k = 0; k < N2 * N2; k++) for (let c = 0; c < 3; c++) cell[k * 3 + c] /= Math.max(1, cnt[k]);
+    if (CFG.luzSinTinte) for (let k = 0; k < N2 * N2; k++) { const y = cell[k * 3] * 0.299 + cell[k * 3 + 1] * 0.587 + cell[k * 3 + 2] * 0.114; cell[k * 3] = cell[k * 3 + 1] = cell[k * 3 + 2] = y; }
     const sig = 1.5, K = 5, ker = [];
     for (let k = -K; k <= K; k++) ker.push(Math.exp(-k * k / (2 * sig * sig)));
     const pass = (from, dx, dy) => {
@@ -432,7 +783,10 @@
     const light = pass(pass(cell, 1, 0), 0, 1), mean = [0, 0, 0];
     for (let k = 0; k < N2 * N2; k++) for (let c = 0; c < 3; c++) mean[c] += light[k * 3 + c] / (N2 * N2);
     const gain = new Float32Array(N2 * N2 * 3);
-    for (let k = 0; k < N2 * N2; k++) for (let c = 0; c < 3; c++) gain[k * 3 + c] = clamp(mean[c] / Math.max(4, light[k * 3 + c]), 0.75, 1.33);
+    const amin = linterna() ? 0.5 : 0.75, amax = linterna() ? 2 : 1.33;
+    for (let k = 0; k < N2 * N2; k++) for (let c = 0; c < 3; c++) gain[k * 3 + c] = clamp(mean[c] / Math.max(4, light[k * 3 + c]), amin, amax);
+    if (CFG.luzSinTinte) keepMean(gain, cell, N2 * N2);
+    if (s < 1) for (let k = 0; k < N2 * N2 * 3; k++) gain[k] = 1 + (gain[k] - 1) * s;
     for (let y = 0; y < h; y++) {
       const gy = clamp((y + 0.5) * N2 / h - 0.5, 0, N2 - 1), y0 = Math.min(N2 - 2, gy | 0), fy = gy - y0;
       for (let x = 0; x < w; x++) {
@@ -446,9 +800,68 @@
     return d;
   }
 
+  // Con la linterna: su brillo al centro es luz blanca SUMADA (destiñe, no solo aclara) y la luz pareja,
+  // que multiplica, no lo quita. En casillas, cada una es «a · el color de la superficie +
+  // s · blanco» (modelo dicromático; en 64 × 64): se resuelve s por casilla, mediana de 3 × 3, y se resta en luz lineal.
+  // Solo en una superficie con color (en una gris, blanco y superficie no se distinguen: se deja).
+  function quitaBrillo(d, w, h) {
+    const N = 64, LIN = v => Math.pow(v / 255, 2.2), cell = new Float32Array(N * N * 3), cnt = new Float32Array(N * N);
+    for (let y = 0; y < h; y++) { const cy = Math.min(N - 1, (y * N / h) | 0); for (let x = 0; x < w; x++) { const k = cy * N + Math.min(N - 1, (x * N / w) | 0), i = (y * w + x) * 4; cell[k * 3] += LIN(d[i]); cell[k * 3 + 1] += LIN(d[i + 1]); cell[k * 3 + 2] += LIN(d[i + 2]); cnt[k]++; } }
+    for (let k = 0; k < N * N; k++) for (let c = 0; c < 3; c++) cell[k * 3 + c] /= Math.max(1, cnt[k]);
+    // el color de la superficie: la mediana de la cromaticidad de las casillas, de la mitad más saturada
+    const sat = [], chrom = [];
+    for (let k = 0; k < N * N; k++) { const r = cell[k * 3], g = cell[k * 3 + 1], b = cell[k * 3 + 2], m = r + g + b + 1e-6; sat.push([(Math.max(r, g, b) - Math.min(r, g, b)) / m, k]); }
+    sat.sort((p, q) => q[0] - p[0]);
+    for (const [, k] of sat.slice(0, (N * N) >> 1)) { const m = cell[k * 3] + cell[k * 3 + 1] + cell[k * 3 + 2] + 1e-6; chrom.push([cell[k * 3] / m, cell[k * 3 + 1] / m, cell[k * 3 + 2] / m]); }
+    const med = c => chrom.map(v => v[c]).sort((p, q) => p - q)[chrom.length >> 1], cb = [med(0), med(1), med(2)], cs = cb[0] + cb[1] + cb[2];
+    for (let c = 0; c < 3; c++) cb[c] /= cs;
+    if (Math.max(...cb) - Math.min(...cb) < 0.12) return false;          // (casi gris: no se puede separar)
+    // por casilla: m = a·cb + s·(1,1,1) por mínimos cuadrados (a, s ≥ 0)
+    const sF = new Float32Array(N * N), c2 = cb[0] * cb[0] + cb[1] * cb[1] + cb[2] * cb[2], c1 = cb[0] + cb[1] + cb[2], det = c2 * 3 - c1 * c1;
+    for (let k = 0; k < N * N; k++) {
+      const m0 = cell[k * 3], m1 = cell[k * 3 + 1], m2 = cell[k * 3 + 2], mc = m0 * cb[0] + m1 * cb[1] + m2 * cb[2], ms = m0 + m1 + m2;
+      sF[k] = Math.max(0, (c2 * ms - c1 * mc) / det);
+    }
+    // (solo lo que sobresale del blanco de fondo: el nivel típico de s no es brillo)
+    const base = Array.from(sF).sort((p, q) => p - q)[(N * N * 0.5) | 0];
+    const sm = new Float32Array(N * N);
+    // (la mediana de 3 × 3: quita el ruido de una casilla suelta sin ensanchar el brillo)
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const v = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; v.push(sF[Y * N + X]); } v.sort((p, q) => p - q); sm[y * N + x] = Math.max(0, v[v.length >> 1] - base); }
+    if (Math.max(...sm) < 0.01) return false;
+    const ENC = v => 255 * Math.pow(Math.max(0, v), 1 / 2.2);
+    for (let y = 0; y < h; y++) {
+      const gy = clamp((y + 0.5) * N / h - 0.5, 0, N - 1.001), y0 = gy | 0, fy = gy - y0;
+      for (let x = 0; x < w; x++) {
+        const gx = clamp((x + 0.5) * N / w - 0.5, 0, N - 1.001), x0 = gx | 0, fx = gx - x0, i = (y * w + x) * 4;
+        const sv = (sm[y0 * N + x0] * (1 - fx) + sm[y0 * N + x0 + 1] * fx) * (1 - fy) + (sm[(y0 + 1) * N + x0] * (1 - fx) + sm[(y0 + 1) * N + x0 + 1] * fx) * fy;
+        if (sv <= 0) continue;
+        for (let c = 0; c < 3; c++) d[i + c] = ENC(LIN(d[i + c]) - sv);
+      }
+    }
+    return true;
+  }
   // ══ 4 · LA TESELA ══════════════════════════════════════════════════════════
-  // De un recorte RGBA (w × h) a una tesela continua: { data, w, h, ov:[x, y], periodo:[x, y] }.
+  // De un recorte RGBA (w × h) a una tesela continua: { data, w, h, ov:[x, y], periodo:[x, y], rama }.
+  // v136: se elige sola la rama. Una textura que se repite, que corre hacia un lado o con elementos
+  // grandes (tela, puntos, ladrillo, madera) va por el periodo y el corte (4a); una al azar de grano
+  // fino (cemento, piel de fruta, arena), por la mezcla que conserva el histograma (4b).
   function tesela(src, w, h) {
+    const clase = CFG.teselaAzar ? claseDe(src, w, h) : null;
+    const t = clase && clase.azar ? teselaAzar(src, w, h) : teselaPeriodo(src, w, h);
+    t.rama = t.rama || 'periodo'; t.clase = clase;
+    return t;
+  }
+  // ¿Al azar? Con los rasgos de la biblioteca (periodicidad, coherencia de la dirección, tamaño del grano).
+  const AZAR_PER = 0.3, AZAR_COH = 0.4, AZAR_GRANO = 0.07;
+  function claseDe(src, w, h) {
+    const lib = typeof window !== 'undefined' && window.flipTexturas;
+    if (!lib || typeof lib.rasgos !== 'function') return null;
+    let r = null;
+    try { r = lib.rasgos(src, w, h); } catch (_) { return null; }
+    return { azar: r.periodicidad < AZAR_PER && r.coherencia < AZAR_COH && r.grano < AZAR_GRANO, periodicidad: r.periodicidad, coherencia: r.coherencia, grano: r.grano };
+  }
+  // 4a · por el periodo y el corte (la de la v135).
+  function teselaPeriodo(src, w, h) {
     const lum = (d, i) => d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
     // El corrimiento S en [w − 2·ov0, w − ov0] con el que la franja de la derecha mejor sigue a la izquierda.
     const bestShift = (d, W, H, horiz, ov0) => {
@@ -513,6 +926,160 @@
     const a = wrap(src, w, h, true), b = wrap(a.data, a.w, a.h, false);
     return { data: b.data, w: b.w, h: b.h, ov: [a.ov, b.ov], periodo: [a.S, b.S] };
   }
+  // ══ 4b · LA TESELA DE UNA TEXTURA AL AZAR (v136) ═════════════════════════════
+  // Cemento, piel de fruta, arena, yeso: no tienen periodo, y el corte por el periodo deja ver la costura
+  // y la repetición. Aquí, en tres pasos:
+  //   1 · PERIÓDICA + SUAVE. La parte suave de la imagen que hace que sus bordes opuestos no casen (el
+  //       escalón de luz de un lado al otro) se calcula como en la descomposición periódica + suave —la
+  //       solución de Poisson cuyo laplaciano es el salto en los bordes— en una copia de 256 × 256 con
+  //       una FFT propia, y se resta, agrandada. Es suave por construcción: el grano no se toca.
+  //   2 · COLOR DECORRELADO. Los tres canales se llevan a sus ejes propios (componentes principales de
+  //       la covarianza del color): lo que se haga en cada eje no mete tintes.
+  //   3 · MEZCLA QUE CONSERVA EL HISTOGRAMA. La tesela es la imagen por dentro y, cerca de sus bordes, la
+  //       misma imagen corrida media vuelta (cuyo borde es el centro de la original: continuo). En la
+  //       banda donde se pasa de una a otra, cada eje se lleva a una gaussiana por su propio histograma,
+  //       se mezcla con pesos que conservan la varianza ((w·a + (1 − w)·b) / √(w² + (1 − w)²)) y se
+  //       devuelve por el mismo histograma: ni «cruz borrosa» ni grano lavado. La frontera de la banda
+  //       se ondula con un ruido lento, para que no sea una raya.
+  // FFT de base 2 en su sitio (re, im de largo n, potencia de 2); inv: la inversa sin dividir.
+  function fft2(re, im, n, inv) {
+    for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = (inv ? 2 : -2) * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), half = len >> 1;
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < half; k++) {
+          const a = i + k, b = a + half, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+          const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+        }
+      }
+    }
+  }
+  // La parte suave (Moisan) de una imagen N × N periódica en el sentido del toro: s con Δs = v (v, el
+  // salto de cada borde con el opuesto). u: Float32Array N·N. Devuelve s.
+  function suaveDe(u, N) {
+    const re = new Float64Array(N * N), im = new Float64Array(N * N);
+    for (let y = 0; y < N; y++) { const a = u[y * N + N - 1] - u[y * N]; re[y * N] += a; re[y * N + N - 1] -= a; }
+    for (let x = 0; x < N; x++) { const a = u[(N - 1) * N + x] - u[x]; re[x] += a; re[(N - 1) * N + x] -= a; }
+    const rr = new Float64Array(N), ri = new Float64Array(N);
+    const pass = (rows, inv) => {
+      for (let k = 0; k < N; k++) {
+        for (let t = 0; t < N; t++) { const i = rows ? k * N + t : t * N + k; rr[t] = re[i]; ri[t] = im[i]; }
+        fft2(rr, ri, N, inv);
+        for (let t = 0; t < N; t++) { const i = rows ? k * N + t : t * N + k; re[i] = rr[t]; im[i] = ri[t]; }
+      }
+    };
+    pass(true, false); pass(false, false);
+    const cs = new Float64Array(N); for (let k = 0; k < N; k++) cs[k] = 2 * Math.cos(2 * Math.PI * k / N);
+    for (let ky = 0; ky < N; ky++) for (let kx = 0; kx < N; kx++) {
+      const i = ky * N + kx, d = cs[kx] + cs[ky] - 4;
+      if (!kx && !ky) { re[i] = im[i] = 0; continue; }
+      re[i] /= d; im[i] /= d;
+    }
+    pass(true, true); pass(false, true);
+    const s = new Float32Array(N * N), k = 1 / (N * N);
+    for (let i = 0; i < N * N; i++) s[i] = re[i] * k;
+    return s;
+  }
+  // La inversa de la normal acumulada (aproximación racional por tramos) y la normal acumulada.
+  function probit(p) {
+    const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+    const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+    const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+    const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+    const q0 = Math.min(Math.max(p, 1e-7), 1 - 1e-7);
+    if (q0 < 0.02425) { const q = Math.sqrt(-2 * Math.log(q0)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    if (q0 > 1 - 0.02425) { const q = Math.sqrt(-2 * Math.log(1 - q0)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    const q = q0 - 0.5, r = q * q;
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  }
+  function normalCdf(x) {
+    const t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989422804014327 * Math.exp(-x * x / 2);
+    const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return x >= 0 ? 1 - p : p;
+  }
+  // Los ejes propios de una covarianza 3 × 3 (Jacobi): filas de E.
+  function ejes3(C) {
+    const A = C.slice(), V = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    for (let sweep = 0; sweep < 30; sweep++) {
+      let off = Math.abs(A[1]) + Math.abs(A[2]) + Math.abs(A[5]);
+      if (off < 1e-12) break;
+      for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+        const apq = A[p * 3 + q];
+        if (Math.abs(apq) < 1e-15) continue;
+        const th = (A[q * 3 + q] - A[p * 3 + p]) / (2 * apq), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < 3; k++) { const akp = A[k * 3 + p], akq = A[k * 3 + q]; A[k * 3 + p] = c * akp - s * akq; A[k * 3 + q] = s * akp + c * akq; }
+        for (let k = 0; k < 3; k++) { const apk = A[p * 3 + k], aqk = A[q * 3 + k]; A[p * 3 + k] = c * apk - s * aqk; A[q * 3 + k] = s * apk + c * aqk; }
+        for (let k = 0; k < 3; k++) { const vkp = V[k * 3 + p], vkq = V[k * 3 + q]; V[k * 3 + p] = c * vkp - s * vkq; V[k * 3 + q] = s * vkp + c * vkq; }
+      }
+    }
+    return [V[0], V[3], V[6], V[1], V[4], V[7], V[2], V[5], V[8]];   // (columnas de V → filas)
+  }
+  // La tesela al azar. src RGBA w × h → { data, w, h, ov:[banda, banda], periodo:[w, h], rama:'azar', banda }
+  function teselaAzar(src, w, h, lineal) {
+    const n = w * h, NS = 256, K = 3;
+    // 1 · la parte suave, en 256 × 256 (cajas), restada agrandada (bilineal, dando la vuelta)
+    const ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    for (let i = 0; i < n; i++) { ch[0][i] = src[i * 4]; ch[1][i] = src[i * 4 + 1]; ch[2][i] = src[i * 4 + 2]; }
+    for (let c = 0; c < K; c++) {
+      const u = new Float32Array(NS * NS), cnt = new Float32Array(NS * NS), a = ch[c];
+      for (let y = 0; y < h; y++) { const cy = Math.min(NS - 1, (y * NS / h) | 0); for (let x = 0; x < w; x++) { const k = cy * NS + Math.min(NS - 1, (x * NS / w) | 0); u[k] += a[y * w + x]; cnt[k]++; } }
+      for (let k = 0; k < NS * NS; k++) u[k] /= Math.max(1, cnt[k]);
+      const s = suaveDe(u, NS);
+      for (let y = 0; y < h; y++) {
+        const gy = (y + 0.5) * NS / h - 0.5, y0 = Math.floor(gy), fy = gy - y0, ya = ((y0 % NS) + NS) % NS, yb = (ya + 1) % NS;
+        for (let x = 0; x < w; x++) {
+          const gx = (x + 0.5) * NS / w - 0.5, x0 = Math.floor(gx), fx = gx - x0, xa = ((x0 % NS) + NS) % NS, xb = (xa + 1) % NS;
+          a[y * w + x] -= (s[ya * NS + xa] * (1 - fx) + s[ya * NS + xb] * fx) * (1 - fy) + (s[yb * NS + xa] * (1 - fx) + s[yb * NS + xb] * fx) * fy;
+        }
+      }
+    }
+    // 2 · ejes propios del color
+    const mu = [0, 0, 0], C = new Array(9).fill(0), step = Math.max(1, Math.floor(n / 65536));
+    let m = 0;
+    for (let i = 0; i < n; i += step) { for (let c = 0; c < 3; c++) mu[c] += ch[c][i]; m++; }
+    for (let c = 0; c < 3; c++) mu[c] /= m;
+    for (let i = 0; i < n; i += step) { const d = [ch[0][i] - mu[0], ch[1][i] - mu[1], ch[2][i] - mu[2]]; for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) C[r * 3 + q] += d[r] * d[q] / m; }
+    const E = ejes3(C), P = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    for (let i = 0; i < n; i++) { const d0 = ch[0][i] - mu[0], d1 = ch[1][i] - mu[1], d2 = ch[2][i] - mu[2]; for (let e = 0; e < 3; e++) P[e][i] = E[e * 3] * d0 + E[e * 3 + 1] * d1 + E[e * 3 + 2] * d2; }
+    // la máscara: 0 en el borde (la copia corrida), 1 por dentro (la imagen); banda de un 12 % del lado
+    // corto que se ondula con un ruido lento
+    const B = Math.max(6, Math.round(0.12 * Math.min(w, h))), wm = new Float32Array(n);
+    const ruido = (x, y) => 0.5 + 0.25 * Math.sin(x * 0.021 + 1.7 * Math.sin(y * 0.013)) + 0.25 * Math.sin(y * 0.017 + 1.3 * Math.sin(x * 0.011 + 2));
+    let bandN = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const d = Math.min(x, w - 1 - x, y, h - 1 - y), d0 = 1 + 0.6 * B * ruido(x, y), t = clamp((d - d0) / B, 0, 1), v = t * t * (3 - 2 * t);
+      wm[y * w + x] = v; if (v > 0 && v < 1) bandN++;
+    }
+    // 3 · cada eje: su histograma (tabla de 4096 tramos) a una gaussiana y de vuelta
+    const out = new Uint8ClampedArray(n * 4), hw = w >> 1, hh = h >> 1, Q = [];
+    for (let e = 0; e < 3; e++) {
+      const a = P[e], sample = new Float32Array(Math.ceil(n / step));
+      let lo = Infinity, hi = -Infinity, j = 0;
+      for (let i = 0; i < n; i += step) { sample[j++] = a[i]; if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
+      for (let i = 0; i < n; i++) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
+      const sorted = sample.subarray(0, j).sort(), NB = 4096, span = Math.max(1e-6, hi - lo), cdf = new Float32Array(NB + 1);
+      let r = 0;
+      for (let b = 0; b <= NB; b++) { const v = lo + span * b / NB; while (r < j && sorted[r] <= v) r++; cdf[b] = probit((r + 0.5) / (j + 1)); }
+      const toG = v => { const g = (v - lo) / span * NB, b = Math.min(NB - 1, Math.max(0, g | 0)), f = clamp(g - b, 0, 1); return cdf[b] * (1 - f) + cdf[b + 1] * f; };
+      const fromG = g => { const p = normalCdf(clamp(g, -3.2, 3.2)) * (j - 1), i0 = Math.min(j - 2, Math.max(0, p | 0)), f = clamp(p - i0, 0, 1); return sorted[i0] * (1 - f) + sorted[i0 + 1] * f; };
+      const res = new Float32Array(n);
+      for (let y = 0; y < h; y++) { const ys = (y + hh) % h; for (let x = 0; x < w; x++) {
+        const i = y * w + x, v = wm[i], b = a[ys * w + (x + hw) % w];
+        if (v >= 1) res[i] = a[i]; else if (v <= 0) res[i] = b;
+        else if (lineal) res[i] = v * a[i] + (1 - v) * b;                                   // (pruebas: la mezcla de siempre)
+        else { const g = (v * toG(a[i]) + (1 - v) * toG(b)) / Math.sqrt(v * v + (1 - v) * (1 - v)); res[i] = fromG(g); }
+      } }
+      Q.push(res);
+    }
+    for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) out[i * 4 + c] = mu[c] + E[c] * Q[0][i] + E[3 + c] * Q[1][i] + E[6 + c] * Q[2][i];
+    for (let i = 0; i < n; i++) out[i * 4 + 3] = 255;
+    // (fuera de la banda va el original sin la parte suave; la banda queda para las pruebas)
+    const banda = new Uint8Array(n); for (let i = 0; i < n; i++) banda[i] = wm[i] >= 1 ? 2 : wm[i] > 0 ? 1 : 0;
+    return { data: out, w, h, ov: [B, B], periodo: [w, h], rama: 'azar', banda, bandaN: bandN };
+  }
+
   // La costura de una imagen repetida: el salto medio a través de su borde (derecho con izquierdo y de
   // abajo con arriba) dividido entre el salto medio entre vecinos del interior. 1 = no se nota.
   // También en franjas de 6 puntos (la costura «de bulto»: un cambio de luz o de tono de un lado al otro).
@@ -545,11 +1112,11 @@ uniform mat3 uH;          // del rectángulo (0..1) a la fuente (0..1)
 uniform vec2 uFit, uOff;  // qué parte del rectángulo enseña la salida
 uniform vec2 uPx;         // un punto de la salida, en unidades del rectángulo
 uniform vec2 uReps;       // CONTINUA: cuántas teselas caben
-uniform float uFlat, uSharp, uMode, uMirror, uOv;
+uniform float uFlat, uSharp, uMode, uMirror, uOv, uDim, uGk;
 vec2 srcUv(vec2 r) { vec3 p = uH * vec3(r, 1.0); return p.xy / p.z; }
 vec3 lit(vec2 r) {
   vec3 c = texture2D(uSrc, srcUv(r)).rgb;
-  vec3 g = texture2D(uGain, r).rgb * 2.0;
+  vec3 g = texture2D(uGain, r).rgb * uGk;
   return c * mix(vec3(1.0), g, uFlat);
 }
 void main() {
@@ -562,6 +1129,8 @@ void main() {
       vec3 n = lit(r + vec2(uPx.x, 0.0)) + lit(r - vec2(uPx.x, 0.0)) + lit(r + vec2(0.0, uPx.y)) + lit(r - vec2(0.0, uPx.y));
       c += uSharp * (c - n * 0.25);
     }
+    // (lo que queda fuera de la zona que se va a guardar, en penumbra: la zona se ve sin letreros)
+    if (uDim > 0.0 && (r.x < 0.0 || r.y < 0.0 || r.x > 1.0 || r.y > 1.0)) c *= uDim;
   } else {
     // repetida: cada tesela cubre [0, 1 − ov] del rectángulo y su principio se funde con lo que sigue a su final
     vec2 t = fract(o * uReps) * (1.0 - uOv);
@@ -600,7 +1169,7 @@ void main() {
       G.src = tex(0); G.gain = tex(1);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       const u = {};
-      for (const name of ['uSrc', 'uGain', 'uH', 'uFit', 'uOff', 'uPx', 'uReps', 'uFlat', 'uSharp', 'uMode', 'uMirror', 'uOv']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uSrc', 'uGain', 'uH', 'uFit', 'uOff', 'uPx', 'uReps', 'uFlat', 'uSharp', 'uMode', 'uMirror', 'uOv', 'uDim', 'uGk']) u[name] = gl.getUniformLocation(prog, name);
       gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uGain, 1);
       Object.assign(G, { gl, prog, u, gainKey: null });
       return true;
@@ -609,14 +1178,20 @@ void main() {
   function release() {
     const gl = G.gl;
     if (gl) { const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); }
-    G.gl = null; G.canvas = null; G.gainKey = null;
+    G.gl = null; G.canvas = null; G.gainKey = null; G.fbo = null;
     if (W.worker) { try { W.worker.terminate(); } catch (_) {} W.worker = null; W.busy = false; }
+    sensorOff();
+    try { document.body.classList.remove('con-rapidas-esc'); } catch (_) {}
   }
   const gainBytes = new Uint8Array(GRID * GRID * 4);
   function uploadGain(gain) {
     const gl = G.gl;
-    if (G.gainKey === gain) return;
-    for (let k = 0; k < GRID * GRID; k++) { for (let c = 0; c < 3; c++) gainBytes[k * 4 + c] = Math.round(clamp(gain[k * 3 + c] / 2, 0, 1) * 255); gainBytes[k * 4 + 3] = 255; }
+    if (G.gainKey === gain) { gl.uniform1f(G.u.uGk, G.gk || 2); return; }
+    // (en 8 bits: ganancias hasta ×2 de fábrica; con la linterna, hasta ×4 —la escala va al sombreador—)
+    let top = 0; for (let k = 0; k < GRID * GRID * 3; k++) if (gain[k] > top) top = gain[k];
+    G.gk = top > 1.99 ? 4 : 2;
+    gl.uniform1f(G.u.uGk, G.gk);
+    for (let k = 0; k < GRID * GRID; k++) { for (let c = 0; c < 3; c++) gainBytes[k * 4 + c] = Math.round(clamp(gain[k * 3 + c] / G.gk, 0, 1) * 255); gainBytes[k * 4 + 3] = 255; }
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.gain);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GRID, GRID, 0, gl.RGBA, gl.UNSIGNED_BYTE, gainBytes);
     G.gainKey = gain;
@@ -626,7 +1201,9 @@ void main() {
   // visible), crop [sx, sy, sw, sh] en puntos de la fuente, aspect, gain, flat, sharp, mode, mirror, fit }.
   function drawRect(source, srcW, srcH, w, h, o) {
     const gl = G.gl, u = G.u;
-    if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
+    // (o.fbo: a un búfer aparte del tamaño que sea, sin tocar el lienzo del visor: el barrido)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, o.fbo || null);
+    if (!o.fbo && (G.canvas.width !== w || G.canvas.height !== h)) { G.canvas.width = w; G.canvas.height = h; }
     gl.useProgram(G.prog);
     gl.viewport(0, 0, w, h);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.src);
@@ -645,10 +1222,13 @@ void main() {
     gl.uniform1f(u.uMode, o.mode || 0);
     gl.uniform1f(u.uMirror, o.mirror ? 1 : 0);
     gl.uniform1f(u.uOv, LIVE_OV);
+    gl.uniform1f(u.uDim, o.dim || 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
   // (cover) qué fracción del rectángulo (de proporción ar) cabe en una salida de proporción outA
   const coverFit = (ar, outA) => (ar > outA ? [outA / ar, 1] : [1, ar / outA]);
+  // (v136, el visor de PLANA: el rectángulo entero a la vista, con un margen en penumbra alrededor)
+  const containFit = (ar, outA, m) => (ar > outA ? [m, m * ar / outA] : [m * outA / ar, m]);
 
   // ══ La cámara ══════════════════════════════════════════════════════════════
   // Un estado por fuente (la cámara del visor, o la imagen que se le pase): la zona que se sigue.
@@ -675,6 +1255,14 @@ void main() {
     big.canvas.width = big.canvas.height = 1;
     return q;
   }
+  // La zona visible a lado largo «long» (RGBA), para medir en grande.
+  function imagenGrande(source, crop, long) {
+    const [sx, sy, sw, sh] = crop, k = Math.min(1, long / Math.max(sw, sh)), bw = Math.max(16, Math.round(sw * k)), bh = Math.max(16, Math.round(sh * k));
+    const c = document.createElement('canvas'); c.width = bw; c.height = bh;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(source, sx, sy, sw, sh, 0, 0, bw, bh);
+    const px = x.getImageData(0, 0, bw, bh).data; c.width = c.height = 1;
+    return { px, w: bw, h: bh };
+  }
   // Un estado afinado para una toma (sin tocar el que sigue el visor).
   function sharpened(st, source, crop) {
     if (!st.found) return st;
@@ -698,12 +1286,57 @@ void main() {
     st.quad = st.quad ? st.quad.map((v, i) => v + (target[i] - v) * 0.45) : target.slice();
     // (una superficie hallada por su textura —filo oscuro contra oscuro— trae las esquinas menos finas: más margen)
     st.view = st.found ? inset(st.quad, st.rough ? INSET * 2 : INSET) : st.quad;
-    if (px) st.gain = gainsOf(px, dw, dh, st.view);
+    // (PARED: el giro que queda, si la textura se repite; cada 0,6 s en el visor)
+    if (px && st.geo && !st.found && (!st.yawAt || performance.now() - st.yawAt > 600)) { st.yawAt = performance.now(); medirGuinada(st, sampler(px, dw, dh, st.geo.crop), 128); }
+    // (la luz se mide en la zona con que se va a pintar: sin cuadrilátero, la de la gravedad si la hay)
+    if (px) {
+      const z = st.geo ? zona(st, st.geo.srcW, st.geo.srcH, st.geo.crop, st.geo.mirror, st.geo.up) : null, view = z ? z.view : st.view;
+      st.gain = gainsOf(px, dw, dh, view);
+      // (¿es una textura? la luz pareja va por k, que se mueve sin brincos)
+      const t = texturaDe(px, dw, dh, view); st.tex = t; st.k = st.k == null ? t.k : st.k + (t.k - st.k) * 0.35;
+    }
     st.detAt = performance.now();
+  }
+  // La luz (bilineal) de una imagen RGBA dw × dh que cubre crop, en puntos de la fuente.
+  function sampler(px, dw, dh, crop) {
+    const [sx, sy, sw, sh] = crop, kx = dw / sw, ky = dh / sh;
+    return (x, y) => {
+      const X = clamp((x - sx) * kx - 0.5, 0, dw - 1.001), Y = clamp((y - sy) * ky - 0.5, 0, dh - 1.001), x0 = X | 0, y0 = Y | 0, fx = X - x0, fy = Y - y0;
+      const l = i => px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114, i0 = (y0 * dw + x0) * 4;
+      return (l(i0) * (1 - fx) + l(i0 + 4) * fx) * (1 - fy) + (l(i0 + dw * 4) * (1 - fx) + l(i0 + dw * 4 + 4) * fx) * fy;
+    };
+  }
+  // El giro de PARED de st (st.guinada, radianes; 0 si no se deja medir).
+  function medirGuinada(st, lum, rows) {
+    const geo = st.geo, upc = upCamara(geo.up, geo.mirror);
+    const g0 = upc ? zonaGravedad(upc, geo.srcW, geo.srcH, geo.crop, st.modoG, null, 0) : null;
+    const m = g0 && g0.modo === 'pared' ? guinadaPeriodica(lum, g0, rows) : null, psi = m == null ? null : -m;   // (el giro que la deshace)
+    if (psi == null) { st.yawMiss = (st.yawMiss || 0) + 1; if (st.yawMiss >= 2 || !st.guinada) st.guinada = 0; }
+    else { st.yawMiss = 0; st.guinada = st.guinada ? st.guinada + (psi - st.guinada) * 0.5 : psi; }
+    return psi;
+  }
+  // La zona con que se pinta: el cuadrilátero si lo hay (manda; si sus esquinas no dicen la focal, su
+  // proporción sale de la gravedad); si no, la de la gravedad; si no, el cuadro entero.
+  // → { view, aspect, modo: 'bordes' | 'mesa' | 'pared' | 'libre', from, dims, g }
+  function zona(st, srcW, srcH, crop, mirror, up) {
+    const [, , sw, sh] = crop;
+    const g = CFG.gravedad ? zonaGravedad(upCamara(up, mirror), srcW, srcH, crop, st.modoG, null, st.guinada || 0) : null;
+    if (g) st.modoG = g.modo;
+    if (st.found || !g) {
+      const view = st.view || st.quad, dims = aspectOf(view.map((v, i) => v * (i % 2 ? sh : sw)), sw, sh);
+      let aspect = dims.aspect, from = dims.from;
+      if (st.found && from === 'tipica' && g) { const ag = aspectoGravedad(g, view, crop); if (ag) { aspect = ag; from = 'gravedad'; } }
+      return { view, aspect, modo: st.found ? 'bordes' : 'libre', from, dims, g };
+    }
+    return { view: g.quad, aspect: g.aspect, modo: g.modo, from: 'gravedad', dims: null, g };
+  }
+  // Una toma con esquinas afinadas y perspectiva clara enseña la focal (se recuerda para la gravedad).
+  function learnFocal(st, z, srcW, srcH, crop) {
+    if (CFG.gravedad && st.found && st.refined && z && z.dims && z.dims.from === 'esquinas' && z.dims.tilt >= 15) recordFocal(z.dims.k * Math.max(crop[2], crop[3]) / Math.max(srcW, srcH));
   }
   function detectNow(st, source, crop) {
     const img = detImage(source, crop), t0 = performance.now();
-    const r = detectarQuad(img.px, img.w, img.h);
+    const r = detectarQuad(img.px, img.w, img.h, linterna());
     S.detMs += (performance.now() - t0 - S.detMs) * 0.2; S.dets++;
     follow(st, r, img.px, img.w, img.h);
     st.last = r;
@@ -716,7 +1349,7 @@ void main() {
     const keep = { px: new Uint8ClampedArray(img.px), w: img.w, h: img.h };
     W.busy = true; S.worker = true;
     W.onDone = r => { S.detMs += ((r.ms || 0) - S.detMs) * 0.2; S.dets++; st.last = r; follow(st, r, keep.px, keep.w, keep.h); };
-    W.worker.postMessage({ px, w: img.w, h: img.h, seq: S.dets }, [px.buffer]);
+    W.worker.postMessage({ px, w: img.w, h: img.h, seq: S.dets, sinTextura: linterna() }, [px.buffer]);
   }
   const mirilla = { canvas: null };
   function renderEscaner(source, srcW, srcH, ctx, mirror, variant, options) {
@@ -729,31 +1362,98 @@ void main() {
     let st = states.get(source);
     if (capture && o.own && S.own && performance.now() - S.own.detAt < 3000) st = S.own;
     if (!st) { st = {}; if (!capture) states.set(source, st); }
+    if (!capture) { if (o.own) sensorOn(); st.geo = { srcW, srcH, crop, mirror, up: liveUp() }; }
     if (!st.quad) detectNow(st, source, crop);
     else if (!capture && performance.now() - (st.detAt || 0) > 90) detectLive(st, source, crop);
     if (o.own && !capture) S.own = st;
     if (capture && o.own && !o.motion) st = sharpened(st, source, crop);   // (la foto: las esquinas afinadas en la toma grande)
     S.found = !!st.found;
-    const quad = st.view || st.quad, dims = (() => { const [, , sw, sh] = crop; return aspectOf(quad.map((v, i) => v * (i % 2 ? sh : sw)), sw, sh); })();
-    const ar = dims.aspect, cap = capture ? PHOTO_CAP : PREVIEW_CAP, k = Math.min(1, cap / Math.max(outW, outH));
+    // La zona (cuadrilátero, gravedad o el cuadro entero); en la foto, la gravedad de ese momento sobre la toma grande.
+    const z = zona(st, srcW, srcH, crop, mirror, liveUp());
+    let gain = st.gain, kTex = st.k == null ? 1 : st.k;
+    if (capture && !st.found && z.g) { const img = detImage(source, crop); gain = gainsOf(img.px, img.w, img.h, z.view); kTex = texturaDe(img.px, img.w, img.h, z.view).k; }
+    if (o.own) { S.modo = z.modo; S.from = z.from; S.k = kTex; S.flat = flat; S.sharp = sharp; if (!capture) { fichaPaint(z.modo); escVivo(); } }
+    const flatK = flat * (CFG.mideTextura ? kTex : 1);
+    const quad = z.view, ar = z.aspect, cap = capture ? PHOTO_CAP : PREVIEW_CAP, k = Math.min(1, cap / Math.max(outW, outH));
     const w = Math.max(16, Math.round(outW * k)), h = Math.max(16, Math.round(outH * k));
     const tiled = variant === 'CONTINUA';
     const reps = tiled ? (() => { const across = 2, tw = w / across, th = tw / ar; return [across, h / th]; })() : null;
-    drawRect(source, srcW, srcH, w, h, { quad, crop, gain: st.gain, flat, sharp, mode: tiled ? 1 : 0, mirror, fit: tiled ? [1, 1] : coverFit(ar, w / h), reps });
+    const marca = CFG.escanea && !capture && o.own && !tiled, fit = tiled ? [1, 1] : marca ? containFit(ar, w / h, 1.08) : coverFit(ar, w / h);
+    // (con la galería de texturas abierta, el visor enseña la elegida grande y repetida)
+    const viendo = !capture && o.own && window.flipTexturas && typeof flipTexturas._mirando === 'function' ? flipTexturas._mirando() : null;
+    drawRect(source, srcW, srcH, w, h, { quad, crop, gain, flat: flatK, sharp, mode: tiled ? 1 : 0, mirror, fit, reps, dim: marca ? 0.32 : 0 });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(G.canvas, 0, 0, outW, outH);
     ctx.restore();
+    // (lo que se va a guardar: sus esquinas; y la pasada de luz al escanear)
+    const zr = (() => { const off = [(1 - fit[0]) / 2, (1 - fit[1]) / 2]; return [-off[0] / fit[0] * outW, -off[1] / fit[1] * outH, (1 - off[0]) / fit[0] * outW, (1 - off[1]) / fit[1] * outH]; })();
+    if (viendo) drawVista(ctx, viendo, outW, outH);
+    else if (marca) drawEsquinas(ctx, zr, outW, outH);
+    const tp = SCAN.at && !capture && o.own ? (performance.now() - SCAN.at) / SCAN_MS : 9;
+    if (tp < 1.25 && !viendo) drawPasada(ctx, tiled ? [0, 0, outW, outH] : zr, tp);
     // La mirilla: lo que ve la cámara y la zona encontrada (solo en el visor de la cámara propia).
-    if (!capture && o.own) drawMirilla(ctx, source, crop, st.quad, st.found, mirror, outW, outH);
+    // (en un barrido: cada dos cuadros, uno al mosaico; la mirilla enseña lo que ya se juntó)
+    if (!capture && o.own && BAR.on && (BAR.skip ^= 1)) { try { barAlimenta(source, srcW, srcH, crop, mirror, liveUp()); } catch (error) { console.warn('ESCÁNER: barrido', error); } }
+    if (!capture && o.own && !viendo) { if (BAR.on && BAR.keys.length) drawGuia(ctx, outW, outH); else drawMirilla(ctx, source, crop, z.modo === 'bordes' ? st.quad : quad, z.modo !== 'libre', mirror, outW, outH, z.modo === 'bordes', tp < 1 ? tp : null); }
     // Una foto de la cámara propia: la textura entra a la biblioteca (la toma no espera a que se guarde).
-    if (capture && o.own && !o.motion) { try { keepShot(source, srcW, srcH, crop, st, flat, sharp, ar); } catch (error) { console.warn('ESCÁNER: no se guardó la textura', error); } }
+    if (capture && o.own && !o.motion) { try { learnFocal(st, z, srcW, srcH, crop); keepShot(source, srcW, srcH, crop, { ...st, view: quad, gain }, flatK, sharp, ar); } catch (error) { console.warn('ESCÁNER: no se guardó la textura', error); } }
     S.frame++;
     S.ms += (performance.now() - t0 - S.ms) * 0.1;
     return true;
   }
-  function drawMirilla(ctx, source, crop, quad, found, mirror, W, H) {
+  // La ficha de estado (junto a las teclas de la biblioteca): con qué se endereza —MESA o PARED (la
+  // gravedad), BORDES (el cuadrilátero)— o NIVEL (apagado, o en iPhone esperando el permiso: tocarla lo
+  // pide) o SIN NIVEL. Tocarla enciende o apaga el nivel.
+  const FICHA = { nodes: [], key: '', at: 0, since: 0 };
+  function fichaMount() {
+    if (FICHA.nodes.length && FICHA.nodes[0].isConnected) { document.body.classList.add('con-rapidas-esc'); return true; }
+    const hosts = document.querySelectorAll('.tex-rapidas, .tex-teclas');
+    if (!hosts.length) return false;
+    FICHA.nodes = [];
+    // (con la ficha, en la banda el nombre de la variante cede sitio como con las teclas rápidas de otras cámaras)
+    if (!document.getElementById('escFichaCss')) {
+      const css = document.createElement('style'); css.id = 'escFichaCss';
+      css.textContent = 'body[data-piel="interfaz"].con-rapidas-esc .si-banda-cabeza{grid-template-columns:minmax(56px,1fr) 0 auto auto;column-gap:8px}' +
+        'body[data-piel="interfaz"].con-rapidas-esc .si-variante{min-width:0}body[data-piel="interfaz"].con-rapidas-esc .si-variante b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+        'body[data-piel="interfaz"].con-rapidas-esc .si-abrir span{display:none}body[data-piel="interfaz"].con-rapidas-esc .si-abrir{min-width:40px;justify-content:center}' +
+        '@media (orientation:landscape) and (max-height:540px){body[data-piel="interfaz"].con-rapidas-esc .si-banda-cabeza{grid-template-columns:1fr auto auto}body[data-piel="interfaz"].con-rapidas-esc .si-abrir{grid-column:3}}';
+      document.head.appendChild(css);
+    }
+    document.body.classList.add('con-rapidas-esc');
+    for (const host of hosts) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'hw ' + (host.classList.contains('si-rapidas') ? 'si-chip' : 'hw-keycap') + ' esc-ficha'; b.dataset.feel = 'switch';
+      b.innerHTML = '<span>NIVEL</span>';
+      b.addEventListener('click', () => {
+        if (SEN.permiso === 'pedir' || SEN.permiso === 'pidiendo') return;     // (el permiso lo pide el toque mismo)
+        nivelOn = !nivelOn;
+        try { localStorage.setItem(NIVEL_KEY, nivelOn ? '1' : '0'); } catch (_) {}
+        FICHA.key = '';
+      });
+      host.insertBefore(b, host.firstChild);
+      FICHA.nodes.push(b);
+    }
+    return true;
+  }
+  function fichaPaint(modo) {
+    const t = now();
+    if (t - FICHA.at < 200) return;
+    escBoton(true); luzSync();
+    if (!fichaMount()) return;
+    FICHA.at = t;
+    if (!FICHA.since) FICHA.since = t;
+    const sinSensor = SEN.permiso === 'no' || SEN.permiso === 'no hay' || (!SEN.up && !SEN.gs && !SEN.motion && SEN.permiso !== 'pedir') || (!SEN.up && t - FICHA.since > 2500 && SEN.permiso !== 'pedir');
+    const label = BAR.uniendo ? 'UNIENDO' : BAR.on ? 'BARRIDO ' + BAR.keys.length : modo === 'mesa' ? 'MESA' : modo === 'pared' ? 'PARED' : modo === 'bordes' ? 'BORDES' : !CFG.gravedad || (nivelOn && sinSensor) ? 'SIN NIVEL' : 'NIVEL';
+    const on = modo !== 'libre' || BAR.on || BAR.uniendo, key = label + on + nivelOn;
+    if (key === FICHA.key) return;
+    FICHA.key = key;
+    const say = BAR.on || BAR.uniendo ? (BAR.uniendo ? 'Uniendo el barrido' : 'Barrido: ' + BAR.keys.length + ' cuadros') : { MESA: 'Nivel: de frente a la mesa', PARED: 'Nivel: de frente a la pared', BORDES: 'Enderezado por los bordes', NIVEL: SEN.permiso === 'pedir' ? 'Nivel: toca para usar el sensor' : nivelOn ? 'Nivel encendido' : 'Nivel apagado', 'SIN NIVEL': 'Sin sensor de nivel' }[label];
+    for (const b of FICHA.nodes) { b.firstChild.textContent = label; b.classList.toggle('is-on', on); b.setAttribute('aria-label', say); b.setAttribute('aria-pressed', nivelOn ? 'true' : 'false'); }
+  }
+  function drawMirilla(ctx, source, crop, quad, found, mirror, W, H, dots, pasada) {
+    if (dots === undefined) dots = found;
     const [sx, sy, sw, sh] = crop, side = Math.round(Math.min(W, H) * 0.3), mw = side, mh = Math.round(side * sh / sw);
     const pad = Math.round(Math.min(W, H) * 0.035), x0 = pad, y0 = Math.round(H * 0.11);
     ctx.save();
@@ -768,7 +1468,9 @@ void main() {
     ctx.save(); ctx.clip(); ctx.drawImage(source, sx, sy, sw, sh, x0, y0, mw, mh); ctx.restore();
     ctx.lineWidth = Math.max(1.5, side / 90); ctx.strokeStyle = found ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.45)';
     ctx.stroke();
-    if (found) { ctx.fillStyle = '#fff'; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(x0 + quad[k * 2] * mw, y0 + quad[k * 2 + 1] * mh, Math.max(2, side / 40), 0, Math.PI * 2); ctx.fill(); } }
+    // (al escanear, la línea de luz recorre también la zona en la mirilla)
+    if (pasada != null) { const Hq = squareToQuad(quad), e = pasada < 0.5 ? 2 * pasada * pasada : 1 - Math.pow(-2 * pasada + 2, 2) / 2, a = mapH(Hq, 0, e), b2 = mapH(Hq, 1, e); ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = Math.max(2, side / 70); ctx.shadowColor = '#fff'; ctx.shadowBlur = 6; ctx.beginPath(); ctx.moveTo(x0 + a[0] * mw, y0 + a[1] * mh); ctx.lineTo(x0 + b2[0] * mw, y0 + b2[1] * mh); ctx.stroke(); ctx.restore(); }
+    if (dots) { ctx.fillStyle = '#fff'; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(x0 + quad[k * 2] * mw, y0 + quad[k * 2 + 1] * mh, Math.max(2, side / 40), 0, Math.PI * 2); ctx.fill(); } }
     ctx.restore();
   }
 
@@ -786,6 +1488,13 @@ void main() {
     for (let y = 0; y < h; y++) data.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);   // (la gráfica lee de abajo arriba)
     return { data, w, h };
   }
+  // Los rasgos con que la biblioteca la describe (y CLON la busca): los de la tesela por el periodo, como
+  // en la v135, también cuando la imagen guardada es la de la rama al azar (la misma textura; así lo que
+  // encuentra parecida() no cambia).
+  function rasgosDe(lib, tile, rect) {
+    const t = tile.rama === 'azar' ? teselaPeriodo(rect.data, rect.w, rect.h) : tile;
+    return lib.rasgos(t.data, t.w, t.h);
+  }
   const toCanvas = img => { const c = document.createElement('canvas'); c.width = img.w; c.height = img.h; const x = c.getContext('2d'); const im = x.createImageData(img.w, img.h); im.data.set(img.data); x.putImageData(im, 0, 0); return c; };
   // Un escaneo entero de una imagen suelta (pruebas, y la foto): zona, de frente, luz, tesela, rasgos.
   function escanear(source, opts) {
@@ -793,18 +1502,31 @@ void main() {
     if (!ensureGl()) return null;
     const srcW = source.videoWidth || source.width, srcH = source.videoHeight || source.height, crop = o.crop || [0, 0, srcW, srcH];
     const t0 = performance.now();
-    let st0 = {};
+    // la gravedad: la que se le pase (opts.arriba, en los ejes del aparato; null, ninguna) o la del sensor
+    const up = o.arriba !== undefined ? o.arriba : liveUp(), mirror = !!o.espejo;
+    TORCH_FORZADA = o.linterna == null ? null : !!o.linterna;
+    try { return escanearCon(source, o, srcW, srcH, crop, t0, up, mirror); } finally { TORCH_FORZADA = null; }
+  }
+  function escanearCon(source, o, srcW, srcH, crop, t0, up, mirror) {
+    let st0 = { geo: { srcW, srcH, crop, mirror, up } };
     if (o.quad) { st0.quad = o.quad.slice(); st0.found = true; st0.view = inset(st0.quad, INSET); const img = detImage(source, crop); st0.gain = gainsOf(img.px, img.w, img.h, st0.view); }
+    else if (o.detectar === false) { st0.quad = FULL.slice(); st0.view = st0.quad; st0.found = false; const img = detImage(source, crop); st0.gain = gainsOf(img.px, img.w, img.h, st0.view); }   // (como cuando no halla zona)
     else detectNow(st0, source, crop);
     const st = o.afinar === false ? st0 : sharpened(st0, source, crop);
-    const [, , sw, sh] = crop, asp = aspectOf(st.view.map((v, i) => v * (i % 2 ? sh : sw)), sw, sh);
-    const flat = o.luz == null ? 1 : o.luz, sharp = (o.detalle == null ? 0.45 : o.detalle) * 0.9;
-    const rect = rectPixels(source, srcW, srcH, crop, st.view, st.gain, flat, sharp, asp.aspect, true);
-    if (flat > 0) aplanar(rect.data, rect.w, rect.h);
+    // (PARED: el giro que queda, medido otra vez en la imagen grande)
+    if (!st.found && CFG.gravedad && up && !mirror) { const b = imagenGrande(source, crop, 1024); st.guinada = 0; st.yawMiss = 0; medirGuinada(st, sampler(b.px, b.w, b.h, crop), 256); }
+    const z = zona(st, srcW, srcH, crop, mirror, up), img = detImage(source, crop);
+    const gain = !st.found && z.g ? gainsOf(img.px, img.w, img.h, z.view) : st.gain, tex = texturaDe(img.px, img.w, img.h, z.view);
+    if (o.aprende !== false) learnFocal(st, z, srcW, srcH, crop);
+    const flat = (o.luz == null ? 1 : o.luz) * (CFG.mideTextura ? tex.k : 1), sharp = (o.detalle == null ? 0.45 : o.detalle) * 0.9;
+    const rect = rectPixels(source, srcW, srcH, crop, z.view, gain, flat, sharp, z.aspect, true);
+    if (flat > 0 && linterna()) quitaBrillo(rect.data, rect.w, rect.h);
+    if (flat > 0) aplanar(rect.data, rect.w, rect.h, flat);
     const t1 = performance.now(), tile = tesela(rect.data, rect.w, rect.h), t2 = performance.now();
-    const rasgos = window.flipTexturas && flipTexturas.rasgos ? flipTexturas.rasgos(tile.data, tile.w, tile.h) : null;
+    const rasgos = window.flipTexturas && flipTexturas.rasgos ? rasgosDe(flipTexturas, tile, rect) : null;
     return {
-      quad: st.quad.map(v => +v.toFixed(4)), found: !!st.found, afinada: !!st.refined, deteccion: st0.last || null, aspecto: +asp.aspect.toFixed(3), focal: asp.from,
+      quad: st.quad.map(v => +v.toFixed(4)), vista: z.view.map(v => +v.toFixed(5)), modo: z.modo, guinada: +((st.guinada || 0) * 180 / Math.PI).toFixed(2), found: !!st.found, afinada: !!st.refined, deteccion: st0.last || null,
+      aspecto: +z.aspect.toFixed(4), focal: z.from, textura: tex, kf: z.g ? +z.g.kf.toFixed(4) : z.dims ? +z.dims.k.toFixed(4) : null,
       rect: o.canvas === false ? rect : toCanvas(rect), tesela: o.canvas === false ? tile : toCanvas(tile),
       costura: { cruda: costura(rect.data, rect.w, rect.h), tesela: costura(tile.data, tile.w, tile.h) }, periodo: tile.periodo,
       rasgos, ms: { rect: Math.round(t1 - t0), tesela: Math.round(t2 - t1) },
@@ -815,12 +1537,12 @@ void main() {
   function keepShot(source, srcW, srcH, crop, st, flat, sharp, ar) {
     if (S.lastSave && Date.now() - S.lastSave.at < 700) return;     // (una foto que se pinta dos veces entra una vez)
     const rect = rectPixels(source, srcW, srcH, crop, st.view || st.quad, st.gain, flat, sharp, ar, false);
-    if (flat > 0) aplanar(rect.data, rect.w, rect.h);
+    if (flat > 0) aplanar(rect.data, rect.w, rect.h, flat);
     const tile = tesela(rect.data, rect.w, rect.h);
     const lib = window.flipTexturas;
     S.lastSave = { at: Date.now(), w: tile.w, h: tile.h, found: !!st.found, aspect: +ar.toFixed(3) };
     if (!lib || typeof lib.add !== 'function') return;
-    const rasgos = lib.rasgos ? lib.rasgos(tile.data, tile.w, tile.h) : null;
+    const rasgos = lib.rasgos ? rasgosDe(lib, tile, rect) : null;
     const rc = toCanvas(rect), tc = toCanvas(tile);
     Promise.all([lib.encode(tc), lib.encode(rc)])
       .then(([blob, cruda]) => lib.add({ blob, cruda, continua: true, rasgos }))
@@ -828,11 +1550,660 @@ void main() {
       .catch(error => { if (!error || error.code !== 'llena') console.warn('ESCÁNER: no se guardó la textura', error); });   // (llena: lo dice la ficha)
   }
 
+  // ══ 5 · EL BARRIDO (v136) ══════════════════════════════════════════════════
+  // Mantener pulsado el disparador en ESCÁNER y pasar el teléfono sobre la superficie, como un escáner de
+  // mano. Cada cuadro sale enderezado (la misma zona que el visor: gravedad, bordes o el cuadro entero) a
+  // 720 de lado largo, a un búfer aparte de la gráfica; en una copia a un cuarto se registra contra el
+  // cuadro clave vigente: la traslación por correlación de fase (FFT propia; de sus picos, el que casa con
+  // lo que predice la velocidad: en una trama no salta un periodo) y luego traslación, giro, escala,
+  // ganancia y nivel por Gauss-Newton. Un cuadro movido (nitidez < 70 % de la mejor reciente) o que no
+  // casa se descarta. Cuando el cuadro se aleja del clave (un tercio del lado, un 8 % de escala o 6° de
+  // giro) pasa a ser el clave nuevo, con su lugar en el mosaico a la escala del primero.
+  // Al soltar, cada clave se registra también contra los que se le enciman (no solo el anterior) y todos
+  // los lugares se resuelven a la vez por mínimos cuadrados (el error de cierre se reparte). El mosaico,
+  // hasta 2048 de lado, se arma punto por punto con una media recortada por la luz: fuera la cuarta parte
+  // más oscura de lo que vieron los claves en ese punto (la sombra del teléfono, que se mueve con él) y la
+  // cuarta más clara (los brillos), con fundido hacia el borde de cada clave. Memoria: hasta 20 claves de
+  // 720 (≈ 23 MB) y el mosaico (≈ 17 MB en 2048).
+  const BAR_KEY = 720, BAR_F = 4, BAR_KEYS = 20, BAR_OUT = 2048, BAR_HOLD = 380;
+  const BAR = { on: false, keys: [], K: null, T: null, Tp: null, n: 0, usados: 0, movidos: 0, perdidos: 0, best: 0, ms: 0, msMax: 0, skip: 0, zona0: null, last: null, arm: 0, mute: 0, uniendo: false, resultado: null };
+  const ID = { a: 1, b: 0, x: 0, y: 0 };
+  const simC = (S, R) => ({ a: S.a * R.a - S.b * R.b, b: S.a * R.b + S.b * R.a, x: S.a * R.x - S.b * R.y + S.x, y: S.b * R.x + S.a * R.y + S.y });
+  const simI = S => { const d = S.a * S.a + S.b * S.b, a = S.a / d, b = -S.b / d; return { a, b, x: -(a * S.x - b * S.y), y: -(b * S.x + a * S.y) }; };
+  const simP = (S, x, y) => [S.a * x - S.b * y + S.x, S.b * x + S.a * y + S.y];
+  const simK = (S, k) => ({ a: S.a, b: S.b, x: S.x * k, y: S.y * k });               // (las mismas coordenadas a otra escala)
+  const pow2 = n => { let p = 1; while (p < n) p <<= 1; return p; };
+  function fft2d(re, im, W, H, inv) {
+    const rr = new Float64Array(Math.max(W, H)), ri = new Float64Array(Math.max(W, H));
+    for (let y = 0; y < H; y++) { const o = y * W; for (let x = 0; x < W; x++) { rr[x] = re[o + x]; ri[x] = im[o + x]; } fft2(rr, ri, W, inv); for (let x = 0; x < W; x++) { re[o + x] = rr[x]; im[o + x] = ri[x]; } }
+    const cr = new Float64Array(H), ci = new Float64Array(H);
+    for (let x = 0; x < W; x++) { for (let y = 0; y < H; y++) { cr[y] = re[y * W + x]; ci[y] = im[y * W + x]; } fft2(cr, ci, H, inv); for (let y = 0; y < H; y++) { re[y * W + x] = cr[y]; im[y * W + x] = ci[y]; } }
+  }
+  // La luz a un cuarto (cajas de 4 × 4), su gradiente y su nitidez.
+  function grisDe(d, w, h) {
+    const gw = Math.floor(w / BAR_F), gh = Math.floor(h / BAR_F), g = new Float32Array(gw * gh);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      let s = 0;
+      for (let j = 0; j < BAR_F; j++) { const o = ((y * BAR_F + j) * w + x * BAR_F) * 4; for (let i = 0; i < BAR_F; i++) s += d[o + i * 4] * 0.299 + d[o + i * 4 + 1] * 0.587 + d[o + i * 4 + 2] * 0.114; }
+      g[y * gw + x] = s / (BAR_F * BAR_F);
+    }
+    let nit = 0;
+    for (let y = 1; y < gh - 1; y++) for (let x = 1; x < gw - 1; x++) { const i = y * gw + x; nit += Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + gw] - g[i - gw]); }
+    // (se registra la luz normalizada en su vecindad: sin lo que cambia despacio —la sombra del teléfono,
+    //  que no se mueve con la superficie— y con el mismo contraste a la sombra que al sol)
+    const box = (a, R) => { const t = new Float32Array(gw * gh), o = new Float32Array(gw * gh); for (let y = 0; y < gh; y++) { let s = 0, c = 0; for (let x = -R; x <= R; x++) if (x >= 0 && x < gw) { s += a[y * gw + x]; c++; } for (let x = 0; x < gw; x++) { t[y * gw + x] = s / c; const xo = x - R, xi = x + R + 1; if (xo >= 0) { s -= a[y * gw + xo]; c--; } if (xi < gw) { s += a[y * gw + xi]; c++; } } } for (let x = 0; x < gw; x++) { let s = 0, c = 0; for (let y = -R; y <= R; y++) if (y >= 0 && y < gh) { s += t[y * gw + x]; c++; } for (let y = 0; y < gh; y++) { o[y * gw + x] = s / c; const yo = y - R, yi = y + R + 1; if (yo >= 0) { s -= t[yo * gw + x]; c--; } if (yi < gh) { s += t[yi * gw + x]; c++; } } } return o; };
+    const m = box(g, 6), dv = new Float32Array(gw * gh);
+    for (let i = 0; i < gw * gh; i++) { const d = g[i] - m[i]; dv[i] = d * d; }
+    const v = box(dv, 6), gn = new Float32Array(gw * gh);
+    for (let i = 0; i < gw * gh; i++) gn[i] = (g[i] - m[i]) / Math.sqrt(v[i] + 4);
+    const gx = new Float32Array(gw * gh), gy = new Float32Array(gw * gh);
+    for (let y = 1; y < gh - 1; y++) for (let x = 1; x < gw - 1; x++) { const i = y * gw + x; gx[i] = (gn[i + 1] - gn[i - 1]) / 2; gy[i] = (gn[i + gw] - gn[i - gw]) / 2; }
+    return { g: gn, luz: g, gx, gy, w: gw, h: gh, nit: nit / 2 / Math.max(1, (gw - 2) * (gh - 2)), fft: null };
+  }
+  // La correlación de fase de F contra K (a un cuarto): los picos { x, y, v } con F(p) ≈ K(p + (x, y)).
+  function fftDe(A, PW, PH) {
+    const re = new Float64Array(PW * PH), im = new Float64Array(PW * PH);
+    let m = 0; for (let i = 0; i < A.g.length; i++) m += A.g[i]; m /= A.g.length;
+    for (let y = 0; y < A.h; y++) { const wy = 0.5 - 0.5 * Math.cos(2 * Math.PI * (y + 0.5) / A.h); for (let x = 0; x < A.w; x++) re[y * PW + x] = (A.g[y * A.w + x] - m) * wy * (0.5 - 0.5 * Math.cos(2 * Math.PI * (x + 0.5) / A.w)); }
+    fft2d(re, im, PW, PH, false);
+    return { re, im, PW, PH };
+  }
+  function fase(F, K) {
+    const PW = pow2(Math.max(F.w, K.w)), PH = pow2(Math.max(F.h, K.h));
+    if (!K.fft || K.fft.PW !== PW || K.fft.PH !== PH) K.fft = fftDe(K, PW, PH);
+    const f = fftDe(F, PW, PH), k = K.fft, n = PW * PH, re = new Float64Array(n), im = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const r = k.re[i] * f.re[i] + k.im[i] * f.im[i], q = k.im[i] * f.re[i] - k.re[i] * f.im[i], m = Math.hypot(r, q) || 1; re[i] = r / m; im[i] = q / m; }
+    fft2d(re, im, PW, PH, true);
+    const peaks = [];
+    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
+      const v = re[y * PW + x]; if (v <= 0) continue;
+      let top = true;
+      for (let dy = -1; dy <= 1 && top; dy++) for (let dx = -1; dx <= 1; dx++) { if ((dx || dy) && re[((y + dy + PH) % PH) * PW + (x + dx + PW) % PW] > v) { top = false; break; } }
+      if (top) peaks.push({ x: x > PW / 2 ? x - PW : x, y: y > PH / 2 ? y - PH : y, v });
+    }
+    return peaks.sort((a, b) => b.v - a.v).slice(0, 6).map(p => ({ ...p, v: p.v / n }));
+  }
+  // Gauss-Newton: el semejante T (de F a K, a un cuarto) más ganancia y nivel, desde T0. → { T, alfa, ncc, n }
+  function afina(F, K, T0, iters) {
+    const cx = F.w / 2, cy = F.h / 2;
+    let a = T0.a, b = T0.b, [tx, ty] = simP(T0, cx, cy), al = 1, be = 0;
+    const smp = (A, x, y) => { const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * K.w + x0; return (A[i] * (1 - fx) + A[i + 1] * fx) * (1 - fy) + (A[i + K.w] * (1 - fx) + A[i + K.w + 1] * fx) * fy; };
+    const H = new Float64Array(36), g = new Float64Array(6), J = new Float64Array(6);
+    let n = 0;
+    for (let it = 0; it < (iters || 10); it++) {
+      H.fill(0); g.fill(0); n = 0;
+      for (let y = 2; y < F.h - 2; y += 2) for (let x = 2; x < F.w - 2; x += 2) {
+        const ux = x - cx, uy = y - cy, qx = a * ux - b * uy + tx, qy = b * ux + a * uy + ty;
+        if (qx < 1 || qy < 1 || qx > K.w - 2 || qy > K.h - 2) continue;
+        const kv = smp(K.g, qx, qy), kx = smp(K.gx, qx, qy), ky = smp(K.gy, qx, qy), r = al * kv + be - F.g[y * F.w + x];
+        J[0] = al * kx; J[1] = al * ky; J[2] = al * (kx * ux + ky * uy); J[3] = al * (ky * ux - kx * uy); J[4] = kv; J[5] = 1;
+        const wr = Math.abs(r) < 1 ? 1 : 1 / Math.abs(r);                  // (Huber: un brillo no tira del resto)
+        for (let p = 0; p < 6; p++) { g[p] += wr * J[p] * r; for (let q = p; q < 6; q++) H[p * 6 + q] += wr * J[p] * J[q]; }
+        n++;
+      }
+      if (n < 60) return null;
+      for (let p = 0; p < 6; p++) for (let q = 0; q < p; q++) H[p * 6 + q] = H[q * 6 + p];
+      const d = resuelve(H, g.map(v => -v), 6);
+      if (!d) return null;
+      tx += d[0]; ty += d[1]; a += d[2]; b += d[3]; al += d[4]; be += d[5];
+      if (Math.abs(d[0]) + Math.abs(d[1]) < 0.01 && Math.abs(d[2]) + Math.abs(d[3]) < 1e-4) break;
+    }
+    // la correlación normalizada en lo que se enciman
+    let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; n = 0;
+    for (let y = 2; y < F.h - 2; y += 2) for (let x = 2; x < F.w - 2; x += 2) {
+      const ux = x - cx, uy = y - cy, qx = a * ux - b * uy + tx, qy = b * ux + a * uy + ty;
+      if (qx < 1 || qy < 1 || qx > K.w - 2 || qy > K.h - 2) continue;
+      const u = F.g[y * F.w + x], v = smp(K.g, qx, qy); sa += u; sb += v; saa += u * u; sbb += v * v; sab += u * v; n++;
+    }
+    const cov = sab / n - sa * sb / (n * n), ncc = cov / Math.sqrt(Math.max(1e-9, (saa / n - sa * sa / (n * n)) * (sbb / n - sb * sb / (n * n))));
+    return { T: { a, b, x: tx - (a * cx - b * cy), y: ty - (b * cx + a * cy) }, alfa: al, ncc, n };
+  }
+  // Ax = y (Gauss con pivote), A n × n por filas; null si es singular.
+  function resuelve(A0, y0, n) {
+    const A = Float64Array.from(A0), y = Float64Array.from(y0);
+    for (let c = 0; c < n; c++) {
+      let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r * n + c]) > Math.abs(A[p * n + c])) p = r;
+      if (Math.abs(A[p * n + c]) < 1e-12) return null;
+      if (p !== c) { for (let k = 0; k < n; k++) { const t = A[c * n + k]; A[c * n + k] = A[p * n + k]; A[p * n + k] = t; } const t = y[c]; y[c] = y[p]; y[p] = t; }
+      for (let r = c + 1; r < n; r++) { const f = A[r * n + c] / A[c * n + c]; if (!f) continue; for (let k = c; k < n; k++) A[r * n + k] -= f * A[c * n + k]; y[r] -= f * y[c]; }
+    }
+    const x = new Float64Array(n);
+    for (let r = n - 1; r >= 0; r--) { let s = y[r]; for (let k = r + 1; k < n; k++) s -= A[r * n + k] * x[k]; x[r] = s / A[r * n + r]; }
+    return x;
+  }
+  // F contra K desde una predicción Tp (de F a K, en puntos del clave): fase (el pico que casa con la
+  // predicción) y luego Gauss-Newton. → afina() en puntos del clave, o null.
+  function registra(F, K, Tp) {
+    const T4 = simK(Tp, 1 / BAR_F), want = simP(T4, 0, 0), peaks = fase(F, K), sig = 0.18 * Math.max(F.w, F.h);
+    let best = null, bs = -1;
+    for (const p of peaks) { const s = p.v * Math.exp(-((p.x - want[0]) ** 2 + (p.y - want[1]) ** 2) / (2 * sig * sig)); if (s > bs) { bs = s; best = p; } }
+    // (el centro de F cae donde dice la fase; giro y escala, los predichos)
+    const c = [F.w / 2, F.h / 2], at = best ? [c[0] + best.x, c[1] + best.y] : simP(T4, c[0], c[1]);
+    const T0 = { a: T4.a, b: T4.b, x: at[0] - (T4.a * c[0] - T4.b * c[1]), y: at[1] - (T4.b * c[0] + T4.a * c[1]) };
+    let r = afina(F, K, T0, 10);
+    // (si la fase se fue con otro pico, la predicción sola)
+    if ((!r || r.ncc < 0.55) && best) { const r2 = afina(F, K, T4, 10); if (r2 && (!r || r2.ncc > r.ncc)) r = r2; }
+    if (!r) return null;
+    r.T = simK(r.T, BAR_F);
+    return r;
+  }
+  function barEmpieza() {
+    if (!CFG.barrido || BAR.on) return false;
+    Object.assign(BAR, { on: true, keys: [], K: null, T: null, Tp: null, n: 0, usados: 0, movidos: 0, perdidos: 0, best: 0, ms: 0, msMax: 0, skip: 0, zona0: null, last: null, resultado: null });
+    return true;
+  }
+  // Un cuadro del barrido (RGBA w × h ya enderezado). → 'clave' | 'sigue' | 'movido' | 'perdido' | 'lleno'
+  function barProcesa(data, w, h) {
+    const t0 = performance.now(), F = grisDe(data, w, h);
+    BAR.n++;
+    let out = 'sigue';
+    if (!BAR.K) { barClave(data, w, h, F, ID, null); out = 'clave'; }
+    else {
+      BAR.best = Math.max(BAR.best * 0.98, F.nit);
+      if (F.nit < 0.7 * BAR.best) { BAR.movidos++; out = 'movido'; }
+      else {
+        // la predicción: la misma velocidad que traía (en el clave vigente)
+        const Tp = BAR.Tp ? simC(BAR.T, simC(simI(BAR.Tp), BAR.T)) : BAR.T;
+        const r = registra(F, BAR.K.F, Tp);
+        if (!r || r.ncc < 0.55) { BAR.perdidos++; out = 'perdido'; }
+        else {
+          BAR.Tp = BAR.T; BAR.T = r.T; BAR.usados++;
+          BAR.last = { data, w, h, F, T: r.T, alfa: r.alfa };
+          const K = BAR.K, c = simP(r.T, w / 2, h / 2), s = Math.hypot(r.T.a, r.T.b), ang = Math.abs(Math.atan2(r.T.b, r.T.a));
+          if (Math.abs(c[0] - K.w / 2) > K.w / 3 || Math.abs(c[1] - K.h / 2) > K.h / 3 || Math.abs(s - 1) > 0.08 || ang > 0.105) {
+            if (BAR.keys.length < BAR_KEYS) { barClave(data, w, h, F, simC(K.M, r.T), { de: K.id, T: r.T, alfa: r.alfa }); out = 'clave'; } else out = 'lleno';
+          }
+        }
+      }
+    }
+    const ms = performance.now() - t0; BAR.ms += (ms - BAR.ms) * 0.2; BAR.msMax = Math.max(BAR.msMax, ms);
+    return out;
+  }
+  function barClave(data, w, h, F, M, link) {
+    const k = { id: BAR.keys.length, n: BAR.n, data, w, h, F, M, link, gan: link ? (BAR.K.gan || 1) * link.alfa : 1 };
+    if (BAR.K && link) BAR.Tp = simC(simI(link.T), BAR.Tp || ID);
+    BAR.keys.push(k); BAR.K = k; BAR.T = ID; BAR.last = null;
+    return k;
+  }
+  // Al soltar: el cierre, los lugares de todos, y el mosaico. → Promise<{ data, w, h, claves, … } | null>
+  async function barTermina() {
+    if (!BAR.on) return null;
+    BAR.on = false;
+    const t0 = performance.now(), keys = BAR.keys;
+    // (el último cuadro bueno, si se apartó algo del clave, entra también: cierra la vuelta)
+    if (BAR.last && BAR.lastN === BAR.n && keys.length < BAR_KEYS + 1) { const L = BAR.last, c = simP(L.T, L.w / 2, L.h / 2); if (Math.hypot(c[0] - BAR.K.w / 2, c[1] - BAR.K.h / 2) > BAR.K.w * 0.08) barClave(L.data, L.w, L.h, L.F, simC(BAR.K.M, L.T), { de: BAR.K.id, T: L.T, alfa: L.alfa }); }
+    if (!keys.length) return null;
+    const edges = keys.filter(k => k.link).map(k => ({ i: k.link.de, j: k.id, T: k.link.T }));
+    // 1 · los que se enciman sin ser vecinos (la vuelta que se cierra)
+    let extra = 0;
+    for (let j = 2; j < keys.length; j++) for (let i = 0; i < j - 1; i++) {
+      const Ki = keys[i], Kj = keys[j], Tij = simC(simI(Ki.M), Kj.M), c = simP(Tij, Kj.w / 2, Kj.h / 2);
+      if (Math.abs(c[0] - Ki.w / 2) > Ki.w * 0.4 || Math.abs(c[1] - Ki.h / 2) > Ki.h * 0.4) continue;
+      const r = registra(Kj.F, Ki.F, Tij);
+      if (r && r.ncc > 0.6) { edges.push({ i, j, T: r.T }); extra++; }
+    }
+    // 2 · todos los lugares a la vez (el primero fijo): M_j = M_i ∘ T_ij, lineal en (a, b, x, y)
+    const N = keys.length;
+    if (N > 1) {
+      const nu = 4 * (N - 1), A = new Float64Array(nu * nu), y = new Float64Array(nu), L = BAR_KEY, KNOWN = [1, 0, 0, 0];
+      for (const e of edges) {
+        const { a: ta, b: tb, x: tx, y: ty } = e.T, i = e.i, j = e.j;
+        // a_j = a_i·ta − b_i·tb · b_j = a_i·tb + b_i·ta · x_j = a_i·tx − b_i·ty + x_i · y_j = b_i·tx + a_i·ty + y_i
+        const eqs = [[[[j, 0], 1], [[i, 0], -ta], [[i, 1], tb]], [[[j, 1], 1], [[i, 0], -tb], [[i, 1], -ta]], [[[j, 2], 1], [[i, 0], -tx], [[i, 1], ty], [[i, 2], -1]], [[[j, 3], 1], [[i, 1], -tx], [[i, 0], -ty], [[i, 3], -1]]];
+        eqs.forEach((terms, q) => {
+          const w2 = q < 2 ? L * L : 1, coef = []; let rhs = 0;
+          for (const [[k, c], v] of terms) { if (k === 0) rhs -= v * KNOWN[c]; else coef.push([4 * (k - 1) + c, v]); }
+          for (const [p1, v1] of coef) { y[p1] += w2 * v1 * rhs; for (const [p2, v2] of coef) A[p1 * nu + p2] += w2 * v1 * v2; }
+        });
+      }
+      const z = resuelve(A, y, nu);
+      if (z) for (let k = 1; k < N; k++) keys[k].Mg = { a: z[4 * (k - 1)], b: z[4 * (k - 1) + 1], x: z[4 * (k - 1) + 2], y: z[4 * (k - 1) + 3] };
+    }
+    for (const k of keys) k.Mf = k.Mg || k.M;
+    // 3 · el mosaico, punto por punto (media recortada por luz), a escala del primero
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const k of keys) for (const [u, v] of [[0, 0], [k.w, 0], [k.w, k.h], [0, k.h]]) { const p = simP(k.Mf, u, v); x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const so = Math.min(1, BAR_OUT / Math.max(x1 - x0, y1 - y0)), OW = Math.max(16, Math.ceil((x1 - x0) * so)), OH = Math.max(16, Math.ceil((y1 - y0) * so));
+    const inv = keys.map(k => simI(k.Mf)), box = keys.map(k => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [u, v] of [[0, 0], [k.w, 0], [k.w, k.h], [0, k.h]]) { const p = simP(k.Mf, u, v); a = Math.min(a, (p[0] - x0) * so); b = Math.min(b, (p[1] - y0) * so); c = Math.max(c, (p[0] - x0) * so); d = Math.max(d, (p[1] - y0) * so); } return [a, b, c, d]; });
+    // 3a · la luz que el teléfono lleva consigo (su sombra, el brillo de la lámpara, el viñeteo) cae en el
+    //      mismo lugar de cada cuadro: contra una primera unión chica (mediana de la luz por punto), cada
+    //      clave dice cuánto ve de más o de menos en cada casilla de su cuadro; la mediana de todos los
+    //      claves es ese mapa, que se quita de cada uno antes de la unión buena.
+    const GX = 24, GY = Math.max(4, Math.round(24 * keys[0].h / keys[0].w)), gmap = new Float32Array(GX * GY).fill(1);
+    if (!BAR.media && keys.length >= 3) {
+      const q4 = so / BAR_F, LW = Math.max(8, Math.ceil(OW / BAR_F)), LH = Math.max(8, Math.ceil(OH / BAR_F)), Lm = new Float32Array(LW * LH), tmp = new Float32Array(keys.length);
+      const lumAt = (K, qx, qy) => { const A = K.F.luz, w = K.F.w, X = clamp(qx / BAR_F - 0.5, 0, w - 1.001), Y = clamp(qy / BAR_F - 0.5, 0, K.F.h - 1.001), xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, i = yi * w + xi; return ((A[i] * (1 - fx) + A[i + 1] * fx) * (1 - fy) + (A[i + w] * (1 - fx) + A[i + w + 1] * fx) * fy) / (K.gan || 1); };
+      for (let py = 0; py < LH; py++) for (let px = 0; px < LW; px++) {
+        const mx = (px + 0.5) / q4 + x0, my = (py + 0.5) / q4 + y0; let n = 0;
+        for (let k = 0; k < keys.length; k++) { const K = keys[k], S = inv[k], qx = S.a * mx - S.b * my + S.x, qy = S.b * mx + S.a * my + S.y; if (qx < 2 || qy < 2 || qx > K.w - 3 || qy > K.h - 3) continue; tmp[n++] = lumAt(K, qx, qy); }
+        if (!n) { Lm[py * LW + px] = -1; continue; }
+        const t = Array.from(tmp.subarray(0, n)).sort((u, v) => u - v); Lm[py * LW + px] = n % 2 ? t[n >> 1] : (t[n / 2 - 1] + t[n / 2]) / 2;
+      }
+      const cells = Array.from({ length: GX * GY }, () => []);
+      for (const K of keys) {
+        const M = K.Mf;
+        for (let cy = 0; cy < GY; cy++) for (let cx = 0; cx < GX; cx++) for (const [su, sv] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+          const qx = (cx + su) * K.w / GX, qy = (cy + sv) * K.h / GY, m = simP(M, qx, qy), lx = Math.floor((m[0] - x0) * q4), ly = Math.floor((m[1] - y0) * q4);
+          if (lx < 0 || ly < 0 || lx >= LW || ly >= LH) continue;
+          const ref = Lm[ly * LW + lx]; if (!(ref > 8)) continue;
+          cells[cy * GX + cx].push(lumAt(K, qx, qy) / ref);
+        }
+      }
+      for (let c = 0; c < GX * GY; c++) { const l = cells[c].sort((u, v) => u - v); gmap[c] = l.length >= 3 ? l[l.length >> 1] : 1; }
+      // (suave, y con su mediana en 1: solo la forma, no el brillo de todo)
+      const sm = new Float32Array(GX * GY);
+      for (let cy = 0; cy < GY; cy++) for (let cx = 0; cx < GX; cx++) { let t = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue; t += gmap[Y * GX + X]; n++; } sm[cy * GX + cx] = t / n; }
+      const md = Array.from(sm).sort((u, v) => u - v)[sm.length >> 1] || 1;
+      for (let c = 0; c < GX * GY; c++) gmap[c] = clamp(sm[c] / md, 0.4, 2.5);
+    }
+    const gAt = (K, qx, qy) => { const X = clamp(qx / K.w * GX - 0.5, 0, GX - 1.001), Y = clamp(qy / K.h * GY - 0.5, 0, GY - 1.001), xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, i = yi * GX + xi; return (gmap[i] * (1 - fx) + gmap[i + 1] * fx) * (1 - fy) + (gmap[i + GX] * (1 - fx) + gmap[i + GX + 1] * fx) * fy; };
+    const out = new Uint8ClampedArray(OW * OH * 4), NK = keys.length, sr = new Float32Array(NK), sg = new Float32Array(NK), sb = new Float32Array(NK), sl = new Float32Array(NK), sw = new Float32Array(NK), ord = new Int32Array(NK);
+    let tick = performance.now();
+    for (let py = 0; py < OH; py++) {
+      for (let px = 0; px < OW; px++) {
+        const mx = (px + 0.5) / so + x0, my = (py + 0.5) / so + y0;
+        let n = 0;
+        for (let k = 0; k < NK; k++) {
+          const bx = box[k]; if (px < bx[0] || px > bx[2] || py < bx[1] || py > bx[3]) continue;
+          const K = keys[k], S = inv[k], qx = S.a * mx - S.b * my + S.x - 0.5, qy = S.b * mx + S.a * my + S.y - 0.5;
+          if (qx < 0 || qy < 0 || qx > K.w - 1.001 || qy > K.h - 1.001) continue;
+          const xi = qx | 0, yi = qy | 0, fx = qx - xi, fy = qy - yi, i0 = (yi * K.w + xi) * 4, d = K.data, gk = 1 / ((K.gan || 1) * gAt(K, qx, qy));
+          const lerp = c => ((d[i0 + c] * (1 - fx) + d[i0 + 4 + c] * fx) * (1 - fy) + (d[i0 + K.w * 4 + c] * (1 - fx) + d[i0 + K.w * 4 + 4 + c] * fx) * fy) * gk;
+          sr[n] = lerp(0); sg[n] = lerp(1); sb[n] = lerp(2); sl[n] = sr[n] * 0.299 + sg[n] * 0.587 + sb[n] * 0.114;
+          sw[n] = clamp(Math.min(qx, K.w - 1 - qx, qy, K.h - 1 - qy) / (0.12 * Math.min(K.w, K.h)), 0.02, 1); ord[n] = n; n++;
+        }
+        if (!n) continue;
+        // por luz, de la más oscura a la más clara; fuera la cuarta parte de cada punta (con 4 o más)
+        for (let i = 1; i < n; i++) { const v = ord[i]; let j = i - 1; while (j >= 0 && sl[ord[j]] > sl[v]) { ord[j + 1] = ord[j]; j--; } ord[j + 1] = v; }
+        // (pruebas, «media»: todas, sin recortar ni quitar el mapa de luz: la unión ingenua)
+        const med = BAR.media, cut = med ? 0 : n >= 4 ? n >> 2 : 0, lo = !med && n === 3 ? 1 : cut, hi = !med && n === 3 ? 2 : n - cut;
+        let r = 0, g = 0, b = 0, ws = 0;
+        for (let i = lo; i < hi; i++) { const k = ord[i], w = !med && n === 3 ? 1 : sw[k]; r += sr[k] * w; g += sg[k] * w; b += sb[k] * w; ws += w; }
+        const o = (py * OW + px) * 4; out[o] = r / ws; out[o + 1] = g / ws; out[o + 2] = b / ws; out[o + 3] = 255;
+      }
+      if (performance.now() - tick > 40) { await new Promise(ok => setTimeout(ok, 0)); tick = performance.now(); }
+    }
+    const res = { data: out, w: OW, h: OH, mapaLuz: { w: GX, h: GY, min: +Math.min(...gmap).toFixed(3), max: +Math.max(...gmap).toFixed(3) }, poses: keys.map(k => ({ n: k.n, w: k.w, h: k.h, M: k.M, Mf: k.Mf })), zona0: BAR.zona0, origen: [x0, y0], claves: N, cierres: extra, cuadros: BAR.n, usados: BAR.usados, movidos: BAR.movidos, perdidos: BAR.perdidos, msCuadro: +BAR.ms.toFixed(2), msMax: +BAR.msMax.toFixed(1), msUnir: Math.round(performance.now() - t0), escala: so };
+    BAR.resultado = res;
+    return res;
+  }
+  // El búfer aparte de la gráfica (BAR_KEY × BAR_KEY) donde se endereza cada cuadro del barrido.
+  function barFbo() {
+    const gl = G.gl;
+    if (G.fbo && G.fboGl === gl) return G.fbo;
+    G.fbo = null;
+    try {
+      const tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, BAR_KEY, BAR_KEY, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (ok) { G.fbo = fb; G.fboGl = gl; }
+    } catch (_) { G.fbo = null; }
+    return G.fbo;
+  }
+  // Un cuadro enderezado del barrido (sin luz pareja: la del mosaico va al final). → { data, w, h }
+  function barGrab(source, srcW, srcH, crop, quad, ar) {
+    const w = ar >= 1 ? BAR_KEY : Math.max(16, Math.round(BAR_KEY * ar)), h = ar >= 1 ? Math.max(16, Math.round(BAR_KEY / ar)) : BAR_KEY;
+    const fbo = barFbo(), gl = G.gl;
+    drawRect(source, srcW, srcH, w, h, { quad, crop, gain: FLAT_GAIN, flat: 0, sharp: 0, mode: 0, mirror: false, fit: [1, 1], fbo: fbo || undefined });
+    if (!BAR.raw || BAR.raw.length !== w * h * 4) BAR.raw = new Uint8Array(w * h * 4);
+    const data = BAR.pool && BAR.pool.length === w * h * 4 ? BAR.pool : new Uint8ClampedArray(w * h * 4);
+    BAR.pool = null;
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, BAR.raw);
+    if (fbo) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    for (let y = 0; y < h; y++) data.set(BAR.raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+    return { data, w, h };
+  }
+  // La zona del barrido: la de la gravedad (sin cuadriláteros: la superficie no cabe en un cuadro) o el
+  // cuadro entero; fija desde el primer cuadro en su forma (lo que cambie lo absorbe el registro).
+  function barZona(srcW, srcH, crop, mirror, up) {
+    const g = CFG.gravedad ? zonaGravedad(upCamara(up, mirror), srcW, srcH, crop, BAR.modoG, null, 0) : null;
+    if (g) { BAR.modoG = g.modo; return { view: g.quad, aspect: g.aspect, modo: g.modo }; }
+    const [, , sw, sh] = crop;
+    return { view: FULL, aspect: aspectOf(FULL.map((v, i) => v * (i % 2 ? sh : sw)), sw, sh).aspect, modo: 'libre' };
+  }
+  // Un cuadro: endereza, registra y, si toca, lo vuelve clave.
+  function barAlimenta(source, srcW, srcH, crop, mirror, up) {
+    const z = barZona(srcW, srcH, crop, mirror, up);
+    if (!BAR.zona0) BAR.zona0 = { view: z.view.slice(), aspect: z.aspect, crop: crop.slice(), modo: z.modo };
+    const f = barGrab(source, srcW, srcH, crop, z.view, z.aspect), r = barProcesa(f.data, f.w, f.h);
+    if (r !== 'clave') BAR.pool = f.data;
+    if (r === 'sigue' || r === 'clave') BAR.lastN = BAR.n;
+    return r;
+  }
+  // La guía del barrido, en la mirilla: lo que ya se juntó (los claves) y dónde va el cuadro.
+  function drawGuia(ctx, W, H) {
+    const side = Math.round(Math.min(W, H) * 0.3), pad = Math.round(Math.min(W, H) * 0.035), x0 = pad, y0 = Math.round(H * 0.11), keys = BAR.keys;
+    if (!keys.length) return;
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    const foot = k => [[0, 0], [k.w, 0], [k.w, k.h], [0, k.h]].map(([u, v]) => simP(k.M, u, v));
+    const cur = BAR.K && BAR.T ? [[0, 0], [BAR.K.w, 0], [BAR.K.w, BAR.K.h], [0, BAR.K.h]].map(([u, v]) => simP(simC(BAR.K.M, BAR.T), u, v)) : null;
+    for (const p of [].concat(...keys.map(foot), cur || [])) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); d = Math.max(d, p[1]); }
+    const k = side / Math.max(c - a, d - b), ox = x0 + (side - (c - a) * k) / 2, oy = y0 + (side - (d - b) * k) / 2;
+    ctx.save();
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x0 - 2, y0 - 2, side + 4, side + 4);
+    const path = pts => { ctx.beginPath(); pts.forEach(([x, y], i) => { const X = ox + (x - a) * k, Y = oy + (y - b) * k; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }); ctx.closePath(); };
+    ctx.fillStyle = 'rgba(255,255,255,.22)'; for (const kk of keys) { path(foot(kk)); ctx.fill(); }
+    if (cur) { path(cur); ctx.lineWidth = Math.max(1.5, side / 90); ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.stroke(); }
+    ctx.restore();
+  }
+  // Soltar: el mosaico con la luz pareja (por k, como una toma) y la tesela, a la biblioteca.
+  async function barTerminaYGuarda(guardar) {
+    BAR.uniendo = true; FICHA.key = '';
+    try {
+      const r = await barTermina();
+      if (!r) return null;
+      const small = escala(r.data, r.w, r.h, DET_LONG), k = CFG.mideTextura ? texturaDe(small.data, small.w, small.h, FULL).k : 1, flat = (S.flat == null ? 1 : S.flat) * k;
+      if (flat > 0) aplanar(r.data, r.w, r.h, flat);
+      const tile = tesela(r.data, r.w, r.h);
+      r.tesela = tile; r.k = k;
+      S.lastSweep = { at: Date.now(), w: r.w, h: r.h, claves: r.claves, tesela: [tile.w, tile.h], rama: tile.rama };
+      const lib = window.flipTexturas;
+      if (guardar !== false && lib && typeof lib.add === 'function') {
+        const rect = { data: r.data, w: r.w, h: r.h }, rasgos = lib.rasgos ? rasgosDe(lib, tile, rect) : null, rc = toCanvas(rect), tc = toCanvas(tile);
+        try { const [blob, cruda] = await Promise.all([lib.encode(tc), lib.encode(rc)]); S.lastSweep.id = await lib.add({ blob, cruda, continua: true, rasgos }); S.saved++; }
+        catch (error) { if (!error || error.code !== 'llena') console.warn('ESCÁNER: no se guardó el barrido', error); }
+        rc.width = rc.height = tc.width = tc.height = 0;
+      }
+      return r;
+    } finally { BAR.uniendo = false; BAR.keys = []; BAR.K = null; BAR.pool = null; BAR.last = null; FICHA.key = ''; }
+  }
+  // (una copia chica de una imagen RGBA, por cajas)
+  function escala(d, w, h, long) {
+    const k = Math.min(1, long / Math.max(w, h)), ow = Math.max(8, Math.round(w * k)), oh = Math.max(8, Math.round(h * k)), out = new Uint8ClampedArray(ow * oh * 4);
+    for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
+      const X0 = Math.floor(x / k), X1 = Math.max(X0 + 1, Math.floor((x + 1) / k)), Y0 = Math.floor(y / k), Y1 = Math.max(Y0 + 1, Math.floor((y + 1) / k));
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let yy = Y0; yy < Math.min(h, Y1); yy++) for (let xx = X0; xx < Math.min(w, X1); xx++) { const i = (yy * w + xx) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      const o = (y * ow + x) * 4; out[o] = r / n; out[o + 1] = g / n; out[o + 2] = b / n; out[o + 3] = 255;
+    }
+    return { data: out, w: ow, h: oh };
+  }
+  // El gesto: mantener pulsado el disparador en ESCÁNER (foto, no video) empieza el barrido; soltar lo
+  // termina (y ese toque ya no saca la foto suelta). Un toque corto es una foto, como siempre.
+  function barridoPuede() {
+    return CFG.barrido && !!G.gl && !BAR.uniendo && typeof camFamily !== 'undefined' && camFamily === 'ESCANER' && typeof activeTab !== 'undefined' && activeTab === 'cam' && !(document.body && document.body.classList.contains('cam-video'));
+  }
+  if (typeof addEventListener === 'function') {
+    addEventListener('pointerdown', e => {
+      if (!e.target || !e.target.closest || !e.target.closest('#deckShutter') || !barridoPuede()) return;
+      clearTimeout(BAR.arm);
+      BAR.arm = setTimeout(() => { BAR.arm = 0; if (barEmpieza()) { BAR.vivo = true; FICHA.key = ''; } }, BAR_HOLD);
+    }, true);
+    const suelta = () => {
+      if (BAR.arm) { clearTimeout(BAR.arm); BAR.arm = 0; }
+      if (BAR.on && BAR.vivo) { BAR.vivo = false; BAR.mute = performance.now() + 900; barTerminaYGuarda(); }
+    };
+    addEventListener('pointerup', suelta, true);
+    addEventListener('pointercancel', suelta, true);
+    addEventListener('click', e => { if (BAR.mute && performance.now() < BAR.mute && e.target && e.target.closest && e.target.closest('#deckShutter')) { BAR.mute = 0; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    addEventListener('contextmenu', e => { if ((BAR.on || BAR.arm) && e.target && e.target.closest && e.target.closest('#deckShutter')) e.preventDefault(); }, true);
+  }
+
+  // ══ 6 · ESCANEAR (v136): el disparador escanea ═════════════════════════════
+  // En ESCÁNER el disparador no toma una foto: escanea. Se ve en el botón (la mascota mira hacia abajo, a
+  // la superficie, y el rótulo de al lado dice ESCANEAR) y en lo que pasa al tocarlo: una línea de luz
+  // recorre la zona (en el visor y en la mirilla), con la vibración del disparo; la textura aparece y
+  // vuela a su sitio en la tira, donde queda elegida, con su nombre en la píldora. Lo que se guarda es la
+  // TEXTURA (en la biblioteca); al carrete no va ninguna foto (exportarla es a propósito, desde la galería).
+  const SCAN = { at: 0, busy: false, n: 0 }, SCAN_MS = 560;
+  const escActivo = () => typeof camFamily !== 'undefined' && camFamily === 'ESCANER' && typeof activeTab !== 'undefined' && activeTab === 'cam' && !document.hidden && !(document.body && document.body.classList.contains('is-resting'));
+  function escaneaPuede() {
+    return CFG.escanea && !!G.gl && escActivo() && !(document.body.classList.contains('cam-video') || document.body.classList.contains('is-recording')) && typeof vid !== 'undefined' && vid && vid.videoWidth > 0;
+  }
+  if (typeof addEventListener === 'function') addEventListener('click', e => {
+    if (!e.target || !e.target.closest || !e.target.closest('#deckShutter') || !escaneaPuede()) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    escanearAhora(e.clientX);
+  }, true);
+  // La toma (la del sensor si la cámara la da: más detalle; si no, el cuadro del visor), su zona (la que
+  // se veía en el visor, afinada) y la tesela. → { tc, rc, guardar () → promesa del id en la biblioteca }
+  function capturaTextura(source, srcW, srcH, outW, outH, mirror) {
+    const crop = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, outW, outH) : [0, 0, srcW, srcH];
+    let st = S.own && performance.now() - (S.own.detAt || 0) < 3000 ? S.own : null;
+    if (!st) { st = { geo: { srcW, srcH, crop, mirror, up: liveUp() } }; detectNow(st, source, crop); }
+    st = sharpened(st, source, crop);
+    const z = zona(st, srcW, srcH, crop, mirror, liveUp());
+    let gain = st.gain, kTex = st.k == null ? 1 : st.k;
+    if (!st.found && z.g) { const img = detImage(source, crop); gain = gainsOf(img.px, img.w, img.h, z.view); kTex = texturaDe(img.px, img.w, img.h, z.view).k; }
+    learnFocal(st, z, srcW, srcH, crop);
+    const flat = (S.flat == null ? 1 : S.flat) * (CFG.mideTextura ? kTex : 1), sharp = S.sharp == null ? 0.405 : S.sharp;
+    const rect = rectPixels(source, srcW, srcH, crop, z.view, gain, flat, sharp, z.aspect, true);
+    if (flat > 0 && linterna()) quitaBrillo(rect.data, rect.w, rect.h);
+    if (flat > 0) aplanar(rect.data, rect.w, rect.h, flat);
+    const tile = tesela(rect.data, rect.w, rect.h), lib = window.flipTexturas, rc = toCanvas(rect), tc = toCanvas(tile);
+    S.lastSave = { at: Date.now(), w: tile.w, h: tile.h, found: !!st.found, aspect: +z.aspect.toFixed(3), modo: z.modo, rama: tile.rama };
+    // (se guarda cuando la textura ya llegó a la tira: no antes, o la tira la enseñaría mientras vuela)
+    const rasgos = lib && lib.rasgos ? rasgosDe(lib, tile, rect) : null;
+    const guardar = () => (!lib || typeof lib.add !== 'function' ? Promise.resolve(null)
+      : Promise.all([lib.encode(tc), lib.encode(rc)]).then(([blob, cruda]) => lib.add({ blob, cruda, continua: true, rasgos })).then(id => { S.saved++; S.lastSave.id = id; return id; }));
+    return { tc, rc, guardar, modo: z.modo };
+  }
+  async function escanearAhora(x) {
+    if (SCAN.busy) return null;
+    SCAN.busy = true; SCAN.at = performance.now(); SCAN.n++;
+    const b = document.getElementById('deckShutter');
+    if (b) b.classList.add('mirando');
+    if (window.flipFeel && flipFeel.tap) { try { flipFeel.tap('shutter', 'fire', x); } catch (_) {} }
+    let res = null;
+    try {
+      let still = null;
+      if (CFG.tomaSensor && typeof sensorStill === 'function') { try { still = await sensorStill(); } catch (_) { still = null; } }
+      const source = still ? still.source : vid, srcW = still ? still.srcW : vid.videoWidth, srcH = still ? still.srcH : vid.videoHeight;
+      const disp = document.getElementById('display'), outW = disp && disp.width ? disp.width : srcW, outH = disp && disp.height ? disp.height : srcH;
+      res = capturaTextura(source, srcW, srcH, outW, outH, typeof camMirror === 'function' ? camMirror() : false);
+      if (still && still.source) still.source.width = still.source.height = 0;
+      const left = SCAN_MS - (performance.now() - SCAN.at);           // (la pasada dura lo suyo aunque la cuenta sea más rápida)
+      if (left > 0) await new Promise(ok => setTimeout(ok, left));
+      await vuela(res.tc);
+      const id = await res.guardar();
+      if (id != null && window.flipTexturas && typeof flipTexturas.llega === 'function') await flipTexturas.llega(id);
+      res.id = id;
+    } catch (error) {
+      if (error && error.code === 'llena') { if (window.flipShell && flipShell.hint) flipShell.hint('Texturas llena · borra una para guardar otra', 3600); if (window.flipTexturas) flipTexturas.gallery(true); }
+      else console.warn('ESCÁNER: no se guardó la textura', error);
+    } finally {
+      SCAN.busy = false;
+      if (b) { b.classList.remove('mirando'); b.classList.add('guino'); setTimeout(() => b.classList.remove('guino'), 230); }
+      if (res) { res.rc.width = res.rc.height = 0; res.tc.width = res.tc.height = 0; }
+    }
+    return res;
+  }
+  // La textura aparece sobre el visor y vuela a su sitio en la tira (o a la tecla TEXTURAS).
+  function vuela(tc) {
+    return new Promise(ok => {
+      const disp = document.getElementById('display'), dr = disp && disp.getBoundingClientRect();
+      const strip = [...document.querySelectorAll('.tex-rapidas .tex-tira, .tex-teclas .tex-tira, .tex-rapidas [data-tex="galeria"], .tex-teclas [data-tex="galeria"]')].find(n => n.offsetParent && n.getBoundingClientRect().width > 8);
+      const tr = strip && strip.getBoundingClientRect();
+      let quieto = false; try { quieto = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) {}
+      if (!dr || !tr || !tc.width || quieto) { ok(); return; }
+      const side = Math.min(dr.width, dr.height) * 0.62, k = side / Math.max(tc.width, tc.height), w = Math.round(tc.width * k), h = Math.round(tc.height * k);
+      const el = document.createElement('canvas'), kk = Math.min(1, 360 / Math.max(tc.width, tc.height));
+      el.width = Math.max(1, Math.round(tc.width * kk)); el.height = Math.max(1, Math.round(tc.height * kk)); el.getContext('2d').drawImage(tc, 0, 0, el.width, el.height);
+      el.className = 'esc-vuela';
+      const x0 = dr.left + (dr.width - w) / 2, y0 = dr.top + (dr.height - h) / 2;
+      el.style.cssText = `position:fixed;left:${x0}px;top:${y0}px;width:${w}px;height:${h}px;z-index:360;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.45);transform-origin:0 0;transform:scale(.86);opacity:0;transition:transform .22s cubic-bezier(.2,.9,.3,1.2),opacity .16s linear;pointer-events:none`;
+      document.body.appendChild(el);
+      requestAnimationFrame(() => { el.style.transform = 'scale(1)'; el.style.opacity = '1'; });
+      setTimeout(() => {
+        const s = Math.min(tr.width, tr.height) / Math.max(w, h);
+        el.style.transition = 'transform .46s cubic-bezier(.55,0,.25,1),opacity .46s ease-in';
+        el.style.transform = `translate(${tr.left + tr.width / 2 - x0 - w * s / 2}px,${tr.top + tr.height / 2 - y0 - h * s / 2}px) scale(${s})`;
+        el.style.opacity = '.75';
+      }, 420);
+      setTimeout(() => { el.remove(); ok(); }, 420 + 470);
+    });
+  }
+  // La pasada: una línea de luz que recorre la zona (r: su rectángulo en el visor), y un destello al final.
+  function drawPasada(ctx, r, t) {
+    const v = Math.min(1, t), e = v < 0.5 ? 2 * v * v : 1 - Math.pow(-2 * v + 2, 2) / 2, y = r[1] + (r[3] - r[1]) * e, band = Math.max(10, (r[3] - r[1]) * 0.06);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(r[0], r[1], r[2] - r[0], r[3] - r[1]); ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    if (t < 1) {
+      ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(r[0], r[1], r[2] - r[0], y - r[1]);
+      const g = ctx.createLinearGradient(0, y - band, 0, y + band); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(r[0], y - band, r[2] - r[0], band * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fillRect(r[0], y - 1.5, r[2] - r[0], 3);
+    } else { ctx.fillStyle = 'rgba(255,255,255,' + (0.28 * Math.max(0, 1 - (t - 1) * 4)).toFixed(3) + ')'; ctx.fillRect(r[0], r[1], r[2] - r[0], r[3] - r[1]); }
+    ctx.restore();
+  }
+  // Las esquinas de lo que se va a guardar (r: su rectángulo en el visor).
+  function drawEsquinas(ctx, r, W, H) {
+    const L = Math.max(10, Math.min(W, H) * 0.06), lw = Math.max(2, Math.min(W, H) / 220);
+    ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = lw; ctx.lineCap = 'round';
+    for (const [x, y, sx, sy] of [[r[0], r[1], 1, 1], [r[2], r[1], -1, 1], [r[2], r[3], -1, -1], [r[0], r[3], 1, -1]]) { ctx.beginPath(); ctx.moveTo(x + sx * L, y); ctx.lineTo(x, y); ctx.lineTo(x, y + sy * L); ctx.stroke(); }
+    ctx.restore();
+  }
+  // Con la galería abierta, la textura elegida grande y repetida en el visor (como un look de CLON se ve en vivo).
+  function drawVista(ctx, tile, W, H) {
+    ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    const side = Math.min(W, H) * 0.46, k = side / Math.min(tile.width, tile.height), pat = ctx.createPattern(tile, 'repeat');
+    ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-tile.width / 2, -tile.height / 2);
+    ctx.fillStyle = pat; ctx.fillRect(-W / k, -H / k, 3 * W / k, 3 * H / k);
+    ctx.restore();
+  }
+  // El botón y su rótulo en ESCÁNER (y de vuelta al salir).
+  let fotoLabel = null;
+  function escBoton(on) {
+    const body = document.body; if (!body) return;
+    body.classList.toggle('escaner-activo', !!on);
+    const label = document.querySelector('[data-mode-label="foto"]'), b = document.getElementById('deckShutter');
+    if (label) { if (on && label.textContent !== 'ESCANEAR') { fotoLabel = fotoLabel || label.textContent; label.textContent = 'ESCANEAR'; } else if (!on && label.textContent === 'ESCANEAR') label.textContent = fotoLabel || 'FOTO'; }
+    if (b && on && !body.classList.contains('cam-video') && !body.classList.contains('is-recording') && b.getAttribute('aria-label') !== 'Escanear') b.setAttribute('aria-label', 'Escanear');
+    if (b && !on && b.getAttribute('aria-label') === 'Escanear') b.setAttribute('aria-label', 'Tomar foto');
+    if (on && !document.getElementById('escBotonCss')) {
+      const css = document.createElement('style'); css.id = 'escBotonCss';
+      css.textContent = 'body.escaner-activo:not(.tex-galeria-abierta) #deckShutter:not(.mirando){--mira-y:1.7px}' +
+        '.esc-luz[hidden],.esc-ficha[hidden]{display:none !important}' +
+        '.esc-luz.is-on,body[data-piel="interfaz"] .esc-luz.is-on{--si-m:var(--si-acento,#008048);color:var(--si-sobre-acento,#FFF3DF) !important}' +
+        '.esc-luz span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:currentColor;opacity:.45;vertical-align:1px}.esc-luz.is-on span::before{opacity:1;box-shadow:0 0 6px currentColor}';
+      document.head.appendChild(css);
+    }
+  }
+
+  // ── LUZ: la linterna del teléfono, para escanear de cerca como un escáner de mano ──
+  // Solo si la cámara de atrás la ofrece (getCapabilities().torch; en iPhone, Safari no la da). Se
+  // enciende y apaga con su tecla; se apaga sola al salir de ESCÁNER, con la cámara de frente, al
+  // descansar la app o al ocultarse la página, y vuelve sola al volver a ESCÁNER si estaba encendida.
+  const LUZ_KEY = 'flip.escaner.luz';
+  const LUZ = { quiere: false, on: false, track: null, puede: false, busy: false, nodes: [], paint: '', timer: 0, vivo: 0 };
+  try { LUZ.quiere = localStorage.getItem(LUZ_KEY) === '1'; } catch (_) {}
+  function luzTrack() { try { const s = typeof vid !== 'undefined' && vid && vid.srcObject, t = s && s.getVideoTracks ? s.getVideoTracks()[0] : null; return t && t.readyState === 'live' ? t : null; } catch (_) { return null; } }
+  function luzPuede(t) { try { return !!(CFG.linterna && t && typeof t.getCapabilities === 'function' && t.getCapabilities().torch) && !(typeof facingMode !== 'undefined' && facingMode === 'user'); } catch (_) { return false; } }
+  async function luzPon(on) {
+    const t = luzTrack();
+    if (!t || LUZ.busy) { if (!t) LUZ.on = false; return false; }
+    if (on && !luzPuede(t)) { LUZ.on = false; return false; }
+    LUZ.busy = true;
+    try {
+      const prev = typeof t.getConstraints === 'function' ? t.getConstraints() || {} : {};
+      await t.applyConstraints({ ...prev, advanced: [...((prev.advanced || []).filter(a => !a || !('torch' in a))), { torch: !!on }] });
+      LUZ.on = !!on; LUZ.track = t;
+    } catch (_) { LUZ.on = false; }
+    finally { LUZ.busy = false; luzPaint(); }
+    return LUZ.on;
+  }
+  function luzMount() {
+    if (LUZ.nodes.length && LUZ.nodes[0].isConnected) return true;
+    const hosts = document.querySelectorAll('.tex-rapidas, .tex-teclas');
+    if (!hosts.length) return false;
+    LUZ.nodes = [];
+    for (const host of hosts) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'hw ' + (host.classList.contains('si-rapidas') ? 'si-chip' : 'hw-keycap') + ' esc-luz'; b.dataset.feel = 'switch'; b.hidden = true;
+      b.innerHTML = '<span>LUZ</span>'; b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Linterna');
+      b.addEventListener('click', () => { LUZ.quiere = !LUZ.quiere; try { localStorage.setItem(LUZ_KEY, LUZ.quiere ? '1' : '0'); } catch (_) {} luzSync(); });
+      host.appendChild(b);
+      LUZ.nodes.push(b);
+    }
+    return true;
+  }
+  function luzPaint() {
+    if (!luzMount()) return;
+    const key = LUZ.puede + '|' + LUZ.on + '|' + LUZ.quiere;
+    if (key === LUZ.paint) return;
+    LUZ.paint = key;
+    for (const b of LUZ.nodes) { b.hidden = !LUZ.puede; b.classList.toggle('is-on', LUZ.on); b.setAttribute('aria-pressed', LUZ.on ? 'true' : 'false'); b.setAttribute('aria-label', LUZ.on ? 'Linterna encendida' : 'Linterna'); }
+  }
+  function luzSync() {
+    const t = luzTrack(), activo = escActivo();
+    LUZ.puede = luzPuede(t);
+    if (!LUZ.busy) {
+      if ((!LUZ.puede || !activo) && LUZ.on) luzPon(false);
+      else if (LUZ.puede && activo && LUZ.quiere && (!LUZ.on || LUZ.track !== t)) luzPon(true);
+      else if (LUZ.puede && !LUZ.quiere && LUZ.on) luzPon(false);
+    }
+    luzPaint();
+  }
+  // Mientras ESCÁNER pinta, cada 0,4 s se mira si se salió (otra cámara, otro módulo, descanso, página
+  // oculta, la cámara de frente): la linterna se apaga y el botón vuelve a ser el de foto.
+  function escVivo() {
+    LUZ.vivo = performance.now();
+    if (LUZ.timer) return;
+    LUZ.timer = setInterval(() => {
+      const fuera = performance.now() - LUZ.vivo > 700 || !escActivo();
+      if (fuera) {
+        if (LUZ.on) luzPon(false);
+        LUZ.puede = false; luzPaint();
+        if (performance.now() - LUZ.vivo > 700 || typeof camFamily === 'undefined' || camFamily !== 'ESCANER') { escBoton(false); clearInterval(LUZ.timer); LUZ.timer = 0; }
+      }
+    }, 400);
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && LUZ.on) luzPon(false); });
+
   window.renderEscaner = renderEscaner;
   window.flipEscaner = {
-    escanear, release, tesela, costura, squareToQuad, aspectOf,
+    escanear, release, tesela, teselaPeriodo, teselaAzar, costura, squareToQuad, aspectOf,
+    // (pruebas) escanear como el disparador; la linterna
+    escaneaAhora: x => escanearAhora(x), escaneando: () => SCAN.busy, luz: { estado: () => ({ quiere: LUZ.quiere, on: LUZ.on, puede: LUZ.puede }), pon: on => { LUZ.quiere = !!on; try { localStorage.setItem(LUZ_KEY, on ? '1' : '0'); } catch (_) {} luzSync(); return LUZ.quiere; } },
     detectar: (px, w, h) => detectarQuad(px, w, h),
     VARIANTES: ['PLANA', 'CONTINUA'],
-    state: () => ({ frame: S.frame, ms: +S.ms.toFixed(2), detMs: +S.detMs.toFixed(2), dets: S.dets, found: S.found, worker: S.worker && !!W.worker, gl: !!G.gl, failed: G.failed, lost: G.lost, saved: S.saved, lastSave: S.lastSave, quad: S.own && S.own.quad ? S.own.quad.map(v => +v.toFixed(3)) : null }),
+    CFG, _yaw: YAWDBG,
+    // (pruebas) el costo de cada pieza nueva sobre una imagen (ms por vez)
+    _costos(source, up) {
+      const srcW = source.videoWidth || source.width, srcH = source.videoHeight || source.height, crop = [0, 0, srcW, srcH], img = detImage(source, crop), upc = upCamara(up || [0, 0.5, 0.86], false);
+      const t = (fn, n) => { const t0 = performance.now(); for (let i = 0; i < n; i++) fn(); return +((performance.now() - t0) / n).toFixed(3); };
+      const g = zonaGravedad(upc, srcW, srcH, crop, null, null, 0), gp = zonaGravedad(upCamara([0, 1, 0.15], false), srcW, srcH, crop, null, null, 0), lum = sampler(img.px, img.w, img.h, crop);
+      const big = imagenGrande(source, crop, 720), f = { data: big.px, w: big.w, h: big.h };
+      return {
+        zonaGravedad: t(() => zonaGravedad(upc, srcW, srcH, crop, null, null, 0), 200), luzGanancia: t(() => gainsOf(img.px, img.w, img.h, g.quad), 50), textura: t(() => texturaDe(img.px, img.w, img.h, g.quad), 50),
+        giroPared128: t(() => guinadaPeriodica(lum, gp, 128), 5), barridoGris: t(() => grisDe(f.data, f.w, f.h), 10),
+        barridoRegistro: (() => { const F = grisDe(f.data, f.w, f.h), K = grisDe(f.data, f.w, f.h); return t(() => registra(F, K, { a: 1, b: 0, x: 8, y: 4 }), 10); })(),
+      };
+    },
+    // la zona de la gravedad suelta (pruebas): arriba en ejes del aparato
+    zonaGravedad: (arriba, srcW, srcH, crop, kf, espejo) => zonaGravedad(upCamara(arriba, !!espejo), srcW, srcH, crop || [0, 0, srcW, srcH], null, kf),
+    // La capa de sensores. simula(v): lecturas falsas (v en ejes del aparato, como la gravedad del
+    // navegador; null: se quita); evento(tipo, datos): un devicemotion / deviceorientation de mentira.
+    sensor: {
+      simula(v) {
+        if (v == null) { SEN.fake = false; SEN.up = null; SEN.fuente = 'ninguna'; return null; }
+        const m = Math.hypot(v[0], v[1], v[2]) || 1;
+        SEN.fake = true; SEN.fuente = 'simulada'; SEN.up = [v[0] / m, v[1] / m, v[2] / m]; SEN.at = now();
+        return SEN.up.slice();
+      },
+      evento(tipo, datos) {
+        const keep = SEN.fake; SEN.fake = false;
+        try { if (tipo === 'devicemotion') onMotion(datos); else if (tipo === 'deviceorientation') onOrientation(datos); } finally { SEN.fake = keep; }
+        return SEN.up ? SEN.up.slice() : null;
+      },
+      reinicia() { Object.assign(SEN, { up: null, at: 0, n: 0, sign: 0, votos: 0, pose: 0, raw: null, rawAt: 0, fake: false }); if (SEN.fuente !== 'gravedad') SEN.fuente = 'ninguna'; },
+      estado: () => ({ fuente: SEN.fuente, permiso: SEN.permiso, signo: SEN.sign, votos: SEN.votos, pose: +SEN.pose.toFixed(2), arriba: SEN.up ? SEN.up.map(v => +v.toFixed(4)) : null, lecturas: SEN.n, on: SEN.on, gravedad: !!SEN.gs, movimiento: SEN.motion }),
+    },
+    focal: { valor: focal, lista: () => focales().slice(), borra() { focalList = []; try { localStorage.removeItem(FOCAL_KEY); } catch (_) {} } },
+    // El barrido sin el gesto (pruebas): empieza(); cuadro(fuente, { arriba, espejo, crop }) por cuadro;
+    // termina({ guardar }) → Promise del mosaico { data, w, h, tesela, poses, … }.
+    barrido: {
+      empieza: () => (ensureGl() ? barEmpieza() : false),
+      cuadro(source, o) { o = o || {}; if (!BAR.on) return null; const srcW = source.videoWidth || source.width, srcH = source.videoHeight || source.height; return barAlimenta(source, srcW, srcH, o.crop || [0, 0, srcW, srcH], !!o.espejo, o.arriba !== undefined ? o.arriba : liveUp()); },
+      termina: async o => { BAR.media = !!(o && o.media); try { return await barTerminaYGuarda(!(o && o.guardar === false)); } finally { BAR.media = false; } },
+      estado: () => ({ on: BAR.on, uniendo: BAR.uniendo, claves: BAR.keys.length, cuadros: BAR.n, usados: BAR.usados, movidos: BAR.movidos, perdidos: BAR.perdidos, ms: +BAR.ms.toFixed(2), msMax: +BAR.msMax.toFixed(1), ultimo: S.lastSweep || null }),
+      HOLD: BAR_HOLD,
+    },
+    state: () => ({ frame: S.frame, ms: +S.ms.toFixed(2), detMs: +S.detMs.toFixed(2), dets: S.dets, found: S.found, modo: S.modo || 'libre', from: S.from || null, k: S.k == null ? null : +S.k.toFixed(3), worker: S.worker && !!W.worker, gl: !!G.gl, failed: G.failed, lost: G.lost, saved: S.saved, lastSave: S.lastSave, quad: S.own && S.own.quad ? S.own.quad.map(v => +v.toFixed(3)) : null }),
   };
 })();

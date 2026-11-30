@@ -50,7 +50,7 @@ const flipTexturas = (() => {
     return opening;
   }
   const store = (db, mode) => db.transaction(STORE, mode).objectStore(STORE);
-  const card = r => ({ id: r.id, nombre: r.nombre, fecha: r.fecha, w: r.w, h: r.h, continua: !!r.continua, rasgos: r.rasgos || null, thumb: r.thumb || '', size: r.size || 0 });
+  const card = r => ({ id: r.id, nombre: r.nombre, fecha: r.fecha, w: r.w, h: r.h, continua: !!r.continua, rasgos: r.rasgos || null, thumb: r.thumb || '', size: r.size || 0, fav: !!r.fav });
   async function load() {
     if (index) return index;
     const db = await open();
@@ -170,6 +170,34 @@ const flipTexturas = (() => {
     for (const c of await load()) if (c.id === id) c.nombre = nombre;
     changed('rename', id);
     return nombre;
+  }
+  // La estrella (como un look favorito de CLON: va primero en «recientes» y borrarla pide dos toques).
+  async function favorito(id, on) {
+    id = +id;
+    const db = await open(), want = on == null ? null : !!on;
+    let now = false;
+    if (db) { const st = store(db, 'readwrite'), r = await req(st.get(id)); if (!r) return null; r.fav = want == null ? !r.fav : want; now = r.fav; await req(st.put(r)); }
+    else { const r = memory.get(id); if (!r) return null; r.fav = want == null ? !r.fav : want; now = r.fav; }
+    for (const c of await load()) if (c.id === id) c.fav = now;
+    changed('fav', id);
+    return now;
+  }
+  // Quitar guardando la fila entera unos segundos (DESHACER la vuelve con su mismo número).
+  async function quitar(id) {
+    id = +id;
+    const db = await open(), row = db ? await req(store(db, 'readonly').get(id)) : memory.get(id) || null;
+    if (!row) return null;
+    await drop(id); lleno = false; changed('remove', id);
+    return row;
+  }
+  async function volver(row) {
+    if (!row || row.id == null) return false;
+    const db = await open();
+    if (db) await req(store(db, 'readwrite').put(row)); else memory.set(row.id, row);
+    const list = await load();
+    if (!list.some(c => c.id === row.id)) { list.push(card(row)); list.sort((a, b) => b.id - a.id); }
+    changed('add', row.id);
+    return true;
   }
   // La tesela a un lado largo dado, como ImageBitmap (se guarda la promesa: dos pedidos, una lectura).
   const bitmaps = new Map();
@@ -530,23 +558,76 @@ const flipTexturas = (() => {
     FLIP_STEP_ENGINES.textura = { label: 'TEXTURA', renderStep(src, ctx, params) { renderCapa(src, ctx, params); } };
   }
 
-  // ── En la cámara ESCÁNER: la tira de las últimas y la galería ───────────────
-  // Las teclas van donde CLON pone las suyas (la banda en INTERFAZ, una fila bajo las variantes en
-  // OBJETO), y la galería es la misma hoja que la de los looks de CLON.
-  let band = null, row = null, sheet = null, chosen = null, sure = 0;
+  // ── En la cámara ESCÁNER: la tira, la tecla TEXTURAS y la galería ───────────
+  // La MISMA mecánica y las mismas piezas que los looks de CLON (sus clases y su hoja): en la banda, la
+  // textura elegida (la última que se escaneó, si no se eligió otra) y la tecla TEXTURAS con su cuenta;
+  // en la fila de OBJETO, ABRIR (escanea una foto), las tres más nuevas y TEXTURAS. La galería es la hoja
+  // de CLON: arriba la elegida —estrella, nombre, BORRAR lejos de la estrella— y lo que se hace con ella:
+  // ESTUDIO, CLON, EXPORTAR. Tocar una carta la elige y la enseña grande y repetida en el visor, sin
+  // cerrar la hoja. BORRAR pide un segundo toque y deja seis segundos para DESHACER: nada se borra solo.
+  // Se cierra con LISTO, tocando fuera, con Esc o bajando la cabecera. Al llegar una textura (escaneada
+  // o abierta), queda elegida, la tecla TEXTURAS da su sello y la píldora dice su nombre (RENOMBRAR).
+  const ELEGIDA = 'flip.texturas.elegida', ORDEN = 'flip.texturas.orden';
+  const ORDERS = ['a-z', 'recientes', 'tipo'], ORDER_LABEL = { 'a-z': 'A – Z' }, KIND_ORDER = ['TRAMA', 'VETA', 'GRANO', 'PIEDRA', 'LISA', 'TEXTURA'];
+  let band = null, row = null, sheet = null, pill = null, chosen = null, sure = 0, sureTimer = 0, order = 'a-z', shown = null, undo = null, undoTimer = 0, pillTimer = 0, file = null;
+  try { const c = +localStorage.getItem(ELEGIDA); if (c) chosen = c; const o = localStorage.getItem(ORDEN); if (ORDERS.includes(o)) order = o; } catch (_) {}
   const mine = () => typeof camFamily !== 'undefined' && camFamily === 'ESCANER';
-  function keysHtml(cls) {
-    return `<span class="tex-tira" role="list" aria-label="Últimas texturas"></span><button class="hw ${cls} clon-abre-galeria tex-abre" type="button" data-tex="galeria" data-feel="drawerOpen" aria-haspopup="dialog"><span>TEXTURAS</span><em>0</em></button>`;
+  const tap = (kind, x) => { if (window.flipFeel && flipFeel.tap) flipFeel.tap(kind, 'down', x); };
+  const say = (text, ms) => { if (window.flipShell && flipShell.hint) flipShell.hint(text, ms || 2600); };
+  const mascot = (cls, ms) => { const b = $('deckShutter'); if (!b) return; b.classList.add(cls); setTimeout(() => b.classList.remove(cls), ms); };
+  // el sello de cada clase de textura en su carta (como el de cada clase de look)
+  const SEALS = {
+    TRAMA: '<circle cx="2.5" cy="2.5" r="1.4"/><circle cx="7.5" cy="2.5" r="1.4"/><circle cx="2.5" cy="7.5" r="1.4"/><circle cx="7.5" cy="7.5" r="1.4"/><circle cx="5" cy="5" r="1.4"/>',
+    VETA: '<path d="M0 2.5C3 1 7 4 10 2.5M0 5.5C3 4 7 7 10 5.5M0 8.5C3 7 7 10 10 8.5" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+    GRANO: '<circle cx="2" cy="3" r="1"/><circle cx="6.5" cy="1.8" r=".8"/><circle cx="8" cy="6" r="1.1"/><circle cx="3.6" cy="7.6" r=".9"/><circle cx="5.2" cy="4.6" r=".7"/>',
+    PIEDRA: '<path d="M1 3.5 3.5 1 6 2 5 5 2 5.5zM6.5 6 9 5 9.5 8.5 6 9.4z"/>',
+    LISA: '<rect x="1.5" y="1.5" width="7" height="7" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+    TEXTURA: '<rect x="1.5" y="1.5" width="7" height="7" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+  };
+  // su franja de color: el color medio de la textura, de su sombra a su luz
+  function rgbOf(L, a, b) {
+    const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3), m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3), s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    const lin = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+    return 'rgb(' + lin.map(v => Math.round(255 * Math.pow(clamp(v, 0, 1), 1 / 2.2))).join(',') + ')';
+  }
+  const firma = c => { const col = c.rasgos && c.rasgos.color; if (!col) return 'linear-gradient(90deg,#3a3a3a,#8a8a8a)'; return 'linear-gradient(90deg,' + [0.55, 0.78, 1, 1.18].map(k => rgbOf(clamp(col[0] * k, 0, 1), col[1], col[2])).join(',') + ')'; };
+  const describe = c => [c.w + ' × ' + c.h, c.continua ? 'continua' : 'tal cual', c.rasgos ? (c.rasgos.periodicidad > 0.45 ? 'se repite' : c.rasgos.coherencia > 0.4 ? 'con veta a ' + c.rasgos.orientacion + '°' : 'al azar') : ''].filter(Boolean).join(' · ');
+  const current = () => (index || []).find(c => c.id === chosen) || null;
+  // (la elegida ya no está, o no hay ninguna elegida: la más nueva)
+  function fixChosen() { const l = index || []; if (!l.some(c => c.id === chosen)) chosen = l.length ? l[0].id : null; }
+  function choose(id) {
+    chosen = id == null ? null : +id;
+    try { if (chosen) localStorage.setItem(ELEGIDA, String(chosen)); else localStorage.removeItem(ELEGIDA); } catch (_) {}
+    paintAll();
+  }
+  function sorted() {
+    const recent = (a, b) => (!!b.fav) - (!!a.fav) || b.id - a.id, list = (index || []).slice();
+    if (order === 'a-z') list.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true, sensitivity: 'base' }) || a.id - b.id);
+    else if (order === 'tipo') list.sort((a, b) => KIND_ORDER.indexOf(kindOf(a.rasgos)) - KIND_ORDER.indexOf(kindOf(b.rasgos)) || recent(a, b));
+    else list.sort(recent);
+    return list.map(c => c.id);
+  }
+  // el orden a la vista se fija al abrir (marcar una estrella no mueve la carta bajo el dedo); una nueva entra en su sitio
+  function arrange(fresh) {
+    const ids = (index || []).map(c => c.id), now = sorted();
+    if (fresh || !shown) shown = now;
+    shown = shown.filter(id => ids.includes(id));
+    now.forEach((id, k) => { if (shown.includes(id)) return; if (order !== 'a-z') shown.unshift(id); else shown.splice(k ? shown.indexOf(now[k - 1]) + 1 : 0, 0, id); });
+  }
+  function keysHtml(cls, objeto) {
+    return (objeto ? `<button class="hw ${cls} tex-abrir" type="button" data-tex="abrir" data-feel="key"><span>ABRIR</span></button>` : '') +
+      `<span class="tex-tira" role="list" aria-label="Texturas"></span><button class="hw ${cls} clon-abre-galeria tex-abre" type="button" data-tex="galeria" data-feel="drawerOpen" aria-haspopup="dialog"><span>TEXTURAS</span><em>0</em></button>`;
   }
   function paintKeys() {
     const on = mine(), list = index || [];
+    fixChosen();
     for (const host of [band, row]) {
       if (!host) continue;
       host.hidden = !on;
-      // (en la banda de INTERFAZ cabe la última; en la fila de OBJETO, las tres últimas)
-      const band0 = host.classList.contains('si-rapidas'), strip = host.querySelector('.tex-tira'), chip = band0 ? 'si-chip' : 'hw-keycap';
-      strip.innerHTML = list.slice(0, band0 ? 1 : 3).map(c => `<button class="hw ${chip} tex-mini-tecla" type="button" data-tex="elige" data-id="${c.id}" role="listitem" aria-label="${esc(c.nombre)}"><i style="background-image:url(${c.thumb})"></i></button>`).join('');
-      // llena: la ficha lo dice («llena» en vez de «texturas», con su cuenta) y abre la galería, donde se borra
+      // (en la banda de INTERFAZ, la elegida; en la fila de OBJETO, la elegida y las dos más nuevas)
+      const band0 = host.classList.contains('si-rapidas'), strip = host.querySelector('.tex-tira'), chip = band0 ? 'si-chip' : 'hw-keycap', cur = current();
+      const show = band0 ? (cur ? [cur] : []) : [cur].concat(list.filter(c => !cur || c.id !== cur.id)).filter(Boolean).slice(0, 3);
+      strip.innerHTML = show.map(c => `<button class="hw ${chip} tex-mini-tecla${cur && c.id === cur.id ? ' is-on' : ''}" type="button" data-tex="elige" data-id="${c.id}" role="listitem" aria-label="${esc(c.nombre)}${cur && c.id === cur.id ? ', elegida' : ''}"><i style="background-image:url(${c.thumb})"></i></button>`).join('');
       const key = host.querySelector('[data-tex="galeria"]'), full = estaLlena();
       key.querySelector('span').textContent = full ? 'LLENA' : 'TEXTURAS';
       key.querySelector('em').textContent = String(list.length);
@@ -559,30 +640,118 @@ const flipTexturas = (() => {
   const estaLlena = () => lleno || (index ? index.length : 0) >= tope.items;
   function paintSheet() {
     if (!sheet || sheet.hidden) return;
-    const list = index || [];
-    if (chosen != null && !list.some(c => c.id === chosen)) chosen = list.length ? list[0].id : null;
-    if (chosen == null && list.length) chosen = list[0].id;
-    sheet.classList.toggle('is-vacia', !list.length);
-    sheet.querySelector('.tex-cuenta').textContent = estaLlena() ? list.length + ' · LLENA' : String(list.length);
-    sheet.querySelector('.tex-cuenta').classList.toggle('is-casi', estaLlena());
-    const grid = sheet.querySelector('.clon-rejilla');
-    grid.innerHTML = list.map(c => `<button class="hw clon-carta${c.id === chosen ? ' is-on' : ''}" type="button" data-tex="carta" data-id="${c.id}" role="option" aria-selected="${c.id === chosen}"><i class="clon-mini" style="background-image:url(${c.thumb})"></i><b>${esc(c.nombre)}</b></button>`).join('');
-    const cur = list.find(c => c.id === chosen), name = sheet.querySelector('.tex-nombre');
+    arrange(false); fixChosen();
+    const list = index || [], cur = current(), n = list.length;
+    sheet.classList.toggle('is-vacia', !n);
+    const count = sheet.querySelector('.tex-cuenta');
+    count.textContent = n + ' / ' + tope.items + (estaLlena() ? ' · LLENA' : '');
+    count.classList.toggle('is-casi', n >= tope.items - 2);
+    const chip = sheet.querySelector('[data-tex="orden"]');
+    chip.hidden = n < 6; chip.textContent = ORDER_LABEL[order] || order.toUpperCase(); chip.setAttribute('aria-label', 'Orden: ' + (order === 'a-z' ? 'por nombre' : order) + '. Toca para cambiarlo');
+    sheet.querySelector('.clon-rejilla').innerHTML = shown.map(id => {
+      const c = list.find(x => x.id === id), on = !!cur && cur.id === id, kind = kindOf(c.rasgos);
+      return `<button class="hw clon-carta${on ? ' is-on' : ''}${c.fav ? ' is-fav' : ''}" type="button" data-tex="carta" data-id="${c.id}" role="option" aria-selected="${on}" data-feel="slide" aria-label="${esc(c.nombre)}${c.fav ? ', favorita' : ''}"><i class="clon-mini tex-mini" style="background-image:url(${c.thumb})"><svg class="clon-tipo" viewBox="0 0 10 10" aria-hidden="true" data-tipo="${kind.toLowerCase()}">${SEALS[kind] || SEALS.TEXTURA}</svg>${c.fav ? '<em class="clon-estrellita" aria-hidden="true">★</em>' : ''}</i><span class="clon-firma" style="background:${firma(c)}"></span><b>${esc(c.nombre)}</b></button>`;
+    }).join('');
+    const bar = sheet.querySelector('.clon-elegido'), name = sheet.querySelector('.tex-nombre');
+    bar.hidden = !cur;
     if (cur && document.activeElement !== name) name.value = cur.nombre;
-    const r = cur && cur.rasgos;
-    sheet.querySelector('.tex-dice').textContent = cur ? [cur.w + ' × ' + cur.h, cur.continua ? 'continua' : 'tal cual', r ? (r.periodicidad > 0.45 ? 'se repite' : r.coherencia > 0.4 ? 'con veta a ' + r.orientacion + '°' : 'al azar') : ''].filter(Boolean).join(' · ') : '';
+    const star = sheet.querySelector('[data-tex="fav"]');
+    star.setAttribute('aria-pressed', String(!!(cur && cur.fav))); star.classList.toggle('is-on', !!(cur && cur.fav));
     const del = sheet.querySelector('[data-tex="borrar"]');
     del.classList.toggle('is-seguro', !!sure); del.textContent = sure ? '¿BORRAR?' : 'BORRAR';
+    const clonKey = sheet.querySelector('[data-tex="clon"]'), looks = window.flipClon && flipClon.looks ? flipClon.looks().length : 0;
+    clonKey.disabled = !looks; clonKey.title = looks ? 'Usarla como el grano del look de CLON' : 'Primero copia un look en CLON';
+    sheet.querySelector('.tex-dice').textContent = cur ? describe(cur) : '';
+    const un = sheet.querySelector('.clon-deshacer');
+    un.hidden = !undo;
+    if (undo) un.querySelector('span').textContent = 'BORRADA · ' + undo.nombre;
   }
   function paintAll() { paintKeys(); paintSheet(); syncAddKey(); }
-  function gallery(open) {
+  function gallery(open, focusName) {
     if (!sheet) return false;
     const want = open == null ? sheet.hidden : !!open;
-    sheet.hidden = !want; sure = 0;
+    if (want === !sheet.hidden) { if (want && focusName) sheet.querySelector('.tex-nombre').focus(); return want; }
+    sheet.hidden = !want; sure = 0; sheet.style.transform = '';
     document.body.classList.toggle('tex-galeria-abierta', want);
-    if (want) load().then(paintAll); else paintKeys();
+    const b = $('deckShutter'); if (b) b.classList.toggle('hojea', want);
+    if (want) {
+      pillHide();
+      load().then(() => { arrange(true); paintAll(); const on = sheet.querySelector('.clon-carta.is-on'); if (on) on.scrollIntoView({ block: 'nearest' }); if (focusName) setTimeout(() => sheet.querySelector('.tex-nombre').focus(), 60); });
+    } else {
+      sheet.classList.remove('escribiendo');
+      if (document.activeElement && sheet.contains(document.activeElement)) document.activeElement.blur();
+      if (undo) pillShow('deshacer', 'BORRADA · ' + undo.nombre, ['deshacer', 'DESHACER', 'none'], Math.max(800, undo.hasta - performance.now()));
+      paintKeys();
+    }
     return want;
   }
+  // BORRAR: un segundo toque la quita; DESHACER la devuelve durante seis segundos (con la hoja abierta o cerrada).
+  async function borrar(x) {
+    const cur = current();
+    if (!cur) return;
+    if (!sure) { sure = cur.id; tap('stop', x); clearTimeout(sureTimer); sureTimer = setTimeout(() => { sure = 0; paintSheet(); }, 3000); paintSheet(); return; }
+    sure = 0; clearTimeout(sureTimer);
+    const back = await quitar(cur.id);
+    if (!back) return;
+    clearTimeout(undoTimer);
+    undo = { row: back, nombre: back.nombre, hasta: performance.now() + 6000 };
+    undoTimer = setTimeout(() => { undo = null; pillHide('deshacer'); paintSheet(); }, 6000);
+    tap('lookTrash', x); mascot('sobresalto', 260);
+    const line = sheet && sheet.querySelector('.clon-tiempo'); if (line) { line.style.animation = 'none'; void line.offsetWidth; line.style.animation = 'clonTiempo 6000ms linear forwards'; }
+    paintAll();
+  }
+  async function deshacer(x) {
+    if (!undo) return;
+    const u = undo; undo = null; clearTimeout(undoTimer); pillHide('deshacer');
+    if (await volver(u.row)) { chosen = u.row.id; tap('lookUndo', x); mascot('guino', 230); say('Volvió «' + u.nombre + '»', 2200); }
+    paintAll();
+    const card = sheet && sheet.querySelector('.clon-carta.is-on'); if (card) { card.classList.add('vuelve'); setTimeout(() => card.classList.remove('vuelve'), 320); }
+  }
+  // La píldora sobre el visor (la de CLON): lo que acaba de pasar y, si acaso, una tecla.
+  function pillShow(kind, text, key, ms, thumb) {
+    if (!pill) return;
+    clearTimeout(pillTimer);
+    pill.dataset.kind = kind;
+    pill.innerHTML = (thumb ? `<i style="background-image:url(${thumb})"></i>` : '<i class="clon-cara"></i>') + `<span>${esc(text)}</span>` + (key ? `<button class="hw" type="button" data-pildora="${key[0]}" data-feel="${key[2] || 'key'}">${key[1]}</button>` : '');
+    const view = $('display'), r = view ? view.getBoundingClientRect() : { left: 0, right: innerWidth, bottom: innerHeight * 0.6 };
+    pill.style.left = Math.round(r.left + 10) + 'px'; pill.style.right = Math.round(innerWidth - r.right + 10) + 'px'; pill.style.top = Math.round(Math.max(60, r.bottom - 52)) + 'px';
+    pill.hidden = false;
+    pillTimer = setTimeout(() => pillHide(), ms || 5200);
+  }
+  function pillHide(kind) { if (pill && !pill.hidden && (!kind || pill.dataset.kind === kind)) { pill.hidden = true; clearTimeout(pillTimer); } }
+  // Llegó una textura (escaneada o abierta): queda elegida, la tecla da su sello, la píldora dice su nombre.
+  function llega(id) {
+    chosen = +id;
+    try { localStorage.setItem(ELEGIDA, String(chosen)); } catch (_) {}
+    return load().then(() => {
+      paintAll();
+      const c = current();
+      tap('lookSeat');
+      for (const host of [band, row]) { const k = host && host.querySelector('[data-tex="galeria"]'); if (k) { k.classList.remove('clon-sello'); void k.offsetWidth; k.classList.add('clon-sello'); } const m = host && host.querySelector('.tex-mini-tecla.is-on'); if (m) { m.classList.remove('tex-llega'); void m.offsetWidth; m.classList.add('tex-llega'); } }
+      if (c) pillShow('guardado', c.nombre + ' · ' + describe(c).split(' · ').slice(-1)[0], ['renombrar', 'RENOMBRAR'], 5200, c.thumb);
+      return c;
+    });
+  }
+  // ABRIR: escanea una foto del aparato (como ABRIR en CLON aprende de una).
+  function abrirFoto() {
+    if (!file) { file = document.createElement('input'); file.type = 'file'; file.accept = 'image/*'; file.hidden = true; document.body.appendChild(file); file.addEventListener('change', () => { const f = file.files && file.files[0]; file.value = ''; if (f) escanearArchivo(f); }); }
+    file.click();
+  }
+  async function escanearArchivo(f) {
+    const esc2 = window.flipEscaner;
+    if (!esc2 || typeof esc2.escanear !== 'function') return null;
+    try {
+      const bmp = await createImageBitmap(f), k = Math.min(1, 2048 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close && bmp.close();
+      const r = esc2.escanear(c, { arriba: null });
+      if (!r) return null;
+      const id = await add({ blob: await encode(r.tesela), cruda: await encode(r.rect), continua: true, rasgos: r.rasgos });
+      await llega(id);
+      return id;
+    } catch (error) { if (error && error.code === 'llena') gallery(true); else say('No pude leer esa imagen', 2600); return null; }
+  }
+  // La que se ve grande en el visor mientras la galería está abierta (repetida): un lienzo, o null.
+  function mirando() { if (!sheet || sheet.hidden) return null; const c = current(); return c ? tileOf(c.id) : null; }
   function style() {
     const css = document.createElement('style');
     css.textContent =
@@ -590,12 +759,27 @@ const flipTexturas = (() => {
       '.tex-abre.is-llena em,body[data-piel="interfaz"] .clon-abre-galeria.tex-abre.is-llena em{background:#B5770A;color:#FFF3DF}' +
       '.tex-mini-tecla{padding:0 !important;width:44px;min-width:44px !important;justify-content:center}' +
       '.tex-mini-tecla i{display:block;width:30px;height:30px;border-radius:7px;background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}' +
+      '.tex-mini-tecla.is-on i{box-shadow:0 0 0 2px #008048,inset 0 0 0 1px rgba(0,0,0,.25)}body[data-piel="interfaz"] .tex-mini-tecla.is-on i{box-shadow:0 0 0 2px var(--si-acento),inset 0 0 0 1px rgba(0,0,0,.25)}' +
+      '.tex-mini-tecla.tex-llega{animation:clonSello .26s cubic-bezier(.3,1.3,.5,1)}' +
       '.hw-keycap.tex-mini-tecla i{width:26px;height:26px;border-radius:5px}' +
-      'body .clon-galeria.tex-galeria .clon-elegido{grid-template-columns:minmax(0,1fr) auto auto auto}' +
+      // la tecla TEXTURAS en la banda: la misma rejilla de cuatro que la de LOOKS
+      'body[data-piel="interfaz"] .tex-rapidas .clon-abre-galeria{min-width:52px;justify-content:center}' +
+      'body[data-piel="interfaz"] .tex-rapidas .clon-abre-galeria span{display:block;flex:0 0 11px;width:11px;height:11px;overflow:hidden;color:transparent;font-size:0;border-radius:1px;background:linear-gradient(var(--si-banda-tinta),var(--si-banda-tinta)) 0 0/5px 5px no-repeat,linear-gradient(var(--si-banda-tinta),var(--si-banda-tinta)) 100% 0/5px 5px no-repeat,linear-gradient(var(--si-banda-tinta),var(--si-banda-tinta)) 0 100%/5px 5px no-repeat,linear-gradient(var(--si-banda-tinta),var(--si-banda-tinta)) 100% 100%/5px 5px no-repeat}' +
+      'body[data-piel="interfaz"] .tex-rapidas .clon-abre-galeria.is-llena span{width:auto;flex:0 0 auto;color:inherit;font-size:inherit;background:none}' +
+      // la elegida: estrella · nombre · BORRAR, y debajo lo que se hace con ella
+      '.tex-galeria .clon-elegido{grid-template-columns:36px minmax(0,1fr) auto}' +
+      'body[data-piel="interfaz"] .tex-galeria .clon-elegido{grid-template-columns:44px minmax(0,1fr) auto}' +
+      '.tex-usar{grid-column:1/-1;display:flex;gap:6px}.tex-usar .clon-tecla{flex:1 1 0;min-width:0}' +
+      '.tex-galeria .clon-tecla:disabled{opacity:.42}' +
       '.tex-nombre{min-width:0;height:36px;padding:0 12px;border:0;border-radius:9px;background:#171A22;color:#C9F5D6;font:700 13px/1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;outline:0}' +
-      'body[data-piel="interfaz"] .tex-nombre{border-radius:999px;background:var(--si-banda-carta);color:var(--si-banda-tinta);font:800 14px/1 var(--si-fuente);letter-spacing:-.01em;padding:0 14px}' +
+      'body[data-piel="interfaz"] .tex-nombre{border-radius:999px;background:var(--si-banda-carta);color:var(--si-banda-tinta);font:800 14px/1 var(--si-fuente);letter-spacing:-.01em;padding:0 14px;height:40px}' +
       'body[data-piel="interfaz"] .tex-nombre:focus{box-shadow:inset 0 0 0 2px var(--si-acento)}' +
-      '.tex-galeria .clon-mini{aspect-ratio:1/1;image-rendering:auto}' +
+      // las cartas: la tesela repetida 2 × 2 (se ve que es continua)
+      '.tex-galeria .tex-mini{background-size:50% 50%;background-repeat:repeat;image-rendering:auto}' +
+      // en computadora (ancho de sobra): la hoja va a la derecha del visor, alta, con tres columnas
+      '@media (min-width:900px) and (min-height:560px){body .clon-galeria.tex-galeria{left:auto;right:12px;top:58px;bottom:12px;width:min(330px,27vw);height:auto;border-radius:22px;grid-template-rows:auto auto minmax(0,1fr) auto}' +
+      'body .clon-galeria.tex-galeria .clon-rejilla{grid-template-columns:repeat(2,minmax(0,1fr))}body[data-piel="interfaz"] .clon-galeria.tex-galeria{border-radius:var(--si-r-hoja)}}' +
+      '@media (min-width:1500px) and (min-height:560px){body .clon-galeria.tex-galeria .clon-rejilla{grid-template-columns:repeat(3,minmax(0,1fr))}}' +
       '.tex-capa-panel .tex-capa-fila{flex-wrap:wrap}' +
       '.tex-capa-panel .tex-capa-fila .edit-fam-pill{padding:2px;min-width:30px}' +
       '.tex-capa-panel .tex-capa-fila i{display:block;width:24px;height:24px;border-radius:4px;background-size:cover}' +
@@ -606,47 +790,84 @@ const flipTexturas = (() => {
     if (!window.flipShell || band) return;
     style();
     const head = document.querySelector('.si-banda-cabeza'), tray = document.querySelector('#camDeck .deck-groups') || document.querySelector('#camDeck .deck-looks');
-    if (head) { band = flipShell.el('div', { class: 'si-rapidas tex-rapidas', role: 'group', 'aria-label': 'Texturas guardadas' }, keysHtml('si-chip')); head.insertBefore(band, head.querySelector('.si-abrir')); }
-    if (tray) { row = flipShell.el('div', { class: 'deck-variants reaccion-teclas tex-teclas', role: 'group', 'aria-label': 'Texturas guardadas' }, keysHtml('hw-keycap')); tray.before(row); }
-    sheet = flipShell.el('div', { class: 'clon-galeria tex-galeria', id: 'texGaleria', role: 'dialog', 'aria-label': 'Texturas guardadas', hidden: '' }, `
-      <header class="clon-cabeza"><i class="clon-asa" aria-hidden="true"></i><small>TEXTURAS</small><b class="tex-cuenta"></b><button class="hw clon-tecla" type="button" data-tex="cerrar" data-feel="key">LISTO</button></header>
-      <div class="clon-elegido"><input class="tex-nombre" type="text" maxlength="18" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="Nombre de la textura"><button class="hw clon-tecla" type="button" data-tex="estudio" data-feel="key">ESTUDIO</button><button class="hw clon-tecla" type="button" data-tex="guardar" data-feel="key">GUARDAR</button><button class="hw clon-tecla clon-borra" type="button" data-tex="borrar" data-feel="none">BORRAR</button><p class="tex-dice"></p></div>
+    if (head) { band = flipShell.el('div', { class: 'si-rapidas tex-rapidas', role: 'group', 'aria-label': 'Texturas' }, keysHtml('si-chip', false)); head.insertBefore(band, head.querySelector('.si-abrir')); }
+    if (tray) { row = flipShell.el('div', { class: 'deck-variants reaccion-teclas tex-teclas', role: 'group', 'aria-label': 'Texturas' }, keysHtml('hw-keycap', true)); tray.before(row); }
+    sheet = flipShell.el('div', { class: 'clon-galeria tex-galeria', id: 'texGaleria', role: 'dialog', 'aria-label': 'Galería de texturas', hidden: '' }, `
+      <header class="clon-cabeza"><i class="clon-asa" aria-hidden="true"></i><small>TEXTURAS</small><b class="tex-cuenta"></b><button class="hw clon-tecla clon-orden" type="button" data-tex="orden" data-feel="key" aria-label="Cambiar el orden" hidden></button><button class="hw clon-tecla" type="button" data-tex="cerrar" data-feel="key">LISTO</button></header>
+      <div class="clon-elegido"><button class="hw clon-tecla clon-estrella" type="button" data-tex="fav" data-feel="switch" aria-pressed="false" aria-label="Favorita">★</button><input class="tex-nombre" type="text" maxlength="18" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="Nombre de la textura"><button class="hw clon-tecla clon-borra" type="button" data-tex="borrar" data-feel="none">BORRAR</button>
+        <div class="tex-usar"><button class="hw clon-tecla" type="button" data-tex="estudio" data-feel="key" aria-label="Usarla en ESTUDIO">ESTUDIO</button><button class="hw clon-tecla" type="button" data-tex="clon" data-feel="key" aria-label="Usarla en CLON">CLON</button><button class="hw clon-tecla" type="button" data-tex="exportar" data-feel="key" aria-label="Exportarla como imagen">EXPORTAR</button></div><p class="tex-dice"></p></div>
       <div class="clon-rejilla" role="listbox" aria-label="Texturas guardadas"></div>
-      <div class="clon-vacio"><i class="clon-cara" aria-hidden="true"></i><b>TODAVÍA NO HAY TEXTURAS</b><p>Apunta a una tela, un papel o una pared y dispara.</p></div>`);
+      <div class="clon-vacio"><i class="clon-cara" aria-hidden="true"></i><b>TODAVÍA NO HAY TEXTURAS</b><p>Apunta a una tela, un papel o una pared y toca el disparador. Aquí caben hasta ${tope.items}.</p><div><button class="hw clon-tecla is-acento" type="button" data-tex="escanear" data-feel="primary">ESCANEAR</button><button class="hw clon-tecla" type="button" data-tex="abrir" data-feel="key">ABRIR FOTO</button></div></div>
+      <div class="clon-deshacer" hidden><i class="clon-cara" aria-hidden="true"></i><span></span><button class="hw clon-tecla" type="button" data-tex="deshacer" data-feel="none">DESHACER</button><u class="clon-tiempo" aria-hidden="true"></u></div>`);
     sheet.hidden = true;
+    // (la misma capa de grano que la hoja de looks de CLON; fuera de la piel INTERFAZ no se ve)
+    const grano = document.createElement('i'); grano.className = 'grano'; grano.setAttribute('aria-hidden', 'true'); sheet.appendChild(grano);
     document.body.appendChild(sheet);
+    pill = flipShell.el('div', { class: 'clon-pildora tex-pildora', id: 'texPildora', role: 'status', hidden: '' }, '');
+    pill.hidden = true;
+    document.body.appendChild(pill);
+    pill.addEventListener('click', event => {
+      const key = event.target.closest('[data-pildora]');
+      if (!key) return;
+      if (key.dataset.pildora === 'deshacer') deshacer(event.clientX);
+      else if (key.dataset.pildora === 'renombrar') { pillHide(); gallery(true, true); }
+    });
     const name = sheet.querySelector('.tex-nombre');
-    const commit = () => { if (chosen != null && name.value.trim()) rename(chosen, name.value); };
-    name.addEventListener('blur', commit);
+    const commit = () => { const c = current(); if (c && name.value.trim() && name.value.trim().toUpperCase() !== c.nombre) rename(c.id, name.value).then(set => { if (set) { sheet.classList.add('nombrado'); setTimeout(() => sheet.classList.remove('nombrado'), 160); } }); };
+    // (todo el nombre seleccionado, para escribir encima; en Safari, después de que el toque suelta: si no, pone el cursor y la selección se pierde)
+    name.addEventListener('focus', () => { sheet.classList.add('escribiendo'); name.select(); setTimeout(() => { if (document.activeElement === name) { try { name.setSelectionRange(0, name.value.length); } catch (_) { name.select(); } } }, 30); tap('soft'); });
+    name.addEventListener('blur', () => { sheet.classList.remove('escribiendo'); commit(); });
     name.addEventListener('input', () => { const at = name.selectionStart, up = name.value.toUpperCase(); if (up !== name.value) { name.value = up; try { name.setSelectionRange(at, at); } catch (_) {} } });
-    name.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); name.blur(); } else if (event.key === 'Escape') { const c = (index || []).find(x => x.id === chosen); name.value = c ? c.nombre : ''; name.blur(); } event.stopPropagation(); });
+    name.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); tap('key'); name.blur(); } else if (event.key === 'Escape') { const c = current(); name.value = c ? c.nombre : ''; name.blur(); } event.stopPropagation(); });
     sheet.addEventListener('click', event => {
       const act = event.target.closest('[data-tex]');
       if (!act) return;
-      const what = act.dataset.tex;
-      if (what !== 'borrar') sure = 0;
+      const what = act.dataset.tex, cur = current();
+      if (what !== 'borrar' && sure) { sure = 0; clearTimeout(sureTimer); }
+      if (what === 'carta') { choose(+act.dataset.id); return; }
       if (what === 'cerrar') gallery(false);
-      else if (what === 'carta') { chosen = +act.dataset.id; paintSheet(); }
-      else if (what === 'estudio' && chosen != null) { gallery(false); aEstudio(chosen); }
-      else if (what === 'guardar' && chosen != null) exportar(chosen);
-      else if (what === 'borrar' && chosen != null) {
-        if (!sure) { sure = 1; paintSheet(); setTimeout(() => { if (sure) { sure = 0; paintSheet(); } }, 2600); }
-        else { sure = 0; remove(chosen); }
-      }
+      else if (what === 'orden') { order = ORDERS[(ORDERS.indexOf(order) + 1) % ORDERS.length]; try { localStorage.setItem(ORDEN, order); } catch (_) {} arrange(true); paintSheet(); sheet.querySelector('.clon-rejilla').scrollTop = 0; }
+      else if (what === 'fav' && cur) favorito(cur.id).then(paintSheet);
+      else if (what === 'borrar') borrar(event.clientX);
+      else if (what === 'deshacer') deshacer(event.clientX);
+      else if (what === 'estudio' && cur) { gallery(false); aEstudio(cur.id); }
+      else if (what === 'clon' && cur) { gallery(false); usarEnClon(cur.id); }
+      else if (what === 'exportar' && cur) exportar(cur.id);
+      else if (what === 'escanear') gallery(false);
+      else if (what === 'abrir') abrirFoto();
     });
+    addEventListener('keydown', event => { if (event.key === 'Escape' && sheet && !sheet.hidden) gallery(false); });
+    // tocar fuera (el visor) la cierra
+    addEventListener('pointerdown', event => { if (sheet && !sheet.hidden && !event.target.closest('#texGaleria, #texPildora, [data-tex="galeria"], .tex-rapidas, .tex-teclas')) { tap('soft', event.clientX); gallery(false); } }, true);
+    // y bajar la cabecera: la hoja sigue al dedo y, pasado un tramo, se va
+    const headEl = sheet.querySelector('.clon-cabeza');
+    let pull = null;
+    headEl.addEventListener('pointerdown', event => { if (event.target.closest('button')) return; pull = { y: event.clientY, t: performance.now(), id: event.pointerId }; try { headEl.setPointerCapture(event.pointerId); } catch (_) {} });
+    headEl.addEventListener('pointermove', event => { if (!pull || event.pointerId !== pull.id) return; const dy = Math.max(0, event.clientY - pull.y); sheet.style.transform = dy ? 'translateY(' + dy + 'px)' : ''; });
+    const drop2 = event => { if (!pull) return; const dy = Math.max(0, event.clientY - pull.y), v = dy / Math.max(1, performance.now() - pull.t); pull = null; if (event.type === 'pointerup' && (dy > 48 || v > 0.45)) { tap('stop', event.clientX); gallery(false); } else sheet.style.transform = ''; };
+    headEl.addEventListener('pointerup', drop2); headEl.addEventListener('pointercancel', drop2);
     for (const host of [band, row]) {
       if (!host) continue;
       host.addEventListener('click', event => {
         const key = event.target.closest('[data-tex]');
         if (!key) return;
-        if (key.dataset.tex === 'elige') chosen = +key.dataset.id;
-        gallery(key.dataset.tex === 'elige' ? true : null);
+        if (key.dataset.tex === 'abrir') { abrirFoto(); return; }
+        if (key.dataset.tex === 'elige') { choose(+key.dataset.id); gallery(true); return; }
+        if (key.dataset.tex === 'galeria') gallery();
       });
     }
-    addEventListener('pointerdown', event => { if (sheet && !sheet.hidden && !event.target.closest('#texGaleria, .tex-rapidas, .tex-teclas')) gallery(false); }, true);
-    addEventListener('keydown', event => { if (event.key === 'Escape' && sheet && !sheet.hidden) gallery(false); });
-    for (const id of ['deckLooks', 'deckVariants']) { const node = $(id); if (node) new MutationObserver(() => queueMicrotask(() => { if (!mine() && sheet && !sheet.hidden) gallery(false); paintKeys(); })).observe(node, { subtree: true, attributes: true, attributeFilter: ['class'] }); }
+    // al disparar, la píldora de «guardada» se quita de en medio
+    const shutter = $('deckShutter'); if (shutter) shutter.addEventListener('pointerdown', () => pillHide('guardado'));
+    for (const id of ['deckLooks', 'deckVariants']) { const node = $(id); if (node) new MutationObserver(() => queueMicrotask(() => { if (!mine() && sheet && !sheet.hidden) gallery(false); if (!mine()) pillHide(); paintKeys(); })).observe(node, { subtree: true, attributes: true, attributeFilter: ['class'] }); }
     load().then(paintAll).catch(() => {});
+  }
+  // CLON: la textura pasa a ser el grano del look que CLON tiene puesto (y se va a CLON a verlo).
+  function usarEnClon(id) {
+    const clon = window.flipClon;
+    if (!clon || !clon.textura || typeof clon.textura.pon !== 'function') return false;
+    const c = (index || []).find(x => x.id === +id), ok = c && clon.textura.pon(null, { id: c.id, nombre: c.nombre, rasgos: c.rasgos });
+    if (!ok) { say('Primero copia un look en CLON', 2600); return false; }
+    return true;
   }
   if (document.readyState === 'complete') mount(); else addEventListener('load', mount);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { registerCapa(); wireEstudio(); load().then(syncAddKey).catch(() => {}); }, { once: true });
@@ -656,6 +877,8 @@ const flipTexturas = (() => {
     list: async () => (await load()).map(c => ({ ...c })),
     get, bitmap, add, remove, rename, parecida, exportar, encode,
     rasgos: rasgosDe, distancia, sobre, aEstudio, decorate, etiqueta, gallery,
+    // v136: la elegida, la llegada de una nueva (escaneada o abierta), la estrella, ABRIR y lo que el visor enseña con la galería abierta
+    elegida: () => { fixChosen(); return chosen; }, elige: id => { choose(id); return chosen; }, llega, favorito, abrir: abrirFoto, escanearArchivo, usarEnClon, _mirando: mirando,
     capa: { defaults: capaDefaults, clamp: capaClamp, render: renderCapa },
     MAX_ITEMS, UMBRAL,
     // { count, bytes, llena, tope }; y (pruebas) _tope(items, bytes) baja el tope

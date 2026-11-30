@@ -1979,6 +1979,22 @@
     G.look = null; save(); if (mine()) apply(); paint();
     return true;
   }
+  // «texturas»: poner a mano una textura de la biblioteca como el grano de un look (la tecla CLON de la
+  // galería de texturas): el look puesto, o el último; a la escala y la fuerza del detalle de su
+  // referencia si las midió, y si no, las de siempre. La ficha la quita igual. Se va a CLON a verlo.
+  // c: { id, nombre, rasgos } de la textura. → true, o false si no hay ningún look.
+  function texturaPon(id, c) {
+    const look = (id && S.looks.find(l => l.id === id)) || current() || S.looks[S.looks.length - 1];
+    if (!look || !c || c.id == null) return false;
+    if (look.textura) texturaQuita(look.id);
+    const t = look._tex, grano = c.rasgos && c.rasgos.grano > 0 ? c.rasgos.grano : 0.1;
+    look.textura = { id: +c.id, nombre: String(c.nombre || ''), lado: t && t.rasgos ? +clamp(t.rasgos.grano * t.lado / grano, 0.03, 2).toFixed(4) : 0.25, fuerza: t && t.rasgos ? +clamp(t.rasgos.detalle / 0.081, 0.15, 1).toFixed(3) : 0.6, grano: (look.grain && look.grain.amount) || 0, distancia: 0, mano: true };
+    look.grain = { ...look.grain, amount: 0 };
+    if (look.screen && look.screen.type !== 'none') { look.textura.trama = look.screen; look.screen = { ...TEX_SIN_TRAMA }; }
+    G.look = null; save();
+    use(look.id); paint();
+    return true;
+  }
   // (si la textura se borra de la biblioteca, el look vuelve a su grano)
   addEventListener('flip-texturas', e => { const d = e.detail || {}; if (d.tipo === 'remove') for (const l of S.looks.slice()) if (l.textura && +l.textura.id === +d.id) texturaQuita(l.id); });
 
@@ -2733,7 +2749,7 @@
     openFile,                              // referencias: una imagen pegada, soltada o compartida entra como con ABRIR
     keep, forget, restore, rename, fav, use, gallery, capture, MAX: MAX_LOOKS,
     // «texturas»: buscarle al look una textura parecida en la biblioteca (lo hace solo al aprender) y quitársela
-    textura: { busca: id => texturaBusca(S.looks.find(l => l.id === id)), quita: texturaQuita, rasgos: id => { const l = S.looks.find(x => x.id === id); return l && l._tex ? l._tex : null; } },
+    textura: { busca: id => texturaBusca(S.looks.find(l => l.id === id)), quita: texturaQuita, pon: texturaPon, rasgos: id => { const l = S.looks.find(x => x.id === id); return l && l._tex ? l._tex : null; } },
     // pasar un look: su enlace, su QR, leer uno de un texto, y recibirlo (entra a la galería y se pone)
     pass: { link: id => { const l = S.looks.find(x => x.id === id); return l ? passLink(l) : ''; }, qr: id => { const l = S.looks.find(x => x.id === id); return l ? passQr(l) : null; }, qrText: id => { const l = S.looks.find(x => x.id === id); return l ? passBase() + '#CLON:' + b41(pack(l)) : ''; }, read: readPass, pack, unpack, send: passSend },
     arrive, order: () => order, shown: () => (S.shown || []).slice(),

@@ -19,6 +19,14 @@ const STAMP_PALETTES = {
   OXIDE:  { paper:[238,221,194], fiber:[215,196,169], ink:[154,83,35], deep:[92,44,18], accent:[214,154,86], second:[38,76,96] },
   NOIR:   { paper:[239,233,223], fiber:[217,208,197], ink:[50,49,45], deep:[16,16,14], accent:[131,126,118], second:[166,30,34] },
 };
+// v136 (estampillas): las teclas del sello eligen un juego de franjas (estampilla.js); con el grabado
+// clásico (STAMP_BURIL_CLASICO), cada juego usa una de las paletas de siempre.
+Object.assign(STAMP_PALETTES, { ARCOIRIS: STAMP_PALETTES.POSTAL, ATARDECER: STAMP_PALETTES.OXIDE, MAR: STAMP_PALETTES.COBALT, NEON: STAMP_PALETTES.NOIR, OTONO: STAMP_PALETTES.SEPIA });
+// El grabado a buril de antes (con su marco grabado, su tinta y su emisión). Desde v136 las tres
+// variantes de sello son estampillas del género de las etiquetas de cinta (estampilla.js); con esto en
+// true vuelve el grabado.
+const STAMP_BURIL_CLASICO = false;
+let _stampClasico = STAMP_BURIL_CLASICO;   // (solo pruebas: flipStamp.clasico(true))
 // lines: líneas principales por alto de imagen · angle/cross/third: dirección de cada pantalla (rad)
 // crossAt/thirdAt: sombra a partir de la cual aparece cada cruzado · c1: grosor máximo de la línea
 // solid: sombra que se llena de tinta · wobble/wave: pulso de la mano y ondas paralelas
@@ -1044,6 +1052,7 @@ function _stampReleaseFrames() { _stampObjects.release(); }
 function _stampRelease() {
   _stampReleaseFrames();
   if (typeof _stampGL !== 'undefined') _stampGL.release();
+  if (typeof flipEstampilla !== 'undefined' && flipEstampilla) flipEstampilla.release();
 }
 if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
   const refresh = () => { _stampFontEpoch++; _stampObjects.release(); };
@@ -1821,6 +1830,8 @@ if (typeof window !== 'undefined') {
     ruta: which => { _stampForceCpu = which === 'cpu'; _stampGL.mix(which === 'mixta'); return _stampForceCpu ? 'cpu' : which === 'mixta' ? 'mixta' : 'gpu'; },
     // (solo pruebas) el buril que sigue la forma; de fábrica, lo que diga STAMP_BURIL_FORMA.
     buril: on => { _stampBuril = on === undefined ? STAMP_BURIL_FORMA : !!on; return _stampBuril; },
+    // (solo pruebas) el grabado clásico en vez de la estampilla; de fábrica, STAMP_BURIL_CLASICO.
+    clasico: on => { _stampClasico = on === undefined ? STAMP_BURIL_CLASICO : !!on; return _stampClasico; },
   };
 }
 
@@ -1858,6 +1869,11 @@ function _stampState(targetCtx, gridW, gridH, workW, workH) {
 }
 
 function _renderStampCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
+  // v136: la estampilla (estampilla.js); el grabado de abajo, solo con STAMP_BURIL_CLASICO.
+  if (!_stampClasico && typeof flipEstampilla !== 'undefined' && flipEstampilla) {
+    flipEstampilla.render(source, srcW, srcH, targetCtx, mirror, { outW: options.outW, outH: options.outH, variant: renderVariant() });
+    return;
+  }
   const started = performance.now();
   const outW = Math.max(1, Math.round(options.outW || targetCtx.canvas?.width || OUT_W));
   const outH = Math.max(1, Math.round(options.outH || targetCtx.canvas?.height || OUT_H));

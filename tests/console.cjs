@@ -86,7 +86,8 @@ async function main() {
     const after = await value('stampEngrave');
     assert.ok(after > before + 20 && after <= 100, 'girar hacia arriba sube el valor: ' + before + ' → ' + after);
     assert.equal(await page.evaluate(() => stampEngraveVal), after, 'la cámara recibe el valor');
-    assert.ok(lcd.on && /GRABADO/.test(lcd.param) && Number(lcd.value) > before, 'la pantallita dice qué se mueve y cuánto: ' + JSON.stringify(lcd));
+    // (la primera perilla del sello de PRINT se llama TRAMA desde v136: es una estampilla)
+    assert.ok(lcd.on && /TRAMA/.test(lcd.param) && Number(lcd.value) > before, 'la pantallita dice qué se mueve y cuánto: ' + JSON.stringify(lcd));
     assert.ok(lcd.bar > 8 && lcd.tall > 3, 'y su barra se ve: ' + JSON.stringify(lcd));
     await page.mouse.click(x, y);
     await settle(120);
@@ -96,10 +97,11 @@ async function main() {
     step('perilla: girar, pantallita y doble toque', { de: before, a: after, lcd });
 
     const frame = await page.evaluate(() => stampFrameMode);
-    await page.locator('#stampEditPanel .cs-toggle').click();
+    // (el sello de PRINT lleva dos interruptores: MARCO y MATASELLOS; aquí, el del marco)
+    await page.locator('#stampEditPanel .cs-toggle[aria-label="MARCO"]').click();
     await settle(150);
     assert.notEqual(await page.evaluate(() => stampFrameMode), frame, 'el interruptor cambia el marco');
-    await page.locator('#stampEditPanel .cs-toggle').click();
+    await page.locator('#stampEditPanel .cs-toggle[aria-label="MARCO"]').click();
     await page.locator('#stampEditPanel [data-stamppal]').nth(2).click();
     await settle(150);
     assert.equal(await page.evaluate(() => document.querySelectorAll('#stampEditPanel [data-stamppal].active').length), 1, 'una tecla de paleta con piloto');

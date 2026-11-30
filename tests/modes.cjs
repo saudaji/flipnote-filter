@@ -1,17 +1,17 @@
-// Cuatro modos en vez de diez módulos: lo que tiene que seguir siendo verdad.
-//   · el lanzador enseña cuatro tarjetas (CÁMARA, SONO, ESTUDIO, STAGE) que caben sin desplazar;
-//   · los diez módulos del motor siguen a un toque, como variantes dentro de su modo;
+// Cinco modos en vez de once módulos: lo que tiene que seguir siendo verdad.
+//   · el lanzador enseña cinco tarjetas (CÁMARA, SONO, ESTUDIO, ESTAMPILLAS, STAGE) que caben sin desplazar;
+//   · los once módulos del motor siguen a un toque, como variantes dentro de su modo;
 //   · la tecla de arriba dice el modo y la pantallita, la variante;
 //   · la tarjeta de un modo lleva a la última variante que se usó en él, y se recuerda;
-//   · un solo color de acento: los iconos de las cuatro tarjetas van en la misma tinta y solo la
+//   · un solo color de acento: los iconos de las cinco tarjetas van en la misma tinta y solo la
 //     tarjeta en uso va en añil.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/modes.cjs
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip, openModule } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
-const EXPECTED = { camara: ['cam', 'portal', 'ascii', 'sflow', 'scrash'], sono: ['sono', 'wmp'], estudio: ['edit', 'fusion'], stage: ['stage'] };
-const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', stage: 'STAGE' };
+const EXPECTED = { camara: ['cam', 'portal', 'ascii', 'sflow', 'scrash'], sono: ['sono', 'wmp'], estudio: ['edit', 'fusion'], estampillas: ['estampillas'], stage: ['stage'] };
+const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', estampillas: 'ESTAMPILLAS', stage: 'STAGE' };
 
 (async () => {
   const browser = await launch();
@@ -31,18 +31,18 @@ const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', stage: 'STA
       };
     });
     assert.equal(launcher.title, 'MODOS');
-    assert.deepEqual(launcher.cards.map(card => card.mode), ['camara', 'sono', 'estudio', 'stage'], 'cuatro tarjetas');
+    assert.deepEqual(launcher.cards.map(card => card.mode), ['camara', 'sono', 'estudio', 'estampillas', 'stage'], 'cinco tarjetas');
     for (const card of launcher.cards) {
       assert.equal(card.name, NAMES[card.mode]);
       assert.deepEqual(card.subs, EXPECTED[card.mode], card.mode + ': sus variantes');
       assert.ok(card.touch >= 40, card.mode + ': teclas que se pueden tocar (' + card.touch + ' px)');
     }
-    assert.ok(launcher.fits, 'las cuatro caben sin desplazar');
+    assert.ok(launcher.fits, 'las cinco caben sin desplazar');
     assert.deepEqual(launcher.cards.filter(card => card.on).map(card => card.mode), ['camara'], 'solo la tarjeta en uso va marcada');
     const tones = new Set(launcher.cards.filter(card => !card.on).map(card => card.tone));
     assert.equal(tones.size, 1, 'los iconos de los demás modos van todos en la misma tinta: ' + [...tones].join(' '));
     await page.locator('#launcherClose').click();
-    step('lanzador: cuatro modos, con sus variantes y un solo acento', { variantes: launcher.cards.map(card => card.subs.length).join('+') });
+    step('lanzador: cinco modos, con sus variantes y un solo acento', { variantes: launcher.cards.map(card => card.subs.length).join('+') });
 
     // ── Los diez módulos siguen a un toque; la tecla dice el modo y la pantallita la variante ──
     const seen = {};
@@ -55,7 +55,7 @@ const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', stage: 'STA
         seen[key] = state.key;
       }
     }
-    step('los diez módulos, cada uno bajo su modo', seen);
+    step('los once módulos, cada uno bajo su modo', seen);
 
     // ── La tarjeta de un modo vuelve a su última variante, también tras recargar ──
     await openModule(page, 'scrash');

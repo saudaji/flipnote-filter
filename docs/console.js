@@ -94,7 +94,8 @@
     fpsRow.prepend(limit, rate);
     toggles.push({ toggle, box: fpsBox, row: fpsRow, name: 'LIMITAR CUADROS' });
   }
-  for (const [selector, label] of [['[data-stampframe]', 'MARCO'], ['.dlp-col-btn', 'COLOR']]) {
+  // (sellos/etiqueta · estampillas: el matasellos es otro interruptor, como el marco)
+  for (const [selector, label] of [['[data-stampframe]', 'MARCO'], ['[data-stamppost]', 'MATASELLOS'], ['.dlp-col-btn', 'COLOR']]) {
     const first = host.querySelector(selector);
     if (!first) continue;
     const row = first.closest('[class$="-row"]');
@@ -112,8 +113,8 @@
     selectors.push({ knob, options, row, value });
   }
   // Teclas: los grupos de opciones que conviene ver enteros.
-  // (sellos/etiqueta: el matasellos del sello de PRINT, dos teclas que comparten fila con la paleta)
-  for (const [selector, label, share] of [['[data-stamppal]', '', 3], ['[data-stamppost]', 'MATASELLOS', 1], ['#oscamColorRow', 'COLOR', 3], ['#camAspect', 'FORMATO', 0],
+  // (estampillas: el juego de franjas del sello de PRINT comparte fila con su NOMBRE, que se escribe ahí)
+  for (const [selector, label, share] of [['[data-stamppal]', '', 3], ['#stampNameRow', '', 2], ['#oscamColorRow', 'COLOR', 3], ['#camAspect', 'FORMATO', 0],
     ['#camStickerToolRow', '', 0], ['.cam-stk-reset-row', '', 0], ['#camStickerSelRow', '', 0]]) {
     const hit = host.querySelector(selector);
     if (!hit) continue;
@@ -179,7 +180,7 @@
       if (!pane) continue;
       const slots = [...pane.querySelectorAll('.cs-slot')].filter(slot => !slot.hidden && !(/^(oscamStaticOnlyRow|pressRegRow|pressPairRow)$/.test(slot.id) && !slot.classList.contains('visible')));
       // (OSCAM lleva seis perillas y además su fila de colores: en dos filas no cabría; van las seis en una.
-      //  sellos/etiqueta: el sello de PRINT, igual: cinco perillas y el interruptor del marco, y su fila de teclas)
+      //  sellos/etiqueta · estampillas: el sello de PRINT, igual: cuatro perillas, marco y matasellos, y su fila de teclas)
       const six = (id === 'oscamEditPanel' || id === 'stampEditPanel') && slots.length === 6;
       const perRow = six ? 6 : slots.length > 5 ? Math.ceil(slots.length / 2) : Math.max(3, slots.length);
       pane.style.setProperty('--cs-n', String(perRow));

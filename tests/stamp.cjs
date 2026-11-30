@@ -1,33 +1,26 @@
-// El sello postal de PRENSA (GRABADO, TINTA y EMISIÓN: docs/stamp.js). La plancha se entinta en la
-// gráfica (WebGL 2) y la ruta del procesador queda de respaldo. Desde v135 el sello se ve como objeto
-// (FlipSello): papel viejo, tinta gastada, dentado de verdad sobre la mesa oscura con su sombra y
-// matasellos; eso cambia el aspecto a propósito, así que aquí ya no se fija ninguna imagen de antes: se
-// comparan las dos rutas entre sí (las dos componen el mismo objeto), la foto contra el visor, y el objeto
-// se mide en píxeles (mesa, dientes, sombra, desgaste, matasellos, quietud). Con escenas fijas y semillas
-// fijas se comprueba:
-//   · que con WebGL 2 la plancha —y la sombra de la rejilla— va por la gráfica;
-//   · que la gráfica da la misma imagen que el procesador (correlación, diferencia media y píxeles
-//     idénticos): tres variantes, cinco escenas, en horizontal (un cuadro) y en vertical (seis
-//     cuadros, con la memoria del tono), con otra paleta, sin marco y con los mandos movidos;
-//   · que la ruta mixta (rejilla en el procesador, la de un aparato que no pinta en coma flotante) también;
-//   · que la foto en ALTA y en MÁXIMA sale como el visor;
-//   · que con la imagen quieta dos cuadros seguidos son idénticos (la línea no tiembla);
-//   · que la cuña de grises va del papel a la tinta llena sin saltos y que el negro no se levanta;
-//   · que si el sistema retira la gráfica ese cuadro sale igual por el procesador y la gráfica vuelve;
-//   · que cambiar de tamaño (visor, foto, grabación) no suelta ni rehace la gráfica;
-//   · que al soltar las capas de la cámara (sin uso) se suelta la gráfica, y que vuelve al pintar;
-//   · que el visor en vivo pinta por la gráfica;
-//   · que el buril que sigue la forma (fase 2) está APAGADO de fábrica y, encendido para la prueba,
-//     va por la gráfica, guarda el tono de la fase 1 (salvo las luces altas, que se rompen en trazos y
-//     puntos), no levanta el negro, no tiembla con la imagen quieta, da la foto como el visor y de
-//     verdad sigue la forma: en una esfera sombreada, sus líneas se apartan menos de las isofotas;
-//   · y, en otra página sin WebGL 2, que el sello sale por el procesador e igual;
-//   · el objeto (v135): las esquinas son mesa oscura; a lo largo del canto los agujeros del dentado
-//     caen donde los pone FlipSello.outline (tantos como dientes); junto al canto de abajo y la derecha
-//     está la sombra; el DESGASTE levanta la tinta de un campo negro (y a 0 casi no); el MATASELLOS solo
-//     cambia su esquina; con la escena en movimiento, el marco, el papel y el desgaste no se mueven.
-//     Sin marco (PORTAL y STAGE lo piden así) no hay mesa ni dentado.
-// Mide además, en esta máquina, lo que cuesta un cuadro por cada ruta (no es un teléfono).
+// El sello postal de PRENSA/PRINT (docs/stamp.js y, desde v136, docs/estampilla.js).
+// v136 · LAS TRES VARIANTES SON ESTAMPILLAS del género de las etiquetas de cinta de video (CREMA, NEGRA y
+// SOL; ids ENGR, INK e ISSUE): rótulo, número, valor, franjas, dentado y desgaste, con la imagen de la
+// cámara impresa dentro en pocas tintas planas. El aspecto cambia a propósito: no se fija ninguna imagen
+// de antes. Lo que se compara ahora, con escenas y semillas fijas:
+//   · el visor en vivo pinta la estampilla por la gráfica, y el video se graba con el objeto quieto;
+//   · las tres composiciones, en horizontal y en vertical: dónde cae la imagen (CREMA en recuadro a la
+//     derecha o abajo, NEGRA de fondo y oscura, SOL en un disco de colores cálidos); que la imagen está
+//     impresa en las tintas de la estampilla (casi todos sus puntos son una de ellas) y que se sigue
+//     leyendo la escena (su luz se correlaciona con la de la escena); que las tres son distintas;
+//   · quietud: con la escena en movimiento, fuera de la ventana de la imagen no cambia nada;
+//   · la foto (ALTA) sale como el visor; la ruta del procesador da la misma imagen a grandes rasgos;
+//     si el sistema retira la gráfica, ese cuadro va por el procesador y la gráfica vuelve;
+//   · NOMBRE y FRANJAS del panel cambian lo que tocan; mesa, dientes y sombra como en v135;
+//   · en una página sin WebGL, la estampilla sale por el procesador.
+// EL GRABADO A BURIL de antes queda detrás de STAMP_BURIL_CLASICO (apagado); sus comprobaciones de
+// siempre siguen, con flipStamp.clasico(true):
+//   · que con WebGL 2 la plancha —y la sombra de la rejilla— va por la gráfica; que la gráfica da la misma
+//     imagen que el procesador (tres variantes, cinco escenas, dos formatos, otra paleta, sin marco y con
+//     los mandos movidos), también por la ruta mixta; la foto en ALTA y en MÁXIMA como el visor; quietud;
+//     la cuña de grises; la pérdida de la gráfica; cambiar de tamaño; soltar las capas; el buril que sigue
+//     la forma (apagado de fábrica); el objeto de v135; y sin WebGL 2, por el procesador e igual.
+// Mide además, en esta máquina, lo que cuesta un cuadro (la estampilla y el grabado; no es un teléfono).
 //   FLIP_URL=http://127.0.0.1:8760 node tests/stamp.cjs [--shots carpeta]
 'use strict';
 const assert = require('node:assert/strict');
@@ -49,14 +42,16 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
 const KIT = () => {
   window.StampKit = {
     set(o = {}) {
-      stampPaletteMode = o.palette || 'POSTAL'; stampFrameMode = o.frame || 'ON';
+      stampPaletteMode = o.palette || 'ARCOIRIS'; stampFrameMode = o.frame || 'ON'; stampNameText = o.name || '';
       stampInkVal = o.ink ?? 58; stampPaperVal = o.paper ?? 28; stampEngraveVal = o.engrave ?? 62; stampDetailVal = o.detail ?? 54;
       stampWearVal = o.wear ?? 50; stampPostmarkMode = o.post || 'ON';
     },
     render(via, c) {
       FlipKit.hold();
       StampKit.set(c);
+      flipStamp.clasico(!!StampKit.clasico);
       flipStamp.ruta(via);
+      flipEstampilla.ruta(via === 'cpu' ? 'cpu' : 'gpu');
       flipStamp.buril(!!c.buril);
       const out = document.createElement('canvas'); out.width = c.w; out.height = c.h;
       const ctx = out.getContext('2d');
@@ -64,8 +59,9 @@ const KIT = () => {
         const src = c.field != null ? StampKit.field(c.field) : c.scene === 'esfera' ? StampKit.sphere() : FlipKit.paint(c.scene, c.still ? 0 : i / 24, null);
         _renderCamEngineFrame(src, src.width, src.height, ctx, false, { path: 'capture', family: 'PRENSA', variant: c.v, now: 1e6 + i * 41, outW: c.w, outH: c.h });
       }
-      const st = flipStamp.state();
+      const st = StampKit.clasico ? flipStamp.state() : flipEstampilla.state();
       flipStamp.ruta('gpu');
+      flipEstampilla.ruta('gpu');
       flipStamp.buril();
       StampKit.set();
       return { canvas: out, via: st.via, buril: st.buril };
@@ -183,18 +179,19 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     // ── 1 · El visor en vivo, con la cámara de verdad encendida ──
     const live = await page.evaluate(async () => {
       FlipKit.select('PRENSA', 'ENGR');
-      const from = flipStamp.state().frames;
+      const from = flipEstampilla.state().frames;
       await new Promise(r => setTimeout(r, 1500));
-      const st = flipStamp.state();
+      const st = flipEstampilla.state();
       return { frames: st.frames - from, via: st.via, out: st.out, display: [display.width, display.height] };
     });
     assert.ok(live.frames >= 5, 'el visor en vivo pinta el sello: ' + JSON.stringify(live));
     assert.equal(live.via, 'gpu', 'el visor en vivo, por la gráfica');
-    step('el visor en vivo pinta por la gráfica', live);
+    step('el visor en vivo pinta la estampilla por la gráfica', live);
 
     // ── 1b · Video en vivo (v135): se graba, y el sello como objeto no hierve de un cuadro a otro ──
-    // Dos cuadros del video, lejos uno del otro: la franja de arriba (mesa, dentado, marco, papel y
-    // desgaste) sale igual aunque la cámara se mueva dentro de la ventana; las esquinas son mesa.
+    // Dos cuadros del video, lejos uno del otro: la esquina de arriba a la izquierda (mesa, dentado,
+    // rótulos, papel y desgaste; la ventana de la imagen va a la derecha) sale igual aunque la cámara se
+    // mueva en su ventana; las esquinas son mesa.
     await tap(page, '#deckModeSwitch');
     await page.waitForFunction(() => camMode === 'video', null, { timeout: 8000 });
     await tap(page, '#deckShutter');
@@ -209,13 +206,155 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     let band = 0, n = 0, inside = 0, m = 0;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
       const d = Math.abs(fa[y * cw + x] - fb[y * cw + x]);
-      if (y < ch * 0.1) { band += d; n++; } else if (y > ch * 0.3 && y < ch * 0.7 && x > cw * 0.25 && x < cw * 0.75) { inside += d; m++; }
+      if (y < ch * 0.12 && x < cw * 0.33) { band += d; n++; } else if (y > ch * 0.3 && y < ch * 0.7 && x > cw * 0.45 && x < cw * 0.9) { inside += d; m++; }
     }
     const video = { size: vs.width + 'x' + vs.height, cuadros: +vs.nb_read_frames, franja: +(band / n).toFixed(2), ventana: +(inside / m).toFixed(2), esquina: fa[2 * cw + 2] };
     assert.ok(video.cuadros > 20, 'el video del sello se graba: ' + JSON.stringify(video));
-    assert.ok(video.franja < 3, 'la franja de arriba (mesa, dentado, marco, papel, desgaste) no hierve: ' + JSON.stringify(video));
+    assert.ok(video.franja < 3, 'la esquina de arriba (mesa, dentado, rótulos, papel, desgaste) no hierve: ' + JSON.stringify(video));
     assert.ok(video.esquina < 40, 'las esquinas del video son mesa: ' + JSON.stringify(video));
     step('video del sello: se graba y el objeto no hierve (diferencia media de la franja de arriba entre dos cuadros)', video);
+
+    // ── E1 · Las tres estampillas (v136), en horizontal y en vertical ──
+    const est = await page.evaluate(() => {
+      const luma = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const out = {}, coarse = {};
+      for (const v of ['ENGR', 'INK', 'ISSUE']) for (const [w, h] of [[1024, 768], [768, 1024]]) {
+        const id = v + ' ' + (w > h ? 'h' : 'v');
+        StampKit.set();
+        const r = StampKit.render('gpu', { v, scene: 'roomLit', w, h, frames: 8, still: true });
+        const c = r.canvas, W = flipEstampilla.windowOf(v, w, h), B = W.box, R = W.R, u = Math.min(R.w, R.h) / 100;
+        const { inks, cols } = flipEstampilla.inksOf(v);
+        const allowed = inks.concat(cols, [[236, 224, 199], [30, 27, 25], [24, 22, 21]]);
+        // dentro de la ventana (un recuadro interior, lejos del canto): ¿son tintas de la estampilla?
+        const ix = Math.round(B.x + B.w * 0.18), iy = Math.round(B.y + B.h * 0.18), iw = Math.round(B.w * 0.64), ih = Math.round(B.h * 0.64);
+        const d = c.getContext('2d').getImageData(ix, iy, iw, ih).data;
+        let near = 0, warm = 0, darkPx = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          let best = 1e9;
+          for (const k of allowed) { const dd = Math.hypot(d[i] - k[0] * 0.93, d[i + 1] - k[1] * 0.9, d[i + 2] - k[2] * 0.85); if (dd < best) best = dd; }
+          if (best < 62) near++;
+          warm += d[i] - d[i + 2];
+          if (luma(d, i) < 60) darkPx++;
+        }
+        const n = d.length / 4;
+        // ¿se lee la escena? la imagen impresa sola (sin marco: sin rótulos ni franjas encima) contra la
+        // escena recortada igual, en 24 × 18 casillas
+        const bare = StampKit.render('gpu', { v, scene: 'roomLit', w, h, frames: 8, still: true, frame: 'OFF' }).canvas;
+        const src = FlipKit.paint('roomLit', 0, null), a = w / h;
+        let sw = src.width, sh = src.height; if (sw / sh > a) sw = sh * a; else sh = sw / a;
+        const crop = document.createElement('canvas'); crop.width = w; crop.height = h;
+        crop.getContext('2d').drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h);
+        const legible = FlipKit.correlation(StampKit.coarse(bare, 24, 18), StampKit.coarse(crop, 24, 18));
+        coarse[id] = StampKit.coarse(c, 32, 24);
+        out[id] = { via: r.via, box: [B.x / w, B.y / h, B.w / w, B.h / h].map(x => +x.toFixed(2)), tintas: +(near / n).toFixed(3), legible: +legible.toFixed(3),
+          calido: +(warm / n).toFixed(1), oscuro: +(darkPx / n).toFixed(3), papel: +StampKit.mean(c, [(R.x + 2.5 * u) / w, (R.y + 2.5 * u) / h, 0.02, 0.02]).toFixed(1) };
+      }
+      let alike = 0;
+      for (const o of ['h', 'v']) for (const [x, y] of [['ENGR', 'INK'], ['ENGR', 'ISSUE'], ['INK', 'ISSUE']]) if (FlipKit.correlation(coarse[x + ' ' + o], coarse[y + ' ' + o]) > 0.95) alike++;
+      return { out, alike };
+    });
+    for (const [id, r] of Object.entries(est.out)) {
+      assert.equal(r.via, 'gpu', id + ': por la gráfica');
+      assert.ok(r.tintas > 0.85, id + ': la imagen está impresa en las tintas de la estampilla ' + JSON.stringify(r));
+      assert.ok(r.legible > 0.55, id + ': y se sigue leyendo la escena ' + JSON.stringify(r));
+      assert.ok(r.papel > 120, id + ': el margen es papel ' + JSON.stringify(r));
+      const [bx, by, bw, bh] = r.box;
+      if (id.startsWith('ENGR')) assert.ok(id.endsWith('h') ? bx > 0.3 && bw > 0.45 : by > 0.35 && bw > 0.75, id + ': CREMA, la imagen en su recuadro ' + JSON.stringify(r));
+      if (id.startsWith('INK')) assert.ok(bw > 0.8 && bh > 0.8 && r.oscuro > 0.35, id + ': NEGRA, la imagen de fondo y oscura ' + JSON.stringify(r));
+      if (id.startsWith('ISSUE')) assert.ok(Math.abs(bw * (id.endsWith('h') ? 4 / 3 : 3 / 4) - bh) < 0.02 && r.calido > 30, id + ': SOL, en un disco de colores cálidos ' + JSON.stringify(r));
+    }
+    assert.equal(est.alike, 0, 'las tres estampillas son distintas entre sí');
+    step('las tres estampillas: ventana, tintas, se lee la escena, distintas (horizontal y vertical)', est.out);
+
+    // ── E2 · Quietud, foto como el visor, procesador, pérdida de la gráfica, panel ──
+    const est2 = await page.evaluate(async () => {
+      const r = {};
+      // con la escena en movimiento: fuera de la ventana no cambia nada
+      r.quieto = {};
+      for (const v of ['ENGR', 'INK', 'ISSUE']) {
+        FlipKit.hold(); StampKit.set();
+        const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 768;
+        const cx = cv.getContext('2d'), frames = [];
+        for (let i = 0; i < 6; i++) {
+          const src = FlipKit.paint('roomLit', i / 4, null);
+          _renderCamEngineFrame(src, src.width, src.height, cx, false, { path: 'capture', family: 'PRENSA', variant: v, now: 7e6 + i * 41, outW: 1024, outH: 768 });
+          frames.push(cx.getImageData(0, 0, 1024, 768).data);
+        }
+        const B = flipEstampilla.windowOf(v, 1024, 768).box;
+        let outside = 0, inside = 0, nIn = 0;
+        for (let y = 0, i = 0; y < 768; y++) for (let x = 0; x < 1024; x++, i += 4) {
+          const isIn = x >= B.x - 2 && x <= B.x + B.w + 2 && y >= B.y - 2 && y <= B.y + B.h + 2;
+          const ch = frames[5][i] !== frames[0][i] || frames[5][i + 1] !== frames[0][i + 1] || frames[5][i + 2] !== frames[0][i + 2];
+          if (isIn) { nIn++; if (ch) inside++; } else if (ch) outside++;
+        }
+        r.quieto[v] = { fuera: outside, dentro: +(inside / nIn).toFixed(3) };
+      }
+      // la foto (ALTA) como el visor
+      r.foto = {};
+      for (const v of ['ENGR', 'INK', 'ISSUE']) {
+        FlipKit.hold(); StampKit.set(); FlipKit.select('PRENSA', v);
+        for (let i = 0; i < 20; i++) FlipKit.frame('roomLit', 0, 3e6 + i * 41);
+        const visor = StampKit.coarse(display, 64, 48);
+        const shot = FlipKit.exportFrame('roomLit', 0, 3e6 + 21 * 41, null, 'high');
+        r.foto[v] = { size: shot.width + 'x' + shot.height, corr: +FlipKit.correlation(visor, StampKit.coarse(shot, 64, 48)).toFixed(4) };
+      }
+      // el procesador, contra la gráfica
+      r.cpu = {};
+      for (const v of ['ENGR', 'INK', 'ISSUE']) {
+        const g = StampKit.render('gpu', { v, scene: 'roomLit', w: 1024, h: 768, still: true, frames: 3 }), c = StampKit.render('cpu', { v, scene: 'roomLit', w: 1024, h: 768, still: true, frames: 3 });
+        r.cpu[v] = { via: c.via, corr: +FlipKit.correlation(StampKit.coarse(g.canvas, 64, 48), StampKit.coarse(c.canvas, 64, 48)).toFixed(4) };
+      }
+      // si el sistema retira la gráfica: ese cuadro por el procesador, y vuelve
+      FlipKit.hold(); StampKit.set();
+      const lc = document.createElement('canvas'); lc.width = 1024; lc.height = 768;
+      const lx = lc.getContext('2d'), frame = i => { const src = FlipKit.paint('cup', 0, null); _renderCamEngineFrame(src, src.width, src.height, lx, false, { path: 'capture', family: 'PRENSA', variant: 'ENGR', now: 9e6 + i * 41, outW: 1024, outH: 768 }); return flipEstampilla.state().via; };
+      frame(0);
+      const lost = flipEstampilla.lose(), during = frame(1);
+      await new Promise(res => setTimeout(res, 150));
+      r.perdida = { lost, during, after: frame(2) };
+      // el panel: NOMBRE cambia el rótulo (y nada fuera de él), FRANJAS cambia las franjas
+      const base = StampKit.render('gpu', { v: 'ENGR', scene: 'roomLit', w: 1024, h: 768, still: true });
+      const named = StampKit.render('gpu', { v: 'ENGR', scene: 'roomLit', w: 1024, h: 768, still: true, name: 'Zafiro' });
+      const mar = StampKit.render('gpu', { v: 'ENGR', scene: 'roomLit', w: 1024, h: 768, still: true, palette: 'MAR' });
+      const R = flipEstampilla.windowOf('ENGR', 1024, 768).R, u = Math.min(R.w, R.h) / 100;
+      const band = [R.x / 1024, (R.y + 16 * u) / 768, 0.36, 18 * u / 768];
+      const diffIn = (a, b, box) => { const [x, y, w, h] = box.map((v2, i) => Math.round(v2 * (i % 2 ? 768 : 1024))); const da = a.getContext('2d').getImageData(x, y, w, h).data, db = b.getContext('2d').getImageData(x, y, w, h).data; let n = 0; for (let i = 0; i < da.length; i += 4) if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 40) n++; return +(n / (da.length / 4)).toFixed(4); };
+      r.panel = { nombre: diffIn(base.canvas, named.canvas, band), fueraDelNombre: diffIn(base.canvas, named.canvas, [0.5, 0.05, 0.45, 0.4]), franjas: diffIn(base.canvas, mar.canvas, [0.75, 0.6, 0.2, 0.3]) };
+      StampKit.set();
+      return r;
+    });
+    for (const [v, q] of Object.entries(est2.quieto)) assert.ok(q.fuera === 0 && q.dentro > 0.01, v + ': fuera de la ventana nada se mueve; dentro, la imagen ' + JSON.stringify(q));
+    for (const [v, f] of Object.entries(est2.foto)) assert.ok(f.corr > 0.95, v + ': la foto sale como el visor ' + JSON.stringify(f));
+    for (const [v, c] of Object.entries(est2.cpu)) assert.ok(c.via === 'cpu' && c.corr > 0.9, v + ': el procesador da la misma estampilla ' + JSON.stringify(c));
+    assert.ok(est2.perdida.lost && est2.perdida.during === 'cpu' && est2.perdida.after === 'gpu', 'si se pierde la gráfica, el procesador y luego vuelve: ' + JSON.stringify(est2.perdida));
+    assert.ok(est2.panel.nombre > 0.03 && est2.panel.fueraDelNombre < 0.002 && est2.panel.franjas > 0.05, 'NOMBRE y FRANJAS cambian lo suyo: ' + JSON.stringify(est2.panel));
+    step('quietud, foto como el visor, procesador, pérdida de la gráfica y panel', est2);
+
+    // ── E3 · El objeto, como en v135: mesa, un agujero por diente, sombra ──
+    const obj = await page.evaluate(() => {
+      const luma = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], out = {};
+      for (const v of ['ENGR', 'INK', 'ISSUE']) for (const [w, h] of [[1024, 768], [768, 1024]]) {
+        const c = StampKit.render('gpu', { v, scene: 'roomLit', w, h, still: true }).canvas, d = StampKit.data(c);
+        const R = _stampPaperRect(w, h, true), u = Math.min(R.w, R.h) / 100;
+        const shape = FlipSello.outline(R, { u, seed: _camEngineCore.sessionSeed >>> 0, perf: true });
+        let holes = 0, dark = false;
+        for (let x = R.x + shape.radius * 1.5; x < R.x + R.w - shape.radius * 1.5; x++) {
+          const isDark = luma(d, 4 * (Math.round(R.y + shape.radius * 0.4) * w + Math.round(x))) < 60;
+          if (isDark && !dark) holes++;
+          dark = isDark;
+        }
+        out[v + ' ' + w + 'x' + h] = { corners: +Math.max(...[[0.005, 0.005], [0.985, 0.985]].map(([fx, fy]) => StampKit.mean(c, [fx, fy, 0.01, 0.01]))).toFixed(1), holes, teeth: shape.nw };
+      }
+      return out;
+    });
+    for (const [id, r] of Object.entries(obj)) {
+      assert.ok(r.corners < 26, id + ': las esquinas son mesa ' + JSON.stringify(r));
+      assert.ok(Math.abs(r.holes - (r.teeth - 1)) <= 1, id + ': un agujero por diente ' + JSON.stringify(r));
+    }
+    step('el objeto: mesa y dentado', obj);
+
+    // ── Desde aquí, el GRABADO CLÁSICO (STAMP_BURIL_CLASICO, apagado de fábrica): sus pruebas de siempre ──
+    await page.evaluate(() => { StampKit.clasico = true; flipStamp.clasico(true); });
 
     // ── 2 · Con WebGL 2, la plancha y la rejilla van por la gráfica ──
     const first = await page.evaluate(() => { StampKit.render('gpu', { v: 'ENGR', scene: 'portrait', w: 1024, h: 768 }); return flipStamp.state(); });
@@ -477,6 +616,22 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
       for (let i = 0; i < 24; i++) { t0 = performance.now(); FlipSello.compose(ctx, obj, 1024, 768); ctx.getImageData(0, 0, 1, 1); ms.push(performance.now() - t0); }
       out['objeto: componer (visor, cada cuadro)'] = med(ms);
       _stampReleaseFrames();
+      // la estampilla (v136) contra el grabado, por la gráfica: lo que tarda el hilo de la página y, con una
+      // lectura de un punto al final (que obliga a terminar el dibujo), el cuadro entero
+      for (const clasico of [true, false]) {
+        flipStamp.clasico(clasico);
+        for (const [name, w, h] of [['visor', 1024, 768], ['ALTA 3:4', 1080, 1440]]) {
+          FlipKit.hold();
+          const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
+          const ctx2 = c2.getContext('2d');
+          const frame = i => _renderCamEngineFrame(srcs[i & 3], 640, 480, ctx2, false, { path: 'capture', family: 'PRENSA', variant: 'ENGR', now: 5e6 + i * 41, outW: w, outH: h });
+          for (let i = 0; i < 6; i++) frame(i);
+          const a = [], b = [];
+          for (let i = 6; i < 30; i++) { let t1 = performance.now(); frame(i); a.push(performance.now() - t1); t1 = performance.now(); frame(i); ctx2.getImageData(0, 0, 1, 1); b.push(performance.now() - t1); }
+          out[(clasico ? 'grabado ' : 'estampilla ') + name + ' (hilo / con lectura)'] = [med(a), med(b)];
+        }
+      }
+      flipStamp.clasico(true);
       return out;
     });
     assert.ok(cost['visor gpu'] < cost['visor cpu'] * 0.6, 'la gráfica descarga el hilo de la página: ' + JSON.stringify(cost));
@@ -536,9 +691,10 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     const refs = await page.evaluate(cases => cases.map(c => StampKit.render('gpu', c).canvas.toDataURL('image/png')), CASES.slice(0, 4));
     assert.deepEqual(errors, [], 'sin errores en la página');
     const bare = await openFlip(browser, { context: { serviceWorkers: 'block' }, boot: false });
+    // (sin WebGL 2 ni WebGL: el grabado y la estampilla, por el procesador)
     await bare.context.addInitScript(() => {
       const original = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === 'webgl2' ? null : original.call(this, kind, ...rest); };
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === 'webgl2' || kind === 'webgl' ? null : original.call(this, kind, ...rest); };
     });
     await bare.page.reload();
     await tap(bare.page, '#btnSplashOriginal');
@@ -546,6 +702,7 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     await bare.page.evaluate(KIT);
     await bare.page.evaluate(async () => { await document.fonts.ready; await new Promise(r => setTimeout(r, 200)); });
     const fallback = await bare.page.evaluate(async ({ cases, refs }) => {
+      StampKit.clasico = true; flipStamp.clasico(true);
       const out = [];
       for (let i = 0; i < cases.length; i++) {
         const img = new Image(); img.src = refs[i]; await img.decode();
@@ -563,6 +720,15 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     }
     assert.deepEqual(bare.errors, [], 'sin errores en la página sin WebGL 2');
     step('sin WebGL 2, el sello sale por el procesador e igual', fallback.out);
+    const bareEst = await bare.page.evaluate(() => {
+      StampKit.clasico = false; flipStamp.clasico(false);
+      const r = StampKit.render('gpu', { v: 'INK', scene: 'roomLit', w: 1024, h: 768, still: true, frames: 3 });
+      const B = flipEstampilla.windowOf('INK', 1024, 768).box;
+      return { via: r.via, oscuro: +StampKit.mean(r.canvas, [B.x / 1024 + 0.1, B.y / 768 + 0.55, 0.2, 0.15]).toFixed(1) };
+    });
+    assert.ok(bareEst.via === 'cpu', 'sin WebGL, la estampilla sale por el procesador: ' + JSON.stringify(bareEst));
+    assert.deepEqual(bare.errors, [], 'sin errores en la página sin WebGL');
+    step('sin WebGL, la estampilla sale por el procesador', bareEst);
     await bare.context.close();
     console.log('PASS · stamp');
   } finally {

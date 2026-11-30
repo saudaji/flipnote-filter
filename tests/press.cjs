@@ -118,7 +118,7 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
     await page.evaluate(values => PressKit.set(values), DEFAULTS);
     const todas = await page.evaluate(() => CAM_FAMILIES.PRENSA.variants.map(v => v.id));
     const variants = todas.slice(0, 3);                                 // las de imprenta: lo que esta prueba mide (el sello va en material-audit)
-    assert.deepEqual(todas, ['CMYK', 'DIARIO', 'RISO', 'ENGR', 'INK', 'ISSUE'], 'PRINT: tres de imprenta (press.js) y las tres del sello postal (stamp.js)');
+    assert.deepEqual(todas, ['CMYK', 'DIARIO', 'RISO', 'ENGR', 'INK', 'ISSUE', 'MIA'], 'PRINT: tres de imprenta (press.js), las tres estampillas (stamp.js) y la TUYA del laboratorio (estampillas)');
     assert.deepEqual(await page.evaluate(() => ['CMYK', 'RISO', 'ENGR', 'ISSUE'].map(v => [_getCamEngineProfile('PRENSA', v).renderer, _esSello('PRENSA', v)])), [['press', false], ['press', false], ['stamp', true], ['stamp', true]], 'cada variante, con su motor');
     const first = await page.evaluate(() => { PressKit.print(PressKit.field('#808080'), 'CMYK'); return flipPress.state(); });
     assert.ok(first.ready && !first.failed, 'PRENSA pinta en la gráfica: ' + JSON.stringify(first));

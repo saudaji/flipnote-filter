@@ -45,6 +45,8 @@
     stage: '<rect x="3" y="5" width="18" height="11" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
     portal: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><path d="M9 9.5h6v5H9z"/>',
     hand: '<path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V11m0-1.5V5a1.5 1.5 0 0 1 3 0v6m0-3.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.6a5 5 0 0 1-3.9-1.9L4.5 15a1.6 1.6 0 0 1 2.4-2.1L8 14"/>',
+    // estampillas: una estampilla con su dentado y su ventana
+    stamp: '<path d="M5 3.5h2m3 0h2m3 0h2M5 20.5h2m3 0h2m3 0h2M3.5 6v2m0 3v2m0 3v2M20.5 6v2m0 3v2m0 3v2"/><rect x="6.5" y="6" width="11" height="12" rx=".5"/><path d="m6.5 15 3.5-3.5 3 3 2-2 2.5 2.5"/>',
   };
   if (window.flipRollo) Object.assign(PATHS, flipRollo.paths);
   const icon = (name, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${PATHS[name] || ''}</svg>`;
@@ -59,14 +61,16 @@
     ['scrash', 'GLITCH', 'Distorsión de imagen', '#f08a2d'], ['fusion', 'FUSION', 'Cámara + glitch', '#2f78dc'],
     ['sono', 'SONO', 'Ondas de sonido', '#3ca956'], ['wmp', 'WMP', 'Visualizador musical', '#f0ae2b'],
     ['edit', 'EDIT', 'Edición por capas', '#7d7768'], ['stage', 'STAGE', 'Central de visuales en vivo', '#3b3c3f'],
+    ['estampillas', 'ESTAMPILLAS', 'Laboratorio de estampillas', '#c8553d'],   // estampillas (laboratorio.js)
   ];
-  if (window.flipRollo) for (const item of MODULES) item[3] = flipRollo.palette[item[0]][0];
+  if (window.flipRollo) for (const item of MODULES) if (flipRollo.palette[item[0]]) item[3] = flipRollo.palette[item[0]][0];   // (estampillas: la que no trae color se queda con el suyo)
   // Cuatro modos, y dentro de cada uno sus variantes (los diez módulos del motor). Quien abre el
   // lanzador elige entre cuatro cosas, no entre diez: [id, nombre, qué es, icono, [[módulo, rótulo]…]].
   const MODES = [
     ['camara', 'CÁMARA', 'Cámaras de otra época, ASCII, glitch y PORTAL', 'cam', [['cam', 'RETRO'], ['portal', 'PORTAL'], ['ascii', 'ASCII'], ['sflow', 'FLOW'], ['scrash', 'GLITCH']]],
     ['sono', 'SONO', 'Tu música, en imagen', 'sono', [['sono', 'ONDAS'], ['wmp', 'ESCENAS']]],
     ['estudio', 'ESTUDIO', 'Fotos y videos por capas', 'edit', [['edit', 'CAPAS'], ['fusion', 'FUSIÓN']]],
+    ['estampillas', 'ESTAMPILLAS', 'Tu imagen impresa en una estampilla', 'stamp', [['estampillas', 'LABORATORIO']]],   // estampillas (laboratorio.js)
     ['stage', 'STAGE', 'Visuales en vivo y proyección', 'stage', [['stage', 'STAGE']]],
   ];
   const modeOf = key => MODES.find(mode => mode[4].some(sub => sub[0] === key)) || MODES[0];

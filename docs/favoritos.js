@@ -5,8 +5,10 @@
 //     su galería, `flipClon.fav`): una estrella, un significado; un look con estrella en su galería sale aquí
 //     solo, y quitársela allí lo quita de aquí. (Las texturas guardan su estrella en su galería; no son una
 //     cámara y no van en esta tira: un look de CLON que lleva textura sí, con ella.)
-//   · La TIRA, sobre el visor: una miniatura por favorito; tocarla salta directo. Deslizar el visor (gestos.js)
-//     pasa al siguiente / anterior; sin favoritos, recorre las variantes de la cámara puesta.
+//   · La TIRA, de pie en el riel derecho del marco (v137: nada encima de la imagen; gestos.js la coloca): la
+//     estrella, una miniatura por favorito (tocarla salta directo; si son muchas se desliza en vertical) y VARIOS.
+//     Deslizar el visor (gestos.js) pasa al siguiente / anterior; sin favoritos, recorre las variantes de la
+//     cámara puesta.
 //   · VARIOS (la tecla de dos cuadros, con dos o más favoritos): se eligen varios en la tira (o se mantiene
 //     pulsada una miniatura) y el disparador toma UN cuadro y lo guarda revelado con cada elegido: N fotos del
 //     mismo instante, sin pasos en medio. Sale la toma del sensor si alguna lo pide (FILM, CLON…) y si no, el
@@ -94,7 +96,8 @@
       pane.querySelectorAll('button.active, button[aria-pressed="true"]').forEach(b => { if (b.closest('.cs-knob, .cs-toggle')) return; const s = selDe(b, id); if (s) out.b.push(s); });
     }
     const tabs = $('palColorTabs'), sw = $('palSwatches');
-    if (tabs && sw && tabs.offsetParent && !document.body.classList.contains('pal-free-mode')) { const k = [...sw.querySelectorAll('.pal-swatch')].findIndex(b => b.classList.contains('active')); if (k >= 0) out.pal = k; }
+    // (v137: la paleta se elige también en el riel de COLOR, con AJUSTES cerrado: cuenta si la cámara tiene colores)
+    if (tabs && sw && (tabs.offsetParent || (window.flipColores && flipColores.quiere())) && !document.body.classList.contains('pal-free-mode')) { const k = [...sw.querySelectorAll('.pal-swatch')].findIndex(b => b.classList.contains('active')); if (k >= 0) out.pal = k; }
     return out;
   }
   // Pone unos ajustes y devuelve los que había (para volver a ellos).
@@ -297,9 +300,9 @@
 
   // ── La tira ─────────────────────────────────────────────────────────────────
   const ICON_VARIOS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7.5" width="12" height="12" rx="2.2"/><path d="M8 4.5h10.5a2 2 0 0 1 2 2V17"/></svg>';
-  const el = shell.el('div', { id: 'gesTira', class: 'ges-tira', role: 'toolbar', 'aria-label': 'Favoritos' }, `
+  const el = shell.el('div', { id: 'gesTira', class: 'ges-tira', role: 'toolbar', 'aria-orientation': 'vertical', 'aria-label': 'Favoritos' }, `
     <button class="ges-estrella" type="button" data-feel="switch" aria-pressed="false" aria-label="Favorito">★</button>
-    <div class="ges-favs" role="listbox" aria-label="Favoritos"></div>
+    <div class="ges-favs" role="listbox" aria-orientation="vertical" aria-label="Favoritos"></div>
     <button class="ges-varios" type="button" data-feel="switch" aria-pressed="false" aria-label="Varios looks de un mismo momento">${ICON_VARIOS}<em></em></button>`);
   const star = el.querySelector('.ges-estrella'), row = el.querySelector('.ges-favs'), multi = el.querySelector('.ges-varios');
   let firma = '';
@@ -321,14 +324,14 @@
       b.setAttribute('aria-selected', String(here));
       b.classList.toggle('no-rafaga', S.varios && !elegible(f));
       b.classList.toggle('elegido', S.varios && k >= 0 && elegible(f));
-      b.querySelector('b').textContent = S.varios && k >= 0 && elegible(f) ? String(elegidos().indexOf(f) + 1) : '';
+      { const nb = b.querySelector('b'), t = S.varios && k >= 0 && elegible(f) ? String(elegidos().indexOf(f) + 1) : ''; if (nb.textContent !== t) nb.textContent = t; }
     });
     row.hidden = !list.length;
     const can = list.filter(elegible).length >= 2 || S.varios;
     multi.hidden = !can;
     multi.classList.toggle('is-on', S.varios);
     multi.setAttribute('aria-pressed', String(S.varios));
-    multi.querySelector('em').textContent = S.varios && elegidos().length ? String(elegidos().length) : '';
+    { const em = multi.querySelector('em'), t = S.varios && elegidos().length ? String(elegidos().length) : ''; if (em.textContent !== t) em.textContent = t; }   // (solo si cambia: WebKit pierde el clic si el nodo cambia bajo el dedo)
     el.classList.toggle('varios', S.varios);
     // el disparador dice cuántas saldrán
     const shutter = $('deckShutter');
@@ -343,9 +346,11 @@
       else if (/ fotos del mismo momento$/.test(shutter.getAttribute('aria-label') || '')) shutter.setAttribute('aria-label', 'Tomar foto');
     }
     if (window.flipGestos && flipGestos.coloca) flipGestos.coloca();
-    // la ficha que está puesta, a la vista
+    // la ficha que está puesta, a la vista (la tira va de pie: se desliza en vertical)
     const live = row.querySelector('.ges-fav.is-on');
-    if (live && (live.offsetLeft < row.scrollLeft || live.offsetLeft + live.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = live.offsetLeft - 8;
+    if (live && row.scrollHeight > row.clientHeight + 1 && (live.offsetTop < row.scrollTop || live.offsetTop + live.offsetHeight > row.scrollTop + row.clientHeight)) row.scrollTop = live.offsetTop - 4;
+    // (en la FRANJA de debajo de la imagen —4:3, 1:1, 16:9 en el teléfono— se desliza de lado)
+    if (live && row.scrollWidth > row.clientWidth + 1 && (live.offsetLeft < row.scrollLeft || live.offsetLeft + live.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = live.offsetLeft - 4;
   }
   function paintPulso(id) { const b = row.querySelector('[data-fav="' + id + '"]'); if (b) { b.classList.remove('pulso'); void b.offsetWidth; b.classList.add('pulso'); } }
 

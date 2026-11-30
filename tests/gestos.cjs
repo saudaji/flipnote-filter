@@ -12,7 +12,10 @@
 //   5 · VARIOS: elegir en la tira (toque y toque largo) y UNA pulsación guarda N fotos del mismo cuadro;
 //       ESCÁNER no se deja elegir; en video, deslizar cambia de favorito sin cortar la toma;
 //   6 · el sonido de las teclas: su tecla en la barra (y M) lo apaga y lo enciende, con las pastillas al día;
-//   7 · las dos pieles y las dos medidas; cuenta de toques antes / ahora; sin errores; lo que cuesta el recorte.
+//   7 · las dos pieles y las dos medidas; cuenta de toques antes / ahora; sin errores; lo que cuesta el recorte;
+//   8 · (v137) CUADRO, la estrella, los favoritos y VARIOS van en un riel del marco (al lado o, si la imagen llena el
+//       ancho, tendido debajo): ninguna de sus teclas cruza la imagen y la imagen no es menor que la de la v136 por
+//       culpa de los rieles en ningún cuadro (el detector de encimados de toda la pantalla: tests/encimados.cjs).
 //   FLIP_URL=http://127.0.0.1:8760 node tests/gestos.cjs [--shots carpeta]
 'use strict';
 const assert = require('node:assert/strict');
@@ -47,6 +50,26 @@ async function dedos(page, context) {
     else if (type === 'move') pts.forEach((p, i) => { const id = p.id == null ? i : p.id; if (live.has(id)) { fire('pointermove', p, id); live.get(id).last = p; } });
     else { for (const [id, s] of live) fire('pointerup', s.last || { x: 0, y: 0 }, id); live.clear(); }
   }, [type, pts]);
+}
+// (v137) Las teclas de los rieles, fuera de la imagen y de 40 × 40 o más. Devuelve cuántas se vieron.
+const cruzan = (a, b) => !!a && !!b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+// (v137) La imagen nunca se encoge por los rieles si una disposición le deja su tamaño de la v136 (el cuadro llenando
+// el cristal): los rieles se tienden en el margen. Si ninguna puede (1:1 en 395 × 741), gana la que deja más imagen.
+function tamanos(G, a, colores) {
+  const R = 44, L = colores ? R : 0;
+  const v136 = Math.min(G.w, G.h * a);                                   // ancho de la imagen sin rieles
+  const F = 42, T = colores ? F : 0, lateral = Math.min(G.w - L - R, G.h * a), franja = Math.min(G.h - T - F, G.w / a) * a;   // (de lado 44 de ancho; tendidos, 42 de alto)
+  const mixta = colores ? Math.min(G.w - R, (G.h - F) * a) : 0;   // (COLOR de lado, CUADRO tendido debajo)
+  return { v136, lateral, franja, mixta, mejor: Math.max(lateral, franja, mixta), cabe: Math.max(lateral, franja, mixta) >= v136 - 1 };
+}
+async function rielesFuera(page, donde) {
+  const r = await page.evaluate(() => ({ id: _getCurrentAspectId(), a: OUT_W / OUT_H, ...flipGestos.rieles() }));
+  const t = tamanos(r.cristal, r.a, !!r.izq);
+  assert.ok(r.imagen.w >= t.mejor - 1.5 && (!t.cabe || r.imagen.w >= t.v136 - 1.5), donde + ' · ' + r.id + ': la imagen no se encoge por los rieles (' + r.modo + '): ' + JSON.stringify({ imagen: r.imagen, ...t }));
+  const vistas = r.teclas.filter(t => cruzan(t.caja, t.riel === 'der' ? r.der : r.izq));
+  assert.ok(r.imagen && r.der && vistas.length >= 2, donde + ' · ' + r.id + ': el riel derecho y sus teclas: ' + JSON.stringify(r));
+  for (const t of vistas) assert.ok(!cruzan(t.caja, r.imagen) && t.caja.w >= 40 && t.caja.h >= 40, donde + ' · ' + r.id + ': ' + t.que + ' sobre la imagen o chica: ' + JSON.stringify({ t, imagen: r.imagen }));
+  return { cuadro: r.id, modo: r.modo, teclas: vistas.length, imagen: [r.imagen.w, r.imagen.h], v136: Math.round(t.v136) };
 }
 const rectOf = (page, sel) => page.evaluate(s => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; }, sel);
 async function pellizco(touch, page, u, d0, d1, steps = 12, opts = {}) {
@@ -152,7 +175,8 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     const otraVez = await page.evaluate(() => flipGestos.estado().z);
     assert.ok(Math.abs(dos - 2) < 0.02 && Math.abs(otraVez - 1) < 0.02, 'dos toques alternan 1× y 2×: ' + JSON.stringify({ dos, otraVez }));
     // también si los dedos caen en la franja del cristal fuera de la imagen (debajo de ella, en 4:3)
-    const fy = await page.evaluate(() => { const g = document.getElementById('osd').getBoundingClientRect(), r = display.getBoundingClientRect(); const abajo = g.bottom - r.bottom, arriba = r.top - g.top; return abajo >= 24 ? ((r.bottom + g.bottom) / 2 - r.top) / r.height : arriba >= 24 ? ((g.top + r.top) / 2 - r.top) / r.height : null; });
+    // (v137: en esas franjas pueden ir los rieles tendidos; se busca un renglón del marco que sea cristal libre)
+    const fy = await page.evaluate(() => { const g = document.getElementById('osd').getBoundingClientRect(), r = display.getBoundingClientRect(), cx = r.left + r.width / 2; const libre = y => [-50, -25, 0, 25, 50].every(dx => { const e = document.elementFromPoint(cx + dx, y); return e && e.id === 'gesVidrio'; }); for (let y = Math.ceil(r.bottom) + 4; y < g.bottom - 4; y += 2) if (libre(y)) return (y - r.top) / r.height; for (let y = Math.floor(r.top) - 4; y > g.top + 4; y -= 2) if (libre(y)) return (y - r.top) / r.height; return null; });
     let franja = null;
     if (fy != null) {
       await pellizco(touch, page, { x: 0.5, y: fy }, 50, 100, 8);
@@ -251,10 +275,12 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     assert.ok(c916.id === '9:16' && c916.ficha === '9:16' && c916.ajustes === '9:16' && c916.boton === '9:16' && Math.abs(c916.css - 9 / 16) < 0.03, 'un toque: 9:16, el visor se acomoda y AJUSTES lo sabe: ' + JSON.stringify(c916));
     await hoja(page, 'gestos-3-cuadro916');
     const ida = n; n = 0;
-    while ((await page.evaluate(() => _getCurrentAspectId())) !== '4:3' && n < 6) await toca('#gesCuadro');
+    const enRiel = [await rielesFuera(page, 'teléfono INTERFAZ')];
+    while ((await page.evaluate(() => _getCurrentAspectId())) !== '4:3' && n < 6) { await toca('#gesCuadro'); await page.waitForTimeout(250); enRiel.push(await rielesFuera(page, 'teléfono INTERFAZ')); }
     ahora.cuadro = { ida, vuelta: n };
     await page.waitForTimeout(400);
     step('el cuadro cambia con un toque en su ficha, al instante, y AJUSTES queda igual', { ...c916, toques: ahora.cuadro });
+    step('el riel derecho (cuadro, estrella, favoritos) queda fuera de la imagen en los cuatro cuadros', enRiel);
 
     // ── 4 · favoritos ──
     await page.evaluate(() => { for (const k of ['pixel', 'poster']) flipClon.keep(flipClon.learn(clonRefs[k]())); });
@@ -294,6 +320,7 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     await page.waitForTimeout(300);
     assert.ok(!(await page.evaluate(() => flipFavoritos.visibles().map(f => f.variant))).includes(looks[1]), 'y quitarle la estrella allí lo quita de aquí');
     await hoja(page, 'gestos-4-tira');
+    const conTira = await rielesFuera(page, 'teléfono INTERFAZ con 4 favoritos');
     // deslizar el visor: siguiente / anterior, con su nombre un instante
     await page.evaluate(id => flipClon.use(id), looks[0]);
     await page.waitForTimeout(200);
@@ -321,7 +348,7 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     assert.ok(evA === evAlto && evB === evBajo && evAlto !== evBajo, 'cada favorito vuelve con sus ajustes: ' + JSON.stringify({ evAlto, evBajo, evA, evB }));
     await page.evaluate(() => { const s = document.getElementById('filmEv'); s.value = '0'; s.dispatchEvent(new Event('input', { bubbles: true })); flipFavoritos.marcar(false); });
     ahora.favorito = { marcar: marcaToques, pasar: 1, saltar: 1 };
-    step('favoritos: estrella (la de CLON es la misma), tira, deslizar con nombre, saltar, y cada uno con sus ajustes', { lista: favs1.lista, tras1, ev: [evA, evB] });
+    step('favoritos: estrella (la de CLON es la misma), tira, deslizar con nombre, saltar, y cada uno con sus ajustes', { lista: favs1.lista, tras1, ev: [evA, evB], riel: conTira });
 
     // ── 5 · VARIOS: N fotos del mismo cuadro ──
     await pickCamera(page, 'ESCANER'); await page.waitForTimeout(200);
@@ -369,6 +396,9 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     for (const [fam, v] of [['DSI', 'STD'], ['VFD', 'STD'], ['CASKIA', 'E-INK'], ['TESELA', 'SILUETA']]) {
       await page.evaluate(([fam, v]) => { _setCamFamily(fam); camVariant = v; _applyCamState(); }, [fam, v]);
       await page.waitForTimeout(650);
+      // (TESELA recorta a la persona con un modelo que carga la primera vez: medido antes de que llegue, la foto y el
+      //  revelado caen a un lado y otro de esa carga —le pasa igual con cualquier disposición—; se espera a que esté)
+      if (fam === 'TESELA') { await page.waitForFunction(() => window.flipSilhouette && flipSilhouette.status().phase === 'ready', null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(800); }
       frio[fam + ':' + v] = await page.evaluate(async ([fam, v]) => {
         const src = document.createElement('canvas'); src.width = vid.videoWidth; src.height = vid.videoHeight; src.getContext('2d').drawImage(vid, 0, 0);
         const dims = _getFlipRecordDimensions(display, { aspectRatio: _getCurrentAspectId(), resolution: 'medium', photo: true }), T = performance.now() + 40;
@@ -443,11 +473,12 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       await page.locator('#gesTira .ges-estrella').click();
       const ui = await page.evaluate(() => { const vis = s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 20 && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility !== 'hidden'; }; return { cuadro: _getCurrentAspectId(), ficha: vis('#gesCuadro'), tira: vis('#gesTira'), sonido: vis('#gesSonido'), favs: flipFavoritos.visibles().length }; });
       await hoja(page, 'gestos-objeto');
+      const rielO = await rielesFuera(page, 'teléfono OBJETO');
       await page.locator('#gesSonido').click();
       const offO = await page.evaluate(() => flipFeel.prefs().sound);
       await page.locator('#gesSonido').click();
       assert.ok(Math.abs(z - 2.5) < 0.1 && ui.cuadro === '9:16' && ui.ficha && ui.tira && ui.sonido && ui.favs === 1 && offO === false, 'OBJETO: pellizco, cuadro, estrella y sonido a la vista: ' + JSON.stringify({ z, ui, offO }));
-      step('piel OBJETO en el teléfono: pellizco, ficha de cuadro, tira y tecla de sonido', { z: +z.toFixed(2), ...ui });
+      step('piel OBJETO en el teléfono: pellizco, ficha de cuadro, tira y tecla de sonido (en el riel, fuera de la imagen)', { z: +z.toFixed(2), ...ui, riel: rielO });
       await context.close();
     }
 
@@ -484,9 +515,10 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       const km = await page.evaluate(() => flipFeel.prefs().sound);
       await page.keyboard.press('m');
       assert.ok(k1 === 'DSI' && k2 === 'AUTO03' && kf === '9:16' && km === false, piel + ' · teclas: → ← favorito, F cuadro, M sonido: ' + JSON.stringify({ k1, k2, kf, km }));
+      const rielPc = await rielesFuera(page, 'computadora ' + piel);
       await page.keyboard.press('f'); await page.keyboard.press('f'); await page.keyboard.press('f');
       await hoja(page, 'gestos-pc-' + piel);
-      step('computadora · ' + piel + ': rueda hacia el cursor, flechas entre favoritos, F cuadro, M sonido', { rueda: +zW.toFixed(2), k1, k2, kf, km });
+      step('computadora · ' + piel + ': rueda hacia el cursor, flechas entre favoritos, F cuadro, M sonido; riel fuera de la imagen', { rueda: +zW.toFixed(2), k1, k2, kf, km, riel: rielPc });
       await context.close();
     }
 

@@ -1,0 +1,1432 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>FLIP · Sonda de captura</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111214;
+    --panel: #1a1c20;
+    --line: #2c3038;
+    --fg: #eef0f3;
+    --muted: #98a0ad;
+    --accent: #f0b429;
+    --ok: #38c172;
+    --warn: #f59e0b;
+    --bad: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 14px 14px calc(24px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .estado {
+    font-size: 13px;
+    color: var(--muted);
+    text-align: right;
+  }
+  .visor-caja {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    background: #000;
+  }
+  .barra {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+  }
+  button {
+    appearance: none;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 13px 18px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  #btnMedir {
+    background: var(--accent);
+    color: #14120c;
+    border-color: var(--accent);
+  }
+  #btnCopiar {
+    background: var(--panel);
+    color: var(--fg);
+    min-width: 112px;
+  }
+  .progreso {
+    width: 100%;
+    height: 6px;
+    border-radius: 99px;
+    background: var(--panel);
+    overflow: hidden;
+    border: 1px solid var(--line);
+  }
+  .progreso > span {
+    display: block;
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 160ms linear;
+  }
+  .tarjetas {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tarjeta {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 9px 11px;
+  }
+  .tarjeta .k {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .tarjeta .v {
+    margin-top: 3px;
+    font-size: 14px;
+    font-weight: 700;
+    word-break: break-word;
+  }
+  .v.ok { color: var(--ok); }
+  .v.warn { color: var(--warn); }
+  .v.bad { color: var(--bad); }
+  pre#salida {
+    margin: 0;
+    padding: 12px;
+    background: #0b0c0e;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-family: ui-monospace, monospace;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: #dce2ec;
+    overflow: auto;
+    max-height: 60vh;
+    white-space: pre;
+    -webkit-user-select: all;
+    user-select: text;
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sonda de captura</h1>
+    <div id="estado" class="estado">Listo</div>
+  </header>
+
+  <div class="visor-caja">
+    <video id="visor" playsinline autoplay muted></video>
+  </div>
+
+  <div class="barra">
+    <button id="btnMedir" type="button">Medir</button>
+    <button id="btnCopiar" type="button" disabled>Copiar</button>
+  </div>
+
+  <div class="progreso" aria-hidden="true"><span id="barraProgreso"></span></div>
+
+  <section id="resumen" class="tarjetas" hidden>
+    <div class="tarjeta"><div class="k">Exposición</div><div id="rExp" class="v">—</div></div>
+    <div class="tarjeta"><div class="k">Horquilla (3 fotos)</div><div id="rHorq" class="v">—</div></div>
+    <div class="tarjeta"><div class="k">Flotante 16F / &gt;1.0</div><div id="rFloat" class="v">—</div></div>
+    <div class="tarjeta"><div class="k">Cuadro nativo</div><div id="rFrame" class="v">—</div></div>
+  </section>
+
+  <pre id="salida" aria-label="Resultado JSON">{}</pre>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const visor = $('visor');
+  const btnMedir = $('btnMedir');
+  const btnCopiar = $('btnCopiar');
+  const elEstado = $('estado');
+  const elBarra = $('barraProgreso');
+  const elResumen = $('resumen');
+  const elSalida = $('salida');
+
+  const CLAVES_CAMARA = [
+    'exposureMode',
+    'exposureCompensation',
+    'exposureTime',
+    'iso',
+    'whiteBalanceMode',
+    'colorTemperature',
+    'focusMode',
+    'focusDistance',
+    'torch',
+    'zoom',
+    'pointsOfInterest',
+    'colorSpace',
+  ];
+
+  let ultimoTexto = '';
+  let corriendo = false;
+
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const round = (v, dec = 2) => (typeof v === 'number' && Number.isFinite(v) ? Number(v.toFixed(dec)) : v);
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+  function setEstado(texto, pct) {
+    elEstado.textContent = texto;
+    if (typeof pct === 'number') elBarra.style.width = clamp(pct, 0, 100) + '%';
+  }
+
+  function errTexto(err) {
+    if (!err) return 'error desconocido';
+    const nombre = err.name ? err.name + ': ' : '';
+    const msg = err.message || String(err);
+    return (nombre + msg).slice(0, 220);
+  }
+
+  function clonarPlano(obj) {
+    if (obj == null) return null;
+    if (typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) return obj.map(clonarPlano);
+    const out = {};
+    for (const k in obj) {
+      try {
+        const v = obj[k];
+        if (typeof v === 'function') continue;
+        if (typeof v === 'number') out[k] = Number.isFinite(v) ? round(v, 5) : String(v);
+        else if (v && typeof v === 'object') out[k] = clonarPlano(v);
+        else out[k] = v;
+      } catch (e) {
+        out[k] = '[error: ' + errTexto(e) + ']';
+      }
+    }
+    return out;
+  }
+
+  function snapStep(valor, rango) {
+    if (!rango || typeof rango !== 'object') return valor;
+    const min = Number.isFinite(rango.min) ? rango.min : valor;
+    const max = Number.isFinite(rango.max) ? rango.max : valor;
+    let v = clamp(valor, min, max);
+    if (Number.isFinite(rango.step) && rango.step > 0) {
+      v = min + Math.round((v - min) / rango.step) * rango.step;
+      v = clamp(v, min, max);
+    }
+    return round(v, 4);
+  }
+
+  function esperarCuadro(video, timeoutMs = 400) {
+    return new Promise(resolve => {
+      let listo = false;
+      const fin = origen => {
+        if (listo) return;
+        listo = true;
+        clearTimeout(t);
+        resolve(origen);
+      };
+      const t = setTimeout(() => fin('timeout'), timeoutMs);
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        try {
+          video.requestVideoFrameCallback(() => fin('rvfc'));
+          return;
+        } catch (_) {}
+      }
+      requestAnimationFrame(() => fin('raf'));
+    });
+  }
+
+  function esperarVideoListo(video, timeoutMs = 6000) {
+    return new Promise((resolve, reject) => {
+      if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+        resolve();
+        return;
+      }
+      let listo = false;
+      const limpiar = () => {
+        clearTimeout(timer);
+        video.removeEventListener('loadeddata', revisar);
+        video.removeEventListener('playing', revisar);
+        video.removeEventListener('resize', revisar);
+        video.removeEventListener('error', fallo);
+      };
+      const revisar = () => {
+        if (listo) return;
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          listo = true;
+          limpiar();
+          resolve();
+        }
+      };
+      const fallo = () => {
+        if (listo) return;
+        listo = true;
+        limpiar();
+        reject(new Error('el video no arrancó'));
+      };
+      const timer = setTimeout(() => {
+        if (listo) return;
+        listo = true;
+        limpiar();
+        if (video.videoWidth > 0 && video.videoHeight > 0) resolve();
+        else reject(new Error('tiempo agotado esperando video'));
+      }, timeoutMs);
+      video.addEventListener('loadeddata', revisar);
+      video.addEventListener('playing', revisar);
+      video.addEventListener('resize', revisar);
+      video.addEventListener('error', fallo);
+    });
+  }
+
+  // Lienzo reutilizable para medir brillo sin ctx.filter.
+  const medidorCanvas = document.createElement('canvas');
+  const medidorCtx = medidorCanvas.getContext('2d', { willReadFrequently: true });
+
+  function medirFuente(fuente, anchoOrig, altoOrig) {
+    const sw = anchoOrig || fuente.videoWidth || fuente.width || 0;
+    const sh = altoOrig || fuente.videoHeight || fuente.height || 0;
+    if (!sw || !sh || !medidorCtx) return null;
+    const escala = Math.min(1, 160 / Math.max(sw, sh));
+    const w = Math.max(8, Math.round(sw * escala));
+    const h = Math.max(8, Math.round(sh * escala));
+    if (medidorCanvas.width !== w || medidorCanvas.height !== h) {
+      medidorCanvas.width = w;
+      medidorCanvas.height = h;
+    }
+    medidorCtx.drawImage(fuente, 0, 0, w, h);
+    const data = medidorCtx.getImageData(0, 0, w, h).data;
+    const n = w * h;
+    const hist = new Uint32Array(256);
+    let sumY = 0, sumR = 0, sumG = 0, sumB = 0;
+    let rec = 0, neg = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sumY += y; sumR += r; sumG += g; sumB += b;
+      hist[Math.min(255, Math.max(0, Math.round(y)))]++;
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      if (mx >= 253) rec++;
+      if (mx <= 2) neg++;
+    }
+    const percentil = frac => {
+      const meta = n * frac;
+      let acc = 0;
+      for (let v = 0; v < 256; v++) {
+        acc += hist[v];
+        if (acc >= meta) return v;
+      }
+      return 255;
+    };
+    return {
+      muestra: [w, h],
+      lumaMedia: round(sumY / n, 2),
+      lumaP50: percentil(0.5),
+      lumaP95: percentil(0.95),
+      lumaP99: percentil(0.99),
+      pctRecortado: round((rec * 100) / n, 2),
+      pctNegro: round((neg * 100) / n, 2),
+      rgbMedio: [round(sumR / n, 1), round(sumG / n, 1), round(sumB / n, 1)],
+    };
+  }
+
+  async function medirBaseVideo() {
+    await esperarCuadro(visor, 250);
+    const m1 = medirFuente(visor);
+    await esperarCuadro(visor, 250);
+    const m2 = medirFuente(visor);
+    if (!m1 || !m2) return { medida: m1 || m2, ruido: 0 };
+    return {
+      medida: m2,
+      ruido: round(Math.abs(m2.lumaMedia - m1.lumaMedia), 2),
+    };
+  }
+
+  async function aplicarRestriccion(track, obj) {
+    const t0 = performance.now();
+    try {
+      await track.applyConstraints({ advanced: [obj] });
+      return { ok: true, forma: 'advanced', msPromesa: round(performance.now() - t0, 1) };
+    } catch (errAdv) {
+      try {
+        await track.applyConstraints(obj);
+        return { ok: true, forma: 'directa', msPromesa: round(performance.now() - t0, 1), notaAdvanced: errTexto(errAdv) };
+      } catch (errDir) {
+        return {
+          ok: false,
+          msPromesa: round(performance.now() - t0, 1),
+          error: errTexto(errAdv),
+          errorDirecto: errTexto(errDir),
+        };
+      }
+    }
+  }
+
+  async function probarCambioExposicion(track, etiqueta, restriccion, claveReporte, maxEsperaMs = 1100) {
+    const base = await medirBaseVideo();
+    const lumaAntes = base.medida ? base.medida.lumaMedia : null;
+    const umbral = Math.max(4, (base.ruido || 0) * 3);
+    const t0 = performance.now();
+    const res = await aplicarRestriccion(track, restriccion);
+
+    if (!res.ok) {
+      return {
+        prueba: etiqueta,
+        pedido: restriccion,
+        aplicado: false,
+        msPromesa: res.msPromesa,
+        error: res.error,
+        errorDirecto: res.errorDirecto,
+      };
+    }
+
+    const traza = [];
+    let primerCambioMs = null;
+    let ultima = base.medida;
+    let estables = 0;
+    let estableMs = null;
+    let lumaPrevia = lumaAntes;
+
+    while (performance.now() - t0 < maxEsperaMs) {
+      await esperarCuadro(visor, 180);
+      const dt = round(performance.now() - t0, 1);
+      const m = medirFuente(visor);
+      if (!m) break;
+      ultima = m;
+      if (traza.length < 18) traza.push({ ms: dt, luma: m.lumaMedia });
+      if (lumaAntes != null && primerCambioMs == null && Math.abs(m.lumaMedia - lumaAntes) >= umbral) {
+        primerCambioMs = dt;
+      }
+      if (lumaPrevia != null && Math.abs(m.lumaMedia - lumaPrevia) <= 2.2) {
+        estables++;
+        if (estables >= 3 && estableMs == null && (primerCambioMs != null || dt > 420)) {
+          estableMs = dt;
+          if (dt > 450) break;
+        }
+      } else {
+        estables = 0;
+        estableMs = null;
+      }
+      lumaPrevia = m.lumaMedia;
+    }
+
+    let ajusteDespues = null;
+    try {
+      const s = typeof track.getSettings === 'function' ? track.getSettings() : {};
+      ajusteDespues = claveReporte in s ? clonarPlano(s[claveReporte]) : null;
+    } catch (_) {}
+
+    const delta = (lumaAntes != null && ultima) ? round(ultima.lumaMedia - lumaAntes, 2) : null;
+    const cambioReal = delta != null && Math.abs(delta) >= umbral;
+
+    return {
+      prueba: etiqueta,
+      pedido: restriccion,
+      aplicado: true,
+      forma: res.forma,
+      msPromesa: res.msPromesa,
+      ajusteReportado: ajusteDespues,
+      lumaAntes,
+      lumaDespues: ultima ? ultima.lumaMedia : null,
+      deltaLuma: delta,
+      umbralCambio: round(umbral, 2),
+      cambioReal,
+      latenciaPrimerCambioMs: primerCambioMs,
+      latenciaEstableMs: estableMs,
+      pctRecortadoAntes: base.medida ? base.medida.pctRecortado : null,
+      pctRecortadoDespues: ultima ? ultima.pctRecortado : null,
+      traza,
+    };
+  }
+
+  async function restaurarAuto(track, caps) {
+    const restore = {};
+    if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes('continuous')) {
+      restore.exposureMode = 'continuous';
+    }
+    if (caps.exposureCompensation && typeof caps.exposureCompensation === 'object') {
+      restore.exposureCompensation = snapStep(0, caps.exposureCompensation);
+    }
+    if (Array.isArray(caps.whiteBalanceMode) && caps.whiteBalanceMode.includes('continuous')) {
+      restore.whiteBalanceMode = 'continuous';
+    }
+    if (Object.keys(restore).length) {
+      await aplicarRestriccion(track, restore);
+      await sleep(250);
+    }
+  }
+
+  async function tomarFotoSegura(ic, timeoutMs = 5000) {
+    const conTimeout = promesa => Promise.race([
+      promesa,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('tiempo agotado en takePhoto')), timeoutMs)),
+    ]);
+    try {
+      return await conTimeout(ic.takePhoto({ fillLightMode: 'off' }));
+    } catch (e1) {
+      if (/tiempo agotado/.test(errTexto(e1))) throw e1;
+      return await conTimeout(ic.takePhoto());
+    }
+  }
+
+  async function decodificarBlob(blob) {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(blob);
+        const m = medirFuente(bmp, bmp.width, bmp.height);
+        const dims = [bmp.width, bmp.height];
+        try { bmp.close(); } catch (_) {}
+        return { dims, medida: m };
+      } catch (_) {}
+    }
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('no se pudo decodificar la imagen'));
+        el.src = url;
+      });
+      return {
+        dims: [img.naturalWidth, img.naturalHeight],
+        medida: medirFuente(img, img.naturalWidth, img.naturalHeight),
+      };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // Decodifica IEEE-754 binary16 (Uint16) a float JS (respaldo si readPixels FLOAT no está permitido).
+  function halfToFloat(h) {
+    const s = (h & 0x8000) ? -1 : 1;
+    const e = (h >> 10) & 0x1f;
+    const f = h & 0x03ff;
+    if (e === 0) return s * Math.pow(2, -14) * (f / 1024);
+    if (e === 31) return f ? NaN : s * Infinity;
+    return s * Math.pow(2, e - 15) * (1 + f / 1024);
+  }
+
+  function leerPixelesFlotantes(gl, w, h, esWebGL2, tieneColorFloat, extHalf) {
+    // 1) Intentar lectura FLOAT directa (estándar en WebGL 2 con EXT_color_buffer_float).
+    if (tieneColorFloat) {
+      const buf = new Float32Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, buf);
+      if (gl.getError() === gl.NO_ERROR) return { tipo: 'FLOAT', datos: buf };
+    }
+    // 2) Respaldo HALF_FLOAT (necesario en implementaciones con solo EXT_color_buffer_half_float).
+    const tipoHalf = esWebGL2 ? gl.HALF_FLOAT : (extHalf ? extHalf.HALF_FLOAT_OES : null);
+    if (tipoHalf) {
+      const raw = new Uint16Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, tipoHalf, raw);
+      if (gl.getError() === gl.NO_ERROR) {
+        const buf = new Float32Array(raw.length);
+        for (let i = 0; i < raw.length; i++) buf[i] = halfToFloat(raw[i]);
+        return { tipo: 'HALF_FLOAT', datos: buf };
+      }
+    }
+    // 3) Último respaldo: 8 bits.
+    const u8 = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, u8);
+    const buf = new Float32Array(u8.length);
+    for (let i = 0; i < u8.length; i++) buf[i] = u8[i] / 255;
+    return { tipo: 'UNSIGNED_BYTE_FALLBACK', datos: buf };
+  }
+
+  // Rejilla exacta de 8 bits convertida a IEEE-754 binary16 (evita falsos positivos por redondeo 16F).
+  const floatToHalf = (() => {
+    const f = new Float32Array(1), u = new Uint32Array(f.buffer);
+    return v => {
+      if (!(v > 6.103515625e-5)) return v > 0 ? Math.round(v / 5.960464477539063e-8) : 0;
+      if (v >= 65504) return 0x7bff;
+      f[0] = v;
+      const x = u[0], m = x & 0x7fffff, rest = m & 0x1fff;
+      let h = ((((x >>> 23) & 0xff) - 112) << 10) | (m >>> 13);
+      if (rest > 0x1000 || (rest === 0x1000 && (h & 1))) h++;
+      return h;
+    };
+  })();
+  const REJILLA_8B_EN_16F = new Set();
+  for (let k = 0; k <= 255; k++) REJILLA_8B_EN_16F.add(floatToHalf(k / 255));
+
+  function analizarBufferFlotante(buf) {
+    let minC = Infinity, maxC = -Infinity;
+    let sobreBlanco = 0, bajoCero = 0, noFinitos = 0, fueraRejilla8B = 0;
+    const unicosG = new Set();
+    const nPix = buf.length / 4;
+    for (let i = 0; i < buf.length; i += 4) {
+      const r = buf[i], g = buf[i + 1], b = buf[i + 2];
+      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+        noFinitos++;
+        continue;
+      }
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      if (mn < minC) minC = mn;
+      if (mx > maxC) maxC = mx;
+      if (mx > 1.001) sobreBlanco++;
+      if (mn < -0.001) bajoCero++;
+      if ((r >= 0 && r <= 1 && !REJILLA_8B_EN_16F.has(floatToHalf(r)))
+        || (g >= 0 && g <= 1 && !REJILLA_8B_EN_16F.has(floatToHalf(g)))
+        || (b >= 0 && b <= 1 && !REJILLA_8B_EN_16F.has(floatToHalf(b)))) {
+        fueraRejilla8B++;
+      }
+      unicosG.add(floatToHalf(g));
+    }
+    return {
+      pixeles: nPix,
+      minCanal: Number.isFinite(minC) ? round(minC, 5) : null,
+      maxCanal: Number.isFinite(maxC) ? round(maxC, 5) : null,
+      pixelesSobreBlanco: sobreBlanco,
+      conservaValoresSobreBlanco: sobreBlanco > 0,
+      pixelesBajoCero: bajoCero,
+      noFinitos,
+      pixelesFueraRejilla8B: fueraRejilla8B,
+      nivelesDistintosVerde16F: unicosG.size,
+      pareceMasDe8Bits: sobreBlanco > 0 || unicosG.size > 256,
+    };
+  }
+
+  function probarWebGLFlotante(video, vf) {
+    const out = {
+      version: 'ninguno',
+      extensiones: {},
+      espaciosColor: {},
+      drawingBufferStorage16F: null,
+      fboRGBA16F: null,
+      controlSinteticoSobreBlanco: null,
+      subidaVideoRGBA16F: null,
+      subidaVideoSinConversionColor: null,
+      subidaVideoFrameRGBA16F: null,
+    };
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    let gl = null;
+    let esWebGL2 = false;
+
+    try {
+      gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
+      if (gl) esWebGL2 = true;
+    } catch (_) {}
+    if (!gl) {
+      try {
+        gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false })
+          || canvas.getContext('experimental-webgl');
+      } catch (_) {}
+    }
+    if (!gl) {
+      out.error = 'sin contexto WebGL';
+      return out;
+    }
+
+    out.version = esWebGL2 ? 'webgl2' : 'webgl1';
+    const extColorFloat = gl.getExtension('EXT_color_buffer_float');
+    const extColorHalf = gl.getExtension('EXT_color_buffer_half_float');
+    const extTexHalf = esWebGL2 ? true : gl.getExtension('OES_texture_half_float');
+    const extTexHalfLin = esWebGL2 ? true : gl.getExtension('OES_texture_half_float_linear');
+    const extTexFloat = esWebGL2 ? true : gl.getExtension('OES_texture_float');
+    const extTexFloatLin = gl.getExtension('OES_texture_float_linear');
+
+    out.extensiones = {
+      EXT_color_buffer_float: !!extColorFloat,
+      EXT_color_buffer_half_float: !!extColorHalf,
+      OES_texture_half_float: !!extTexHalf,
+      OES_texture_half_float_linear: !!extTexHalfLin,
+      OES_texture_float: !!extTexFloat,
+      OES_texture_float_linear: !!extTexFloatLin,
+    };
+
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        out.gpu = {
+          vendedor: gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL),
+          renderizador: gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL),
+        };
+      }
+    } catch (_) {}
+
+    // Espacios de color del contexto WebGL.
+    try {
+      out.espaciosColor.drawingBufferInicial = 'drawingBufferColorSpace' in gl ? gl.drawingBufferColorSpace : 'no existe';
+      out.espaciosColor.unpackInicial = 'unpackColorSpace' in gl ? gl.unpackColorSpace : 'no existe';
+      if ('drawingBufferColorSpace' in gl) {
+        try {
+          gl.drawingBufferColorSpace = 'display-p3';
+          out.espaciosColor.aceptaDisplayP3Salida = gl.drawingBufferColorSpace === 'display-p3';
+          gl.drawingBufferColorSpace = 'srgb';
+        } catch (e) {
+          out.espaciosColor.aceptaDisplayP3Salida = false;
+          out.espaciosColor.errorDisplayP3Salida = errTexto(e);
+        }
+      }
+      if ('unpackColorSpace' in gl) {
+        try {
+          gl.unpackColorSpace = 'display-p3';
+          out.espaciosColor.aceptaDisplayP3Entrada = gl.unpackColorSpace === 'display-p3';
+          gl.unpackColorSpace = 'srgb';
+        } catch (e) {
+          out.espaciosColor.aceptaDisplayP3Entrada = false;
+        }
+      }
+    } catch (e) {
+      out.espaciosColor.error = errTexto(e);
+    }
+
+    // Probar drawingBufferStorage(RGBA16F) en un lienzo aparte.
+    if (esWebGL2 && typeof gl.drawingBufferStorage === 'function') {
+      try {
+        const c2 = document.createElement('canvas');
+        c2.width = 16; c2.height = 16;
+        const g2 = c2.getContext('webgl2');
+        if (g2) {
+          g2.getExtension('EXT_color_buffer_float');
+          g2.getExtension('EXT_color_buffer_half_float');
+          g2.drawingBufferStorage(g2.RGBA16F, 16, 16);
+          const err = g2.getError();
+          out.drawingBufferStorage16F = { existe: true, ok: err === g2.NO_ERROR, glError: err };
+          const lose2 = g2.getExtension('WEBGL_lose_context');
+          if (lose2) lose2.loseContext();
+        }
+      } catch (e) {
+        out.drawingBufferStorage16F = { existe: true, ok: false, error: errTexto(e) };
+      }
+    } else {
+      out.drawingBufferStorage16F = { existe: false, ok: false };
+    }
+
+    const puedeFboFloat = !!(extColorFloat || extColorHalf) && !!extTexHalf;
+    if (!puedeFboFloat) {
+      out.fboRGBA16F = { soportado: false, motivo: 'faltan extensiones de destino flotante' };
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      return out;
+    }
+
+    const W = 160, H = 90;
+    const compilar = (tipo, src) => {
+      const sh = gl.createShader(tipo);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(sh) || 'error compilando sombreador');
+      }
+      return sh;
+    };
+    const hacerProg = (vsSrc, fsSrc) => {
+      const p = gl.createProgram();
+      gl.attachShader(p, compilar(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(p, compilar(gl.FRAGMENT_SHADER, fsSrc));
+      gl.bindAttribLocation(p, 0, 'aPos');
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(p) || 'error enlazando programa');
+      }
+      return p;
+    };
+
+    try {
+      const vs = `
+        attribute vec2 aPos;
+        varying vec2 vUv;
+        void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
+      `;
+      const fsCopy = `
+        precision highp float;
+        uniform sampler2D uTex;
+        varying vec2 vUv;
+        void main() { gl_FragColor = texture2D(uTex, vUv); }
+      `;
+      const fsConst = `
+        precision highp float;
+        void main() { gl_FragColor = vec4(2.5, 1.25, 0.50196, 1.0); }
+      `;
+      const progCopy = hacerProg(vs, fsCopy);
+      const progConst = hacerProg(vs, fsConst);
+
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+      // Crear FBO destino RGBA16F (o RGBA + HALF_FLOAT_OES en WebGL 1).
+      const fboTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, fboTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const intFmt = esWebGL2 ? gl.RGBA16F : gl.RGBA;
+      const texType = esWebGL2 ? gl.HALF_FLOAT : extTexHalf.HALF_FLOAT_OES;
+      gl.texImage2D(gl.TEXTURE_2D, 0, intFmt, W, H, 0, gl.RGBA, texType, null);
+
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      out.fboRGBA16F = {
+        soportado: status === gl.FRAMEBUFFER_COMPLETE,
+        estadoHex: '0x' + status.toString(16),
+      };
+
+      if (status === gl.FRAMEBUFFER_COMPLETE) {
+        gl.viewport(0, 0, W, H);
+
+        // 1) Control sintético: comprobar que nuestro FBO 16F + lectura SÍ conserva >1.0.
+        gl.useProgram(progConst);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const sint = leerPixelesFlotantes(gl, W, H, esWebGL2, !!extColorFloat, extTexHalf);
+        out.controlSinteticoSobreBlanco = {
+          tipoLectura: sint.tipo,
+          esperadoR: 2.5,
+          leidoR: round(sint.datos[0], 4),
+          leidoG: round(sint.datos[1], 4),
+          conservaSobreBlanco: sint.datos[0] > 2.4 && sint.datos[1] > 1.2,
+        };
+
+        // Función auxiliar para subir una fuente de video a textura 16F y leerla.
+        const probarSubida = (fuente, sinConvColor) => {
+          while (gl.getError() !== gl.NO_ERROR) {}
+          const srcTex = gl.createTexture();
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, srcTex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.pixelStorei(
+            gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,
+            sinConvColor ? gl.NONE : gl.BROWSER_DEFAULT_WEBGL
+          );
+          try {
+            gl.texImage2D(gl.TEXTURE_2D, 0, intFmt, gl.RGBA, texType, fuente);
+          } catch (e) {
+            gl.deleteTexture(srcTex);
+            return { ok: false, error: errTexto(e) };
+          }
+          const errSubida = gl.getError();
+          if (errSubida !== gl.NO_ERROR) {
+            gl.deleteTexture(srcTex);
+            return { ok: false, glErrorHex: '0x' + errSubida.toString(16) };
+          }
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+          gl.viewport(0, 0, W, H);
+          gl.useProgram(progCopy);
+          gl.uniform1i(gl.getUniformLocation(progCopy, 'uTex'), 0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          const lec = leerPixelesFlotantes(gl, W, H, esWebGL2, !!extColorFloat, extTexHalf);
+          gl.deleteTexture(srcTex);
+          return {
+            ok: true,
+            tipoLectura: lec.tipo,
+            ...analizarBufferFlotante(lec.datos),
+          };
+        };
+
+        out.subidaVideoRGBA16F = probarSubida(video, false);
+        out.subidaVideoSinConversionColor = probarSubida(video, true);
+        if (vf) {
+          out.subidaVideoFrameRGBA16F = probarSubida(vf, true);
+        } else {
+          out.subidaVideoFrameRGBA16F = { ok: false, motivo: 'VideoFrame no disponible' };
+        }
+      }
+    } catch (e) {
+      out.error = errTexto(e);
+    } finally {
+      try {
+        const lose = gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  async function probarDecodificadores10Bit() {
+    if (typeof window.VideoDecoder !== 'function' || typeof VideoDecoder.isConfigSupported !== 'function') {
+      return { disponible: false };
+    }
+    const casos = {
+      h264_8bit: { codec: 'avc1.640028', codedWidth: 1920, codedHeight: 1080 },
+      hevc_main_8bit: { codec: 'hvc1.1.6.L120.90', codedWidth: 1920, codedHeight: 1080 },
+      hevc_main10_hvc1: { codec: 'hvc1.2.4.L120.90', codedWidth: 1920, codedHeight: 1080 },
+      hevc_main10_hev1: { codec: 'hev1.2.4.L120.B0', codedWidth: 1920, codedHeight: 1080 },
+      av1_10bit: { codec: 'av01.0.08M.10', codedWidth: 1920, codedHeight: 1080 },
+      vp9_10bit: { codec: 'vp09.02.10.10.01.09.16.09.01', codedWidth: 1920, codedHeight: 1080 },
+      apch_10bit: { codec: 'apch', codedWidth: 1920, codedHeight: 1080 },
+    };
+    const res = { disponible: true, perfiles: {} };
+    for (const [k, cfg] of Object.entries(casos)) {
+      try {
+        const r = await VideoDecoder.isConfigSupported(cfg);
+        res.perfiles[k] = !!r.supported;
+      } catch (e) {
+        res.perfiles[k] = 'error: ' + errTexto(e);
+      }
+    }
+    return res;
+  }
+
+  function pintarResumen(rep) {
+    elResumen.hidden = false;
+    const set = (id, texto, cls) => {
+      const el = $(id);
+      el.textContent = texto;
+      el.className = 'v ' + (cls || '');
+    };
+    const exp = rep.pruebasExposicion || [];
+    const cambios = exp.filter(p => p.cambioReal);
+    if (cambios.length) {
+      const lats = cambios.map(c => c.latenciaPrimerCambioMs).filter(v => typeof v === 'number');
+      const latTxt = lats.length ? ' · ' + Math.min(...lats) + ' ms' : '';
+      set('rExp', cambios.length + '/' + exp.filter(p => p.soportada !== false).length + ' cambian' + latTxt, 'ok');
+    } else if (exp.some(p => p.soportada !== false)) {
+      set('rExp', 'sin cambio visible', 'warn');
+    } else {
+      set('rExp', 'no disponible', 'bad');
+    }
+
+    const h = rep.horquilla || {};
+    if (h.difierenLasTres) {
+      set('rHorq', '3 distintas · ' + h.tiempoTotalMs + ' ms', 'ok');
+    } else if (h.tomas && h.tomas.length === 3) {
+      set('rHorq', 'iguales · ' + h.tiempoTotalMs + ' ms', 'warn');
+    } else {
+      set('rHorq', h.error ? 'falló' : 'incompleta', 'bad');
+    }
+
+    const fl = rep.rangoYFlotante && rep.rangoYFlotante.webgl;
+    if (fl && fl.subidaVideoRGBA16F && fl.subidaVideoRGBA16F.ok) {
+      const s = fl.subidaVideoRGBA16F;
+      set(
+        'rFloat',
+        (s.conservaValoresSobreBlanco ? 'SÍ >1.0' : 'tope ' + s.maxCanal) + (s.pareceMasDe8Bits ? ' (>8b)' : ' (8b)'),
+        s.conservaValoresSobreBlanco ? 'ok' : 'warn'
+      );
+    } else {
+      set('rFloat', fl && fl.version ? fl.version + ' sin 16F' : 'no disponible', 'bad');
+    }
+
+    const vf = rep.rangoYFlotante && rep.rangoYFlotante.videoFrame;
+    if (vf && vf.disponible && !vf.error) {
+      set('rFrame', (vf.format || 'opaco') + ' · ' + (vf.colorSpace && vf.colorSpace.transfer || 'sin datos'), 'ok');
+    } else {
+      set('rFrame', 'no disponible', 'warn');
+    }
+  }
+
+  async function medirTodo() {
+    if (corriendo) return;
+    corriendo = true;
+    btnMedir.disabled = true;
+    btnCopiar.disabled = true;
+    elResumen.hidden = true;
+    elSalida.textContent = 'Midiendo…';
+
+    const errores = [];
+    const reporte = {
+      versionSonda: 1,
+      fecha: new Date().toISOString(),
+      entorno: {
+        userAgent: navigator.userAgent,
+        plataforma: navigator.platform || null,
+        contextoSeguro: !!window.isSecureContext,
+        pantalla: {
+          ancho: screen.width,
+          alto: screen.height,
+          dpr: round(window.devicePixelRatio || 1, 2),
+          profundidadColor: screen.colorDepth || null,
+          hdrPantalla: !!(window.matchMedia && window.matchMedia('(dynamic-range: high)').matches),
+          gamutP3: !!(window.matchMedia && window.matchMedia('(color-gamut: p3)').matches),
+          gamutRec2020: !!(window.matchMedia && window.matchMedia('(color-gamut: rec2020)').matches),
+        },
+        apis: {
+          mediaDevices: !!navigator.mediaDevices,
+          getUserMedia: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+          getSupportedConstraints: !!(navigator.mediaDevices && navigator.mediaDevices.getSupportedConstraints),
+          ImageCapture: typeof window.ImageCapture === 'function',
+          VideoFrame: typeof window.VideoFrame === 'function',
+          VideoDecoder: typeof window.VideoDecoder === 'function',
+          requestVideoFrameCallback: 'requestVideoFrameCallback' in HTMLVideoElement.prototype,
+          createImageBitmap: typeof window.createImageBitmap === 'function',
+        },
+        soportadasNavegador: null,
+      },
+      pista: null,
+      pruebasExposicion: [],
+      horquilla: null,
+      rangoYFlotante: {},
+      errores,
+    };
+
+    try {
+      if (navigator.mediaDevices && typeof navigator.mediaDevices.getSupportedConstraints === 'function') {
+        reporte.entorno.soportadasNavegador = clonarPlano(navigator.mediaDevices.getSupportedConstraints());
+      }
+    } catch (e) {
+      errores.push('getSupportedConstraints: ' + errTexto(e));
+    }
+
+    let stream = null;
+    try {
+      // 1) Pedir cámara trasera.
+      setEstado('Pidiendo cámara…', 8);
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        throw new Error(window.isSecureContext ? 'getUserMedia no disponible' : 'requiere contexto seguro (HTTPS o localhost)');
+      }
+
+      const intentos = [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false },
+        { video: { facingMode: 'environment' }, audio: false },
+        { video: true, audio: false },
+      ];
+      let modoPedido = null;
+      let ultimoError = null;
+      for (let i = 0; i < intentos.length; i++) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(intentos[i]);
+          modoPedido = i;
+          break;
+        } catch (e) {
+          ultimoError = e;
+          if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+        }
+      }
+      if (!stream) throw ultimoError || new Error('no se pudo abrir la cámara');
+
+      visor.srcObject = stream;
+      try { await Promise.race([visor.play(), sleep(1500)]); } catch (_) {}
+      await esperarVideoListo(visor);
+      // Breve pausa para que el motor termine de poblar getCapabilities().
+      await sleep(350);
+      await esperarCuadro(visor, 250);
+
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error('flujo sin pista de video');
+
+      // 2) Volcar capacidades y ajustes.
+      setEstado('Leyendo capacidades…', 20);
+      let caps = {};
+      let capsError = null;
+      if (typeof track.getCapabilities === 'function') {
+        try { caps = clonarPlano(track.getCapabilities()) || {}; }
+        catch (e) { capsError = errTexto(e); }
+      } else {
+        capsError = 'track.getCapabilities no existe';
+      }
+
+      let settings = {};
+      let settingsError = null;
+      if (typeof track.getSettings === 'function') {
+        try { settings = clonarPlano(track.getSettings()) || {}; }
+        catch (e) { settingsError = errTexto(e); }
+      } else {
+        settingsError = 'track.getSettings no existe';
+      }
+
+      let constraints = null;
+      try { constraints = typeof track.getConstraints === 'function' ? clonarPlano(track.getConstraints()) : null; } catch (_) {}
+
+      const resumenClaves = {};
+      for (const k of CLAVES_CAMARA) {
+        resumenClaves[k] = {
+          existe: k in caps && caps[k] !== undefined,
+          capacidad: k in caps ? caps[k] : null,
+          ajusteInicial: k in settings ? settings[k] : null,
+        };
+      }
+
+      let ic = null;
+      let fotoCaps = { disponible: false };
+      let fotoSettings = { disponible: false };
+      if (typeof window.ImageCapture === 'function') {
+        try {
+          ic = new ImageCapture(track);
+          if (typeof ic.getPhotoCapabilities === 'function') {
+            try { fotoCaps = { disponible: true, datos: clonarPlano(await ic.getPhotoCapabilities()) }; }
+            catch (e) { fotoCaps = { disponible: true, error: errTexto(e) }; }
+          }
+          if (typeof ic.getPhotoSettings === 'function') {
+            try { fotoSettings = { disponible: true, datos: clonarPlano(await ic.getPhotoSettings()) }; }
+            catch (e) { fotoSettings = { disponible: true, error: errTexto(e) }; }
+          }
+        } catch (e) {
+          fotoCaps = { disponible: false, error: errTexto(e) };
+        }
+      }
+
+      reporte.pista = {
+        intentoApertura: modoPedido,
+        etiqueta: track.label || '',
+        estado: track.readyState,
+        video: { ancho: visor.videoWidth, alto: visor.videoHeight },
+        cuadroInicial: medirFuente(visor),
+        capacidadesError: capsError,
+        capacidades: caps,
+        ajustesError: settingsError,
+        ajustesIniciales: settings,
+        restriccionesIniciales: constraints,
+        resumenClaves,
+        fotoCapacidades: fotoCaps,
+        fotoAjustesIniciales: fotoSettings,
+      };
+
+      // 3) Probar cada restricción de exposición y medir cambio real y latencia.
+      setEstado('Midiendo exposición…', 34);
+      const puedeAplicar = typeof track.applyConstraints === 'function';
+
+      // 3a) exposureCompensation (-2 EV y +2 EV, o límites soportados).
+      if (!puedeAplicar) {
+        reporte.pruebasExposicion.push({ prueba: 'applyConstraints', soportada: false, motivo: 'track.applyConstraints no existe' });
+      } else {
+        if (caps.exposureCompensation && typeof caps.exposureCompensation === 'object' && caps.exposureCompensation.max > caps.exposureCompensation.min) {
+          const evMin = snapStep(-2, caps.exposureCompensation);
+          const evMax = snapStep(2, caps.exposureCompensation);
+          const evCero = snapStep(0, caps.exposureCompensation);
+          reporte.pruebasExposicion.push(await probarCambioExposicion(track, 'exposureCompensation_oscuro', { exposureCompensation: evMin }, 'exposureCompensation'));
+          setEstado('Midiendo exposición (+)…', 44);
+          reporte.pruebasExposicion.push(await probarCambioExposicion(track, 'exposureCompensation_claro', { exposureCompensation: evMax }, 'exposureCompensation'));
+          await aplicarRestriccion(track, { exposureCompensation: evCero });
+          await sleep(220);
+        } else {
+          reporte.pruebasExposicion.push({ prueba: 'exposureCompensation', soportada: false, motivo: 'ausente o rango nulo en getCapabilities()' });
+        }
+
+        // 3b) exposureMode (manual).
+        const soportaManual = Array.isArray(caps.exposureMode) && caps.exposureMode.includes('manual');
+        if (Array.isArray(caps.exposureMode) && caps.exposureMode.length) {
+          if (soportaManual) {
+            setEstado('Probando modo manual…', 50);
+            reporte.pruebasExposicion.push(await probarCambioExposicion(track, 'exposureMode_manual', { exposureMode: 'manual' }, 'exposureMode', 650));
+          } else {
+            reporte.pruebasExposicion.push({ prueba: 'exposureMode_manual', soportada: false, motivo: 'manual no figura en capabilities.exposureMode', modos: caps.exposureMode });
+          }
+        } else {
+          reporte.pruebasExposicion.push({ prueba: 'exposureMode', soportada: false, motivo: 'ausente en getCapabilities()' });
+        }
+
+        // 3c) exposureTime (en unidades de 100 µs; acotado para no colgar la captura).
+        if (caps.exposureTime && typeof caps.exposureTime === 'object' && caps.exposureTime.max > caps.exposureTime.min) {
+          const curT = Number.isFinite(settings.exposureTime) && settings.exposureTime > 0 ? settings.exposureTime : 100;
+          const tCorto = snapStep(Math.max(caps.exposureTime.min, Math.min(curT * 0.25, 25)), caps.exposureTime);
+          const tLargo = snapStep(Math.min(caps.exposureTime.max, Math.max(curT * 3, 330), 1000), caps.exposureTime);
+          const baseModo = soportaManual ? { exposureMode: 'manual' } : {};
+          setEstado('Probando tiempo de exposición…', 56);
+          reporte.pruebasExposicion.push(await probarCambioExposicion(track, 'exposureTime_corto', { ...baseModo, exposureTime: tCorto }, 'exposureTime'));
+          reporte.pruebasExposicion.push(await probarCambioExposicion(track, 'exposureTime_largo', { ...baseModo, exposureTime: tLargo }, 'exposureTime'));
+        } else {
+          reporte.pruebasExposicion.push({ prueba: 'exposureTime', soportada: false, motivo: 'ausente o rango nulo en getCapabilities()' });
+        }
+
+        // 3d) iso (partiendo de exposición normal para evitar saturación previa).
+        await restaurarAuto(track, caps);
+        if (caps.iso && typeof caps.iso === 'object' && caps.iso.max > caps.iso.min) {
+          const isoBajo = snapStep(caps.iso.min, caps.iso);
+          const isoAlto = snapStep(Math.min(caps.iso.max, Math.max(caps.iso.min * 4, 800)), caps.iso);
+          const baseModo = soportaManual ? { exposureMode: 'manual' } : {};
+          setEstado('Probando ISO…', 64);
+          reporte.pruebasExposicion.push(await probarCambioExposicion(track, 'iso_bajo', { ...baseModo, iso: isoBajo }, 'iso'));
+          reporte.pruebasExposicion.push(await probarCambioExposicion(track, 'iso_alto', { ...baseModo, iso: isoAlto }, 'iso'));
+        } else {
+          reporte.pruebasExposicion.push({ prueba: 'iso', soportada: false, motivo: 'ausente o rango nulo en getCapabilities()' });
+        }
+
+        await restaurarAuto(track, caps);
+      }
+
+      // 4) Horquilla de 3 fotos (−2, 0, +2 pasos o lo más cerca posible) + prueba de grabFrame().
+      setEstado('Horquilla de 3 fotos…', 72);
+      const tHorq0 = performance.now();
+      const tieneEv = puedeAplicar && caps.exposureCompensation && typeof caps.exposureCompensation === 'object' && caps.exposureCompensation.max > caps.exposureCompensation.min;
+      const tieneManualTiempo = !tieneEv && puedeAplicar
+        && Array.isArray(caps.exposureMode) && caps.exposureMode.includes('manual')
+        && caps.exposureTime && typeof caps.exposureTime === 'object' && caps.exposureTime.max > caps.exposureTime.min;
+
+      const pasosPedido = [-2, 0, 2];
+      const controlHorquilla = tieneEv ? 'exposureCompensation' : tieneManualTiempo ? 'exposureTime' : 'ninguno';
+      const tomas = [];
+      let metodoHorquilla = ic && typeof ic.takePhoto === 'function' ? 'takePhoto' : (ic && typeof ic.grabFrame === 'function' ? 'grabFrame' : 'video');
+      const baseTiempo = Number.isFinite(settings.exposureTime) && settings.exposureTime > 0 ? settings.exposureTime : 100;
+
+      // Medir grabFrame una vez por separado para comparar resolución y velocidad.
+      let pruebaGrabFrame = { disponible: false };
+      if (ic && typeof ic.grabFrame === 'function') {
+        const tg0 = performance.now();
+        try {
+          const bmp = await Promise.race([
+            ic.grabFrame(),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('tiempo agotado en grabFrame')), 2500)),
+          ]);
+          const mg = medirFuente(bmp, bmp.width, bmp.height);
+          pruebaGrabFrame = {
+            disponible: true,
+            ok: true,
+            ms: round(performance.now() - tg0, 1),
+            dims: [bmp.width, bmp.height],
+            lumaMedia: mg ? mg.lumaMedia : null,
+          };
+          try { bmp.close(); } catch (_) {}
+        } catch (e) {
+          pruebaGrabFrame = { disponible: true, ok: false, ms: round(performance.now() - tg0, 1), error: errTexto(e) };
+        }
+      }
+
+      for (let i = 0; i < pasosPedido.length; i++) {
+        const paso = pasosPedido[i];
+        setEstado('Horquilla ' + (i + 1) + '/3 (' + (paso > 0 ? '+' + paso : paso) + ' EV)…', 74 + i * 6);
+        const item = { indice: i, pasoPedidoEV: paso };
+        const tPaso0 = performance.now();
+
+        if (controlHorquilla === 'exposureCompensation') {
+          const ev = snapStep(paso, caps.exposureCompensation);
+          item.valorAplicado = { exposureCompensation: ev };
+          const a = await aplicarRestriccion(track, { exposureCompensation: ev });
+          item.msAplicar = a.msPromesa;
+          item.aplicarOk = a.ok;
+          if (!a.ok) item.errorAplicar = a.error;
+        } else if (controlHorquilla === 'exposureTime') {
+          const factor = Math.pow(2, paso);
+          const et = snapStep(Math.min(caps.exposureTime.max, Math.max(caps.exposureTime.min, baseTiempo * factor), 1000), caps.exposureTime);
+          item.valorAplicado = { exposureMode: 'manual', exposureTime: et };
+          const a = await aplicarRestriccion(track, item.valorAplicado);
+          item.msAplicar = a.msPromesa;
+          item.aplicarOk = a.ok;
+          if (!a.ok) item.errorAplicar = a.error;
+        } else {
+          item.valorAplicado = null;
+          item.aplicarOk = false;
+        }
+
+        // Dar unos cuadros para que el sensor aplique la exposición antes del disparo.
+        if (item.aplicarOk) {
+          const tEsp0 = performance.now();
+          let prevL = null;
+          for (let f = 0; f < 10 && performance.now() - tEsp0 < 450; f++) {
+            await esperarCuadro(visor, 120);
+            const mv = medirFuente(visor);
+            if (mv && prevL != null && f >= 3 && Math.abs(mv.lumaMedia - prevL) < 2) break;
+            if (mv) prevL = mv.lumaMedia;
+          }
+          item.msEsperaExposicion = round(performance.now() - tEsp0, 1);
+        }
+
+        const visorAntes = medirFuente(visor);
+        item.lumaVisorAntes = visorAntes ? visorAntes.lumaMedia : null;
+
+        const tCap0 = performance.now();
+        let capturada = false;
+        if (ic && typeof ic.takePhoto === 'function') {
+          try {
+            const blob = await tomarFotoSegura(ic, 5000);
+            item.metodo = 'takePhoto';
+            item.msCaptura = round(performance.now() - tCap0, 1);
+            item.bytes = blob.size;
+            item.tipoMime = blob.type || '';
+            const dec = await decodificarBlob(blob);
+            item.dims = dec.dims;
+            item.lumaMedia = dec.medida ? dec.medida.lumaMedia : null;
+            item.lumaP95 = dec.medida ? dec.medida.lumaP95 : null;
+            item.pctRecortado = dec.medida ? dec.medida.pctRecortado : null;
+            item.rgbMedio = dec.medida ? dec.medida.rgbMedio : null;
+            capturada = true;
+            // Esperar a que la sesión de vista previa reanude antes del siguiente paso.
+            await esperarCuadro(visor, 600);
+          } catch (e) {
+            item.errorTakePhoto = errTexto(e);
+          }
+        }
+        if (!capturada && ic && typeof ic.grabFrame === 'function') {
+          try {
+            const bmp = await ic.grabFrame();
+            const m = medirFuente(bmp, bmp.width, bmp.height);
+            item.metodo = 'grabFrame';
+            item.msCaptura = round(performance.now() - tCap0, 1);
+            item.dims = [bmp.width, bmp.height];
+            item.lumaMedia = m ? m.lumaMedia : null;
+            item.lumaP95 = m ? m.lumaP95 : null;
+            item.pctRecortado = m ? m.pctRecortado : null;
+            item.rgbMedio = m ? m.rgbMedio : null;
+            try { bmp.close(); } catch (_) {}
+            capturada = true;
+            if (metodoHorquilla === 'takePhoto') metodoHorquilla = 'grabFrame_respaldo';
+          } catch (e) {
+            item.errorGrabFrame = errTexto(e);
+          }
+        }
+        if (!capturada) {
+          await esperarCuadro(visor, 200);
+          const m = medirFuente(visor);
+          item.metodo = 'video';
+          item.msCaptura = round(performance.now() - tCap0, 1);
+          item.dims = [visor.videoWidth, visor.videoHeight];
+          item.lumaMedia = m ? m.lumaMedia : null;
+          item.lumaP95 = m ? m.lumaP95 : null;
+          item.pctRecortado = m ? m.pctRecortado : null;
+          item.rgbMedio = m ? m.rgbMedio : null;
+          metodoHorquilla = 'video_respaldo';
+        }
+
+        item.msPasoTotal = round(performance.now() - tPaso0, 1);
+        tomas.push(item);
+      }
+
+      await restaurarAuto(track, caps);
+
+      const lumas = tomas.map(t => t.lumaMedia);
+      const validas = lumas.every(v => typeof v === 'number');
+      const d01 = validas ? round(lumas[1] - lumas[0], 2) : null;
+      const d12 = validas ? round(lumas[2] - lumas[1], 2) : null;
+      const rango = validas ? round(Math.max(...lumas) - Math.min(...lumas), 2) : null;
+      const monotono = validas && lumas[0] < lumas[1] && lumas[1] < lumas[2];
+      const difieren = validas && Math.abs(lumas[1] - lumas[0]) >= 4 && Math.abs(lumas[2] - lumas[1]) >= 4 && Math.abs(lumas[2] - lumas[0]) >= 8;
+
+      reporte.horquilla = {
+        controlExposicion: controlHorquilla,
+        metodo: metodoHorquilla,
+        tiempoTotalMs: round(performance.now() - tHorq0, 1),
+        lumas,
+        deltasLuma: validas ? [d01, d12] : null,
+        rangoLuma: rango,
+        ordenMonotono: monotono,
+        difierenLasTres: difieren,
+        respetaExposicion: controlHorquilla !== 'ninguno' && monotono && difieren,
+        grabFrame: pruebaGrabFrame,
+        tomas,
+      };
+
+      // 5) Probar RGBA16F / flotante, VideoFrame y decodificadores de 10 bits.
+      setEstado('Probando 16F y VideoFrame…', 90);
+      await esperarCuadro(visor, 250);
+      let vf = null;
+      const infoVF = { disponible: typeof window.VideoFrame === 'function' };
+      if (infoVF.disponible) {
+        try {
+          vf = new VideoFrame(visor);
+          infoVF.format = vf.format;
+          infoVF.codedWidth = vf.codedWidth;
+          infoVF.codedHeight = vf.codedHeight;
+          infoVF.displayWidth = vf.displayWidth;
+          infoVF.displayHeight = vf.displayHeight;
+          infoVF.rotation = 'rotation' in vf ? vf.rotation : null;
+          infoVF.flip = 'flip' in vf ? vf.flip : null;
+          infoVF.colorSpace = vf.colorSpace ? {
+            primaries: vf.colorSpace.primaries,
+            transfer: vf.colorSpace.transfer,
+            matrix: vf.colorSpace.matrix,
+            fullRange: vf.colorSpace.fullRange,
+          } : null;
+        } catch (e) {
+          infoVF.error = errTexto(e);
+        }
+      }
+
+      const infoGL = probarWebGLFlotante(visor, vf);
+      try { if (vf) vf.close(); } catch (_) {}
+      const infoDec = await probarDecodificadores10Bit();
+
+      reporte.rangoYFlotante = {
+        videoFrame: infoVF,
+        webgl: infoGL,
+        decodificadores10Bit: infoDec,
+      };
+
+      setEstado('Listo', 100);
+    } catch (e) {
+      errores.push('general: ' + errTexto(e));
+      setEstado('Terminó con aviso', 100);
+    } finally {
+      if (stream) {
+        try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      }
+      visor.srcObject = null;
+      ultimoTexto = JSON.stringify(reporte, null, 2);
+      elSalida.textContent = ultimoTexto;
+      window.__sondaUltimoReporte = reporte;
+      pintarResumen(reporte);
+      btnCopiar.disabled = false;
+      btnMedir.disabled = false;
+      corriendo = false;
+    }
+  }
+
+  async function copiarResultado() {
+    if (!ultimoTexto) return;
+    let copiado = false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(ultimoTexto);
+        copiado = true;
+      } catch (_) {}
+    }
+    if (!copiado) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = ultimoTexto;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, ultimoTexto.length);
+        copiado = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (_) {}
+    }
+    const prev = btnCopiar.textContent;
+    btnCopiar.textContent = copiado ? 'Copiado' : 'Selecciona abajo';
+    setTimeout(() => { btnCopiar.textContent = prev; }, 1800);
+  }
+
+  btnMedir.addEventListener('click', medirTodo);
+  btnCopiar.addEventListener('click', copiarResultado);
+})();
+</script>
+</body>
+</html>

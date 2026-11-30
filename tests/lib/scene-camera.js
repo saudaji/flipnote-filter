@@ -1,6 +1,7 @@
 // Cámara simulada para las pruebas: si existe window.__flipSceneCamera, getUserMedia
 // devuelve un canvas.captureStream() que dibuja una escena de tests/scenes.js.
-// Campos: scene, options, w, h, fps, freeze (segundos fijos), torch (LED simulado),
+// Campos: scene, options, w, h, fps, freeze (segundos fijos), torch (LED simulado), con «rango»:
+// inestable (la escena respira sin asentarse), fotoTelefono (fotos grandes con ruido, bandas y tono local),
 // deny (número de solicitudes de vídeo que se rechazan antes de conceder), exclusive (como muchos
 // teléfonos: no abre una cámara mientras otra sigue encendida).
 (function () {
@@ -12,6 +13,134 @@
   window.__flipSceneDevices = navigator.mediaDevices;
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   const state = window.__flipSceneCameraState = { opens: 0, live: 0, denied: 0, busy: 0, torch: [], facing: [], audioLive: 0 };
+  // Escena óptica opcional. El ajuste reportado cambia antes de que los fotones cambien.
+  const sensores = new WeakMap();
+  if (cfg.rango) {
+    state.ordenes = []; state.tomas = [];
+    window.ImageCapture = class {
+      constructor(track) { this.track = track; this.shots=0; }
+      async takePhoto() {
+        const sensor = sensores.get(this.track);
+        if (!sensor || this.track.readyState !== 'live') throw Error('Pista cerrada');
+        await new Promise(ok => setTimeout(ok, cfg.fotoMs ?? 430));
+        if (cfg.fallaFoto) throw Error('Captura interrumpida');
+        const ev = sensor.ev();
+        const segunda=++this.shots===2;
+        const copia = sensor.imagen(ev, segunda ? Number(cfg.movimiento || 0) : 0,segunda);
+        state.tomas.push({ ev, tiempo: performance.now(), lampara:sensor.lampara });
+        if (cfg.fotoTelefono) return new Promise(ok => fotoDeTelefono(copia, segunda).toBlob(ok, 'image/jpeg', .92));
+        return new Promise(ok => copia.toBlob(ok, 'image/png'));
+      }
+    };
+  }
+  // Foto como la entrega un teléfono (fotoTelefono: veces el tamaño del visor): mucho más grande que
+  // el visor, con ruido propio punto a punto, las bandas del parpadeo de las luces en otra fase en cada
+  // toma y, en la clara, un mapa de tonos local que la comprime de un lado. Reducida sin promediar,
+  // cada celda toma unos pocos puntos sueltos; reducida por área, queda la escena.
+  function fotoDeTelefono(src, segunda) {
+    const k = cfg.fotoTelefono, W = src.width * k, H = src.height * k;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.imageSmoothingEnabled = true; x.drawImage(src, 0, 0, W, H);
+    const im = x.getImageData(0, 0, W, H), p = im.data, fase = segunda ? 2.1 : .4;
+    let ruido = segunda ? 977 : 311;
+    for (let y = 0; y < H; y++) {
+      const banda = 1 + .03 * Math.sin(2 * Math.PI * 6.3 * y / H + fase);
+      for (let i = 0; i < W; i++) {
+        const local = segunda ? 2 ** (-.8 * i / W + .25 * Math.sin(3 * y / H)) : 1;
+        ruido = (Math.imul(ruido, 1664525) + 1013904223) >>> 0;
+        const n = ((ruido >>> 24) - 128) / 128 * 24, q = 4 * (y * W + i);
+        for (let ch = 0; ch < 3; ch++) p[q + ch] = p[q + ch] * banda * local + n;
+      }
+    }
+    x.putImageData(im, 0, 0);
+    return c;
+  }
+  function sensorLineal(w, h, estrecha) {
+    let inicial = 0, destino = 0, orden = -Infinity;
+    const ev = () => {
+      const t = Math.min(1, Math.max(0, (performance.now() - orden - 155) / 355));
+      return inicial + (destino - inicial) * t;
+    };
+    const img = document.createElement('canvas'); img.width = w; img.height = h;
+    const cx = img.getContext('2d'), pixels = cx.createImageData(w, h);
+    const luz = new Uint16Array(w*h), lut = new Uint8Array((cfg.contraluz || cfg.grisAlto || cfg.interior) ? 8192 : 4096);
+    for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
+      const a=x/w, b=y/h;
+      let v=.17 + .09*Math.sin(a*47+b*17)*Math.cos(b*39-a*9) + .07*Math.sin(b*29+a*a*39);
+      if (b>.82) v=.74+.10*Math.sin(a*13+b*7);
+      if (b>=.2 && b<.25) v=1.08+(.61*(b-.2)/.05);
+      if (b>.68 && b<.82) v=.008+.020*(b-.68)/.14;
+      if (b>.45 && b<.55) v=.18;
+      if (cfg.grisAlto || cfg.interior) {
+        if(b>=.20 && b<.25) v=cfg.interior ? (a<.36 && b<.215 ? 3.2 : .75) : (b<.215 ? 3.2 : .75);
+        if(Math.abs(a-.5)<.09 && Math.abs(b-.5)<.07) v=.79;
+      }
+      if (cfg.contraluz) {
+        // Dos texturas fuera de la latitud compartida y una tercera visible en ambas fotos.
+        const pattern=Math.sin(a*83+b*59)*Math.cos(a*23-b*77);
+        if (a<.38) v=2.4+1.25*pattern;
+        else if (a>.62) v=.065+.048*pattern;
+        else v=.22+.11*pattern;
+      }
+      luz[y*w+x]=Math.round(2048*(estrecha ? .13+.04*Math.min(v,1) : v));
+    }
+    // Luz incidente → señal ya procesada (en unidades sRGB decodificadas).
+    // Pie, medios y hombro reproducen la disparidad entre la mediana y las luces del barrido.
+    const tone=[[0,0],[.030,0],[.045,.0161],[.06364,.0426],[.09,.0797],[.1273,.1093],
+      [.18,.1629],[.1975,.1741],[.2793,.245],[.395,.264],[.559,.3075],[.79,.373],
+      [.91,.61],[1.05,1],[2,1]];
+    function encoded(light) {
+      let k=1;
+      while(k<tone.length-1 && tone[k][0]<light) k++;
+      const [a,u]=tone[k-1], [b,v]=tone[k];
+      const l=u+(v-u)*Math.min(1,(light-a)/(b-a));
+      return Math.round(255*(l<=.0031308?12.92*l:1.055*l**(1/2.4)-.055));
+    }
+    let anterior = NaN, anteriorDx, anteriorFoto;
+    return { ev, set(v) { inicial=ev(); destino=v; orden=performance.now(); },
+      imagen(valor, dx=0, foto=false) {
+        if (!cfg.interior && anterior===valor && anteriorDx===dx && anteriorFoto===foto) return img;
+        const newExposure=anterior!==valor || anteriorFoto!==foto;
+        anterior=valor; anteriorDx=dx; anteriorFoto=foto;
+        if (newExposure) for (let i=0; i<lut.length; i++) {
+          const code=encoded(i/2048 * 2**valor);
+          // El JPEG claro usa además un hombro distinto al del visor y de la primera toma.
+          const shoulder=foto ? .22*Math.max(0,code-175)*(255-code)/80 : 0;
+          lut[i]=Math.round(code+shoulder);
+        }
+        const offset=Math.round(dx*w);
+        // Un área con compresión local dependiente de EV comparte los mismos niveles de entrada
+        // que el resto de la escena. Una única curva global no puede invertir ambos procesados.
+        const localFactor=2**(-valor*(cfg.tonoLocal || 0));
+        const seconds=performance.now()/1000, lampX=.24+.055*Math.cos(1.4*seconds),lampY=.60+.055*Math.sin(1.4*seconds);
+        if(cfg.interior) this.lampara=[lampX,lampY];
+        const screen=.24+.16*Math.sin(5.2*seconds);
+        let noise=(Math.floor(seconds*1000)+113)>>>0;
+        for (let y=0; y<h; y++) {
+          const band=cfg.interior ? 1+.08*Math.sin(2*Math.PI*(107.3*seconds+3.4*y/h)) : 1;
+          for (let x=0; x<w; x++) {
+            const k=4*(y*w+x);
+            let incident=luz[y*w+(x+offset)%w];
+            if(cfg.interior) {
+              if(x>.69*w && x<.90*w && y>.28*h && y<.43*h)
+                incident=2048*((cfg.pantallaClara ? .88 : screen)+.05*Math.sin(x*.25+seconds*9));
+              if(Math.abs(x/w-lampX)<.025 && Math.abs(y/h-lampY)<.035) incident=1650;
+              if(cfg.escenaPlana) incident=2048*.79;
+            }
+            const local=x<w/2 && y<h/2 ? localFactor : 1;
+            let g=lut[Math.min(lut.length-1,Math.round(incident*local*band))];
+            if(cfg.interior) {
+              noise=(Math.imul(noise,1664525)+1013904223)>>>0;
+              g+=((noise>>>24)-128)/58;
+            }
+            pixels.data[k]=pixels.data[k+1]=pixels.data[k+2]=g; pixels.data[k+3]=255;
+          }
+        }
+        cx.putImageData(pixels,0,0); return img;
+      }
+    };
+  }
   navigator.mediaDevices.getUserMedia = async function (constraints) {
     if (!constraints || !constraints.video) {
       const audio = await real(constraints);
@@ -45,12 +174,23 @@
     const still = document.createElement('canvas');
     still.width = w; still.height = h;
     let stillKey = '', pulse = 0;
+    const sensor = live.rango ? sensorLineal(w, h, live.estrecha) : null;
     const tick = () => {
       if (!alive) return;
       const now = window.__flipSceneCamera;
       // El LED simulado ilumina la escena: las pruebas ven la diferencia entre encendido y apagado.
       const options = torch ? { ...(now.options || {}), ...(now.torchOptions || {}) } : now.options;
-      if (now.freeze != null) {
+      if (sensor) {
+        const ev=sensor.ev();
+        ctx.drawImage(sensor.imagen(now.visorOscuro ? Math.min(ev,now.evOscuro) : ev),0,0);
+        // Escena que nunca se asienta: la parte baja respira despacio y sin parar (las luces altas,
+        // arriba, quedan como están).
+        if (now.inestable) {
+          ctx.fillStyle = 'rgba(0,0,0,' + (now.inestable * (.5 + .5 * Math.sin(2 * Math.PI * performance.now() / 1600))) + ')';
+          ctx.fillRect(0, Math.round(.3 * h), w, h);
+        }
+        ctx.fillStyle = (pulse ^= 1) ? '#000' : '#010101'; ctx.fillRect(0,0,1,1);
+      } else if (now.freeze != null) {
         // Escena congelada: se pinta una vez y se reutiliza, para no cargar el coste a la app.
         const key = [now.scene, now.freeze, torch, JSON.stringify(options || {})].join('|');
         if (key !== stillKey) { stillKey = key; FlipScenes.draw(still.getContext('2d', { willReadFrequently: true }), w, h, now.scene, now.freeze, options); }
@@ -67,12 +207,26 @@
     const track = stream.getVideoTracks()[0];
     const stop = track.stop.bind(track);
     track.stop = () => { if (alive) { alive = false; state.live--; } stop(); };
-    let applied = {};
+    if (sensor) sensores.set(track,sensor);
+    let applied = {}, evPedido = 0;
     track.getCapabilities = () => (live.torch && facing === 'environment' ? { torch: true, facingMode: [facing] } : { facingMode: [facing] });
     track.getSettings = () => ({ width: w, height: h, frameRate: live.fps || 30, facingMode: facing, torch });
+    if (sensor && live.controlEv !== false) {
+      const base = track.getCapabilities, ajustes = track.getSettings;
+      track.getCapabilities = () => ({...base(), exposureMode:['continuous'], exposureCompensation:{min:-4,max:4,step:1/6}});
+      track.getSettings = () => ({...ajustes(), deviceId:'simulada-'+facing, exposureCompensation:evPedido, exposureMode:'continuous'});
+    }
     track.getConstraints = () => applied;
     track.applyConstraints = async next => {
       applied = next || {};
+      const exp = [...(applied.advanced || []),applied].find(x => x.exposureCompensation != null);
+      if (sensor && exp) {
+        const v=Number(exp.exposureCompensation);
+        if (live.demoraOrden) await new Promise(ok=>setTimeout(ok,live.demoraOrden));
+        if (v && live.fallaOrden) throw Error('Orden rechazada');
+        if (track.readyState !== 'live') throw Error('Pista cerrada');
+        evPedido=v; if (!(v>sensor.ev() && live.sinRespuesta)) sensor.set(v); state.ordenes.push({ev:v, tiempo:performance.now(), pista:track.id});
+      }
       const last = (applied.advanced || []).filter(entry => 'torch' in entry).pop();
       if (last) {
         if (!track.getCapabilities().torch) throw new DOMException('torch not supported', 'OverconstrainedError');

@@ -3563,6 +3563,10 @@
       <span class="film-val" id="vFilmGrain">SÍ</span>
       <input type="range" id="filmGrain" min="0" max="1" step="1" value="1">
     </div>
+    <div id="filmCapturaKeys" class="cs-keys">
+      <button type="button" id="btnFilmProteger" aria-pressed="false" hidden>PROTEGER</button>
+      <button type="button" id="btnFilmFalso" aria-pressed="false">FALSO COLOR</button>
+    </div>
   </div>
   <div id="stampEditPanel" style="display:none;">
     <!-- estampillas: el sello de PRINT es una estampilla (estampilla.js); ENGRAVE pasa a TRAMA y DETAIL se guarda (grabado clásico) -->
@@ -4327,6 +4331,7 @@
 <!-- referencias: traer a CLON una imagen de fuera (buscar en Pinterest, pegar, soltar, compartir a FLIP) -->
 <script src="./referencias.js"></script>
 <script src="./film.js"></script>
+<script src="./captura.js"></script>
 <script src="./stamp.js"></script>
 <script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
 <script src="./estampilla.js"></script><!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
@@ -5820,7 +5825,7 @@ function drawCameraFrame(frame) {
       return frame;
     case 'film':
       if (!(window.renderFilm && renderFilm(frame.source, frame.srcW, frame.srcH, frame.targetCtx, frame.mirror, frame.profile.variant,
-        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH, motion: frame.options.motion }))) {
+        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH, motion: frame.options.motion, hdr: frame.options.hdr }))) {
         // Sin gráfica (WebGL 2) no hay revelado: queda la cámara AUTO 03.
         try { drawCameraFrame({ ...frame, profile: { ...frame.profile, renderer: 'auto03' } }); } catch (_) {}
       }
@@ -6293,6 +6298,7 @@ function _applyCamState() {
   document.getElementById('pressEditPanel').style.display = editMode === 'press' ? 'block' : 'none';
   document.getElementById('filmEditPanel').style.display = editMode === 'film' ? 'block' : 'none';
   if (window.flipFilm) flipFilm.syncUI();
+  window.flipCaptura?.onCamState();
   document.getElementById('fxEditPanel').style.display = editMode === 'fx' ? 'block' : 'none';
   _syncFxCamUI();
   document.getElementById('pressRegRow').classList.toggle('visible', editMode === 'press' && camVariant !== 'DIARIO');
@@ -10630,6 +10636,7 @@ function _syncCamMobileUtilityDock() {
   });
 }
 function _refreshCamZoomSupport(track) {
+  window.flipCaptura?.onTrack(track);
   _clearCamZoomSupport();
   if (!track || typeof track.getCapabilities !== 'function') {
     _syncCamZoomUI();
@@ -10802,9 +10809,25 @@ document.getElementById('btnCameraGateFile').addEventListener('click', () => {
 // ── Segundo plano ─────────────────────────────────────────────────
 // Al ocultarse la página se cierra la toma en curso y se sueltan cámara y micrófono;
 // al volver se recupera la cámara si el módulo la usa.
+function stopCameraTracks(anterior) {
+  const pendiente = window.flipCaptura?.onRelease(anterior);
+  const parar = () => anterior.getTracks().forEach(t => t.stop());
+  if (!pendiente) { parar(); return; }
+  // Un fallo silencioso del controlador tampoco puede mantener la cámara encendida.
+  return new Promise(resolve => {
+    let terminada = false;
+    const fin = () => {
+      if (terminada) return;
+      terminada = true; clearTimeout(tope);
+      try { parar(); } finally { resolve(); }
+    };
+    const tope = setTimeout(fin, 800);
+    pendiente.then(fin, fin);
+  });
+}
 function releaseCamera() {
   if (!stream) return;
-  try { stream.getTracks().forEach(track => track.stop()); } catch (_) {}
+  stopCameraTracks(stream);
   stream = null;
   vid.srcObject = null;
   flipSensor.reset(vid);
@@ -10876,7 +10899,7 @@ async function openCamera(facing) {
   let released = false;
   const release = async wait => {
     released = true;
-    try { prevStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    await stopCameraTracks(prevStream);
     await new Promise(resolve => setTimeout(resolve, wait));
   };
   if (hadLive && camSerialSwitch) await release(220);
@@ -10925,7 +10948,7 @@ async function openCamera(facing) {
     throw err;
   }
   if (prevStream) {
-    try { prevStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    await stopCameraTracks(prevStream);
   }
   _refreshCamZoomSupport(nextStream.getVideoTracks()[0] || null);
   _resetCamEngineState('preview');
@@ -11277,6 +11300,7 @@ function cameraLoop(t) {
   // PORTAL dibuja la cámara fluida y aplica la cadencia de cada emulador solo dentro de la ventana.
   const portalOn = !!(window.flipPortal && window.flipPortal.active);
   // Con dibujo acelerado PORTAL va a la cadencia de la pantalla y lee la cámara por su cuenta.
+  if (portalOn) window.flipCaptura?.desactivar();
   const portalFast = portalOn && window.flipPortal.fast;
   const minInterval = portalOn ? (portalFast ? 0 : 1000 / 30) : (camFpsEnabled ? 1000 / camFpsTarget : 0);
   // La cámara entrega 30 cuadros por segundo: ningún motor de CAM pinta más deprisa. PORTAL sigue
@@ -11825,6 +11849,7 @@ function switchTab(tab) {
   if (activeTab === 'ascii' && tab !== 'ascii') _stopRecorderSafely(asciiRecorder);
   document.getElementById('modulePicker').value = tab;
   activeTab = tab;
+  window.flipCaptura?.onCamState();
   _syncModuleCanvases(tab);
   for (const button of document.querySelectorAll('.tab-bar .tab')) {
     const selected = button.id.toLowerCase() === 'tab' + tab;
@@ -14402,7 +14427,7 @@ function _getCamRecordingOptions() {
     const cam = dims ? liveCamFrame() : still || { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight };
     // («motion»: es un cuadro de vídeo —la grabación manda sus medidas en «dims»—, no una foto)
     _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctx, camMirror(), {
-      path:'capture', now, resolution:options.resolution, outW:width, outH:height, motion: !!dims, own: true,
+      path:'capture', now, resolution:options.resolution, outW:width, outH:height, motion: !!dims, own: true, hdr: still?.hdr,
     });
     _renderCamStickerLayer(ctx, false);
   };
@@ -14582,7 +14607,12 @@ async function renderCameraPhoto() {
       let still = null;
       if (!options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
         if (window.flipShell && flipShell.hint) flipShell.hint('Revelando la toma completa…', 1600);
-        still = await sensorStill();
+        if (camFamily === 'FILM' && window.flipCaptura?.wantsBracket() && flipFilm.admiteHorquilla()) {
+          const pista = stream, familia = camFamily, variante = camVariant;
+          still = await flipCaptura.bracketPhoto({video:vid, matchFraming:_matchStillFraming});
+          if (pista !== stream || familia !== camFamily || variante !== camVariant || activeTab !== 'cam' || document.hidden) return null;
+          _lastPhotoInfo = {from:still ? flipCaptura.state().lastBracket.modo : 'video'};
+        } else still = await sensorStill();
       }
       options.renderFrame({ ctx:canvas.getContext('2d'), width, height, now:performance.now(), still });
       _lastPhotoInfo = { ..._lastPhotoInfo, out: [width, height], video: [vid.videoWidth, vid.videoHeight] };
@@ -14824,7 +14854,7 @@ async function handleFile(file){
   // Stop camera stream when a file is uploaded; it restarts on return to CAM tab
   if (_vidPlayerActive) _stopVidPlayer();
   inputMode='file';
-  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;vid.srcObject=null;_clearCamZoomSupport();_syncCamZoomUI();}
+  if(stream) releaseCamera();
   cameraRunning=false; asciiRunning=false;
   ctxD.fillStyle='#000'; ctxD.fillRect(0,0,OUT_W,OUT_H);
   ctxAscii.fillStyle='#000'; ctxAscii.fillRect(0,0,OUT_W,OUT_H);
@@ -17796,7 +17826,7 @@ async function startExtAudio(deviceId) {
 
   extAudioMode = true;
   document.body.classList.add('ext-audio');
-  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; vid.srcObject = null; }
+  if (stream) releaseCamera();
   _clearCamZoomSupport();
   _syncCamZoomUI();
   cameraRunning = false;

@@ -1,0 +1,238 @@
+// Cámara de rango amplio con respuesta óptica retardada. Se prueba la copia final del disparador.
+'use strict';
+const assert = require('node:assert/strict');
+const {launch,openFlip,ENGINE} = require('./lib/harness.cjs');
+const cam = {rango:true,w:320,h:320,fps:30};
+async function preparar(browser, controlEv, extra={}) {
+  const run=await openFlip(browser,{sceneCamera:{...cam,controlEv,...extra}});
+  await run.page.evaluate(async () => {
+    FlipKit.select('FILM','RETRATO400');
+    FlipKit.hold();
+    flipFilm.set({grain:false,format:3});
+    await flipFilm.ready('RETRATO400');
+    const cvs=document.createElement('canvas'); cvs.width=cvs.height=320;
+    const ctx=cvs.getContext('2d',{willReadFrequently:true});
+    const render=() => renderFilm(vid,vid.videoWidth,vid.videoHeight,ctx,false,'RETRATO400',{});
+    const wait=ms=>new Promise(ok=>setTimeout(ok,ms));
+    function sample(canvas,srcW,srcH) {
+      const {width:w,height:h}=canvas;
+      const p=canvas.getContext('2d').getImageData(0,0,w,h).data;
+      const [sx,sy,sw,sh]=cropCoordsForDims(srcW,srcH,w,h);
+      function row(y) {
+        const j=Math.max(0,Math.min(h-1,Math.round((y*srcH-sy)*h/sh)));
+        const v=[0,0,0];
+        for(let x=Math.floor(w/2)-8;x<Math.floor(w/2)+8;x++)
+          for(let k=0;k<3;k++) v[k]+=p[4*(j*w+x)+k]/16;
+        return v.map(Math.round);
+      }
+      const levels=(a,b)=>new Set(Array.from({length:24},(_,i)=>row(a+(b-a)*i/23)[1])).size;
+      return {gris:row(.5),luces:levels(.208,.241),sombras:levels(.697,.803)};
+    }
+    async function foto() {
+      const t=performance.now(), blob=await cameraPhoto(), ms=performance.now()-t;
+      if(!blob) throw Error('El disparador no entregó foto');
+      const bmp=await createImageBitmap(blob), c=document.createElement('canvas');
+      c.width=bmp.width;c.height=bmp.height;c.getContext('2d').drawImage(bmp,0,0);bmp.close();
+      return {...sample(c,320,320),ms,origen:flipPhotoInfo().from};
+    }
+    const raw=()=>{ctx.drawImage(vid,0,0,320,320);const p=ctx.getImageData(0,0,320,320).data;
+      let count=0;for(let i=1;i<p.length;i+=4)if(p[i]>=252)count++;return count*100/(320*320);};
+    window.pruebaRango={foto,render,wait,raw,cvs,sample,
+      async pasos(ms) {const t=performance.now();do {render();await wait(32);} while(performance.now()-t<ms);}
+    };
+  });
+  return run;
+}
+async function coste(browser) {
+  const {execFileSync}=require('node:child_process');
+  const {context,page}=await openFlip(browser,{sceneCamera:{rango:true,w:320,h:320,fps:30},context:{serviceWorkers:'block'}});
+  const medir=async modo=>page.evaluate(async modo=>{
+    if(camFamily!=='FILM') FlipKit.select('FILM','RETRATO400');
+    FlipKit.hold(); flipFilm.set({format:3,grain:true});
+    const c=document.createElement('canvas');c.width=640;c.height=360;
+    const cx=c.getContext('2d',{willReadFrequently:true}), pausa=ms=>new Promise(ok=>setTimeout(ok,ms));
+    await flipFilm.ready('RETRATO400');
+    window.flipCaptura?.set({proteger:modo==='proteger',falsoColor:modo==='falso'});
+    const lapso=[];
+    for(let i=0;i<90;i++){
+      const t=performance.now();
+      renderFilm(vid,vid.videoWidth,vid.videoHeight,cx,false,'RETRATO400',{});
+      cx.getImageData(320,180,1,1); // sincroniza el cuadro realmente pintado, incluida la copia
+      const d=performance.now()-t;
+      if(i>=30)lapso.push(d);await pausa(Math.max(1,33-d));
+    }
+    if(modo==='proteger' && !(flipCaptura.state().appliedEv<0)) throw Error(JSON.stringify(flipCaptura.state()));
+    if(modo==='falso' && !flipCaptura.state().falsoColor) throw Error('Inspección desactivada');
+    const orden=lapso.slice().sort((a,b)=>a-b);
+    return {modo,n:lapso.length,media:lapso.reduce((s,v)=>s+v,0)/lapso.length,p50:orden[30],p95:orden[56],ev:window.flipCaptura?.state().appliedEv};
+  },modo);
+  const rows=[];
+  for(const modo of ['apagado','proteger','falso'])rows.push(await medir(modo));
+  await context.route('**/film.js*',route=>route.fulfill({contentType:'text/javascript',body:execFileSync('git',['show','78bf929:docs/film.js'],{encoding:'utf8'})}));
+  await context.route('**/captura.js*',route=>route.fulfill({contentType:'text/javascript',body:''}));
+  await page.reload();await page.locator('#btnSplashOriginal').click();
+  await page.waitForFunction(()=>vid.videoWidth>0);
+  rows.unshift(await medir('anterior'));
+  console.log(JSON.stringify(rows,null,2));
+}
+(async()=>{
+  const browser=await launch();
+  try {
+    if (process.argv.includes('--coste')) return await coste(browser);
+    const {page,context,errors}=await preparar(browser,true);
+    assert.deepEqual(await page.evaluate(()=>[flipCaptura.state().proteger,flipCaptura.state().falsoColor,document.querySelector('#btnFilmProteger').hidden]),[false,false,false]);
+    await page.locator('#deckAdjust').click();
+    const tecla=page.locator('#btnFilmProteger');
+    await tecla.click({trial:true});
+    await page.locator('#btnFilmFalso').click({trial:true});
+    await page.keyboard.press('Escape');
+    const inicio=await page.evaluate(async()=>{
+      const q=pruebaRango, clip=q.raw(), simple=await q.foto();
+      q.render(); const gris=q.sample(q.cvs,320,320).gris;
+      document.querySelector('#btnFilmProteger').click();
+      const t=performance.now(); let fin;
+      do {q.render(); await q.wait(24);fin=q.raw();} while(fin>=.5 && performance.now()-t<1200);
+      const ms=performance.now()-t;await q.pasos(700);
+      return {clip,fin,ms,simple,gris,protegido:q.sample(q.cvs,320,320).gris,ev:flipCaptura.state().targetEv,ordenes:__flipSceneCameraState.ordenes.length};
+    });
+    console.log('PROTEGER',JSON.stringify(inicio));
+    assert.ok(inicio.clip>=4.5 && inicio.clip<=5.5 && inicio.fin<.5 && inicio.ms<1000);
+    assert.ok(inicio.ev<0 && inicio.ev>=-2);
+    assert.ok(inicio.gris.every((v,i)=>Math.abs(v-inicio.protegido[i])<=2),'gris de la copia');
+    await page.evaluate(()=>pruebaRango.pasos(10000));
+    assert.equal(await page.evaluate(()=>__flipSceneCameraState.ordenes.length),inicio.ordenes,'10 segundos sin respirar');
+    const fotos=await page.evaluate(async()=>{
+      const q=pruebaRango;
+      document.querySelector('#btnFilmFalso').click(); q.render();
+      const visor=q.sample(q.cvs,320,320).gris;
+      const c=document.createElement('canvas');c.width=c.height=320;
+      _getCamRecordingOptions().renderFrame({ctx:c.getContext('2d'),width:320,height:320,now:performance.now(),dims:{width:320,height:320}});
+      const video=q.sample(c,320,320).gris;
+      const fusion=await q.foto(), datos=flipCaptura.state().lastBracket;
+      await q.pasos(800);
+      __flipSceneCamera.movimiento=.14;
+      // Comparar la salida del obturador con el revelado independiente de la toma oscura.
+      const original=window.renderFilm;let identica=false,movida;
+      window.renderFilm=(source,sw,sh,ctx,mirror,stock,opts)=>{
+        const ok=original(source,sw,sh,ctx,mirror,stock,opts);
+        if (opts.path==='capture' && opts.hdr) {
+          const ref=document.createElement('canvas');ref.width=ctx.canvas.width;ref.height=ctx.canvas.height;
+          const rc=ref.getContext('2d'), bytes=c=>c.getImageData(0,0,ref.width,ref.height).data;
+          original(opts.hdr.dark,sw,sh,rc,mirror,stock,{...opts,hdr:{...opts.hdr,bright:null}});
+          const a=bytes(ctx), b=bytes(rc);identica=a.every((v,i)=>v===b[i]);
+        }
+        return ok;
+      };
+      try {movida=await q.foto();} finally {window.renderFilm=original;}
+      const movimiento=flipCaptura.state().lastBracket;
+      return {visor,video,fusion,datos,movida,movimiento,identica,tomas:__flipSceneCameraState.tomas};
+    });
+    console.log('HORQUILLA',JSON.stringify(fotos));
+    assert.ok(fotos.fusion.gris.every((v,i)=>Math.abs(v-inicio.simple.gris[i])<=2),'gris del JPEG fundido');
+    assert.equal(fotos.datos.modo,'horquilla');assert.ok(fotos.fusion.ms<2500);
+    assert.equal(fotos.movimiento.modo,'protegida'); assert.equal(fotos.movimiento.alineacion.ok,false);assert.equal(fotos.identica,true,'la movida reproduce únicamente los píxeles protegidos');
+    assert.ok(fotos.fusion.luces>inicio.simple.luces && fotos.fusion.sombras>inicio.simple.sombras,'detalle de ambos extremos');
+    assert.ok(fotos.movida.sombras<fotos.fusion.sombras && fotos.movida.luces>inicio.simple.luces);
+    assert.ok(fotos.visor[1]-fotos.visor[0]>40 && Math.abs(fotos.video[1]-fotos.video[0])<=5 && Math.abs(fotos.fusion.gris[1]-fotos.fusion.gris[0])<=5);
+    assert.equal(fotos.tomas.length,5);
+    assert.ok(fotos.tomas.slice(1).every((v,i)=>Math.abs(v.ev-(inicio.ev+(i%2)*2))<.04),'exposición óptica asentada en cada foto');
+    const traslado=await page.evaluate(async()=>{
+      const q=pruebaRango;await q.pasos(800);
+      __flipSceneCamera.movimiento=.02;
+      await q.foto();return flipCaptura.state().lastBracket;
+    });
+    assert.equal(traslado.modo,'horquilla');assert.ok(Math.abs(traslado.alineacion.dx+4)<=1);
+    const grabado=await page.evaluate(async()=>{
+      const q=pruebaRango,c=document.createElement('canvas');c.width=c.height=320;
+      const ctx=c.getContext('2d'),flujo=c.captureStream(15);
+      const rec=new MediaRecorder(flujo),trozos=[];
+      const terminado=new Promise((ok,no)=>{rec.ondataavailable=e=>trozos.push(e.data);rec.onstop=ok;rec.onerror=no;});
+      const opciones=_getCamRecordingOptions();
+      rec.start();
+      for(let i=0;i<12;i++){
+        opciones.renderFrame({ctx,width:320,height:320,now:performance.now(),dims:{width:320,height:320}});
+        await q.wait(70);
+      }
+      rec.stop();await terminado;flujo.getTracks().forEach(t=>t.stop());opciones.onStop();
+      const video=document.createElement('video');video.muted=true;video.playsInline=true;
+      const url=URL.createObjectURL(new Blob(trozos,{type:rec.mimeType}));
+      try {
+        const listo=new Promise((ok,no)=>{video.onloadeddata=ok;video.onerror=no;});
+        video.src=url;await listo;ctx.drawImage(video,0,0,320,320);
+        return q.sample(c,320,320).gris;
+      } finally {video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
+    });
+    assert.ok(Math.max(...grabado)-Math.min(...grabado)<8 && grabado[1]>60,'video codificado sin paleta');
+    const sinMeseta=await page.evaluate(async()=>{
+      const q=pruebaRango;await q.pasos(800);
+      __flipSceneCamera.sinRespuesta=true;__flipSceneCamera.movimiento=0;
+      const antes=__flipSceneCameraState.tomas.length;
+      await q.foto();__flipSceneCamera.sinRespuesta=false;
+      return {extra:__flipSceneCameraState.tomas.length-antes,...flipCaptura.state().lastBracket};
+    });
+    assert.equal(sinMeseta.modo,'protegida');assert.equal(sinMeseta.extra,1);assert.ok(sinMeseta.msAsentar>=650);
+    const reset=await page.evaluate(async()=>{
+      const q=pruebaRango, cfg=__flipSceneCamera, track=vid.srcObject.getVideoTracks()[0];
+      const actual=()=>track.getSettings().exposureCompensation;
+      document.querySelector('#btnFilmProteger').click(); await q.wait(600);const tecla=actual();
+      cfg.demoraOrden=90;
+      flipCaptura.set({proteger:true}); q.render();
+      FlipKit.select('DSI','LGCY');await q.wait(650);
+      const salida=actual(), falso=flipCaptura.state().falsoColor;
+      FlipKit.select('FILM','RETRATO400');flipCaptura.set({proteger:true});await q.pasos(800);
+      const negativa=actual(); await startCamera(facingMode==='user'?'environment':'user');
+      const cambio=actual();
+      return {tecla,salida,falso,negativa,cambio,activa:flipCaptura.state().proteger};
+    });
+    console.log('RESTAURACIÓN',JSON.stringify(reset));
+    assert.equal(reset.tecla,0);assert.equal(reset.salida,0);assert.equal(reset.falso,false);assert.ok(reset.negativa<0);assert.equal(reset.cambio,0);assert.equal(reset.activa,false);
+    const fallos=await page.evaluate(async()=>{
+      const q=pruebaRango,cfg=__flipSceneCamera,track=vid.srcObject.getVideoTracks()[0];
+      cfg.demoraOrden=0;cfg.movimiento=false;flipCaptura.set({proteger:true});await q.pasos(800);
+      cfg.fallaFoto=true;await q.foto();cfg.fallaFoto=false;await q.wait(600);
+      const error=[track.getSettings().exposureCompensation,flipCaptura.state().proteger];
+      cfg.fallaOrden=true;flipCaptura.set({proteger:true});await q.pasos(700);cfg.fallaOrden=false;
+      const rechazo=[track.getSettings().exposureCompensation,flipCaptura.state().proteger];
+      flipCaptura.set({proteger:true});await q.pasos(800);
+      const tarea=cameraPhoto(); await q.wait(480);
+      Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'});
+      document.dispatchEvent(new Event('visibilitychange'));await tarea;await q.wait(650);
+      return {error,rechazo,oculta:track.getSettings().exposureCompensation,activa:flipCaptura.state().proteger};
+    });
+    assert.deepEqual(fallos,{error:[0,false],rechazo:[0,false],oculta:0,activa:false});
+    assert.deepEqual(errors,[]);await context.close();
+    const sin=await preparar(browser,false);
+    const limitado=await sin.page.evaluate(async()=>{
+      document.querySelector('#btnFilmFalso').click();
+      const foto=await pruebaRango.foto();
+      return [document.querySelector('#btnFilmProteger').hidden,flipCaptura.state().falsoColor,foto.origen,__flipSceneCameraState.tomas.length];
+    });
+    assert.deepEqual(limitado,[true,true,'sensor',1]);assert.deepEqual(sin.errors,[]);
+    const respaldo=await sin.page.evaluate(async()=>{
+      const ctxOriginal=HTMLCanvasElement.prototype.getContext;
+      flipFilm.release();
+      HTMLCanvasElement.prototype.getContext=function(tipo,...args) {
+        return tipo==='webgl2' ? null : ctxOriginal.call(this,tipo,...args);
+      };
+      try {
+        await pruebaRango.wait(80);flipCaptura.set({falsoColor:true});
+        pruebaRango.render();return pruebaRango.sample(pruebaRango.cvs,320,320).gris;
+      }finally{HTMLCanvasElement.prototype.getContext=ctxOriginal;}
+    });
+    assert.ok(respaldo[1]-respaldo[0]>40);await sin.context.close();
+    const pobre=await preparar(browser,true,{estrecha:true});
+    const crf=await pobre.page.evaluate(async()=>{
+      flipCaptura.set({proteger:true});await pruebaRango.foto();return flipCaptura.state().lastBracket;
+    });
+    assert.equal(crf.crf?.origen,'srgb',JSON.stringify(crf));
+    const colgada=await pobre.page.evaluate(async()=>{
+      const tr=vid.srcObject.getVideoTracks()[0];
+      __flipSceneCamera.demoraOrden=1000;
+      flipCaptura.set({proteger:false});await pruebaRango.wait(1200);
+      return [tr.readyState,tr.getSettings().exposureCompensation,flipCaptura.state().proteger];
+    });
+    assert.deepEqual(colgada,['ended',0,false]);
+    console.log('RESPALDOS',JSON.stringify({colgada,video:grabado,traslado:traslado.alineacion,espera:sinMeseta.msAsentar,crf:crf.crf,fallos,limitado,respaldo}));
+    console.log('CAPTURA PASS · '+ENGINE);
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

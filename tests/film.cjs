@@ -835,8 +835,10 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, light: 0, luces: 4, grain: false });
     step('las siete perillas: EXPOSICIÓN, LUCES, EMPUJE, FORMATO, PAPEL, LUZ, GRANO', knobs);
 
-    // la foto
+    // La descarga usa una URL de la página que se recarga a continuación.
+    const descarga = page.waitForEvent('download');
     await page.locator('#deckShutter').click();
+    assert.equal(await (await descarga).failure(), null);
     await page.waitForFunction(() => document.getElementById('deckGallery').classList.contains('has-shot'), null, { timeout: 10000 });
     step('toma la foto');
 

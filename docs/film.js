@@ -839,6 +839,47 @@
   const FRAG = {
     expose: HEAD + EXPOSE + `void main() { o = vec4(exposure(vUv), 1.); }`,
     exposeLuces: HEAD + EXPOSE_LUCES + `void main() { o = vec4(exposure(vUv), 1.); }`,
+    // Horquilla en luz lineal (captura.js): funde la toma protegida (luces) y la clara (sombras) en RGBA16F.
+    exposeHdr: HEAD + `
+      uniform sampler2D uSrc, uSrc2, uCrf; uniform vec4 uCrop; uniform vec2 uShiftUv;
+      uniform float uMirror, uGain, uGainDark, uGainBright, uHasBright; uniform mat3 uE;
+      vec3 crfOf(vec3 c) {
+        vec3 t = clamp(c, 0., 1.) * (255. / 256.) + .5 / 256.;
+        return vec3(texture(uCrf, vec2(t.r, .5)).r, texture(uCrf, vec2(t.g, .5)).r, texture(uCrf, vec2(t.b, .5)).r);
+      }
+      void main() {
+        vec2 uvD = uCrop.xy + vec2(uMirror > .5 ? 1. - vUv.x : vUv.x, vUv.y) * uCrop.zw;
+        vec3 cD = texture(uSrc, uvD).rgb;
+        vec3 lin = crfOf(cD) * uGainDark;
+        if (uHasBright > .5) {
+          vec2 uvB = uvD + uShiftUv;
+          if (uvB.x >= 0. && uvB.x <= 1. && uvB.y >= 0. && uvB.y <= 1.) {
+            vec3 cB = texture(uSrc2, uvB).rgb;
+            vec3 linB = crfOf(cB) * uGainBright;
+            float wB = 1. - smoothstep(.68, .90, max(cB.r, max(cB.g, cB.b)));
+            lin = mix(lin, linB, wB);
+          }
+        }
+        o = vec4(max(uE * lin, 0.) * uGain, 1.);
+      }`,
+    // Falso color (captura.js): vista de inspección de la luz que entra a la película (solo visor).
+    falseColor: HEAD + `
+      uniform sampler2D uSrc, uCrf; uniform vec4 uCrop; uniform float uMirror, uCamGain;
+      vec3 linDe(vec3 c) {
+        vec3 t = c * (255. / 256.) + .5 / 256.;
+        return vec3(texture(uCrf, vec2(t.r,.5)).r,texture(uCrf,vec2(t.g,.5)).r,texture(uCrf,vec2(t.b,.5)).r);
+      }
+      void main() {
+        vec3 c = texture(uSrc, uCrop.xy + vec2(uMirror > .5 ? 1. - vUv.x : vUv.x, vUv.y) * uCrop.zw).rgb;
+        float rawM = max(c.r, max(c.g, c.b));
+        float Y = dot(linDe(c) * uCamGain, vec3(.2126, .7152, .0722));
+        vec3 col = vec3(pow(clamp(Y, 0., 1.), 1. / 2.2) * .78 + .08);
+        if (rawM >= .985) col = vec3(.88, .18, .16);
+        else if (rawM >= .90 || Y >= .72) col = vec3(.92, .68, .16);
+        else if (Y >= .145 && Y <= .225) col = vec3(.32, .68, .44);
+        else if (Y <= .015 || rawM <= .06) col = vec3(.22, .34, .68);
+        o = vec4(col, 1.);
+      }`,
     blur: HEAD + `
       uniform sampler2D uTex; uniform vec2 uStep; uniform float uLod; uniform vec3 uSigma;      // (un ancho por capa)
       void main() {
@@ -1089,7 +1130,7 @@
       vec3 srgb = mix(12.92 * lin, 1.055 * pow(max(lin, 0.), vec3(1. / 2.4)) - .055, step(.0031308, lin));
       o = vec4(srgb + (hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.yx + uSeed + 19.7) - 1.) / 255., 1.);
     }`;
-  const G = { canvas: null, gl: null, float: false, prog: {}, tex: {}, fbo: {}, size: {}, failed: false, lost: 0, film: null, motion: { w: 0, h: 0, cur: 0, have: false, flow: false } };
+  const G = { canvas: null, gl: null, float: false, prog: {}, tex: {}, fbo: {}, size: {}, failed: false, lost: 0, film: null, crfRef: null, motion: { w: 0, h: 0, cur: 0, have: false, flow: false } };
   function program(gl, frag) {
     const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('FILM: sombreador: ' + gl.getShaderInfoLog(sh)); return sh; };
     const p = gl.createProgram();
@@ -1114,9 +1155,9 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       const tex = (target, filter) => { const t = gl.createTexture(); gl.bindTexture(target, t); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE); return t; };
-      G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
+      G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), src2: tex(gl.TEXTURE_2D, gl.LINEAR), crf: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
       for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1', 'fg']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); G.gl = null; G.lost++; G.film = null; G.motion.have = G.motion.flow = false; G.motion.w = 0; });
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); G.gl = null; G.lost++; G.film = null; G.crfRef = null; G.motion.have = G.motion.flow = false; G.motion.w = 0; window.flipCaptura?.desactivar(); });
       G.canvas = canvas; G.gl = gl;
       return true;
     } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; G.gl = null; return false; }
@@ -1124,7 +1165,7 @@
   function release() {
     if (!G.gl) return;
     const lose = G.gl.getExtension('WEBGL_lose_context');
-    G.gl = null; G.film = null; G.motion.have = G.motion.flow = false; G.motion.w = 0;
+    G.gl = null; G.film = null; G.crfRef = null; G.motion.have = G.motion.flow = false; G.motion.w = 0;
     if (lose) lose.loseContext();
     if (G.canvas) { G.canvas.width = G.canvas.height = 1; G.canvas = null; }
     if (S.reel) { S.reel.width = S.reel.height = 1; S.reel = null; }
@@ -1230,15 +1271,50 @@
     if (!shoulders.has(id)) { shoulders.set(id, physics.lucesOf(film, value)); if (shoulders.size > 64) shoulders.delete(shoulders.keys().next().value); }
     return shoulders.get(id);
   }
+  // Tabla 1D de la curva inversa de la cámara (estimada por aparato o sRGB de respaldo; solo si PROTEGER/horquilla están activas).
+  let srgbCrf = null;
+  function uploadCrf(gl, lut) {
+    const src = lut && lut.length === 256 ? lut : (srgbCrf || (srgbCrf = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); })));
+    if (G.crfRef === src) return;
+    const rgba = new Float32Array(256 * 4);
+    for (let i = 0; i < 256; i++) { rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = src[i]; rgba[i * 4 + 3] = 1; }
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 256, 1, 0, gl.RGBA, gl.FLOAT, rgba);
+    G.crfRef = src;
+  }
   // Revela «source» y lo deja en el lienzo del motor (w × h).
   //   o: { stock, ev, push, light (0…4), format (0…5), live (vista previa: menos huecos por celda al dibujar cristales), shutter ({ fresh, amount }: el obturador de cine, en vídeo), paper (0…3; 3 = SALA), filter (0…4), toner (0…4), grain, mirror, crop [x, y, w, h] en 0…1, seed, mode (0 copia, 1 negativo, 2 exposición) }
   function develop(source, w, h, o) {
-    const paperIx = clamp(o.paper == null ? 1 : o.paper | 0, 0, physics.PAPERS.length - 1), gl = G.gl, set = loadFilm(o.stock, o.push, paperIx, o.filter | 0, o.toner | 0, o.sync);
+    const gl = G.gl;
+    if (o.falseColor) {
+      if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.src);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.disable(gl.BLEND);
+      const F = G.prog.falseColor || (G.prog.falseColor = program(gl, FRAG.falseColor));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
+      gl.useProgram(F.p);
+      gl.uniform1i(F.u.uSrc, 1);
+      uploadCrf(gl,o.crf);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D,G.tex.crf); gl.uniform1i(F.u.uCrf,3);
+      const c = o.crop || [0, 0, 1, 1];
+      gl.uniform4f(F.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);
+      gl.uniform1f(F.u.uMirror, o.mirror ? 1 : 0);
+      gl.uniform1f(F.u.uCamGain, Math.pow(2, -(o.camEv || 0) + (o.ev || 0) - (o.push || 0)));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return G.canvas;
+    }
+    const paperIx = clamp(o.paper == null ? 1 : o.paper | 0, 0, physics.PAPERS.length - 1), set = loadFilm(o.stock, o.push, paperIx, o.filter | 0, o.toner | 0, o.sync);
     if (!set) return null;
     const { film } = set, stock = film.stock, E = exposureFor(film, o.light | 0), lu = lucesFor(film, o.luces);
     if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
     const format = physics.FORMATS[clamp(o.format == null ? physics.F35 : o.format | 0, 0, NFMT)], upp = format.mm * 1000 / Math.max(w, h);   // micras de película por punto
     const range = film.curves.map(c => c.range), shift = film.shiftAt(o.ev);
+    const camEv = o.camEv || 0;
+    const hasHdr = !!(G.float && o.hdr && o.hdr.dark), hasProt = !!(G.float && !hasHdr && Math.abs(camEv) > 0.005);
     const common = prog => {
       gl.useProgram(prog.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.tex.curves); gl.uniform1i(prog.u.uCurves, 0);
@@ -1249,13 +1325,13 @@
       const c = o.crop || [0, 0, 1, 1];
       gl.uniform4f(prog.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);          // (la imagen se sube con la Y hacia arriba)
       gl.uniform1f(prog.u.uMirror, o.mirror ? 1 : 0);
-      gl.uniform1f(prog.u.uGain, Math.pow(2, o.ev - film.push) / 0.18);
+      gl.uniform1f(prog.u.uGain, Math.pow(2, o.ev - film.push - (G.float ? 0 : camEv)) / 0.18);
       gl.uniformMatrix3fv(prog.u.uE, false, [E[0][0], E[1][0], E[2][0], E[0][1], E[1][1], E[2][1], E[0][2], E[1][2], E[2][2]]);
       if (lu) gl.uniform3f(prog.u.uLuces, lu.k, lu.w, lu.look);
     };
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.src);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hasHdr ? o.hdr.dark : source);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.disable(gl.BLEND);
     const ring = physics.ringOf(film), k = ring && format.base.pet && stock.halation.ah && stock.halation.ah !== 'ahu' ? stock.halation.k.map(v => v * physics.HALO.pet) : stock.halation.k;
@@ -1264,9 +1340,35 @@
       // 1 · exponer
       const shut = o.shutter || null;                                  // { fresh: ¿cuadro nuevo de la cámara?, amount: parte del intervalo con el obturador abierto }
       const big = physics.spreadOf(film, physics.FORMATS.indexOf(format), upp);      // (la dispersión de ½ CUADRO en adelante, si se ve)
-      const X = lu ? G.prog.exposeLuces : G.prog.expose;
-      target(format.small || shut || big ? 'H0' : 'H', w, h); common(X); exposing(X);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (hasHdr || hasProt) {
+        const hdr = hasHdr ? o.hdr : { lut:o.crf, gainDark:Math.pow(2,-camEv) };
+        uploadCrf(gl, hdr.lut);
+        if (hdr.bright) {
+          gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.tex.src2);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hdr.bright);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        }
+        const X = G.prog.exposeHdr || (G.prog.exposeHdr = program(gl, FRAG.exposeHdr));
+        target(format.small || shut || big ? 'H0' : 'H', w, h); common(X);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.src); gl.uniform1i(X.u.uSrc, 1);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, hdr.bright ? G.tex.src2 : G.tex.src); gl.uniform1i(X.u.uSrc2, 2);
+        gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf); gl.uniform1i(X.u.uCrf, 3);
+        const c = o.crop || [0, 0, 1, 1];
+        gl.uniform4f(X.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);
+        gl.uniform2f(X.u.uShiftUv, hdr.dxUv || 0, hdr.dyUv || 0);
+        gl.uniform1f(X.u.uMirror, o.mirror ? 1 : 0);
+        gl.uniform1f(X.u.uGain, Math.pow(2, o.ev - film.push) / 0.18);
+        gl.uniform1f(X.u.uGainDark, hdr.gainDark || 1);
+        gl.uniform1f(X.u.uGainBright, hdr.gainBright || 1);
+        gl.uniform1f(X.u.uHasBright, hdr.bright ? 1 : 0);
+        gl.uniformMatrix3fv(X.u.uE, false, [E[0][0], E[1][0], E[2][0], E[0][1], E[1][1], E[2][1], E[0][2], E[1][2], E[2][2]]);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else {
+        const X = lu ? G.prog.exposeLuces : G.prog.expose;
+        target(format.small || shut || big ? 'H0' : 'H', w, h); common(X); exposing(X);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
       // 1a · el obturador (vídeo): medir el movimiento desde el cuadro anterior y repartir la exposición
       let exposed = 'H0';
       if (shut) {
@@ -1556,7 +1658,12 @@
     return G0.now;
   }
   function renderFilm(source, srcW, srcH, ctx, mirror, variant, options) {
-    if (!ensureGl()) return false;
+    if (!ensureGl()) {
+      const control = window.flipCaptura;
+      if (control?.active()?.camEv || control?.state().proteger) control.set({proteger:false});
+      return control?.inspeccion2D(source,srcW,srcH,ctx,mirror,options,S.ev-S.push) || false;
+    }
+    if (options?.path !== 'capture' && window.flipCaptura?.enHorquilla()) return true;
     const started = performance.now(), opts = options || {};
     const outW = Math.max(1, Math.round(opts.outW || ctx.canvas.width)), outH = Math.max(1, Math.round(opts.outH || ctx.canvas.height));
     const capture = opts.path === 'capture', motion = capture && !!opts.motion;      // «motion»: un cuadro de vídeo, no una foto
@@ -1574,7 +1681,7 @@
     if (!capture && S.video && !filming && started >= S.video.until) { S.video = null; if (S.reel) { S.reel.width = S.reel.height = 1; S.reel = null; } }
     // Resolución interna: la de la salida, con tope. La vista previa se revela a su tamaño de verdad
     // (1024 puntos): revelada más pequeña y ampliada después, el grano llegaba emborronado, hecho velo.
-    const still = capture && !motion, cap = still ? 2560 : 1280, scale = Math.min(1, cap / Math.max(outW, outH)) * (still ? 1 : S.scale);
+    const still = capture && !motion, maxSide = still ? 2560 : 1280, scale = Math.min(1, maxSide / Math.max(outW, outH)) * (still ? 1 : S.scale);
     const w = filming ? Math.max(16, Math.round(S.video.w * S.scale)) : motion ? Math.max(16, Math.round(S.video.w * S.scale)) : Math.max(16, Math.round(outW * scale));
     const h = filming ? Math.max(16, Math.round(S.video.h * S.scale)) : motion ? Math.max(16, Math.round(S.video.h * S.scale)) : Math.max(16, Math.round(outH * scale));
     const [sx, sy, sw, sh] = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, w, h) : [0, 0, srcW, srcH];
@@ -1588,9 +1695,24 @@
     const gate = motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
     const crop = gate ? [sx / srcW + cw * (gate.over / 2 + gate.x), sy / srcH + ch * (gate.over / 2 + gate.y * w / h), cw * (1 - gate.over), ch * (1 - gate.over)] : [sx / srcW, sy / srcH, cw, ch];
     const how = { stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, luces: S.luces / NLU, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
+    // Captura extendida (captura.js): todo apagado de fábrica → cap === null y la ruta no cambia ni un bit.
+    const capMod = window.flipCaptura || null;
+    const cap = capMod ? (!still && !opts.hdr ? capMod.tick(source, srcW, srcH, started) : (capMod.active ? capMod.active() : null)) : null;
+    if (still && opts.hdr) how.hdr = opts.hdr;
+    else if (cap && Math.abs(cap.camEv) > 0.005) { how.camEv = cap.camEv; how.crf = cap.crf || null; }
+    // Falso color: solo en el visor (nunca en foto ni en vídeo).
+    if (!capture && cap && cap.falsoColor) {
+      try { develop(source, w, h, { ...how, falseColor: true, camEv: cap.camEv || 0, crf:cap.crf }); }
+      catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
+      ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(G.canvas, 0, 0, outW, outH); ctx.restore();
+      S.frame++; S.ms += (performance.now() - started - S.ms) * 0.1;
+      S.last = started; pace();
+      return true;
+    }
     if (onReel) {
       try { if (shut && (shut.fresh || !G.motion.have)) develop(source, w, h, { ...how, measure: true, seed: 0 }); }
-      catch (error) { console.warn(String(error && error.message || error)); G.failed = true; return false; }
+      catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
       ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.imageSmoothingEnabled = true;
       ctx.drawImage(S.reel, 0, 0, outW, outH); ctx.restore();
       S.last = started; pace();
@@ -1603,7 +1725,7 @@
       //  El grano de la foto es fijo; el de la vista previa cambia 24 veces por segundo, y el del vídeo,
       //  con cada cuadro de cine)
       ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? (((C.m % 211) + 211) % 211) * 1.37 : (Math.floor(started / 42) % 211) * 1.37 });
-    } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; return false; }
+    } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
@@ -1662,11 +1784,12 @@
   window.renderFilm = renderFilm;
   window.flipFilm = {
     physics, release, syncUI,
+    admiteHorquilla: () => ensureGl() && G.float,
     // Revela una imagen suelta (pruebas y, más adelante, una foto abierta). Devuelve el lienzo del motor.
     develop(source, options = {}) {
       if (!ensureGl()) return null;
       const w = options.w || source.width || source.videoWidth, h = options.h || source.height || source.videoHeight;
-      return develop(source, w, h, { stock: options.stock || 'RETRATO400', ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, grain: options.grain, mirror: false, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0 });
+      return develop(source, w, h, { stock: options.stock || 'RETRATO400', ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, grain: options.grain, mirror: false, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0, hdr: options.hdr || null, camEv: options.camEv || 0, crf: options.crf || null, falseColor: !!options.falseColor });
     },
     // Lee el lienzo del motor (RGBA de 8 bits, de arriba abajo).
     read() { const gl = G.gl, w = G.canvas.width, h = G.canvas.height, raw = new Uint8Array(w * h * 4), out = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw); for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); return { data: out, w, h }; },

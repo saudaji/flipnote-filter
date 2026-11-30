@@ -83,8 +83,11 @@ function physics() {
     console.log('PUNTUAL', stock, 'medio', fit.mean.toFixed(3), 'máximo', fit.max.toFixed(3), 'peor RGB', fit.worst.rgb.join('/'));
     cases.push({ look, sampled, point, fit });
   }
-  const hueCase = cases.find(c => c.look.stock === 'CALLE400'), { look, fit } = hueCase;
-  const withHue = lowerBound(flatColor(look), fit.worst), stock = STOCKS[look.stock], original = stock.luces;
+  // Conserva la demostración del límite de la interpolación en el perfil donde se midió.
+  const look = { stock: 'CALLE400', calibracion: 'fabrica' };
+  const values = parse(cube(look)), model = flatColor(look);
+  const fit = errors(COLORS.map(rgb => trilinear(values, unit(rgb))), COLORS.map(rgb => model(unit(rgb))));
+  const withHue = lowerBound(model, fit.worst), stock = STOCKS[look.stock], original = stock.luces;
   let withoutHue;
   try {
     stock.luces = { ...original, hue: 0 };
@@ -95,6 +98,8 @@ function physics() {
 
   const portrait = { stock: 'RETRATO400' }, repeat = cube(portrait);
   assert.equal(cube(portrait), repeat, 'dos exportaciones del mismo look son idénticas');
+  assert.equal(cube({ ...portrait, calibracion: 'v138' }), repeat);
+  assert.notEqual(cube({ ...portrait, calibracion: 'fabrica' }), repeat, 'calibración aprobada en la LUT');
   assert.match(repeat, /^# Entrada y salida: sRGB/m);
   assert.match(repeat, /grano, halacion, contraste local, resplandor/);
   for (const [control, value] of Object.entries({ cyan: 15, magenta: -16, yellow: 26, copy: 1, luces: 0, ev: 1, push: 1, paper: 3, light: 2 })) {
@@ -157,14 +162,16 @@ async function graphics(cases) {
 
     // Tres rojos equidistantes en la misma celda, con verde y azul fijos.
     const proof = [[49, 255, 221], [52, 255, 221], [55, 255, 221]];
-    const blue = (await render({ stock: 'CALLE400' }, proof)).map(rgb => rgb[2] * 255);
+    const blue = (await render({ stock: 'CALLE400', calibracion: 'fabrica' }, proof)).map(rgb => rgb[2] * 255);
     const bound = Math.abs(blue[1] - (blue[0] + blue[2]) / 2) / 2;
     assert.ok(bound > 20, 'el render confirma el límite de una recta dentro de esta celda');
     console.log('PISO GPU CALLE400', bound.toFixed(3), 'azul', blue.map(v => v.toFixed(3)).join('/'));
   } finally { await browser.close(); }
 }
 
-(async () => {
+module.exports = { parse, trilinear };
+
+if (require.main === module) (async () => {
   const cases = physics();
   if (!process.argv.includes('--fisica')) await graphics(cases);
   console.log('FILM LUT PASS');

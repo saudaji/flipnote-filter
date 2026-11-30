@@ -5,9 +5,10 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
 const { cube } = require('../docs/film-lut.js');
+const { parse, trilinear } = require('./film-lut.cjs');
 
 const stock = 'RETRATO400', look = { stock, ev: 1 / 3, luces: 4, paper: 3, light: 2, cyan: 13, magenta: -9, yellow: 16, copy: 2 / 3, grain: false };
-const shades = [[144, 99, 71], [71, 132, 155]];
+const shades = [[170, 210, 56], [71, 132, 155]];
 
 function attachOrientation(jpeg) {
   // APP1 Exif con un directorio TIFF little endian y una entrada Orientation = 6.
@@ -63,15 +64,15 @@ async function fixture(page, name, w, h, exif = false) {
 
     const [download] = await Promise.all([page.waitForEvent('download'), lutKey.click()]);
     assert.equal(download.suggestedFilename(), 'flip-retrato-400.cube');
-    const text = readFileSync(await download.path(), 'utf8'), expected = cube(look);
-    const rows = data => data.split('\n').filter(row => /^\d/.test(row));
-    const data = rows(text), ref = rows(expected);
-    assert.equal(data.length, 35937);
+    const text = readFileSync(await download.path(), 'utf8'), data = parse(text);
     assert.match(text, /^TITLE "FLIP - RETRATO 400"/);
-    for (const i of [0, 811, 18000, 30001, 35936]) {
-      const rgb = data[i].split(' ').map(Number), want = ref[i].split(' ').map(Number);
-      assert.ok(rgb.every((v, c) => Math.abs(v - want[c]) < 1e-6), 'descarga con el look activo');
-    }
+    assert.equal(text, cube({ ...look, calibracion: 'v138' }), 'descarga con el look calibrado activo');
+    await page.evaluate(() => flipFilm.calibracion('fabrica'));
+    const [factoryDownload] = await Promise.all([page.waitForEvent('download'), lutKey.click()]);
+    const factoryText = readFileSync(await factoryDownload.path(), 'utf8');
+    assert.equal(factoryText, cube({ ...look, calibracion: 'fabrica' }));
+    assert.notEqual(factoryText, text, 'la descarga usa el modo de calibración activo');
+    await page.evaluate(() => flipFilm.calibracion('normal'));
     assert.equal((await page.evaluate(() => flipCarrete.list())).length, 0, 'un cubo no es una toma');
     console.log('✓ la tecla LUT descarga 35 937 filas con el look activo');
 
@@ -118,25 +119,32 @@ async function fixture(page, name, w, h, exif = false) {
       };
       const c = document.createElement('canvas'); c.width = c.height = 64;
       const ctx = c.getContext('2d');
-      const points = rgb.map(color => {
+      const patch = (color, calibracion) => {
         ctx.fillStyle = 'rgb(' + color.join(',') + ')'; ctx.fillRect(0, 0, 64, 64);
-        flipFilm.develop(c, { ...values, luces: values.luces / 10 });
+        flipFilm.develop(c, { ...values, luces: values.luces / 10, calibracion, seed: 5 });
         const { data } = flipFilm.read(), i = 4 * (32 * 64 + 32);
         return [...data.slice(i, i + 3)];
-      });
+      };
+      const points = rgb.map(color => patch(color, 'v138')), factory = rgb.map(color => patch(color, 'fabrica'));
       const cards = (await flipCarrete.list()).sort((a, b) => a.filename.localeCompare(b.filename)), data = [];
       for (const [i, card] of cards.entries()) {
         const photo = await blobPixels(card);
         const pixels = i === 2 ? [photo.at(0.5, 0.22), photo.at(0.5, 0.78)] : [photo.at(0.22, 0.5), photo.at(0.78, 0.5)];
         data.push({ size: photo.size, pixels, filename: card.filename });
       }
-      return { photos: data, points, frames: fileCheck.runs[0], jobs: fileCheck.seed.length, main: fileCheck.main };
+      return { photos: data, points, factory, frames: fileCheck.runs[0], jobs: fileCheck.seed.length, main: fileCheck.main };
     }, { values: look, rgb: shades });
     assert.deepEqual(original.photos.map(photo => photo.size), [[137, 89], [2560, Math.floor(1291 * 2560 / 3001)], [52, 84]]);
     assert.deepEqual(original.photos.map(photo => Number(photo.filename.match(/_(\d+)\.jpg$/)[1])), [1, 3, 4], 'la cola se salta la foto ilegible');
     for (const photo of original.photos) photo.pixels.forEach((pixel, i) => {
       assert.ok(pixel.every((v, channel) => Math.abs(v - original.points[i][channel]) <= 4), 'parche revelado y orientado ' + pixel + ' frente a ' + original.points[i]);
     });
+    const lutErrors = shades.map((rgb, i) => Math.max(...trilinear(data, rgb.map(v => v / 255))
+      .map((v, c) => Math.abs(v * 255 - original.points[i][c]))));
+    assert.ok(lutErrors.every(err => err < 2), 'LUT descargada frente al revelado calibrado: ' + lutErrors);
+    const profileGap = Math.max(...original.points.flatMap((rgb, i) => rgb.map((v, c) => Math.abs(v - original.factory[i][c]))));
+    assert.ok(profileGap > 8, 'al menos un parche separa la copia calibrada y la de fábrica: ' + profileGap);
+    console.log('✓ LUT/revelado calibrado · error de parches', lutErrors.map(v => v.toFixed(2)), '· separación de fábrica', profileGap);
     assert.ok(original.frames >= 4, 'el visor siguió revelando durante la cola: ' + original.frames);
     assert.deepEqual([original.jobs, original.main], [4, 0], 'las fotos válidas se revelaron en el trabajador');
     console.log('✓ tres fotos en el carrete, una girada por EXIF y una reducida al tope · ' + original.frames + ' cuadros del visor');

@@ -2,6 +2,7 @@
 // FLIP_URL=http://127.0.0.1:8772 node tests/film-cabezal.cjs
 'use strict';
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const P = require('../docs/film.js');
 
 const cero = { cyan: 0, magenta: 0, yellow: 0, copy: 0 };
@@ -72,10 +73,11 @@ async function navegador() {
       sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 },
       context: { viewport: { width: 395, height: 821 }, screen: { width: 395, height: 821 }, serviceWorkers: 'block' },
     });
-    const stock = 'RETRATO400', clave = stock + ':0:1:0:0';
-    const ajustes = () => page.evaluate(keys => Object.fromEntries(keys.map(k => [k, flipFilm.settings()[k]])), Object.keys(cero));
+    const stock = 'RETRATO400', clave = stock + ':0:1:0:0:v138';
+    const ajustes = (keys = Object.keys(cero)) => page.evaluate(keys => Object.fromEntries(keys.map(k => [k, flipFilm.settings()[k]])), keys);
     const head = page.locator('#csSections [data-sec="head"]');
     const camera = page.locator('#csSections [data-sec="cam"]');
+    const output = page.locator('#csSections [data-sec="film-out"]');
     const edit = page.locator('#deckAdjust');
     await pickCamera(page, 'FILM', stock);
     await page.waitForFunction(id => flipFilm.state().film === id && flipFilm.state().waiting === 0, clave, { timeout: 20000 });
@@ -83,6 +85,14 @@ async function navegador() {
 
     await edit.click();
     await head.waitFor({ state: 'visible' });
+    await page.addScriptTag({ path: path.join(__dirname, 'lib/encimados.js') });
+    const checkLayout = async tab => {
+      const { unidades, cruces, cortes, sobreImagen } = await page.evaluate(() => __encimados({
+        ignorar: [':not(#palettes, #palettes *, :has(#palettes))'],
+      }));
+      assert.ok(unidades >= 5, 'el detector mide la consola');
+      assert.deepEqual({ cruces, cortes, sobreImagen }, { cruces: [], cortes: [], sobreImagen: [] }, tab);
+    };
     const measure = () => page.evaluate(() => {
       const panel = document.getElementById('filmEditPanel'), host = document.getElementById('palettes');
       const plate = host.getBoundingClientRect(), view = display.getBoundingClientRect();
@@ -101,13 +111,17 @@ async function navegador() {
       await camera.click();
       await page.waitForFunction(h => innerHeight === h, height);
       const before = await measure();
-      assert.equal(before.labels.length, 7);
+      assert.deepEqual(before.labels, ['EXPOSICIÓN', 'LUCES', 'RESPLANDOR', 'DIFUSIÓN', 'EMPUJE', 'FORMATO', 'PAPEL', 'LUZ', 'GRANO']);
       assert.ok(before.clear, 'CÁMARA cabe · ' + JSON.stringify(before));
+      await checkLayout('CÁMARA');
       await head.click();
       const copyPage = await measure();
       assert.deepEqual(copyPage.viewport, [395, height]);
       assert.deepEqual(copyPage.labels, ['CIAN', 'MAGENTA', 'AMARILLO', 'COPIA']);
       assert.ok(copyPage.clear, 'CABEZAL cabe · ' + JSON.stringify(copyPage));
+      await checkLayout('CABEZAL');
+      await output.click();
+      await checkLayout('SALIDA');
       await camera.click();
       assert.equal((await measure()).knobSize, before.knobSize, 'CÁMARA conserva el tamaño');
       console.log('✓ consola sin encimados · 395 × ' + height);
@@ -164,7 +178,7 @@ async function navegador() {
         input('filmCopy', 3 * values.copy);
         copiaTest.draw();
       }, { values: turned, sweep: paper === 1 });
-      const target = stock + ':0:' + paper + ':0:0:11:-13:17:1';
+      const target = stock + ':0:' + paper + ':0:0:v138:11:-13:17:1';
       await page.waitForFunction(id => flipFilm.state().film === id, target, { timeout: 12000 });
       const compare = await page.evaluate(({ cyan, magenta, yellow, copy }) => {
         const { base, draw, src, calls } = copiaTest;
@@ -193,22 +207,52 @@ async function navegador() {
       await page.waitForFunction(() => !flipFilm.state().filming);
     }
 
-    const fav = await page.evaluate(() => { flipFavoritos.marcar(true); return flipFavoritos.actual(); });
-    const ranges = { filmCyan: '11', filmMagenta: '-13', filmYellow: '17', filmCopy: '3' };
+    const combined = await page.evaluate(({ stock, turned }) => {
+      const src = document.createElement('canvas'); src.width = 320; src.height = 240;
+      const ctx = src.getContext('2d');
+      ctx.fillStyle = '#20242a'; ctx.fillRect(0, 0, src.width, src.height);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(125, 85, 70, 70);
+      ctx.fillStyle = '#997053'; ctx.fillRect(225, 20, 70, 100);
+      const render = options => {
+        flipFilm.develop(src, { stock, grain: false, seed: 5, paper: 1, ...turned, ...options });
+        const { film, optica } = flipFilm.state();
+        return { film, optica, data: flipFilm.read().data };
+      };
+      const gap = (a, b) => a.data.reduce((m, v, i) => Math.max(m, Math.abs(v - b.data[i])), 0);
+      const normal = render({}), explicit = render({ calibracion: 'v138' }), factory = render({ calibracion: 'fabrica' });
+      const glow = render({ resplandor: 8 }), diffusion = render({ difusion: 9 });
+      return {
+        keys: [normal.film, explicit.film, factory.film, glow.film, diffusion.film],
+        passes: [normal.optica.passes, glow.optica.passes, diffusion.optica.passes],
+        defaultProfile: gap(normal, explicit), factory: gap(normal, factory),
+        glow: gap(normal, glow), diffusion: gap(normal, diffusion),
+      };
+    }, { stock, turned });
+    const normalId = clave + ':11:-13:17:1', factoryId = normalId.replace(':v138:', ':fabrica:');
+    assert.deepEqual(combined.keys, [normalId, normalId, factoryId, normalId, normalId]);
+    assert.equal(combined.defaultProfile, 0);
+    assert.ok(combined.factory > 4 && combined.glow > 2 && combined.diffusion > 2, JSON.stringify(combined));
+    assert.ok(combined.passes[0] === 0 && combined.passes.slice(1).every(n => n > 0));
+    console.log('✓ calibración y óptica con cabezal activo · diferencias', { fabrica: combined.factory, resplandor: combined.glow, difusion: combined.diffusion });
+
+    const optics = { luces: 4, resplandor: 6, difusion: 7 };
+    const savedLook = { ...turned, ...optics }, keys = Object.keys(savedLook);
+    const fav = await page.evaluate(values => { flipFilm.set(values); flipFavoritos.marcar(true); return flipFavoritos.actual(); }, optics);
+    const ranges = { filmCyan: '11', filmMagenta: '-13', filmYellow: '17', filmCopy: '3', filmLuces: '4', filmResplandor: '6', filmDifusion: '7' };
     for (const [key, value] of Object.entries(ranges)) assert.equal(fav.ajustes.r[key], value, 'Favoritos toma ' + key + ' con la consola cerrada');
     await page.evaluate(() => {
       const data = JSON.parse(localStorage.getItem('flip.favoritos'));
-      data.favs.push({ id: 'anterior', family: 'FILM', variant: 'CINE500T', ajustes: { r: { filmEv: '0' }, b: [], pal: null } });
+      data.favs.push({ id: 'anterior', family: 'FILM', variant: 'CINE500T', ajustes: { r: { filmEv: '0', filmLuces: '7' }, b: [], pal: null } });
       localStorage.setItem('flip.favoritos', JSON.stringify(data));
     });
     await page.reload();
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => camFamily === 'FILM' && flipFilm.state().frame > 2);
-    assert.deepEqual(await ajustes(), turned, 'los cuatro ajustes sobreviven a la recarga');
+    assert.deepEqual(await ajustes(keys), savedLook, 'los ajustes sobreviven a la recarga');
     await page.evaluate(() => flipFavoritos.ir('anterior'));
-    assert.deepEqual(await ajustes(), cero, 'favorito anterior al cabezal recupera los ceros');
+    assert.deepEqual(await ajustes(keys), { ...cero, luces: 7, resplandor: 0, difusion: 0 }, 'favorito anterior a la unión recupera los ceros');
     await page.evaluate(id => flipFavoritos.ir(id), fav.id);
-    assert.deepEqual(await ajustes(), turned, 'el favorito nuevo recupera los cuatro ajustes');
+    assert.deepEqual(await ajustes(keys), savedLook, 'el favorito nuevo recupera el look completo');
 
     for (const key of ['VIVA50', 'BNCLASICO400']) {
       await pickCamera(page, 'FILM', key);

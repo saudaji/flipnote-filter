@@ -385,7 +385,8 @@ function testNodePhysics() {
       const spot = document.createElement('canvas'); spot.width = 640; spot.height = 480;
       { const x = spot.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 640, 480); x.fillStyle = '#fff'; x.beginPath(); x.arc(320, 240, 14, 0, 7); x.fill(); }
       const fmtReach = [0, 3, 5].map(format => {
-        flipFilm.develop(spot, { stock: 'RETRATO400', format, grain: false, seed: 7.31, resplandor: 10 });
+        // El umbral de diez niveles en la copia se midió sobre la curva de fábrica.
+        flipFilm.develop(spot, { stock: 'RETRATO400', calibracion: 'fabrica', format, grain: false, seed: 7.31, resplandor: 10 });
         const d = flipFilm.read().data, floor = d[(10 * 640 + 10) * 4 + 1];
         let reach = 14;
         for (let rad = 16; rad < 140; rad++) {
@@ -398,7 +399,7 @@ function testNodePhysics() {
       // Espejo: un farol a la izquierda (x = 0.22 W) con mirror:true debe tener su halo centrado a la derecha (x = 0.78 W)
       const asym = document.createElement('canvas'); asym.width = 512; asym.height = 384;
       { const x = asym.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 512, 384); x.fillStyle = '#fff'; x.beginPath(); x.arc(112, 192, 10, 0, 7); x.fill(); }
-      flipFilm.develop(asym, { stock: 'RETRATO400', grain: false, mirror: true, resplandor: 9 });
+      flipFilm.develop(asym, { stock: 'RETRATO400', calibracion: 'fabrica', grain: false, mirror: true, resplandor: 9 });
       const md = flipFilm.read().data;
       const haloRight = md[(192 * 512 + (512 - 112 + 22)) * 4 + 1], haloLeft = md[(192 * 512 + (112 + 22)) * 4 + 1];
 

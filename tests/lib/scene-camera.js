@@ -17,14 +17,15 @@
   if (cfg.rango) {
     state.ordenes = []; state.tomas = [];
     window.ImageCapture = class {
-      constructor(track) { this.track = track; }
+      constructor(track) { this.track = track; this.shots=0; }
       async takePhoto() {
         const sensor = sensores.get(this.track);
         if (!sensor || this.track.readyState !== 'live') throw Error('Pista cerrada');
         await new Promise(ok => setTimeout(ok, cfg.fotoMs ?? 430));
         if (cfg.fallaFoto) throw Error('Captura interrumpida');
         const ev = sensor.ev();
-        const copia = sensor.imagen(ev, ev > 0 ? Number(cfg.movimiento || 0) : 0);
+        const segunda=++this.shots===2;
+        const copia = sensor.imagen(ev, segunda ? Number(cfg.movimiento || 0) : 0,segunda);
         state.tomas.push({ ev, tiempo: performance.now() });
         return new Promise(ok => copia.toBlob(ok, 'image/png'));
       }
@@ -38,27 +39,58 @@
     };
     const img = document.createElement('canvas'); img.width = w; img.height = h;
     const cx = img.getContext('2d'), pixels = cx.createImageData(w, h);
-    const luz = new Uint16Array(w*h), lut = new Uint8Array(4096);
+    const luz = new Uint16Array(w*h), lut = new Uint8Array((cfg.contraluz || cfg.grisAlto) ? 8192 : 4096);
     for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
       const a=x/w, b=y/h;
       let v=.17 + .09*Math.sin(a*47+b*17)*Math.cos(b*39-a*9) + .07*Math.sin(b*29+a*a*39);
+      if (b>.82) v=.74+.10*Math.sin(a*13+b*7);
       if (b>=.2 && b<.25) v=1.08+(.61*(b-.2)/.05);
-      if (b>.68 && b<.82) v=.006+.023*(b-.68)/.14;
+      if (b>.68 && b<.82) v=.008+.020*(b-.68)/.14;
       if (b>.45 && b<.55) v=.18;
+      if (cfg.grisAlto) {
+        if(b>=.20 && b<.25) v=b<.215 ? 3.2 : .75;
+        if(Math.abs(a-.5)<.09 && Math.abs(b-.5)<.07) v=.79;
+      }
+      if (cfg.contraluz) {
+        // Dos texturas fuera de la latitud compartida y una tercera visible en ambas fotos.
+        const pattern=Math.sin(a*83+b*59)*Math.cos(a*23-b*77);
+        if (a<.38) v=2.4+1.25*pattern;
+        else if (a>.62) v=.065+.048*pattern;
+        else v=.22+.11*pattern;
+      }
       luz[y*w+x]=Math.round(2048*(estrecha ? .13+.04*Math.min(v,1) : v));
     }
-    let anterior = NaN, anteriorDx;
+    // Luz incidente → señal ya procesada (en unidades sRGB decodificadas).
+    // Pie, medios y hombro reproducen la disparidad entre la mediana y las luces del barrido.
+    const tone=[[0,0],[.030,0],[.045,.0161],[.06364,.0426],[.09,.0797],[.1273,.1093],
+      [.18,.1629],[.1975,.1741],[.2793,.245],[.395,.264],[.559,.3075],[.79,.373],
+      [.91,.61],[1.05,1],[2,1]];
+    function encoded(light) {
+      let k=1;
+      while(k<tone.length-1 && tone[k][0]<light) k++;
+      const [a,u]=tone[k-1], [b,v]=tone[k];
+      const l=u+(v-u)*Math.min(1,(light-a)/(b-a));
+      return Math.round(255*(l<=.0031308?12.92*l:1.055*l**(1/2.4)-.055));
+    }
+    let anterior = NaN, anteriorDx, anteriorFoto;
     return { ev, set(v) { inicial=ev(); destino=v; orden=performance.now(); },
-      imagen(valor, dx=0) {
-        if (anterior===valor && anteriorDx===dx) return img;
-        anterior=valor; anteriorDx=dx;
+      imagen(valor, dx=0, foto=false) {
+        if (anterior===valor && anteriorDx===dx && anteriorFoto===foto) return img;
+        anterior=valor; anteriorDx=dx; anteriorFoto=foto;
         for (let i=0; i<lut.length; i++) {
-          const v=Math.min(1,i/2048 * 2**valor);
-          lut[i]=v<.030 ? 0 : Math.round(255*(1.055*v**(1/2.4)-.055));
+          const code=encoded(i/2048 * 2**valor);
+          // El JPEG claro usa además un hombro distinto al del visor y de la primera toma.
+          const shoulder=foto ? .22*Math.max(0,code-175)*(255-code)/80 : 0;
+          lut[i]=Math.round(code+shoulder);
         }
         const offset=Math.round(dx*w);
+        // Un área con compresión local dependiente de EV comparte los mismos niveles de entrada
+        // que el resto de la escena. Una única curva global no puede invertir ambos procesados.
+        const localFactor=2**(-valor*(cfg.tonoLocal || 0));
         for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
-          const k=4*(y*w+x), g=lut[luz[y*w+(x+offset)%w]];
+          const k=4*(y*w+x), incident=luz[y*w+(x+offset)%w];
+          const local=x<w/2 && y<h/2 ? localFactor : 1;
+          const g=lut[Math.min(lut.length-1,Math.round(incident*local))];
           pixels.data[k]=pixels.data[k+1]=pixels.data[k+2]=g; pixels.data[k+3]=255;
         }
         cx.putImageData(pixels,0,0); return img;
@@ -142,7 +174,7 @@
         if (live.demoraOrden) await new Promise(ok=>setTimeout(ok,live.demoraOrden));
         if (v && live.fallaOrden) throw Error('Orden rechazada');
         if (track.readyState !== 'live') throw Error('Pista cerrada');
-        evPedido=v; if (!(v>0 && live.sinRespuesta)) sensor.set(v); state.ordenes.push({ev:v, tiempo:performance.now(), pista:track.id});
+        evPedido=v; if (!(v>sensor.ev() && live.sinRespuesta)) sensor.set(v); state.ordenes.push({ev:v, tiempo:performance.now(), pista:track.id});
       }
       const last = (applied.advanced || []).filter(entry => 'torch' in entry).pop();
       if (last) {

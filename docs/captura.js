@@ -8,9 +8,8 @@
 //     de FILM, cambiar de cámara u ocultarse la página, la cámara vuelve siempre a 0.
 //   · Horquilla en FOTO (con PROTEGER encendida): dos tomas con takePhoto —la protegida y otra
 //     +2 pasos para las sombras—, esperando a que el visor se asiente; alinea por traslación global
-//     (si la escena se movió de más cae a la protegida sin dobles contornos), estima la curva de
-//     respuesta del aparato con pares de puntos de ambas tomas (y la guarda por aparato; sin
-//     confianza usa la inversa de sRGB), y entrega ambas al sombreador flotante (RGBA16F) de film.js.
+//     (si la escena se movió de más cae a la protegida sin dobles contornos), usa la respuesta medida en el primer
+//     barrido de cinco exposiciones de esa cámara, y entrega ambas al sombreador flotante (RGBA16F) de film.js.
 //   · FALSO COLOR (en cualquier teléfono, solo visor de FILM): enseña la luz que entra a la película
 //     por zonas (quemado, a punto de quemarse, gris medio, sombras hundidas). Nunca sale en foto ni
 //     en vídeo y se apaga sola al salir de FILM.
@@ -73,13 +72,18 @@
     track: null,
     cap: null,                          // { min, max, step } de exposureCompensation o null
     devKey: '',
+    needsSweep: false,
+    sweeping: false,
+    attempted: false,
+    sweepTask: null,
+    zeroAt: 0,
+    heldHigh: 0,
     targetEv: 0,
     appliedEv: 0,
     camBusy: false,
     lastCmdAt: 0,
     safeSince: 0,
     lastMeterAt: 0,
-    frameN: 0,
     lastClip: 0,
     lastP99: 0,
     lastP50: 0,
@@ -116,60 +120,113 @@
   function devKeyOf(track) {
     const label = track.getSettings?.().deviceId || (track.label || '').trim().slice(0, 60);
     const plat = (navigator.platform || '').slice(0, 24);
-    return (label || 'cam') + '|' + plat;
+    return label ? label+'|'+plat : '';
   }
 
-  function buildCrfLut(gamma, a, b) {
-    const lut = new Float32Array(256);
-    lut[0] = 0;
-    for (let k = 1; k < 256; k++) {
-      const u = k / 255;
-      const lnG = Math.log(SRGB_LUT[k]) + gamma * Math.log(u) + a * (u - 1) + b * (u * u - 1);
-      lut[k] = Math.exp(lnG);
+  // g(c) = log2(luz). Ajustamos diferencias entre el mismo punto a distintas EV.
+  // Los nudos corrigen suavemente la inversa inicial; sólo la escala absoluta es libre.
+  function fitResponse(frames) {
+    const base = frames[0], n = 33, prior = c => Math.log2(Math.max(SRGB_LUT[c], 1e-6));
+    const matrix = Array.from({length:n}, () => new Float64Array(n + 1));
+    function equation(terms, target, weight) {
+      for (const [i,a] of terms) {
+        for (const [j,b] of terms) matrix[i][j] += weight*a*b;
+        matrix[i][n] += weight*a*target;
+      }
     }
-    const top = lut[255] || 1;
-    for (let k = 1; k < 256; k++) lut[k] = clamp(lut[k] / top, 0, 1);
-    lut[255] = 1;
-    // Validar estricta monotonía.
-    for (let k = 1; k < 256; k++) {
-      if (!(lut[k] > lut[k - 1])) return null;
+    const basis = (c,sign) => {
+      const x = c*(n-1)/255, k = Math.min(n-2,Math.floor(x)), f = x-k;
+      return [[k,sign*(1-f)],[k+1,sign*f]];
+    };
+    const zone = i => (Math.floor(i/METER_W) >> 3)*4 + ((i%METER_W) >> 4);
+    const held = i => ((i%METER_W >> 2) + (Math.floor(i/METER_W) >> 2)) % 3 === 0;
+    let count = 0;
+    for (const frame of frames.slice(1)) {
+      // En una escena quieta se conserva el orden entre vecinos suficientemente distintos,
+      // incluso cuando la pendiente tonal cambia. Evitar guardar el movimiento como curva.
+      let votes=0, agree=0;
+      for (let y=0;y<METER_H-2;y+=2) for (let x=0;x<METER_W-2;x+=2) {
+        const i=y*METER_W+x;
+        for (const offset of [2,2*METER_W]) {
+          const a=base.codes[i]-base.codes[i+offset], b=frame.codes[i]-frame.codes[i+offset];
+          if (Math.abs(a)<5 || Math.abs(b)<5) continue;
+          votes++;
+          if (a*b>0) agree++;
+        }
+      }
+      if (votes<24 || agree/votes<.72) return null;
+      for (let i=0;i<base.codes.length;i++) {
+        const k=4*i+(i%3), a=base.rgba[k], b=frame.rgba[k];
+        if (held(i) || b<5 || a>248 || a<=b) continue;
+        equation([...basis(a,-1),...basis(b,1)],frame.ev-prior(b)+prior(a),1);
+        count++;
+      }
     }
-    return lut;
+    if (count<150 || base.p90-base.p10<30 || frames.length<4) return null;
+    for (let i=0;i<n;i++) {
+      equation([[i,1]],0,.08);
+      if (i>1) equation([[i,1],[i-1,-2],[i-2,1]],0,6);
+    }
+    for (let k=0;k<n;k++) {
+      const row=matrix[k], diag=row[k];
+      for (let j=k;j<=n;j++) row[j]/=diag;
+      for (let i=0;i<n;i++) if (i!==k) {
+        const f=matrix[i][k];
+        for (let j=k;j<=n;j++) matrix[i][j]-=f*row[j];
+      }
+    }
+    const lut=new Float32Array(256);
+    for (let c=1;c<256;c++) {
+      const correction=basis(c,1).reduce((v,[k,w])=>v+w*matrix[k][n],0);
+      lut[c]=Math.max(lut[c-1]*1.001,2**(prior(c)+correction));
+    }
+    const top=lut[255];
+    for(let i=1;i<256;i++) lut[i]/=top;
+    const pct=(v,p)=>v.sort((a,b)=>a-b)[Math.floor((v.length-1)*p)];
+    const rows=[];
+    for (const frame of frames) {
+      const a=[], b=[], rawA=[], rawB=[], zones=Array.from({length:20},()=>[]);
+      const luma=(rgb,k,table)=>.2126*table[rgb[k]]+.7152*table[rgb[k+1]]+.0722*table[rgb[k+2]];
+      for (let i=0;i<base.codes.length;i++) {
+        if (!held(i)) continue;
+        const k=i*4, aY=luma(base.rgba,k,lut), bY=luma(frame.rgba,k,lut);
+        a.push(aY); b.push(bY);
+        rawA.push(luma(base.rgba,k,SRGB_LUT)); rawB.push(luma(frame.rgba,k,SRGB_LUT));
+        if (base.codes[i]<248 && frame.codes[i]>=5 && aY>0 && bY>0)
+          zones[zone(i)].push(Math.log2(bY/aY)-frame.ev);
+      }
+      const ratio=(p,u,v)=>round(pct(v,p)/pct(u,p),4);
+      rows.push({ev:frame.ev,p50:ratio(.5,a,b),p90:ratio(.9,a,b),
+        srgb50:ratio(.5,rawA,rawB),srgb90:ratio(.9,rawA,rawB),
+        zonasEV:zones.map(v=>v.length>=8?round(pct(v,.5)):null)});
+    }
+    const residual=Math.max(...rows.flatMap(r=>r.zonasEV.filter(Number.isFinite).map(Math.abs)));
+    const error=Math.max(...rows.flatMap(r=>[r.p50,r.p90].map(v=>Math.abs(v/2**r.ev-1))));
+    if (!Number.isFinite(error) || !Number.isFinite(residual)) return null;
+    const reliable=error<=.10 && residual<=.20;
+    const excess=Math.max(0,...rows.flatMap(r=>[r.p50,r.p90].map(v=>Math.log2(v)-r.ev)));
+    return {lut,info:{origen:'barrido',fiable:reliable,pares:count,filas:rows,
+      errorRel:round(error),residuoZonaEV:round(residual),margenEV:round(Math.max(residual,excess))}};
   }
 
   function loadDeviceCrf(key) {
     try {
-      const raw = JSON.parse(localStorage.getItem(CRF_KEY) || 'null');
-      const entry = raw && raw.byDev && raw.byDev[key];
-      if (!entry || entry.modelo !== 2) return null;
-      const lut = buildCrfLut(entry.gamma, entry.a, entry.b);
-      if (!lut) return null;
-      return { lut, info: { origen: 'cache', gamma: entry.gamma, a: entry.a, b: entry.b, rms: entry.rms, pares: entry.pares } };
-    } catch (_) {
-      return null;
-    }
+      const entry=JSON.parse(localStorage.getItem(CRF_KEY)).byDev[key];
+      if (entry?.modelo!==3 || entry.lut?.length!==256 || !entry.info?.filas?.length ||
+          !entry.lut.every((v,i,a)=>Number.isFinite(v) && (i ? v>a[i-1] : v===0)) ||
+          entry.lut[255]!==1) return null;
+      return {lut:Float32Array.from(entry.lut),info:{...entry.info,origen:'cache'}};
+    } catch (_) { return null; }
   }
 
-  function saveDeviceCrf(key, entry) {
+  function saveDeviceCrf(key, result) {
     try {
-      const raw = JSON.parse(localStorage.getItem(CRF_KEY) || 'null') || { v: 1, byDev: {} };
-      if (!raw.byDev || typeof raw.byDev !== 'object') raw.byDev = {};
-      raw.byDev[key] = {
-        modelo: 2,
-        gamma: round(entry.gamma, 4),
-        a: round(entry.a, 4),
-        b: round(entry.b, 4),
-        rms: round(entry.rms, 4),
-        pares: entry.pares,
-        at: Date.now(),
-      };
-      const keys = Object.keys(raw.byDev);
-      if (keys.length > 8) delete raw.byDev[keys[0]];
-      localStorage.setItem(CRF_KEY, JSON.stringify(raw));
-      return true;
-    } catch (_) {
-      return false;
-    }
+      const byDev=JSON.parse(localStorage.getItem(CRF_KEY))?.byDev || {};
+      byDev[key]={modelo:3,lut:Array.from(result.lut),info:result.info};
+      const keys=Object.keys(byDev);
+      if(keys.length>8) delete byDev[keys.find(k=>k!==key)];
+      localStorage.setItem(CRF_KEY,JSON.stringify({byDev}));
+    } catch (_) {}
   }
 
   function readCap(track) {
@@ -256,9 +313,10 @@
     ++sesion;
     const restaurar = track && S.cap && (S.proteger || S.targetEv || S.appliedEv || S.busyPhoto || colas.has(track));
     S.targetEv = S.appliedEv = S.safeSince = S.lastCmdAt = 0;
-    S.pending = null;
+    if (S.sweeping) S.attempted=false;
+    S.pending = null; S.sweeping=false; S.needsSweep=false; S.heldHigh=0;
     if (restaurar) {
-      S.cmdCount++;
+      S.zeroAt=performance.now(); S.cmdCount++;
       return sendEv(track, S.cap, 0);
     }
     return track && colas.get(track);
@@ -305,6 +363,7 @@
     } else {
       ++sesion;
       S.proteger = true;
+      S.needsSweep=S.crfInfo.origen==='srgb' && !S.attempted;
       S.lastMeterAt = 0;
       S.lastCmdAt = 0;
       S.safeSince = 0;
@@ -332,7 +391,7 @@
     if (track === S.track) return;
     if (S.track) onRelease();
 
-    S.track = track || null;
+    S.track = track || null; S.zeroAt=0; S.attempted=false; S.sweepTask=null;
     S.track?.addEventListener('ended', () => { if (S.track === track) onRelease(); }, {once:true});
     S.cap = readCap(S.track);
     S.devKey = S.track ? devKeyOf(S.track) : '';
@@ -377,17 +436,19 @@
   for (const evento of ['pagehide', 'error', 'unhandledrejection']) window.addEventListener(evento, desactivar);
 
   // ── Medición rápida del cuadro de cámara y lazo de PROTEGER ───────────────────
-  function measureSource(source, sw, sh) {
+  function measureSource(source, sw, sh, sample=false) {
     if (!source || !sw || !sh || !mCtx) return null;
     const t0 = performance.now();
     let d;
     try {
+      mCtx.imageSmoothingEnabled=false;
       mCtx.drawImage(source, 0, 0, METER_W, METER_H);
       d=mCtx.getImageData(0,0,METER_W,METER_H).data;
     } catch (_) { desactivar(); return null; }
     const n = METER_W * METER_H;
     const hMax = new Uint32Array(256);
     const hY = new Uint32Array(256);
+    const codes=sample ? new Uint8Array(n) : null;
     let clip = 0, sumY = 0;
     for (let i = 0; i < d.length; i += 4) {
       const r = d[i], g = d[i + 1], b = d[i + 2];
@@ -396,6 +457,7 @@
       hMax[mx]++;
       const y = Math.min(255, Math.max(0, Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)));
       hY[y]++;
+      if (codes) codes[i>>2]=g;
       sumY += y;
     }
     const pct = (hist, frac) => {
@@ -407,12 +469,21 @@
     const ms = performance.now() - t0;
     S.meterMs += (ms - S.meterMs) * (S.meterMs ? 0.15 : 1);
     return {
+      codes, rgba:sample ? d : null, p10:sample && pct(hY,.1), p90:sample && pct(hY,.9),
       clipFrac: clip / n,
       p99: pct(hMax, 0.99),
       margen: pct(hMax, 1 - CLIP_TARGET),
       p50: pct(hY, 0.5),
       meanLuma: sumY / n,
     };
+  }
+
+  function observedEv(p, code) {
+    const before=S.crf[p.baseP50], after=S.crf[code], span=p.toEv-p.fromEv;
+    if (!span || before<=1e-6 || after<=1e-6) return Math.max(p.fromEv,p.toEv);
+    const fraction=clamp(Math.log2(after/before)/span,0,1);
+    // Una tolerancia de cuantización al final de la transición.
+    return fraction>=.98 ? p.toEv : p.fromEv+fraction*span;
   }
 
   function applyProtectedEv(nextEv, now, baseP50, baseLuma) {
@@ -433,6 +504,67 @@
     }).finally(() => { S.camBusy = false; });
   }
 
+  function startSweep(source) {
+    if (S.needsSweep && source?.videoWidth) {
+      S.needsSweep=false;
+      S.attempted=true;
+      S.sweepTask=commission(source);
+    }
+  }
+
+  async function commission(video) {
+    const session=sesion, track=S.track, cap=S.cap, key=S.devKey;
+    const start=performance.now(), deadline=start+2960;
+    const valid=()=>session===sesion && S.proteger && track===S.track;
+    S.sweeping=true;
+    const timer=setTimeout(()=>{if(valid() && S.sweeping) desactivar();},deadline-start);
+    try {
+      // El cero debe ser óptico incluso si el usuario acaba de apagar y encender.
+      if (colas.has(track)) await colas.get(track);
+      while (valid() && performance.now()-(S.zeroAt || -Infinity)<650) await esperarCuadroVideo(video,100);
+      if (!valid()) return;
+      let previous=measureSource(video,video.videoWidth,video.videoHeight,true);
+      if (!previous) throw Error('Sin imagen');
+      const frames=[{...previous,ev:0}];
+      const steps=[...new Set([-2,-1.5,-.5,-1].map(v=>snapStep(v,cap)))].filter(Boolean);
+      for (const ev of steps) {
+        if (!valid()) return;
+        S.cmdCount++;
+        if (!await sendEv(track,cap,ev)) throw Error('Orden rechazada');
+        if (!valid()) return;
+        const settled=await esperarAsentado(video,previous.meanLuma,Math.sign(ev-frames.at(-1).ev),valid,deadline);
+        if (!valid()) return;
+        if (!settled.ok) break;
+        previous=measureSource(video,video.videoWidth,video.videoHeight,true);
+        frames.push({...previous,ev});
+      }
+      if (!valid()) return;
+      const result=frames.length===steps.length+1 && fitResponse(frames);
+      if (performance.now()>=deadline) { desactivar(); return; }
+      const safe=frames.filter(f=>f.clipFrac<CLIP_TARGET).sort((a,b)=>b.ev-a.ev)[0];
+      const chosen=safe?.ev ?? steps[0] ?? 0;
+      if (result) {
+        Object.assign(result.info,{objetivoEv:chosen,clipInicial:frames[0].clipFrac,
+          margenInicial:frames[0].margen,ms:round(performance.now()-start,1)});
+        S.crf=result.lut; S.crfInfo=result.info;
+        if (key) saveDeviceCrf(key,result);
+      } else S.crfInfo={origen:'srgb',fiable:false,motivo:'barrido sin textura estable, cobertura o meseta'};
+      const last=frames.at(-1);
+      S.targetEv=S.appliedEv=last.ev;
+      S.sweeping=false;
+      if (frames.length!==steps.length+1) { desactivar(); return; }
+      applyProtectedEv(chosen,performance.now(),last.p50,last.meanLuma);
+      S.heldHigh=(safe || last).margen;
+    } catch (error) { if(valid()) { S.crfInfo={origen:'srgb',motivo:String(error)}; desactivar(); } }
+    finally { clearTimeout(timer); if(session===sesion) S.sweeping=false; }
+  }
+
+  // Sin medida no se amplifica. Con residuo espacial, descontar el peor exceso observado.
+  function compensated(ev) {
+    if (!S.crfInfo.filas) return Math.max(0,ev);
+    return ev>=0 || S.crfInfo.fiable ? ev : Math.min(0,ev+(S.crfInfo.margenEV ?? S.crfInfo.residuoZonaEV));
+  }
+
   function tick(source, srcW, srcH, now) {
     if (!S.proteger && !S.falsoColor) return null;
     if (!isFilmActive()) { onCamState(); return null; }
@@ -443,9 +575,9 @@
       if (tr) onTrack(tr);
     }
 
-    if (S.proteger && S.cap && !S.busyPhoto) {
-      S.frameN++;
-      const due = S.lastMeterAt === 0 || (now - S.lastMeterAt >= METER_EVERY_MS) || (S.pending && S.frameN % 2 === 0);
+    startSweep(source);
+    if (S.proteger && S.cap && !S.busyPhoto && !S.sweeping && !S.needsSweep) {
+      const due = S.lastMeterAt === 0 || (now - S.lastMeterAt >= METER_EVERY_MS) || S.pending;
       if (due) {
         S.lastMeterAt = now;
         const m = measureSource(source, srcW, srcH);
@@ -460,15 +592,13 @@
             const p = S.pending;
             const dEv = p.toEv - p.fromEv;
             const elapsed = now - p.at;
-            const linNow = SRGB_LUT[clamp(Math.round(m.p50), 0, 255)];
-            const linBase = SRGB_LUT[clamp(Math.round(p.baseP50), 0, 255)];
-            const obsEv = (linNow > 0.002 && linBase > 0.002) ? Math.log2(linNow / linBase) : 0;
-            const frac = Math.abs(dEv) > 0.05 ? clamp(obsEv / dEv, 0, 1) : 1;
+            const measured=observedEv(p,m.p50);
+            const frac=dEv ? (measured-p.fromEv)/dEv : 1;
             if (frac >= 0.99 || elapsed >= 700) {
-              S.appliedEv = p.toEv;
-              S.pending = null;
-            } else if (frac > 0.15) {
-              S.appliedEv = p.fromEv + dEv * frac;
+              S.appliedEv = measured;
+              S.pending = null; S.heldHigh=m.margen;
+            } else {
+              S.appliedEv = measured;
             }
           }
 
@@ -478,12 +608,14 @@
             const minEv = Math.max(S.cap.min, MAX_PROTECT_EV);
             if (m.clipFrac >= CLIP_TARGET && S.targetEv > minEv + 0.01) {
               S.safeSince = 0;
-              const jump = m.clipFrac >= 0.06 ? -1.3333
-                : m.clipFrac >= 0.025 ? -1.0
-                : m.clipFrac >= 0.010 ? -0.5
-                : -Math.max(1 / 3, S.cap.step);
-              applyProtectedEv(Math.max(minEv, S.targetEv + jump), now, m.p50, m.meanLuma);
-            } else if (m.clipFrac <= CLIP_SAFE && m.margen <= MARGEN_SEGURO && S.targetEv < -0.01) {
+              const learned=S.crfInfo;
+              const similar=S.targetEv===0 && learned.objetivoEv<0 &&
+                Math.abs(m.clipFrac-learned.clipInicial)<Math.max(.003,.35*m.clipFrac) &&
+                Math.abs(m.margen-learned.margenInicial)<8;
+              const next=similar ? learned.objetivoEv :
+                S.targetEv - (m.margen>=252 ? Math.min(2,1+Math.log2(1+m.clipFrac/CLIP_TARGET)) : .5);
+              applyProtectedEv(Math.max(minEv,next),now,m.p50,m.meanLuma);
+            } else if (m.clipFrac <= CLIP_SAFE && m.margen <= MARGEN_SEGURO && m.margen < S.heldHigh-12 && S.targetEv < -0.01) {
               if (!S.safeSince) S.safeSince = now;
               else if (now - S.safeSince >= SAFE_HOLD_MS) {
                 S.safeSince = now;
@@ -498,7 +630,7 @@
     }
 
     return {
-      camEv: S.proteger ? S.appliedEv : 0,
+      camEv: S.proteger ? compensated(S.appliedEv) : 0,
       falsoColor: S.falsoColor,
       crf: S.proteger ? S.crf : null,
     };
@@ -518,8 +650,8 @@
     });
   }
   // Exigir movimiento y después una meseta óptica de varios cuadros nuevos.
-  async function esperarAsentado(video, base, dir, vigente) {
-    const inicio = performance.now(), limite = inicio + 700;
+  async function esperarAsentado(video, base, dir, vigente, deadline=Infinity) {
+    const inicio = performance.now(), limite = Math.min(deadline,inicio + 700);
     let movio = false, muestras = [], anterior = -1;
     while (performance.now() < limite && vigente()) {
       if (!await esperarCuadroVideo(video, limite-performance.now())) break;
@@ -591,7 +723,8 @@
     return { y, mx, gx, gy };
   }
 
-  // Alineación por traslación global (gruesa → fina sobre gradientes) + rechazo de movimiento local.
+  // Registrar por el signo de los bordes compartidos. Los bordes que sólo ve una de las
+  // exposiciones y la amplitud que les da el procesado de cada toma no votan el desplazamiento.
   function alinearTomas(srcDark, srcBright) {
     const cw = 96, ch = 54, fw = 192, fh = 108;
     const dC = lumaAndGrad(sampleRgba(srcDark, cw, ch), cw, ch);
@@ -600,28 +733,25 @@
     const scoreShift = (a, b, w, h, dx, dy) => {
       const x0 = Math.max(2, -dx + 2), x1 = Math.min(w - 2, w - 2 - dx);
       const y0 = Math.max(2, -dy + 2), y1 = Math.min(h - 2, h - 2 - dy);
-      let dot = 0, aa = 0, bb = 0, cnt = 0;
+      let dot = 0, cnt = 0;
       for (let y = y0; y < y1; y++) {
         const ra = y * w, rb = (y + dy) * w + dx;
         for (let x = x0; x < x1; x++) {
           const pa = ra + x, pb = rb + x;
           if (b.mx[pb] >= 248 && a.mx[pa] >= 248) continue;
           const ax = a.gx[pa], ay = a.gy[pa], bx = b.gx[pb], by = b.gy[pb];
-          dot += ax * bx + ay * by;
-          aa += ax * ax + ay * ay;
-          bb += bx * bx + by * by;
-          cnt++;
+          if (Math.abs(ax)>2 && Math.abs(bx)>2) { dot+=Math.sign(ax*bx); cnt++; }
+          if (Math.abs(ay)>2 && Math.abs(by)>2) { dot+=Math.sign(ay*by); cnt++; }
         }
       }
-      if (cnt < 64 || aa < 1e-3 || bb < 1e-3) return 0;
-      return dot / Math.sqrt(aa * bb);
+      return cnt>=Math.max(64,w*h*.025) ? dot/cnt : 0;
     };
 
     let bestDx = 0, bestDy = 0, bestC = -2;
     for (let dy = -6; dy <= 6; dy++) {
       for (let dx = -10; dx <= 10; dx++) {
         const s = scoreShift(dC, bC, cw, ch, dx, dy);
-        if (s > bestC) { bestC = s; bestDx = dx; bestDy = dy; }
+        if (s > bestC || (s===bestC && dx*dx+dy*dy<bestDx*bestDx+bestDy*bestDy)) { bestC = s; bestDx = dx; bestDy = dy; }
       }
     }
 
@@ -634,7 +764,7 @@
     for (let dy = bestDy * 2 - 2; dy <= bestDy * 2 + 2; dy++) {
       for (let dx = bestDx * 2 - 2; dx <= bestDx * 2 + 2; dx++) {
         const s = scoreShift(dF, bF, fw, fh, dx, dy);
-        if (s > fCorr) { fCorr = s; fdx = dx; fdy = dy; }
+        if (s > fCorr || (s===fCorr && dx*dx+dy*dy<fdx*fdx+fdy*fdy)) { fCorr = s; fdx = dx; fdy = dy; }
       }
     }
 
@@ -704,125 +834,6 @@
     };
   }
 
-  // Resuelve un sistema lineal 3 × 3 (eliminación gaussiana con pivote parcial).
-  function solve3(A, b) {
-    const M = A.map((r, i) => [r[0], r[1], r[2], b[i]]);
-    for (let c = 0; c < 3; c++) {
-      let piv = c;
-      for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
-      if (Math.abs(M[piv][c]) < 1e-10) return null;
-      if (piv !== c) { const tmp = M[c]; M[c] = M[piv]; M[piv] = tmp; }
-      const d = M[c][c];
-      for (let j = c; j < 4; j++) M[c][j] /= d;
-      for (let r = 0; r < 3; r++) {
-        if (r === c) continue;
-        const f = M[r][c];
-        for (let j = c; j < 4; j++) M[r][j] -= f * M[c][j];
-      }
-    }
-    return [M[0][3], M[1][3], M[2][3]];
-  }
-
-  // Estima la inversa de la curva de respuesta del teléfono con pares alineados (ln g(u) = ln sRGB⁻¹(u) + γ ln u + a(u−1) + b(u²−1)).
-  function estimarCrf(al, dEvNom) {
-    const { fw, fh, dx, dy, rgbaD, rgbaB } = al;
-    const NBINS = 32;
-    const bins = Array.from({ length: NBINS }, () => []);
-    const x0 = Math.max(2, -dx + 2), x1 = Math.min(fw - 2, fw - 2 - dx);
-    const y0 = Math.max(2, -dy + 2), y1 = Math.min(fh - 2, fh - 2 - dy);
-    let totalPares = 0;
-
-    for (let y = y0; y < y1; y++) {
-      const ra = y * fw, rb = (y + dy) * fw + dx;
-      for (let x = x0; x < x1; x++) {
-        const pa = (ra + x) * 4, pb = (rb + x) * 4;
-        // Excluir bordes muy contrastados (pequeños errores subpíxel).
-        const gx = Math.abs(rgbaD[pa + 4] - rgbaD[pa - 4]);
-        const gy = Math.abs(rgbaD[pa + fw * 4] - rgbaD[pa - fw * 4]);
-        if (gx > 18 || gy > 18) continue;
-        for (let c = 0; c < 3; c++) {
-          const z1 = rgbaD[pa + c], z2 = rgbaB[pb + c];
-          if (z1 < 8 || z1 > 210 || z2 <= z1 + 3 || z2 > 246) continue;
-          const bIdx = Math.min(NBINS - 1, Math.floor((z1 / 255) * NBINS));
-          bins[bIdx].push([z1 / 255, z2 / 255]);
-          totalPares++;
-        }
-      }
-    }
-
-    const pts = [];
-    for (let i = 0; i < NBINS; i++) {
-      const arr = bins[i];
-      if (arr.length < 10) continue;
-      arr.sort((p, q) => p[1] - q[1]);
-      const [u1,u2] = arr[arr.length >> 1];
-      const base = Math.log(SRGB_LUT[Math.round(u2*255)]/SRGB_LUT[Math.round(u1*255)]);
-      pts.push({u1,u2,base,w:Math.min(1,arr.length/40)});
-    }
-
-    const fallback = motivo => {
-      S.crf = SRGB_LUT;
-      S.crfInfo = { origen: 'srgb', motivo, pares: totalPares, bins: pts.length };
-      return { lut: SRGB_LUT, info: S.crfInfo };
-    };
-
-    if (pts.length < 6) return fallback('pocas zonas tonales (' + pts.length + ' cubetas)');
-    const span = pts[pts.length - 1].u1 - pts[0].u1;
-    if (span < 0.22) return fallback('rango tonal angosto (' + round(span, 2) + ')');
-
-    const lnR = Math.LN2 * dEvNom;
-    const AtA = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-    const Atb = [0, 0, 0];
-    for (const p of pts) {
-      const f0 = Math.log(p.u2) - Math.log(p.u1);
-      const f1 = p.u2 - p.u1;
-      const f2 = p.u2 * p.u2 - p.u1 * p.u1;
-      const f = [f0, f1, f2];
-      for (let r = 0; r < 3; r++) {
-        Atb[r] += p.w * f[r] * (lnR - p.base);
-        for (let c = 0; c < 3; c++) AtA[r][c] += p.w * f[r] * f[c];
-      }
-    }
-    // El prior es la inversa sRGB. Los pares miden sus correcciones, con cero como centro.
-    const lam = 0.15;
-    AtA[0][0] += lam;
-    AtA[1][1] += lam;
-    AtA[2][2] += lam;
-
-    const sol = solve3(AtA, Atb);
-    if (!sol) return fallback('sistema mal condicionado');
-    const [gamma, a, b] = sol;
-    if (!(Math.abs(gamma) <= 1.3 && Math.abs(a) <= 2.2 && Math.abs(b) <= 2.2)) {
-      return fallback('parámetros fuera de rango (γ=' + round(gamma, 2) + ')');
-    }
-    const lut = buildCrfLut(gamma, a, b);
-    if (!lut) return fallback('curva no monótona');
-
-    let err2 = 0, wSum = 0;
-    for (const p of pts) {
-      const pred = p.base + gamma * (Math.log(p.u2) - Math.log(p.u1)) + a * (p.u2 - p.u1) + b * (p.u2 * p.u2 - p.u1 * p.u1);
-      const e = pred - lnR;
-      err2 += p.w * e * e;
-      wSum += p.w;
-    }
-    const rms = Math.sqrt(err2 / Math.max(1e-6, wSum));
-    if (!(rms < 0.22)) return fallback('ajuste sin confianza (rms=' + round(rms, 3) + ')');
-
-    const guardada = S.devKey ? saveDeviceCrf(S.devKey, { gamma, a, b, rms, pares: totalPares }) : false;
-    S.crf = lut;
-    S.crfInfo = {
-      origen: 'estimada',
-      gamma: round(gamma, 3),
-      a: round(a, 3),
-      b: round(b, 3),
-      rms: round(rms, 4),
-      pares: totalPares,
-      bins: pts.length,
-      guardada,
-    };
-    return { lut, info: S.crfInfo };
-  }
-
   // Razón efectiva real entre la toma clara y la protegida en tonos medios no recortados.
   function razonEfectiva(al, lut) {
     const { fw, fh, dx, dy, rgbaD, rgbaB } = al;
@@ -857,11 +868,15 @@
     }
     if (S.busyPhoto) return null;
     S.busyPhoto = true;
+    const initialSession=sesion;
+    startSweep(video);
+    if (S.sweeping) await S.sweepTask;
+    if (initialSession!==sesion || !S.proteger) { S.busyPhoto=false; return null; }
 
     const evBase = snapStep(S.targetEv, S.cap);
     const evBright = snapStep(Math.min(S.cap.max, evBase + 2.0), S.cap);
     const dEvNom = evBright - evBase;
-    const info = { ok: false, modo: 'respaldo', evBase, evBright, dEvNom: round(dEvNom, 3) };
+    const info = { ok: false, modo: 'respaldo', crf:S.crfInfo, evBase, evBright, dEvNom: round(dEvNom, 3) };
 
     const turno = sesion, cap = S.cap;
     const vigente = () => turno === sesion && S.proteger && track === S.track && isFilmActive();
@@ -873,7 +888,9 @@
         const estable = await esperarAsentado(video,p.baseLuma,Math.sign(p.toEv-p.fromEv),vigente);
         verificar();
         if (!estable.ok) throw Error('La protegida no se asentó');
-        S.appliedEv = evBase; S.pending = null;
+        const m=measureSource(video,video.videoWidth,video.videoHeight);
+        verificar();
+        S.appliedEv=observedEv(p,m.p50); S.pending=null;
       }
       const ic = new ImageCapture(track);
       let photoSettings = null;
@@ -913,7 +930,7 @@
       const canvasDark = cropToCanvas(bmpDark, fit, outW, outH);
       info.dimensiones = [outW, outH];
 
-      const gainDark = Math.pow(2, -evBase);
+      const gainDark = Math.pow(2, -compensated(S.appliedEv));
       oscura = {source:canvasDark,srcW:outW,srcH:outH,
         hdr:{dark:canvasDark,bright:null,gainDark,lut:S.crf}};
       const protegida = motivo => {
@@ -953,11 +970,9 @@
 
       if (!al.ok) return protegida(al.motivo);
 
-      // 4) Estimar la curva del aparato y medir la razón real entre exposiciones.
-      const est = estimarCrf(al, dEvNom);
-      info.crf = est.info;
+      // 4) Medir la razón de las dos fotos con la misma curva que usa el visor.
       const rNom = Math.pow(2, dEvNom);
-      const rMed = razonEfectiva(al, est.lut);
+      const rMed = razonEfectiva(al, S.crf);
       const rEff = rMed && rMed >= 1.25 && rMed <= rNom * 1.8 ? rMed : null;
       info.rNom = round(rNom, 3);
       info.rEff = rEff ? round(rEff, 3) : null;
@@ -981,13 +996,13 @@
           dyUv: al.dyUv,
           gainDark,
           gainBright,
-          lut: est.lut,
+          lut: S.crf,
         },
       };
     } catch (err) {
       info.error = String(err.message || err);
       if (vigente()) {
-        const gananciaPrevia = 2**(-S.appliedEv);
+        const gananciaPrevia = 2**(-compensated(S.appliedEv));
         desactivar();
         if (!oscura && !cambio && video.videoWidth && video.videoHeight) {
           const w=video.videoWidth, h=video.videoHeight;
@@ -1031,7 +1046,7 @@
     if (!S.proteger && !S.falsoColor) return null;
     if (!isFilmActive()) return null;
     return {
-      camEv: S.proteger ? S.appliedEv : 0,
+      camEv: S.proteger ? compensated(S.appliedEv) : 0,
       falsoColor: S.falsoColor,
       crf: S.proteger ? S.crf : null,
     };
@@ -1096,6 +1111,7 @@
       meanLuma: round(S.lastLuma, 2),
       cmdCount: S.cmdCount,
       ocupada: S.busyPhoto,
+      calibrando: !!(S.needsSweep || S.sweeping),
       meterMs: round(S.meterMs, 3),
       crf: S.crfInfo,
       lastBracket: S.lastBracket,

@@ -836,6 +836,14 @@
   const HALATION = `
     uniform sampler2D uHalo, uWide; uniform float uRing;
     vec3 halo() { vec3 a = texture(uHalo, vUv).rgb, b = texture(uWide, vUv).rgb; return uRing > 0. ? max((b - uRing * a) / (1. - uRing), 0.) : mix(a, b, .3); }`;
+  // Tras compensar/fundir en luz física, volver al revelado de referencia a EV cero.
+  // La segunda columna de la LUT está tabulada en sqrt(luz) para resolver las sombras.
+  const TO_FILM = `
+      float filmLight(float x) {
+        float t=sqrt(clamp(x,0.,1.))*(255./256.)+.5/256.;
+        return texture(uCrf,vec2(t,.5)).g + max(0.,x-1.);
+      }
+      vec3 toFilm(vec3 x) { return vec3(filmLight(x.r),filmLight(x.g),filmLight(x.b)); }`;
   const FRAG = {
     expose: HEAD + EXPOSE + `void main() { o = vec4(exposure(vUv), 1.); }`,
     exposeLuces: HEAD + EXPOSE_LUCES + `void main() { o = vec4(exposure(vUv), 1.); }`,
@@ -843,6 +851,7 @@
     exposeHdr: HEAD + `
       uniform sampler2D uSrc, uSrc2, uCrf; uniform vec4 uCrop; uniform vec2 uShiftUv;
       uniform float uMirror, uGain, uGainDark, uGainBright, uHasBright; uniform mat3 uE;
+      ${TO_FILM}
       vec3 crfOf(vec3 c) {
         vec3 t = clamp(c, 0., 1.) * (255. / 256.) + .5 / 256.;
         return vec3(texture(uCrf, vec2(t.r, .5)).r, texture(uCrf, vec2(t.g, .5)).r, texture(uCrf, vec2(t.b, .5)).r);
@@ -860,11 +869,12 @@
             lin = mix(lin, linB, wB);
           }
         }
-        o = vec4(max(uE * lin, 0.) * uGain, 1.);
+        o = vec4(max(uE * toFilm(lin), 0.) * uGain, 1.);
       }`,
     // Falso color (captura.js): vista de inspección de la luz que entra a la película (solo visor).
     falseColor: HEAD + `
       uniform sampler2D uSrc, uCrf; uniform vec4 uCrop; uniform float uMirror, uCamGain;
+      ${TO_FILM}
       vec3 linDe(vec3 c) {
         vec3 t = c * (255. / 256.) + .5 / 256.;
         return vec3(texture(uCrf, vec2(t.r,.5)).r,texture(uCrf,vec2(t.g,.5)).r,texture(uCrf,vec2(t.b,.5)).r);
@@ -872,7 +882,7 @@
       void main() {
         vec3 c = texture(uSrc, uCrop.xy + vec2(uMirror > .5 ? 1. - vUv.x : vUv.x, vUv.y) * uCrop.zw).rgb;
         float rawM = max(c.r, max(c.g, c.b));
-        float Y = dot(linDe(c) * uCamGain, vec3(.2126, .7152, .0722));
+        float Y = dot(toFilm(linDe(c) * uCamGain), vec3(.2126, .7152, .0722));
         vec3 col = vec3(pow(clamp(Y, 0., 1.), 1. / 2.2) * .78 + .08);
         if (rawM >= .985) col = vec3(.88, .18, .16);
         else if (rawM >= .90 || Y >= .72) col = vec3(.92, .68, .16);
@@ -1277,7 +1287,18 @@
     const src = lut && lut.length === 256 ? lut : (srgbCrf || (srgbCrf = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); })));
     if (G.crfRef === src) return;
     const rgba = new Float32Array(256 * 4);
-    for (let i = 0; i < 256; i++) { rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = src[i]; rgba[i * 4 + 3] = 1; }
+    let code=1;
+    for (let i=0;i<256;i++) {
+      const x=(i/255)**2;
+      while (code<255 && src[code]<x) code++;
+      const frac=(x-src[code-1])/(src[code]-src[code-1]);
+      rgba[4*i]=src[i];
+      const c=code-1+frac, original=(c/255)**2.2;
+      // Prolongar las sombras recuperadas bajo el pie del procesado del teléfono.
+      const t=Math.min(1,c/96), blend=t*t*(3-2*t);
+      rgba[4*i+1]=original*blend + x*((96/255)**2.2/src[96])*(1-blend);
+      rgba[4*i+3]=1;
+    }
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 256, 1, 0, gl.RGBA, gl.FLOAT, rgba);
@@ -1663,6 +1684,7 @@
       if (control?.active()?.camEv || control?.state().proteger) control.set({proteger:false});
       return control?.inspeccion2D(source,srcW,srcH,ctx,mirror,options,S.ev-S.push) || false;
     }
+    if (!G.float && window.flipCaptura?.state().proteger) window.flipCaptura.set({proteger:false});
     if (options?.path !== 'capture' && window.flipCaptura?.enHorquilla()) return true;
     const started = performance.now(), opts = options || {};
     const outW = Math.max(1, Math.round(opts.outW || ctx.canvas.width)), outH = Math.max(1, Math.round(opts.outH || ctx.canvas.height));

@@ -148,6 +148,14 @@ async function main() {
       // (modulos v137: FLOW ya no tiene ficha propia sobre su imagen: su consola se abre con AJUSTES, como las demás)
       // La consola viene cerrada: se abre con AJUSTES, como lo haría una persona.
       if (await page.evaluate(() => !!(window.flipShell && flipShell.consoleOpen && !flipShell.consoleOpen()))) { await page.locator('#deckAdjust').click(); await page.waitForTimeout(500); }
+      if (key === 'wmp' && await page.locator('#wmpPerm').isVisible()) {
+        // En pantalla angosta el selector de fuente cubre las perillas. Elegir un WAV PCM de silencio.
+        const chooser = page.waitForEvent('filechooser');
+        await page.locator('#btnWmpFilePerm').click();
+        await (await chooser).setFiles({name:'silencio.wav',mimeType:'audio/wav',
+          buffer:Buffer.from('UklGRkQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==','base64')});
+        await page.locator('#wmpPerm').waitFor({state:'hidden'});
+      }
       const rack = '#' + hud + ' > .cs-rack';
       const report = await page.evaluate(({ hud }) => {
         const host = document.getElementById(hud), rack = host.querySelector(':scope > .cs-rack'), plate = rack.getBoundingClientRect();

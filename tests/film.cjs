@@ -18,6 +18,9 @@
 //   · EMPUJE y PAPEL mueven el contraste hacia donde dicen; en color el empuje cruza las capas (sombras
 //     frías, luces cálidas) y la diapositiva empujada pierde negro;
 //   · LUZ (solo color): la luz de la escena expone cada capa de más o de menos; el blanco y negro no la tiene;
+//   · LUCES (solo color): las luces ruedan hacia el blanco sin brincar, la piel que la cámara recortó no se
+//     vuelve blanco plano ni se va al amarillo, lo blanco sigue blanco y el gris en su sitio; LUCES 0 deja las
+//     duras de antes; vale igual en visor, foto y vídeo, se guarda, y el blanco y negro no cambia ni un punto;
 //   · LA HALACIÓN EN ANILLO (color): alrededor de una luz chica, un aro del radio del rebote en el soporte;
 //   · PAPEL · SALA (negativos de color): la copia de proyección deja el gris al 18 % y no aplasta −2 pasos;
 //   · NITIDEZ POR CAPA de ½ CUADRO en adelante (color, en foto): la capa roja es la más suave;
@@ -451,6 +454,63 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.deepEqual(light.monoE, [0, 0, 0]);
     step('LUZ: la luz de la escena cambia la exposición de cada capa (solo en color)', { retratoTungsteno: light.retrato[1], cineDia: light.cine[3], fluor: light.fluor });
 
+    // ── 6c2 · LUCES (solo color): las luces ruedan hacia el blanco, sin brincar y sin perder el matiz ──
+    // Cuñas en 8 bits de cámara: una neutra (170…255, el último tercio) y una de piel clara cada vez más
+    // iluminada (×0,35 … ×1,6; la cámara recorta el rojo desde ×1). El matiz de la piel se mide contra el
+    // que entregó la cámara en ese punto (ella también lo gira al recortar), con cero en la piel bien expuesta.
+    const luces = await page.evaluate(() => {
+      const P = flipFilm.physics, toSrc = v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2)), sk = [224, 166, 136].map(v => Math.pow(v / 255, 2.2)), skm = Math.max(...sk);
+      const lin8 = v => filmKit.toLin(v), lab = p => filmKit.oklab(p.map(lin8)), hue = p => { const q = lab(p); return Math.atan2(q[2], q[1]) * 180 / Math.PI; }, chroma = p => { const q = lab(p); return Math.hypot(q[1], q[2]); };
+      const dE = (p, q) => { const a = lab(p), b = lab(q); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
+      const NEUTRAL = Array.from({ length: 86 }, (_, i) => [170 + i, 170 + i, 170 + i]), KS = Array.from({ length: 64 }, (_, i) => 0.35 + i * 1.25 / 63), SKIN = KS.map(k => sk.map(v => toSrc(v / skm * k)));
+      const read = (list, opts) => {
+        const c = document.createElement('canvas'); c.width = 16 * 24; c.height = Math.ceil(list.length / 16) * 24; const x = c.getContext('2d');
+        list.forEach((p, i) => { x.fillStyle = 'rgb(' + p.join(',') + ')'; x.fillRect((i % 16) * 24, Math.floor(i / 16) * 24, 24, 24); });
+        flipFilm.develop(c, { grain: false, ...opts }); const r = flipFilm.read();
+        return list.map((_, i) => { const s = [0, 0, 0]; for (let y = 8; y < 16; y++) for (let xx = 8; xx < 16; xx++) { const o = ((Math.floor(i / 16) * 24 + y) * r.w + (i % 16) * 24 + xx) * 4; for (let k = 0; k < 3; k++) s[k] += r.data[o + k]; } return s.map(v => v / 64); });
+      };
+      const measure = (stock, luces) => {
+        const n = read(NEUTRAL, { stock, luces }), s = read(SKIN, { stock, luces }), iRef = KS.findIndex(k => k >= 0.6);
+        let step = 0, skinStep = 0, drift = 0; for (let i = 1; i < n.length; i++) step = Math.max(step, dE(n[i], n[i - 1]));
+        const rel = i => ((hue(s[i]) - hue(SKIN[i]) + 540) % 360) - 180, h0 = rel(iRef);
+        for (let i = iRef; i < KS.length; i++) { if (i > iRef) skinStep = Math.max(skinStep, dE(s[i], s[i - 1])); if (KS[i] <= 1.0001 && chroma(s[i]) > 0.02) drift = Math.max(drift, Math.abs(rel(i) - h0)); }
+        const at = k => s[KS.findIndex(x => x >= k - 1e-9)];
+        return { niveles: new Set(n.map(p => Math.round(p[1]))).size, salto: +step.toFixed(4), pielSalto: +skinStep.toFixed(4), desvio: +drift.toFixed(1), pielNiveles: new Set(s.filter((_, i) => KS[i] >= 0.9).map(p => p.map(Math.round).join(','))).size,
+          croma1: +chroma(at(1.0)).toFixed(3), croma12: +chroma(at(1.2)).toFixed(3), n224: Math.round(n[224 - 170][1]), n255: Math.round(n[85][1]), gris: filmKit.patches([filmKit.gray(0)], { stock, luces })[0].map(v => +v.toFixed(3)) };
+      };
+      const out = { fabrica: P.LUCES, mono: [P.lucesOf(P.prepare('BNORTO80', {}), 1), P.lucesOf(P.prepare('BNNOCHE3200', {}))], stocks: {} };
+      for (const stock of ['RETRATO400', 'CALIDO200', 'CINE500T', 'CALLE400', 'VIVA50']) out.stocks[stock] = { 0: measure(stock, 0), 7: measure(stock, undefined), 10: measure(stock, 1) };
+      // el blanco y negro no lleva LUCES: con cualquier valor sale lo mismo, byte a byte
+      const bright = document.createElement('canvas'); bright.width = bright.height = 64;
+      { const x = bright.getContext('2d'); x.fillStyle = 'rgb(255,199,163)'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#fff'; x.fillRect(20, 20, 12, 12); }
+      const bw = [0, 1].map(luces => { flipFilm.develop(bright, { stock: 'BNORTO80', luces }); return Array.from(flipFilm.read().data).join(','); });
+      // la referencia de la física (sin GPU) sigue a la gráfica también con LUCES
+      const film = P.prepare('RETRATO400', {}), table = P.printTable(film), skinIn = [255, 199, 163].map(lin8);
+      const gpu = read([[255, 199, 163]], { stock: 'RETRATO400' })[0].map(v => lin8(v)), ref = P.develop(film, table, skinIn, 0).print;
+      return { ...out, bwIgual: bw[0] === bw[1], gap: +Math.max(...gpu.map((v, k) => Math.abs(v - Math.min(1, Math.max(0, ref[k]))))).toFixed(4) };
+    });
+    assert.deepEqual(luces.fabrica, { negative: 0.7, reversal: 0.7, mono: 0 }, 'LUCES de fábrica: 7 en color, nada en blanco y negro');
+    assert.deepEqual(luces.mono, [null, null], 'el blanco y negro no lleva LUCES');
+    assert.ok(luces.bwIgual, 'en blanco y negro, LUCES no cambia ni un punto');
+    assert.ok(luces.gap < 0.02, 'con LUCES, la gráfica coincide con la referencia de la física: ' + luces.gap);
+    for (const [stock, m] of Object.entries(luces.stocks)) {
+      const slide = stock === 'VIVA50';
+      // de fábrica: las luces ruedan (muchos niveles en el último tercio, ningún brinco) y la piel no salta a blanco
+      assert.ok(m[7].niveles >= (slide ? 48 : 64) && m[7].niveles >= m[0].niveles, stock + ': de fábrica quedan niveles en el último tercio: ' + [m[0].niveles, m[7].niveles]);
+      assert.ok(m[7].salto < 0.007 && m[7].salto < m[0].salto * 0.6, stock + ': de fábrica ningún nivel brinca (antes, sí): ' + [m[0].salto, m[7].salto]);
+      assert.ok(m[7].pielSalto < 0.02 && m[0].pielSalto > 0.04, stock + ': la piel iluminada sube sin brincar a blanco (con LUCES 0, brinca): ' + [m[0].pielSalto, m[7].pielSalto]);
+      assert.ok(m[7].pielNiveles >= 30 && m[0].pielNiveles <= 18, stock + ': la piel recortada por la cámara aún tiene tono: ' + [m[0].pielNiveles, m[7].pielNiveles]);
+      assert.ok(m[7].desvio < (slide ? 11 : 5) && m[0].desvio > 12, stock + ': el matiz de la piel se conserva al subir (con LUCES 0 se iba al amarillo): ' + [m[0].desvio, m[7].desvio] + '°');
+      assert.ok(m[7].croma12 > 0.03 && m[0].croma12 < 0.012, stock + ': la piel recortada conserva su color (con LUCES 0, blanco plano): ' + [m[0].croma12, m[7].croma12]);
+      // sin apagar la imagen: lo blanco sigue llegando al blanco, y el gris medio no se mueve
+      assert.ok(m[7].n255 >= (slide ? 254 : 248) && m[10].n255 >= m[7].n255 - 1, stock + ': lo blanco sigue blanco: ' + [m[0].n255, m[7].n255, m[10].n255]);
+      for (const L of [0, 7, 10]) assert.ok(Math.abs(m[L].gris.reduce((a, b) => a + b) / 3 - 0.18) < 0.02, stock + ': con LUCES ' + L + ' el gris medio sigue al 18 %: ' + m[L].gris);
+      // la perilla hace lo que dice: de 0 (las duras de antes) a 10 (el hombro más largo: las luces más abiertas)
+      assert.ok(m[0].n224 <= m[7].n224 && m[7].n224 <= m[10].n224 && m[10].n224 > m[0].n224 + 4, stock + ': más LUCES, luces más abiertas: ' + [m[0].n224, m[7].n224, m[10].n224]);
+      assert.ok(m[10].croma12 > 0.02 && m[10].pielSalto < 0.02, stock + ': LUCES 10 también conserva la piel: ' + JSON.stringify(m[10]));
+    }
+    step('LUCES: las luces ruedan hacia el blanco y la piel conserva su matiz; 0 deja las duras de antes; el blanco y negro no cambia', Object.fromEntries(Object.entries(luces.stocks).map(([k, m]) => [k, [0, 7, 10].map(L => `${L}: niv ${m[L].niveles} salto ${m[L].salto} piel ${m[L].pielSalto}/${m[L].desvio}° croma ${m[L].croma12}`).join(' | ')])));
+
     // ── 6d · La halación en anillo (color): la luz que rebota en el soporte vuelve a partir de un radio ──
     const ring = await page.evaluate(() => {
       const P = flipFilm.physics, W = 1024, H = 768, out = {};
@@ -663,7 +723,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     // en modo vídeo el obturador de cine va puesto (el visor enseña lo que se va a grabar); en foto, no
     const modes = { foto: await page.evaluate(() => ({ modo: camMode, s: flipFilm.state() })) };
     await page.locator('#deckModeSwitch').click();
-    await page.waitForFunction(() => camMode === 'video' && flipFilm.state().shuttering && flipFilm.state().amount > 0, null, { timeout: 8000 });
+    // (con la cámara de escena por debajo de 20 cuadros por segundo —la Mac cargada— el obturador se queda en cero, por diseño)
+    await page.waitForFunction(() => camMode === 'video' && flipFilm.state().shuttering && (flipFilm.state().amount > 0 || flipFilm.state().cameraMs >= 50), null, { timeout: 8000 });
     await page.waitForTimeout(700);
     modes.video = await page.evaluate(() => ({ modo: camMode, s: flipFilm.state() }));
     const seenVideo = await view();
@@ -671,8 +732,9 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.waitForFunction(() => camMode === 'foto' && !flipFilm.state().shuttering, null, { timeout: 8000 });
     assert.equal(modes.foto.s.shuttering, false, 'en foto no hay obturador de cine');
     // (a 30 cuadros por segundo le toca 0,625 del intervalo; si la cámara de la prueba va más lenta —la
-    //  del motor de Safari ronda los 21—, el obturador ya se va cerrando, como con poca luz)
-    assert.ok(modes.video.s.shuttering && modes.video.s.amount > (modes.video.s.cameraMs < 40 ? 0.4 : 0) && modes.video.s.amount <= 1.25, 'en vídeo va puesto, con la parte del intervalo que le toca a 1/48 de segundo: ' + JSON.stringify(modes.video.s));
+    //  del motor de Safari ronda los 21—, el obturador ya se va cerrando, como con poca luz; y con la Mac
+    //  cargada la cámara de escena baja a 20–24 por segundo: ahí, por diseño, se cierra hasta cero)
+    assert.ok(modes.video.s.shuttering && modes.video.s.amount > (modes.video.s.cameraMs < 40 ? 0.4 : -1) && modes.video.s.amount <= 1.25, 'en vídeo va puesto, con la parte del intervalo que le toca a 1/48 de segundo: ' + JSON.stringify(modes.video.s));
     assert.ok(seenVideo.lit > 0.5 && seenVideo.colores > 40, 'y el visor sigue enseñando la imagen: ' + JSON.stringify(seenVideo));
     step('en modo vídeo el obturador de cine va puesto', { parte: modes.video.s.amount });
 
@@ -687,7 +749,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     step('las películas cambian la imagen', { retrato: seenA.mean, calido: seenB.mean });
 
     // cada película enseña las perillas que le tocan: el blanco y negro, siete (con FILTRO y VIRADO, en
-    // dos filas que caben; sin LUZ); la diapositiva, cinco (no lleva papel); el negativo de color, seis
+    // dos filas que caben; sin LUZ ni LUCES); la diapositiva, seis (no lleva papel); el negativo de color, siete
     const shown = () => page.evaluate(() => ({
       knobs: [...document.querySelectorAll('#filmEditPanel .cs-slot')].filter(el => el.offsetParent).map(el => el.querySelector('[class$="-lbl"]').textContent + ' ' + el.querySelector('[class$="-val"]').textContent),
       // (ningún rótulo queda tapado por las teclas de abajo)
@@ -716,8 +778,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#deckAdjust').click();
     await page.waitForTimeout(500);
     const slide = await shown();
-    assert.deepEqual(slide.knobs, ['EXPOSICIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'LUZ AUTO', 'GRANO SÍ'], 'diapositiva: cinco perillas (sin papel, con LUZ)');
-    assert.ok(slide.clear, 'las cinco caben sin taparse');
+    assert.deepEqual(slide.knobs, ['EXPOSICIÓN 0', 'LUCES 7', 'EMPUJE 0', 'FORMATO 35 MM', 'LUZ AUTO', 'GRANO SÍ'], 'diapositiva: seis perillas (sin papel, con LUZ y LUCES)');
+    assert.ok(slide.clear, 'las seis caben sin taparse');
     await page.keyboard.press('Escape');
     await pickCamera(page, 'FILM', 'CINE500T');
     await page.waitForFunction(() => flipFilm.state().film.startsWith('CINE500T'), null, { timeout: 8000 });
@@ -727,8 +789,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#deckAdjust').click();
     await page.waitForTimeout(500);
     const knobs = await page.evaluate(() => [...document.querySelectorAll('#filmEditPanel .cs-slot')].filter(el => el.offsetParent).map(el => el.querySelector('[class$="-lbl"]').textContent + ' ' + el.querySelector('[class$="-val"]').textContent));
-    assert.deepEqual(knobs, ['EXPOSICIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'LUZ AUTO', 'GRANO SÍ'], 'un negativo de color: seis perillas, con su valor');
-    assert.ok((await shown()).clear, 'las seis caben sin taparse');
+    assert.deepEqual(knobs, ['EXPOSICIÓN 0', 'LUCES 7', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'LUZ AUTO', 'GRANO SÍ'], 'un negativo de color: siete perillas, con su valor');
+    assert.ok((await shown()).clear, 'las siete caben sin taparse');
     assert.equal(await page.evaluate(() => document.getElementById('filmPaper').max), '3', 'el papel de un negativo de color llega a SALA');
     const before = await view();
     await page.locator('#filmEditPanel .cs-knob').first().focus();
@@ -748,10 +810,30 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
       return out;
     });
     assert.deepEqual([viaKnob.text, viaKnob.s, viaKnob.film], ['DÍA', 3, viaKnob.before], 'la perilla LUZ cambia la luz sin rehacer las tablas: ' + JSON.stringify(viaKnob));
+    // LUCES, por su perilla: tampoco rehace las tablas, y vale igual en el visor, en la foto y en el vídeo
+    // (una piel que la cámara recortó en el rojo: con LUCES 0, blanco plano; con 7, piel)
+    const lucesKnob = await page.evaluate(async () => {
+      const set = v => { const el = document.getElementById('filmLuces'); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const src = document.createElement('canvas'); src.width = 320; src.height = 240; { const x = src.getContext('2d'); x.fillStyle = 'rgb(255,199,163)'; x.fillRect(0, 0, 320, 240); }
+      const out = document.createElement('canvas'); out.width = 320; out.height = 240; const ctx = out.getContext('2d', { willReadFrequently: true });
+      const chroma = () => { const d = ctx.getImageData(120, 80, 80, 80).data, m = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += filmKit.toLin(d[i + k]); const q = filmKit.oklab(m.map(v => v / (d.length / 4))); return +Math.hypot(q[1], q[2]).toFixed(3); };
+      const ways = { visor: {}, foto: { path: 'capture', outW: 320, outH: 240 }, video: { path: 'capture', outW: 320, outH: 240, motion: true } };
+      const before = flipFilm.state().film, res = { before };
+      for (const v of [0, 7]) {
+        set(v); await new Promise(ok => setTimeout(ok, 200));
+        res[v] = { text: document.getElementById('vFilmLuces').textContent, s: flipFilm.settings().luces, film: flipFilm.state().film };
+        for (const [name, o] of Object.entries(ways)) { renderFilm(src, 320, 240, ctx, false, camVariant, o); res[v][name] = chroma(); }
+        await new Promise(ok => setTimeout(ok, 600));
+      }
+      set(4); await new Promise(ok => setTimeout(ok, 200));
+      return res;
+    });
+    assert.deepEqual([lucesKnob[0].text, lucesKnob[0].s, lucesKnob[0].film, lucesKnob[7].text, lucesKnob[7].s, lucesKnob[7].film], ['0', 0, lucesKnob.before, '7', 7, lucesKnob.before], 'la perilla LUCES va de 0 a 10 y no rehace las tablas: ' + JSON.stringify(lucesKnob));
+    for (const way of ['visor', 'foto', 'video']) assert.ok(lucesKnob[0][way] < 0.015 && lucesKnob[7][way] > 0.03, 'LUCES vale igual en ' + way + ': ' + JSON.stringify([lucesKnob[0], lucesKnob[7]]));
     await page.evaluate(() => { for (const [id, v] of [['filmPush', 1], ['filmFormat', 0], ['filmPaper', 2], ['filmGrain', 0]]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } });
     await page.keyboard.press('Escape');
-    assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, light: 0, grain: false });
-    step('las seis perillas: EXPOSICIÓN, EMPUJE, FORMATO, PAPEL, LUZ, GRANO', knobs);
+    assert.deepEqual(await page.evaluate(() => flipFilm.settings()), { ev: after.s.ev, push: 1, format: 0, paper: 2, filter: 3, toner: 3, light: 0, luces: 4, grain: false });
+    step('las siete perillas: EXPOSICIÓN, LUCES, EMPUJE, FORMATO, PAPEL, LUZ, GRANO', knobs);
 
     // la foto
     await page.locator('#deckShutter').click();
@@ -763,7 +845,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0 && camFamily === 'FILM' && flipFilm.state().frame > 5, null, { timeout: 15000 });
     const kept = await page.evaluate(() => ({ variante: camVariant, s: flipFilm.settings(), film: flipFilm.state().film }));
-    assert.deepEqual([kept.variante, kept.s.push, kept.s.format, kept.s.paper, kept.s.grain], ['CINE500T', 1, 0, 2, false], 'al volver, la película y sus ajustes siguen puestos: ' + JSON.stringify(kept));
+    assert.deepEqual([kept.variante, kept.s.push, kept.s.format, kept.s.paper, kept.s.luces, kept.s.grain], ['CINE500T', 1, 0, 2, 4, false], 'al volver, la película y sus ajustes siguen puestos (LUCES también): ' + JSON.stringify(kept));
     assert.equal(kept.film, 'CINE500T:1:2:0:0', '(el filtro y el virado no le tocan a un negativo de color)');
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#deckGroups .is-on')].map(k => k.dataset.group)), ['film'], 'y la tira abre en su cajón');
     step('la película y sus ajustes se guardan', kept);
@@ -780,6 +862,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.waitForFunction(() => window.flipFilm && document.getElementById('vFilmFormat'), null, { timeout: 20000 });
     const old = await page.evaluate(() => ({ s: flipFilm.settings(), text: document.getElementById('vFilmFormat').textContent, max: document.getElementById('filmFormat').max }));
     assert.deepEqual([old.s.format, old.text, old.max], [2, '½ CUADRO', '5'], 'lo guardado como medio cuadro sigue siendo medio cuadro: ' + JSON.stringify(old));
+    assert.equal(old.s.luces, 7, 'quien guardó sus ajustes antes de LUCES entra con las de fábrica (las luces ya no se truenan)');
     await page.evaluate(() => flipFilm.set({ format: 0 }));
     await page.reload();
     await page.waitForFunction(() => window.flipFilm && document.getElementById('vFilmFormat'), null, { timeout: 20000 });

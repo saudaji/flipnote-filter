@@ -26,7 +26,7 @@
         const ev = sensor.ev();
         const segunda=++this.shots===2;
         const copia = sensor.imagen(ev, segunda ? Number(cfg.movimiento || 0) : 0,segunda);
-        state.tomas.push({ ev, tiempo: performance.now() });
+        state.tomas.push({ ev, tiempo: performance.now(), lampara:sensor.lampara });
         return new Promise(ok => copia.toBlob(ok, 'image/png'));
       }
     };
@@ -39,7 +39,7 @@
     };
     const img = document.createElement('canvas'); img.width = w; img.height = h;
     const cx = img.getContext('2d'), pixels = cx.createImageData(w, h);
-    const luz = new Uint16Array(w*h), lut = new Uint8Array((cfg.contraluz || cfg.grisAlto) ? 8192 : 4096);
+    const luz = new Uint16Array(w*h), lut = new Uint8Array((cfg.contraluz || cfg.grisAlto || cfg.interior) ? 8192 : 4096);
     for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
       const a=x/w, b=y/h;
       let v=.17 + .09*Math.sin(a*47+b*17)*Math.cos(b*39-a*9) + .07*Math.sin(b*29+a*a*39);
@@ -47,8 +47,8 @@
       if (b>=.2 && b<.25) v=1.08+(.61*(b-.2)/.05);
       if (b>.68 && b<.82) v=.008+.020*(b-.68)/.14;
       if (b>.45 && b<.55) v=.18;
-      if (cfg.grisAlto) {
-        if(b>=.20 && b<.25) v=b<.215 ? 3.2 : .75;
+      if (cfg.grisAlto || cfg.interior) {
+        if(b>=.20 && b<.25) v=cfg.interior ? (a<.36 && b<.215 ? 3.2 : .75) : (b<.215 ? 3.2 : .75);
         if(Math.abs(a-.5)<.09 && Math.abs(b-.5)<.07) v=.79;
       }
       if (cfg.contraluz) {
@@ -75,9 +75,10 @@
     let anterior = NaN, anteriorDx, anteriorFoto;
     return { ev, set(v) { inicial=ev(); destino=v; orden=performance.now(); },
       imagen(valor, dx=0, foto=false) {
-        if (anterior===valor && anteriorDx===dx && anteriorFoto===foto) return img;
+        if (!cfg.interior && anterior===valor && anteriorDx===dx && anteriorFoto===foto) return img;
+        const newExposure=anterior!==valor || anteriorFoto!==foto;
         anterior=valor; anteriorDx=dx; anteriorFoto=foto;
-        for (let i=0; i<lut.length; i++) {
+        if (newExposure) for (let i=0; i<lut.length; i++) {
           const code=encoded(i/2048 * 2**valor);
           // El JPEG claro usa además un hombro distinto al del visor y de la primera toma.
           const shoulder=foto ? .22*Math.max(0,code-175)*(255-code)/80 : 0;
@@ -87,11 +88,29 @@
         // Un área con compresión local dependiente de EV comparte los mismos niveles de entrada
         // que el resto de la escena. Una única curva global no puede invertir ambos procesados.
         const localFactor=2**(-valor*(cfg.tonoLocal || 0));
-        for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
-          const k=4*(y*w+x), incident=luz[y*w+(x+offset)%w];
-          const local=x<w/2 && y<h/2 ? localFactor : 1;
-          const g=lut[Math.min(lut.length-1,Math.round(incident*local))];
-          pixels.data[k]=pixels.data[k+1]=pixels.data[k+2]=g; pixels.data[k+3]=255;
+        const seconds=performance.now()/1000, lampX=.24+.055*Math.cos(1.4*seconds),lampY=.60+.055*Math.sin(1.4*seconds);
+        if(cfg.interior) this.lampara=[lampX,lampY];
+        const screen=.24+.16*Math.sin(5.2*seconds);
+        let noise=(Math.floor(seconds*1000)+113)>>>0;
+        for (let y=0; y<h; y++) {
+          const band=cfg.interior ? 1+.08*Math.sin(2*Math.PI*(107.3*seconds+3.4*y/h)) : 1;
+          for (let x=0; x<w; x++) {
+            const k=4*(y*w+x);
+            let incident=luz[y*w+(x+offset)%w];
+            if(cfg.interior) {
+              if(x>.69*w && x<.90*w && y>.28*h && y<.43*h)
+                incident=2048*((cfg.pantallaClara ? .88 : screen)+.05*Math.sin(x*.25+seconds*9));
+              if(Math.abs(x/w-lampX)<.025 && Math.abs(y/h-lampY)<.035) incident=1650;
+              if(cfg.escenaPlana) incident=2048*.79;
+            }
+            const local=x<w/2 && y<h/2 ? localFactor : 1;
+            let g=lut[Math.min(lut.length-1,Math.round(incident*local*band))];
+            if(cfg.interior) {
+              noise=(Math.imul(noise,1664525)+1013904223)>>>0;
+              g+=((noise>>>24)-128)/58;
+            }
+            pixels.data[k]=pixels.data[k+1]=pixels.data[k+2]=g; pixels.data[k+3]=255;
+          }
         }
         cx.putImageData(pixels,0,0); return img;
       }
@@ -137,7 +156,8 @@
       // El LED simulado ilumina la escena: las pruebas ven la diferencia entre encendido y apagado.
       const options = torch ? { ...(now.options || {}), ...(now.torchOptions || {}) } : now.options;
       if (sensor) {
-        ctx.drawImage(sensor.imagen(sensor.ev()),0,0);
+        const ev=sensor.ev();
+        ctx.drawImage(sensor.imagen(now.visorOscuro ? Math.min(ev,now.evOscuro) : ev),0,0);
         ctx.fillStyle = (pulse ^= 1) ? '#000' : '#010101'; ctx.fillRect(0,0,1,1);
       } else if (now.freeze != null) {
         // Escena congelada: se pinta una vez y se reutiliza, para no cargar el coste a la app.

@@ -849,7 +849,7 @@
     exposeLuces: HEAD + EXPOSE_LUCES + `void main() { o = vec4(exposure(vUv), 1.); }`,
     // Horquilla en luz lineal (captura.js): funde la toma protegida (luces) y la clara (sombras) en RGBA16F.
     exposeHdr: HEAD + `
-      uniform sampler2D uSrc, uSrc2, uCrf; uniform vec4 uCrop; uniform vec2 uShiftUv;
+      uniform sampler2D uSrc, uSrc2, uCrf, uMask; uniform float uHasMask; uniform vec4 uCrop; uniform vec2 uShiftUv;
       uniform float uMirror, uGain, uGainDark, uGainBright, uHasBright; uniform mat3 uE;
       ${TO_FILM}
       vec3 crfOf(vec3 c) {
@@ -866,6 +866,7 @@
             vec3 cB = texture(uSrc2, uvB).rgb;
             vec3 linB = crfOf(cB) * uGainBright;
             float wB = 1. - smoothstep(.68, .90, max(cB.r, max(cB.g, cB.b)));
+            if (uHasMask > .5) wB *= texture(uMask,vec2(uvD.x,1.-uvD.y)).r;
             lin = mix(lin, linB, wB);
           }
         }
@@ -1375,6 +1376,18 @@
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.src); gl.uniform1i(X.u.uSrc, 1);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, hdr.bright ? G.tex.src2 : G.tex.src); gl.uniform1i(X.u.uSrc2, 2);
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf); gl.uniform1i(X.u.uCrf, 3);
+        gl.activeTexture(gl.TEXTURE4);
+        if (hdr.mask) {
+          if (!G.tex.mask) G.tex.mask=gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D,G.tex.mask);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,hdr.mask.w,hdr.mask.h,0,gl.RED,gl.UNSIGNED_BYTE,hdr.mask.data);
+        } else gl.bindTexture(gl.TEXTURE_2D,G.tex.src);
+        gl.uniform1i(X.u.uMask,4);
+        gl.uniform1f(X.u.uHasMask,hdr.mask ? 1 : 0);
         const c = o.crop || [0, 0, 1, 1];
         gl.uniform4f(X.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);
         gl.uniform2f(X.u.uShiftUv, hdr.dxUv || 0, hdr.dyUv || 0);

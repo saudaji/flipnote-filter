@@ -37,7 +37,18 @@ async function preparar(browser, controlEv, extra={}) {
     }
     const raw=()=>{ctx.drawImage(vid,0,0,320,320);const p=ctx.getImageData(0,0,320,320).data;
       let count=0;for(let i=1;i<p.length;i+=4)if(p[i]>=252)count++;return count*100/(320*320);};
-    window.pruebaRango={foto,render,wait,raw,cvs,sample,
+    async function center() {
+      const codes=[], context=cvs.getContext('2d');
+      for(let i=0;i<65;i++) {
+        await new Promise(ok=>vid.requestVideoFrameCallback(ok));
+        render();
+        const pix=context.getImageData(144,144,32,32).data;
+        for(let k=1;k<pix.length;k+=4) codes.push(pix[k]);
+      }
+      codes.sort((a,b)=>a-b);
+      return codes[codes.length>>1];
+    }
+    window.pruebaRango={foto,render,wait,raw,cvs,sample,center,
       async pasos(ms) {const t=performance.now();do {render();await wait(32);} while(performance.now()-t<ms);}
     };
   });
@@ -75,16 +86,124 @@ async function coste(browser) {
   for(const modo of ['apagado','proteger','falso'])rows.push(await medir(modo));
   for (const file of ['film.js','captura.js']) {
     await context.route('**/'+file+'*',route=>route.fulfill({contentType:'text/javascript',
-      body:execFileSync('git',['show','423e09e:docs/'+file],{encoding:'utf8'})}));
+      body:execFileSync('git',['show','6a56e75:docs/'+file],{encoding:'utf8'})}));
   }
   await page.reload();await page.locator('#btnSplashOriginal').click();
   await page.waitForFunction(()=>vid.videoWidth>0);
-  for(const modo of ['apagado','proteger','falso']) rows.push({...(await medir(modo)),version:'423e09e'});
+  for(const modo of ['apagado','proteger','falso']) rows.push({...(await medir(modo)),version:'6a56e75'});
   console.log(JSON.stringify(rows,null,2));
 }
+async function interiorNatural(browser) {
+  const {page,context,errors}=await preparar(browser,true,{interior:true});
+  try {
+    const out=await page.evaluate(async()=>{
+      const q=pruebaRango;
+      const before=await q.center();
+      flipCaptura.set({proteger:true});
+      do {await q.pasos(80);} while(flipCaptura.state().calibrando);
+      await q.pasos(850);const after=await q.center(), state=flipCaptura.state();
+      const photo=await q.foto(), bracket=flipCaptura.state().lastBracket;
+      return {origen:state.crf.origen,pasos:state.crf.pasos,ev:state.targetEv,before,after,
+        modo:bracket.modo,ms:Math.round(photo.ms),zonas:bracket.zonas,visor:bracket.visorEstable};
+    });
+    console.log('INTERIOR NATURAL',JSON.stringify(out));
+    assert.ok(['medida','generica'].includes(out.origen) && out.ev<0);
+    assert.ok(Math.abs(out.after-out.before)<=(out.origen==='medida'?3:8));
+    assert.ok(out.pasos?.every(p=>p.n>=3));assert.equal(out.modo,'horquilla');
+    assert.ok(out.ms<=2500);assert.deepEqual(errors,[]);
+  } finally {await context.close();}
+}
+
+async function shutterDuringSweep(browser) {
+  const {page,context,errors}=await preparar(browser,true);
+  try {
+    const result=await page.evaluate(async()=>{
+      const q=pruebaRango;flipCaptura.set({proteger:true});await q.pasos(340);
+      const cold=flipCaptura.state().calibrando, f=await q.foto(), b=flipCaptura.state().lastBracket;
+      flipCaptura.set({proteger:false});await q.pasos(800);
+      const tr=vid.srcObject.getVideoTracks()[0];
+      return {cold,ms:Math.round(f.ms),modo:b?.modo,antes:b?.msAntesToma1,ev:tr.getSettings().exposureCompensation};
+    });
+    console.log('DISPARO DURANTE BARRIDO',JSON.stringify(result));
+    assert.ok(result.cold && result.ms<=2500 && result.antes<600 && result.modo);
+    assert.equal(result.ev,0);assert.deepEqual(errors,[]);
+  } finally {await context.close();}
+}
+
+async function interior(browser) {
+  const {page,context,errors}=await preparar(browser,true,{interior:true,escenaPlana:true});
+  try {
+    const report=await page.evaluate(async()=>{
+      const q=pruebaRango, cfg=__flipSceneCamera;
+      const sweep=async()=>{do {await q.pasos(60);} while(flipCaptura.state().calibrando);};
+      flipCaptura.set({proteger:true}); await sweep();
+      const generic=flipCaptura.state().crf;
+      flipCaptura.set({proteger:false}); cfg.escenaPlana=false; await q.pasos(750);
+      const gray=await q.center();
+      flipCaptura.set({proteger:true}); await q.pasos(1000);
+      const protectedGray=await q.center(), before=flipCaptura.state();
+      await q.pasos(10000);
+      const idle=flipCaptura.state().cmdCount-before.cmdCount;
+      cfg.evOscuro=before.targetEv; cfg.visorOscuro=true;
+      let regions;
+      const render=window.renderFilm;
+      window.renderFilm=(source,sw,sh,ctx,mirror,stock,opts)=>{
+        if(opts.path==='capture' && opts.hdr?.mask) {
+          const hdr=opts.hdr, mask=hdr.mask;
+          const settings={stock,w:192,h:144,grain:false,format:3,luces:.7};
+          const sample=h=>{flipFilm.develop(hdr.dark,{...settings,hdr:h});return flipFilm.read().data;};
+          const dark=sample({...hdr,bright:null}), full=sample(hdr);
+          let changed=0,protectedDiff=0,screen=0;
+          for(let y=2;y<142;y++) for(let x=2;x<190;x++) {
+            const u=(x+.5)/192,v=(y+.5)/144;
+            const cell=Math.floor(v*mask.h)*mask.w+Math.floor(u*mask.w);
+            const diff=Math.abs(full[(y*192+x)*4+1]-dark[(y*192+x)*4+1]);
+            if(!mask.data[cell] && u>.74 && u<.85 && v>.32 && v<.40) {
+              screen++;protectedDiff=Math.max(protectedDiff,diff);
+            }
+            if(mask.data[cell] && diff>=3) changed++;
+          }
+          const lamps=__flipSceneCameraState.tomas.slice(-2).map(t=>{
+            const [x,y]=t.lampara;
+            return mask.data[Math.floor(y*mask.h)*mask.w+Math.floor(x*mask.w)]===0;
+          });
+          regions={changed,protectedDiff,screen,lamps};
+        }
+        return render(source,sw,sh,ctx,mirror,stock,opts);
+      };
+      // Cambiar el contenido de la pantalla después de la primera toma.
+      const n=__flipSceneCameraState.tomas.length;
+      const change=setInterval(()=>{if(__flipSceneCameraState.tomas.length>n)cfg.pantallaClara=true;},20);
+      let photo;
+      try {photo=await q.foto();} finally {clearInterval(change);window.renderFilm=render;cfg.visorOscuro=false;}
+      const bracket=flipCaptura.state().lastBracket;
+      // Al desaparecer el parpadeo, la misma pista conserva la protección y puede afinar su curva.
+      cfg.interior=false;
+      const until=performance.now()+24000;
+      while(flipCaptura.state().crf.origen!=='medida' && performance.now()<until) await q.pasos(160);
+      const measured=flipCaptura.state().crf;
+      await q.pasos(900); const after=await q.center();
+      flipCaptura.set({proteger:false});await q.pasos(750); const ref=await q.center();
+      return {generic:generic.origen,ev:before.targetEv,gray,protectedGray,idle,photoMs:Math.round(photo.ms),
+        modo:bracket.modo,visor:bracket.visorEstable,wait:bracket.msAsentar,razon:bracket.rEff,
+        alineacion:bracket.alineacion,zonas:bracket.zonas,regions,ref,after,retry:measured.origen,
+        diagnostico:measured.pasos};
+    });
+    console.log('INTERIOR',JSON.stringify(report));
+    assert.equal(report.generic,'generica');assert.ok(report.ev<0);
+    assert.ok(Math.abs(report.gray-report.protectedGray)<=8);assert.equal(report.idle,0);
+    assert.equal(report.visor,false);assert.equal(report.modo,'horquilla');assert.ok(report.photoMs<=2500);
+    assert.ok(report.regions.screen>30 && report.regions.protectedDiff<=1 && report.regions.changed>100);
+    assert.deepEqual(report.regions.lamps,[true,true]);
+    assert.equal(report.retry,'medida');assert.ok(Math.abs(report.ref-report.after)<=3);
+    assert.deepEqual(errors,[]);
+  } finally {await context.close();}
+}
+
 (async()=>{
   const browser=await launch();
   try {
+    if (process.argv.includes('--interior')) {await interiorNatural(browser);await shutterDuringSweep(browser);return await interior(browser);}
     if (process.argv.includes('--coste')) return await coste(browser);
     const {page,context,errors}=await preparar(browser,true);
     assert.deepEqual(await page.evaluate(()=>[flipCaptura.state().proteger,flipCaptura.state().falsoColor,document.querySelector('#btnFilmProteger').hidden]),[false,false,false]);
@@ -212,7 +331,7 @@ async function coste(browser) {
       await q.foto();__flipSceneCamera.sinRespuesta=false;
       return {extra:__flipSceneCameraState.tomas.length-antes,...flipCaptura.state().lastBracket};
     });
-    assert.equal(sinMeseta.modo,'protegida');assert.equal(sinMeseta.extra,1);assert.ok(sinMeseta.msAsentar>=650);
+    assert.equal(sinMeseta.modo,'protegida');assert.equal(sinMeseta.extra,2);assert.equal(sinMeseta.visorEstable,false);assert.ok(sinMeseta.msAsentar>=650);
     const reset=await page.evaluate(async()=>{
       const q=pruebaRango, cfg=__flipSceneCamera, track=vid.srcObject.getVideoTracks()[0];
       const actual=()=>track.getSettings().exposureCompensation;
@@ -271,7 +390,7 @@ async function coste(browser) {
       do {await q.pasos(80);} while(flipCaptura.state().calibrando);
       await q.pasos(900);
       const s=flipCaptura.state(), despues=q.sample(q.cvs,320,320).gris[1];
-      return {antes,despues,ev:s.targetEv,clip:s.clipPct,fiable:s.crf.fiable};
+      return {antes,despues,ev:s.targetEv,clip:s.clipPct,fiable:s.crf.fiable,diagnostico:s.crf.fiable?undefined:s.crf};
     });
     console.log('GRIS ALTO',JSON.stringify(grisAlto));
     assert.equal(grisAlto.ev,-2);assert.ok(grisAlto.fiable && grisAlto.clip<.5);
@@ -305,13 +424,13 @@ async function coste(browser) {
     });
     console.log('RESPUESTA LOCAL',JSON.stringify(espacial));
     assert.ok(espacial.cancelada && !espacial.fiable && espacial.residuo>.2);
-    assert.ok(espacial.gainEv>espacial.targetEv && espacial.gainEv<=0);
-    assert.equal(espacial.recarga,'cache');await local.context.close();
+    assert.ok(espacial.gainEv>=espacial.targetEv && espacial.gainEv<0);
+    assert.equal(espacial.recarga,'generica');await local.context.close();
     const pobre=await preparar(browser,true,{estrecha:true});
     const crf=await pobre.page.evaluate(async()=>{
       flipCaptura.set({proteger:true}); do {await pruebaRango.pasos(80);} while(flipCaptura.state().calibrando); await pruebaRango.pasos(800); await pruebaRango.foto();return flipCaptura.state().lastBracket;
     });
-    assert.equal(crf.crf?.origen,'srgb',JSON.stringify(crf));
+    assert.equal(crf.crf?.origen,'generica',JSON.stringify(crf));
     const colgada=await pobre.page.evaluate(async()=>{
       const tr=vid.srcObject.getVideoTracks()[0];
       __flipSceneCamera.demoraOrden=1000;
@@ -320,6 +439,7 @@ async function coste(browser) {
     });
     assert.deepEqual(colgada,['ended',0,false]);
     console.log('RESPALDOS',JSON.stringify({colgada,video:grabado,traslado:traslado.alineacion,espera:sinMeseta.msAsentar,crf:crf.crf,fallos,limitado,respaldo}));
+    await interiorNatural(browser);await shutterDuringSweep(browser);await interior(browser);
     console.log('CAPTURA PASS · '+ENGINE);
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

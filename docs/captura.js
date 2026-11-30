@@ -7,9 +7,9 @@
 //     respirar) y compensa esos pasos en luz lineal dentro del motor (film.js). Al apagarla, salir
 //     de FILM, cambiar de cámara u ocultarse la página, la cámara vuelve siempre a 0.
 //   · Horquilla en FOTO (con PROTEGER encendida): dos tomas con takePhoto —la protegida y otra
-//     +2 pasos para las sombras—, esperando a que el visor se asiente; alinea por traslación global
+//     +2 pasos para las sombras—, midiendo la tendencia óptica; alinea por traslación global
 //     (si la escena se movió de más cae a la protegida sin dobles contornos), usa la respuesta medida en el primer
-//     barrido de cinco exposiciones de esa cámara, y entrega ambas al sombreador flotante (RGBA16F) de film.js.
+//     barrido de cinco exposiciones o la curva genérica de respaldo, y entrega las zonas compatibles al sombreador flotante (RGBA16F) de film.js.
 //   · FALSO COLOR (en cualquier teléfono, solo visor de FILM): enseña la luz que entra a la película
 //     por zonas (quemado, a punto de quemarse, gris medio, sombras hundidas). Nunca sale en foto ni
 //     en vídeo y se apaga sola al salir de FILM.
@@ -39,6 +39,19 @@
     const c = i / 255;
     SRGB_LUT[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   }
+
+  // Valores decodificados de pantalla en cinco exposiciones. La luz absoluta es
+  // indeterminada: se fija p50 a .18 y p90 a .79 para enlazar las dos series.
+  const GENERIC=Float32Array.from(SRGB_LUT, value=>{
+    const knots=[[0,0],[.0161,.045],[.0426,.18*2**-1.5],[.0797,.09],
+      [.1093,.18*2**-.5],[.1629,.18],[.1741,.79/4],[.2585,.79*2**-1.5],
+      [.2637,.79/2],[.3075,.79*2**-.5],[.373,.79],[1,1.25]];
+    let i=1;
+    while(i<knots.length-1 && knots[i][0]<value) i++;
+    const [x,a]=knots[i-1], [y,b]=knots[i];
+    return (a+(b-a)*(value-x)/(y-x))/1.25;
+  });
+  const genericInfo=()=>({origen:'generica',fiable:false});
 
   // Estilo acotado de las teclas de captura dentro de la consola de FILM (en OBJETO e INTERFAZ):
   // dos filas de perillas (2 × 74 = 148) + fila de teclas (46) = 194 ≤ 198 de la hoja.
@@ -91,8 +104,9 @@
     pending: null,                      // { fromEv, toEv, baseP50, baseLuma, at }
     busyPhoto: false,
     lastBracket: null,
-    crf: SRGB_LUT,
-    crfInfo: { origen: 'srgb', motivo: 'sin estimar todavía' },
+    crf: GENERIC,
+    crfInfo: genericInfo(),
+    retryAt:0, retryDelay:15000, quietSince:0, retryFrames:[], lastProbe:0,
     cmdCount: 0,
     meterMs: 0,
   };
@@ -149,6 +163,7 @@
         const i=y*METER_W+x;
         for (const offset of [2,2*METER_W]) {
           const a=base.codes[i]-base.codes[i+offset], b=frame.codes[i]-frame.codes[i+offset];
+          if (!base.stable[blockOf(i)] || !frame.stable[blockOf(i)] || !frame.stable[blockOf(i+offset)]) continue;
           if (Math.abs(a)<5 || Math.abs(b)<5) continue;
           votes++;
           if (a*b>0) agree++;
@@ -157,10 +172,17 @@
       if (votes<24 || agree/votes<.72) return null;
       for (let i=0;i<base.codes.length;i++) {
         const k=4*i+(i%3), a=base.rgba[k], b=frame.rgba[k];
-        if (held(i) || b<5 || a>248 || a<=b) continue;
+        if (!base.stable[blockOf(i)] || !frame.stable[blockOf(i)] || held(i) || b<5 || a>248 || a<=b) continue;
         equation([...basis(a,-1),...basis(b,1)],frame.ev-prior(b)+prior(a),1);
         count++;
       }
+    }
+    // El centro también mide la conservación del gris. Su mediana
+    // aporta una restricción por EV sólo si las dos observaciones son estables.
+    for(const frame of frames.slice(1)) {
+      const a=base.innerRing, b=frame.innerRing;
+      if(a<=b || b<8 || a>244 || base.centerSpread>4 || frame.centerSpread>4) continue;
+      equation([...basis(a,-1),...basis(b,1)],frame.ev-prior(b)+prior(a),60);
     }
     if (count<150 || base.p90-base.p10<30 || frames.length<4) return null;
     for (let i=0;i<n;i++) {
@@ -188,7 +210,7 @@
       const a=[], b=[], rawA=[], rawB=[], zones=Array.from({length:20},()=>[]);
       const luma=(rgb,k,table)=>.2126*table[rgb[k]]+.7152*table[rgb[k+1]]+.0722*table[rgb[k+2]];
       for (let i=0;i<base.codes.length;i++) {
-        if (!held(i)) continue;
+        if (!held(i) || !base.stable[blockOf(i)] || !frame.stable[blockOf(i)]) continue;
         const k=i*4, aY=luma(base.rgba,k,lut), bY=luma(frame.rgba,k,lut);
         a.push(aY); b.push(bY);
         rawA.push(luma(base.rgba,k,SRGB_LUT)); rawB.push(luma(frame.rgba,k,SRGB_LUT));
@@ -205,17 +227,17 @@
     if (!Number.isFinite(error) || !Number.isFinite(residual)) return null;
     const reliable=error<=.10 && residual<=.20;
     const excess=Math.max(0,...rows.flatMap(r=>[r.p50,r.p90].map(v=>Math.log2(v)-r.ev)));
-    return {lut,info:{origen:'barrido',fiable:reliable,pares:count,filas:rows,
+    return {lut,info:{origen:'medida',fiable:reliable,pares:count,filas:rows,
       errorRel:round(error),residuoZonaEV:round(residual),margenEV:round(Math.max(residual,excess))}};
   }
 
   function loadDeviceCrf(key) {
     try {
       const entry=JSON.parse(localStorage.getItem(CRF_KEY)).byDev[key];
-      if (entry?.modelo!==3 || entry.lut?.length!==256 || !entry.info?.filas?.length ||
+      if (!entry?.info?.fiable || entry.modelo!==3 || entry.lut?.length!==256 || !entry.info?.filas?.length ||
           !entry.lut.every((v,i,a)=>Number.isFinite(v) && (i ? v>a[i-1] : v===0)) ||
           entry.lut[255]!==1) return null;
-      return {lut:Float32Array.from(entry.lut),info:{...entry.info,origen:'cache'}};
+      return {lut:Float32Array.from(entry.lut),info:{...entry.info,origen:'medida',cache:true}};
     } catch (_) { return null; }
   }
 
@@ -314,7 +336,7 @@
     const restaurar = track && S.cap && (S.proteger || S.targetEv || S.appliedEv || S.busyPhoto || colas.has(track));
     S.targetEv = S.appliedEv = S.safeSince = S.lastCmdAt = 0;
     if (S.sweeping) S.attempted=false;
-    S.pending = null; S.sweeping=false; S.needsSweep=false; S.heldHigh=0;
+    S.retryFrames=[]; S.pending = null; S.sweeping=false; S.needsSweep=false; S.heldHigh=0;
     if (restaurar) {
       S.zeroAt=performance.now(); S.cmdCount++;
       return sendEv(track, S.cap, 0);
@@ -363,7 +385,7 @@
     } else {
       ++sesion;
       S.proteger = true;
-      S.needsSweep=S.crfInfo.origen==='srgb' && !S.attempted;
+      S.needsSweep=S.crfInfo.origen==='generica' && !S.attempted;
       S.lastMeterAt = 0;
       S.lastCmdAt = 0;
       S.safeSince = 0;
@@ -391,7 +413,7 @@
     if (track === S.track) return;
     if (S.track) onRelease();
 
-    S.track = track || null; S.zeroAt=0; S.attempted=false; S.sweepTask=null;
+    S.track = track || null; S.zeroAt=0; S.attempted=false; S.retryAt=0; S.retryDelay=15000; S.quietSince=0; S.sweepTask=null;
     S.track?.addEventListener('ended', () => { if (S.track === track) onRelease(); }, {once:true});
     S.cap = readCap(S.track);
     S.devKey = S.track ? devKeyOf(S.track) : '';
@@ -400,8 +422,8 @@
       S.crf = cached.lut;
       S.crfInfo = cached.info;
     } else {
-      S.crf = SRGB_LUT;
-      S.crfInfo = { origen: 'srgb', motivo: 'sin estimar todavía' };
+      S.crf = GENERIC;
+      S.crfInfo = genericInfo();
     }
     if (!S.cap && S.proteger) {
       S.proteger = false;
@@ -514,55 +536,102 @@
 
   async function commission(video) {
     const session=sesion, track=S.track, cap=S.cap, key=S.devKey;
-    const start=performance.now(), deadline=start+2960;
+    const start=performance.now(), deadline=start+2940;
     const valid=()=>session===sesion && S.proteger && track===S.track;
     S.sweeping=true;
-    const timer=setTimeout(()=>{if(valid() && S.sweeping) desactivar();},deadline-start);
+    const initialEv=S.targetEv, frames=[];
+    let previous, current=initialEv, reason='Sin cobertura tonal estable';
     try {
-      // El cero debe ser óptico incluso si el usuario acaba de apagar y encender.
       if (colas.has(track)) await colas.get(track);
       while (valid() && performance.now()-(S.zeroAt || -Infinity)<650) await esperarCuadroVideo(video,100);
       if (!valid()) return;
-      let previous=measureSource(video,video.videoWidth,video.videoHeight,true);
-      if (!previous) throw Error('Sin imagen');
-      const frames=[{...previous,ev:0}];
-      const steps=[...new Set([-2,-1.5,-.5,-1].map(v=>snapStep(v,cap)))].filter(Boolean);
-      for (const ev of steps) {
-        if (!valid()) return;
+      previous=(await esperarAsentado(video,null,0,valid,deadline)).sample;
+      if (!valid()) return;
+      if (!previous) throw Error('Sin cuadros de referencia');
+      frames.push({...previous,ev:current});
+      const grid=[...new Set([0,-2,-1.5,-.5,-1].map(v=>snapStep(v,cap)))];
+      if(initialEv && !grid.includes(initialEv)) {
+        const nearest=grid.filter(Boolean).sort((a,b)=>Math.abs(a-initialEv)-Math.abs(b-initialEv))[0];
+        grid[grid.indexOf(nearest)]=initialEv;
+      }
+      const steps=grid.filter(v=>v!==initialEv);
+      for(const ev of steps) {
+        if(!valid() || performance.now()>deadline-350) break;
+        S.targetEv=ev;
+        S.pending={fromEv:current,toEv:ev,baseP50:previous.p50,baseLuma:previous.meanLuma,at:performance.now()};
         S.cmdCount++;
-        if (!await sendEv(track,cap,ev)) throw Error('Orden rechazada');
-        if (!valid()) return;
-        const settled=await esperarAsentado(video,previous.meanLuma,Math.sign(ev-frames.at(-1).ev),valid,deadline);
-        if (!valid()) return;
-        if (!settled.ok) break;
-        previous=measureSource(video,video.videoWidth,video.videoHeight,true);
+        if(!await sendEv(track,cap,ev)) throw Error('Orden rechazada');
+        if(!valid()) return;
+        const step=await esperarAsentado(video,previous,ev-current,valid,deadline);
+        if(!valid()) return;
+        current=ev;
+        if(!step.ok) { reason='Tendencia óptica sin confirmar'; break; }
+        previous=step.sample;
         frames.push({...previous,ev});
+        S.appliedEv=ev; S.pending=null;
       }
       if (!valid()) return;
-      const result=frames.length===steps.length+1 && fitResponse(frames);
-      if (performance.now()>=deadline) { desactivar(); return; }
+      const base=frames.find(f=>f.ev===0);
+      const ordered=base && [base,...frames.filter(f=>f!==base)];
+      const result=ordered?.length===grid.length ? fitResponse(ordered) : null;
       const safe=frames.filter(f=>f.clipFrac<CLIP_TARGET).sort((a,b)=>b.ev-a.ev)[0];
-      const chosen=safe?.ev ?? steps[0] ?? 0;
-      if (result) {
-        Object.assign(result.info,{objetivoEv:chosen,clipInicial:frames[0].clipFrac,
-          margenInicial:frames[0].margen,ms:round(performance.now()-start,1)});
+      const chosen=safe?.ev ?? Math.max(-2,cap.min);
+      // El error de percentiles de todo el encuadre no certifica un gris concreto.
+      // Comprobar la vuelta a la señal de referencia y la incertidumbre temporal del centro.
+      if(result && base.center>=16 && base.center<=235) {
+        let error=0,uncertainty=base.centerSpread/Math.sqrt(base.n);
+        for(const frame of frames) {
+          if(frame.ev!==chosen || frame.center<8 || frame.center>244) continue;
+          const reference=result.lut[frame.center]*2**(-frame.ev);
+          let code=0;while(code<255 && result.lut[code]<reference) code++;
+          error=Math.max(error,Math.abs(code-base.center));
+          uncertainty=Math.max(uncertainty,frame.centerSpread/Math.sqrt(frame.n));
+        }
+        result.info.errorCentro=error; result.info.incertidumbreCentro=round(uncertainty);
+        if(error>3 || uncertainty>2) result.info.fiable=false;
+      }
+      const diag={ms:round(performance.now()-start,1),pasos:frames.map(f=>({ev:f.ev,n:f.n,ruido:f.ruido,
+        bloques:f.stable.filter(Boolean).length})),objetivoEv:chosen,clipInicial:base?.clipFrac,margenInicial:base?.margen};
+      if(result?.info.fiable) {
+        Object.assign(result.info,diag);
         S.crf=result.lut; S.crfInfo=result.info;
-        if (key) saveDeviceCrf(key,result);
-      } else S.crfInfo={origen:'srgb',fiable:false,motivo:'barrido sin textura estable, cobertura o meseta'};
-      const last=frames.at(-1);
-      S.targetEv=S.appliedEv=last.ev;
-      S.sweeping=false;
-      if (frames.length!==steps.length+1) { desactivar(); return; }
+        if(key) saveDeviceCrf(key,result);
+      } else {
+        S.crf=GENERIC;
+        S.crfInfo={...genericInfo(),...diag,motivo:result ? 'Residuo fuera de tolerancia' : reason,
+          errorCentro:result?.info.errorCentro,incertidumbreCentro:result?.info.incertidumbreCentro,
+          errorRel:result?.info.errorRel,residuoZonaEV:result?.info.residuoZonaEV};
+        S.retryAt=performance.now()+S.retryDelay;
+        S.retryDelay=Math.min(300000,2*S.retryDelay);
+      }
+      const last=blockSample(video);
+      if (S.pending) S.appliedEv=observedEv(S.pending,last.p50);
       applyProtectedEv(chosen,performance.now(),last.p50,last.meanLuma);
       S.heldHigh=(safe || last).margen;
-    } catch (error) { if(valid()) { S.crfInfo={origen:'srgb',motivo:String(error)}; desactivar(); } }
-    finally { clearTimeout(timer); if(session===sesion) S.sweeping=false; }
+    } catch(error) {
+      if(valid()) { S.crfInfo={...genericInfo(),motivo:String(error)}; desactivar(); }
+    } finally { if(session===sesion) S.sweeping=false; }
   }
 
-  // Sin medida no se amplifica. Con residuo espacial, descontar el peor exceso observado.
-  function compensated(ev) {
-    if (!S.crfInfo.filas) return Math.max(0,ev);
-    return ev>=0 || S.crfInfo.fiable ? ev : Math.min(0,ev+(S.crfInfo.margenEV ?? S.crfInfo.residuoZonaEV));
+  function probeForRetry(source,m,now) {
+    if (!S.retryAt || now<S.retryAt || !source.videoWidth || now-S.lastProbe<250) return;
+    S.lastProbe=now;
+    const recording=(typeof recorder!=='undefined' && recorder && recorder.state!=='inactive') ||
+      (typeof _flipRecBusy==='function' && _flipRecBusy());
+    if(recording || S.camBusy || S.pending || m.p99-m.p50<35) {
+      S.retryFrames=[]; S.quietSince=0; return;
+    }
+    S.retryFrames.push(blockSample(source));
+    if(S.retryFrames.length<6) return;
+    if(S.retryFrames.length>6) S.retryFrames.shift();
+    const stats=windowStats(S.retryFrames);
+    if(!stats.converged || stats.noise>1.8 || stats.stable.filter(Boolean).length<.8*BLOCKS) {
+      S.quietSince=0; return;
+    }
+    if(!S.quietSince) S.quietSince=now;
+    if(now-S.quietSince>=1200) {
+      S.needsSweep=true; S.retryAt=S.quietSince=0; S.retryFrames=[];
+    }
   }
 
   function tick(source, srcW, srcH, now) {
@@ -582,6 +651,7 @@
         S.lastMeterAt = now;
         const m = measureSource(source, srcW, srcH);
         if (m) {
+          probeForRetry(source,m,now);
           S.lastClip = m.clipFrac;
           S.lastP99 = m.p99;
           S.lastP50 = m.p50;
@@ -630,7 +700,7 @@
     }
 
     return {
-      camEv: S.proteger ? compensated(S.appliedEv) : 0,
+      camEv: S.proteger ? S.appliedEv : 0,
       falsoColor: S.falsoColor,
       crf: S.proteger ? S.crf : null,
     };
@@ -649,29 +719,96 @@
       id = rvfc ? video.requestVideoFrameCallback(fin) : requestAnimationFrame(fin);
     });
   }
-  // Exigir movimiento y después una meseta óptica de varios cuadros nuevos.
-  async function esperarAsentado(video, base, dir, vigente, deadline=Infinity) {
-    const inicio = performance.now(), limite = Math.min(deadline,inicio + 700);
-    let movio = false, muestras = [], anterior = -1;
-    while (performance.now() < limite && vigente()) {
-      if (!await esperarCuadroVideo(video, limite-performance.now())) break;
-      if (anterior === video.currentTime) continue;
-      anterior = video.currentTime;
-      const m = measureSource(video, video.videoWidth, video.videoHeight);
-      if (!m) break;
-      if ((m.meanLuma-base)*dir >= Math.max(1.5,base*.025)) movio = true;
-      if (!movio) continue;
-      const ahora=performance.now();
-      muestras.push({t:ahora,y:m.meanLuma});
-      while (muestras.length>2 && muestras[1].t < ahora-80) muestras.shift();
-      const valores=muestras.map(p=>p.y);
-      if (muestras.length>=3 && ahora-muestras[0].t>=65 && Math.max(...valores)-Math.min(...valores)<1.2)
-        return {ok:true, ms:round(ahora-inicio,1)};
+  const BLOCKS=48;
+  const blockOf=i=>((i%METER_W)>>3)+8*Math.floor(Math.floor(i/METER_W)/6);
+  const median=a=>a.slice().sort((x,y)=>x-y)[a.length>>1];
+
+  function blockSample(video) {
+    const f=measureSource(video,video.videoWidth,video.videoHeight,true);
+    if (!f) throw Error('Sin cuadro de cámara');
+    const bins=Array.from({length:BLOCKS},()=>[]);
+    for(let i=0;i<f.codes.length;i++) bins[blockOf(i)].push(f.codes[i]);
+    f.blocks=bins.map(median);
+    const center=[], ring=[];
+    for(let y=16;y<20;y++) for(let x=26;x<38;x++) {
+      (x>=28 && x<36 ? center : ring).push(f.codes[y*METER_W+x]);
     }
-    return {ok:false, ms:round(performance.now()-inicio,1)};
+    f.innerRing=median(ring);
+    f.center=median(center);
+    return f;
   }
 
-  async function takePhotoSafe(ic, ajustes) {
+  // Comparar las dos mitades en el tiempo. Una banda puede cambiar la señal de una
+  // fila sin cambiar la tendencia del conjunto. La dispersión entre cuadros y entre
+  // bloques fija la tolerancia; la lámpara y la pantalla quedan fuera del ajuste.
+  function windowStats(frames) {
+    const half=frames.length>>1, drift=[], sigma=[];
+    for(let b=0;b<BLOCKS;b++) {
+      const v=frames.map(f=>f.blocks[b]), mean=v.reduce((a,x)=>a+x,0)/v.length;
+      sigma.push(Math.sqrt(v.reduce((a,x)=>a+(x-mean)**2,0)/v.length));
+      const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
+      drift.push(avg(v.slice(half))-avg(v.slice(0,half)));
+    }
+    const noise=median(sigma), limit=Math.max(3,noise+3*median(sigma.map(x=>Math.abs(x-noise))));
+    const stable=sigma.map(v=>v<=limit);
+    const kept=drift.filter((_,b)=>stable[b]);
+    const trend=median(kept), tolerance=Math.max(.75,Math.min(3,.45*noise));
+    return {stable,noise,trend,converged:Math.abs(trend)<=tolerance &&
+      median(kept.map(Math.abs))<=Math.max(1.25,noise*1.15)};
+  }
+
+  function averageSample(frames,stats) {
+    const last=frames.at(-1), rgba=new Uint8ClampedArray(last.rgba.length);
+    for(let k=0;k<rgba.length;k++) {
+      let value=0;
+      for(const f of frames) value+=f.rgba[k];
+      rgba[k]=value/frames.length;
+    }
+    const codes=Uint8Array.from(last.codes,(_,i)=>rgba[i*4+1]);
+    return {...last,rgba,codes,stable:stats.stable,blocks:last.blocks.map((_,b)=>median(frames.map(f=>f.blocks[b]))),
+      p50:median(frames.map(f=>f.p50)),clipFrac:median(frames.map(f=>f.clipFrac)),
+      innerRing:median(frames.map(f=>f.innerRing)),center:median(frames.map(f=>f.center)),
+      centerSpread:Math.max(...frames.map(f=>f.center))-Math.min(...frames.map(f=>f.center)),
+      ruido:round(stats.noise),n:frames.length};
+  }
+
+  async function esperarAsentado(video,base,deltaEv,vigente,deadline=Infinity) {
+    const dir=Math.sign(deltaEv);
+    const start=performance.now(), end=Math.min(deadline,start+(dir ? 830 : 260));
+    const frames=[];
+    let prevTime=-1;
+    while(performance.now()<end && vigente()) {
+      if(!await esperarCuadroVideo(video,end-performance.now()) || !vigente()) break;
+      if(prevTime===video.currentTime) continue;
+      prevTime=video.currentTime;
+      const frame=blockSample(video);
+      if(S.sweeping && S.pending) S.appliedEv=observedEv(S.pending,frame.p50);
+      frames.push(frame);
+      if(frames.length>8) frames.shift();
+      const elapsed=performance.now()-start;
+      if(frames.length<(dir ? 4 : 6) || (dir && elapsed<555)) continue;
+      let window=frames.slice(dir ? -4 : -6);
+      let stats=windowStats(window);
+      if(dir && stats.noise>1) {
+        if(frames.length<6) continue;
+        window=frames.slice(stats.noise>3 ? -8 : -6);
+        stats=windowStats(window);
+      }
+      const movement=[];
+      if(dir && base.blocks) for(let b=0;b<BLOCKS;b++) {
+        const a=base.blocks[b], v=frame.blocks[b];
+        if(stats.stable[b] && a>8 && a<245 && v>6 && v<248)
+          movement.push(Math.log2(S.crf[v]/S.crf[a])*dir);
+      }
+      const moved=!dir || (movement.length>=6 ? median(movement)>Math.max(.12,.45*Math.abs(deltaEv)) :
+        (frame.p50-base.p50)*dir>Math.max(3,stats.noise*1.5));
+      if(moved && stats.converged) return {ok:true,ms:round(elapsed,1),sample:averageSample(window,stats)};
+    }
+    const sample=frames.length>=3 ? averageSample(frames,windowStats(frames)) : null;
+    return {ok:false,ms:round(performance.now()-start,1),sample};
+  }
+
+  async function takePhotoSafe(ic, ajustes,deadline) {
     const disparo = async () => {
       if (ajustes) {
         try { return await ic.takePhoto(ajustes); }
@@ -679,7 +816,9 @@
       }
       return ic.takePhoto();
     };
-    return conPlazo(disparo(),2500);
+    const left=deadline-performance.now();
+    if(left<=0) throw Error('Tiempo de captura agotado');
+    return conPlazo(disparo(),left);
   }
 
   // Dibuja un bitmap recortado a canvas (sin tocar su brillo).
@@ -776,60 +915,12 @@
       return { ok: false, motivo: 'baja coincidencia global (' + round(fCorr, 2) + ')', dx: fdx, dy: fdy, corr: round(fCorr, 3), fw, fh, rgbaD, rgbaB };
     }
 
-    // Revisar movimiento local por bloques (4 × 4): atrapa objetos que se movieron aunque la cámara esté quieta.
-    const cols = 4, rows = 4;
-    const tw = Math.floor(fw / cols), th = Math.floor(fh / rows);
-    let textured = 0, badTiles = 0, minTile = 1;
-    for (let ty = 0; ty < rows; ty++) {
-      for (let tx = 0; tx < cols; tx++) {
-        const x0 = Math.max(2, tx * tw, -fdx + 2), x1 = Math.min(fw - 2, (tx + 1) * tw, fw - 2 - fdx);
-        const y0 = Math.max(2, ty * th, -fdy + 2), y1 = Math.min(fh - 2, (ty + 1) * th, fh - 2 - fdy);
-        if (x1 - x0 < 8 || y1 - y0 < 8) continue;
-        let sumA = 0, sumB = 0, n = 0, sat = 0, tot = 0;
-        for (let y = y0; y < y1; y++) {
-          const ra = y * fw, rb = (y + fdy) * fw + fdx;
-          for (let x = x0; x < x1; x++) {
-            tot++;
-            const pa = ra + x, pb = rb + x;
-            if (bF.mx[pb] >= 246 || dF.mx[pa] <= 3) { sat++; continue; }
-            sumA += dF.y[pa]; sumB += bF.y[pb]; n++;
-          }
-        }
-        if (n < 24 || sat / tot > 0.55) continue;
-        const mA = sumA / n, mB = sumB / n;
-        let dot = 0, vA = 0, vB = 0;
-        for (let y = y0; y < y1; y++) {
-          const ra = y * fw, rb = (y + fdy) * fw + fdx;
-          for (let x = x0; x < x1; x++) {
-            const pa = ra + x, pb = rb + x;
-            if (bF.mx[pb] >= 246 || dF.mx[pa] <= 3) continue;
-            const da = dF.y[pa] - mA, db = bF.y[pb] - mB;
-            dot += da * db; vA += da * da; vB += db * db;
-          }
-        }
-        const stdA = Math.sqrt(vA / n), stdB = Math.sqrt(vB / n);
-        if (stdA < 4 || stdB < 4) continue;
-        textured++;
-        const tc = dot / Math.sqrt(vA * vB);
-        if (tc < minTile) minTile = tc;
-        if (tc < 0.58) badTiles++;
-      }
-    }
-    if (textured >= 2 && (badTiles >= 2 || badTiles / textured > 0.20 || minTile < 0.25)) {
-      return {
-        ok: false,
-        motivo: 'movimiento en la escena (bloques: ' + badTiles + '/' + textured + ', min ' + round(minTile, 2) + ')',
-        dx: fdx, dy: fdy, corr: round(fCorr, 3), fw, fh, rgbaD, rgbaB,
-      };
-    }
-
     return {
       ok: true,
       dx: fdx, dy: fdy,
       dxUv: fdx / fw,
       dyUv: -fdy / fh,                  // en WebGL con UNPACK_FLIP_Y la Y va hacia arriba
       corr: round(fCorr, 3),
-      minTile: round(minTile, 3),
       fw, fh, rgbaD, rgbaB,
     };
   }
@@ -839,7 +930,7 @@
     const { fw, fh, dx, dy, rgbaD, rgbaB } = al;
     const x0 = Math.max(2, -dx + 2), x1 = Math.min(fw - 2, fw - 2 - dx);
     const y0 = Math.max(2, -dy + 2), y1 = Math.min(fh - 2, fh - 2 - dy);
-    const ratios = [];
+    const ratios=Array.from({length:24},()=>[]);
     for (let y = y0; y < y1; y += 2) {
       const ra = y * fw, rb = (y + dy) * fw + dx;
       for (let x = x0; x < x1; x += 2) {
@@ -847,12 +938,62 @@
         const g1 = rgbaD[pa + 1], g2 = rgbaB[pb + 1];
         if (g1 < 20 || g1 > 165 || g2 < 30 || g2 > 235) continue;
         const l1 = lut[g1], l2 = lut[g2];
-        if (l1 > 0.01 && l2 > l1) ratios.push(l2 / l1);
+        if (l1 > 0.003) ratios[Math.floor(y*4/fh)*6+Math.floor(x*6/fw)].push(l2/l1);
       }
     }
-    if (ratios.length < 20) return null;
-    ratios.sort((a, b) => a - b);
-    return ratios[ratios.length >> 1];
+    const byZone=ratios.filter(v=>v.length>=8).map(median);
+    return byZone.length>=3 ? median(byZone) : null;
+  }
+
+  // Medir el desacuerdo después de registrar y normalizar la exposición real.
+  // Un cambio cromático o una pérdida de estructura también cuenta como movimiento.
+  function motionMask(al,lut,ratio) {
+    const {fw,fh,dx,dy,rgbaD,rgbaB}=al, w=16,h=12;
+    const patchWidth=4, patchHeight=3, pitch=fw/patchWidth;
+    const changed=new Uint8Array(pitch*(fh/patchHeight));
+    const cells=Array.from({length:w*h},()=>({errors:[],n:0,x:0,y:0,xx:0,yy:0,xy:0}));
+    for(let y=1;y<fh-1;y++) for(let x=1;x<fw-1;x++) {
+      if(x+dx<0 || x+dx>=fw || y+dy<0 || y+dy>=fh) continue;
+      const a=4*(y*fw+x),b=4*((y+dy)*fw+x+dx);
+      const cell=cells[Math.floor(y*h/fh)*w+Math.floor(x*w/fw)];
+      let error=0,usable=false;
+      for(let c=0;c<3;c++) {
+        const u=rgbaD[a+c],v=rgbaB[b+c];
+        if(u<10 || v>245 || u>245) continue;
+        const predicted=lut[u]*ratio, seen=lut[v];
+        error=Math.max(error,Math.abs(Math.log2((seen+.014)/(predicted+.014))));
+        usable=true;
+      }
+      if(usable) {
+        cell.errors.push(error);
+        if(error>.7) changed[Math.floor(y/patchHeight)*pitch+Math.floor(x/patchWidth)]++;
+      }
+      const u=rgbaD[a+1],v=rgbaB[b+1];
+      if(u<8 || v>245) continue;
+      cell.n++; cell.x+=u;cell.y+=v;cell.xx+=u*u;cell.yy+=v*v;cell.xy+=u*v;
+    }
+    const minCoverage=.50*(fw/w)*(fh/h);
+    const errors=cells.map(c=>c.errors.length>=minCoverage ? median(c.errors) : 0);
+    const typical=median(errors), limit=Math.max(.55,typical+3*median(errors.map(e=>Math.abs(e-typical))));
+    const moving=cells.map((c,i)=>{
+      const vx=c.xx-c.x*c.x/c.n, vy=c.yy-c.y*c.y/c.n;
+      const lowCorr=c.n>=20 && vx>25*c.n && vy>25*c.n &&
+        (c.xy-c.x*c.y/c.n)/Math.sqrt(vx*vy)<.57;
+      return (lowCorr && errors[i]>.20) || errors[i]>limit;
+    });
+    // Un objeto delgado puede cambiar sólo una fracción de la celda. Exigir
+    // desacuerdo en casi todo un parche 4 × 3 descarta ruido y bordes de un píxel.
+    for(let i=0;i<changed.length;i++) if(changed[i]>=10) {
+      const x=(i%pitch)*patchWidth,y=Math.floor(i/pitch)*patchHeight;
+      moving[Math.floor(y*h/fh)*w+Math.floor(x*w/fw)]=true;
+    }
+    const data=new Uint8Array(w*h).fill(255);
+    // Proteger los dos contornos del objeto, incluido un bloque de margen.
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(moving[y*w+x]) {
+      for(let j=Math.max(0,y-1);j<=Math.min(h-1,y+1);j++)
+        data.fill(0,j*w+Math.max(0,x-1),j*w+Math.min(w,x+2));
+    }
+    return {w,h,data,protected:data.filter(x=>!x).length};
   }
 
   function wantsBracket() {
@@ -868,10 +1009,15 @@
     }
     if (S.busyPhoto) return null;
     S.busyPhoto = true;
-    const initialSession=sesion;
-    startSweep(video);
-    if (S.sweeping) await S.sweepTask;
-    if (initialSession!==sesion || !S.proteger) { S.busyPhoto=false; return null; }
+    // El obturador tiene prioridad. Invalidar el barrido antes de su siguiente orden.
+    if (S.sweeping || S.needsSweep) {
+      ++sesion; S.sweeping=S.needsSweep=false;
+      S.retryAt=performance.now()+S.retryDelay;
+      const canceledAt=sesion;
+      await colas.get(track);
+      if(sesion!==canceledAt) { S.busyPhoto=false; return null; }
+    }
+    if (track!==S.track || !S.proteger) { S.busyPhoto=false; return null; }
 
     const evBase = snapStep(S.targetEv, S.cap);
     const evBright = snapStep(Math.min(S.cap.max, evBase + 2.0), S.cap);
@@ -881,13 +1027,22 @@
     const turno = sesion, cap = S.cap;
     const vigente = () => turno === sesion && S.proteger && track === S.track && isFilmActive();
     const verificar = () => { if (!vigente()) throw Error('Captura cancelada'); };
-    let bmpDark, bmpBright, oscura, cambio = false;
+    let bmpDark, bmpBright, oscura, cambio=false, restoring=null, darkMeter;
+    function returnToBase() {
+      if(!cambio || !vigente() || restoring) return;
+      const m=measureSource(video,video.videoWidth,video.videoHeight);
+      if(!m || !vigente()) return;
+      const fromEv=observedEv({fromEv:evBase,toEv:evBright,baseP50:darkMeter.p50},m.p50);
+      S.appliedEv=fromEv;
+      S.pending={fromEv,toEv:evBase,baseP50:m.p50,baseLuma:m.meanLuma,at:performance.now()};
+      restoring=sendEv(track,cap,evBase).then(ok=>{if(!ok && vigente()) desactivar();});
+    }
     try {
       if (S.pending) {
         const p = S.pending;
-        const estable = await esperarAsentado(video,p.baseLuma,Math.sign(p.toEv-p.fromEv),vigente);
+        await esperarAsentado(video,{p50:p.baseP50},Math.sign(p.toEv-p.fromEv),vigente,
+          Math.min(started+360,p.at+650));
         verificar();
-        if (!estable.ok) throw Error('La protegida no se asentó');
         const m=measureSource(video,video.videoWidth,video.videoHeight);
         verificar();
         S.appliedEv=observedEv(p,m.p50); S.pending=null;
@@ -906,11 +1061,11 @@
       } catch (_) { photoSettings = null; }
 
       // 1) Toma protegida (la cámara ya está asentada en evBase).
-      const mBase = measureSource(video, video.videoWidth, video.videoHeight);
-      const lumaBase = mBase ? mBase.meanLuma : 80;
+      darkMeter = blockSample(video);
       verificar();
       const t1 = performance.now();
-      const blobDark = await takePhotoSafe(ic, photoSettings);
+      info.msAntesToma1=round(t1-started,1);
+      const blobDark = await takePhotoSafe(ic, photoSettings,started+2170);
       info.msToma1 = round(performance.now() - t1, 1);
       if (!blobDark || !blobDark.size) throw new Error('toma protegida vacía');
       verificar();
@@ -930,7 +1085,7 @@
       const canvasDark = cropToCanvas(bmpDark, fit, outW, outH);
       info.dimensiones = [outW, outH];
 
-      const gainDark = Math.pow(2, -compensated(S.appliedEv));
+      const gainDark = Math.pow(2, -S.appliedEv);
       oscura = {source:canvasDark,srcW:outW,srcH:outH,
         hdr:{dark:canvasDark,bright:null,gainDark,lut:S.crf}};
       const protegida = motivo => {
@@ -941,15 +1096,19 @@
       cambio = true;
       if (!await sendEv(track,cap,evBright)) throw Error('La cámara rechazó la exposición');
       verificar();
-      const asento = await esperarAsentado(video,lumaBase,1,vigente);
+      // Reservar tiempo para la segunda foto, el revelado y el JPEG final.
+      const until=started+2400-info.msToma1-350;
+      const asento = await esperarAsentado(video,darkMeter,dEvNom,vigente,until);
+      info.visorEstable=asento.ok;
       info.msAsentar = asento.ms;
       verificar();
-      if (!asento.ok) return protegida('El visor no se asentó');
+
       const t2 = performance.now();
-      const blobBright = await takePhotoSafe(ic, photoSettings);
+      const blobBright = await takePhotoSafe(ic, photoSettings,started+2170);
       info.msToma2 = round(performance.now()-t2,1);
       verificar();
       if (!blobBright || !blobBright.size) throw new Error('toma de sombras vacía');
+      returnToBase(); // el controlador vuelve mientras se decodifica y revela el JPEG
       bmpBright = await createImageBitmap(blobBright);
       verificar();
 
@@ -974,10 +1133,14 @@
       const rNom = Math.pow(2, dEvNom);
       const rMed = razonEfectiva(al, S.crf);
       const rEff = rMed && rMed >= 1.25 && rMed <= rNom * 1.8 ? rMed : null;
+      info.rMed=rMed==null ? null : round(rMed);
       info.rNom = round(rNom, 3);
       info.rEff = rEff ? round(rEff, 3) : null;
 
-      if (!rEff) return protegida('Las tomas tienen la misma luz');
+      if (!rEff) return protegida('Separación de exposición insuficiente o sin confirmar en las fotos');
+      const mask=motionMask(al,S.crf,rEff);
+      info.zonas={protegidas:mask.protected,total:mask.w*mask.h};
+      if(mask.protected===mask.data.length) return protegida('Movimiento en todo el encuadre');
       const gainBright = gainDark / rEff;
       info.ok = true;
       info.modo = 'horquilla';
@@ -992,6 +1155,7 @@
         hdr: {
           dark: canvasDark,
           bright: canvasBright,
+          mask,
           dxUv: al.dxUv,
           dyUv: al.dyUv,
           gainDark,
@@ -1002,7 +1166,7 @@
     } catch (err) {
       info.error = String(err.message || err);
       if (vigente()) {
-        const gananciaPrevia = 2**(-compensated(S.appliedEv));
+        const gananciaPrevia = 2**(-S.appliedEv);
         desactivar();
         if (!oscura && !cambio && video.videoWidth && video.videoHeight) {
           const w=video.videoWidth, h=video.videoHeight;
@@ -1016,17 +1180,8 @@
       return null;
     } finally {
       bmpDark?.close(); bmpBright?.close();
-      if (cambio && vigente()) {
-        const m = measureSource(video,video.videoWidth,video.videoHeight);
-        if (vigente()) {
-          const restaurada = await sendEv(track,cap,evBase);
-          if (vigente() && !restaurada) desactivar();
-          else if (vigente() && m) {
-            S.pending={fromEv:evBright,toEv:evBase,baseP50:m.p50,baseLuma:m.meanLuma,at:performance.now()};
-            S.appliedEv=evBright;
-          }
-        }
-      }
+      returnToBase();
+      if(restoring) await restoring;
       info.msTotal=round(performance.now()-started,1);
       S.lastBracket=info;
       S.busyPhoto = false;
@@ -1046,7 +1201,7 @@
     if (!S.proteger && !S.falsoColor) return null;
     if (!isFilmActive()) return null;
     return {
-      camEv: S.proteger ? compensated(S.appliedEv) : 0,
+      camEv: S.proteger ? S.appliedEv : 0,
       falsoColor: S.falsoColor,
       crf: S.proteger ? S.crf : null,
     };

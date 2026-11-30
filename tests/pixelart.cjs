@@ -590,6 +590,8 @@ async function shot(page, canvasExpr, name) {
   // aunque FIRMA esté puesta, el dedo dibuja en TRAZO y no en la lámina
   if (await page.locator('#btnEditAddTrazo').count()) {
     await page.evaluate(() => flipPixel.acciones.firma());
+    // (v136 · ESTUDIO al tacto: en el teléfono las teclas de añadir viven en la hoja de «+»)
+    if (await page.evaluate(() => window.flipEstudio && flipEstudio.estado().movil)) await page.locator('#estudioMas').click();
     await page.locator('#btnEditAddTrazo').click();
     await page.waitForTimeout(300);
     const conTrazo = await page.evaluate(() => ({ armada: !!flipTrazo.state().armed, teclas: !document.querySelector('.pixel-edit').hidden, grupos: flipPixel.state().lamina.grupos }));
@@ -614,7 +616,11 @@ async function shot(page, canvasExpr, name) {
   // se quita la capa PÍXEL FINO (como una persona, con su ✕) y queda otra: ARCHIVO la pone encima
   const iPix = capasAntes.indexOf('cam:PIXEL');
   if (iPix >= 0 && capasAntes.length > 1) {
-    await page.locator(`#editLayersList [data-act="remove"][data-i="${iPix}"]`).click();
+    // (v136 · ESTUDIO al tacto: en el teléfono se sale de dibujar con SALIR y la ✕ de una capa sube al tocar su miniatura)
+    if (await page.evaluate(() => !!(window.flipEstudio && flipEstudio.estado().pleno))) { await page.locator('#estudioSalir').click(); await page.waitForTimeout(250); }
+    const quitar = page.locator(`#editLayersList [data-act="remove"][data-i="${iPix}"]`);
+    if (!(await quitar.isVisible())) await page.locator(`#estudioTira .es-tile[data-i="${iPix}"]`).click();
+    await quitar.click();
     const quedan = await page.evaluate(() => editSteps.map(s => s.engine + (s.family ? ':' + s.variant : '')));
     [ch2] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), page.evaluate(() => flipPixel.acciones.archivo())]);
     await ch2.setFiles(png);

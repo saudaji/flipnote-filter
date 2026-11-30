@@ -1508,6 +1508,18 @@
     tope(donde) { return (donde === 'edit' ? enEdit() : enCam()) ? GIF_TOPE / 1000 : null; },
     activa, enEdit, enCam,
     acciones,
+    // gestos: un segundo dedo en el visor es un pellizco (zoom). Lo que el primer dedo empezaba se deshace
+    // sin más: el trazo a medias se quita y lo que se movía vuelve a su sitio (ni editor ni guardado).
+    cancelaMano() {
+      const m = mano;
+      if (!m) return false;
+      mano = null;
+      try { if (m.el && m.el.releasePointerCapture) m.el.releasePointerCapture(m.id); } catch (_) {}
+      if (m.tipo === 'dibuja') { m.grupo.trazos.pop(); if (!m.grupo.trazos.length) L.grupos = L.grupos.filter(g => g !== m.grupo); }
+      else if (m.movido) { if (m.hit.tipo === 'grupo') { const g = L.grupos[m.hit.i]; if (g) { g.dx = m.gdx; g.dy = m.gdy; } } else { const e = L[m.hit.tipo]; if (e) { e.x = m.ox; e.y = m.oy; } } }
+      L.version++;
+      return true;
+    },
     state: () => ({
       gl: !!gl, failed, lost, ...stats, ms: +stats.ms.toFixed(2), msGl: +stats.msGl.toFixed(2), msPal: +stats.msPal.toFixed(2),
       K: PAL.K, paleta: Array.from({ length: PAL.K }, (_, j) => [PAL.rgb[j * 3], PAL.rgb[j * 3 + 1], PAL.rgb[j * 3 + 2]]), cambiosPaleta: PAL.cambios, congelada: PAL.frozen,

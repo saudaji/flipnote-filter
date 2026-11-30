@@ -89,20 +89,24 @@ const flipEstampilla = (function () {
     const o = { seed, u, wear: p.wear, age: p.age, perf: frameOn, mesa: frameOn ? 'solid' : 'none', paper: (kit() || {}).PAPER || [236, 224, 199], edge: frameOn };
     if (frameOn) o.print = ctx => { win = compose(ctx, p, R, u, year); };
     else win = { path: (() => { const q = new Path2D(); q.rect(0, 0, W, H); return q; })(), box: { x: 0, y: 0, w: W, h: H } };
-    if (frameOn && p.post) o.postmark = p.diseno === 'SOL'
-      ? { kind: 'ondas', x: R.x + R.w * (R.w < R.h ? 0.66 : 0.5), y: R.y + R.h * (R.w < R.h ? 0.42 : 0.16), size: 6.5, angle: -0.12 }
-      : { kind: 'arcos', x: R.x + R.w + 1.2 * u, y: R.y + R.h + 1.2 * u, size: 9.5, angle: 0 };
+    if (frameOn && p.post) o.postmark = postmarkOf(p, R, u);
     const item = FlipSello.build(W, H, R, o);
     item.win = win; item.R = R;
     return item;
   }
+  function postmarkOf(p, R, u) {
+    return p.diseno === 'SOL'
+      ? { kind: 'ondas', x: R.x + R.w * (R.w < R.h ? 0.66 : 0.5), y: R.y + R.h * (R.w < R.h ? 0.42 : 0.16), size: 6.5, angle: -0.12 }
+      : { kind: 'arcos', x: R.x + R.w + 1.2 * u, y: R.y + R.h + 1.2 * u, size: 9.5, angle: 0 };
+  }
 
   // ── Las tres composiciones ───────────────────────────────────────────────────────────────
   // Todo en puntos del cuadro, con u = lado corto del sello / 100. Devuelven la ventana de la imagen.
-  function compose(ctx, p, R, u, year) {
+  // (v138 · papel: con sep, una plancha por canal para papel.js —sus colores, y llave y/o color—; sin sep, lo de siempre)
+  function compose(ctx, p, R, u, year, sep) {
     const k = kit();
     if (!k) return { path: rectPath(R), box: R };
-    const { PAPER, INK, FIELD } = k, vertical = R.w < R.h;
+    const { PAPER, INK, FIELD } = sep || k, vertical = R.w < R.h, cols = sep ? sep.cols : p.cols;
     const pm = 4.4 * u, P = { x: R.x + pm, y: R.y + pm, w: R.w - 2 * pm, h: R.h - 2 * pm };
     const dark = p.diseno === 'NEGRA', key = dark ? PAPER : INK, T = p.textos;
     ctx.fillStyle = rgb(PAPER);
@@ -135,8 +139,9 @@ const flipEstampilla = (function () {
     }
     // el hueco de la imagen (la imagen entra por debajo en cada cuadro)
     ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.fill(win); ctx.restore();
-    if (p.diseno === 'CREMA') { ctx.strokeStyle = rgb(INK); ctx.lineWidth = 0.4 * u; ctx.strokeRect(frame.x - 0.7 * u, frame.y - 0.7 * u, frame.w + 1.4 * u, frame.h + 1.4 * u); }
+    if (p.diseno === 'CREMA' && (!sep || sep.llave)) { ctx.strokeStyle = rgb(INK); ctx.lineWidth = 0.4 * u; ctx.strokeRect(frame.x - 0.7 * u, frame.y - 0.7 * u, frame.w + 1.4 * u, frame.h + 1.4 * u); }
     // plancha de color (corrida de registro): las franjas y la muestra de tintas
+    if (!sep || sep.color) {
     ctx.save();
     ctx.translate(0.3 * u, 0.22 * u);
     if (p.diseno === 'CREMA') {
@@ -146,12 +151,12 @@ const flipEstampilla = (function () {
       clip.rect(left, top, R.x + R.w * 1.05 - left, P.y + P.h - top);
       if (vertical) clip.rect(left, L.marca[1] - 2 * u, L.marca[2] + 4 * u, P.y + P.h - L.marca[1] + 2 * u);
       ctx.clip(clip, 'evenodd');
-      k.art.DIAGONAL(ctx, R, { ancla: [1.03, (frame.y + frame.h * (vertical ? 0.38 : 0.34) - R.y) / R.h], angulo: vertical ? 41.5 : 38, banda: vertical ? 0.07 : 0.046 }, p.cols);
+      k.art.DIAGONAL(ctx, R, { ancla: [1.03, (frame.y + frame.h * (vertical ? 0.38 : 0.34) - R.y) / R.h], angulo: vertical ? 41.5 : 38, banda: vertical ? 0.07 : 0.046 }, cols);
       ctx.restore();
     } else if (p.diseno === 'NEGRA') {
       ctx.save(); ctx.clip(field);
       const art = vertical ? [0, 0.5, 1, 1] : [0.44, 0.3, 1, 1];
-      k.art.CURVA(ctx, R, { art, curva: vertical ? [0.4, 0.62] : [0.32, 0.6], banda: vertical ? 0.085 : 0.056 }, p.cols);
+      k.art.CURVA(ctx, R, { art, curva: vertical ? [0.4, 0.62] : [0.32, 0.6], banda: vertical ? 0.085 : 0.056 }, cols);
       ctx.restore();
     } else {
       // el sol: las rayas del corte, encima de la imagen; abajo, su reflejo
@@ -159,12 +164,14 @@ const flipEstampilla = (function () {
       for (let i = 0; i < 3; i++) {
         const y = s.cy + s.r * (1.06 + i * 0.075), half = s.r * (0.78 - i * 0.2);
         if (y > P.y + P.h - 1.5 * u) break;
-        ctx.fillStyle = rgb(p.cols.slice().sort((a, b) => lum(b) - lum(a))[Math.min(p.cols.length - 1, i + 1)]);
+        ctx.fillStyle = rgb(cols[p.cols.map((c, j) => j).sort((a, b) => lum(p.cols[b]) - lum(p.cols[a]))[Math.min(cols.length - 1, i + 1)]]);   // (v138: el orden, el de los colores reales)
         ctx.fillRect(s.cx - half, y, half * 2, s.r * 0.035);
       }
     }
-    p.cols.forEach((c, i) => { ctx.fillStyle = rgb(c); ctx.fillRect(L.chips[0] + i * 5.6 * u, L.chips[1], 4.6 * u, 1.3 * u); });
+    cols.forEach((c, i) => { ctx.fillStyle = rgb(c); ctx.fillRect(L.chips[0] + i * 5.6 * u, L.chips[1], 4.6 * u, 1.3 * u); });
     ctx.restore();
+    }
+    if (sep && !sep.llave) return { path: win, box: frame, sol: s };
     // plancha de la llave: la letra, las reglas y la marca
     const [ax, ay, as, astep] = L.arriba;
     k.lines(ctx, T.arriba, ax, ay, as, astep, key, { maxW: colW * 0.55 });
@@ -180,7 +187,7 @@ const flipEstampilla = (function () {
     k.lines(ctx, T.renglones, rx, ry, rs, rstep, key, { maxW: vertical ? P.w * 0.32 : colW - 2 * u });
     k.mark(ctx, L.marca[0], L.marca[1], L.marca[2], key, u);
     k.lines(ctx, T.lema, L.lema[0], L.lema[1], 1.8 * u, 2.35 * u, key, { maxW: vertical ? P.w * 0.36 : colW - 18 * u });
-    return { path: win, box: frame };
+    return sep ? { path: win, box: frame, sol: s } : { path: win, box: frame };
   }
   function rectPath(b) { const q = new Path2D(); q.rect(b.x, b.y, b.w, b.h); return q; }
   // El fondo de tinta negra, con el canto comido.
@@ -403,18 +410,17 @@ void main() {
     const p = settings(variant), frameOn = typeof stampFrameMode !== 'string' || stampFrameMode === 'ON';
     const seed = ((typeof _camEngineCore !== 'undefined' && _camEngineCore.sessionSeed) || 0) >>> 0;
     const live = !options.outW;
+    // v138 · papel (papel.js): la CREMA con el papel como material; sin gráfica, en el procesador o con la llave
+    // en 'plano', lo de siempre (abajo)
+    if (!forceCpu && window.flipPapel && flipPapel.activo(p.diseno) && flipPapel.render(papelJob(source, srcW, srcH, targetCtx, mirror, outW, outH, p, frameOn, seed, live))) {
+      const ms = performance.now() - t0;
+      stats.frames++; stats.via = 'gpu'; stats.papel = 'fisico'; stats.ms = ms; stats.msAvg = stats.msAvg ? stats.msAvg * 0.9 + ms * 0.1 : ms; stats.out = [outW, outH];
+      return true;
+    }
+    stats.papel = 'plano';
     const item = object(p, outW, outH, frameOn, seed, live);
     const B = item.win.box, bw = Math.max(1, Math.round(B.w)), bh = Math.max(1, Math.round(B.h));
-    const crop = cropFor(srcW, srcH, B);
-    const lv = levels(source, crop, targetCtx, live);
-    const n = 3 + Math.round(p.trama * 2);
-    // (en la NEGRA, la mitad oscura de la escena se queda en el negro del fondo: solo las luces se imprimen)
-    const lo = p.diseno === 'NEGRA' ? lv.lo + (lv.hi - lv.lo) * 0.58 : lv.lo;
-    const q = {
-      inks: inks(p, p.diseno === 'SOL' ? Math.min(p.cols.length, n + 1) : n), lo, hi: lv.hi,
-      gamma: (0.75 + p.tinta * 0.8) * (p.diseno === 'NEGRA' ? 1.25 : 1), detail: 0.9,
-      cell: Math.max(1, item.R ? Math.min(item.R.w, item.R.h) / 100 * (0.55 - 0.3 * p.trama) : 2), dither: 0.9, mode: modo,
-    };
+    const { crop, q } = printQ(p, item.R, B, source, srcW, srcH, targetCtx, live);
     targetCtx.save();
     targetCtx.globalAlpha = 1; targetCtx.globalCompositeOperation = 'source-over';
     targetCtx.fillStyle = rgb((kit() || {}).PAPER || [236, 224, 199]);
@@ -431,7 +437,32 @@ void main() {
     stats.out = [outW, outH]; stats.box = [bw, bh];
     return true;
   }
-  function release() { objects.release(); GL.release(); lastObject = null; }
+  // Cómo se imprime la imagen en la ventana B (tintas, niveles de la escena, trama). (v138: lo comparte papel.js)
+  function printQ(p, R, B, source, srcW, srcH, targetCtx, live) {
+    const crop = cropFor(srcW, srcH, B);
+    const lv = levels(source, crop, targetCtx, live);
+    const n = 3 + Math.round(p.trama * 2);
+    // (en la NEGRA, la mitad oscura de la escena se queda en el negro del fondo: solo las luces se imprimen)
+    const lo = p.diseno === 'NEGRA' ? lv.lo + (lv.hi - lv.lo) * 0.58 : lv.lo;
+    const q = {
+      inks: inks(p, p.diseno === 'SOL' ? Math.min(p.cols.length, n + 1) : n), lo, hi: lv.hi,
+      gamma: (0.75 + p.tinta * 0.8) * (p.diseno === 'NEGRA' ? 1.25 : 1), detail: 0.9,
+      cell: Math.max(1, R ? Math.min(R.w, R.h) / 100 * (0.55 - 0.3 * p.trama) : 2), dither: 0.9, mode: modo,
+    };
+    return { crop, q };
+  }
+  // v138 · papel: lo que papel.js necesita para hornear y pintar la estampilla (la composición por planchas,
+  // el matasellos y la impresión de la imagen, los mismos de aquí)
+  function papelJob(source, srcW, srcH, ctx, mirror, W, H, p, frameOn, seed, live) {
+    const R = sheetRect(W, H, frameOn), u = Math.min(R.w, R.h) / 100, year = new Date().getFullYear();
+    return {
+      source, srcW, srcH, ctx, mirror, W, H, p, frameOn, seed, live, year, R, u,
+      compose: (g, sep) => compose(g, p, R, u, year, sep),
+      postmark: frameOn && p.post ? postmarkOf(p, R, u) : null,
+      quant: (B, R2) => printQ(p, R2, B, source, srcW, srcH, ctx, live),
+    };
+  }
+  function release() { objects.release(); GL.release(); lastObject = null; if (window.flipPapel) flipPapel.release(); }
   // La foto de una ETIQUETA (y del laboratorio) impresa en las tintas de su estampilla: en el sol o el
   // planeta, en sus colores cálidos; sobre la tinta negra, en tintas claras; en papel, papel → color → negro.
   function printLabel(ctx, src, p, win, live, mirror) {
@@ -525,7 +556,9 @@ void main() {
     // (solo pruebas) la ruta ('cpu' o 'gpu'), la técnica de la imagen ('plana' o 'puntos'), perder la gráfica
     ruta: w => { forceCpu = w === 'cpu'; return forceCpu ? 'cpu' : 'gpu'; },
     modo: m => { modo = m === 'puntos' ? 'puntos' : 'plana'; objects.release(); return modo; },
-    lose: () => GL.lose(),
+    lose: () => { const lost = GL.lose(); if (window.flipPapel) flipPapel.lose(); return lost; },
+    // v138 · papel: la llave para comparar el papel ('fisico' | 'plano'; sin nada, el de fábrica: PAPEL_FISICO)
+    material: m => window.flipPapel ? flipPapel.material(m === undefined ? 'fabrica' : m) : 'plano',
     // (solo pruebas) las tintas con que se imprime la imagen de una estampilla, con los ajustes de ahora
     inksOf: variant => { const p = settings(variant); return { inks: inks(p, p.diseno === 'SOL' ? Math.min(p.cols.length, 3 + Math.round(p.trama * 2) + 1) : 3 + Math.round(p.trama * 2)), cols: p.cols }; },
     windowOf: (variant, W, H) => { const p = settings(variant); const it = object(p, W, H, stampFrameMode === 'ON', ((_camEngineCore && _camEngineCore.sessionSeed) || 0) >>> 0, false); return { box: it.win.box, R: it.R }; },

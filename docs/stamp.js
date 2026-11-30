@@ -759,7 +759,7 @@ const FlipSello = (function () {
       get size() { return map.size; },
     };
   }
-  return { outline, build, compose, cache, fbm, rgb, mix, clamp01, sheet, crease };
+  return { outline, build, compose, cache, fbm, rgb, mix, clamp01, sheet, crease, postmark };   // (postmark: v138 · papel.js)
 })();
 
 // ── Letra de titulares (sellos/etiqueta) ────────────────────────────────────────────────

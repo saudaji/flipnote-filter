@@ -90,7 +90,8 @@ const KIT = () => {
     if (movil) await tap(page, '#estudioMas');
     await tap(page, '#btnEditAddEtiqueta');
     await page.waitForFunction(() => editSteps.some(s => s.engine === 'etiqueta'), null, { timeout: 5000 });
-    if (movil) await tap(page, '#editLayersList [data-etq-toggle]');
+    // (v137: la etiqueta nueva llega elegida con sus acciones pegadas; AJUSTES abre su hoja con sus mandos)
+    if (movil) await tap(page, '#estudioAcciones [data-ac="ajustes"]');
     await page.waitForFunction(() => document.querySelector('.edit-etq-panel'), null, { timeout: 5000 });
     await tap(page, '.edit-etq-panel [data-etq="mesa"][data-val="NEGRA"]');
     await page.evaluate(() => { const s = editSteps.find(x => x.engine === 'etiqueta'); delete s.xf; window._editPersist(); });

@@ -1,19 +1,17 @@
-// FLIP · ESTUDIO al tacto: cómo se toca CAPAS.
+// FLIP · ESTUDIO al tacto (v137): cómo se toca ESTUDIO.
 //
-// En los dos tamaños (teléfono y computadora):
-//   · lo que se ve es lo que se toca: tocar una estampilla de ETIQUETA o un trazo de TRAZO lo elige (contorno y
-//     agarraderas), arrastrar lo mueve, pellizcar (o tirar de una esquina) lo escala y lo gira, tocar fuera lo
-//     suelta; dos toques editan su contenido (el texto de la etiqueta ahí mismo, o entrar a dibujar);
-//   · DESHACER y REHACER para todo (añadir, quitar, ordenar, apagar, mover, cada mando, cada trazo, la fuente),
-//     siempre a la vista sobre el lienzo;
-//   · PANTALLA COMPLETA: el lienzo a toda la pantalla, con lo mínimo encima (pincel, color, grosor, deshacer, salir);
-//   · al entrar vacío, las dos primeras acciones a la vista (FOTO, DIBUJAR); la foto o el video de fuente se
-//     guardan en el aparato y vuelven al abrir.
-// Solo en el teléfono (ancho de hasta 767 px, o el teléfono en horizontal): menos teclas. El lienzo ocupa lo que
-// dejan la barra de arriba y el pupitre; debajo, una tira de miniaturas reales (la fuente, cada capa con lo que
-// lleva hecho hasta ella, y «+»). Tocar una miniatura elige su capa y sube sus mandos en una hoja; «+» enseña
-// lo que se puede añadir, cada cosa con su miniatura; la fuente, igual. Arrastrar una miniatura la reordena.
-// Dibujar en el teléfono es a pantalla completa. En la computadora la consola de siempre se queda como está.
+// Un FONDO —la cámara, una foto o un video, un color liso, una textura de la biblioteca o un visual de sonido— y
+// encima las CAPAS: dibujo, etiqueta, texto, ventana y filtros. El fondo es un solo hueco: elegir otro lo reemplaza.
+//   · un modo a la vez, y a la vista: DIBUJAR se vuelve LISTO en el mismo sitio, y es la única salida;
+//   · lo que se toca es lo que se edita: tocar una etiqueta, un texto o un trazo lo elige (contorno, agarraderas)
+//     y sus acciones salen pegadas a él (TEXTO, AJUSTES, BORRAR); arrastrar lo mueve; pellizcar (o una esquina) lo
+//     escala y lo gira; dos toques editan su contenido; tocar fuera lo suelta;
+//   · DESHACER y REHACER para todo, siempre a la vista; nada queda encima de la imagen.
+// Teléfono (ancho de hasta 767 px, o el teléfono en horizontal): debajo del lienzo, una BARRA fija (deshacer,
+// rehacer, AÑADIR, DIBUJAR, pantalla completa) y la TIRA (FONDO y cada capa con su miniatura). Tocar una miniatura
+// abre su hoja encima de la barra: el lienzo cede sitio, no queda tapado. Al dibujar, las herramientas ocupan el
+// sitio de la tira y del pupitre: la barra y el lienzo no se mueven. Computadora: la consola de siempre a la
+// derecha (FONDO, AÑADIR con miniaturas y CAPAS de arriba abajo, como en cualquier editor) y la misma barra.
 const flipEstudio = (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -22,22 +20,30 @@ const flipEstudio = (() => {
   const enEdit = () => { try { return activeTab === 'edit'; } catch (_) { return false; } };
   const steps = () => { try { return editSteps; } catch (_) { return []; } };
   const engines = () => (typeof FLIP_STEP_ENGINES !== 'undefined' ? FLIP_STEP_ENGINES : {});   // (const global: no vive en window)
-  const KIND = { cam: 'fam', glitch: 'glitch', ascii: 'ascii', flowblob: 'flow', trazo: 'trazo', etiqueta: 'etiqueta', textura: 'textura' };
-  const TAU = Math.PI * 2;
+  const maxCapas = () => { try { return EDIT_MAX_LAYERS; } catch (_) { return 4; } };
+  const fuente = () => { try { return editSource || { type: 'cam' }; } catch (_) { return { type: 'cam' }; } };
+  const KIND = { cam: 'fam', glitch: 'glitch', ascii: 'ascii', flowblob: 'flow', trazo: 'trazo', etiqueta: 'etiqueta', textura: 'textura', texto: 'texto' };
   const HIST_MAX = 60;
+  const HEX = /^#[0-9a-f]{6}$/i;
+  // (sin morados: la piel es monocroma y los colores de fondo, de papelería)
+  const COLORES_FONDO = [['papel', '#efe6d2'], ['blanco', '#f7f5ef'], ['negro', '#121212'], ['gris', '#7d7a73'], ['rojo', '#d23b2f'],
+    ['naranja', '#ee8a25'], ['amarillo', '#f1cd3b'], ['verde', '#2f9457'], ['azul', '#2e5eae'], ['rosa', '#ee86b4']];
+  const COLORES_TEXTO = [['blanco', '#ffffff'], ['negro', '#141414'], ['papel', '#efe6d2'], ['rojo', '#e03a2f'], ['amarillo', '#f5d23a'],
+    ['verde', '#30b862'], ['azul', '#3466d6'], ['rosa', '#f27db2']];
+  const FUENTES = { cam: 'CÁMARA', photo: 'FOTO', video: 'VIDEO', audio: 'SONIDO', sono: 'SONO', wmp: 'ESCENAS', textura: 'TEXTURA', color: 'COLOR' };
 
   const E = {
     sel: null, obj: null,            // la capa elegida (el objeto de editSteps) y lo elegido dentro de ella
-    hoja: '',                        // teléfono: '' | 'capa' | 'mas' | 'fuente'
-    pleno: false,                    // pantalla completa
-    g: null,                         // el gesto en curso sobre el lienzo
-    tap: null,                       // el último toque (para el doble toque)
+    hoja: '',                        // teléfono: '' | 'capa' | 'mas' | 'fondo'
+    pleno: false,                    // pantalla completa (para ver)
+    g: null, tap: null,              // el gesto en curso sobre el lienzo; el último toque (doble toque)
     hist: { past: [], future: [], present: null, sig: '' },
     aplicando: 0, pend: 0, pendTxt: 0,
     fileRev: 0, files: new Map(),    // las fuentes de archivo que DESHACER puede devolver
     mini: { at: 0, idx: [], src: null, tiles: new WeakMap() },
     cost: { n: 0, sum: 0, max: 0 },
     texto: null,
+    teselas: new Map(), teselaPend: new Set(), texList: [],
   };
 
   // ── Utilidades del lienzo ────────────────────────────────────────────────────
@@ -53,12 +59,66 @@ const flipEstudio = (() => {
   const toPx = (g, e) => [(e.clientX - g.r.left) / g.k, (e.clientY - g.r.top) / g.k];   // de la pantalla al lienzo
   const stepIndex = st => steps().indexOf(st);
   const escapar = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+  // Una capa TRAZO que solo tiene ventanas (con su fondo negro) es una VENTANA.
+  function esVentana(st) {
+    if (!st || st.engine !== 'trazo' || !st.params || !st.params.fondo || !window.flipTrazo || !st.params.id) return false;
+    const l = flipTrazo.strokes(st.params.id);
+    return l.length > 0 && l.every(s => s.b === 'ventana');
+  }
   function nombre(st) {
     if (!st) return '';
-    if (st.engine === 'cam') { const cfg = typeof CAM_FAMILIES !== 'undefined' && CAM_FAMILIES[st.family || camFamily]; return (cfg && (cfg.displayLabel || cfg.label)) || 'CÁMARA'; }
-    return ({ glitch: 'GLITCH', ascii: 'ASCII', flowblob: 'FLOW', trazo: 'TRAZO', etiqueta: 'ETIQUETA', textura: 'TEXTURA' })[st.engine] || String(st.engine).toUpperCase();
+    if (st.engine === 'cam') { const cfg = typeof CAM_FAMILIES !== 'undefined' && CAM_FAMILIES[st.family || camFamily]; return (cfg && (cfg.displayLabel || cfg.label)) || 'FILTRO'; }
+    if (st.engine === 'trazo') return esVentana(st) ? 'VENTANA' : 'DIBUJO';
+    return ({ glitch: 'GLITCH', ascii: 'ASCII', flowblob: 'FLOW', etiqueta: 'ETIQUETA', textura: 'TEXTURA', texto: 'TEXTO' })[st.engine] || String(st.engine).toUpperCase();
   }
-  const FUENTES = { cam: 'CÁMARA', photo: 'FOTO', video: 'VIDEO', audio: 'SONIDO', sono: 'SONO', wmp: 'WMP' };
+
+  // ── TEXTO: una capa con un texto suelto (se mueve, escala y gira con los dedos, como la etiqueta) ─────────
+  // params: { t: el texto (hasta 3 renglones), c: su color, caja: sobre un recuadro de su color }; su sitio, en xf.
+  const LETRA = () => (typeof STAMP_SANS === 'string' ? STAMP_SANS : 'system-ui, sans-serif');
+  let medidor = null;
+  function txtMedida(p, S, s) {
+    if (!medidor) medidor = document.createElement('canvas').getContext('2d');
+    const fs = Math.max(4, S * 0.085 * (s || 1)), lines = String(p.t || '').split('\n').slice(0, 3);
+    medidor.font = `800 ${fs}px ${LETRA()}`;
+    let w = 0;
+    for (const l of lines) w = Math.max(w, medidor.measureText(l || ' ').width);
+    const lh = fs * 1.2, pad = p.caja ? fs * 0.4 : fs * 0.14;
+    return { fs, lines, lh, pad, w: Math.max(w, fs) + pad * 2, h: lines.length * lh + pad * 2 };
+  }
+  function txtCaja(st, W, H) {
+    const xf = st.xf || { x: 0, y: 0, s: 1, r: 0 }, m = txtMedida(st.params || {}, Math.min(W, H), xf.s);
+    return { cx: W / 2 + (xf.x || 0) * W, cy: H / 2 + (xf.y || 0) * H, w: m.w, h: m.h, r: xf.r || 0 };
+  }
+  const claro = hex => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255 > 0.6; };
+  function redondo(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function renderTexto(src, ctx, params) {
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    ctx.drawImage(src, 0, 0, W, H);
+    const p = params || {};
+    if (!String(p.t || '').trim()) return;
+    const xf = p.xf || { x: 0, y: 0, s: 1, r: 0 }, m = txtMedida(p, Math.min(W, H), xf.s), col = HEX.test(p.c) ? p.c : '#ffffff';
+    ctx.save();
+    ctx.translate(W / 2 + (xf.x || 0) * W, H / 2 + (xf.y || 0) * H);
+    ctx.rotate(xf.r || 0);
+    ctx.font = `800 ${m.fs}px ${LETRA()}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const y0 = -(m.lines.length - 1) / 2 * m.lh;
+    if (p.caja) {
+      ctx.fillStyle = col; redondo(ctx, -m.w / 2, -m.h / 2, m.w, m.h, m.fs * 0.3); ctx.fill();
+      ctx.fillStyle = claro(col) ? '#141414' : '#ffffff';
+    } else {
+      // (un filo suave del tono contrario: se lee sobre cualquier fondo, sin ctx.filter)
+      ctx.lineJoin = 'round'; ctx.lineWidth = m.fs * 0.16; ctx.strokeStyle = claro(col) ? 'rgba(0,0,0,.4)' : 'rgba(255,255,255,.55)';
+      m.lines.forEach((l, k) => ctx.strokeText(l, 0, y0 + k * m.lh));
+      ctx.fillStyle = col;
+    }
+    m.lines.forEach((l, k) => ctx.fillText(l, 0, y0 + k * m.lh));
+    ctx.restore();
+  }
+  try { FLIP_STEP_ENGINES.texto = { label: 'TEXTO', renderStep: renderTexto }; } catch (_) {}
 
   // ── La estampilla de ETIQUETA: su caja (y su giro) en píxeles del lienzo ─────────
   function etqCaja(st, W, H) {
@@ -82,6 +142,7 @@ const flipEstudio = (() => {
   function cajaDe(sel, g) {
     if (!sel || !sel.st || !g) return null;
     if (sel.kind === 'etiqueta') return etqCaja(sel.st, g.W, g.H);
+    if (sel.kind === 'texto') return txtCaja(sel.st, g.W, g.H);
     if (sel.kind === 'trazo') return trazoCaja(sel.st, sel.sid, g.W, g.H);
     return null;
   }
@@ -92,6 +153,7 @@ const flipEstudio = (() => {
       const st = list[i];
       if (!st || !st.on) continue;
       if (st.engine === 'etiqueta') { const c = etqCaja(st, g.W, g.H); if (c && dentro(c, x, y, pad * 0.5)) return { st, kind: 'etiqueta' }; }
+      else if (st.engine === 'texto') { if (String((st.params || {}).t || '').trim() && dentro(txtCaja(st, g.W, g.H), x, y, pad)) return { st, kind: 'texto' }; }
       else if (st.engine === 'trazo' && window.flipTrazo && flipTrazo.tacto && st.params && st.params.id) {
         const id = st.params.id, nx = (x - g.W / 2) / g.S, ny = (y - g.H / 2) / g.S;
         let sid = flipTrazo.tacto.hit(id, nx, ny);
@@ -106,33 +168,54 @@ const flipEstudio = (() => {
   }
 
   // ── Elementos propios ────────────────────────────────────────────────────────
+  const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const L = 'fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"';
   const ICON = {
-    deshacer: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4.5 12H15a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    rehacer: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5M19.5 12H9a5 5 0 0 0 0 10h2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    pleno: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    lapiz: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/></svg>',
+    deshacer: svg(`<path d="M9 7 4 12l5 5M4.5 12H15a5 5 0 0 1 0 10h-2" ${L}/>`),
+    rehacer: svg(`<path d="m15 7 5 5-5 5M19.5 12H9a5 5 0 0 0 0 10h2" ${L}/>`),
+    pleno: svg(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" ${L}/>`),
+    lapiz: svg(`<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4" ${L}/>`),
+    listo: svg(`<path d="m5 12.5 4.5 4.5L19 7.5" ${L} stroke-width="2.6"/>`),
+    mas: svg(`<path d="M12 5v14M5 12h14" ${L} stroke-width="2.6"/>`),
+    cerrar: svg(`<path d="M6 6l12 12M18 6 6 18" ${L} stroke-width="2.4"/>`),
+    borrar: svg(`<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13M10.5 11v6M13.5 11v6" ${L}/>`),
+    ojo: svg(`<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" ${L}/><circle cx="12" cy="12" r="3" ${L}/>`),
+    ojoNo: svg(`<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM4 4l16 16" ${L}/>`),
+    camara: svg(`<path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z" ${L}/><circle cx="12" cy="13.2" r="3.3" ${L}/>`),
+    foto: svg(`<path d="M4 5h16v14H4z" ${L}/><path d="m4 16 5-5 4 4 2.5-2.5L20 17" ${L}/><circle cx="15.5" cy="9" r="1.4" fill="currentColor"/>`),
+    ajustes: svg(`<path d="M4 7h10M18 7h2M4 17h4M12 17h8" ${L}/><circle cx="16" cy="7" r="2" ${L}/><circle cx="10" cy="17" r="2" ${L}/>`),
+    letra: svg(`<path d="M3.5 19 8 5h1.6l4.5 14M5.3 14h7M16 12.5c.6-1 1.6-1.5 2.7-1.5 1.7 0 2.8 1 2.8 2.7V19M21.5 15.4c-.6-.3-1.4-.4-2.3-.4-1.7 0-3 .8-3 2.1 0 1.2.9 2 2.3 2 1.4 0 2.6-.8 3-2" ${L} stroke-width="1.8"/>`),
+    fondo: svg(`<path d="M4 4h16v16H4z" ${L}/><path d="M4 9.5 9.5 4M4 15l11-11M4 20.5 20.5 4M9.5 20 20 9.5M15 20l5-5" ${L} stroke-width="1.3"/>`),
   };
-  let flota, marco, vacio, tira, texto;
+  let barra, marco, acciones, tira, texto, fondoBox;
   function build() {
     const a = area();
-    if (!a || flota) return;
-    flota = document.createElement('div');
-    flota.id = 'estudioFlota';
-    flota.innerHTML =
-      `<div class="es-izq"><button type="button" class="es-chip es-ico" id="estudioSalir" aria-label="Salir de pantalla completa">SALIR</button>` +
-      `<button type="button" class="es-chip es-ico" id="estudioDeshacer" aria-label="Deshacer" disabled>${ICON.deshacer}</button>` +
+    if (!a || barra) return;
+    // la barra: deshacer y rehacer · AÑADIR y DIBUJAR · pantalla completa (en pantalla completa: SALIR)
+    barra = document.createElement('div');
+    barra.id = 'estudioBarra';
+    barra.setAttribute('role', 'toolbar');
+    barra.setAttribute('aria-label', 'Estudio');
+    barra.innerHTML =
+      `<div class="es-b-izq"><button type="button" class="es-chip es-ico" id="estudioDeshacer" aria-label="Deshacer" disabled>${ICON.deshacer}</button>` +
       `<button type="button" class="es-chip es-ico" id="estudioRehacer" aria-label="Rehacer" disabled>${ICON.rehacer}</button></div>` +
-      `<div class="es-der"><button type="button" class="es-chip" id="estudioDibujar" aria-pressed="false">${ICON.lapiz}<span>DIBUJAR</span></button>` +
-      `<button type="button" class="es-chip es-ico" id="estudioPleno" aria-label="Pantalla completa">${ICON.pleno}</button></div>`;
-    a.appendChild(flota);
+      `<div class="es-b-centro"><button type="button" class="es-chip es-pri" id="estudioMas" aria-expanded="false">${ICON.mas}<span>AÑADIR</span></button>` +
+      `<button type="button" class="es-chip es-pri" id="estudioDibujar" aria-pressed="false">${ICON.lapiz}<span>DIBUJAR</span></button></div>` +
+      `<div class="es-b-der"><button type="button" class="es-chip es-ico" id="estudioPleno" aria-label="Pantalla completa">${ICON.pleno}</button>` +
+      `<button type="button" class="es-chip" id="estudioSalir" aria-label="Salir de pantalla completa">${ICON.cerrar}<span>SALIR</span></button></div>`;
+    document.body.appendChild(barra);
     marco = document.createElement('div');
     marco.id = 'estudioMarco';
     marco.innerHTML = ['nw', 'ne', 'se', 'sw'].map(k => `<i class="es-asa" data-asa="${k}"></i>`).join('');
     a.appendChild(marco);
-    vacio = document.createElement('div');
-    vacio.id = 'estudioVacio';
-    vacio.innerHTML = `<button type="button" class="es-chip es-grande" data-es="foto">FOTO</button><button type="button" class="es-chip es-grande" data-es="dibujar">${ICON.lapiz}<span>DIBUJAR</span></button>`;
-    a.appendChild(vacio);
+    // las acciones de lo elegido en el lienzo, pegadas a su contorno
+    acciones = document.createElement('div');
+    acciones.id = 'estudioAcciones';
+    acciones.innerHTML =
+      `<button type="button" class="es-chip" data-ac="texto">${ICON.letra}<span>TEXTO</span></button>` +
+      `<button type="button" class="es-chip" data-ac="ajustes">${ICON.ajustes}<span>AJUSTES</span></button>` +
+      `<button type="button" class="es-chip es-peligro" data-ac="borrar">${ICON.borrar}<span>BORRAR</span></button>`;
+    a.appendChild(acciones);
     texto = document.createElement('div');
     texto.id = 'estudioTexto';
     texto.hidden = true;
@@ -143,7 +226,8 @@ const flipEstudio = (() => {
     document.body.appendChild(tira);
     const hud = $('editHUD');
     if (hud && !hud.querySelector('.es-asa-hoja')) { const h = document.createElement('i'); h.className = 'es-asa-hoja'; hud.insertBefore(h, hud.firstChild); }
-    // la tarjeta VENTANA (la cámara, o lo de abajo, dentro de una ventana) junto a las demás de «+»
+    construirFondo();
+    // las teclas de añadir: VENTANA y TEXTO junto a las demás, y todas en el orden de lo más común a lo menos
     const row = document.querySelector('#editHUD .edit-add-row');
     if (row && !$('btnEditAddVentana')) {
       const b = document.createElement('button');
@@ -151,8 +235,71 @@ const flipEstudio = (() => {
       row.appendChild(b);
       b.addEventListener('click', addVentana);
     }
+    if (row && !$('btnEditAddTexto')) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'edit-add-btn'; b.id = 'btnEditAddTexto'; b.textContent = '+ CAPA TEXTO';
+      row.appendChild(b);
+      b.addEventListener('click', () => addTexto());
+    }
+    // (rótulos de sección de la consola de la computadora; en el teléfono cada hoja es una sola cosa)
+    const list = $('editLayersList');
+    if (list && !hud.querySelector('.es-sec-capas')) { const s = document.createElement('div'); s.className = 'es-sec es-sec-capas'; s.textContent = 'CAPAS'; hud.insertBefore(s, list); }
+    if (row && !hud.querySelector('.es-sec-anadir')) { const s = document.createElement('div'); s.className = 'es-sec es-sec-anadir'; s.textContent = 'AÑADIR'; hud.insertBefore(s, row); }
     wire();
     style();
+  }
+  // El FONDO: la cámara y el archivo (las teclas de siempre, con su nombre), las texturas, los colores y, aparte,
+  // los visuales de sonido.
+  function construirFondo() {
+    const hud = $('editHUD'), row = hud && hud.querySelector('.edit-source-row');
+    if (!hud || $('estudioFondo')) return;
+    fondoBox = document.createElement('div');
+    fondoBox.id = 'estudioFondo';
+    fondoBox.innerHTML = `<div class="es-sec">FONDO</div><div class="es-fondo-main"></div><div class="es-fondo-tex" role="list" aria-label="Texturas"></div>` +
+      `<div class="es-fondo-col" role="list" aria-label="Colores">` +
+      COLORES_FONDO.map(([n, c]) => `<button type="button" class="es-fondo-c" data-color="${c}" aria-label="Color ${n}" style="--c:${c}"></button>`).join('') +
+      `<label class="es-fondo-c es-fondo-otro" aria-label="Otro color"><input type="color" value="#2e5eae" tabindex="-1"></label></div>` +
+      `<div class="es-fondo-son"></div>`;
+    hud.insertBefore(fondoBox, row || $('editLayersList'));
+    const main = fondoBox.querySelector('.es-fondo-main'), son = fondoBox.querySelector('.es-fondo-son');
+    const pon = (id, html, host) => { const b = $(id); if (b) { b.innerHTML = html; host.appendChild(b); } };
+    pon('editSrcCam', `${ICON.camara}<span>CÁMARA</span>`, main);
+    pon('editSrcPhoto', `${ICON.foto}<span>FOTO O VIDEO</span>`, main);
+    const v = $('editSrcVideo'); if (v) { v.classList.add('es-oculta'); main.appendChild(v); }   // (hace lo mismo que FOTO: el selector acepta las dos)
+    // los visuales de sonido, juntos detrás de una tecla (en la computadora, a la vista)
+    const sonido = document.createElement('button');
+    sonido.type = 'button'; sonido.className = 'edit-src-pill es-sonido'; sonido.id = 'estudioSonido'; sonido.setAttribute('aria-expanded', 'false');
+    sonido.innerHTML = `${svg(`<path d="M9 17V6l10-2v11" ${L}/><circle cx="6.5" cy="17" r="2.5" ${L}/><circle cx="16.5" cy="15" r="2.5" ${L}/>`)}<span>SONIDO</span>`;
+    main.appendChild(sonido);
+    sonido.addEventListener('click', () => { const on = !fondoBox.classList.contains('es-son-abierto'); fondoBox.classList.toggle('es-son-abierto', on); sonido.setAttribute('aria-expanded', String(on)); });
+    pon('editSrcAudio', 'AUDIO', son); pon('editSrcSono', 'SONO', son); pon('editSrcWmp', 'ESCENAS', son);   // (textos v137: «WMP» → «escenas»)
+    const sens = $('editAudioSens'); if (sens) fondoBox.appendChild(sens);
+    if (row) row.classList.add('es-oculta');
+    pintarTexturasFondo();
+  }
+  async function pintarTexturasFondo() {
+    if (!fondoBox) return;
+    let list = [];
+    try { if (window.flipTexturas && flipTexturas.list) list = await flipTexturas.list(); } catch (_) { list = []; }
+    E.texList = list;
+    const box = fondoBox.querySelector('.es-fondo-tex');
+    box.innerHTML = list.map(c => `<button type="button" class="es-fondo-t" role="listitem" data-tex-id="${+c.id}" aria-label="Textura ${escapar(c.nombre || '')}"` +
+      (c.thumb ? ` style="--img:url(${c.thumb})"` : '') + `><span>${escapar(String(c.nombre || '').slice(0, 10))}</span></button>`).join('');
+    box.hidden = !list.length;
+    marcarFondo();
+  }
+  function marcarFondo() {
+    if (!fondoBox) return;
+    const f = fuente();
+    fondoBox.querySelectorAll('.es-fondo-t').forEach(b => b.classList.toggle('es-on', f.type === 'textura' && +b.dataset.texId === +f.id));
+    fondoBox.querySelectorAll('.es-fondo-c[data-color]').forEach(b => b.classList.toggle('es-on', f.type === 'color' && String(f.color).toLowerCase() === b.dataset.color));
+    const otro = fondoBox.querySelector('.es-fondo-otro');
+    if (otro) otro.classList.toggle('es-on', f.type === 'color' && !COLORES_FONDO.some(([, c]) => c === String(f.color).toLowerCase()));
+    const ph = $('editSrcPhoto'); if (ph) ph.classList.toggle('active', f.type === 'photo' || f.type === 'video');
+    const son = /^(audio|sono|wmp)$/.test(f.type);
+    const sens = $('editAudioSens'); if (sens) sens.classList.toggle('es-ver', son);
+    const sk = $('estudioSonido'); if (sk) sk.classList.toggle('active', son);
+    if (son) { fondoBox.classList.add('es-son-abierto'); if (sk) sk.setAttribute('aria-expanded', 'true'); }
   }
 
   // ── Estilos ─────────────────────────────────────────────────────────────────
@@ -163,121 +310,175 @@ const flipEstudio = (() => {
     const F = 'var(--si-fuente, var(--font-ui, system-ui, sans-serif))';
     css.textContent = `
 body[data-tab="edit"] #editArea { touch-action: none; }
-#estudioFlota { position:absolute; left:8px; right:8px; top:8px; display:flex; justify-content:space-between; align-items:flex-start; pointer-events:none; z-index:4; }
-#estudioFlota > div { display:flex; gap:6px; pointer-events:auto; }
-.es-chip { box-sizing:border-box; min-width:40px; height:40px; padding:0 12px; border:0; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; gap:6px;
-  background:rgba(22,24,18,.66); color:#f6f1e3; font:800 11px/1 ${F}; letter-spacing:.06em; cursor:pointer; -webkit-tap-highlight-color:transparent; }
-.es-chip svg { width:20px; height:20px; display:block; }
+.es-oculta { display:none !important; }
+/* ── Piezas comunes ── */
+.es-chip { box-sizing:border-box; min-width:40px; height:40px; padding:0 13px; border:0; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:0 0 auto;
+  background:rgba(22,24,18,.72); color:#f6f1e3; font:800 11px/1 ${F}; letter-spacing:.06em; white-space:nowrap; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.es-chip svg { width:20px; height:20px; display:block; flex:0 0 auto; }
 .es-chip.es-ico { padding:0; width:40px; }
 .es-chip:disabled { opacity:.32; cursor:default; }
 .es-chip:active:not(:disabled) { transform:scale(.94); }
-.es-chip.es-on, .es-chip[aria-pressed="true"] { background:var(--si-acento, #008048); color:var(--si-sobre-acento, #fff5e4); }
-:is(#estudioFlota, #estudioVacio) [hidden] { display:none !important; }
-#estudioSalir { display:none; width:auto; padding:0 14px; }
-body.es-pleno #estudioSalir { display:inline-flex; }
-body.es-pleno #estudioPleno { display:none; }
+.es-chip.es-on, .es-chip[aria-pressed="true"], .es-chip[aria-expanded="true"] { background:var(--si-acento, #008048); color:var(--si-sobre-acento, #fff5e4); }
+#estudioBarra { display:none; position:fixed; z-index:21; left:0; right:var(--es-tira-r, 0px); bottom:calc(var(--es-tira-b, 104px) + var(--es-tira-h, 70px)); height:var(--es-barra-h, 52px);
+  box-sizing:border-box; padding:0 8px; align-items:center; justify-content:space-between; gap:6px; background:var(--si-fondo, #ece6d7); }
+body[data-tab="edit"] #estudioBarra { display:flex; }
+#estudioBarra > div { display:flex; align-items:center; gap:6px; }
+#estudioBarra .es-chip:not(.es-on):not([aria-pressed="true"]):not([aria-expanded="true"]) { background:var(--si-tecla, rgba(32,38,26,.1)); color:var(--si-tinta, #20261a); }
+#estudioBarra .es-chip.es-pri { height:40px; padding:0 15px; font-size:11.5px; }
+#estudioBarra .es-chip.es-pri:not([aria-pressed="true"]):not([aria-expanded="true"]) { background:var(--si-tinta, #20261a); color:var(--si-fondo, #f2ecdd); }
+#estudioSalir { display:none !important; }
+body.es-pleno #estudioSalir { display:inline-flex !important; }
+body.es-pleno :is(#estudioPleno, #estudioMas, #estudioDibujar) { display:none !important; }
+body.es-dibujando :is(#estudioPleno, #estudioMas) { visibility:hidden; }
 #estudioMarco { position:absolute; left:0; top:0; display:none; pointer-events:none; z-index:3; border:1.5px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.55), inset 0 0 0 1px rgba(0,0,0,.35); transform-origin:50% 50%; }
 #estudioMarco.es-ver { display:block; }
 #estudioMarco .es-asa { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; background:#fff; box-shadow:0 0 0 1.5px rgba(0,0,0,.6); pointer-events:auto; touch-action:none; }
 #estudioMarco .es-asa[data-asa="nw"] { left:0; top:0; } #estudioMarco .es-asa[data-asa="ne"] { left:100%; top:0; }
 #estudioMarco .es-asa[data-asa="se"] { left:100%; top:100%; } #estudioMarco .es-asa[data-asa="sw"] { left:0; top:100%; }
-#estudioVacio { position:absolute; left:0; right:0; bottom:18px; display:none; justify-content:center; gap:10px; z-index:4; pointer-events:none; }
-#estudioVacio.es-ver { display:flex; }
-#estudioVacio .es-chip { pointer-events:auto; }
-.es-chip.es-grande { height:48px; padding:0 20px; font-size:13px; background:var(--si-acento, #008048); color:var(--si-sobre-acento, #fff5e4); box-shadow:0 4px 14px rgba(0,0,0,.25); }
-#estudioDibujar { display:none; }
-body.es-pleno #estudioDibujar { display:inline-flex; }
-body.es-dibujando #estudioDibujar span::before { content:'LISTO'; }
-body.es-dibujando #estudioDibujar span { font-size:0; }
-body.es-dibujando #estudioDibujar span::before { font-size:11px; }
-body.es-gesto #estudioFlota { opacity:.18; transition:opacity .12s; }
+#estudioMarco .es-asa[data-asa="nw"], #estudioMarco .es-asa[data-asa="se"] { cursor:nwse-resize; }
+#estudioMarco .es-asa[data-asa="ne"], #estudioMarco .es-asa[data-asa="sw"] { cursor:nesw-resize; }
+#estudioAcciones { position:absolute; left:0; top:0; display:none; gap:6px; z-index:4; }
+#estudioAcciones.es-ver { display:flex; }
+#estudioAcciones .es-chip { height:38px; padding:0 12px; background:rgba(20,22,16,.86); box-shadow:0 4px 14px rgba(0,0,0,.28); }
+#estudioAcciones .es-chip[hidden] { display:none; }
+#estudioAcciones .es-peligro { color:#ffb4a6; }
+body.es-gesto #estudioAcciones { opacity:0; transition:opacity .1s; }
 #estudioTexto { position:absolute; z-index:5; }
 #estudioTexto :is(input, textarea) { box-sizing:border-box; width:100%; margin:0; padding:10px 12px; border:0; border-radius:14px; outline:none; resize:none;
   background:rgba(250,246,236,.97); color:#20261a; font:700 16px/1.3 ${F}; letter-spacing:.02em; box-shadow:0 0 0 2px var(--si-acento, #008048), 0 8px 24px rgba(0,0,0,.35); }
-/* ── Teléfono ── */
-#estudioTira { display:none; position:fixed; left:0; right:var(--es-tira-r, 0px); bottom:var(--es-tira-b, 104px); height:var(--es-tira-h, 70px); z-index:20; box-sizing:border-box;
-  padding:6px 10px 4px; gap:8px; align-items:flex-start; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; background:var(--si-fondo, #ece6d7); touch-action:pan-x; }
-html.es-movil body[data-tab="edit"]:not(.es-pleno) #estudioTira { display:flex; }
-.es-tile { flex:0 0 auto; width:50px; display:flex; flex-direction:column; align-items:center; gap:4px; padding:0; border:0; background:none; cursor:pointer; touch-action:none; -webkit-tap-highlight-color:transparent; position:relative; }
-.es-tile canvas, .es-tile .es-mas { display:block; width:46px; height:46px; border-radius:11px; background:#15170f; box-shadow:0 0 0 1px rgba(0,0,0,.22); }
-.es-tile.es-on canvas { box-shadow:0 0 0 3px var(--si-acento, #008048); }
-.es-tile.es-apagada canvas { opacity:.3; }
-.es-tile.es-apagada::after { content:''; position:absolute; left:6px; top:22px; width:38px; height:2px; background:var(--si-tinta, #20261a); transform:rotate(-38deg); }
-.es-tile span { max-width:56px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:800 8.5px/1 ${F}; letter-spacing:.05em; color:var(--si-tinta, #20261a); }
-.es-tile .es-mas { display:flex; align-items:center; justify-content:center; background:var(--si-acento, #008048); color:var(--si-sobre-acento, #fff5e4); font:600 30px/1 ${F}; }
-.es-tile.es-arrastre { z-index:2; opacity:.85; transition:none; }
-.es-tile.es-fuente { margin-right:6px; }
-.es-tile.es-fuente::before { content:''; position:absolute; right:-8px; top:6px; height:36px; width:1.5px; background:rgba(60,55,40,.22); }
-html.es-movil body[data-tab="edit"] #editArea { bottom:calc(var(--es-tira-b, 104px) + var(--es-tira-h, 70px) + var(--es-hoja-h, 0px)) !important; right:var(--es-tira-r, 0px) !important; }
-html.es-movil body[data-tab="edit"] #editHUD { display:none !important; bottom:calc(var(--es-tira-b, 104px) + var(--es-tira-h, 70px)) !important; right:var(--es-tira-r, 0px) !important;
-  max-height:38vh !important; border-radius:18px 18px 0 0 !important; z-index:19 !important; padding:4px 12px 10px !important; gap:6px !important; }
-html.es-movil body[data-tab="edit"] #editHUD[data-hoja]:not([data-hoja=""]) { display:flex !important; }
-html.es-movil #editHUD .es-asa-hoja { display:block; align-self:center; flex:0 0 auto; width:38px; height:4px; margin:4px 0 2px; border-radius:2px; background:rgba(60,55,40,.28); }
-.es-asa-hoja { display:none; }
-html.es-movil #editHUD:not([data-hoja="fuente"]) :is(.edit-source-row, #editAudioSens) { display:none !important; }
-html.es-movil #editHUD:not([data-hoja="capa"]):not([data-hoja="dibujo"]) #editLayersList { display:none !important; }
-html.es-movil #editHUD:not([data-hoja="mas"]) .edit-add-row { display:none !important; }
-html.es-movil #editLayersList > .edit-layer-row:not(.es-elegida) { display:none !important; }
-html.es-movil #editLayersList > .edit-layer-row { border:0 !important; padding:2px 0 !important; gap:6px !important; flex-wrap:nowrap; }
-html.es-movil #editLayersList > .edit-layer-row .edit-layer-name { flex:1 1 0; min-width:0; font-size:0 !important; }
-html.es-movil #editLayersList > .edit-layer-row .edit-layer-name ~ .edit-layer-btn.remove { margin-left:auto; }
-html.es-movil #editLayersList > .edit-layer-row button { min-width:40px !important; padding:0 9px !important; font-size:10px !important; }
-html.es-movil .trazo-panel :is([data-tz="mover"], [data-tz="deshacer"]) { display:none !important; }
-html.es-movil #editHUD .edit-source-row { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
-html.es-movil #editHUD .edit-source-row .edit-src-pill { min-height:48px !important; font-size:11px !important; }
-html.es-movil #editHUD .edit-add-row { display:grid !important; grid-template-columns:repeat(4, 1fr); gap:8px; }
-html.es-movil #editHUD .edit-add-row .edit-add-btn { display:flex; flex-direction:column; align-items:center; gap:5px; min-height:0 !important; height:auto !important; padding:6px 2px 8px !important; font-size:9px !important; }
-html.es-movil #editHUD .edit-add-row .edit-add-btn[hidden] { display:none !important; }
+/* FONDO */
+#estudioFondo { display:flex; flex-direction:column; gap:8px; }
+#estudioFondo .es-fondo-main { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#estudioFondo { gap:6px; }
+#estudioFondo .es-fondo-main { grid-template-columns:1fr 1.3fr 1fr; gap:6px; }
+#estudioFondo .es-fondo-main .edit-src-pill { display:flex; align-items:center; justify-content:center; gap:6px; min-width:0; min-height:42px !important; padding:0 6px !important; font-size:10.5px !important; letter-spacing:.04em !important; white-space:nowrap; }
+#estudioFondo:not(.es-son-abierto) .es-fondo-son { display:none; }
+html:not(.es-movil) #estudioFondo .es-fondo-son { display:flex; }
+html:not(.es-movil) #estudioSonido { display:none !important; }
+html:not(.es-movil) #estudioFondo .es-fondo-main { grid-template-columns:1fr 1.3fr; }
+#estudioFondo .es-fondo-main .edit-src-pill svg { width:20px; height:20px; flex:0 0 auto; }
+#estudioFondo .es-fondo-tex { display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; padding:2px; }
+#estudioFondo .es-fondo-tex[hidden] { display:none; }
+#editHUD #estudioFondo .es-fondo-t { flex:0 0 auto; position:relative; width:58px; height:58px; min-height:0; padding:0; border:0; border-radius:12px !important; background:var(--img, none) center/cover, #2a2924 !important; box-shadow:0 0 0 1px rgba(0,0,0,.2) !important; cursor:pointer; overflow:hidden; }
+#editHUD #estudioFondo .es-fondo-t span { position:absolute; left:0; right:0; bottom:0; padding:2px 3px 3px; background:linear-gradient(transparent, rgba(0,0,0,.6)) !important; color:#fff !important; font:800 7.5px/1 ${F} !important; letter-spacing:.04em; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:clip; }
+#editHUD :is(#estudioFondo, #editLayersList) :is(.es-fondo-t, .es-fondo-c).es-on { box-shadow:0 0 0 3px var(--si-acento, #008048), 0 0 0 5px #fff !important; }
+#estudioFondo .es-fondo-col { display:flex; gap:7px; overflow-x:auto; scrollbar-width:none; padding:5px 4px; }
+#editHUD :is(#estudioFondo, #editLayersList) .es-fondo-c { flex:0 0 auto; width:32px; height:32px; min-height:0; padding:0; border:0; border-radius:50% !important; background:var(--c) !important; box-shadow:0 0 0 1px rgba(0,0,0,.25) !important; cursor:pointer; position:relative; }
+#editHUD #estudioFondo .es-fondo-otro { display:block; background:conic-gradient(#d23b2f, #f1cd3b, #2f9457, #2e5eae, #ee86b4, #d23b2f) !important; }
+#editHUD :is(.edit-src-pill, .es-chip, .edit-layer-row button) span { color:inherit !important; }
+.es-fondo-otro input { position:absolute; inset:0; width:100%; height:100%; opacity:0; border:0; padding:0; cursor:pointer; }
+#estudioFondo .es-fondo-son { display:flex; gap:6px; }
+#estudioFondo .es-fondo-son .edit-src-pill { flex:1; min-height:34px !important; font-size:9.5px !important; opacity:.85; }
+#editAudioSens:not(.es-ver) { display:none !important; }
+#editAudioSens.es-ver { display:flex !important; }
+.es-sec { display:none; }
+.es-extra { display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 4px; }
+.es-extra .es-chip { height:38px; background:var(--si-tecla, rgba(32,38,26,.1)); color:var(--si-tinta, #20261a); }
+.es-extra .es-chip.es-on, .es-extra .es-chip[aria-pressed="true"] { background:var(--si-acento, #008048); color:var(--si-sobre-acento, #fff5e4); }
+.es-texto-panel { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:2px 0 4px; padding:3px; }
+#editHUD #editLayersList .es-texto-panel .es-fondo-c { width:30px; height:30px; }
+.edit-layer-row .edit-layer-bypass svg, .edit-layer-row .edit-layer-btn svg { width:18px; height:18px; display:block; margin:auto; }
 .edit-add-btn .es-carta { display:none; }
 .es-fila-mini { display:block; flex:0 0 auto; width:40px; height:40px; border-radius:7px; background:#15170f; box-shadow:0 0 0 1px rgba(0,0,0,.2); }
 .edit-layer-row.bypassed .es-fila-mini { opacity:.4; }
-html.es-movil .edit-add-btn .es-carta { display:block; width:52px; height:52px; border-radius:10px; background:#15170f; }
-/* ── Computadora: la consola de siempre, en columna a la derecha; el lienzo, a toda la altura ── */
-html:not(.es-movil) body[data-tab="edit"] #editArea { left:0 !important; right:var(--es-panel-w, 392px) !important; bottom:var(--es-tira-b, 104px) !important; }
-html[data-consola="cerrada"]:not(.es-movil) body[data-tab="edit"] #editArea { right:0 !important; }
+/* ── Teléfono ── */
+#estudioTira { display:none; position:fixed; left:0; right:var(--es-tira-r, 0px); bottom:var(--es-tira-b, 104px); height:var(--es-tira-h, 70px); z-index:20; box-sizing:border-box;
+  padding:5px 10px; gap:8px; align-items:flex-start; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; background:var(--si-fondo, #ece6d7); touch-action:pan-x; }
+html.es-movil body[data-tab="edit"]:not(.es-pleno):not(.es-dibujando) #estudioTira { display:flex; }
+.es-tile { flex:0 0 auto; width:48px; display:flex; flex-direction:column; align-items:center; gap:0; padding:0; border:0; background:none; cursor:pointer; touch-action:none; -webkit-tap-highlight-color:transparent; position:relative; }
+.es-tile canvas { display:block; width:46px; height:46px; border-radius:10px; background:#15170f; box-shadow:0 0 0 1px rgba(0,0,0,.22); }
+.es-tile.es-on canvas { box-shadow:0 0 0 3px var(--si-acento, #008048); }
+.es-tile.es-apagada canvas { opacity:.3; }
+.es-tile.es-apagada::after { content:''; position:absolute; left:6px; top:22px; width:38px; height:2px; background:var(--si-tinta, #20261a); transform:rotate(-38deg); }
+.es-tile span { position:absolute; left:1px; right:1px; bottom:1px; padding:6px 1px 3px; border-radius:0 0 10px 10px; overflow:hidden; white-space:nowrap; text-align:center; pointer-events:none;
+  background:linear-gradient(transparent, rgba(0,0,0,.72)); font:800 7.5px/1 ${F}; letter-spacing:.04em; color:#fff; }
+.es-tile.es-arrastre { z-index:2; opacity:.85; transition:none; }
+.es-tile.es-fuente { margin-right:6px; }
+.es-tile.es-fuente::before { content:''; position:absolute; right:-8px; top:5px; height:36px; width:1.5px; background:rgba(60,55,40,.22); }
+html.es-movil body[data-tab="edit"] #editArea { bottom:calc(var(--es-tira-b, 104px) + var(--es-tira-h, 70px) + var(--es-barra-h, 52px) + var(--es-hoja-h, 0px)) !important; right:var(--es-tira-r, 0px) !important; }
+html.es-movil body[data-tab="edit"] #editHUD { display:none !important; bottom:calc(var(--es-tira-b, 104px) + var(--es-tira-h, 70px) + var(--es-barra-h, 52px)) !important; right:var(--es-tira-r, 0px) !important;
+  max-height:40vh !important; border-radius:18px 18px 0 0 !important; z-index:19 !important; padding:4px 12px 10px !important; gap:8px !important; }
+html.es-movil body[data-tab="edit"] #editHUD[data-hoja]:not([data-hoja=""]) { display:flex !important; }
+html.es-movil #editHUD .es-asa-hoja { display:block; align-self:center; flex:0 0 auto; width:38px; height:4px; margin:4px 0 2px; border-radius:2px; background:rgba(60,55,40,.28); }
+.es-asa-hoja { display:none; }
+html.es-movil #editHUD:not([data-hoja="fondo"]) #estudioFondo { display:none !important; }
+html.es-movil #editHUD #estudioFondo .es-sec { display:none; }
+html.es-movil #editHUD:not([data-hoja="capa"]):not([data-hoja="dibujo"]) #editLayersList { display:none !important; }
+html.es-movil #editHUD:not([data-hoja="mas"]) .edit-add-row { display:none !important; }
+html.es-movil #editLayersList > :is(.edit-layer-row, .es-extra):not(.es-elegida) { display:none !important; }
+html.es-movil #editLayersList > .edit-layer-row { border:0 !important; padding:2px 0 !important; gap:6px !important; flex-wrap:nowrap; background:none !important; }
+html.es-movil #editLayersList > .edit-layer-row .edit-layer-name { flex:1 1 0; min-width:0; font-size:0 !important; }
+html.es-movil #editLayersList > .edit-layer-row button { min-width:40px !important; height:40px; min-height:40px !important; padding:0 11px !important; font:800 10.5px/1 ${F} !important; letter-spacing:.05em !important; border-radius:999px !important;
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+html.es-movil #editLayersList > .edit-layer-row .edit-layer-bypass { padding:0 !important; width:40px; }
+html.es-movil #editLayersList > .edit-layer-row .edit-layer-btn.remove svg { width:17px; height:17px; margin:0; }
+html.es-movil .trazo-panel :is([data-tz="mover"], [data-tz="deshacer"], [data-tz="fondo"]) { display:none !important; }
+html.es-movil #editHUD .edit-add-row { display:grid !important; grid-template-columns:repeat(5, 1fr); gap:6px; }
+html.es-movil #editHUD .edit-add-row .edit-add-btn { display:flex; flex-direction:column; align-items:center; gap:4px; min-width:0; min-height:0 !important; height:auto !important; padding:5px 1px 6px !important; font-size:8.5px !important; letter-spacing:.03em !important; }
+html.es-movil #editHUD .edit-add-row .edit-add-btn[hidden] { display:none !important; }
+html.es-movil .tex-capa-panel [data-tex-capa="modo"][data-val="fondo"]:not(.active) { display:none !important; }
+.edit-add-btn .es-carta { display:none; }
+:is(html.es-movil, html) #editHUD .edit-add-row .edit-add-btn .es-carta { display:block; width:52px; height:52px; border-radius:10px; background:#15170f; }
+html.es-movil #editHUD .edit-add-row .edit-add-btn .es-carta.es-carta { width:46px; height:46px; }
+/* dibujar en el teléfono: las herramientas en el sitio de la tira y del pupitre; la barra y el lienzo, quietos */
+html.es-movil body.es-dibujando:not(.es-pleno) :is(#shellTop, #modeDeck, #barEdit) { visibility:hidden !important; }
+html.es-movil body[data-tab="edit"].es-dibujando:not(.es-pleno) #editArea { top:env(safe-area-inset-top, 0px) !important; bottom:calc(var(--es-tira-b, 104px) + var(--es-tira-h, 70px) + var(--es-barra-h, 52px)) !important; }
+html.es-movil body[data-tab="edit"].es-dibujando:not(.es-pleno) #editHUD { display:flex !important; top:auto !important; bottom:0 !important; height:calc(var(--es-tira-b, 104px) + var(--es-tira-h, 70px)) !important;
+  max-height:none !important; border-radius:0 !important; padding:6px 10px calc(6px + env(safe-area-inset-bottom, 0px)) !important; z-index:22 !important; box-sizing:border-box; overflow-y:auto !important; }
+html.es-movil body.es-dibujando #editHUD > :not(#editLayersList) { display:none !important; }
+html.es-movil body.es-dibujando #editHUD #editLayersList { display:flex !important; }
+html.es-movil body.es-dibujando #editLayersList > :not(.trazo-panel) { display:none !important; }
+html.es-movil body.es-dibujando #editLayersList > .trazo-panel { margin:0 !important; padding:0 !important; border:0 !important; }
+html.es-movil body.es-dibujando .trazo-panel .trazo-fila { flex-wrap:nowrap !important; overflow-x:auto; scrollbar-width:none; }
+html.es-movil body.es-dibujando .trazo-panel .edit-fam-panel { padding:2px 0 !important; margin:0 0 4px !important; border:0 !important; gap:5px !important; }
+html.es-movil body.es-dibujando .trazo-panel .edit-fam-pill { flex:0 0 auto !important; min-width:60px !important; min-height:36px !important; height:36px !important; }
+html.es-movil body.es-dibujando .trazo-panel .edit-mini-row { min-height:30px !important; margin:0 0 2px !important; }
+html.es-movil body.es-dibujando .trazo-panel .edit-mini-row input[type="range"] { height:30px !important; }
+html.es-movil body.es-dibujando .trazo-panel .trazo-tintas .edit-fam-pill { min-width:30px !important; }
+body.es-gesto.es-dibujando #editHUD { opacity:.5; transition:opacity .12s; }
+/* ── Computadora: la consola de siempre, en columna a la derecha; la barra bajo el lienzo ── */
+html:not(.es-movil) body[data-tab="edit"] #editArea { left:0 !important; right:var(--es-panel-w, 392px) !important; bottom:calc(var(--es-tira-b, 104px) + var(--es-barra-h, 52px)) !important; }
+html:not(.es-movil) #estudioBarra { right:var(--es-panel-w, 392px); bottom:var(--es-tira-b, 104px); }
+html:not(.es-movil) #estudioMas { display:none !important; }   /* (en la computadora AÑADIR está a la vista en la consola) */
+html[data-consola="cerrada"]:not(.es-movil) body[data-tab="edit"] #editArea, html[data-consola="cerrada"]:not(.es-movil) #estudioBarra { right:0 !important; }
 html:not(.es-movil) body[data-tab="edit"] #editHUD { top:var(--shell-top, 52px) !important; bottom:var(--es-tira-b, 104px) !important; left:auto !important; right:0 !important;
   width:var(--es-panel-w, 392px) !important; height:auto !important; max-height:none !important; box-sizing:border-box; padding:10px 12px 14px !important; gap:8px !important;
   border-top:0 !important; border-left:1px solid rgba(90,80,50,.24) !important; box-shadow:-8px 0 16px rgba(70,60,30,.08) !important; }
-html:not(.es-movil) #editHUD .edit-source-row { display:grid !important; grid-template-columns:repeat(3, 1fr); gap:6px; }
-html:not(.es-movil) #editHUD .edit-add-row { display:grid !important; grid-template-columns:repeat(2, 1fr); gap:6px; }
+html:not(.es-movil) .es-sec { display:block; margin:6px 0 0; font:800 10px/1 ${F}; letter-spacing:.14em; color:var(--si-tinta, var(--paper)); opacity:.6; }
+/* (FONDO, AÑADIR y luego CAPAS: añadir queda arriba, a la vista, aunque los mandos de una capa sean largos) */
+html:not(.es-movil) #editHUD > #estudioFondo { order:1; } html:not(.es-movil) #editHUD > .es-sec-anadir { order:2; } html:not(.es-movil) #editHUD > .edit-add-row { order:3; }
+html:not(.es-movil) #editHUD > .es-sec-capas { order:4; } html:not(.es-movil) #editHUD > #editLayersList { order:5; } html:not(.es-movil) #editHUD > .edit-source-row { order:6; }
+/* (dibujando, un solo modo: la consola enseña las capas con las herramientas arriba; FONDO y AÑADIR vuelven con LISTO) */
+html:not(.es-movil) body.es-dibujando #editHUD > :is(#estudioFondo, .es-sec-anadir, .edit-add-row) { display:none !important; }
+html:not(.es-movil) #editHUD .edit-add-row { display:grid !important; grid-template-columns:repeat(5, 1fr); gap:5px; }
+html:not(.es-movil) #editHUD .edit-add-row .edit-add-btn { display:flex; flex-direction:column; align-items:center; gap:3px; min-width:0; min-height:0 !important; height:auto !important; padding:5px 1px 6px !important; font-size:8.5px !important; letter-spacing:.03em !important; }
 html:not(.es-movil) #editHUD .edit-add-row .edit-add-btn[hidden] { display:none !important; }
+html:not(.es-movil) #editHUD .edit-add-row .edit-add-btn .es-carta.es-carta { width:40px; height:40px; }
 html:not(.es-movil) #editLayersList > .edit-layer-row { gap:5px !important; }
 html:not(.es-movil) #editLayersList > .edit-layer-row button { min-width:34px !important; }
+html:not(.es-movil) #editLayersList > .edit-layer-row.es-elegida { outline:2px solid var(--si-acento, #008048); outline-offset:-2px; }
 html:not(.es-movil) #editHUD .edit-glitch-panel { grid-template-columns:1fr !important; }
-#estudioMarco .es-asa[data-asa="nw"], #estudioMarco .es-asa[data-asa="se"] { cursor:nwse-resize; }
-#estudioMarco .es-asa[data-asa="ne"], #estudioMarco .es-asa[data-asa="sw"] { cursor:nesw-resize; }
 body.es-sobre #editArea, body.es-sobre #editCanvas { cursor:move !important; }
-/* ── Pantalla completa (los dos tamaños) ── */
-html body[data-tab="edit"].es-pleno #editArea { position:fixed !important; inset:0 0 var(--es-dock-h, 0px) 0 !important; z-index:45 !important; background:#000 !important; }
+/* ── Pantalla completa (para ver): el lienzo y, arriba, deshacer, rehacer y SALIR ── */
+html body[data-tab="edit"].es-pleno #editArea { position:fixed !important; inset:0 !important; z-index:45 !important; background:#000 !important; }
 body.es-pleno :is(#shellTop, #modeDeck, #estudioTira, #barEdit) { visibility:hidden !important; }
+html body[data-tab="edit"].es-pleno #editHUD { display:none !important; }
 body.es-pleno #editCanvas { box-shadow:none !important; border-radius:0 !important; }
-body.es-pleno #estudioFlota { top:calc(8px + env(safe-area-inset-top, 0px)); }
-html body[data-tab="edit"].es-pleno:not(.es-dibujando) #editHUD { display:none !important; }
-html body[data-tab="edit"].es-pleno.es-dibujando #editHUD { display:flex !important; position:fixed !important; left:8px !important; right:8px !important; top:auto !important;
-  bottom:calc(8px + env(safe-area-inset-bottom, 0px)) !important; z-index:46 !important; max-height:46vh !important; border-radius:18px !important; padding:4px 10px 8px !important;
-  background:rgba(241,236,223,.94) !important; }
-html body[data-tab="edit"].es-pleno.es-dibujando #editHUD > :not(#editLayersList) { display:none !important; }
-html body[data-tab="edit"].es-pleno.es-dibujando #editHUD #editLayersList { display:flex !important; }
-html body[data-tab="edit"].es-pleno.es-dibujando #editLayersList > :not(.trazo-panel) { display:none !important; }
-html body[data-tab="edit"].es-pleno.es-dibujando #editLayersList > .trazo-panel { margin:0 !important; padding:4px 0 0 !important; border:0 !important; }
-html body.es-pleno.es-dibujando .trazo-panel .trazo-fila { flex-wrap:nowrap !important; overflow-x:auto; scrollbar-width:none; }
-html body.es-pleno.es-dibujando .trazo-panel .edit-fam-panel { padding:2px 0 !important; margin:0 0 4px !important; border:0 !important; gap:4px !important; }
-html body.es-pleno.es-dibujando .trazo-panel .edit-fam-pill { flex:0 0 auto !important; min-width:58px !important; min-height:34px !important; height:34px !important; }
-html body.es-pleno.es-dibujando .trazo-panel .edit-mini-row { min-height:30px !important; margin:0 0 2px !important; }
-html body.es-pleno.es-dibujando .trazo-panel .edit-mini-row input[type="range"] { height:30px !important; }
-html body.es-pleno.es-dibujando .trazo-panel .trazo-tintas .edit-fam-pill { min-width:34px !important; }
-html body.es-pleno.es-gesto #editHUD { opacity:.12 !important; transition:opacity .12s; }
+html body.es-pleno #estudioBarra { top:calc(8px + env(safe-area-inset-top, 0px)); bottom:auto; left:8px; right:8px; z-index:46; background:none; padding:0; }
+body.es-pleno #estudioBarra .es-chip { background:rgba(22,24,18,.66) !important; color:#f6f1e3 !important; }
 /* ── Teléfono en horizontal: la tira en columna a la izquierda; la hoja y las herramientas, a la derecha ── */
-html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno) #estudioTira { left:0; right:auto; top:0; bottom:var(--es-tira-b, 104px); width:66px; height:auto;
+html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno):not(.es-dibujando) #estudioTira { left:0; right:auto; top:0; bottom:var(--es-tira-b, 104px); width:66px; height:auto;
   flex-direction:column; align-items:center; overflow-x:hidden; overflow-y:auto; padding:8px 6px; }
 html.es-movil.es-apaisado .es-tile.es-fuente { margin:0 0 6px; }
 html.es-movil.es-apaisado .es-tile.es-fuente::before { right:auto; left:8px; top:auto; bottom:-5px; width:34px; height:1.5px; }
-html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno) #editArea { left:66px !important; bottom:var(--es-tira-b, 104px) !important; right:var(--es-hoja-w, 0px) !important; }
-html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno) #editHUD { left:auto !important; right:0 !important; width:300px !important; top:46px !important; bottom:var(--es-tira-b, 104px) !important;
-  max-height:none !important; border-radius:18px 0 0 0 !important; }
+html.es-movil.es-apaisado #estudioBarra { left:66px; bottom:var(--es-tira-b, 0px); right:calc(var(--es-tira-r, 0px) + var(--es-hoja-w, 0px)); }
+html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno) #editArea { left:66px !important; bottom:calc(var(--es-tira-b, 0px) + var(--es-barra-h, 52px)) !important; right:calc(var(--es-tira-r, 0px) + var(--es-hoja-w, 0px)) !important; }
+html.es-movil.es-apaisado body[data-tab="edit"]:not(.es-pleno) #editHUD { left:auto !important; right:var(--es-tira-r, 0px) !important; width:300px !important; top:46px !important; bottom:var(--es-tira-b, 0px) !important;
+  max-height:none !important; border-radius:18px 0 0 0 !important; height:auto !important; }
 html.es-movil.es-apaisado #editLayersList > .edit-layer-row { flex-wrap:wrap !important; }
-html.es-apaisado body[data-tab="edit"].es-pleno #editArea { inset:0 var(--es-dock-w, 0px) 0 0 !important; }
-html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:auto !important; right:8px !important; top:8px !important; bottom:8px !important; width:268px !important; max-height:none !important; }
+html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #editArea { left:0 !important; top:0 !important; right:300px !important; bottom:var(--es-barra-h, 52px) !important; }
+html.es-movil.es-apaisado body.es-dibujando #estudioBarra { left:0; right:300px; bottom:0; }
+html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #editHUD { left:auto !important; right:0 !important; top:0 !important; bottom:0 !important; width:300px !important; height:auto !important; }
 `;
     document.head.appendChild(css);
   }
@@ -290,19 +491,19 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     const root = { setProperty: (k, v) => { if (st.getPropertyValue(k) !== v) st.setProperty(k, v); } };   // (solo lo que cambia)
     const r = deck.getBoundingClientRect(), vw = innerWidth, vh = innerHeight;
     const lado = r.width && r.width < vw * 0.7 && r.height > vh * 0.5;   // pupitre en columna (horizontal)
+    const dib = document.body.classList.contains('es-dibujando');
+    // (al dibujar el pupitre se esconde pero guarda su sitio: lo que se mide es lo mismo)
     root.setProperty('--es-tira-b', lado || !r.height ? '0px' : Math.round(vh - r.top) + 'px');
     root.setProperty('--es-tira-r', lado ? Math.round(vw - r.left) + 'px' : '0px');
-    root.setProperty('--es-tira-h', lado ? '64px' : '70px');
-    // la hoja abierta (teléfono) y las herramientas de dibujo (pantalla completa) no tapan el lienzo: le quitan sitio
+    root.setProperty('--es-tira-h', movil() ? (lado ? '64px' : '56px') : '0px');   // (la tira: miniaturas con su nombre dentro)
+    root.setProperty('--es-barra-h', '48px');
+    // la hoja abierta (teléfono) no tapa el lienzo: le quita sitio
     const apaisado = movil() && vw > vh;
     document.documentElement.classList.toggle('es-apaisado', apaisado);
-    const hud = $('editHUD'), vis = hud && enEdit() && getComputedStyle(hud).display !== 'none', hr = vis ? hud.getBoundingClientRect() : null;
+    const hud = $('editHUD'), vis = hud && enEdit() && !dib && getComputedStyle(hud).display !== 'none', hr = vis ? hud.getBoundingClientRect() : null;
     const hv = hr ? Math.round(hr.height) : 0, hw = hr ? Math.round(hr.width) : 0;
-    const dib = document.body.classList.contains('es-dibujando');
     root.setProperty('--es-hoja-h', movil() && !E.pleno && !apaisado ? hv + 'px' : '0px');
     root.setProperty('--es-hoja-w', movil() && !E.pleno && apaisado ? hw + 'px' : '0px');
-    root.setProperty('--es-dock-h', E.pleno && dib && hv && !apaisado ? hv + 16 + 'px' : '0px');
-    root.setProperty('--es-dock-w', E.pleno && dib && hw && apaisado ? hw + 16 + 'px' : '0px');
   }
 
   // ── La tira de miniaturas (teléfono) ─────────────────────────────────────────
@@ -316,8 +517,8 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
   function miniFilas() {
     const list = $('editLayersList'), s = steps();
     if (!list) return;
-    list.querySelectorAll(':scope > .edit-layer-row').forEach((row, i) => {
-      const st = s[i];
+    list.querySelectorAll(':scope > .edit-layer-row').forEach(row => {
+      const st = s[+(row.querySelector('[data-i]') || {}).dataset?.i];
       if (!st) return;
       const c = tileCanvas(st);
       if (c.parentNode !== row) { c.className = 'es-fila-mini'; row.insertBefore(c, row.querySelector('.edit-layer-name')); }
@@ -333,28 +534,19 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       const s = document.createElement('span'); s.textContent = label; b.appendChild(s);
       return b;
     };
-    let fuente = 'cam';
-    try { fuente = editSource.type; } catch (_) {}
-    const f = tile('es-fuente' + (E.hoja === 'fuente' ? ' es-on' : ''), FUENTES[fuente] || 'FUENTE', 'Fuente: ' + (FUENTES[fuente] || fuente), srcCanvas());
+    const t = fuente().type;
+    const f = tile('es-fuente' + (E.hoja === 'fondo' ? ' es-on' : ''), 'FONDO', 'Fondo: ' + (FUENTES[t] || t), srcCanvas());
     f.dataset.es = 'fuente';
     frag.appendChild(f);
     list.forEach((st, i) => {
-      const b = tile((st === E.sel ? 'es-on' : '') + (st.on ? '' : ' es-apagada'), nombre(st), nombre(st) + (st.on ? '' : ' (apagada)'), tileCanvas(st));
+      const b = tile((st === E.sel ? 'es-on' : '') + (st.on ? '' : ' es-apagada'), nombre(st), nombre(st) + (st.on ? '' : ' (oculta)'), tileCanvas(st));
       b.dataset.i = String(i);
       frag.appendChild(b);
     });
-    let full = false;
-    try { full = list.length >= EDIT_MAX_LAYERS; } catch (_) {}
-    const mas = document.createElement('i'); mas.className = 'es-mas'; mas.textContent = '+';
-    const m = tile('es-masTile' + (E.hoja === 'mas' ? ' es-on' : ''), 'AÑADIR', 'Añadir', mas);
-    m.dataset.es = 'mas'; m.id = 'estudioMas'; m.disabled = full;
-    if (full) m.style.opacity = '.35';
-    frag.appendChild(m);
     tira.replaceChildren(frag);
   }
   // Las miniaturas se repintan cuatro veces por segundo desde el bucle de CAPAS (el resultado tras cada paso).
   function paso(src, ts) {
-    sincVacio();
     if (E.pleno || !enEdit() || ts - E.mini.at < 250) { if (E.marcoSucio) pintarMarco(); return null; }
     const t0 = performance.now();
     E.mini.at = ts;
@@ -380,40 +572,49 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     x.drawImage(src, (dst.width - w) / 2, (dst.height - h) / 2, w, h);
   }
 
-  // ── Hojas (teléfono): capa elegida, añadir, fuente ───────────────────────────
-  function hudHoja() {   // en pantalla completa solo hay hoja mientras se dibuja (las herramientas)
+  // ── Hojas (teléfono): capa elegida, añadir, fondo ───────────────────────────
+  function hudHoja() {   // dibujando, la hoja son las herramientas; en pantalla completa no hay hoja
     const hud = $('editHUD');
-    if (hud) hud.dataset.hoja = E.pleno ? (document.body.classList.contains('es-dibujando') ? 'dibujo' : '') : E.hoja;
+    if (hud) hud.dataset.hoja = document.body.classList.contains('es-dibujando') ? 'dibujo' : E.pleno ? '' : E.hoja;
+    const mas = $('estudioMas'); if (mas) mas.setAttribute('aria-expanded', String(E.hoja === 'mas'));
   }
   function hoja(h) {
     E.hoja = h || '';
     hudHoja();
     if (E.hoja === 'mas') cartas();
+    if (E.hoja === 'fondo') { marcarFondo(); pintarTexturasFondo(); }
     pintarTira();
     sincAjustes();
+    pintarMarco();
   }
   function sincAjustes() {
     const adj = $('deckAdjust');
     if (adj && movil() && enEdit()) adj.setAttribute('aria-pressed', String(!!E.hoja));
   }
-  // Las tarjetas de «+»: cada una con su miniatura, pintada con la fuente de ahora.
+  // Las tarjetas de «+»: cada una con su miniatura (pintada con el fondo de ahora) y su nombre, en el orden de lo
+  // que se pone encima (dibujo, etiqueta, texto, ventana) a lo que cambia lo de abajo (filtros, textura).
+  const CARTAS = [['btnEditAddTrazo', 'trazo', 'DIBUJO'], ['btnEditAddEtiqueta', 'etiqueta', 'ETIQUETA'], ['btnEditAddTexto', 'texto', 'TEXTO'], ['btnEditAddVentana', 'ventana', 'VENTANA'],
+    ['btnEditAddCam', 'cam', 'FILTRO'], ['btnEditAddGlitch', 'glitch', 'GLITCH'], ['btnEditAddAscii', 'ascii', 'ASCII'], ['btnEditAddFlow', 'flowblob', 'FLOW'], ['btnEditAddTextura', 'textura', 'TEXTURA']];
   let cartasAt = 0;
-  function cartas() {
+  function cartas(forzar) {
     const row = document.querySelector('#editHUD .edit-add-row');
     if (!row) return;
-    const map = { btnEditAddCam: ['cam', 'CÁMARA'], btnEditAddGlitch: ['glitch', 'GLITCH'], btnEditAddAscii: ['ascii', 'ASCII'], btnEditAddFlow: ['flowblob', 'FLOW'],
-      btnEditAddTrazo: ['trazo', 'TRAZO'], btnEditAddEtiqueta: ['etiqueta', 'ETIQUETA'], btnEditAddTextura: ['textura', 'TEXTURA'], btnEditAddVentana: ['ventana', 'VENTANA'] };
-    for (const b of row.querySelectorAll('.edit-add-btn')) {
-      const m = map[b.id];
-      if (!m) continue;
-      if (!b.querySelector('.es-carta')) { b.textContent = ''; const c = document.createElement('canvas'); c.className = 'es-carta'; c.width = c.height = 104; b.appendChild(c); const s = document.createElement('span'); s.textContent = m[1]; b.appendChild(s); b.setAttribute('aria-label', 'Añadir ' + m[1]); }
-      b.dataset.esKind = m[0];
+    const orden = [];
+    for (const [id, kind, label] of CARTAS) {
+      const b = $(id);
+      if (!b) continue;
+      if (!b.querySelector('.es-carta')) { b.textContent = ''; const c = document.createElement('canvas'); c.className = 'es-carta'; c.width = c.height = 104; b.appendChild(c); const s = document.createElement('span'); s.textContent = label; b.appendChild(s); b.setAttribute('aria-label', 'Añadir ' + label); }
+      b.dataset.esKind = kind;
+      orden.push(b);
     }
+    const ahora = [...row.children].filter(b => orden.includes(b));
+    if (ahora.some((b, i) => b !== orden[i])) for (const b of orden) row.appendChild(b);   // (en orden, solo si hace falta)
     const now = performance.now();
-    if (now - cartasAt < 1500) return;
+    if (!forzar && now - cartasAt < 1500) return;
     cartasAt = now;
     const base = document.createElement('canvas'); base.width = base.height = 104;
-    fit(base, E.mini.src || canvas());
+    const src = E.mini.src || canvas();
+    if (src && src.width) fit(base, src);
     for (const b of row.querySelectorAll('.edit-add-btn[data-es-kind]')) {
       const c = b.querySelector('.es-carta');
       try { muestra(b.dataset.esKind, base, c); } catch (_) { const x = c.getContext('2d'); x.drawImage(base, 0, 0); }
@@ -428,6 +629,7 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     else if (kind === 'ascii') eng.ascii.renderStep(base, x, Object.assign(_editDefaultAsciiParams(), { cols: 26 }), null, 0);
     else if (kind === 'flowblob') eng.flowblob.renderStep(base, x, _editDefaultFlowParams(), null, 0);
     else if (kind === 'etiqueta' && window.flipEtiqueta) flipEtiqueta.render(base, x, Object.assign(flipEtiqueta.defaults(), { mesa: 'IMAGEN', seed: 7, xf: { x: 0, y: 0, s: 0.7, r: -0.12 } }));
+    else if (kind === 'texto') renderTexto(base, x, { t: 'Aa', c: '#ffffff', caja: false, xf: { x: 0, y: 0, s: 2.6, r: -0.1 } });
     else if ((kind === 'trazo' || kind === 'ventana') && window.flipTrazo) {
       const id = '__estudioCarta';
       flipTrazo.tacto.restore(id, []);
@@ -436,8 +638,7 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       flipTrazo.render(base, x, { id, fondo: kind === 'ventana' }, null, 600);
       flipTrazo.tacto.restore(id, []);
     } else if (kind === 'textura' && window.flipTexturas && eng.textura) {
-      const btn = $('btnEditAddTextura');
-      eng.textura.renderStep(base, x, flipTexturas.capa.defaults(btn && btn.dataset.esTex ? +btn.dataset.esTex : null), null, 0);
+      eng.textura.renderStep(base, x, flipTexturas.capa.defaults(E.texList[0] ? E.texList[0].id : null), null, 0);
     } else x.drawImage(base, 0, 0, W, H);
     x.restore();
   }
@@ -450,7 +651,7 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
   }
 
   // ── Elegir ───────────────────────────────────────────────────────────────────
-  // elegir(capa, { obj, panel }): panel abre sus mandos (en TRAZO, dibujar). Sin capa, suelta.
+  // elegir(capa, { obj, panel }): panel abre sus mandos. Sin capa, suelta. (Dibujar es aparte: DIBUJAR.)
   function elegir(st, o = {}) {
     const i = st ? stepIndex(st) : -1;
     E.sel = i >= 0 ? st : null;
@@ -459,96 +660,161 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     if (E.sel && o.panel) panel = { i, kind: KIND[st.engine] };
     try { _editExpandedPanel = panel; } catch (_) {}
     setDibujando(!!(panel && panel.kind === 'trazo'));
-    if (movil()) hoja(E.sel ? 'capa' : '');
+    if (movil()) hoja(E.sel && !o.obj ? 'capa' : '');
     refrescar();
     pintarMarco();
   }
+  // Los mandos que se abren solos al tocar la miniatura (los de la etiqueta son largos: esperan en AJUSTES;
+  // la capa de dibujo no tiene mandos: se dibuja con DIBUJAR).
+  const conPanel = st => !!st && st.engine !== 'etiqueta' && st.engine !== 'trazo';
   function setDibujando(on) {
+    const was = document.body.classList.contains('es-dibujando');
     document.body.classList.toggle('es-dibujando', on);
-    const b = $('estudioDibujar'); if (b) b.setAttribute('aria-pressed', String(on));
+    pintarDibujar();
     if (on && E.obj) E.obj = null;
-    // en el teléfono se dibuja a pantalla completa
-    if (on && movil() && !E.pleno) pleno(true);
+    if (on && E.pleno) pleno(false);
+    if (on !== was && movil()) { E.hoja = ''; }
     hudHoja();
+    if (on !== was) requestAnimationFrame(medir);
+  }
+  function pintarDibujar() {
+    const b = $('estudioDibujar'), on = document.body.classList.contains('es-dibujando');
+    if (!b) return;
+    b.setAttribute('aria-pressed', String(on));
+    const html = on ? `${ICON.listo}<span>LISTO</span>` : `${ICON.lapiz}<span>DIBUJAR</span>`;
+    if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; }
   }
   function refrescar() { E.refrescando = 1; try { if (window._editRefresh) window._editRefresh(); } finally { E.refrescando = 0; } }
 
-  // Lo llama _editRenderLayers: la fila de la capa elegida es la cabeza de su hoja (teléfono) y la tira se repinta.
+  // Lo llama _editRenderLayers después de pintar la lista: en el teléfono la fila de la capa elegida es la cabeza
+  // de su hoja (con teclas que dicen lo que hacen); en la computadora la lista va de arriba abajo, como se ve.
   function filas(list) {
-    if (!flota) build();
+    if (!barra) build();
     const s = steps();
     let exp = null;
     try { exp = _editExpandedPanel; } catch (_) {}
     if (E.sel && s.indexOf(E.sel) < 0) { E.sel = null; E.obj = null; }
     // (si otro módulo abrió el panel de una capa —TEXTURA desde su galería, el «+» de siempre—, esa queda elegida)
-    if (exp && s[exp.i] && s[exp.i] !== E.sel) { E.sel = s[exp.i]; E.obj = null; if (movil() && !E.hoja) E.hoja = 'capa'; }
+    if (exp && s[exp.i] && s[exp.i] !== E.sel) { E.sel = s[exp.i]; E.obj = null; if (movil() && !E.hoja && exp.kind !== 'trazo') E.hoja = 'capa'; }
     const dib = !!(exp && exp.kind === 'trazo' && s[exp.i] && s[exp.i].on);
-    if (document.body.classList.contains('es-dibujando') !== dib) { document.body.classList.toggle('es-dibujando', dib); const b = $('estudioDibujar'); if (b) b.setAttribute('aria-pressed', String(dib)); }
-    if (dib && movil() && !E.pleno) pleno(true);   // (en el teléfono se dibuja a pantalla completa, se entre por donde se entre)
-    if (movil()) {
-      const rows = list.querySelectorAll(':scope > .edit-layer-row');
-      rows.forEach((row, i) => {
-        const st = s[i];
-        row.classList.toggle('es-elegida', !!st && st === E.sel);
-        const lab = (sel, txt) => { const b = row.querySelector(sel); if (b && b.textContent !== txt) b.textContent = txt; };
-        if (st) {
-          lab('[data-act="bypass"]', st.on ? 'ENCENDIDA' : 'APAGADA');   // (ficha de estado: se toca para cambiarlo)
-          lab('[data-act="up"]', '◀'); lab('[data-act="down"]', '▶'); lab('[data-act="remove"]', 'QUITAR');
-          row.querySelectorAll('.edit-layer-cfg').forEach(b => { b.textContent = st.engine === 'trazo' ? (dib ? 'LISTO' : 'DIBUJAR') : 'AJUSTES'; });
-          const up = row.querySelector('[data-act="up"]'), dn = row.querySelector('[data-act="down"]');
-          if (up) up.setAttribute('aria-label', 'Más atrás'); if (dn) dn.setAttribute('aria-label', 'Más adelante');
-        }
-      });
-      if (E.hoja === 'capa' && !E.sel) E.hoja = '';
-      hudHoja();
-    }
-    if (!movil()) miniFilas();
-    sincVacio();
+    if (document.body.classList.contains('es-dibujando') !== dib) setDibujando(dib);
+    const M = movil();
+    const rows = [...list.querySelectorAll(':scope > .edit-layer-row')];
+    rows.forEach(row => {
+      const i = +((row.querySelector('[data-i]') || {}).dataset || {}).i, st = s[i];
+      if (!st) return;
+      row.classList.toggle('es-elegida', st === E.sel);
+      const bypass = row.querySelector('[data-act="bypass"]'), up = row.querySelector('[data-act="up"]'), dn = row.querySelector('[data-act="down"]'), rm = row.querySelector('[data-act="remove"]');
+      const set = (b, html, aria) => { if (!b) return; if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; } if (aria) { b.setAttribute('aria-label', aria); b.title = aria; } };
+      set(bypass, st.on ? ICON.ojo : ICON.ojoNo, st.on ? 'Se ve (tocar para ocultarla)' : 'Oculta (tocar para verla)');
+      if (bypass) bypass.setAttribute('aria-pressed', String(!!st.on));
+      set(rm, M ? `${ICON.borrar}<span>BORRAR</span>` : ICON.borrar, 'Borrar la capa');
+      if (M) { set(up, '◀ ATRÁS', 'Atrás (debajo de la de antes)'); set(dn, 'ADELANTE ▶', 'Adelante (encima de la siguiente)'); }
+      else { set(dn, '▲', 'Adelante'); set(up, '▼', 'Atrás'); }   // (la lista va de arriba abajo: ▲ la sube)
+      const name = row.querySelector('.edit-layer-name'); if (name && st.engine === 'trazo') name.textContent = nombre(st);
+      if (st.engine === 'texto' && !row.querySelector('[data-es-ac="textotoggle"]')) {   // (su tecla de mandos)
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'edit-layer-cfg' + (exp && exp.kind === 'texto' && exp.i === i ? ' active' : ''); b.dataset.esAc = 'textotoggle'; b.dataset.i = String(i); b.title = 'texto'; b.textContent = '⚙';
+        row.insertBefore(b, row.querySelector('.edit-layer-btn') || null);
+      }
+      // (los mandos del texto, debajo de su fila)
+      const open = exp && exp.kind === 'texto' && exp.i === i && st.engine === 'texto';
+      let after = row.nextElementSibling;
+      while (after && !after.classList.contains('edit-layer-row')) after = after.nextElementSibling;
+      if (open) list.insertBefore(panelTexto(i, st), after);
+      if (M) {
+        // la segunda fila de la hoja: lo propio de cada capa (dibujar, el texto, los ajustes largos, usar de fondo)
+        const extra = document.createElement('div');
+        extra.className = 'es-extra' + (st === E.sel ? ' es-elegida' : '');
+        extra.dataset.i = String(i);
+        row.querySelectorAll('.edit-layer-cfg').forEach(b => {
+          const act = b.dataset.act;
+          if (act === 'trazotoggle') { b.innerHTML = `${ICON.lapiz}<span>DIBUJAR</span>`; b.className = 'es-chip'; extra.appendChild(b); }
+          else if (b.dataset.etqToggle != null) { b.innerHTML = `${ICON.ajustes}<span>AJUSTES</span>`; b.className = 'es-chip' + (exp && exp.kind === 'etiqueta' && exp.i === i ? ' es-on' : ''); extra.appendChild(b); }
+          else b.classList.add('es-oculta');   // (sus mandos ya están abiertos)
+        });
+        const chip = (ac, html, on) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'es-chip'; b.dataset.esAc = ac; b.dataset.i = String(i); b.innerHTML = html; if (on != null) b.setAttribute('aria-pressed', String(!!on)); extra.appendChild(b); };
+        if (st.engine === 'trazo' && !esVentana(st)) chip('fondonegro', '<span>FONDO NEGRO</span>', !!(st.params && st.params.fondo));
+        if (st.engine === 'etiqueta' || st.engine === 'texto') extra.insertBefore(Object.assign(document.createElement('button'), { type: 'button', className: 'es-chip', innerHTML: `${ICON.letra}<span>TEXTO</span>` }), extra.firstChild).dataset.esAc = 'texto';
+        extra.querySelectorAll('[data-es-ac="texto"]').forEach(b => { b.dataset.i = String(i); });
+        if (st.engine === 'textura') chip('usarfondo', `${ICON.fondo}<span>USAR DE FONDO</span>`);
+        if (extra.children.length) list.insertBefore(extra, row.nextSibling);
+      }
+    });
+    if (M) { if (E.hoja === 'capa' && !E.sel) E.hoja = ''; hudHoja(); }
+    else { ordenEscritorio(list); miniFilas(); }
+    const full = s.length >= maxCapas();
+    for (const id of ['btnEditAddVentana', 'btnEditAddTexto']) { const b = $(id); if (b) b.disabled = full; }
+    const mas = $('estudioMas'); if (mas) mas.disabled = full && E.hoja !== 'mas';
+    cartas();
     pintarTira();
     pintarMarco();
+    marcarFondo();
   }
-  // Vacío: las dos primeras acciones a la vista (con una foto o un video ya puestos, solo DIBUJAR).
-  let vacioSig = '';
-  function sincVacio() {
-    if (!vacio) return;
-    let t = 'cam';
-    try { t = editSource.type; } catch (_) {}
-    const sig = steps().length + ':' + E.pleno + ':' + t;
-    if (sig === vacioSig) return;
-    vacioSig = sig;
-    vacio.classList.toggle('es-ver', !steps().length && !E.pleno);
-    const f = vacio.querySelector('[data-es="foto"]');
-    if (f) f.hidden = t === 'photo' || t === 'video';
+  // Computadora: la lista de capas de arriba abajo (la de encima, primero), cada fila con sus mandos debajo.
+  function ordenEscritorio(list) {
+    const grupos = [];
+    for (const el of [...list.children]) {
+      if (el.classList.contains('edit-layer-row') || !grupos.length) grupos.push([el]);
+      else grupos[grupos.length - 1].push(el);
+    }
+    if (grupos.length < 2) return;
+    const frag = document.createDocumentFragment();
+    for (const g of grupos.reverse()) for (const el of g) frag.appendChild(el);
+    list.appendChild(frag);
+  }
+  function panelTexto(i, st) {
+    const p = st.params || {}, d = document.createElement('div');
+    d.className = 'es-texto-panel';
+    d.dataset.i = String(i);
+    d.innerHTML = COLORES_TEXTO.map(([n, c]) => `<button type="button" class="es-fondo-c${String(p.c).toLowerCase() === c ? ' es-on' : ''}" data-es-ac="tcolor" data-i="${i}" data-color="${c}" aria-label="Texto ${n}" style="--c:${c}"></button>`).join('') +
+      `<button type="button" class="es-chip" data-es-ac="tcaja" data-i="${i}" aria-pressed="${!!p.caja}"><span>CON RECUADRO</span></button>`;
+    return d;
   }
 
-  // ── El contorno con agarraderas ──────────────────────────────────────────────
+  // ── El contorno con agarraderas, y las acciones de lo elegido junto a él ─────────
   function pintarMarco() {
     E.marcoSucio = false;
     if (!marco) return;
-    const g = geo(), o = E.obj && document.body.classList.contains('es-dibujando') ? null : E.obj;
+    const g = geo(), dib = document.body.classList.contains('es-dibujando'), o = dib ? null : E.obj;
     const c = o && enEdit() && E.sel && E.sel.on ? (E.g && E.g.caja ? E.g.caja : cajaDe(o, g)) : null;
-    if (!c || !g) { marco.classList.remove('es-ver'); return; }
+    if (!c || !g) { marco.classList.remove('es-ver'); acciones.classList.remove('es-ver'); return; }
     const k = g.k, ox = g.r.left - g.ar.left, oy = g.r.top - g.ar.top, pad = 6;
     const w = c.w * k + pad * 2, h = c.h * k + pad * 2;
     marco.style.width = w + 'px'; marco.style.height = h + 'px';
     marco.style.transform = `translate(${ox + c.cx * k - w / 2}px, ${oy + c.cy * k - h / 2}px) rotate(${c.r}rad)`;
     marco.classList.add('es-ver');
+    // las acciones: encima del contorno si cabe; si no, debajo; si tampoco, dentro, arriba; siempre en el lienzo
+    const conHoja = movil() && E.hoja === 'capa';
+    if (conHoja || E.texto || E.pleno) { acciones.classList.remove('es-ver'); return; }
+    acciones.querySelector('[data-ac="texto"]').hidden = !(o.kind === 'etiqueta' || o.kind === 'texto');
+    acciones.querySelector('[data-ac="ajustes"]').hidden = o.kind === 'trazo';
+    acciones.classList.add('es-ver');
+    const aw = acciones.offsetWidth, ah = acciones.offsetHeight;
+    const cs = Math.abs(Math.cos(c.r)), sn = Math.abs(Math.sin(c.r)), bw = w * cs + h * sn, bh = w * sn + h * cs;   // (la caja girada)
+    const cx = ox + c.cx * k, cy = oy + c.cy * k, top = cy - bh / 2, bot = cy + bh / 2;
+    const minY = Math.max(4, oy + 4), maxY = Math.min(g.ar.height - ah - 4, oy + g.r.height - ah - 4);
+    let y = top - ah - 14;
+    if (y < minY) y = bot + 14;
+    if (y > maxY) y = Math.max(minY, top + 14);
+    const x = Math.max(4, Math.min(g.ar.width - aw - 4, cx - aw / 2));
+    acciones.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
   // ── Gestos sobre el lienzo ───────────────────────────────────────────────────
   const ptrs = new Map();
+  const conXf = o => o.kind === 'etiqueta' || o.kind === 'texto';
   function pose(o) {                                    // la postura de lo elegido al empezar el gesto
-    if (o.kind === 'etiqueta') return { xf: Object.assign({ x: 0, y: 0, s: 1, r: 0 }, o.st.xf) };
+    if (conXf(o)) return { xf: Object.assign({ x: 0, y: 0, s: 1, r: 0 }, o.st.xf) };
     const t = flipTrazo.tacto.pose(o.st.params.id, o.sid);
     return t && { p: t.p.slice(), dx: t.dx, dy: t.dy };
   }
   // Aplica al objeto un movimiento (tx, ty en píxeles del lienzo), una escala k y un giro a, desde su postura inicial.
   function aplicar(g, tx, ty, k, a) {
     const o = g.obj, P = g.pose, geo0 = g.geo;
-    if (o.kind === 'etiqueta') {
-      const s = Math.max(0.12, Math.min(2.2, P.xf.s * k));
+    if (conXf(o)) {
+      const s = Math.max(o.kind === 'texto' ? 0.25 : 0.12, Math.min(o.kind === 'texto' ? 6 : 2.2, P.xf.s * k));
       o.st.xf = { x: P.xf.x + tx / geo0.W, y: P.xf.y + ty / geo0.H, s, r: P.xf.r + a };
-      g.caja = etqCaja(o.st, geo0.W, geo0.H);
+      g.caja = cajaDe(o, geo0);
     } else {
       const S = geo0.S, p0 = P.p;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -563,7 +829,7 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
   function onDown(e) {
     if (!enEdit()) return;
     const asa = e.target.closest && e.target.closest('.es-asa');
-    if (e.target.closest && !asa && e.target.closest('#estudioFlota, #estudioVacio, #estudioDock, #estudioTexto')) return;
+    if (e.target.closest && !asa && e.target.closest('#estudioAcciones, #estudioTexto, #estudioBarra')) return;
     if (document.body.classList.contains('es-dibujando')) {           // dibujando: el dedo es de TRAZO
       if (e.isPrimary !== false) document.body.classList.add('es-gesto');
       return;
@@ -634,22 +900,23 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     }
     if (ptrs.size) return;
     E.g = null;
-    if (e.type === 'pointercancel') { if (G.obj && G.moved) terminar(G); return; }
+    if (e.type === 'pointercancel') { if (G.obj && G.moved) terminar(G); pintarMarco(); return; }
     const tap = !G.moved && performance.now() - G.t0 < 450;
     if (G.obj && G.moved) { terminar(G); return; }
-    if (!tap) return;
+    if (!tap) { pintarMarco(); return; }
     // un toque: doble toque sobre lo mismo edita su contenido; uno solo, elige o suelta
     const now = performance.now(), prev = E.tap;
     const same = prev && now - prev.t < 340 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 30 && G.obj && prev.obj && prev.obj.st === G.obj.st && prev.obj.sid === G.obj.sid;
     E.tap = { t: now, x: e.clientX, y: e.clientY, obj: G.obj };
     if (same) { E.tap = null; editarContenido(G.obj, G.geo, toPx(G.geo, e)); return; }
     if (G.obj) {
+      // elegir en el lienzo no mueve el lienzo: con la hoja de una capa abierta, la hoja pasa a esta; si no, nada sube
       E.sel = G.obj.st; E.obj = G.obj;
       if (G.obj.kind === 'trazo') flipTrazo.tacto.front(G.obj.st.params.id, G.obj.sid);
-      if (movil()) { try { _editExpandedPanel = null; } catch (_) {} hoja('capa'); refrescar(); }
+      if (movil()) { try { _editExpandedPanel = E.hoja === 'capa' && conPanel(G.obj.st) ? { i: stepIndex(G.obj.st), kind: KIND[G.obj.st.engine] } : null; } catch (_) {} if (E.hoja !== 'capa') hoja(''); refrescar(); }
       else { try { _editExpandedPanel = G.obj.kind === 'trazo' ? null : { i: stepIndex(G.obj.st), kind: KIND[G.obj.st.engine] }; } catch (_) {} refrescar(); }
       pintarMarco();
-    } else if (E.obj || E.hoja) {                                    // tocar fuera suelta (y la hoja se va)
+    } else if (E.obj || E.hoja || E.sel) {                           // tocar fuera suelta (y la hoja se va)
       E.obj = null;
       if (movil()) { E.sel = null; try { _editExpandedPanel = null; } catch (_) {} hoja(''); refrescar(); }
       pintarMarco();
@@ -663,58 +930,80 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     pintarMarco();
   }
 
-  // ── Dos toques: editar el contenido ──────────────────────────────────────────
+  // ── El contenido: el texto (de la etiqueta o del texto suelto) ahí mismo; un trazo, dibujar en su capa ───
   function editarContenido(o, g, at) {
     if (!o) return;
-    if (o.kind === 'trazo') { elegir(o.st, { panel: true }); return; }
-    if (o.kind === 'etiqueta') abrirTexto(o.st, g, at);
+    if (o.kind === 'trazo') { alternarDibujo(o.st); return; }
+    if (o.kind === 'etiqueta' || o.kind === 'texto') abrirTexto(o.st, g, at);
   }
   // El campo de la etiqueta más cercano al toque, en fracciones de la estampilla (de su composición).
   function campoCercano(st, g, at) {
-    const p = st.params || {}, L = window.flipEtiqueta && flipEtiqueta.layout(p.formato || 'VERTICAL'), c = etqCaja(st, g.W, g.H);
-    if (!L || !c) return 'nombre';
+    const p = st.params || {}, Ly = window.flipEtiqueta && flipEtiqueta.layout(p.formato || 'VERTICAL'), c = etqCaja(st, g.W, g.H);
+    if (!Ly || !c || !at) return 'nombre';
     const dx = at[0] - c.cx, dy = at[1] - c.cy, cs = Math.cos(-c.r), sn = Math.sin(-c.r);
     const fx = 0.5 + (dx * cs - dy * sn) / c.w, fy = 0.5 + (dx * sn + dy * cs) / c.h, asp = c.w / c.h;
     const cand = [];
-    if (L.nombre) cand.push(['nombre', L.nombre[0] + L.nombre[3] / 2, L.nombre[1] - L.nombre[2] * 0.3]);
-    if (L.numero) cand.push(['numero', L.numero[0] + L.numero[3] / 2, L.numero[1] - L.numero[2] * 0.3]);
-    if (L.valor) cand.push(['valor', L.valor[0] - 0.08, L.valor[1] - L.valor[2] * 0.3]);
-    if (L.arriba) cand.push(['arriba', L.arriba[0] + 0.2, L.arriba[1] + L.arriba[3] * 1.5]);
-    if (L.renglones) cand.push(['renglones', L.renglones[0] + 0.2, L.renglones[1] + L.renglones[3] * 1.5]);
-    if (L.lema) cand.push(['lema', L.lema[0] + 0.15, L.lema[1] + L.lema[3]]);
+    if (Ly.nombre) cand.push(['nombre', Ly.nombre[0] + Ly.nombre[3] / 2, Ly.nombre[1] - Ly.nombre[2] * 0.3]);
+    if (Ly.numero) cand.push(['numero', Ly.numero[0] + Ly.numero[3] / 2, Ly.numero[1] - Ly.numero[2] * 0.3]);
+    if (Ly.valor) cand.push(['valor', Ly.valor[0] - 0.08, Ly.valor[1] - Ly.valor[2] * 0.3]);
+    if (Ly.arriba) cand.push(['arriba', Ly.arriba[0] + 0.2, Ly.arriba[1] + Ly.arriba[3] * 1.5]);
+    if (Ly.renglones) cand.push(['renglones', Ly.renglones[0] + 0.2, Ly.renglones[1] + Ly.renglones[3] * 1.5]);
+    if (Ly.lema) cand.push(['lema', Ly.lema[0] + 0.15, Ly.lema[1] + Ly.lema[3]]);
     let best = 'nombre', bd = Infinity;
     for (const [k, x, y] of cand) { const d = Math.hypot((x - fx) * asp, y - fy); if (d < bd) { bd = d; best = k; } }
     return best;
   }
-  const MULTI = { arriba: 4, renglones: 4, lema: 3 };
+  const MULTI = { arriba: 4, renglones: 4, lema: 3, t: 2 };
   function abrirTexto(st, g, at) {
-    const campo = campoCercano(st, g, at), p = st.params || {};
+    g = g || geo();
+    if (!g || !st) return;
+    const esTexto = st.engine === 'texto';
+    const campo = esTexto ? 't' : campoCercano(st, g, at), p = st.params || {};
     const lines = MULTI[campo] || 1;
     texto.innerHTML = lines > 1
-      ? `<textarea rows="${lines}" spellcheck="false" data-campo="${campo}" aria-label="Texto de la etiqueta">${escapar(p[campo] || '')}</textarea>`
+      ? `<textarea rows="${lines}" spellcheck="false" enterkeyhint="done" data-campo="${campo}" aria-label="${esTexto ? 'Texto' : 'Texto de la etiqueta'}">${escapar(p[campo] || '')}</textarea>`
       : `<input type="text" spellcheck="false" autocomplete="off" enterkeyhint="done" data-campo="${campo}" aria-label="Texto de la etiqueta" value="${escapar(p[campo] || '')}">`;
-    const c = etqCaja(st, g.W, g.H), k = g.k, ox = g.r.left - g.ar.left, oy = g.r.top - g.ar.top;
-    const w = Math.min(g.ar.width - 24, 340), top = Math.max(8, Math.min(g.ar.height - 140, oy + (c ? c.cy - c.h * 0.35 : g.H * 0.3) * k));
-    texto.style.left = Math.max(12, Math.min(g.ar.width - w - 12, ox + (c ? c.cx : g.W / 2) * k - w / 2)) + 'px';
-    texto.style.top = top + 'px'; texto.style.width = w + 'px';
     texto.hidden = false;
     E.texto = { st, campo };
+    E.sel = st; E.obj = { st, kind: esTexto ? 'texto' : 'etiqueta' };
+    ubicarTexto();
+    pintarMarco();
     const el = texto.firstChild;
-    el.focus();
+    el.focus();   // (en el mismo toque: Safari solo abre el teclado así)
     try { el.select(); } catch (_) {}
+    requestAnimationFrame(() => requestAnimationFrame(ubicarTexto));   // (si una hoja se cerró, el lienzo creció)
     el.addEventListener('input', () => {
       const s = E.texto && E.texto.st;
       if (!s) return;
-      s.params = flipEtiqueta.clamp(Object.assign({}, s.params, { [campo]: el.value }));
+      if (s.engine === 'texto') s.params = Object.assign({}, s.params, { t: el.value.split('\n').slice(0, 3).map(l => l.slice(0, 40)).join('\n') });
+      else s.params = flipEtiqueta.clamp(Object.assign({}, s.params, { [campo]: el.value }));
       if (window._editPersist) window._editPersist();
+      pintarMarco();
     });
-    el.addEventListener('keydown', ev => { if (ev.key === 'Enter' && lines === 1) { ev.preventDefault(); el.blur(); } else if (ev.key === 'Escape') el.blur(); ev.stopPropagation(); });
+    el.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (lines === 1 || !ev.shiftKey)) { ev.preventDefault(); el.blur(); } else if (ev.key === 'Escape') el.blur(); ev.stopPropagation(); });
     el.addEventListener('blur', cerrarTexto, { once: true });
+  }
+  // El editor, sobre lo que se escribe (el texto suelto: justo encima, para verlo crecer).
+  function ubicarTexto() {
+    if (!E.texto || texto.hidden) return;
+    const g = geo(), st = E.texto.st;
+    if (!g) return;
+    const esTexto = st.engine === 'texto', c = esTexto ? txtCaja(st, g.W, g.H) : etqCaja(st, g.W, g.H), k = g.k, ox = g.r.left - g.ar.left, oy = g.r.top - g.ar.top;
+    const w = Math.min(g.ar.width - 24, 340), top = Math.max(8, Math.min(g.ar.height - 140, oy + (c ? c.cy - c.h * (esTexto ? 0.5 : 0.35) : g.H * 0.3) * k - (esTexto ? 64 : 0)));
+    texto.style.left = Math.max(12, Math.min(g.ar.width - w - 12, ox + (c ? c.cx : g.W / 2) * k - w / 2)) + 'px';
+    texto.style.top = top + 'px'; texto.style.width = w + 'px';
   }
   function cerrarTexto() {
     if (!E.texto) return;
+    const st = E.texto.st;
     E.texto = null; texto.hidden = true; texto.innerHTML = '';
+    // un texto que se queda vacío no es nada: se va (si nunca tuvo letra, ni siquiera entra en DESHACER)
+    if (st && st.engine === 'texto' && !String((st.params || {}).t || '').trim()) {
+      const i = stepIndex(st);
+      if (i >= 0) { E.aplicando++; try { steps().splice(i, 1); E.sel = null; E.obj = null; try { _editExpandedPanel = null; } catch (_) {} refrescar(); } finally { E.aplicando--; } }
+    }
     commitYa();
+    pintarMarco();
   }
 
   // ── Añadir ───────────────────────────────────────────────────────────────────
@@ -731,17 +1020,15 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       st.params = flipEtiqueta.clamp(Object.assign({}, st.params, { mesa: 'IMAGEN' }));
       st.xf = { x: 0, y: 0, s: 0.55, r: 0 };
     }
-    // (la capa nueva queda elegida con sus mandos a la vista; la etiqueta, con su contorno: se mueve ya, y en el
-    //  teléfono sus mandos esperan en AJUSTES para no quitarle sitio)
+    if (st.engine === 'trazo') { if (movil()) hoja(''); return; }   // (TRAZO ya entra dibujando)
+    // la etiqueta queda elegida con su contorno (se mueve ya; sus acciones, pegadas); lo demás, con sus mandos
     const etq = st.engine === 'etiqueta';
-    elegir(st, { panel: !(etq && movil()), obj: etq ? { kind: 'etiqueta' } : null });
+    elegir(st, { panel: !(etq && movil()), obj: etq ? { kind: 'etiqueta' } : null });   // (en la computadora, su panel de siempre, abierto)
     if (window._editPersist) window._editPersist();
   }
   function addVentana() {
     const s = steps();
-    let full = true;
-    try { full = s.length >= EDIT_MAX_LAYERS; } catch (_) {}
-    if (full || !window.flipTrazo) return;
+    if (s.length >= maxCapas() || !window.flipTrazo) return;
     const id = 't' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36);
     // (una ventana con la forma del cuadro, al 72 % de ancho y al 52 % de alto, en lados cortos)
     const g = geo(), asp = g ? g.H / g.W : 1;
@@ -752,12 +1039,94 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     const sid = flipTrazo.strokes(id)[0].id;
     E.sel = st; E.obj = { st, kind: 'trazo', sid };
     try { _editExpandedPanel = null; } catch (_) {}
-    if (movil()) hoja('capa');
+    if (movil()) hoja('');
     if (window._editTrazoRefresh) window._editTrazoRefresh();
     pintarMarco();
   }
+  // TEXTO: llega elegido, en el centro, con el teclado abierto; si se deja vacío, se va.
+  function addTexto(t) {
+    const s = steps();
+    if (s.length >= maxCapas()) return null;
+    const st = { engine: 'texto', on: true, params: { t: t || '', c: '#ffffff', caja: false }, xf: { x: 0, y: 0, s: 1, r: 0 } };
+    E.aplicando++;
+    try { s.push(st); try { _editExpandedPanel = null; } catch (_) {} E.sel = st; E.obj = { st, kind: 'texto' }; if (movil()) { E.hoja = ''; hudHoja(); } refrescar(); } finally { E.aplicando--; }
+    if (t) { commitYa(); pintarMarco(); return st; }
+    abrirTexto(st);
+    return st;
+  }
 
-  // ── Fuente ───────────────────────────────────────────────────────────────────
+  // ── FONDO ────────────────────────────────────────────────────────────────────
+  // La textura de fondo: su tesela repetible (la de la biblioteca; si ya no está, la copia guardada aquí).
+  function teselaDe(id) {
+    id = +id;
+    const t = E.teselas.get(id);
+    if (t) return t;
+    if (!E.teselaPend.has(id)) { E.teselaPend.add(id); cargarTesela(id).finally(() => E.teselaPend.delete(id)); }
+    return null;
+  }
+  async function cargarTesela(id) {
+    let c = null;
+    try { if (window.flipTexturas && flipTexturas.tesela) c = await flipTexturas.tesela(id, 1024); } catch (_) { c = null; }
+    if (!c) {
+      const rec = await leer('fondo');
+      if (rec && +rec.id === +id && rec.blob) {
+        try { const bm = await createImageBitmap(rec.blob); c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); } catch (_) { c = null; }
+      }
+    }
+    if (c) E.teselas.set(+id, c);
+    return c;
+  }
+  const patrones = new WeakMap();
+  // Lo llama la fuente de CAPAS (index.html): pinta el fondo de color o de textura a la medida pedida.
+  function pintarFondo(ctx, w, h) {
+    const f = fuente();
+    if (f.type === 'color') { ctx.fillStyle = HEX.test(f.color) ? f.color : COLORES_FONDO[0][1]; ctx.fillRect(0, 0, w, h); return true; }
+    if (f.type !== 'textura') return false;
+    ctx.fillStyle = '#26241f'; ctx.fillRect(0, 0, w, h);
+    const tile = teselaDe(f.id);
+    if (!tile) return true;
+    let per = patrones.get(ctx);
+    if (!per || per.tile !== tile) { per = { tile, pat: ctx.createPattern(tile, 'repeat') }; patrones.set(ctx, per); }
+    const side = (f.escala > 0 && f.escala <= 1 ? f.escala : 0.34) * Math.min(w, h), k = side / Math.min(tile.width, tile.height);
+    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.scale(k, k); ctx.fillStyle = per.pat; ctx.fillRect(0, 0, w / k, h / k); ctx.restore();
+    return true;
+  }
+  // Un fondo nuevo: si una capa de dibujo tiene FONDO NEGRO (que taparía el fondo entero), se le quita; DESHACER
+  // lo devuelve todo junto. (Las ventanas lo conservan: sin él no hay ventana.)
+  function liberarFondoNegro() {
+    for (const st of steps()) if (st.engine === 'trazo' && st.params && st.params.fondo && !esVentana(st)) st.params = Object.assign({}, st.params, { fondo: false });
+  }
+  function ponerFondo(src) {
+    if (!window._editPonFuente) return false;
+    if (!E.aplicando) liberarFondoNegro();
+    window._editPonFuente(src);
+    if (src.type === 'textura' && !E.aplicando) guardarTesela(src.id);
+    if (movil() && E.hoja === 'fondo') hoja('');
+    marcarFondo();
+    pintarTira();
+    return true;
+  }
+  function fondoTextura(id, o = {}) {
+    if (o.tesela) E.teselas.set(+id, o.tesela);
+    return ponerFondo({ type: 'textura', id: +id, escala: o.escala > 0 ? +o.escala : 0.34 });
+  }
+  function fondoColor(c) { return HEX.test(c) ? ponerFondo({ type: 'color', color: c.toLowerCase() }) : false; }
+  async function guardarTesela(id) {
+    const c = E.teselas.get(+id) || await cargarTesela(id);
+    if (!c) return;
+    const rec = await leer('fondo');
+    if (rec && +rec.id === +id) return;
+    const blob = await new Promise(r => { try { c.toBlob(r, 'image/jpeg', 0.9); } catch (_) { r(null); } });
+    if (blob) guardar('fondo', blob, { id: +id });
+  }
+  // Abrir el FONDO (la tecla del pupitre): en el teléfono su hoja; en la computadora, su sitio en la consola.
+  function abrirFondo() {
+    if (movil()) { if (document.body.classList.contains('es-dibujando')) return; E.sel = null; E.obj = null; try { _editExpandedPanel = null; } catch (_) {} hoja(E.hoja === 'fondo' ? '' : 'fondo'); refrescar(); return; }
+    if (document.documentElement.dataset.consola === 'cerrada') { const a = $('deckAdjust'); if (a) a.click(); }
+    if (fondoBox) { fondoBox.scrollIntoView({ block: 'nearest' }); fondoBox.animate && fondoBox.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 320 }); }
+  }
+
+  // ── Lo guardado de la fuente (la foto o el video, y la tesela de un fondo de textura) ──────────────────
   const DB = 'flip-estudio', TIENDA = 'fuente';
   function idb() {
     return new Promise((res, rej) => {
@@ -767,22 +1136,22 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('bloqueada'));
     });
   }
-  async function guardarFuente(blob, type) {
+  async function guardar(llave, blob, extra) {
     if (!blob || blob.size > 400 * 1024 * 1024) return;   // (un video enorme no se guarda: se vuelve a elegir)
     const put = async rec => {
       const db = await idb();
-      try { await new Promise((res, rej) => { const tx = db.transaction(TIENDA, 'readwrite'); tx.objectStore(TIENDA).put(rec, 'ultima'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); }); }
+      try { await new Promise((res, rej) => { const tx = db.transaction(TIENDA, 'readwrite'); tx.objectStore(TIENDA).put(rec, llave); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); }); }
       finally { db.close(); }
     };
-    const base = { type, mime: blob.type, name: blob.name || '', t: Date.now() };
+    const base = Object.assign({ mime: blob.type, name: blob.name || '', t: Date.now() }, extra);
     // (Safari en privado no guarda Blob en IndexedDB: entonces, sus bytes)
     try { await put(Object.assign({ blob }, base)); }
     catch (_) { try { await put(Object.assign({ bytes: await blob.arrayBuffer() }, base)); } catch (__) {} }
   }
-  async function leerFuente() {
+  async function leer(llave) {
     try {
       const db = await idb();
-      const rec = await new Promise((res, rej) => { const tx = db.transaction(TIENDA, 'readonly'), q = tx.objectStore(TIENDA).get('ultima'); q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error); });
+      const rec = await new Promise((res, rej) => { const tx = db.transaction(TIENDA, 'readonly'), q = tx.objectStore(TIENDA).get(llave); q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error); });
       db.close();
       if (rec && !rec.blob && rec.bytes) rec.blob = new Blob([rec.bytes], { type: rec.mime || (rec.type === 'video' ? 'video/mp4' : 'image/jpeg') });
       return rec;
@@ -797,9 +1166,12 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
   // Lo llama index.html cuando la persona elige un archivo de fuente.
   function importado(file, type) {
     registrarArchivo(file);
-    guardarFuente(file, type);
-    if (movil() && E.hoja === 'fuente') hoja('');
+    guardar('ultima', file, { type });
+    liberarFondoNegro();
+    if (window._editPersist) window._editPersist();
+    if (movil() && E.hoja === 'fondo') hoja('');
     commitYa();
+    marcarFondo();
   }
   let restaurado = false;
   async function restaurarFuente() {
@@ -810,7 +1182,7 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     delete window._editFuenteGuardada;
     E.aplicando++;
     try {
-      const rec = await leerFuente();
+      const rec = await leer('ultima');
       let ok = null;
       if (rec && rec.blob && window._editImportar) ok = await window._editImportar(rec.blob);
       if (ok) registrarArchivo(rec.blob);
@@ -824,19 +1196,19 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
   const pSerial = new WeakMap(); let pNext = 1;
   const serial = a => { let n = pSerial.get(a); if (!n) { n = pNext++; pSerial.set(a, n); } return n; };
   function trazoIds() { return steps().filter(s => s.engine === 'trazo' && s.params && s.params.id).map(s => s.params.id); }
+  function srcFoto() {
+    const f = fuente(), t = f.type;
+    return { type: t, rev: (t === 'photo' || t === 'video') ? E.fileRev : 0, id: t === 'textura' ? +f.id : undefined, color: t === 'color' ? f.color : undefined, escala: t === 'textura' ? f.escala : undefined };
+  }
   function firma() {
-    let src = 'cam';
-    try { src = editSource.type; } catch (_) {}
     const t = window.flipTrazo && flipTrazo.tacto;
     const tz = t ? trazoIds().map(id => id + '=' + t.snap(id).map(o => serial(o.p) + ',' + o.dx + ',' + o.dy + ',' + o.b + o.c + o.z + (o.f ? 1 : 0) + (o.tx || '')).join(';')).join('|') : '';
-    return JSON.stringify([src, (src === 'photo' || src === 'video') ? E.fileRev : 0, steps(), tz]);
+    return JSON.stringify([srcFoto(), steps(), tz]);
   }
   function foto() {
-    let src = 'cam';
-    try { src = editSource.type; } catch (_) {}
     const t = window.flipTrazo && flipTrazo.tacto, trazo = {};
     if (t) for (const id of trazoIds()) trazo[id] = t.snap(id);
-    return { src: { type: src, rev: (src === 'photo' || src === 'video') ? E.fileRev : 0 }, steps: JSON.parse(JSON.stringify(steps())), trazo };
+    return { src: srcFoto(), steps: JSON.parse(JSON.stringify(steps())), trazo };
   }
   function commit() {
     E.pend = 0; clearTimeout(E.pendTxt); E.pendTxt = 0;
@@ -870,21 +1242,21 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
   async function poner(snap) {
     E.aplicando++;
     try {
-      const selI = E.sel ? stepIndex(E.sel) : -1;
+      const selI = E.sel ? stepIndex(E.sel) : -1, hoja0 = E.hoja;
       let exp0 = null; try { exp0 = _editExpandedPanel; } catch (_) {}
       const dibujaba = !!(exp0 && exp0.kind === 'trazo');
       if (E.texto) { E.texto = null; texto.hidden = true; texto.innerHTML = ''; }
       editSteps = JSON.parse(JSON.stringify(snap.steps));
       const t = window.flipTrazo && flipTrazo.tacto;
       if (t) for (const [id, list] of Object.entries(snap.trazo)) t.restore(id, list);
-      let cur = 'cam';
-      try { cur = editSource.type; } catch (_) {}
-      const fileNow = (cur === 'photo' || cur === 'video') ? E.fileRev : 0;
-      if (snap.src.type !== cur || snap.src.rev !== fileNow) {
-        if ((snap.src.type === 'photo' || snap.src.type === 'video') && E.files.get(snap.src.rev) && window._editImportar) {
-          if (await window._editImportar(E.files.get(snap.src.rev))) E.fileRev = snap.src.rev;
+      const cur = srcFoto(), want = snap.src;
+      if (JSON.stringify(cur) !== JSON.stringify(want)) {
+        if ((want.type === 'photo' || want.type === 'video') && E.files.get(want.rev) && window._editImportar) {
+          if (await window._editImportar(E.files.get(want.rev))) E.fileRev = want.rev;
+        } else if (want.type === 'textura' || want.type === 'color') {
+          ponerFondo(want.type === 'textura' ? { type: 'textura', id: want.id, escala: want.escala } : { type: 'color', color: want.color });
         } else {
-          const b = $({ cam: 'editSrcCam', audio: 'editSrcAudio', sono: 'editSrcSono', wmp: 'editSrcWmp' }[snap.src.type] || 'editSrcCam');
+          const b = $({ cam: 'editSrcCam', audio: 'editSrcAudio', sono: 'editSrcSono', wmp: 'editSrcWmp' }[want.type] || 'editSrcCam');
           if (b) b.click();
         }
       }
@@ -894,51 +1266,52 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       const sigue = dibujaba && E.sel && E.sel.engine === 'trazo' && E.sel.on;
       try { _editExpandedPanel = sigue ? { i: selI, kind: 'trazo' } : null; } catch (_) {}
       document.body.classList.toggle('es-dibujando', !!sigue);
-      if (movil()) { E.hoja = E.sel ? 'capa' : ''; hudHoja(); }
+      pintarDibujar();
+      // (DESHACER no abre hojas: la que estaba abierta sigue, si lo suyo sigue ahí)
+      if (movil()) { E.hoja = sigue ? '' : hoja0 === 'capa' ? (E.sel ? 'capa' : '') : hoja0; hudHoja(); }
+      if (!sigue && E.hoja === 'capa' && E.sel && conPanel(E.sel)) { try { _editExpandedPanel = { i: selI, kind: KIND[E.sel.engine] }; } catch (_) {} }
       refrescar();
       E.hist.present = snap;
       E.hist.sig = firma();
     } finally { E.aplicando--; }
     botones();
     pintarMarco();
+    marcarFondo();
   }
 
-  // ── Pantalla completa ────────────────────────────────────────────────────────
+  // ── Pantalla completa (para ver) ─────────────────────────────────────────────
   function pleno(on) {
     on = !!on;
     if (E.pleno === on) return;
+    if (on && document.body.classList.contains('es-dibujando')) { try { _editExpandedPanel = null; } catch (_) {} setDibujando(false); refrescar(); }
     E.pleno = on;
     document.body.classList.toggle('es-pleno', on);
-    if (!on) {
-      // al salir se deja de dibujar
-      let exp = null; try { exp = _editExpandedPanel; } catch (_) {}
-      if (exp && exp.kind === 'trazo') { try { _editExpandedPanel = null; } catch (_) {} document.body.classList.remove('es-dibujando'); refrescar(); }
-    }
-    const hud = $('editHUD'); if (hud) hud.dataset.hoja = on && document.body.classList.contains('es-dibujando') ? 'dibujo' : E.hoja;
+    hudHoja();
     // (en el teléfono, también la del navegador: sin barra de direcciones; si no se puede, la de la app basta)
     const coarse = matchMedia('(pointer: coarse)').matches;
     try {
       if (on && coarse && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
       else if (!on && document.fullscreenElement === document.documentElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
     } catch (_) {}
-    if (vacio) vacio.classList.toggle('es-ver', !steps().length && !on);
     dispatchEvent(new Event('resize'));
     requestAnimationFrame(pintarMarco);
   }
-  function alternarDibujo() {
+  // DIBUJAR · LISTO: dibujar en la capa de dibujo elegida, o en la de más arriba, o en una nueva.
+  function alternarDibujo(cual) {
     const s = steps();
-    if (document.body.classList.contains('es-dibujando')) { try { _editExpandedPanel = null; } catch (_) {} setDibujando(false); refrescar(); pintarMarco(); return; }
-    // la capa TRAZO elegida, o la de más arriba, o una nueva
-    let st = E.sel && E.sel.engine === 'trazo' ? E.sel : null;
-    for (let i = s.length - 1; !st && i >= 0; i--) if (s[i].engine === 'trazo' && s[i].on) st = s[i];
-    if (st) { elegir(st, { panel: true }); return; }
+    if (document.body.classList.contains('es-dibujando') && !(cual && cual.engine === 'trazo')) {
+      try { _editExpandedPanel = null; } catch (_) {} setDibujando(false); refrescar(); pintarMarco(); return;
+    }
+    let st = cual && cual.engine === 'trazo' ? cual : (E.sel && E.sel.engine === 'trazo' && !esVentana(E.sel) ? E.sel : null);
+    for (let i = s.length - 1; !st && i >= 0; i--) if (s[i].engine === 'trazo' && s[i].on && !esVentana(s[i])) st = s[i];
+    if (st) { if (!st.on) st.on = true; elegir(st, { panel: true }); return; }
     const add = $('btnEditAddTrazo');
-    if (add && !add.disabled) add.click();   // (lo de después lo hace la hoja: la capa nueva queda elegida y dibujando)
+    if (add && !add.disabled) { if (movil()) { E.hoja = ''; hudHoja(); } add.click(); }   // (la capa nueva entra dibujando)
   }
 
   // ── Cableado ─────────────────────────────────────────────────────────────────
   function wire() {
-    const a = area(), hud = $('editHUD');
+    const a = area(), hud = $('editHUD'), list = $('editLayersList');
     a.addEventListener('pointerdown', onDown, true);
     a.addEventListener('pointermove', onMove, true);
     a.addEventListener('pointerup', onUp, true);
@@ -948,12 +1321,46 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     $('estudioRehacer').addEventListener('click', rehacer);
     $('estudioPleno').addEventListener('click', () => pleno(true));
     $('estudioSalir').addEventListener('click', () => pleno(false));
-    $('estudioDibujar').addEventListener('click', alternarDibujo);
-    vacio.addEventListener('click', ev => {
-      const b = ev.target.closest('[data-es]');
-      if (!b) return;
-      if (b.dataset.es === 'foto') { const f = $('editFileInput'); if (f) f.click(); }
-      else alternarDibujo();
+    $('estudioDibujar').addEventListener('click', () => alternarDibujo());
+    $('estudioMas').addEventListener('click', () => {
+      if (!movil()) { const r = document.querySelector('#editHUD .edit-add-row'); if (r) { r.scrollIntoView({ block: 'nearest' }); cartas(true); } return; }
+      E.sel = null; E.obj = null; try { _editExpandedPanel = null; } catch (_) {}
+      hoja(E.hoja === 'mas' ? '' : 'mas'); refrescar();
+    });
+    // las acciones pegadas a lo elegido
+    acciones.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-ac]'), o = E.obj;
+      if (!b || !o) return;
+      const ac = b.dataset.ac;
+      if (ac === 'borrar') quitarObjeto();
+      else if (ac === 'texto') abrirTexto(o.st);
+      else if (ac === 'ajustes') {
+        const st = o.st;
+        if (movil()) { E.obj = null; elegir(st, { panel: true }); }
+        else { try { _editExpandedPanel = { i: stepIndex(st), kind: KIND[st.engine] }; } catch (_) {} refrescar(); }
+      }
+    });
+    // FONDO: la textura o el color de un toque
+    fondoBox.addEventListener('click', ev => {
+      const t = ev.target.closest('.es-fondo-t'), c = ev.target.closest('.es-fondo-c[data-color]');
+      if (t) fondoTextura(+t.dataset.texId);
+      else if (c) fondoColor(c.dataset.color);
+      else if (ev.target.closest('.edit-src-pill[data-edit-src]') && !E.aplicando) {   // (DESHACER también toca estas teclas: entonces no)
+        const p = ev.target.closest('.edit-src-pill[data-edit-src]');
+        if (!/photo|video/.test(p.dataset.editSrc || '')) { liberarFondoNegro(); if (window._editPersist) window._editPersist(); if (movil()) setTimeout(() => hoja(''), 0); }
+        setTimeout(marcarFondo, 0);
+      }
+    });
+    const otro = fondoBox.querySelector('.es-fondo-otro input');
+    if (otro) otro.addEventListener('change', () => fondoColor(otro.value));
+    addEventListener('flip-texturas', () => { pintarTexturasFondo(); });
+    // la textura de la galería como fondo (texturas.js): ESTUDIO se encarga, un fondo y no una capa
+    addEventListener('flip-textura-fondo', ev => {
+      const d = ev.detail || {};
+      if (d.id == null || !d.tesela) return;
+      ev.preventDefault();
+      fondoTextura(d.id, { tesela: d.tesela, escala: d.escala });
+      if (movil()) { E.sel = null; E.obj = null; E.hoja = ''; hudHoja(); }
     });
     // la tira: tocar elige; arrastrar reordena
     let tdrag = null;
@@ -991,35 +1398,49 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       if (tira._sinClick) return;
       const t = ev.target.closest('.es-tile');
       if (!t || t.disabled) return;
-      if (t.dataset.es === 'fuente') { hoja(E.hoja === 'fuente' ? '' : 'fuente'); return; }
-      if (t.dataset.es === 'mas') { hoja(E.hoja === 'mas' ? '' : 'mas'); return; }
+      if (t.dataset.es === 'fuente') { abrirFondo(); return; }
       const st = steps()[+t.dataset.i];
       if (!st) return;
-      if (st === E.sel && E.hoja === 'capa' && st.engine !== 'trazo') { elegir(null); return; }   // otro toque: se va
-      elegir(st, { panel: true });
+      if (st === E.sel && E.hoja === 'capa') { elegir(null); return; }   // otro toque: se va
+      elegir(st, { panel: conPanel(st) });
     });
     // «+»: antes de que la tecla añada se anota cómo estaba la pila; después, la capa nueva queda elegida
     hud.addEventListener('click', ev => { const b = ev.target.closest('.edit-add-btn'); if (b) antes = { n: steps().length, last: steps()[steps().length - 1] }; }, true);
-    hud.addEventListener('click', ev => { const b = ev.target.closest('.edit-add-btn'); if (b && b.id !== 'btnEditAddVentana') despuesDeAnadir(b); });
-    // un mando suelto (deslizador) se anota al soltarlo; la fuente elegida cierra su hoja
+    hud.addEventListener('click', ev => { const b = ev.target.closest('.edit-add-btn'); if (b && b.id !== 'btnEditAddVentana' && b.id !== 'btnEditAddTexto') despuesDeAnadir(b); });
+    // un mando suelto (deslizador) se anota al soltarlo
     hud.addEventListener('change', () => cambio());
-    hud.addEventListener('click', ev => {
-      const src = ev.target.closest('.edit-src-pill');
-      if (src && movil() && !/photo|video/.test(src.dataset.editSrc || '')) setTimeout(() => hoja(''), 0);
+    // lo propio de cada capa en su hoja (y los mandos del texto)
+    list.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-es-ac]');
+      if (!b) return;
+      const i = +b.dataset.i, st = steps()[i], ac = b.dataset.esAc;
+      if (!st) return;
+      ev.stopPropagation();
+      if (ac === 'fondonegro' && st.params) { st.params = Object.assign({}, st.params, { fondo: !st.params.fondo }); refrescar(); }
+      else if (ac === 'texto') { if (movil()) { E.hoja = ''; hudHoja(); try { _editExpandedPanel = null; } catch (_) {} refrescar(); } abrirTexto(st); }
+      else if (ac === 'usarfondo' && st.params && st.params.id != null) {
+        const id = st.params.id;
+        steps().splice(i, 1); E.sel = null; E.obj = null;
+        try { _editExpandedPanel = null; } catch (_) {}
+        if (movil()) { E.hoja = ''; hudHoja(); }
+        refrescar();
+        fondoTextura(id);
+      }
+      else if (ac === 'tcolor') { st.params = Object.assign({}, st.params, { c: b.dataset.color }); refrescar(); }
+      else if (ac === 'tcaja') { st.params = Object.assign({}, st.params, { caja: !st.params.caja }); refrescar(); }
+      else if (ac === 'textotoggle') { let exp = null; try { exp = _editExpandedPanel; } catch (_) {} try { _editExpandedPanel = exp && exp.kind === 'texto' && exp.i === i ? null : { i, kind: 'texto' }; } catch (_) {} refrescar(); }
     });
     // cerrar la hoja tirando de su asa hacia abajo
     let sw = null;
     hud.addEventListener('pointerdown', ev => { if (movil() && ev.target.closest('.es-asa-hoja')) sw = { y: ev.clientY, id: ev.pointerId }; });
     hud.addEventListener('pointerup', ev => { if (sw && ev.pointerId === sw.id && ev.clientY - sw.y > 30) { elegir(null); hoja(''); } sw = null; });
-    // AJUSTES del pupitre (teléfono): abre o cierra los mandos de lo elegido (o «+» si no hay nada)
+    // AJUSTES del pupitre (teléfono): abre o cierra la hoja de lo elegido; sin nada elegido, la del FONDO
     document.addEventListener('click', ev => {
       if (!ev.target.closest || !ev.target.closest('#deckAdjust') || !movil() || !enEdit()) return;
       ev.stopPropagation(); ev.preventDefault();
       if (E.hoja) { hoja(''); return; }
-      const s = steps();
-      if (E.sel) elegir(E.sel, { panel: E.sel.engine !== 'trazo' });
-      else if (s.length) elegir(s[s.length - 1], { panel: s[s.length - 1].engine !== 'trazo' });
-      else hoja('mas');
+      if (E.sel) { const st = E.sel; E.obj = null; elegir(st, { panel: conPanel(st) }); }
+      else hoja('fondo');
     }, true);
     addEventListener('flip-trazo-cambio', () => { if (!E.aplicando) cambio(); });
     // lo anotado de la acción anterior se cierra antes de que empiece la siguiente (aunque lleguen seguidas)
@@ -1033,7 +1454,13 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       if (mod && (k === 'z' || k === 'Z') && ev.shiftKey || mod && (k === 'y' || k === 'Y')) { ev.preventDefault(); rehacer(); }
       else if (mod && (k === 'z' || k === 'Z')) { ev.preventDefault(); deshacer(); }
       else if (mod && (k === 'd' || k === 'D') && E.obj) { ev.preventDefault(); duplicar(); }
-      else if (k === 'Escape') { if (E.texto) return; if (E.obj || (E.sel && !E.pleno)) { E.obj = null; if (movil()) elegir(null); pintarMarco(); } else if (E.pleno) pleno(false); }
+      else if (k === 'Escape') {
+        if (E.texto) return;
+        if (document.body.classList.contains('es-dibujando')) alternarDibujo();
+        else if (E.obj || (E.sel && !E.pleno)) { E.obj = null; if (movil()) elegir(null); pintarMarco(); }
+        else if (E.pleno) pleno(false);
+        else if (E.hoja) hoja('');
+      }
       else if ((k === 'Delete' || k === 'Backspace') && E.obj) { ev.preventDefault(); quitarObjeto(); }
       else if ((k === '[' || k === ']') && E.sel) { ev.preventDefault(); const i = stepIndex(E.sel), row = document.querySelector(`#editLayersList [data-act="${k === '[' ? 'up' : 'down'}"][data-i="${i}"]`); if (row && !row.disabled) row.click(); }
       else if (/^Arrow/.test(k) && E.obj) {
@@ -1044,14 +1471,14 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       }
     });
     // la rueda escala lo elegido (con Mayúsculas, lo gira); en un panel táctil, el pellizco llega como rueda con Ctrl
-    area().addEventListener('wheel', ev => {
+    a.addEventListener('wheel', ev => {
       if (!enEdit() || !E.obj || document.body.classList.contains('es-dibujando')) return;
       ev.preventDefault();
       if (ev.shiftKey) empujar(0, 0, 1, (ev.deltaY || ev.deltaX) * 0.004);
       else empujar(0, 0, Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015)), 0);
     }, { passive: false });
     // el cursor dice qué se toca: mover sobre un objeto
-    area().addEventListener('pointermove', ev => {
+    a.addEventListener('pointermove', ev => {
       if (ev.pointerType !== 'mouse' || E.g || ptrs.size || document.body.classList.contains('es-dibujando')) { document.body.classList.remove('es-sobre'); return; }
       const g = geo(); if (!g) return;
       const [x, y] = toPx(g, ev);
@@ -1081,7 +1508,7 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     clearTimeout(empujeT);
     empujeT = setTimeout(() => terminar({ obj: o }), 300);
   }
-  // Duplicar lo elegido (Ctrl/Cmd+D): un trazo dentro de su capa; una etiqueta, en una capa nueva encima.
+  // Duplicar lo elegido (Ctrl/Cmd+D): un trazo dentro de su capa; una etiqueta o un texto, en una capa nueva encima.
   function duplicar() {
     const o = E.obj;
     if (!o) return;
@@ -1093,24 +1520,24 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
       E.obj = { st: o.st, kind: 'trazo', sid: all[all.length - 1].id };
     } else {
       const s = steps();
-      let full = true; try { full = s.length >= EDIT_MAX_LAYERS; } catch (_) {}
-      if (full) return;
+      if (s.length >= maxCapas()) return;
       const copy = JSON.parse(JSON.stringify(o.st)), xf = copy.xf || { x: 0, y: 0, s: 1, r: 0 };
       copy.xf = Object.assign({}, xf, { x: xf.x + 0.04, y: xf.y + 0.04 });
       const at = stepIndex(o.st) + 1;
       s.splice(at, 0, copy);
-      E.sel = copy; E.obj = { st: copy, kind: 'etiqueta' };
+      E.sel = copy; E.obj = { st: copy, kind: o.kind };
       let exp = null; try { exp = _editExpandedPanel; } catch (_) {}
-      try { _editExpandedPanel = exp ? { i: at, kind: 'etiqueta' } : null; } catch (_) {}   // (el panel abierto pasa a la copia)
+      try { _editExpandedPanel = exp ? { i: at, kind: KIND[copy.engine] } : null; } catch (_) {}   // (el panel abierto pasa a la copia)
       refrescar();
     }
     pintarMarco();
   }
+  // BORRAR lo elegido: un trazo, solo ese trazo; una etiqueta o un texto, su capa. DESHACER lo devuelve.
   function quitarObjeto() {
     const o = E.obj;
     if (!o) return;
     E.obj = null;
-    if (o.kind === 'trazo') flipTrazo.tacto.quitar(o.st.params.id, o.sid);
+    if (o.kind === 'trazo') { flipTrazo.tacto.quitar(o.st.params.id, o.sid); if (window._editPersist) window._editPersist(); }
     else { const i = stepIndex(o.st); if (i >= 0) { steps().splice(i, 1); E.sel = null; try { _editExpandedPanel = null; } catch (_) {} refrescar(); } }
     pintarMarco();
   }
@@ -1121,10 +1548,14 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
     medir();
     restaurarFuente();
     if (!E.hist.present && !window._editFuenteGuardada) { E.hist.present = foto(); E.hist.sig = firma(); }
-    if (movil()) { const hud = $('editHUD'); if (hud) hud.dataset.hoja = E.hoja; }
+    // FONDO primero: con ESTUDIO vacío y el fondo de fábrica (la cámara), su hoja ya abierta
+    if (movil() && !steps().length && fuente().type === 'cam' && !document.body.classList.contains('es-dibujando')) E.hoja = 'fondo';
+    if (movil()) hudHoja();
     botones();
+    pintarDibujar();
     pintarTira();
     pintarMarco();
+    pintarTexturasFondo();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { build(); medir(); }, { once: true });
@@ -1132,10 +1563,11 @@ html.es-apaisado body[data-tab="edit"].es-pleno.es-dibujando #editHUD { left:aut
 
   return {
     paso, filas, entrar, importado, cambio, deshacer, rehacer, pleno, elegir, alternarDibujo,
+    pintarFondo, fondoTextura, fondoColor, abrirFondo, addTexto, hoja,
     // (para las pruebas y las hojas de evidencia)
     estado() {
       return { movil: movil(), pleno: E.pleno, hoja: E.hoja, dibujando: document.body.classList.contains('es-dibujando'), sel: E.sel ? stepIndex(E.sel) : -1,
-        obj: E.obj ? { kind: E.obj.kind, sid: E.obj.sid || null } : null, deshacer: E.hist.past.length, rehacer: E.hist.future.length, fileRev: E.fileRev };
+        obj: E.obj ? { kind: E.obj.kind, sid: E.obj.sid || null } : null, deshacer: E.hist.past.length, rehacer: E.hist.future.length, fileRev: E.fileRev, fondo: srcFoto() };
     },
     costo() { const c = E.cost; return { veces: c.n, msMedia: c.n ? +(c.sum / c.n).toFixed(3) : 0, msMax: +c.max.toFixed(3) }; },
     costoCero() { Object.assign(E.cost, { n: 0, sum: 0, max: 0 }); },

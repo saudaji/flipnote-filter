@@ -639,7 +639,19 @@
     // el tinte, + la plata si no se blanqueó), la luz de la ampliadora a través de él, la exposición de
     // cada capa del papel, la curva del papel, sus tintes, y lo que refleja bajo luz de día. Las luces
     // de la ampliadora se ajustan para que el gris medio del negativo salga gris medio en el papel.
-    function negativePrint(film, grade) {
+    // Densidad espectral relativa al cero del cabezal. Los flancos de los filtros se solapan:
+    // cian absorbe rojo, magenta verde y amarillo azul. La suma vale uno en toda λ, de modo que
+    // tres CC iguales son densidad neutra. 10 CC = 0,10 D en la banda plena de cada filtro.
+    const HEAD_RED = spec(l => smooth(565, 625, l)), HEAD_GREEN = spec(l => smooth(485, 530, l));
+    function copyLamp(lamp, { cyan = 0, magenta = 0, yellow = 0, copy = 0 } = {}) {
+      if (!cyan && !magenta && !yellow && !copy) return lamp;
+      // COPIA cambia el tiempo (2^pasos) al exponer el papel o el positivo. EXPOSICIÓN alimenta
+      // la curva del negativo, antes del grano y del centrado automático de la ampliadora.
+      const logLight = copy * Math.log10(2) - yellow / 100;
+      const green = (magenta - yellow) / 100, red = (cyan - magenta) / 100;
+      return lamp.map((v, i) => v * Math.pow(10, logLight - green * HEAD_GREEN[i] - red * HEAD_RED[i]));
+    }
+    function negativePrint(film, grade, controls) {
       const { stock, curves } = film, lamp = planck(3200), see = viewer(D65), pgamma = PAPER.gamma.map(g => g * grade), form = stock.paper || PAPER;
       const target = 0.745 - PAPER.dmin;                                 // el gris medio en el papel refleja el 18 %
       const paper = [0, 1, 2].map(k => paperCurve(PAPER.dmax[k] - PAPER.dmin, pgamma[k], form.toe, form.shoulder, target));
@@ -650,14 +662,14 @@
       // la ficha). «offset»: las luces de la ampliadora. Se ajustan los dos para que la escala de grises
       // de la escena salga gris en el papel de punta a punta, con el gris medio en el 18 %.
       const gain = [1, 1, 1], offset = [0, 0, 0];
-      let base = [1, 1, 1];
+      let base = [1, 1, 1], copyLight = lamp;
       const through = n => spec((l, i) => {                              // n: densidad de cada capa, de 0 a 1 de su recorrido
         let d = film.baseExtra ? 0.06 + film.baseExtra[i] : 0.06, ag = 0;
         for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * (n[c] * film.tintes[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
         return Math.pow(10, -d - silver * ag / 3);
       });
       const print = nn => {
-        const T = through(nn), dens = [0, 1, 2].map(k => paper[k](Math.log10(dot(lamp, T, PAPER.sens[k]) / base[k]) + offset[k]));
+        const T = through(nn), dens = [0, 1, 2].map(k => paper[k](Math.log10(dot(copyLight, T, PAPER.sens[k]) / base[k]) + offset[k]));
         const rgb = see(spec((l, i) => D65[i] * Math.pow(10, -(dens[0] * PAPER.dyes[0][i] + dens[1] * PAPER.dyes[1][i] + dens[2] * PAPER.dyes[2][i]))));
         return [rgb[0] / white[0], rgb[1] / white[1], rgb[2] / white[2]];
       };
@@ -677,13 +689,15 @@
       if (cross) { for (let k = 0; k < 3; k++) gain[k] *= cross[k]; for (let it = 0; it < 40; it++) centre(); }
       if (stock.warm) offset[2] += stock.warm;
       if (stock.cast) for (let k = 0; k < 3; k++) offset[k] += stock.cast[k];
+      // Se filtra después de centrar el gris, para que el ajuste manual llegue a la copia.
+      copyLight = copyLamp(lamp, controls);
       return { print, grayN, gain, offset, through };
     }
 
     // La copia de proyección: el negativo, a través de la copiadora, sobre el positivo; y el positivo,
     // proyectado con xenón. Se centra igual que una copia en papel (el gris medio al 18 %, la escala de
     // grises gris) con el contraste de sistema de la copia en papel.
-    function cinePrint(film) {
+    function cinePrint(film, controls) {
       const { stock, curves } = film, lamp = planck(3200), xenon = planck(5900), see = viewer(D65), pgamma = SALA.gamma;
       const target = 0.745 - SALA.dmin[1];
       const paper = [0, 1, 2].map(k => paperCurve(SALA.dmax[k] - SALA.dmin[k], pgamma[k], SALA.toe, SALA.shoulder, target));
@@ -691,7 +705,7 @@
       const grayN = film.grayAt(0).map((d, c) => (d - curves[c].dmin) / curves[c].range);
       const gate = see(spec((l, i) => xenon[i] * Math.pow(10, -(SALA.dmin[0] * SALA.dyes[0][i] + SALA.dmin[1] * SALA.dyes[1][i] + SALA.dmin[2] * SALA.dyes[2][i]))));   // la ventanilla sin película: el blanco
       const gain = [1, 1, 1], offset = [0, 0, 0];
-      let base = [1, 1, 1];
+      let base = [1, 1, 1], copyLight = lamp;
       // (la plata que no se blanqueó dispersa el haz de la copiadora más que los tintes: pesa un 28 % más)
       const through = n => spec((l, i) => {
         let d = film.baseExtra ? 0.06 + film.baseExtra[i] : 0.06, ag = 0;
@@ -699,7 +713,7 @@
         return Math.pow(10, -d - 1.28 * silver * ag / 3);
       });
       const print = nn => {
-        const T = through(nn), dens = [0, 1, 2].map(k => SALA.dmin[k] + paper[k](Math.log10(dot(lamp, T, SALA.sens[k]) / base[k]) + offset[k]));
+        const T = through(nn), dens = [0, 1, 2].map(k => SALA.dmin[k] + paper[k](Math.log10(dot(copyLight, T, SALA.sens[k]) / base[k]) + offset[k]));
         const shown = see(spec((l, i) => xenon[i] * Math.pow(10, -(dens[0] * SALA.dyes[0][i] + dens[1] * SALA.dyes[1][i] + dens[2] * SALA.dyes[2][i]))));
         return [0, 1, 2].map(k => (shown[k] / gate[k] * SALA.tint[k] + SALA.flare) / (1 + SALA.flare));
       };
@@ -719,6 +733,7 @@
       for (let it = 0; it < 40; it++) centre();
       if (stock.warm) offset[2] += stock.warm;
       if (stock.cast) for (let k = 0; k < 3; k++) offset[k] += stock.cast[k];
+      copyLight = copyLamp(lamp, controls);
       return { print, grayN, gain, offset };
     }
 
@@ -777,9 +792,10 @@
     // ocho bits, cada esquina de la tabla ya se llevaba hasta medio escalón y en un degradado gris los
     // tres canales caían en escalones distintos (un temblor de tinte de un cuarto de escalón). El blanco
     // y negro sigue con la suya de siempre.
-    // «cine»: la copia de proyección (solo negativos de color).
+    // «cine»: la copia de proyección. «cyan», «magenta», «yellow»: el cabezal en CC. «copy»: pasos
+    // de exposición de la copia. Los cuatro mandos aplican solo a los negativos de color.
     function printTable(film, size = 32, grade = 1, toner = 0, opts = {}) {
-      const made = film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : opts.cine ? cinePrint(film) : negativePrint(film, grade);
+      const made = film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const enc = half ? v => toHalf(encF(v)) : v => Math.round(255 * encF(v)), one = half ? toHalf(1) : 255;
@@ -913,17 +929,28 @@
     return { CALIBRACION, perfilDe, bandasDe, negativePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
+  function tableOptions(id) {
+    const [key, push, paper, filter, toner, calibracion = 'fabrica', cyan = 0, magenta = 0, yellow = 0, copy = 0] = id.split(':');
+    const { grade, cine } = physics.PAPERS[+paper];
+    return { key, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
+  }
+  function printData(film, options) {
+    return physics.printTable(film, 32, options.grade, options.toner, options).data;
+  }
+
   if (typeof module !== 'undefined' && module.exports) { module.exports = physics; return; }
+  const archiveWorker = typeof window === 'undefined' && self.flipFilmArchiveWorker;
+  globalThis.flipFilmPhysics = physics;
   // Este mismo archivo, cargado como hilo aparte, solo calcula la tabla de copia (es lo único lento:
   // medio segundo largo en un teléfono) para que cambiar de película no detenga la cámara.
-  if (typeof window === 'undefined') {
+  if (typeof window === 'undefined' && !archiveWorker) {
     self.onmessage = event => {
-      const { id, key, push, grade, toner, cine } = event.data, table = physics.printTable(physics.prepare(key, { push, calibracion: event.data.calibracion }), 32, grade, toner, { half: true, cine });
-      self.postMessage({ id, data: table.data }, [table.data.buffer]);
+      const id = event.data, options = tableOptions(id);
+      const data = printData(physics.prepare(options.key, options), options);
+      self.postMessage({ id, data }, [data.buffer]);
     };
     return;
   }
-  window.flipFilmPhysics = physics;
 
   // ══ EL REVELADO, EN LA GPU ═════════════════════════════════════════════════════════════════════
   // Once pasadas por cuadro (WebGL 2, con destinos de media precisión flotante):
@@ -1239,7 +1266,8 @@
       vec3 srgb = mix(12.92 * lin, 1.055 * pow(max(lin, 0.), vec3(1. / 2.4)) - .055, step(.0031308, lin));
       o = vec4(srgb + (hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.yx + uSeed + 19.7) - 1.) / 255., 1.);
     }`;
-  const G = { canvas: null, gl: null, float: false, prog: {}, tex: {}, fbo: {}, size: {}, failed: false, lost: 0, film: null, motion: { w: 0, h: 0, cur: 0, have: false, flow: false } };
+  const gpuState = () => ({ canvas: null, gl: null, float: false, prog: {}, tex: {}, fbo: {}, size: {}, failed: false, lost: 0, film: null, motion: { w: 0, h: 0, cur: 0, have: false, flow: false } });
+  let G = gpuState();
   function program(gl, frag) {
     const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('FILM: sombreador: ' + gl.getShaderInfoLog(sh)); return sh; };
     const p = gl.createProgram();
@@ -1254,7 +1282,7 @@
     if (G.gl) return true;
     if (G.failed) return false;
     try {
-      const canvas = document.createElement('canvas');
+      const state = G, canvas = archiveWorker ? new OffscreenCanvas(16, 16) : document.createElement('canvas');
       canvas.width = canvas.height = 16;
       const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('FILM: sin WebGL 2');
@@ -1266,17 +1294,20 @@
       const tex = (target, filter) => { const t = gl.createTexture(); gl.bindTexture(target, t); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE); return t; };
       G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
       for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1', 'fg']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); G.gl = null; G.lost++; G.film = null; G.motion.have = G.motion.flow = false; G.motion.w = 0; });
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); state.gl = null; state.lost++; state.film = null; state.motion.have = state.motion.flow = false; state.motion.w = 0; });
       G.canvas = canvas; G.gl = gl;
       return true;
     } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; G.gl = null; return false; }
   }
+  function releaseGpu(state) {
+    const lose = state.gl && state.gl.getExtension('WEBGL_lose_context');
+    state.gl = null; state.film = null; state.motion.have = state.motion.flow = false; state.motion.w = 0;
+    if (lose) lose.loseContext();
+    if (state.canvas) { state.canvas.width = state.canvas.height = 1; state.canvas = null; }
+  }
   function release() {
     if (!G.gl) return;
-    const lose = G.gl.getExtension('WEBGL_lose_context');
-    G.gl = null; G.film = null; G.motion.have = G.motion.flow = false; G.motion.w = 0;
-    if (lose) lose.loseContext();
-    if (G.canvas) { G.canvas.width = G.canvas.height = 1; G.canvas = null; }
+    releaseGpu(G);
     if (S.reel) { S.reel.width = S.reel.height = 1; S.reel = null; }
     S.video = null;
   }
@@ -1298,65 +1329,97 @@
   const made = new Map(), waiting = new Map();
   let worker = null, workerDead = false, calibracion = 'normal';
   function put(id, data) {
-    const [key, push, paper, filter, toner, modo] = id.split(':'), film = physics.prepare(key, { push: +push, filter: +filter, calibracion: modo || 'fabrica' });
-    made.set(id, { id, film, curves: physics.curveTable(film), print: { size: 32, half: !film.mono, data: data || physics.printTable(film, 32, physics.PAPERS[+paper].grade, +toner, { half: true, cine: physics.PAPERS[+paper].cine }).data } });
+    const options = tableOptions(id), { key, push, filter } = options, prev = made.get(G.film);
+    const stock = physics.perfilDe(key, options.calibracion);
+    const sameNegative = prev && prev.film.key === key && prev.film.push === push && prev.film.filter === filter && prev.film.stock === stock;
+    const film = sameNegative ? prev.film : physics.prepare(key, options, stock);
+    const curves = sameNegative ? prev.curves : physics.curveTable(film);
+    made.set(id, { id, film, curves, print: { size: 32, half: !film.mono, data: data || printData(film, options) } });
     if (made.size > 24) made.delete(made.keys().next().value);
     return made.get(id);
   }
   function finish(id, data) {
-    const wait = waiting.get(id);
-    if (!wait) return;
-    waiting.delete(id);
-    wait.done(made.get(id) || put(id, data));
+    const set = made.get(id) || put(id, data), wait = waiting.get(id);
+    if (wait) { waiting.delete(id); wait.done(set); }
   }
-  // Las tablas se piden al hilo aparte de una en una. Lo que la cámara necesita YA pasa por delante de
-  // lo que solo se va adelantando (las demás películas, para que cambiar sea inmediato).
+  // Un pedido pendiente del visor basta: al girar una perilla, la última posición va primero.
+  // Las tablas pedidas con «ready» o adelantadas para otras películas guardan su turno.
   const queue = [];
-  let busy = '';
+  let busy = '', view = '';
   function pump() {
-    if (busy || !queue.length) return;
-    if (!worker) { for (const id of queue.splice(0)) finish(id, null); return; }
-    busy = queue.shift();
-    const [key, push, paper, , toner, modo] = busy.split(':');
-    worker.postMessage({ id: busy, key, calibracion: modo || 'fabrica', push: +push, grade: physics.PAPERS[+paper].grade, toner: +toner, cine: !!physics.PAPERS[+paper].cine });
+    if (busy) return;
+    while (view || queue.length) {
+      const id = view || queue.shift();
+      if (!view && !waiting.has(id)) continue;
+      view = '';
+      if (made.has(id) || !worker) { finish(id, null); continue; }
+      busy = id;
+      worker.postMessage(id);
+      return;
+    }
+  }
+  function workerFailed() {
+    if (worker) worker.terminate();
+    workerDead = true; worker = null;
+    if (busy) finish(busy, null);
+    busy = '';
+    pump();
   }
   function ask(id, urgent) {
-    if (made.has(id)) return Promise.resolve(made.get(id));
-    if (waiting.has(id)) { const at = queue.indexOf(id); if (urgent && at > 0) { queue.splice(at, 1); queue.unshift(id); } return waiting.get(id).promise; }
-    let done; const promise = new Promise(ok => { done = ok; });
-    waiting.set(id, { promise, done });
+    let promise;
+    if (urgent) {
+      view = '';
+      if (busy === id) return;
+    } else {
+      if (made.has(id)) return Promise.resolve(made.get(id));
+      if (waiting.has(id)) return waiting.get(id).promise;
+      let done;
+      promise = new Promise(ok => { done = ok; });
+      waiting.set(id, { promise, done });
+      if (busy === id) return promise;
+    }
     // (el blanco y negro es una sola curva: se calcula en el acto)
-    if (physics.STOCKS[id.split(':')[0]].kind === 'mono') { finish(id, null); return promise; }
+    if (physics.STOCKS[id.split(':', 1)[0]].kind === 'mono') { finish(id, null); return promise; }
+    if (urgent) view = id; else queue.push(id);
     try {
       if (!worker && !workerDead) {
         worker = new Worker('./film.js');
         worker.onmessage = event => { busy = ''; finish(event.data.id, event.data.data); pump(); };
-        worker.onerror = () => { workerDead = true; worker = null; busy = ''; queue.length = 0; for (const key of [...waiting.keys()]) finish(key, null); };
+        worker.onerror = workerFailed;
       }
-      if (urgent) queue.unshift(id); else queue.push(id);
       pump();
-    } catch (_) { workerDead = true; worker = null; busy = ''; queue.length = 0; for (const key of [...waiting.keys()]) finish(key, null); }
+    } catch (_) { workerFailed(); }
     return promise;
   }
-  // Qué tablas son: película, empuje, papel, filtro y virado. Lo que a una película no le toca se deja
-  // en su valor de fábrica (una diapositiva no lleva papel; el filtro y el virado son del blanco y negro;
-  // la copia de proyección es solo de los negativos de color: el blanco y negro se queda en su papel duro).
+  // El sexto campo es el perfil efectivo y los cuatro siguientes son los mandos de copia.
+  // Para el perfil de fábrica sin ajustes de copia se conserva el identificador corto.
   const papersOf = kind => (kind === 'negative' ? physics.PAPERS.length - 1 : 2);
-  const idOf = (key, push, paper, filter, toner) => { const kind = physics.STOCKS[key].kind, mono = kind === 'mono'; return [key, push, kind === 'reversal' ? 1 : Math.min(paper, papersOf(kind)), mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':') + (physics.perfilDe(key, calibracion) === physics.STOCKS[key] ? '' : ':v138'); };
+  const profileId = (key, stock) => stock === physics.STOCKS[key] ? 'fabrica' : 'v138';
+  const idOf = (key, push, paper, filter, toner, printKey, modo = calibracion) => {
+    const stock = physics.perfilDe(key, modo), { kind } = stock, mono = kind === 'mono';
+    const id = [key, push, kind === 'reversal' ? 1 : Math.min(paper, papersOf(kind)), mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':');
+    const profile = profileId(key, stock), copy = kind === 'negative' ? printKey || '' : '';
+    return profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
+  };
   // Deja en la GPU las tablas de esa película. Si aún se están calculando: con «sync» las calcula en el
   // acto; sin él, devuelve la película que ya estaba cargada (o nada, si no había ninguna).
-  function loadFilm(key, push, paper, filter, toner, sync) {
-    const gl = G.gl, id = idOf(key, push, paper, filter, toner);
+  function loadFilm(key, push, paper, filter, toner, printKey, sync, modo) {
+    const gl = G.gl, id = idOf(key, push, paper, filter, toner, printKey, modo);
+    if (!sync && view !== id) view = '';
     if (G.film === id && made.has(id)) return made.get(id);
     if (!made.has(id)) {
-      if (sync) put(id, null);
-      else { ask(id, true); if (!made.has(id)) return G.film && made.get(G.film) || null; }
+      if (sync) finish(id, null);
+      else { if (view !== id) ask(id, true); if (!made.has(id)) return G.film && made.get(G.film) || null; }
     }
-    const set = made.get(id), rows = new Float32Array(physics.XN * 4 * 6);
-    [set.curves.density, set.curves.noise, set.curves.coarse, set.curves.fine, set.curves.qFast, set.curves.qMid].forEach((row, i) => rows.set(row, physics.XN * 4 * i));
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.tex.curves);
+    const set = made.get(id), prev = made.get(G.film);
+    gl.activeTexture(gl.TEXTURE0);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, physics.XN, 6, 0, gl.RGBA, gl.FLOAT, rows);
+    if (!prev || prev.curves !== set.curves) {
+      const rows = new Float32Array(physics.XN * 4 * 6);
+      [set.curves.density, set.curves.noise, set.curves.coarse, set.curves.fine, set.curves.qFast, set.curves.qMid].forEach((row, i) => rows.set(row, physics.XN * 4 * i));
+      gl.bindTexture(gl.TEXTURE_2D, G.tex.curves);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, physics.XN, 6, 0, gl.RGBA, gl.FLOAT, rows);
+    }
     gl.bindTexture(gl.TEXTURE_3D, G.tex.print);
     if (set.print.half) gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, set.print.size, set.print.size, set.print.size, 0, gl.RGBA, gl.HALF_FLOAT, set.print.data);
     else gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, set.print.size, set.print.size, set.print.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, set.print.data);
@@ -1368,7 +1431,7 @@
   const lit = new Map();
   function exposureFor(film, light) {
     if (!light || film.mono) return film.E;
-    const id = film.key + ':' + film.push + ':' + light;
+    const id = film.key + ':' + profileId(film.key, film.stock) + ':' + film.push + ':' + light;
     if (!lit.has(id)) { lit.set(id, physics.prepare(film.key, { push: film.push, light }, film.stock).E); if (lit.size > 32) lit.delete(lit.keys().next().value); }
     return lit.get(id);
   }
@@ -1376,14 +1439,14 @@
   const shoulders = new Map();
   function lucesFor(film, value) {
     if (film.mono) return null;
-    const id = film.key + ':' + film.push + ':' + value;
+    const id = film.key + ':' + profileId(film.key, film.stock) + ':' + film.push + ':' + value;
     if (!shoulders.has(id)) { shoulders.set(id, physics.lucesOf(film, value)); if (shoulders.size > 64) shoulders.delete(shoulders.keys().next().value); }
     return shoulders.get(id);
   }
   // Revela «source» y lo deja en el lienzo del motor (w × h).
-  //   o: { stock, ev, push, light (0…4), format (0…5), live (vista previa: menos huecos por celda al dibujar cristales), shutter ({ fresh, amount }: el obturador de cine, en vídeo), paper (0…3; 3 = SALA), filter (0…4), toner (0…4), grain, mirror, crop [x, y, w, h] en 0…1, seed, mode (0 copia, 1 negativo, 2 exposición) }
+  //   o: { stock, ev, push, light (0…4), format (0…5), live (vista previa: menos huecos por celda al dibujar cristales), shutter ({ fresh, amount }: el obturador de cine, en vídeo), paper (0…3; 3 = SALA), filter (0…4), toner (0…4), printKey (cabezal y copia), grain, mirror, crop [x, y, w, h] en 0…1, seed, mode (0 copia, 1 negativo, 2 exposición) }
   function develop(source, w, h, o) {
-    const paperIx = clamp(o.paper == null ? 1 : o.paper | 0, 0, physics.PAPERS.length - 1), gl = G.gl, set = loadFilm(o.stock, o.push, paperIx, o.filter | 0, o.toner | 0, o.sync);
+    const paperIx = clamp(o.paper == null ? 1 : o.paper | 0, 0, physics.PAPERS.length - 1), gl = G.gl, set = loadFilm(o.stock, o.push, paperIx, o.filter | 0, o.toner | 0, o.printKey, o.sync, o.calibracion);
     if (!set) return null;
     const { film } = set, stock = film.stock, E = exposureFor(film, o.light | 0), lu = lucesFor(film, o.luces);
     if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
@@ -1565,12 +1628,21 @@
   // ── La cámara FILM ──────────────────────────────────────────────────────────────────────────────
   // LUCES va de 0 a 10 en su perilla (0: las luces duras de antes; de fábrica, la de la física: 7)
   const NLU = 10, LUCES_DE_FABRICA = Math.round(physics.LUCES.negative * NLU);
-  const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, luces: LUCES_DE_FABRICA, grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0, cine: null, flowAt: null, flowDt: 0 };
+  const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, luces: LUCES_DE_FABRICA, cyan: 0, magenta: 0, yellow: 0, copy: 0, printKey: '', grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0, cine: null, flowAt: null, flowDt: 0 };
   const NF = physics.FILTERS.length - 1, NT = physics.TONERS.length - 1, NL = physics.LIGHTS.length - 1, NP = physics.PAPERS.length - 1;
+  const cc = v => clamp(Math.round(+v || 0), -50, 50);
+  const copyValues = ({ cyan, magenta, yellow, copy }) => ({ cyan: cc(cyan), magenta: cc(magenta), yellow: cc(yellow), copy: clamp(+copy || 0, -2, 2) });
+  const printKeyOf = ({ cyan, magenta, yellow, copy }) => cyan || magenta || yellow || copy ? `:${cyan}:${magenta}:${yellow}:${copy}` : '';
+  function setCopy({ cyan = S.cyan, magenta = S.magenta, yellow = S.yellow, copy = S.copy }) {
+    Object.assign(S, copyValues({ cyan, magenta, yellow, copy }));
+    S.copy = Math.round(S.copy * 3) / 3;
+  }
   // (lo guardado antes de los dos formatos de cine chico no lleva «v»: su lista empezaba en medio cuadro)
-  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.luces = saved.luces == null ? LUCES_DE_FABRICA : clamp(Math.round(+saved.luces || 0), 0, NLU); S.grain = saved.grain !== false; } } catch (_) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ v: 2, ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, luces: S.luces, grain: S.grain })); } catch (_) {} };
-  const mine = key => idOf(key, S.push, S.paper, S.filter, S.toner);
+  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.luces = saved.luces == null ? LUCES_DE_FABRICA : clamp(Math.round(+saved.luces || 0), 0, NLU); S.grain = saved.grain !== false; setCopy(saved); } } catch (_) {}
+  S.printKey = printKeyOf(S);
+  const settings = () => ({ ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, luces: S.luces, cyan: S.cyan, magenta: S.magenta, yellow: S.yellow, copy: S.copy, grain: S.grain });
+  const save = () => { S.printKey = printKeyOf(S); try { localStorage.setItem(KEY, JSON.stringify({ v: 2, ...settings() })); } catch (_) {} };
+  const mine = key => idOf(key, S.push, S.paper, S.filter, S.toner, S.printKey);
   // El ritmo real de la pantalla mientras FILM pinta. No se mide por los cuadros de la cámara (con poca
   // luz la cámara misma baja a 15 por segundo y eso no es culpa del revelado), sino por los de la
   // pantalla: si la gráfica no da abasto, la pantalla deja de llegar a sus cuadros. Si va por debajo
@@ -1594,7 +1666,7 @@
     };
     S.probe = requestAnimationFrame(tick);
   }
-  const VIDEO_CAP = 1280, SHUTTER_MS = 1000 / 48;                     // el obturador de 180° a 24 cuadros: 1/48 de segundo abierto
+  const PHOTO_CAP = 2560, VIDEO_CAP = 1280, SHUTTER_MS = 1000 / 48;   // el obturador de 180° a 24 cuadros: 1/48 de segundo abierto
   // El reloj de la cámara: cuándo llega un cuadro NUEVO y cuánto después del anterior. (El visor puede
   // repintar el mismo cuadro; medir movimiento entre un cuadro y él mismo daría «nada se mueve» y la
   // estela parpadearía.)
@@ -1724,7 +1796,7 @@
     if (!capture && S.video && !filming && started >= S.video.until) { S.video = null; if (S.reel) { S.reel.width = S.reel.height = 1; S.reel = null; } }
     // Resolución interna: la de la salida, con tope. La vista previa se revela a su tamaño de verdad
     // (1024 puntos): revelada más pequeña y ampliada después, el grano llegaba emborronado, hecho velo.
-    const still = capture && !motion, cap = still ? 2560 : 1280, scale = Math.min(1, cap / Math.max(outW, outH)) * (still ? 1 : S.scale);
+    const still = capture && !motion, cap = still ? PHOTO_CAP : VIDEO_CAP, scale = Math.min(1, cap / Math.max(outW, outH)) * (still ? 1 : S.scale);
     const w = filming ? Math.max(16, Math.round(S.video.w * S.scale)) : motion ? Math.max(16, Math.round(S.video.w * S.scale)) : Math.max(16, Math.round(outW * scale));
     const h = filming ? Math.max(16, Math.round(S.video.h * S.scale)) : motion ? Math.max(16, Math.round(S.video.h * S.scale)) : Math.max(16, Math.round(outH * scale));
     const [sx, sy, sw, sh] = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, w, h) : [0, 0, srcW, srcH];
@@ -1737,7 +1809,7 @@
     const fmt = physics.FORMATS[S.format];
     const gate = motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
     const crop = gate ? [sx / srcW + cw * (gate.over / 2 + gate.x), sy / srcH + ch * (gate.over / 2 + gate.y * w / h), cw * (1 - gate.over), ch * (1 - gate.over)] : [sx / srcW, sy / srcH, cw, ch];
-    const how = { stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, luces: S.luces / NLU, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
+    const how = { stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, luces: S.luces / NLU, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, printKey: S.printKey, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
     if (onReel) {
       try { if (shut && (shut.fresh || !G.motion.have)) develop(source, w, h, { ...how, measure: true, seed: 0 }); }
       catch (error) { console.warn(String(error && error.message || error)); G.failed = true; return false; }
@@ -1776,11 +1848,23 @@
     return true;
   }
 
+  // Revela una imagen suelta entera. El archivo y el visor tienen contextos independientes.
+  function developOne(source, options = {}) {
+    if (!ensureGl()) return null;
+    const w = options.w || source.width || source.videoWidth, h = options.h || source.height || source.videoHeight;
+    return develop(source, w, h, { stock: options.stock || 'RETRATO400', calibracion: options.calibracion, ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: false, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0 });
+  }
+  if (archiveWorker) {
+    self.flipFilmArchive = { develop: developOne, photoCap: PHOTO_CAP, available: () => ensureGl() && G.float };
+    return;
+  }
+
   // La película de siempre se va calculando en cuanto la app está quieta, para que entrar a FILM sea inmediato.
   setTimeout(() => { try { ask(mine(typeof camFamily !== 'undefined' && camFamily === 'FILM' && physics.STOCKS[camVariant] ? camVariant : 'RETRATO400')); } catch (_) {} }, 1800);
 
   // Los mandos (su panel está en la página; la consola los vuelve perillas).
   const signed = (v, digits) => (v > 0 ? '+' : v < 0 ? '-' : '') + (digits && Math.abs(v) % 1 ? Math.abs(v).toFixed(1) : String(Math.round(Math.abs(v))));
+  const colorNegative = kind => kind === 'negative';
   const KNOBS = [
     ['filmEv', 'vFilmEv', () => Math.round(S.ev * 3), v => { S.ev = clamp(v / 3, -2, 2); }, v => signed(v / 3, 1)],
     ['filmPush', 'vFilmPush', () => S.push, v => { S.push = clamp(v, -1, 2); }, v => signed(v)],
@@ -1791,17 +1875,22 @@
     ['filmLight', 'vFilmLight', () => S.light, v => { S.light = clamp(v, 0, NL); }, v => physics.LIGHTS[v].name, kind => kind !== 'mono'],
     ['filmLuces', 'vFilmLuces', () => S.luces, v => { S.luces = clamp(v, 0, NLU); }, v => String(v), kind => kind !== 'mono'],
     ['filmGrain', 'vFilmGrain', () => (S.grain ? 1 : 0), v => { S.grain = v > 0; }, v => (v ? 'SÍ' : 'NO')],
+    ['filmCyan', 'vFilmCyan', () => S.cyan, v => { S.cyan = cc(v); }, signed, colorNegative],
+    ['filmMagenta', 'vFilmMagenta', () => S.magenta, v => { S.magenta = cc(v); }, signed, colorNegative],
+    ['filmYellow', 'vFilmYellow', () => S.yellow, v => { S.yellow = cc(v); }, signed, colorNegative],
+    ['filmCopy', 'vFilmCopy', () => Math.round(S.copy * 3), v => { S.copy = clamp(v / 3, -2, 2); }, v => signed(v / 3, 1), colorNegative],
   ];
   // (cada película enseña solo los mandos que le tocan: una diapositiva no lleva papel; el filtro y el
   //  virado son del blanco y negro; la luz de la escena, del color)
   function kindNow() { const stock = typeof camFamily !== 'undefined' && camFamily === 'FILM' && physics.STOCKS[camVariant]; return stock ? stock.kind : 'negative'; }
   function syncUI() {
-    const kind = kindNow(), paper = $('filmPaper');
+    const kind = kindNow(), paper = $('filmPaper'), lut = $('filmLut');
     if (paper && +paper.max !== papersOf(kind)) paper.max = String(papersOf(kind));      // (SALA, solo en los negativos de color)
+    if (lut && lut.hidden !== (kind === 'mono')) lut.hidden = kind === 'mono';
     for (const [id, out, get, , text, when] of KNOBS) {
       const input = $(id), value = get(); if (!input) continue;
       if (+input.value !== value) input.value = value;
-      const label = $(out); if (label) label.textContent = text(value);
+      const label = $(out), shown = text(value); if (label && label.textContent !== shown) label.textContent = shown;
       const row = input.closest('.film-ctrl-row'), hide = !!when && !when(kind);
       if (row && row.hidden !== hide) row.hidden = hide;
     }
@@ -1811,7 +1900,7 @@
 
   window.renderFilm = renderFilm;
   window.flipFilm = {
-    physics, release, syncUI,
+    physics, release, syncUI, develop: developOne, photoCap: PHOTO_CAP,
     calibracion(modo) {
       if (modo === undefined) return calibracion;
       if (modo !== 'normal' && modo !== 'fabrica' && modo !== 'v138') throw Error('Calibración desconocida');
@@ -1821,20 +1910,26 @@
       }
       return calibracion;
     },
-    // Revela una imagen suelta (pruebas y, más adelante, una foto abierta). Devuelve el lienzo del motor.
-    develop(source, options = {}) {
-      if (!ensureGl()) return null;
-      const w = options.w || source.width || source.videoWidth, h = options.h || source.height || source.videoHeight;
-      return develop(source, w, h, { stock: options.stock || 'RETRATO400', ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, grain: options.grain, mirror: false, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0 });
+    // Si el navegador no ofrece la gráfica en el trabajador, se presta el motor a un contexto aparte.
+    archiveRenderer() {
+      const state = gpuState();
+      return {
+        develop(source, options) {
+          const camera = G;
+          G = state;
+          try { return developOne(source, options); } finally { G = camera; }
+        },
+        close: () => releaseGpu(state),
+      };
     },
     // Lee el lienzo del motor (RGBA de 8 bits, de arriba abajo).
     read() { const gl = G.gl, w = G.canvas.width, h = G.canvas.height, raw = new Uint8Array(w * h * 4), out = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw); for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); return { data: out, w, h }; },
-    set(values) { if (values.ev != null) S.ev = clamp(+values.ev, -2, 2); if (values.push != null) S.push = clamp(Math.round(+values.push), -1, 2); if (values.format != null) S.format = clamp(Math.round(+values.format), 0, NFMT); if (values.paper != null) S.paper = clamp(Math.round(+values.paper), 0, NP); if (values.filter != null) S.filter = clamp(Math.round(+values.filter), 0, NF); if (values.toner != null) S.toner = clamp(Math.round(+values.toner), 0, NT); if (values.light != null) S.light = clamp(Math.round(+values.light), 0, NL); if (values.luces != null) S.luces = clamp(Math.round(+values.luces), 0, NLU); if (values.grain != null) S.grain = !!values.grain; if (values.shutter != null) S.shutter = !!values.shutter; save(); syncUI(); return this.settings(); },
+    set(values) { if (values.ev != null) S.ev = clamp(+values.ev, -2, 2); if (values.push != null) S.push = clamp(Math.round(+values.push), -1, 2); if (values.format != null) S.format = clamp(Math.round(+values.format), 0, NFMT); if (values.paper != null) S.paper = clamp(Math.round(+values.paper), 0, NP); if (values.filter != null) S.filter = clamp(Math.round(+values.filter), 0, NF); if (values.toner != null) S.toner = clamp(Math.round(+values.toner), 0, NT); if (values.light != null) S.light = clamp(Math.round(+values.light), 0, NL); if (values.luces != null) S.luces = clamp(Math.round(+values.luces), 0, NLU); if (values.grain != null) S.grain = !!values.grain; if (values.shutter != null) S.shutter = !!values.shutter; setCopy(values); save(); syncUI(); return settings(); },
     // Avisa cuando las tablas de una película están listas (por omisión, con los ajustes puestos).
-    ready: (stock, push = S.push, paper = S.paper, filter = S.filter, toner = S.toner) => ask(idOf(physics.STOCKS[stock] ? stock : 'RETRATO400', push, paper, filter, toner)).then(() => true),
+    ready: (stock, push = S.push, paper = S.paper, filter = S.filter, toner = S.toner) => ask(idOf(physics.STOCKS[stock] ? stock : 'RETRATO400', push, paper, filter, toner, S.printKey)).then(() => true),
     // (pruebas) olvida el cuadro anterior del obturador
     forgetMotion() { G.motion.have = G.motion.flow = false; },
-    settings: () => ({ ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, luces: S.luces, grain: S.grain }),
-    state: () => ({ worker: !!worker, waiting: waiting.size, made: made.size, gl: !!G.gl, float: G.float, failed: G.failed, lost: G.lost, frame: S.frame, ms: +S.ms.toFixed(2), film: G.film, size: G.canvas ? [G.canvas.width, G.canvas.height] : null, tier: S.tier, scale: S.scale, shutter: S.shutter, shuttering: !!S.shut, amount: +S.amount.toFixed(3), cameraMs: S.clock ? Math.round(S.clock.period) : 0, gap: Math.round(S.gap), gate: S.gate && S.gate.now ? { x: +S.gate.now.x.toFixed(5), y: +S.gate.now.y.toFixed(5), ev: +S.gate.now.ev.toFixed(4) } : null, filming: !!(S.video && performance.now() < S.video.until), reel: S.reel ? [S.reel.width, S.reel.height] : null, cine: S.cine ? { m: S.cine.m, lead: +(S.cine.lead || 0).toFixed(3), hold: +(S.cine.hold || 0).toFixed(1), lag: S.cine.lag == null ? null : +S.cine.lag.toFixed(1) } : null }),
+    settings,
+    state: () => ({ worker: !!worker, waiting: waiting.size + Number(!!busy && !waiting.has(busy)) + Number(!!view && !waiting.has(view)), made: made.size, gl: !!G.gl, float: G.float, failed: G.failed, lost: G.lost, frame: S.frame, ms: +S.ms.toFixed(2), film: G.film, size: G.canvas ? [G.canvas.width, G.canvas.height] : null, tier: S.tier, scale: S.scale, shutter: S.shutter, shuttering: !!S.shut, amount: +S.amount.toFixed(3), cameraMs: S.clock ? Math.round(S.clock.period) : 0, gap: Math.round(S.gap), gate: S.gate && S.gate.now ? { x: +S.gate.now.x.toFixed(5), y: +S.gate.now.y.toFixed(5), ev: +S.gate.now.ev.toFixed(4) } : null, filming: !!(S.video && performance.now() < S.video.until), reel: S.reel ? [S.reel.width, S.reel.height] : null, cine: S.cine ? { m: S.cine.m, lead: +(S.cine.lead || 0).toFixed(3), hold: +(S.cine.hold || 0).toFixed(1), lag: S.cine.lag == null ? null : +S.cine.lag.toFixed(1) } : null }),
   };
 })();

@@ -3563,6 +3563,31 @@
       <span class="film-val" id="vFilmGrain">SÍ</span>
       <input type="range" id="filmGrain" min="0" max="1" step="1" value="1">
     </div>
+    <div class="film-ctrl-row" data-film-copy hidden>
+      <span class="film-lbl">CIAN</span>
+      <span class="film-val" id="vFilmCyan">0</span>
+      <input type="range" id="filmCyan" min="-50" max="50" step="1" value="0">
+    </div>
+    <div class="film-ctrl-row" data-film-copy hidden>
+      <span class="film-lbl">MAGENTA</span>
+      <span class="film-val" id="vFilmMagenta">0</span>
+      <input type="range" id="filmMagenta" min="-50" max="50" step="1" value="0">
+    </div>
+    <div class="film-ctrl-row" data-film-copy hidden>
+      <span class="film-lbl">AMARILLO</span>
+      <span class="film-val" id="vFilmYellow">0</span>
+      <input type="range" id="filmYellow" min="-50" max="50" step="1" value="0">
+    </div>
+    <div class="film-ctrl-row" data-film-copy hidden>
+      <span class="film-lbl">COPIA</span>
+      <span class="film-val" id="vFilmCopy">0</span>
+      <input type="range" id="filmCopy" min="-6" max="6" step="1" value="0">
+    </div>
+    <div id="filmOutputKeys" class="cs-keys">
+      <button id="filmLut" type="button" class="cs-key">LUT</button>
+      <button id="filmFiles" type="button" class="cs-key">ARCHIVOS</button>
+    </div>
+    <input id="filmFilePicker" type="file" accept="image/*" multiple hidden>
   </div>
   <div id="stampEditPanel" style="display:none;">
     <!-- estampillas: el sello de PRINT es una estampilla (estampilla.js); ENGRAVE pasa a TRAMA y DETAIL se guarda (grabado clásico) -->
@@ -6374,6 +6399,8 @@ document.addEventListener('click', e => {
   if (_getSafeActiveTab() !== 'cam') return;
   if (e.target.closest('#camFamilyTray') || e.target.closest('#camControlDock')) return;
   if (e.target.closest('.cam-family-trigger') || e.target.closest('#btnCamEditDock')) return;
+  // La descarga de una toma o LUT pasa por un enlace que pulsa la propia app.
+  if (!e.isTrusted && e.target.closest('a[download]')) return;
   // La hoja de ajustes no se cierra por tocar dentro de ella ni por el toque que la abre.
   if (e.target.closest('#palettes') || e.target.closest('#deckAdjust')) return;
   if (camFamilyTrayOpen || camEditOpen) _closeCamPanels();
@@ -21684,6 +21711,8 @@ window.__flipMainReady = true;                              // el guion llegó h
 <script src="./silueta.js"></script>
 <script src="./escucha.js"></script>
 <script src="./console.js"></script>
+<script src="./film-lut.js"></script>
+<script src="./film-archivos.js"></script>
 <script src="./light.js"></script>
 <script src="./rest.js"></script>
 <script src="./portal.js"></script>

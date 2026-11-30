@@ -20,7 +20,7 @@
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const FAMILY_PANES = ['dsiEditPanel', 'dlpEditPanel', 'oscamEditPanel', 'caskiaEditPanel', 'auto03EditPanel', 'stampEditPanel', 'pressEditPanel', 'filmEditPanel', 'fxEditPanel'];
   const PANES = FAMILY_PANES.concat(['camMobileUtilityDock', 'camStickerPanel', 'palColorTabs']);
-  const SECTIONS = [['cam', 'CÁMARA'], ['color', 'COLOR'], ['frame', 'CUADRO'], ['stickers', 'PEGATINAS']];
+  const SECTIONS = [['cam', 'CÁMARA'], ['head', 'CABEZAL'], ['film-out', 'SALIDA'], ['color', 'COLOR'], ['frame', 'CUADRO'], ['stickers', 'PEGATINAS']];
   const SWEEP = 270;                           // recorrido de una perilla, en grados
   const TRAVEL = 170;                          // píxeles de arrastre vertical para recorrerla entera
 
@@ -156,14 +156,18 @@
     if (entry.box) entry.row.classList.toggle('is-off', !on);
   }
   const visible = el => !!el && el.style.display !== 'none' && !(el.id === 'palColorTabs' && el.classList.contains('cam-color-hidden'));
+  const filmPane = $('filmEditPanel');
   function available(sec) {
     if (sec === 'cam') return FAMILY_PANES.some(id => { const pane = $(id); return pane && pane.style.display === 'block'; });
+    if (sec === 'head') return filmPane && filmPane.style.display === 'block' && !!filmPane.querySelector('[data-film-copy]:not([hidden])');
+    if (sec === 'film-out') return filmPane && filmPane.style.display === 'block';
     if (sec === 'color') return visible($('palColorTabs'));
     return true;
   }
   function setSection(sec) {
     if (!available(sec)) sec = SECTIONS.map(s => s[0]).find(available);
     host.dataset.sec = sec;
+    if (filmPane && filmPane.style.display === 'block') sizePane(filmPane, sec);
     bar.querySelectorAll('[data-sec]').forEach(key => {
       const on = key.dataset.sec === sec;
       key.hidden = !available(key.dataset.sec);
@@ -171,23 +175,22 @@
       key.setAttribute('aria-selected', String(on));
     });
   }
+  // Cuántas perillas lleva la página a la vista: hasta cinco por fila; más, en dos filas.
+  function sizePane(pane, sec) {
+    const slots = [...pane.querySelectorAll('.cs-slot')].filter(slot => !slot.hidden && !(/^(oscamStaticOnlyRow|pressRegRow|pressPairRow)$/.test(slot.id) && !slot.classList.contains('visible')) &&
+      (pane !== filmPane || slot.hasAttribute('data-film-copy') === (sec === 'head')));
+    // (OSCAM y el sello de PRINT llevan seis perillas en una fila para dejar sitio a las teclas.)
+    const six = (pane.id === 'oscamEditPanel' || pane.id === 'stampEditPanel') && slots.length === 6;
+    const perRow = six ? 6 : slots.length > 5 ? Math.ceil(slots.length / 2) : Math.max(3, slots.length);
+    pane.style.setProperty('--cs-n', String(perRow));
+    pane.dataset.csN = String(perRow);
+    pane.dataset.csRows = slots.length > 5 && !six ? '2' : '1';
+  }
   function sync() {
     knobs.forEach(syncKnob);
     selectors.forEach(syncSelector);
     toggles.forEach(syncToggle);
-    // Cuántas perillas lleva la página a la vista: hasta cinco por fila; más, en dos filas.
-    for (const id of FAMILY_PANES) {
-      const pane = $(id);
-      if (!pane) continue;
-      const slots = [...pane.querySelectorAll('.cs-slot')].filter(slot => !slot.hidden && !(/^(oscamStaticOnlyRow|pressRegRow|pressPairRow)$/.test(slot.id) && !slot.classList.contains('visible')));
-      // (OSCAM lleva seis perillas y además su fila de colores: en dos filas no cabría; van las seis en una.
-      //  sellos/etiqueta · estampillas: el sello de PRINT, igual: cuatro perillas, marco y matasellos, y su fila de teclas)
-      const six = (id === 'oscamEditPanel' || id === 'stampEditPanel') && slots.length === 6;
-      const perRow = six ? 6 : slots.length > 5 ? Math.ceil(slots.length / 2) : Math.max(3, slots.length);
-      pane.style.setProperty('--cs-n', String(perRow));
-      pane.dataset.csN = String(perRow);
-      pane.dataset.csRows = slots.length > 5 && !six ? '2' : '1';
-    }
+    for (const id of FAMILY_PANES) { const pane = $(id); if (pane && pane !== filmPane) sizePane(pane); }
     setSection(host.dataset.sec || 'cam');
   }
   // La consola ocupa el pupitre, sin pisar el visor: se ajusta al ancho y al alto que tiene.

@@ -32,6 +32,10 @@
   // ── Almacén ─────────────────────────────────────────────────────────────────
   const S = { favs: [], sel: [], varios: false, busy: false, ultima: null, clon: [] };
   try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d && Array.isArray(d.favs)) { S.favs = d.favs.filter(f => f && f.id && f.family); S.sel = Array.isArray(d.sel) ? d.sel.filter(id => S.favs.some(f => f.id === id)) : []; } } catch (_) {}
+  // Un favorito de FILM guardado antes del cabezal conserva la copia de fábrica.
+  for (const f of S.favs) if (f.family === 'FILM' && f.ajustes) {
+    f.ajustes.r = { filmCyan: '0', filmMagenta: '0', filmYellow: '0', filmCopy: '0', ...f.ajustes.r };
+  }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ v: 1, favs: S.favs, sel: S.sel })); } catch (_) {} };
   const nuevoId = () => { let n = 1; const used = new Set(S.favs.map(f => f.id)); while (used.has('f' + n)) n++; return 'f' + n; };
 

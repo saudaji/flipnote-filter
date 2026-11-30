@@ -128,31 +128,39 @@ async function graphics(cases) {
     </script><script src="./film.js"></script>` }));
     const page = await context.newPage();
     await page.goto(URL + '/film-lut-medida.html');
+    const render = (look, colors) => page.evaluate(({ look, colors }) => {
+      const patch = 8, side = 64 * patch;
+      const source = document.createElement('canvas'); source.width = source.height = side;
+      const ctx = source.getContext('2d');
+      colors.forEach((rgb, i) => {
+        ctx.fillStyle = 'rgb(' + rgb.join(',') + ')';
+        ctx.fillRect((i % 64) * patch, (i >> 6) * patch, patch, patch);
+      });
+      if (!flipFilm.develop(source, { ...look, grain: false, seed: 8.73 }) || flipFilm.state().float) throw new Error('sin ruta puntual');
+      const { data } = flipFilm.read();
+      return colors.map((_, i) => {
+        const at = (i % 64) * patch, top = (i >> 6) * patch, mean = [0, 0, 0];
+        for (let y = 1; y <= 6; y++) for (let x = 1; x <= 6; x++) {
+          const off = ((top + y) * side + at + x) * 4;
+          for (let c = 0; c < 3; c++) mean[c] += data[off + c] / (36 * 255);
+        }
+        return mean;
+      });
+    }, { look, colors });
     for (const { look, sampled, point } of cases) {
-      const gpu = await page.evaluate(({ look, colors }) => {
-        const patch = 8, side = 64 * patch;
-        const source = document.createElement('canvas'); source.width = source.height = side;
-        const ctx = source.getContext('2d');
-        colors.forEach((rgb, i) => {
-          ctx.fillStyle = 'rgb(' + rgb.join(',') + ')';
-          ctx.fillRect((i % 64) * patch, (i >> 6) * patch, patch, patch);
-        });
-        if (!flipFilm.develop(source, { ...look, grain: false, seed: 8.73 }) || flipFilm.state().float) throw new Error('sin ruta puntual');
-        const { data } = flipFilm.read();
-        return colors.map((_, i) => {
-          const at = (i % 64) * patch, top = (i >> 6) * patch, mean = [0, 0, 0];
-          for (let y = 1; y <= 6; y++) for (let x = 1; x <= 6; x++) {
-            const off = ((top + y) * side + at + x) * 4;
-            for (let c = 0; c < 3; c++) mean[c] += data[off + c] / (36 * 255);
-          }
-          return mean;
-        });
-      }, { look, colors: COLORS });
+      const gpu = await render(look, COLORS);
       const model = errors(point, gpu), fit = errors(sampled, gpu);
       console.log('GPU', look.stock, 'LUT medio/máx', fit.mean.toFixed(3), fit.max.toFixed(3), 'colores >2', fit.above2, 'puntual medio/máx', model.mean.toFixed(3), model.max.toFixed(3));
       assert.ok(model.mean < 0.5, look.stock + ': física puntual frente al motor ' + JSON.stringify(model));
       assert.ok(fit.mean < (STOCKS[look.stock].kind === 'mono' ? 0.9 : 0.5), look.stock + ': interpolación frente al motor ' + JSON.stringify(fit));
     }
+
+    // Tres rojos equidistantes en la misma celda, con verde y azul fijos.
+    const proof = [[49, 255, 221], [52, 255, 221], [55, 255, 221]];
+    const blue = (await render({ stock: 'CALLE400' }, proof)).map(rgb => rgb[2] * 255);
+    const bound = Math.abs(blue[1] - (blue[0] + blue[2]) / 2) / 2;
+    assert.ok(bound > 20, 'el render confirma el límite de una recta dentro de esta celda');
+    console.log('PISO GPU CALLE400', bound.toFixed(3), 'azul', blue.map(v => v.toFixed(3)).join('/'));
   } finally { await browser.close(); }
 }
 

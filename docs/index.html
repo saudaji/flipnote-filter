@@ -3637,6 +3637,17 @@
     <div id="filmCapturaKeys" class="cs-keys">
       <button type="button" id="btnFilmProteger" aria-pressed="false" hidden>PROTEGER</button>
       <button type="button" id="btnFilmFalso" aria-pressed="false">FALSO COLOR</button>
+      <button type="button" id="btnFilmFlash" aria-pressed="false" hidden>FLASH</button>
+    </div>
+    <div class="film-ctrl-row">
+      <span class="film-lbl">ACUTANCIA</span>
+      <span class="film-val" id="vFilmAcutancia">0</span>
+      <input type="range" id="filmAcutancia" min="0" max="10" step="1" value="0">
+    </div>
+    <div class="film-ctrl-row" hidden>
+      <span class="film-lbl">ENFOQUE</span>
+      <span class="film-val" id="vFilmFocus">AUTO</span>
+      <input type="range" id="filmFocus" min="0" max="0" step="1" value="0">
     </div>
   </div>
   <div id="stampEditPanel" style="display:none;">
@@ -4402,7 +4413,9 @@
 <!-- referencias: traer a CLON una imagen de fuera (buscar en Pinterest, pegar, soltar, compartir a FLIP) -->
 <script src="./referencias.js"></script>
 <script src="./film-optica.js"></script>
+<script src="./film-acutancia.js"></script>
 <script src="./film.js"></script>
+<script src="./film-cuerpo.js"></script>
 <script src="./captura.js"></script>
 <script src="./stamp.js"></script>
 <script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
@@ -10743,7 +10756,10 @@ async function _applyCamZoom(value) {
   if (!camZoomSupported || !camZoomTrack) return false;
   const next = Math.max(camZoomMin, Math.min(camZoomMax, value));
   try {
-    await camZoomTrack.applyConstraints({ advanced: [{ zoom: next }] });
+    const ajusteFILM = window.flipFilmCuerpo?.zoom(camZoomTrack, next);
+    if (ajusteFILM) {
+      if (!await ajusteFILM) return false;
+    } else await camZoomTrack.applyConstraints({ advanced: [{ zoom: next }] });
     camZoomValue = next;
     _syncCamZoomUI();
     return true;
@@ -10971,6 +10987,7 @@ async function _reopenCamera(facing) {
 async function openCamera(facing) {
   const prevStream = stream, prevFacing = facingMode;
   const hadLive = !!(prevStream && prevStream.getVideoTracks().some(t => t.readyState === 'live'));
+  if (hadLive) window.flipFilmCuerpo?.onSwitch(prevStream.getVideoTracks()[0]);
   let released = false;
   const release = async wait => {
     released = true;
@@ -11375,7 +11392,7 @@ function cameraLoop(t) {
   // PORTAL dibuja la cámara fluida y aplica la cadencia de cada emulador solo dentro de la ventana.
   const portalOn = !!(window.flipPortal && window.flipPortal.active);
   // Con dibujo acelerado PORTAL va a la cadencia de la pantalla y lee la cámara por su cuenta.
-  if (portalOn) window.flipCaptura?.desactivar();
+  if (portalOn) window.flipCaptura?.onCamState();
   const portalFast = portalOn && window.flipPortal.fast;
   const minInterval = portalOn ? (portalFast ? 0 : 1000 / 30) : (camFpsEnabled ? 1000 / camFpsTarget : 0);
   // La cámara entrega 30 cuadros por segundo: ningún motor de CAM pinta más deprisa. PORTAL sigue
@@ -14680,7 +14697,12 @@ async function renderCameraPhoto() {
     } else {
       _lastPhotoInfo = { from: 'video' };
       let still = null;
-      if (!options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
+      if (!options.portal && camFamily === 'FILM' && window.flipFilmCuerpo?.wantsFlash()) {
+        const pista = stream, variante = camVariant;
+        still = await flipFilmCuerpo.takePhoto(vid, _matchStillFraming);
+        if (!still || pista !== stream || camFamily !== 'FILM' || variante !== camVariant || activeTab !== 'cam' || document.hidden) return null;
+        _lastPhotoInfo = { from: flipFilmCuerpo.state().last.from };
+      } else if (!options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
         if (window.flipShell && flipShell.hint) flipShell.hint('Revelando la toma completa…', 1600);
         if (camFamily === 'FILM' && window.flipCaptura?.wantsBracket() && flipFilm.admiteHorquilla()) {
           const pista = stream, familia = camFamily, variante = camVariant;

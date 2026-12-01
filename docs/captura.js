@@ -298,6 +298,14 @@
   // Un único escritor por pista. Una orden lenta nunca puede llegar después del cero de salida.
   const colas = new WeakMap();
   let sesion = 0;
+  function ordenar(track, aplicar) {
+    const anterior = colas.get(track);
+    const orden = anterior ? anterior.then(aplicar, aplicar) : Promise.resolve().then(aplicar);
+    colas.set(track, orden);
+    const limpiar = () => { if (colas.get(track) === orden) colas.delete(track); };
+    orden.then(limpiar, limpiar);
+    return orden;
+  }
   function sendEv(track, cap, ev) {
     async function aplicar() {
       if (!track || track.readyState !== 'live' || !cap) return false;
@@ -343,11 +351,7 @@
       }
       return false;
     }
-    const anterior = colas.get(track);
-    const orden = anterior ? anterior.then(aplicar, aplicar) : aplicar();
-    colas.set(track, orden);
-    orden.finally(() => { if (colas.get(track) === orden) colas.delete(track); });
-    return orden;
+    return ordenar(track, aplicar);
   }
 
   function resetExposure(track = S.track) {
@@ -435,6 +439,7 @@
 
     S.track = track || null; S.zeroAt=0; S.attempted=false; S.retryAt=0; S.retryDelay=15000; S.quietSince=0; S.sweepTask=null;
     S.track?.addEventListener('ended', () => { if (S.track === track) onRelease(); }, {once:true});
+    window.flipFilmCuerpo?.onTrack(S.track);
     S.cap = readCap(S.track);
     S.devKey = S.track ? devKeyOf(S.track) : '';
     const cached = S.devKey ? loadDeviceCrf(S.devKey) : null;
@@ -457,11 +462,12 @@
   function onRelease(oldStream) {
     const tr = oldStream && oldStream.getVideoTracks ? oldStream.getVideoTracks()[0] : S.track;
     if (tr !== S.track) return tr && colas.get(tr);
+    const cuerpo = window.flipFilmCuerpo?.onRelease(tr);
     const restaurada = resetExposure(tr);
     S.proteger = S.falsoColor = false;
     S.track = S.cap = null;
     syncUI();
-    return restaurada;
+    return cuerpo?.length ? Promise.allSettled([restaurada, ...cuerpo]) : restaurada;
   }
 
   function desactivar() {
@@ -471,6 +477,7 @@
   function onCamState() {
     if (!isFilmActive()) desactivar();
     else if (typeof stream !== 'undefined' && stream) onTrack(stream.getVideoTracks()[0]);
+    window.flipFilmCuerpo?.onCamState();
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') desactivar();
@@ -687,6 +694,7 @@
       if (tr) onTrack(tr);
     }
 
+    if (window.flipFilmCuerpo?.busy()) return active();
     if (S.proteger) startSweep(source);
     // El medidor no se detiene nunca con PROTEGER encendida: ni la calibración ni su espera lo frenan.
     if (S.proteger && S.cap && !S.busyPhoto) {
@@ -1176,7 +1184,13 @@
   }
 
   function wantsBracket() {
-    return S.proteger && !!S.cap && !S.busyPhoto && isFilmActive() && typeof ImageCapture === 'function' && !!S.track && S.track.readyState === 'live';
+    return S.proteger && !!S.cap && !S.busyPhoto && !window.flipFilmCuerpo?.wantsFlash()
+      && isFilmActive() && typeof ImageCapture === 'function' && !!S.track && S.track.readyState === 'live';
+  }
+
+  function prepararFlash(track) {
+    cortarBarrido('Se disparó con flash');
+    return colas.get(track);
   }
 
   async function bracketPhoto(ctx) {
@@ -1428,6 +1442,8 @@
     enHorquilla: () => S.busyPhoto,
     bracketPhoto,
     resetExposure,
+    ordenar,
+    prepararFlash,
     set(opts = {}) {
       if (opts.proteger != null) setProteger(!!opts.proteger);
       if (opts.falsoColor != null) setFalsoColor(!!opts.falsoColor);

@@ -709,11 +709,15 @@
     return sum / (d.length/4);
   }
   const preparando = job => valid(job) && (!job.vel.bulb || bulbHeld);
-  async function medirLuz(job, cambio) {
-    // Las órdenes pueden resolverse antes de que el video refleje el cambio.
-    // Descartar los cuadros en tránsito y buscar dos medidas ópticas estables.
-    const deadline = performance.now() + Math.max(350, Math.min(1000, job.period*10));
-    let last = null, lastFrame, n = 0;
+  // Cuadros que se esperan a que una orden de exposición llegue al video. En el teléfono medido la orden se resuelve
+  // en ~15 ms, pero el sensor la aplica varios cuadros después: dos cuadros «estables» justo tras pedirla siguen
+  // siendo los de antes, y la toma salía hasta 3 veces más oscura de lo medido.
+  const LATENCIA_CUADROS = 12;
+  async function medirLuz(job, cambio, antes = null) {
+    // Tras una orden: o la luz se aparta de la de antes (la orden ya llegó) y luego se asienta, o pasan
+    // LATENCIA_CUADROS sin apartarse (la orden no cambiaba la luz). Sin orden: dos medidas estables.
+    const deadline = performance.now() + (cambio ? Math.max(1200, Math.min(2400, job.period*(LATENCIA_CUADROS+6))) : Math.max(350, Math.min(1000, job.period*10)));
+    let last = null, lastFrame, n = 0, llego = !cambio || antes === null;
     while (preparando(job) && performance.now() < deadline) {
       const frame = await nextFrame(job, Math.max(1, deadline-performance.now()));
       if (!frame || !preparando(job)) break;
@@ -722,6 +726,10 @@
       lastFrame = id;
       if (++n <= (cambio ? 2 : 1)) continue;
       const light = luzDelCuadro(job);
+      if (!llego) {
+        if (Math.abs(light-antes) > .04*Math.max(light,antes,.001) || n > LATENCIA_CUADROS) { llego = true; last = light; }
+        continue;
+      }
       if (last !== null && Math.abs(light-last) <= .015*Math.max(light,last,.001)) return (last+light)/2;
       last = light;
     }
@@ -742,7 +750,7 @@
       job.modified = true;
       job.manual = await apply(track, ajuste);
       if (!preparando(job)) return 0;
-      const initial = await medirLuz(job,true);
+      const initial = await medirLuz(job,true,auto);
       if (initial === null) { job.cancelled = true; return 0; }
       if (!preparando(job)) return 0;
       // Volver a comprobar después de los cuadros asentados si el fabricante publicó tarde el ajuste.
@@ -759,7 +767,7 @@
         if (Math.abs(Math.log2(ratio)) <= .06 || iso === isoActual) break;
         await apply(track, {...ajuste,iso});
         if (!preparando(job)) return 0;
-        manual = await medirLuz(job,true);
+        manual = await medirLuz(job,true,manual);
         if (manual === null) { job.cancelled = true; return 0; }
         const siguienteIso = track.getSettings().iso;
         if (siguienteIso === isoActual) break;

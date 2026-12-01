@@ -92,9 +92,13 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
     await page.waitForFunction(() => vid.videoWidth > 0);
     await page.evaluate(() => { _setCamFamily('FILM'); _applyCamState(); });
     await page.waitForFunction(() => flipFilmCuerpo.state().destello && flipFilm.state().gl);
-    await page.evaluate(() => { _toggleCamEdit(true); flipConsole.section('film-body'); });   // (v140: ACUTANCIA y ENFOQUE viven en la página CUERPO)
+    await page.evaluate(() => _toggleCamEdit(true));
     await page.waitForFunction(() => document.getElementById('btnFilmFlash').offsetWidth > 0);
     await page.waitForTimeout(380);
+    // (v140: ACUTANCIA y ENFOQUE viven en la página CUERPO de la consola)
+    await page.evaluate(() => flipConsole.section('film-body'));
+    await page.waitForFunction(() => document.getElementById('filmAcutancia').offsetWidth > 0);
+    await page.waitForTimeout(200);
     const layout = await page.evaluate(() => {
       const slots = [...document.querySelectorAll('#filmEditPanel .cs-slot:not([hidden])')].filter(el => el.offsetWidth);
       const keys = document.getElementById('filmCapturaKeys');

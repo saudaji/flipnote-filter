@@ -102,13 +102,16 @@
     const shutter = { mode: 'continuous', time: 20, iso: 800 };
     let serial = 0, cached = '';
     function shutterImage(valor) {
-      const key = [obt.escena,valor,obt.ev,obt.ruido,shutter.time,shutter.iso].join('|');
+      const key = [obt.escena,valor,obt.ev,obt.ruido,shutter.mode,shutter.time,shutter.iso].join('|');
       if (cached === key && !obt.ruido && !['punto','codigos'].includes(obt.escena)) return img;
       cached = key;
       const seconds = ((shutter.frameEnd ?? performance.now()) - (obt.inicio || 0)) / 1000;
       const dx = shutter.time / 10000 * (obt.vel || 90);
       const end = .20*w + seconds * (obt.vel || 90);
-      const gain = 2 ** (valor + (obt.ev || 0)) * shutter.time / 20 * shutter.iso / 800;
+      // El automático puede usar una sensibilidad física distinta de la que publica.
+      const autoIso = obt.ajustesViejos ? 1600 : 800;
+      const sensitivity = shutter.mode === 'manual' ? shutter.iso : autoIso;
+      const gain = 2 ** (valor + (obt.ev || 0)) * shutter.time / 20 * sensitivity / autoIso;
       let seed = ++serial;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         let v = .18;
@@ -217,9 +220,14 @@
     let stillKey = '', pulse = 0;
     const sensor = live.rango ? sensorLineal(w, h, live.estrecha) : null;
     const period = 1000 / (live.fps || 30);
-    let previousSlot = -1;
+    let previousSlot = -1, lastLongFrame = 0;
     const tick = () => {
       if (!alive) return;
+      if (live.obturador?.cuadroLargo && sensor.shutter.mode === 'manual') {
+        const t = performance.now();
+        if (t-lastLongFrame < sensor.shutter.time/10) { requestAnimationFrame(tick); return; }
+        lastLongFrame = t;
+      } else lastLongFrame = performance.now();
       if (live.obturador?.reloj) {
         // La cámara tiene su reloj. Rasterizar una exposición por período, sin el segundo
         // muestreo independiente de captureStream(fps). Un período perdido sigue vacío.
@@ -270,16 +278,21 @@
     if (live.obturador) {
       const caps = track.getCapabilities, settings = track.getSettings, o = live.obturador;
       track.getCapabilities = () => ({ ...caps(), exposureMode: o.manual ? ['continuous','manual'] : ['continuous'],
-        ...(o.manual ? { exposureTime: {min: 1,max: 1000,step: 1}, iso: {min: 20,max: 3200,step: 1} } : {}) });
-      track.getSettings = () => ({ ...settings(), exposureMode: sensor.shutter.mode, iso: sensor.shutter.iso,
-        ...(o.sinTiempo ? {} : { exposureTime: sensor.shutter.time }) });
+        ...(o.manual ? { exposureTime: {min: 1,max: o.cuadroLargo ? 160000 : 1000,step: 1}, iso: {min: o.cuadroLargo ? 21 : 20,max: 3200,step: 1} } : {}) });
+      track.getSettings = () => {
+        const s = sensor.shutter, manual = s.mode === 'manual';
+        const iso = o.ajustesViejos && !manual ? s.ultimoIso ?? 100 : s.iso;
+        const exposureTime = o.ajustesViejos && !manual ? s.ultimoTiempo ?? 144 : s.time;
+        return { ...settings(), exposureMode: o.ajustesViejos && manual ? 'none' : s.mode,
+          iso, ...(o.sinTiempo ? {} : { exposureTime }) };
+      };
     }
     track.getConstraints = () => applied;
     track.applyConstraints = async next => {
       applied = next || {};
       if (live.obturador) {
         const a = Object.assign({}, applied, ...(applied.advanced || []));
-        if (a.exposureMode === 'manual' && live.obturador.manual) Object.assign(sensor.shutter,{ mode: 'manual', time: a.exposureTime, iso: a.iso || 800 });
+        if (a.exposureMode === 'manual' && live.obturador.manual) Object.assign(sensor.shutter,{ mode: 'manual', time: a.exposureTime, iso: a.iso || 800, ultimoTiempo: a.exposureTime, ultimoIso: a.iso || 800 });
         if (a.exposureMode === 'continuous') Object.assign(sensor.shutter,{ mode: 'continuous', time: 20, iso: 800 });
       }
       const exp = [...(applied.advanced || []),applied].find(x => x.exposureCompensation != null);

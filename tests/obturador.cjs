@@ -29,7 +29,8 @@ async function prepare(browser, w=W, h=H, fps=30) {
       Object.assign(cfg,{escena:name,ev:0,ruido:0},changes);
       await wait(160);
     };
-    const vis = () => { renderFilm(vid,w,h,preview,camMirror(),camVariant,{outW:w,outH:h}); return preview.getImageData(0,0,w,h).data; };
+    const pintarVisor = () => renderFilm(vid,w,h,preview,camMirror(),camVariant,{outW:w,outH:h});
+    const vis = () => { pintarVisor(); return preview.getImageData(0,0,w,h).data; };
     async function photo() {
       const blob=await cameraPhoto(); if(!blob) return null;
       const bmp=await createImageBitmap(blob), c=cv(), cx=c.getContext('2d');
@@ -50,7 +51,7 @@ async function prepare(browser, w=W, h=H, fps=30) {
     const click=async()=>{document.getElementById('btnCapture').click();await until(()=>!_photoBusy,10000);};
     const toggle = () => document.getElementById('btnFilmDoble').click();
     const pointer = type => document.getElementById('deckShutter').dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:11,isPrimary:true,button:0}));
-    window.q={cfg,wait,track,state,until,set,scene,vis,photo,crop,mean,difference,energy,restored,count,click,toggle,pointer,w,h};
+    window.q={cfg,wait,track,state,until,set,scene,vis,photo,crop,mean,difference,energy,restored,count,click,toggle,pointer,pintarVisor,w,h};
   },{w,h});
   return run;
 }
@@ -102,6 +103,110 @@ async function optical(page) {
   }
   await page.evaluate(async()=>{FlipKit.select('FILM','RETRATO400');FlipKit.hold();await flipFilm.ready('RETRATO400');});
 }
+async function ajustesViejos(page, escena='gris') {
+  const out = await page.evaluate(async escena => {
+    const {set, scene, photo, mean, difference, crop, track, restored, state} = q;
+    await scene(escena, {ev:escena==='gris' ? -1.25 : 0, ajustesViejos:true, manual:true});
+    flipFilm.set({grain:false});
+    const readings = [], photos = [];
+    for (const speed of [0,3,4,4,0]) {
+      set(speed);
+      const before = track().getSettings();
+      photos.push(crop(await photo()));
+      restored();
+      const after = track().getSettings(), shot = speed ? state().lastShot : null;
+      readings.push({speed, media:mean(photos.at(-1)), antes:[before.exposureTime,before.iso],
+        despues:[after.exposureMode,after.exposureTime,after.iso], manual:shot?.manualUsado, luz:shot?.luz});
+    }
+    return {escena, readings, mae:photos.slice(1).map(p=>difference(p,photos[0]))};
+  },escena);
+  log('Ajustes obsoletos, AUTO → ½ → 1 → 1 → AUTO',out);
+  assert.ok(out.mae.every(v=>v<1),'Diferencia de la foto quieta en niveles: '+out.mae);
+  for(const v of out.readings.slice(1,4)) {
+    assert.equal(v.manual,true);
+    assert.equal(v.luz.modoReportado,'none');
+    assert.ok(v.luz.auto>0 && v.luz.manual>0 && v.luz.ganancia>0);
+  }
+  assert.deepEqual(out.readings[0].antes,[144,100]);
+  assert.notDeepEqual(out.readings[4].antes,[144,100]);
+}
+
+async function sinLuzManual(page) {
+  const out=await page.evaluate(async()=>{
+    const {track,scene,set,photo,restored,state,crop,difference}=q;
+    const t=track(), caps=t.getCapabilities.bind(t);
+    t.getCapabilities=()=>({...caps(),exposureTime:{min:1,max:1,step:1},iso:{min:20,max:20,step:1}});
+    await scene('gris',{manual:true,ajustesViejos:true});flipFilm.set({grain:false});
+    set(0);const auto=await photo();set(3);const lenta=await photo();restored();
+    const shot=state().lastShot;
+    return {mae:difference(crop(auto),crop(lenta)),respaldo:shot.luz.respaldoContinuo,manual:shot.manualUsado,hueco:shot.hueco};
+  });
+  log('Manual sin señal, retorno a continuo',out);
+  assert.ok(out.mae<1 && out.respaldo && !out.manual && out.hueco===null);
+}
+
+async function cuadroLargo(page) {
+  const out = await page.evaluate(async () => {
+    const {scene,track} = q;
+    await scene('rampa',{manual:true,cuadroLargo:true});
+    const t=track(), range=t.getCapabilities().iso;
+    const c=document.createElement('canvas');c.width=96;c.height=48;
+    const ctx=c.getContext('2d',{willReadFrequently:true});
+    function recorte() {
+      ctx.drawImage(vid,0,0,96,48);
+      const d=ctx.getImageData(0,0,96,48).data;
+      let blancos=0;
+      for(let i=0;i<d.length;i+=4) if(d[i+1]>=250) blancos++;
+      return blancos/(d.length/4);
+    }
+    const frame=()=>new Promise((ok,no)=>{
+      const h=vid.requestVideoFrameCallback((now,meta)=>{clearTimeout(timer);ok(meta.presentationTime ?? now);});
+      const timer=setTimeout(()=>{vid.cancelVideoFrameCallback(h);no(Error('No llegó el cuadro largo'));},4500);
+    });
+    const auto=recorte(), rows=[];
+    try {
+      for(const ms of [125,500,1000,2000]) {
+        await t.applyConstraints({advanced:[{exposureMode:'manual',exposureTime:ms*10,iso:range.min}]});
+        await frame(); const a=await frame(), b=await frame();
+        rows.push({ms,iso:t.getSettings().iso,intervaloMs:b-a,recorte:recorte()});
+      }
+    } finally {await t.applyConstraints({advanced:[{exposureMode:'continuous',exposureCompensation:0}]});}
+    q.restored();return {auto,rows};
+  });
+  log('Cuadro único al ISO mínimo, intervalo y fracción recortada',out);
+  for(const v of out.rows) {
+    assert.ok(Math.abs(v.intervaloMs-v.ms)<Math.max(80,.15*v.ms));
+    assert.ok(v.recorte>out.auto+.05);
+  }
+}
+
+async function reposo(page) {
+  const out=await page.evaluate(async()=>{
+    const {set,scene,photo,track,toggle,pointer,until,state,wait}=q;
+    set(0);await scene('gris');toggle();await photo();
+    const tr=track();
+    const pose=new Event('deviceorientation');Object.assign(pose,{alpha:0,beta:50,gamma:0});
+    dispatchEvent(pose);
+    flipRest.config({idle:450,warn:50,tick:40});
+    await wait(650);
+    const latente=state().tienePrimera && !flipRest.state().resting && track()===tr;
+    // Al terminar la doble, el reposo vuelve a ser lícito. Separar las dos mediciones
+    // para que el intervalo sin una toma entre ellas no duerma la cámara.
+    flipRest.config({idle:60000});
+    const doble=!!await photo();
+    toggle();set(6);pointer('pointerdown');
+    await until(()=>state().abierto);
+    flipRest.config({idle:450});
+    await wait(650);
+    const abierta=state().abierto && !flipRest.state().resting && track()===tr;
+    pointer('pointerup');await until(()=>!_photoBusy);
+    await until(()=>flipRest.state().resting);
+    return {latente,doble,abierta,liberada:tr.readyState==='ended'};
+  });
+  log('Reposo en tripié, latente y B',out);
+  assert.deepEqual(out,{latente:true,doble:true,abierta:true,liberada:true});
+}
+
 async function doble(page) {
   const result=await page.evaluate(async()=>{
     const {scene,set,photo,crop,mean,toggle,vis,restored}=q;
@@ -182,20 +287,25 @@ async function disparador(page) {
 
 async function longBulb(page) {
   const out=await page.evaluate(async()=>{
-    const {set,scene,pointer,until,state,restored,wait,vis}=q;set(6);await scene('gris',{manual:true});
+    const {set,scene,pointer,until,state,restored,wait,pintarVisor}=q;set(6);await scene('gris',{manual:true});
     const heap=()=>performance.memory?.usedJSHeapSize ?? null;const heapInicial=heap();let peakHeap=heapInicial, peak=0, early;
     pointer('pointerdown');await until(()=>state().abierto);
-    const start=performance.now();
+    const start=performance.now(), muestras=[];let siguiente=3000;
     while(_photoBusy && performance.now()-start<34000){
-      if(state().abierto && state().cuadros) vis();
+      if(state().abierto && state().cuadros) pintarVisor();
+      if(performance.now()-start>=siguiente){muestras.push(heap());siguiente+=5000;}
       peak=Math.max(peak,state().memoriaGpu.actualBytes);if(heap()!=null) peakHeap=Math.max(peakHeap,heap());
       if(performance.now()-start>3000 && early==null)early=peak;
       await wait(35);
     }
-    pointer('pointerup');restored();return {peak,early,heapInicial,peakHeap,texturePeak:state().memoriaGpu.picoBytes,...state().lastShot,bytesFinales:state().memoriaGpu.actualBytes};
+    pointer('pointerup');restored();return {peak,early,heapInicial,peakHeap,muestras,texturePeak:state().memoriaGpu.picoBytes,...state().lastShot,bytesFinales:state().memoriaGpu.actualBytes};
   });
   log('B al tope de 30 s',out);assert.equal(out.modo,'B');assert.equal(out.segundos,30);assert.ok(out.cuadros>60);
   assert.ok(out.early>0 && out.peak===out.early && out.bytesFinales===0);
+  if(out.heapInicial!=null) {
+    assert.ok(out.peakHeap-out.heapInicial < 32*1024**2, 'Pico del heap durante B');
+    assert.ok(out.muestras.at(-1)-out.muestras[0] < 16*1024**2, 'Crecimiento del heap entre 3 y 28 s');
+  }
 }
 // La referencia es la radiancia calculada en doble precisión desde cada cuadro realmente subido.
 async function precision(page) {
@@ -341,7 +451,7 @@ async function sinFlotantes(browser) {
 async function main() {
   const browser=await launch();try {
     const select=process.argv.slice(2), all=!select.length;
-    for(const [name,fn] of Object.entries({optical,doble,composicion,bulb,disparador,precision,fallbacks,longBulb})) {
+    for(const [name,fn] of Object.entries({optical,ajustesViejos,rampaMedida:page=>ajustesViejos(page,'rampa'),sinLuzManual,cuadroLargo,reposo,doble,composicion,bulb,disparador,precision,fallbacks,longBulb})) {
       if(!all && !select.includes(name))continue;
       const {page,context,errors}=await (name==='longBulb' ? prepare(browser,1280,720) : prepare(browser,W,H,name==='optical'?20:30));
       try {await fn(page);assert.deepEqual(errors,[]);} finally {await context.close();}

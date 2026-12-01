@@ -656,6 +656,14 @@
 
   // Órdenes de exposición en la misma cola que la medición y la horquilla.
   // Si una orden se cuelga, una pista detenida impide que se aplique tarde tras la restauración.
+  function ajusteAplicado(actual, ajuste) {
+    // Algunas pistas aplican ambas órdenes pero publican «none» en manual.
+    const manualSinNombre = ajuste.exposureMode === 'manual' && actual.exposureMode === 'none' &&
+      Math.abs(actual.exposureTime - ajuste.exposureTime) <= Math.max(1, ajuste.exposureTime * .03) &&
+      (ajuste.iso == null || Math.abs(actual.iso - ajuste.iso) <= Math.max(1, ajuste.iso * .03));
+    const modo = actual.exposureMode === ajuste.exposureMode || manualSinNombre;
+    return modo && (!('exposureCompensation' in ajuste) || Math.abs(actual.exposureCompensation || 0) < .05);
+  }
   async function apply(track, ajuste) {
     const clean = value => {
       const copy = { ...value };
@@ -671,7 +679,7 @@
           timer = setTimeout(() => fail(new DOMException('Tiempo de cámara agotado', 'TimeoutError')), 800);
         })]);
         const actual = track.getSettings();
-        if (actual.exposureMode === ajuste.exposureMode && (!('exposureCompensation' in ajuste) || Math.abs(actual.exposureCompensation || 0) < .05)) return true;
+        if (ajusteAplicado(actual, ajuste)) return true;
       } catch (err) {
         if (err.name === 'TimeoutError') { track.stop(); break; }
       } finally { clearTimeout(timer); }
@@ -682,21 +690,93 @@
     const v = range.step > 0 ? range.min + Math.round((value - range.min) / range.step) * range.step : value;
     return clamp(v, range.min, range.max);
   }
+  // Muestrear puntos del encuadre sin mezclar códigos gamma. Se linealiza cada canal
+  // con la misma respuesta que usa pushFrame. Solo se lee esta miniatura al preparar la toma.
+  let fotometro;
+  function luzDelCuadro(job) {
+    if (!fotometro) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64; canvas.height = 48;
+      fotometro = canvas.getContext('2d', {willReadFrequently:true});
+      fotometro.imageSmoothingEnabled = false;
+    }
+    const { video } = job.ctx, w = video.videoWidth, h = video.videoHeight;
+    const [x,y,cw,ch] = geometry(job.ctx,w,h).crop;
+    fotometro.drawImage(video,x*w,y*h,cw*w,ch*h,0,0,64,48);
+    const d = fotometro.getImageData(0,0,64,48).data, lut = job.lut;
+    let sum = 0;
+    for (let i=0;i<d.length;i+=4) sum += .2126*lut[d[i]] + .7152*lut[d[i+1]] + .0722*lut[d[i+2]];
+    return sum / (d.length/4);
+  }
+  const preparando = job => valid(job) && (!job.vel.bulb || bulbHeld);
+  async function medirLuz(job, cambio) {
+    // Las órdenes pueden resolverse antes de que el video refleje el cambio.
+    // Descartar los cuadros en tránsito y buscar dos medidas ópticas estables.
+    const deadline = performance.now() + Math.max(350, Math.min(1000, job.period*10));
+    let last = null, lastFrame, n = 0;
+    while (preparando(job) && performance.now() < deadline) {
+      const frame = await nextFrame(job, Math.max(1, deadline-performance.now()));
+      if (!frame || !preparando(job)) break;
+      const id = frame.presentedFrames || frame.mediaTime;
+      if (!Number.isFinite(id) || id === lastFrame) continue;
+      lastFrame = id;
+      if (++n <= (cambio ? 2 : 1)) continue;
+      const light = luzDelCuadro(job);
+      if (last !== null && Math.abs(light-last) <= .015*Math.max(light,last,.001)) return (last+light)/2;
+      last = light;
+    }
+    return last;
+  }
   async function manual(job) {
     const { track, period } = job;
     const caps = track.getCapabilities?.() || {};
     if (!caps.exposureMode?.includes('manual') || !caps.exposureTime || !caps.exposureMode.includes('continuous')) return 0;
     return flipCaptura.conPista(track, async () => {
-      if (job.cancelled || track.readyState !== 'live') return 0;
+      const auto = await medirLuz(job,false);
+      if (auto === null || !preparando(job)) return 0;
       const before = track.getSettings(), desired = snap(period * 10, caps.exposureTime);
       const ajuste = { exposureMode: 'manual', exposureTime: desired };
+      // El ajuste anterior solo propone un primer ISO. La ganancia se decide con fotones medidos.
       if (caps.iso && before.iso > 0 && before.exposureTime > 0)
         ajuste.iso = snap(before.iso * before.exposureTime / desired, caps.iso);
       job.modified = true;
       job.manual = await apply(track, ajuste);
-      const after = track.getSettings();
-      if (!job.manual || !(before.exposureTime > 0 && after.exposureTime > 0)) return 0;
-      return Math.log2(after.exposureTime / before.exposureTime * ((after.iso && before.iso) ? after.iso / before.iso : 1));
+      if (!preparando(job)) return 0;
+      const initial = await medirLuz(job,true);
+      if (initial === null) { job.cancelled = true; return 0; }
+      if (!preparando(job)) return 0;
+      // Volver a comprobar después de los cuadros asentados si el fabricante publicó tarde el ajuste.
+      const asentado = track.getSettings();
+      job.manual ||= ajusteAplicado(asentado, ajuste);
+      const isoInicial = asentado.iso ?? null;
+      let manual = initial;
+      let isoActual = isoInicial;
+      // En el pie tonal, un solo cambio proporcional de ISO puede pasarse del objetivo.
+      // Dos lecturas de vuelta acercan la señal al mismo tramo de la curva antes del ajuste fino.
+      for (let intento=0; intento<2 && job.manual && caps.iso && isoActual>0 && auto>0; intento++) {
+        const ratio = manual > 0 ? auto/manual : 4;
+        const iso = snap(isoActual*clamp(ratio,.125,8),caps.iso);
+        if (Math.abs(Math.log2(ratio)) <= .06 || iso === isoActual) break;
+        await apply(track, {...ajuste,iso});
+        if (!preparando(job)) return 0;
+        manual = await medirLuz(job,true);
+        if (manual === null) { job.cancelled = true; return 0; }
+        const siguienteIso = track.getSettings().iso;
+        if (siguienteIso === isoActual) break;
+        isoActual = siguienteIso;
+      }
+      // Una señal completamente negra o saturada no guarda detalle recuperable con ganancia.
+      const sinDetalle = (manual === 0) !== (auto === 0) || (manual >= job.lut[255]*.995 && auto < manual*.90);
+      if (sinDetalle) {
+        if (!await apply(track,{exposureMode:'continuous'}) || await medirLuz(job,true) === null) { job.cancelled = true; return 0; }
+        job.manual = false;
+        job.tiempoDudoso = true;
+      }
+      const gain = !sinDetalle && auto > 0 && manual > 0 ? auto/manual : 1;
+      const actual = track.getSettings();
+      job.luz = {auto, manualInicial:initial, manual, ganancia:gain,
+        isoInicial, isoFinal:actual.iso ?? null, modoReportado:actual.exposureMode ?? null, respaldoContinuo:sinDetalle};
+      return -Math.log2(gain);
     });
   }
   function restore(job) {
@@ -751,8 +831,6 @@
     const {ctx, vel, track} = job, v = ctx.video;
     const ev = job.ev + await manual(job);
     if (!valid(job) || (vel.bulb && !bulbHeld)) return null;
-    if (job.manual) await nextFrame(job, Math.min(150,job.period*3));
-    if (!valid(job) || (vel.bulb && !bulbHeld)) return null;
     const g = geometry(ctx, v.videoWidth, v.videoHeight);
     resetAcc(st,g.w,g.h);
     job.start = performance.now(); job.open = true; syncBadge();
@@ -768,7 +846,7 @@
       const dt = lastDisplay == null ? job.period : media > lastMedia ? media-lastMedia : Math.max(0,display-lastDisplay);
       if (lastDisplay != null) intervals += dt;
       lastMedia = media; lastDisplay = display;
-      const e = track.getSettings().exposureTime / 10;
+      const e = job.tiempoDudoso ? NaN : track.getSettings().exposureTime / 10;
       if (e > 0) { lightMs += Math.min(dt,e); expMs += e; samples++; }
       pushFrame(gl,st,v,v.videoWidth,v.videoHeight,g.crop,ctx.mirror,ev,job.crfTex);
       job.frames++;
@@ -776,7 +854,7 @@
     const duration = elapsed(job);
     job.open = false; syncBadge();
     if (!valid(job) || !job.frames) return null;
-    const info = { segundos: duration / 1000, cuadros: job.frames, manualUsado: !!job.manual,
+    const info = { segundos: duration / 1000, cuadros: job.frames, manualUsado: !!job.manual, luz: job.luz ?? null,
       intervaloMedioMs: job.frames > 1 ? round(intervals/(job.frames-1)) : null,
       exposureTimeMs: samples ? round(expMs/samples) : null, iso: track.getSettings().iso ?? null,
       hueco: samples === job.frames ? round(clamp(1-lightMs/duration,0,1),4) : null };
@@ -810,6 +888,7 @@
       if (!valid(job)) return null;
       job.ev = flipCaptura.active()?.camEv || 0;
       const lut = flipCaptura.crf();
+      job.lut = lut;
       job.crfTex = flipFilm.uploadCrf(lut);
       let shot;
       if (job.vel.ms) {
@@ -884,7 +963,7 @@
   }
 
   window.flipObturador = { ...pureApi, quiereCaptura, capturarFoto, activoEnVisor, visor, prepareOpticaSrc, expose, release,
-    onTrack, onRelease, onCamState, desactivar, setDoble, ocupado: () => !!S.job,
+    onTrack, onRelease, onCamState, desactivar, setDoble, impideReposo: () => !!(S.job || S.primera), ocupado: () => !!S.job,
     enLenta: () => isPhoto() && effectiveSpeed().ms > 0 && !varios() && flipFilm.admiteHorquilla(),
     state() {
       const st = activeGl && gpuMap.get(activeGl);

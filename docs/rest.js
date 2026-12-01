@@ -103,7 +103,7 @@
   }
   function eligible() {
     if (document.hidden || st.resting || !stream) return false;
-    if (inStage() || recording() || document.body.classList.contains('portal-mode')) return false;
+    if (inStage() || recording() || window.flipObturador?.impideReposo?.() || document.body.classList.contains('portal-mode')) return false;
     if (extAudioMode || extMicOnlyMode) return false;
     const now = tab();
     return CAMERA_TABS.has(now) || now === 'edit';

@@ -1228,7 +1228,8 @@
       for (const name of ['uA', 'uB', 'uBox', 'uStep', 'uMode', 'uGain', 'uFrom', 'uK']) v[name] = gl.getUniformLocation(post, name);
       gl.uniform1i(v.uA, 4); gl.uniform1i(v.uB, 5);
       gl.useProgram(prog);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      G.quad = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.quad);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
@@ -1409,10 +1410,18 @@
     // el desenfoque mide siempre unos 2 puntos de ese lienzo, sea cual sea el tamaño de la salida).
     const plain = extra.aim || extra.plain, soft = !plain && look.soft > 0 ? look.soft : 0, glow = !plain && look.glow && look.glow.amount > 0 ? look.glow : null;
     let from = G.src;
+    const film = !plain && globalThis.flipClonFilm, treatment = film && film.treatmentOf(look);
+    const printing = film && film.hasPost(look, treatment);
+    const textured = !!(printing && look.textura && window.flipTexturas);
+    const after = printing && !textured ? target('filmOut', w, h) : null;
+    if (film && film.hasPre(treatment, extra.capture, extra.hdr)) {
+      from = film.pre(G, target('filmIn', w, h), crop, w, h, look, treatment || {}, extra.capture, extra.hdr);
+      crop = [0, 0, 1, 1];
+    }
     if (soft) {
       const aw = Math.max(32, Math.min(w, Math.round(2 / soft))), ah = Math.max(8, Math.round(aw * h / w)), a = target('a', aw, ah), b = target('b', aw, ah);
       gl.useProgram(G.post);
-      pass(0, G.src, a, aw, ah, { box: crop, step: [crop[2] / aw, crop[3] / ah] });
+      pass(0, from, a, aw, ah, { box: crop, step: [crop[2] / aw, crop[3] / ah] });
       pass(1, a.tex, b, aw, ah, { step: [1 / aw, 0], sigma: soft * aw });
       pass(1, b.tex, a, aw, ah, { step: [0, 1 / ah], sigma: soft * aw });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null);
@@ -1435,7 +1444,7 @@
     }
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, blurred);
     gl.uniform1f(u.uClarity, clar ? clar.gain : 0);
-    const main = glow ? target('m', w, h) : null;
+    const main = glow ? target('m', w, h) : after;
     gl.bindFramebuffer(gl.FRAMEBUFFER, main ? main.fb : null);
     gl.viewport(0, 0, w, h);
     gl.uniform4f(u.uCrop, crop[0], crop[1], crop[2], crop[3]);
@@ -1467,10 +1476,13 @@
       pass(1, g1.tex, g2, gw, gh, { step: [1 / gw, 0], sigma: glow.size * gw });
       pass(1, g2.tex, g1, gw, gh, { step: [0, 1 / gh], sigma: glow.size * gw });
       const tint = Array.isArray(glow.tint) && glow.tint.length === 3 ? glow.tint : [1, 1, 1];
-      pass(3, main.tex, null, w, h, { step: [0, 0], plus: g1.tex, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
+      pass(3, main.tex, after, w, h, { step: [0, 0], plus: g1.tex, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
     }
+    if (after) film.post(G, after.tex, w, h, look, treatment);
+    if (textured) film.postTexture(G, w, h, look, treatment);
+    return textured;
   }
 
   // ── Medir una imagen (para comparar dos): color, tonos, espectro y contornos ──
@@ -2010,10 +2022,10 @@
   //  lisa de una foto también «ocupa un cuarto de la imagen», y no es un fondo de estudio)
   const backOf = look => (look ? look.ground || (look.limited && look.backdrop) || null : null);
   function figureLook(look) {
-    if (look._fig && look._fig.from === look.ot && look._fig.sat === look.sat) return look._fig.look;
+    if (look._fig && look._fig.from === look.ot && look._fig.sat === look.sat && look._fig.film === look.film) return look._fig.look;
     const own = look.otOwn >= 60 && look.ot ? look.ot.slice(0, look.otOwn * 6) : look.ot;
     const fig = { ...look, cdf: look.cdfFig || look.cdf, ot: own, back: 0, ground: null };
-    Object.defineProperty(look, '_fig', { value: { from: look.ot, sat: look.sat, look: fig }, enumerable: false, configurable: true, writable: true });
+    Object.defineProperty(look, '_fig', { value: { from: look.ot, sat: look.sat, film: look.film, look: fig }, enumerable: false, configurable: true, writable: true });
     return fig;
   }
   // La figura confirmada. El detector de personas es un modelo de selfies: sin nadie cerca toma por
@@ -2074,13 +2086,19 @@
   // ── La cámara ───────────────────────────────────────────────────────────────
   const probe = { canvas: null, ctx: null };
   function renderClon(source, srcW, srcH, ctx, mirror, variant, options) {
-    if (!ensureGl()) return false;
     const started = performance.now(), opts = options || {};
+    const film = globalThis.flipClonFilm, ownCamera = opts.own && mine() && variant === camVariant && film?.capturaActiva();
+    const capMod = ownCamera ? globalThis.flipCaptura : null, still = opts.path === 'capture' && !opts.motion;
+    if (opts.path !== 'capture' && capMod?.enHorquilla()) return true;
+    const cap = !capMod ? null : still ? capMod.active() : capMod.tick(source, srcW, srcH, started);
+    if (cap?.falsoColor && capMod.inspeccion2D(source, srcW, srcH, ctx, mirror, opts,
+      (current().film?.ev || 0) - cap.camEv)) return true;
+    if (!ensureGl()) return false;
     const outW = Math.max(1, Math.round(opts.outW || ctx.canvas.width)), outH = Math.max(1, Math.round(opts.outH || ctx.canvas.height));
     const look = S.looks.find(l => l.id === variant) || null;
-    const aim = (S.aim || !look) && opts.path !== 'capture';
+    const aim = (!look || (S.aim && (opts.own || mine() && activeTab === 'cam' && !window.flipPortal?.active))) && opts.path !== 'capture';
     // Resolución interna: la de la salida, con tope (la vista previa no necesita más; la foto, sí).
-    const cap = opts.path === 'capture' ? 2560 : 900, k = Math.min(1, cap / Math.max(outW, outH));
+    const limit = opts.path === 'capture' ? 2560 : 900, k = Math.min(1, limit / Math.max(outW, outH));
     const w = Math.max(16, Math.round(outW * k)), h = Math.max(16, Math.round(outH * k));
     const [sx, sy, sw, sh] = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, w, h) : [0, 0, srcW, srcH];
     const crop = [sx / srcW, sy / srcH, sw / srcW, sh / srcH];
@@ -2102,11 +2120,13 @@
       }
     }
     // La escena se mide de vez en cuando (su luz y su color medio) y se sigue despacio.
-    if (started - S.sceneAt > 330 || !!mask !== !!S.figMask) {
+    if (started - S.sceneAt > 330 || !!mask !== !!S.figMask || !!opts.hdr) {
       surface(probe, 32, 24);
       probe.ctx.drawImage(source, sx, sy, sw, sh, 0, 0, 32, 24);
       // (con FIGURA, la escena que cuenta es la persona sola; si no hay nadie en cuadro, todo como siempre)
-      const all = probe.ctx.getImageData(0, 0, 32, 24).data, own = mask ? figurePixels(all, 32, 24, mask) : null, was = S.figOn;
+      const all = probe.ctx.getImageData(0, 0, 32, 24).data;
+      if (cap || opts.hdr) film?.compensateProbe(all, cap, opts.hdr);
+      const own = mask ? figurePixels(all, 32, 24, mask) : null, was = S.figOn;
       S.figOn = !!own; S.figShare = own ? +own.share.toFixed(3) : 0; S.figMask = !!mask;
       const fresh = own ? sceneOf(own.data, own.count) : sceneOf(all, 32 * 24), cold = started - S.sceneAt > 1500 || S.scene.version == null || was !== S.figOn;
       // Cuánto cambió la escena (0 nada, 1 todo). Por debajo de un 4 % es ruido de la cámara o pulso de
@@ -2126,13 +2146,13 @@
     }
     const reveal = started - S.revealAt < REVEAL_MS && opts.path !== 'capture' ? (started - S.revealAt) / REVEAL_MS : 2;
     const cut = mask && S.figOn;
-    draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed: (Math.floor(started / 66) % 97) / 97, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null });
+    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed: (Math.floor(started / 66) % 97) / 97, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = !(look && (look.pixel || look.limited));
     ctx.drawImage(G.canvas, 0, 0, outW, outH);
     ctx.restore();
-    if (look && look.textura && !aim && window.flipTexturas) flipTexturas.sobre(ctx, look.textura, outW, outH);   // «texturas»
+    if (look && look.textura && !textured && !aim && window.flipTexturas) flipTexturas.sobre(ctx, look.textura, outW, outH);   // «texturas»
     S.frame++;
     S.ms += (performance.now() - started - S.ms) * 0.1;
     return true;
@@ -2347,7 +2367,7 @@
   // (la segunda versión trae, detrás de lo de la primera, el grano por tramos de luz, a qué luz empieza el
   //  resplandor y su color, y el contraste local. Un look que no lleva nada de eso se sigue pasando en la
   //  primera: así lo leen también los FLIP de antes)
-  const PASS_V2 = 2, PASS_NUMS2 = ['grain.tone.0', 'grain.tone.1', 'grain.tone.2', 'grain.tone.3', 'glow.from', 'glow.tint.0', 'glow.tint.1', 'glow.tint.2', 'clarity.gain', 'clarity.size'];
+  const PASS_V2 = 2, PASS_V3 = 3, PASS_NUMS2 = ['grain.tone.0', 'grain.tone.1', 'grain.tone.2', 'grain.tone.3', 'glow.from', 'glow.tint.0', 'glow.tint.1', 'glow.tint.2', 'clarity.gain', 'clarity.size'];
   const pathOf = (look, path) => path.split('.').reduce((o, k) => (o == null ? null : o[k]), look);
   const PASS_NUMS = ['error', 'back', 'rampMix', 'chroma', 'byLight', 'tone', 'sat', 'edge', 'vignette', 'pixel', 'soft', 'score', 'screen.freq', 'screen.angle', 'screen.strength', 'grain.amount', 'grain.cells', 'glow.amount', 'glow.size', 'mean.0', 'mean.1', 'ground.0', 'ground.1', 'ground.2', 'backdrop.0', 'backdrop.1', 'backdrop.2'];
   const SCREEN_TYPES = ['none', 'bayer', 'dot', 'line', 'noise'];
@@ -2366,10 +2386,11 @@
     const name = new TextEncoder().encode(bare ? '' : String(look.name || '').slice(0, 18)), K = Math.min(8, look.palette.length), t = thinned(look);
     const cdf = look.cdf || [], fig = look.cdfFig || [], ramp = look.ramp || [], M = t.ot.length / 6;
     const extra = PASS_NUMS2.map(path => { const v = pathOf(look, path); return typeof v === 'number' && isFinite(v) ? v : NaN; }), v2 = extra.some(v => !isNaN(v));
-    const buf = new DataView(new ArrayBuffer(4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const treatment = globalThis.flipClonFilm?.pack(look) || [], v3 = treatment.length > 0;
+    const buf = new DataView(new ArrayBuffer(treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
-    u8(v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0)); u8(K); u8(name.length);
+    u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0)); u8(K); u8(name.length);
     name.forEach(u8);
     for (let k = 0; k < K; k++) { const c = look.palette[k]; u16(c[0] * 10000); i16(c[1] * 10000); i16(c[2] * 10000); u16(((look.shares && look.shares[k]) || 0) * 10000); }
     u8(Math.max(0, SCREEN_TYPES.indexOf(look.screen && look.screen.type)));
@@ -2380,6 +2401,7 @@
     u8(ramp.length); ramp.forEach(p => { i16(p[0] * 10000); i16(p[1] * 10000); });
     u16(M); u16(t.own);
     for (let k = 0; k < M * 3; k++) u8(parseInt(t.ot.substr(k * 2, 2), 16));
+    treatment.forEach(u8);
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -2389,7 +2411,7 @@
       let o = 0;
       const u8 = () => buf.getUint8(o++), u16 = () => { o += 2; return buf.getUint16(o - 2); }, i16 = () => { o += 2; return buf.getInt16(o - 2); }, f32 = () => { o += 4; return buf.getFloat32(o - 4); };
       const version = u8();
-      if (version !== PASS_V && version !== PASS_V2) return null;
+      if (version !== PASS_V && version !== PASS_V2 && (version !== PASS_V3 || !globalThis.flipClonFilm)) return null;
       const flags = u8(), K = u8(), nameLen = u8();
       if (K < 2 || K > 8 || o + nameLen > bytes.length) return null;
       const rawName = new TextDecoder().decode(bytes.subarray(o, o + nameLen));
@@ -2400,7 +2422,7 @@
       if (!type) return null;
       const num = {};
       for (const path of PASS_NUMS) { const v = f32(); num[path] = isFinite(v) ? +v.toFixed(5) : null; }
-      if (version === PASS_V2) for (const path of PASS_NUMS2) { const v = f32(); num[path] = isFinite(v) ? +v.toFixed(5) : null; }
+      if (version === PASS_V2 || (version === PASS_V3 && (flags & 8))) for (const path of PASS_NUMS2) { const v = f32(); num[path] = isFinite(v) ? +v.toFixed(5) : null; }
       const list = (read, pairs) => { const n = u8(), out = []; for (let k = 0; k < n; k++) out.push(pairs ? [clamp(read() / 10000, -0.5, 0.5), clamp(read() / 10000, -0.5, 0.5)] : Math.min(1, read() / 10000)); return out; };
       const cdf = list(u16), cdfFig = list(u16), ramp = list(i16, true);
       if (cdf.length !== 33 || (cdfFig.length && cdfFig.length !== 33) || (ramp.length !== 16 && ramp.length !== 32)) return null;
@@ -2408,6 +2430,7 @@
       if (M > 600 || own > M) return null;
       let ot = '';
       for (let k = 0; k < M * 3; k++) ot += (256 + u8()).toString(16).slice(1);
+      const treatment = version === PASS_V3 ? flipClonFilm.unpack(u8) : null;
       if (u8() !== 0 || o !== bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));
       const three = key => (num[key + '.0'] == null || num[key + '.1'] == null || num[key + '.2'] == null ? null : [clamp(num[key + '.0'], 0, 1), clamp(num[key + '.1'], -0.5, 0.5), clamp(num[key + '.2'], -0.5, 0.5)]);
@@ -2428,6 +2451,7 @@
       if (look.glow && num['glow.from'] != null) look.glow.from = clamp(num['glow.from'], 0.05, 1);
       if (look.glow && tint) look.glow.tint = tint.map(v => clamp(v, 0, 4));
       if (num['clarity.gain'] != null && num['clarity.size'] != null) look.clarity = { gain: clamp(num['clarity.gain'], 0, 3), size: clamp(num['clarity.size'], 0.001, 0.2) };
+      if (treatment) look.film = treatment;
       if (flags & 2) look.figure = true;
       const name = rawName.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 18);
       look.name = name || nameOf(look);
@@ -2690,6 +2714,7 @@
       if (tx) { const t = on && cur && !S.aim ? cur.textura : null; tx.hidden = !t; if (t) { tx.lastChild.textContent = t.nombre + ' ✕'; tx.setAttribute('aria-label', 'Quitar la textura ' + t.nombre); } }
     }
     if (sheet && !sheet.hidden) galleryPaint();
+    globalThis.flipClonFilm?.onClonState();
   }
   function mount() {
     if (!window.flipShell || band) return;
@@ -2731,9 +2756,9 @@
     const all = probe.ctx.getImageData(0, 0, 32, 24).data, own = mask && backOf(look) ? figurePixels(all, 32, 24, mask) : null;
     const scene = own ? sceneOf(own.data, own.count) : sceneOf(all, 32 * 24); scene.version = Math.random();
     G.look = null;
-    draw(own ? figureLook(look) : look, source, [0, 0, 1, 1], out.width, out.height, scene, { mirror: false, aim: false, reveal: 2, seed: 0.3, mask: own ? mask : null, back: own ? backOf(look) : null });
+    const textured = draw(own ? figureLook(look) : look, source, [0, 0, 1, 1], out.width, out.height, scene, { mirror: false, aim: false, reveal: 2, seed: 0.3, mask: own ? mask : null, back: own ? backOf(look) : null });
     out.getContext('2d').drawImage(G.canvas, 0, 0, out.width, out.height);
-    if (look.textura && window.flipTexturas) flipTexturas.sobre(out.getContext('2d'), look.textura, out.width, out.height);   // «texturas»
+    if (look.textura && !textured && window.flipTexturas) flipTexturas.sobre(out.getContext('2d'), look.textura, out.width, out.height);   // «texturas»
     return true;
   }
 
@@ -2747,7 +2772,7 @@
     learn: (source, w, h, region) => learn(source, w || source.width, h || source.height, region),
     adopt: (source, w, h, region) => adopt(source, w || source.width, h || source.height, region),
     openFile,                              // referencias: una imagen pegada, soltada o compartida entra como con ABRIR
-    keep, forget, restore, rename, fav, use, gallery, capture, MAX: MAX_LOOKS,
+    keep, forget, restore, rename, fav, use, gallery, capture, current, save, duotone: duo, MAX: MAX_LOOKS,
     // «texturas»: buscarle al look una textura parecida en la biblioteca (lo hace solo al aprender) y quitársela
     textura: { busca: id => texturaBusca(S.looks.find(l => l.id === id)), quita: texturaQuita, pon: texturaPon, rasgos: id => { const l = S.looks.find(x => x.id === id); return l && l._tex ? l._tex : null; } },
     // pasar un look: su enlace, su QR, leer uno de un texto, y recibirlo (entra a la galería y se pone)

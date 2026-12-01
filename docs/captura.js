@@ -127,7 +127,7 @@
   mCanvas.height = METER_H;
   const mCtx = mCanvas.getContext('2d', { willReadFrequently: true });
 
-  const isFilmActive = () => (typeof camFamily !== 'undefined' && camFamily === 'FILM')
+  const isFilmActive = () => (typeof camFamily !== 'undefined' && (camFamily === 'FILM' || globalThis.flipClonFilm?.capturaActiva?.()))
     && !window.flipPortal?.active
     && (typeof activeTab === 'undefined' || activeTab === 'cam');
 

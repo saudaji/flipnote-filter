@@ -1605,6 +1605,29 @@
       from { opacity:0.3; transform:scale(0.92); }
       to   { opacity:1;   transform:scale(1.05); }
     }
+    #mudanzaAbrir {
+      position: absolute; bottom: env(safe-area-inset-bottom, 0px); min-height: 40px;
+      border: 0; background: transparent; color: inherit; font: inherit; font-size: 12px;
+      text-decoration: underline; cursor: pointer;
+    }
+    #mudanzaPanel {
+      width: min(340px, calc(100% - 32px)); max-height: 88dvh; overflow: auto; box-sizing: border-box;
+      border: 1px solid #bdb6a7; border-radius: 16px; background: #f7f3ea; color: #26221d;
+      padding: 20px; font: 500 15px/1.4 var(--font-ui, system-ui);
+    }
+    #mudanzaPanel::backdrop { background: #181612a6; }
+    #mudanzaPanel h2 { margin: 0 0 14px; font-size: 20px; }
+    #mudanzaPanel label { display: block; margin: 0 0 14px; }
+    #mudanzaPanel input[type="checkbox"] { accent-color: #304251; }
+    #mudanzaPanel button, #mudanzaIr {
+      display: block; width: 100%; box-sizing: border-box; min-height: 42px; margin: 6px 0;
+      padding: 9px 12px; border: 1px solid #bdb6a7; border-radius: 7px; background: #fffaf2;
+      color: inherit; font: inherit; text-align: center; cursor: pointer;
+    }
+    #mudanzaPanel button:disabled { opacity: .55; cursor: default; }
+    #mudanzaPanel [hidden], #mudanzaAbrir[hidden], #mudanzaEstado:empty { display: none; }
+    #mudanzaEstado { margin: 12px 0; }
+
     #splash {
       position:fixed; inset:0; background:#000;
       display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -3292,7 +3315,20 @@
     </button>
   </div>
   <p class="splash-nota">Todo se procesa en tu dispositivo. Nada se sube.</p>
+  <button type="button" id="mudanzaAbrir">Respaldo</button>
 </div>
+
+<dialog id="mudanzaPanel" aria-labelledby="mudanzaTitulo">
+  <h2 id="mudanzaTitulo">Respaldo</h2>
+  <label><input type="checkbox" id="mudanzaTomas"> Llevar también mis tomas <span id="mudanzaPeso"></span></label>
+  <button type="button" id="mudanzaGuardar">Guardar mis cosas</button>
+  <button type="button" id="mudanzaArchivo">Abrir un respaldo</button>
+  <input type="file" id="mudanzaInput" accept=".flip,application/octet-stream" hidden>
+  <button type="button" id="mudanzaMudar" hidden></button>
+  <p id="mudanzaEstado" role="status"></p>
+  <a id="mudanzaIr" hidden>Ir a la casa nueva</a>
+  <button type="button" id="mudanzaCerrar">Cerrar</button>
+</dialog>
 
 <div id="flash"></div>
 
@@ -18713,9 +18749,8 @@ window._editPipeline = { source: { type: 'cam' }, steps: [{ engine: 'glitch', on
 // the script) is parsed.
 window._stageState = null;
 
-function saveSettings() {
-  try {
-    localStorage.setItem('flipSettings', JSON.stringify({
+function flipSettingsSnapshot() {
+    return {
       activePal, asciiActivePal, uploadActivePal, vfdActivePal, legacyMode, camFamily, camVariant,
       caskiaSeikoGhostVal, caskiaSeikoDitherVal, caskiaSeikoContrastVal, caskiaSeikoTintVal, caskiaSeikoSoftnessVal,
       auto03ToneMode, auto03SharpMode, auto03NoiseMode, auto03StampMode,
@@ -18739,8 +18774,11 @@ function saveSettings() {
       _sfParams: window._sfParams,
       editPipeline: window._editPipeline,
       stageState: window._stageState,
-    }));
-  } catch(_) {}
+    };
+}
+
+function saveSettings() {
+  try { localStorage.setItem('flipSettings', JSON.stringify(flipSettingsSnapshot())); } catch (_) {}
 }
 
 function loadSettings() {
@@ -19060,6 +19098,7 @@ function loadSettings() {
 })();
 
 // Load on startup
+const flipSettingsDeFabrica = JSON.parse(JSON.stringify(flipSettingsSnapshot()));
 loadSettings();
 _syncTypoCamUI();
 _primeTypoCamSoon();
@@ -21783,5 +21822,6 @@ window.__flipMainReady = true;                              // el guion llegó h
   if (extra.length && typeof flipToast === 'function') flipToast('En este navegador no cargó: ' + extra.join(', ') + '. Lo demás funciona.', 6000);
 })();
 </script>
+<script src="./mudanza.js"></script>
 </body>
 </html>

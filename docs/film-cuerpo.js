@@ -254,7 +254,7 @@
     });
   }
 
-  // Mismo recorte central y razón en pasos que la medición del Pixel.
+  // Mismo recorte central y razón en pasos que la medición en el teléfono.
   const lightMap = document.createElement('canvas');
   lightMap.width = 12;
   lightMap.height = 16;

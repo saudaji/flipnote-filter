@@ -43,7 +43,7 @@ const P = require('./pixel-lib.cjs');
         await cuerpo.setFocus(0);
         flipCaptura.set({ proteger: false });
         await flipCaptura.ordenar(track, () => {});
-        if (typeof ImageCapture !== 'function') throw Error('Chrome no ofrece la captura de fotos de la pista');
+        if (typeof ImageCapture !== 'function') throw Error('El navegador no ofrece la captura de fotos de la pista');
         const ic = new ImageCapture(track);
         const { fillLightMode, imageWidth, imageHeight } = await withDeadline(ic.getPhotoCapabilities());
         out.capacidades.fillLightMode = fillLightMode ?? [];

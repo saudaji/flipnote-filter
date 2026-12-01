@@ -3,7 +3,7 @@
   'use strict';
   const DESTINO = '';
   const CASAS_VIEJAS = [];
-  const VERSION = 1, APP = 'v140';
+  const VERSION = 1, APP = 'v141';
   const TROZO = 1024 * 1024, CABECERA = 36, MAX_INDICE = 16 * TROZO;
   const BASES = ['flip-carrete', 'flip-texturas', 'flip-estudio', 'flip-carpeta'];
   // Todo lo de FLIP se llama «flip…». Una dirección compartida con otras páginas (la de GitHub) guarda también

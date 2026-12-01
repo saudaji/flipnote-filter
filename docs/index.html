@@ -14382,8 +14382,11 @@ function _canvasToJpeg(canvas, quality) {
   fx.fillStyle = '#000';
   fx.fillRect(0, 0, flat.width, flat.height);
   fx.drawImage(canvas, 0, 0);
-  return new Promise(r => flat.toBlob(r, 'image/jpeg', quality));
+  // (el lienzo de paso se suelta en cuanto hay archivo: Safari de iPhone cuenta la memoria de todos los
+  //  lienzos vivos y, al pasarse, los nuevos salen vacíos sin avisar)
+  return new Promise(r => flat.toBlob(blob => { _dropCanvas(flat); r(blob); }, 'image/jpeg', quality));
 }
+function _dropCanvas(c) { if (c && typeof c.getContext === 'function' && c !== display) { try { c.width = c.height = 0; } catch (_) {} } }
 
 function _videoExtFromMime(mime) {
   return /mp4/i.test(mime || '') ? 'mp4' : 'webm';
@@ -14682,9 +14685,14 @@ async function renderCameraPhoto() {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
+  // Los lienzos de esta foto (la toma del sensor, de hasta 12 megapíxeles, y el de salida) se sueltan al
+  // terminar: sin eso se quedan vivos hasta que el navegador recoge basura, y en iPhone unas cuantas fotos
+  // seguidas agotan la memoria de lienzos de la página.
+  const sueltos = [canvas];
   try {
     if (!options.portal && camFamily === 'AUTO03' && camVariant === 'NIGHT') {
       const burst = document.createElement('canvas');
+      sueltos.push(burst);
       burst.width = Math.min(vid.videoWidth, width);
       burst.height = Math.max(1, Math.round(burst.width*vid.videoHeight/vid.videoWidth));
       const mix = burst.getContext('2d');
@@ -14725,6 +14733,8 @@ async function renderCameraPhoto() {
           _lastPhotoInfo = {from:still ? flipCaptura.state().lastBracket.modo : 'video'};
         } else still = await sensorStill();
       }
+      // (la toma del sensor y la del flash son lienzos de esta foto; el video y lo que guarda la horquilla, no)
+      if (still && still.source !== vid && !still.hdr) sueltos.push(still.source);
       try {
         options.renderFrame({ ctx:canvas.getContext('2d'), width, height, now:performance.now(), still });
       } finally { still?.hdr?.onDone?.(); }
@@ -14735,6 +14745,7 @@ async function renderCameraPhoto() {
     return await _canvasToJpeg(canvas, width * height > 2500000 ? 0.95 : undefined);
   } finally {
     options.onStop();
+    sueltos.forEach(_dropCanvas);
   }
 }
 function _syncCamCaptureVisual(recording = false) {

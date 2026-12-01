@@ -306,6 +306,7 @@
     orden.then(limpiar, limpiar);
     return orden;
   }
+  const conPista = ordenar;   // (el obturador lento usa la misma cola con su nombre)
   function sendEv(track, cap, ev) {
     async function aplicar() {
       if (!track || track.readyState !== 'live' || !cap) return false;
@@ -440,6 +441,7 @@
     S.track = track || null; S.zeroAt=0; S.attempted=false; S.retryAt=0; S.retryDelay=15000; S.quietSince=0; S.sweepTask=null;
     S.track?.addEventListener('ended', () => { if (S.track === track) onRelease(); }, {once:true});
     window.flipFilmCuerpo?.onTrack(S.track);
+    window.flipObturador?.onTrack(S.track);
     S.cap = readCap(S.track);
     S.devKey = S.track ? devKeyOf(S.track) : '';
     const cached = S.devKey ? loadDeviceCrf(S.devKey) : null;
@@ -463,14 +465,17 @@
     const tr = oldStream && oldStream.getVideoTracks ? oldStream.getVideoTracks()[0] : S.track;
     if (tr !== S.track) return tr && colas.get(tr);
     const cuerpo = window.flipFilmCuerpo?.onRelease(tr);
+    const lenta = window.flipObturador?.onRelease(tr);
     const restaurada = resetExposure(tr);
     S.proteger = S.falsoColor = false;
     S.track = S.cap = null;
     syncUI();
-    return cuerpo?.length ? Promise.allSettled([restaurada, ...cuerpo]) : restaurada;
+    const extras = [...(cuerpo || []), ...(lenta ? [lenta] : [])];
+    return extras.length ? Promise.allSettled([restaurada, ...extras]) : restaurada;
   }
 
   function desactivar() {
+    window.flipObturador?.desactivar();
     if (S.proteger) setProteger(false);
     if (S.falsoColor) setFalsoColor(false);
   }
@@ -478,6 +483,7 @@
     if (!isFilmActive()) desactivar();
     else if (typeof stream !== 'undefined' && stream) onTrack(stream.getVideoTracks()[0]);
     window.flipFilmCuerpo?.onCamState();
+    if (isFilmActive()) window.flipObturador?.onCamState();
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') desactivar();
@@ -695,6 +701,7 @@
     }
 
     if (window.flipFilmCuerpo?.busy()) return active();
+    if (window.flipObturador?.ocupado()) return active();
     if (S.proteger) startSweep(source);
     // El medidor no se detiene nunca con PROTEGER encendida: ni la calibración ni su espera lo frenan.
     if (S.proteger && S.cap && !S.busyPhoto) {
@@ -1439,6 +1446,8 @@
     desactivar,
     syncUI,
     wantsBracket,
+    crf: () => S.crf, conPista,
+    prepararObturador(track) { cortarBarrido('Obturador abierto'); return colas.get(track); },
     enHorquilla: () => S.busyPhoto,
     bracketPhoto,
     resetExposure,

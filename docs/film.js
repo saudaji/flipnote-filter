@@ -1359,13 +1359,13 @@
       const tex = (target, filter) => { const t = gl.createTexture(); gl.bindTexture(target, t); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE); return t; };
       G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), src2: tex(gl.TEXTURE_2D, gl.LINEAR), crf: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
       for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1', 'fg']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); globalThis.flipFilmOptica?.release(gl); state.gl = null; state.lost++; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0; if (state === G) globalThis.flipCaptura?.desactivar(); });
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); globalThis.flipFilmOptica?.release(gl); globalThis.flipObturador?.release?.(gl); state.gl = null; state.lost++; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0; if (state === G) globalThis.flipCaptura?.desactivar(); });
       G.canvas = canvas; G.gl = gl;
       return true;
     } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; G.gl = null; return false; }
   }
   function releaseGpu(state) {
-    if (state.gl) globalThis.flipFilmOptica?.release(state.gl);
+    if (state.gl) { globalThis.flipFilmOptica?.release(state.gl); globalThis.flipObturador?.release?.(state.gl); }
     const lose = state.gl && state.gl.getExtension('WEBGL_lose_context');
     state.gl = null; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0;
     if (lose) lose.loseContext();
@@ -1525,6 +1525,7 @@
       // Prolongar las sombras recuperadas bajo el pie del procesado del teléfono.
       const t=Math.min(1,c/96), blend=t*t*(3-2*t);
       rgba[4*i+1]=original*blend + x*((96/255)**2.2/src[96])*(1-blend);
+      rgba[4*i+2]=original;
       rgba[4*i+3]=1;
     }
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf);
@@ -1563,7 +1564,8 @@
     const format = physics.FORMATS[clamp(o.format == null ? physics.F35 : o.format | 0, 0, NFMT)], upp = format.mm * 1000 / Math.max(w, h);   // micras de película por punto
     const range = film.curves.map(c => c.range), shift = film.shiftAt(o.ev);
     const camEv = o.camEv || 0;
-    const hasHdr = !!(G.float && o.hdr && o.hdr.dark), hasProt = !!(G.float && !hasHdr && Math.abs(camEv) > 0.005);
+    const hasAccum = !!(G.float && o.hdr && o.hdr.accumTex);
+    const hasHdr = !!(G.float && !hasAccum && o.hdr && o.hdr.dark), hasProt = !!(G.float && !hasAccum && !hasHdr && Math.abs(camEv) > 0.005);
     const common = prog => {
       gl.useProgram(prog.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.tex.curves); gl.uniform1i(prog.u.uCurves, 0);
@@ -1579,15 +1581,29 @@
       if (lu) gl.uniform3f(prog.u.uLuces, lu.k, lu.w, lu.look);
       if (opt) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, opt.tex); gl.uniform1i(prog.u.uOpt, 7); gl.uniform2f(prog.u.uOptK, opt.keep, opt.enc); }
     };
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.src);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hasHdr ? o.hdr.dark : source);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.disable(gl.BLEND);
-    const adj = o.acutancia > 0 ? globalThis.flipFilmAcutancia : null;
+    if (hasAccum) {
+      uploadCrf(gl, o.hdr.crf);
+      gl.disable(gl.BLEND);
+    } else {
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.src);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hasHdr ? o.hdr.dark : source);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.disable(gl.BLEND);
+    }
+    // (la luz ya acumulada por el obturador lento llega en lineal: el afilado del teléfono se retira solo de una toma directa)
+    const adj = !hasAccum && o.acutancia > 0 ? globalThis.flipFilmAcutancia : null;
     const src = adj ? adj.clean(gl, program, G.tex.src, hasHdr ? o.hdr.dark : source, o.acutancia, 'oscura') : G.tex.src;
     // 0 · la óptica delante de la película (en 0 no corre ni toca nada)
-    const opt = (o.resplandor > 0 || o.difusion > 0) && globalThis.flipFilmOptica ? globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu }) : null;
+    let opt = null;
+    if ((o.resplandor > 0 || o.difusion > 0) && globalThis.flipFilmOptica) {
+      if (hasAccum && globalThis.flipObturador?.prepareOpticaSrc) {
+        const optSrc = globalThis.flipObturador.prepareOpticaSrc(gl, o.hdr, w, h, G.tex.crf);
+        opt = globalThis.flipFilmOptica.run(gl, optSrc, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: [0, 0, 1, 1], mirror: false, luces: lu });
+      } else if (!hasAccum) {
+        opt = globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu });
+      }
+    }
     G.optica = opt ? { active: true, passes: opt.passes, backend: opt.backend, size: opt.size } : NO_OPTICA;
     const ring = physics.ringOf(film), k = ring && format.base.pet && stock.halation.ah && stock.halation.ah !== 'ahu' ? stock.halation.k.map(v => v * physics.HALO.pet) : stock.halation.k;
     if (G.float) {
@@ -1595,7 +1611,10 @@
       // 1 · exponer
       const shut = o.shutter || null;                                  // { fresh: ¿cuadro nuevo de la cámara?, amount: parte del intervalo con el obturador abierto }
       const big = physics.spreadOf(film, physics.FORMATS.indexOf(format), upp);      // (la dispersión de ½ CUADRO en adelante, si se ve)
-      if (hasHdr || hasProt) {
+      if (hasAccum) {
+        target(format.small || shut || big ? 'H0' : 'H', w, h);
+        globalThis.flipObturador.expose(gl, o.hdr, G.tex.crf, E, lu, opt, Math.pow(2, o.ev-film.push)/.18);
+      } else if (hasHdr || hasProt) {
         const hdr = hasHdr ? o.hdr : { lut:o.crf, gainDark:Math.pow(2,-camEv) };
         uploadCrf(gl, hdr.lut);
         let src2 = src;
@@ -1815,13 +1834,15 @@
       gl.uniform2f(Q.u.uD1, d / w, d / h); gl.uniform2f(Q.u.uD2, 0.7071 * d / w, 0.7071 * d / h); gl.uniform1f(Q.u.uSeed, o.seed || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
+    if (hasAccum) o.hdr.revelada = true;
     return G.canvas;
   }
 
   // ── La cámara FILM ──────────────────────────────────────────────────────────────────────────────
   // LUCES va de 0 a 10 en su perilla (0: las luces duras de antes; de fábrica, la de la física: 7)
   const NLU = 10, LUCES_DE_FABRICA = Math.round(physics.LUCES.negative * NLU), NOPT = 10;
-  const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, luces: LUCES_DE_FABRICA, resplandor: 0, difusion: 0, acutancia: 0, cyan: 0, magenta: 0, yellow: 0, copy: 0, printKey: '', grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0, cine: null, flowAt: null, flowDt: 0 };
+  const VEL_LABELS = ['AUTO', '1/8', '1/4', '1/2', '1 s', '2 s', 'B'], NVEL = VEL_LABELS.length - 1;
+  const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, luces: LUCES_DE_FABRICA, velocidad: 0, resplandor: 0, difusion: 0, acutancia: 0, cyan: 0, magenta: 0, yellow: 0, copy: 0, printKey: '', grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0, cine: null, flowAt: null, flowDt: 0 };
   const NF = physics.FILTERS.length - 1, NT = physics.TONERS.length - 1, NL = physics.LIGHTS.length - 1, NP = physics.PAPERS.length - 1;
   const opticalLevel = v => clamp(Math.round(+v || 0), 0, NOPT);
   const cc = v => clamp(Math.round(+v || 0), -50, 50);
@@ -1832,9 +1853,9 @@
     S.copy = Math.round(S.copy * 3) / 3;
   }
   // (lo guardado antes de los dos formatos de cine chico no lleva «v»: su lista empezaba en medio cuadro)
-  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.luces = saved.luces == null ? LUCES_DE_FABRICA : clamp(Math.round(+saved.luces || 0), 0, NLU); S.resplandor = opticalLevel(saved.resplandor); S.difusion = opticalLevel(saved.difusion); S.acutancia = opticalLevel(saved.acutancia); S.grain = saved.grain !== false; setCopy(saved); } } catch (_) {}
+  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.luces = saved.luces == null ? LUCES_DE_FABRICA : clamp(Math.round(+saved.luces || 0), 0, NLU); S.velocidad = clamp(Math.round(+saved.velocidad || 0), 0, NVEL); S.resplandor = opticalLevel(saved.resplandor); S.difusion = opticalLevel(saved.difusion); S.acutancia = opticalLevel(saved.acutancia); S.grain = saved.grain !== false; setCopy(saved); } } catch (_) {}
   S.printKey = printKeyOf(S);
-  const settings = () => ({ ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, luces: S.luces, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, cyan: S.cyan, magenta: S.magenta, yellow: S.yellow, copy: S.copy, grain: S.grain });
+  const settings = () => ({ ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, luces: S.luces, velocidad: S.velocidad, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, cyan: S.cyan, magenta: S.magenta, yellow: S.yellow, copy: S.copy, grain: S.grain });
   const save = () => { S.printKey = printKeyOf(S); try { localStorage.setItem(KEY, JSON.stringify({ v: 2, ...settings() })); } catch (_) {} };
   const mine = key => idOf(key, S.push, S.paper, S.filter, S.toner, S.printKey);
   // El ritmo real de la pantalla mientras FILM pinta. No se mide por los cuadros de la cámara (con poca
@@ -2014,9 +2035,12 @@
     const capMod = globalThis.flipCaptura || null;
     const cap = capMod ? (!still && !opts.hdr ? capMod.tick(source, srcW, srcH, started) : (capMod.active ? capMod.active() : null)) : null;
     if (still && opts.hdr) how.hdr = opts.hdr;
-    else if (cap && Math.abs(cap.camEv) > 0.005) { how.camEv = cap.camEv; how.crf = cap.crf || null; }
+    else if (!capture && !opts.hdr && G.float && globalThis.flipObturador?.activoEnVisor?.()) {
+      const obt = globalThis.flipObturador.visor(G.gl, source, srcW, srcH, w, h, { crop, mirror, camEv: cap?.camEv || 0, crf: cap?.crf || capMod?.crf?.() || null, stock, kind: physics.STOCKS[stock]?.kind || 'negative' });
+      if (obt) how.hdr = obt;
+    } else if (cap && Math.abs(cap.camEv) > 0.005) { how.camEv = cap.camEv; how.crf = cap.crf || null; }
     // Falso color: solo en el visor (nunca en foto ni en vídeo).
-    if (!capture && cap && cap.falsoColor) {
+    if (!capture && !how.hdr && cap && cap.falsoColor) {
       try { develop(source, w, h, { ...how, falseColor: true, camEv: cap.camEv || 0, crf:cap.crf }); }
       catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
       ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = true;
@@ -2090,6 +2114,7 @@
     ['filmToner', 'vFilmToner', () => S.toner, v => { S.toner = clamp(v, 0, NT); }, v => physics.TONERS[v].name, kind => kind === 'mono'],
     ['filmLight', 'vFilmLight', () => S.light, v => { S.light = clamp(v, 0, NL); }, v => physics.LIGHTS[v].name, kind => kind !== 'mono'],
     ['filmLuces', 'vFilmLuces', () => S.luces, v => { S.luces = clamp(v, 0, NLU); }, v => String(v), kind => kind !== 'mono'],
+    ['filmVelocidad', 'vFilmVelocidad', () => S.velocidad === NVEL && globalThis.flipEscucha?.waits() ? 0 : S.velocidad, v => { S.velocidad = clamp(v, 0, NVEL); }, v => VEL_LABELS[v], () => !!G.gl && G.float && !document.body.classList.contains('cam-video')],
     ['filmResplandor', 'vFilmResplandor', () => S.resplandor, v => { S.resplandor = clamp(v, 0, NOPT); }, v => String(v)],
     ['filmDifusion', 'vFilmDifusion', () => S.difusion, v => { S.difusion = clamp(v, 0, NOPT); }, v => String(v)],
     ['filmGrain', 'vFilmGrain', () => (S.grain ? 1 : 0), v => { S.grain = v > 0; }, v => (v ? 'SÍ' : 'NO')],
@@ -2121,6 +2146,8 @@
   window.flipFilm = {
     physics, optica: globalThis.flipFilmOptica || null, release, syncUI, develop: developOne, photoCap: PHOTO_CAP,
     admiteHorquilla: () => ensureGl() && G.float,
+    gl: () => (ensureGl() && G.float ? G.gl : null),
+    uploadCrf: lut => (ensureGl() ? (uploadCrf(G.gl, lut), G.tex.crf) : null),
     calibracion(modo) {
       if (modo === undefined) return calibracion;
       if (modo !== 'normal' && modo !== 'fabrica' && modo !== 'v138') throw Error('Calibración desconocida');
@@ -2144,7 +2171,7 @@
     },
     // Lee el lienzo del motor (RGBA de 8 bits, de arriba abajo).
     read() { const gl = G.gl, w = G.canvas.width, h = G.canvas.height, raw = new Uint8Array(w * h * 4), out = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw); for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); return { data: out, w, h }; },
-    set(values) { if (values.ev != null) S.ev = clamp(+values.ev, -2, 2); if (values.push != null) S.push = clamp(Math.round(+values.push), -1, 2); if (values.format != null) S.format = clamp(Math.round(+values.format), 0, NFMT); if (values.paper != null) S.paper = clamp(Math.round(+values.paper), 0, NP); if (values.filter != null) S.filter = clamp(Math.round(+values.filter), 0, NF); if (values.toner != null) S.toner = clamp(Math.round(+values.toner), 0, NT); if (values.light != null) S.light = clamp(Math.round(+values.light), 0, NL); if (values.luces != null) S.luces = clamp(Math.round(+values.luces), 0, NLU); if (values.resplandor != null) S.resplandor = opticalLevel(values.resplandor); if (values.difusion != null) S.difusion = opticalLevel(values.difusion); if (values.acutancia != null) S.acutancia = opticalLevel(values.acutancia); if (values.grain != null) S.grain = !!values.grain; if (values.shutter != null) S.shutter = !!values.shutter; setCopy(values); save(); syncUI(); return settings(); },
+    set(values) { if (values.ev != null) S.ev = clamp(+values.ev, -2, 2); if (values.push != null) S.push = clamp(Math.round(+values.push), -1, 2); if (values.format != null) S.format = clamp(Math.round(+values.format), 0, NFMT); if (values.paper != null) S.paper = clamp(Math.round(+values.paper), 0, NP); if (values.filter != null) S.filter = clamp(Math.round(+values.filter), 0, NF); if (values.toner != null) S.toner = clamp(Math.round(+values.toner), 0, NT); if (values.light != null) S.light = clamp(Math.round(+values.light), 0, NL); if (values.luces != null) S.luces = clamp(Math.round(+values.luces), 0, NLU); if (values.velocidad != null) S.velocidad = clamp(Math.round(+values.velocidad), 0, NVEL); if (values.resplandor != null) S.resplandor = opticalLevel(values.resplandor); if (values.difusion != null) S.difusion = opticalLevel(values.difusion); if (values.acutancia != null) S.acutancia = opticalLevel(values.acutancia); if (values.grain != null) S.grain = !!values.grain; if (values.shutter != null) S.shutter = !!values.shutter; setCopy(values); save(); syncUI(); return settings(); },
     // Avisa cuando las tablas de una película están listas (por omisión, con los ajustes puestos).
     ready: (stock, push = S.push, paper = S.paper, filter = S.filter, toner = S.toner) => ask(idOf(physics.STOCKS[stock] ? stock : 'RETRATO400', push, paper, filter, toner, S.printKey)).then(() => true),
     // (pruebas) olvida el cuadro anterior del obturador

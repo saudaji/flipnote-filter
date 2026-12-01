@@ -92,7 +92,7 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
     await page.waitForFunction(() => vid.videoWidth > 0);
     await page.evaluate(() => { _setCamFamily('FILM'); _applyCamState(); });
     await page.waitForFunction(() => flipFilmCuerpo.state().destello && flipFilm.state().gl);
-    await page.evaluate(() => _toggleCamEdit(true));
+    await page.evaluate(() => { _toggleCamEdit(true); flipConsole.section('film-body'); });   // (v140: ACUTANCIA y ENFOQUE viven en la página CUERPO)
     await page.waitForFunction(() => document.getElementById('btnFilmFlash').offsetWidth > 0);
     await page.waitForTimeout(380);
     const layout = await page.evaluate(() => {
@@ -109,7 +109,7 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
         noOverlap: slots.every(slot => slot.getBoundingClientRect().bottom <= keys.getBoundingClientRect().top + 1) };
     });
     assert.deepEqual(layout, { textFits: true, knobs: ['filmAcutancia', 'filmFocus'], noOverlap: true });
-    await page.evaluate(() => _toggleCamEdit(false));
+    await page.evaluate(() => { flipConsole.section('cam'); _toggleCamEdit(false); });
     const shot = (measure = false) => page.evaluate(async measure => {
       const takePhoto = flipFilmCuerpo.takePhoto, samples = {};
       if (measure) flipFilmCuerpo.takePhoto = (video, matchFraming) => takePhoto(video, matchFraming, samples);

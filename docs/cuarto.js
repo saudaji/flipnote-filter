@@ -1549,10 +1549,11 @@
   };
   // La geometría se arma una vez por escena y se guarda (sobrevive a la pérdida de la gráfica).
   // Las pantallas son siempre apaisadas (no hay cines ni anuncios de torre verticales). En las escenas
-  // de ENTERA la imagen se enseña completa dentro de la pantalla, venga como venga (vertical, con el
-  // teléfono parado): centrada, y lo que sobra de pantalla lo llena la misma imagen, agrandada y
-  // desenfocada (como pasa la tele un video vertical): sin recorte y sin franjas negras. Las demás
-  // escenas la recortan a la proporción de su pantalla.
+  // de ENTERA la película es la cámara en el cuadro elegido (9:16, 3:4, 1:1, 4:3, 16:9) y se enseña
+  // completa dentro de la pantalla: con 16:9 la llena; con un cuadro vertical va centrada, y lo que
+  // sobra de pantalla lo llena la misma imagen, agrandada y desenfocada (como pasa la tele un video
+  // vertical): sin franjas negras. Una cámara que ya viene apaisada se enseña entera con cualquier
+  // cuadro. Las demás escenas recortan la cámara a la proporción de su pantalla.
   const ENTERA = { TORRE: true, AUTOCINEMA: true };
   const armadas = {};
   let construidas = 0;
@@ -1965,7 +1966,11 @@
     const set = setFor(iw, ih), vbo = vboFor(esc);
     // La imagen ENTERA: su sitio en la pantalla (en puntos enteros de ella) y más puntos de pantalla,
     // para que la imagen no pierda detalle al ir más chica (su lado corto se queda en 48).
-    const fA = srcW / srcH, entera = esc.entera && Math.abs(Math.log(fA / esc.camAspect)) > 0.02;
+    // (la película de estas pantallas es la cámara en el CUADRO elegido —la proporción de la salida—: con el
+    //  teléfono parado y un cuadro apaisado, apaisada; con uno vertical, vertical. El cuadro solo la
+    //  ensancha —le quita de arriba y de abajo—; una cámara que ya viene apaisada no se angosta nunca)
+    const cuadro = esc.entera ? crop(srcW, srcH, Math.max(srcW / srcH, aspect)) : [0, 0, srcW, srcH];
+    const fA = cuadro[2] / cuadro[3], entera = esc.entera && Math.abs(Math.log(fA / esc.camAspect)) > 0.02;
     let [cw, ch] = esc.camSize, fit = [0, 0, 1, 1];
     if (entera) {
       const fx = Math.min(1, fA / esc.camAspect), fy = Math.min(1, esc.camAspect / fA), k = clamp(48 / Math.min(cw * fx, ch * fy), 1, 2);
@@ -1983,7 +1988,7 @@
       gl.bindTexture(gl.TEXTURE_2D, res.src);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      const lleno = crop(srcW, srcH, esc.camAspect), [sx, sy, sw, sh] = entera ? [0, 0, srcW, srcH] : lleno;
+      const lleno = crop(srcW, srcH, esc.camAspect), [sx, sy, sw, sh] = entera ? cuadro : lleno;
       const recorte = (loc, [x, y, w, h]) => (mirror ? gl.uniform4f(loc, (x + w) / srcW, y / srcH, -w / srcW, h / srcH) : gl.uniform4f(loc, x / srcW, y / srcH, w / srcW, h / srcH));
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
       bindQuad();

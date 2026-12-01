@@ -73,6 +73,7 @@ async function siembra(page) {
       ['flipCustomSlots', JSON.stringify({ '1': [2, 4, 6] })], ['flip.módulo.nuevo', '🟩\ud800'],
     ]);
     for (const [k, v] of ajustes) localStorage.setItem(k, v);
+    localStorage.setItem('otra.pagina', 'ajena'); // otra página de la misma dirección: no es de FLIP, no viaja
     for (const k of ['flip.bitacora', 'flip.captura.crf', 'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', 'flip.telemetria.id']) localStorage.setItem(k, 'local');
     function base(name, store, options, index) {
       return new Promise((resolve, reject) => {
@@ -122,7 +123,7 @@ async function siembra(page) {
     if (indexedDB.databases) {
       const grupo = { etiqueta: 'A', codigo: 9, vista: new Uint8Array(bytes, 1, 8), mapa: new Map([['marca', 13n]]), bytes, fecha: new Date(12) };
       grupo.ciclo = grupo;
-      await put('base-nueva', 's', [[['a', 3], grupo]], {}, true);
+      await put('flip-base-nueva', 's', [[['a', 3], grupo]], {}, true);
     }
     return { favoritos: favs.map(f => f.id), scan: Array.from(new Uint8Array(bytes)), ajustes: Array.from(ajustes).filter(([k]) => k !== 'flip.clon' && k !== 'flip.favoritos' && k !== 'flipSettings') };
   });
@@ -156,9 +157,9 @@ async function mira(page, fixture, pinturas, tomas = 0) {
     const scan = await flipTexturas.get(1), toma = await flipCarrete.list();
     const nombres = indexedDB.databases ? (await indexedDB.databases()).map(db => db.name) : [];
     let extra = null;
-    if (nombres.includes('base-nueva')) {
+    if (nombres.includes('flip-base-nueva')) {
       extra = await new Promise((resolve, reject) => {
-        const q = indexedDB.open('base-nueva');
+        const q = indexedDB.open('flip-base-nueva');
         q.onsuccess = () => {
           const db = q.result, s = db.transaction('s').objectStore('s');
           const idx = s.index('porEtiqueta'), r = idx.get(['A', 9]);
@@ -186,7 +187,7 @@ async function mira(page, fixture, pinturas, tomas = 0) {
       cruda: Array.from(new Uint8Array(await scan.cruda.arrayBuffer())),
       estudio: Array.from(new Uint8Array(fuente.bytes)), nombre: fuente.name, extra, nombres,
       tomas: toma.map(t => t.filename), ajustes: ajustes.map(([k]) => [k, localStorage.getItem(k)]),
-      excluidos: ['flip.captura.crf', 'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', 'flip.telemetria.id'].map(k => localStorage.getItem(k)),
+      excluidos: ['flip.captura.crf', 'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', 'flip.telemetria.id', 'otra.pagina'].map(k => localStorage.getItem(k)),
       bitacora: JSON.parse(localStorage.getItem('flip.bitacora') || '[]').map(a => a.sobre),
       f: JSON.parse(localStorage.getItem('flip.favoritos')), settings: JSON.parse(localStorage.getItem('flipSettings')),
       cache: (await caches.keys()).includes('modelo-local'), carpeta: await flipCarrete.carpeta.estado(), activa: flipClon.state().current,
@@ -201,7 +202,7 @@ async function mira(page, fixture, pinturas, tomas = 0) {
   assert.deepEqual(v.f.sel, ['f3', 'f1']);
   assert.equal(v.settings.dsiCeldaVal, 4);
   assert.equal(v.settings.stampInkVal, 37);
-  assert.deepEqual(v.excluidos, Array(5).fill(null));
+  assert.deepEqual(v.excluidos, Array(6).fill(null));
   assert.ok(v.bitacora.every(s => !s?.includes('mudanzaGuardar') && !s?.includes('mudanzaMudar')), 'la bitácora contiene sólo los gestos del destino');
   assert.equal(v.cache, false);
   assert.equal(v.carpeta, null);

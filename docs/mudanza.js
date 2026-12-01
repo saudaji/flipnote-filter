@@ -3,9 +3,12 @@
   'use strict';
   const DESTINO = '';
   const CASAS_VIEJAS = [];
-  const VERSION = 1, APP = 'v138';
+  const VERSION = 1, APP = 'v139';
   const TROZO = 1024 * 1024, CABECERA = 36, MAX_INDICE = 16 * TROZO;
   const BASES = ['flip-carrete', 'flip-texturas', 'flip-estudio', 'flip-carpeta'];
+  // Todo lo de FLIP se llama «flip…». Una dirección compartida con otras páginas (la de GitHub) guarda también
+  // lo de ellas en el mismo almacén: eso ni viaja ni se acepta al restaurar.
+  const DE_FLIP = /^flip/i;
   const NO_VIAJAN = new Set([
     'flip.bitacora', 'flip.captura.crf', // Gestos de diagnóstico y respuesta del sensor.
     'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', // Avisos locales.
@@ -306,7 +309,7 @@
   }
   async function bases() {
     const lista = typeof indexedDB.databases === 'function' ? (await indexedDB.databases()).map(db => db.name) : BASES;
-    return [...new Set(lista.filter(n => typeof n === 'string'))].sort();
+    return [...new Set(lista.filter(n => typeof n === 'string' && DE_FLIP.test(n)))].sort();
   }
   async function* registros(db, nombre) {
     let rango;
@@ -351,7 +354,7 @@
       await escribe(new Uint8Array(CABECERA));
       await escribe(meta);
       const llaves = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
-        .filter(key => key !== null && !NO_VIAJAN.has(key)).sort();
+        .filter(key => key !== null && DE_FLIP.test(key) && !NO_VIAJAN.has(key)).sort();
       for (const key of llaves) {
         const value = localStorage.getItem(key);
         if (value !== null) await pieza([key], value);
@@ -392,7 +395,7 @@
     const validaRuta = x => typeof x === 'string' && (x === '' || x.split('.').every(s => /^[$_\p{ID_Start}][$_\u200c\u200d\p{ID_Continue}]*$/u.test(s)));
     const ruta = x => validaRuta(x) || (Array.isArray(x) && x.length > 0 && x.every(validaRuta));
     for (const base of lista) {
-      exige(objeto(base) && typeof base.nombre === 'string' && sinCarpeta(base.nombre) && entero(base.version, 1) &&
+      exige(objeto(base) && typeof base.nombre === 'string' && DE_FLIP.test(base.nombre) && sinCarpeta(base.nombre) && entero(base.version, 1) &&
         !salida.has(base.nombre) && Array.isArray(base.tiendas));
       const tiendas = new Map();
       for (const t of base.tiendas) {
@@ -449,7 +452,7 @@
       const v = await decodifica(pieza, binarios, true);
       const [nombre, tienda] = p.ref;
       if (p.ref.length === 1) {
-        exige(!NO_VIAJAN.has(nombre) && !local.has(nombre) && typeof v === 'string');
+        exige(DE_FLIP.test(nombre) && !NO_VIAJAN.has(nombre) && !local.has(nombre) && typeof v === 'string');
         local.set(nombre, v);
       } else {
         exige(p.ref.length === 2 && esquemas.get(nombre)?.tiendas.has(tienda) && Array.isArray(v) && v.length === 2 && v[0] !== undefined);

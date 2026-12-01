@@ -35,34 +35,12 @@
   const suma = bytes => (crc(bytes) ^ -1) >>> 0;
   const leer = (file, inicio, fin) => file.slice(inicio, fin).arrayBuffer().then(b => new Uint8Array(b));
 
+  // Lee por tramos con rebanadas del archivo. No usa Blob.stream() con lector BYOB: en Chromium la primera
+  // lectura del flujo de una rebanada nueva llegó a quedarse sin responder (medido: una de cada ~1500 piezas),
+  // y la restauración se quedaba para siempre en «Revisando tu respaldo…».
   function lectorDeBloques() {
-    let completo, corto;
     return async function* bloques(blob) {
-      let lector;
-      try { lector = blob.stream().getReader({ mode: 'byob' }); } catch (_) { /* motores sin BYOB */ }
-      if (!lector) {
-        for (let pos = 0; pos < blob.size; pos += TROZO) yield await leer(blob, pos, pos + TROZO);
-        return;
-      }
-      try {
-        for (let pos = 0; pos < blob.size; pos += TROZO) {
-          const n = Math.min(TROZO, blob.size - pos);
-          let memoria = n === TROZO ? completo : corto;
-          if (memoria?.byteLength !== n) memoria = new ArrayBuffer(n);
-          let leido = 0;
-          while (leido < n) {
-            const { value } = await lector.read(new Uint8Array(memoria, leido, n - leido));
-            exige(value?.length > 0);
-            memoria = value.buffer;
-            leido += value.length;
-          }
-          if (n === TROZO) completo = memoria; else corto = memoria;
-          yield new Uint8Array(memoria);
-        }
-      } finally {
-        await lector.cancel().catch(() => {});
-        lector.releaseLock();
-      }
+      for (let pos = 0; pos < blob.size; pos += TROZO) yield await leer(blob, pos, pos + TROZO);
     };
   }
 

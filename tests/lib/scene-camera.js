@@ -97,16 +97,57 @@
       const l=u+(v-u)*Math.min(1,(light-a)/(b-a));
       return Math.round(255*(l<=.0031308?12.92*l:1.055*l**(1/2.4)-.055));
     }
+    // Escenas de obturación. El tiempo y la ganancia modifican los fotones antes de la respuesta tonal.
+    const obt = cfg.obturador;
+    const shutter = { mode: 'continuous', time: 20, iso: 800 };
+    let serial = 0, cached = '';
+    function shutterImage(valor) {
+      const key = [obt.escena,valor,obt.ev,obt.ruido,shutter.time,shutter.iso].join('|');
+      if (cached === key && !obt.ruido && !['punto','codigos'].includes(obt.escena)) return img;
+      cached = key;
+      const seconds = ((shutter.frameEnd ?? performance.now()) - (obt.inicio || 0)) / 1000;
+      const dx = shutter.time / 10000 * (obt.vel || 90);
+      const end = .20*w + seconds * (obt.vel || 90);
+      const gain = 2 ** (valor + (obt.ev || 0)) * shutter.time / 20 * shutter.iso / 800;
+      let seed = ++serial;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let v = .18;
+        switch (obt.escena) {
+          case 'rampa': v = x < w/2 ? .04 + .14*x/(w/2) : .18 + .82*(x-w/2)/(w/2); break;
+          case 'A': v = x < w/2 ? 1.25 : 0; break;
+          case 'B': v = x < w/2 ? 0 : 1.25; break;
+          case 'blanco': v = 1.25; break;
+          case 'luces': v = x < w/2 ? .95 : 1.05; break;
+          case 'sombra': v = .035; break;
+          case 'punto':
+            if (Math.abs(y - h*.35) < 3) {
+              // Tiempo dentro del punto de 4 px: integral de la intersección con el píxel.
+              const travel = Math.max(0, Math.min(end,x+2) - Math.max(end-dx,x-2));
+              v = .10 + 1.1 * travel / dx;
+            } else if (y < h*.55) v = .10;
+            break;
+        }
+        // Una carta de registro fuera de las áreas de medición conserva el encuadre de takePhoto.
+        if (y < h*.08) v = .12 + .40 * (1+Math.sin(x*.17+y*.21));
+        seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
+        const n = (seed/4294967296 - .5)*(obt.ruido || 0);
+        const k = 4*(y*w+x), code = obt.escena === 'codigos' ? Math.min(255,x + (serial % 3)) : lut[Math.max(0, Math.min(lut.length-1,Math.round(2048*(v*gain+n))))];
+        pixels.data[k]=pixels.data[k+1]=pixels.data[k+2]=code; pixels.data[k+3]=255;
+      }
+      cx.putImageData(pixels,0,0); return img;
+    }
+    if (obt) for (let i=0;i<lut.length;i++) lut[i]=encoded(i/2048);
     let anterior = NaN, anteriorDx, anteriorFoto;
-    return { ev, set(v) { inicial=ev(); destino=v; orden=performance.now(); },
+    return { ev, shutter, set(v) { inicial=ev(); destino=v; orden=performance.now(); },
       imagen(valor, dx=0, foto=false) {
+        if (obt) return shutterImage(valor);
         if (!cfg.interior && anterior===valor && anteriorDx===dx && anteriorFoto===foto) return img;
         const newExposure=anterior!==valor || anteriorFoto!==foto;
         anterior=valor; anteriorDx=dx; anteriorFoto=foto;
         if (newExposure) for (let i=0; i<lut.length; i++) {
           const code=encoded(i/2048 * 2**valor);
           // El JPEG claro usa además un hombro distinto al del visor y de la primera toma.
-          const shoulder=foto ? .22*Math.max(0,code-175)*(255-code)/80 : 0;
+          const shoulder=foto && !cfg.obturador ? .22*Math.max(0,code-175)*(255-code)/80 : 0;
           lut[i]=Math.round(code+shoulder);
         }
         const offset=Math.round(dx*w);
@@ -175,8 +216,18 @@
     still.width = w; still.height = h;
     let stillKey = '', pulse = 0;
     const sensor = live.rango ? sensorLineal(w, h, live.estrecha) : null;
+    const period = 1000 / (live.fps || 30);
+    let previousSlot = -1;
     const tick = () => {
       if (!alive) return;
+      if (live.obturador?.reloj) {
+        // La cámara tiene su reloj. Rasterizar una exposición por período, sin el segundo
+        // muestreo independiente de captureStream(fps). Un período perdido sigue vacío.
+        const slot = Math.floor((performance.now()-started)/period);
+        if (slot === previousSlot) { requestAnimationFrame(tick); return; }
+        previousSlot = slot;
+        sensor.shutter.frameEnd = started+slot*period;
+      }
       const now = window.__flipSceneCamera;
       // El LED simulado ilumina la escena: las pruebas ven la diferencia entre encendido y apagado.
       const options = torch ? { ...(now.options || {}), ...(now.torchOptions || {}) } : now.options;
@@ -203,7 +254,7 @@
       requestAnimationFrame(tick);
     };
     tick();
-    const stream = canvas.captureStream(live.fps || 30);
+    const stream = live.obturador?.reloj ? canvas.captureStream() : canvas.captureStream(live.fps || 30);
     const track = stream.getVideoTracks()[0];
     const stop = track.stop.bind(track);
     track.stop = () => { if (alive) { alive = false; state.live--; } stop(); };
@@ -216,9 +267,21 @@
       track.getCapabilities = () => ({...base(), exposureMode:['continuous'], exposureCompensation:{min:-4,max:4,step:1/6}});
       track.getSettings = () => ({...ajustes(), deviceId:'simulada-'+facing, exposureCompensation:evPedido, exposureMode:'continuous'});
     }
+    if (live.obturador) {
+      const caps = track.getCapabilities, settings = track.getSettings, o = live.obturador;
+      track.getCapabilities = () => ({ ...caps(), exposureMode: o.manual ? ['continuous','manual'] : ['continuous'],
+        ...(o.manual ? { exposureTime: {min: 1,max: 1000,step: 1}, iso: {min: 20,max: 3200,step: 1} } : {}) });
+      track.getSettings = () => ({ ...settings(), exposureMode: sensor.shutter.mode, iso: sensor.shutter.iso,
+        ...(o.sinTiempo ? {} : { exposureTime: sensor.shutter.time }) });
+    }
     track.getConstraints = () => applied;
     track.applyConstraints = async next => {
       applied = next || {};
+      if (live.obturador) {
+        const a = Object.assign({}, applied, ...(applied.advanced || []));
+        if (a.exposureMode === 'manual' && live.obturador.manual) Object.assign(sensor.shutter,{ mode: 'manual', time: a.exposureTime, iso: a.iso || 800 });
+        if (a.exposureMode === 'continuous') Object.assign(sensor.shutter,{ mode: 'continuous', time: 20, iso: 800 });
+      }
       const exp = [...(applied.advanced || []),applied].find(x => x.exposureCompensation != null);
       if (sensor && exp) {
         const v=Number(exp.exposureCompensation);

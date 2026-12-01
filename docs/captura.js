@@ -343,10 +343,15 @@
       }
       return false;
     }
+    return conPista(track, aplicar);
+  }
+
+  function conPista(track, aplicar) {
     const anterior = colas.get(track);
     const orden = anterior ? anterior.then(aplicar, aplicar) : aplicar();
     colas.set(track, orden);
-    orden.finally(() => { if (colas.get(track) === orden) colas.delete(track); });
+    const fin = () => { if (colas.get(track) === orden) colas.delete(track); };
+    orden.then(fin, fin);
     return orden;
   }
 
@@ -435,6 +440,7 @@
 
     S.track = track || null; S.zeroAt=0; S.attempted=false; S.retryAt=0; S.retryDelay=15000; S.quietSince=0; S.sweepTask=null;
     S.track?.addEventListener('ended', () => { if (S.track === track) onRelease(); }, {once:true});
+    window.flipObturador?.onTrack(S.track);
     S.cap = readCap(S.track);
     S.devKey = S.track ? devKeyOf(S.track) : '';
     const cached = S.devKey ? loadDeviceCrf(S.devKey) : null;
@@ -457,20 +463,23 @@
   function onRelease(oldStream) {
     const tr = oldStream && oldStream.getVideoTracks ? oldStream.getVideoTracks()[0] : S.track;
     if (tr !== S.track) return tr && colas.get(tr);
+    const lenta = window.flipObturador?.onRelease(tr);
     const restaurada = resetExposure(tr);
     S.proteger = S.falsoColor = false;
     S.track = S.cap = null;
     syncUI();
-    return restaurada;
+    return lenta ? Promise.all([lenta, restaurada]) : restaurada;
   }
 
   function desactivar() {
+    window.flipObturador?.desactivar();
     if (S.proteger) setProteger(false);
     if (S.falsoColor) setFalsoColor(false);
   }
   function onCamState() {
     if (!isFilmActive()) desactivar();
     else if (typeof stream !== 'undefined' && stream) onTrack(stream.getVideoTracks()[0]);
+    if (isFilmActive()) window.flipObturador?.onCamState();
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') desactivar();
@@ -687,6 +696,7 @@
       if (tr) onTrack(tr);
     }
 
+    if (window.flipObturador?.ocupado()) return active();
     if (S.proteger) startSweep(source);
     // El medidor no se detiene nunca con PROTEGER encendida: ni la calibración ni su espera lo frenan.
     if (S.proteger && S.cap && !S.busyPhoto) {
@@ -1425,6 +1435,8 @@
     desactivar,
     syncUI,
     wantsBracket,
+    crf: () => S.crf, conPista,
+    prepararObturador(track) { cortarBarrido('Obturador abierto'); return colas.get(track); },
     enHorquilla: () => S.busyPhoto,
     bracketPhoto,
     resetExposure,

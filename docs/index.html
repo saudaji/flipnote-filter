@@ -3564,6 +3564,11 @@
       <span class="film-val" id="vFilmLuces">7</span>
       <input type="range" id="filmLuces" min="0" max="10" step="1" value="7">
     </div>
+    <div class="film-ctrl-row" hidden>
+      <span class="film-lbl">VELOCIDAD</span>
+      <span class="film-val" id="vFilmVelocidad">AUTO</span>
+      <input type="range" id="filmVelocidad" min="0" max="6" step="1" value="0">
+    </div>
     <div class="film-ctrl-row">
       <span class="film-lbl">RESPLANDOR</span>
       <span class="film-val" id="vFilmResplandor">0</span>
@@ -3636,6 +3641,7 @@
     <input id="filmFilePicker" type="file" accept="image/*" multiple hidden>
     <div id="filmCapturaKeys" class="cs-keys">
       <button type="button" id="btnFilmProteger" aria-pressed="false" hidden>PROTEGER</button>
+      <button type="button" id="btnFilmDoble" aria-pressed="false" hidden>DOBLE</button>
       <button type="button" id="btnFilmFalso" aria-pressed="false">FALSO COLOR</button>
     </div>
   </div>
@@ -4404,6 +4410,7 @@
 <script src="./film-optica.js"></script>
 <script src="./film.js"></script>
 <script src="./captura.js"></script>
+<script src="./obturador.js"></script>
 <script src="./stamp.js"></script>
 <script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
 <script src="./estampilla.js"></script><!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
@@ -14502,7 +14509,7 @@ function _getCamRecordingOptions() {
     const cam = dims ? liveCamFrame() : still || { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight };
     // («motion»: es un cuadro de vídeo —la grabación manda sus medidas en «dims»—, no una foto)
     _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctx, camMirror(), {
-      path:'capture', now, resolution:options.resolution, outW:width, outH:height, motion: !!dims, own: true, hdr: still?.hdr,
+      path:'capture', now, resolution:options.resolution, outW:width, outH:height, motion: !!dims, own: true, hdr: still?.hdr, sinZoom: !!still?.hdr?.accumTex,
     });
     _renderCamStickerLayer(ctx, false);
   };
@@ -14680,7 +14687,11 @@ async function renderCameraPhoto() {
     } else {
       _lastPhotoInfo = { from: 'video' };
       let still = null;
-      if (!options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
+      if (!options.portal && camFamily === 'FILM' && window.flipObturador?.quiereCaptura()) {
+        still = await flipObturador.capturarFoto({ video: vid, stock: camVariant, width, height, mirror: camMirror(), crop: cropCoordsForDims, sensorStill });
+        if (!still) return null;
+        _lastPhotoInfo = { from: still.from };
+      } else if (!options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
         if (window.flipShell && flipShell.hint) flipShell.hint('Revelando la toma completa…', 1600);
         if (camFamily === 'FILM' && window.flipCaptura?.wantsBracket() && flipFilm.admiteHorquilla()) {
           const pista = stream, familia = camFamily, variante = camVariant;
@@ -14689,7 +14700,10 @@ async function renderCameraPhoto() {
           _lastPhotoInfo = {from:still ? flipCaptura.state().lastBracket.modo : 'video'};
         } else still = await sensorStill();
       }
-      options.renderFrame({ ctx:canvas.getContext('2d'), width, height, now:performance.now(), still });
+      try {
+        options.renderFrame({ ctx:canvas.getContext('2d'), width, height, now:performance.now(), still });
+      } finally { still?.hdr?.onDone?.(); }
+      if (still?.hdr?.accumTex && !still.hdr.revelada) return null;
       _lastPhotoInfo = { ..._lastPhotoInfo, out: [width, height], video: [vid.videoWidth, vid.videoHeight] };
     }
     // (cuanto más grande la foto, menos se le perdona la compresión)
@@ -14731,6 +14745,7 @@ btnRec.addEventListener('click', () => {
     btnCap.querySelector('.btn-icon').textContent = '●';
   }
   camMode = camMode === 'foto' ? 'video' : 'foto';
+  window.flipObturador?.onCamState();
   btnRec.querySelector('.btn-icon').textContent = camMode === 'foto' ? '📷' : '🎥';
   btnRec.querySelector('.btn-label').textContent = camMode === 'foto' ? 'FOTO' : 'VIDEO';
   _syncCamCaptureVisual(false);
@@ -14747,7 +14762,7 @@ btnCap.addEventListener('click', async () => {
     // Take photo
     if (_photoBusy) return;                                        // la toma anterior aún se está revelando
     _photoBusy = true;
-    flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
+    if (!window.flipObturador?.enLenta()) { flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120); }
     let shot = null;
     try { shot = await cameraPhoto(); } finally { _photoBusy = false; }
     if (!shot) return;

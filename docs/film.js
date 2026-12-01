@@ -1060,38 +1060,6 @@
         if (uHasOpt > .5) { vec3 sOpt = texture(uOpt, vUv).rgb; if (uOptK.y > 0.) sOpt = uOptK.y * sOpt * sOpt; enPelicula = enPelicula * uOptK.x + sOpt * uGainDark; }
         o = vec4(max(uE * enPelicula, 0.) * uGain, 1.);
       }`,
-    // Luz lineal ya acumulada (obturador.js: velocidad lenta, B y doble exposición) en RGBA16F.
-    exposeAccum: HEAD + `
-      uniform sampler2D uSrc, uCrf;
-      uniform float uGain, uProtected, uHasLuces;
-      uniform vec3 uLuces, uRecip;
-      uniform mat3 uE;
-      uniform sampler2D uOpt; uniform vec2 uOptK; uniform float uHasOpt;
-      ${TO_FILM}
-      float filmExact(float x) {
-        float t = sqrt(clamp(x, 0., 1.)) * (255. / 256.) + .5 / 256.;
-        return texture(uCrf, vec2(t, .5)).b + max(0., x - 1.);
-      }
-      vec3 toFilmExact(vec3 x) { return vec3(filmExact(x.r), filmExact(x.g), filmExact(x.b)); }
-      void main() {
-        vec3 lin = texture(uSrc, vUv).rgb;
-        vec3 enPelicula = uProtected > .5 ? toFilm(lin) : toFilmExact(lin);
-        if (uProtected < .5) {
-          vec3 cEq = pow(clamp(enPelicula, 0., 1.), vec3(1. / 2.2));
-          if (uHasLuces > .5) {
-            float m = max(enPelicula.r, max(enPelicula.g, enPelicula.b));
-            float pure = 1. - min(cEq.r, min(cEq.g, cEq.b)) / max(max(cEq.r, max(cEq.g, cEq.b)), 1e-6);
-            float b = min(1., m + (dot(enPelicula, vec3(.2126, .7152, .0722)) - m) * uLuces.z * (1. - smoothstep(.65, .85, pure)));
-            float t = b - uLuces.x;
-            if (t > 0.) enPelicula *= (uLuces.x + t / max(1e-4, 1. - t / uLuces.y)) / b;
-          } else {
-            float over = smoothstep(.9, 1., max(cEq.r, max(cEq.g, cEq.b)));
-            enPelicula *= 1. + 7. * over * over * over;
-          }
-        }
-        if (uHasOpt > .5) { vec3 sOpt = texture(uOpt, vUv).rgb; if (uOptK.y > 0.) sOpt = uOptK.y * sOpt * sOpt; enPelicula = enPelicula * uOptK.x + sOpt; }
-        o = vec4(max(uE * enPelicula, 0.) * uGain * uRecip, 1.);
-      }`,
     // Falso color (captura.js): vista de inspección de la luz que entra a la película (solo visor).
     falseColor: HEAD + `
       uniform sampler2D uSrc, uCrf; uniform vec4 uCrop; uniform float uMirror, uCamGain;
@@ -1390,9 +1358,8 @@
       const tex = (target, filter) => { const t = gl.createTexture(); gl.bindTexture(target, t); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE); return t; };
       G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), src2: tex(gl.TEXTURE_2D, gl.LINEAR), crf: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
       for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1', 'fg']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); globalThis.flipFilmOptica?.release(gl); globalThis.flipObturador?.release?.(gl); state.gl = null; state.lost++; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0; if (state === G) { globalThis.flipCaptura?.desactivar(); globalThis.flipObturador?.desactivar?.(); } });
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); globalThis.flipFilmOptica?.release(gl); globalThis.flipObturador?.release?.(gl); state.gl = null; state.lost++; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0; if (state === G) globalThis.flipCaptura?.desactivar(); });
       G.canvas = canvas; G.gl = gl;
-      if (!G.float && typeof syncUI === 'function') syncUI();
       return true;
     } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; G.gl = null; return false; }
   }
@@ -1596,7 +1563,7 @@
     const format = physics.FORMATS[clamp(o.format == null ? physics.F35 : o.format | 0, 0, NFMT)], upp = format.mm * 1000 / Math.max(w, h);   // micras de película por punto
     const range = film.curves.map(c => c.range), shift = film.shiftAt(o.ev);
     const camEv = o.camEv || 0;
-    const hasAccum = !!(G.float && o.hdr && (o.hdr.accumTex || o.hdr.accum));
+    const hasAccum = !!(G.float && o.hdr && o.hdr.accumTex);
     const hasHdr = !!(G.float && !hasAccum && o.hdr && o.hdr.dark), hasProt = !!(G.float && !hasAccum && !hasHdr && Math.abs(camEv) > 0.005);
     const common = prog => {
       gl.useProgram(prog.p);
@@ -1613,25 +1580,8 @@
       if (lu) gl.uniform3f(prog.u.uLuces, lu.k, lu.w, lu.look);
       if (opt) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, opt.tex); gl.uniform1i(prog.u.uOpt, 7); gl.uniform2f(prog.u.uOptK, opt.keep, opt.enc); }
     };
-    let accumTex = null;
     if (hasAccum) {
-      uploadCrf(gl, o.hdr.crf || o.crf);
-      if (o.hdr.accumTex) accumTex = o.hdr.accumTex;
-      else {
-        if (!G.tex.accum) {
-          G.tex.accum = gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, G.tex.accum);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        }
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.accum);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, o.hdr.accum.w, o.hdr.accum.h, 0, gl.RGBA, gl.FLOAT, o.hdr.accum.data);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        accumTex = G.tex.accum;
-      }
+      uploadCrf(gl, o.hdr.crf);
       gl.disable(gl.BLEND);
     } else {
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.src);
@@ -1644,7 +1594,7 @@
     let opt = null;
     if ((o.resplandor > 0 || o.difusion > 0) && globalThis.flipFilmOptica) {
       if (hasAccum && globalThis.flipObturador?.prepareOpticaSrc) {
-        const optSrc = globalThis.flipObturador.prepareOpticaSrc(gl, accumTex, w, h, G.tex.crf, !!o.hdr.protected);
+        const optSrc = globalThis.flipObturador.prepareOpticaSrc(gl, o.hdr, w, h, G.tex.crf);
         opt = globalThis.flipFilmOptica.run(gl, optSrc, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: [0, 0, 1, 1], mirror: false, luces: lu });
       } else if (!hasAccum) {
         opt = globalThis.flipFilmOptica.run(gl, G.tex.src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu });
@@ -1658,21 +1608,8 @@
       const shut = o.shutter || null;                                  // { fresh: ¿cuadro nuevo de la cámara?, amount: parte del intervalo con el obturador abierto }
       const big = physics.spreadOf(film, physics.FORMATS.indexOf(format), upp);      // (la dispersión de ½ CUADRO en adelante, si se ve)
       if (hasAccum) {
-        const X = G.prog.exposeAccum || (G.prog.exposeAccum = program(gl, FRAG.exposeAccum));
-        target(format.small || shut || big ? 'H0' : 'H', w, h); common(X);
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, accumTex); gl.uniform1i(X.u.uSrc, 1);
-        gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf); gl.uniform1i(X.u.uCrf, 3);
-        gl.uniform1f(X.u.uGain, Math.pow(2, o.ev - film.push) / 0.18);
-        gl.uniform1f(X.u.uProtected, o.hdr.protected ? 1 : 0);
-        gl.uniform1f(X.u.uHasLuces, lu ? 1 : 0);
-        if (lu) gl.uniform3f(X.u.uLuces, lu.k, lu.w, lu.look);
-        else gl.uniform3f(X.u.uLuces, 0, 1, 0);
-        const rc = o.hdr.recip || [1, 1, 1];
-        gl.uniform3f(X.u.uRecip, rc[0], rc[1], rc[2]);
-        gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, opt ? opt.tex : G.tex.src); gl.uniform1i(X.u.uOpt, 7);
-        gl.uniform1f(X.u.uHasOpt, opt ? 1 : 0); gl.uniform2f(X.u.uOptK, opt ? opt.keep : 1, opt ? opt.enc : 0);
-        gl.uniformMatrix3fv(X.u.uE, false, [E[0][0], E[1][0], E[2][0], E[0][1], E[1][1], E[2][1], E[0][2], E[1][2], E[2][2]]);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        target(format.small || shut || big ? 'H0' : 'H', w, h);
+        globalThis.flipObturador.expose(gl, o.hdr, G.tex.crf, E, lu, opt, Math.pow(2, o.ev-film.push)/.18);
       } else if (hasHdr || hasProt) {
         const hdr = hasHdr ? o.hdr : { lut:o.crf, gainDark:Math.pow(2,-camEv) };
         uploadCrf(gl, hdr.lut);
@@ -1870,7 +1807,7 @@
       gl.uniform2f(Q.u.uD1, d / w, d / h); gl.uniform2f(Q.u.uD2, 0.7071 * d / w, 0.7071 * d / h); gl.uniform1f(Q.u.uSeed, o.seed || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    if (hasAccum && o.hdr && o.hdr.onDone) o.hdr.onDone();
+    if (hasAccum) o.hdr.revelada = true;
     return G.canvas;
   }
 
@@ -2076,7 +2013,7 @@
       if (obt) how.hdr = obt;
     } else if (cap && Math.abs(cap.camEv) > 0.005) { how.camEv = cap.camEv; how.crf = cap.crf || null; }
     // Falso color: solo en el visor (nunca en foto ni en vídeo).
-    if (!capture && cap && cap.falsoColor) {
+    if (!capture && !how.hdr && cap && cap.falsoColor) {
       try { develop(source, w, h, { ...how, falseColor: true, camEv: cap.camEv || 0, crf:cap.crf }); }
       catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
       ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = true;
@@ -2149,7 +2086,7 @@
     ['filmToner', 'vFilmToner', () => S.toner, v => { S.toner = clamp(v, 0, NT); }, v => physics.TONERS[v].name, kind => kind === 'mono'],
     ['filmLight', 'vFilmLight', () => S.light, v => { S.light = clamp(v, 0, NL); }, v => physics.LIGHTS[v].name, kind => kind !== 'mono'],
     ['filmLuces', 'vFilmLuces', () => S.luces, v => { S.luces = clamp(v, 0, NLU); }, v => String(v), kind => kind !== 'mono'],
-    ['filmVelocidad', 'vFilmVelocidad', () => S.velocidad, v => { S.velocidad = clamp(v, 0, NVEL); }, v => VEL_LABELS[v], () => (G.gl ? G.float : !G.failed)],
+    ['filmVelocidad', 'vFilmVelocidad', () => S.velocidad === NVEL && globalThis.flipEscucha?.waits() ? 0 : S.velocidad, v => { S.velocidad = clamp(v, 0, NVEL); }, v => VEL_LABELS[v], () => !!G.gl && G.float && !document.body.classList.contains('cam-video')],
     ['filmResplandor', 'vFilmResplandor', () => S.resplandor, v => { S.resplandor = clamp(v, 0, NOPT); }, v => String(v)],
     ['filmDifusion', 'vFilmDifusion', () => S.difusion, v => { S.difusion = clamp(v, 0, NOPT); }, v => String(v)],
     ['filmGrain', 'vFilmGrain', () => (S.grain ? 1 : 0), v => { S.grain = v > 0; }, v => (v ? 'SÍ' : 'NO')],

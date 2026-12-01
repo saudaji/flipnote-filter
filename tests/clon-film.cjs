@@ -6,6 +6,10 @@ const { execFileSync } = require('node:child_process');
 const { launch, openFlip, URL: BASE, ENGINE } = require('./lib/harness.cjs');
 const ROUTE = new RegExp('^' + BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(/|$)');
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30, rango: true, interior: true, fotoMs: 95 };
+// «Antes»: la última versión publicada SIN el revelado de FILM en los clones (v139). Contra ella se compara
+// que de fábrica nada cambió y que un FLIP viejo no se rompe con un look tratado. No puede ser origin/main:
+// desde v140 lo publicado ya trae la función.
+const ANTES = process.env.FLIP_ANTES || 'b62dcc9';
 
 async function opened(browser, opts = {}) {
   const r = await openFlip(browser, { boot: false, sceneCamera, context: {
@@ -21,10 +25,12 @@ function published(browser) {
   return { async newContext(opts) {
     const context = await browser.newContext({ ...opts, serviceWorkers: 'block' });
     await context.route(ROUTE, route => {
-      const u = new URL(route.request().url()), rel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || 'index.html';
+      // (la dirección de la prueba puede llevar carpeta —el sitio público—: el archivo se busca sin ella)
+      const u = new URL(route.request().url()), carpeta = new URL(BASE).pathname.replace(/[^/]*$/, '');
+      const rel = decodeURIComponent(u.pathname.startsWith(carpeta) ? u.pathname.slice(carpeta.length) : u.pathname).replace(/^\/+/, '') || 'index.html';
       if (!cache.has(rel)) {
         try {
-          cache.set(rel, execFileSync('git', ['show', 'origin/main:docs/' + rel],
+          cache.set(rel, execFileSync('git', ['show', ANTES + ':docs/' + rel],
             { cwd: path.join(__dirname, '..'), maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }));
         } catch (_) { cache.set(rel, null); }
       }
@@ -313,7 +319,7 @@ async function frameCost(page, adjustable) {
     const actual = await page.evaluate(factory, looks), previous = await old.page.evaluate(factory, looks);
     assert.deepEqual(actual.map(row => row.cases), previous.map(row => row.cases));
     assert.ok(actual[2].figure?.cut && previous[2].figure?.cut);
-    console.log('✓ Fábrica idéntica a origin/main en visor, foto y cuadro de video · continuo, tintas y FIGURA');
+    console.log('✓ Fábrica idéntica a la versión anterior (v139) en visor, foto y cuadro de video · continuo, tintas y FIGURA');
 
     await page.evaluate(() => flipClon.use(flipClon.looks()[0].id));
     const physics = await page.evaluate(physical);

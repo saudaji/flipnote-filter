@@ -418,7 +418,7 @@ async function baseline(browser) {
   try{
     const after=await measure();
     for(const [file,type] of [['film.js','text/javascript'],['captura.js','text/javascript'],['index.html','text/html']]){
-      const body=execFileSync('git',['show','origin/main:docs/'+file],{maxBuffer:5<<20});
+      const body=execFileSync('git',['show',(process.env.FLIP_ANTES || 'b62dcc9')+':docs/'+file],{maxBuffer:5<<20});   // (v139: la última versión publicada sin obturador; origin/main ya lo trae)
       await context.route(file==='index.html'?new URL('/',url || page.url()).href:'**/'+file+'*',route=>route.fulfill({body,contentType:type+'; charset=utf-8'}));
     }
     await page.reload();await page.locator('#btnSplashOriginal').click();await page.waitForFunction(()=>vid.videoWidth>0);

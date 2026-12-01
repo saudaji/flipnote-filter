@@ -21,8 +21,8 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
         const settings = track.getSettings, capabilities = track.getCapabilities, apply = track.applyConstraints, stop = track.stop;
         const snap = { focusMode: 'continuous', focusDistance: 1, torch: false, turnedOn: -Infinity };
         track.getCapabilities = () => ({
-          ...capabilities(), torch: mode === 'sin' ? [false] : [false, true],
-          ...(withFocus ? { focusMode: ['manual', 'continuous'], focusDistance: { min: .3, max: 30, step: .1 } } : {}),
+          ...capabilities(), torch: ['linterna', 'destello-sin-luz'].includes(mode) ? [false, true] : [false],
+          ...(withFocus ? { focusMode: ['manual', 'continuous'], focusDistance: { min: .105, max: 5.905, step: .02 } } : {}),
         });
         track.getSettings = () => ({ ...settings(), torch: snap.torch, focusMode: snap.focusMode, focusDistance: snap.focusDistance });
         track.applyConstraints = async config => {
@@ -50,9 +50,15 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
           const snap = source.srcObject?.getVideoTracks()[0]?.flashSim?.snap;
           if (snap?.torch && this.canvas.width === 24) {
             const ms = performance.now() - snap.turnedOn;
-            const y = controls.unstable ? 90 + 39 * Math.sin(ms / 24)
-              : 74 + Math.min(1, ms / 220) * 88;
-            this.fillStyle = 'rgb(' + [y, y, y].join(',') + ')';
+            const trace = [[0, 48], [150, 73], [300, 100], [430, 100], [600, 66], [1000, 61], [1450, 56]];
+            const next = trace.findIndex(([at]) => at > ms);
+            let y = 56;
+            if (next > 0) {
+              const [start, low] = trace[next - 1], [end, high] = trace[next];
+              y = low + (high - low) * (ms - start) / (end - start);
+            }
+            if (controls.unstable) y = 90 + 39 * Math.sin(ms / 24);
+            this.fillStyle = 'rgb(' + Array(3).fill(Math.round(y)).join(',') + ')';
             this.fillRect(0, 0, this.canvas.width, this.canvas.height);
             return;
           }
@@ -62,10 +68,10 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
       window.ImageCapture = class {
         constructor(track) { this.track = track; }
         async getPhotoCapabilities() {
-          return { fillLightMode: this.track.flashSim.mode === 'destello' ? ['off', 'flash'] : ['off'] };
+          return { fillLightMode: this.track.flashSim.mode.includes('destello') ? ['off', 'auto', 'flash'] : ['off'] };
         }
         async takePhoto(options) {
-          const { track } = this, { snap } = track.flashSim;
+          const { track } = this, { mode, snap } = track.flashSim;
           controls.photos.push({ mode: options?.fillLightMode, torch: snap.torch, fromTorch: performance.now() - snap.turnedOn });
           await new Promise(resolve => setTimeout(resolve, controls.delay));
           if (controls.failure) throw Error('Fallo simulado');
@@ -75,7 +81,8 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
           const ctx = canvas.getContext('2d');
           ctx.fillStyle = '#1f2623';
           ctx.fillRect(0, 0, 480, 360);
-          ctx.fillStyle = options?.fillLightMode === 'flash' || snap.torch ? '#d9d2b9' : '#5a554a';
+          const lit = (options?.fillLightMode === 'flash' && mode === 'destello') || snap.torch;
+          ctx.fillStyle = lit ? '#d9d2b9' : '#5a554a';
           ctx.fillRect(40, 40, 280, 200);
           return new Promise(resolve => canvas.toBlob(resolve));
         }
@@ -103,7 +110,14 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
     });
     assert.deepEqual(layout, { textFits: true, knobs: ['filmAcutancia', 'filmFocus'], noOverlap: true });
     await page.evaluate(() => _toggleCamEdit(false));
-    const shot = () => page.evaluate(async () => ({ ok: !!await cameraPhoto(), info: flipPhotoInfo(), body: flipFilmCuerpo.state() }));
+    const shot = (measure = false) => page.evaluate(async measure => {
+      const takePhoto = flipFilmCuerpo.takePhoto, samples = {};
+      if (measure) flipFilmCuerpo.takePhoto = (video, matchFraming) => takePhoto(video, matchFraming, samples);
+      try {
+        const ok = !!await cameraPhoto();
+        return { ok, info: flipPhotoInfo(), body: flipFilmCuerpo.state(), samples };
+      } finally { flipFilmCuerpo.takePhoto = takePhoto; }
+    }, measure);
     const arm = () => page.evaluate(() => document.getElementById('btnFilmFlash').click());
     const reopen = (mode, facing = 'environment', focus = true) => page.evaluate(async ([mode, facing, focus]) => {
       Object.assign(cuerpoPrueba, { mode, focus, failure: false, delay: 70, unstable: false });
@@ -126,30 +140,56 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
     assert.equal(native.ok, true);
     assert.equal(native.info.from, 'destello');
     const nativeReads = await page.evaluate(() => cuerpoPrueba.photos.map(p => [p.mode, p.torch]));
-    assert.deepEqual(nativeReads, [['flash', false]], 'una sola toma con el destello anunciado');
+    assert.deepEqual(nativeReads, [['off', false], ['flash', false]], 'control sin luz y toma iluminada');
+    assert.ok(native.body.last.verificacion.media > 1);
     assert.deepEqual(await torchCommands(), []);
     assert.equal(await page.evaluate(() => flipCaptura.state().proteger), true);
     await page.evaluate(() => flipCaptura.set({ proteger: false }));
-    console.log('✓ destello nativo · una toma · sin linterna · PROTEGER sigue puesta');
+    console.log('✓ destello nativo comprobado en la foto · sin linterna · PROTEGER sigue puesta');
 
-    await reopen('linterna');
+    await reopen('solo-destello-sin-luz');
+    await page.waitForFunction(() => flipFilmCuerpo.state().destello);
     await arm();
-    const lit = await shot();
+    const rejected = await shot();
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.body.last.verificacion.media, 0);
+    assert.equal(rejected.body.flash, false);
+    assert.equal(await page.locator('#btnFilmFlash').getAttribute('hidden'), '');
+
+    await reopen('destello-sin-luz');
+    await page.waitForFunction(() => flipFilmCuerpo.state().destello);
+    const ambient = await page.evaluate(async () => {
+      const ic = new ImageCapture(cuerpoPrueba.tracks.at(-1));
+      async function read(fillLightMode) {
+        const bitmap = await createImageBitmap(await ic.takePhoto({ fillLightMode }));
+        try { return flipFilmCuerpo.mapaLuz(bitmap); } finally { bitmap.close(); }
+      }
+      return { off: await read('off'), flash: await read('flash'), start: cuerpoPrueba.photos.length };
+    });
+    assert.deepEqual(ambient.flash, ambient.off, 'el destello anunciado produce exactamente la foto sin luz');
+    await arm();
+    const lit = await shot(true);
     assert.equal(lit.ok, true);
     assert.equal(lit.info.from, 'linterna');
+    assert.equal(lit.samples.origenFoto, 'sensor');
     assert.equal(lit.body.last.settled.stable, true, JSON.stringify(lit.body.last));
-    assert.ok(lit.body.last.settled.ms >= 220 && lit.body.last.settled.ms < 600, JSON.stringify(lit.body.last));
-    const torchPhoto = await page.evaluate(() => cuerpoPrueba.photos.at(-1));
-    assert.equal(torchPhoto.torch, true);
-    assert.ok(torchPhoto.fromTorch >= 220);
+    assert.ok(lit.body.last.settled.ms >= 1400 && lit.body.last.settled.ms < 1800, JSON.stringify(lit.body.last));
+    const read = await page.evaluate(start => cuerpoPrueba.photos.slice(start), ambient.start);
+    assert.deepEqual(read.map(p => [p.mode, p.torch]), [['off', true]]);
+    assert.ok(read[0].fromTorch >= 1400);
+    assert.ok(lit.body.last.torchMs >= read[0].fromTorch);
+    const light = await page.evaluate(([on, off]) => flipFilmCuerpo.compararLuz(on, off), [lit.samples.foto, ambient.off]);
+    assert.ok(light.media > 1 && light.mapa[6 + 12 * 7] > 2, 'la foto que entra al revelado tiene luz');
+    assert.equal(light.mapa.at(-1), 0, 'el fondo queda oscuro');
     assert.deepEqual(await torchCommands(), [true, false]);
     assert.equal((await settings()).torch, false);
     await page.evaluate(() => { cuerpoPrueba.unstable = true; });
     const timed = await shot();
     assert.equal(timed.ok, true);
     assert.equal(timed.body.last.settled.stable, false);
-    assert.ok(timed.body.last.settled.ms >= 590 && timed.body.last.settled.ms <= 600);
-    console.log('✓ linterna · asentamiento ' + lit.body.last.settled.ms + ' ms · tope ' + timed.body.last.settled.ms + ' ms');
+    assert.ok(timed.body.last.settled.ms >= 1790 && timed.body.last.settled.ms <= 1800);
+    console.log('✓ anuncio falso · foto +' + light.media.toFixed(2) + ' EV · fondo 0 EV · asentamiento '
+      + lit.body.last.settled.ms + ' ms · luz ' + lit.body.last.torchMs + ' ms · tope ' + timed.body.last.settled.ms + ' ms');
     await page.evaluate(() => { cuerpoPrueba.unstable = false; window.cuerpoIC = window.ImageCapture; window.ImageCapture = undefined; });
     const videoFlash = await shot();
     assert.equal(videoFlash.ok, true);
@@ -203,7 +243,7 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
 
     await reopen('linterna');
     const focus = await page.evaluate(async () => {
-      const { distances } = flipFilmCuerpo.state(), actual = [];
+      const { distances } = flipFilmCuerpo.state(), actual = [], labels = [];
       const input = document.getElementById('filmFocus');
       const track = stream.getVideoTracks()[0];
       for (let i = 1; i <= distances.length; i++) {
@@ -212,12 +252,14 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
         for (let frame = 0; frame < 4 && track.getSettings().focusDistance !== distances[i - 1]; frame++)
           await new Promise(requestAnimationFrame);
         actual.push(track.getSettings().focusDistance);
+        labels.push(document.getElementById('vFilmFocus').textContent);
       }
-      return { distances, actual, label: document.getElementById('vFilmFocus').textContent };
+      return { distances, actual, labels };
     });
-    assert.deepEqual(focus.distances, [.3, .5, 1, 2, 5, 30]);
+    assert.equal(focus.distances[2], .505);
+    assert.equal(focus.distances.at(-1), 5.905);
     assert.deepEqual(focus.actual, focus.distances);
-    assert.equal(focus.label, '∞');
+    assert.deepEqual(focus.labels, ['0.1 m', '0.3 m', '0.5 m', '1 m', '2 m', '5 m', '∞']);
     await page.evaluate(() => { _setCamFamily('DSI'); _applyCamState(); });
     await page.waitForFunction(() => stream.getVideoTracks()[0].getSettings().focusMode === 'continuous');
     await reopen('sin', 'environment', false);

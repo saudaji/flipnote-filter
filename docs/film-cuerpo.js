@@ -6,6 +6,7 @@
   const focus = document.getElementById('filmFocus');
   const focusValue = document.getElementById('vFilmFocus');
   const exposure = () => window.flipCaptura;
+  const settleLimit = 1800, settleMin = 900, settleWindow = 240;
   let camera, shot, last;
 
   function active() {
@@ -24,11 +25,12 @@
   }
 
   function sync() {
-    const { flash, torch, destello, stops = [], focusAt = 0 } = camera || {};
+    const { flash, stops = [], focusAt = 0 } = camera || {};
     const distance = stops[focusAt - 1];
     const label = distance == null ? 'AUTO'
-      : distance === stops.at(-1) && distance >= 20 ? '∞' : +distance.toPrecision(2) + ' m';
-    flashKey.hidden = !torch && !destello;
+      : distance === stops.at(-1) ? '∞'
+      : (distance >= .1 ? +distance.toFixed(1) : +distance.toPrecision(2)) + ' m';
+    flashKey.hidden = !hasLight(camera);
     flashKey.classList.toggle('is-on', !!flash);
     flashKey.setAttribute('aria-pressed', String(!!flash));
     focus.closest('.film-ctrl-row').hidden = !stops.length;
@@ -123,6 +125,7 @@
   function lightOff(job) {
     if (!job.lit) return;
     if (!job.off) job.off = apply(job.state, { torch: false }, ['torch']).then(ok => {
+      if (ok && job.torchStarted != null) job.torchMs = Math.round(performance.now() - job.torchStarted);
       if (!ok && job.state.track.readyState === 'live') {
         job.state.track.stop();
         flipToast('Desactiva la luz desde los controles de la cámara.');
@@ -175,6 +178,10 @@
     } catch (_) {}
   }
 
+  function hasLight(state) {
+    return state?.torch || (state?.destello && !state.rejectedFlash && state.photoCaps.fillLightMode.includes('off'));
+  }
+
   function onCamState() {
     if (active() && camera) probe(camera);
     else if (camera?.flash || camera?.focusAt || shot) { deactivate(); sync(); }
@@ -185,7 +192,7 @@
   }
 
   flashKey.addEventListener('click', () => {
-    if (!active() || (!camera?.torch && !camera?.destello)) return;
+    if (!active() || !hasLight(camera)) return;
     camera.flash = !camera.flash;
     sync();
   });
@@ -209,22 +216,22 @@
     return sum * 4 / data.length;
   }
 
-  // Tres intervalos estables de cuadros NUEVOS. Sin cambio visible se da margen al controlador
-  // antes de aceptar (una escena ya iluminada puede tener la misma media con o sin linterna).
-  function settle(video, baseline, signal) {
+  // La primera meseta puede ser el sobrepaso de la exposición. Se mide una ventana
+  // de cuadros nuevos cerca del final de la respuesta del automático.
+  function settle(video, signal) {
     return new Promise(resolve => {
       const start = performance.now();
       const native = typeof video.requestVideoFrameCallback === 'function';
-      let frame, moved = false, time = video.currentTime, samples = 0;
+      let frame, time = video.currentTime, samples = 0;
       const recent = [];
       const next = () => { frame = native ? video.requestVideoFrameCallback(tick) : setTimeout(tick, 38); };
-      const timer = setTimeout(() => finish(false), 600);
+      const timer = setTimeout(() => finish(false), settleLimit);
       function finish(stable) {
         if (native) video.cancelVideoFrameCallback(frame);
         else clearTimeout(frame);
         clearTimeout(timer);
         signal.removeEventListener('abort', cancel);
-        resolve({ stable, ms: Math.min(600, Math.round(performance.now() - start)), samples });
+        resolve({ stable, ms: Math.min(settleLimit, Math.round(performance.now() - start)), samples });
       }
       const cancel = () => finish(false);
       function tick(now = performance.now()) {
@@ -232,20 +239,52 @@
         time = video.currentTime;
         let value;
         try { value = mean(video); } catch (_) { finish(false); return; }
-        const delta = Math.max(.0006, value * .018);
+        const delta = Math.max(.0006, value * .045);
         samples++;
-        moved ||= Math.abs(value - baseline) > 2 * delta;
         recent.push({ now, value });
-        while (recent.length > 4 && now - recent[1].now >= 65) recent.shift();
+        while (recent.length > 4 && now - recent[1].now >= settleWindow) recent.shift();
         const values = recent.map(entry => entry.value);
-        if (recent.length >= 4 && now - recent[0].now >= 65
-          && Math.max(...values) - Math.min(...values) <= delta && now - start >= (moved ? 100 : 290)) finish(true);
+        if (now - start >= settleMin && recent.length >= 4 && now - recent[0].now >= settleWindow
+          && Math.max(...values) - Math.min(...values) <= delta) finish(true);
         else next();
       }
       if (signal.aborted) { finish(false); return; }
       signal.addEventListener('abort', cancel, { once: true });
       next();
     });
+  }
+
+  // Mismo recorte central y razón en pasos que la medición del Pixel.
+  const lightMap = document.createElement('canvas');
+  lightMap.width = 12;
+  lightMap.height = 16;
+  const lightCtx = lightMap.getContext('2d', { willReadFrequently: true });
+  function mapaLuz(source) {
+    const w = source.videoWidth || source.width, h = source.videoHeight || source.height;
+    const sw = Math.min(w, h * .75), sh = sw / .75;
+    lightCtx.drawImage(source, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, lightMap.width, lightMap.height);
+    const { data } = lightCtx.getImageData(0, 0, lightMap.width, lightMap.height);
+    return Array.from({ length: lightMap.width * lightMap.height }, (_, i) => {
+      const p = i * 4;
+      const y = (.2126 * data[p] + .7152 * data[p + 1] + .0722 * data[p + 2]) / 255;
+      return y ** 2.2 + .002;
+    });
+  }
+
+  function compararLuz(con, sin, referencia) {
+    const mapa = con.map((value, i) => Math.log2(value / sin[i]));
+    const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+    const media = average(mapa);
+    const desviacion = Math.sqrt(average(mapa.map(value => (value - media) ** 2)));
+    const fraccionIluminada = mapa.filter(value => value >= .5).length / mapa.length;
+    let correlacion = null;
+    if (referencia) {
+      const ref = average(referencia);
+      const sd = Math.sqrt(average(referencia.map(value => (value - ref) ** 2)));
+      if (sd > 0 && desviacion > 0)
+        correlacion = average(mapa.map((value, i) => (value - media) * (referencia[i] - ref))) / (desviacion * sd);
+    }
+    return { media, desviacion, fraccionIluminada, correlacion, mapa };
   }
 
   function crop(source, fit) {
@@ -261,10 +300,10 @@
 
   async function encender(job, video) {
     const { state, abort: { signal } } = job;
-    const baseline = mean(video);
     job.lit = true; // incluso una orden rechazada puede haber cambiado el dispositivo
     if (!await apply(state, { torch: true }, ['torch'], () => !signal.aborted)) throw Error('Linterna no disponible');
-    return settle(video, baseline, signal);
+    job.torchStarted = performance.now();
+    return settle(video, signal);
   }
 
   async function medirLinterna(video) {
@@ -276,12 +315,12 @@
     } finally { await lightOff(job); shot = null; }
   }
 
-  async function takePhoto(video, matchFraming) {
+  async function takePhoto(video, matchFraming, samples) {
     if (shot || !wantsFlash() || !video.videoWidth) return null;
     const state = camera, job = shot = { state, lit: false, abort: new AbortController() };
     const { track, photoCaps } = state;
     const { signal } = job.abort;
-    const info = last = { from: null, settled: null };
+    const info = last = { from: null, settled: null, torchMs: null };
     const check = () => {
       if (signal.aborted || camera !== state || track.readyState !== 'live' || !active()) throw Error('Captura cancelada');
     };
@@ -293,19 +332,34 @@
       if (photoCaps?.imageWidth?.max) settings.imageWidth = photoCaps.imageWidth.max;
       if (photoCaps?.imageHeight?.max) settings.imageHeight = photoCaps.imageHeight.max;
       const ic = typeof ImageCapture === 'function' ? new ImageCapture(track) : null;
-      if (state.destello) {
+      if (samples) samples.videoAntes = mapaLuz(video);
+      if (!state.torch) {
+        const ambient = await timed(ic.takePhoto({ ...settings, fillLightMode: 'off' }), 3500, signal);
+        check();
+        const control = await createImageBitmap(ambient);
+        let sin;
         try {
-          const blob = await timed(ic.takePhoto({ ...settings, fillLightMode: 'flash' }), 3500, signal);
-          check();
-          bitmap = await createImageBitmap(blob);
-          info.from = 'destello';
-        } catch (error) {
-          if (!state.torch || !['TypeError', 'OverconstrainedError', 'NotSupportedError'].includes(error.name)) throw error;
+          sin = mapaLuz(control);
+        } finally { control.close(); }
+        check();
+        const blob = await timed(ic.takePhoto({ ...settings, fillLightMode: 'flash' }), 3500, signal);
+        check();
+        bitmap = await createImageBitmap(blob);
+        check();
+        const { media, desviacion, fraccionIluminada } = compararLuz(mapaLuz(bitmap), sin);
+        info.verificacion = { media, desviacion, fraccionIluminada };
+        if (media < .35 || fraccionIluminada < .25) {
+          state.rejectedFlash = true;
+          state.flash = false;
+          sync();
+          flipToast('El destello no iluminó la foto.');
+          throw Error('El destello no iluminó la foto');
         }
-      }
-      if (!bitmap) {
+        info.from = 'destello';
+      } else {
         info.settled = await encender(job, video);
         check();
+        if (samples) samples.videoLinterna = mapaLuz(video);
         info.from = 'linterna';
         if (ic) {
           let blob;
@@ -323,6 +377,10 @@
         }
       }
       check();
+      if (samples) {
+        samples.foto = mapaLuz(bitmap || video);
+        samples.origenFoto = bitmap ? 'sensor' : 'video';
+      }
       if (!bitmap) return crop(video, { sx: 0, sy: 0, sw: video.videoWidth, sh: video.videoHeight });
       const fit = matchFraming(bitmap, video);
       if (fit?.score >= .5) return crop(bitmap, fit);
@@ -337,16 +395,17 @@
     } finally {
       bitmap?.close();
       await lightOff(job);
+      info.torchMs = job.torchMs ?? null;
       shot = null;
     }
   }
 
   function wantsFlash() {
-    return !!camera?.flash && camera.track.readyState === 'live' && active();
+    return !!camera?.flash && !!hasLight(camera) && camera.track.readyState === 'live' && active();
   }
   window.flipFilmCuerpo = {
     onTrack, onRelease, onCamState, onSwitch, wantsFlash, takePhoto,
-    busy: () => !!shot, setFocus, medirLinterna,
+    busy: () => !!shot, setFocus, medirLinterna, mapaLuz, compararLuz,
     zoom: (track, value) => camera?.track === track && (camera.manual || shot)
       ? apply(camera, { zoom: value }, ['zoom']) : null,
     state: () => ({ torch: !!camera?.torch, destello: !!camera?.destello, flash: !!camera?.flash,

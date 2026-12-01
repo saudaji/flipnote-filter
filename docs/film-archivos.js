@@ -89,11 +89,12 @@
     const files = Array.from(picker.files);
     picker.value = '';
     if (!files.length || batch) return;
-    const look = currentLook(), abort = batch = new AbortController(), signal = abort.signal;
+    const clone = window.flipClonFilm?.archiveLook();
+    const look = clone || currentLook(), abort = batch = new AbortController(), signal = abort.signal;
     const { width, height } = _getFlipRecordDimensions(null, { resolution: 'max', aspectRatio: '16:9', photo: true });
     const maxPixels = width * height;
     const startSeed = Math.random() * 211, name = `flip_film_${_flipTs()}_${++sequence}`;
-    let worker = startWorker('./film-archivos.js'), fallback = null;
+    let worker = clone ? null : startWorker('./film-archivos.js'), fallback = null;
     const show = n => {
       filesKey.textContent = n + '/' + files.length;
       filesKey.setAttribute('aria-label', 'Cancelar revelado. ' + n + ' de ' + files.length);
@@ -115,7 +116,7 @@
           }
           // El decodificador de imagen de la página puede abrir archivos que el trabajador no leyó.
           if (!blob) {
-            fallback ||= flipFilm.archiveRenderer();
+            fallback ||= clone ? flipClonFilm.archiveRenderer() : flipFilm.archiveRenderer();
             blob = await reveal(file, look, seed, maxPixels, flipFilm.photoCap, fallback);
           }
           if (signal.aborted) break;

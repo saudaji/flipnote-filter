@@ -2128,6 +2128,7 @@
   //  virado son del blanco y negro; la luz de la escena, del color)
   function kindNow() { const stock = typeof camFamily !== 'undefined' && camFamily === 'FILM' && physics.STOCKS[camVariant]; return stock ? stock.kind : 'negative'; }
   function syncUI() {
+    if (typeof camFamily !== 'undefined' && camFamily === 'CLON') return;
     const kind = kindNow(), paper = $('filmPaper'), lut = $('filmLut');
     if (paper && +paper.max !== papersOf(kind)) paper.max = String(papersOf(kind));      // (SALA, solo en los negativos de color)
     if (lut && lut.hidden !== (kind === 'mono')) lut.hidden = kind === 'mono';
@@ -2139,7 +2140,7 @@
       if (row && row.hidden !== hide) row.hidden = hide;
     }
   }
-  for (const [id, , , set] of KNOBS) { const input = $(id); if (input) input.addEventListener('input', event => { set(Math.round(+event.target.value)); save(); syncUI(); }); }
+  for (const [id, , , set] of KNOBS) { const input = $(id); if (input) input.addEventListener('input', event => { if (typeof camFamily !== 'undefined' && camFamily === 'CLON') return; set(Math.round(+event.target.value)); save(); syncUI(); }); }
   syncUI();
 
   window.renderFilm = renderFilm;

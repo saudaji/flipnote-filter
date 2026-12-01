@@ -4424,6 +4424,7 @@
 <script src="./film-cuerpo.js"></script>
 <script src="./captura.js"></script>
 <script src="./obturador.js"></script>
+<script src="./clon-film.js"></script>
 <script src="./stamp.js"></script>
 <script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
 <script src="./estampilla.js"></script><!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
@@ -5925,7 +5926,7 @@ function drawCameraFrame(frame) {
       return frame;
     case 'clon':
       if (!(window.renderClon && renderClon(frame.source, frame.srcW, frame.srcH, frame.targetCtx, frame.mirror, frame.profile.variant,
-        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH }))) {
+        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH, own: frame.options.own, motion: frame.options.motion, hdr: frame.options.hdr }))) {
         try { drawCameraFrame({ ...frame, profile: { ...frame.profile, renderer: 'auto03' } }); } catch (_) {}
       }
       return frame;
@@ -5982,6 +5983,7 @@ function _getCamEditMode() {
   if (_esSello()) return 'stamp';
   if (_esCuarto()) return 'fx';                 // (los escenarios en 3D de VIRTUAL: mandos de CUARTO y PASEO)
   if (_esPixel()) return 'fx';                  // (PÍXEL FINO: mandos PIXEL)
+  if (camFamily === 'CLON' && window.flipClonFilm?.tieneConsola()) return 'film';
   return fam.editMode;
 }
 // (TESELA · TEJIDO añade su contexto, 'TEJIDO', envolviendo esta y las funciones de paleta y ranuras de
@@ -6390,7 +6392,8 @@ function _applyCamState() {
   // PRENSA: el descuadre de planchas hace falta con más de una tinta; el par de tintas es de RISO.
   document.getElementById('pressEditPanel').style.display = editMode === 'press' ? 'block' : 'none';
   document.getElementById('filmEditPanel').style.display = editMode === 'film' ? 'block' : 'none';
-  if (window.flipFilm) flipFilm.syncUI();
+  if (camFamily === 'CLON') window.flipClonFilm?.syncUI();
+  else window.flipFilm?.syncUI();
   window.flipCaptura?.onCamState();
   document.getElementById('fxEditPanel').style.display = editMode === 'fx' ? 'block' : 'none';
   _syncFxCamUI();
@@ -14715,7 +14718,7 @@ async function renderCameraPhoto() {
         _lastPhotoInfo = { from: flipFilmCuerpo.state().last.from };
       } else if (!options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
         if (window.flipShell && flipShell.hint) flipShell.hint('Revelando la toma completa…', 1600);
-        if (camFamily === 'FILM' && window.flipCaptura?.wantsBracket() && flipFilm.admiteHorquilla()) {
+        if (window.flipCaptura?.wantsBracket() && (camFamily === 'FILM' ? flipFilm.admiteHorquilla() : window.flipClonFilm?.capturaActiva())) {
           const pista = stream, familia = camFamily, variante = camVariant;
           still = await flipCaptura.bracketPhoto({video:vid, matchFraming:_matchStillFraming});
           if (pista !== stream || familia !== camFamily || variante !== camVariant || activeTab !== 'cam' || document.hidden) return null;

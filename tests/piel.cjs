@@ -203,7 +203,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     step('grano fino, canto comido (teclas y mascota) y nunca sobre el visor', { cristal, canto: comido, mascota: lineaMascota, visor: enVisor, esquinas, hoja: enHoja });
 
     // ── 5 · Sin rayas entre cortes (densidad de la pantalla: ' + dpr + ') ──
-    const limpio = await page.addStyleTag({ content: 'body .grano { display: none !important; } body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #navPicker .nav-option i { visibility: hidden !important; }' });   // (la muestra de cada variante es una foto: aquí se mira la mancha de la tecla, no la foto)
+    const limpio = await page.addStyleTag({ content: 'body .grano { display: none !important; } body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #navPicker .nav-option img { display: none !important; } #navPicker .nav-option img + span { background: none !important; }' });   // (la muestra de cada variante es una foto: aquí se mira la mancha de la tecla, no la foto)
     await page.locator('#navRail [data-nav-open="variants"]').click();
     await page.waitForTimeout(400);
     const rayas = {};

@@ -1842,6 +1842,19 @@
   // LUCES va de 0 a 10 en su perilla (0: las luces duras de antes; de fábrica, la de la física: 7)
   const NLU = 10, LUCES_DE_FABRICA = Math.round(physics.LUCES.negative * NLU), NOPT = 10;
   const VEL_LABELS = ['AUTO', '1/8', '1/4', '1/2', '1 s', '2 s', 'B'], NVEL = VEL_LABELS.length - 1;
+  // VELOCIDAD se guarda por lo que es, no por su lugar en la perilla: 0 es AUTO y 1…6 siguen siendo 1/8…B; los
+  // tiempos rápidos (solo con exposición manual en la pista, ver film-manual.js) van con su denominador en
+  // negativo (−1000 = 1/1000 s). También se aceptan los nombres («1/1000», «1/2», «B»).
+  const VEL_RAPIDAS = [-2000, -1000, -500, -250, -125, -60, -30, -15];
+  const velocidadDe = v => {
+    if (typeof v === 'string' && !/^\s*-?\d+(\.\d+)?\s*$/.test(v)) {
+      const t = v.trim().toUpperCase().replace(/\s+/g, ' '), i = VEL_LABELS.findIndex(l => l.toUpperCase() === t), m = /^1\/(\d+)$/.exec(t);
+      return i >= 0 ? i : m && VEL_RAPIDAS.includes(-m[1]) ? -m[1] : 0;
+    }
+    const n = Math.round(+v || 0);
+    return VEL_RAPIDAS.includes(n) ? n : clamp(n, 0, NVEL);
+  };
+  const velLabel = v => (v < 0 ? '1/' + -v : VEL_LABELS[v]);
   const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, luces: LUCES_DE_FABRICA, velocidad: 0, resplandor: 0, difusion: 0, acutancia: 0, cyan: 0, magenta: 0, yellow: 0, copy: 0, printKey: '', grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0, cine: null, flowAt: null, flowDt: 0 };
   const NF = physics.FILTERS.length - 1, NT = physics.TONERS.length - 1, NL = physics.LIGHTS.length - 1, NP = physics.PAPERS.length - 1;
   const opticalLevel = v => clamp(Math.round(+v || 0), 0, NOPT);
@@ -1853,7 +1866,7 @@
     S.copy = Math.round(S.copy * 3) / 3;
   }
   // (lo guardado antes de los dos formatos de cine chico no lleva «v»: su lista empezaba en medio cuadro)
-  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.luces = saved.luces == null ? LUCES_DE_FABRICA : clamp(Math.round(+saved.luces || 0), 0, NLU); S.velocidad = clamp(Math.round(+saved.velocidad || 0), 0, NVEL); S.resplandor = opticalLevel(saved.resplandor); S.difusion = opticalLevel(saved.difusion); S.acutancia = opticalLevel(saved.acutancia); S.grain = saved.grain !== false; setCopy(saved); } } catch (_) {}
+  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.luces = saved.luces == null ? LUCES_DE_FABRICA : clamp(Math.round(+saved.luces || 0), 0, NLU); S.velocidad = velocidadDe(saved.velocidad); S.resplandor = opticalLevel(saved.resplandor); S.difusion = opticalLevel(saved.difusion); S.acutancia = opticalLevel(saved.acutancia); S.grain = saved.grain !== false; setCopy(saved); } } catch (_) {}
   S.printKey = printKeyOf(S);
   const settings = () => ({ ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, luces: S.luces, velocidad: S.velocidad, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, cyan: S.cyan, magenta: S.magenta, yellow: S.yellow, copy: S.copy, grain: S.grain });
   const save = () => { S.printKey = printKeyOf(S); try { localStorage.setItem(KEY, JSON.stringify({ v: 2, ...settings() })); } catch (_) {} };
@@ -2114,7 +2127,7 @@
     ['filmToner', 'vFilmToner', () => S.toner, v => { S.toner = clamp(v, 0, NT); }, v => physics.TONERS[v].name, kind => kind === 'mono'],
     ['filmLight', 'vFilmLight', () => S.light, v => { S.light = clamp(v, 0, NL); }, v => physics.LIGHTS[v].name, kind => kind !== 'mono'],
     ['filmLuces', 'vFilmLuces', () => S.luces, v => { S.luces = clamp(v, 0, NLU); }, v => String(v), kind => kind !== 'mono'],
-    ['filmVelocidad', 'vFilmVelocidad', () => S.velocidad === NVEL && globalThis.flipEscucha?.waits() ? 0 : S.velocidad, v => { S.velocidad = clamp(v, 0, NVEL); }, v => VEL_LABELS[v], () => !!G.gl && G.float && !document.body.classList.contains('cam-video')],
+    ['filmVelocidad', 'vFilmVelocidad', () => (S.velocidad === NVEL && globalThis.flipEscucha?.waits()) || (S.velocidad < 0 && !globalThis.flipManual?.rapidas().includes(S.velocidad)) ? 0 : S.velocidad, v => { S.velocidad = velocidadDe(v); }, velLabel, () => !!G.gl && G.float && !document.body.classList.contains('cam-video')],
     ['filmResplandor', 'vFilmResplandor', () => S.resplandor, v => { S.resplandor = clamp(v, 0, NOPT); }, v => String(v)],
     ['filmDifusion', 'vFilmDifusion', () => S.difusion, v => { S.difusion = clamp(v, 0, NOPT); }, v => String(v)],
     ['filmGrain', 'vFilmGrain', () => (S.grain ? 1 : 0), v => { S.grain = v > 0; }, v => (v ? 'SÍ' : 'NO')],
@@ -2172,7 +2185,7 @@
     },
     // Lee el lienzo del motor (RGBA de 8 bits, de arriba abajo).
     read() { const gl = G.gl, w = G.canvas.width, h = G.canvas.height, raw = new Uint8Array(w * h * 4), out = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw); for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); return { data: out, w, h }; },
-    set(values) { if (values.ev != null) S.ev = clamp(+values.ev, -2, 2); if (values.push != null) S.push = clamp(Math.round(+values.push), -1, 2); if (values.format != null) S.format = clamp(Math.round(+values.format), 0, NFMT); if (values.paper != null) S.paper = clamp(Math.round(+values.paper), 0, NP); if (values.filter != null) S.filter = clamp(Math.round(+values.filter), 0, NF); if (values.toner != null) S.toner = clamp(Math.round(+values.toner), 0, NT); if (values.light != null) S.light = clamp(Math.round(+values.light), 0, NL); if (values.luces != null) S.luces = clamp(Math.round(+values.luces), 0, NLU); if (values.velocidad != null) S.velocidad = clamp(Math.round(+values.velocidad), 0, NVEL); if (values.resplandor != null) S.resplandor = opticalLevel(values.resplandor); if (values.difusion != null) S.difusion = opticalLevel(values.difusion); if (values.acutancia != null) S.acutancia = opticalLevel(values.acutancia); if (values.grain != null) S.grain = !!values.grain; if (values.shutter != null) S.shutter = !!values.shutter; setCopy(values); save(); syncUI(); return settings(); },
+    set(values) { if (values.ev != null) S.ev = clamp(+values.ev, -2, 2); if (values.push != null) S.push = clamp(Math.round(+values.push), -1, 2); if (values.format != null) S.format = clamp(Math.round(+values.format), 0, NFMT); if (values.paper != null) S.paper = clamp(Math.round(+values.paper), 0, NP); if (values.filter != null) S.filter = clamp(Math.round(+values.filter), 0, NF); if (values.toner != null) S.toner = clamp(Math.round(+values.toner), 0, NT); if (values.light != null) S.light = clamp(Math.round(+values.light), 0, NL); if (values.luces != null) S.luces = clamp(Math.round(+values.luces), 0, NLU); if (values.velocidad != null) S.velocidad = velocidadDe(values.velocidad); if (values.resplandor != null) S.resplandor = opticalLevel(values.resplandor); if (values.difusion != null) S.difusion = opticalLevel(values.difusion); if (values.acutancia != null) S.acutancia = opticalLevel(values.acutancia); if (values.grain != null) S.grain = !!values.grain; if (values.shutter != null) S.shutter = !!values.shutter; setCopy(values); save(); syncUI(); if (values.velocidad != null) globalThis.flipManual?.sync(); return settings(); },
     // Avisa cuando las tablas de una película están listas (por omisión, con los ajustes puestos).
     ready: (stock, push = S.push, paper = S.paper, filter = S.filter, toner = S.toner) => ask(idOf(physics.STOCKS[stock] ? stock : 'RETRATO400', push, paper, filter, toner, S.printKey)).then(() => true),
     // (pruebas) olvida el cuadro anterior del obturador

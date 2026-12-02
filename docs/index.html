@@ -3559,15 +3559,26 @@
       <span class="film-val" id="vFilmEv">0</span>
       <input type="range" id="filmEv" min="-6" max="6" step="1" value="0">
     </div>
-    <div class="film-ctrl-row">
-      <span class="film-lbl">LUCES</span>
-      <span class="film-val" id="vFilmLuces">7</span>
-      <input type="range" id="filmLuces" min="0" max="10" step="1" value="7">
+    <!-- ISO, VELOCIDAD y ENFOQUE: el cuerpo de la cámara, juntos en la página CUERPO (film-manual.js) -->
+    <div class="film-ctrl-row" data-film-body hidden>
+      <span class="film-lbl">ISO</span>
+      <span class="film-val" id="vFilmIso">AUTO</span>
+      <input type="range" id="filmIso" min="0" max="0" step="1" value="0">
     </div>
     <div class="film-ctrl-row" data-film-body hidden>
       <span class="film-lbl">VELOCIDAD</span>
       <span class="film-val" id="vFilmVelocidad">AUTO</span>
       <input type="range" id="filmVelocidad" min="0" max="6" step="1" value="0">
+    </div>
+    <div class="film-ctrl-row" data-film-body hidden>
+      <span class="film-lbl">ENFOQUE</span>
+      <span class="film-val" id="vFilmFocus">AUTO</span>
+      <input type="range" id="filmFocus" min="0" max="0" step="1" value="0">
+    </div>
+    <div class="film-ctrl-row">
+      <span class="film-lbl">LUCES</span>
+      <span class="film-val" id="vFilmLuces">7</span>
+      <input type="range" id="filmLuces" min="0" max="10" step="1" value="7">
     </div>
     <div class="film-ctrl-row">
       <span class="film-lbl">RESPLANDOR</span>
@@ -3649,11 +3660,6 @@
       <span class="film-lbl">ACUTANCIA</span>
       <span class="film-val" id="vFilmAcutancia">0</span>
       <input type="range" id="filmAcutancia" min="0" max="10" step="1" value="0">
-    </div>
-    <div class="film-ctrl-row" data-film-body hidden>
-      <span class="film-lbl">ENFOQUE</span>
-      <span class="film-val" id="vFilmFocus">AUTO</span>
-      <input type="range" id="filmFocus" min="0" max="0" step="1" value="0">
     </div>
   </div>
   <div id="stampEditPanel" style="display:none;">
@@ -4424,6 +4430,7 @@
 <script src="./film-cuerpo.js"></script>
 <script src="./captura.js"></script>
 <script src="./obturador.js"></script>
+<script src="./film-manual.js"></script>
 <script src="./clon-film.js"></script>
 <script src="./stamp.js"></script>
 <script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
@@ -14716,7 +14723,7 @@ async function renderCameraPhoto() {
       _lastPhotoInfo = { from: 'video' };
       let still = null;
       if (!options.portal && camFamily === 'FILM' && window.flipObturador?.quiereCaptura()) {
-        still = await flipObturador.capturarFoto({ video: vid, stock: camVariant, width, height, mirror: camMirror(), crop: cropCoordsForDims, sensorStill });
+        still = await flipObturador.capturarFoto({ video: vid, stock: camVariant, width, height, mirror: camMirror(), crop: cropCoordsForDims, sensorStill, matchFraming: _matchStillFraming });
         if (!still) return null;
         _lastPhotoInfo = { from: still.from };
       } else if (!options.portal && camFamily === 'FILM' && window.flipFilmCuerpo?.wantsFlash()) {

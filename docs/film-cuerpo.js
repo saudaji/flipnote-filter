@@ -30,8 +30,11 @@
     const label = distance == null ? 'AUTO'
       : distance === stops.at(-1) ? '∞'
       : (distance >= .1 ? +distance.toFixed(1) : +distance.toPrecision(2)) + ' m';
-    flashKey.hidden = !hasLight(camera);
-    flashKey.classList.toggle('is-on', !!flash);
+    // (con el cuerpo en manual, ISO y VELOCIDAD mandan en la exposición: FLASH se aparta y se apaga)
+    const manual = !!window.flipManual?.activo();
+    if (manual && camera?.flash) camera.flash = false;
+    flashKey.hidden = !hasLight(camera) || manual;
+    flashKey.classList.toggle('is-on', !!flash && !manual);
     flashKey.setAttribute('aria-pressed', String(!!flash));
     focus.closest('.film-ctrl-row').hidden = !stops.length;
     focus.max = stops.length;
@@ -192,7 +195,7 @@
   }
 
   flashKey.addEventListener('click', () => {
-    if (!active() || !hasLight(camera)) return;
+    if (!active() || !hasLight(camera) || window.flipManual?.activo()) return;
     camera.flash = !camera.flash;
     sync();
   });
@@ -401,10 +404,10 @@
   }
 
   function wantsFlash() {
-    return !!camera?.flash && !!hasLight(camera) && camera.track.readyState === 'live' && active();
+    return !!camera?.flash && !!hasLight(camera) && camera.track.readyState === 'live' && active() && !window.flipManual?.activo();
   }
   window.flipFilmCuerpo = {
-    onTrack, onRelease, onCamState, onSwitch, wantsFlash, takePhoto,
+    onTrack, onRelease, onCamState, onSwitch, wantsFlash, takePhoto, syncUI: sync,
     busy: () => !!shot, setFocus, medirLinterna, mapaLuz, compararLuz,
     zoom: (track, value) => camera?.track === track && (camera.manual || shot)
       ? apply(camera, { zoom: value }, ['zoom']) : null,

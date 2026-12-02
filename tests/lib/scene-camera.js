@@ -16,7 +16,7 @@
   // Escena óptica opcional. El ajuste reportado cambia antes de que los fotones cambien.
   const sensores = new WeakMap();
   if (cfg.rango) {
-    state.ordenes = []; state.tomas = [];
+    state.ordenes = []; state.tomas = []; state.exposicion = [];
     window.ImageCapture = class {
       constructor(track) { this.track = track; this.shots=0; }
       async takePhoto() {
@@ -24,6 +24,20 @@
         if (!sensor || this.track.readyState !== 'live') throw Error('Pista cerrada');
         await new Promise(ok => setTimeout(ok, cfg.fotoMs ?? 430));
         if (cfg.fallaFoto) throw Error('Captura interrumpida');
+        const o = cfg.obturador;
+        // (cuerpo manual) La toma con su ficha EXIF: el tiempo y el ISO que usó. Con «fotoAuto» la toma no
+        // respeta la exposición manual: sale con la del automático (y su ficha lo dice).
+        if (o && (o.exif || o.fotoAuto)) {
+          const s = sensor.shutter, antes = { mode: s.mode, time: s.time, iso: s.iso };
+          if (o.fotoAuto) Object.assign(s, { mode: 'continuous', time: 20, iso: 800 });
+          const usado = { time: s.time, iso: s.mode === 'manual' ? s.iso : o.ajustesViejos ? 1600 : 800 };
+          const c = document.createElement('canvas'), img = sensor.imagen(sensor.ev());
+          c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
+          Object.assign(s, antes);
+          state.tomas.push({ ...usado, tiempo: performance.now() });
+          const jpeg = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .95));
+          return o.exif ? conExif(jpeg, usado.time / 10000, usado.iso) : jpeg;
+        }
         const ev = sensor.ev();
         const segunda=++this.shots===2;
         const copia = sensor.imagen(ev, segunda ? Number(cfg.movimiento || 0) : 0,segunda);
@@ -32,6 +46,20 @@
         return new Promise(ok => copia.toBlob(ok, 'image/png'));
       }
     };
+  }
+  // Ficha EXIF mínima (TIFF en orden Intel): tiempo de exposición (0x829A) e ISO (0x8827) en el IFD de Exif.
+  async function conExif(blob, segundos, iso) {
+    const b = new Uint8Array(await blob.arrayBuffer()), t = new DataView(new ArrayBuffer(64));
+    t.setUint16(0, 0x4949); t.setUint16(2, 42, true); t.setUint32(4, 8, true);
+    t.setUint16(8, 1, true); t.setUint16(10, 0x8769, true); t.setUint16(12, 4, true); t.setUint32(14, 1, true); t.setUint32(18, 26, true); t.setUint32(22, 0, true);
+    t.setUint16(26, 2, true);
+    t.setUint16(28, 0x829A, true); t.setUint16(30, 5, true); t.setUint32(32, 1, true); t.setUint32(36, 56, true);
+    t.setUint16(40, 0x8827, true); t.setUint16(42, 3, true); t.setUint32(44, 1, true); t.setUint16(48, Math.round(iso), true);
+    t.setUint32(52, 0, true); t.setUint32(56, Math.round(segundos * 1e6), true); t.setUint32(60, 1e6, true);
+    const app1 = new Uint8Array(10 + 64);
+    app1.set([0xFF, 0xE1, 0, 8 + 64, 0x45, 0x78, 0x69, 0x66, 0, 0]);
+    app1.set(new Uint8Array(t.buffer), 10);
+    return new Blob([b.subarray(0, 2), app1, b.subarray(2)], { type: 'image/jpeg' });
   }
   // Foto como la entrega un teléfono (fotoTelefono: veces el tamaño del visor): mucho más grande que
   // el visor, con ruido propio punto a punto, las bandas del parpadeo de las luces en otra fase en cada
@@ -103,7 +131,7 @@
     let serial = 0, cached = '';
     function shutterImage(valor) {
       const key = [obt.escena,valor,obt.ev,obt.ruido,shutter.mode,shutter.time,shutter.iso].join('|');
-      if (cached === key && !obt.ruido && !['punto','codigos'].includes(obt.escena)) return img;
+      if (cached === key && !obt.ruido && !['punto','codigos','gota'].includes(obt.escena)) return img;
       cached = key;
       const seconds = ((shutter.frameEnd ?? performance.now()) - (obt.inicio || 0)) / 1000;
       const dx = shutter.time / 10000 * (obt.vel || 90);
@@ -129,6 +157,15 @@
               v = .10 + 1.1 * travel / dx;
             } else if (y < h*.55) v = .10;
             break;
+          case 'gota': {
+            // (cuerpo manual) Una gota muy rápida y brillante: su estela mide velocidad × tiempo de exposición
+            // (más su ancho de 4 px) y no sale nunca del cuadro, aunque sea la de 1/30.
+            const largo = (obt.vel || 90) * (obt.tiempoMax || 1/30) + 4, x0 = .04*w, tramo = Math.max(1, .92*w - largo);
+            const fin = x0 + largo + (seconds * (obt.vel || 90)) % tramo;
+            if (Math.abs(y - h*.35) < 3) v = .10 + (obt.brillo || 8) * Math.max(0, Math.min(fin,x+2) - Math.max(fin-dx,x-2)) / Math.max(dx, 1e-3);
+            else if (y < h*.55) v = .10;
+            break;
+          }
         }
         // Una carta de registro fuera de las áreas de medición conserva el encuadre de takePhoto.
         if (y < h*.08) v = .12 + .40 * (1+Math.sin(x*.17+y*.21));
@@ -237,6 +274,8 @@
         sensor.shutter.frameEnd = started+slot*period;
       }
       const now = window.__flipSceneCamera;
+      const cola = sensor?.shutter.cola;
+      while (cola?.length && cola[0].at <= performance.now()) Object.assign(sensor.shutter, cola.shift().cambio);
       // El LED simulado ilumina la escena: las pruebas ven la diferencia entre encendido y apagado.
       const options = torch ? { ...(now.options || {}), ...(now.torchOptions || {}) } : now.options;
       if (sensor) {
@@ -277,13 +316,15 @@
     }
     if (live.obturador) {
       const caps = track.getCapabilities, settings = track.getSettings, o = live.obturador;
+      // (cuerpo manual) «rangos»: los de un teléfono real (exposureTime 0,26–160000, iso 21–5333).
       track.getCapabilities = () => ({ ...caps(), exposureMode: o.manual ? ['continuous','manual'] : ['continuous'],
-        ...(o.manual ? { exposureTime: {min: 1,max: o.cuadroLargo ? 160000 : 1000,step: 1}, iso: {min: o.cuadroLargo ? 21 : 20,max: 3200,step: 1} } : {}) });
+        ...(o.manual ? o.rangos || { exposureTime: {min: 1,max: o.cuadroLargo ? 160000 : 1000,step: 1}, iso: {min: o.cuadroLargo ? 21 : 20,max: 3200,step: 1} } : {}) });
       track.getSettings = () => {
-        const s = sensor.shutter, manual = s.mode === 'manual';
-        const iso = o.ajustesViejos && !manual ? s.ultimoIso ?? 100 : s.iso;
-        const exposureTime = o.ajustesViejos && !manual ? s.ultimoTiempo ?? 144 : s.time;
-        return { ...settings(), exposureMode: o.ajustesViejos && manual ? 'none' : s.mode,
+        // «retraso»: lo publicado es lo pedido, aunque el sensor aún no lo aplique (como el teléfono).
+        const s = sensor.shutter, r = o.retraso && s.pedido ? s.pedido : s, manual = r.mode === 'manual';
+        const iso = o.ajustesViejos && !manual ? s.ultimoIso ?? 100 : r.iso;
+        const exposureTime = o.ajustesViejos && !manual ? s.ultimoTiempo ?? 144 : r.time;
+        return { ...settings(), exposureMode: o.ajustesViejos && manual ? 'none' : r.mode,
           iso, ...(o.sinTiempo ? {} : { exposureTime }) };
       };
     }
@@ -291,9 +332,19 @@
     track.applyConstraints = async next => {
       applied = next || {};
       if (live.obturador) {
-        const a = Object.assign({}, applied, ...(applied.advanced || []));
-        if (a.exposureMode === 'manual' && live.obturador.manual) Object.assign(sensor.shutter,{ mode: 'manual', time: a.exposureTime, iso: a.iso || 800, ultimoTiempo: a.exposureTime, ultimoIso: a.iso || 800 });
-        if (a.exposureMode === 'continuous') Object.assign(sensor.shutter,{ mode: 'continuous', time: 20, iso: 800 });
+        const a = Object.assign({}, applied, ...(applied.advanced || [])), o = live.obturador;
+        let cambio = null;
+        if (a.exposureMode === 'manual' && o.manual) cambio = { mode: 'manual', time: a.exposureTime, iso: a.iso || 800 };
+        if (a.exposureMode === 'continuous') cambio = { mode: 'continuous', time: 20, iso: 800 };
+        // «cuelga»: una orden manual que nunca resuelve (el controlador se quedó trabado).
+        if (o.cuelga && cambio?.mode === 'manual') await new Promise(() => {});
+        if (cambio) {
+          if (cambio.mode === 'manual') Object.assign(sensor.shutter, { ultimoTiempo: cambio.time, ultimoIso: cambio.iso });
+          // «retraso» (cuadros): la orden resuelve ya, pero el sensor la aplica cuadros después.
+          if (o.retraso) { sensor.shutter.pedido = cambio; (sensor.shutter.cola ||= []).push({ at: performance.now() + o.retraso * period, cambio }); }
+          else Object.assign(sensor.shutter, cambio);
+          state.exposicion?.push({ t: performance.now(), ...cambio, pista: track.id });
+        }
       }
       const exp = [...(applied.advanced || []),applied].find(x => x.exposureCompensation != null);
       if (sensor && exp) {

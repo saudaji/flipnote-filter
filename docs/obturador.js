@@ -12,7 +12,10 @@
 //   · VELOCIDAD (AUTO · 1/8 · 1/4 · 1/2 · 1 s · 2 s · B): solo en foto. Donde la pista admite
 //     exposureMode:'manual' y exposureTime, alarga la exposición de cada cuadro hasta cubrir el
 //     intervalo entre cuadros y baja el ISO para compensar; donde no, acumula igual y mide el
-//     hueco real sin inventar desenfoque. Siempre devuelve la cámara a continuous y 0 EV.
+//     hueco real sin inventar desenfoque. Siempre devuelve la cámara a continuous y 0 EV (o, con el cuerpo en
+//     manual —ISO o un tiempo rápido puestos, film-manual.js—, a su par; con ISO fijo, sin igualar al automático).
+//   · Los tiempos rápidos (1/2000 … 1/15, solo con el cuerpo en manual) son un cuadro: el de la pulsación, o la
+//     toma del sensor si conserva el tiempo y el ISO puestos.
 //   · Fallo de reciprocidad (ley de Schwarzschild, exponentes genéricos por clase
 //     de película: negativo de color, diapositiva y blanco y negro), solo a partir de 1 s.
 //   · DOBLE: dos exposiciones sumadas en luz lineal a −1 EV cada una (mitad de luz) antes del
@@ -554,13 +557,21 @@
   const isPhoto = () => isFilm() && camMode === 'foto';
   const varios = () => !!window.flipFavoritos?.estado().varios;
   const sound = () => !!window.flipEscucha?.waits();
-  const velocidad = () => VELOCIDADES[window.flipFilm.settings().velocidad] || VELOCIDADES[0];
+  // El cuerpo en manual (film-manual.js): ISO o un tiempo rápido fuera de AUTO. Los tiempos rápidos van con su
+  // denominador en negativo (−1000 = 1/1000 s) y son un solo cuadro: no acumulan.
+  const cuerpo = () => window.flipManual || null;
+  const rapida = code => Object.freeze({ id: '1/' + -code, label: '1/' + -code, ms: 0, bulb: false, rapida: true, tiempo: 10000 / -code });
+  const velocidad = () => {
+    const code = window.flipFilm.settings().velocidad;
+    if (code < 0) return cuerpo()?.rapidas().includes(code) ? rapida(code) : VELOCIDADES[0];
+    return VELOCIDADES[code] || VELOCIDADES[0];
+  };
   function effectiveSpeed() {
     const v = velocidad();
     return v.bulb && !bulbHeld ? VELOCIDADES[0] : v;
   }
   function quiereCaptura() {
-    return isPhoto() && (S.doble || effectiveSpeed().ms > 0) && !varios() && flipFilm.admiteHorquilla();
+    return isPhoto() && (S.doble || effectiveSpeed().ms > 0 || !!cuerpo()?.activo()) && !varios() && flipFilm.admiteHorquilla();
   }
   const btnDoble = $('btnFilmDoble');
   function syncBadge() {
@@ -583,7 +594,14 @@
     btnDoble.classList.toggle('is-on', S.doble);
     btnDoble.setAttribute('aria-pressed', String(S.doble));
     const input = $('filmVelocidad');
-    input.max = available && sound() ? 5 : 6;
+    // (AUTO, luego los tiempos rápidos si el cuerpo los admite, luego 1/8…B; con AL GOLPE, sin B)
+    const orden = [0, ...(cuerpo()?.rapidas() || []), 1, 2, 3, 4, 5, ...(available && sound() ? [] : [6])];
+    if (orden.some(v => v < 0)) {
+      input.min = String(Math.min(...orden)); input.max = String(Math.max(...orden)); input.dataset.orden = orden.join(',');
+    } else {
+      if (input.dataset.orden != null) { delete input.dataset.orden; input.min = '0'; }
+      input.max = available && sound() ? 5 : 6;
+    }
     window.flipFilm?.syncUI();
     input.closest('.film-ctrl-row').hidden = !available;
     syncBadge();
@@ -638,20 +656,26 @@
     }
     if (job) { job.cancelled = true; job.wake?.(); }
     stopBulb(); discard();
+    // (el cuerpo decide por su cuenta si sigue en manual: al salir de FILM u ocultarse, vuelve a continuo)
+    cuerpo()?.sync();
     return job?.restore?.();
   }
   function onTrack(track) {
     if (track !== S.track) { if (S.track) desactivar(); S.track = track; }
+    cuerpo()?.onTrack(track);
   }
   function onRelease(track) {
-    if (track !== S.track) return;
+    const manual = cuerpo()?.onRelease(track);
+    if (track !== S.track) return manual;
     S.track = null;
-    return desactivar();
+    const lenta = desactivar();
+    return manual ? Promise.allSettled([lenta, manual]) : lenta;
   }
   function onCamState() {
     const stock = S.primera?.stock || S.job?.ctx.stock;
     if (!isPhoto() || (stock && stock !== camVariant)) desactivar();
     syncUI();
+    cuerpo()?.sync();
   }
 
   // Órdenes de exposición en la misma cola que la medición y la horquilla.
@@ -743,9 +767,12 @@
       const auto = await medirLuz(job,false);
       if (auto === null || !preparando(job)) return 0;
       const before = track.getSettings(), desired = snap(period * 10, caps.exposureTime);
-      const ajuste = { exposureMode: 'manual', exposureTime: desired };
+      const ajuste = { exposureMode: 'manual', exposureTime: desired }, isoFijo = job.isoFijo;
+      job.eMs = desired / 10;
       // El ajuste anterior solo propone un primer ISO. La ganancia se decide con fotones medidos.
-      if (caps.iso && before.iso > 0 && before.exposureTime > 0)
+      // (con ISO fijo en el cuerpo, ese ISO: manual puro, sin buscar la luz del automático)
+      if (isoFijo && caps.iso) ajuste.iso = snap(isoFijo, caps.iso);
+      else if (caps.iso && before.iso > 0 && before.exposureTime > 0)
         ajuste.iso = snap(before.iso * before.exposureTime / desired, caps.iso);
       job.modified = true;
       job.manual = await apply(track, ajuste);
@@ -761,7 +788,7 @@
       let isoActual = isoInicial;
       // En el pie tonal, un solo cambio proporcional de ISO puede pasarse del objetivo.
       // Dos lecturas de vuelta acercan la señal al mismo tramo de la curva antes del ajuste fino.
-      for (let intento=0; intento<2 && job.manual && caps.iso && isoActual>0 && auto>0; intento++) {
+      for (let intento=0; intento<2 && !isoFijo && job.manual && caps.iso && isoActual>0 && auto>0; intento++) {
         const ratio = manual > 0 ? auto/manual : 4;
         const iso = snap(isoActual*clamp(ratio,.125,8),caps.iso);
         if (Math.abs(Math.log2(ratio)) <= .06 || iso === isoActual) break;
@@ -774,16 +801,16 @@
         isoActual = siguienteIso;
       }
       // Una señal completamente negra o saturada no guarda detalle recuperable con ganancia.
-      const sinDetalle = (manual === 0) !== (auto === 0) || (manual >= job.lut[255]*.995 && auto < manual*.90);
+      const sinDetalle = !isoFijo && ((manual === 0) !== (auto === 0) || (manual >= job.lut[255]*.995 && auto < manual*.90));
       if (sinDetalle) {
         if (!await apply(track,{exposureMode:'continuous'}) || await medirLuz(job,true) === null) { job.cancelled = true; return 0; }
         job.manual = false;
         job.tiempoDudoso = true;
       }
-      const gain = !sinDetalle && auto > 0 && manual > 0 ? auto/manual : 1;
+      const gain = !isoFijo && !sinDetalle && auto > 0 && manual > 0 ? auto/manual : 1;
       const actual = track.getSettings();
       job.luz = {auto, manualInicial:initial, manual, ganancia:gain,
-        isoInicial, isoFinal:actual.iso ?? null, modoReportado:actual.exposureMode ?? null, respaldoContinuo:sinDetalle};
+        isoInicial, isoFinal:actual.iso ?? null, modoReportado:actual.exposureMode ?? null, respaldoContinuo:sinDetalle, isoFijo:isoFijo || null};
       return -Math.log2(gain);
     });
   }
@@ -791,6 +818,11 @@
     if (job.restoring) return job.restoring;
     const { track } = job;
     job.restoring = (async () => {
+      // Con el cuerpo en manual la pista vuelve a su par (ISO y tiempo del cuerpo), no a continuo.
+      if (track.readyState === 'live' && cuerpo()?.retoma(track)) {
+        if (job.modified) await cuerpo().reponer(track);
+        return;
+      }
       if (job.modified && track.readyState === 'live') {
         const ajuste = { exposureMode: 'continuous' };
         if (track.getCapabilities?.().exposureCompensation) ajuste.exposureCompensation = 0;
@@ -866,7 +898,55 @@
       intervaloMedioMs: job.frames > 1 ? round(intervals/(job.frames-1)) : null,
       exposureTimeMs: samples ? round(expMs/samples) : null, iso: track.getSettings().iso ?? null,
       hueco: samples === job.frames ? round(clamp(1-lightMs/duration,0,1),4) : null };
-    return { ...g, tex: currentAccTex(gl,st,S.primera ? 'out' : 'live'), info, recip: reciprocidad(job.kind,info.segundos), from: 'obturador-'+vel.id };
+    let tex = currentAccTex(gl,st,S.primera ? 'out' : 'live');
+    // Con ISO fijo es manual puro: la película recibe la luz de todo el tiempo abierto, no la de un cuadro.
+    // Cada cuadro expuso job.eMs; el acumulador guarda su promedio, así que la suma es el promedio × tiempo / eMs.
+    const escala = escalaFija(job, duration);
+    if (escala !== 1) { tex = escalar(gl,st,tex,escala); info.escala = round(escala); }
+    return { ...g, tex, info, recip: reciprocidad(job.kind,info.segundos), from: 'obturador-'+vel.id };
+  }
+  const escalaFija = (job, ms) => job.isoFijo && job.manual && job.eMs > 0 ? Math.max(1, ms / job.eMs) : 1;
+  // Copia una textura lineal multiplicada por k en una ranura del acumulador que ya no hace falta.
+  function escalar(gl, st, tex, k) {
+    const dst = ['sub0', 'sub1', 'main'].find(name => st.tex[name] !== tex);
+    bindQuad(gl, st);
+    bindHalf(gl, st, dst, st.accW, st.accH);
+    const P = st.prog.blend;
+    gl.useProgram(P.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(P.u.uA, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(P.u.uB, 1);
+    gl.uniform3f(P.u.uWa, k, k, k);
+    gl.uniform3f(P.u.uWb, 0, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return st.tex[dst];
+  }
+  // Cuerpo en manual y un solo cuadro: el de la pulsación entra al acumulador en el acto, sin preparar nada. Si la
+  // toma del sensor conserva el tiempo y el ISO puestos (lo dice su ficha), la sustituye; si no, queda el del video.
+  async function directaManual(job, gl, st) {
+    const { ctx } = job, v = ctx.video, manual = cuerpo();
+    const g = geometry(ctx, v.videoWidth, v.videoHeight);
+    resetAcc(st, g.w, g.h);
+    pushFrame(gl, st, v, v.videoWidth, v.videoHeight, g.crop, ctx.mirror, job.ev, job.crfTex);
+    const msVideo = performance.now() - job.t0, luzVisor = manual.luz(), pedido = manual.par();
+    const info = { cuadros: 1, fuente: 'video', msCaptura: round(msVideo, 1), tiempoPedido: pedido?.exposureTime ?? null,
+      isoPedido: pedido?.iso ?? null, luzVisor: round(luzVisor, 5), luzFoto: round(luzVisor, 5), objetivo: manual.objetivo() };
+    let shot = { ...g, tex: currentAccTex(gl, st), recip: [1, 1, 1], from: 'video', info };
+    const toma = pedido ? await manual.tomaSensor(ctx, job.track, pedido) : null;
+    // (qué dijo la toma del sensor: su ficha, si conservó el par y cuánto tardó; «no»: esta pista ya no la pide)
+    const sensor = manual.state();
+    Object.assign(info, { sensor: pedido ? sensor.sensor : null, tomaSensor: sensor.tomaSensor });
+    if (!valid(job)) { if (toma) toma.source.width = toma.source.height = 1; return null; }
+    if (toma) {
+      const gs = geometry(ctx, toma.srcW, toma.srcH);
+      // (lo que se vio es lo que sale: la toma se lleva a la luz del visor, como mucho medio paso)
+      const ajuste = toma.luz > 0 && luzVisor > 0 ? clamp(Math.log2(toma.luz / luzVisor), -.5, .5) : 0;
+      resetAcc(st, gs.w, gs.h);
+      pushFrame(gl, st, toma.source, toma.srcW, toma.srcH, gs.crop, ctx.mirror, job.ev + (Math.abs(ajuste) > .06 ? ajuste : 0), job.crfTex);
+      toma.source.width = toma.source.height = 1;
+      Object.assign(info, { fuente: 'sensor', msCaptura: round(toma.ms, 1), luzFoto: round(toma.luz, 5), ajusteEv: round(ajuste, 3) });
+      shot = { ...gs, tex: currentAccTex(gl, st), recip: [1, 1, 1], from: 'sensor', info };
+    }
+    return shot;
   }
   function firstScale(st,w,h) {
     const ratio = (w/h) / (st.exp1W/st.exp1H);
@@ -888,11 +968,13 @@
     const st = gpuFor(gl);
     activeGl = gl; st.peakBytes = st.curBytes;
     const job = S.job = { ctx, track, vel: effectiveSpeed(), period: 1000/(track.getSettings().frameRate || 30),
-      kind: flipFilm.physics.STOCKS[ctx.stock]?.kind || 'negative', frames: 0 };
+      kind: flipFilm.physics.STOCKS[ctx.stock]?.kind || 'negative', frames: 0, t0: performance.now(),
+      enManual: !!cuerpo()?.activo(), isoFijo: cuerpo()?.isoFijo() || 0 };
     job.restore = () => restore(job);
     let owned = false;
     try {
-      await flipCaptura.prepararObturador(track);
+      const directa = job.enManual && !job.vel.ms;
+      if (!directa) await flipCaptura.prepararObturador(track);
       if (!valid(job)) return null;
       job.ev = flipCaptura.active()?.camEv || 0;
       const lut = flipCaptura.crf();
@@ -901,6 +983,8 @@
       let shot;
       if (job.vel.ms) {
         shot = await slow(job,gl,st);
+      } else if (directa) {
+        shot = await directaManual(job,gl,st);
       } else {
         const still = await ctx.sensorStill();
         if (!valid(job)) return null;
@@ -952,7 +1036,7 @@
     const hdr = { crf: flipCaptura.crf(), protected: !!S.primera?.protected || Math.abs(job?.ev || opts.camEv || 0) > .005 };
     if (job?.open && job.frames) {
       const tex = currentAccTex(gl,st,'live'), recip = reciprocidad(job.kind,elapsed(job)/1000);
-      return Object.assign(hdr,S.primera ? blend(gl,st,{tex,recip},w,h,'out') : {accumTex:tex,recip,peso:S.doble ? DOBLE_PESO : 1});
+      return Object.assign(hdr,S.primera ? blend(gl,st,{tex,recip},w,h,'out') : {accumTex:tex,recip,peso:(S.doble ? DOBLE_PESO : 1) * escalaFija(job,elapsed(job))});
     }
     if (!S.primera) return null;
     const P = st.prog.previewDoble, c = opts.crop;
@@ -972,6 +1056,7 @@
 
   window.flipObturador = { ...pureApi, quiereCaptura, capturarFoto, activoEnVisor, visor, prepareOpticaSrc, expose, release,
     onTrack, onRelease, onCamState, desactivar, setDoble, impideReposo: () => !!(S.job || S.primera), ocupado: () => !!S.job,
+    syncUI, aplicar: apply, ajusteAplicado, LATENCIA_CUADROS,
     enLenta: () => isPhoto() && effectiveSpeed().ms > 0 && !varios() && flipFilm.admiteHorquilla(),
     state() {
       const st = activeGl && gpuMap.get(activeGl);

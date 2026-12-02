@@ -112,7 +112,8 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
       return { textFits, knobs: slots.slice(-2).map(slot => slot.querySelector('input').id),
         noOverlap: slots.every(slot => slot.getBoundingClientRect().bottom <= keys.getBoundingClientRect().top + 1) };
     });
-    assert.deepEqual(layout, { textFits: true, knobs: ['filmAcutancia', 'filmFocus'], noOverlap: true });
+    // (cuerpo manual: ISO, VELOCIDAD y ENFOQUE van juntos al principio; ACUTANCIA, detrás)
+    assert.deepEqual(layout, { textFits: true, knobs: ['filmFocus', 'filmAcutancia'], noOverlap: true });
     await page.evaluate(() => { flipConsole.section('cam'); _toggleCamEdit(false); });
     const shot = (measure = false) => page.evaluate(async measure => {
       const takePhoto = flipFilmCuerpo.takePhoto, samples = {};

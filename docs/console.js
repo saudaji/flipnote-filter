@@ -127,7 +127,14 @@
   host.querySelectorAll('.pal-tab-row button, #palSlotActions button').forEach(button => button.classList.add('cs-key'));
 
   // ── Estado ────────────────────────────────────────────────────────────────
-  const ratioOf = input => { const min = Number(input.min || 0), max = Number(input.max || 100); return max > min ? clamp((Number(input.value) - min) / (max - min), 0, 1) : 0; };
+  // Una perilla con «data-orden» recorre esa lista de valores, en ese orden y uno por muesca (la VELOCIDAD de FILM
+  // pone AUTO antes que los tiempos rápidos sin cambiar lo que significa cada valor guardado). Sin ella, la de siempre.
+  function escala(input) {
+    const orden = input.dataset.orden ? input.dataset.orden.split(',').map(Number) : null;
+    if (orden) return { min: 0, max: orden.length - 1, step: 1, cur: Math.max(0, orden.indexOf(Number(input.value))), val: p => orden[p], pos: v => Math.max(0, orden.indexOf(Number(v))) };
+    return { min: Number(input.min || 0), max: Number(input.max || 100), step: Number(input.step) > 0 ? Number(input.step) : 1, cur: Number(input.value), val: p => p, pos: Number };
+  }
+  const ratioOf = input => { const { min, max, cur } = escala(input); return max > min ? clamp((cur - min) / (max - min), 0, 1) : 0; };
   const shown = entry => { if (entry.text) return entry.text(); const el = entry.row.querySelector('[class$="-val"], .fps-val, .zoom-val'); return el ? el.textContent.trim() : String(entry.input.value); };
   function syncKnob(entry) {
     const { knob, input } = entry;
@@ -214,9 +221,9 @@
     if (shell && shell.readout) shell.readout(nameOf(entry), entry.input ? shown(entry) : (entry.value ? entry.value.textContent : ''), entry.input ? ratioOf(entry.input) : null);
   }
   function setValue(entry, next, x, quiet) {
-    const input = entry.input, min = Number(input.min || 0), max = Number(input.max || 100), step = Number(input.step) > 0 ? Number(input.step) : 1;
+    const input = entry.input, e = escala(input), { min, max, step } = e;
     const snapped = clamp(min + Math.round((next - min) / step) * step, min, max);
-    const text = String(+snapped.toFixed(4)), prev = Number(input.value);
+    const text = String(+e.val(snapped).toFixed(4)), prev = e.cur;
     if (text === input.value) return false;
     input.value = text;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -241,7 +248,7 @@
     event.preventDefault();
     try { knob.setPointerCapture(event.pointerId); } catch (_) {}
     knob.classList.add('is-held');
-    hold = { knob, entry, selector, id: event.pointerId, x: event.clientX, y: event.clientY, moved: 0, start: entry ? Number(entry.input.value) : activeIndex(selector.options), changed: false };
+    hold = { knob, entry, selector, id: event.pointerId, x: event.clientX, y: event.clientY, moved: 0, start: entry ? escala(entry.input).cur : activeIndex(selector.options), changed: false };
     if (entry) readout(entry);
   });
   document.addEventListener('pointermove', event => {
@@ -249,7 +256,7 @@
     const dy = hold.y - event.clientY, dx = event.clientX - hold.x;
     hold.moved = Math.max(hold.moved, Math.abs(dy), Math.abs(dx));
     if (hold.entry) {
-      const input = hold.entry.input, range = Number(input.max || 100) - Number(input.min || 0);
+      const e = escala(hold.entry.input), range = e.max - e.min;
       if (setValue(hold.entry, hold.start + (dy / TRAVEL + dx / (TRAVEL * 2.2)) * range, event.clientX)) hold.changed = true;
     } else {
       const n = hold.selector.options.length, want = clamp(hold.start + Math.round((dy + dx * 0.5) / 26), 0, n - 1);
@@ -266,7 +273,7 @@
       if (changed) entry.input.dispatchEvent(new Event('change', { bubbles: true }));
       // Dos toques seguidos sin arrastrar: el valor de fábrica.
       if (moved < 6 && event.type === 'pointerup') {
-        if (lastTap.knob === knob && now - lastTap.at < 340) { if (setValue(entry, Number(entry.input.defaultValue), event.clientX, true)) { entry.input.dispatchEvent(new Event('change', { bubbles: true })); if (feel()) { if (feel().edge) feel().edge(entry.input, ''); feel().tap('slide', 'down', event.clientX); } } lastTap = { knob: null, at: 0 }; }
+        if (lastTap.knob === knob && now - lastTap.at < 340) { if (setValue(entry, escala(entry.input).pos(entry.input.defaultValue), event.clientX, true)) { entry.input.dispatchEvent(new Event('change', { bubbles: true })); if (feel()) { if (feel().edge) feel().edge(entry.input, ''); feel().tap('slide', 'down', event.clientX); } } lastTap = { knob: null, at: 0 }; }
         else lastTap = { knob, at: now };
       }
     } else if (moved < 6 && event.type === 'pointerup') {
@@ -285,8 +292,8 @@
     const entry = knob && knobs.find(k => k.knob === knob);
     if (!entry) return;
     event.preventDefault();
-    const input = entry.input, range = Number(input.max || 100) - Number(input.min || 0);
-    if (setValue(entry, Number(input.value) - Math.sign(event.deltaY) * Math.max(Number(input.step) || 1, range / 50), event.clientX)) input.dispatchEvent(new Event('change', { bubbles: true }));
+    const input = entry.input, e = escala(input), range = e.max - e.min;
+    if (setValue(entry, e.cur - Math.sign(event.deltaY) * Math.max(e.step, range / 50), event.clientX)) input.dispatchEvent(new Event('change', { bubbles: true }));
   }, { passive: false });
   document.addEventListener('keydown', event => {
     const knob = event.target.closest && event.target.closest('.cs-knob, .cs-toggle');
@@ -297,8 +304,8 @@
     if (!dir && event.key !== 'Home' && event.key !== 'End') return;
     event.preventDefault();
     if (entry) {
-      const input = entry.input, min = Number(input.min || 0), max = Number(input.max || 100);
-      const next = event.key === 'Home' ? min : event.key === 'End' ? max : Number(input.value) + dir * Math.max(Number(input.step) || 1, (max - min) / 50);
+      const input = entry.input, { min, max, step, cur } = escala(input);
+      const next = event.key === 'Home' ? min : event.key === 'End' ? max : cur + dir * Math.max(step, (max - min) / 50);
       if (setValue(entry, next)) input.dispatchEvent(new Event('change', { bubbles: true }));
     } else if (selector && dir) {
       const options = selector.options;

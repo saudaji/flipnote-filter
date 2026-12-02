@@ -377,7 +377,8 @@
 
   function syncUI() {
     if (btnProt) {
-      btnProt.hidden = !S.cap;
+      // (con el cuerpo en manual, ISO y VELOCIDAD mandan en la exposición: PROTEGER se aparta)
+      btnProt.hidden = !S.cap || !!window.flipManual?.activo();
       btnProt.classList.toggle('is-on', S.proteger);
       btnProt.setAttribute('aria-pressed', String(S.proteger));
     }
@@ -398,7 +399,7 @@
   }
 
   function setProteger(on, event) {
-    const want = !!on && !!S.cap && isFilmActive();
+    const want = !!on && !!S.cap && isFilmActive() && !window.flipManual?.activo();
     if (want === S.proteger) {
 
       syncUI();

@@ -1600,7 +1600,7 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   border-radius: 999px;
   font-variant-numeric: tabular-nums;
 }
-.nav-content[data-view="variants"] .nav-option { min-height: 50px; isolation: isolate; }
+.nav-content[data-view="variants"] .nav-option { min-height: 46px; isolation: isolate; }
 .nav-option img {
   position: absolute;
   z-index: -1;

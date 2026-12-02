@@ -263,6 +263,7 @@ async function measure(browser, piel, width, height) {
     assert.deepEqual(dims.visor, variantsOpen.visor, 'C4 · hoja de variantes');
     assert.equal(variantsOpen.fondo, 'rgba(0, 0, 0, 0)');
     out.coberturas.variantes = covered(variantsOpen);
+    assert.equal(out.coberturas.variantes, 0, 'C4 · la hoja de VIRTUAL tapa el visor');
     await page.evaluate(() => pauseFrames(false));
     await paint(page);
     await snapshot(page, piel, width, 'variantes');

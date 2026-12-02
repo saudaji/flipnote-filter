@@ -1407,3 +1407,138 @@ body[data-piel="interfaz"] #asciiPanel :is([class*="-card"], [class*="-panel"], 
 @media (min-width: 600px) and (min-height: 541px) {
   html body #modeDeck { padding-left: max(11px, calc((100vw - 640px) / 2)) !important; padding-right: max(11px, calc((100vw - 640px) / 2)) !important; }
 }
+
+/* Ticket 24 · cajones de prueba. El diálogo sale del flujo y conserva el tamaño del visor. */
+body[data-nav] {
+  --nav-paper: #e4d9bf;
+  --nav-key: #f5edd9;
+  --nav-ink: #262541;
+  --nav-muted: #625b70;
+  --nav-active: #3d427c;
+  --nav-on-active: #fff8e7;
+  --nav-edge: #b9ab90;
+}
+body[data-piel="interfaz"][data-nav] {
+  --nav-paper: var(--si-banda);
+  --nav-key: var(--si-banda-tecla);
+  --nav-ink: var(--si-banda-tinta);
+  --nav-muted: var(--si-banda-suave);
+  --nav-active: var(--si-acento);
+  --nav-on-active: var(--si-sobre-acento);
+  --nav-edge: var(--si-banda-ficha);
+}
+body[data-nav] #camDeck :is(.deck-looks, #deckGroups [data-group], .deck-sep),
+body[data-nav] #camDeck > :is(.deck-variants, .si-cajon),
+body[data-nav] #camDeck > .si-banda-cabeza:not(:has(.si-rapidas:not([hidden]))),
+body[data-nav] #camDeck > .si-banda-cabeza > :is(.si-variante, .si-abrir, i) {
+  display: none !important;
+}
+body[data-nav] #camDeck > .si-banda-cabeza:has(.si-rapidas:not([hidden])) {
+  height: 44px;
+  grid-template-columns: 1fr;
+}
+body[data-nav] #camDeck > .si-banda-cabeza > .si-rapidas { grid-area: 1 / 1; }
+.nav-rail {
+  display: grid;
+  gap: 3px;
+  padding: 2px 8px;
+  color: var(--nav-ink);
+  background: var(--nav-paper);
+}
+.nav-rail[hidden] { display: none; }
+.nav-categories, .nav-shortcuts { display: flex; gap: 4px; }
+.nav-categories button, .nav-shortcuts button, .nav-dialog button {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px;
+  cursor: pointer;
+  color: var(--nav-ink);
+  background: var(--nav-key);
+  font: 800 11px/1.12 var(--si-fuente, var(--font-ui, system-ui));
+  text-align: center;
+}
+.nav-categories button, .nav-shortcuts button { flex: 1 1 0; }
+.nav-shortcuts button[data-nav-open="variants"] { flex: 2 1 0; touch-action: pan-y; }
+.nav-shortcuts button:disabled { opacity: .55; cursor: default; }
+.nav-categories .is-current { border-color: var(--nav-edge); }
+.nav-categories button:focus-visible, .nav-shortcuts button:focus-visible, .nav-dialog button:focus-visible {
+  outline: 2px solid var(--nav-active);
+  outline-offset: 1px;
+}
+.nav-dialog {
+  color: var(--nav-ink);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  inset: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+}
+.nav-dialog[open] { display: grid; place-items: end center; }
+.nav-dialog::backdrop { background: rgb(9 10 19 / 45%); }
+.nav-panel {
+  width: min(100%, 570px);
+  max-height: calc(100% - max(52px, env(safe-area-inset-top)));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 18px 18px 0 0;
+  background: var(--nav-paper);
+  padding: 12px 10px max(12px, env(safe-area-inset-bottom));
+  box-shadow: 0 -4px 24px rgb(0 0 0 / 25%);
+}
+.nav-panel h2, .nav-panel h3 {
+  margin: 0;
+  color: var(--nav-ink);
+  font: 800 13px/1.2 var(--si-fuente, var(--font-ui, system-ui));
+}
+.nav-panel h2 { padding: 2px 3px 10px; }
+.nav-panel h2:focus { outline: none; }
+.nav-panel h3 { color: var(--nav-muted); padding: 7px 2px 4px; font-size: 10px; }
+.nav-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.nav-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.nav-card { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nav-option { display: grid; place-items: center; align-content: center; gap: 3px; width: 100%; }
+.nav-option.nav-last { border-color: var(--nav-active); }
+.nav-option[aria-current="true"] { color: var(--nav-on-active); background: var(--nav-active); }
+.nav-option span { max-width: 100%; overflow-wrap: anywhere; }
+.nav-option small { display: block; margin: 0 0 2px; font-size: 8px; letter-spacing: .025em; opacity: .83; }
+.nav-option i { width: 100%; height: 27px; border-radius: 4px; background-size: cover; background-position: center; }
+.nav-content[data-view="cameras"] .nav-option { min-height: 58px; }
+.nav-content[data-view="cameras"] .nav-option i { height: 34px; }
+.nav-dialog button[data-nav-variants] { color: var(--nav-muted); font-size: 9px; background: transparent; border-color: var(--nav-edge); }
+.nav-content[data-view="variants"] .nav-option { min-height: 56px; }
+
+/* La única tecla fija de la prueba con personas se monta al pedir ?medir=1. */
+.nav-study, .nav-study-key {
+  --nav-paper: var(--si-banda, #e4d9bf);
+  --nav-key: var(--si-banda-tecla, #f5edd9);
+  --nav-ink: var(--si-banda-tinta, #262541);
+}
+.nav-study-key {
+  position: fixed;
+  z-index: 2147483646;
+  top: max(52px, calc(env(safe-area-inset-top) + 50px));
+  right: 8px;
+  min-width: 58px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: var(--nav-key);
+  color: var(--nav-ink);
+  font: 800 11px/1.1 var(--font-ui, system-ui);
+}
+.nav-study-content { display: grid; gap: 8px; font: 700 15px/1.35 var(--font-ui, system-ui); }
+.nav-study-content p { margin: 0 0 8px; }
+.nav-study-content textarea { width: 100%; padding: 8px; color: var(--nav-ink); background: var(--nav-key); }

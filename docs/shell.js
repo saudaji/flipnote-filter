@@ -1025,4 +1025,264 @@
     onLook(handler) { lookHandlers.push(handler); },
     looks, lookLabel, readout,
   };
+
+  // Propuestas del ticket 24. Fuera de estas dos llaves se conserva la banda de fábrica.
+  const nav = new URLSearchParams(location.search).get('nav');
+  if (nav === 'a' || nav === 'b') {
+    const body = document.body;
+    body.dataset.nav = nav;
+    const rail = el('div', { class: 'nav-rail', id: 'navRail' });
+    const categories = el('div', { class: 'nav-categories', role: 'group', 'aria-label': 'Cámaras' });
+    const shortcuts = el('div', { class: 'nav-shortcuts' });
+    const currentKey = el('button', { type: 'button', 'data-nav-open': 'variants', 'aria-haspopup': 'dialog' });
+    const previousKey = el('button', { type: 'button', 'data-nav-previous': '' }, 'CÁMARA ANTERIOR');
+    const dialog = el('dialog', { class: 'nav-dialog', 'aria-labelledby': 'navTitle' });
+    const panel = el('section', { class: 'nav-panel' }, '<h2 id="navTitle" tabindex="-1"></h2><div class="nav-content"></div>');
+    dialog.append(panel);
+    body.append(dialog);
+    rail.append(categories, shortcuts);
+    shortcuts.append(currentKey, previousKey);
+    deck.insertBefore(rail, groups);
+
+    const choices = nav === 'a' ? [['all', 'CÁMARAS']] : GROUPS;
+    for (const [id, label] of choices) {
+      const key = el('button', { type: 'button', 'data-nav-open': id, 'aria-haspopup': 'dialog' }, label);
+      key.addEventListener('click', () => showCameras(id, key));
+      categories.append(key);
+    }
+
+    const title = panel.firstElementChild, content = title.nextElementSibling;
+    const catalog = [...looks.querySelectorAll('.look[data-family]')].map(tile => ({
+      family: tile.dataset.family, variant: tile.dataset.variant, group: tile.dataset.group,
+      label: tile.querySelector('span').textContent, photo: tile.firstElementChild.style.backgroundImage,
+    }));
+    const variantsOf = family => CAM_FAMILIES[family].variants.filter(v => !v.oculta);
+    const isFilm = family => !!CAM_FAMILIES[family].porVariante;
+    const nameOf = family => CAM_FAMILIES[family].displayLabel || CAM_FAMILIES[family].label;
+    const cameraId = ({ family, variant }) => isFilm(family) ? family + ':' + variant : family;
+    const sameLook = (family, variant) => family === camFamily && (!variant || variant === camVariant);
+    let current, previous, opener;
+    function paintNav() {
+      if (flipShell.module() !== 'cam' || body.dataset.look) {
+        if (dialog.open) close(false);
+        rail.hidden = true;
+        return;
+      }
+      rail.hidden = false;
+      const active = { family: camFamily, variant: camVariant };
+      if (current && cameraId(current) !== cameraId(active)) previous = current;
+      current = active;
+      const variant = variantsOf(camFamily).find(item => item.id === camVariant);
+      const label = variant?.label || nameOf(camFamily);
+      const caption = 'VARIANTES · ' + label;
+      if (currentKey.textContent !== caption) currentKey.textContent = caption;
+      previousKey.disabled = !previous;
+      const previousLabel = previous ?
+        'Cámara anterior: ' + (isFilm(previous.family) ? variantsOf(previous.family).find(v => v.id === previous.variant)?.label || nameOf(previous.family) : nameOf(previous.family)) :
+        'Cámara anterior';
+      if (previousKey.getAttribute('aria-label') !== previousLabel) previousKey.setAttribute('aria-label', previousLabel);
+      for (const key of categories.children) {
+        if (key.dataset.navOpen !== 'all') key.classList.toggle('is-current', key.dataset.navOpen === groupOf(camFamily));
+      }
+    }
+
+    function open(label, trigger) {
+      title.textContent = label;
+      if (!dialog.open) {
+        opener = trigger;
+        dialog.showModal();
+      }
+      content.scrollTop = 0;
+      title.focus({ preventScroll: true });
+    }
+    function close(restore = true) {
+      dialog.close();
+      if (restore) opener?.focus({ preventScroll: true });
+    }
+    function choose(family, variant) {
+      close();
+      if (!sameLook(family, variant)) pickCam(family, variant);
+    }
+    function option(family, variant, label, photo, familyName) {
+      const key = el('button', { type: 'button', class: 'nav-option', 'data-nav-family': family });
+      if (variant) key.dataset.navVariant = variant;
+      if (photo) {
+        const thumb = el('i', { 'aria-hidden': 'true' });
+        thumb.style.backgroundImage = photo;
+        key.append(thumb);
+      }
+      const text = el('span');
+      text.textContent = label;
+      if (familyName) {
+        const small = el('small');
+        small.textContent = familyName;
+        text.prepend(small);
+      }
+      key.append(text);
+      if (sameLook(family, variant)) key.setAttribute('aria-current', 'true');
+      key.addEventListener('click', () => choose(family, variant));
+      return key;
+    }
+    function showCameras(group, trigger) {
+      content.replaceChildren();
+      content.dataset.view = group === 'all' ? 'catalog' : 'cameras';
+      for (const [id, label] of GROUPS) {
+        if (group !== 'all' && group !== id) continue;
+        if (group === 'all') content.append(el('h3', {}, label));
+        const grid = el('div', { class: 'nav-grid' });
+        for (const camera of catalog.filter(item => item.group === id)) {
+          const { family, variant, photo } = camera;
+          const choices = variantsOf(family);
+          if (group === 'all' && !isFilm(family) && choices.length > 1) {
+            for (const look of choices) grid.append(option(family, look.id, look.label, '', camera.label));
+            continue;
+          }
+          const card = el('div', { class: 'nav-card' });
+          const cameraKey = option(family, variant, camera.label, photo);
+          if (group !== 'all' && camOfGroup[id] === cameraId(camera)) {
+            cameraKey.classList.add('nav-last');
+            cameraKey.setAttribute('aria-label', camera.label + ', última de ' + label);
+          }
+          card.append(cameraKey);
+          if (group !== 'all' && !isFilm(family) && choices.length > 1) {
+            const key = el('button', { type: 'button', 'data-nav-variants': family, 'aria-label': 'Variantes de ' + camera.label }, 'VARIANTES');
+            key.addEventListener('click', () => showVariants(family, trigger));
+            card.append(key);
+          }
+          grid.append(card);
+        }
+        content.append(grid);
+      }
+      open(group === 'all' ? 'CÁMARAS' : GROUPS.find(([id]) => id === group)[1], trigger);
+    }
+    function showVariants(family, trigger) {
+      const grid = el('div', { class: 'nav-grid' });
+      for (const variant of variantsOf(family)) {
+        const photo = isFilm(family) ? catalog.find(item => item.variant === variant.id)?.photo : '';
+        grid.append(option(family, variant.id, variant.label, photo));
+      }
+      content.dataset.view = 'variants';
+      content.replaceChildren(grid);
+      open(nameOf(family) + ' · VARIANTES', trigger);
+    }
+
+    currentKey.addEventListener('click', () => showVariants(camFamily, currentKey));
+    previousKey.addEventListener('click', () => { if (previous) pickCam(previous.family, previous.variant); });
+    dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+
+    let start, swiped = false;
+    currentKey.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      swiped = false;
+      start = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      currentKey.setPointerCapture(event.pointerId);
+    });
+    currentKey.addEventListener('pointerup', event => {
+      if (!start || event.pointerId !== start.id) return;
+      const dx = event.clientX - start.x, dy = event.clientY - start.y;
+      start = null;
+      if (Math.abs(dx) < 35 || Math.abs(dx) <= Math.abs(dy)) return;
+      swiped = true;
+      const list = variantsOf(camFamily);
+      const index = list.findIndex(variant => variant.id === camVariant);
+      if (list.length > 1) pickCam(camFamily, list[(index + (dx < 0 ? 1 : -1) + list.length) % list.length].id);
+    });
+    currentKey.addEventListener('pointercancel', () => { start = null; });
+    currentKey.addEventListener('click', event => {
+      if (!swiped || !event.detail) return;
+      event.stopImmediatePropagation();
+      swiped = false;
+    }, true);
+
+    const changes = new MutationObserver(paintNav);
+    changes.observe(looks, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    changes.observe(variants, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    changes.observe(groups, { attributes: true, attributeFilter: ['data-en'] });
+    changes.observe(body, { attributes: true, attributeFilter: ['data-tab', 'data-modo', 'data-look'] });
+    paintNav();
+  }
+
+  // Prueba con personas: el cronómetro y el recuento viven en esta página.
+  if (new URLSearchParams(location.search).get('medir') === '1') {
+    const tasks = [
+      'Pon la película en blanco y negro de grano fino.',
+      'Pon PÍXEL FINO.',
+      'Vuelve a la cámara de antes.',
+      'Guarda este look como favorito.',
+      'Toma una foto y encuéntrala en el carrete.',
+    ];
+    const study = el('dialog', { class: 'nav-dialog nav-study', 'aria-labelledby': 'navStudyTitle' });
+    const sheet = el('section', { class: 'nav-panel' }, '<h2 id="navStudyTitle"></h2><div class="nav-study-content"></div>');
+    const badge = el('button', { type: 'button', class: 'nav-study-key', 'aria-haspopup': 'dialog' }, 'MEDIR');
+    study.append(sheet);
+    document.body.append(study, badge);
+    const heading = sheet.firstElementChild, panel = heading.nextElementSibling;
+    const results = [];
+    let started = null, touches = 0, pending;
+    function show() {
+      panel.replaceChildren();
+      if (results.length === tasks.length) {
+        heading.textContent = 'RESUMEN';
+        const output = el('textarea', { readonly: '', 'aria-label': 'Resumen para copiar', rows: '8' });
+        output.value = ['Navegación ' + (nav === 'a' || nav === 'b' ? nav.toUpperCase() : 'de fábrica') + ' · ' + document.body.dataset.piel,
+          ...results.map((r, i) => (i + 1) + ' · ' + r.s.toFixed(1) + ' s · ' + r.t + ' toques · ' + (r.ok ? 'llegó' : 'no llegó'))].join('\n');
+        const copy = el('button', { type: 'button' }, 'COPIAR');
+        copy.addEventListener('click', async () => {
+          output.select();
+          try { await navigator.clipboard.writeText(output.value); copy.textContent = 'COPIADO'; } catch (_) { /* Puede copiarse desde la selección. */ }
+        });
+        const close = el('button', { type: 'button' }, 'CERRAR');
+        close.addEventListener('click', () => study.close());
+        panel.append(output, copy, close);
+      } else {
+        heading.textContent = 'ENCARGO ' + (results.length + 1) + ' DE ' + tasks.length;
+        const task = el('p');
+        task.textContent = tasks[results.length];
+        const start = el('button', { type: 'button' }, 'EMPIEZA');
+        start.addEventListener('click', () => {
+          touches = 0;
+          pending = null;
+          started = performance.now();
+          badge.textContent = 'LLEGÓ';
+          badge.removeAttribute('aria-haspopup');
+          study.close();
+        });
+        panel.append(task, start);
+      }
+      if (!study.open) study.showModal();
+    }
+    badge.addEventListener('click', () => {
+      if (started === null) return show();
+      const entry = { t: touches, s: (performance.now() - started) / 1000 };
+      started = null;
+      badge.textContent = 'MEDIR';
+      badge.setAttribute('aria-haspopup', 'dialog');
+      heading.textContent = '¿LLEGÓ SIN AYUDA?';
+      panel.replaceChildren();
+      for (const [label, ok] of [['SÍ', true], ['NO', false]]) {
+        const answer = el('button', { type: 'button' }, label);
+        answer.addEventListener('click', () => {
+          results.push({ ...entry, ok });
+          if (results.length === tasks.length) badge.textContent = 'RESUMEN';
+          show();
+        });
+        panel.append(answer);
+      }
+      study.showModal();
+    });
+    study.addEventListener('cancel', event => event.preventDefault());
+    study.addEventListener('keydown', event => event.stopPropagation());
+    addEventListener('pointerdown', event => {
+      if (started === null || !event.isTrusted || !event.isPrimary || event.button !== 0 || badge.contains(event.target)) return;
+      pending = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    }, true);
+    addEventListener('pointerup', event => {
+      if (pending?.id !== event.pointerId) return;
+      if (event.isTrusted && Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 15) touches++;
+      pending = null;
+    }, true);
+    addEventListener('pointercancel', event => { if (pending?.id === event.pointerId) pending = null; }, true);
+  }
 })();

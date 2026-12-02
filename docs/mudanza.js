@@ -812,6 +812,9 @@
   }
 
   const PROTO = 'FLIP-MUDANZA/1', LIMITE = 10000;
+  // La casa nueva avisa que está lista cuando termina de cargar entera, y en una primera visita con red lenta eso
+  // pasa de los diez segundos (medido en frío: 3 s con wifi, 12 s con 4G lenta, 45 s con 3G).
+  const ESPERA_CASA = 60000;
   const destino = DESTINO ? new URL(DESTINO) : null;
   const casas = new Set(CASAS_VIEJAS);
   const estaEsNueva = destino && location.origin === destino.origin;
@@ -848,7 +851,7 @@
         addEventListener('message', recibe);
         let respaldo;
         try {
-          id = (await aguarda('lista', LIMITE)).id;
+          id = (await aguarda('lista', ESPERA_CASA)).id;
           muestra('Preparando tus cosas…');
           respaldo = await guardar({ tomas });
           const { archivo } = respaldo;

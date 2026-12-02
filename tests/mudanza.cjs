@@ -224,8 +224,8 @@ async function panel(page) {
   await page.locator('#mudanzaAbrir').click();
   await page.locator('#mudanzaPanel').waitFor({ state: 'visible' });
 }
-async function status(page, exacto) {
-  await page.waitForFunction(([selector, text]) => document.querySelector(selector)?.textContent === text, [STATUS, exacto], { timeout: 30000 });
+async function status(page, exacto, timeout = 30000) {
+  await page.waitForFunction(([selector, text]) => document.querySelector(selector)?.textContent === text, [STATUS, exacto], { timeout });
 }
 async function archivo(browser, carpeta) {
   const o = await abre(browser);
@@ -379,8 +379,12 @@ async function barrera(browser) {
     await d.page.evaluate(() => { window.open = () => window; });
     const inicio = Date.now();
     await d.page.locator('#mudanzaMudar').click();
-    await status(d.page, 'No se abrió la mudanza. Guarda un respaldo.');
-    assert.ok(Date.now() - inicio >= 9900);
+    // (la casa nueva tiene un minuto para terminar de cargar y avisar; la ventana de aquí nunca avisa)
+    await d.page.waitForTimeout(12000);
+    assert.equal(await d.page.locator(STATUS).textContent(), 'Conectando con la otra ventana…', 'a los 12 s sigue esperando');
+    await status(d.page, 'No se abrió la mudanza. Guarda un respaldo.', 70000);
+    const espera = Date.now() - inicio;
+    assert.ok(espera >= 59900 && espera < 66000, 'espera un minuto: ' + espera);
   } finally { await d.context.close(); }
 
   const e = await abre(browser, NUEVA);
@@ -406,7 +410,7 @@ async function barrera(browser) {
     assert.equal(await otra.locator('#mudanzaMudar').isVisible(), false);
     assert.equal(await otra.evaluate(() => window.escuchasMudanza), 0);
   } finally { await e.context.close(); }
-  step('origen ajeno ignorado, casa ajena a la mudanza sin ella, y respaldo ante bloqueo o espera de 10 s');
+  step('origen ajeno ignorado, casa ajena a la mudanza sin ella, y respaldo ante bloqueo o espera de un minuto');
 }
 
 // Las casas de verdad, con la app tal como sale: la dirección de antes y la nueva se atienden desde docs/, sin salir

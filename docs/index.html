@@ -9012,11 +9012,9 @@ function asciiPixelLum(r, g, b) {
 // - ASCII camera and upload-ASCII share the same controls/state, so TYPO must stay additive.
 // ════════════════════════════════════════════════════════════════════
 const TYPO_PREVIEW_MAX = EARLY_IS_ANDROID ? 96 : (EARLY_IS_MOBILE ? 128 : 168);
-const TYPO_PRETEXT_URLS = [
-  './pretext.js', // vendored copy — TYPO must work offline / with flaky CDN
-  'https://cdn.jsdelivr.net/npm/@chenglou/pretext/+esm',
-  'https://esm.sh/@chenglou/pretext',
-];
+// Solo la copia que viaja con la app: TYPO no pide nada fuera de casa (antes, si la copia fallaba, la buscaba en dos
+// servicios externos).
+const TYPO_PRETEXT_URLS = ['./pretext.js'];
 
 async function loadPretext() {
   if (window.Pretext?.prepareWithSegments && window.Pretext?.layoutWithLines && window.Pretext?.layoutNextLine) {
@@ -9037,7 +9035,7 @@ async function loadPretext() {
       }
     } catch (_) {}
   }
-  throw new Error('Pretext CDN unavailable');
+  throw new Error('Pretext no disponible');
 }
 
 function _ensureTypoCamInit(force = false) {
@@ -21702,7 +21700,7 @@ function _flipOsEnsureShell() {
       <div id="flipOsDesktopGrid">${_flipOsBuildDesktopIcons()}</div>
     </div>
     <button id="flipOsBetaBadge" type="button" aria-expanded="false" aria-controls="flipOsBetaTooltip">BETA</button>
-    <div id="flipOsBetaTooltip" role="note">FLIP OS beta — reporta bugs a <a href="mailto:saudaji@estudiosagredo.com">saudaji@estudiosagredo.com</a></div>
+    <div id="flipOsBetaTooltip" role="note">FLIP OS · versión beta.</div>
     <div id="flipOsAppStage" aria-hidden="true">
       <div id="flipOsWindow">
         <div id="flipOsWindowBar">

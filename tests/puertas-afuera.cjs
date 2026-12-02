@@ -15,7 +15,6 @@ const docs = path.join(__dirname, '..', 'docs');
 const PROPIAS = /^https?:\/\/(flipcam\.app|saudaji\.github\.io|localhost|127\.0\.0\.1|www\.w3\.org|example\.)/;
 // Direcciones ajenas que hoy quedan, por archivo, y por qué. Cualquier otra es un fallo.
 const CONOCIDAS = {
-  'index.html': [3, 'tipografías pedidas a un servicio externo al abrir (pendiente: traerlas a casa)'],
   'consola.js': [3, 'rastreo de rostro de VIRTUAL: librería, su motor y el modelo, la primera vez que se usa'],
   'silhouette.js': [4, 'silueta de persona: librería, su motor y dos modelos, la primera vez que se usa'],
   'portal.js': [3, 'rastreo de manos de PORTAL: librería, su motor y el modelo, la primera vez que se usa'],
@@ -58,14 +57,14 @@ async function main() {
     await page.waitForTimeout(1500);
     const propio = new URL(page.url()).origin;
     const fuera = await page.evaluate(o => performance.getEntriesByType('resource').map(e => e.name).filter(u => /^https?:/.test(u) && new URL(u).origin !== o), propio);
-    // Lo declarado en <head> (las tipografías): es lo único que puede salir al abrir.
-    const declarado = await page.evaluate(o => [...document.head.querySelectorAll('link[href]')].map(l => l.href).filter(u => /^https?:/.test(u) && new URL(u).origin !== o).map(u => new URL(u).hostname), propio);
-    const sitios = [...new Set(fuera.map(u => new URL(u).hostname))];
-    const sinDeclarar = sitios.filter(h => !declarado.includes(h));
+    // Las tipografías que antes venían de fuera ya están cargadas desde casa.
+    const letras = await page.evaluate(async () => { const caras = ["700 16px 'Exo 2'", "700 16px Cinzel", "400 16px 'IBM Plex Mono'", "600 16px 'IBM Plex Mono'", "400 16px Archivo", "italic 900 16px Archivo", "500 16px 'Pixelify Sans'"];
+      await Promise.all(caras.map(c => document.fonts.load(c, 'Añil 27')));
+      return caras.filter(c => !document.fonts.check(c, 'Añil 27')); });
     await context.close();
-    step('Al abrir la cámara', { peticionesAfuera: fuera.length, sitios: sitios.length, sinDeclarar });
-    assert.deepEqual(sinDeclarar, [], 'al abrir la cámara no se pide nada fuera de lo declarado en <head>');
-    assert.equal(sitios.length <= (CONOCIDAS['index.html'] ? 2 : 0), true, 'sitios ajenos al abrir');
+    step('Al abrir la cámara', { peticionesAfuera: fuera.length, letrasQueFaltan: letras });
+    assert.deepEqual(fuera, [], 'al abrir la cámara no se pide nada fuera de casa');
+    assert.deepEqual(letras, [], 'las tipografías cargan desde la app');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
   console.log('PUERTAS AFUERA PASS');

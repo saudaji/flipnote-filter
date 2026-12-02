@@ -327,9 +327,9 @@ const KIT = () => {
     }
 
     // ── 9 · El atlas se repinta cuando llega la letra ──
-    // (en una página sin la letra de la red; luego se «carga» una cara con su nombre)
+    // (en una página a la que no le llega esa letra; luego se «carga» una cara con su nombre)
     const ctx2 = await browser.newContext({ viewport: { width: 800, height: 600 } });
-    await ctx2.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+    await ctx2.route(/brand\/fuentes\/(plex-mono|pixelify)/, route => route.abort());
     await ctx2.addInitScript({ path: path.join(__dirname, 'scenes.js') });
     const p2 = await ctx2.newPage();
     const errors2 = [];

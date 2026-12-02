@@ -13,8 +13,15 @@ const VIEJA = process.env.FLIP_MUDANZA_VIEJA || 'http://127.0.0.1:8779';
 const NUEVA = process.env.FLIP_MUDANZA_NUEVA || 'http://127.0.0.1:8780';
 const HOST_VIEJO = new URL(VIEJA).origin, HOST_NUEVO = new URL(NUEVA).origin;
 const BASE = fs.readFileSync(path.resolve(__dirname, '../docs/mudanza.js'), 'utf8');
-const CONFIG = BASE.replace("  const DESTINO = '';", '  const DESTINO = ' + JSON.stringify(NUEVA) + ';')
-  .replace('  const CASAS_VIEJAS = [];', '  const CASAS_VIEJAS = ' + JSON.stringify([HOST_VIEJO]) + ';');
+// La app sale con sus dos casas de verdad. Casi toda la prueba cambia esas dos líneas por las casas de prueba; la
+// de «casas de verdad» usa el archivo tal cual, con las direcciones reales atendidas desde docs/ (sin tocar la red).
+const linea = nombre => new RegExp('^  const ' + nombre + ' = (.*);$', 'm');
+function pon(texto, nombre, valor) {
+  assert.ok(linea(nombre).test(texto), 'mudanza.js declara ' + nombre + ' en una línea');
+  return texto.replace(linea(nombre), () => '  const ' + nombre + ' = ' + JSON.stringify(valor) + ';');
+}
+const CONFIG = pon(pon(BASE, 'DESTINO', NUEVA), 'CASAS_VIEJAS', [HOST_VIEJO]);
+const REAL_NUEVA = 'https://flipcam.app/', REAL_VIEJA = 'https://saudaji.github.io/flipnote-filter/';
 const STATUS = '#mudanzaEstado', CONTEO = '3 looks, 4 favoritos, 1 textura, 0 tomas. Vuelve a elegir la carpeta de tus tomas.';
 const CLON_REFS = path.join(__dirname, 'lib', 'clon-refs.js');
 const step = (texto, resultado) => console.log('✓ ' + texto + (resultado === undefined ? '' : ' · ' + JSON.stringify(resultado)));
@@ -153,6 +160,8 @@ async function imagenes(page) {
 }
 async function mira(page, fixture, pinturas, tomas = 0) {
   assert.deepEqual(await imagenes(page), pinturas, 'los tres looks pintan exactamente los mismos píxeles');
+  // El look que estaba puesto se repone al terminar de arrancar, después de que los looks ya están cargados.
+  await page.waitForFunction(() => window.flipClon?.state().current, null, { timeout: 10000 }).catch(() => {});
   const v = await page.evaluate(async ajustes => {
     const scan = await flipTexturas.get(1), toma = await flipCarrete.list();
     const nombres = indexedDB.databases ? (await indexedDB.databases()).map(db => db.name) : [];
@@ -397,7 +406,47 @@ async function barrera(browser) {
     assert.equal(await otra.locator('#mudanzaMudar').isVisible(), false);
     assert.equal(await otra.evaluate(() => window.escuchasMudanza), 0);
   } finally { await e.context.close(); }
-  step('origen ajeno ignorado, configuración vacía sin mudanza, y respaldo ante bloqueo o espera de 10 s');
+  step('origen ajeno ignorado, casa ajena a la mudanza sin ella, y respaldo ante bloqueo o espera de 10 s');
+}
+
+// Las casas de verdad, con la app tal como sale: la dirección de antes y la nueva se atienden desde docs/, sin salir
+// a la red. Lo que no sea de FLIP en la dirección de antes (la comparte con otras páginas) no se atiende.
+async function casasReales(browser) {
+  const DOCS = path.resolve(__dirname, '../docs');
+  const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2' };
+  const sirve = raiz => route => {
+    const u = new URL(route.request().url());
+    if (!u.pathname.startsWith(raiz)) return route.abort();
+    let rel = decodeURIComponent(u.pathname.slice(raiz.length)) || 'index.html';
+    if (rel.endsWith('/')) rel += 'index.html';
+    const file = path.join(DOCS, rel);
+    if (!file.startsWith(DOCS + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ status: 200, contentType: TIPOS[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+  };
+  const o = await abre(browser);
+  try {
+    await o.context.route(new URL(REAL_VIEJA).origin + '/**', sirve(new URL(REAL_VIEJA).pathname));
+    await o.context.route(new URL(REAL_NUEVA).origin + '/**', sirve('/'));
+    await o.page.goto(REAL_VIEJA);
+    await o.page.waitForFunction(() => window.flipMudanza && window.flipClon);
+    const datos = await siembra(o.page), pinturas = await imagenes(o.page);
+    await panel(o.page);
+    assert.equal(await o.page.locator('#mudanzaMudar').textContent(), 'Mudarme a flipcam.app');
+    const [nueva] = await Promise.all([o.page.waitForEvent('popup'), o.page.locator('#mudanzaMudar').click()]);
+    assert.equal(nueva.url(), REAL_NUEVA + '#mudanza');
+    await Promise.all([status(o.page, CONTEO), status(nueva, CONTEO)]);
+    assert.equal(await o.page.locator('#mudanzaIr').getAttribute('href'), REAL_NUEVA);
+    await nueva.locator('#mudanzaCerrar').click();
+    await nueva.waitForFunction(() => window.flipClon?.state().looks === 3);
+    assert.equal(nueva.url(), REAL_NUEVA, 'ya en casa, la dirección queda limpia');
+    await mira(nueva, datos, pinturas);
+    assert.equal(await o.page.evaluate(() => JSON.parse(localStorage.getItem('flip.clon')).length), 3, 'lo suyo sigue en la casa de antes');
+    // La casa nueva, por su cuenta, no ofrece mudarse a ningún lado.
+    await panel(nueva);
+    assert.equal(await nueva.locator('#mudanzaMudar').isVisible(), false);
+    assert.deepEqual(o.errors, []);
+    step('casas de verdad: de la dirección de antes a flipcam.app, mismo recuento y origen intacto');
+  } finally { await o.context.close(); }
 }
 
 async function estres(browser, carpeta, semilla) {
@@ -577,6 +626,7 @@ async function estres(browser, carpeta, semilla) {
     await ventana(browser, true);
     await fusionYDano(browser, target);
     await barrera(browser);
+    await casasReales(browser);
     if (!process.env.FLIP_MUDANZA_SIN_PESO) {
       const o = await abre(browser);
       let primera;

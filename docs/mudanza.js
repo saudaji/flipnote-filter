@@ -1,9 +1,11 @@
 // FLIP · Respaldos y mudanza entre dos ventanas.
 (() => {
   'use strict';
-  const DESTINO = '';
-  const CASAS_VIEJAS = [];
-  const VERSION = 1, APP = 'v143';
+  // La casa nueva y las de antes. Solo en una casa de antes aparece «Mudarme a…» (dentro de Respaldo), y solo la
+  // nueva, abierta desde ahí, recibe. Nada se muda solo: lo pide la persona, y lo suyo se queda también donde estaba.
+  const DESTINO = 'https://flipcam.app/';
+  const CASAS_VIEJAS = ['https://saudaji.github.io'];
+  const VERSION = 1, APP = 'v144';
   const TROZO = 1024 * 1024, CABECERA = 36, MAX_INDICE = 16 * TROZO;
   const BASES = ['flip-carrete', 'flip-texturas', 'flip-estudio', 'flip-carpeta'];
   // Todo lo de FLIP se llama «flip…». Una dirección compartida con otras páginas (la de GitHub) guarda también

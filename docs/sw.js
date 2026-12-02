@@ -1,6 +1,6 @@
 // (compartir a FLIP desde otra app: recibe la imagen y abre CLON con ella; ver sw-compartir.js)
 importScripts('./sw-compartir.js');
-const CACHE = 'flipnote-filter-v145-puertas';
+const CACHE = 'flipnote-filter-v145-beta';
 const ASSETS = [
   './index.html', './manifest.json', './icon-192.png', './icon-512.png', './frame-runtime.js', './stamp.js', './optical-scope.js', './press.js',
   './night-vision.js', './auto03.js', './vfd.js', './caskia.js', './ascii.js', './flow.js', './glitch.js', './sono.js', './sensor.js', './silhouette.js', './silhouette-worker.js', './shell.css', './shell.js', './silueta.css', './silueta.js', './escucha.js', './consola.js', './reaccion.js', './clon.js', './carrete.js', './qr.js', './matriz.js', './tesela.js', './chispa.js', './brasa.js', './cuarto.js', './gusano.js', './espectro.js',
@@ -13,13 +13,27 @@ const ASSETS = [
   './body/console-key-on.webp', './body/console-key.webp', './body/console-nub.webp', './body/console-plate.webp', './body/console-scale.webp',
   './body/console-sel2.webp', './body/console-sel3.webp', './body/console-slide.webp', './body/dial-cream.webp', './body/grain.webp','./body/grano.webp', './body/grano-relieve.webp', 
   './body/jack.webp', './body/keycap-gray-down.webp', './body/keycap-gray.webp', './body/knob.webp', './body/lcd.webp', './body/look-AUTO03.webp',
+  // (una muestra por variante, para la rejilla de variantes)
+  './body/look-AUTO03-DAY.webp', './body/look-AUTO03-FLASH.webp', './body/look-AUTO03-NIGHT.webp', './body/look-BRASA-STD.webp',
+  './body/look-CASKIA-E-INK.webp', './body/look-CASKIA-SEIKO.webp', './body/look-CASKIA-STD.webp', './body/look-CHISPA-LENTEJA.webp',
+  './body/look-CHISPA-MAREA.webp', './body/look-CLON-NUEVO.webp', './body/look-CONSOLA-AUTOBUS.webp', './body/look-CONSOLA-AUTOCINEMA.webp',
+  './body/look-CONSOLA-AZOTEA.webp', './body/look-CONSOLA-B128.webp', './body/look-CONSOLA-B32.webp', './body/look-CONSOLA-DORMITORIO.webp',
+  './body/look-CONSOLA-ESCAPARATE.webp', './body/look-CONSOLA-NOCHE.webp', './body/look-CONSOLA-OFICINA.webp', './body/look-CONSOLA-PIXEL.webp',
+  './body/look-CONSOLA-TAQUERIA.webp', './body/look-CONSOLA-TORRE.webp', './body/look-DLPHN-LGCY.webp', './body/look-DLPHN-STD.webp',
+  './body/look-DSI-LGCY.webp', './body/look-DSI-STD.webp', './body/look-ESCANER-CONTINUA.webp', './body/look-ESCANER-PLANA.webp',
+  './body/look-ESPECTRO-STD.webp', './body/look-GUSANO-STD.webp', './body/look-MATRIZ-AMBAR.webp', './body/look-MATRIZ-FOSFORO.webp',
+  './body/look-MATRIZ-HIELO.webp', './body/look-OSCAM-STD.webp', './body/look-PRENSA-CMYK.webp', './body/look-PRENSA-DIARIO.webp',
+  './body/look-PRENSA-ENGR.webp', './body/look-PRENSA-INK.webp', './body/look-PRENSA-ISSUE.webp', './body/look-PRENSA-MIA.webp',
+  './body/look-PRENSA-RISO.webp', './body/look-TESELA-SILUETA.webp', './body/look-TESELA-TEJIDO.webp', './body/look-TESELA-TOTAL.webp',
+  './body/look-VFD-CRT.webp', './body/look-VFD-DUST.webp', './body/look-VFD-NEON.webp', './body/look-VFD-REAC.webp',
+  './body/look-VFD-STD.webp', './body/look-VFD-THRML.webp',
   './body/look-CASKIA.webp', './body/look-DLPHN.webp', './body/look-DSI.webp', './body/look-OSCAM.webp', './body/look-PRENSA.webp',
   './body/look-VFD.webp', './body/nub.webp', './body/shell-bottom.webp', './body/shell-foot.webp', './body/shell-mid.webp',
   './body/shell-top.webp', './body/tray.webp', './brand/fuentes/chivo.woff2', './brand/fuentes/doto.woff2', './brand/fuentes/plex.woff2',
   './brand/fuentes/letras.css', './brand/fuentes/archivo.woff2', './brand/fuentes/archivo-italica.woff2', './brand/fuentes/cinzel-700.woff2', './brand/fuentes/exo2-700.woff2',
   './brand/fuentes/pixelify.woff2', './brand/fuentes/plex-mono-400.woff2', './brand/fuentes/plex-mono-600.woff2',
   './brand/rollo-en-anil/activar.js', './brand/rollo-en-anil/app.css', './brand/rollo-en-anil/app/16.png', './brand/rollo-en-anil/app/32.png',
-  './brand/rollo-en-anil/app/any-192.png', './brand/rollo-en-anil/app/any-512.png', './brand/rollo-en-anil/app/maskable-192.png',
+  './brand/rollo-en-anil/app/apple-touch-icon.png', './brand/rollo-en-anil/app/any-192.png', './brand/rollo-en-anil/app/any-512.png', './brand/rollo-en-anil/app/maskable-192.png',
   './brand/rollo-en-anil/app/maskable-512.png', './brand/rollo-en-anil/app/monocromo-512.png', './brand/rollo-en-anil/app/preloader.svg',
   './brand/rollo-en-anil/arranque/guino.wav', './brand/rollo-en-anil/marca/horizontal-clara.svg',
   './brand/rollo-en-anil/marca/firma-fl-27.svg', 

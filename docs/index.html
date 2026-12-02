@@ -9,14 +9,22 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="FLIP">
   <link rel="manifest" href="manifest.json">
-  <meta property="og:title" content="FLIP · Sal a hacer tomas.">
-  <meta property="og:description" content="Una cámara de calle y un sintetizador de visuales dentro de tu teléfono.">
-  <meta property="og:image" content="https://saudaji.github.io/flipnote-filter/brand/rollo-en-anil/comunicacion/enlace.png">
+  <link rel="canonical" href="https://flipcam.app/">
+  <meta name="description" content="Cámara en vivo en tu celular: 66 looks entre película de rollo y cámaras digitales, sin cuenta ni tienda.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="FLIP">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:url" content="https://flipcam.app/">
+  <meta property="og:title" content="FLIP · Cámara en vivo en tu celular">
+  <meta property="og:description" content="Cámara en vivo en tu celular: 66 looks entre película de rollo y cámaras digitales, sin cuenta ni tienda.">
+  <meta property="og:image" content="https://flipcam.app/brand/rollo-en-anil/comunicacion/enlace.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="FLIP: cámara en vivo en tu celular con tomas reales de película de rollo y cámaras digitales.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" sizes="16x16" href="brand/rollo-en-anil/app/16.png">
   <link rel="icon" type="image/png" sizes="32x32" href="brand/rollo-en-anil/app/32.png">
-  <link rel="apple-touch-icon" href="brand/rollo-en-anil/app/any-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="brand/rollo-en-anil/app/apple-touch-icon.png">
   <link rel="stylesheet" href="brand/fuentes/letras.css">
   <title>FLIP</title>
   <script>
@@ -68,10 +76,10 @@
       var box = document.createElement('div');
       box.id = 'flipBootFail';
       box.setAttribute('role', 'alert');
-      box.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;background:#E7E0CF;color:#232427;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:max(28px,env(safe-area-inset-top)) 22px 28px;overflow:auto;-webkit-text-size-adjust:100%';
+      box.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;background:#EDE5D8;color:#242646;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:max(28px,env(safe-area-inset-top)) 22px 28px;overflow:auto;-webkit-text-size-adjust:100%';
       box.innerHTML = '<h1 style="font-size:22px;margin:0 0 10px">FLIP no pudo arrancar</h1>' +
-        '<p style="margin:0 0 14px">La app tropezó al cargar en este navegador. Suele arreglarse recargando; si se repite, actualiza el navegador (o el sistema del teléfono) y vuelve a abrirla.</p>' +
-        '<p style="margin:0 0 18px"><button id="flipBootRetry" type="button" style="font:inherit;font-weight:700;padding:13px 20px;border:0;border-radius:10px;background:#E8553F;color:#fff">Recargar limpio</button></p>' +
+        '<p style="margin:0 0 14px">La app tropezó al cargar en este navegador. Suele arreglarse recargando; si se repite, actualiza el navegador (o el sistema del celular) y vuelve a abrirla.</p>' +
+        '<p style="margin:0 0 18px"><button id="flipBootRetry" type="button" style="font:inherit;font-weight:700;padding:13px 20px;border:0;border-radius:10px;background:#008048;color:#FFF3DC">Recargar limpio</button></p>' +
         '<pre style="white-space:pre-wrap;word-break:break-word;font:12px/1.4 ui-monospace,Menlo,monospace;opacity:.75;margin:0"></pre>';
       (document.body || document.documentElement).appendChild(box);
       box.getElementsByTagName('pre')[0].textContent = reason + '\n' + navigator.userAgent;

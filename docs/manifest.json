@@ -1,13 +1,13 @@
 {
   "name": "FLIP",
   "short_name": "FLIP",
-  "description": "Cámara, edición audiovisual y proyección en vivo",
+  "description": "Cámara en vivo en tu celular: 66 looks entre película de rollo y cámaras digitales, sin cuenta ni tienda.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "any",
-  "theme_color": "#000000",
-  "background_color": "#000000",
+  "theme_color": "#0B0C14",
+  "background_color": "#0B0C14",
   "icons": [
     {
       "src": "brand/rollo-en-anil/app/any-192.png",

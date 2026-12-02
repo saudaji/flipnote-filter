@@ -65,9 +65,9 @@ function covered({ visor, hoja }) {
   return +(100 * Math.max(0, Math.min(x + w, hx + hw) - Math.max(x, hx)) *
     Math.max(0, Math.min(y + h, hy + hh) - Math.max(y, hy)) / (w * h)).toFixed(1);
 }
-async function open(browser, url, piel, width, height, viewportOptions = {}) {
+async function open(browser, url, piel, width, height) {
   const result = await openFlip(browser, {
-    url, piel, context: { viewport: { width, height }, serviceWorkers: 'block', ...viewportOptions }, sceneCamera, carrete: true,
+    url, piel, context: { viewport: { width, height }, serviceWorkers: 'block' }, sceneCamera, carrete: true,
   });
   result.page.setDefaultTimeout(7500);
   await result.page.evaluate(() => document.fonts.ready);
@@ -144,11 +144,14 @@ async function adjacent(page, cdp, direction) {
     for (let i = 1; i <= 4; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 4, y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } else {
-    // En WebKit, Playwright solo expone tap para entrada táctil.
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x + dx, y);
-    await page.mouse.up();
+    // Playwright solo expone tap en WebKit. Su puntero de escritorio a veces
+    // envía un clientX fuera del viewport en el tamaño chico. Para la lógica
+    // del arrastre enviamos el par de eventos de puntero de una sola vez.
+    await page.locator(current).evaluate((key, { x, y, dx }) => {
+      const pointer = { bubbles: true, pointerId: 23, pointerType: 'touch', isPrimary: true, button: 0, clientY: y };
+      key.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, clientX: x, buttons: 1 }));
+      key.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientX: x + dx, buttons: 0 }));
+    }, { x, y, dx });
   }
 }
 async function snapshot(page, skin, width, name) {
@@ -165,8 +168,6 @@ async function measure(browser, piel, width, height) {
   }
   const { page, context, errors } = await open(browser, URL, piel, width, height);
   const cdp = ENGINE === 'chromium' ? await context.newCDPSession(page) : null;
-  let mouseContext;
-  let swipePage = page;
   const out = { motor: ENGINE, piel, pantalla: [width, height], antes: before, cuadros: {}, coberturas: {},
     camaras: [], looks: [], variantes: [], adyacentes: [], filtros: [], atajos: [], mandos: [] };
   try {
@@ -286,20 +287,11 @@ async function measure(browser, piel, width, height) {
         continue;
       }
       for (const d of [-1, 1]) {
-        if (!cdp && !mouseContext) {
-          // WebKit ofrece tap para la pantalla. Al arrastrar su puntero con isMobile,
-          // el simulador puede entregar coordenadas fuera de la vista. Conserva el cuadro
-          // y la piel, y prueba este gesto con el puntero de escritorio.
-          const mouse = await open(browser, URL, piel, width, height, { isMobile: false });
-          mouseContext = mouse.context;
-          swipePage = mouse.page;
-          await swipePage.evaluate(() => pauseFrames(true));
-        }
-        await prepare(swipePage, source);
+        await prepare(page, source);
         const target = others[(others.indexOf(source) + others.length + d) % others.length];
-        await adjacent(swipePage, cdp, d);
-        await assertLook(swipePage, target);
-        assert.equal(await swipePage.locator(sheet).count(), 0);
+        await adjacent(page, cdp, d);
+        await assertLook(page, target);
+        assert.equal(await page.locator(sheet).count(), 0);
         out.adyacentes.push({ ...route(idOf(source), idOf(target)), deslizamientos: 1 });
       }
     }
@@ -378,10 +370,7 @@ async function measure(browser, piel, width, height) {
     }
     assert.deepEqual(errors, []);
     return out;
-  } finally {
-    await mouseContext?.close();
-    await context.close();
-  }
+  } finally { await context.close(); }
 }
 
 async function repeatCases(browser) {

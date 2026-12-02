@@ -1,6 +1,6 @@
 // (compartir a FLIP desde otra app: recibe la imagen y abre CLON con ella; ver sw-compartir.js)
 importScripts('./sw-compartir.js');
-const CACHE = 'flipnote-filter-v142-manual';
+const CACHE = 'flipnote-filter-v143-casa';
 const ASSETS = [
   './index.html', './manifest.json', './icon-192.png', './icon-512.png', './frame-runtime.js', './stamp.js', './optical-scope.js', './press.js',
   './night-vision.js', './auto03.js', './vfd.js', './caskia.js', './ascii.js', './flow.js', './glitch.js', './sono.js', './sensor.js', './silhouette.js', './silhouette-worker.js', './shell.css', './shell.js', './silueta.css', './silueta.js', './escucha.js', './consola.js', './reaccion.js', './clon.js', './carrete.js', './qr.js', './matriz.js', './tesela.js', './chispa.js', './brasa.js', './cuarto.js', './gusano.js', './espectro.js',
@@ -56,9 +56,19 @@ const VISION = /^https:\/\/(cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision@|s
 // archivos de la versión vieja con el nombre de la nueva —o una mezcla de las dos, que puede no
 // arrancar— y se quedaría así hasta la siguiente publicación, porque la app se sirve siempre de
 // esta caché. («no-cache» pregunta siempre; lo que no ha cambiado no se vuelve a descargar.)
+// Hay casas que contestan «index.html» mandando a «/» (y «pagina.html» a «pagina»). Lo que llega tras ese salto viene
+// marcado como redirigido, y el navegador se niega a abrir una página con una respuesta así: la app no volvería a
+// abrir desde esta caché. Por eso lo redirigido se guarda en copia limpia, con el mismo cuerpo y las mismas cabeceras.
+const limpia = response => (response.redirected
+  ? new Response(response.body, { status: response.status, statusText: response.statusText, headers: response.headers })
+  : response);
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE)
-    .then(cache => cache.addAll(ASSETS.map(url => new Request(url, { cache: 'no-cache' }))))
+    .then(cache => Promise.all(ASSETS.map(async url => {
+      const response = await fetch(new Request(url, { cache: 'no-cache' }));
+      if (!response.ok) throw new TypeError('No se pudo guardar ' + url);
+      await cache.put(url, limpia(response));
+    })))
     .then(() => self.skipWaiting()));
 });
 

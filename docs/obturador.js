@@ -924,6 +924,9 @@
   // toma del sensor conserva el tiempo y el ISO puestos (lo dice su ficha), la sustituye; si no, queda el del video.
   async function directaManual(job, gl, st) {
     const { ctx } = job, v = ctx.video, manual = cuerpo();
+    // (si el cuerpo está volviendo a entrar al manual, el video enseña por un instante el automático: se espera)
+    await manual.asentado?.();
+    if (!valid(job)) return null;
     const g = geometry(ctx, v.videoWidth, v.videoHeight);
     resetAcc(st, g.w, g.h);
     pushFrame(gl, st, v, v.videoWidth, v.videoHeight, g.crop, ctx.mirror, job.ev, job.crfTex);

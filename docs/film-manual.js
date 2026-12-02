@@ -37,6 +37,12 @@
   const UMBRAL_EV = .2;                    // se corrige si dos lecturas seguidas se apartan más que esto
   const AFINADO_EV = .07;                  // tras una orden, se afina hasta aquí
   const AFINADOS_MAX = 3;                  // órdenes seguidas como mucho para afinar (sin bombeo)
+  // La toma del sensor (takePhoto) solo adopta un tiempo nuevo cuando la pista entra al manual viniendo de continuo:
+  // cambiado dentro del manual, el video lo sigue pero la toma conserva el de la entrada (el ISO sí lo sigue). Medido
+  // en teléfono: hace falta al menos un cuarto de segundo en continuo. Por eso, cuando el tiempo cambia y la perilla
+  // (o el fotómetro) ya se quedó quieta, el cuerpo «rebota»: continuo un instante y de vuelta a su par.
+  const REBOTE_QUIETO = 700;               // ms sin cambios de tiempo antes de rebotar
+  const REBOTE_CONTINUO = 350;             // ms en continuo
   const KEY = 'flip.film.iso';
   const latencia = () => window.flipObturador?.LATENCIA_CUADROS || 12;
 
@@ -45,6 +51,7 @@
     en: false, tomando: null, turno: 0, objetivo: null, par: null,
     lazo: null, cuadro: 0, espera: 0, lecturas: [], afinando: 0, ultimaLuz: null,
     ordenes: 0, log: [], medidorMs: 0, ic: null, sensor: null, sensorInfo: null,
+    tiempoToma: null, reboteT: 0, rebotando: null, rebotes: 0, desmentidas: 0,
   };
   try { const n = Number(localStorage.getItem(KEY)); S.iso = ISOS.includes(n) ? n : 0; } catch (_) {}
   const guardar = () => { try { localStorage.setItem(KEY, String(S.iso)); } catch (_) {} };
@@ -67,7 +74,8 @@
   // (el acumulador de la foto necesita texturas flotantes, como VELOCIDAD; solo se pregunta ya en FILM · FOTO)
   const flotante = () => !!window.flipFilm?.admiteHorquilla?.();
   const isoFijo = () => (isos().includes(S.iso) ? S.iso : 0);
-  const tiempoFijo = () => { const v = window.flipFilm?.settings().velocidad; return v < 0 && rapidas().includes(v) ? 10000 / -v : 0; };
+  // (el tiempo, ya en la rejilla de la pista: comparado sin ajustar, cada pasada lo vería distinto del par puesto)
+  const tiempoFijo = () => { const v = window.flipFilm?.settings().velocidad; return v < 0 && rapidas().includes(v) ? snap(10000 / -v, S.caps.tiempo) : 0; };
   const pistaViva = () => !!S.track && S.track.readyState === 'live' && typeof vid !== 'undefined' && vid.srcObject?.getVideoTracks?.()[0] === S.track;
   // El cuerpo en manual: ISO o un tiempo rápido puestos, en FILM · FOTO, con la página a la vista.
   const quiere = () => !S.fallo && (isoFijo() > 0 || tiempoFijo() > 0) && enFoto() && !document.hidden && pistaViva() && flotante();
@@ -115,6 +123,8 @@
   function enviar(track, ajuste, motivo) {
     const turno = S.turno;
     S.par = { exposureTime: ajuste.exposureTime, iso: ajuste.iso };
+    if (motivo === 'tomar' || motivo === 'rebote') S.tiempoToma = ajuste.exposureTime;
+    else if (ajuste.exposureTime !== S.tiempoToma) programarRebote();
     S.ordenes++;
     S.log.push({ t: Math.round(performance.now()), exposureTime: round(ajuste.exposureTime, 3), iso: round(ajuste.iso, 1), motivo, luz: round(S.ultimaLuz ?? NaN, 5) });
     if (S.log.length > 60) S.log.shift();
@@ -138,6 +148,30 @@
       if (!puesto) fallar();
     }, 700);
   }
+  function programarRebote(ms = REBOTE_QUIETO) {
+    clearTimeout(S.reboteT);
+    S.reboteT = setTimeout(rebotar, ms);
+  }
+  function rebotar() {
+    const track = S.track, turno = S.turno;
+    if (!S.en || !S.par || !track || S.rebotando || S.sensor === 'no' || S.par.exposureTime === S.tiempoToma) return;
+    // (se espera a que el fotómetro termine de afinar y a que no haya una foto en curso)
+    if (S.afinando || window.flipObturador?.ocupado()) { programarRebote(400); return; }
+    const vigente = () => turno === S.turno && track === S.track && track.readyState === 'live' && S.en;
+    S.espera = S.cuadro + 3 * latencia();   // el fotómetro no lee los cuadros del automático
+    S.lecturas = [];
+    S.rebotes++;
+    S.log.push({ t: Math.round(performance.now()), exposureMode: 'continuous', motivo: 'rebote' });
+    const tarea = S.rebotando = (async () => {
+      const ok = await window.flipCaptura.ordenar(track, async () => vigente() && window.flipObturador.aplicar(track, { exposureMode: 'continuous' }));
+      if (!ok || !vigente()) return;
+      await new Promise(listo => setTimeout(listo, REBOTE_CONTINUO));
+      if (!vigente() || !S.par) return;
+      await enviar(track, { exposureMode: 'manual', ...S.par }, 'rebote');
+      // (el sensor aplica el par unos cuadros después: hasta entonces el video todavía enseña el automático)
+      await new Promise(listo => setTimeout(listo, latencia() * 34));
+    })().catch(() => {}).finally(() => { if (S.rebotando === tarea) S.rebotando = null; });
+  }
   // Una pista que rechaza el manual queda como la de un teléfono sin soporte: sin ISO ni tiempos rápidos.
   function fallar() {
     S.fallo = true;
@@ -156,7 +190,7 @@
   }
   // Un mando fijo cambió con el cuerpo ya en manual: el libre se mueve en proporción para guardar la luz.
   function ajustarFijos() {
-    const t = tiempoFijo(), i = isoFijo(), p = S.par;
+    const t = tiempoFijo(), i = isoFijo() && snap(isoFijo(), S.caps.iso), p = S.par;
     if (!p || !S.track) return;
     let tiempo = t || p.exposureTime, iso = i || p.iso;
     if (!t && i && i !== p.iso) tiempo = p.exposureTime * p.iso / i;
@@ -179,7 +213,7 @@
         S.objetivo = luz;
       }
       S.en = true;
-      S.afinando = AFINADOS_MAX;
+      S.afinando = isoFijo() && tiempoFijo() ? 0 : AFINADOS_MAX;   // (con los dos fijos no hay nada que afinar)
       enviar(track, primerPar(track), 'tomar');
       arrancarFotometro();
     })().catch(() => {}).finally(() => { if (S.tomando === tarea) S.tomando = null; });
@@ -189,6 +223,7 @@
     const track = S.track, estaba = S.en || !!S.tomando;
     S.turno++;
     S.en = false; S.tomando = null; S.objetivo = null; S.par = null; S.lecturas = [];
+    clearTimeout(S.reboteT); S.tiempoToma = null; S.rebotando = null;
     pararFotometro();
     if (!estaba || !track || track.readyState !== 'live') return null;
     const ajuste = { exposureMode: 'continuous' };
@@ -279,6 +314,8 @@
   async function tomaSensor(ctx, track, pedido) {
     S.sensorInfo = null;
     if (S.sensor === 'no' || typeof ImageCapture !== 'function' || !ctx?.matchFraming || !pedido || track !== S.track) return null;
+    // (la toma saldría con el tiempo de la entrada al manual, no con el puesto: mientras no rebote, vale el cuadro del video)
+    if (pedido.exposureTime !== S.tiempoToma) { S.sensorInfo = { pendiente: true }; programarRebote(); return null; }
     const t0 = performance.now();
     let bmp = null;
     try {
@@ -309,11 +346,21 @@
       const cerca = (x, y) => x > 0 && y > 0 && Math.abs(Math.log2(x / y)) <= .15;
       const conserva = !!exif && cerca(exif.tiempo * 10000, pedido.exposureTime) && (exif.iso == null || cerca(exif.iso, pedido.iso));
       S.sensorInfo = { exif, conserva, ms: Math.round(ms) };
-      if (!conserva) { S.sensor = 'no'; return null; }
-      S.sensor = 'si';
+      if (!conserva) {
+        // La ficha desmiente el par: se vuelve a entrar al manual. A la segunda seguida, esta pista ya no pide la toma.
+        if (++S.desmentidas >= 2) S.sensor = 'no';
+        else { S.tiempoToma = null; programarRebote(); }
+        return null;
+      }
+      S.sensor = 'si'; S.desmentidas = 0;
       bmp = await createImageBitmap(blob);
-      const fit = ctx.matchFraming(bmp, ctx.video);
-      if (!fit || fit.score < .5) { S.sensorInfo.encuadre = fit ? round(fit.score, 2) : null; return null; }
+      let fit = ctx.matchFraming(bmp, ctx.video);
+      // Una toma oscura o muy movida no casa con el visor: se conserva con el recorte central y las proporciones del video.
+      if (!fit || fit.score < .5) {
+        S.sensorInfo.encuadre = fit ? round(fit.score, 2) : null;
+        const v = ctx.video, sw = Math.min(bmp.width, bmp.height * v.videoWidth / v.videoHeight), sh = sw * v.videoHeight / v.videoWidth;
+        fit = { sx: (bmp.width - sw) / 2, sy: (bmp.height - sh) / 2, sw, sh };
+      }
       const k = Math.min(1, 4096 / Math.max(fit.sw, fit.sh)), w = Math.max(2, Math.round(fit.sw * k)), h = Math.max(2, Math.round(fit.sh * k));
       const canvas = document.createElement('canvas');
       canvas.width = w; canvas.height = h;
@@ -362,7 +409,7 @@
     if (track === S.track) { sync(); return; }
     if (S.track) onRelease(S.track);
     Object.assign(S, { track: track || null, caps: capsDe(track), fallo: false, en: false, tomando: null, objetivo: null,
-      par: null, lecturas: [], ic: null, sensor: null, sensorInfo: null });
+      par: null, lecturas: [], ic: null, sensor: null, sensorInfo: null, tiempoToma: null, rebotando: null, desmentidas: 0 });
     window.flipObturador?.syncUI();
     sync();
   }
@@ -396,6 +443,7 @@
   window.flipManual = {
     rapidas, isos, activo: quiere, isoFijo, tiempoFijo, sync, onTrack, onRelease, retoma, reponer, tomaSensor, leerExif,
     luz: () => medir(fuente()),
+    asentado: () => S.rebotando,
     par: () => (S.par ? { ...S.par } : null),
     objetivo: () => (S.objetivo == null ? null : round(S.objetivo, 5)),
     // (pruebas y el guion del teléfono)
@@ -411,6 +459,7 @@
       objetivo: S.objetivo == null ? null : round(S.objetivo, 5), luz: S.ultimaLuz == null ? null : round(S.ultimaLuz, 5),
       par: S.par ? { ...S.par } : null, ordenes: S.ordenes, log: S.log.slice(), afinando: S.afinando,
       sensor: S.sensorInfo ? JSON.parse(JSON.stringify(S.sensorInfo)) : null, tomaSensor: S.sensor, medidorMs: round(S.medidorMs, 3),
+      tiempoToma: S.tiempoToma, rebotes: S.rebotes, rebotando: !!S.rebotando,
     }),
   };
   syncUI();

@@ -30,6 +30,9 @@
         if (o && (o.exif || o.fotoAuto)) {
           const s = sensor.shutter, antes = { mode: s.mode, time: s.time, iso: s.iso };
           if (o.fotoAuto) Object.assign(s, { mode: 'continuous', time: 20, iso: 800 });
+          // «tomaPegada» (como el teléfono): la toma usa el tiempo con que la pista ENTRÓ al manual desde continuo;
+          // cambiado dentro del manual, el video lo sigue pero la toma no (el ISO sí).
+          else if (o.tomaPegada && s.mode === 'manual' && s.tiempoToma != null) s.time = s.tiempoToma;
           const usado = { time: s.time, iso: s.mode === 'manual' ? s.iso : o.ajustesViejos ? 1600 : 800 };
           const c = document.createElement('canvas'), img = sensor.imagen(sensor.ev());
           c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
@@ -339,6 +342,11 @@
         // «cuelga»: una orden manual que nunca resuelve (el controlador se quedó trabado).
         if (o.cuelga && cambio?.mode === 'manual') await new Promise(() => {});
         if (cambio) {
+          // «tomaPegada»: el tiempo de la toma solo se renueva al entrar al manual tras ≥ 250 ms en continuo.
+          const sh = sensor.shutter, ahora = performance.now();
+          if (cambio.mode === 'continuous') { if (sh.ordenado !== 'continuous') sh.continuoDesde = ahora; }
+          else if (sh.ordenado !== 'manual' && (sh.continuoDesde == null || ahora - sh.continuoDesde >= 250)) sh.tiempoToma = cambio.time;
+          sh.ordenado = cambio.mode;
           if (cambio.mode === 'manual') Object.assign(sensor.shutter, { ultimoTiempo: cambio.time, ultimoIso: cambio.iso });
           // «retraso» (cuadros): la orden resuelve ya, pero el sensor la aplica cuadros después.
           if (o.retraso) { sensor.shutter.pedido = cambio; (sensor.shutter.cola ||= []).push({ at: performance.now() + o.retraso * period, cambio }); }

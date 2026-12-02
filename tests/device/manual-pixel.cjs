@@ -1,5 +1,6 @@
 // Medición del cuerpo manual de FILM (ISO y velocidades rápidas) en el teléfono conectado por USB.
-// Antes: adb forward tcp:9333 localabstract:chrome_devtools_remote ; abre FLIP en FILM · FOTO con la cámara trasera.
+// Antes: adb forward tcp:9333 localabstract:chrome_devtools_remote ; abre FLIP en FILM · FOTO con la cámara trasera,
+// en una pestaña del navegador que esté AL FRENTE (con la app instalada delante, la pestaña no dibuja y no llegan cuadros).
 //   PIXEL_URL=<origen de la pestaña de FLIP> node tests/device/manual-pixel.cjs
 // Imprime los rangos de la pista y, para 1/1000, 1/250 y 1/30 con ISO en AUTO y con ISO 400 fijo: las órdenes que
 // se mandaron, los cuadros hasta que la luz del visor se asienta, la luz del visor y la de la foto, de dónde salió la
@@ -16,6 +17,8 @@ const CASOS = [[-1000, 0], [-250, 0], [-30, 0], [-1000, 400], [-250, 400], [-30,
   const pick = obj => Object.fromEntries(['exposureMode', 'exposureTime', 'iso', 'exposureCompensation', 'frameRate', 'width', 'height'].map(k => [k, obj[k] ?? null]));
   let anterior = null;
   async function despierta() {
+    // (un «toque» que solo reinicia el contador de inactividad: la medición dura más que la espera del reposo)
+    await c.evaluate("window.dispatchEvent(new Event('pointerdown'))");
     if (await c.evaluate('!!window.flipRest?.state().resting')) await c.tap('#restVeil');
     const fin = Date.now() + 8000;
     while (!await c.evaluate("!!vid.videoWidth && vid.srcObject?.getVideoTracks()[0]?.readyState === 'live' && !window.flipRest?.state().paused")) {
@@ -56,6 +59,7 @@ const CASOS = [[-1000, 0], [-250, 0], [-30, 0], [-1000, 400], [-250, 400], [-30,
         while (performance.now() < fin) {
           const s = flipManual.state();
           if (s.enManual && !s.tomando && !s.afinando && s.log.length && performance.now() - s.log.at(-1).t > 900) break;
+          window.dispatchEvent(new Event('pointerdown'));
           await wait(50);
         }
         vivo = false;
@@ -78,6 +82,7 @@ const CASOS = [[-1000, 0], [-250, 0], [-30, 0], [-1000, 400], [-250, 400], [-30,
             tiempoPedido: shot.tiempoPedido, isoPedido: shot.isoPedido, ajusteEv: shot.ajusteEv ?? 0, sensor: shot.sensor, bytes: blob.size },
           despues: pick(track.getSettings()), pista: track.readyState };
       })()`, { timeout: 30000 }));
+      console.error('CASO ' + JSON.stringify(out.casos.at(-1)));
       await P.sleep(800);
     }
     // ISO y VELOCIDAD como estaban: la pista vuelve a continuo si los dos quedan en AUTO (o en un tiempo lento).

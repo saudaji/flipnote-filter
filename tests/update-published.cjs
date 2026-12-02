@@ -13,7 +13,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, PIXEL, pickVariant } = require('./lib/harness.cjs');
+const { launch, PIXEL, ENGINE, pickVariant, pickCamera } = require('./lib/harness.cjs');
 
 const args = process.argv.slice(2);
 const refAt = args.indexOf('--ref');
@@ -60,6 +60,11 @@ async function main() {
   const browser = await launch();
   try {
     const context = await browser.newContext({ ...PIXEL, acceptDownloads: true });
+    if (ENGINE === 'webkit') {
+      await context.addInitScript({ path: path.join(__dirname, 'scenes.js') });
+      await context.addInitScript(() => { window.__flipSceneCamera = { scene: 'roomLit', w: 720, h: 1280, fps: 30 }; });
+      await context.addInitScript({ path: path.join(__dirname, 'lib', 'scene-camera.js') });
+    }
     const page = await context.newPage();
     const errors = [], noise = [];
     page.on('pageerror', error => errors.push(String(error && error.message || error)));
@@ -129,7 +134,7 @@ async function main() {
     // ── 3 · Y funciona: cámara, VFD · CRT, foto, teclas, PORTAL y STAGE ──
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
-    await page.locator('#deckLooks [data-family="VFD"]').click();
+    await pickCamera(page, 'VFD');
     await pickVariant(page, 'CRT');
     await page.waitForFunction(() => camVariant === 'CRT');
     await page.waitForTimeout(700);
@@ -162,7 +167,7 @@ async function main() {
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
     const sprites = await page.evaluate(async () => {
       const missing = [];
-      for (const url of ['./body/body.webp', './body/keycap-key.webp', './body/dial.webp', './body/jack.webp', './body/look-VFD.webp', './feel.js', './stage.js', './stage.css', './stage-out.html', './portal.js', './hands-worker.js', './shell.css', './shell.js', './sensor.js']) {
+      for (const url of ['./body/shell-top.webp', './body/keycap-gray.webp', './body/dial-cream.webp', './body/jack.webp', './body/look-VFD.webp', './feel.js', './stage.js', './stage.css', './stage-out.html', './portal.js', './hands-worker.js', './shell.css', './shell.js', './sensor.js']) {
         try { const response = await fetch(url); if (!response.ok) missing.push(url); } catch (_) { missing.push(url); }
       }
       return missing;

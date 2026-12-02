@@ -142,7 +142,7 @@
   // los módulos, las fotos y lo que flota sobre ellos (avisos, la barra de exportar, el ajuste de
   // SFLOW) no están en ninguna lista: la imagen se queda limpia. Se enciende y se apaga con la tecla GRANO del lanzador (y se recuerda).
   const GRANO_BARRAS = '#shellTop, #camDeck, #flipBottomNav, #barSflow, #barEdit, #barStage, #scrashControls, #fusionHUD, #sonoHUD, #wmpHUD, #editHUD, .rig-side';
-  const GRANO_HOJAS = '#lcd, #flipSettingsPanel, #shellLauncher, #shellViewer, #splash, #asciiPanel, #upPanel, .rig-panel, .cs-rack';
+  const GRANO_HOJAS = '#lcd, #flipSettingsPanel, #shellLauncher, #shellViewer, #splash, #asciiPanel, #upPanel, .rig-panel, .cs-rack, #navPicker .nav-panel';
   const GRANO_PIEZAS = '.hw-candy, #deckShutter, .hw-lcd, #deckGallery';
   const GRANO_KEY = 'flip.rollo.grano';
   let granoTimer = 0;
@@ -222,11 +222,22 @@
     const rect = osd.getBoundingClientRect();
     return rect.width > 40 && rect.height > 40 ? { w: rect.width, h: rect.height } : null;
   };
-  let deckHeight = -1;
+  let deckHeight = -1, navGap = 0;
   function measureDeck() {
     if (document.body.dataset.tab !== 'cam') return;
     const landscape = matchMedia('(orientation: landscape) and (max-height: 540px)').matches;
-    const height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
+    let height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
+    // En cuadros anchos sobra cristal. La banda toma ese espacio y el disparador se queda al pie.
+    // Se dejan dos rieles de 44 px antes de repartir el sobrante.
+    const compact = !landscape && matchMedia('(max-width: 600px)').matches && deck.classList.contains('nav-camera');
+    const box = osd.getBoundingClientRect();
+    const free = box.height + (deckHeight < 0 ? navGap : deckHeight - height + navGap);
+    const gap = compact ? Math.max(0, Math.floor(free - box.width * OUT_H / OUT_W - 88)) : 0;
+    if (gap !== navGap) {
+      navGap = gap;
+      deck.style.setProperty('--nav-gap', gap + 'px');
+      height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
+    }
     if (height !== deckHeight) {
       deckHeight = height;
       document.documentElement.style.setProperty('--deck-h', height + 'px');
@@ -245,7 +256,11 @@
   // (modulos v137: medido en el cuadro siguiente: medir dentro del aviso cambia el tamaño del visor, que otro
   //  observador vigila, y Safari lo da por error de página «ResizeObserver loop»)
   let deckPendiente = 0;
-  new ResizeObserver(() => { if (!deckPendiente) deckPendiente = requestAnimationFrame(() => { deckPendiente = 0; measureDeck(); }); }).observe(deck);
+  const measureSoon = () => {
+    if (!deckPendiente) deckPendiente = requestAnimationFrame(() => { deckPendiente = 0; measureDeck(); });
+  };
+  new ResizeObserver(measureSoon).observe(deck);
+  new MutationObserver(measureSoon).observe(display, { attributes: true, attributeFilter: ['width', 'height'] });
   window.addEventListener('resize', () => requestAnimationFrame(measureDeck));
   window.addEventListener('orientationchange', () => setTimeout(measureDeck, 250));
 
@@ -254,7 +269,7 @@
   const describe = {};
   document.querySelectorAll('.cam-fam-btn').forEach(btn => { describe[btn.dataset.family] = btn.querySelector('small')?.textContent || ''; });
   // Las cámaras van en tres cajones: FILM (película revelada), DIGITAL (las de siempre) y CUSTOM (el
-  // clonador). La tira enseña las del cajón puesto; cada cajón recuerda cuál fue su última cámara.
+  // clonador). Cada cajón recuerda cuál fue su última cámara.
   const GROUPS = [['film', 'FILM'], ['digital', 'DIGITAL'], ['custom', 'CUSTOM']];
   const groupOf = family => (CAM_FAMILIES[family] && CAM_FAMILIES[family].grupo) || 'digital';
   const groups = $('deckGroups');
@@ -284,28 +299,13 @@
   });
   // Pone una cámara (y, si se pide y existe, una variante suya).
   function pickCam(family, variant) {
-    if (family !== camFamily) _setCamFamily(family);
+    if (family !== camFamily) return _setCamFamily(family, variant);
     if (variant && variant !== camVariant && _getCamFamilyConfig().variants.some(v => v.id === variant)) { camVariant = variant; _applyCamState(); saveSettings(); }
   }
   groups.addEventListener('click', event => {
     const filtro = event.target.closest('[data-filtro]');
     if (filtro) { if (window.flipShell) flipShell.goModule(filtro.dataset.filtro); return; }
-    const key = event.target.closest('[data-group]');
-    if (!key) return;
-    const group = key.dataset.group;
-    // (modulos v137) Desde un filtro, un cajón vuelve a las cámaras, a la última de ese cajón.
-    if (window.flipShell && flipShell.module() !== 'cam') {
-      flipShell.goModule('cam');
-      if (groupOf(camFamily) !== group) {
-        const [family, variant] = String(camOfGroup[group] || '').split(':');
-        pickCam(CAM_FAMILIES[family] && groupOf(family) === group ? family : Object.keys(CAM_FAMILIES).find(k => groupOf(k) === group), variant);
-      }
-      return;
-    }
-    if (document.body.dataset.look) return;                          // (una cámara propia de PORTAL no es de ningún cajón)
-    if (group === groupOf(camFamily)) { const on = looks.querySelector('.look.is-on'); if (on) on.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); return; }
-    const [family, variant] = String(camOfGroup[group] || '').split(':');
-    pickCam(CAM_FAMILIES[family] && groupOf(family) === group ? family : Object.keys(CAM_FAMILIES).find(k => groupOf(k) === group), variant);
+
   });
   let hintTimer = 0;
   function hint(text, ms = 1900) {
@@ -400,7 +400,7 @@
     groups.querySelectorAll('.deck-group').forEach(key => {
       const on = key.dataset.filtro ? key.dataset.filtro === here : enCam && key.dataset.group === group;
       key.classList.toggle('is-on', on);
-      key.setAttribute('aria-selected', String(on));
+      key.setAttribute(key.dataset.group ? 'aria-pressed' : 'aria-selected', String(on));
     });
   }
   function syncFormat() {
@@ -1026,70 +1026,74 @@
     looks, lookLabel, readout,
   };
 
-  // Propuestas del ticket 24. Fuera de estas dos llaves se conserva la banda de fábrica.
-  const nav = new URLSearchParams(location.search).get('nav');
-  if (nav === 'a' || nav === 'b') {
+  // Los cajones comparten la fila de filtros y dejan libre el marco de la cámara.
+  function mountCameraNav() {
     const body = document.body;
-    body.dataset.nav = nav;
     const rail = el('div', { class: 'nav-rail', id: 'navRail' });
-    const categories = el('div', { class: 'nav-categories', role: 'group', 'aria-label': 'Cámaras' });
-    const shortcuts = el('div', { class: 'nav-shortcuts' });
-    const currentKey = el('button', { type: 'button', 'data-nav-open': 'variants', 'aria-haspopup': 'dialog' });
-    const previousKey = el('button', { type: 'button', 'data-nav-previous': '' }, 'CÁMARA ANTERIOR');
-    const dialog = el('dialog', { class: 'nav-dialog', 'aria-labelledby': 'navTitle' });
+    const dialog = el('dialog', { class: 'nav-dialog', id: 'navPicker', 'aria-labelledby': 'navTitle' });
+    const currentKey = el('button', { type: 'button', 'data-nav-open': 'variants', 'data-feel': 'key', 'aria-haspopup': 'dialog', 'aria-controls': dialog.id, 'aria-expanded': 'false' }, '<span></span>' + icon('chev'));
+    const previousKey = el('button', { type: 'button', 'data-nav-previous': '', 'data-feel': 'key', disabled: '' });
     const panel = el('section', { class: 'nav-panel' }, '<h2 id="navTitle" tabindex="-1"></h2><div class="nav-content"></div>');
     dialog.append(panel);
     body.append(dialog);
-    rail.append(categories, shortcuts);
-    shortcuts.append(currentKey, previousKey);
+    rail.append(currentKey, previousKey);
     deck.insertBefore(rail, groups);
-
-    const choices = nav === 'a' ? [['all', 'CÁMARAS']] : GROUPS;
-    for (const [id, label] of choices) {
-      const key = el('button', { type: 'button', 'data-nav-open': id, 'aria-haspopup': 'dialog' }, label);
-      key.addEventListener('click', () => showCameras(id, key));
-      categories.append(key);
+    groups.setAttribute('role', 'group');
+    for (const key of groups.querySelectorAll('[data-group]')) {
+      key.dataset.navOpen = key.dataset.group;
+      key.setAttribute('role', 'button');
+      key.setAttribute('aria-haspopup', 'dialog');
+      key.setAttribute('aria-controls', dialog.id);
+      key.setAttribute('aria-expanded', 'false');
     }
 
     const title = panel.firstElementChild, content = title.nextElementSibling;
+    const labels = new Map(GROUPS);
     const catalog = [...looks.querySelectorAll('.look[data-family]')].map(tile => ({
       family: tile.dataset.family, variant: tile.dataset.variant, group: tile.dataset.group,
       label: tile.querySelector('span').textContent, photo: tile.firstElementChild.style.backgroundImage,
     }));
+    const missingPhotos = new Set();
     const variantsOf = family => CAM_FAMILIES[family].variants.filter(v => !v.oculta);
     const isFilm = family => !!CAM_FAMILIES[family].porVariante;
     const nameOf = family => CAM_FAMILIES[family].displayLabel || CAM_FAMILIES[family].label;
+    const variantName = (family, variant) => CAM_FAMILIES[family].variants.find(v => v.id === variant)?.label;
     const cameraId = ({ family, variant }) => isFilm(family) ? family + ':' + variant : family;
+    const cameraName = ({ family, variant }) => (isFilm(family) && variantName(family, variant)) || nameOf(family);
     const sameLook = (family, variant) => family === camFamily && (!variant || variant === camVariant);
     let current, previous, opener;
+
+    function labelKey(button, node, caption, label) {
+      if (node.textContent !== caption) node.textContent = caption;
+      if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
+    }
     function paintNav() {
-      if (flipShell.module() !== 'cam' || body.dataset.look) {
+      const inCamera = flipShell.module() === 'cam' && !body.dataset.look;
+      deck.classList.toggle('nav-camera', inCamera);
+      rail.hidden = !inCamera;
+      if (!inCamera) {
         if (dialog.open) close(false);
-        rail.hidden = true;
         return;
       }
-      rail.hidden = false;
       const active = { family: camFamily, variant: camVariant };
       if (current && cameraId(current) !== cameraId(active)) previous = current;
       current = active;
-      const variant = variantsOf(camFamily).find(item => item.id === camVariant);
-      const label = variant?.label || nameOf(camFamily);
-      const caption = 'VARIANTES · ' + label;
-      if (currentKey.textContent !== caption) currentKey.textContent = caption;
+      const group = groupOf(camFamily), film = isFilm(camFamily);
+      const siblings = variantsOf(camFamily).length > 1;
+      const caption = siblings ? variantName(camFamily, camVariant) || nameOf(camFamily) : cameraName(active);
+      const opens = film ? 'Películas' : siblings ? 'Variantes de ' + nameOf(camFamily) : 'Cámaras de ' + labels.get(group);
+      labelKey(currentKey, currentKey.firstElementChild, caption, caption + ' · ' + opens);
       previousKey.disabled = !previous;
-      const previousLabel = previous ?
-        'Cámara anterior: ' + (isFilm(previous.family) ? variantsOf(previous.family).find(v => v.id === previous.variant)?.label || nameOf(previous.family) : nameOf(previous.family)) :
-        'Cámara anterior';
-      if (previousKey.getAttribute('aria-label') !== previousLabel) previousKey.setAttribute('aria-label', previousLabel);
-      for (const key of categories.children) {
-        if (key.dataset.navOpen !== 'all') key.classList.toggle('is-current', key.dataset.navOpen === groupOf(camFamily));
-      }
+      const prior = previous ? cameraName(previous) : '';
+      labelKey(previousKey, previousKey, prior, prior ? 'Volver a ' + prior : '');
     }
 
     function open(label, trigger) {
       title.textContent = label;
+      dialog.dataset.current = String(trigger === currentKey);
       if (!dialog.open) {
         opener = trigger;
+        opener.setAttribute('aria-expanded', 'true');
         dialog.showModal();
       }
       content.scrollTop = 0;
@@ -1097,14 +1101,11 @@
     }
     function close(restore = true) {
       dialog.close();
+      opener?.setAttribute('aria-expanded', 'false');
       if (restore) opener?.focus({ preventScroll: true });
     }
-    function choose(family, variant) {
-      close();
-      if (!sameLook(family, variant)) pickCam(family, variant);
-    }
-    function option(family, variant, label, photo, familyName) {
-      const key = el('button', { type: 'button', class: 'nav-option', 'data-nav-family': family });
+    function option(family, variant, label, photo) {
+      const key = el('button', { type: 'button', class: 'nav-option', 'data-nav-family': family, 'data-feel': 'slide' });
       if (variant) key.dataset.navVariant = variant;
       if (photo) {
         const thumb = el('i', { 'aria-hidden': 'true' });
@@ -1113,61 +1114,68 @@
       }
       const text = el('span');
       text.textContent = label;
-      if (familyName) {
-        const small = el('small');
-        small.textContent = familyName;
-        text.prepend(small);
-      }
       key.append(text);
       if (sameLook(family, variant)) key.setAttribute('aria-current', 'true');
-      key.addEventListener('click', () => choose(family, variant));
+      key.addEventListener('click', () => {
+        close();
+        if (!sameLook(family, variant)) pickCam(family, variant);
+      });
       return key;
     }
     function showCameras(group, trigger) {
-      content.replaceChildren();
-      content.dataset.view = group === 'all' ? 'catalog' : 'cameras';
-      for (const [id, label] of GROUPS) {
-        if (group !== 'all' && group !== id) continue;
-        if (group === 'all') content.append(el('h3', {}, label));
-        const grid = el('div', { class: 'nav-grid' });
-        for (const camera of catalog.filter(item => item.group === id)) {
-          const { family, variant, photo } = camera;
-          const choices = variantsOf(family);
-          if (group === 'all' && !isFilm(family) && choices.length > 1) {
-            for (const look of choices) grid.append(option(family, look.id, look.label, '', camera.label));
-            continue;
-          }
-          const card = el('div', { class: 'nav-card' });
-          const cameraKey = option(family, variant, camera.label, photo);
-          if (group !== 'all' && camOfGroup[id] === cameraId(camera)) {
-            cameraKey.classList.add('nav-last');
-            cameraKey.setAttribute('aria-label', camera.label + ', última de ' + label);
-          }
-          card.append(cameraKey);
-          if (group !== 'all' && !isFilm(family) && choices.length > 1) {
-            const key = el('button', { type: 'button', 'data-nav-variants': family, 'aria-label': 'Variantes de ' + camera.label }, 'VARIANTES');
-            key.addEventListener('click', () => showVariants(family, trigger));
-            card.append(key);
-          }
-          grid.append(card);
+      const grid = el('div', { class: 'nav-grid' });
+      const label = labels.get(group);
+      for (const camera of catalog.filter(item => item.group === group)) {
+        const { family, variant, photo } = camera;
+        const card = el('div', { class: 'nav-card' });
+        const key = option(family, variant, camera.label, photo);
+        if (camOfGroup[group] === cameraId(camera)) {
+          key.classList.add('nav-last');
+          key.setAttribute('aria-label', camera.label + ', última de ' + label);
         }
-        content.append(grid);
+        card.append(key);
+        const count = variantsOf(family).length;
+        if (!isFilm(family) && count > 1) {
+          const siblings = el('button', { type: 'button', 'data-nav-variants': family, 'data-feel': 'key', 'aria-label': count + ' variantes de ' + camera.label }, '<span>' + count + '</span>');
+          siblings.addEventListener('click', () => showVariants(family, trigger));
+          card.append(siblings);
+        }
+        grid.append(card);
       }
-      open(group === 'all' ? 'CÁMARAS' : GROUPS.find(([id]) => id === group)[1], trigger);
+      content.dataset.view = group === 'film' ? 'film' : 'cameras';
+      content.replaceChildren(grid);
+      open(label, trigger);
     }
     function showVariants(family, trigger) {
       const grid = el('div', { class: 'nav-grid' });
       for (const variant of variantsOf(family)) {
-        const photo = isFilm(family) ? catalog.find(item => item.variant === variant.id)?.photo : '';
-        grid.append(option(family, variant.id, variant.label, photo));
+        const key = option(family, variant.id, variant.label);
+        const src = './body/look-' + encodeURIComponent(family) + '-' + encodeURIComponent(variant.id) + '.webp';
+        if (!missingPhotos.has(src)) {
+          const thumb = el('img', { alt: '', decoding: 'async', hidden: '' });
+          thumb.addEventListener('load', () => { thumb.hidden = false; }, { once: true });
+          thumb.addEventListener('error', () => { missingPhotos.add(src); thumb.remove(); }, { once: true });
+          key.prepend(thumb);
+          thumb.src = src;
+        }
+        grid.append(key);
       }
       content.dataset.view = 'variants';
       content.replaceChildren(grid);
-      open(nameOf(family) + ' · VARIANTES', trigger);
+      open(nameOf(family), trigger);
     }
 
-    currentKey.addEventListener('click', () => showVariants(camFamily, currentKey));
-    previousKey.addEventListener('click', () => { if (previous) pickCam(previous.family, previous.variant); });
+    groups.addEventListener('click', event => {
+      const key = event.target.closest('[data-group]');
+      if (key && !rail.hidden) showCameras(key.dataset.group, key);
+    });
+    currentKey.addEventListener('click', () => {
+      if (!isFilm(camFamily) && variantsOf(camFamily).length > 1) showVariants(camFamily, currentKey);
+      else showCameras(groupOf(camFamily), currentKey);
+    });
+    previousKey.addEventListener('click', () => {
+      if (previous) pickCam(previous.family, previous.variant);
+    });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('keydown', event => event.stopPropagation());
@@ -1177,7 +1185,7 @@
       if (!event.isPrimary || event.button !== 0) return;
       swiped = false;
       start = { x: event.clientX, y: event.clientY, id: event.pointerId };
-      currentKey.setPointerCapture(event.pointerId);
+      if (event.pointerType === 'mouse') currentKey.setPointerCapture(event.pointerId);
     });
     currentKey.addEventListener('pointerup', event => {
       if (!start || event.pointerId !== start.id) return;
@@ -1187,7 +1195,11 @@
       swiped = true;
       const list = variantsOf(camFamily);
       const index = list.findIndex(variant => variant.id === camVariant);
-      if (list.length > 1) pickCam(camFamily, list[(index + (dx < 0 ? 1 : -1) + list.length) % list.length].id);
+      if (list.length > 1) {
+        const direction = dx < 0 ? 1 : -1;
+        pickCam(camFamily, list[(index + direction + list.length) % list.length].id);
+        dispatchEvent(new CustomEvent('flip:paso-variante', { detail: direction }));
+      }
     });
     currentKey.addEventListener('pointercancel', () => { start = null; });
     currentKey.addEventListener('click', event => {
@@ -1203,6 +1215,7 @@
     changes.observe(body, { attributes: true, attributeFilter: ['data-tab', 'data-modo', 'data-look'] });
     paintNav();
   }
+  mountCameraNav();
 
   // Prueba con personas: el cronómetro y el recuento viven en esta página.
   if (new URLSearchParams(location.search).get('medir') === '1') {
@@ -1226,7 +1239,7 @@
       if (results.length === tasks.length) {
         heading.textContent = 'RESUMEN';
         const output = el('textarea', { readonly: '', 'aria-label': 'Resumen para copiar', rows: '8' });
-        output.value = ['Navegación ' + (nav === 'a' || nav === 'b' ? nav.toUpperCase() : 'de fábrica') + ' · ' + document.body.dataset.piel,
+        output.value = ['Cámara · ' + document.body.dataset.piel,
           ...results.map((r, i) => (i + 1) + ' · ' + r.s.toFixed(1) + ' s · ' + r.t + ' toques · ' + (r.ok ? 'llegó' : 'no llegó'))].join('\n');
         const copy = el('button', { type: 'button' }, 'COPIAR');
         copy.addEventListener('click', async () => {

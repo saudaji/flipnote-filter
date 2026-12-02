@@ -11,7 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { launch, openFlip, probe, PIXEL, openModule, pickVariant } = require('./lib/harness.cjs');
+const { launch, openFlip, probe, PIXEL, openModule, pickVariant, pickCamera } = require('./lib/harness.cjs');
 
 const args = process.argv.slice(2);
 const refAt = args.indexOf('--old-ref');
@@ -55,13 +55,13 @@ const correlate = (page, a, b) => page.evaluate(([x, y]) => FlipKit.correlation(
 
 async function cameraMedia(browser) {
   // freeze: la escena no cambia, así visor y archivo se pueden comparar cuadro a cuadro.
-  const { context, page, errors } = await openFlip(browser, { sceneCamera: { scene: 'room', w: 1280, h: 720, freeze: 2 } });
+  const { context, page, errors } = await openFlip(browser, { context: { permissions: ['microphone'] }, sceneCamera: { scene: 'room', w: 1280, h: 720, freeze: 2 } });
   // 1 · Audio: se activa desde el panel de ajustes, como lo haría el usuario.
   await page.locator('#shellSettings').click();
   await page.locator('#flipSegAudio').click();              // (textos v137: OFF · ON · LO-FI viven en la pestaña AUDIO)
   await page.locator('[data-audio-mode="on"]').click();
   await page.evaluate(() => _toggleFlipSettings(false));
-  await page.locator('#deckLooks [data-family="AUTO03"]').click();
+  await pickCamera(page, 'AUTO03');
   await page.locator(MODE).click();                       // FOTO → VIDEO
   const withAudio = await record(page, 3000, 'video-con-audio');
   let info = probe(withAudio);
@@ -101,7 +101,7 @@ async function cameraMedia(browser) {
 
   // 3 · VECTOR: visor frente a vídeo y foto.
   await page.evaluate(() => { window.__flipSceneCamera.scene = 'cup'; window.__flipSceneCamera.freeze = 0; });
-  await page.locator('#deckLooks [data-family="OSCAM"]').click();
+  await pickCamera(page, 'OSCAM');
   await page.waitForTimeout(1200);
   const vectorVisor = await page.evaluate(() => Array.from(FlipKit.luma(display, null, [128, 96])));
   const vectorPhoto = await measure(page, await download(page, () => page.locator(SNAP).click(), 'foto-vector'), [128, 96]);
@@ -122,7 +122,8 @@ async function cameraMedia(browser) {
   const editPhoto = await measure(page, await download(page, () => page.locator('#deckShutter').click(), 'edit-desde-foto'), [64, 48]);
   assert.ok(editPhoto.rg < 0.9, 'EDIT exporta la foto importada (conserva el tinte): ' + editPhoto.rg);
   await page.setInputFiles('#editFileInput', withAudio);
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => editSource.type === 'video' && editVideoEl.videoWidth > 0 && editVideoEl.readyState >= 2);
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   const editVideo = await measure(page, await download(page, () => page.locator('#deckShutter').click(), 'edit-desde-video'), [64, 48]);
   const flat = Math.max(...editVideo.luma) - Math.min(...editVideo.luma);
   assert.ok(flat > 20, 'EDIT dibuja el vídeo importado');

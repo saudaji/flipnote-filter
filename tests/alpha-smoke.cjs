@@ -2,7 +2,7 @@
 // FLIP_URL and CHROME_PATH can point to a different local server or Chromium binary.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
-const { stageTab } = require('./lib/harness.cjs');
+const { stageTab, pickCamera } = require('./lib/harness.cjs');
 
 async function hasImage(page, id) {
   await page.waitForFunction(id => {
@@ -32,7 +32,7 @@ async function main() {
     await page.goto(process.env.FLIP_URL || 'http://127.0.0.1:8742');
     await page.locator('#btnSplashOriginal').click();
     await hasImage(page, 'display');
-    await page.locator('#deckLooks [data-family="PRENSA"]').click();
+    await pickCamera(page, 'PRENSA');
     await page.evaluate(() => { camVariant = 'ENGR'; _applyCamState(); });       // el sello postal: ahora, una variante de PRINT
     const geometry = await page.evaluate(async () => {
       flipAudioSettings.resolution = 'high';

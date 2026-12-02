@@ -47,11 +47,10 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
       return { out, small, scroll };
     });
     assert.deepEqual(fit, { out: [], small: [], scroll: false }, 'todo dentro de la pantalla y tocable');
-    // La tira solo enseña las cámaras que tocan: las propias de PORTAL no asoman fuera de PORTAL.
-    const strip = await page.evaluate(() => ({ ajenas: [...document.querySelectorAll('.portal-look')].filter(t => getComputedStyle(t).display !== 'none').length, total: document.querySelectorAll('.portal-look').length,
-      vistas: [...document.querySelectorAll('#deckLooks .look')].filter(t => getComputedStyle(t).display !== 'none').length, elegida: Math.round(document.querySelector('.look.is-on').getBoundingClientRect().width) }));
-    assert.equal(strip.ajenas, 0, 'las cámaras de PORTAL no asoman en la tira de CÁMARA');
-    assert.equal(strip.elegida, 182, 'la cámara elegida va ancha');
+    await page.locator('#deckGroups [data-nav-open="digital"]').click();
+    assert.equal(await page.locator('#navPicker[open] [data-nav-family]').count(), 14);
+    assert.equal(await page.locator('#navPicker[open] .portal-look').count(), 0);
+    await page.keyboard.press('Escape');
     step('nada cuelga fuera de la pantalla');
 
     // ── El disparador: la cámara guiña ──
@@ -75,36 +74,21 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     step('el disparador cierra el ojo al pulsarlo y toma la foto');
 
     // ── La banda y su cajón ──
-    const band = await page.evaluate(() => ({ variante: document.querySelector('.si-variante b').textContent.trim(), activa: (document.querySelector('#deckVariants .is-on') || document.querySelector('.look.is-on')).textContent.trim(),
-      cajon: getComputedStyle(document.getElementById('siCajon')).display, dentro: !!document.querySelector('#siCajon #deckVariants') }));
-    assert.equal(band.variante, band.activa, 'la banda dice la variante en uso');
-    assert.equal(band.cajon, 'none', 'el cajón empieza cerrado');
-    assert.ok(band.dentro, 'las teclas de variante viven en el cajón');
-    // Un toque en la variante pasa a la siguiente, sin abrir nada.
-    const cycle = await page.evaluate(() => { const keys = [...document.querySelectorAll('#deckVariants [data-variant]')]; return { keys: keys.map(k => k.dataset.variant), now: camVariant }; });
-    if (cycle.keys.length > 1) {
-      await page.locator('.si-variante').click();
-      await page.waitForTimeout(250);
-      const next = await page.evaluate(() => ({ now: camVariant, label: document.querySelector('.si-variante b').textContent.trim(), on: document.querySelector('#deckVariants .is-on').textContent.trim(), abierto: document.body.classList.contains('banda-abierta') }));
-      assert.equal(next.now, cycle.keys[(cycle.keys.indexOf(cycle.now) + 1) % cycle.keys.length], 'un toque pasa a la variante siguiente');
-      assert.equal(next.label, next.on, 'y la banda lo dice');
-      assert.equal(next.abierto, false, 'sin abrir el cajón');
-    }
+    const bandKey = page.locator('#navRail [data-nav-open="variants"]');
+    const band = { variante: await bandKey.innerText() };
+    assert.equal(await page.locator('#navPicker').isVisible(), false, 'el cajón empieza cerrado');
     const before = await box(page, '#display');
-    await page.locator('.si-abrir').click();
-    await page.waitForTimeout(300);
-    // (modulos v137: los filtros ya no van en el cajón: van en la fila de cámaras y filtros, siempre a la vista;
-    //  el cajón se queda con las variantes)
-    const drawer = await page.evaluate(() => ({ display: getComputedStyle(document.getElementById('siCajon')).display, filtrosEnCajon: document.querySelectorAll('#siCajon [data-filtro]').length,
-      alto: Math.min(...[...document.querySelectorAll('#siCajon button')].filter(b => b.getBoundingClientRect().width).map(b => Math.round(b.getBoundingClientRect().height))),
-      expanded: document.querySelector('.si-abrir').getAttribute('aria-expanded') }));
-    assert.notEqual(drawer.display, 'none', 'el cajón se abre');
-    assert.equal(drawer.filtrosEnCajon, 0, 'el cajón no repite los filtros');
-    assert.ok(drawer.alto >= 44, 'teclas del cajón de 44 px: ' + drawer.alto);
-    assert.equal(drawer.expanded, 'true');
-    assert.deepEqual(await box(page, '#display'), before, 'abrir el cajón no mueve ni encoge la imagen');
-    await page.locator('.si-abrir').click();
-    await page.waitForTimeout(300);
+    await bandKey.click();
+    assert.equal(await bandKey.getAttribute('aria-expanded'), 'true');
+    const drawer = page.locator('#navPicker[open]');
+    assert.equal(await drawer.locator('[data-filtro]').count(), 0, 'el cajón no repite los filtros');
+    const variants = drawer.locator('[data-nav-variant]');
+    assert.equal(await variants.count(), 2);
+    for (const k of await variants.all()) assert.ok((await k.boundingBox()).height >= 44);
+    assert.equal(await drawer.locator('[aria-current="true"]').innerText(), band.variante);
+    assert.deepEqual(await box(page, '#display'), before, 'abrir el cajón conserva el visor');
+    await drawer.locator('[data-nav-variant="LGCY"]').click();
+    assert.equal(await bandKey.innerText(), 'LGCY');
     const fila = await page.evaluate(() => { const vis = el => el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
       return { teclas: [...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => k.dataset.group || k.dataset.filtro), on: [...document.querySelectorAll('#deckGroups .deck-group.is-on')].filter(vis).map(k => k.dataset.group || k.dataset.filtro),
         alto: Math.min(...[...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => Math.round(k.getBoundingClientRect().height))) }; });
@@ -141,9 +125,12 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         return +(hit / (d.length / 4)).toFixed(3);
       }, shot);
     };
-    const cover = { barra: await magenta('#shellTop'), disparador: await magenta('#deckShutter', 14), teclas: await magenta('#deckAdjust'), banda: await magenta('.si-banda-cabeza'), grupos: await magenta('.deck-groups'),   // (v137: sin placa del pie; los cajones de cámaras son la otra barra de la banda)
+    const cover = { barra: await magenta('#shellTop'), disparador: await magenta('#deckShutter', 14), teclas: await magenta('#deckAdjust'), banda: await magenta('#navRail'), grupos: await magenta('.deck-groups'),   // (v137: sin placa del pie; los cajones de cámaras son la otra barra de la banda)
      
-      imagen: await magenta('#display'), miniatura: await magenta('.look.is-on i', 5), toma: await magenta('#deckGallery b', 5) };   // (5 px hacia dentro: la miniatura y la toma tienen esquina de 12 y lo de fuera de la esquina es la barra)
+      imagen: await magenta('#display'), toma: await magenta('#deckGallery b', 5) };
+    await page.locator('#deckGroups [data-nav-open="digital"]').click();
+    cover.miniatura = await magenta('#navPicker[open] [data-nav-family="DSI"] i', 5);
+    await page.keyboard.press('Escape');   // (5 px hacia dentro: la miniatura y la toma tienen esquina de 12 y lo de fuera de la esquina es la barra)
     for (const name of ['barra', 'disparador', 'teclas', 'banda', 'grupos']) assert.ok(cover[name] > 0.98, 'el grano cubre ' + name + ': ' + JSON.stringify(cover));
     for (const name of ['imagen', 'miniatura', 'toma']) assert.equal(cover[name], 0, 'ni una mota sobre ' + name + ': ' + JSON.stringify(cover));
     await page.evaluate(() => flipGrano.set(false));
@@ -157,11 +144,9 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     await page.locator('#flipPiel').click();
     await page.waitForTimeout(500);
     const objeto = await page.evaluate(() => ({ piel: document.body.dataset.piel, marco: getComputedStyle(document.getElementById('lcd')).display !== 'none', silueta: getComputedStyle(document.querySelector('#deckShutter .silueta')).display,
-      variantes: document.getElementById('deckVariants').parentElement.id, antes: document.getElementById('deckVariants').nextElementSibling.className, key: document.getElementById('flipPiel').textContent.trim(),
+      bandaNueva: document.querySelector('#navRail').getBoundingClientRect().height >= 44, key: document.getElementById('flipPiel').textContent.trim(),
       banda: getComputedStyle(document.querySelector('.si-banda-cabeza')).display }));
-    // (la fila que sigue a las variantes es la de teclas de REACCIÓN; las cámaras nuevas le añaden otras clases, p. ej. consola-teclas)
-    assert.ok(/^deck-variants reaccion-teclas\b/.test(objeto.antes), 'las variantes vuelven a su sitio en OBJETO: ' + objeto.antes);
-    assert.deepEqual({ ...objeto, antes: undefined }, { piel: 'objeto', marco: true, silueta: 'none', variantes: 'camDeck', antes: undefined, key: 'PIEL OBJETO', banda: 'none' }, 'la piel OBJETO vuelve entera');
+    assert.deepEqual(objeto, { piel: 'objeto', marco: true, silueta: 'none', bandaNueva: true, key: 'PIEL OBJETO', banda: 'none' }, 'la piel OBJETO conserva la nueva banda y su carcasa');
     await page.reload();
     await page.waitForTimeout(700);
     assert.equal(await page.evaluate(() => document.body.dataset.piel), 'objeto', 'la piel elegida se recuerda');

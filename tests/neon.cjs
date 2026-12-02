@@ -6,7 +6,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/neon.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, pickVariant } = require('./lib/harness.cjs');
+const { launch, openFlip, pickVariant, pickCamera } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const census = page => page.evaluate(() => {
   const g = document.createElement('canvas'); g.width = 160; g.height = 120;
@@ -29,11 +29,11 @@ const census = page => page.evaluate(() => {
   try {
     const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await page.waitForTimeout(700);
-    await page.locator('#deckLooks [data-family="VFD"]').click();
+    await pickCamera(page, 'VFD');
     await pickVariant(page, 'NEON');
     await page.waitForFunction(() => camFamily === 'VFD' && camVariant === 'NEON');
     await page.waitForTimeout(1500);
-    const label = await page.evaluate(() => ({ lcd: document.getElementById('lcdLook').textContent, banda: (document.querySelector('.si-variante b') || {}).textContent }));
+    const label = await page.evaluate(() => ({ lcd: document.getElementById('lcdLook').textContent, banda: (document.querySelector('#navRail [data-nav-open="variants"] span') || {}).textContent }));
     assert.match(label.lcd, /NEÓN/);
     const a = await census(page);
     assert.ok(a.dark > .45, 'el fondo es negro: ' + JSON.stringify(a));

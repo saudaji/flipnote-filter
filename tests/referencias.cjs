@@ -54,7 +54,7 @@ const MEDIDO = () => { window.__medido = l => { const o = JSON.parse(JSON.string
     // ── 0 · La tecla BUSCAR, junto a ABRIR; y el manifiesto ──
     const tecla = await page.evaluate(() => {
       const band = document.querySelector('.clon-rapidas'), keys = [...band.querySelectorAll('button:not([hidden])')], b = band.querySelector('[data-referencia="buscar"]');
-      const cab = document.querySelector('.si-banda-cabeza'), r = b.getBoundingClientRect(), v = document.querySelector('.si-variante');
+      const cab = document.querySelector('.si-banda-cabeza'), r = b.getBoundingClientRect(), v = document.querySelector('#navRail [data-nav-open="variants"]');
       return { orden: keys.map(k => k.textContent.trim()), cabe: r.left >= 0 && r.right <= innerWidth + 1 && r.width > 30, sinDesborde: cab.scrollWidth <= cab.clientWidth + 1, variante: v ? Math.round(v.getBoundingClientRect().width) : null, alto: Math.round(r.height) };
     });
     assert.deepEqual(tecla.orden.slice(0, 3), ['CAPTURAR', 'ABRIR', 'BUSCAR'], 'BUSCAR va junto a ABRIR: ' + JSON.stringify(tecla));

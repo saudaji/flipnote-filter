@@ -25,7 +25,7 @@ const VARIANTS = [
   ['iOS 14.5–14.8 (además sin aspect-ratio)', ['linear', 'colormix', 'dvh', 'has', 'aspect']],
   ['iOS 13.4–14.4 (además sin inset)', ['linear', 'colormix', 'dvh', 'has', 'aspect', 'inset']],
 ];
-const PARTS = ['#display', '#shellModule', '#shellLcd', '#deckLooks', '#flipBottomNav', '#camBody'];
+const PARTS = ['#display', '#shellModule', '#shellLcd', '#deckGroups', '#flipBottomNav', '#camBody'];
 
 (async () => {
   const browser = await launch();

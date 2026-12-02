@@ -10,7 +10,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/reaccion.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, pickVariant } = require('./lib/harness.cjs');
+const { launch, openFlip, pickVariant, pickCamera } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 // Cuánto del cuadro está apagado y de qué color es lo encendido (verde/cian, cálido, rosa).
 const census = page => page.evaluate(() => {
@@ -39,11 +39,11 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await page.waitForTimeout(700);
     await page.evaluate(() => { try { localStorage.removeItem('flip.reaccion'); } catch (_) {} flipReaccion.set({ invert: false, palette: 'fosforo' }); });
     assert.equal(await page.locator('.si-rapidas[aria-label="Opciones de REACCIÓN"]').isVisible(), false, 'sin REACCIÓN puesta no hay teclas suyas');
-    await page.locator('#deckLooks [data-family="VFD"]').click();
+    await pickCamera(page, 'VFD');
     await pickVariant(page, 'REAC');
     await page.waitForFunction(() => camFamily === 'VFD' && camVariant === 'REAC');
     await page.waitForTimeout(3500);
-    const label = await page.evaluate(() => ({ lcd: document.getElementById('lcdLook').textContent, banda: (document.querySelector('.si-variante b') || {}).textContent }));
+    const label = await page.evaluate(() => ({ lcd: document.getElementById('lcdLook').textContent, banda: (document.querySelector('#navRail [data-nav-open="variants"] span') || {}).textContent }));
     assert.match(label.lcd, /REACCIÓN/);
     const a = await census(page), st = await page.evaluate(() => flipReaccion.state());
     assert.ok(a.dark > .35, 'el fondo es negro: ' + JSON.stringify(a));
@@ -97,12 +97,12 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await page.locator('#reaccionPaleta').click();
     await page.locator('#reaccionInvertir').click();
     assert.deepEqual(await page.evaluate(() => flipReaccion.options()), { invert: false, palette: 'fosforo' }, 'la paleta da la vuelta a las tres');
-    // Las seis variantes de VFD caben en el cajón: la fila se desliza y la elegida queda a la vista.
-    await page.locator('.si-abrir').click();
+    // Las seis variantes de VFD caben en la rejilla.
+    await page.locator('#navRail [data-nav-open="variants"]').click();
     await page.waitForTimeout(350);
-    const fila = await page.evaluate(() => { const on = document.querySelector('#deckVariants [data-variant].is-on').getBoundingClientRect(); return { izquierda: on.left >= 0, derecha: on.right <= innerWidth + 1, texto: document.querySelector('#deckVariants [data-variant].is-on').scrollWidth <= document.querySelector('#deckVariants [data-variant].is-on').clientWidth + 1 }; });
+    const fila = await page.evaluate(() => { const on = document.querySelector('#navPicker[open] [aria-current="true"]').getBoundingClientRect(); return { izquierda: on.left >= 0, derecha: on.right <= innerWidth + 1, texto: document.querySelector('#navPicker[open] [aria-current="true"]').scrollWidth <= document.querySelector('#navPicker[open] [aria-current="true"]').clientWidth + 1 }; });
     assert.deepEqual(fila, { izquierda: true, derecha: true, texto: true }, 'la variante elegida se ve entera');
-    await page.locator('.si-abrir').click();
+    await page.keyboard.press('Escape');
     step('teclas en la banda', keys);
 
     // El golpe la hace florecer (solo con ESCUCHAR encendido).
@@ -140,12 +140,14 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await teclas.locator('[data-reaccion="paleta"]').click();
     await teclas.locator('[data-reaccion="paleta"]').click();
     await teclas.locator('[data-reaccion="invertir"]').click();
+    await page.locator('#navRail [data-nav-open="variants"]').click();
     const objeto = await page.evaluate(() => {
-      const [inv, pal] = document.querySelectorAll('.reaccion-teclas[aria-label="Opciones de REACCIÓN"] button'), box = pal.getBoundingClientRect(), last = [...document.querySelectorAll('#deckVariants [data-variant]')].pop();
+      const [inv, pal] = document.querySelectorAll('.reaccion-teclas[aria-label="Opciones de REACCIÓN"] button'), box = pal.getBoundingClientRect(), last = document.querySelector('#navPicker[open] [data-nav-variant="REAC"]');
       return { ...flipReaccion.options(), dice: pal.textContent.trim(), pressed: inv.getAttribute('aria-pressed'), cabe: box.right <= innerWidth && box.height >= 28, entera: (() => { const r = document.createRange(); r.selectNodeContents(last); return r.getBoundingClientRect().width <= last.clientWidth - 2; })(), visor: document.getElementById('display').getBoundingClientRect().height > 150 };
     });
     assert.deepEqual(objeto, { invert: true, palette: 'orquidea', dice: 'COLOR: ORQUÍDEA', pressed: 'true', cabe: true, entera: true, visor: true });
-    await page.locator('#deckLooks [data-family="DSI"]').click();
+    await page.keyboard.press('Escape');
+    await pickCamera(page, 'DSI');
     await page.waitForTimeout(300);
     assert.equal(await teclas.isVisible(), false, 'y se van al cambiar de cámara');
     await page.evaluate(() => { flipReaccion.set({ palette: 'fosforo', invert: false }); flipPiel.set('interfaz'); });

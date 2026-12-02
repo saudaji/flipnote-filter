@@ -9,7 +9,7 @@ const { launch, openFlip } = require('./lib/harness.cjs');
 async function main() {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
+    const { page, errors } = await openFlip(browser, { context: { permissions: ['microphone'] }, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
     await page.evaluate(() => { window.__vib = []; navigator.vibrate = pattern => { window.__vib.push(pattern); return true; }; });
     const history = [];
     const take = async () => { const fresh = await page.evaluate(() => ({ log: flipFeel.log(true), vib: window.__vib.splice(0) })); history.push(...fresh.log); return fresh; };
@@ -79,8 +79,8 @@ async function main() {
     assert.ok(dura('interfaz', 'keyDown') < dura('objeto', 'keyDown') && dura('interfaz', 'shutterFire') < dura('objeto', 'shutterFire'), 'la voz de INTERFAZ es más corta');
     assert.equal((await page.evaluate(() => flipFeel.state())).voice, 'interfaz', 'la piel de fábrica habla con su voz');
     // Cada pieza nueva tiene su tacto: ninguna tecla cae al botón genérico ni se queda muda.
-    const mapa = await page.evaluate(() => Object.fromEntries(['.launcher-modo', '.launcher-sub', '.deck-filtro', '.si-variante', '.si-abrir', '[data-mode-label]', '#deckShutter', '#deckModeSwitch'].map(sel => [sel, flipFeel.kindOf(document.querySelector(sel))])));
-    assert.deepEqual(mapa, { '.launcher-modo': 'primary', '.launcher-sub': 'key', '.deck-filtro': 'switch', '.si-variante': 'key', '.si-abrir': 'key', '[data-mode-label]': 'switch', '#deckShutter': 'shutter', '#deckModeSwitch': 'switch' });
+    const mapa = await page.evaluate(() => Object.fromEntries(['.launcher-modo', '.launcher-sub', '.deck-filtro', '#navRail [data-nav-open="variants"]', '[data-mode-label]', '#deckShutter', '#deckModeSwitch'].map(sel => [sel, flipFeel.kindOf(document.querySelector(sel))])));
+    assert.deepEqual(mapa, { '.launcher-modo': 'primary', '.launcher-sub': 'key', '.deck-filtro': 'switch', '#navRail [data-nav-open="variants"]': 'key', '[data-mode-label]': 'switch', '#deckShutter': 'shutter', '#deckModeSwitch': 'switch' });
 
     // 1 · Botón redondo (secundario): baja y sube, sordo, con un pulso corto.
     await press('#deckAdjust');
@@ -101,17 +101,18 @@ async function main() {
     assert.deepEqual(got.vib, [9, [8, 30, 12]]);
     assert.ok(got.log[1].gain > kinds.key.down.gain && got.log[1].gain > got.log[0].gain, 'el disparo es lo que más suena, más que hundir el botón');
 
-    // 4 · Una diapositiva vive en una bandeja que se desplaza: tocarla no suena, elegirla sí.
-    await page.locator('#deckLooks [data-family="DLPHN"]').scrollIntoViewIfNeeded();   // en la piel INTERFAZ la tira es un carrusel
+    // 4 · La ficha del cajón suena al elegirla.
+    await page.locator('#deckGroups [data-nav-open="digital"]').click();
     await page.waitForTimeout(350);
     await take();
-    const [lx, ly] = await center('#deckLooks [data-family="DLPHN"]');
+    const [lx, ly] = await center('#navPicker[open] [data-nav-family="DLPHN"]');
     await page.mouse.move(lx, ly); await page.mouse.down(); await page.waitForTimeout(60);
     assert.equal((await take()).log.length, 0, 'tocar una diapositiva no suena');
     await page.mouse.up(); await page.waitForTimeout(120);
     got = await take();
     assert.deepEqual(got.log.map(e => [e.kind, e.sound]), [['slide', 'slide']]);
     assert.deepEqual(got.vib, [[5, 14, 7]]);
+    assert.equal(await page.locator('#navRail [data-nav-previous]').evaluate(n => flipFeel.kindOf(n)), 'key');
 
     // 5 · Un cambio automático (clic por código) no suena ni vibra.
     await page.evaluate(() => { document.getElementById('deckAdjust').click(); document.getElementById('deckAdjust').click(); });
@@ -222,17 +223,14 @@ async function main() {
     await page.waitForTimeout(600);
     await take();
 
-    // 12 · El carrete: pasar la tira de cámaras marca una muesca por cámara; si se mueve sola, calla.
-    const [sx, sy] = await center('#deckLooks');
-    await page.mouse.move(sx, sy);
-    for (let i = 0; i < 6; i++) { await page.mouse.wheel(90, 0); await page.waitForTimeout(110); }
-    await page.waitForTimeout(300);
+    // 12 · Abrir y cerrar el cajón deja la cámara y no hace sonar una ficha.
+    await press('#navRail [data-nav-open="variants"]');
+    assert.equal(await page.locator('#navPicker').isVisible(), true);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(120);
     got = await take();
-    const pasos = got.log.filter(e => e.kind === 'tick');
-    assert.ok(pasos.length >= 2 && pasos.length <= 7, 'muescas del carrete: ' + pasos.length);
-    await page.evaluate(() => document.getElementById('deckLooks').scrollTo({ left: 0 }));
-    await page.waitForTimeout(500);
-    assert.equal((await take()).log.length, 0, 'la tira que se recoloca sola no suena');
+    assert.deepEqual(got.log.map(e => [e.kind, e.phase]), [['key', 'down'], ['key', 'up']]);
+    assert.equal(await page.evaluate(() => camFamily), 'DLPHN');
 
     // 13 · Nunca dos sonidos encima: si coinciden, solo pasa el de más rango.
     const sounded = history.filter(e => e.sound).sort((a, b) => a.at - b.at);

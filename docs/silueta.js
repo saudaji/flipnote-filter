@@ -71,6 +71,7 @@
     clearTimeout(miraTimer);
     miraTimer = setTimeout(() => { miraLado = 0; shutter.style.removeProperty('--mira'); }, 260);
   };
+  addEventListener('flip:paso-variante', event => mirar(event.detail));
   if (tira) {
     tira.addEventListener('wheel', event => { const d = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY; if (Math.abs(d) > 1) mirar(d > 0 ? 1 : -1); }, { passive: true });
     tira.addEventListener('touchstart', event => { dedoX = event.touches[0] ? event.touches[0].clientX : null; }, { passive: true });
@@ -130,9 +131,15 @@
     <div class="si-cajon-fila si-cajon-variantes"></div>`);
   const hueco = document.createComment('variantes');           // dónde viven las variantes en la piel OBJETO
   variants.before(hueco);
-  deck.prepend(cajon, cabeza);
+  const picker = document.querySelector('#navPicker .nav-panel');
+  deck.prepend(cabeza);
+  if (picker) picker.append(cajon);
+  else deck.prepend(cajon);
+  const quickKeys = () => cabeza.classList.toggle('nav-quick', !!cabeza.querySelector('.si-rapidas:not([hidden])'));
+  new MutationObserver(quickKeys).observe(cabeza, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 
   const abrir = open => {
+    if (picker) return;
     body.classList.toggle('banda-abierta', open);
     cabeza.querySelector('.si-abrir').setAttribute('aria-expanded', String(open));
     // La variante puesta, a la vista aunque la fila se deslice.

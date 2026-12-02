@@ -248,7 +248,7 @@ async function main() {
       await page.waitForTimeout(500);
       return page.evaluate(() => {
         const box = sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; };
-        const need = { snap: box('#deckShutter'), looks: box('#deckLooks'), variants: (b => b && b.w > 0 ? b : box('.si-variante'))(box('#deckVariants')), visor: box('#display'), flip: box('#deckFlip'), modules: box('#shellModule'), ajustes: box('#shellSettings') };
+        const need = { snap: box('#deckShutter'), looks: box('#deckGroups'), variants: box('#navRail [data-nav-open="variants"]'), visor: box('#display'), flip: box('#deckFlip'), modules: box('#shellModule'), ajustes: box('#shellSettings') };
         const inside = Object.fromEntries(Object.entries(need).map(([k, b]) => [k, !!b && b.w > 20 && b.h > 20 && b.x >= -1 && b.y >= -1 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1]));
         const overlap = (a, b) => a && b && a.x < b.right - 1 && b.x < a.right - 1 && a.y < b.bottom - 1 && b.y < a.bottom - 1;
         const controls = ['snap', 'looks', 'variants', 'flip', 'modules', 'ajustes'];
@@ -274,12 +274,12 @@ async function main() {
     await openModule(page, 'wmp');
     await page.waitForTimeout(700);
     await page.locator('#wmpFull').click();
-    await page.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 5000 });
+    await page.waitForFunction(() => !!(document.fullscreenElement || document.webkitFullscreenElement) || document.body.classList.contains('wmp-pseudo-full'), null, { timeout: 5000 });
     await page.waitForTimeout(300);
     const full = await page.evaluate(() => { const r = document.getElementById('wmpCanvas').getBoundingClientRect(); return { box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], view: [innerWidth, innerHeight] }; });
     assert.deepEqual(full.box, [0, 0, full.view[0], full.view[1]], 'el visualizador llena la pantalla');
-    await page.mouse.click(Math.round(full.view[0] / 2), Math.round(full.view[1] / 2));
-    await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 });
+    await page.locator('#wmpCanvas').tap();
+    await page.waitForFunction(() => !(document.fullscreenElement || document.webkitFullscreenElement) && !document.body.classList.contains('wmp-pseudo-full'), null, { timeout: 5000 });
     await openModule(page, 'cam');
     await page.waitForFunction(() => activeTab === 'cam' && vid.videoWidth > 0);
     await page.locator('#shellSettings').click();

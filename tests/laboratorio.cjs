@@ -108,7 +108,7 @@ const visible = (page, sel) => page.evaluate(s => [...document.querySelectorAll(
     await page.evaluate(KIT);
     const entered = await page.evaluate(() => {
       // (modulos v137: tapa la tira de cámaras; el disparador que queda a la vista es el de la botonera común)
-      const looks = document.getElementById('deckLooks'), r = looks && looks.getBoundingClientRect();
+      const looks = document.getElementById('deckGroups'), r = looks && looks.getBoundingClientRect();
       const over = r && r.width ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null;
       const tapa = !over || !!over.closest('#labEstampillas, #modeDeck') || getComputedStyle(looks).visibility === 'hidden';
       return { modulo: flipShell.module(), tapa, boton: !!document.getElementById('deckShutter').closest('#modeDeck'), fuente: flipLab.state().fuente, ancho: flipLab.state().ancho };

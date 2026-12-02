@@ -5231,6 +5231,7 @@ let dlpColorMode    = 'AQUA';
 // ── CAM family/variant system ─────────────────────────────────────
 let camFamily  = 'DSI';
 let camVariant = 'STD';
+const camLastVariants = Object.create(null);
 let camFamilyTrayOpen = false;
 let camEditOpen = false;
 const _activeSlotByContext = { DSI:-1, ASCII:-1, VFD:-1 };
@@ -6738,10 +6739,13 @@ function _updateFreePal() {
 
 // Shared family setter — reused by the CAM family tray and FUSION's family pills
 // (F3) so both drive the same global camFamily the pipeline's cam step reads.
-function _setCamFamily(fam) {
+function _setCamFamily(fam, variant) {
   if (!CAM_FAMILIES[fam]) return;
+  const list = _getCamFamilyConfig(fam).variants;
+  const last = camLastVariants[fam];
   camFamily = fam;
-  camVariant = _getCamFamilyConfig(fam).variants[0]?.id || 'STD';
+  camVariant = list.find(item => item.id === variant)?.id ||
+    list.find(item => item.id === last)?.id || list[0]?.id || 'STD';
   camFamilyTrayOpen = false;
   camEditOpen = false;
   _applyCamState();
@@ -18805,7 +18809,7 @@ window._stageState = null;
 
 function flipSettingsSnapshot() {
     return {
-      activePal, asciiActivePal, uploadActivePal, vfdActivePal, legacyMode, camFamily, camVariant,
+      activePal, asciiActivePal, uploadActivePal, vfdActivePal, legacyMode, camFamily, camVariant, camLastVariants: { ...camLastVariants },
       caskiaSeikoGhostVal, caskiaSeikoDitherVal, caskiaSeikoContrastVal, caskiaSeikoTintVal, caskiaSeikoSoftnessVal,
       auto03ToneMode, auto03SharpMode, auto03NoiseMode, auto03StampMode,
       stampEngraveVal, stampInkVal, stampDetailVal, stampPaperVal, stampPaletteMode, stampFrameMode,
@@ -18832,6 +18836,7 @@ function flipSettingsSnapshot() {
 }
 
 function saveSettings() {
+  if (_getCamFamilyConfig().variants.some(item => item.id === camVariant)) camLastVariants[camFamily] = camVariant;
   try { localStorage.setItem('flipSettings', JSON.stringify(flipSettingsSnapshot())); } catch (_) {}
 }
 
@@ -18847,6 +18852,11 @@ function loadSettings() {
     if (s.asciiActivePal !== undefined) asciiActivePal = s.asciiActivePal;
     if (s.uploadActivePal !== undefined) uploadActivePal = s.uploadActivePal;
     if (s.vfdActivePal !== undefined) vfdActivePal = s.vfdActivePal;
+    // La memoria por cámara es opcional en los ajustes guardados antes de la banda.
+    for (const fam of Object.keys(CAM_FAMILIES)) {
+      const variant = s.camLastVariants?.[fam];
+      if (typeof variant === 'string') camLastVariants[fam] = variant;
+    }
     // CAM family/variant (new system — takes priority over legacy legacyMode flag)
     if (s.camFamily === 'STAMP') s.camFamily = 'PRENSA';               // la cámara STAMP ahora son tres variantes de PRINT (misma id de variante)
     if (s.camFamily === 'CUARTO') s.camFamily = 'CONSOLA';             // CUARTO ahora son variantes de VIRTUAL (misma id; sus mandos siguen en fxCamVals.CUARTO)

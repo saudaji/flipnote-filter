@@ -12,7 +12,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/consola.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, pickVariant } = require('./lib/harness.cjs');
+const { launch, openFlip, pickVariant, pickCamera } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 // Una cara de mentira: 478 puntos repartidos en un óvalo, con las mejillas y la nariz donde van.
 const fakeFace = () => {
@@ -28,9 +28,7 @@ const fakeFace = () => {
   try {
     const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await page.waitForTimeout(700);
-    await page.locator('#deckLooks [data-family="CONSOLA"]').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
-    await page.locator('#deckLooks [data-family="CONSOLA"]').click();
+    await pickCamera(page, 'CONSOLA');
     await page.waitForFunction(() => camFamily === 'CONSOLA' && flipConsola.state().frames > 10, null, { timeout: 8000 });
     const a = await page.evaluate(() => {
       const g = document.createElement('canvas'); g.width = 96; g.height = 72;
@@ -114,11 +112,11 @@ const fakeFace = () => {
       return pale;
     });
     const withHud = await corner();
-    await page.locator('.si-abrir').click();
+    await page.locator('#navRail [data-nav-open="variants"]').click();
     await page.waitForTimeout(250);
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.si-consola')).display !== 'none'), true, 'la tecla MARCO DE JUEGO aparece con CONSOLA');
     await page.locator('#consolaMarco').click();
-    await page.locator('.si-abrir').click();
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
     const without = await corner();
     assert.equal(await page.evaluate(() => flipConsola.hud()), false);

@@ -1,628 +1,474 @@
-// Rutas táctiles en los dos tamaños y las dos pieles. Node, en la raíz del repo:
-//   FLIP_URL=http://127.0.0.1:8793 FLIP_NAV=base,a,b node tests/distancias.cjs > distancias.jsonl
-// FLIP_SIZE=360|395, FLIP_PIEL=interfaz|objeto, FLIP_CAPTURAS=<carpeta>.
-// FLIP_NAV=default comprueba la futura navegación de fábrica.
+// Navegación de fábrica, con pulsaciones de pantalla. Comparación geométrica opcional con v144:
+// FLIP_URL=http://127.0.0.1:8793 FLIP_BASE_URL=http://127.0.0.1:8794 node tests/distancias.cjs
+// FLIP_ENGINE=webkit, FLIP_SIZE=360|395, FLIP_PIEL=interfaz|objeto, FLIP_CAPTURAS=<carpeta>
+// FLIP_REPETICIONES=10 repite los tres recorridos que fallaron en la medición anterior.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { URL: FLIP_URL, ENGINE, launch, openFlip } = require('./lib/harness.cjs');
+const { URL, ENGINE, launch, openFlip } = require('./lib/harness.cjs');
+
 const sizes = [[360, 640], [395, 741]].filter(([w]) => !process.env.FLIP_SIZE || w === +process.env.FLIP_SIZE);
-const skins = ['interfaz', 'objeto'].filter(skin => !process.env.FLIP_PIEL || skin === process.env.FLIP_PIEL);
-const modes = (process.env.FLIP_NAV || 'base,a,b').split(',');
-const quick = process.env.FLIP_QUICK === '1';
-const timing = process.env.FLIP_TIMING === '1';
-const capture = process.env.FLIP_CAPTURAS;
-const checkpointPath = process.env.FLIP_CHECKPOINT;
-const rail = '#deckLooks', row = '#deckVariants', content = '.nav-content';
-const currentKey = '[data-nav-open="variants"]';
-const key = (family, variant) => family + ':' + variant;
-const tile = ({ family, separate, variant }) => rail + ' [data-family="' + family + '"]' + (separate ? '[data-variant="' + variant + '"]' : '');
-const option = ({ family, variant }) => '[data-nav-family="' + family + '"]' + (variant ? '[data-nav-variant="' + variant + '"]' : ':not([data-nav-variant])');
-const groupKey = group => '#deckGroups [data-group="' + group + '"]';
-const filterKey = filter => '#deckGroups [data-filtro="' + filter + '"]';
-const seq = () => ({ toques: 0, deslizamientos: 0, pasos: [] });
+const skins = ['interfaz', 'objeto'].filter(s => !process.env.FLIP_PIEL || s === process.env.FLIP_PIEL);
+const baseURL = process.env.FLIP_BASE_URL;
+const captures = process.env.FLIP_CAPTURAS;
+const repeats = Number(process.env.FLIP_REPETICIONES || 0);
+const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
+const formats = [[4, 3], [9, 16], [1, 1], [16, 9]];
+// Referencia v144 medida con la misma escena en Chromium y WebKit. Permite comprobar C4
+// aunque el integrador no levante el segundo servidor. El orden es 4:3, 9:16, 1:1, 16:9.
+const reference = {
+  '360-interfaz': { mandos: 29, cuadro: [[316,237], [169,300], [272,272], [360,202]] },
+  '360-objeto':   { mandos: 32, cuadro: [[276,207], [149,266], [232,232], [320,180]] },
+  '395-interfaz': { mandos: 31, cuadro: [[395,296], [226,401], [351,351], [395,222]] },
+  '395-objeto':   { mandos: 34, cuadro: [[355,266], [206,367], [311,311], [355,199]] },
+};
+const sheet = '#navPicker[open]';
+const current = '#navRail [data-nav-open="variants"]';
+const previous = '#navRail [data-nav-previous]';
+const groupKey = id => '#deckGroups [data-nav-open="' + id + '"]';
+const filterKey = id => '#deckGroups [data-filtro="' + id + '"]';
+const siblings = family => sheet + ' [data-nav-variants="' + family + '"]';
+const option = ({ family, variant }) => sheet + ' [data-nav-family="' + family + '"]' +
+  (variant ? '[data-nav-variant="' + variant + '"]' : '');
+const idOf = ({ family, variant }) => family + (variant ? ':' + variant : '');
+const route = (desde, hacia) => ({ desde, hacia, toques: 0, deslizamientos: 0, pasos: [] });
 
 function hit(selector) {
-  const el = document.querySelector(selector);
-  if (!el || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') return null;
-  const r = el.getBoundingClientRect();
-  const point = [.5, .28, .72].flatMap(fx => [.5, .3, .7].map(fy => [r.left + r.width * fx, r.top + r.height * fy]))
-    .find(([x, y]) => { const top = document.elementFromPoint(x, y); return top && (top === el || el.contains(top)); });
-  if (!r.width || !r.height || !point) return null;
-  const root = el.closest('.hw-labeled') || el;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const labels = [];
-  while (walker.nextNode()) {
-    const text = walker.currentNode, parent = text.parentElement, label = text.textContent.trim();
-    if (!/[\p{L}\p{N}]/u.test(label) || parent.closest('[aria-hidden="true"]') || getComputedStyle(parent).visibility === 'hidden') continue;
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    if ([...range.getClientRects()].some(box => {
-      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-      return top && (root === top || root.contains(top));
-    })) labels.push(label);
-  }
-  const nav = el.matches('.nav-rail button, .nav-dialog button');
-  return { point, rotulo: labels.join(' ') || null, nav, size: [r.width, r.height],
-    accessible: (el.getAttribute('aria-label') || el.textContent).trim() };
+  const n = document.querySelector(selector);
+  if (!n || !n.getClientRects().length || n.disabled) return null;
+  const r = n.getBoundingClientRect();
+  const point = [[.5, .5], [.28, .3], [.72, .7]].map(([x, y]) => [r.x + r.width * x, r.y + r.height * y])
+    .find(([x, y]) => n.contains(document.elementFromPoint(x, y)));
+  if (!point) return null;
+  const root = n.closest('.hw-labeled') || n;
+  const label = root.innerText.trim();
+  return { point, rotulo: /[\p{L}\p{N}]/u.test(label) ? label : null };
 }
 function geometry() {
-  const controls = [...document.querySelectorAll('button,[role="button"],input,select,a[href]')];
-  const front = n => {
+  const rect = selector => {
+    const r = document.querySelector(selector)?.getBoundingClientRect();
+    if (r) return [r.x, r.y, r.width, r.height].map(n => +n.toFixed(1));
+    return null;
+  };
+  const visor = rect('#display'), banda = rect('#navRail') || rect(document.body.dataset.piel === 'objeto' ? '#deckVariants' : '.si-banda-cabeza');
+  const hoja = rect('#navPicker[open] .nav-panel');
+  const counts = [...document.querySelectorAll('button,[role="button"],input,select,a[href]')].filter(n => {
     const r = n.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return r.width > 0 && r.height > 0 && top && (top === n || n.contains(top) || top.contains(n));
-  };
-  const visor = document.querySelector('#display').getBoundingClientRect();
-  return { mandos: controls.filter(front).length, visor: [visor.width, visor.height].map(n => Math.round(n * 10) / 10) };
+  }).length;
+  return { visor, banda, mandos: counts, hueco: banda ? +(banda[1] - visor[1] - visor[3]).toFixed(1) : null, hoja,
+    fondo: hoja ? getComputedStyle(document.querySelector('#navPicker'), '::backdrop').backgroundColor : null };
 }
-async function probe(browser, mode, piel, width, height) {
-  const url = new URL(FLIP_URL);
-  url.searchParams.delete('medir');
-  if (mode === 'a' || mode === 'b') url.searchParams.set('nav', mode);
-  else url.searchParams.delete('nav');
-  const { page, context, errors } = await openFlip(browser, {
-    // Mobile WebKit expone taps, pero rechaza wheel. Playwright no ofrece arrastre táctil
-    // para ese motor. En WebKit conservamos viewport y taps y usamos rueda/ratón para los arrastres.
-    url: url.href, piel, context: {
-      viewport: { width, height }, serviceWorkers: 'block', ...(ENGINE === 'webkit' ? { isMobile: false } : {}),
-    },
-    sceneCamera: { scene: 'roomLit', w: 640, h: 480, fps: 30 }, carrete: true,
+function covered({ visor, hoja }) {
+  const [x, y, w, h] = visor, [hx, hy, hw, hh] = hoja;
+  return +(100 * Math.max(0, Math.min(x + w, hx + hw) - Math.max(x, hx)) *
+    Math.max(0, Math.min(y + h, hy + hh) - Math.max(y, hy)) / (w * h)).toFixed(1);
+}
+async function open(browser, url, piel, width, height, viewportOptions = {}) {
+  const result = await openFlip(browser, {
+    url, piel, context: { viewport: { width, height }, serviceWorkers: 'block', ...viewportOptions }, sceneCamera, carrete: true,
   });
-  let input, out;
-  page.setDefaultTimeout(5500);
+  result.page.setDefaultTimeout(7500);
+  await result.page.evaluate(() => document.fonts.ready);
+  return result;
+}
+async function formatGeometry(page) {
+  const result = {};
+  for (const [w, h] of formats) {
+    await page.evaluate(([w, h]) => applyCamAspect(w, h), [w, h]);
+    await page.waitForFunction(([w, h]) => _getCurrentAspectId() === w + ':' + h && !cameraRequest, [w, h]);
+    await paint(page);
+    result[w + ':' + h] = await page.evaluate(geometry);
+  }
+  await page.evaluate(() => applyCamAspect(4, 3));
+  await page.waitForFunction(() => !cameraRequest);
+  await paint(page);
+  return result;
+}
+function paint(page) {
+  return page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+}
+async function tap(page, selector, result) {
+  const element = await page.waitForFunction(hit, selector, { timeout: 4500 }).catch(async error => {
+    const state = await page.evaluate(() => [camFamily, camVariant, document.querySelector('#navPicker[open] .nav-content')?.dataset.view, document.querySelector('#navPicker[open] h2')?.textContent]);
+    const target = await page.evaluate(selector => {
+      const n = document.querySelector(selector), r = n?.getBoundingClientRect();
+      const top = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return r ? { caja:[r.x,r.y,r.width,r.height], encima:top?.id || top?.className, viewport:[innerWidth,innerHeight], hoja:document.querySelector('#navPicker .nav-panel')?.scrollHeight } : null;
+    }, selector);
+    throw new Error('No llegó el toque a ' + selector + ' (' + state.join(', ') + ') ' + JSON.stringify(target), { cause: error });
+  });
+  const { point, rotulo } = await element.jsonValue();
+  await element.dispose();
+  if (ENGINE === 'webkit' || selector === current || selector.startsWith('#deckGroups ') || selector === '#gesCuadro' || selector.startsWith('#gesTira ')) {
+    // El hit-test confirma que el mando está alcanzable. El localizador espera su caja estable.
+    const scroll = () => page.evaluate(() => [scrollX, scrollY, document.querySelector('#navPicker .nav-content')?.scrollTop || 0]);
+    const before = await scroll();
+    await page.locator(selector).tap();
+    assert.deepEqual(await scroll(), before, 'un toque no desliza: ' + selector);
+  } else await page.touchscreen.tap(...point);
+  if (result) {
+    result.toques++;
+    result.pasos.push({ toque: selector, rotulo });
+  }
+}
+async function prepare(page, look) {
+  await page.evaluate(({ family, variant }) => {
+    if (camFamily !== family) _setCamFamily(family, variant);
+    else if (camVariant !== variant) { camVariant = variant; _applyCamState(); }
+  }, look);
+}
+async function assertLook(page, look) {
+  await page.waitForFunction(({ family, variant }) => camFamily === family && (!variant || camVariant === variant), look, { timeout: 1800 });
+  const selected = await page.evaluate(() => [camFamily, camVariant]);
+  assert.equal(selected[0], look.family);
+  if (look.variant) assert.equal(selected[1], look.variant);
+}
+async function targetsFit(page, selectors) {
+  const missing = await page.evaluate(selectors => [...document.querySelectorAll(selectors)]
+    .filter(n => n.getClientRects().length && !n.disabled)
+    .filter(n => {
+      const r = n.getBoundingClientRect();
+      return r.width < 44 || r.height < 44 || r.x < -1 || r.right > innerWidth + 1 ||
+        !(n.getAttribute('aria-label') || n.textContent).trim();
+    }).map(n => ({ texto: n.textContent.trim(), w: n.offsetWidth, h: n.offsetHeight })), selectors);
+  assert.deepEqual(missing, [], 'nombre accesible y blanco de al menos 44 px');
+}
+async function adjacent(page, cdp, direction) {
+  await paint(page);
+  const b = await page.locator(current).boundingBox();
+  const x = b.x + b.width * (direction > 0 ? .72 : .28), y = b.y + b.height / 2, dx = -direction * 56;
+  if (cdp) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 4; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 4, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } else {
+    // En WebKit, Playwright solo expone tap para entrada táctil.
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y);
+    await page.mouse.up();
+  }
+}
+async function snapshot(page, skin, width, name) {
+  if (!captures) return;
+  fs.mkdirSync(captures, { recursive: true });
+  await page.screenshot({ path: path.join(captures, [skin, width, name].join('-') + '.png'), scale: 'css', animations: 'disabled' });
+}
+
+async function measure(browser, piel, width, height) {
+  let before;
+  if (baseURL) {
+    const base = await open(browser, baseURL, piel, width, height);
+    try { before = await formatGeometry(base.page); } finally { await base.context.close(); }
+  }
+  const { page, context, errors } = await open(browser, URL, piel, width, height);
+  const cdp = ENGINE === 'chromium' ? await context.newCDPSession(page) : null;
+  let mouseContext;
+  let swipePage = page;
+  const out = { motor: ENGINE, piel, pantalla: [width, height], antes: before, cuadros: {}, coberturas: {},
+    camaras: [], looks: [], variantes: [], adyacentes: [], filtros: [], atajos: [], mandos: [] };
   try {
-    if (ENGINE === 'chromium') input = await context.newCDPSession(page);
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(350);
-    const nav = await page.evaluate(() => document.querySelector('#navRail')?.hidden === false ?
-      (document.querySelector('[data-nav-open="all"]') ? 'a' : 'b') : 'base');
-    const baseline = nav === 'base';
-    const interfaceSkin = piel === 'interfaz';
-    const opened = await page.evaluate(geometry);
+    assert.equal(await page.locator('#navRail').isVisible(), true, 'la navegación abre de fábrica');
     const inventory = await page.evaluate(() => {
       const cameras = [...document.querySelectorAll('#deckLooks [data-family]')].map(n => ({
         family: n.dataset.family, group: n.dataset.group, variant: n.dataset.variant, nombre: n.querySelector('span').textContent,
       }));
       const looks = cameras.flatMap(camera => CAM_FAMILIES[camera.family].variants
         .filter(v => !v.oculta && (!camera.variant || v.id === camera.variant))
-        .map(v => ({ ...camera, variant: v.id, rotulo: v.label, separate: !!camera.variant })));
-      const filters = [...document.querySelectorAll('#deckGroups [data-filtro]:not([data-filtro="cam"])')].map(n => [n.dataset.filtro, n.textContent.trim()]);
-      return { cameras, looks, filters, start: [camFamily, camVariant] };
+        .map(v => ({ ...camera, variant: v.id, nombre: v.label })));
+      const filters = [...document.querySelectorAll('#deckGroups [data-filtro]:not([data-filtro="cam"])')].map(n => [n.dataset.filtro, n.innerText]);
+      return { cameras, looks, filters, boot: camFamily + ':' + camVariant };
     });
     assert.equal(inventory.cameras.length, 32);
     assert.equal(inventory.looks.length, 66);
     assert.equal(inventory.filters.length, 4);
-    const boot = inventory.looks.find(l => key(l.family, l.variant) === inventory.start.join(':'));
-    const defaults = new Map(inventory.cameras.map(c => [c.group, inventory.looks.find(l => l.group === c.group)]));
-    defaults.set(boot.group, boot);
-    const bounds = await page.evaluate(() => [innerWidth, innerHeight, document.body.dataset.piel]);
-    assert.deepEqual(bounds, [width, height, piel]);
-    out = { modo: mode, nav, pantalla: [width, height], piel, motor: ENGINE, arranque: key(...inventory.start),
-      ...opened, camaras: [], looks: [], variantes: [], adyacentes: [], filtros: [], mandosPorLook: [], atajos: [], latencia: [], errores: errors };
-
-    function checkpoint(stage) {
-      if (!checkpointPath || timing) return;
-      fs.mkdirSync(checkpointPath, { recursive: true });
-      const file = path.join(checkpointPath, [ENGINE, mode, piel, width].join('-') + '.json');
-      const temp = file + '.tmp';
-      fs.writeFileSync(temp, JSON.stringify({ ...out, etapa: stage }));
-      fs.renameSync(temp, file);
+    const boot = inventory.looks.find(l => idOf(l) === inventory.boot);
+    const pixel = inventory.looks.find(l => l.family === 'CONSOLA' && l.variant === 'PIXEL');
+    const byFamily = new Map(inventory.cameras.filter(c => !c.variant).map(c => [c.family, inventory.looks.filter(l => l.family === c.family)]));
+    const sources = [boot, pixel, inventory.looks.filter(l => l.group === 'film').at(-1), inventory.looks.at(-1)];
+    out.cuadros = await formatGeometry(page);
+    for (const [format, dims] of Object.entries(out.cuadros)) {
+      assert.ok(dims.banda[1] >= dims.visor[1] + dims.visor[3] - 1, 'C4 · la banda toca la imagen');
+      assert.ok(dims.mandos <= 31, 'C4 · mandos a la vista ' + dims.mandos);
+      const saved = reference[width + '-' + piel];
+      if (format === '4:3') assert.ok(dims.mandos <= (before?.[format].mandos ?? saved.mandos), 'C4 · subieron los mandos al abrir');
+      const minimum = before?.[format].visor.slice(2) || saved.cuadro[formats.findIndex(([w, h]) => w + ':' + h === format)];
+      assert.ok(dims.visor.slice(2).every((n, i) => n >= minimum[i] - 1), 'C4 · encogió el visor ' + format);
     }
-    async function shooting(selector) {
-      const target = await page.evaluate(hit, selector);
-      if (!target) return false;
-      await page.touchscreen.tap(...target.point);
-      return target;
-    }
-    async function tap(selector, route) {
-      let target;
-      for (let retry = 0; retry < 4 && !target; retry++) {
-        if (retry) await page.waitForTimeout(50);
-        target = await shooting(selector);
-      }
-      assert.ok(target, selector + ' no está al alcance' + (route?.pasos.length ? ' después de ' + JSON.stringify(route.pasos) : ''));
-      if (target.nav) {
-        assert.ok(target.accessible, 'sin nombre accesible: ' + selector);
-        assert.ok(target.size.every(n => n >= 44), 'caja menor de 44 px: ' + selector);
-      }
-      if (route) {
-        route.toques++;
-        route.pasos.push({ toque: selector, rotulo: target.rotulo });
-      }
-    }
-    const actual = () => page.evaluate(() => camFamily + ':' + camVariant);
-    async function expectLook(target) {
-      assert.equal(await actual(), key(target.family, target.variant));
-    }
-    async function settled(selector) {
-      await page.evaluate(selector => new Promise(resolve => {
-        const node = document.querySelector(selector), start = performance.now();
-        if (!node) return resolve();
-        let quiet = 0, old;
-        function frame(now) {
-          const state = node.scrollLeft + ':' + node.scrollTop;
-          quiet = state === old ? quiet + 1 : 0;
-          old = state;
-          if (now - start >= 450 || (now - start >= 85 && quiet >= 4)) resolve();
-          else requestAnimationFrame(frame);
-        }
-        requestAnimationFrame(frame);
-      }), selector);
-    }
-    async function nudge(selector, axis, direction, route) {
-      const box = await page.locator(selector).boundingBox();
-      assert.ok(box, selector);
-      const cx = Math.min(width - 16, Math.max(16, box.x + box.width / 2));
-      const cy = Math.min(height - 16, Math.max(16, box.y + box.height / 2));
-      const distance = Math.round((axis === 'x' ? Math.min(box.width, width) : Math.min(box.height, height)) * .89);
-      if (input) {
-        const sx = axis === 'x' ? (direction > 0 ? Math.min(width - 12, cx + distance / 2) : Math.max(12, cx - distance / 2)) : cx;
-        const sy = axis === 'y' ? (direction > 0 ? Math.min(height - 12, cy + distance / 2) : Math.max(12, cy - distance / 2)) : cy;
-        await input.send('Input.synthesizeScrollGesture', {
-          x: sx, y: sy, xDistance: axis === 'x' ? -direction * distance : 0, yDistance: axis === 'y' ? -direction * distance : 0,
-          gestureSourceType: 'touch', preventFling: true, speed: 1600,
-        });
-      } else {
-        await page.mouse.move(cx, cy);
-        await page.mouse.wheel(axis === 'x' ? direction * distance : 0, axis === 'y' ? direction * distance : 0);
-        await page.waitForTimeout(90);
-      }
-      route.deslizamientos++;
-      route.pasos.push({ deslizamiento: selector, eje: axis, direccion: direction });
-      await settled(selector);
-    }
-    async function reveal(selector, scroller, axis, route) {
-      for (let moves = 0; moves < 12; moves++) {
-        if (await page.evaluate(hit, selector)) return;
-        const direction = await page.evaluate(({ selector, scroller, axis }) => {
-          const node = document.querySelector(selector), host = document.querySelector(scroller);
-          if (!node?.getClientRects().length || !host?.getClientRects().length) return 0;
-          const r = node.getBoundingClientRect(), h = host.getBoundingClientRect();
-          return axis === 'x' ? (r.left + r.width / 2 > h.left + h.width / 2 ? 1 : -1) : (r.top + r.height / 2 > h.top + h.height / 2 ? 1 : -1);
-        }, { selector, scroller, axis });
-        assert.ok(direction, 'control oculto ' + selector + ' en ' + await actual());
-        await nudge(scroller, axis, direction, route);
-      }
-      assert.fail('No llegué a ' + selector);
-    }
-    // Solo la preparación queda fuera del contador. Cada ruta empieza con el look e interfaz indicados.
-    async function setup(look, resetGroup = false) {
-      await page.evaluate(({ look, initial }) => {
-        const pick = source => {
-          if (camFamily !== source.family) _setCamFamily(source.family);
-          if (camVariant !== source.variant) { camVariant = source.variant; _applyCamState(); }
-        };
-        if (document.querySelector('.nav-dialog[open]')) throw new Error('Diálogo de una ruta anterior');
-        if (document.body.classList.contains('banda-abierta')) flipPiel.drawer(false);
-        if (initial) pick(initial);
-        pick(look);
-        const strip = document.querySelector('#deckLooks'), selected = strip.querySelector('.look.is-on');
-        if (selected && strip.clientWidth) {
-          const r = selected.getBoundingClientRect(), h = strip.getBoundingClientRect();
-          strip.scrollTo({ left: strip.scrollLeft + r.left + r.width / 2 - h.left - h.width / 2, behavior: 'instant' });
-        }
-      }, { look, initial: resetGroup && look.group !== resetGroup ? defaults.get(resetGroup) : null });
-    }
-    async function selectCamera(camera, route) {
-      const state = await page.evaluate(() => [camFamily, camVariant, document.querySelector('#deckGroups [data-group].is-on')?.dataset.group]);
-      if (state[0] === camera.family && (!camera.variant || state[1] === camera.variant)) return;
-      if (baseline) {
-        if (state[2] !== camera.group) {
-          await tap(groupKey(camera.group), route);
-          await settled(rail);
-          const selected = await page.locator(tile({ ...camera, separate: !!camera.variant })).evaluate(n => n.classList.contains('is-on'));
-          if (selected) return;
-        }
-        const target = tile({ ...camera, separate: !!camera.variant });
-        await reveal(target, rail, 'x', route);
-        await tap(target, route);
-      } else if (nav === 'a') {
-        await tap('[data-nav-open="all"]', route);
-        const all = inventory.looks.filter(l => l.family === camera.family);
-        const entry = camera.variant ? camera : { ...camera, variant: all.length > 1 ? all[0].variant : undefined };
-        const target = option(entry);
-        await reveal(target, content, 'y', route);
-        await tap(target, route);
-      } else {
-        await tap('[data-nav-open="' + camera.group + '"]', route);
-        await tap(option(camera), route);
-      }
-      const expected = { family: camera.family, variant: camera.variant };
-      await page.waitForFunction(({ family, variant }) => camFamily === family && (!variant || camVariant === variant), expected, { timeout: 1200 });
-    }
-    async function variant(target, route, pathKind) {
-      const expected = key(target.family, target.variant);
-      if (await actual() === expected) return;
-      const exposed = async (selector, scroller) => {
-        if (scroller === rail) await settled(rail);
-        if (scroller === row) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        await reveal(selector, scroller, 'x', route);
-        await tap(selector, route);
-      };
-      if (!baseline) {
-        await tap(currentKey, route);
-        await tap(option(target), route);
-      } else if (target.separate) {
-        const dest = tile(target);
-        await exposed(dest, rail);
-      } else if (interfaceSkin && pathKind === 'tecla') {
-        for (let n = 0; n < 16 && await actual() !== expected; n++) await tap('.si-variante', route);
-      } else {
-        if (interfaceSkin) {
-          await tap('.si-abrir', route);
-          await page.waitForFunction(() => document.body.classList.contains('banda-abierta'));
-        }
-        const dest = row + ' [data-variant="' + target.variant + '"]';
-        await exposed(dest, row);
-      }
-      await expectLook(target);
-    }
-    async function selectLook(target, route, pathKind = 'normal') {
-      const source = (await actual()).split(':')[0];
-      if (baseline || target.family === source) {
-        const camera = inventory.cameras.find(c => c.family === target.family && (!c.variant || c.variant === target.variant));
-        await selectCamera(camera, route);
-        await variant(target, route, pathKind);
-      } else if (nav === 'a') {
-        const choices = inventory.looks.filter(l => l.family === target.family);
-        const selector = option(choices.length > 1 ? target : { family: target.family });
-        await tap('[data-nav-open="all"]', route);
-        await reveal(selector, content, 'y', route);
-        await tap(selector, route);
-      } else {
-        const choices = inventory.looks.filter(l => l.family === target.family);
-        if (target.separate || choices.length === 1) {
-          await selectCamera({ ...target, variant: target.separate ? target.variant : undefined }, route);
-        } else {
-          await tap('[data-nav-open="' + target.group + '"]', route);
-          await tap('[data-nav-variants="' + target.family + '"]', route);
-          await tap(option(target), route);
-        }
-      }
-      await expectLook(target);
-    }
-    async function gesturesBand(direction) {
-      const box = await page.locator(currentKey).boundingBox();
-      const y = box.y + box.height / 2, start = box.x + box.width * (direction > 0 ? .7 : .3), dx = -direction * 62;
-      if (!input) {
-        await page.mouse.move(start, y);
-        await page.mouse.down();
-        await page.mouse.move(start + dx, y, { steps: 5 });
-        await page.mouse.up();
-        return;
-      }
-      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y }] });
-      for (let i = 1; i <= 6; i++) await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start + dx * i / 6, y }] });
-      await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    }
-    async function snapshot(name) {
-      if (capture && width === 395) {
-        fs.mkdirSync(capture, { recursive: true });
-        await page.evaluate(() => Promise.all([...document.querySelectorAll('.nav-dialog[open] .nav-option i')].map(node => {
-          const source = node.style.backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
-          if (!source) return;
-          const image = new Image();
-          image.src = source;
-          return image.decode().catch(() => {});
-        })));
-        await page.screenshot({ path: path.join(capture, mode + '-' + piel + '-' + name + '.png'), animations: 'disabled' });
-      }
-    }
-
-    async function measureFrames() {
-      await page.evaluate(() => {
-        const original = _renderCamEngineFrame;
-        window.__sampleFrame = null;
-        window.__paintCosts = [];
-        _renderCamEngineFrame = function (...args) {
-          if (args[5]?.path !== 'preview') return original.apply(this, args);
-          const start = performance.now();
-          const answer = original.apply(this, args);
-          const ended = performance.now();
-          window.__paintCosts.push(ended - start);
-          const sample = window.__sampleFrame;
-          if (sample && sample.start !== undefined && sample.ms === undefined && sample.key === camFamily + ':' + camVariant) {
-            sample.ms = ended - sample.start;
-          }
-          return answer;
-        };
-        addEventListener('click', event => {
-          const sample = window.__sampleFrame;
-          if (sample && event.isTrusted && event.target.closest(sample.selector)) sample.start = performance.now();
-        }, true);
-      });
-      async function sample(type, source, target, preface, selector) {
-        await setup(source);
-        await preface();
-        await page.evaluate(({ selector, key }) => { window.__sampleFrame = { selector, key }; }, { selector, key: key(target.family, target.variant) });
-        await tap(selector);
-        await page.waitForFunction(() => window.__sampleFrame.ms !== undefined);
-        out.latencia.push({ tipo: type, desde: key(source.family, source.variant), hacia: key(target.family, target.variant), ms: await page.evaluate(() => +window.__sampleFrame.ms.toFixed(2)) });
-      }
-      const legacy = inventory.looks.find(l => l.family === 'DSI' && l.variant === 'LGCY');
-      const auto = inventory.looks.find(l => l.family === 'AUTO03');
-      for (let i = 0; i < 10; i++) {
-        let selector;
-        if (baseline) {
-          selector = interfaceSkin ? '.si-variante' : row + ' [data-variant="LGCY"]';
-          await sample('variante', boot, legacy, async () => {}, selector);
-          await sample('cámara', boot, auto, async () => {}, tile(auto));
-        } else {
-          await sample('variante', boot, legacy, async () => tap(currentKey), option(legacy));
-          if (nav === 'a') {
-            await sample('cámara', boot, auto, async () => tap('[data-nav-open="all"]'), option(auto));
-          } else {
-            await sample('cámara', boot, auto, async () => tap('[data-nav-open="digital"]'), option({ family: auto.family }));
-          }
-        }
-      }
-      await setup(boot);
-      await page.evaluate(() => { window.__paintCosts = []; });
-      await page.waitForTimeout(900);
-      out.costoCuadro = await page.evaluate(() => window.__paintCosts.map(n => +n.toFixed(2)));
-    }
-    await snapshot('inicio');
-    if (timing) {
-      await measureFrames();
-      return out;
-    }
-    if (!baseline) {
-      await tap(nav === 'a' ? '[data-nav-open="all"]' : '[data-nav-open="digital"]');
-      await snapshot('indice');
-      assert.deepEqual((await page.evaluate(() => {
-        const r = document.querySelector('#display').getBoundingClientRect();
-        return [r.width, r.height].map(n => Math.round(n * 10) / 10);
-      })), opened.visor, 'el diálogo conserva el visor');
-      await page.touchscreen.tap(width / 2, 20);
-      assert.equal(await page.locator('.nav-dialog').evaluate(n => n.open), false);
-    }
-    // Las rutas verifican selección y eventos; los cuadros se miden aparte con el visor en vivo.
+    await targetsFit(page, '#navRail button, #deckGroups [data-group]');
+    const initialBand = await page.locator('#navRail').boundingBox();
+    assert.equal(await page.locator(previous).isVisible(), false, 'sin cámara anterior');
+    await snapshot(page, piel, width, 'inicio');
     await page.evaluate(() => pauseFrames(true));
-    const from = key(boot.family, boot.variant);
-    const stage = name => {
-      console.error(mode + ' ' + piel + ' ' + width + ' · ' + name);
-      checkpoint(name);
-    };
-    const deepest = inventory.looks.filter(l => l.family === 'CONSOLA').at(-1);
-    const sources = baseline ? [boot] : [boot, deepest, inventory.looks.filter(l => l.separate).at(-1), inventory.looks.at(-1)];
-    for (const camera of inventory.cameras) {
-      if (quick && !camera.variant && !['DSI', 'PRENSA', 'CONSOLA', 'ESCANER'].includes(camera.family)) continue;
-      await setup(boot, camera.group);
-      const route = seq();
-      const item = { desde: from, hacia: camera.family + (camera.variant ? ':' + camera.variant : ''), nombre: camera.nombre };
-      try { await selectCamera(camera, route); }
-      catch (error) {
-        if (!baseline) throw error;
-        item.alcanzable = false;
-        item.error = error.message;
-      }
-      out.camaras.push({ ...item, ...route });
-    }
-    stage(out.camaras.length + ' rutas a cámaras y películas');
-    for (const source of sources) {
-      for (const target of inventory.looks) {
-        if (quick && !['DSI', 'FILM', 'CONSOLA'].includes(target.family)) continue;
-        await setup(source, baseline ? target.group : false);
-        const route = seq();
-        const routeItem = { desde: key(source.family, source.variant), hacia: key(target.family, target.variant), nombre: target.rotulo };
-        try { await selectLook(target, route, baseline ? 'tecla' : 'normal'); }
-        catch (error) {
-          if (!baseline) throw error;
-          routeItem.alcanzable = false;
-          routeItem.error = error.message;
-        }
-        out.looks.push({ ...routeItem, ...route });
-        if (baseline && interfaceSkin && !target.separate && inventory.looks.filter(l => l.family === target.family).length > 1) {
-          await setup(source, target.group);
-          const alternative = seq();
-          const item = { desde: from, hacia: key(target.family, target.variant), nombre: target.rotulo, via: 'cajón de variantes' };
-          try { await selectLook(target, alternative, 'cajon'); }
-          catch (error) { item.alcanzable = false; item.error = error.message; }
-          out.looks.push({ ...item, ...alternative });
-        }
-      }
-    }
-    stage(out.looks.length + ' rutas a looks');
-    if (!baseline && deepest) {
-      await setup(deepest);
-      if (capture && width === 395) {
-        await page.evaluate(() => pauseFrames(false));
-        await page.waitForTimeout(200);
-      }
-      await tap(currentKey);
-      await snapshot('variantes');
+    async function closeOutside() {
       await page.touchscreen.tap(width / 2, 20);
-      await page.evaluate(() => pauseFrames(true));
+      assert.equal(await page.locator(sheet).count(), 0, 'la hoja cierra al tocar fuera');
     }
-    for (const source of inventory.looks) {
-      const siblings = inventory.looks.filter(v => v.family === source.family);
-      if (quick && !(source === boot || source === deepest)) continue;
-      for (const target of siblings) {
-        if (source === target) continue;
-        const kinds = baseline && interfaceSkin && !source.separate ? ['tecla', 'cajon'] : ['directo'];
-        for (const kind of kinds) {
-          await setup(source);
-          const route = seq();
-          const item = { desde: key(source.family, source.variant), hacia: key(target.family, target.variant), via: kind };
-          try { await variant(target, route, kind); }
-          catch (error) {
-            if (!baseline) throw error;
-            item.alcanzable = false;
-            item.error = error.message;
-            if (quick) console.error('ruta de fábrica', item.desde, item.hacia, kind, item.error);
-          }
-          out.variantes.push({ ...item, ...route });
+    for (const group of ['film', 'digital', 'custom']) {
+      const dims = await page.evaluate(geometry);
+      await tap(page, groupKey(group));
+      await targetsFit(page, sheet + ' .nav-grid button');
+      const opened = await page.evaluate(geometry);
+      assert.deepEqual(opened.visor, dims.visor, 'C4 · cambiar la hoja no cambia el visor');
+      assert.equal(opened.fondo, 'rgba(0, 0, 0, 0)');
+      out.coberturas[group] = covered(opened);
+      if (group === 'digital') await snapshot(page, piel, width, 'camaras');
+      await closeOutside();
+    }
+    async function chooseCamera(camera, result) {
+      await tap(page, groupKey(camera.group), result);
+      await tap(page, option(camera), result);
+      await assertLook(page, camera);
+    }
+    async function chooseVariant(target, result) {
+      await tap(page, current, result);
+      await tap(page, option(target), result);
+      await assertLook(page, target);
+    }
+    for (const camera of inventory.cameras) {
+      await prepare(page, boot);
+      const r = route(idOf(boot), idOf(camera));
+      await chooseCamera(camera, r);
+      assert.ok(r.toques <= 2 && r.deslizamientos <= 1, 'C2 · ' + r.hacia);
+      out.camaras.push(r);
+    }
+    for (const source of sources) for (const target of inventory.looks) {
+      await prepare(page, source);
+      const r = route(idOf(source), idOf(target));
+      if (idOf(source) !== idOf(target)) {
+        if (source.family === target.family) await chooseVariant(target, r);
+        else if (target.group === 'film') await chooseCamera(target, r);
+        else if (byFamily.get(target.family).length === 1) {
+          await chooseCamera({ family: target.family, group: target.group }, r);
+          await assertLook(page, target);
+        }
+        else {
+          await tap(page, groupKey(target.group), r);
+          await tap(page, siblings(target.family), r);
+          await tap(page, option(target), r);
+          await assertLook(page, target);
         }
       }
-      if (!baseline && siblings.length > 1) {
-        for (const dir of [-1, 1]) {
-          await setup(source);
-          const target = siblings[(siblings.indexOf(source) + siblings.length + dir) % siblings.length];
-          await gesturesBand(dir);
-          await expectLook(target);
-          assert.equal(await page.locator('.nav-dialog').evaluate(n => n.open), false, 'deslizar no abre variantes');
-          out.adyacentes.push({ desde: key(source.family, source.variant), hacia: key(target.family, target.variant), toques: 0, deslizamientos: 1 });
-        }
-      }
+      assert.ok(r.toques <= 3 && r.deslizamientos <= 1, 'C3 · ' + r.desde + ' a ' + r.hacia);
+      out.looks.push(r);
     }
-    stage(out.variantes.length + ' rutas entre variantes');
+    await prepare(page, pixel);
+    const dims = await page.evaluate(geometry);
+    await tap(page, current);
+    await targetsFit(page, sheet + ' .nav-grid button');
+    const variantsOpen = await page.evaluate(geometry);
+    assert.deepEqual(dims.visor, variantsOpen.visor, 'C4 · hoja de variantes');
+    assert.equal(variantsOpen.fondo, 'rgba(0, 0, 0, 0)');
+    out.coberturas.variantes = covered(variantsOpen);
     await page.evaluate(() => pauseFrames(false));
-    for (const [filter, label] of inventory.filters) {
-      await setup(boot);
-      const ida = seq(), regreso = seq();
-      await reveal(filterKey(filter), '#deckGroups', 'x', ida);
-      await tap(filterKey(filter), ida);
-      await page.waitForFunction(f => flipShell.module() === f, filter);
-      await tap(filterKey('cam'), regreso);
-      await page.waitForFunction(() => flipShell.module() === 'cam');
-      await expectLook(boot);
-      out.filtros.push({ filtro: label, ida, regreso });
-    }
+    await paint(page);
+    await snapshot(page, piel, width, 'variantes');
+    await closeOutside();
+    await page.evaluate(() => pauseFrames(true));
 
-    await setup(boot);
-    const emptyRoll = seq();
-    await tap('#deckGallery', emptyRoll);
-    await page.waitForFunction(() => [...document.querySelectorAll('.flip-toast')].some(n => n.textContent.includes('Aquí aparecerán')));
-    out.atajos.push({ hacia: 'carrete vacío (aviso)', ...emptyRoll });
-    await tap('#deckShutter');
-    await page.waitForFunction(() => document.querySelector('#deckGallery').classList.contains('has-shot'), null, { timeout: 15000 });
-    for (const look of quick ? [boot, deepest] : inventory.looks) {
-      await setup(look);
-      for (const [name, selector] of [['Cuadro', '#gesCuadro'], ['Girar', '#deckFlip'], ['Ajustes', '#deckAdjust'], ['Carrete', '#deckGallery'], ['Favoritos', '.ges-estrella']]) {
-        const route = seq();
-        const before = await page.evaluate(({ name, selector }) => {
-          if (name === 'Cuadro') return document.querySelector(selector)?.getAttribute('aria-label');
-          if (name === 'Girar') return facingMode;
-          if (name === 'Ajustes') return camEditOpen;
-          return document.querySelector(selector)?.getAttribute('aria-pressed');
-        }, { name, selector });
-        if (await page.locator(selector).isDisabled()) {
-          out.mandosPorLook.push({ look: key(look.family, look.variant), mando: name, disponible: false });
-          continue;
+    for (const source of inventory.looks) {
+      const others = source.group === 'film' ? inventory.looks.filter(l => l.group === 'film') : byFamily.get(source.family);
+      for (const target of others) {
+        if (source === target) continue;
+        await prepare(page, source);
+        const r = route(idOf(source), idOf(target));
+        await chooseVariant(target, r);
+        assert.ok(r.toques <= 2 && r.deslizamientos === 0, 'C1 · ' + r.desde + ' a ' + r.hacia);
+        out.variantes.push(r);
+      }
+      if (others.length < 2) {
+        await prepare(page, source);
+        await tap(page, current);
+        assert.ok(await page.locator(sheet + ' .nav-option').count() > 1, 'C5 · ' + source.nombre);
+        await closeOutside();
+        continue;
+      }
+      for (const d of [-1, 1]) {
+        if (!cdp && !mouseContext) {
+          // WebKit ofrece tap para la pantalla. Al arrastrar su puntero con isMobile,
+          // el simulador puede entregar coordenadas fuera de la vista. Conserva el cuadro
+          // y la piel, y prueba este gesto con el puntero de escritorio.
+          const mouse = await open(browser, URL, piel, width, height, { isMobile: false });
+          mouseContext = mouse.context;
+          swipePage = mouse.page;
+          await swipePage.evaluate(() => pauseFrames(true));
         }
-        try {
-          if (name === 'Girar') await page.waitForFunction(() => !cameraRequest);
-          await tap(selector, route);
-          if (name === 'Cuadro') {
-            await page.waitForFunction(prior => document.querySelector('#gesCuadro').getAttribute('aria-label') !== prior, before);
-            // Repone la relación de aspecto inicial sin contar los toques de preparación.
-            for (let n = 0; n < 12 && await page.locator(selector).getAttribute('aria-label') !== before; n++) await tap(selector);
-          }
-          if (name === 'Girar') await page.waitForFunction(prior => facingMode !== prior, before);
-          if (name === 'Ajustes') {
-            await page.waitForFunction(prior => camEditOpen !== prior, before);
-            // La consola puede tapar AJUSTES. Cerrarla es preparación para la siguiente medición.
-            await page.evaluate(() => _toggleCamEdit(false));
-          }
-          if (name === 'Carrete') {
-            await page.waitForFunction(() => document.querySelector('#shellViewer').classList.contains('is-open'));
-            await tap('#viewerClose');
-          }
-          if (name === 'Favoritos') {
-            await page.waitForFunction(prior => document.querySelector('.ges-estrella').getAttribute('aria-pressed') !== prior, before);
-            await tap(selector);
-          }
-        } catch (error) {
-          out.mandosPorLook.push({ look: key(look.family, look.variant), mando: name, alcanzable: false, error: error.message, ...route });
-          await page.evaluate(() => {
-            if (camEditOpen) _toggleCamEdit(false);
-            if (document.querySelector('#shellViewer').classList.contains('is-open')) flipShell.openViewer(false);
-          });
-          continue;
-        }
-        out.mandosPorLook.push({ look: key(look.family, look.variant), mando: name, ...route });
+        await prepare(swipePage, source);
+        const target = others[(others.indexOf(source) + others.length + d) % others.length];
+        await adjacent(swipePage, cdp, d);
+        await assertLook(swipePage, target);
+        assert.equal(await swipePage.locator(sheet).count(), 0);
+        out.adyacentes.push({ ...route(idOf(source), idOf(target)), deslizamientos: 1 });
       }
     }
-    stage(out.mandosPorLook.length + ' rutas a mandos');
-    await setup(boot);
-    const favorite = seq();
-    try {
-      // El acceso parte de un favorito ya guardado. Marcarlo con la estrella se mide arriba.
-      const id = await page.evaluate(() => {
-        flipFavoritos.marcar(true);
-        return flipFavoritos.actual()?.id;
-      });
-      assert.ok(id, 'favorito para preparar el arranque');
-      await setup(deepest);
-      await tap('#gesTira [data-fav=' + JSON.stringify(id) + ']', favorite);
-      await expectLook(boot);
-      out.atajos.push({ hacia: 'favorito', ...favorite });
-    } catch (error) {
-      out.atajos.push({ hacia: 'favorito', alcanzable: false, error: error.message, ...favorite });
+    assert.equal(out.variantes.length, 476);
+    assert.equal(out.adyacentes.length, 122);
+    console.error('✓', ENGINE, piel, width, '·', out.camaras.length, 'cámaras,', out.looks.length, 'rutas a looks,', out.variantes.length, 'pares');
+
+    await prepare(page, boot);
+    await page.evaluate(() => saveSettings());
+    await prepare(page, pixel);
+    await page.evaluate(() => saveSettings());
+    await chooseCamera({ family: boot.family, group: boot.group }, route(idOf(pixel), idOf(boot)));
+    await chooseCamera({ family: pixel.family, group: pixel.group }, route(idOf(boot), pixel.family));
+    await assertLook(page, pixel);
+    await tap(page, '#deckGroups [data-nav-open="digital"]');
+    assert.match(await page.locator(siblings('CONSOLA')).innerText(), /^12$/);
+    await closeOutside();
+    assert.equal((await page.locator('#navRail').boundingBox()).height, initialBand.height);
+    assert.match(await page.locator(previous).innerText(), /DSi/i);
+    const prev = route(idOf(pixel), idOf(boot));
+    await tap(page, previous, prev);
+    await assertLook(page, boot);
+    assert.equal(prev.toques, 1);
+    out.atajos.push(prev);
+
+    const saved = await page.evaluate(() => { flipFavoritos.marcar(true); return flipFavoritos.actual()?.id; });
+    assert.ok(saved);
+    await prepare(page, pixel);
+    const fav = route(idOf(pixel), idOf(boot));
+    await tap(page, '#gesTira [data-fav=' + JSON.stringify(saved) + ']', fav);
+    await assertLook(page, boot);
+    assert.equal(fav.toques, 1);
+    out.atajos.push(fav);
+    await page.evaluate(() => { flipFavoritos.marcar(false); pauseFrames(false); });
+    for (const [filter, label] of inventory.filters) {
+      const ida = route(idOf(boot), label), regreso = route(label, idOf(boot));
+      await tap(page, filterKey(filter), ida);
+      await page.waitForFunction(f => flipShell.module() === f, filter);
+      await tap(page, filterKey('cam'), regreso);
+      await page.waitForFunction(() => flipShell.module() === 'cam');
+      await assertLook(page, boot);
+      out.filtros.push({ ida, regreso });
     }
-    if (!baseline) {
-      await setup(boot);
-      await setup(deepest);
-      const previous = seq();
-      await tap('[data-nav-previous]', previous);
-      await expectLook(boot);
-      out.atajos.push({ hacia: 'cámara anterior', ...previous });
-      const targets = await page.evaluate(() => {
-        const all = [...document.querySelectorAll('.nav-rail button,.nav-dialog[open] button')];
-        return all.filter(n => n.getClientRects().length).filter(n => {
-          const r = n.getBoundingClientRect();
-          return r.width < 44 || r.height < 44 || !((n.getAttribute('aria-label') || n.textContent).trim());
-        }).map(n => n.textContent);
-      });
-      assert.deepEqual(targets, [], 'cajas de toque y nombres');
+    await tap(page, '#deckShutter');
+    await page.waitForFunction(() => document.querySelector('#deckGallery').classList.contains('has-shot'));
+    for (const look of inventory.looks) {
+      await prepare(page, look);
+      await page.waitForFunction(() => !cameraRequest);
+      await paint(page);
+      const cases = [
+        ['CUADRO', '#gesCuadro', () => _getCurrentAspectId(), prior => _getCurrentAspectId() !== prior],
+        ['GIRAR', '#deckFlip', () => facingMode, prior => facingMode !== prior],
+        ['AJUSTES', '#deckAdjust', () => camEditOpen, prior => camEditOpen !== prior],
+        ['CARRETE', '#deckGallery', () => document.querySelector('#shellViewer').classList.contains('is-open'), () => document.querySelector('#shellViewer').classList.contains('is-open')],
+        ['FAVORITOS', '.ges-estrella', () => document.querySelector('.ges-estrella').getAttribute('aria-pressed'), prior => document.querySelector('.ges-estrella').getAttribute('aria-pressed') !== prior],
+      ];
+      for (const [label, selector, state, reached] of cases) {
+        const r = route(idOf(look), label);
+        if (await page.locator(selector).isDisabled()) {
+          out.mandos.push({ ...r, disponible: false });
+          continue;
+        }
+        const start = await page.evaluate(state);
+        await tap(page, selector, r);
+        await page.waitForFunction(reached, start);
+        out.mandos.push(r);
+        if (label === 'CUADRO') await page.evaluate(id => applyCamAspect(...id.split(':').map(Number)), start);
+        if (label === 'CUADRO' || label === 'GIRAR') {
+          await page.waitForFunction(() => !cameraRequest);
+          await paint(page);
+        }
+        if (label === 'AJUSTES') await page.evaluate(() => _toggleCamEdit(false));
+        if (label === 'CARRETE') await tap(page, '#viewerClose');
+        if (label === 'FAVORITOS') await page.evaluate(() => flipFavoritos.marcar(false));
+      }
     }
-    if (baseline) {
-      const summary = await page.evaluate(() => Object.fromEntries(['film', 'digital', 'custom'].map(g => [g, document.querySelectorAll('#deckLooks [data-group="' + g + '"]').length])));
-      out.inventario = summary;
-    }
-    console.error(mode + ' ' + piel + ' ' + width + ' listo, ' + out.looks.length + ' rutas a looks, ' + out.variantes.length + ' entre variantes');
+    assert.deepEqual(errors, []);
     return out;
-  } catch (error) {
-    if (out && checkpointPath) {
-      const file = path.join(checkpointPath, [ENGINE, mode, piel, width, 'error'].join('-') + '.json');
-      fs.mkdirSync(checkpointPath, { recursive: true });
-      fs.writeFileSync(file, JSON.stringify({ ...out, error: error.message }));
-    }
-    throw error;
   } finally {
+    await mouseContext?.close();
     await context.close();
   }
 }
 
-function violations(out, prior) {
-  if (out.nav === 'base') return [];
-  const problems = [];
-  for (const [list, t, d, rule] of [[out.variantes, 2, 0, 'C1'], [out.camaras, 2, 1, 'C2'], [out.looks, 3, 1, 'C3'], [out.atajos, 1, 0, 'C2']]) {
-    for (const route of list) {
-      if (route.alcanzable === false || route.toques > t || route.deslizamientos > d) problems.push({ regla: rule, ...route });
-    }
+async function repeatCases(browser) {
+  assert.ok(baseURL, 'FLIP_BASE_URL apunta a v144');
+  for (let i = 1; i <= repeats; i++) {
+    const base = await open(browser, baseURL, 'interfaz', 360, 640);
+    try {
+      await paint(base.page);
+      await tap(base.page, '#deckLooks [data-family="AUTO03"]');
+      await base.page.waitForFunction(() => camFamily === 'AUTO03');
+      await paint(base.page);
+      await tap(base.page, '.si-abrir');
+      await base.page.waitForFunction(() => document.body.classList.contains('banda-abierta'));
+      await tap(base.page, '#deckVariants [data-variant="FLASH"]');
+      await assertLook(base.page, { family: 'AUTO03', variant: 'FLASH' });
+    } finally { await base.context.close(); }
+    const final = await open(browser, URL, 'objeto', 360, 640);
+    try {
+      const { page } = final;
+      await paint(page);
+      await tap(page, '.ges-estrella');
+      const fav = await page.evaluate(() => flipFavoritos.actual()?.id);
+      assert.ok(fav, 'la estrella guardó DSi');
+      await tap(page, groupKey('custom'));
+      await tap(page, option({ family: 'CLON' }));
+      await assertLook(page, { family: 'CLON', variant: 'NUEVO' });
+      await paint(page);
+      await tap(page, '#gesCuadro');
+      await page.waitForFunction(() => _getCurrentAspectId() === '9:16');
+      await paint(page);
+      await tap(page, '#gesTira [data-fav=' + JSON.stringify(fav) + ']');
+      await assertLook(page, { family: 'DSI', variant: 'STD' });
+    } finally { await final.context.close(); }
+    console.error('✓', ENGINE, i + '/' + repeats, 'FLASH · CUADRO en CLON · estrella y favorito');
   }
-  if (out.mandos > Math.min(31, prior?.mandos ?? 31) || (prior && out.visor.some((n, i) => n + .25 < prior.visor[i]))) {
-    problems.push({ regla: 'C4', antes: prior && [prior.mandos, prior.visor], despues: [out.mandos, out.visor] });
-  }
-  return problems;
+}
+
+async function verifyMemory(browser) {
+  const { page, context } = await open(browser, URL, 'interfaz', 395, 741);
+  const digital = () => page.locator(groupKey('digital')).tap();
+  const select = family => page.locator(option({ family })).tap();
+  try {
+    await digital();
+    await select('CONSOLA');
+    await assertLook(page, { family: 'CONSOLA', variant: 'B128' });
+    await page.locator(current).tap();
+    await page.locator(option({ family: 'CONSOLA', variant: 'PIXEL' })).tap();
+    await digital();
+    await select('DSI');
+    await page.reload();
+    const enter = page.locator('#btnSplashOriginal');
+    if (await enter.isVisible()) await enter.tap();
+    await page.waitForFunction(() => vid.videoWidth > 0);
+    await digital();
+    await select('CONSOLA');
+    await assertLook(page, { family: 'CONSOLA', variant: 'PIXEL' });
+    await digital();
+    await select('DSI');
+    await page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem('flipSettings'));
+      saved.camLastVariants.CONSOLA = 'YA-NO-EXISTE';
+      localStorage.setItem('flipSettings', JSON.stringify(saved));
+    });
+    await page.reload();
+    if (await enter.isVisible()) await enter.tap();
+    await page.waitForFunction(() => vid.videoWidth > 0);
+    await digital();
+    await select('CONSOLA');
+    await assertLook(page, { family: 'CONSOLA', variant: 'B128' });
+    console.error('✓', ENGINE, 'última variante después de recargar; dato ausente o inválido vuelve a la primera');
+  } finally { await context.close(); }
 }
 
 (async () => {
   assert.ok(sizes.length && skins.length);
-  assert.ok(modes.every(mode => ['base', 'a', 'b', 'default'].includes(mode)));
   const browser = await launch();
-  const failures = [];
+  let failures = 0;
   try {
-    for (const [w, h] of sizes) for (const piel of skins) {
-      let baseline;
-      for (const mode of modes) {
-        let result;
-        try {
-          result = await probe(browser, mode, piel, w, h);
-          if (mode === 'base') baseline = result;
-          result.incumplimientos = violations(result, baseline);
-          if (mode === 'default' && result.nav === 'base') result.incumplimientos.push({ regla: 'C8', problema: 'La navegación de fábrica aún no está integrada' });
-          if (result.incumplimientos.length) failures.push(...result.incumplimientos.map(f => ({ modo: mode, piel, pantalla: w, ...f })));
-          console.log(JSON.stringify(result));
-        } catch (error) {
-          failures.push({ modo: mode, piel, pantalla: w, error: error.message });
-          console.error(mode, piel, w, error.stack);
-        }
+    if (repeats) await repeatCases(browser);
+    else {
+      await verifyMemory(browser);
+      for (const [w, h] of sizes) for (const skin of skins) {
+        try { console.log(JSON.stringify(await measure(browser, skin, w, h))); }
+        catch (error) { failures++; console.error(ENGINE, skin, w, error.stack); }
       }
     }
   } finally { await browser.close(); }
-  console.error(failures.length ? 'FAIL · distancias · ' + failures.length + ' incidencias' : 'PASS · distancias');
-  if (failures.length) process.exitCode = 1;
+  console.error(failures ? 'FAIL · distancias · ' + failures : 'PASS · distancias');
+  if (failures) process.exitCode = 1;
 })().catch(error => { console.error(error); process.exitCode = 1; });

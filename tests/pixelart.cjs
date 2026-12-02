@@ -290,7 +290,7 @@ const ENCIMADOS = () => {
     // (v137: lo que una hoja abierta tapa por completo —el riel del visor bajo el cajón— no está a la vista)
     const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
     return !top || top === el || el.contains(top) || top.contains(el); };
-  const R = [...document.querySelectorAll('[data-pixel], .si-variante, .si-abrir, .pixel-barra .pixel-mini, #gesCuadro, #deckShutter')].filter(vis).map(e => ({ e, r: e.getBoundingClientRect(), n: e.dataset.pixel || e.id || e.className.split(' ')[0] }));
+  const R = [...document.querySelectorAll('[data-pixel], #navRail button, .pixel-barra .pixel-mini, #gesCuadro, #deckShutter')].filter(vis).map(e => ({ e, r: e.getBoundingClientRect(), n: e.dataset.pixel || e.id || e.className.split(' ')[0] }));
   const cruces = [], cortes = [];
   for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
     const a = R[i].r, b = R[j].r;
@@ -301,7 +301,7 @@ const ENCIMADOS = () => {
     for (const t of e.querySelectorAll('span, b, small')) if (vis(t) && t.scrollWidth > t.clientWidth + 1) cortes.push(n + ': ' + t.textContent);
     if (r.left < -1 || r.right > innerWidth + 1) cortes.push(n + ' se sale de la pantalla');
   }
-  const v = document.querySelector('.si-variante b');
+  const v = document.querySelector('#navRail [data-nav-open="variants"] span');
   if (v && vis(v) && v.scrollWidth > v.clientWidth + 1) cortes.push('el nombre de la variante: ' + v.textContent);
   return cruces.concat(cortes);
 };
@@ -401,10 +401,10 @@ async function tareas(page, { tel, piel, donde }) {
   await K.tap('[data-pixel="firma"]');
   // la pluma que gotea (en el cajón en INTERFAZ, en la fila mientras se firma en OBJETO): se recuerda
   if (piel === 'objeto') { await K.tap('[data-pixel="firma"]'); await K.tap('[data-pixel="goteo"]'); assert.equal((await L()).modo, 'goteo', 'GOTEO: se firma goteando'); await K.tap('[data-pixel="goteo"]'); await K.tap('[data-pixel="firma"]'); }
-  else if (await page.locator('.si-abrir').isVisible()) {
-    await K.tap('.si-abrir'); await mide('cajón abierto'); await K.tap('.si-pixel [data-pixel="goteo"]');
+  else if (await page.locator('#navRail [data-nav-open="variants"]').isVisible()) {
+    await K.tap('#navRail [data-nav-open="variants"]'); await mide('cajón abierto'); await K.tap('.si-pixel [data-pixel="goteo"]');
     assert.equal((await L()).pluma, 'goteo', 'GOTEO en el cajón: la próxima firma gotea');
-    await K.tap('.si-pixel [data-pixel="goteo"]'); await K.tap('.si-abrir');
+    await K.tap('.si-pixel [data-pixel="goteo"]'); await page.keyboard.press('Escape');
   }
   for (const [k, v] of Object.entries(toques)) assert.ok(v <= 2, donde + ' · ' + k + ': dos toques o menos (' + v + ')');
   await page.waitForTimeout(400);      // (que el toque libre de antes no se junte con otro en un doble toque del visor)
@@ -629,10 +629,10 @@ async function shot(page, canvasExpr, name) {
   assert.ok((await rects()).texto, 'LÁMINA lo devuelve');
   // las tintas: el texto y la firma, con el selector de color (en el cajón de la piel INTERFAZ)
   if (await page.locator('.si-pixel [data-pixel="tinta-texto"] input').count()) {
-    await page.locator('.si-abrir').click();
+    await page.locator('#navRail [data-nav-open="variants"]').click();
     await page.locator('.si-pixel [data-pixel="tinta-texto"] input').fill('#ff3b30');
     await page.locator('.si-pixel [data-pixel="tinta-firma"] input').fill('#00e5ff');
-    await page.locator('.si-abrir').click();
+    await page.keyboard.press('Escape');
     const tintas = await page.evaluate(() => {
       const L = flipPixel._lamina(), out = PK.run(PK.scene('paisaje', 720, 960), 960, 1280, { frames: 1, start: 7000 }), d = PK.px(out), R = flipPixel.state().lamina.rects.texto.map(v => v * 2);
       let rojo = 0; for (let y = R[1]; y < R[1] + R[3]; y++) for (let x = R[0]; x < R[0] + R[2]; x++) { const i = (y * out.width + x) * 4; if (d[i] === 255 && d[i + 1] === 59 && d[i + 2] === 48) rojo++; }
@@ -741,7 +741,7 @@ async function shot(page, canvasExpr, name) {
   fs.writeFileSync(png, Buffer.from((await page.evaluate(() => PK.scene('paisaje', 900, 1200).toDataURL('image/png'))).split(',')[1], 'base64'));
   // (ARCHIVO: en la piel INTERFAZ, en el cajón, junto a LÁMINA; en la piel OBJETO, en su fila)
   let archivoKey = page.locator('.pixel-teclas [data-pixel="archivo"]');
-  if (!(await archivoKey.isVisible())) { await page.locator('.si-abrir').click(); archivoKey = page.locator('.si-pixel [data-pixel="archivo"]'); }
+  if (!(await archivoKey.isVisible())) { await page.locator('#navRail [data-nav-open="variants"]').click(); archivoKey = page.locator('.si-pixel [data-pixel="archivo"]'); }
   const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), archivoKey.click()]);
   await chooser.setFiles(png);
   await page.waitForFunction(() => activeTab === 'edit' && editSource.type === 'photo', null, { timeout: 10000 });

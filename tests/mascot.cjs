@@ -44,15 +44,27 @@ async function reacciones(page, piel) {
   assert.ok(Math.abs(e.giro - 20) < 0.6, piel + ': la mirada sigue la inclinación: ' + JSON.stringify(e));
   await page.evaluate(() => document.getElementById('deckShutter').style.setProperty('--lt', '0deg'));
 
-  // El carrete: mira hacia el lado al que se pasa la tira, y vuelve al centro al parar.
-  const box = await page.locator('#deckLooks').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  const pasar = async dx => { let best = 0; for (let i = 0; i < 5; i++) { await page.mouse.wheel(dx, 0); await page.waitForTimeout(45); const x = (await eye(page, part)).pupX; if (Math.abs(x) > Math.abs(best)) best = x; } return best; };
-  const derecha = await pasar(110);
+  // Al deslizar la variante, mira hacia el lado del cambio y vuelve al centro.
+  const band = await page.locator('#navRail [data-nav-open="variants"]').boundingBox();
+  const pasar = async dx => {
+    const x = band.x + band.width / 2, y = band.y + band.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - dx, y, { steps: 5 });
+    await page.mouse.up();
+    let peak = 0;
+    for (let i = 0; i < 5; i++) {
+      await page.waitForTimeout(36);
+      const value = (await eye(page, part)).pupX;
+      if (Math.abs(value) > Math.abs(peak)) peak = value;
+    }
+    return peak;
+  };
+  const derecha = await pasar(64);
   await page.waitForTimeout(900);
   const centro = (await eye(page, part)).pupX;
-  const izquierda = await pasar(-110);
-  assert.ok(Math.abs(derecha - part.paso) < 0.2 && Math.abs(izquierda + part.paso) < 0.2 && Math.abs(centro) < 0.1, piel + ': mira al lado del carrete: ' + JSON.stringify([derecha, centro, izquierda]));
+  const izquierda = await pasar(-64);
+  assert.ok(Math.abs(derecha - part.paso) < 0.2 && Math.abs(izquierda + part.paso) < 0.2 && Math.abs(centro) < 0.1, piel + ': mira al cambiar de variante: ' + JSON.stringify([derecha, centro, izquierda]));
   await page.waitForTimeout(600);
 
   // Guardar: ojo cerrado desde el disparo hasta que la toma está en TOMA.
@@ -87,7 +99,7 @@ async function reacciones(page, piel) {
   assert.deepEqual([dormida.abierto, despierta.abierto], [0, 1], piel + ': duerme en reposo y despierta');
 
   // Sacudida: tres bandazos alternos la marean; un giro lento, no.
-  const orient = (list, gap) => page.evaluate(async ({ list, gap }) => { for (const [beta, gamma] of list) { window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta, gamma })); await new Promise(r => setTimeout(r, gap)); } }, { list, gap });
+  const orient = (list, gap) => page.evaluate(async ({ list, gap }) => { for (const [beta, gamma] of list) { window.dispatchEvent(Object.assign(new Event('deviceorientation'), { alpha: 0, beta, gamma })); await new Promise(r => setTimeout(r, gap)); } }, { list, gap });
   await page.waitForTimeout(1700);                                // el sensor no cuenta dos sacudidas seguidas
   const antes = await page.evaluate(() => flipLight.state().shakes);
   await orient([[40, 0], [41, 4], [42, 8], [43, 12], [44, 16], [45, 20], [46, 24]], 70);

@@ -603,38 +603,36 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     step('el grano baja con el formato en los seis, a 1024 y a 2560 puntos', Object.fromEntries(Object.entries(ladder).filter(([k]) => k !== 'sombra').map(([k, rows]) => [k, rows.map(r => r.sd + '/' + r.grueso).join(' ')])));
 
     // ── 7 · La cámara ──
-    // los tres cajones: de fábrica se está en DIGITAL, con las cámaras de siempre
-    const drawers = () => page.evaluate(() => ({
-      on: [...document.querySelectorAll('#deckGroups [data-group].is-on')].map(k => k.dataset.group)   /* (v137: en la misma fila van también los filtros) */, tabs: [...document.querySelectorAll('#deckGroups [data-group]')].map(k => k.textContent.trim()),
-      tiles: [...document.querySelectorAll('#deckLooks .look[data-group]')].filter(t => getComputedStyle(t).display !== 'none').map(t => t.dataset.family + (t.dataset.variant ? ':' + t.dataset.variant : '')),
-      cam: camFamily + ':' + camVariant, lcd: document.getElementById('lcdLook').textContent,
-    }));
-    const d0 = await drawers();
-    assert.deepEqual(d0.tabs, ['FILM', 'DIGITAL', 'CUSTOM']);
-    assert.deepEqual(d0.on, ['digital']);
-    assert.deepEqual(d0.tiles, ['DSI', 'AUTO03', 'DLPHN', 'CASKIA', 'VFD', 'OSCAM', 'PRENSA', 'CONSOLA', 'MATRIZ', 'TESELA', 'CHISPA', 'BRASA', 'GUSANO', 'ESPECTRO'], 'DIGITAL: las cámaras de siempre, con VIRTUAL (y sus escenarios en 3D) y las seis nuevas');
-    await page.locator('#deckGroups [data-group="film"]').click();
-    await page.waitForFunction(() => camFamily === 'FILM', null, { timeout: 5000 });
-    const d1 = await drawers();
+    // Los cajones abren por nombre. El borde marca su última cámara, sin cambiarla al abrir.
+    const keys = '#deckGroups [data-nav-open]';
+    assert.deepEqual(await page.locator(keys).allTextContents(), ['FILM', 'DIGITAL', 'CUSTOM']);
+    assert.equal(await page.locator(keys + '.is-on').getAttribute('data-nav-open'), 'digital');
+    const openDrawer = group => page.locator('#deckGroups [data-nav-open="' + group + '"]').click();
+    const tileIds = () => page.locator('#navPicker[open] [data-nav-family]').evaluateAll(cards => cards.map(card => card.dataset.navFamily + (card.dataset.navVariant ? ':' + card.dataset.navVariant : '')));
+    await openDrawer('digital');
+    const digital = await tileIds();
+    assert.deepEqual(digital, ['DSI', 'AUTO03', 'DLPHN', 'CASKIA', 'VFD', 'OSCAM', 'PRENSA', 'CONSOLA', 'MATRIZ', 'TESELA', 'CHISPA', 'BRASA', 'GUSANO', 'ESPECTRO']);
+    await page.keyboard.press('Escape');
+    await openDrawer('film');
+    const film = await tileIds();
     const stocks = await page.evaluate(() => Object.keys(flipFilm.physics.STOCKS));
-    assert.deepEqual([d1.on, d1.tiles, d1.cam], [['film'], stocks.map(k => 'FILM:' + k), 'FILM:RETRATO400'], 'FILM: una diapositiva por película (las mismas que conoce el motor), y entra a la primera');
-    await pickCamera(page, 'FILM', 'CALIDO200');
-    await page.locator('#deckGroups [data-group="custom"]').click();
-    await page.waitForFunction(() => camFamily === 'CLON', null, { timeout: 5000 });
-    const d2 = await drawers();
-    assert.deepEqual([d2.on, d2.tiles], [['custom'], ['CLON', 'ESCANER']], 'CUSTOM: el clonador y el escáner de texturas');   // (texturas: ESCÁNER)
-    await page.locator('#deckGroups [data-group="digital"]').click();
-    await page.waitForFunction(() => camFamily === 'DSI', null, { timeout: 5000 });
-    await pickCamera(page, 'VFD');
-    await page.locator('#deckGroups [data-group="film"]').click();
-    await page.waitForFunction(() => camFamily === 'FILM', null, { timeout: 5000 });
-    const d3 = await drawers();
-    assert.equal(d3.cam, 'FILM:CALIDO200', 'cada cajón recuerda su última cámara');
-    assert.match(d3.lcd, /^CÁLIDO 200$/);
-    await page.locator('#deckGroups [data-group="digital"]').click();
-    await page.waitForFunction(() => camFamily === 'VFD', null, { timeout: 5000 });
-    assert.equal(await page.evaluate(() => document.querySelectorAll('#deckVariants [data-variant]').length > 0), true, 'en DIGITAL las variantes siguen en su fila');
-    step('la tira va en tres cajones: FILM · DIGITAL · CUSTOM', { film: d1.tiles.length, digital: d0.tiles.length, custom: d2.tiles });
+    assert.deepEqual(film, stocks.map(k => 'FILM:' + k));
+    assert.equal(await page.evaluate(() => camFamily), 'DSI', 'abrir el cajón conserva la cámara');
+    await page.locator('#navPicker[open] [data-nav-variant="CALIDO200"]').click();
+    await openDrawer('custom');
+    const custom = await tileIds();
+    assert.deepEqual(custom, ['CLON', 'ESCANER']);
+    await page.locator('#navPicker[open] [data-nav-family="CLON"]').click();
+    await pickCamera(page, 'VFD', 'NEON');
+    await openDrawer('film');
+    assert.equal(await page.locator('#navPicker[open] .nav-last').getAttribute('data-nav-variant'), 'CALIDO200');
+    await page.locator('#navPicker[open] .nav-last').click();
+    assert.equal(await page.evaluate(() => camVariant), 'CALIDO200');
+    await openDrawer('digital');
+    assert.equal(await page.locator('#navPicker[open] .nav-last').getAttribute('data-nav-family'), 'VFD');
+    await page.locator('#navPicker[open] .nav-last').click();
+    assert.equal(await page.evaluate(() => camVariant), 'NEON', 'cada cámara recupera la última variante');
+    step('FILM, DIGITAL y CUSTOM recuerdan su última cámara', { film: film.length, digital: digital.length, custom: custom.length });
 
     await pickCamera(page, 'FILM', 'RETRATO400');
     await page.waitForFunction(() => camFamily === 'FILM' && camVariant === 'RETRATO400' && flipFilm.state().frame > 10 && String(flipFilm.state().film).startsWith('RETRATO400'), null, { timeout: 10000 });

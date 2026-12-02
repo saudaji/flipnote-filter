@@ -80,24 +80,44 @@ async function openModule(page, key) {
   await page.locator('#shellLauncher [data-module="' + key + '"]').click();
 }
 
-// Elige una variante de la cámara como lo hace una persona: en la piel OBJETO las teclas están a
-// la vista; en la piel INTERFAZ viven en el cajón «cámaras y filtros», que se abre y se cierra.
+// Elige una variante en la hoja de la cámara que está puesta.
 async function pickVariant(page, id) {
+  const sheet = page.locator('#navPicker');
+  if (await sheet.count()) {
+    if (!(await sheet.isVisible())) await page.locator('#navRail [data-nav-open="variants"]').click();
+    await sheet.locator('[data-nav-variant="' + id + '"]').click();
+    return;
+  }
   const key = page.locator('#deckVariants [data-variant="' + id + '"]');
   if (!(await key.isVisible())) await page.locator('.si-abrir').click();
   await key.click();
   if (await page.evaluate(() => document.body.classList.contains('banda-abierta'))) await page.locator('.si-abrir').click();
 }
-// Elige una cámara como lo hace una persona: primero su cajón (FILM · DIGITAL · CUSTOM), luego su
-// diapositiva en la tira. Con «variant», la diapositiva de esa variante (las películas de FILM).
+// Elige una cámara por su cajón. Una película es una ficha; una variante digital se elige en su hoja.
 async function pickCamera(page, family, variant) {
-  const group = await page.evaluate(f => (CAM_FAMILIES[f] && CAM_FAMILIES[f].grupo) || 'digital', family);
+  const { group, film } = await page.evaluate(f => ({ group: CAM_FAMILIES[f]?.grupo || 'digital', film: !!CAM_FAMILIES[f]?.porVariante }), family);
+  if (await page.locator('#navPicker').count()) {
+    if (await page.evaluate(() => flipShell.module() !== 'cam')) await page.locator('#deckGroups [data-filtro="cam"]').click();
+    await page.locator('#deckGroups [data-nav-open="' + group + '"]').click();
+    const sheet = page.locator('#navPicker[open]');
+    if (variant && !film) {
+      const sub = sheet.locator('[data-nav-variants="' + family + '"]');
+      if (await sub.count()) {
+        await sub.click();
+        await sheet.locator('[data-nav-variant="' + variant + '"]').click();
+        return;
+      }
+    }
+    await sheet.locator('[data-nav-family="' + family + '"]' + (variant && film ? '[data-nav-variant="' + variant + '"]' : '')).first().click();
+    return;
+  }
   const tab = page.locator('#deckGroups [data-group="' + group + '"]');
   if (!(await tab.evaluate(el => el.classList.contains('is-on')))) { await tab.click(); await page.waitForTimeout(250); }
-  const tile = page.locator('#deckLooks [data-family="' + family + '"]' + (variant ? '[data-variant="' + variant + '"]' : '')).first();
+  const tile = page.locator('#deckLooks [data-family="' + family + '"]' + (variant && film ? '[data-variant="' + variant + '"]' : '')).first();
   await tile.scrollIntoViewIfNeeded();
   await page.waitForTimeout(250);
-  if (!(await tile.evaluate(el => el.classList.contains('is-on')))) await tile.click();   // (en la piel INTERFAZ, tocar la que ya está puesta abre el cajón)
+  if (!(await tile.evaluate(el => el.classList.contains('is-on')))) await tile.click();
+  if (variant && !film) await pickVariant(page, variant);
 }
 // Abre un módulo del TALLER de STAGE como una persona: si STAGE está en la vista FÁCIL, primero TALLER.
 async function stageTab(page, id) {

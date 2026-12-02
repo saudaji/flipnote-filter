@@ -235,14 +235,15 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
 
     // ── 5 · En la app: bandeja, consola y pantallita ──
     await page.evaluate(values => PressKit.set(values), DEFAULTS);
-    const tile = page.locator('#deckLooks .look[data-family="PRENSA"]');
-    await tile.scrollIntoViewIfNeeded();
+    await page.locator('#deckGroups [data-nav-open="digital"]').click();
+    const tile = page.locator('#navPicker[open] [data-nav-family="PRENSA"]');
+    const thumb = await tile.locator('i').evaluate(n => getComputedStyle(n).backgroundImage);
     await tile.click();
     await page.waitForFunction(() => camFamily === 'PRENSA' && flipPress.state().mode === 'CMYK');
     await page.waitForTimeout(500);
-    const live = await page.evaluate(() => ({ lcd: document.getElementById('lcdLook').textContent, thumb: getComputedStyle(document.querySelector('#deckLooks .look[data-family="PRENSA"]').firstChild).backgroundImage, stats: PressKit.stats(display), fps: camFpsTarget }));
+    const live = await page.evaluate(() => ({ lcd: document.getElementById('lcdLook').textContent, stats: PressKit.stats(display), fps: camFpsTarget }));
     assert.match(live.lcd, /PRINT/i);
-    assert.match(live.thumb, /look-PRENSA\.webp/);
+    assert.match(thumb, /look-PRENSA\.webp/);
     assert.ok(live.stats.vivid > 0.05, 'el visor está impreso a color: ' + JSON.stringify(live.stats));
     if (shots) await page.screenshot({ path: path.join(shots, 'prensa-cmyk.png') });
     await page.locator('#deckAdjust').click();

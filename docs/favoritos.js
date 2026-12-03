@@ -157,6 +157,7 @@
     if (f.family !== 'CLON') ponerAjustes(f.ajustes);
     S.ultima = f.id;
     paint();
+    globalThis.flipTelemetria?.elegida();
     return true;
   }
   function ir(id) { return poner(S.favs.find(f => f.id === id)); }
@@ -179,6 +180,7 @@
     if (camFamily === 'CLON' && window.flipClon) flipClon.use(next.id);
     else { camVariant = next.id; _applyCamState(); saveSettings(); }
     paint();
+    globalThis.flipTelemetria?.elegida();
     return nombre({ family: camFamily, variant: next.id });
   }
 
@@ -273,10 +275,12 @@
         const f = list[i], c = document.createElement('canvas');
         c.width = width; c.height = height;
         const ctx = c.getContext('2d');
+        const termina = globalThis.flipTelemetria?.toma(f.family,f.variant);
         if (!revela(f, base, ctx, width, height, opts.resolution, performance.now())) { c.width = c.height = 0; continue; }
         const blob = await _canvasToJpeg(c, width * height > 2500000 ? 0.95 : undefined);
         c.width = c.height = 0;
         if (!blob) continue;
+        termina?.(blob,width,height);
         const slug = String(nombre(f)).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || f.family.toLowerCase();
         await saveBlob(blob, 'flip_cam_' + stamp + '_' + (i + 1) + '-' + slug + '.jpg');
         S.ultimaRafaga.fotos.push(f.family + ':' + f.variant);

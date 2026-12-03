@@ -68,21 +68,83 @@
       if (!usable) { try { Object.defineProperty(window, names[i], { configurable: true, value: memory() }); window.__flipNoStorage = true; } catch (error) {} }
     }
   })();
+  // También funciona si la carcasa o el módulo de envío no llegan a cargar.
+  (function () {
+    var key = 'flip.telemetria.fallos', cache = [], soloMemoria = false;
+    var archivos = ['index.html', 'ascii.js', 'auto03.js', 'bitacora.js', 'brand/rollo-en-anil/activar.js', 'brasa.js', 'captura.js', 'carrete.js', 'caskia.js', 'chispa.js', 'clon-film.js', 'clon.js', 'colores.js', 'consola.js', 'console.js', 'cuarto.js', 'escaner.js', 'escucha.js', 'espectro.js', 'estampilla.js', 'estudio-tacto.js', 'etiqueta.js', 'favoritos.js', 'feel.js', 'film-acutancia.js', 'film-archivos.js', 'film-cuerpo.js', 'film-lut.js', 'film-manual.js', 'film-optica.js', 'film.js', 'flow.js', 'frame-runtime.js', 'gestos.js', 'gif.js', 'glitch.js', 'gusano.js', 'laboratorio.js', 'light.js', 'matriz.js', 'mp4-flat.js', 'mudanza.js', 'night-vision.js', 'obturador.js', 'optical-scope.js', 'papel.js', 'pixelart.js', 'portal.js', 'press.js', 'qr.js', 'reaccion.js', 'referencias.js', 'rest.js', 'sensor.js', 'shell.js', 'silhouette.js', 'silueta.js', 'sono.js', 'stage.js', 'stamp.js', 'tejido.js', 'telemetria.js', 'tesela.js', 'texturas.js', 'trazo.js', 'vfd.js'];
+    var mensajes = ['FLIP no pudo arrancar', 'La página tuvo un error', 'La operación falló',
+      'Permiso denegado', 'No se pudo cargar', 'Propiedad inaccesible', 'Variable sin definir',
+      'La operación no es una función', 'La toma tardó de más', 'WebGL perdido', 'Error de sintaxis'];
+    var lugares = ['arranque','aplicación','promesa','cámara','sensor','grabación','carrete','gráficos'];
+    function numero(n) { return typeof n === 'number' && isFinite(n) ? Math.max(0, Math.min(2147483647, Math.round(n))) : 0; }
+    function sitio(url, linea, columna) {
+      try {
+        if (!url) return null;
+        var u = new URL(url, location.href), raiz = new URL('.', location.href);
+        if (u.origin !== raiz.origin || u.pathname.indexOf(raiz.pathname) !== 0) return null;
+        var nombre = u.pathname.slice(raiz.pathname.length) || 'index.html';
+        return archivos.indexOf(nombre) < 0 ? null : {filename:nombre, lineno:numero(linea), colno:numero(columna)};
+      } catch (_) { return null; }
+    }
+    function lee() {
+      if (soloMemoria) return cache.slice();
+      try {
+        var local = JSON.parse(localStorage.getItem(key) || '[]');
+        if (Array.isArray(local)) return local.slice(-5).filter(function (e) {
+          return e && mensajes.indexOf(e.mensaje) >= 0 && lugares.indexOf(e.donde) >= 0 &&
+            (e.archivo === '' || archivos.indexOf(e.archivo) >= 0);
+        }).map(function (e) { return {donde:e.donde, mensaje:e.mensaje, archivo:e.archivo, linea:numero(e.linea), cuenta:numero(e.cuenta)}; });
+      } catch (_) {}
+      return cache.slice();
+    }
+    function anota(donde, raw, top, tipo) {
+      if (lugares.indexOf(donde) < 0) donde = 'aplicación';
+      var mensaje = donde === 'arranque' ? 'FLIP no pudo arrancar' : tipo === 'SyntaxError' ? 'Error de sintaxis' :
+        /Permission denied|NotAllowedError/.test(raw) ? 'Permiso denegado' : /Failed to fetch|Load failed/.test(raw) ? 'No se pudo cargar' :
+        /undefined is not an object|Cannot read propert/.test(raw) ? 'Propiedad inaccesible' :
+        /is not defined|Can.t find variable/.test(raw) ? 'Variable sin definir' : /is not a function/.test(raw) ? 'La operación no es una función' :
+        raw === 'la toma tardó de más' ? 'La toma tardó de más' : raw === 'WebGL perdido' ? 'WebGL perdido' :
+        donde === 'aplicación' ? 'La página tuvo un error' : 'La operación falló';
+      var entrada = {donde:donde, mensaje:mensaje, archivo:top ? top.filename : '', linea:top ? top.lineno : 0, cuenta:1};
+      var lista = lee().filter(function (e) {
+        var igual = e.donde === donde && e.mensaje === mensaje && e.archivo === entrada.archivo && e.linea === entrada.linea;
+        if (igual) entrada.cuenta = numero(e.cuenta + 1);
+        return !igual;
+      });
+      lista.push(entrada); cache = lista.slice(-5);
+      try { localStorage.setItem(key, JSON.stringify(cache)); } catch (_) { soloMemoria = true; }
+      return mensaje;
+    }
+    window.flipDiagnostico = {lee:lee, anota:anota, sitio:sitio};
+    function fallo(err, donde, site) {
+      if (window.flipTelemetria) window.flipTelemetria.error(err, donde, site);
+      else anota(donde, String(err && err.message || err || ''), site && sitio(site.filename, site.lineno, site.colno), err && err.name);
+    }
+    window.addEventListener('error', function (ev) { if (ev.message) fallo(ev.error || ev.message, 'aplicación', ev); });
+    window.addEventListener('unhandledrejection', function (ev) { fallo(ev.reason, 'promesa'); });
+  })();
   (function () {
     var done = false, failed = false, errors = [], lastRestart = 0, stumbles = 0, seen = 0, restart = 0, warned = false;
     function show(reason) {
       if (failed || document.getElementById('flipBootFail')) return;
       failed = true;
+      if (window.flipTelemetria) window.flipTelemetria.error(null, 'arranque');
+      else window.flipDiagnostico.anota('arranque', '', null);
       var box = document.createElement('div');
       box.id = 'flipBootFail';
       box.setAttribute('role', 'alert');
       box.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;background:#EDE5D8;color:#242646;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:max(28px,env(safe-area-inset-top)) 22px 28px;overflow:auto;-webkit-text-size-adjust:100%';
       box.innerHTML = '<h1 style="font-size:22px;margin:0 0 10px">FLIP no pudo arrancar</h1>' +
         '<p style="margin:0 0 14px">La app tropezó al cargar en este navegador. Suele arreglarse recargando; si se repite, actualiza el navegador (o el sistema del celular) y vuelve a abrirla.</p>' +
-        '<p style="margin:0 0 18px"><button id="flipBootRetry" type="button" style="font:inherit;font-weight:700;padding:13px 20px;border:0;border-radius:10px;background:#008048;color:#FFF3DC">Recargar limpio</button></p>' +
+        '<p style="margin:0 0 18px"><button id="flipBootRetry" type="button" style="font:inherit;font-weight:700;padding:13px 20px;border:0;border-radius:10px;background:#008048;color:#FFF3DC">Recargar limpio</button> <button id="flipBootReporte" type="button">Ver reporte</button></p>' +
         '<pre style="white-space:pre-wrap;word-break:break-word;font:12px/1.4 ui-monospace,Menlo,monospace;opacity:.75;margin:0"></pre>';
       (document.body || document.documentElement).appendChild(box);
       box.getElementsByTagName('pre')[0].textContent = reason + '\n' + navigator.userAgent;
+      document.getElementById('flipBootReporte').onclick = function () {
+        var abrir = document.getElementById('teleAbrir');
+        if (abrir && abrir.onclick) abrir.click();
+        else box.getElementsByTagName('pre')[0].textContent = JSON.stringify(window.flipDiagnostico.lee(), null, 2);
+      };
       document.getElementById('flipBootRetry').onclick = function () {
         // Sin lo que guardó el service worker: una copia rota en caché no puede dejar la app en blanco para siempre.
         var go = function () { location.reload(); };
@@ -125,6 +187,7 @@
     window.addEventListener('load', function () { setTimeout(function () { if (!done) show(errors.length ? errors.join('\n') : 'La app no terminó de cargar.'); }, 15000); });
   })();
   </script>
+  <script src="./telemetria.js"></script>
   <noscript><div style="position:fixed;left:0;top:0;right:0;bottom:0;background:#E7E0CF;color:#232427;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:28px 22px">FLIP necesita JavaScript para funcionar. Actívalo en los ajustes del navegador y recarga.</div></noscript>
   <style>
     @font-face { font-family:'Bloom';      src:local('Bloom'),      url('./fonts/Bloom-Regular.otf')   format('opentype'); }
@@ -1611,7 +1674,7 @@
       from { opacity:0.3; transform:scale(0.92); }
       to   { opacity:1;   transform:scale(1.05); }
     }
-    #mudanzaAbrir {
+    #mudanzaAbrir, #teleAbrir {
       position: absolute; bottom: env(safe-area-inset-bottom, 0px); min-height: 40px;
       border: 0; background: transparent; color: inherit; font: inherit; font-size: 12px;
       text-decoration: underline; cursor: pointer;
@@ -3321,8 +3384,22 @@
     </button>
   </div>
   <p class="splash-nota">Todo se procesa en tu dispositivo. Nada se sube.</p>
+  <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir">Respaldo</button>
 </div>
+
+<dialog id="telePanel" aria-labelledby="teleTitulo">
+  <button type="button" id="teleCerrar">Cerrar</button>
+  <h2 id="teleTitulo">Privacidad</h2>
+  <p id="teleAviso">Si aceptas, compartes qué cámaras usas, si vuelves, rendimiento, errores y datos del navegador y del sistema. Nunca mandamos fotos, video, audio, nombres ni ubicación. Apágalo aquí.</p>
+  <label id="teleOpcion" hidden><input id="teleActiva" type="checkbox" role="switch"> Compartir uso y errores</label>
+  <h3>Reportar un problema</h3>
+  <label for="teleTema">¿Dónde pasó?</label>
+  <select id="teleTema"><option value="">Sin especificar</option><option>Cámara</option><option>Video</option><option>Carrete</option><option>Arranque</option></select>
+  <details id="teleDetalle"><summary>Ver el reporte</summary><pre id="telePaquete"></pre></details>
+  <button type="button" id="teleEnviar">Copiar reporte</button>
+  <output id="teleEstado" role="status"></output>
+</dialog>
 
 <dialog id="mudanzaPanel" aria-labelledby="mudanzaTitulo">
   <h2 id="mudanzaTitulo">Respaldo</h2>
@@ -10845,7 +10922,14 @@ function startCamera(facing) {
     return cameraRequest.promise.catch(() => {}).then(() => startCamera(facing));
   }
   const promise = openCamera(facing).finally(() => { cameraRequest = null; })
-    .then(value => { syncCameraGate(null); return value; }, error => { syncCameraGate(error); throw error; });
+    .then(value => {
+      globalThis.flipTelemetria?.evento('camara',{permiso:'concedido',lado:(stream?.getVideoTracks()[0]?.getSettings?.().facingMode || facing)==='user'?'frontal':'trasera',ancho:vid.videoWidth,alto:vid.videoHeight});
+      syncCameraGate(null); return value;
+    }, error => {
+      globalThis.flipTelemetria?.error(error,'cámara');
+      globalThis.flipTelemetria?.evento('camara',{permiso:['NotAllowedError','SecurityError'].includes(error.name)?'negado':'sin cámara',lado:facing==='user'?'frontal':'trasera'});
+      syncCameraGate(error); throw error;
+    });
   cameraRequest = { facing, promise };
   syncCameraGate();
   return promise;
@@ -13519,6 +13603,11 @@ function _createFlipRecorder(stream, videoBitsPerSecond) {
   if (stream && stream.getAudioTracks && stream.getAudioTracks().length) opts.audioBitsPerSecond = 128000;
   if (mime) opts.mimeType = mime;
   const recorder = new MediaRecorder(stream, opts);
+  // STAGE guarda desde «stop» y no pasa por el cierre común de los demás grabadores.
+  if (window.flipShell?.module() === 'stage') {
+    const termina = window.flipTelemetria?.grabacion(recorder);
+    if (termina) recorder.addEventListener('stop', termina, {once:true});
+  }
   return { recorder, mime: recorder.mimeType || mime || '' };
 }
 function _resolveRecordedMime(preferredMime, chunks = []) {
@@ -14358,7 +14447,8 @@ async function _shareOrDownload(blob, filename) {
   _downloadBlob(blob, filename);
 }
 function canvasToBlob(ctx) {
-  return new Promise(r => ctx.canvas.toBlob(r, 'image/png'));
+  const inicio = performance.now();
+  return new Promise(r => ctx.canvas.toBlob(blob => r(globalThis.flipTelemetria?.codificada(blob,inicio,ctx.canvas.width,ctx.canvas.height) ?? blob), 'image/png'));
 }
 // El giro de color de SONO (el mando TONO) vivía solo en la pantalla, como filtro CSS del lienzo: ni
 // la foto ni el video lo llevaban. Aquí se pinta dentro de la imagen que se guarda: con el filtro del
@@ -14389,6 +14479,7 @@ function sonoShown() {
 // Photo exports use JPEG (no alpha channel) — fixes Android/Instagram black-photo bug.
 // PNG with alpha confuses Android photo pipeline; screenshot workaround proves JPEG works.
 function _canvasToJpeg(canvas, quality) {
+  const inicio = performance.now();
   quality = quality || 0.92;
   // Flatten onto opaque background before JPEG encode to prevent black-canvas artifacts
   const flat = document.createElement('canvas');
@@ -14399,7 +14490,10 @@ function _canvasToJpeg(canvas, quality) {
   fx.drawImage(canvas, 0, 0);
   // (el lienzo de paso se suelta en cuanto hay archivo: Safari de iPhone cuenta la memoria de todos los
   //  lienzos vivos y, al pasarse, los nuevos salen vacíos sin avisar)
-  return new Promise(r => flat.toBlob(blob => { _dropCanvas(flat); r(blob); }, 'image/jpeg', quality));
+  return new Promise(r => flat.toBlob(blob => {
+    globalThis.flipTelemetria?.codificada(blob,inicio,flat.width,flat.height);
+    _dropCanvas(flat); r(blob);
+  }, 'image/jpeg', quality));
 }
 function _dropCanvas(c) { if (c && typeof c.getContext === 'function' && c !== display) { try { c.width = c.height = 0; } catch (_) {} } }
 
@@ -14437,6 +14531,7 @@ function _stopRecorderSafely(rec) {
   }
 }
 function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 }) {
+  const finTelemetria = globalThis.flipTelemetria?.grabacion(rec);
   let stopSeen = false;
   let finished = false;
   let finishTimer = 0;
@@ -14451,6 +14546,7 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
     finishTimer = setTimeout(async () => {
       if (finished) return;
       finished = true;
+      finTelemetria?.();
       finishTimer = 0;
       // (la toma queda recogida en el primer tramo de onFinalize, antes de su primera espera: desde ahí
       //  ya se puede arrancar otra, aunque esta siga sellándose y guardándose)
@@ -14471,7 +14567,8 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
     _flipRecClosingMark(rec);
     scheduleFinalize(finalizeDelay);
   };
-  rec.onerror = () => {
+  rec.onerror = e => {
+    globalThis.flipTelemetria?.error(e.error,'grabación');
     stopSeen = true;
     _flipRecClosingMark(rec);
     scheduleFinalize(0);
@@ -14566,6 +14663,12 @@ function waitForCameraFrame(video) {
 }
 let flashPhotoPending = false;
 async function cameraPhoto() {
+  const fin = globalThis.flipTelemetria?.toma();
+  const foto = await _cameraPhoto();
+  fin?.(foto);
+  return foto;
+}
+async function _cameraPhoto() {
   const track = vid.srcObject?.getVideoTracks?.()[0];
   if (camFamily !== 'AUTO03' || camVariant !== 'FLASH' || !track?.getCapabilities?.().torch || track.getSettings?.().torch) {
     return renderCameraPhoto();
@@ -14665,7 +14768,7 @@ async function sensorStill() {
     let blob = null;
     if (_sensorCapture.settings) {
       try { blob = await Promise.race([_sensorCapture.capture.takePhoto(_sensorCapture.settings), late()]); }
-      catch (error) { if (/tardó/.test(String(error && error.message))) throw error; _sensorCapture.settings = null; }
+      catch (error) { if (/tardó/.test(String(error && error.message))) throw error; globalThis.flipTelemetria?.error(error,'sensor'); _sensorCapture.settings = null; }
     }
     if (!blob) blob = await Promise.race([_sensorCapture.capture.takePhoto(), late()]);
     if (!blob || !blob.size || track.readyState !== 'live') return null;
@@ -14688,6 +14791,7 @@ async function sensorStill() {
     bitmap.close();
     return { source: canvas, srcW: w, srcH: h };
   } catch (error) {
+    globalThis.flipTelemetria?.error(error,'sensor');
     _lastPhotoInfo = { from: 'video', why: String(error && error.message || error).slice(0, 80), ms: Math.round(performance.now() - started) };
     return null;
   }
@@ -14837,7 +14941,7 @@ btnCap.addEventListener('click', async () => {
           6_000_000,
           _getCamRecordingOptions()
         );
-      } catch(e){ flipToast('No se pudo empezar a grabar.');return; }
+      } catch(e){ globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
       const rec = job.recorder;
       let mime = job.mime;
       camRecordingJob = job; recorder = rec; recMime = mime;
@@ -15167,7 +15271,7 @@ document.getElementById('btnVidExport').addEventListener('click', async () => {
     mime = exportRecordingJob.mime;
   } catch (e) {
     if (exportRecordingJob) exportRecordingJob.cleanup();
-    flipToast('No se pudo empezar a grabar.');
+    globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');
     return;
   }
   _vidExportChunks = [];
@@ -15303,7 +15407,7 @@ document.getElementById('btnAsciiCapture').addEventListener('click', async () =>
       } catch (e) {
         asciiRecordingHighQuality = false;
         if (asciiRecordingJob) asciiRecordingJob.cleanup();
-        flipToast('No se pudo empezar a grabar.');
+        globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');
         return;
       }
       let asciiRecTimer = null;
@@ -16746,7 +16850,7 @@ btnSonoRec.addEventListener('click', async () => {
       sonoRecMime = sonoRecorder.mimeType || sonoMime || '';
     } catch(e) {
       sonoCanvasCapture.stop();
-      flipToast('No se pudo empezar a grabar.'); return;
+      globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
     }
 
     const releaseSonoFinalize = _bindRecorderFinalize(sonoRecorder, {
@@ -17789,7 +17893,7 @@ btnWmpRec.addEventListener('click', async () => {
       wmpRecMime = wmpRecorder.mimeType || wmpMime || '';
     } catch(e) {
       wmpCanvasCapture.stop();
-      flipToast('No se pudo empezar a grabar.'); return;
+      globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
     }
 
     const releaseWmpFinalize = _bindRecorderFinalize(wmpRecorder, {
@@ -18352,7 +18456,7 @@ let _ctxScrAudioBuf;
           scrashRecMime = scrashRecordingJob.mime;
         } catch (e) {
           if (scrashRecordingJob) scrashRecordingJob.cleanup();
-          flipToast('No se pudo empezar a grabar.');
+          globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');
           return;
         }
         let scrashRecTimer = null;
@@ -20290,7 +20394,7 @@ if (screen.width > 768) {
       _sfRecMime = _sfRecJob.mime;
     } catch (e) {
       if (_sfRecJob) { _sfRecJob.cleanup(); _sfRecJob = null; }
-      flipToast('No se pudo empezar a grabar.'); return;
+      globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
     }
     const releaseSfFinalize = _bindRecorderFinalize(_sfRecorder, {
       addChunk: chunk => _sfRecChunks.push(chunk),
@@ -20656,7 +20760,7 @@ _fusionLoop.maxFps = 24;
     } catch (e) {
       if (_fuRecJob) { _fuRecJob.cleanup(); _fuRecJob = null; }
       _fusionRecDims = null; _estudioTrasToma();
-      flipToast('No se pudo empezar a grabar.'); return;
+      globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
     }
     const releaseFuFinalize = _bindRecorderFinalize(_fuRecorder, {
       addChunk: chunk => _fuRecChunks.push(chunk),
@@ -21488,7 +21592,7 @@ _editLoop.maxFps = 24;
     } catch (e) {
       if (_edRecJob) { _edRecJob.cleanup(); _edRecJob = null; }
       _editRecDims = null; _estudioTrasToma();
-      flipToast('No se pudo empezar a grabar.'); return;
+      globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
     }
     const releaseEdFinalize = _bindRecorderFinalize(_edRecorder, {
       addChunk: chunk => _edRecChunks.push(chunk),
@@ -21892,6 +21996,47 @@ window.__flipMainReady = true;                              // el guion llegó h
   if (core.length) { boot.fail('No cargó ' + core.join(' ni ') + '.'); return; }
   boot.ok();
   if (extra.length && typeof flipToast === 'function') flipToast('En este navegador no cargó: ' + extra.join(', ') + '. Lo demás funciona.', 6000);
+})();
+</script>
+<script>
+// Esta hoja viaja también en la copia sin conexión. Si falla el módulo opcional, aún se puede copiar el diagnóstico.
+(function () {
+  var tele = window.flipTelemetria, $ = function (id) { return document.getElementById(id); };
+  var panel = $('telePanel'), abrir = $('teleAbrir'), toggle = $('teleActiva'), enviar = $('teleEnviar');
+  var detalle = $('teleDetalle'), tema = $('teleTema'), estado = $('teleEstado'), paquete;
+  function prepara() {
+    paquete = tele ? tele.preparaReporte(tema.value) : { texto: JSON.stringify({errores: window.flipDiagnostico.lee()}, null, 2) };
+    $('telePaquete').textContent = paquete.texto;
+    enviar.textContent = paquete.enviar ? 'Enviar reporte' : 'Copiar reporte';
+  }
+  var configurada = tele && tele.estado().configurada;
+  $('teleOpcion').hidden = !configurada;
+  if (configurada) document.querySelector('.splash-nota').textContent = 'Tus fotos y videos se quedan en tu dispositivo.';
+  else $('teleAviso').textContent = 'Los errores se guardan en este aparato. Puedes revisar y copiar el reporte.';
+  if (!tele) { tema.hidden = true; document.querySelector('label[for="teleTema"]').hidden = true; }
+  abrir.hidden = false;
+  abrir.onclick = function () {
+    toggle.checked = !!(tele && tele.estado().activa);
+    estado.textContent = ''; detalle.open = false; tema.value = ''; prepara(); panel.showModal();
+  };
+  $('teleCerrar').onclick = function () { panel.close(); };
+  toggle.onchange = function () {
+    if (toggle.checked) tele.enciende(); else tele.apaga();
+    toggle.checked = tele.estado().activa; prepara();
+  };
+  tema.onchange = prepara;
+  enviar.onclick = function () {
+    var informe = paquete;
+    function manual() { detalle.open = true; estado.textContent = 'Selecciona y copia el reporte.'; }
+    if (!informe.enviar && !navigator.clipboard) { manual(); return; }
+    enviar.disabled = true;
+    var accion;
+    try { accion = informe.enviar ? informe.enviar() : navigator.clipboard.writeText(informe.texto); }
+    catch (_) { manual(); enviar.disabled = false; return; }
+    Promise.resolve(accion).then(function (ok) {
+      estado.textContent = !informe.enviar ? 'Reporte copiado.' : ok ? 'Reporte enviado.' : 'No se pudo enviar. Intenta de nuevo.';
+    }, manual).then(function () { enviar.disabled = false; });
+  };
 })();
 </script>
 <script src="./mudanza.js"></script>

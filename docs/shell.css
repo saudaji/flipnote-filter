@@ -1640,3 +1640,14 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
 .nav-study-content { display: grid; gap: 8px; font: 700 15px/1.35 var(--font-ui, system-ui); }
 .nav-study-content p { margin: 0 0 8px; }
 .nav-study-content textarea { width: 100%; padding: 8px; color: var(--nav-ink); background: var(--nav-key); }
+
+/* Hoja de privacidad, fuera del visor y accesible con cualquiera de las dos pieles. */
+#telePanel { margin: auto; width: min(88vw, 26rem); max-height: 84dvh; overflow: auto; padding: 20px; border: 1px solid #bdb6a7; border-radius: 16px; color: #26221d; background: #f7f3ea; font: 500 16px/1.4 var(--font-ui, system-ui); }
+#telePanel::backdrop { background: #181612a6; }
+#telePanel h2, #telePanel h3 { margin: 0 0 8px; font-size: 20px; }
+#telePanel h3 { margin-top: 22px; }
+#telePanel p, #telePanel details { margin: 10px 0; }
+#telePanel button, #telePanel select { min-height: 42px; padding: 5px 10px; font: inherit; color: inherit; }
+#telePanel pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24vh; overflow: auto; user-select: text; }
+#telePanel output { display: block; }
+#teleCerrar { float: right; }

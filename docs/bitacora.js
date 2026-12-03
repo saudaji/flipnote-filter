@@ -1,6 +1,6 @@
 // BITÁCORA · qué se tocó y cómo, para poder entender después dónde se enreda una persona (v137).
 //   · Se queda en el aparato: una lista corta en la memoria del navegador (localStorage «flip.bitacora»).
-//     No se envía a ningún lado; solo se lee con el teléfono conectado por cable, o desde la consola.
+//     El reporte manual puede incluir una copia reducida que la persona revisa antes de enviar.
 //   · Apunta gestos, no contenido: en qué módulo, sobre qué tecla o zona (su nombre visible o su id), si fue
 //     un toque, un toque largo, un arrastre o un pellizco, cuánto duró y cuánto se movió. Nunca lo que se
 //     escribe, ni la imagen, ni el sonido.
@@ -66,7 +66,14 @@ const flipBitacora = (() => {
   const hora = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); };
   return {
     lee: () => lista.slice(),
-    texto: () => lista.map(e => `${hora(e.t)}  ${e.en.padEnd(14)} ${e.que.padEnd(9)} ${e.sobre}${e.que === 'arrastre' ? '  ' + e.xy.join(',') + ' → ' + e.a.join(',') : ''}  ${e.ms} ms`).join('\n'),
+    texto: (opciones = {}) => opciones.reporte ? lista.slice(-600).filter(e => e && typeof e === 'object').map(e => {
+      // El historial local puede contener etiquetas de looks propios y posiciones.
+      const en = ['cam','ascii','sono','wmp','scrash','fusion','sflow','edit','stage','up'].includes(e.en) ? e.en : 'módulo';
+      const gesto = ['pellizco','toque','largo','arrastre','cancelado'].includes(e.que) ? e.que : 'gesto';
+      const control = String(e.sobre).split(' ')[0];
+      const destino = ['#btnCap','#deckShutter','#shellModule','#deckAdjust','#deckGallery','#btnSplashOriginal','#btnSplashStage','#btnSplashSono','#btnSplashArchivo'].includes(control) ? control : 'control';
+      return en+'  '+gesto+'  '+destino+'  '+(Number.isFinite(e.ms)?Math.round(e.ms):0)+' ms';
+    }).join('\n') : lista.map(e => `${hora(e.t)}  ${e.en.padEnd(14)} ${e.que.padEnd(9)} ${e.sobre}${e.que === 'arrastre' ? '  ' + e.xy.join(',') + ' → ' + e.a.join(',') : ''}  ${e.ms} ms`).join('\n'),
     borra: () => { lista = []; sucio = true; guarda(); },
   };
 })();

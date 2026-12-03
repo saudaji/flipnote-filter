@@ -19,7 +19,8 @@
     var request = event.request;
     if (request.method !== 'POST') return;
     var scope = self.registration.scope;
-    if (new URL(request.url).pathname !== new URL('./compartir', scope).pathname) return;
+    const url = new URL(request.url);
+    if (url.origin !== new URL(scope).origin || url.pathname !== new URL('./compartir', scope).pathname) return;
     event.respondWith((async function () {
       var llego = false;
       try {

@@ -299,8 +299,9 @@
   });
   // Pone una cámara (y, si se pide y existe, una variante suya).
   function pickCam(family, variant) {
-    if (family !== camFamily) return _setCamFamily(family, variant);
-    if (variant && variant !== camVariant && _getCamFamilyConfig().variants.some(v => v.id === variant)) { camVariant = variant; _applyCamState(); saveSettings(); }
+    if (family !== camFamily) _setCamFamily(family, variant);
+    else if (variant && variant !== camVariant && _getCamFamilyConfig().variants.some(v => v.id === variant)) { camVariant = variant; _applyCamState(); saveSettings(); }
+    globalThis.flipTelemetria?.elegida();
   }
   groups.addEventListener('click', event => {
     const filtro = event.target.closest('[data-filtro]');
@@ -762,6 +763,7 @@
   async function sacar(blob, filename) {
     if (dir) {
       if (await flipCarrete.carpeta.escribir(blob, filename)) return 'carpeta';
+      globalThis.flipTelemetria?.evento('guardado',{resultado:'falla',via:'carpeta'});
       const estado = await flipCarrete.carpeta.estado();
       if (estado && estado.permiso === 'prompt') { dir.permiso = 'prompt'; return ''; }
       // (la carpeta ya no está o no deja escribir: no se insiste con ella)
@@ -772,16 +774,20 @@
   }
   const originalSave = saveBlob;
   saveBlob = async function (blob, filename) {
+    globalThis.flipTelemetria?.guardando(blob, blob?.type === 'image/jpeg' && /^flip_stage_/.test(filename));
     // El carrete guarda la toma ya sellada: lo que enseña es lo que se comparte.
     try { blob = await _sealFlipVideo(blob); } catch (_) {}
     let thumb = '';
     try { thumb = remember(blob, filename) || ''; } catch (_) {}
     if (!hasRoll() || !esToma(blob)) return originalSave.call(this, blob, filename);
     let fuera = '', card = null;
-    try { fuera = await sacar(blob, filename); } catch (_) {}
-    try { card = await flipCarrete.add(blob, filename, thumb, !!fuera); if (last && last.blob === blob) last.id = card.id; } catch (_) {}
+    try { fuera = await sacar(blob, filename); } catch (error) { globalThis.flipTelemetria?.error(error,'carrete'); }
+    try { card = await flipCarrete.add(blob, filename, thumb, !!fuera); if (last && last.blob === blob) last.id = card.id; }
+    catch (error) { globalThis.flipTelemetria?.error(error,'carrete'); }
+    globalThis.flipTelemetria?.evento('guardado',{resultado:card?'ok':'falla',via:'carrete'});
+    if (fuera) globalThis.flipTelemetria?.evento('guardado',{resultado:'ok',via:fuera});
     // (ni cupo en el carrete ni salida sola: pasa en iPhone con el carrete lleno de tomas que no han ido a Fotos)
-    if (!card && !fuera) { flipToast('El carrete está lleno: lleva tomas a Fotos o borra algunas. Esta se bajó aparte.', 4200); _downloadBlob(blob, filename); }
+    if (!card && !fuera) { flipToast('El carrete está lleno: lleva tomas a Fotos o borra algunas. Esta se bajó aparte.', 4200); _downloadBlob(blob, filename); globalThis.flipTelemetria?.evento('guardado',{resultado:'ok',via:'descarga'}); }
     await syncRoll();
   };
   function remember(blob, filename) {
@@ -846,7 +852,7 @@
     $('viewerFolderOff').hidden = !dir;
     prepareBatch();
   }
-  function stageShow() {
+  function stageShow(vista = false) {
     const stage = $('viewerStage');
     stage.innerHTML = '';
     if (!cur) { $('viewerMeta').textContent = ''; return; }
@@ -855,6 +861,7 @@
     if (cur.video) { node.controls = true; node.playsInline = true; node.loop = true; node.autoplay = true; }
     else node.alt = 'Toma hecha con FLIP';
     stage.appendChild(node);
+    if (vista && viewer.classList.contains('is-open')) globalThis.flipTelemetria?.evento('vio',{tipo:cur.video?'video':'foto'});
     const card = cur.id != null ? roll.find(c => c.id === cur.id) : null;
     // (en iPhone una descarga va a Archivos, no a Fotos: a Fotos se llega con COMPARTIR, y por eso ahí no se ofrece BAJAR)
     const comparte = !!(navigator.canShare && navigator.canShare({ files: [fileOf(cur)] }));
@@ -871,7 +878,7 @@
     if (id != null && last && last.id === id) cur = { ...last, own: false };
     else if (id != null) { const row = await flipCarrete.get(id).catch(() => null); if (row) cur = { id: row.id, blob: row.blob, filename: row.filename, url: URL.createObjectURL(row.blob), video: /^video\//.test(row.type), own: true }; }
     if (!cur && last) cur = { ...last, own: false };
-    stageShow();
+    stageShow(true);
     if (viewer.classList.contains('is-open')) paintRoll();
   }
   async function openViewer(open) {
@@ -879,7 +886,7 @@
     // Mientras se mira una toma, la cámara descansa (rest.js).
     if (window.flipRest) flipRest[open && (last || roll.length) ? 'hold' : 'release']('viewer');
     if (!open) { $('viewerStage').innerHTML = ''; if (cur && cur.own) URL.revokeObjectURL(cur.url); cur = null; return; }
-    if (last) { cur = { ...last, own: false }; stageShow(); }                 // la última, al instante
+    if (last) { cur = { ...last, own: false }; stageShow(true); }                 // la última, al instante
     paintRoll();
     if (!last && roll.length) await pick(roll[0].id);
   }
@@ -1118,7 +1125,7 @@
       if (sameLook(family, variant)) key.setAttribute('aria-current', 'true');
       key.addEventListener('click', () => {
         close();
-        if (!sameLook(family, variant)) pickCam(family, variant);
+        pickCam(family, variant);
       });
       return key;
     }

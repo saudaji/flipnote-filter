@@ -14,8 +14,8 @@
   const NO_VIAJAN = new Set([
     'flip.bitacora', 'flip.captura.crf', // Gestos de diagnóstico y respuesta del sensor.
     'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', // Avisos locales.
-    'flip.telemetria', 'flip.telemetria.id', 'flip.telemetria.inicio', // Consentimiento e identidad locales.
   ]);
+  const soloLocal = key => NO_VIAJAN.has(key) || /^flip\.telemetria(?:\.|$)/.test(key);
   const utf8 = new TextEncoder(), texto = new TextDecoder('utf-8', { fatal: true });
   const MAGIC = utf8.encode('FLIP-MUDANZA');
   const json = value => utf8.encode(JSON.stringify(value));
@@ -334,7 +334,7 @@
       await escribe(new Uint8Array(CABECERA));
       await escribe(meta);
       const llaves = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
-        .filter(key => key !== null && DE_FLIP.test(key) && !NO_VIAJAN.has(key)).sort();
+        .filter(key => key !== null && DE_FLIP.test(key) && !soloLocal(key)).sort();
       for (const key of llaves) {
         const value = localStorage.getItem(key);
         if (value !== null) await pieza([key], value);
@@ -432,7 +432,7 @@
       const v = await decodifica(pieza, binarios, true);
       const [nombre, tienda] = p.ref;
       if (p.ref.length === 1) {
-        exige(DE_FLIP.test(nombre) && !NO_VIAJAN.has(nombre) && !local.has(nombre) && typeof v === 'string');
+        exige(DE_FLIP.test(nombre) && !soloLocal(nombre) && !local.has(nombre) && typeof v === 'string');
         local.set(nombre, v);
       } else {
         exige(p.ref.length === 2 && esquemas.get(nombre)?.tiendas.has(tienda) && Array.isArray(v) && v.length === 2 && v[0] !== undefined);

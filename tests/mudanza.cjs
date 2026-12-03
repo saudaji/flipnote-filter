@@ -81,7 +81,7 @@ async function siembra(page) {
     ]);
     for (const [k, v] of ajustes) localStorage.setItem(k, v);
     localStorage.setItem('otra.pagina', 'ajena'); // otra página de la misma dirección: no es de FLIP, no viaja
-    for (const k of ['flip.bitacora', 'flip.captura.crf', 'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', 'flip.telemetria.id']) localStorage.setItem(k, 'local');
+    for (const k of ['flip.bitacora', 'flip.captura.crf', 'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', 'flip.telemetria.id', 'flip.telemetria.fallos', 'flip.telemetria.ultimo']) localStorage.setItem(k, 'local');
     function base(name, store, options, index) {
       return new Promise((resolve, reject) => {
         const q = indexedDB.open(name, 1);
@@ -196,7 +196,7 @@ async function mira(page, fixture, pinturas, tomas = 0) {
       cruda: Array.from(new Uint8Array(await scan.cruda.arrayBuffer())),
       estudio: Array.from(new Uint8Array(fuente.bytes)), nombre: fuente.name, extra, nombres,
       tomas: toma.map(t => t.filename), ajustes: ajustes.map(([k]) => [k, localStorage.getItem(k)]),
-      excluidos: ['flip.captura.crf', 'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', 'flip.telemetria.id', 'otra.pagina'].map(k => localStorage.getItem(k)),
+      excluidos: ['flip.captura.crf', 'flip.entrada.vista', 'flip.console.tip', 'flip.stage.cleanHint', 'flip.telemetria.id', 'flip.telemetria.fallos', 'flip.telemetria.ultimo', 'otra.pagina'].map(k => localStorage.getItem(k)),
       bitacora: JSON.parse(localStorage.getItem('flip.bitacora') || '[]').map(a => a.sobre),
       f: JSON.parse(localStorage.getItem('flip.favoritos')), settings: JSON.parse(localStorage.getItem('flipSettings')),
       cache: (await caches.keys()).includes('modelo-local'), carpeta: await flipCarrete.carpeta.estado(), activa: flipClon.state().current,
@@ -211,7 +211,7 @@ async function mira(page, fixture, pinturas, tomas = 0) {
   assert.deepEqual(v.f.sel, ['f3', 'f1']);
   assert.equal(v.settings.dsiCeldaVal, 4);
   assert.equal(v.settings.stampInkVal, 37);
-  assert.deepEqual(v.excluidos, Array(6).fill(null));
+  assert.deepEqual(v.excluidos, Array(8).fill(null));
   assert.ok(v.bitacora.every(s => !s?.includes('mudanzaGuardar') && !s?.includes('mudanzaMudar')), 'la bitácora contiene sólo los gestos del destino');
   assert.equal(v.cache, false);
   assert.equal(v.carpeta, null);
@@ -221,7 +221,8 @@ async function mira(page, fixture, pinturas, tomas = 0) {
 }
 
 async function panel(page) {
-  await page.locator('#mudanzaAbrir').click();
+  await page.locator('#teleAbrir').click();
+  await page.locator('#telePanel').getByRole('button', { name: 'Respaldo', exact: true }).click();
   await page.locator('#mudanzaPanel').waitFor({ state: 'visible' });
 }
 async function status(page, exacto, timeout = 30000) {

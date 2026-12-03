@@ -227,11 +227,12 @@
     if (document.body.dataset.tab !== 'cam') return;
     const landscape = matchMedia('(orientation: landscape) and (max-height: 540px)').matches;
     let height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
-    // La tira usa el sobrante de los cuadros anchos. Reserva dos rieles de 44 px para el visor.
+    // La tira usa el sobrante de los cuadros anchos. En INTERFAZ solo se reserva el riel superior si hay colores.
     const compact = !landscape && matchMedia('(max-width: 600px)').matches && deck.classList.contains('nav-camera');
     const box = osd.getBoundingClientRect();
     const free = box.height + (deckHeight < 0 ? navGap : deckHeight - height + navGap);
-    const gap = compact ? Math.max(0, Math.floor(free - box.width * OUT_H / OUT_W - 88)) : 0;
+    const railSpace = document.body.dataset.piel === 'interfaz' && !window.flipColores?.quiere() ? 44 : 88;
+    const gap = compact ? Math.max(0, Math.floor(free - box.width * OUT_H / OUT_W - railSpace)) : 0;
     if (gap !== navGap) {
       navGap = gap;
       deck.style.setProperty('--nav-gap', gap + 'px');
@@ -1045,7 +1046,7 @@
     const rail = el('div', { class: 'nav-rail', id: 'navRail' });
     const dialog = el('dialog', { class: 'nav-dialog', id: 'navPicker', 'aria-labelledby': 'navTitle' });
     const currentKey = el('button', { type: 'button', 'data-nav-open': 'variants', 'data-feel': 'key', 'aria-haspopup': 'dialog', 'aria-controls': dialog.id, 'aria-expanded': 'false' }, '<span></span>' + icon('chev'));
-    const previousKey = el('button', { type: 'button', 'data-nav-previous': '', 'data-feel': 'key', disabled: '' });
+    const previousKey = el('button', { type: 'button', 'data-nav-previous': '', 'data-feel': 'key', hidden: '' });
     const panel = el('section', { class: 'nav-panel' }, '<h2 id="navTitle" tabindex="-1"></h2><div class="nav-content"></div>');
     dialog.append(panel);
     body.append(dialog);
@@ -1193,7 +1194,7 @@
         const opens = film ? 'Películas' : siblings ? 'Variantes' : 'Cámaras de ' + labels.get(group);
         currentKey.setAttribute('aria-label', caption + ' · ' + opens);
       }
-      previousKey.disabled = !previous;
+      previousKey.hidden = !previous;
       rail.classList.toggle('nav-has-previous', !!previous);
       const prior = previous ? cameraName(previous) : '';
       labelKey(previousKey, previousKey, prior, prior ? 'Volver a ' + prior : '');

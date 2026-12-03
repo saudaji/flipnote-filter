@@ -1,8 +1,6 @@
-// Start a static server for docs/, then run this file with playwright-core available.
-// FLIP_URL and CHROME_PATH can point to a different local server or Chromium binary.
+// Start a static server for docs/ and run with FLIP_URL; FLIP_ENGINE=webkit uses the scene camera.
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright-core');
-const { stageTab, pickCamera } = require('./lib/harness.cjs');
+const { ENGINE, launch, openFlip, stageTab, pickCamera } = require('./lib/harness.cjs');
 
 async function hasImage(page, id) {
   await page.waitForFunction(id => {
@@ -21,16 +19,12 @@ async function hasImage(page, id) {
 }
 
 async function main() {
-  const browser = await chromium.launch({
-    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
-    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'],
-  });
+  const browser = await launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(process.env.FLIP_URL || 'http://127.0.0.1:8742');
-    await page.locator('#btnSplashOriginal').click();
+    const { page, errors } = await openFlip(browser, {
+      url: process.env.FLIP_URL || 'http://127.0.0.1:8742',
+      desktop: true, context: { viewport: { width: 390, height: 844 } },
+    });
     await hasImage(page, 'display');
     await pickCamera(page, 'PRENSA');
     await page.evaluate(() => { camVariant = 'ENGR'; _applyCamState(); });       // el sello postal: ahora, una variante de PRINT
@@ -61,6 +55,26 @@ async function main() {
     const output = await popup;
     output.on('pageerror', error => errors.push(error.message));
     await hasImage(output, 'out');
+    if (ENGINE === 'webkit') {
+      // Like Chromium's fake mic, give STAGE a live audio track without using host hardware.
+      await page.evaluate(() => {
+        const devices = window.__flipSceneDevices || navigator.mediaDevices;
+        const getUserMedia = devices.getUserMedia.bind(devices);
+        devices.getUserMedia = async constraints => {
+          if (constraints.video || !constraints.audio) return getUserMedia(constraints);
+          const audio = new AudioContext();
+          const source = audio.createConstantSource();
+          const output = audio.createMediaStreamDestination();
+          source.offset.value = 0;
+          source.connect(output);
+          source.start();
+          const [track] = output.stream.getAudioTracks();
+          const stop = track.stop.bind(track);
+          track.stop = () => { stop(); source.stop(); void audio.close(); };
+          return output.stream;
+        };
+      });
+    }
     await page.locator('#rigMic').click();
     await page.waitForFunction(() => flipStage.status().audio.on && flipStage.status().audio.kind === 'mic');
     await output.close();
@@ -71,7 +85,7 @@ async function main() {
     await page.locator('#btnSplashOriginal').click();
     await hasImage(page, 'display');
     assert.deepEqual(errors, []);
-    console.log('PASS · camera, HD photo, frame scheduling, STAGE output, offline launch');
+    console.log('PASS · ' + ENGINE + ' · camera, HD photo, frame scheduling, STAGE output, offline launch');
   } finally {
     await browser.close();
   }

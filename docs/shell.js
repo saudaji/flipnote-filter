@@ -866,7 +866,14 @@
     if (cur.video) { node.controls = true; node.playsInline = true; node.loop = true; node.autoplay = true; }
     else node.alt = 'Toma hecha con FLIP';
     stage.appendChild(node);
-    if (vista && viewer.classList.contains('is-open')) globalThis.flipTelemetria?.evento('vio',{tipo:cur.video?'video':'foto'});
+    if (vista && viewer.classList.contains('is-open')) {
+      const toma = cur.blob, esVideo = cur.video;
+      node.addEventListener(esVideo ? 'loadeddata' : 'load', () => {
+        if (cur?.blob !== toma || !viewer.classList.contains('is-open')) return;
+        globalThis.flipTelemetria?.evento('vio', {tipo: esVideo ? 'video' : 'foto'});
+        if (!esVideo) window.flipGuia?.vista(toma);
+      }, {once:true});
+    }
     const card = cur.id != null ? roll.find(c => c.id === cur.id) : null;
     // (en iPhone una descarga va a Archivos, no a Fotos: a Fotos se llega con COMPARTIR, y por eso ahí no se ofrece BAJAR)
     const comparte = !!(navigator.canShare && navigator.canShare({ files: [fileOf(cur)] }));
@@ -890,7 +897,7 @@
     viewer.classList.toggle('is-open', open);
     // Mientras se mira una toma, la cámara descansa (rest.js).
     if (window.flipRest) flipRest[open && (last || roll.length) ? 'hold' : 'release']('viewer');
-    if (!open) { $('viewerStage').innerHTML = ''; if (cur && cur.own) URL.revokeObjectURL(cur.url); cur = null; return; }
+    if (!open) { window.flipGuia?.cerrarCarrete(); $('viewerStage').innerHTML = ''; if (cur && cur.own) URL.revokeObjectURL(cur.url); cur = null; return; }
     if (last) { cur = { ...last, own: false }; stageShow(true); }                 // la última, al instante
     paintRoll();
     if (!last && roll.length) await pick(roll[0].id);
@@ -1029,7 +1036,7 @@
   syncMode();
   measureDeck();
   window.flipShell = {
-    hint, syncCam, syncTab, measureDeck, openLauncher, openViewer, icon, el, goModule,
+    hint, syncCam, syncTab, measureDeck, openLauncher, openViewer, icon, el, goModule, pickCam,
     module: currentModule, mode: () => modeOf(currentModule())[0], modes: MODES,
     // La consola de perillas de un módulo: abrirla o cerrarla, y saber si lo está.
     console: (open, tab = here()) => setConsole(tab, open), consoleOpen: (tab = here()) => !DECKS[tab] || !DECKS[tab].hud || !!consoleOpen[tab],
@@ -1399,6 +1406,17 @@
           study.close();
         });
         panel.append(task, start);
+      }
+      const primera = window.flipMedirPrimera?.resultados;
+      if (primera?.foto) {
+        const resumen = el('details');
+        resumen.append(el('summary', {}, 'Primera sesión'));
+        const lectura = el('p');
+        lectura.textContent = 'Foto: ' + primera.foto.toques + ' toques en ' + (primera.foto.ms / 1000).toFixed(1) + ' s. ' +
+          (primera.guia ? 'Tres fichas en ' + (primera.guia.ms / 1000).toFixed(1) + ' s.' : 'Aún no se prueban tres fichas distintas.');
+        const cerrar = el('button', { type: 'button' }, 'Cerrar');
+        cerrar.onclick = () => study.close();
+        resumen.append(lectura, cerrar); panel.prepend(resumen);
       }
       if (!study.open) study.showModal();
     }

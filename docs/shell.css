@@ -1901,3 +1901,37 @@ body[data-piel="interfaz"] #mudanzaPanel {
   border-radius: var(--si-r-hoja);
 }
 body[data-piel="interfaz"] #mudanzaPanel :is(button, #mudanzaIr, label) { border-radius: 999px; }
+
+/* Primera sesión y guía. Todas las fichas viven en páginas opacas, fuera del visor. */
+#splash .permiso-linea { font: 500 12px/1.3 var(--font-ui,system-ui); text-align: center; }
+#splash .splash-hero { bottom: calc(var(--portada-pie) + 25px); min-height: 0; }
+#splash #guiaPortada, #splash #teleAbrir { position: absolute; bottom: env(safe-area-inset-bottom,0px); min-height: 44px; font: 600 13px var(--font-ui,system-ui); color: inherit; background: transparent; border: 0; }
+#splash #guiaPortada { right: 52%; } #splash #teleAbrir { left: 50%; }
+.guia-nueva::after { content: ''; width: 6px; height: 6px; display: inline-block; vertical-align: super; border-radius: 100%; background: currentColor; margin-left: 3px; }
+.guia-enlaces { display: flex; flex: none; gap: 10px; flex-wrap: wrap; }
+.guia-enlaces button, .guia-enlaces a, #guiaInstalar, .guia-pregunta button { position: relative; min-height: 44px; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 9px; padding: 6px 14px; font: 600 14px var(--font-ui,system-ui); }
+.guia-opinion { display: flex; align-items: center; gap: 8px; } .guia-opinion small { white-space: pre-line; }
+.guia-hoja { inset: 0; margin: auto; box-sizing: border-box; width: min(100vw,680px); height: min(100dvh,960px); max-width: 100vw; max-height: 100dvh; padding: max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom)); border: 0; background: #fff6e5; color: #20203d; font: 500 15px/1.35 var(--font-ui,system-ui); }
+.guia-hoja[open] { display: flex; flex-direction: column; gap: 14px; }
+.guia-hoja::backdrop { background: #181725; }
+body[data-tema="oscuro"] .guia-hoja { background: #21202c; color: #fff3df; }
+.guia-hoja header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.guia-hoja h2 { font: 800 32px/1.1 var(--font-ui,system-ui); margin: 0; }
+.guia-hoja button, .guia-hoja input { font: inherit; color: inherit; border: 1px solid currentColor; background: transparent; border-radius: 10px; min-height: 44px; padding: 8px 13px; }
+.guia-hoja input { flex: none; width: 100%; }
+.guia-lista { overflow: auto; overscroll-behavior: contain; }
+.guia-lista h3 { font-size: 19px; margin: 22px 0 9px; } .guia-lista h3:first-child { margin-top: 0; }
+.guia-tarjetas { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-content: start; }
+.guia-tarjetas button { display: flex; flex-direction: column; gap: 5px; align-items: start; text-align: left; padding: 0 0 9px; overflow: hidden; }
+.guia-tarjetas button > :not(img) { margin: 0 10px; }
+.guia-tarjetas img { width: 100%; height: auto; aspect-ratio: 1.65; object-fit: cover; background: #332e38; }
+.guia-tarjetas small { font-size: 11px; } .guia-tarjetas span { font-size: 13px; } .guia-tarjetas b { font-size: 13px; text-decoration: underline; }
+#primeraPanel .guia-tarjetas { overflow: auto; } #primeraPanel img { aspect-ratio: 1.25; }
+#primeraPanel strong { padding: 5px 0; } #guiaDetalle { height: auto; }
+.guia-pregunta { position: relative; text-align: center; } .guia-pregunta p { margin: 3px; font-size: 13px; }
+.guia-pregunta div { display: flex; gap: 8px; } .guia-pregunta div button { flex: 1; }
+.guia-pregunta > button { border: 0; text-decoration: underline; }
+#shellViewer [hidden] { display: none !important; }
+.guia-descubre :is(.nav-strip-mode,.ges-estrella) { outline: 2px solid currentColor; outline-offset: -2px; }
+
+#shellLauncher .launcher-grid { grid-auto-rows: max-content; min-height: 0; }

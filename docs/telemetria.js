@@ -3,7 +3,7 @@
   'use strict';
   const CONFIG = { errores: { destino: '' }, uso: { destino: '', llave: '' } };
   const POR_DEFECTO = 'no';
-  const VERSION = 'flipnote-filter-v145-beta'; // La prueba la coteja con CACHE del servicio.
+  const VERSION = 'flipnote-filter-v145-beta-remates'; // La prueba la coteja con CACHE del servicio.
   const KEY = 'flip.telemetria', FIRST = KEY + '.inicio', LAST = KEY + '.ultimo', INSTALLED = KEY + '.instalada';
   const modules = ['cam','up','ascii','sono','wmp','scrash','fusion','sflow','edit','stage','portal','estampillas'];
   const origins = ['arranque','aplicación','promesa','cámara','sensor','grabación','carrete','gráficos'];
@@ -115,7 +115,13 @@
       else setTimeout(flush,250);
     }
   }
+  // Sólo estos hitos permanecen en memoria hasta que la persona contesta.
+  const primeros = new Map();
+  let espera = configured && window.flipPrimeraSesion && !read(KEY);
   function evento(name,d={}) {
+    if (!active && espera && ['camara','elige','foto','vio'].includes(name) && !primeros.has(name)) {
+      if (name !== 'camara' || d.permiso === 'concedido') primeros.set(name, fields(name,d));
+    }
     if (!active || !names.includes(name) || !navigator.onLine || events>=200) return;
     crumbs.push(name); if (crumbs.length>20) crumbs.shift();
     if (useURL && queue.length<30) { events++; enqueue({name,data:fields(name,d)}); }
@@ -193,9 +199,12 @@
     if(read(KEY)!=='si') return;
     id=uuid(); active=true;
     visita(true);
+    if (espera) for (const [name,datos] of primeros) evento(name,datos);
+    primeros.clear(); espera=false;
     enter();
   }
   function disable(persist=true) {
+    espera=false; primeros.clear();
     active=false; current=''; id=''; queue.length=crumbs.length=0; failures.clear();
     cancelAnimationFrame(frame);frame=0;for(const req of requests) req.abort();
     if(configured && persist) {
@@ -210,24 +219,25 @@
         errores:window.flipDiagnostico.lee(),bitacora}};
   }
   function preparaReporte(tema) {
+    if (tema==='opinión') return {version:VERSION};
     const paquete=reporte(tema);
     const texto=errorURL?envelope(paquete):JSON.stringify(paquete,null,2);
     return {texto,enviar:errorURL?()=>post(errorURL,texto,false):null};
   }
   // Sólo se guardan tiempos y tamaños. Nunca se lee el contenido de una toma.
   function toma(familia,variante) {
-    if(!active) return null;
+    if(!active && !espera) return null;
     const owner=id, ctx=context(), start=performance.now();
     if(familia) ctx.look=catalog.has(familia+':'+variante)?familia+':'+variante:'propio';
     if(ctx.look) evento('look',ctx);
     return (blob,ancho,alto)=>{
-      if(!blob || !active || id!==owner) return;
+      if(!blob || (!active && !espera) || id!==owner) return;
       const dims=photos.get(blob);
       evento('foto',{...ctx,ancho:ancho || dims?.ancho,alto:alto || dims?.alto,ms:performance.now()-start,bytes:blob.size});
       photos.delete(blob);
     };
   }
-  function codificada(blob,start,ancho,alto) {if(active && blob) photos.set(blob,{...context(),start,ancho,alto,owner:id});return blob;}
+  function codificada(blob,start,ancho,alto) {if((active || espera) && blob) photos.set(blob,{...context(),start,ancho,alto,owner:id});return blob;}
   function guardando(blob, fotoStage) {
     if(active && fotoStage) {
       const salida=document.getElementById('stageCanvas');
@@ -277,7 +287,8 @@
   addEventListener('pageshow',()=>visita(false));
   document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelAnimationFrame(frame);frame=0;flush();}else {visita(false);enter();}});
   window.flipTelemetria={evento,error,estado:()=>({activa:active,configurada:configured,pendientes:queue.length}),
-    elegida:()=>{if(active) evento('elige',{look:look()});},
+    descartaInicio:()=>{espera=false;primeros.clear();},
+    elegida:()=>{if(active || espera) evento('elige',{look:look()});},
     enciende:()=>enable(true),apaga:()=>disable(),reporte,preparaReporte,toma,codificada,guardando,grabacion};
   if(configured) {
     const pref=read(KEY) || POR_DEFECTO;

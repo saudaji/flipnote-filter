@@ -187,6 +187,13 @@
     window.addEventListener('load', function () { setTimeout(function () { if (!done) show(errors.length ? errors.join('\n') : 'La app no terminó de cargar.'); }, 15000); });
   })();
   </script>
+  <script>
+    // Antes de que la app escriba sus ajustes iniciales.
+    try {
+      window.flipPrimeraSesion = !['flipSettings','flip_audio_settings','flip.primera.vista','flip.favoritos','flip.piel','flip.telemetria'].some(k => localStorage.getItem(k) !== null)
+        && !location.hash && !new URLSearchParams(location.search).has('compartida');
+    } catch (_) { window.flipPrimeraSesion = false; }
+  </script>
   <script src="./telemetria.js"></script>
   <noscript><div style="position:fixed;left:0;top:0;right:0;bottom:0;background:#E7E0CF;color:#232427;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:28px 22px">FLIP necesita JavaScript para funcionar. Actívalo en los ajustes del navegador y recarga.</div></noscript>
   <style>
@@ -3366,6 +3373,7 @@
 <div id="splash">
   <div class="splash-title"><img class="rollo-titulo" src="./brand/rollo-en-anil/marca/horizontal-clara.svg" alt="FLIP"></div>
   <div class="splash-doors">
+    <span class="permiso-linea">Al encenderla, tu navegador te pedirá usar la cámara.</span>
     <button class="splash-door" id="btnSplashOriginal">
       <span class="splash-door-label">ENCENDER CÁMARA</span>
     </button>
@@ -3384,6 +3392,7 @@
     </button>
   </div>
   <p class="splash-nota">Todo se procesa en tu dispositivo. Nada se sube.</p>
+  <button type="button" id="guiaPortada" class="guia-entrada">Guía</button>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir">Respaldo</button>
 </div>
@@ -3393,6 +3402,12 @@
   <h2 id="teleTitulo">Privacidad</h2>
   <p id="teleAviso">Si aceptas, compartes qué cámaras usas, si vuelves, rendimiento, errores y datos del navegador y del sistema. Nunca mandamos fotos, video, audio, nombres ni ubicación. Apágalo aquí.</p>
   <label id="teleOpcion" hidden><input id="teleActiva" type="checkbox" role="switch"> Compartir uso y errores</label>
+  <details id="teleDatos"><summary>Datos que se comparten</summary>
+    <p>Al aceptar se incluye tu primer recorrido de esta sesión: apertura, permiso de cámara, look elegido, foto y vista del carrete. También se registra si vuelves otro día y cuántos días han pasado.</p>
+    <p>Cada evento lleva la hora, la versión de FLIP, el motor del navegador, el sistema y sus versiones principales, si instalaste la app y una clave aleatoria de esta sesión.</p>
+    <p>Uso: módulo y look de catálogo (un clon se llama «propio»), lado y resolución de cámara, fotos y videos con tamaño, dimensiones, tiempo de captura y duración, destino y resultado al guardar, instalación, envío o recepción de un look y tiempos entre cuadros (mediana y percentil 95).</p>
+    <p>Errores: tipo de falla, mensaje clasificado, módulo, pestaña, look, archivo de la app, línea, columna, repeticiones y últimas acciones. Cada error tiene una clave aleatoria. No se adjuntan imágenes, audio, textos tuyos, enlaces de looks ni ubicación. El servidor recibe la conexión de red.</p>
+  </details>
   <h3>Reportar un problema</h3>
   <label for="teleTema">¿Dónde pasó?</label>
   <select id="teleTema"><option value="">Sin especificar</option><option>Cámara</option><option>Video</option><option>Carrete</option><option>Arranque</option></select>
@@ -10924,7 +10939,9 @@ function startCamera(facing) {
   const promise = openCamera(facing).finally(() => { cameraRequest = null; })
     .then(value => {
       globalThis.flipTelemetria?.evento('camara',{permiso:'concedido',lado:(stream?.getVideoTracks()[0]?.getSettings?.().facingMode || facing)==='user'?'frontal':'trasera',ancho:vid.videoWidth,alto:vid.videoHeight});
-      syncCameraGate(null); return value;
+      syncCameraGate(null);
+      if (activeTab === 'cam' && splash.classList.contains('hidden')) window.flipGuia?.permiso();
+      return value;
     }, error => {
       globalThis.flipTelemetria?.error(error,'cámara');
       globalThis.flipTelemetria?.evento('camara',{permiso:['NotAllowedError','SecurityError'].includes(error.name)?'negado':'sin cámara',lado:facing==='user'?'frontal':'trasera'});
@@ -22040,5 +22057,7 @@ window.__flipMainReady = true;                              // el guion llegó h
 })();
 </script>
 <script src="./mudanza.js"></script>
+<script src="./guia.js"></script>
+<script src="./primera-vez.js"></script>
 </body>
 </html>

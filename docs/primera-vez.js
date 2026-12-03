@@ -1,0 +1,257 @@
+(() => {
+  'use strict';
+  if (!window.flipShell || !window.flipPiel || !window.flipInventario) return;
+  const CORREO_OPINION = '';
+  const $ = id => document.getElementById(id);
+  const el = (tag,text,clase) => {
+    const n=document.createElement(tag);
+    if(text) n.textContent=text;
+    if(clase) n.className=clase;
+    return n;
+  };
+  const leer = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const guardar = (k,v) => { try { localStorage.setItem(k,v); } catch (_) {} };
+  const boton = (texto,fn) => { const n=el('button',texto); n.type='button'; n.addEventListener('click',fn); return n; };
+  const hoja = (id,titulo) => {
+    const n=el('dialog',null,'guia-hoja'); n.id=id;
+    const header=el('header'), h=el('h2',titulo);
+    h.id=id+'Titulo'; n.setAttribute('aria-labelledby',h.id);
+    header.append(h,boton('Cerrar',()=>n.close())); n.append(header); document.body.append(n); return n;
+  };
+  const catalogo=flipInventario, tele=window.flipTelemetria;
+  const guia=hoja('guiaPanel','Guía'), primera=hoja('primeraPanel','Plantillas');
+  const detalle=hoja('guiaDetalle','');
+  const buscar=el('input'); buscar.type='search'; buscar.placeholder='Buscar en la guía'; buscar.setAttribute('aria-label',buscar.placeholder);
+  const lista=el('div',null,'guia-lista'), opciones=el('div',null,'guia-tarjetas');
+  guia.append(buscar,lista); primera.append(opciones);
+
+  let probadas=new Set();
+  try { probadas=new Set(JSON.parse(leer('flip.guia.probadas') || '[]')); } catch (_) {}
+  let posicion=0, pendiente=!!window.flipPrimeraSesion, sesionInicial=false, volverAPortada=false;
+  let oferta, preguntar=false;
+  const vistas=new WeakSet();
+  const ios=()=>/iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints>1);
+  const instalada=()=>matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault(); oferta=e;});
+  addEventListener('appinstalled',()=>{oferta=null; instalar.hidden=true;});
+  function info(titulo,frase){
+    detalle.querySelector('h2').textContent=titulo;
+    detalle.querySelector('p')?.remove(); detalle.append(el('p',frase)); detalle.showModal();
+  }
+  function instalarApp(){
+    if(instalada()) return info('Instalar','FLIP ya está en tu pantalla de inicio.');
+    if(oferta){ const e=oferta; oferta=null; e.prompt(); return; }
+    info('Instalar',ios()?'Abre Compartir, elige Agregar a inicio y toca Agregar.':'Abre el menú del navegador y busca Instalar app o Agregar a la pantalla principal.');
+  }
+  const instalar=boton('Instalar FLIP',()=>{instalar.hidden=true; instalarApp();});
+  instalar.id='guiaInstalar'; instalar.hidden=true;
+  const permiso=el('section',null,'guia-pregunta'); permiso.id='guiaConsentimiento'; permiso.hidden=true;
+  permiso.append(el('strong','¿Compartes el uso y los errores de FLIP?'),
+    el('p','Incluye los pasos de esta primera foto. Puedes cambiarlo en Privacidad.'));
+  const datos=boton('Ver los datos',()=>{$('teleAbrir').click();$('teleDatos').open=true;});
+  const respuestas=el('div');
+  for(const [etiqueta,acepta] of [['Sí, compartir',true],['No, gracias',false]]){
+    respuestas.append(boton(etiqueta,()=>{if(acepta) tele.enciende(); else tele.apaga(); permiso.hidden=true;}));
+  }
+  permiso.append(datos,respuestas);
+  $('shellViewer').append(permiso,instalar);
+  function vista(blob){
+    if(!blob || vistas.has(blob) || (!sesionInicial && !leer('flip.guia.primeraFoto')))return;
+    vistas.add(blob);guardar('flip.guia.primeraFoto','1');
+    document.body.classList.add('guia-descubre');
+    if(sesionInicial && tele?.estado().configurada && !leer('flip.guia.pregunta') && !leer('flip.telemetria')){
+      guardar('flip.guia.pregunta','1'); permiso.hidden=false; preguntar=true; return;
+    }
+    if(!instalada() && (oferta || ios()) && !leer('flip.guia.instalar')){
+      guardar('flip.guia.instalar','1'); instalar.hidden=false;
+    }
+  }
+  function cerrarCarrete(){
+    if(volverAPortada){volverAPortada=false;$('splash').classList.remove('hidden');}
+    permiso.hidden=true; instalar.hidden=true;
+    if(preguntar){preguntar=false; tele?.descartaInicio();}
+    if(sesionInicial)estudio?.alCerrarFoto();
+  }
+  const nav=el('div',null,'guia-enlaces');
+  const entrada=boton('Guía',abrirGuia); entrada.className='guia-entrada';
+  const desdeMenu=boton('Plantillas',mostrarPlantillas);
+  nav.append(entrada,desdeMenu); $('shellLauncher').querySelector('.launcher-grid').before(nav);
+  $('guiaPortada').onclick=abrirGuia;
+  if(CORREO_OPINION){
+    const bloque=el('div',null,'guia-opinion'), mensaje=el('a','Cuéntanos'), previo=el('small');
+    const version=tele?.preparaReporte('opinión').version;
+    const campo=el('input');campo.maxLength=64;campo.placeholder='Modelo del celular';campo.setAttribute('aria-label','Modelo del celular');
+    campo.addEventListener('input',()=>modelo(campo.value.trim()));
+    function modelo(valor){
+      const cuerpo='Versión: '+(version || 'sin identificar')+'\nModelo: '+(valor || 'sin identificar');
+      previo.textContent=cuerpo; mensaje.href='mailto:'+encodeURIComponent(CORREO_OPINION)+'?subject=FLIP&body='+encodeURIComponent(cuerpo);
+    }
+    modelo('');
+    $('shellModule').addEventListener('click',()=>navigator.userAgentData?.getHighEntropyValues(['model']).then(d=>{if(d.model && !campo.value){campo.value=d.model;modelo(d.model);}}).catch(()=>{}),{once:true});
+    bloque.append(mensaje,previo,campo);nav.append(bloque);
+  }
+  // Si aparece un modo o una cámara sin edición editorial, también cuenta como novedad.
+  const oficiales=()=>catalogo.fichas().filter(f=>!f.id.startsWith('CLON:'));
+  let conocidos=null,recientes=new Set();
+  try{const ids=JSON.parse(leer('flip.guia.catalogo'));if(Array.isArray(ids))conocidos=new Set(ids);}catch(_){}
+  const nuevos=()=>oficiales().filter(f=>(conocidos && !conocidos.has(f.id)) || f.nueva>Number(leer('flip.guia.edicion')));
+  function puntos(){
+    const hay=nuevos().length>0;for(const b of [entrada,$('guiaPortada')])b.classList.toggle('guia-nueva',hay);
+  }
+  puntos();
+  const normal=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  function tarjeta(f,plantilla){
+    const b=boton('',e=>{e.stopPropagation();probar(f);}); b.dataset[plantilla?'plantilla':'probar']=f.id;
+    const img=el('img'); img.alt=''; img.loading=plantilla?'eager':'lazy'; img.src=f.imagen;
+    const label=el('strong',f.nombre);
+    b.append(img,label);
+    if(!plantilla){
+      b.append(el('span',f.frase),el('small',f.ruta),el('b',probadas.has(f.id)?'✓ Probar de nuevo':'Probar'));
+      if(f.destino.control==='filmIso' || f.destino.control==='filmVelocidad') b.append(el('small',f.destino.control==='filmIso'?'Solo con sensor manual compatible en Android.':'Los tiempos rápidos requieren control manual en Android.'));
+    }
+    return b;
+  }
+  function dibujar(){
+    const grupos=new Map(), q=normal(buscar.value.trim()); lista.replaceChildren();
+    for(const f of catalogo.fichas().sort((a,b)=>Number(recientes.has(b.id))-Number(recientes.has(a.id)))){
+      if(q && !normal([f.nombre,f.frase,f.ruta,f.grupo].join(' ')).includes(q))continue;
+      const nombre=recientes.has(f.id)?'Lo nuevo':f.grupo;
+      if(!grupos.has(nombre)){
+        const grid=el('div',null,'guia-tarjetas');lista.append(el('h3',nombre),grid);grupos.set(nombre,grid);
+      }
+      grupos.get(nombre).append(tarjeta(f,false));
+    }
+    if(!grupos.size)lista.append(el('p','Sin coincidencias.'));
+  }
+  lista.onscroll=()=>{if(guia.open)posicion=lista.scrollTop;};
+  buscar.oninput=()=>{dibujar();lista.scrollTop=0;};
+  function abrirGuia(){
+    flipShell.openLauncher(false);
+    const altas=nuevos();if(altas.length)recientes=new Set(altas.map(f=>f.id));
+    dibujar();guia.showModal();lista.scrollTop=posicion;
+    conocidos=new Set(oficiales().map(f=>f.id));guardar('flip.guia.catalogo',JSON.stringify([...conocidos]));
+    guardar('flip.guia.edicion',String(catalogo.edicion));puntos();
+  }
+  function mostrarPlantillas(){
+    flipShell.openLauncher(false);
+    const fichas=catalogo.fichas();opciones.replaceChildren(...catalogo.plantillas.map(id=>tarjeta(fichas.find(f=>f.id===id),true)));
+    primera.showModal();
+  }
+  function permisoCam(){
+    if(!pendiente || leer('flip.primera.vista') || flipShell.module()!=='cam')return;
+    pendiente=false; sesionInicial=true;guardar('flip.primera.vista','1');mostrarPlantillas();
+    estudio?.permiso();
+  }
+  const accionesSinCamara=new Set(['instalar','offline','respaldo','mudanza','interfaz','objeto','principal','oscuro','carrete','guardar','plantillas','paleta']);
+  async function destino(d){
+    const a=d.accion;
+    if(a==='plantillas'){mostrarPlantillas();return;}
+    if(a==='instalar'){instalarApp();return;}
+    if(a==='offline'){
+      const cache=window.caches && (await caches.keys()).find(k=>k.startsWith('flipnote-filter-'));
+      const lista=cache && await caches.open(cache);
+      const listaOk=navigator.serviceWorker?.controller && lista && await lista.match('./index.html') && await lista.match('./guia.js');
+      info('Sin conexión',listaOk?'La cámara y la guía ya están guardadas en este aparato.':'Mantén FLIP abierta con conexión hasta que termine de guardarse.');return;
+    }
+    if(a==='respaldo' || a==='mudanza'){ $('mudanzaAbrir').click();return; }
+    const portada=!$('splash').classList.contains('hidden');
+    if(portada && !accionesSinCamara.has(a)){
+      pendiente=false;
+      if(['cam','portal','ascii','sflow','scrash','fusion'].includes(d.modulo)) {
+        await _bootFromSplash();
+        if(!vid.videoWidth && d.modulo==='cam')return false;
+      }
+      else $('splash').classList.add('hidden');
+    }
+    if(a==='paleta'){flipPiel.set('interfaz');flipPiel.paleta(d.paleta);if(!portada)flipShell.openLauncher(true);return;}
+    if(a==='interfaz' || a==='objeto'){flipPiel.set(a);if(!portada)flipShell.openLauncher(true);return;}
+    if(a==='principal' || a==='oscuro'){flipRollo.setTheme(a);if(!portada)flipShell.openLauncher(true);return;}
+    if(a==='carrete' || a==='guardar'){if(portada){$('splash').classList.add('hidden');volverAPortada=true;}flipShell.openViewer(true);return;}
+    flipShell.goModule(d.modulo);
+    if(d.pagina)return abrirPagina(d);
+    if(d.modulo==='cam')return prepararCamara(d);
+  }
+
+  function abrirPagina(d){
+      if(d.modulo==='stage'){
+        $('rigTaller').click();document.querySelector('#rigTabs [data-page="'+d.pagina+'"]').click();
+      } else if(d.modulo==='estampillas'){
+        if(!flipLab.ajustesAbiertos())flipLab.ajustes();
+        document.querySelector('.lab-tab[data-tab="'+d.pagina+'"]').click();
+      } else if(d.modulo==='portal')document.querySelector('#deckLooks [data-look="'+d.pagina+'"]').click();
+      else if(d.modulo==='edit'){
+        const tecla=$('btnEditAdd'+d.pagina);
+        if(tecla.disabled || tecla.hidden){flipEstudio.hoja('mas');info('Capas',d.pagina==='Textura'?'Guarda primero una textura en el escáner.':'Ya se alcanzó el límite de capas.');return false;}
+        else tecla.click();
+      }
+  }
+
+  async function prepararCamara(d){
+    const a=d.accion;
+    _toggleCamEdit(false);
+    if(d.familia){
+      const v=CAM_FAMILIES[d.familia].variants;
+      if(!(camFamily==='CLON' && (a==='pasar' || a==='recibir')))flipShell.pickCam(d.familia,v.some(v=>v.id===d.variante)?d.variante:v[0].id);
+    }
+    if((camMode==='video')!==(a==='video')) $('deckModeSwitch').click();
+    if(d.seccion){
+      _toggleCamEdit(true);await new Promise(requestAnimationFrame);flipConsole.sync();flipConsole.section(d.seccion);
+      if(!$(d.control)?.closest('.cs-slot')?.hidden) flipConsole.knob(d.control)?.focus();
+      else {info(d.control==='filmIso'?'ISO':'Mando de cámara','Este control depende de lo que permita el sensor de tu celular.');return false;}
+    }
+    if(['texto','gif','firma'].includes(a)){
+      const teclas=[...document.querySelectorAll('[data-pixel="'+a+'"]')];
+      const tecla=teclas.find(k=>k.getClientRects().length) || teclas[0];
+      if(tecla?.getAttribute('aria-pressed')!=='true')tecla?.click();
+    }
+    if(a==='texturas')flipTexturas.gallery(true);
+    if(a==='invertir' && $('reaccionInvertir').getAttribute('aria-pressed')!=='true')$('reaccionInvertir').click();
+    const botonesFilm={lut:'filmLut',archivos:'filmFiles',falso:'btnFilmFalso',proteger:'btnFilmProteger',doble:'btnFilmDoble',flash:'btnFilmFlash'};
+    if(botonesFilm[a]){
+      _toggleCamEdit(true);await new Promise(requestAnimationFrame);
+      flipConsole.section(['lut','archivos'].includes(a)?'film-out':a==='flash'?'film-body':'cam');
+      const key=$(botonesFilm[a]);
+      if(key.hidden){info(key.textContent,'Este mando necesita un sensor compatible.');return false;}
+      if(key.hasAttribute('aria-pressed') && key.getAttribute('aria-pressed')!=='true')key.click();
+      else key.focus();
+    }
+    if(a==='cuadro')$('gesCuadro').click();
+    if(a==='rafaga' && !flipFavoritos.varios(true)){info('VARIOS','Guarda tus looks con la estrella para elegirlos juntos.');return false;}
+    if(a==='pasar' || a==='recibir'){
+      flipClon.gallery(true);
+      if(a==='pasar' && !flipClon.current())return false;
+      document.querySelector('[data-clon="'+a+'"]')?.click();
+    }
+    if(a==='escucha' || a==='golpe'){if(!await flipEscucha.set(true))return false;if(a==='golpe')flipEscucha.golpe(true);}
+  }
+  async function probar(f){
+    const eraPlantilla=primera.open, manual=guia.open; if(manual){posicion=lista.scrollTop;guia.close();}
+    if(primera.open)primera.close();
+    if(f.destino.accion!=='plantillas' && !accionesSinCamara.has(f.destino.accion)){
+      if(pendiente)sesionInicial=true;
+      pendiente=false;guardar('flip.primera.vista','1');
+    }
+    const nuevaPrueba=!probadas.has(f.id);
+    if(await destino(f.destino)===false)return;
+    if(eraPlantilla){
+      flipFavoritos.varios(false);
+      if(flipPixel.enCam() && flipPixel.state().lamina.gif)flipPixel.acciones.gif();
+    }
+    probadas.add(f.id);guardar('flip.guia.probadas',JSON.stringify([...probadas]));
+    estudio?.prueba(f.id,manual && nuevaPrueba);
+  }
+  let estudio=null;
+  if(new URLSearchParams(location.search).get('medir')==='1'){
+    let inicio=null,toques=0,guiaInicio=null; const tres=new Set(), resultados={};
+    let dedo;
+    document.addEventListener('pointerdown',e=>{if(e.isPrimary && e.isTrusted)dedo=[e.pointerId,e.clientX,e.clientY];},true);
+    document.addEventListener('pointerup',e=>{if(inicio!==null && e.isTrusted && dedo?.[0]===e.pointerId && Math.hypot(e.clientX-dedo[1],e.clientY-dedo[2])<15)toques++;dedo=null;},true);
+    estudio={alCerrarFoto(){if(guiaInicio===null && resultados.foto)guiaInicio=performance.now();},permiso(){inicio=performance.now();toques=0;},foto(){if(inicio!==null){resultados.foto={ms:Math.round(performance.now()-inicio),toques};inicio=null;}},
+      prueba(id,manual){if(manual && guiaInicio!==null){tres.add(id);if(tres.size===3 && !resultados.guia)resultados.guia={ms:Math.round(performance.now()-guiaInicio),fichas:[...tres]};}},
+      resultados};
+    window.flipMedirPrimera=estudio;
+  }
+  const enlace=new URL(location.href);
+  if(enlace.searchParams.get('guia')==='1'){enlace.searchParams.delete('guia');history.replaceState(null,'',enlace); abrirGuia();}
+  window.flipGuia={permiso:permisoCam,vista(blob){estudio?.foto();vista(blob);},cerrarCarrete};
+})();

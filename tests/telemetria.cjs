@@ -57,7 +57,8 @@ async function setup(browser,{configured=false,pref,gpc=false,dnt=false,usaba=fa
 }
 async function abrirCamara(p) {
   await p.locator('#btnSplashOriginal').click();
-  await p.waitForFunction(()=>vid.videoWidth>0);
+  await p.waitForFunction(()=>vid.videoWidth>0 && !cameraRequest);
+  if(await p.locator('#primeraPanel').isVisible())await p.locator('#primeraPanel header button').click();
 }
 async function recorrer(p) {
   await abrirCamara(p);

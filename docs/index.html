@@ -11561,16 +11561,20 @@ function cameraLoop(t) {
       // PORTAL solo repinta cuando algo cambia; con pegatinas encima, cada vuelta necesita el cuadro
       // limpio (si no, se pintarían sobre sí mismas y la lupa ampliaría lo ya ampliado).
       if (portalOn) window.flipPortal.render(cam, ctxD, t, camStickers.length > 0);
-      else _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctxD, camMirror(), {
-        path:'preview',
-        now:t,
-        own:true,                       // (la cámara propia: el marco de BRASA solo sale aquí y en su foto y video)
-      });
+      else {
+        _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctxD, camMirror(), {
+          path:'preview',
+          now:t,
+          own:true,                     // (la cámara propia: el marco de BRASA solo sale aquí y en su foto y video)
+        });
+        window.flipColores?.cuadroPintado(camFamily);
+      }
     } else if ((extAudioMode || extMicOnlyMode) && extAnalyser) {
       // F5 — paridad móvil: sin cámara, el mic (extMicOnlyMode) también pinta el patrón
       // de audio en CAM, igual que EXT AUDIO clásico de desktop (extAudioMode).
       const af = _getExtAudioSourceFrame(640, 480);
       _renderCamEngineFrame(af, 640, 480, ctxD, false, { path: 'preview', now: t, own: true });
+      window.flipColores?.cuadroPintado(camFamily);
     }
     _renderCamStickerLayer(ctxD);
     camLastFrameMs = minInterval ? t - ((t - camLastFrameMs) % minInterval) : t;

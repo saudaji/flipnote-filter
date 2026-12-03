@@ -207,7 +207,9 @@
     const wl = Math.max(40, Math.min(g.w - L - R, g.h * a));
     const x0 = clamp((g.w - wl) / 2, L, Math.max(L, g.w - R - wl));
     const hf = Math.max(40, Math.min(g.h - T - B, g.w / a)), wf = hf * a;
-    const y0 = clamp((g.h - hf) / 2, T, Math.max(T, g.h - B - hf));
+    const juntoBarra = body.dataset.piel === 'interfaz' && !q.izq
+      && matchMedia('(max-width: 600px) and (orientation: portrait)').matches;
+    const y0 = juntoBarra ? 0 : clamp((g.h - hf) / 2, T, Math.max(T, g.h - B - hf));
     const lateral = { modo: 'lateral', area: wl * (wl / a), l: x0, r: g.w - x0 - wl, t: 0, b: 0 };
     const franja = { modo: 'franja', area: wf * hf, l: 0, r: 0, t: y0, b: g.h - y0 - hf };
     let mejor = franja.area > lateral.area * 1.005 ? franja : lateral;
@@ -268,7 +270,8 @@
     const aire = clamp(band - FRANJA, 0, 4);
     const y = lado === 'abajo' ? Math.min(g.bottom - FRANJA, r.bottom + aire) : Math.max(g.top, r.top - aire - FRANJA);
     const izq = Math.max(g.left, r.left), der = Math.min(g.right, r.right);
-    Object.assign(node.style, { top: Math.round(y) + 'px', bottom: '', maxHeight: '', maxWidth: Math.round(der - izq) + 'px' });
+    const anchoFranja = lado === 'arriba' ? Math.floor((der - izq) / RIEL) * RIEL : Math.round(der - izq);
+    Object.assign(node.style, { top: Math.round(y) + 'px', bottom: '', maxHeight: '', maxWidth: anchoFranja + 'px' });
     if (lado === 'abajo') Object.assign(node.style, { left: '', right: Math.round(ancho() - der) + 'px' });
     else Object.assign(node.style, { right: '', left: Math.round(izq) + 'px' });
   }

@@ -1548,7 +1548,6 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
 .nav-rail.nav-with-strip.nav-has-previous {
   grid-template-columns: minmax(58px, 2fr) minmax(49px, 1.5fr) minmax(92px, 3fr);
 }
-.nav-rail.nav-with-strip [data-nav-previous]:disabled { display: none; }
 .nav-rail.nav-with-strip > button { padding-block: 2px; font-size: 10.5px; line-height: 1.06; }
 .nav-rail.nav-with-strip [data-nav-open] { padding-inline: 4px; }
 .nav-rail.nav-with-strip [data-nav-open] svg { flex-basis: 10px; width: 10px; }
@@ -1557,7 +1556,16 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
 .nav-rail .nav-strip-tile { width: 44px; grid-template-rows: 1fr; }
 .nav-rail .nav-strip-tile span { display: none; }
 @media (min-width: 600px) and (min-height: 541px) {
+  .nav-rail .nav-strip { --nav-mode-space: 0px; }
+  .nav-rail .nav-strip:has(.nav-strip-mode:not([hidden])) { --nav-mode-space: 67px; }
   .nav-rail .nav-strip-mode { width: 65px; }
+  /* La ventana termina en fichas enteras (44 px + 4 de separación), también al llegar al final. */
+  .nav-rail .nav-strip-items {
+    flex: 0 1 auto;
+    width: calc(round(down, calc(100% - var(--nav-mode-space) + 4px), 48px) - 4px);
+    scroll-snap-type: x mandatory;
+  }
+  .nav-rail .nav-strip-tile { scroll-snap-align: start; }
 }
 @media (orientation: landscape) and (max-height: 540px) {
   body #camDeck.nav-camera { justify-content: space-evenly; gap: 3px; }
@@ -1601,7 +1609,7 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   overflow-wrap: anywhere;
 }
 .nav-rail [data-nav-open] svg { flex: 0 0 14px; width: 14px; height: 14px; }
-.nav-rail [data-nav-previous]:disabled { visibility: hidden; }
+.nav-rail [data-nav-previous][hidden] { display: none; }
 .nav-rail button:focus-visible, .nav-dialog button:focus-visible {
   outline: 2px solid var(--nav-active);
   outline-offset: -2px;

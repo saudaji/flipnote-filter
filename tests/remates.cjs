@@ -1,6 +1,8 @@
 // FLIP_URL=http://127.0.0.1:8795 FLIP_ENGINE=webkit node tests/remates.cjs
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { URL, ENGINE, launch, openFlip, pickCamera } = require('./lib/harness.cjs');
 
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
@@ -307,9 +309,127 @@ async function camera(browser, piel, width, height) {
   }
 }
 
+async function checkCierre26D(browser) {
+  const shots = process.env.FLIP_REMATES_CAPTURAS;
+  const problems = [];
+  const viewports = [[360, 640], [395, 741], [395, 821], [1280, 800]];
+  const clippedItems = row => {
+    const clip = row.getBoundingClientRect();
+    return [...row.children].filter(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.right > clip.left + .5 && rect.left < clip.right - .5
+        && (rect.left < clip.left - .5 || rect.right > clip.right + .5);
+    }).map(node => node.getAttribute('aria-label'));
+  };
+  for (const [width, height] of viewports) for (const piel of ['interfaz', 'objeto']) for (const theme of ['principal', 'oscuro']) {
+    const label = `${width}x${height}-${piel}-${theme}`;
+    const { page, context, errors } = await openFlip(browser, {
+      piel, sceneCamera, desktop: width > 600,
+      context: { viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block' },
+    });
+    const check = (condition, issue, data) => { if (!condition) problems.push({ label, issue, data }); };
+    const shot = async name => {
+      if (!shots) return;
+      if (piel === 'interfaz') await page.waitForFunction(() => document.body.classList.contains('si-bordes-listos'));
+      const dir = path.join(shots, ENGINE, label);
+      fs.mkdirSync(dir, { recursive: true });
+      await page.screenshot({ path: path.join(dir, `${name}.png`), scale: 'css' });
+    };
+    try {
+      await page.evaluate(theme => {
+        flipRollo.setTheme(theme);
+        flipRest.config({ idle: 1e9 });
+        applyCamAspect(4, 3);
+        return document.fonts.ready.then(() => null);
+      }, theme);
+      await page.locator('#gesColor').waitFor();
+      await paint(page);
+      const previous = page.locator('[data-nav-previous]');
+      const form = await previous.evaluate(n => ({ text: n.textContent, boxes: n.getClientRects().length }));
+      if (piel === 'objeto') check(!form.text && !form.boxes, '3 · volver sin cámara anterior', form);
+      await shot('01-dsi-inicial');
+
+      await pickCamera(page, 'VFD', 'NEON');
+      await page.locator('#gesColor').waitFor({ state: 'hidden' });
+      await paint(page);
+      const gap = await page.evaluate(() => display.getBoundingClientRect().top - document.querySelector('#shellTop').getBoundingClientRect().bottom);
+      if (piel === 'interfaz') check(Math.abs(gap) <= 1, '2 · hueco encima del visor', gap);
+      check(await previous.isVisible() && await previous.getAttribute('aria-label') === 'Volver a DSi', '3 · volver con cámara anterior');
+      await shot('02-vfd-neon');
+
+      // Se retrasa un cuadro del visor para poder observar la selección antes del primer dibujo real de DSi.
+      const transition = await page.evaluate(async () => {
+        const original = _renderCamEngineFrame;
+        const visible = () => !document.querySelector('#gesColor').hidden;
+        let settle;
+        const first = new Promise(resolve => { settle = resolve; });
+        let drawn = false, timer;
+        _renderCamEngineFrame = (...args) => {
+          const out = original(...args);
+          if (!drawn && camFamily === 'DSI' && args[3] === ctxD && args[5]?.own) {
+            drawn = true;
+            queueMicrotask(() => settle(visible()));
+          }
+          return out;
+        };
+        camLastFrameMs = performance.now() + 5000;
+        try {
+          document.querySelector('[data-nav-previous]').click();
+          const before = [];
+          for (let i = 0; i < 3; i++) {
+            await new Promise(requestAnimationFrame);
+            before.push({ drawn, palette: visible() });
+          }
+          camLastFrameMs = performance.now() - 1000;
+          scheduleFrame(cameraLoop);
+          const firstPalette = await Promise.race([first, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('DSi no dibujó su primer cuadro')), 6000);
+          })]);
+          return { before, firstPalette };
+        } finally {
+          clearTimeout(timer);
+          _renderCamEngineFrame = original;
+        }
+      });
+      check(transition.before.every(f => !f.drawn && !f.palette) && transition.firstPalette,
+        '4 · la paleta entra con el primer cuadro DSi', transition);
+      await paint(page);
+      await shot('03-dsi-al-volver');
+      if (await page.locator('#gesColor').getAttribute('data-forma') === 'franja') {
+        const samples = page.locator('.ges-muestras');
+        for (const offset of [0, 53, 10000]) {
+          await samples.evaluate((row, offset) => { row.scrollLeft = offset; }, offset);
+          await paint(page);
+          const cuts = await samples.evaluate(clippedItems);
+          check(!cuts.length, '5 · muestras horizontales completas', { offset, cuts });
+        }
+      }
+
+      await pickCamera(page, 'CONSOLA', 'PIXEL');
+      await page.evaluate(() => flipPixel._lamina({ on: true }));
+      await paint(page);
+      await shot('04-pixel-fino');
+      if (width > 600) {
+        const items = page.locator('#navStrip .nav-strip-items');
+        for (const offset of [0, 53, 10000]) {
+          await items.evaluate((row, offset) => { row.scrollLeft = offset; }, offset);
+          await paint(page);
+          const cuts = await items.evaluate(clippedItems);
+          check(!cuts.length, '1 · fichas completas junto a los mandos de escritorio', { offset, cuts });
+        }
+      }
+      assert.deepEqual(errors, [], label);
+      console.log('26D · ' + label + ' · VFD hueco ' + gap + ' px · paleta en primer cuadro: ' + transition.firstPalette);
+    } finally { await context.close(); }
+  }
+  assert.deepEqual(problems, [], 'Cierre 26D · geometría y sincronización');
+  console.log('CIERRE 26D PASS · ' + ENGINE + ' · 16 combinaciones');
+}
+
 (async () => {
   const browser = await launch();
   try {
+    if (process.argv.includes('--cierre26d')) return await checkCierre26D(browser);
     for (const piel of ['interfaz', 'objeto']) {
       await camera(browser, piel, 395, 741);
       await camera(browser, piel, 1280, 800);
@@ -319,6 +439,7 @@ async function camera(browser, piel, width, height) {
     assert.doesNotMatch(await page.locator('body').ariaSnapshot(), oldNames);
     assert.equal(await page.locator('.camaras figure').first().locator('figcaption').textContent(), 'FILM · CINE 500T');
     await page.close();
+    await checkCierre26D(browser);
     console.log('REMATES PASS · ' + ENGINE);
   } finally {
     await browser.close();

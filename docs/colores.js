@@ -38,7 +38,15 @@
   // (con contexto de paleta Y mandos propios: VFD da su contexto a todas sus variantes, pero solo VFD STD lee la
   //  paleta —vfd.js renderStd—; las demás no tienen hoja de mandos, `_getCamEditMode` es null)
   const editable = () => { try { return typeof _getCamEditMode === 'function' ? !!_getCamEditMode() : true; } catch (_) { return true; } };
-  const quiere = () => body.dataset.tab === 'cam' && !body.classList.contains('portal-mode') && !(window.flipLab && flipLab.active) && !body.dataset.look && !!contexto() && editable() && !tabs.classList.contains('cam-color-hidden');
+  let dsiEnVisor = false;
+  const quiere = () => body.dataset.tab === 'cam' && !body.classList.contains('portal-mode') && !(window.flipLab && flipLab.active) && !body.dataset.look && !!contexto() && editable() && !tabs.classList.contains('cam-color-hidden')
+    && (camFamily !== 'DSI' || dsiEnVisor);
+  function cuadroPintado(family) {
+    const esDsi = family === 'DSI';
+    if (dsiEnVisor === esDsi) return;
+    dsiEnVisor = esDsi;
+    if (esDsi && quiere()) window.flipGestos?.coloca();
+  }
   const libreOn = () => body.classList.contains('pal-free-mode');
   // Los rótulos de los selectores, en español (los de AJUSTES dicen INK / PAPER, CORE / ACCENT, HILO 1 / HILO 2 / FONDO).
   const ROTULO = { INK: 'tinta', PAPER: 'papel', CORE: 'núcleo', ACCENT: 'acento' };
@@ -139,6 +147,8 @@ body[data-piel="interfaz"] .ges-color { --ges-fondo: var(--si-banda, #EEE8D8); }
 /* FRANJA (la imagen llena el ancho: gestos.js pone data-forma="franja"): el riel se tiende encima de la imagen, en una fila
    de 44 de alto que se desliza de lado */
 .ges-color[data-forma="franja"] :is(.ges-muestras, .ges-propios) { flex-direction: row; width: auto; height: 44px; min-width: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; }
+.ges-color[data-forma="franja"] .ges-muestras { scroll-snap-type: x mandatory; }
+.ges-color[data-forma="franja"] .ges-muestra { scroll-snap-align: start; }
 .ges-color[data-forma="franja"] .ges-propios > .ges-ranuras { display: flex !important; flex-direction: row; width: auto; height: 44px !important; }
 .ges-color[data-forma="franja"] .ges-propios > .ges-campo { width: 44px; height: 44px !important; }
 .ges-color[data-forma="franja"] .ges-campo i { top: 3px; } .ges-color[data-forma="franja"] .ges-campo small { top: 29px; }
@@ -146,7 +156,7 @@ body[data-piel="interfaz"] .ges-color { --ges-fondo: var(--si-banda, #EEE8D8); }
   document.head.appendChild(css);
 
   window.flipColores = {
-    el, quiere, paint,
+    el, quiere, paint, cuadroPintado,
     estado: () => ({ visible: !el.hidden, contexto: contexto(), libre: libreOn(), muestras: muestras.children.length, puesta: [...muestras.children].findIndex(b => b.classList.contains('is-on')), ranuras: [...ranuras.children].filter(b => b.classList.contains('llena')).length }),
   };
 })();

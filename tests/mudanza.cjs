@@ -222,7 +222,7 @@ async function mira(page, fixture, pinturas, tomas = 0) {
 
 async function panel(page) {
   // Se prueba un respaldo con datos ya sembrados; navegar o abrir la guía escribiría preferencias nuevas.
-  await page.evaluate(()=>document.getElementById('teleAbrir').click());
+  await page.locator('#guiaPanel #teleAbrir').evaluate(b=>b.click());
   await page.locator('#telePanel').getByRole('button', { name: 'Respaldo', exact: true }).click();
   await page.locator('#mudanzaPanel').waitFor({ state: 'visible' });
 }

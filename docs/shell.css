@@ -1446,7 +1446,7 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   flex-wrap: nowrap;
   height: 44px !important;
   padding: 0 3px !important;
-  margin-bottom: calc(var(--nav-gap, 0px) / 3) !important;
+  margin-bottom: var(--nav-entre, 0px) !important;
   gap: 2px !important;
 }
 #camDeck.nav-camera #deckGroups .deck-group {
@@ -1475,6 +1475,99 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   background: var(--nav-paper);
 }
 .nav-rail[hidden] { display: none; }
+.nav-strip {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: var(--nav-strip-height, 62px);
+  min-width: 0;
+  padding-inline: 6px;
+  gap: 4px;
+  background: var(--nav-paper);
+  color: var(--nav-ink);
+}
+.nav-strip[hidden], .nav-strip-mode[hidden] { display: none; }
+.nav-strip-items {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.nav-strip-items::-webkit-scrollbar { display: none; }
+.nav-strip button, .nav-rail .nav-strip button {
+  box-sizing: border-box;
+  appearance: none;
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 2px;
+  color: var(--nav-ink);
+  background: var(--nav-key);
+  font: 800 9px/1.1 var(--si-fuente, var(--font-ui, system-ui));
+  cursor: pointer;
+  touch-action: pan-x;
+}
+.nav-strip button[aria-pressed="true"] {
+  border-color: var(--nav-active);
+  background: var(--nav-active);
+  color: var(--nav-on-active);
+}
+.nav-strip-mode { width: 51px; }
+.nav-strip-tile {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 2px;
+  justify-items: stretch;
+  align-items: center;
+  width: clamp(68px, calc(var(--nav-strip-height, 62px) * 1.12), 130px);
+  overflow: hidden;
+  text-align: center;
+}
+.nav-strip-tile i {
+  align-self: stretch;
+  border-radius: 4px;
+  background: var(--nav-paper) center / cover no-repeat;
+}
+.nav-strip-tile span { overflow-wrap: anywhere; }
+.nav-strip-tile:not(.strip-caption) span { visibility: hidden; }
+.nav-strip button:focus-visible, .nav-strip-items:focus-visible {
+  outline: 2px solid var(--nav-active);
+  outline-offset: -2px;
+}
+.nav-rail.nav-with-strip {
+  grid-template-columns: minmax(58px, 2fr) minmax(92px, 3fr);
+  gap: 3px;
+}
+.nav-rail.nav-with-strip.nav-has-previous {
+  grid-template-columns: minmax(58px, 2fr) minmax(49px, 1.5fr) minmax(92px, 3fr);
+}
+.nav-rail.nav-with-strip [data-nav-previous]:disabled { display: none; }
+.nav-rail.nav-with-strip > button { padding-block: 2px; font-size: 10.5px; line-height: 1.06; }
+.nav-rail.nav-with-strip [data-nav-open] { padding-inline: 4px; }
+.nav-rail.nav-with-strip [data-nav-open] svg { flex-basis: 10px; width: 10px; }
+.nav-rail .nav-strip { height: 44px; padding: 0; gap: 2px; }
+.nav-rail .nav-strip-mode { width: 44px; }
+.nav-rail .nav-strip-tile { width: 44px; grid-template-rows: 1fr; }
+.nav-rail .nav-strip-tile span { display: none; }
+@media (min-width: 600px) and (min-height: 541px) {
+  .nav-rail .nav-strip-mode { width: 65px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  body #camDeck.nav-camera { justify-content: space-evenly; gap: 3px; }
+  body[data-piel="interfaz"] #camDeck.nav-strip-compact .deck-right {
+    align-self: stretch;
+    justify-content: space-around;
+    padding-block: 4px;
+  }
+}
+
 .nav-rail button, .nav-dialog :is(button, label.pixel-tinta) {
   border: 1px solid transparent;
   border-radius: 8px;
@@ -1692,6 +1785,7 @@ body[data-piel="objeto"][data-tab="cam"] #camDeck :is(.hw-candy, .hw-keycap, #de
 #viewerFolder, #viewerFolderOff, #mudanzaAbrir { min-height: 44px; }
 @media (max-width: 519px) and (orientation: portrait) {
   body[data-piel="objeto"] #camDeck #deckGallery { top: -45px; }
+  body[data-piel="objeto"] #camDeck.nav-camera #deckGallery { top: -37px; width: 44px; height: 44px; }
 }
 @media (max-width: 410px) {
   #shellLauncher [data-mode="camara"] .launcher-sub {
@@ -1703,8 +1797,13 @@ body[data-piel="objeto"][data-tab="cam"] #camDeck :is(.hw-candy, .hw-keycap, #de
 }
 .nav-rail [data-nav-open] > span { flex: 1 1 0; min-width: 0; }
 @media (max-width: 600px) and (orientation: portrait) {
-  .nav-rail { padding-block: 0; margin-block-end: calc(var(--nav-gap, 0px) / 3); }
-  #camDeck.nav-camera .deck-main { margin-block-end: calc(var(--nav-gap, 0px) / 3); }
+  #camDeck.nav-camera {
+    --nav-pie: calc(var(--nav-extra, 0px) / 3);
+    --nav-entre: calc((var(--nav-extra, 0px) - var(--nav-pie)) / 2);
+  }
+  body[data-piel="objeto"] #camDeck.nav-camera { --nav-pie: min(calc(var(--nav-extra, 0px) / 3), 6px); }
+  .nav-rail { padding-block: 0; margin-block-end: var(--nav-entre, 0px); }
+  #camDeck.nav-camera .deck-main { margin-block-end: var(--nav-pie); }
 }
 @media (min-width: 600px) and (min-height: 541px) {
   body[data-piel="interfaz"] #camDeck.nav-camera > :is(#navRail, #deckGroups) {
@@ -1714,6 +1813,7 @@ body[data-piel="objeto"][data-tab="cam"] #camDeck :is(.hw-candy, .hw-keycap, #de
   }
   body[data-piel="interfaz"] #camDeck.nav-camera #deckGroups .deck-group { flex: 1 1 0; }
 }
+#camDeck.nav-camera .deck-mode .hw-print b,
 body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .hw-print b,
   #shellLauncher :is(.launcher-modo, .launcher-sub, .si-personal button, #launcherClose)) {
   transition-property: transform;

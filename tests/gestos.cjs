@@ -430,9 +430,7 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     // revelar en frío con otra cámara puesta sale igual que la foto de siempre (el DSi tomaba la paleta del VFD)
     const frio = {};
     for (const [fam, v] of [['DSI', 'STD'], ['VFD', 'STD'], ['CASKIA', 'E-INK'], ['TESELA', 'SILUETA']]) {
-      await page.evaluate(([fam, v]) => { _setCamFamily(fam); camVariant = v; _applyCamState(); }, [fam, v]);
-      await page.waitForTimeout(650);
-      // El revelado en frío usa la misma máscara de prueba en las dos tomas, como tests/tesela.cjs.
+      // Instala el detector de prueba antes de activar SILUETA y toma las dos fotos con su misma máscara.
       if (fam === 'TESELA') await page.evaluate(() => {
         const width = 64, height = 112, data = new Float32Array(width * height);
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -443,6 +441,9 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
         const mask = { width, height, data };
         flipSilhouette.use(() => mask);
       });
+      await page.evaluate(([fam, v]) => { _setCamFamily(fam); camVariant = v; _applyCamState(); }, [fam, v]);
+      await page.waitForTimeout(650);
+      if (fam === 'TESELA') await page.waitForFunction(() => !!flipSilhouette.latest());
       frio[fam + ':' + v] = await page.evaluate(async ([fam, v]) => {
         const src = document.createElement('canvas'); src.width = vid.videoWidth; src.height = vid.videoHeight; src.getContext('2d').drawImage(vid, 0, 0);
         const dims = _getFlipRecordDimensions(display, { aspectRatio: _getCurrentAspectId(), resolution: 'medium', photo: true }), T = performance.now() + 40;

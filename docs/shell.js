@@ -222,13 +222,12 @@
     const rect = osd.getBoundingClientRect();
     return rect.width > 40 && rect.height > 40 ? { w: rect.width, h: rect.height } : null;
   };
-  let deckHeight = -1, navGap = 0;
+  let deckHeight = -1, navGap = 0, layoutCameraStrip = () => {};
   function measureDeck() {
     if (document.body.dataset.tab !== 'cam') return;
     const landscape = matchMedia('(orientation: landscape) and (max-height: 540px)').matches;
     let height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
-    // En cuadros anchos sobra cristal. La banda toma ese espacio y el disparador se queda al pie.
-    // Se dejan dos rieles de 44 px antes de repartir el sobrante.
+    // La tira usa el sobrante de los cuadros anchos. Reserva dos rieles de 44 px para el visor.
     const compact = !landscape && matchMedia('(max-width: 600px)').matches && deck.classList.contains('nav-camera');
     const box = osd.getBoundingClientRect();
     const free = box.height + (deckHeight < 0 ? navGap : deckHeight - height + navGap);
@@ -236,13 +235,17 @@
     if (gap !== navGap) {
       navGap = gap;
       deck.style.setProperty('--nav-gap', gap + 'px');
-      height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
     }
-    if (height !== deckHeight) {
+    layoutCameraStrip(gap, landscape);
+    height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
+    const resized = height !== deckHeight;
+    if (resized) {
       deckHeight = height;
       document.documentElement.style.setProperty('--deck-h', height + 'px');
     }
     if (typeof relayout === 'function') relayout();
+    // Al mover el cristal, sus rieles fijos tienen que seguirlo en el mismo cuadro.
+    if (resized) window.flipGestos?.coloca();
     frameMarks();
   }
   // Las esquinas de encuadre se colocan sobre la imagen, un poco hacia dentro.
@@ -1073,6 +1076,85 @@
     const sameLook = (family, variant) => family === camFamily && (!variant || variant === camVariant);
     let current, previous, opener, fullCaption, shortCaption;
     const captionNode = currentKey.firstElementChild;
+    const strip = el('div', { class: 'nav-strip', id: 'navStrip', hidden: '' });
+    const stripItems = el('div', { class: 'nav-strip-items', role: 'group', tabindex: '0' });
+    const stripMode = el('button', { class: 'nav-strip-mode', type: 'button', 'data-feel': 'key', 'aria-pressed': 'false' });
+    strip.append(stripMode, stripItems);
+    groups.after(strip);
+    let showStripVariants = false, stripCatalog, selectedStripTile;
+    const thumbPath = (family, variant) => './body/look-' + encodeURIComponent(family) + '-' + encodeURIComponent(variant) + '.webp';
+
+    function centerStripTile() {
+      if (!selectedStripTile || !stripItems.clientWidth) return;
+      const row = stripItems.getBoundingClientRect(), tile = selectedStripTile.getBoundingClientRect();
+      stripItems.scrollLeft += tile.left + (tile.width - row.width) / 2 - row.left;
+    }
+    new ResizeObserver(centerStripTile).observe(stripItems);
+    const stripCaptions = new IntersectionObserver(entries => {
+      for (const entry of entries) entry.target.classList.toggle('strip-caption', entry.intersectionRatio >= .999);
+    }, { root: stripItems, threshold: .999 });
+
+    function paintStrip(group, film, siblings) {
+      const expanded = showStripVariants && siblings && !film;
+      const key = expanded ? camFamily : group;
+      stripMode.hidden = !siblings || film;
+      stripMode.setAttribute('aria-pressed', String(expanded));
+      stripMode.setAttribute('aria-label', expanded ? 'Ver cámaras del cajón en la tira' : 'Ver variantes de ' + nameOf(camFamily) + ' en la tira');
+      stripMode.title = stripMode.getAttribute('aria-label');
+      const modeLabel = expanded ? 'Cámaras' : 'Variantes';
+      if (stripMode.textContent !== modeLabel) stripMode.textContent = modeLabel;
+      if (stripCatalog !== key) {
+        stripCatalog = key;
+        stripItems.setAttribute('aria-label', expanded ? 'Variantes de ' + nameOf(camFamily) : 'Cámaras de ' + labels.get(group));
+        const cards = expanded ? variantsOf(camFamily).map(v => ({
+          family: camFamily, variant: v.id, label: v.label, photo: 'url("' + thumbPath(camFamily, v.id) + '")',
+        })) : catalog.filter(item => item.group === group);
+        stripCaptions.disconnect();
+        stripItems.replaceChildren(...cards.map(({ family, variant, label, photo }) => {
+          const tile = el('button', { class: 'nav-strip-tile', type: 'button', 'data-strip-family': family, 'aria-label': label, title: label, 'data-feel': 'slide' });
+          if (variant) tile.dataset.stripVariant = variant;
+          const thumb = el('i', { 'aria-hidden': 'true' }), text = el('span');
+          thumb.style.backgroundImage = photo;
+          text.textContent = label;
+          tile.append(thumb, text);
+          tile.addEventListener('click', () => pickCam(family, variant));
+          return tile;
+        }));
+        for (const tile of stripItems.children) stripCaptions.observe(tile);
+      }
+      let selected;
+      for (const tile of stripItems.children) {
+        const on = sameLook(tile.dataset.stripFamily, tile.dataset.stripVariant);
+        if (tile.getAttribute('aria-pressed') !== String(on)) tile.setAttribute('aria-pressed', String(on));
+        if (on) selected = tile;
+      }
+      if (selected !== selectedStripTile) {
+        selectedStripTile = selected;
+        centerStripTile();
+      }
+    }
+    stripMode.addEventListener('click', () => {
+      showStripVariants = !showStripVariants;
+      paintNav();
+    });
+
+    layoutCameraStrip = (gap, landscape) => {
+      if (strip.hidden) return;
+      const mobile = matchMedia('(max-width: 600px) and (orientation: portrait)').matches;
+      const quick = landscape && [...deck.querySelectorAll('.nav-quick, .reaccion-teclas')]
+        .some(n => n.getBoundingClientRect().height > 1);
+      const shortLandscape = landscape && (innerHeight < 350 || quick);
+      const inline = landscape ? shortLandscape : !mobile || gap < 44;
+      if (inline && strip.parentElement !== rail) rail.append(strip);
+      else if (!inline && groups.nextElementSibling !== strip) groups.after(strip);
+      rail.classList.toggle('nav-with-strip', inline);
+      deck.classList.toggle('nav-strip-compact', inline);
+      const height = inline ? 0 : landscape ? 56 : Math.max(Math.min(gap, 140), gap - 54);
+      const restore = mobile ? gap - height : 0;
+      const h = height + 'px', extra = restore + 'px';
+      if (deck.style.getPropertyValue('--nav-strip-height') !== h) deck.style.setProperty('--nav-strip-height', h);
+      if (deck.style.getPropertyValue('--nav-extra') !== extra) deck.style.setProperty('--nav-extra', extra);
+    };
 
     function fitCaption() {
       if (!fullCaption || rail.hidden) return;
@@ -1081,7 +1163,7 @@
       if (captionNode.scrollWidth > captionNode.clientWidth) captionNode.textContent = shortCaption;
       captionNode.classList.toggle('is-wrapped', captionNode.scrollWidth > captionNode.clientWidth);
     }
-    new ResizeObserver(fitCaption).observe(captionNode);
+    new ResizeObserver(() => requestAnimationFrame(fitCaption)).observe(captionNode);
     document.fonts.ready.then(fitCaption);
 
     function labelKey(button, node, caption, label) {
@@ -1092,6 +1174,7 @@
       const inCamera = flipShell.module() === 'cam' && !body.dataset.look;
       deck.classList.toggle('nav-camera', inCamera);
       rail.hidden = !inCamera;
+      strip.hidden = !inCamera;
       if (!inCamera) {
         if (dialog.open) close(false);
         return;
@@ -1111,8 +1194,10 @@
         currentKey.setAttribute('aria-label', caption + ' · ' + opens);
       }
       previousKey.disabled = !previous;
+      rail.classList.toggle('nav-has-previous', !!previous);
       const prior = previous ? cameraName(previous) : '';
       labelKey(previousKey, previousKey, prior, prior ? 'Volver a ' + prior : '');
+      paintStrip(group, film, siblings);
     }
 
     function alignPanel() {
@@ -1125,6 +1210,18 @@
     }
     window.addEventListener('resize', alignPanel);
     new ResizeObserver(alignPanel).observe(deck);
+    // En horizontal la botonera mide lo mismo aunque se encienda otra fila de mandos.
+    const quickResize = new ResizeObserver(measureSoon);
+    const observedQuick = new WeakSet();
+    const watchQuick = () => {
+      for (const node of deck.querySelectorAll(':scope > .si-banda-cabeza, :scope > .reaccion-teclas')) {
+        if (observedQuick.has(node)) continue;
+        observedQuick.add(node);
+        quickResize.observe(node);
+      }
+    };
+    new MutationObserver(watchQuick).observe(deck, { childList: true });
+    watchQuick();
 
     function open(label, trigger) {
       title.textContent = label;
@@ -1189,7 +1286,7 @@
       const grid = el('div', { class: 'nav-grid' });
       for (const variant of variantsOf(family)) {
         const key = option(family, variant.id, variant.label);
-        const src = './body/look-' + encodeURIComponent(family) + '-' + encodeURIComponent(variant.id) + '.webp';
+        const src = thumbPath(family, variant.id);
         if (!missingPhotos.has(src)) {
           const thumb = el('img', { alt: '', decoding: 'async', hidden: '' });
           thumb.addEventListener('load', () => { thumb.hidden = false; }, { once: true });

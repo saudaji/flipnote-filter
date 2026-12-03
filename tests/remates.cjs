@@ -39,7 +39,7 @@ async function hitAreas(page) {
       const hits = (px, py) => node.contains(document.elementFromPoint(px, py));
       if (node.disabled || !r.width || !r.height || !hits(x, y)) continue;
       count++;
-      const clipped = node.closest('.ges-muestras,.ges-propios,.ges-favs,#deckGroups');
+      const clipped = node.closest('.ges-muestras,.ges-propios,.ges-favs,#deckGroups,.nav-strip-items');
       const c = clipped?.getBoundingClientRect();
       const fullyExposed = !c || (r.left >= c.left - .1 && r.right <= c.right + .1 && r.top >= c.top - .1 && r.bottom <= c.bottom + .1);
       const reaching = [[x - 20.9, y], [x + 20.9, y], [x, y - 20.9], [x, y + 20.9]];
@@ -156,11 +156,12 @@ async function checkFilmingLayout(page) {
   const antes = await page.evaluate(() => {
     const r = selector => document.querySelector(selector).getBoundingClientRect();
     const rail = r('#navRail'), groups = r('#deckGroups'), main = r('#camDeck .deck-main');
-    return { espacios: [groups.top - rail.bottom, main.top - groups.bottom, innerHeight - main.bottom], visor: r('#display').toJSON() };
+    const strip = r('#navStrip');
+    return { espacios: [groups.top - rail.bottom, strip.top - groups.bottom, main.top - strip.bottom, innerHeight - main.bottom], visor: r('#display').toJSON() };
   });
   const { espacios } = antes;
-  assert.ok(Math.max(...espacios) <= 48 && Math.max(...espacios) - Math.min(...espacios) <= 2,
-    'la banda, los filtros y el disparador reparten el hueco de 4:3: ' + espacios);
+  assert.ok(Math.max(...espacios) <= 24,
+    'la tira ocupa el espacio entre filtros y disparador en 4:3: ' + espacios);
   await page.locator('#deckGroups [data-nav-open="digital"]').tap();
   const abierto = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();

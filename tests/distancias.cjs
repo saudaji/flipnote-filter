@@ -56,8 +56,10 @@ function geometry() {
   const counts = [...document.querySelectorAll('button,[role="button"],input,select,a[href]')].filter(n => {
     const r = n.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return r.width > 0 && r.height > 0 && top && (top === n || n.contains(top) || top.contains(n));
-  }).length;
-  return { visor, banda, mandos: counts, hueco: banda ? +(banda[1] - visor[1] - visor[3]).toFixed(1) : null, hoja,
+  });
+  return { visor, banda, mandos: counts.length,
+    mandosTira: counts.filter(n => n.closest('#navStrip')).length,
+    hueco: banda ? +(banda[1] - visor[1] - visor[3]).toFixed(1) : null, hoja,
     fondo: hoja ? getComputedStyle(document.querySelector('#navPicker'), '::backdrop').backgroundColor : null };
 }
 function covered({ visor, hoja }) {
@@ -192,13 +194,16 @@ async function measure(browser, piel, width, height) {
     out.cuadros = await formatGeometry(page);
     for (const [format, dims] of Object.entries(out.cuadros)) {
       assert.ok(dims.banda[1] >= dims.visor[1] + dims.visor[3] - 1, 'C4 · la banda toca la imagen');
-      assert.ok(dims.mandos <= 31, 'C4 · mandos a la vista ' + dims.mandos);
+      const sinTira = dims.mandos - dims.mandosTira;
+      assert.ok(sinTira <= 31, 'C4 · mandos a la vista fuera de la tira ' + sinTira);
+      assert.ok(dims.mandosTira <= 7 && dims.mandos <= 38, 'C4 · hasta seis fichas más el conmutador de la tira');
       const saved = reference[width + '-' + piel];
-      if (format === '4:3') assert.ok(dims.mandos <= (before?.[format].mandos ?? saved.mandos), 'C4 · subieron los mandos al abrir');
+      const base = before?.[format];
+      if (format === '4:3') assert.ok(sinTira <= (base ? base.mandos - base.mandosTira : saved.mandos), 'C4 · subieron los mandos fuera de la tira');
       const minimum = before?.[format].visor.slice(2) || saved.cuadro[formats.findIndex(([w, h]) => w + ':' + h === format)];
       assert.ok(dims.visor.slice(2).every((n, i) => n >= minimum[i] - 1), 'C4 · encogió el visor ' + format);
     }
-    await targetsFit(page, '#navRail button, #deckGroups [data-group]');
+    await targetsFit(page, '#navRail > button, #deckGroups [data-group]');
     const initialBand = await page.locator('#navRail').boundingBox();
     assert.equal(await page.locator(previous).isVisible(), false, 'sin cámara anterior');
     await snapshot(page, piel, width, 'inicio');

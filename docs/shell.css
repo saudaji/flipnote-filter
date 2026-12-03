@@ -1152,14 +1152,14 @@ body { --grano-margen: calc(100vw / 406 * 3.4); --grano-canto: calc(100vw / 406 
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-/* La portada: el relieve no entra en el cristal de su pantalla (mismas medidas que .splash-hero);
-   ahí dentro el logo lleva grano de película. */
-#splash > .grano {
-  --hx: calc(32.5px - var(--grano-margen)); --hy: calc(36.5px + env(safe-area-inset-top, 0px) - var(--grano-margen));
-  -webkit-mask: linear-gradient(#000 0 0) var(--hx) var(--hy) / calc(100% - var(--hx) * 2) calc(100% - var(--hy) - var(--portada-pie) - 10.5px + var(--grano-margen)) no-repeat, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) var(--hx) var(--hy) / calc(100% - var(--hx) * 2) calc(100% - var(--hy) - var(--portada-pie) - 10.5px + var(--grano-margen)) no-repeat exclude, linear-gradient(#000 0 0);
+/* La carcasa pasa detrás de la tecla. El grano del cristal sigue al marco al cambiar de tamaño. */
+#splash > .grano { z-index: 0; }
+#btnSplashOriginal, #splash .splash-doors, #splash .splash-nota { z-index: 1; }
+.splash-hero > .grano {
+  left: calc(-1 * var(--bw22,22px)); top: calc(-1 * var(--bw22,22px));
+  width: calc(100% + 2 * var(--bw22,22px)); height: calc(100% + 2 * var(--bw22,22px));
+  border-radius: 7.5px; z-index: 4;
 }
-.splash-hero > .grano { left: -11.5px; top: -11.5px; width: calc(100% + 23px); height: calc(100% + 23px); border-radius: 7.5px; z-index: 4; }
 /* En el visor de fotos, la foto queda por encima del grano. */
 .viewer-stage img, .viewer-stage video { position: relative; z-index: 2147483001; }
 

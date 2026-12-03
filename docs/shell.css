@@ -1917,6 +1917,10 @@ body[data-piel="interfaz"] :is(#mudanzaPanel, .hoja-piel) :is(button, #mudanzaIr
 #splash #guiaPortada { right: 52%; } #splash #teleAbrir { left: 50%; }
 .guia-nueva::after { content: ''; width: 6px; height: 6px; display: inline-block; vertical-align: super; border-radius: 100%; background: currentColor; margin-left: 3px; }
 .guia-enlaces { display: flex; flex: none; gap: 10px; flex-wrap: wrap; }
+/* En Modos van en el renglón del título, a la derecha: las cinco tarjetas siguen cabiendo sin desplazar. */
+.launcher-head .guia-enlaces { margin-left: auto; margin-right: 10px; flex-wrap: nowrap; gap: 8px; }
+.launcher-head .guia-enlaces button { min-height: 40px; border-radius: 999px; padding: 6px 13px; font: 700 13px/1 var(--font-ui); }
+body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: var(--si-fuente); text-transform: lowercase; letter-spacing: -.01em; }
 .guia-enlaces button, .guia-enlaces a, #guiaInstalar { position: relative; min-height: 44px; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 9px; padding: 6px 14px; font: 600 14px var(--font-ui,system-ui); }
 .guia-opinion { display: flex; align-items: center; gap: 8px; } .guia-opinion small { white-space: pre-line; }
 .guia-hoja[open] { display: flex; flex-direction: column; }
@@ -1943,4 +1947,3 @@ body[data-piel="interfaz"] :is(#mudanzaPanel, .hoja-piel) :is(button, #mudanzaIr
 #shellViewer [hidden] { display: none !important; }
 .guia-descubre :is(.nav-strip-mode,.ges-estrella) { outline: 2px solid currentColor; outline-offset: -2px; }
 
-#shellLauncher .launcher-grid { grid-auto-rows: max-content; min-height: 0; }

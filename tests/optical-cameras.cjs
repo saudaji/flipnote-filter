@@ -9,6 +9,7 @@ async function main() {
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.addInitScript(() => { try { localStorage.setItem('flip.primera.vista', '1'); } catch (_) {} });   // (no es la primera vez: sin hoja de plantillas)
     await page.goto(process.env.FLIP_URL || 'http://127.0.0.1:8742');
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0);

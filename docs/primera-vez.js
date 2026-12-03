@@ -75,7 +75,7 @@
   const nav=el('div',null,'guia-enlaces');
   const entrada=boton('Guía',abrirGuia); entrada.className='guia-entrada';
   const desdeMenu=boton('Plantillas',mostrarPlantillas);
-  nav.append(entrada,desdeMenu); $('shellLauncher').querySelector('.launcher-grid').before(nav);
+  nav.append(entrada,desdeMenu); $('shellLauncher').querySelector('.launcher-head h2').after(nav);
   $('guiaPortada').onclick=abrirGuia;
   if(CORREO_OPINION){
     const bloque=el('div',null,'guia-opinion'), mensaje=el('a','Cuéntanos'), previo=el('small');

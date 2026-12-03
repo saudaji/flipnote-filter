@@ -34,6 +34,8 @@ async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=
  const captura=async etapa=>{
    if(!process.env.FLIP_CAPTURAS)return;
    const dir=path.join(process.env.FLIP_CAPTURAS,ENGINE,piel);fs.mkdirSync(dir,{recursive:true});
+   if(etapa==='04-foto-guardada' || etapa==='06-variantes')
+     await p.waitForFunction(()=>!document.getElementById('osdHint').classList.contains('is-on'));
    await p.waitForTimeout(350);await p.screenshot({animations:'disabled',path:path.join(dir,etapa+'.png'),scale:'css'});
  };
  return {p,context,requests,events,errors,captura};
@@ -44,7 +46,18 @@ async function sesion(browser,piel,acepta){
   await captura('01-portada');
   await p.locator('#btnSplashOriginal').tap();await p.waitForSelector('#primeraPanel[open]');await captura('02-plantillas');
   assert.equal(await p.locator('[data-plantilla]').count(),4);
-  await p.locator('[data-plantilla="PRENSA:ENGR"]').tap();await captura('03-camara');
+  await p.locator('[data-plantilla="PRENSA:ENGR"]').tap();
+  // La escena elegida tiene tintas rojas. Espera a verlas en el visor antes de disparar.
+  await p.waitForFunction(()=>{
+    const visor=document.getElementById('display');
+    const muestra=document.createElement('canvas');muestra.width=32;muestra.height=24;
+    const ctx=muestra.getContext('2d');ctx.drawImage(visor,0,0,32,24);
+    const pix=ctx.getImageData(0,0,32,24).data;
+    let rojos=0;
+    for(let i=0;i<pix.length;i+=4)if(pix[i]>pix[i+1]+35)rojos++;
+    return rojos>50;
+  });
+  await captura('03-camara');
   assert.deepEqual(await p.evaluate(()=>[camFamily,camVariant]),['PRENSA','ENGR']);
   await p.evaluate(()=>{const e=new Event('beforeinstallprompt');e.prompt=()=>{window.instalaciones=(window.instalaciones||0)+1;};dispatchEvent(e);});
   await p.locator('#deckShutter').tap();await p.waitForFunction(async()=> (await flipCarrete.list()).length===1);await captura('04-foto-guardada');

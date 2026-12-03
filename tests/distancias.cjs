@@ -11,6 +11,8 @@ const { URL, ENGINE, launch, openFlip } = require('./lib/harness.cjs');
 const sizes = [[360, 640], [395, 741]].filter(([w]) => !process.env.FLIP_SIZE || w === +process.env.FLIP_SIZE);
 const skins = ['interfaz', 'objeto'].filter(s => !process.env.FLIP_PIEL || s === process.env.FLIP_PIEL);
 const baseURL = process.env.FLIP_BASE_URL;
+const soloGeometria = process.argv.includes('--geometria');
+if (soloGeometria) assert.ok(baseURL, 'Para comparar mandos y visor, define FLIP_BASE_URL');
 const captures = process.env.FLIP_CAPTURAS;
 const repeats = Number(process.env.FLIP_REPETICIONES || 0);
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
@@ -202,6 +204,14 @@ async function measure(browser, piel, width, height) {
       if (format === '4:3') assert.ok(sinTira <= (base ? base.mandos - base.mandosTira : saved.mandos), 'C4 · subieron los mandos fuera de la tira');
       const minimum = before?.[format].visor.slice(2) || saved.cuadro[formats.findIndex(([w, h]) => w + ':' + h === format)];
       assert.ok(dims.visor.slice(2).every((n, i) => n >= minimum[i] - 1), 'C4 · encogió el visor ' + format);
+    }
+    if (soloGeometria) {
+      for (const [formato, actual] of Object.entries(out.cuadros)) {
+        assert.equal(actual.mandos, before[formato].mandos, formato + ' · mandos visibles');
+        assert.deepEqual(actual.visor, before[formato].visor, formato + ' · rectángulo del visor');
+      }
+      assert.deepEqual(errors, []);
+      return { motor: ENGINE, piel, pantalla: [width,height], cuadros: out.cuadros };
     }
     await targetsFit(page, '#navRail > button, #deckGroups [data-group]');
     const initialBand = await page.locator('#navRail').boundingBox();

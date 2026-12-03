@@ -18,7 +18,15 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
     await page.waitForTimeout(500);
     const downloads = [];
     page.on('download', d => { downloads.push(d.suggestedFilename()); d.cancel().catch(() => {}); });
-    const cuenta = n => page.waitForFunction(async n => (await flipCarrete.stats()).count === n, n, { timeout: 15000 });
+    const cuenta = async n => {
+      const limite = Date.now() + 15000;
+      for (;;) {
+        const actual = await page.evaluate(async () => (await flipCarrete.stats()).count);
+        if (actual === n) return;
+        assert.ok(Date.now() < limite, 'el carrete debía tener ' + n + ' tomas y lleva ' + actual);
+        await page.waitForTimeout(60);
+      }
+    };
     const abre = async () => { await page.locator('#deckGallery').click(); await page.waitForFunction(() => document.getElementById('shellViewer').classList.contains('is-open') && document.querySelector('#viewerStage img, #viewerStage video')); await page.waitForTimeout(300); };
     const cierra = () => page.locator('#viewerClose').click();
     const visor = () => page.evaluate(() => ({
@@ -40,7 +48,8 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
 
     // 2 · siguen ahí al recargar (el carrete vive en el almacén del navegador)
     await page.reload();
-    await page.waitForFunction(async () => typeof flipCarrete !== 'undefined' && (await flipCarrete.stats()).count === 3 && document.getElementById('deckGallery').classList.contains('has-shot'), null, { timeout: 20000 });
+    await page.waitForFunction(() => typeof flipCarrete !== 'undefined' && document.getElementById('deckGallery').classList.contains('has-shot'), null, { timeout: 20000 });
+    await cuenta(3);
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
     console.log('✓ el carrete sobrevive a recargar la página');

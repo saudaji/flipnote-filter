@@ -5768,6 +5768,18 @@ function _createCamEngineFrame(source, srcW, srcH, targetCtx, mirror, options = 
     options,
   };
 }
+// Estos motores comparten la superficie de presentación entre visor, video y foto.
+let _photoGpuResize = null;
+function _growCameraSurface(canvas, w, h) {
+  if (canvas.width >= w && canvas.height >= h) return;
+  if (_photoGpuResize) {
+    _photoGpuResize.push([canvas, canvas.width, canvas.height]);
+    canvas.width = w; canvas.height = h;
+  } else {
+    canvas.width = Math.max(canvas.width, w);
+    canvas.height = Math.max(canvas.height, h);
+  }
+}
 function _renderCamEngineFrame(source, srcW, srcH, targetCtx, mirror, options = {}) {
   const frame = _createCamEngineFrame(source, srcW, srcH, targetCtx, mirror, options);
   const previous = renderingProfile;
@@ -7155,10 +7167,12 @@ function drawBlurred(ctx, source, px, dw, dh) {
   // (reducir a un tercio de «px» veces y ampliar con suavizado abre un halo de ese ancho. Se reduce
   //  por mitades: de un salto, el navegador se salta puntos en vez de promediarlos y la luz crece.)
   const k = Math.max(2, px * 3), w = Math.max(2, Math.round(dw / k)), h = Math.max(2, Math.round(dh / k));
+  // Vaciar entre pasadas: el cuadro anterior sigue siendo la fuente de la siguiente reducción.
+  if (_softCanvases.size > 24) _dropCanvasCache(_softCanvases);
   const scratch = (cw, ch) => {
     const key = cw + 'x' + ch;
     let c = _softCanvases.get(key);
-    if (!c) { if (_softCanvases.size > 24) _softCanvases.clear(); c = document.createElement('canvas'); c.width = cw; c.height = ch; _softCanvases.set(key, c); }
+    if (!c) { c = document.createElement('canvas'); c.width = cw; c.height = ch; _softCanvases.set(key, c); }
     return c;
   };
   const shrink = (from, fw, fh, tw, th) => { const c = scratch(tw, th), x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.globalCompositeOperation = 'copy'; x.drawImage(from, 0, 0, fw, fh, 0, 0, tw, th); return c; };
@@ -7853,6 +7867,18 @@ _camLayerSets.escaner = { used: 0, parked: false, canvases: () => [], build: () 
 _camLayerSets.stamp = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (typeof _stampRelease === 'function') _stampRelease(); } };
 _camLayerSets.oscam = { used: 0, parked: false, canvases: () => [], build: () => {},
   drop: () => { if (typeof releaseOpticalScopes === 'function') releaseOpticalScopes(); } };
+_camLayerSets.dsi = { used: 0, parked: false, canvases: () => [], build: () => {},
+  drop: () => { _dropCanvasCache(_dsiScanCache); _dropCanvasCache(_dsiRenderTargetCache); } };
+_camLayerSets.auto03 = { used: 0, parked: false, canvases: () => [], build: () => {},
+  drop: () => { _dropCanvasCache(_auto03RenderTargetCache); _dropCanvasCache(_auto03BloomTargetCache); } };
+// Suelta las cachés de lienzos a tamaño de foto (no tocan los del visor, que son de tamaño fijo).
+function _dropCaptureCaches() {
+  for (const cache of [_dsiScanCache, _dsiRenderTargetCache, _dlpScanCache, _dlpRenderTargetCache,
+    _caskiaRenderTargetCache, _caskiaOverlayCache, _caskiaEInkOverlayCache,
+    _vfdRenderTargetCache, _vfdOverlayCache, _vfdThermalOverlayCache, _softCanvases]) _dropCanvasCache(cache);
+  if (typeof _auto03RenderTargetCache !== 'undefined') _dropCanvasCache(_auto03RenderTargetCache);
+  if (typeof _auto03BloomTargetCache !== 'undefined') _dropCanvasCache(_auto03BloomTargetCache);
+}
 
 function _getVfdRenderTarget(sampleW, sampleH) {
   if (sampleW === DSI_W && sampleH === DSI_H) return { canvas: small, ctx: ctxS, buffer: lowBuf };
@@ -14380,8 +14406,24 @@ function sonoShown() {
 }
 // Photo exports use JPEG (no alpha channel) — fixes Android/Instagram black-photo bug.
 // PNG with alpha confuses Android photo pipeline; screenshot workaround proves JPEG works.
-function _canvasToJpeg(canvas, quality) {
+function _canvasToJpeg(canvas, quality, opts) {
   quality = quality || 0.92;
+  if (opts && opts.inPlace) {
+    // En un lienzo propio de la foto, pintar el fondo negro detrás evita duplicar el lienzo en memoria.
+    try {
+      const cx = canvas.getContext('2d');
+      cx.save();
+      cx.globalCompositeOperation = 'destination-over';
+      cx.globalAlpha = 1;
+      cx.fillStyle = '#000';
+      cx.fillRect(0, 0, canvas.width, canvas.height);
+      cx.restore();
+    } catch (_) {}
+    return new Promise(r => {
+      try { canvas.toBlob(blob => r(blob || null), 'image/jpeg', quality); }
+      catch (_) { r(null); }
+    });
+  }
   // Flatten onto opaque background before JPEG encode to prevent black-canvas artifacts
   const flat = document.createElement('canvas');
   flat.width = canvas.width; flat.height = canvas.height;
@@ -14391,7 +14433,10 @@ function _canvasToJpeg(canvas, quality) {
   fx.drawImage(canvas, 0, 0);
   // (el lienzo de paso se suelta en cuanto hay archivo: Safari de iPhone cuenta la memoria de todos los
   //  lienzos vivos y, al pasarse, los nuevos salen vacíos sin avisar)
-  return new Promise(r => flat.toBlob(blob => { _dropCanvas(flat); r(blob); }, 'image/jpeg', quality));
+  return new Promise(r => {
+    try { flat.toBlob(blob => { _dropCanvas(flat); r(blob || null); }, 'image/jpeg', quality); }
+    catch (_) { _dropCanvas(flat); r(null); }
+  });
 }
 function _dropCanvas(c) { if (c && typeof c.getContext === 'function' && c !== display) { try { c.width = c.height = 0; } catch (_) {} } }
 
@@ -14631,7 +14676,52 @@ function _matchStillFraming(bitmap, video) {
   }
   return best;
 }
-async function sensorStill() {
+// Comprueba la superficie real, con la memoria que ya ocupa esta toma. Si falla,
+// busca el mayor lado largo utilizable con la misma proporción.
+function _photoCanvas(w, h, shot) {
+  const c = document.createElement('canvas');
+  const side = Math.max(w, h);
+  function fits(n) {
+    try {
+      c.width = Math.max(1, Math.round(w * n / side));
+      c.height = Math.max(1, Math.round(h * n / side));
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff';
+      x.fillRect(c.width - 1, c.height - 1, 1, 1);
+      const ok = x.getImageData(c.width - 1, c.height - 1, 1, 1).data[0] === 255;
+      x.clearRect(c.width - 1, c.height - 1, 1, 1);
+      x.fillStyle = '#000';
+      return ok;
+    } catch (_) { return false; }
+  }
+  if (!fits(side)) {
+    let lo = 0, hi = side;
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (fits(mid)) lo = mid; else hi = mid;
+    }
+    if (!lo || !fits(lo)) { _dropCanvas(c); throw Error('Sin superficie para la foto'); }
+    if (shot) shot.tope = [c.width, c.height];
+  }
+  if (shot && (!shot.lienzo || c.width * c.height > shot.lienzo[0] * shot.lienzo[1])) shot.lienzo = [c.width, c.height];
+  return c;
+}
+function _fotoLuz(source, w, h, slot) {
+  const sample = _stillLuma(source, 0, 0, w, h, 32, 24, slot);
+  return { mean: sample.mean, contrast: sample.dev / Math.sqrt(sample.data.length) };
+}
+function _fotoFallida(photo, visor) {
+  return (photo.mean < 5 && visor.mean > 12) || (photo.contrast < 2 && visor.contrast > 6);
+}
+// Lee el archivo que se entregará al carrete, incluidos fallos silenciosos al codificar.
+async function _jpegLuz(blob, slot) {
+  if (!blob?.size) throw Error('JPEG vacío');
+  const thumb = await flipCarrete.photoThumb(blob);
+  try { return _fotoLuz(thumb, thumb.width, thumb.height, slot); }
+  finally { _dropCanvas(thumb); }
+}
+async function sensorStill(shot) {
+  let bitmap, canvas;
   const started = performance.now(), track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
   if (typeof ImageCapture !== 'function' || !track || track.readyState !== 'live' || !vid.videoWidth) return null;
   try {
@@ -14661,47 +14751,94 @@ async function sensorStill() {
     }
     if (!blob) blob = await Promise.race([_sensorCapture.capture.takePhoto(), late()]);
     if (!blob || !blob.size || track.readyState !== 'live') return null;
-    const bitmap = await createImageBitmap(blob);
+    bitmap = await createImageBitmap(blob);
+    if (shot) shot.toma = [bitmap.width, bitmap.height];
     const fit = _matchStillFraming(bitmap, vid);
-    if (!fit || fit.score < 0.5) { _lastPhotoInfo = { from: 'video', why: fit ? 'la toma no casa con el visor (' + fit.score.toFixed(2) + ')' : 'la toma vino girada', ms: Math.round(performance.now() - started) }; bitmap.close(); return null; }
+    if (!fit || fit.score < 0.5) { _lastPhotoInfo = { from: 'video', why: fit ? 'la toma no casa con el visor (' + fit.score.toFixed(2) + ')' : 'la toma vino girada', ms: Math.round(performance.now() - started) }; return null; }
     const k = Math.min(1, SENSOR_STILL_SIDE / Math.max(fit.sw, fit.sh)), w = Math.max(2, Math.round(fit.sw * k)), h = Math.max(2, Math.round(fit.sh * k));
-    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    canvas = _photoCanvas(w, h, shot);
     const cx = canvas.getContext('2d'); cx.imageSmoothingEnabled = true; try { cx.imageSmoothingQuality = 'high'; } catch (_) {}
     // La toma se lleva a la luz del visor (medido en un Pixel: a veces llega un 20 % más oscura): la
     // foto es lo que se vio. Solo si se aparta de verdad, y sin pasar de un tercio arriba o abajo.
     const light = Math.abs(fit.light - 1) > 0.06 ? Math.max(0.75, Math.min(1.35, fit.light)) : 1;
-    cx.drawImage(bitmap, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, w, h);
+    cx.drawImage(bitmap, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, canvas.width, canvas.height);
     // (sin el filtro de brillo del lienzo, que no todos los motores tienen: para oscurecer, un velo
     //  negro; para aclarar, la imagen sumada a sí misma en esa parte)
-    if (light < 1) { cx.globalAlpha = 1 - light; cx.fillStyle = '#000'; cx.fillRect(0, 0, w, h); }
+    if (light < 1) { cx.globalAlpha = 1 - light; cx.fillStyle = '#000'; cx.fillRect(0, 0, canvas.width, canvas.height); }
     else if (light > 1) { cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = light - 1; cx.drawImage(canvas, 0, 0); }
     cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
-    _lastPhotoInfo = { from: 'sensor', sensor: [bitmap.width, bitmap.height], source: [w, h], score: +fit.score.toFixed(2), wide: fit.wide, light: +light.toFixed(2), ms: Math.round(performance.now() - started) };
-    bitmap.close();
-    return { source: canvas, srcW: w, srcH: h };
+    _lastPhotoInfo = { from: 'sensor', sensor: [bitmap.width, bitmap.height], source: [canvas.width, canvas.height], score: +fit.score.toFixed(2), wide: fit.wide, light: +light.toFixed(2), ms: Math.round(performance.now() - started) };
+    return { source: canvas, srcW: canvas.width, srcH: canvas.height };
   } catch (error) {
+    _dropCanvas(canvas);
+    _sensorCapture = null;
     _lastPhotoInfo = { from: 'video', why: String(error && error.message || error).slice(0, 80), ms: Math.round(performance.now() - started) };
     return null;
-  }
+  } finally { bitmap?.close(); }
 }
 async function renderCameraPhoto() {
   const options = _getCamRecordingOptions();
-  if (!options.renderFrame) return _canvasToJpeg(display);
+  const started = performance.now(), initialStream = stream, initialTab = activeTab;
+  const shot = { cam: camFamily + '/' + camVariant, toma: [vid.videoWidth, vid.videoHeight], red: false };
+  _lastPhotoInfo = { from: 'video' };
+  const slot = {};
+  let backup, visor, blob;
+  try {
+    // Congela el visor antes de takePhoto: el sensor puede pausar el video o cambiar de cuadro.
+    visor = _fotoLuz(display, display.width, display.height, slot);
+    shot.visor = visor.mean;
+    backup = _photoCanvas(display.width, display.height, shot);
+    backup.getContext('2d').drawImage(display, 0, 0, backup.width, backup.height);
+    if (options.renderFrame) {
+      blob = await _renderCameraJpeg(options, shot);
+      if (!blob) return null; // toma cancelada o primera exposición de DOBLE
+    } else {
+      blob = await _canvasToJpeg(backup, undefined, { inPlace: true });
+      shot.salida = [backup.width, backup.height];
+    }
+    const photo = await _jpegLuz(blob, slot);
+    shot.luz = photo.mean;
+    if (_fotoFallida(photo, visor)) throw Error('Revelado negro o plano');
+    return blob;
+  } catch (error) {
+    if (initialStream !== stream || initialTab !== activeTab || document.hidden || shot.cam !== camFamily + '/' + camVariant) return null;
+    shot.red = true;
+    shot.luzFallida = shot.luz;
+    shot.motivo = String(error.message || error);
+    try {
+      const src = backup || display;
+      const rescued = await _canvasToJpeg(src, undefined, { inPlace: src !== display });
+      const photo = await _jpegLuz(rescued, slot);
+      if (!visor || _fotoFallida(photo, visor)) return null;
+      shot.luz = photo.mean;
+      shot.salida = [src.width, src.height];
+      _lastPhotoInfo = { ..._lastPhotoInfo, intento: _lastPhotoInfo?.from, from: 'visor', out: shot.salida };
+      return rescued;
+    } catch (_) { return null; }
+  } finally {
+    _dropCanvas(backup);
+    _dropCanvas(slot.canvas);
+    shot.camino = _lastPhotoInfo?.from;
+    shot.motivo ||= _lastPhotoInfo?.why;
+    shot.ms = performance.now() - started;
+    try { window.flipBitacora?.foto?.(shot); } catch (_) {}
+  }
+}
+async function _renderCameraJpeg(options, shot) {
   options.photo = true;                                            // (MÁXIMA solo vale para la foto)
-  const { width, height } = _getFlipRecordDimensions(display, options);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  const dims = _getFlipRecordDimensions(display, options);
+  const canvas = _photoCanvas(dims.width, dims.height, shot);
+  const { width, height } = canvas;
+  shot.salida = [width, height];
   // Los lienzos de esta foto (la toma del sensor, de hasta 12 megapíxeles, y el de salida) se sueltan al
   // terminar: sin eso se quedan vivos hasta que el navegador recoge basura, y en iPhone unas cuantas fotos
   // seguidas agotan la memoria de lienzos de la página.
   const sueltos = [canvas];
   try {
     if (!options.portal && camFamily === 'AUTO03' && camVariant === 'NIGHT') {
-      const burst = document.createElement('canvas');
+      const burstW = Math.min(vid.videoWidth, width);
+      const burst = _photoCanvas(burstW, Math.max(1, Math.round(burstW * vid.videoHeight / vid.videoWidth)), shot);
       sueltos.push(burst);
-      burst.width = Math.min(vid.videoWidth, width);
-      burst.height = Math.max(1, Math.round(burst.width*vid.videoHeight/vid.videoWidth));
       const mix = burst.getContext('2d');
       const initialStream = vid.srcObject;
       // La foto repite la exposición del visor: misma ganancia y los mismos cuadros integrados.
@@ -14723,36 +14860,49 @@ async function renderCameraPhoto() {
       _lastPhotoInfo = { from: 'video' };
       let still = null;
       if (!options.portal && camFamily === 'FILM' && window.flipObturador?.quiereCaptura()) {
-        still = await flipObturador.capturarFoto({ video: vid, stock: camVariant, width, height, mirror: camMirror(), crop: cropCoordsForDims, sensorStill, matchFraming: _matchStillFraming });
+        still = await flipObturador.capturarFoto({ video: vid, stock: camVariant, width, height, mirror: camMirror(), crop: cropCoordsForDims, shot, sensorStill: () => sensorStill(shot), matchFraming: _matchStillFraming });
         if (!still) return null;
         _lastPhotoInfo = { from: still.from };
       } else if (!options.portal && camFamily === 'FILM' && window.flipFilmCuerpo?.wantsFlash()) {
         const pista = stream, variante = camVariant;
-        still = await flipFilmCuerpo.takePhoto(vid, _matchStillFraming);
+        still = await flipFilmCuerpo.takePhoto(vid, _matchStillFraming, undefined, shot);
+        if (still) sueltos.push(still.source);
         if (!still || pista !== stream || camFamily !== 'FILM' || variante !== camVariant || activeTab !== 'cam' || document.hidden) return null;
         _lastPhotoInfo = { from: flipFilmCuerpo.state().last.from };
       } else if (!options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
         if (window.flipShell && flipShell.hint) flipShell.hint('Revelando la toma completa…', 1600);
         if (window.flipCaptura?.wantsBracket() && (camFamily === 'FILM' ? flipFilm.admiteHorquilla() : window.flipClonFilm?.capturaActiva())) {
           const pista = stream, familia = camFamily, variante = camVariant;
-          still = await flipCaptura.bracketPhoto({video:vid, matchFraming:_matchStillFraming});
+          still = await flipCaptura.bracketPhoto({video:vid, matchFraming:_matchStillFraming, shot});
+          if (still?.hdr) sueltos.push(still.hdr.dark, still.hdr.bright);
           if (pista !== stream || familia !== camFamily || variante !== camVariant || activeTab !== 'cam' || document.hidden) return null;
           _lastPhotoInfo = {from:still ? flipCaptura.state().lastBracket.modo : 'video'};
-        } else still = await sensorStill();
+        } else still = await sensorStill(shot);
       }
       // (la toma del sensor y la del flash son lienzos de esta foto; el video y lo que guarda la horquilla, no)
-      if (still && still.source !== vid && !still.hdr) sueltos.push(still.source);
+      if (still && still.source !== vid && !still.hdr && !sueltos.includes(still.source)) sueltos.push(still.source);
+      const previousResize = _photoGpuResize;
+      _photoGpuResize = [];
       try {
         options.renderFrame({ ctx:canvas.getContext('2d'), width, height, now:performance.now(), still });
-      } finally { still?.hdr?.onDone?.(); }
-      if (still?.hdr?.accumTex && !still.hdr.revelada) return null;
+      } finally {
+        for (const [surface, w, h] of _photoGpuResize.reverse()) {
+          surface.width = w; surface.height = h;
+        }
+        _photoGpuResize = previousResize;
+        still?.hdr?.onDone?.();
+      }
+      if (still?.hdr?.accumTex && !still.hdr.revelada) throw Error('La exposición no se reveló');
       _lastPhotoInfo = { ..._lastPhotoInfo, out: [width, height], video: [vid.videoWidth, vid.videoHeight] };
     }
     // (cuanto más grande la foto, menos se le perdona la compresión)
-    return await _canvasToJpeg(canvas, width * height > 2500000 ? 0.95 : undefined);
+    const jpeg = await _canvasToJpeg(canvas, width * height > 2500000 ? 0.95 : undefined, { inPlace: true });
+    if (!jpeg?.size) throw Error('JPEG vacío');
+    return jpeg;
   } finally {
-    options.onStop();
     sueltos.forEach(_dropCanvas);
+    _dropCaptureCaches();
+    options.onStop();
   }
 }
 function _syncCamCaptureVisual(recording = false) {

@@ -889,7 +889,7 @@
       if (started - need.at > 2000 || started < need.at) { need.pw = need.w; need.ph = need.h; need.w = 0; need.h = 0; need.at = started; }
       need.w = Math.max(need.w, w); need.h = Math.max(need.h, h);
       const keepW = Math.max(need.w, need.pw), keepH = Math.max(need.h, need.ph);
-      if (canvas.width < w || canvas.height < h) { canvas.width = Math.max(canvas.width, w); canvas.height = Math.max(canvas.height, h); }
+      if (canvas.width < w || canvas.height < h) _growCameraSurface(canvas, w, h);
       else if (canvas.width > keepW || canvas.height > keepH) { canvas.width = keepW; canvas.height = keepH; }
       const set = setFor(W, H);
       gl.activeTexture(gl.TEXTURE0);

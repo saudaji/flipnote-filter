@@ -558,7 +558,7 @@
     used = performance.now();
     try {
       // El lienzo de la gráfica solo crece: visor y grabación se turnan sin rehacerlo.
-      if (canvas.width < w || canvas.height < h) { canvas.width = Math.max(canvas.width, w); canvas.height = Math.max(canvas.height, h); }
+      _growCameraSurface(canvas, w, h);
       if (gl.drawingBufferWidth < canvas.width || gl.drawingBufferHeight < canvas.height) return false;   // (el navegador no dio tanto lienzo)
       const set = setFor(sampleW, sampleH), flash = !!o.flash;
       // 0 · la cámara a la gráfica

@@ -789,7 +789,7 @@
     used = performance.now();
     const now = frame.now;
     try {
-      if (canvas.width < w || canvas.height < h) { canvas.width = Math.max(canvas.width, w); canvas.height = Math.max(canvas.height, h); }
+      _growCameraSurface(canvas, w, h);
       if (gl.drawingBufferWidth < canvas.width || gl.drawingBufferHeight < canvas.height) return false;
       if (family === 'DLPHN') renderDolphin(frame, w, h);
       else if (family === 'CASKIA') {

@@ -142,7 +142,7 @@
   // los módulos, las fotos y lo que flota sobre ellos (avisos, la barra de exportar, el ajuste de
   // SFLOW) no están en ninguna lista: la imagen se queda limpia. Se enciende y se apaga con la tecla GRANO del lanzador (y se recuerda).
   const GRANO_BARRAS = '#shellTop, #camDeck, #flipBottomNav, #barSflow, #barEdit, #barStage, #scrashControls, #fusionHUD, #sonoHUD, #wmpHUD, #editHUD, .rig-side';
-  const GRANO_HOJAS = '#lcd, #flipSettingsPanel, #shellLauncher, #shellViewer, #splash, #asciiPanel, #upPanel, .rig-panel, .cs-rack, #navPicker .nav-panel';
+  const GRANO_HOJAS = '#lcd, #flipSettingsPanel, #shellLauncher, #shellViewer, #splash, #asciiPanel, #upPanel, .rig-panel, .cs-rack, #navPicker .nav-panel, #mudanzaPanel';
   const GRANO_PIEZAS = '.hw-candy, #deckShutter, .hw-lcd, #deckGallery';
   const GRANO_KEY = 'flip.rollo.grano';
   let granoTimer = 0;
@@ -249,6 +249,8 @@
   function frameMarks() {
     const glass = osd.getBoundingClientRect(), image = display.getBoundingClientRect();
     if (!glass.width || !image.width) return;
+    const width = image.width + 'px';
+    if (deck.style.getPropertyValue('--nav-width') !== width) deck.style.setProperty('--nav-width', width);
     osd.style.setProperty('--frame-x', ((glass.width - image.width) / 2 + image.width * 0.07).toFixed(1) + 'px');
     osd.style.setProperty('--frame-y', ((glass.height - image.height) / 2 + image.height * 0.07).toFixed(1) + 'px');
   }
@@ -898,6 +900,7 @@
   }
   $('deckGallery').addEventListener('click', () => {
     if (last || roll.length) openViewer(true);
+    else if (document.body.dataset.tab === 'cam') hint('Aquí aparecerán tus fotos y videos.');
     else flipToast('Aquí aparecerán tus fotos y videos.');
   });
   $('viewerClose').addEventListener('click', () => openViewer(false));
@@ -1068,7 +1071,16 @@
     const cameraId = ({ family, variant }) => isFilm(family) ? family + ':' + variant : family;
     const cameraName = ({ family, variant }) => (isFilm(family) && variantName(family, variant)) || nameOf(family);
     const sameLook = (family, variant) => family === camFamily && (!variant || variant === camVariant);
-    let current, previous, opener;
+    let current, previous, opener, fullCaption, shortCaption;
+    const captionNode = currentKey.firstElementChild;
+
+    function fitCaption() {
+      if (!fullCaption || rail.hidden) return;
+      captionNode.textContent = fullCaption;
+      if (captionNode.scrollWidth > captionNode.clientWidth) captionNode.textContent = shortCaption;
+    }
+    new ResizeObserver(fitCaption).observe(captionNode);
+    document.fonts.ready.then(fitCaption);
 
     function labelKey(button, node, caption, label) {
       if (node.textContent !== caption) node.textContent = caption;
@@ -1087,9 +1099,15 @@
       current = active;
       const group = groupOf(camFamily), film = isFilm(camFamily);
       const siblings = variantsOf(camFamily).length > 1;
-      const caption = siblings ? variantName(camFamily, camVariant) || nameOf(camFamily) : cameraName(active);
-      const opens = film ? 'Películas' : siblings ? 'Variantes de ' + nameOf(camFamily) : 'Cámaras de ' + labels.get(group);
-      labelKey(currentKey, currentKey.firstElementChild, caption, caption + ' · ' + opens);
+      const camera = nameOf(camFamily), variant = variantName(camFamily, camVariant);
+      const caption = siblings && variant && camera !== variant ? camera + ' · ' + variant : cameraName(active);
+      if (caption !== fullCaption) {
+        fullCaption = caption;
+        shortCaption = siblings && variant ? variant : caption;
+        fitCaption();
+        const opens = film ? 'Películas' : siblings ? 'Variantes' : 'Cámaras de ' + labels.get(group);
+        currentKey.setAttribute('aria-label', caption + ' · ' + opens);
+      }
       previousKey.disabled = !previous;
       const prior = previous ? cameraName(previous) : '';
       labelKey(previousKey, previousKey, prior, prior ? 'Volver a ' + prior : '');

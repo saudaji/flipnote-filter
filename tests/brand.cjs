@@ -62,26 +62,38 @@ const contrast = (a, b) => {
     step('portada: marca, logo vivo y tipografía', { animaciones: cover.ident });
 
     // ── 2 · Arranque en la pantallita ──
+    await page.evaluate(() => {
+      const seen = new Set();
+      window.__brandMatrix = { seen, start: null, end: null };
+      const observer = new MutationObserver(() => {
+        const matrix = document.querySelector('#shellLcd .rollo-matriz');
+        const boot = window.__brandMatrix;
+        if (matrix) {
+          boot.start ??= performance.now();
+          seen.add([...matrix.querySelectorAll('rect')].map(rect => rect.getAttribute('x') + ',' + rect.getAttribute('y')).join(';'));
+        } else if (boot.start !== null) {
+          boot.end = performance.now();
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.getElementById('shellLcd'), { subtree: true, childList: true });
+    });
     await page.locator('#btnSplashOriginal').click();
-    await page.waitForSelector('#shellLcd .rollo-matriz', { timeout: 3000 });
+    await page.waitForFunction(() => window.__brandMatrix.start !== null);
     const still = await page.evaluate(() => document.getAnimations().filter(x => x.animationName && x.animationName.startsWith('rv-')).length);
     assert.equal(still, 0, 'con la cámara encendida, el logo de la portada ya no se anima');
     // (v137: la secuencia acaba en el logo —la camarita se abre, guiña y sale FLIP—, sin «FL-27» ni «LISTO»: tres
     //  cuadros distintos por su dibujo —el guiño tiene tantos puntos como el ojo abierto—, y se va antes de 2 s)
-    const seen = [], t0 = Date.now();
-    for (let i = 0; i < 24; i++) {
-      seen.push(await page.evaluate(() => { const m = document.querySelector('#shellLcd .rollo-matriz'); return m ? [...m.querySelectorAll('rect')].map(r => r.getAttribute('x') + ',' + r.getAttribute('y')).join(';') : null; }));
-      if (seen[seen.length - 1] === null) break;
-      await page.waitForTimeout(90);
-    }
-    const dura = Date.now() - t0;
-    const frames = new Set(seen.filter(f => f));
-    assert.ok(frames.size >= 3 && dura < 2400, 'la secuencia pasa por varios cuadros y acaba pronto: ' + JSON.stringify({ cuadros: frames.size, ms: dura, puntos: seen.map(f => f === null ? -1 : f ? f.split(';').length : 0) }));
-    await page.waitForFunction(() => !document.querySelector('#shellLcd .rollo-matriz'), null, { timeout: 4000 });
+    await page.waitForFunction(() => window.__brandMatrix.end !== null, null, { timeout: 4000 });
+    const { frames, dura } = await page.evaluate(() => {
+      const { seen, start, end } = window.__brandMatrix;
+      return { frames: [...seen].filter(Boolean).length, dura: Math.round(end - start) };
+    });
+    assert.ok(frames >= 3 && dura < 2400, 'la secuencia pasa por varios cuadros y acaba pronto: ' + JSON.stringify({ cuadros: frames, ms: dura }));
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
     const lcd = await page.evaluate(() => document.getElementById('lcdLook').textContent);
     assert.match(lcd, /DSI/i, 'al acabar, la pantallita vuelve a decir la cámara: ' + lcd);
-    step('arranque: matriz de puntos (acaba en el logo) y vuelta al estado', { cuadros: frames.size, ms: dura, pantallita: lcd });
+    step('arranque: matriz de puntos (acaba en el logo) y vuelta al estado', { cuadros: frames, ms: dura, pantallita: lcd });
 
     // ── 3 · Piezas de la marca ──
     const pieces = await page.evaluate(() => {

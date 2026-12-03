@@ -197,7 +197,7 @@
   //   Si el marco de ese lado ya mide 44 px, la imagen no se mueve; si no, deja lo justo y se arrima al otro lado
   //   (se envuelve `flipShellGlass`, que es lo que mide `relayout`, y #display se corre con --ges-l/r/t/b).
   // CUADRO queda siempre en la esquina de abajo a la derecha de la imagen: el riel lateral crece hacia arriba.
-  const RIEL = 44, FRANJA = 42;   // (de lado, 44 de ancho; tendido, 42 de alto: el dedo cabe y 1:1 conserva su ancho en 395 × 821)
+  const RIEL = 44, FRANJA = 44;
   const enCam = () => body.dataset.tab === 'cam' && !body.classList.contains('portal-mode') && !(window.flipLab && flipLab.active);
   const quiere = () => { const on = enCam(); return { der: on, izq: on && !!(window.flipColores && flipColores.quiere()) }; };
   let reserva = { modo: 'lateral', l: 0, r: 0, t: 0, b: 0, firma: '' };
@@ -256,7 +256,10 @@
       Object.assign(node.style, { top: '', bottom: Math.round(alto() - abajo) + 'px', maxHeight: Math.max(RIEL, Math.round(abajo - g.top - 4)) + 'px' });
     } else {
       const top = Math.max(g.top, r.top) + (r.top <= g.top + 2 ? 4 : 0);
-      Object.assign(node.style, { bottom: '', top: Math.round(top) + 'px', maxHeight: Math.max(RIEL, Math.round(g.bottom - top - 4)) + 'px' });
+      // En OBJETO ancho la consola queda más abajo que el bisel. Ese margen completa la última muestra.
+      const wideObject = body.dataset.piel === 'objeto' && matchMedia('(min-width: 768px) and (min-height: 541px)').matches;
+      const bottom = wideObject ? Math.max(g.bottom, $('camDeck').getBoundingClientRect().top) : g.bottom;
+      Object.assign(node.style, { bottom: '', top: Math.round(top) + 'px', maxHeight: Math.max(RIEL, Math.round(bottom - top - 4)) + 'px' });
     }
   }
   // Una franja: justo debajo (CUADRO y favoritos, alineada a la derecha) o justo encima (COLOR) de la imagen, a su ancho.
@@ -530,17 +533,17 @@ body[data-tab="cam"] #osdRec { flex-direction: column; gap: 4px; width: 44px; he
 body[data-piel="interfaz"] :is(.ges-zoom, .ges-nombre) { background: var(--si-visor-pildora, rgba(9, 10, 11, .62)); color: var(--si-marfil, #F4F1EA); }
 /* La tira de favoritos, de pie: estrella, miniaturas (se desliza en vertical si son muchas) y VARIOS. */
 .ges-tira { display: flex; flex-direction: column; align-items: center; flex: 0 1 auto; width: 44px; min-height: 0; padding: 0; box-sizing: border-box; background: none; touch-action: pan-y; }
-.ges-tira > button, .ges-fav { flex: 0 0 auto; position: relative; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ges-tinta); cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.ges-tira > button, .ges-fav { flex: 0 0 auto; position: relative; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ges-tinta); cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .ges-tira > button[hidden], .ges-favs[hidden] { display: none; }
 .ges-estrella { font-size: 0 !important; color: var(--ges-suave) !important; }
-.ges-estrella::before { content: '☆'; font: 23px/40px system-ui, sans-serif; text-shadow: var(--ges-sombra); }
+.ges-estrella::before { content: '☆'; font: 23px/44px system-ui, sans-serif; text-shadow: var(--ges-sombra); }
 .ges-estrella.is-on::before { content: '★'; color: var(--ges-acento); }
 .ges-estrella.sella::before { display: inline-block; animation: gesSella .26s cubic-bezier(.3, 1.4, .5, 1); }
 @keyframes gesSella { from { transform: scale(.6); } }
 .ges-estrella:disabled { opacity: .35; }
 .ges-favs { position: relative; display: flex; flex-direction: column; align-items: center; flex: 0 1 auto; width: 44px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
 .ges-favs::-webkit-scrollbar { display: none; }
-.ges-fav i { position: absolute; left: 6px; top: 4px; width: 32px; height: 32px; border-radius: 9px; background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), 0 1px 3px rgba(0, 0, 0, .25); }
+.ges-fav i { position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; border-radius: 9px; background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), 0 1px 3px rgba(0, 0, 0, .25); }
 .ges-fav span { position: absolute; left: 7px; right: 7px; bottom: 5px; padding: 1px 0; border-radius: 0 0 8px 8px; background: rgba(9, 10, 11, .62); color: #F4F1EA; font: 700 8px/1 var(--si-fuente, var(--font-ui, system-ui)); letter-spacing: .02em; text-align: center; overflow: hidden; white-space: nowrap; }
 .ges-fav.is-on i { box-shadow: 0 0 0 2px var(--ges-tinta), inset 0 0 0 1px rgba(0, 0, 0, .3); }
 .ges-fav b { display: none; position: absolute; top: 0; right: 1px; min-width: 17px; height: 17px; padding: 0 3px; box-sizing: border-box; border-radius: 9px; background: var(--ges-acento); color: var(--ges-sobre-acento); font: 800 10px/17px var(--si-fuente, var(--font-ui, system-ui)); text-align: center; box-shadow: 0 0 0 1.5px rgba(9, 10, 11, .55); }
@@ -555,18 +558,14 @@ body[data-piel="interfaz"] :is(.ges-zoom, .ges-nombre) { background: var(--si-vi
 .ges-varios.is-on { background: var(--ges-acento) !important; color: var(--ges-sobre-acento) !important; }
 .ges-varios.is-on svg { filter: none; }
 .ges-varios em { position: absolute; right: 3px; bottom: 2px; font: 800 9px/1 var(--si-fuente, var(--font-ui, system-ui)); font-style: normal; }
-/* FRANJA (la imagen llena el ancho): los rieles se tienden en horizontal, 42 de alto, pegados a la imagen. La de
+/* FRANJA (la imagen llena el ancho): los rieles se tienden en horizontal, 44 de alto, pegados a la imagen. La de
    CUADRO, debajo y alineada a la derecha (CUADRO en la esquina, la estrella a su izquierda, los favoritos —que se
    deslizan de lado— y VARIOS); la de COLOR, encima y alineada a la izquierda. */
-.ges-riel[data-forma="franja"] { width: auto; height: 42px; min-width: 0; flex-direction: row; }
+.ges-riel[data-forma="franja"] { width: auto; height: 44px; min-width: 0; flex-direction: row; }
 #gesRiel[data-forma="franja"], #gesRiel[data-forma="franja"] > .ges-tira { flex-direction: row-reverse; }
-#gesRiel[data-forma="franja"] .ges-ficha { height: 42px; gap: 4px; }
-#gesRiel[data-forma="franja"] .ges-tira { width: auto; height: 42px; min-width: 0; touch-action: pan-x; }
-#gesRiel[data-forma="franja"] .ges-tira > button, #gesRiel[data-forma="franja"] .ges-fav { width: 42px; height: 42px; }
-#gesRiel[data-forma="franja"] .ges-fav i { left: 5px; top: 5px; }
-#gesRiel[data-forma="franja"] .ges-fav span { left: 6px; right: 6px; bottom: 5px; }
-#gesRiel[data-forma="franja"] .ges-estrella::before { line-height: 42px; }
-#gesRiel[data-forma="franja"] .ges-favs { flex-direction: row; width: auto; height: 42px; min-width: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; }
+#gesRiel[data-forma="franja"] .ges-ficha { height: 44px; gap: 4px; }
+#gesRiel[data-forma="franja"] .ges-tira { width: auto; height: 44px; min-width: 0; touch-action: pan-x; }
+#gesRiel[data-forma="franja"] .ges-favs { flex-direction: row; width: auto; height: 44px; min-width: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; }
 #deckShutter .ges-rafaga { position: absolute; z-index: 5; top: -2px; right: -6px; min-width: 26px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: #F4F1EA; color: #15160F; font: 800 12px/22px var(--si-fuente, var(--font-ui, system-ui)); font-variant-numeric: tabular-nums; text-align: center; pointer-events: none; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
 #deckShutter .ges-rafaga[hidden] { display: none; }
 body[data-piel="interfaz"] #gesSonido { --si-m: transparent; --si-f: none; --si-canto: none; color: var(--si-tinta) !important; width: 44px !important; height: 44px !important; --si-iy: 4px; --si-ix: 4px; flex: 0 0 auto; }

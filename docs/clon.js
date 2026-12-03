@@ -2357,7 +2357,7 @@
   // ── Pasar un look a otra persona ────────────────────────────────────────────
   // FLIP no tiene servidor ni cuentas, así que el look VIAJA DENTRO del enlace (detrás de «#», la
   // parte de una dirección que el navegador no le manda a nadie). Quien lo abre —desde un chat, o
-  // leyendo el QR con la cámara de su teléfono— lo recibe en su galería. Viaja lo que hace falta para
+  // leyendo el QR con la cámara de su celular— lo recibe en su galería. Viaja lo que hace falta para
   // pintar igual: tintas, tonos, trama, grano, halo y el reparto de color en 200 muestras de las 600
   // (la diferencia medida es de 0,5 sobre 100: la cuarta parte de lo que se alcanza a notar). No
   // viajan la miniatura de la referencia (puede ser la foto de alguien) ni la estrella. Son ~1 KB.
@@ -2560,7 +2560,7 @@
     canvas.hidden = !qr;
     if (qr) flipQR.paint(canvas, qr, 8);
     sheet.querySelector('#clonPaseNombre').textContent = '«' + look.name + '»';
-    sheet.querySelector('#clonPaseDice').textContent = qr ? 'Que lo lean con la cámara de su teléfono, o mándales el enlace.' : 'Mándales el enlace: al abrirlo, el look entra a su FLIP.';
+    sheet.querySelector('#clonPaseDice').textContent = qr ? 'Que lo lean con la cámara de su celular, o mándales el enlace.' : 'Mándales el enlace: al abrirlo, el look entra a su FLIP.';
     layer('pasar');
   }
   function passSend() {

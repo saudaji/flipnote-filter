@@ -316,7 +316,10 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
 
     // ── 9 · Cambiar de tema rehornea, y las URLs de antes se sueltan ──
     const viejas = horno.urls.map(u => u.slice(5, -2));
-    await page.waitForFunction(v => { const u = getComputedStyle(document.documentElement).getPropertyValue('--si-f-tecla'); return u && !u.includes(v); }, viejas[0], { timeout: 25000 });
+    await page.waitForFunction(v => {
+      const newUrl = getComputedStyle(document.documentElement).getPropertyValue('--si-f-tecla');
+      return flipPiel.bordes().listo && newUrl && !newUrl.includes(v);
+    }, viejas[0], { polling: 100, timeout: 25000 });
     await page.waitForTimeout(300);
     const tema = await page.evaluate(async viejas => {
       const sueltas = await Promise.all(viejas.map(u => fetch(u).then(() => false, () => true)));

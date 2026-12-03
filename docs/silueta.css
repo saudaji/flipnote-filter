@@ -432,7 +432,7 @@ body[data-piel="interfaz"].si-bordes-listos #deckShutter .silueta > g > g:not(.c
 #deckShutter .silueta { display: none; }
 body[data-piel="interfaz"] #deckShutter { width: 88px !important; height: 84px !important; background: none !important; box-shadow: none !important; border-radius: 0 !important; transform: none !important; justify-self: center; align-self: center; transition: transform .09s ease-out; }
 body[data-piel="interfaz"] #deckShutter::after, body[data-piel="interfaz"] #deckShutter > i { display: none !important; }
-body[data-piel="interfaz"] #deckShutter .silueta { display: block; width: 88px; height: 84px; overflow: visible; }
+body[data-piel="interfaz"] #deckShutter .silueta { display: block; width: 88px; height: 84px; overflow: visible; pointer-events: none; }
 body[data-piel="interfaz"] #deckShutter:active, body[data-piel="interfaz"] #deckShutter.guino { transform: scale(.955) !important; }
 body[data-piel="interfaz"] #modeDeck #deckShutter { transform: none !important; }
 /* La cámara verde del símbolo, con sus ojos: marfil y pupila oscura. En claro lleva contorno de tinta;

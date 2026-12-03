@@ -43,22 +43,46 @@ async function dedos(page, context) {
     const cdp = await context.newCDPSession(page);
     return async (type, pts) => cdp.send('Input.dispatchTouchEvent', { type: { start: 'touchStart', move: 'touchMove', end: 'touchEnd' }[type], touchPoints: type === 'end' ? [] : pts.map((p, i) => ({ x: p.x, y: p.y, id: p.id == null ? i : p.id, radiusX: 4, radiusY: 4, force: 1 })) });
   }
-  return async (type, pts) => page.evaluate(([type, pts]) => {
+  // WebKit no expone el protocolo táctil. Un deslizamiento sintético se entrega en la página de una vez.
+  const sequence = events => page.evaluate(events => {
     const live = window.__gesDedos || (window.__gesDedos = new Map());
-    const fire = (kind, p, id) => { const t = document.elementFromPoint(p.x, p.y) || document.body; const target = (live.get(id) || {}).cap || t; target.dispatchEvent(new PointerEvent(kind, { pointerId: 100 + id, pointerType: 'touch', isPrimary: id === 0 && kind === 'pointerdown' ? live.size === 0 : id === 0, clientX: p.x, clientY: p.y, bubbles: true, cancelable: true, composed: true, button: 0, buttons: kind === 'pointerup' ? 0 : 1 })); return t; };
-    if (type === 'start') pts.forEach((p, i) => { const id = p.id == null ? i : p.id; if (!live.has(id)) { const t = fire('pointerdown', p, id); live.set(id, { t, cap: t, last: p }); } });
-    else if (type === 'move') pts.forEach((p, i) => { const id = p.id == null ? i : p.id; if (live.has(id)) { fire('pointermove', p, id); live.get(id).last = p; } });
-    else { for (const [id, s] of live) fire('pointerup', s.last || { x: 0, y: 0 }, id); live.clear(); }
-  }, [type, pts]);
+    const fire = (kind, p, id) => {
+      const element = document.elementFromPoint(p.x, p.y) || document.body;
+      const target = live.get(id)?.cap || element;
+      target.dispatchEvent(new PointerEvent(kind, {
+        pointerId: 100 + id, pointerType: 'touch', isPrimary: id === 0 && (kind !== 'pointerdown' || live.size === 0),
+        clientX: p.x, clientY: p.y, bubbles: true, cancelable: true, composed: true, button: 0, buttons: kind === 'pointerup' ? 0 : 1,
+      }));
+      return element;
+    };
+    for (const [type, points] of events) {
+      if (type === 'end') {
+        for (const [id, state] of live) fire('pointerup', state.last, id);
+        live.clear();
+        continue;
+      }
+      for (const [i, point] of points.entries()) {
+        const id = point.id ?? i;
+        if (type === 'start' && !live.has(id)) {
+          const cap = fire('pointerdown', point, id);
+          live.set(id, { cap, last: point });
+        } else if (type === 'move' && live.has(id)) {
+          fire('pointermove', point, id);
+          live.get(id).last = point;
+        }
+      }
+    }
+  }, events);
+  return Object.assign((type, points) => sequence([[type, points]]), { sequence });
 }
-// (v137) Las teclas de los rieles, fuera de la imagen y de 40 × 40 o más. Devuelve cuántas se vieron.
+// (v137) Las teclas de los rieles, fuera de la imagen y de 44 × 44 o más. Devuelve cuántas se vieron.
 const cruzan = (a, b) => !!a && !!b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
 // (v137) La imagen nunca se encoge por los rieles si una disposición le deja su tamaño de la v136 (el cuadro llenando
 // el cristal): los rieles se tienden en el margen. Si ninguna puede (1:1 en 395 × 741), gana la que deja más imagen.
 function tamanos(G, a, colores) {
   const R = 44, L = colores ? R : 0;
   const v136 = Math.min(G.w, G.h * a);                                   // ancho de la imagen sin rieles
-  const F = 42, T = colores ? F : 0, lateral = Math.min(G.w - L - R, G.h * a), franja = Math.min(G.h - T - F, G.w / a) * a;   // (de lado 44 de ancho; tendidos, 42 de alto)
+  const F = 44, T = colores ? F : 0, lateral = Math.min(G.w - L - R, G.h * a), franja = Math.min(G.h - T - F, G.w / a) * a;   // (de lado 44 de ancho; tendidos, 44 de alto)
   const mixta = colores ? Math.min(G.w - R, (G.h - F) * a) : 0;   // (COLOR de lado, CUADRO tendido debajo)
   return { v136, lateral, franja, mixta, mejor: Math.max(lateral, franja, mixta), cabe: Math.max(lateral, franja, mixta) >= v136 - 1 };
 }
@@ -68,7 +92,7 @@ async function rielesFuera(page, donde) {
   assert.ok(r.imagen.w >= t.mejor - 1.5 && (!t.cabe || r.imagen.w >= t.v136 - 1.5), donde + ' · ' + r.id + ': la imagen no se encoge por los rieles (' + r.modo + '): ' + JSON.stringify({ imagen: r.imagen, ...t }));
   const vistas = r.teclas.filter(t => cruzan(t.caja, t.riel === 'der' ? r.der : r.izq));
   assert.ok(r.imagen && r.der && vistas.length >= 2, donde + ' · ' + r.id + ': el riel derecho y sus teclas: ' + JSON.stringify(r));
-  for (const t of vistas) assert.ok(!cruzan(t.caja, r.imagen) && t.caja.w >= 40 && t.caja.h >= 40, donde + ' · ' + r.id + ': ' + t.que + ' sobre la imagen o chica: ' + JSON.stringify({ t, imagen: r.imagen }));
+  for (const t of vistas) assert.ok(!cruzan(t.caja, r.imagen) && t.caja.w >= 44 && t.caja.h >= 44, donde + ' · ' + r.id + ': ' + t.que + ' sobre la imagen o chica: ' + JSON.stringify({ t, imagen: r.imagen }));
   return { cuadro: r.id, modo: r.modo, teclas: vistas.length, imagen: [r.imagen.w, r.imagen.h], v136: Math.round(t.v136) };
 }
 const rectOf = (page, sel) => page.evaluate(s => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; }, sel);
@@ -79,21 +103,29 @@ async function pellizco(touch, page, u, d0, d1, steps = 12, opts = {}) {
   await page.waitForTimeout(25);
   await touch('start', pts(d0));
   const zs = [];
-  for (let i = 1; i <= steps; i++) { await touch('move', pts(d0 + (d1 - d0) * i / steps)); await page.waitForTimeout(12); zs.push(await page.evaluate(() => flipGestos.estado().z)); }
+  for (let i = 1; i <= steps; i++) {
+    const distance = d0 + (d1 - d0) * i / steps;
+    await touch('move', pts(distance));
+    if (opts.esperePaso) await page.waitForFunction(zoom => Math.abs(flipGestos.estado().z - zoom) < .025, distance / d0);
+    else await page.waitForTimeout(12);
+    zs.push(await page.evaluate(() => flipGestos.estado().z));
+  }
   if (opts.hold) return { zs, end: () => touch('end', []) };
   await touch('end', []);
   return { zs };
 }
 async function desliza(touch, page, dx) {
   const r = await rectOf(page, '#display'), y = r.y + r.h * 0.55, x0 = r.x + r.w * (dx < 0 ? 0.78 : 0.22);
-  await touch('start', [{ x: x0, y, id: 0 }]);
-  for (let i = 1; i <= 6; i++) { await touch('move', [{ x: x0 + dx * i / 6, y: y + i, id: 0 }]); await page.waitForTimeout(16); }
-  await touch('end', []);
+  const events = [['start', [{ x: x0, y, id: 0 }]]];
+  for (let i = 1; i <= 6; i++) events.push(['move', [{ x: x0 + dx * i / 6, y: y + i, id: 0 }]]);
+  events.push(['end', []]);
+  if (touch.sequence) await touch.sequence(events);
+  else for (const [type, points] of events) await touch(type, points);
   await page.waitForTimeout(260);
 }
 async function dosToques(touch, page, u) {
   const r = await rectOf(page, '#display'), p = { x: r.x + r.w * u.x, y: r.y + r.h * u.y, id: 0 };
-  for (let i = 0; i < 2; i++) { await touch('start', [p]); await page.waitForTimeout(40); await touch('end', []); await page.waitForTimeout(90); }
+  for (let i = 0; i < 2; i++) { await touch('start', [p]); await touch('end', []); }
   await page.waitForTimeout(320);
 }
 
@@ -138,9 +170,10 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     await hoja(page, 'gestos-0-camara');
 
     // ── 1 · pellizco ──
+    await page.evaluate(() => pauseFrames(true));
     const u = { x: 0.35, y: 0.45 };
     const s0 = await page.evaluate(u => __ges.bajo(u), u);
-    const p1 = await pellizco(touch, page, u, 60, 180, 12, { hold: true });
+    const p1 = await pellizco(touch, page, u, 60, 180, 12, { hold: true, esperePaso: true });
     const vivo = await page.evaluate(() => flipGestos.estado());
     const s1 = await page.evaluate(u => __ges.bajo(u), u);
     await p1.end();
@@ -184,6 +217,7 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       assert.ok(Math.abs(franja - 2) < 0.08, 'un pellizco en la franja del cristal, fuera de la imagen, también acerca: ' + JSON.stringify({ fy, franja }));
     }
     await page.evaluate(() => flipGestos.zoom(1));
+    await page.evaluate(() => pauseFrames(false));
     step('pellizco con dos dedos: continuo, punto quieto, factor que se va, tope elástico, dos toques, también en la franja', { pasos: zs.map(z => +z.toFixed(2)), puntoQuieto: +Math.hypot(s1.x - s0.x, s1.y - s0.y).toFixed(5), sobre: +sobre.toFixed(2), tope, dos: +dos.toFixed(2), franja: franja == null ? 'sin franja' : +franja.toFixed(2), punteros: WEBKIT ? 'de la página' : 'toques del navegador' });
 
     // ── 1d · PÍXEL FINO: el trazo del primer dedo se deshace cuando llega el segundo ──
@@ -285,11 +319,13 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     // ── 4 · favoritos ──
     await page.evaluate(() => { for (const k of ['pixel', 'poster']) flipClon.keep(flipClon.learn(clonRefs[k]())); });
     // sin favoritos, deslizar recorre las variantes
+    await page.evaluate(() => pauseFrames(true));
     const v0 = await page.evaluate(() => camVariant);
     await desliza(touch, page, -140);
     const v1 = await page.evaluate(() => ({ v: camVariant, nombre: document.getElementById('gesNombre').textContent }));
     await desliza(touch, page, 140);
     assert.ok(v0 === 'STD' && v1.v === 'LGCY' && (await page.evaluate(() => camVariant)) === 'STD', 'sin favoritos, deslizar pasa de variante: ' + JSON.stringify({ v0, v1 }));
+    await page.evaluate(() => pauseFrames(false));
     // marcar: DSI (con su trama), AUTO 03, FILM, y un look de CLON
     n = 0;
     await page.evaluate(() => { const s = document.getElementById('dsiTrama') || null; return s; });
@@ -396,9 +432,17 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     for (const [fam, v] of [['DSI', 'STD'], ['VFD', 'STD'], ['CASKIA', 'E-INK'], ['TESELA', 'SILUETA']]) {
       await page.evaluate(([fam, v]) => { _setCamFamily(fam); camVariant = v; _applyCamState(); }, [fam, v]);
       await page.waitForTimeout(650);
-      // (TESELA recorta a la persona con un modelo que carga la primera vez: medido antes de que llegue, la foto y el
-      //  revelado caen a un lado y otro de esa carga —le pasa igual con cualquier disposición—; se espera a que esté)
-      if (fam === 'TESELA') { await page.waitForFunction(() => window.flipSilhouette && flipSilhouette.status().phase === 'ready', null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(800); }
+      // El revelado en frío usa la misma máscara de prueba en las dos tomas, como tests/tesela.cjs.
+      if (fam === 'TESELA') await page.evaluate(() => {
+        const width = 64, height = 112, data = new Float32Array(width * height);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const head = Math.hypot((x - 32) / 13, (y - 35) / 24);
+          const shoulders = Math.hypot((x - 32) / 24, (y - 88) / 27);
+          data[y * width + x] = Math.min(head, shoulders) < 1 ? 1 : 0;
+        }
+        const mask = { width, height, data };
+        flipSilhouette.use(() => mask);
+      });
       frio[fam + ':' + v] = await page.evaluate(async ([fam, v]) => {
         const src = document.createElement('canvas'); src.width = vid.videoWidth; src.height = vid.videoHeight; src.getContext('2d').drawImage(vid, 0, 0);
         const dims = _getFlipRecordDimensions(display, { aspectRatio: _getCurrentAspectId(), resolution: 'medium', photo: true }), T = performance.now() + 40;

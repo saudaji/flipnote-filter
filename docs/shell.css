@@ -1651,3 +1651,132 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
 #telePanel pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24vh; overflow: auto; user-select: text; }
 #telePanel output { display: block; }
 #teleCerrar { float: right; }
+body[data-piel="objeto"] #camDeck.nav-camera .deck-group:not(.is-on) { color: var(--flip-tinta-tecla, #242646); }
+
+/* Zonas de toque de la carcasa. Las texturas conservan el tamaño de sus piezas. */
+body[data-piel="objeto"][data-tab="cam"] #shellModule { height: 44px; }
+body[data-piel="objeto"][data-tab="cam"] #shellModule::before,
+body[data-piel="objeto"][data-tab="cam"] #shellModule::after { inset-block: 1px; filter: brightness(.72); }
+body[data-piel="objeto"][data-tab="cam"] #shellTop .hw-candy {
+  width: 44px;
+  height: 44px;
+  background-size: 40px 40px;
+}
+body[data-piel="objeto"][data-tab="cam"] #shellTop .hw-candy svg { width: 15px; height: 15px; }
+body[data-piel="objeto"][data-tab="cam"] #deckModeSwitch {
+  height: 44px;
+  margin-block: -5.5px;
+  background-size: 62px 33px;
+}
+body[data-piel="objeto"][data-tab="cam"] #deckModeSwitch i { background-size: 62px 33px; }
+body[data-piel="objeto"][data-tab="cam"] #camDeck :is(.hw-candy, .hw-keycap, #deckGallery) { min-width: 44px; min-height: 44px; }
+#viewerFolder, #viewerFolderOff, #mudanzaAbrir { min-height: 44px; }
+@media (max-width: 519px) and (orientation: portrait) {
+  body[data-piel="objeto"] #camDeck #deckGallery { top: -45px; }
+}
+@media (max-width: 410px) {
+  #shellLauncher [data-mode="camara"] .launcher-sub {
+    min-width: 44px;
+    padding-inline: 3px !important;
+    font-size: 11px !important;
+    letter-spacing: 0;
+  }
+}
+.nav-rail [data-nav-open] > span { flex: 1 1 0; min-width: 0; }
+@media (max-width: 600px) and (orientation: portrait) {
+  .nav-rail { padding-block: 0; }
+}
+@media (min-width: 600px) and (min-height: 541px) {
+  body[data-piel="interfaz"] #camDeck.nav-camera > :is(#navRail, #deckGroups) {
+    width: min(100%, var(--nav-width, 100%));
+    align-self: center;
+    box-sizing: border-box;
+  }
+  body[data-piel="interfaz"] #camDeck.nav-camera #deckGroups .deck-group { flex: 1 1 0; }
+}
+body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .hw-print b) {
+  transition-property: transform;
+}
+
+/* Respaldo usa la hoja, la tinta y las teclas de la piel que está puesta. */
+#mudanzaPanel {
+  --respaldo-carta: var(--flip-carcasa, #EDE5D8);
+  --respaldo-tinta: var(--flip-tinta, #242646);
+  --respaldo-suave: var(--flip-tinta-suave, #62536A);
+  --respaldo-tecla: var(--flip-tecla, #FFF3DC);
+  --respaldo-tinta-tecla: var(--flip-tinta-tecla, #242646);
+  --respaldo-activo: var(--flip-acento, #008048);
+  --respaldo-sobre-activo: var(--flip-tinta-acento, #FFF3DC);
+  --respaldo-canto: inset 0 0 0 1px rgb(127 118 100 / 45%);
+  border: 0;
+  border-radius: var(--flip-radio-carcasa, 19px);
+  background: var(--respaldo-carta);
+  color: var(--respaldo-tinta);
+  padding: 22px;
+  box-shadow: 0 18px 60px rgb(8 9 15 / 42%), var(--respaldo-canto);
+}
+#mudanzaPanel::backdrop { background: rgb(10 10 15 / 58%); }
+#mudanzaPanel h2 { font: 800 23px/1.1 var(--flip-fuente-panel, system-ui); }
+#mudanzaPanel label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px currentColor;
+  cursor: pointer;
+}
+#mudanzaPanel #mudanzaTomas {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid var(--respaldo-suave);
+  border-radius: 6px;
+  background: var(--respaldo-tecla);
+  cursor: inherit;
+}
+#mudanzaTomas:checked::before {
+  content: '';
+  width: 10px;
+  height: 6px;
+  border: solid var(--respaldo-sobre-activo);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+#mudanzaPanel #mudanzaTomas:checked { background: var(--respaldo-activo); border-color: transparent; }
+#mudanzaPanel label:has(input:disabled) { opacity: .55; cursor: default; }
+#mudanzaPeso { color: var(--respaldo-suave); font-size: .85em; white-space: nowrap; }
+#mudanzaPanel :is(button, #mudanzaIr) {
+  min-height: 44px;
+  margin: 8px 0 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--respaldo-tecla);
+  color: var(--respaldo-tinta-tecla);
+  font: 800 13px/1.2 var(--flip-fuente-panel, system-ui);
+  text-decoration: none;
+  box-shadow: var(--respaldo-canto);
+}
+#mudanzaPanel :is(#mudanzaGuardar, #mudanzaMudar) {
+  background: var(--respaldo-activo);
+  color: var(--respaldo-sobre-activo);
+}
+#mudanzaPanel #mudanzaCerrar { background: transparent; color: var(--respaldo-tinta); box-shadow: none; }
+#mudanzaPanel :focus-visible { outline: 2px solid var(--respaldo-tinta); outline-offset: 2px; }
+body[data-piel="interfaz"] #mudanzaPanel {
+  --respaldo-carta: var(--si-carta);
+  --respaldo-tinta: var(--si-tinta);
+  --respaldo-suave: var(--si-suave);
+  --respaldo-tecla: var(--si-tecla);
+  --respaldo-tinta-tecla: var(--si-tinta);
+  --respaldo-activo: var(--si-acento);
+  --respaldo-sobre-activo: var(--si-sobre-acento);
+  --respaldo-canto: none;
+  border-radius: var(--si-r-hoja);
+}
+body[data-piel="interfaz"] #mudanzaPanel :is(button, #mudanzaIr, label) { border-radius: 999px; }

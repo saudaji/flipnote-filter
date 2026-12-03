@@ -962,8 +962,8 @@
     }
     function muestra() {
       abre();
-      pesoTomas().then(bytes => { peso.textContent = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 1 }).format(bytes / 1048576) + ' MB'; })
-        .catch(() => { peso.textContent = 'peso no disponible'; });
+      pesoTomas().then(bytes => { peso.textContent = '(' + new Intl.NumberFormat('es-MX', { maximumFractionDigits: 1 }).format(bytes / 1048576) + ' MB)'; })
+        .catch(() => { peso.textContent = '(peso no disponible)'; });
     }
     abrirPanel.onclick = muestra;
     const telePanel = $('telePanel');

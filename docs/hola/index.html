@@ -4,17 +4,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0B0C14">
-  <title>FLIP · La cámara con cámaras de otra época</title>
-  <meta name="description" content="FLIP es una cámara que corre en el navegador de tu teléfono: pantalla de consola, sello postal, imprenta, tubo de neón y más. Sin tienda y sin cuenta.">
+  <title>FLIP · Cámara en vivo en tu celular</title>
+  <link rel="canonical" href="https://flipcam.app/">
+  <meta name="description" content="Cámara en vivo en tu celular: 66 looks entre película de rollo y cámaras digitales, sin cuenta ni tienda.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="FLIP · La cámara con cámaras de otra época">
-  <meta property="og:description" content="Ábrela en tu teléfono y sal a hacer tomas. Sin tienda y sin cuenta.">
+  <meta property="og:site_name" content="FLIP">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:url" content="https://flipcam.app/">
+  <meta property="og:title" content="FLIP · Cámara en vivo en tu celular">
+  <meta property="og:description" content="Cámara en vivo en tu celular: 66 looks entre película de rollo y cámaras digitales, sin cuenta ni tienda.">
   <meta property="og:image" content="https://flipcam.app/brand/rollo-en-anil/comunicacion/enlace.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="FLIP: cámara en vivo en tu celular con tomas reales de película de rollo y cámaras digitales.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="../manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="../brand/rollo-en-anil/app/32.png">
-  <link rel="apple-touch-icon" href="../brand/rollo-en-anil/app/any-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../brand/rollo-en-anil/app/apple-touch-icon.png">
   <link rel="preload" href="../brand/fuentes/chivo.woff2" as="font" type="font/woff2" crossorigin>
   <style>
     /* La página de entrada de FLIP: un solo archivo, sin dependencias. Oscura, como la película de
@@ -64,7 +70,7 @@
 
     header { display: flex; align-items: center; justify-content: space-between; padding: calc(18px + env(safe-area-inset-top, 0px)) 0 0; }
     header img { display: block; width: 104px; height: auto; }
-    header a.abrir { font: 800 13px/1 'Chivo', sans-serif; letter-spacing: .1em; text-transform: uppercase; text-decoration: none; padding: 12px 2px; }
+    header a.abrir { font: 800 13px/1 'Chivo', sans-serif; letter-spacing: .1em; text-transform: uppercase; text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; gap: 4px; }
     header a.abrir::after { content: ' →'; color: var(--verde); }
 
     /* ── Primera pantalla ── */
@@ -114,7 +120,6 @@
     .camaras figure { margin: 0; display: grid; gap: 10px; }
     .camaras img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; box-shadow: 0 0 0 1px var(--raya); background: #141627; }
     .camaras figcaption { font: 800 14px/1 'Chivo', sans-serif; letter-spacing: .08em; display: flex; align-items: center; gap: 8px; }
-    .camaras figcaption i { font: 800 10px/1 'Chivo', sans-serif; font-style: normal; letter-spacing: .14em; color: #1B1206; background: var(--mandarina); border-radius: 4px; padding: 4px 6px 3px; }
 
     .pasos { display: grid; gap: 16px; }
     @media (min-width: 760px) { .pasos { grid-template-columns: repeat(3, 1fr); } }
@@ -142,8 +147,8 @@
   <div class="ancho portada">
     <div class="texto">
       <p class="rotulo">FL-27 · Cámara digital</p>
-      <h1>Tu teléfono, con cámaras de otra época.</h1>
-      <p class="suave">FLIP es una cámara que corre en tu navegador. Pantalla de consola portátil, sello postal, imprenta a cuatro tintas, tubo de neón: eliges una, disparas y te llevas la foto o el video.</p>
+      <h1>Película de rollo en tu celular.</h1>
+      <p class="suave">16 películas de rollo y cámaras digitales de otras épocas. Elige un look, dispara y llévate la foto o el video.</p>
       <div class="acciones">
         <a class="tecla" href="../" data-abrir>Abrir FLIP</a>
         <button class="tecla clara" type="button" id="instalar" hidden>Instalar</button>
@@ -185,18 +190,18 @@
     <div class="ancho">
       <div class="cabeza">
         <p class="rotulo">Las cámaras</p>
-        <h2>La misma toma, ocho maneras de verla.</h2>
-        <p class="suave">Cada cámara trae sus variantes y sus perillas. Estas son ocho; adentro hay más.</p>
+        <h2>De la película de rollo a la imprenta.</h2>
+        <p class="suave">66 looks para foto y video.</p>
       </div>
       <div class="camaras">
+        <figure><img src="../body/look-FILM-CINE500T.webp" alt="Toma con película de rollo CINE 500T" width="480" height="640" loading="lazy"><figcaption>FILM · CINE 500T</figcaption></figure>
         <figure><img src="camara-dsi.jpg" alt="Una nochebuena roja vista con la cámara DSi: verde, de consola portátil" width="480" height="640" loading="lazy"><figcaption>DSi</figcaption></figure>
-        <figure><img src="camara-stamp.jpg" alt="La misma toma con STAMP: grabada como un sello postal" width="480" height="640" loading="lazy"><figcaption>STAMP</figcaption></figure>
         <figure><img src="camara-auto03.jpg" alt="La misma toma con AUTO 03: color de cámara compacta" width="480" height="640" loading="lazy"><figcaption>AUTO 03</figcaption></figure>
         <figure><img src="camara-dlphn.jpg" alt="La misma toma con DLPHN: azules de pantalla antigua" width="480" height="640" loading="lazy"><figcaption>DLPHN</figcaption></figure>
         <figure><img src="camara-caskia.jpg" alt="La misma toma con CASKIA: cristal líquido de reloj" width="480" height="640" loading="lazy"><figcaption>CASKIA</figcaption></figure>
         <figure><img src="camara-vfd.jpg" alt="La misma toma con VFD: rosa y azul de tubo fluorescente" width="480" height="640" loading="lazy"><figcaption>VFD</figcaption></figure>
         <figure><img src="camara-oscam.jpg" alt="OSCAM dibuja un retrato con líneas de osciloscopio" width="480" height="640" loading="lazy"><figcaption>OSCAM</figcaption></figure>
-        <figure><img src="camara-prensa.jpg" alt="La misma toma con PRENSA: puntos de imprenta a cuatro tintas" width="480" height="640" loading="lazy"><figcaption>PRENSA <i>NUEVA</i></figcaption></figure>
+        <figure><img src="camara-prensa.jpg" alt="La misma toma con PRINT: puntos de imprenta a cuatro tintas" width="480" height="640" loading="lazy"><figcaption>PRINT · CMYK</figcaption></figure>
       </div>
     </div>
   </section>
@@ -226,8 +231,8 @@
 
 <footer>
   <div class="ancho">
-    <p>FLIP no sube tus fotos ni tus videos a ningún servidor: todo se hace en tu teléfono.</p>
-    <p class="suave">FLIP · FL-27 · Cámara digital</p>
+    <p>FLIP no sube tus fotos ni tus videos a ningún servidor: todo se hace en tu celular.</p>
+    <p class="suave">FLIP · flipcam.app</p>
   </div>
 </footer>
 

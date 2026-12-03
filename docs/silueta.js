@@ -376,24 +376,28 @@
     const pausa = () => (libre && libre.timeRemaining() > 6 ? Promise.resolve() : new Promise(res => (window.requestIdleCallback ? requestIdleCallback(d => { libre = d; res(); }, { timeout: 150 }) : setTimeout(() => { libre = null; res(); }, 16))));
     const densidad = () => Math.min(4, Math.max(1, window.devicePixelRatio || 1));
     async function todas() {
-      const mia = ++vuelta, t0 = performance.now();
+      const mia = vuelta, t0 = performance.now();
       await cargaAzul;
       if (mia !== vuelta) return;
       const s = densidad(), E = Math.round(E_CSS * s);
       const cortes = Object.fromEntries(Object.entries(CORTES).map(([r, c]) => [r, Math.round(c * s)]));
-      const nuevas = [], props = [];
-      let mascota = '';
+      const codificando = [];
       let trabajo = 0;
-      const suelta = () => nuevas.forEach(u => URL.revokeObjectURL(u));
       for (const [nombre, variable, r, forma] of PIEZAS) {
         await pausa();                                                // en ratos libres: ningún cuadro espera
-        if (mia !== vuelta || body.dataset.piel !== 'interfaz') { suelta(); return; }
+        if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
         const t = performance.now();
         const color = (de, prop) => rgba(getComputedStyle(de).getPropertyValue(prop).trim() || '#000');
         const cv = forma === 'mascota' ? hornearMascota(s, color(shutter, '--flip-acento'), color(shutter, '--flip-borde-disparador')) : hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E);
         trabajo += performance.now() - t;
-        const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
-        if (mia !== vuelta) { suelta(); return; }
+        // La codificación del navegador puede esperar más que el dibujo. Ya puede ir horneándose la siguiente.
+        codificando.push(new Promise(resolve => cv.toBlob(blob => resolve({ nombre, forma, blob }), 'image/png')));
+      }
+      const piezas = await Promise.all(codificando);
+      if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
+      const nuevas = [], props = [];
+      let mascota = '';
+      for (const { nombre, forma, blob } of piezas) {
         if (!blob) continue;
         const url = URL.createObjectURL(blob);
         nuevas.push(url);
@@ -413,7 +417,13 @@
       body.classList.add('si-bordes-listos');
       dispatchEvent(new CustomEvent('flip:bordes', { detail: { escala: s, texturas: horneadas, ms, total: Math.round(performance.now() - t0) } }));
     }
-    const pedir = () => { clearTimeout(timer); timer = setTimeout(() => { if (body.dataset.piel === 'interfaz') todas(); }, 40); };
+    const pedir = () => {
+      // La tinta ya cambió. Usa el fondo sólido del tema hasta poder cambiar todas las texturas juntas.
+      body.classList.remove('si-bordes-listos');
+      vuelta++;
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (body.dataset.piel === 'interfaz') todas(); }, 40);
+    };
     new MutationObserver(pedir).observe(body, { attributes: true, attributeFilter: ['data-tema', 'data-paleta'] });
     addEventListener('resize', () => { if (escala && densidad() !== escala) pedir(); });
     return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.map(p => p[0]) }) };

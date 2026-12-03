@@ -3041,12 +3041,12 @@
   <button class="tab"        id="tabUp" style="display:none">📂 UPLOAD</button>
   <button class="tab"        id="tabAscii"><strong>ASCII</strong><small>Imagen con caracteres</small></button>
   <button class="tab"        id="tabSono" ><strong>SONO</strong><small>Ondas de sonido</small></button>
-  <button class="tab"        id="tabWmp"  ><strong>WMP</strong><small>Visualizador musical</small></button>
+  <button class="tab"        id="tabWmp"  ><strong>ESCENAS</strong><small>Visualizador musical</small></button>
   <button class="tab"        id="tabScrash"><strong>GLITCH</strong><small>Distorsión de imagen</small></button>
   <button class="tab"        id="tabFusion"><strong>FUSION</strong><small>Cámara + glitch</small></button>
   <button class="tab"        id="tabSflow" ><strong>FLOW</strong><small>Siluetas y tipografía</small></button>
   <button class="tab"        id="tabEdit"  ><strong>EDIT</strong><small>Edición por capas</small></button>
-<label class="module-picker"><span>Módulo</span><select id="modulePicker"><option value="cam">CAM · Cámara y filtros</option><option value="ascii">ASCII · Imagen con caracteres</option><option value="sono">SONO · Ondas de sonido</option><option value="wmp">WMP · Visualizador musical</option><option value="scrash">GLITCH · Distorsión de imagen</option><option value="fusion">FUSION · Cámara + glitch</option><option value="sflow">FLOW · Siluetas y tipografía</option><option value="edit">EDIT · Edición por capas</option><option value="stage">STAGE · Proyección en vivo</option></select></label>
+<label class="module-picker"><span>Módulo</span><select id="modulePicker"><option value="cam">CAM · Cámara y filtros</option><option value="ascii">ASCII · Imagen con caracteres</option><option value="sono">SONO · Ondas de sonido</option><option value="wmp">ESCENAS · Visualizador musical</option><option value="scrash">GLITCH · Distorsión de imagen</option><option value="fusion">FUSION · Cámara + glitch</option><option value="sflow">FLOW · Siluetas y tipografía</option><option value="edit">EDIT · Edición por capas</option><option value="stage">STAGE · Proyección en vivo</option></select></label>
 </nav>
 
 <canvas id="display"></canvas>
@@ -3067,8 +3067,8 @@
   <div id="asciiPanel">
     <div class="ac-section ascii-panel-quick">
       <div class="ascii-submode-row">
-        <button class="ascii-submode-btn active" id="btnAsciiModeClassic" type="button">CLASSIC</button>
-        <button class="ascii-submode-btn" id="btnAsciiModeTypo" type="button">TYPO</button>
+        <button class="ascii-submode-btn active" id="btnAsciiModeClassic" type="button">CLÁSICO</button>
+        <button class="ascii-submode-btn" id="btnAsciiModeTypo" type="button">TIPOGRAFÍA</button>
       </div>
       <div class="ac-row" style="flex-wrap:wrap;gap:4px;padding:4px 0;">
         <button class="asp-btn" data-aw="9"  data-ah="16">9:16</button>
@@ -3077,42 +3077,42 @@
         <button class="asp-btn" data-aw="16" data-ah="9">16:9</button>
       </div>
       <div class="ac-row classic-ascii-only">
-        <span class="ac-lbl">Density</span>
+        <span class="ac-lbl">Densidad</span>
         <span class="ac-val" id="vChars">100</span>
         <input type="range" id="acChars" min="1" max="1000" value="100">
         <button id="btnAsciiDefault" style="flex:0 0 auto;font-size:8px;padding:2px 5px;background:var(--ink);color:var(--mid);border:1px solid var(--dark);font-family:monospace;cursor:pointer;" title="Óptimo para este dispositivo">AUTO</button>
       </div>
       <div id="typoCamPanel" class="typo-panel" style="display:none;">
         <div class="typo-row">
-          <span class="typo-row-label">FONT</span>
+          <span class="typo-row-label">FUENTE</span>
           <div class="typo-pill-strip" id="typoFontStrip">
             <button class="typo-pill active" data-typo-font="mono" type="button">MONO</button>
-            <button class="typo-pill" data-typo-font="sans" type="button">SANS</button>
-            <button class="typo-pill" data-typo-font="serif" type="button">SERIF</button>
-            <button class="typo-pill" data-typo-font="display" type="button">BOLD</button>
-            <button class="typo-pill" data-typo-font="pixel" type="button">PIXEL</button>
+            <button class="typo-pill" data-typo-font="sans" type="button">SIN REMATE</button>
+            <button class="typo-pill" data-typo-font="serif" type="button">CON REMATE</button>
+            <button class="typo-pill" data-typo-font="display" type="button">GRUESA</button>
+            <button class="typo-pill" data-typo-font="pixel" type="button">PÍXEL</button>
           </div>
         </div>
         <div class="typo-row">
-          <span class="typo-row-label">SET</span>
+          <span class="typo-row-label">JUEGO</span>
           <div class="typo-pill-strip" id="typoPaletteStrip">
-            <button class="typo-pill active" data-typo-palette="classic" type="button"># CLASSIC</button>
-            <button class="typo-pill" data-typo-palette="blocks" type="button">■ BLOCKS</button>
-            <button class="typo-pill" data-typo-palette="katakana" type="button">ア KATA</button>
+            <button class="typo-pill active" data-typo-palette="classic" type="button"># CLÁSICO</button>
+            <button class="typo-pill" data-typo-palette="blocks" type="button">■ BLOQUES</button>
+            <button class="typo-pill" data-typo-palette="katakana" type="button">ア KATAKANA</button>
             <button class="typo-pill" data-typo-palette="braille" type="button">⣿ BRAILLE</button>
-            <button class="typo-pill" data-typo-palette="minimal" type="button">· MIN</button>
+            <button class="typo-pill" data-typo-palette="minimal" type="button">· MÍNIMO</button>
           </div>
         </div>
         <div class="typo-row">
           <span class="typo-row-label">COLOR</span>
           <div class="typo-pill-strip" id="typoColorStrip">
             <button class="typo-pill active" data-typo-color="mono" type="button">MONO</button>
-            <button class="typo-pill" data-typo-color="tint" type="button">TINT</button>
+            <button class="typo-pill" data-typo-color="tint" type="button">TINTE</button>
             <button class="typo-pill" data-typo-color="source" type="button">COLOR</button>
           </div>
         </div>
         <div class="typo-row">
-          <span class="typo-row-label">INK</span>
+          <span class="typo-row-label">TINTA</span>
           <div class="typo-pill-strip" id="typoInkStrip">
             <button class="typo-pill active" data-typo-ink="auto" type="button">AUTO</button>
             <button class="typo-pill" data-typo-ink="orange" type="button"><span style="color:#FF6B35">●</span></button>
@@ -3123,11 +3123,11 @@
             <button class="typo-pill" data-typo-ink="red" type="button"><span style="color:#FF3B30">●</span></button>
             <button class="typo-pill" data-typo-ink="violet" type="button"><span style="color:#B388FF">●</span></button>
             <button class="typo-pill" data-typo-ink="black" type="button"><span style="color:#111111">●</span></button>
-            <label class="typo-pill" style="padding:0 6px" title="Color libre">🎨<input type="color" id="typoInkPicker" value="#F4F1E8" style="width:20px;height:20px;padding:0;border:0;background:none;vertical-align:middle;margin-left:4px"></label>
+            <label class="typo-pill" style="padding:0 6px" title="Color libre"><input type="color" aria-label="Color libre" id="typoInkPicker" value="#F4F1E8" style="width:20px;height:20px;padding:0;border:0;background:none;vertical-align:middle"></label>
           </div>
         </div>
         <div class="typo-row">
-          <span class="typo-row-label">PAPER</span>
+          <span class="typo-row-label">PAPEL</span>
           <div class="typo-pill-strip" id="typoPaperStrip">
             <button class="typo-pill active" data-typo-paper="auto" type="button">AUTO</button>
             <button class="typo-pill" data-typo-paper="black" type="button"><span style="color:#0A0A0A">●</span></button>
@@ -3135,97 +3135,97 @@
             <button class="typo-pill" data-typo-paper="navy" type="button"><span style="color:#0D1B2A">●</span></button>
             <button class="typo-pill" data-typo-paper="cream" type="button"><span style="color:#EFE6D5">●</span></button>
             <button class="typo-pill" data-typo-paper="wine" type="button"><span style="color:#2A0E1C">●</span></button>
-            <label class="typo-pill" style="padding:0 6px" title="Color libre">🎨<input type="color" id="typoPaperPicker" value="#0A0A0A" style="width:20px;height:20px;padding:0;border:0;background:none;vertical-align:middle;margin-left:4px"></label>
+            <label class="typo-pill" style="padding:0 6px" title="Color libre"><input type="color" aria-label="Color libre" id="typoPaperPicker" value="#0A0A0A" style="width:20px;height:20px;padding:0;border:0;background:none;vertical-align:middle"></label>
           </div>
         </div>
         <div class="typo-row">
           <div class="typo-inline-head">
-            <span class="typo-row-label">FIELD</span>
+            <span class="typo-row-label">CAMPO</span>
             <span class="typo-inline-value" id="vTypoField">60px</span>
           </div>
           <div class="ac-row typo-field-row">
             <input type="range" id="typoField" min="30" max="150" value="60">
             <div class="typo-toggle-stack">
-              <button class="typo-toggle-btn" id="btnTypoStickerTray" type="button">STKR</button>
-              <button class="typo-toggle-btn" id="btnTypoGyro" type="button">GYRO</button>
-              <button class="typo-toggle-btn" id="btnTypoAstro" type="button">ASTRD</button>
-              <button class="typo-toggle-btn warn" id="btnTypoDeleteSticker" type="button" disabled>DEL</button>
+              <button class="typo-toggle-btn" id="btnTypoStickerTray" type="button">FIGURAS</button>
+              <button class="typo-toggle-btn" id="btnTypoGyro" type="button">GIRO</button>
+              <button class="typo-toggle-btn" id="btnTypoAstro" type="button">ÓRBITA</button>
+              <button class="typo-toggle-btn warn" id="btnTypoDeleteSticker" type="button" disabled>BORRAR</button>
             </div>
           </div>
           <div class="ac-row typo-gyro-row" id="typoGyroRow">
-            <span class="ac-lbl" id="typoGyroLabel">Tilt</span>
+            <span class="ac-lbl" id="typoGyroLabel">Inclinación</span>
             <span class="ac-val" id="vTypoGyro">60</span>
             <input type="range" id="typoGyro" min="10" max="150" value="60">
           </div>
           <div class="ac-row typo-photo-row" id="typoPhotoThreshRow">
-            <span class="ac-lbl">Thresh</span>
+            <span class="ac-lbl">Umbral</span>
             <span class="ac-val" id="vTypoPhotoThresh">128</span>
             <input type="range" id="typoPhotoThresh" min="40" max="220" value="128">
           </div>
           <div class="typo-sticker-tray" id="typoStickerTray">
-            <button class="typo-sticker-btn typo-photo-btn" data-sticker-tool="photo" type="button"><span class="glyph">📷</span><span class="name">PHOTO</span></button>
-            <button class="typo-sticker-btn active" data-sticker-tool="move" type="button"><span class="glyph">✥</span><span class="name">MOVE</span></button>
-            <button class="typo-sticker-btn" data-sticker-tool="circle" type="button"><span class="glyph">○</span><span class="name">CIR</span></button>
-            <button class="typo-sticker-btn" data-sticker-tool="triangle" type="button"><span class="glyph">△</span><span class="name">TRI</span></button>
-            <button class="typo-sticker-btn" data-sticker-tool="square" type="button"><span class="glyph">□</span><span class="name">SQ</span></button>
-            <button class="typo-sticker-btn" data-sticker-tool="diamond" type="button"><span class="glyph">◇</span><span class="name">DIA</span></button>
-            <button class="typo-sticker-btn" data-sticker-tool="hexagon" type="button"><span class="glyph">⬡</span><span class="name">HEX</span></button>
-            <button class="typo-sticker-btn" data-sticker-tool="star" type="button"><span class="glyph">☆</span><span class="name">STAR</span></button>
-            <button class="typo-sticker-btn" data-sticker-tool="cross" type="button"><span class="glyph">✚</span><span class="name">CROSS</span></button>
-            <button class="typo-sticker-btn" data-sticker-tool="heart" type="button"><span class="glyph">♡</span><span class="name">HEART</span></button>
+            <button class="typo-sticker-btn typo-photo-btn" data-sticker-tool="photo" type="button"><span class="glyph" aria-hidden="true">▣</span><span class="name">FOTO</span></button>
+            <button class="typo-sticker-btn active" data-sticker-tool="move" type="button"><span class="glyph">✥</span><span class="name">MOVER</span></button>
+            <button class="typo-sticker-btn" data-sticker-tool="circle" type="button"><span class="glyph">○</span><span class="name">CÍRCULO</span></button>
+            <button class="typo-sticker-btn" data-sticker-tool="triangle" type="button"><span class="glyph">△</span><span class="name">TRIÁNGULO</span></button>
+            <button class="typo-sticker-btn" data-sticker-tool="square" type="button"><span class="glyph">□</span><span class="name">CUADRO</span></button>
+            <button class="typo-sticker-btn" data-sticker-tool="diamond" type="button"><span class="glyph">◇</span><span class="name">ROMBO</span></button>
+            <button class="typo-sticker-btn" data-sticker-tool="hexagon" type="button"><span class="glyph">⬡</span><span class="name">HEXÁGONO</span></button>
+            <button class="typo-sticker-btn" data-sticker-tool="star" type="button"><span class="glyph">☆</span><span class="name">ESTRELLA</span></button>
+            <button class="typo-sticker-btn" data-sticker-tool="cross" type="button"><span class="glyph">✚</span><span class="name">CRUZ</span></button>
+            <button class="typo-sticker-btn" data-sticker-tool="heart" type="button"><span class="glyph">♡</span><span class="name">CORAZÓN</span></button>
           </div>
-          <div class="typo-helper-copy" id="typoHelperCopy">Drag on the canvas to part the type. STKR pins shapes, PHOTO clips real images, GYRO nudges softly, and ASTRD drifts like moon dust.</div>
+          <div class="typo-helper-copy" id="typoHelperCopy">Arrastra para abrir espacio y pellizca para ajustar la figura.</div>
         </div>
       </div>
       <!-- (textos v137: fuera los ajustes de rendimiento «Live Smooth / Live Max» con emoji y su aviso en inglés) -->
     </div>
 
-    <div class="editor-pane-tabs" role="tablist" aria-label="ASCII editor panes">
-      <button class="editor-pane-btn active" data-ascii-pane-btn="type" type="button">Type</button>
-      <button class="editor-pane-btn" data-ascii-pane-btn="image" type="button">Image</button>
-      <button class="editor-pane-btn" data-ascii-pane-btn="fx" type="button">FX</button>
+    <div class="editor-pane-tabs" role="tablist" aria-label="Secciones de ASCII">
+      <button class="editor-pane-btn active" data-ascii-pane-btn="type" type="button">Tipo</button>
+      <button class="editor-pane-btn" data-ascii-pane-btn="image" type="button">Imagen</button>
+      <button class="editor-pane-btn" data-ascii-pane-btn="fx" type="button">Efectos</button>
     </div>
 
     <div id="advanced-ascii">
       <div class="ac-section classic-ascii-only ascii-pane active" data-ascii-pane="type">
         <div class="ac-row" id="acFontRow">
-          <span class="ac-lbl">Font</span>
+          <span class="ac-lbl">Fuente</span>
           <select id="acFont">
-            <option value="monospace">Default</option>
+            <option value="monospace">Predeterminada</option>
             <option value="'Exo 2', Fluidic, sans-serif">Fluidic</option>
             <option value="Helvetica, Arial, sans-serif">Helvetica</option>
             <option value="Canterbury, serif">Canterbury</option>
           </select>
         </div>
         <div class="ac-row" id="acGradientRow">
-          <span class="ac-lbl">Gradient</span>
+          <span class="ac-lbl">Degradado</span>
           <select id="acGradient">
             <option value="normal">Normal</option>
-            <option value="reverse">Reverse</option>
-            <option value="block">Block</option>
-            <option value="minimal">Minimal</option>
+            <option value="reverse">Invertido</option>
+            <option value="block">Bloques</option>
+            <option value="minimal">Mínimo</option>
           </select>
         </div>
         <div class="ac-row" id="acSpaceRow">
-          <span class="ac-lbl">Space Density</span>
+          <span class="ac-lbl">Espacios</span>
           <span class="ac-val" id="vSpace">1</span>
           <input type="range" id="acSpace" min="1" max="10" value="1">
         </div>
         <div class="ac-row">
-          <span class="ac-lbl">Quality</span>
+          <span class="ac-lbl">Calidad</span>
           <select id="acQuality">
-            <option value="none">None</option>
-            <option value="smooth">Smooth</option>
-            <option value="sharp">Sharp</option>
+            <option value="none">Ninguna</option>
+            <option value="smooth">Suave</option>
+            <option value="sharp">Nítida</option>
           </select>
         </div>
         <div class="ac-row">
-          <span class="ac-lbl">Frame</span>
+          <span class="ac-lbl">Marco</span>
           <span class="ac-val" id="vFrame">0px</span>
           <input type="range" id="acFrame" min="0" max="50" value="0">
         </div>
         <div class="typo-row">
-          <span class="typo-row-label">INK</span>
+          <span class="typo-row-label">TINTA</span>
           <div class="typo-pill-strip" id="asciiInkStrip">
             <button class="typo-pill active" data-ascii-ink="auto" type="button">AUTO</button>
             <button class="typo-pill" data-ascii-ink="orange" type="button"><span style="color:#FF6B35">●</span></button>
@@ -3236,11 +3236,11 @@
             <button class="typo-pill" data-ascii-ink="red" type="button"><span style="color:#FF3B30">●</span></button>
             <button class="typo-pill" data-ascii-ink="violet" type="button"><span style="color:#B388FF">●</span></button>
             <button class="typo-pill" data-ascii-ink="black" type="button"><span style="color:#111111">●</span></button>
-            <label class="typo-pill" style="padding:0 6px" title="Color libre">🎨<input type="color" id="asciiInkPicker" value="#F4F1E8" style="width:20px;height:20px;padding:0;border:0;background:none;vertical-align:middle;margin-left:4px"></label>
+            <label class="typo-pill" style="padding:0 6px" title="Color libre"><input type="color" aria-label="Color libre" id="asciiInkPicker" value="#F4F1E8" style="width:20px;height:20px;padding:0;border:0;background:none;vertical-align:middle"></label>
           </div>
         </div>
         <div class="typo-row">
-          <span class="typo-row-label">PAPER</span>
+          <span class="typo-row-label">PAPEL</span>
           <div class="typo-pill-strip" id="asciiPaperStrip">
             <button class="typo-pill active" data-ascii-paper="auto" type="button">AUTO</button>
             <button class="typo-pill" data-ascii-paper="black" type="button"><span style="color:#0A0A0A">●</span></button>
@@ -3248,35 +3248,35 @@
             <button class="typo-pill" data-ascii-paper="navy" type="button"><span style="color:#0D1B2A">●</span></button>
             <button class="typo-pill" data-ascii-paper="cream" type="button"><span style="color:#EFE6D5">●</span></button>
             <button class="typo-pill" data-ascii-paper="wine" type="button"><span style="color:#2A0E1C">●</span></button>
-            <label class="typo-pill" style="padding:0 6px" title="Color libre">🎨<input type="color" id="asciiPaperPicker" value="#0A0A0A" style="width:20px;height:20px;padding:0;border:0;background:none;vertical-align:middle;margin-left:4px"></label>
+            <label class="typo-pill" style="padding:0 6px" title="Color libre"><input type="color" aria-label="Color libre" id="asciiPaperPicker" value="#0A0A0A" style="width:20px;height:20px;padding:0;border:0;background:none;vertical-align:middle"></label>
           </div>
         </div>
       </div>
 
       <div class="ac-section classic-ascii-only ascii-pane" data-ascii-pane="image">
-        <div class="ac-title">Look</div>
+        <div class="ac-title">Imagen</div>
         <div class="ac-row">
-          <span class="ac-lbl">Brightness</span>
+          <span class="ac-lbl">Brillo</span>
           <span class="ac-val" id="vBright">100%</span>
           <input type="range" id="acBright" min="0" max="200" value="100">
         </div>
         <div class="ac-row">
-          <span class="ac-lbl">Contrast</span>
+          <span class="ac-lbl">Contraste</span>
           <span class="ac-val" id="vContrast">100%</span>
           <input type="range" id="acContrast" min="0" max="200" value="100">
         </div>
         <div class="ac-row">
-          <span class="ac-lbl">Saturation</span>
+          <span class="ac-lbl">Saturación</span>
           <span class="ac-val" id="vSat">100%</span>
           <input type="range" id="acSat" min="0" max="200" value="100">
         </div>
         <div class="ac-row">
-          <span class="ac-lbl">Hue</span>
+          <span class="ac-lbl">Tono</span>
           <span class="ac-val" id="vHue">0°</span>
           <input type="range" id="acHue" min="0" max="360" value="0">
         </div>
         <div class="ac-row">
-          <span class="ac-lbl">Grayscale</span>
+          <span class="ac-lbl">Grises</span>
           <span class="ac-val" id="vGray">0%</span>
           <input type="range" id="acGray" min="0" max="100" value="0">
         </div>
@@ -3286,26 +3286,26 @@
           <input type="range" id="acSepia" min="0" max="100" value="0">
         </div>
         <div class="ac-row">
-          <span class="ac-lbl">Invert</span>
+          <span class="ac-lbl">Invertir</span>
           <span class="ac-val" id="vInvert">0%</span>
           <input type="range" id="acInvert" min="0" max="100" value="0">
         </div>
       </div>
 
       <div class="ac-section classic-ascii-only ascii-pane" data-ascii-pane="fx">
-        <div class="ac-title">FX</div>
+        <div class="ac-title">Efectos</div>
         <div class="ac-row">
-          <label class="ac-lbl"><input type="checkbox" id="cbThresh"> Threshold</label>
+          <label class="ac-lbl"><input type="checkbox" id="cbThresh"> Umbral</label>
           <span class="ac-val" id="vThresh">128</span>
           <input type="range" id="acThresh" min="0" max="255" value="128" disabled>
         </div>
         <div class="ac-row">
-          <label class="ac-lbl"><input type="checkbox" id="cbSharp"> Sharpness</label>
+          <label class="ac-lbl"><input type="checkbox" id="cbSharp"> Nitidez</label>
           <span class="ac-val" id="vSharp">9</span>
           <input type="range" id="acSharp" min="0" max="20" value="9" disabled>
         </div>
         <div class="ac-row">
-          <label class="ac-lbl"><input type="checkbox" id="cbEdge"> Edge Detect</label>
+          <label class="ac-lbl"><input type="checkbox" id="cbEdge"> Contornos</label>
           <span class="ac-val" id="vEdge">1.0</span>
           <input type="range" id="acEdge" min="0" max="50" value="10" disabled>
         </div>
@@ -3313,11 +3313,11 @@
 
       <!-- Pythonization — visible in CLASSIC and TYPO modes -->
       <div id="pythonSection" class="ascii-pane" data-ascii-pane="fx">
-        <div class="py-header">&#x1F40D; Pythonization</div>
+        <div class="py-header">CÓDIGO</div>
         <div class="py-mode-row">
-          <button id="btnPyOff"   class="py-mode-btn active">OFF</button>
-          <button id="btnPyChars" class="py-mode-btn">CHARS</button>
-          <button id="btnPyCode"  class="py-mode-btn">CODE</button>
+          <button id="btnPyOff"   class="py-mode-btn active">NO</button>
+          <button id="btnPyChars" class="py-mode-btn">CARACTERES</button>
+          <button id="btnPyCode"  class="py-mode-btn">CÓDIGO</button>
         </div>
         <div id="pyControls">
           <div class="py-pal-row">
@@ -3326,7 +3326,7 @@
             <button id="btnPyPal2" class="py-pal-btn">IDE</button>
           </div>
           <div id="chaosRow" class="ac-row">
-            <span class="ac-lbl">Chaos</span>
+            <span class="ac-lbl">Caos</span>
             <span class="ac-val" id="vChaos">0</span>
             <input type="range" id="acChaos" min="0" max="100" value="0">
           </div>
@@ -3335,15 +3335,15 @@
     </div><!-- #advanced-ascii -->
 
     <div class="ascii-panel-sticky-actions">
-      <button class="ac-btn" id="btnAsciiDefaultQuick">AUTO FIT</button>
-      <button class="ac-btn ac-reset" id="btnAsciiResetQuick">RESET</button>
+      <button class="ac-btn" id="btnAsciiDefaultQuick">AJUSTAR</button>
+      <button class="ac-btn ac-reset" id="btnAsciiResetQuick">REINICIAR</button>
     </div>
 
     <div class="ac-btn-row">
-      <button class="ac-btn" id="acCopy">📋 COPY</button>
+      <button class="ac-btn" id="acCopy">COPIAR</button>
       <button class="ac-btn" id="acTxt">TXT</button>
       <button class="ac-btn" id="acPng">PNG</button>
-      <button class="ac-btn ac-reset" id="acReset">RESET</button>
+      <button class="ac-btn ac-reset" id="acReset">REINICIAR</button>
     </div>
   </div><!-- #asciiPanel -->
 </div><!-- #asciiArea -->
@@ -3403,7 +3403,7 @@
 
 <dialog id="mudanzaPanel" aria-labelledby="mudanzaTitulo">
   <h2 id="mudanzaTitulo">Respaldo</h2>
-  <label><input type="checkbox" id="mudanzaTomas"> Llevar también mis tomas <span id="mudanzaPeso"></span></label>
+  <label><input type="checkbox" id="mudanzaTomas"> <span>Llevar también mis tomas <small id="mudanzaPeso"></small></span></label>
   <button type="button" id="mudanzaGuardar">Guardar mis cosas</button>
   <button type="button" id="mudanzaArchivo">Abrir un respaldo</button>
   <input type="file" id="mudanzaInput" accept=".flip,application/octet-stream" hidden>
@@ -3422,7 +3422,7 @@
   <div id="loadPct">0%</div>
 </div>
 
-<button id="btnFlip" aria-label="Flip camera">
+<button id="btnFlip" aria-label="Voltear cámara">
   <div class="btn-icon">⟳</div>
 </button>
 
@@ -3454,7 +3454,7 @@
 
 <div id="camFamilyTray">
   <div id="camFamilyStrip">
-    <button class="cam-fam-btn active" data-family="DSI"    title="DSi — Flipnote original"><strong>DSI</strong><small>Dibujo a dos tintas</small></button>
+    <button class="cam-fam-btn active" data-family="DSI"    title="DSi · dibujo a dos tintas"><strong>DSI</strong><small>Dibujo a dos tintas</small></button>
     <button class="cam-fam-btn"        data-family="AUTO03" title="AUTO 03 — CCD Digicam"><strong>AUTO 03</strong><small>Digicam CCD</small></button>
     <button class="cam-fam-btn"        data-family="DLPHN"  title="DLPHN — OEL Y2K"><strong>DLPHN</strong><small>Pantalla OEL</small></button>
     <button class="cam-fam-btn"        data-family="CASKIA" title="CASKIA — LCD retro"><strong>CASKIA</strong><small>LCD y tinta electrónica</small></button>
@@ -3870,7 +3870,7 @@
 
 <div id="uploadSection">
   <div class="up-mode-row" id="upModeRow">
-    <button class="up-mode-btn active" id="btnUpFlip">FLIPNOTE</button>
+    <button class="up-mode-btn active" id="btnUpFlip">DOS TINTAS</button>
     <button class="up-mode-btn" id="btnUpAscii">ASCII</button>
     <button class="up-mode-btn" id="btnUpScrash">SCRASH</button>
   </div>
@@ -3916,13 +3916,13 @@
     </div>
     <button class="flip-advanced-toggle" data-target="advanced-upload" aria-expanded="false">⚙ Avanzado</button>
     <div id="advanced-upload" class="flip-advanced-panel">
-      <!-- Flipnote tabs (hidden in ASCII mode) -->
+      <!-- Pestañas de dos tintas (hidden in ASCII mode) -->
       <div id="upFlipTabs" style="display:flex;border-bottom:1px solid var(--dark);padding:6px 12px 0;gap:6px;">
         <button class="up-mode-btn active" id="upTabImg" style="flex:1;font-size:9px;padding:3px 0;">IMAGE</button>
         <button class="up-mode-btn" id="upTabFx" style="flex:1;font-size:9px;padding:3px 0;">EFFECTS</button>
         <button id="upBtnLegacy" style="flex:0 0 auto;background:none;border:1px solid var(--dark);color:var(--dark);font-family:monospace;font-size:9px;letter-spacing:.5px;padding:3px 8px;cursor:pointer;">STD</button>
       </div>
-      <!-- Flipnote IMAGE tab -->
+      <!-- Dos tintas · Imagen -->
       <div id="upFlipImage" class="ac-section">
         <div class="ac-row"><span class="ac-lbl">Palette Hue</span><span class="ac-val" id="upVPalHue">0°</span><input type="range" id="upAcPalHue" min="0" max="360" value="0"></div>
         <div class="ac-row"><span class="ac-lbl">Brightness</span><span class="ac-val" id="upVBright">100%</span><input type="range" id="upAcBright" min="0" max="200" value="100"></div>
@@ -3933,7 +3933,7 @@
         <div class="ac-row"><span class="ac-lbl">Shadows</span><span class="ac-val" id="upVShadows">0</span><input type="range" id="upAcShadows" min="-100" max="100" value="0"></div>
         <div class="ac-row"><span class="ac-lbl">Highlights</span><span class="ac-val" id="upVHighlights">0</span><input type="range" id="upAcHighlights" min="-100" max="100" value="0"></div>
       </div>
-      <!-- Flipnote EFFECTS tab -->
+      <!-- Dos tintas · Efectos -->
       <div id="upFlipEffects" class="ac-section" style="display:none;">
         <div class="ac-row"><span class="ac-lbl">Threshold</span><span class="ac-val" id="upVThresh">128</span><input type="range" id="upAcThresh" min="0" max="255" value="128"></div>
         <div class="ac-row"><span class="ac-lbl">Dither</span><span class="ac-val" id="upVDither">100%</span><input type="range" id="upAcDither" min="0" max="100" value="100"></div>
@@ -4351,7 +4351,7 @@
     <div class="btn-icon">⏺</div>
     <span class="btn-label">REC</span>
   </button>
-  <!-- Flip camera -->
+  <!-- Voltear cámara -->
   <button class="btn" id="btnSflowFlip">
     <div class="btn-icon">🔄</div>
     <span class="btn-label">FLIP</span>
@@ -4560,22 +4560,22 @@ const IS_STAGE_OUT = false;
 
 // ════════════════════════════════════════════════════════════════════
 const PALETTES = [
-  { name:'Game Boy',  paper:[155,188,15],  ink:[15,56,15]   },
-  { name:'B&W',       paper:[255,255,255], ink:[0,0,0]      },
-  { name:'Amber CRT', paper:[255,176,0],   ink:[60,20,0]    },
+  { name:'Verde matriz',  paper:[155,188,15],  ink:[15,56,15]   },
+  { name:'Blanco y negro',       paper:[255,255,255], ink:[0,0,0]      },
+  { name:'Ámbar', paper:[255,176,0],   ink:[60,20,0]    },
   { name:'Terminal',  paper:[18,18,18],    ink:[57,255,20]  },
   { name:'Papel',     paper:[212,200,170], ink:[30,20,10]   },
-  { name:'Lo-fi',     paper:[242,196,206], ink:[45,10,20]   },
+  { name:'Suave',     paper:[242,196,206], ink:[45,10,20]   },
   { name:'Verde Flip',paper:[168,212,0],   ink:[74,124,0]   },
-  { name:'SONO Red',  paper:[255,180,180], ink:[208,46,46]  },
-  { name:'WMP Blue',  paper:[100,160,255], ink:[0,40,160]   },
-  { name:'ASCII Blue',paper:[192,192,255], ink:[12,12,216]  },
+  { name:'Rojo sono',  paper:[255,180,180], ink:[208,46,46]  },
+  { name:'Azul reproductor',  paper:[100,160,255], ink:[0,40,160]   },
+  { name:'Azul ASCII',paper:[192,192,255], ink:[12,12,216]  },
 ];
 const VFD_PALETTES = [
-  { name:'Cyan',  paper:[255,164,48],  ink:[0,232,208]  },
-  { name:'Ice',   paper:[240,244,255], ink:[120,212,255] },
-  { name:'Amber', paper:[255,220,120], ink:[255,140,32] },
-  { name:'Ruby',  paper:[255,170,150], ink:[255,82,82]  },
+  { name:'Cian',  paper:[255,164,48],  ink:[0,232,208]  },
+  { name:'Hielo',   paper:[240,244,255], ink:[120,212,255] },
+  { name:'Ámbar', paper:[255,220,120], ink:[255,140,32] },
+  { name:'Rubí',  paper:[255,170,150], ink:[255,82,82]  },
 ];
 let activePal       = 0;
 let uploadActivePal = 0;
@@ -4971,17 +4971,17 @@ function _syncTypoCamUI() {
   if (photoThreshEl) photoThreshEl.value = typoPhotoThreshold;
   if (photoThreshVal) photoThreshVal.textContent = String(typoPhotoThreshold);
   if (gyroRow) gyroRow.classList.toggle('visible', asciiSubMode === 'typo' && motionEnabled);
-  if (gyroLabel) gyroLabel.textContent = typoAstroEnabled ? 'Orbit' : 'Tilt';
+  if (gyroLabel) gyroLabel.textContent = typoAstroEnabled ? 'Órbita' : 'Inclinación';
   if (gyroEl) gyroEl.value = String(typoGyroStrength);
   if (gyroVal) gyroVal.textContent = String(typoGyroStrength);
   if (gyroBtn) {
     gyroBtn.classList.toggle('active', asciiSubMode === 'typo' && typoGyroEnabled);
-    gyroBtn.textContent = asciiSubMode === 'typo' && typoGyroEnabled ? 'GYRO ON' : 'GYRO';
+    gyroBtn.textContent = asciiSubMode === 'typo' && typoGyroEnabled ? 'GIRO SÍ' : 'GIRO';
     gyroBtn.disabled = !typoGyroState.supported;
   }
   if (astroBtn) {
     astroBtn.classList.toggle('active', asciiSubMode === 'typo' && typoAstroEnabled);
-    astroBtn.textContent = asciiSubMode === 'typo' && typoAstroEnabled ? 'ASTRD ON' : 'ASTRD';
+    astroBtn.textContent = asciiSubMode === 'typo' && typoAstroEnabled ? 'ÓRBITA SÍ' : 'ÓRBITA';
   }
   if (delBtn) {
     const hasSelection = asciiSubMode === 'typo' && !!stickerState.selectedSticker;
@@ -4998,10 +4998,10 @@ function _syncTypoCamUI() {
   if (tray) tray.classList.toggle('visible', asciiSubMode === 'typo' && typoStickerTrayOpen);
   if (helperCopy) {
     helperCopy.textContent = typoAstroEnabled
-      ? 'Drag on the canvas to part the type. STKR pins shapes, PHOTO fills a sticker form, pinch scales and rotates the selected sticker, and ASTRD lets stickers drift like slow asteroids.'
+      ? 'Arrastra para abrir espacio y pellizca para ajustar la figura. ÓRBITA hace flotar las figuras.'
       : (typoGyroEnabled
-        ? 'Drag on the canvas to part the type. STKR pins shapes, PHOTO fills a sticker form, pinch scales and rotates the selected sticker, and GYRO now nudges stickers softly.'
-        : 'Drag on the canvas to part the type. STKR pins shapes, PHOTO fills a sticker form, and pinch scales the selected sticker with your fingers.');
+        ? 'Arrastra para abrir espacio y pellizca para ajustar la figura. GIRO las mueve al inclinar el celular.'
+        : 'Arrastra para abrir espacio y pellizca para ajustar la figura.');
   }
   document.querySelectorAll('[data-sticker-tool]').forEach(btn => {
     const tool = btn.dataset.stickerTool;
@@ -5532,8 +5532,8 @@ const CAM_FAMILIES = {
     internalId:'ccd_auto_03',
     variants:[
       { id:'DAY', label:'DAY', hint:'DAY · exposición directa del sensor.' },
-      { id:'FLASH', label:'FLASH', hint:'FLASH · destello simulado. Al disparar enciende la luz del teléfono si la cámara lo permite.' },
-      { id:'NIGHT', label:'NIGHT', hint:'NIGHT · emulación de visión nocturna de videocámara. Amplifica la luz visible que capta el teléfono; no usa infrarrojo.' },
+      { id:'FLASH', label:'FLASH', hint:'FLASH · destello simulado. Al disparar enciende la luz del celular si la cámara lo permite.' },
+      { id:'NIGHT', label:'NIGHT', hint:'NIGHT · emulación de visión nocturna de videocámara. Amplifica la luz visible que capta el celular; no usa infrarrojo.' },
     ],
     editMode:'auto03',
     paletteContext:null,
@@ -5563,7 +5563,7 @@ const CAM_FAMILIES = {
       { id:'CRT', label:'CRT', hint:'CRT · televisor de tubo con colorizador: contornos en arcoíris, luces quemadas en rosa y rejilla de fósforo.' },
       { id:'NEON', label:'NEÓN', hint:'NEÓN · fósforo sobre negro: solo se enciende lo que tiene luz, en líneas onduladas naranja y lima con halo magenta.' },
       { id:'DUST', label:'POLVO', hint:'POLVO · polvo de fósforo sobre negro: la luz se vuelve puntos azules y verdes, lo más claro prende en naranja y los bordes quedan en un hilo casi blanco.' },
-      { id:'REAC', label:'REACCIÓN', hint:'REACCIÓN · una química viva dentro del fósforo: el coral brota de los contornos y llena lo iluminado. Inclina el teléfono para arrastrarlo.' }],
+      { id:'REAC', label:'REACCIÓN', hint:'REACCIÓN · una química viva dentro del fósforo: el coral brota de los contornos y llena lo iluminado. Inclina el celular para arrastrarlo.' }],
     editMode:'duotone',
     paletteContext:'VFD',
   },
@@ -8973,7 +8973,7 @@ function _getExtAudioSourceFrame(w, h) {
   return _extAFCanvas;
 }
 
-// AUDIO-REACTIVE FLIPNOTE ABSTRACT
+// ABSTRACTO DE DOS TINTAS REACTIVO AL SONIDO
 // Renders a dithered abstract pattern driven by extAnalyser or any
 // active analyser. Called by cameraLoop when no camera is available.
 // ════════════════════════════════════════════════════════════════════
@@ -14137,10 +14137,10 @@ function _normalizeScrashHudDom() {
 
 const FLIP_PRESETS = {
   ascii: [
-    { name: 'CLEAN',  settings: { acBright:100, acContrast:100, acSat:100, acHue:0, acGray:0, acSepia:0, acInvert:0, acChars:100 } },
-    { name: 'SKETCH', settings: { acBright:110, acContrast:140, acSat:0,   acHue:0, acGray:100, acSepia:0, acInvert:0, acChars:120, acSpace:3 } },
-    { name: 'CYBER',  settings: { acBright:100, acContrast:120, acSat:180, acHue:160, acGray:0, acSepia:0, acInvert:0, acChars:80 } },
-    { name: 'GHOST',  settings: { acBright:80,  acContrast:90,  acSat:30,  acHue:200, acGray:60, acSepia:0, acInvert:0, acChars:60 } },
+    { name: 'CLEAN', label: 'LIMPIO',  settings: { acBright:100, acContrast:100, acSat:100, acHue:0, acGray:0, acSepia:0, acInvert:0, acChars:100 } },
+    { name: 'SKETCH', label: 'BOCETO', settings: { acBright:110, acContrast:140, acSat:0,   acHue:0, acGray:100, acSepia:0, acInvert:0, acChars:120, acSpace:3 } },
+    { name: 'CYBER', label: 'CÍBER',  settings: { acBright:100, acContrast:120, acSat:180, acHue:160, acGray:0, acSepia:0, acInvert:0, acChars:80 } },
+    { name: 'GHOST', label: 'FANTASMA',  settings: { acBright:80,  acContrast:90,  acSat:30,  acHue:200, acGray:60, acSepia:0, acInvert:0, acChars:60 } },
   ],
   scrash: [
     { name: 'SUBTLE', label: 'SUAVE',  settings: { scrChroma:8,  scrDrip:0,  scrNeon:10, scrWave:3,  scrCrush:0,  scrHue:0,   scrGrain:5,  scrChaos:8  } },
@@ -14982,7 +14982,7 @@ btnCap.addEventListener('click', async () => {
 document.getElementById('btnShare').addEventListener('click', async () => {
   if(!lastBlob){flipToast('Primero graba un video.');return;}
   const shareMime = _resolveRecordedMime(recMime, lastBlob ? [lastBlob] : []);
-  await _shareOrDownload(lastBlob,'flipnote_'+Date.now()+'.'+_videoExtFromMime(shareMime));
+  await _shareOrDownload(lastBlob,'flip_'+Date.now()+'.'+_videoExtFromMime(shareMime));
 });
 
 // ════════════════════════════════════════════════════════════════════
@@ -15058,7 +15058,7 @@ const fileInputInDrop = document.getElementById('fileInputInDrop');
 fileInputInBtn.addEventListener('change',  e=>{if(e.target.files[0])_withProgress(e.target.files[0], handleFile);e.target.value='';});
 fileInputInDrop.addEventListener('change', e=>{if(e.target.files[0])_withProgress(e.target.files[0], handleFile);e.target.value='';});
 
-// ── Upload mode toggle (FLIPNOTE / ASCII) ─────────────────────────────
+// ── Modo de archivo (DOS TINTAS / ASCII) ─────────────────────────────
 let uploadMode = 'flip'; // 'flip' | 'ascii' | 'scrash'
 function _setUploadMode(mode) {
   uploadMode = mode;
@@ -15528,7 +15528,7 @@ document.getElementById('btnUpEdit').addEventListener('click', () => {
   upSlider('upAcMix',      'upVMix',      v=>{upMixVal=v;},       v=>Math.round(v)+'%');
   upSlider('upAcPalHue',   'upVPalHue',   v=>{upPalHueVal=v;},    v=>Math.round(v)+'°');
 
-  // ── Flipnote IMAGE tab ────────────────────────────────────────────
+  // ── Dos tintas · Imagen ────────────────────────────────────────────
   upSlider('upAcBright',   'upVBright',   v=>{acBrightVal=v;},    v=>Math.round(v)+'%');
   upSlider('upAcContrast', 'upVContrast', v=>{acContrastVal=v;},  v=>Math.round(v)+'%');
   upSlider('upAcSat',      'upVSat',      v=>{acSatVal=v;},       v=>Math.round(v)+'%');
@@ -15537,7 +15537,7 @@ document.getElementById('btnUpEdit').addEventListener('click', () => {
   upSlider('upAcShadows',  'upVShadows',  v=>{upShadowsVal=v;},   v=>Math.round(v));
   upSlider('upAcHighlights','upVHighlights',v=>{upHighlightsVal=v;},v=>Math.round(v));
 
-  // ── Flipnote EFFECTS tab ──────────────────────────────────────────
+  // ── Dos tintas · Efectos ──────────────────────────────────────────
   upSlider('upAcThresh',   'upVThresh',   v=>{acThreshVal=v; acThreshOn=true;}, v=>Math.round(v));
   upSlider('upAcDither',   'upVDither',   v=>{upDitherIntVal=v;}, v=>Math.round(v)+'%');
   upSlider('upAcGrain',    'upVGrain',    v=>{upGrainVal=v;},    v=>Math.round(v)+'%');
@@ -15563,7 +15563,7 @@ document.getElementById('btnUpEdit').addEventListener('click', () => {
   upCheck('upCbSharp',   'upAcSharp',   'upVSharp',   (on,v)=>{acSharpOn=on;acSharpVal=v;},   v=>v.toFixed(0));
   upCheck('upCbEdge',    'upAcEdge',    'upVEdge',    (on,v)=>{acEdgeOn=on;acEdgeVal=v;},     v=>(v/10).toFixed(1));
 
-  // ── Flipnote tabs ────────────────────────────────────────────────
+  // ── Pestañas de dos tintas ────────────────────────────────────────────────
   document.getElementById('upTabImg').addEventListener('click', () => {
     upFlipTab = 'image';
     document.getElementById('upTabImg').classList.add('active');
@@ -15618,14 +15618,14 @@ document.getElementById('upBtnReset').addEventListener('click', () => {
     const vMix=document.getElementById('upVMix');if(vMix)vMix.textContent='100%';
     const phEl=document.getElementById('upAcPalHue');if(phEl)phEl.value=0;
     const vph=document.getElementById('upVPalHue');if(vph)vph.textContent='0°';
-    // Reset Flipnote IMAGE sliders
+    // Restablecer imagen de dos tintas
     ['upAcBright','upAcContrast','upAcSat'].forEach(id=>{const e=document.getElementById(id);if(e)e.value=100;});
     ['upVBright','upVContrast','upVSat'].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent='100%';});
     const uh=document.getElementById('upAcHue');if(uh)uh.value=0;
     const vuh=document.getElementById('upVHue');if(vuh)vuh.textContent='0°';
     ['upAcExposure','upAcShadows','upAcHighlights'].forEach(id=>{const e=document.getElementById(id);if(e)e.value=0;});
     ['upVExposure','upVShadows','upVHighlights'].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent='0';});
-    // Reset Flipnote EFFECTS sliders
+    // Restablecer efectos de dos tintas
     const dt=document.getElementById('upAcDither');if(dt)dt.value=100;
     const vdt=document.getElementById('upVDither');if(vdt)vdt.textContent='100%';
     ['upAcGrain','upAcGray','upAcSepia','upAcInvert','upAcVignette','upAcThresh'].forEach(id=>{const e=document.getElementById(id);if(e)e.value=id==='upAcThresh'?128:0;});
@@ -16150,7 +16150,7 @@ function generateSonoField(amp, pitchNorm, blowStr, t, audio) {
   return field;
 }
 
-// ── FLIPNOTE render from sono field ──────────────────────────────────
+// ── Dos tintas a partir del campo de sonido ──────────────────────────────────
 function renderSonoFlip(field, audio, chaosN) {
   const p = _getPal(false);
   const [PR, PG, PB] = p.paper, [IR, IG, IB] = p.ink;
@@ -16265,7 +16265,7 @@ function renderSonoScopeBlended(timeData, sens, sonoField, noiseStr) {
   for (let y = 0; y < OUT_H; y += 2) cx.fillRect(0, y, OUT_W, 1);
 }
 
-// ── Convert scope canvas → Flipnote Legacy (hard threshold) ──────────
+// ── Convert scope canvas → dos tintas clásico (hard threshold) ──────────
 function renderScopeToLegacy() {
   ctxS.imageSmoothingEnabled = false;
   ctxS.drawImage(sonoScopeCvs, 0, 0, DSI_W, DSI_H);
@@ -16299,7 +16299,7 @@ function renderScopeToAscii() {
   renderSonoAscii(field, { bassE:0, midE:0, trebE:0 }, sonoChaosVal / 100);
 }
 
-// ── FLIPNOTE LEGACY render (hard threshold, no dithering) ─────────────
+// ── Dos tintas clásico (umbral fijo, sin trama) ─────────────
 function renderSonoLegacy(field, audio, chaosN) {
   const p = _getPal(false);
   const [PR, PG, PB] = p.paper, [IR, IG, IB] = p.ink;
@@ -17912,7 +17912,7 @@ btnWmpRec.addEventListener('click', async () => {
         wmpRecMime = _resolveRecordedMime(wmpRecMime, wmpRecChunks);
         const ext = _videoExtFromMime(wmpRecMime);
         wmpLastBlob = new Blob(wmpRecChunks, { type: wmpRecMime });
-        await saveBlob(wmpLastBlob, _flipName('wmp', ext));
+        await saveBlob(wmpLastBlob, _flipName('escenas', ext));
       }
     });
     wmpRecorder.start(250);

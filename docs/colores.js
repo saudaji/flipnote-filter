@@ -118,34 +118,31 @@
   css.id = 'gesColorEstilos';
   css.textContent = `
 .ges-color { gap: 0; }
-.ges-color > button, .ges-color .ges-propios > *, .ges-muestra, .ges-ranura { flex: 0 0 auto; position: relative; display: block; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ges-tinta); cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.ges-color > button, .ges-color .ges-propios > *, .ges-muestra, .ges-ranura { flex: 0 0 auto; position: relative; display: block; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ges-tinta); cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .ges-color [hidden] { display: none !important; }
 .ges-muestras, .ges-propios { display: flex; flex-direction: column; align-items: center; flex: 0 1 auto; width: 44px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y; }
 .ges-muestras::-webkit-scrollbar, .ges-propios::-webkit-scrollbar { display: none; }
 .ges-ranuras { display: flex; flex-direction: column; align-items: center; height: auto !important; }
-.ges-libre i { position: absolute; left: 10px; top: 8px; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; background: conic-gradient(#E8423F, #F2C14E, #5CC46A, #3E9BE0, #8A5CD8, #E8423F); -webkit-mask: radial-gradient(circle, transparent 5.5px, #000 6px); mask: radial-gradient(circle, transparent 5.5px, #000 6px); }
+.ges-libre i { position: absolute; left: 10px; top: 10px; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; background: conic-gradient(#E8423F, #F2C14E, #5CC46A, #3E9BE0, #8A5CD8, #E8423F); -webkit-mask: radial-gradient(circle, transparent 5.5px, #000 6px); mask: radial-gradient(circle, transparent 5.5px, #000 6px); }
 .ges-libre.is-on { box-shadow: inset 0 0 0 2px var(--ges-acento); }
-.ges-muestra i { position: absolute; left: 8px; top: 6px; width: 28px; height: 28px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2), 0 1px 3px rgba(0, 0, 0, .25); }
+.ges-muestra i { position: absolute; left: 8px; top: 8px; width: 28px; height: 28px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2), 0 1px 3px rgba(0, 0, 0, .25); }
 .ges-muestra.is-on i, .ges-ranura.is-on i { box-shadow: 0 0 0 2px var(--ges-fondo, rgba(9, 10, 11, .9)), 0 0 0 4px var(--ges-acento); }
 body[data-piel="interfaz"] .ges-color { --ges-fondo: var(--si-banda, #EEE8D8); }
 .ges-campo { height: 46px !important; }
 .ges-campo i { position: absolute; left: 11px; top: 4px; width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ges-tinta), 0 1px 3px rgba(0, 0, 0, .3); }
 .ges-campo small { position: absolute; left: 0; right: 0; top: 31px; text-align: center; font: 700 9px/1 var(--si-fuente, var(--font-ui, system-ui)); letter-spacing: 0; color: var(--ges-tinta); text-shadow: var(--ges-sombra); white-space: nowrap; }
 .ges-campo input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .001; border: 0; padding: 0; cursor: pointer; }
-.ges-ranura i { position: absolute; left: 11px; top: 9px; width: 22px; height: 22px; box-sizing: border-box; border-radius: 7px; border: 1.5px dashed var(--ges-suave); }
+.ges-ranura i { position: absolute; left: 11px; top: 11px; width: 22px; height: 22px; box-sizing: border-box; border-radius: 7px; border: 1.5px dashed var(--ges-suave); }
 .ges-ranura.llena i { border: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
 .ges-guarda svg { width: 20px; height: 20px; display: block; margin: auto; filter: drop-shadow(var(--ges-sombra)); }
 .ges-color button:active, .ges-campo:active { transform: scale(.93); }
 /* FRANJA (la imagen llena el ancho: gestos.js pone data-forma="franja"): el riel se tiende encima de la imagen, en una fila
    de 44 de alto que se desliza de lado */
-.ges-color[data-forma="franja"] :is(.ges-muestras, .ges-propios) { flex-direction: row; width: auto; height: 42px; min-width: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; }
-.ges-color[data-forma="franja"] > button, .ges-color[data-forma="franja"] .ges-muestra, .ges-color[data-forma="franja"] .ges-ranura, .ges-color[data-forma="franja"] .ges-guarda { width: 42px; height: 42px; }
-.ges-color[data-forma="franja"] .ges-propios > .ges-ranuras { display: flex !important; flex-direction: row; width: auto; height: 42px !important; }
-.ges-color[data-forma="franja"] .ges-propios > .ges-campo { width: 44px; height: 42px !important; }
+.ges-color[data-forma="franja"] :is(.ges-muestras, .ges-propios) { flex-direction: row; width: auto; height: 44px; min-width: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; }
+.ges-color[data-forma="franja"] .ges-propios > .ges-ranuras { display: flex !important; flex-direction: row; width: auto; height: 44px !important; }
+.ges-color[data-forma="franja"] .ges-propios > .ges-campo { width: 44px; height: 44px !important; }
 .ges-color[data-forma="franja"] .ges-campo i { top: 3px; } .ges-color[data-forma="franja"] .ges-campo small { top: 29px; }
-.ges-color[data-forma="franja"] .ges-libre i { left: 9px; top: 9px; }
-.ges-color[data-forma="franja"] .ges-muestra i { left: 7px; top: 7px; }
-.ges-color[data-forma="franja"] .ges-ranura i { left: 10px; top: 10px; }`;
+`;
   document.head.appendChild(css);
 
   window.flipColores = {

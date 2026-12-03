@@ -63,12 +63,32 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     assert.deepEqual(await eye(), { guino: false, abierto: 1, cerrado: 0, visible: true }, 'en reposo, un ojo abierto');
     const shots = await page.evaluate(() => document.getElementById('deckGallery').classList.contains('has-shot'));
     assert.equal(shots, false);
-    await page.locator('#deckShutter').dispatchEvent('pointerdown');
-    await page.waitForTimeout(150);
-    const pressed = await eye();
+    await page.evaluate(() => pauseFrames(true));
+    const pressed = await page.evaluate(() => {
+      const shutter = document.getElementById('deckShutter'), svg = shutter.querySelector('.silueta');
+      const read = () => ({
+        guino: shutter.classList.contains('guino'),
+        abierto: +getComputedStyle(svg.querySelector('.ojo')).opacity,
+        cerrado: +getComputedStyle(svg.querySelector('.cerrado')).opacity,
+        visible: getComputedStyle(svg).display !== 'none',
+      });
+      return new Promise(resolve => {
+        const sample = () => {
+          const eye = read();
+          if (!eye.guino || (eye.abierto === 0 && eye.cerrado === 1)) resolve(eye);
+          else requestAnimationFrame(sample);
+        };
+        shutter.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        sample();
+      });
+    });
     assert.deepEqual(pressed, { guino: true, abierto: 0, cerrado: 1, visible: true }, 'al pulsar cierra el ojo');
-    await page.waitForTimeout(450);
+    await page.waitForFunction(() => {
+      const shutter = document.getElementById('deckShutter');
+      return !shutter.classList.contains('guino') && +getComputedStyle(shutter.querySelector('.ojo')).opacity === 1;
+    });
     assert.deepEqual(await eye(), { guino: false, abierto: 1, cerrado: 0, visible: true }, 'y lo vuelve a abrir solo');
+    await page.evaluate(() => pauseFrames(false));
     await page.locator('#deckShutter').click();
     await page.waitForFunction(() => document.getElementById('deckGallery').classList.contains('has-shot'), null, { timeout: 8000 });
     step('el disparador cierra el ojo al pulsarlo y toma la foto');
@@ -85,10 +105,11 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     const variants = drawer.locator('[data-nav-variant]');
     assert.equal(await variants.count(), 2);
     for (const k of await variants.all()) assert.ok((await k.boundingBox()).height >= 44);
-    assert.equal(await drawer.locator('[aria-current="true"]').innerText(), band.variante);
+    assert.equal(band.variante, 'DSi · STD');
+    assert.equal(await drawer.locator('[aria-current="true"]').innerText(), 'STD');
     assert.deepEqual(await box(page, '#display'), before, 'abrir el cajón conserva el visor');
     await drawer.locator('[data-nav-variant="LGCY"]').click();
-    assert.equal(await bandKey.innerText(), 'LGCY');
+    assert.equal(await bandKey.innerText(), 'DSi · LGCY');
     const fila = await page.evaluate(() => { const vis = el => el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
       return { teclas: [...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => k.dataset.group || k.dataset.filtro), on: [...document.querySelectorAll('#deckGroups .deck-group.is-on')].filter(vis).map(k => k.dataset.group || k.dataset.filtro),
         alto: Math.min(...[...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => Math.round(k.getBoundingClientRect().height))) }; });

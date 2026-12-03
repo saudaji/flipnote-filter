@@ -60,10 +60,16 @@ const dark = c => c[0] + c[1] + c[2] < 60, cream = c => c[0] > 200 && c[1] > 195
     step('la carcasa es un objeto con su canto, también en el lanzador', { pantalla: size });
 
     // ── 2 · Luz viva ──
+    await page.evaluate(() => {
+      window.__lightTilt = (beta, gamma) => {
+        const event = Object.assign(new Event('deviceorientation'), { alpha: 0, beta, gamma });
+        window.dispatchEvent(event);
+      };
+    });
     const tilt = async (beta, gamma, ms = 600) => {
       const until = Date.now() + ms;
       while (Date.now() < until) {
-        await page.evaluate(([b, g]) => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: b, gamma: g })), [beta, gamma]);
+        await page.evaluate(([beta, gamma]) => window.__lightTilt(beta, gamma), [beta, gamma]);
         await page.waitForTimeout(50);
       }
       return page.evaluate(() => {
@@ -84,33 +90,36 @@ const dark = c => c[0] + c[1] + c[2] < 60, cream = c => c[0] > 200 && c[1] > 195
     assert.equal(right.candy, right.turn.toFixed(1) + 'deg', 'y el de los botones redondos');
     assert.deepEqual(right.icon, rest.icon, 'el icono de encima no se mueve');
     if (shots) await page.screenshot({ path: path.join(shots, 'luz-derecha.png') });
+    // Sostener la misma postura que ya mostró un giro: vuelve sola hacia el reposo.
+    const later = await tilt(50, 20, 3200);
+    assert.ok(Math.abs(later.turn) < Math.abs(right.turn) * 0.8, 'una postura sostenida vuelve al reposo: ' + right.turn + ' → ' + later.turn);
     const left = await tilt(50, -20);
     assert.ok(left.turn > 8, 'a la izquierda, al revés: ' + left.turn);
     const far = await tilt(50, -80);
     assert.ok(far.turn <= 34.01, 'con tope: ' + far.turn);
-    // Quieto: no se escribe nada (ni un despertar).
+    // Quieto: no se escribe nada (ni un despertar). Termina primero el desplazamiento anterior.
+    await page.waitForFunction(() => {
+      const { turn, target } = flipLight.state();
+      return turn === target;
+    });
     const writes = await page.evaluate(async () => {
       const node = document.getElementById('deckShutter');
       let n = 0;
       const mo = new MutationObserver(list => { n += list.length; });
       mo.observe(node, { attributes: true, attributeFilter: ['style'] });
       const still = flipLight.state();
-      for (let i = 0; i < 12; i++) { window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 50.2, gamma: -80.1 })); await new Promise(r => setTimeout(r, 50)); }
+      for (let i = 0; i < 12; i++) { window.__lightTilt(50.2, -80.1); await new Promise(r => setTimeout(r, 50)); }
       await new Promise(r => setTimeout(r, 300));
       mo.disconnect();
       return { n, before: still.turn, after: flipLight.state().turn };
     });
     assert.ok(writes.n <= 2, 'quieto no se toca nada: ' + writes.n + ' escrituras');
-    // Sostener la postura: vuelve sola hacia el reposo.
-    const held = await tilt(50, -20, 300);
-    const later = await tilt(50, -20, 3200);
-    assert.ok(Math.abs(later.turn) < Math.abs(held.turn) * 0.8, 'una postura sostenida vuelve al reposo: ' + held.turn + ' → ' + later.turn);
     // Oculta: suelta el sensor.
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
     assert.equal((await page.evaluate(() => flipLight.state())).listening, false, 'con la app oculta no se escucha el sensor');
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
     assert.equal((await page.evaluate(() => flipLight.state())).listening, true);
-    step('luz viva', { derecha: right.turn, izquierda: left.turn, tope: far.turn, sostenida: [held.turn, later.turn], piezas: right.pieces });
+    step('luz viva', { derecha: right.turn, izquierda: left.turn, tope: far.turn, sostenida: [right.turn, later.turn], piezas: right.pieces });
 
     // ── 3 · Perillas de la consola ──
     await page.locator('#deckAdjust').click();

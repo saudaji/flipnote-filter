@@ -2159,7 +2159,7 @@ void main() {
     html += '</div>';
     if (page.id === 'mod') html += `<div class="rig-keys"><button class="hw hw-keycap" type="button" data-act="sync"><span>A TEMPO</span></button><button class="hw hw-keycap" type="button" data-act="hands">${icon('hand')}<span>MANOS</span></button><button class="hw hw-keycap" type="button" data-act="unpatch"><span>QUITAR CABLES</span></button></div><div class="rig-routes" id="rigRoutes"></div>`;
     if (page.id === 'out') html += `<div class="rig-keys"><button class="hw hw-keycap" type="button" data-act="clean">${icon('full')}<span>PANTALLA COMPLETA</span></button><button class="hw hw-keycap" type="button" data-act="window">${svg('out')}<span>VENTANA EXTERNA</span></button><button class="hw hw-keycap" type="button" data-act="black"><span>NEGRO</span></button><button class="hw hw-keycap" type="button" data-act="unmidi"><span>OLVIDAR MIDI</span></button><button class="hw hw-keycap" type="button" data-act="factory"><span>FÁBRICA</span></button></div>
-      <p class="rig-help"><b>Teléfono:</b> cable USB-C a HDMI y tecla SALIDA: la pantalla entera es la señal. <b>Computadora:</b> HDMI y VENTANA EXTERNA; doble clic para llenarla.</p>`;
+      <p class="rig-help"><b>Celular:</b> cable USB-C a HDMI y tecla SALIDA: la pantalla entera es la señal. <b>Computadora:</b> HDMI y VENTANA EXTERNA; doble clic para llenarla.</p>`;
     ui.panel.innerHTML = html;
     ui.ctl = {};
     ui.panel.querySelectorAll('[data-param]').forEach(node => { ui.ctl[node.dataset.param] = node; syncCtl(node.dataset.param); });

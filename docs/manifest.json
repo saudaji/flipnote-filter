@@ -1,7 +1,7 @@
 {
   "name": "FLIP",
   "short_name": "FLIP",
-  "description": "Cámara en vivo en tu celular: 66 looks entre película de rollo y cámaras digitales, sin cuenta ni tienda.",
+  "description": "Cámara en vivo en tu celular: más de 50 looks entre película de rollo y cámaras digitales, sin cuenta ni tienda.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

@@ -30,7 +30,7 @@ const ASSETS = [
   './body/look-CASKIA.webp', './body/look-DLPHN.webp', './body/look-DSI.webp', './body/look-OSCAM.webp', './body/look-PRENSA.webp',
   './body/look-VFD.webp', './body/nub.webp', './body/shell-bottom.webp', './body/shell-foot.webp', './body/shell-mid.webp',
   './body/shell-top.webp', './body/tray.webp', './brand/fuentes/chivo.woff2', './brand/fuentes/doto.woff2', './brand/fuentes/plex.woff2',
-  './brand/fuentes/letras.css', './brand/fuentes/archivo.woff2', './brand/fuentes/archivo-italica.woff2', './brand/fuentes/cinzel-700.woff2', './brand/fuentes/exo2-700.woff2',
+  './telemetria.js', './brand/fuentes/letras.css', './brand/fuentes/archivo.woff2', './brand/fuentes/archivo-italica.woff2', './brand/fuentes/cinzel-700.woff2', './brand/fuentes/exo2-700.woff2',
   './brand/fuentes/pixelify.woff2', './brand/fuentes/plex-mono-400.woff2', './brand/fuentes/plex-mono-600.woff2',
   './brand/rollo-en-anil/activar.js', './brand/rollo-en-anil/app.css', './brand/rollo-en-anil/app/16.png', './brand/rollo-en-anil/app/32.png',
   './brand/rollo-en-anil/app/apple-touch-icon.png', './brand/rollo-en-anil/app/any-192.png', './brand/rollo-en-anil/app/any-512.png', './brand/rollo-en-anil/app/maskable-192.png',

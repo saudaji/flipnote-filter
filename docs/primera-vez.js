@@ -194,7 +194,9 @@
   nota.id='recorrido'; nota.hidden=true; nota.setAttribute('aria-label','Recorrido');
   const cuenta=el('strong'), frase=el('p'), acciones=el('div');
   frase.id='recorridoFrase'; frase.setAttribute('aria-live','polite');
-  const siguiente=boton('Siguiente',()=>avanzar()), saltar=boton('Saltar',()=>terminar(true));
+  // Al cerrar la última parada desde la nota se vuelve a la cámara (tocar Guía, en cambio, la abre sobre Modos).
+  const aCamara=()=>{if(paso===paradas.length-1)flipShell.openLauncher(false);};
+  const siguiente=boton('Siguiente',()=>{aCamara();avanzar();}), saltar=boton('Saltar',()=>{aCamara();terminar(true);});
   const probarClon=boton('Probar ahora',()=>{
     terminar(false);
     flipShell.pickCam('CLON',CAM_FAMILIES.CLON.variants[0].id);

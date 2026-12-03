@@ -1963,7 +1963,8 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
 #recorrido p { margin: 4px 0 6px; }
 #recorrido div { display: flex; gap: 6px; }
 #recorrido button { width: auto; margin: 0; padding: 0 13px; }
-#recorrido[data-paso="3"] button:first-child { background: var(--respaldo-activo); color: var(--respaldo-sobre-activo); }
+/* (dos ids: la regla de las hojas pinta sus teclas con peso de id y tapaba este acento) */
+#recorrido#recorrido[data-paso="3"] button:first-child { background: var(--respaldo-activo); color: var(--respaldo-sobre-activo); }
 .recorrido-mando { outline: 3px solid var(--si-acento,var(--flip-acento,#008048)) !important; outline-offset: -3px; }
 
 #shellLauncher:has(#recorrido) { animation: none; }

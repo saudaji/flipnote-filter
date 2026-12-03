@@ -354,6 +354,7 @@
       }
       S.sensor = 'si'; S.desmentidas = 0;
       bmp = await createImageBitmap(blob);
+      if (ctx.shot) ctx.shot.toma = [bmp.width, bmp.height];
       let fit = ctx.matchFraming(bmp, ctx.video);
       // Una toma oscura o muy movida no casa con el visor: se conserva con el recorte central y las proporciones del video.
       if (!fit || fit.score < .5) {
@@ -362,13 +363,12 @@
         fit = { sx: (bmp.width - sw) / 2, sy: (bmp.height - sh) / 2, sw, sh };
       }
       const k = Math.min(1, 4096 / Math.max(fit.sw, fit.sh)), w = Math.max(2, Math.round(fit.sw * k)), h = Math.max(2, Math.round(fit.sh * k));
-      const canvas = document.createElement('canvas');
-      canvas.width = w; canvas.height = h;
+      const canvas = _photoCanvas(w, h, ctx.shot);
       const cx = canvas.getContext('2d');
       cx.imageSmoothingEnabled = true;
       try { cx.imageSmoothingQuality = 'high'; } catch (_) {}
-      cx.drawImage(bmp, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, w, h);
-      return { source: canvas, srcW: w, srcH: h, exif, ms, luz: medir(canvas) };
+      cx.drawImage(bmp, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, canvas.width, canvas.height);
+      return { source: canvas, srcW: canvas.width, srcH: canvas.height, exif, ms, luz: medir(canvas) };
     } catch (error) {
       S.sensorInfo = { error: String(error?.message || error).slice(0, 80), ms: Math.round(performance.now() - t0) };
       return null;

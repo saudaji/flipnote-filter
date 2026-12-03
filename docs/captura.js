@@ -891,13 +891,12 @@
   }
 
   // Dibuja un bitmap recortado a canvas (sin tocar su brillo).
-  function cropToCanvas(bmp, fit, w, h) {
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
+  function cropToCanvas(bmp, fit, w, h, shot) {
+    const c = _photoCanvas(w, h, shot);
     const cx = c.getContext('2d');
     cx.imageSmoothingEnabled = true;
     try { cx.imageSmoothingQuality = 'high'; } catch (_) {}
-    cx.drawImage(bmp, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, w, h);
+    cx.drawImage(bmp, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, c.width, c.height);
     return c;
   }
 
@@ -1228,7 +1227,7 @@
     const turno = sesion, cap = S.cap;
     const vigente = () => turno === sesion && S.proteger && track === S.track && isFilmActive();
     const verificar = () => { if (!vigente()) throw Error('Captura cancelada'); };
-    let bmpDark, bmpBright, oscura, cambio=false, restoring=null, darkMeter;
+    let bmpDark, bmpBright, brightCanvas, oscura, cambio=false, restoring=null, darkMeter;
     function returnToBase() {
       if(!cambio || !vigente() || restoring) return;
       const m=measureSource(video,video.videoWidth,video.videoHeight);
@@ -1275,15 +1274,16 @@
 
       // Encuadre compartido con el visor (igual que sensorStill).
       const bw = bmpDark.width, bh = bmpDark.height;
+      if (ctx.shot) ctx.shot.toma = [bw, bh];
       const fit = ctx.matchFraming(bmpDark, video);
       if (!fit || fit.score < 0.45) {
         info.motivo = 'La toma protegida no coincide con el encuadre del visor';
         return null;
       }
       const scale = Math.min(1, MAX_STILL_SIDE / Math.max(fit.sw, fit.sh));
-      const outW = Math.max(2, Math.round(fit.sw * scale));
-      const outH = Math.max(2, Math.round(fit.sh * scale));
-      const canvasDark = cropToCanvas(bmpDark, fit, outW, outH);
+      const canvasDark = cropToCanvas(bmpDark, fit, Math.max(2, Math.round(fit.sw * scale)), Math.max(2, Math.round(fit.sh * scale)), ctx.shot);
+      const { width: outW, height: outH } = canvasDark;
+      bmpDark.close(); bmpDark = null;
       info.dimensiones = [outW, outH];
 
       const gainDark = Math.pow(2, -S.appliedEv);
@@ -1322,7 +1322,9 @@
             sw: fit.sw * bmpBright.width / bw,
             sh: fit.sh * bmpBright.height / bh,
           };
-      const canvasBright = cropToCanvas(bmpBright, fitB, outW, outH);
+      const canvasBright = brightCanvas = cropToCanvas(bmpBright, fitB, outW, outH, ctx.shot);
+      bmpBright.close(); bmpBright = null;
+      if (canvasBright.width !== outW || canvasBright.height !== outH) return protegida('Sin superficie para las dos tomas');
 
       // 3) Alinear y rechazar movimiento excesivo.
       const al = alinearTomas(canvasDark, canvasBright);
@@ -1343,6 +1345,7 @@
       info.zonas={protegidas:mask.protected,total:mask.w*mask.h,campoEV:mask.campoEV};
       if(mask.protected===mask.data.length) return protegida('Movimiento en todo el encuadre');
       const gainBright = gainDark / rEff;
+      brightCanvas = null; // el revelado recibe esta superficie
       info.ok = true;
       info.modo = 'horquilla';
       info.msProceso = round(performance.now() - tProc, 1);
@@ -1372,8 +1375,8 @@
         desactivar();
         if (!oscura && !cambio && video.videoWidth && video.videoHeight) {
           const w=video.videoWidth, h=video.videoHeight;
-          const imagen=cropToCanvas(video,{sx:0,sy:0,sw:w,sh:h},w,h);
-          oscura={source:imagen,srcW:w,srcH:h,hdr:{dark:imagen,bright:null,gainDark:gananciaPrevia,lut:S.crf}};
+          const imagen=cropToCanvas(video,{sx:0,sy:0,sw:w,sh:h},w,h,ctx.shot);
+          oscura={source:imagen,srcW:imagen.width,srcH:imagen.height,hdr:{dark:imagen,bright:null,gainDark:gananciaPrevia,lut:S.crf}};
           info.fuente='cuadro de video';
         }
         if (oscura) { info.ok=true; info.modo='protegida'; }
@@ -1381,6 +1384,7 @@
       }
       return null;
     } finally {
+      _dropCanvas(brightCanvas);
       bmpDark?.close(); bmpBright?.close();
       returnToBase();
       if(restoring) await restoring;

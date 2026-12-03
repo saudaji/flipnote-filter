@@ -290,11 +290,10 @@
     return { media, desviacion, fraccionIluminada, correlacion, mapa };
   }
 
-  function crop(source, fit) {
+  function crop(source, fit, shot) {
+    if (shot) shot.toma = [source.videoWidth || source.width, source.videoHeight || source.height];
     const k = Math.min(1, flipFilm.photoCap / Math.max(fit.sw, fit.sh));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(2, Math.round(fit.sw * k));
-    canvas.height = Math.max(2, Math.round(fit.sh * k));
+    const canvas = _photoCanvas(Math.max(2, Math.round(fit.sw * k)), Math.max(2, Math.round(fit.sh * k)), shot);
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(source, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, canvas.width, canvas.height);
@@ -318,7 +317,7 @@
     } finally { await lightOff(job); shot = null; }
   }
 
-  async function takePhoto(video, matchFraming, samples) {
+  async function takePhoto(video, matchFraming, samples, diagnostic) {
     if (shot || !wantsFlash() || !video.videoWidth) return null;
     const state = camera, job = shot = { state, lit: false, abort: new AbortController() };
     const { track, photoCaps } = state;
@@ -384,14 +383,14 @@
         samples.foto = mapaLuz(bitmap || video);
         samples.origenFoto = bitmap ? 'sensor' : 'video';
       }
-      if (!bitmap) return crop(video, { sx: 0, sy: 0, sw: video.videoWidth, sh: video.videoHeight });
+      if (!bitmap) return crop(video, { sx: 0, sy: 0, sw: video.videoWidth, sh: video.videoHeight }, diagnostic);
       const fit = matchFraming(bitmap, video);
-      if (fit?.score >= .5) return crop(bitmap, fit);
+      if (fit?.score >= .5) return crop(bitmap, fit, diagnostic);
       // Con destello cambia el reparto de luz respecto al visor. Conservar la toma aunque la
       // correlación falle y usar el recorte central con las proporciones del vídeo.
       const sw = Math.min(bitmap.width, bitmap.height * video.videoWidth / video.videoHeight);
       const sh = sw * video.videoHeight / video.videoWidth;
-      return crop(bitmap, { sx: (bitmap.width - sw) / 2, sy: (bitmap.height - sh) / 2, sw, sh });
+      return crop(bitmap, { sx: (bitmap.width - sw) / 2, sy: (bitmap.height - sh) / 2, sw, sh }, diagnostic);
     } catch (error) {
       info.error = error.message;
       return null;

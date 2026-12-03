@@ -47,15 +47,45 @@ const flipCarrete = (() => {
     return index;
   }
   // La miniatura de una foto, pequeña (la de un vídeo la da quien llama: es lo que había en el visor).
+  const thumbs = new WeakMap();
+  function drawThumb(source, w, h) {
+    const c = document.createElement('canvas'), k = 160 / Math.max(w, h);
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    c.getContext('2d', { willReadFrequently: true }).drawImage(source, 0, 0, c.width, c.height);
+    return c;
+  }
+  // Una sola lectura del JPEG para comprobar el revelado y preparar la miniatura del carrete.
+  async function photoThumb(blob) {
+    let thumb;
+    if (typeof ImageDecoder === 'function') {
+      let decoder, frame;
+      try {
+        decoder = new ImageDecoder({ data: await blob.arrayBuffer(), type: blob.type, desiredWidth: 160, desiredHeight: 160 });
+        frame = (await decoder.decode()).image;
+        thumb = drawThumb(frame, frame.displayWidth, frame.displayHeight);
+      } catch (_) { /* sigue con el decodificador de imágenes */ }
+      finally { frame?.close(); decoder?.close(); }
+    }
+    if (!thumb) {
+      const image = new Image(), url = URL.createObjectURL(blob);
+      try {
+        image.src = url; await image.decode();
+        thumb = drawThumb(image, image.naturalWidth, image.naturalHeight);
+      } finally { URL.revokeObjectURL(url); }
+    }
+    thumbs.set(blob, thumb.toDataURL('image/jpeg', .7));
+    return thumb;
+  }
   async function thumbOf(blob) {
+    if (thumbs.has(blob)) return thumbs.get(blob);
     if (!/^image\//.test(blob.type || '') || typeof createImageBitmap !== 'function') return '';
+    let bmp, thumb;
     try {
-      const bmp = await createImageBitmap(blob), k = 160 / Math.max(bmp.width, bmp.height), c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      bmp.close();
-      return c.toDataURL('image/jpeg', 0.7);
+      bmp = await createImageBitmap(blob);
+      thumb = drawThumb(bmp, bmp.width, bmp.height);
+      return thumb.toDataURL('image/jpeg', .7);
     } catch (_) { return ''; }
+    finally { bmp?.close(); if (thumb) thumb.width = thumb.height = 0; }
   }
   async function drop(ids) {
     const db = await open(), gone = new Set(ids);
@@ -147,7 +177,7 @@ const flipCarrete = (() => {
     };
   })();
   return {
-    add, get, saved, carpeta,
+    add, get, saved, carpeta, photoThumb,
     remove: ids => drop([].concat(ids)),
     list: async () => (await load()).map(c => ({ ...c })),
     stats: async () => { const list = await load(); return { count: list.length, pending: list.filter(c => !c.saved).length, bytes: list.reduce((sum, c) => sum + c.size, 0), persistent: !memory }; },

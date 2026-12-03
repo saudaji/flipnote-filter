@@ -1686,16 +1686,16 @@
       border: 0; background: transparent; color: inherit; font: inherit; font-size: 12px;
       text-decoration: underline; cursor: pointer;
     }
-    #mudanzaPanel {
+    :is(#mudanzaPanel, .hoja-piel) {
       width: min(340px, calc(100% - 32px)); max-height: 88dvh; overflow: auto; box-sizing: border-box;
       border: 1px solid #bdb6a7; border-radius: 16px; background: #f7f3ea; color: #26221d;
       margin: auto; padding: 20px; font: 500 15px/1.4 var(--font-ui, system-ui);
     }
     #mudanzaPanel::backdrop { background: #181612a6; }
-    #mudanzaPanel h2 { margin: 0 0 14px; font-size: 20px; }
+    :is(#mudanzaPanel, .hoja-piel) h2 { margin: 0 0 14px; font-size: 20px; }
     #mudanzaPanel label { display: block; margin: 0 0 14px; }
     #mudanzaPanel input[type="checkbox"] { accent-color: #304251; }
-    #mudanzaPanel button, #mudanzaIr {
+    :is(#mudanzaPanel, .hoja-piel) button, #mudanzaIr {
       display: block; width: 100%; box-sizing: border-box; min-height: 42px; margin: 6px 0;
       padding: 9px 12px; border: 1px solid #bdb6a7; border-radius: 7px; background: #fffaf2;
       color: inherit; font: inherit; text-align: center; cursor: pointer;

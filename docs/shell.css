@@ -1820,7 +1820,7 @@ body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .h
 }
 
 /* Respaldo usa la hoja, la tinta y las teclas de la piel que está puesta. */
-#mudanzaPanel {
+:is(#mudanzaPanel, .hoja-piel) {
   --respaldo-carta: var(--flip-carcasa, #EDE5D8);
   --respaldo-tinta: var(--flip-tinta, #242646);
   --respaldo-suave: var(--flip-tinta-suave, #62536A);
@@ -1836,8 +1836,8 @@ body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .h
   padding: 22px;
   box-shadow: 0 18px 60px rgb(8 9 15 / 42%), var(--respaldo-canto);
 }
-#mudanzaPanel::backdrop { background: rgb(10 10 15 / 58%); }
-#mudanzaPanel h2 { font: 800 23px/1.1 var(--flip-fuente-panel, system-ui); }
+:is(#mudanzaPanel, .hoja-piel)::backdrop { background: rgb(10 10 15 / 58%); }
+:is(#mudanzaPanel, .hoja-piel) h2 { font: 800 23px/1.1 var(--flip-fuente-panel, system-ui); }
 #mudanzaPanel label {
   display: flex;
   align-items: center;
@@ -1872,7 +1872,7 @@ body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .h
 #mudanzaPanel #mudanzaTomas:checked { background: var(--respaldo-activo); border-color: transparent; }
 #mudanzaPanel label:has(input:disabled) { opacity: .55; cursor: default; }
 #mudanzaPeso { color: var(--respaldo-suave); font-size: .85em; white-space: nowrap; }
-#mudanzaPanel :is(button, #mudanzaIr) {
+:is(#mudanzaPanel, .hoja-piel) :is(button, #mudanzaIr) {
   min-height: 44px;
   margin: 8px 0 0;
   border: 0;
@@ -1888,8 +1888,8 @@ body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .h
   color: var(--respaldo-sobre-activo);
 }
 #mudanzaPanel #mudanzaCerrar { background: transparent; color: var(--respaldo-tinta); box-shadow: none; }
-#mudanzaPanel :focus-visible { outline: 2px solid var(--respaldo-tinta); outline-offset: 2px; }
-body[data-piel="interfaz"] #mudanzaPanel {
+:is(#mudanzaPanel, .hoja-piel) :focus-visible { outline: 2px solid var(--respaldo-tinta); outline-offset: 2px; }
+body[data-piel="interfaz"] :is(#mudanzaPanel, .hoja-piel) {
   --respaldo-carta: var(--si-carta);
   --respaldo-tinta: var(--si-tinta);
   --respaldo-suave: var(--si-suave);
@@ -1900,7 +1900,7 @@ body[data-piel="interfaz"] #mudanzaPanel {
   --respaldo-canto: none;
   border-radius: var(--si-r-hoja);
 }
-body[data-piel="interfaz"] #mudanzaPanel :is(button, #mudanzaIr, label) { border-radius: 999px; }
+body[data-piel="interfaz"] :is(#mudanzaPanel, .hoja-piel) :is(button, #mudanzaIr, label) { border-radius: 999px; }
 
 /* Primera sesión y guía. Todas las fichas viven en páginas opacas, fuera del visor. */
 #splash .permiso-linea { font: 500 12px/1.3 var(--font-ui,system-ui); text-align: center; }
@@ -1909,28 +1909,29 @@ body[data-piel="interfaz"] #mudanzaPanel :is(button, #mudanzaIr, label) { border
 #splash #guiaPortada { right: 52%; } #splash #teleAbrir { left: 50%; }
 .guia-nueva::after { content: ''; width: 6px; height: 6px; display: inline-block; vertical-align: super; border-radius: 100%; background: currentColor; margin-left: 3px; }
 .guia-enlaces { display: flex; flex: none; gap: 10px; flex-wrap: wrap; }
-.guia-enlaces button, .guia-enlaces a, #guiaInstalar, .guia-pregunta button { position: relative; min-height: 44px; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 9px; padding: 6px 14px; font: 600 14px var(--font-ui,system-ui); }
+.guia-enlaces button, .guia-enlaces a, #guiaInstalar { position: relative; min-height: 44px; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 9px; padding: 6px 14px; font: 600 14px var(--font-ui,system-ui); }
 .guia-opinion { display: flex; align-items: center; gap: 8px; } .guia-opinion small { white-space: pre-line; }
-.guia-hoja { inset: 0; margin: auto; box-sizing: border-box; width: min(100vw,680px); height: min(100dvh,960px); max-width: 100vw; max-height: 100dvh; padding: max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom)); border: 0; background: #fff6e5; color: #20203d; font: 500 15px/1.35 var(--font-ui,system-ui); }
-.guia-hoja[open] { display: flex; flex-direction: column; gap: 14px; }
-.guia-hoja::backdrop { background: #181725; }
-body[data-tema="oscuro"] .guia-hoja { background: #21202c; color: #fff3df; }
+.guia-hoja[open] { display: flex; flex-direction: column; }
 .guia-hoja header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.guia-hoja h2 { font: 800 32px/1.1 var(--font-ui,system-ui); margin: 0; }
-.guia-hoja button, .guia-hoja input { font: inherit; color: inherit; border: 1px solid currentColor; background: transparent; border-radius: 10px; min-height: 44px; padding: 8px 13px; }
-.guia-hoja input { flex: none; width: 100%; }
-.guia-lista { overflow: auto; overscroll-behavior: contain; }
-.guia-lista h3 { font-size: 19px; margin: 22px 0 9px; } .guia-lista h3:first-child { margin-top: 0; }
-.guia-tarjetas { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-content: start; }
-.guia-tarjetas button { display: flex; flex-direction: column; gap: 5px; align-items: start; text-align: left; padding: 0 0 9px; overflow: hidden; }
-.guia-tarjetas button > :not(img) { margin: 0 10px; }
-.guia-tarjetas img { width: 100%; height: auto; aspect-ratio: 1.65; object-fit: cover; background: #332e38; }
-.guia-tarjetas small { font-size: 11px; } .guia-tarjetas span { font-size: 13px; } .guia-tarjetas b { font-size: 13px; text-decoration: underline; }
-#primeraPanel .guia-tarjetas { overflow: auto; } #primeraPanel img { aspect-ratio: 1.25; }
-#primeraPanel strong { padding: 5px 0; } #guiaDetalle { height: auto; }
-.guia-pregunta { position: relative; text-align: center; } .guia-pregunta p { margin: 3px; font-size: 13px; }
-.guia-pregunta div { display: flex; gap: 8px; } .guia-pregunta div button { flex: 1; }
-.guia-pregunta > button { border: 0; text-decoration: underline; }
+:is(#mudanzaPanel, .hoja-piel) header h2 { margin: 0; }
+:is(#mudanzaPanel, .hoja-piel) header button { width: auto; margin: 0; }
+#guiaPanel { height: 100%; }
+.guia-hoja input { width: 100%; font: inherit; color: var(--respaldo-tinta-tecla); background: var(--respaldo-tecla); }
+.guia-lista, #primeraPanel .guia-tarjetas { overflow: auto; overscroll-behavior: contain; }
+.guia-lista { flex: 1; }
+.guia-indice, .guia-tarjetas { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#guiaPanel .guia-indice button[aria-pressed="true"] { background: var(--respaldo-activo); color: var(--respaldo-sobre-activo); }
+.guia-tarjetas { gap: 12px; align-content: start; }
+.guia-ficha { position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.guia-ficha button { margin-top: auto; }
+.guia-ficha button::after { content: ""; position: absolute; inset: 0; }
+.guia-tarjetas img { width: 100%; height: auto; aspect-ratio: 1.65; object-fit: cover; }
+
+#primeraPanel img { aspect-ratio: 1.25; }
+.guia-pregunta { position: relative; flex: none; text-align: center; }
+.guia-pregunta p { margin: 3px; }
+.guia-pregunta div { display: flex; gap: 8px; }
+.guia-pregunta div button { flex: 1; }
 #shellViewer [hidden] { display: none !important; }
 .guia-descubre :is(.nav-strip-mode,.ges-estrella) { outline: 2px solid currentColor; outline-offset: -2px; }
 

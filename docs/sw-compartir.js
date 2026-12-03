@@ -41,10 +41,3 @@
     })());
   });
 })();
-
-// Este archivo ya lo importa el servicio principal. La instalación también espera a la guía.
-importScripts('./guia.js');
-self.addEventListener('install', event => {
-  const archivos = ['./guia.js', './primera-vez.js', ...globalThis.flipInventario.archivos];
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(archivos.map(url => new Request(url, {cache:'reload'})))));
-});

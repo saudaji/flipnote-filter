@@ -24,8 +24,9 @@ const {launch,URL:base,PIXEL,IPHONE,ENGINE}=require('./lib/harness.cjs');
   await page.waitForFunction(()=>[...document.querySelectorAll('#primeraPanel img')].every(n=>n.naturalWidth>0));
   await page.locator('[data-plantilla="PRENSA:ENGR"]').tap();await page.locator('#deckShutter').tap();
   await page.waitForFunction(async()=> (await flipCarrete.list()).length===1);
-  await page.locator('#deckGallery').tap();await page.waitForSelector('#viewerStage img');
+  await page.locator('#deckGallery').tap();await page.waitForFunction(()=>document.querySelector('#viewerStage img')?.naturalWidth>0);
   await page.locator('#viewerClose').tap();await page.locator('#shellModule').tap();await page.locator('.guia-enlaces .guia-entrada').tap();
+  await page.getByRole('searchbox',{name:'Buscar en la guía'}).fill('Viva 50');
   await page.locator('[data-probar="FILM:VIVA50"]').tap();await page.waitForFunction(()=>camFamily==='FILM' && camVariant==='VIVA50');
   console.log('SIN RED PASS · '+JSON.stringify(sizes));await ctx.close();
  } finally{await browser.close();}

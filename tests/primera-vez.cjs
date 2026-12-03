@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'), path=require('node:path'), fs=require('node:fs');
 const {launch,URL:base,ENGINE,PIXEL,IPHONE}=require('./lib/harness.cjs');
 const origen=new URL(base).origin;
-async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=false}={}){
+async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=false,medir=true}={}){
  const context=await browser.newContext({...ENGINE==='webkit'?IPHONE:PIXEL,serviceWorkers:'block'});
  await context.addInitScript(({anterior,negar})=>{
    if(anterior)localStorage.setItem('flipSettings',JSON.stringify({camFamily:'AUTO03',camVariant:'DAY'}));
@@ -30,7 +30,7 @@ async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=
    return route.continue();
  });
  const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(12000);
- await p.goto(base+'/?medir=1');await p.evaluate(v=>flipPiel.set(v),piel);
+ await p.goto(base+(medir?'/?medir=1':'/'));await p.evaluate(v=>flipPiel.set(v),piel);
  const captura=async etapa=>{
    if(!process.env.FLIP_CAPTURAS)return;
    const dir=path.join(process.env.FLIP_CAPTURAS,ENGINE,piel);fs.mkdirSync(dir,{recursive:true});
@@ -61,8 +61,7 @@ async function sesion(browser,piel,acepta){
   assert.deepEqual(await p.evaluate(()=>[camFamily,camVariant]),['PRENSA','ENGR']);
   await p.evaluate(()=>{const e=new Event('beforeinstallprompt');e.prompt=()=>{window.instalaciones=(window.instalaciones||0)+1;};dispatchEvent(e);});
   await p.locator('#deckShutter').tap();await p.waitForFunction(async()=> (await flipCarrete.list()).length===1);await captura('04-foto-guardada');
-  await p.locator('#deckGallery').tap();await p.waitForSelector('#viewerStage img');await captura('05-carrete');
-  assert.equal(await p.locator('#guiaConsentimiento').isVisible(),true);
+  await p.locator('#deckGallery').tap();await p.waitForFunction(()=>document.querySelector('#viewerStage img')?.naturalWidth>0);await p.locator('#guiaConsentimiento').waitFor({state:'visible'});await captura('05-carrete');
   assert.deepEqual(requests,[]);
   const medida=await p.evaluate(()=>flipMedirPrimera.resultados.foto);assert.equal(medida.toques,3);
   await p.locator('#guiaConsentimiento').getByRole('button',{name:acepta?'Sí, compartir':'No, gracias'}).tap();
@@ -89,10 +88,11 @@ async function sesion(browser,piel,acepta){
   await p.locator('#deckShutter').tap();await p.waitForFunction(async()=> (await flipCarrete.list()).length===2);
   await p.locator('#deckGallery').tap();await p.waitForSelector('#guiaInstalar:not([hidden])');await p.locator('#guiaInstalar').tap();
   assert.equal(await p.evaluate(()=>window.instalaciones),1);await p.locator('#viewerClose').tap();
-  await p.locator('#deckGallery').tap();assert.equal(await p.locator('#guiaInstalar').isVisible(),false);
+  await p.locator('#deckGallery').tap();await p.waitForFunction(()=>document.querySelector('#viewerStage img')?.naturalWidth>0);
+  assert.equal(await p.locator('#guiaInstalar').isVisible(),false);
   await p.reload();await p.locator('#btnSplashOriginal').tap();await p.waitForFunction(()=>vid.videoWidth>0 && !cameraRequest);
   assert.equal(await p.locator('#primeraPanel').isVisible(),false);
-  await p.locator('#deckGallery').tap();await p.waitForSelector('#viewerStage img');
+  await p.locator('#deckGallery').tap();await p.waitForFunction(()=>document.querySelector('#viewerStage img')?.naturalWidth>0);
   assert.equal(await p.locator('#guiaConsentimiento').isVisible(),false);
   await p.waitForTimeout(1300);
   if(acepta){
@@ -105,6 +105,45 @@ async function sesion(browser,piel,acepta){
   assert.deepEqual(errors,[]);console.log(piel,JSON.stringify({foto:medida,tres}),acepta?'embudo completo':'0 peticiones');
  }finally{await context.close();}
 }
+async function comprobarHojas(browser,piel,tema){
+ const {p,context}=await abrir(browser,{piel,medir:false});
+ try{
+  await p.setViewportSize({width:395,height:821});
+  await p.evaluate(t=>flipRollo.setTheme(t),tema);
+  assert.deepEqual(await p.evaluate(()=>[document.body.dataset.piel,document.body.dataset.tema]),[piel,tema]);
+  await p.evaluate(()=>document.fonts.ready);
+  const aspecto=n=>{
+    const s=getComputedStyle(n);
+    return [s.backgroundColor,s.backgroundImage,s.color,s.font,s.border,s.borderRadius,s.boxShadow];
+  };
+  await p.locator('#teleAbrir').tap();
+  await p.locator('#telePanel').getByRole('button',{name:'Respaldo',exact:true}).tap();
+  const referencia=await p.locator('#mudanzaPanel').evaluate(aspecto);
+  const tecla=await p.locator('#mudanzaArchivo').evaluate(aspecto);
+  const titulo=await p.locator('#mudanzaTitulo').evaluate(n=>getComputedStyle(n).font);
+  await p.locator('#mudanzaCerrar').tap();
+  async function hoja(id,nombre,boton){
+    const panel=p.locator('#'+id);
+    await panel.waitFor({state:'visible'});
+    assert.deepEqual(await panel.evaluate(aspecto),referencia,piel+' '+tema+' '+nombre);
+    assert.equal(await panel.locator('h2').evaluate(n=>getComputedStyle(n).font),titulo,nombre);
+    assert.deepEqual(await panel.locator(boton).first().evaluate(aspecto),tecla,nombre+' tecla');
+    if(process.env.FLIP_HOJAS){
+      await panel.locator('img').evaluateAll(imgs=>Promise.all(imgs.map(i=>i.decode())));
+      await p.screenshot({path:path.join(process.env.FLIP_HOJAS,piel+'-'+tema+'-'+nombre+'.png'),animations:'disabled',scale:'css'});
+    }
+  }
+  await p.locator('#guiaPortada').tap();await hoja('guiaPanel','guia','header button');
+  await p.locator('#guiaPanel header button').tap();await p.locator('#btnSplashOriginal').tap();
+  await hoja('primeraPanel','plantillas','[data-plantilla]');
+  await p.locator('[data-plantilla="PRENSA:ENGR"]').tap();
+  await p.locator('#deckShutter').tap();await p.waitForFunction(async()=>(await flipCarrete.list()).length===1);
+  await p.locator('#deckGallery').tap();
+  await hoja('guiaConsentimiento','medicion','button');
+  console.log('Hojas iguales · '+piel+' '+tema);
+ }finally{await context.close();}
+}
+
 (async()=>{
  const browser=await launch();
  try {
@@ -121,6 +160,7 @@ async function sesion(browser,piel,acepta){
    else await p.waitForFunction(()=>vid.videoWidth>0 && !cameraRequest);
    assert.equal(await p.locator('#primeraPanel').isVisible(),false);assert.deepEqual(requests,[]);await context.close();
   }
+  for(const piel of ['interfaz','objeto'])for(const tema of ['principal','oscuro'])await comprobarHojas(browser,piel,tema);
   console.log('PRIMERA VEZ PASS');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

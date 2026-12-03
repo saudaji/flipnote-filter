@@ -71,7 +71,7 @@ async function recorrer(p) {
   await p.locator('#deckShutter').click();
   await p.waitForFunction(()=>document.querySelector('#deckGallery').classList.contains('has-shot'));
   await p.locator('#deckGallery').click();
-  await p.waitForSelector('#viewerStage img');
+  await p.waitForFunction(()=>document.querySelector('#viewerStage img')?.naturalWidth>0);
   await p.locator('#viewerClose').click();
 }
 function keys(obj,esperadas) {assert.deepEqual(Object.keys(obj).sort(),esperadas.split(' ').filter(Boolean).sort());}
@@ -199,8 +199,13 @@ async function denegada(browser) {
 }
 async function main() {
   const handlers=[];
-  const worker={URL,self:{registration:{scope:base.href},addEventListener:(name,fn)=>{if(name==='fetch') handlers.push(fn);}},importScripts(){},Promise};
-  for(const name of ['sw-compartir.js','sw.js']) require('node:vm').runInNewContext(read(name),worker);
+  const vm=require('node:vm');
+  const worker=vm.createContext({URL,registration:{scope:base.href},addEventListener(name,fn){
+    if(name==='fetch')handlers.push(fn);
+  }});
+  worker.self=worker;
+  worker.importScripts=(...scripts)=>scripts.forEach(script=>vm.runInContext(read(script),worker));
+  vm.runInContext(read('sw.js'),worker);
   for(const url of [uso+'/compartir',fallos+'/api/42/envelope/',base.href+'otra'])
     for(const handle of handlers) handle({request:{url,method:'POST'},respondWith:()=>assert.fail('El servicio interceptó el POST')});
   const browser=await launch();

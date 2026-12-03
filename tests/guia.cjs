@@ -66,6 +66,7 @@ function inventarioMarkdown(fichas){
     if(ENGINE==='webkit' && ['escucha','golpe'].includes(d.accion))await page.evaluate(()=>flipEscucha.inject({bass:1}));
     await page.locator('#shellModule').click();
     await page.locator('.guia-enlaces .guia-entrada').click();
+    await page.getByRole('searchbox',{name:'Buscar en la guía'}).fill(f.nombre);
     await page.locator('[data-probar="'+f.id+'"]').click();
     try {
       await page.waitForFunction(f=>{

@@ -13,7 +13,7 @@
   const guardar = (k,v) => { try { localStorage.setItem(k,v); } catch (_) {} };
   const boton = (texto,fn) => { const n=el('button',texto); n.type='button'; n.addEventListener('click',fn); return n; };
   const hoja = (id,titulo) => {
-    const n=el('dialog',null,'guia-hoja'); n.id=id;
+    const n=el('dialog',null,'guia-hoja hoja-piel'); n.id=id;
     const header=el('header'), h=el('h2',titulo);
     h.id=id+'Titulo'; n.setAttribute('aria-labelledby',h.id);
     header.append(h,boton('Cerrar',()=>n.close())); n.append(header); document.body.append(n); return n;
@@ -45,8 +45,8 @@
   }
   const instalar=boton('Instalar FLIP',()=>{instalar.hidden=true; instalarApp();});
   instalar.id='guiaInstalar'; instalar.hidden=true;
-  const permiso=el('section',null,'guia-pregunta'); permiso.id='guiaConsentimiento'; permiso.hidden=true;
-  permiso.append(el('strong','¿Compartes el uso y los errores de FLIP?'),
+  const permiso=el('section',null,'guia-pregunta hoja-piel'); permiso.id='guiaConsentimiento'; permiso.hidden=true;
+  permiso.append(el('h2','¿Compartes el uso y los errores de FLIP?'),
     el('p','Incluye los pasos de esta primera foto. Puedes cambiarlo en Privacidad.'));
   const datos=boton('Ver los datos',()=>{$('teleAbrir').click();$('teleDatos').open=true;});
   const respuestas=el('div');
@@ -101,27 +101,71 @@
   puntos();
   const normal=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   function tarjeta(f,plantilla){
-    const b=boton('',e=>{e.stopPropagation();probar(f);}); b.dataset[plantilla?'plantilla':'probar']=f.id;
-    const img=el('img'); img.alt=''; img.loading=plantilla?'eager':'lazy'; img.src=f.imagen;
-    const label=el('strong',f.nombre);
-    b.append(img,label);
+    const ficha=el('article',null,'guia-ficha');
+    const img=el('img');img.alt='';img.loading=plantilla?'eager':'lazy';img.src=f.imagen;
+    const texto=plantilla?f.nombre:probadas.has(f.id)?'✓ Probar de nuevo':'Probar';
+    const tecla=boton(texto,event=>{event.stopPropagation();probar(f);});
+    tecla.dataset[plantilla?'plantilla':'probar']=f.id;
+    ficha.append(img);
     if(!plantilla){
-      b.append(el('span',f.frase),el('small',f.ruta),el('b',probadas.has(f.id)?'✓ Probar de nuevo':'Probar'));
-      if(f.destino.control==='filmIso' || f.destino.control==='filmVelocidad') b.append(el('small',f.destino.control==='filmIso'?'Solo con sensor manual compatible en Android.':'Los tiempos rápidos requieren control manual en Android.'));
+      tecla.setAttribute('aria-label',texto+' · '+f.nombre);
+      ficha.append(el('strong',f.nombre),el('span',f.frase),el('small',f.ruta));
+      if(f.destino.control==='filmIso' || f.destino.control==='filmVelocidad') ficha.append(el('small',f.destino.control==='filmIso'?'Solo con sensor manual compatible en Android.':'Los tiempos rápidos requieren control manual en Android.'));
     }
-    return b;
+    ficha.append(tecla);return ficha;
   }
+  let grupoActual;
+  const completos = new Set();
   function dibujar(){
-    const grupos=new Map(), q=normal(buscar.value.trim()); lista.replaceChildren();
-    for(const f of catalogo.fichas().sort((a,b)=>Number(recientes.has(b.id))-Number(recientes.has(a.id)))){
-      if(q && !normal([f.nombre,f.frase,f.ruta,f.grupo].join(' ')).includes(q))continue;
-      const nombre=recientes.has(f.id)?'Lo nuevo':f.grupo;
-      if(!grupos.has(nombre)){
-        const grid=el('div',null,'guia-tarjetas');lista.append(el('h3',nombre),grid);grupos.set(nombre,grid);
-      }
-      grupos.get(nombre).append(tarjeta(f,false));
+    const grupos = new Map(), consulta = normal(buscar.value.trim());
+    for(const f of catalogo.fichas()){
+      if(consulta && !normal([f.nombre,f.frase,f.ruta,f.grupo].join(' ')).includes(consulta))continue;
+      const nombre = recientes.has(f.id) ? 'Lo nuevo' : f.grupo;
+      if(!grupos.has(nombre))grupos.set(nombre,[]);
+      grupos.get(nombre).push(f);
     }
-    if(!grupos.size)lista.append(el('p','Sin coincidencias.'));
+    const nombres = [...grupos.keys()].filter(n=>n!=='Lo nuevo');
+    if(grupos.has('Lo nuevo'))nombres.unshift('Lo nuevo');
+    lista.replaceChildren();
+    if(!nombres.length){lista.append(el('p','Sin coincidencias.'));return;}
+    if(!consulta && !grupos.has(grupoActual))grupoActual=grupos.has('Lo nuevo')?'Lo nuevo':null;
+
+    function seccionGrupo(nombre){
+      const seccion=el('section'), titulo=el('h3',nombre), grid=el('div',null,'guia-tarjetas');
+      const fichas=grupos.get(nombre);
+      const plegable=!consulta && fichas.length>4;
+      const visibles=plegable && !completos.has(nombre) ? fichas.slice(0,4) : fichas;
+      grid.append(...visibles.map(f=>tarjeta(f,false)));
+      seccion.append(titulo,grid);
+      if(plegable){
+        const mas=boton('',()=>{
+          if(completos.has(nombre))completos.delete(nombre);else completos.add(nombre);
+          const nueva=seccionGrupo(nombre);
+          seccion.replaceWith(nueva);
+          if(completos.has(nombre))nueva.querySelectorAll('[data-probar]')[4].focus();
+          else nueva.lastElementChild.focus();
+        });
+        mas.textContent=completos.has(nombre)?'Ver menos':'Ver todas ('+fichas.length+')';
+        mas.setAttribute('aria-expanded',String(completos.has(nombre)));seccion.append(mas);
+      }
+      return seccion;
+    }
+    if(consulta){lista.append(...nombres.map(seccionGrupo));return;}
+    const indice=el('nav',null,'guia-indice');
+    indice.setAttribute('aria-label','Grupos de la guía');
+    for(const nombre of nombres){
+      const tecla=boton(nombre,()=>{
+        grupoActual=nombre;
+        for(const t of indice.children)t.setAttribute('aria-pressed',String(t===tecla));
+        const nueva=seccionGrupo(nombre);
+        lista.querySelector('section')?.remove();lista.append(nueva);
+        const titulo=nueva.firstElementChild;
+        titulo.tabIndex=-1;titulo.focus({preventScroll:true});titulo.scrollIntoView({block:'nearest'});
+      });
+      tecla.setAttribute('aria-pressed',String(grupoActual===nombre));indice.append(tecla);
+    }
+    lista.append(indice);
+    if(grupoActual)lista.append(seccionGrupo(grupoActual));
   }
   lista.onscroll=()=>{if(guia.open)posicion=lista.scrollTop;};
   buscar.oninput=()=>{dibujar();lista.scrollTop=0;};

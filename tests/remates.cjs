@@ -166,15 +166,40 @@ async function checkFilmingLayout(page) {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const hoja = rect('#navPicker .nav-panel'), tecla = rect('#navRail [data-nav-open="variants"]');
     const lista = document.querySelector('#navPicker .nav-content');
+    const fichas = [...lista.querySelectorAll('.nav-card')].map(card => {
+      const cam = card.querySelector('.nav-option').getBoundingClientRect();
+      const foto = card.querySelector('.nav-option i').getBoundingClientRect();
+      const count = card.querySelector('[data-nav-variants]');
+      return { cam: [cam.width, cam.height], foto: [foto.width, foto.height], count: !!count,
+        dentro: !count || (() => {
+          const r = count.getBoundingClientRect();
+          return r.width >= 44 && r.height >= 44 && r.left >= cam.left && r.right <= cam.right && r.top >= cam.top && r.bottom <= cam.bottom;
+        })() };
+    });
     return { parte: hoja.top > tecla.top + 0.5 && hoja.top < tecla.bottom - 0.5,
-      cabe: lista.scrollHeight <= lista.clientHeight + 1, visor: rect('#display').toJSON() };
+      cabe: lista.scrollHeight <= lista.clientHeight + 1, visor: rect('#display').toJSON(), fichas };
   });
   assert.equal(abierto.parte, false, 'el canto de DIGITAL queda fuera de la tecla de cámara');
   assert.equal(abierto.cabe, true, 'las fichas de DIGITAL caben en la hoja');
   assert.deepEqual(abierto.visor, antes.visor, 'la hoja conserva el cuadro del visor');
+  const [primera] = abierto.fichas;
+  assert.ok(abierto.fichas.some(f => f.count) && abierto.fichas.some(f => !f.count), 'DIGITAL mezcla cámaras con y sin variantes');
+  for (const ficha of abierto.fichas) {
+    for (const parte of ['cam', 'foto']) {
+      assert.ok(ficha[parte].every((n, i) => Math.abs(n - primera[parte][i]) <= 0.5), 'todas las fichas y fotos son del mismo tamaño');
+    }
+    assert.ok(ficha.dentro, 'el número tiene una zona de toque de 44 px dentro de su ficha');
+  }
+  await page.locator('#navPicker [data-nav-variants="DSI"]').tap();
+  assert.equal(await page.locator('#navPicker [data-nav-family="DSI"][data-nav-variant]').count(), 2);
   await page.keyboard.press('Escape');
   assert.ok(await page.locator('#navRail [data-nav-open="variants"]').isVisible());
-  console.log('INTERFAZ · DIGITAL y reparto a 395 × 741 · huecos ' + espacios.map(n => n.toFixed(1)).join('/'));
+  for (const familia of ['DSI', 'OSCAM']) {
+    await page.locator('#deckGroups [data-nav-open="digital"]').tap();
+    await page.locator('#navPicker [data-nav-family="' + familia + '"]').tap();
+    assert.equal(await page.evaluate(() => camFamily), familia, 'la ficha abre la cámara de un toque');
+  }
+  console.log('INTERFAZ · DIGITAL uniforme, ' + abierto.fichas.length + ' fichas · huecos ' + espacios.map(n => n.toFixed(1)).join('/'));
 }
 
 async function checkPixelAndAccents(page) {

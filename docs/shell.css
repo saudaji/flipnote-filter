@@ -1581,7 +1581,7 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
 }
 .nav-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
 .nav-content[data-view="cameras"] .nav-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.nav-card { min-width: 0; display: flex; align-items: stretch; }
+.nav-card { position: relative; min-width: 0; display: flex; align-items: stretch; }
 .nav-dialog .nav-option {
   position: relative;
   display: grid;
@@ -1599,19 +1599,24 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
 .nav-dialog .nav-option[aria-current="true"] { color: var(--nav-on-active); background: var(--nav-active); }
 .nav-option span { max-width: 100%; overflow-wrap: anywhere; }
 .nav-option i { width: 100%; height: 26px; border-radius: 4px; background-size: cover; background-position: center; }
-.nav-dialog button[data-nav-variants] {
+.nav-card > button[data-nav-variants] {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 44px;
   display: grid;
-  place-items: center;
-  flex: 0 0 44px;
-  color: var(--nav-muted);
+  place-items: start end;
+  padding: 5px;
+  color: var(--nav-ink);
   font: 700 10px/1 var(--font-ui, system-ui);
   background: transparent;
 }
-.nav-dialog button[data-nav-variants] span {
-  min-width: 25px;
-  padding: 4px 3px;
+.nav-card > button[data-nav-variants] span {
+  box-sizing: border-box;
+  min-width: 24px;
+  padding: 3px 4px;
   border: 1px solid var(--nav-edge);
   border-radius: 999px;
+  background: var(--nav-paper);
   font-variant-numeric: tabular-nums;
 }
 .nav-content[data-view="variants"] .nav-option { min-height: 46px; isolation: isolate; }

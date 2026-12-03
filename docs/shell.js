@@ -1115,6 +1115,17 @@
       labelKey(previousKey, previousKey, prior, prior ? 'Volver a ' + prior : '');
     }
 
+    function alignPanel() {
+      panel.style.removeProperty('min-height');
+      if (!dialog.open || body.dataset.piel !== 'interfaz'
+        || !matchMedia('(max-width: 600px) and (orientation: portrait)').matches) return;
+      const bar = rail.getBoundingClientRect(), sheet = panel.getBoundingClientRect();
+      // Si el canto cae sobre una tecla, la hoja arranca al borde de la banda entera.
+      if (sheet.top > bar.top && sheet.top < bar.bottom) panel.style.minHeight = (sheet.bottom - bar.top) + 'px';
+    }
+    window.addEventListener('resize', alignPanel);
+    new ResizeObserver(alignPanel).observe(deck);
+
     function open(label, trigger) {
       title.textContent = label;
       dialog.dataset.current = String(trigger === currentKey);
@@ -1124,6 +1135,7 @@
         dialog.showModal();
       }
       content.scrollTop = 0;
+      alignPanel();
       title.focus({ preventScroll: true });
     }
     function close(restore = true) {

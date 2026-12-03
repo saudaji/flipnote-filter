@@ -1,12 +1,13 @@
 // FLIP_URL=http://127.0.0.1:8795 FLIP_ENGINE=webkit node tests/remates.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { URL, ENGINE, launch, openFlip } = require('./lib/harness.cjs');
+const { URL, ENGINE, launch, openFlip, pickCamera } = require('./lib/harness.cjs');
 
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
 const oldNames = /\b(?:flip(?:note)|game\s*boy|w[m]p(?:\s+blue)?|b&w|amber(?:\s+crt)?|lo-fi|sono\s+red|ascii\s+blue|tel[eé]fonos?)\b|flip camera/iu;
 const oldAscii = /\b(?:classic|typo|density|font|set|ink|tint|blocks|min|paper|default|reset|clean|sketch|cyber|ghost)\b|\p{Extended_Pictographic}/iu;
 const band = '#shellModuleName,#deckGroups button > span,#navRail button > span,#navRail [data-nav-previous],.deck-main .hw-print b,.deck-right .hw-print,#deckAdjust svg,#deckFlip svg';
+const launcher = '#shellLauncher .launcher-card strong,#shellLauncher .launcher-sub,#shellLauncher .si-personal button,#launcherClose svg';
 const paint = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 
 async function checkNames(page) {
@@ -54,8 +55,8 @@ async function hitAreas(page) {
   });
 }
 
-async function contrast(page) {
-  const labels = await page.locator(band).evaluateAll(nodes => nodes.flatMap(node => {
+async function contrast(page, selectors = band) {
+  const labels = await page.locator(selectors).evaluateAll(nodes => nodes.flatMap(node => {
     const r = node.getBoundingClientRect();
     if (!r.width || !r.height || getComputedStyle(node).visibility === 'hidden') return [];
     const range = document.createRange();
@@ -70,8 +71,9 @@ async function contrast(page) {
     }];
   }));
   // La captura deja visibles fondo, degradados y texturas de nueve cortes y esconde solo tinta e iconos.
-  const css = band.split(',').map(selector => selector + ':not(svg)').join(',');
-  const png = await page.screenshot({ scale: 'css', style: css + ' { -webkit-text-fill-color: transparent !important; text-shadow: none !important; } #deckAdjust svg,#deckFlip svg { opacity: 0 !important; }' });
+  const css = selectors.split(',').map(selector => selector + ':not(svg)').join(',');
+  const icons = selectors.split(',').filter(selector => selector.endsWith(' svg')).join(',');
+  const png = await page.screenshot({ scale: 'css', style: css + ' { -webkit-text-fill-color: transparent !important; text-shadow: none !important; } ' + icons + ' { opacity: 0 !important; }' });
   return page.evaluate(async ({ data, labels }) => {
     const image = new Image();
     image.src = 'data:image/png;base64,' + data;
@@ -101,6 +103,7 @@ async function checkTheme(page, piel) {
   await page.evaluate(() => flipGrano.set(false));
   for (const theme of ['oscuro', 'principal']) {
     await page.locator('#shellModule').click();
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('shellLauncher')).opacity === '1');
     await page.evaluate(() => {
       // Aísla el primer pintado del trabajo diferido. La app sigue usando su ruta normal de cambio de tema.
       const idle = window.requestIdleCallback;
@@ -114,8 +117,21 @@ async function checkTheme(page, piel) {
         }
       };
       document.querySelector('#rolloTema').click();
-      document.querySelector('#launcherClose').click();
     });
+    await paint(page);
+    if (piel === 'interfaz') {
+      const ratios = await contrast(page, launcher);
+      assert.ok(ratios.length >= 17, 'se midieron los nombres, la apariencia y el cierre del lanzador');
+      assert.deepEqual(ratios.filter(item => item.ratio < 4.5), [], 'lanzador abierto durante el cambio a ' + theme);
+      const animadas = await page.locator(launcher).evaluateAll(nodes => nodes.filter(n => {
+        const prop = getComputedStyle(n.closest('button') || n).transitionProperty;
+        return /(^|, )(color|background(-color)?|all)(, |$)/.test(prop);
+      }).map(n => n.textContent.trim() || 'cerrar'));
+      assert.deepEqual(animadas, [], 'la tinta y el fondo del lanzador cambian juntos');
+      console.log('INTERFAZ · lanzador abierto · ' + theme + ' · contraste mínimo ' + Math.min(...ratios.map(item => item.ratio)).toFixed(2));
+    }
+    await page.locator('#launcherClose').click();
+    await page.locator('#shellLauncher').waitFor({ state: 'hidden' });
     await paint(page);
     const state = await page.evaluate(() => [document.body.dataset.tema, document.body.classList.contains('si-bordes-listos')]);
     const first = await contrast(page);
@@ -131,6 +147,79 @@ async function checkTheme(page, piel) {
     }
     console.log(piel + ' · ' + theme + ' · contraste inmediato mínimo ' + Math.min(...first.map(item => item.ratio)).toFixed(2));
   }
+}
+
+async function checkFilmingLayout(page) {
+  await pickCamera(page, 'FILM', 'VIVA50');
+  await page.evaluate(() => applyCamAspect(4, 3));
+  await paint(page);
+  const antes = await page.evaluate(() => {
+    const r = selector => document.querySelector(selector).getBoundingClientRect();
+    const rail = r('#navRail'), groups = r('#deckGroups'), main = r('#camDeck .deck-main');
+    return { espacios: [groups.top - rail.bottom, main.top - groups.bottom, innerHeight - main.bottom], visor: r('#display').toJSON() };
+  });
+  const { espacios } = antes;
+  assert.ok(Math.max(...espacios) <= 48 && Math.max(...espacios) - Math.min(...espacios) <= 2,
+    'la banda, los filtros y el disparador reparten el hueco de 4:3: ' + espacios);
+  await page.locator('#deckGroups [data-nav-open="digital"]').tap();
+  const abierto = await page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const hoja = rect('#navPicker .nav-panel'), tecla = rect('#navRail [data-nav-open="variants"]');
+    const lista = document.querySelector('#navPicker .nav-content');
+    return { parte: hoja.top > tecla.top + 0.5 && hoja.top < tecla.bottom - 0.5,
+      cabe: lista.scrollHeight <= lista.clientHeight + 1, visor: rect('#display').toJSON() };
+  });
+  assert.equal(abierto.parte, false, 'el canto de DIGITAL queda fuera de la tecla de cámara');
+  assert.equal(abierto.cabe, true, 'las fichas de DIGITAL caben en la hoja');
+  assert.deepEqual(abierto.visor, antes.visor, 'la hoja conserva el cuadro del visor');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#navRail [data-nav-open="variants"]').isVisible());
+  console.log('INTERFAZ · DIGITAL y reparto a 395 × 741 · huecos ' + espacios.map(n => n.toFixed(1)).join('/'));
+}
+
+async function checkPixelAndAccents(page) {
+  await pickCamera(page, 'CONSOLA', 'PIXEL');
+  await page.locator('#navRail [data-nav-open="variants"]').tap();
+  const row = page.locator('#navPicker .si-pixel');
+  const pixel = await row.locator('.si-chip').evaluateAll(nodes => nodes.map(n => {
+    const css = getComputedStyle(n), spot = n.querySelector('i'), input = n.querySelector('input');
+    const { x, y, width, height } = n.getBoundingClientRect();
+    return { name: n.textContent.trim(), font: css.font, background: css.backgroundColor, height, width,
+      touch: n.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+      spot: spot && getComputedStyle(spot).borderTopLeftRadius, opacity: input && Number(getComputedStyle(input).opacity) };
+  }));
+  const [primera, , , texto, firma] = pixel;
+  for (const [ficha, nombre] of [[texto, 'TEXTO'], [firma, 'FIRMA']]) {
+    assert.deepEqual(ficha, { ...ficha, name: nombre, font: primera.font, background: primera.background, spot: '50%', touch: true },
+      nombre + ' tiene el mismo aspecto que el resto de la hoja');
+    assert.ok(ficha.height >= 44 && ficha.width >= 44 && ficha.opacity < 0.01, nombre + ' · muestra de FLIP encima del selector de color');
+  }
+  const colors = row.locator('input[type="color"]');
+  await colors.nth(0).fill('#c83b2a');
+  await colors.nth(1).fill('#2a78c8');
+  const swatches = await row.locator('.pixel-tinta i').evaluateAll(nodes => nodes.map(n => getComputedStyle(n).backgroundColor));
+  assert.deepEqual(swatches, ['rgb(200, 59, 42)', 'rgb(42, 120, 200)']);
+  await page.keyboard.press('Escape');
+
+  for (const [variant, label] of [['PIXEL', 'PÍXEL FINO'], ['TAQUERIA', 'TAQUERÍA']]) {
+    await pickCamera(page, 'CONSOLA', variant);
+    await paint(page);
+    const ink = await page.locator('#lcdLook').evaluate(n => {
+      const short = n.classList.contains('ges-corto');
+      const label = short ? n.dataset.corto : n.textContent.split(' · ').at(-1);
+      const css = getComputedStyle(n, short ? '::after' : null);
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.font = css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily;
+      const plain = ctx.measureText(label.normalize('NFD').replace(/\p{M}/gu, ''));
+      const accented = ctx.measureText(label);
+      return { label, size: parseFloat(css.fontSize), weight: Number(css.fontWeight),
+        accent: accented.actualBoundingBoxAscent - plain.actualBoundingBoxAscent };
+    });
+    assert.equal(ink.label, label, 'la pantallita conserva el acento incluso cuando acorta el nombre');
+    assert.ok(ink.size >= 9.5 && ink.weight >= 900 && ink.accent > 0, 'Doto pinta el acento reforzado: ' + JSON.stringify(ink));
+  }
+  console.log('OBJETO · muestras de PÍXEL FINO y acentos de la pantallita');
 }
 
 async function camera(browser, piel, width, height) {
@@ -165,6 +254,8 @@ async function camera(browser, piel, width, height) {
       await page.waitForFunction(() => document.querySelector('#navRail [data-nav-open="variants"] > span').textContent === 'DSi · STD');
       await checkNames(page);
       await checkTheme(page, piel);
+      if (piel === 'interfaz') await checkFilmingLayout(page);
+      else await checkPixelAndAccents(page);
       await page.evaluate(() => flipShell.goModule('ascii'));
       await page.locator('#deckAdjust').click();
       await page.locator('#btnAsciiModeTypo').click();

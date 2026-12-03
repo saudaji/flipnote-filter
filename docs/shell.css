@@ -212,6 +212,7 @@ html, body {
 #shellLcd { flex: 1; height: 44px; padding: 1px 14px 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; overflow: hidden; }
 #shellLcd > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
 #lcdLine1 { font-size: 13px; line-height: 13px; }
+body[data-piel="objeto"] #lcdLook { font-weight: 900; }
 #lcdLine2 { font-size: 10px; line-height: 10px; opacity: .78; letter-spacing: .06em; }
 #lcdRec { display: none; align-items: center; gap: 4px; }
 body.is-recording #lcdRec { display: inline-flex; }
@@ -1445,7 +1446,7 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   flex-wrap: nowrap;
   height: 44px !important;
   padding: 0 3px !important;
-  margin-bottom: var(--nav-gap, 0px) !important;
+  margin-bottom: calc(var(--nav-gap, 0px) / 3) !important;
   gap: 2px !important;
 }
 #camDeck.nav-camera #deckGroups .deck-group {
@@ -1474,7 +1475,7 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   background: var(--nav-paper);
 }
 .nav-rail[hidden] { display: none; }
-.nav-rail button, .nav-dialog button {
+.nav-rail button, .nav-dialog :is(button, label.pixel-tinta) {
   border: 1px solid transparent;
   border-radius: 8px;
   min-width: 44px;
@@ -1563,6 +1564,7 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
 #navPicker .si-cajon > :is(.si-cajon-variantes, .si-cajon-fila[hidden], .grano),
 #navPicker .si-cajon-fila > small { display: none !important; }
 #navPicker .si-filtros { display: flex; gap: 3px; overflow-x: auto; }
+#navPicker .si-pixel .pixel-tinta i { border-radius: 50% !important; }
 #navPicker .si-filtros .si-chip {
   flex: 1 0 auto;
   min-height: 44px;
@@ -1696,7 +1698,8 @@ body[data-piel="objeto"][data-tab="cam"] #camDeck :is(.hw-candy, .hw-keycap, #de
 }
 .nav-rail [data-nav-open] > span { flex: 1 1 0; min-width: 0; }
 @media (max-width: 600px) and (orientation: portrait) {
-  .nav-rail { padding-block: 0; }
+  .nav-rail { padding-block: 0; margin-block-end: calc(var(--nav-gap, 0px) / 3); }
+  #camDeck.nav-camera .deck-main { margin-block-end: calc(var(--nav-gap, 0px) / 3); }
 }
 @media (min-width: 600px) and (min-height: 541px) {
   body[data-piel="interfaz"] #camDeck.nav-camera > :is(#navRail, #deckGroups) {
@@ -1706,7 +1709,8 @@ body[data-piel="objeto"][data-tab="cam"] #camDeck :is(.hw-candy, .hw-keycap, #de
   }
   body[data-piel="interfaz"] #camDeck.nav-camera #deckGroups .deck-group { flex: 1 1 0; }
 }
-body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .hw-print b) {
+body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .hw-print b,
+  #shellLauncher :is(.launcher-modo, .launcher-sub, .si-personal button, #launcherClose)) {
   transition-property: transform;
 }
 

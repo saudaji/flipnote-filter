@@ -1164,11 +1164,11 @@
         // planos: sentado en la barra viendo la tele del refri (el de presentación), el trompo de cerca,
         // la tele de cerca, uno general desde la calle, y a lo largo de la barra
         keys: [
-          { eye: [0.4, 1.55, 0.25], look: [-0.35, 1.6, -3.0], fov: 64, fovH: 50 },
-          { eye: [-0.75, 1.3, -1.25], look: [-1.3, 1.6, -2.45], fov: 62, roll: -2 },
+          { eye: [0.4, 1.55, 0.25], look: [0.35, 1.75, -3.0], fov: 64, fovH: 56 },
+          { eye: [-0.88, 1.48, -0.65], look: [-0.05, 1.75, -3.0], fov: 68, roll: -2 },
           { eye: [1.05, 1.55, -1.85], look: [1.27, 2.0, -3.5], fov: 60 },
-          { eye: [-0.9, 1.6, 2.0], look: [0.4, 1.45, -2.8], fov: 62 },
-          { eye: [2.0, 1.7, -3.05], look: [-1.3, 1.45, -2.3], fov: 62, roll: 2 },
+          { eye: [-0.9, 1.6, 2.0], look: [0.4, 1.65, -2.8], fov: 62 },
+          { eye: [2.25, 1.75, -2.05], look: [0.85, 1.85, -3.45], fov: 64, roll: 2 },
         ],
         vista: { eye: [0.15, 1.62, -0.7], frac: [0.56, 0.42], mira: [-0.32, -0.28, 0], miraH: [-0.42, -0.2, 0] },
       };

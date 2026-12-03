@@ -17,7 +17,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -318,6 +318,38 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
     // (el motor de DSi: papel, tinta y lo que añade su rejilla; la impresión en gráfica tiene miles de tonos)
     assert.ok(plain.colours <= 8, 'sin WebGL queda el punto a una tinta: ' + JSON.stringify(plain));
     step('se conserva; la gráfica vuelve; sin WebGL, punto a una tinta', { ...kept, sinGrafica: plain.colours + ' colores' });
+
+    // Cadencia del visor vertical, con el reloj real y la cámara simulada a 30 cuadros/s.
+    await page.evaluate(() => applyCamAspect(9, 16));
+    await page.waitForFunction(() => !cameraRequest && vid.videoWidth > 0);
+    for (const variant of ['CMYK', 'ENGR']) {
+      const papelAntes = await page.evaluate(() => flipPapel.state().frames);
+      await pickCamera(page, 'PRENSA', variant);
+      if (variant === 'ENGR') {
+        await page.waitForFunction(n => flipPapel.state().frames > n, papelAntes, { timeout: 12000 });
+      } else {
+        await page.waitForFunction(() => flipPress.state().mode === 'CMYK' && flipPress.state().ready);
+      }
+      const ritmo = await page.evaluate(() => new Promise(done => {
+        const original = _renderCamEngineFrame, inicio = performance.now();
+        const papel = flipPapel.state().frames;
+        let cuadros = 0;
+        _renderCamEngineFrame = function (source, w, h, ctx, mirror, options) {
+          const result = original.apply(this, arguments);
+          if (ctx.canvas === display && options?.path === 'preview') cuadros++;
+          return result;
+        };
+        setTimeout(() => {
+          _renderCamEngineFrame = original;
+          done({ esperado: camFpsTarget, fps: +(cuadros * 1000 / (performance.now() - inicio)).toFixed(2),
+            papel: flipPapel.state().frames - papel, cuadros });
+        }, 4500);
+      }));
+      assert.equal(ritmo.esperado, 24, variant + ' declara 24 cuadros/s');
+      assert.ok(ritmo.fps >= 20.4, variant + ' · al menos el 85 % de la cadencia en 9:16: ' + JSON.stringify(ritmo));
+      if (variant === 'ENGR') assert.ok(ritmo.papel >= ritmo.cuadros * 0.98, 'el papel de CREMA entrega cuadros nuevos');
+      step(variant + ' · cadencia real en 9:16', ritmo);
+    }
 
     await page.evaluate(values => { PressKit.set(values); _setCamFamily('DSI'); }, { ...DEFAULTS, pressReg: 15 });
     assert.deepEqual(errors, [], 'sin errores de página');

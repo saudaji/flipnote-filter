@@ -376,6 +376,30 @@ const KIT = () => {
     assert.ok(muro.teleMayor >= 0.25, 'ESCAPARATE: la tele más grande ≥ 25 % del ancho en el plano de pantalla: ' + JSON.stringify(muro));
     step('ESCAPARATE: muro de teles con la imagen y desfase', muro);
 
+    // TAQUERÍA en 4:3: la tele conserva la señal a lo largo de un paseo entero.
+    const tacos = await page.evaluate(() => {
+      const width = 512, height = 384, variant = 'TAQUERIA', giro = 0.35;
+      const ciclo = flipCuarto.cycle(giro, variant);
+      const start = Math.ceil(600000 / ciclo) * ciclo;
+      const source = CK.scene('azul'), output = document.createElement('canvas');
+      output.width = width; output.height = height;
+      const ctx = output.getContext('2d', { willReadFrequently: true });
+      return Array.from({ length: 40 }, (_, i) => {
+        renderCuarto(source, source.width, source.height, ctx, false, variant,
+          { now: start + i * ciclo / 40, giro, paseo: true });
+        const { phase, pantalla } = flipCuarto.state();
+        if (!pantalla.rect) return { phase, pantalla };
+        const [x, y, w, h] = pantalla.rect;
+        const rgb = CK.media(output, [Math.round(x + 0.4 * w), Math.round(y + 0.4 * h), Math.round(0.2 * w), Math.round(0.2 * h)]);
+        return { phase, pantalla, rgb };
+      });
+    });
+    const obscured = tacos.filter(({ pantalla, rgb }) => !pantalla.visible || pantalla.entera < 0.99
+      || pantalla.rect[2] < 30 || !rgb || rgb[2] <= Math.max(rgb[0], rgb[1]) * 1.25 || rgb[2] < 110);
+    assert.deepEqual(obscured, [], 'TAQUERÍA 4:3 · la tele entra entera y enseña la cámara en todos los planos');
+    step('TAQUERÍA 4:3 · la tele conserva la señal durante todo el paseo', { fases: tacos.length,
+      anchoMinimo: Math.min(...tacos.map(s => s.pantalla.rect[2])) });
+
     // ── 8d · AUTOCINEMA: cámara fija; la persona llega, se sube y se acuesta ──
     let cine = await page.evaluate(() => {
       const src = CK.scene('roomLit'), C = flipCuarto.cycle(0.35, 'AUTOCINEMA'), out = [], t0 = Math.ceil(400000 / C) * C;

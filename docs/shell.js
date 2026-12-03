@@ -133,7 +133,6 @@
   // La portada: su pantalla lleva el logo vivo (activar.js). (textos v137: sin «hola», «FL-27 · LISTA» ni el
   // rótulo «FL-27 · cámara digital»: estado que no informa y el modelo repetido.)
   const splashEl = $('splash');
-  if (splashEl) splashEl.prepend(el('div', { class: 'splash-hero', 'aria-hidden': 'true' }));
   if (window.flipRollo) flipRollo.mount(splashEl, deck, launcher);
 
   // ── Grano mate ──────────────────────────────────────────────────────────────

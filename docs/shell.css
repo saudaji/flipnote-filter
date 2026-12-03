@@ -1911,10 +1911,6 @@ body[data-piel="interfaz"] :is(#mudanzaPanel, .hoja-piel) {
 body[data-piel="interfaz"] :is(#mudanzaPanel, .hoja-piel) :is(button, #mudanzaIr, label) { border-radius: 999px; }
 
 /* Primera sesión y guía. Todas las fichas viven en páginas opacas, fuera del visor. */
-#splash .permiso-linea { font: 500 12px/1.3 var(--font-ui,system-ui); text-align: center; }
-#splash .splash-hero { bottom: calc(var(--portada-pie) + 25px); min-height: 0; }
-#splash #guiaPortada, #splash #teleAbrir { position: absolute; bottom: env(safe-area-inset-bottom,0px); min-height: 44px; font: 600 13px var(--font-ui,system-ui); color: inherit; background: transparent; border: 0; }
-#splash #guiaPortada { right: 52%; } #splash #teleAbrir { left: 50%; }
 .guia-nueva::after { content: ''; width: 6px; height: 6px; display: inline-block; vertical-align: super; border-radius: 100%; background: currentColor; margin-left: 3px; }
 .guia-enlaces { display: flex; flex: none; gap: 10px; flex-wrap: wrap; }
 /* En Modos van en el renglón del título, a la derecha: las cinco tarjetas siguen cabiendo sin desplazar. */
@@ -1927,7 +1923,7 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
 .guia-hoja header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 :is(#mudanzaPanel, .hoja-piel) header h2 { margin: 0; }
 :is(#mudanzaPanel, .hoja-piel) header button { width: auto; margin: 0; }
-#guiaPanel { height: 100%; }
+#guiaPanel { height: 100%; max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 .guia-hoja input { width: 100%; font: inherit; color: var(--respaldo-tinta-tecla); background: var(--respaldo-tecla); }
 .guia-lista, #primeraPanel .guia-tarjetas { overflow: auto; overscroll-behavior: contain; }
 .guia-lista { flex: 1; }
@@ -1947,3 +1943,27 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
 #shellViewer [hidden] { display: none !important; }
 .guia-descubre :is(.nav-strip-mode,.ges-estrella) { outline: 2px solid currentColor; outline-offset: -2px; }
 
+
+/* La marca dibujada y su invitación forman una sola tecla. */
+#splash { justify-content: center !important; gap: 12px !important; padding: max(16px, env(safe-area-inset-top)) 16px max(48px, env(safe-area-inset-bottom)) !important; }
+#splash #btnSplashOriginal { position: relative; display: grid; gap: 12px; justify-items: center; width: min(86vw, 370px); padding: 8px; border: 0; border-radius: 16px; color: inherit !important; background: transparent !important; cursor: pointer; }
+#btnSplashOriginal:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+#splash #btnSplashOriginal::before, #splash #btnSplashOriginal::after { content: none !important; }
+#splash #btnSplashOriginal .splash-hero { position: relative !important; box-sizing: border-box; inset: auto; width: 100%; height: min(38dvh, 272px); min-height: 0; pointer-events: none; }
+#splash .entrada-invitacion { font: 700 18px/1.25 var(--si-fuente,var(--font-ui,system-ui)); }
+#splash .splash-nota { position: absolute; bottom: max(12px,env(safe-area-inset-bottom)); margin: 0; width: calc(100% - 32px); }
+#splash .splash-doors[hidden] { display: none !important; }
+#entradaEstado { position: relative; margin: 0; text-align: center; font: 600 14px/1.3 var(--font-ui,system-ui); }
+.guia-acciones { display: flex; gap: 8px; }
+#guiaPanel .guia-acciones button { position: static; flex: 1; min-height: 44px; }
+#recorrido { position: fixed; z-index: 490; box-sizing: border-box; margin: 0; width: min(340px, calc(100vw - 16px)); padding: 10px 14px; text-align: left; font: 500 15px/1.3 var(--si-fuente,var(--font-ui,system-ui)); }
+#recorrido[hidden], #recorrido button[hidden] { display: none; }
+#recorrido strong { color: var(--respaldo-suave); font-size: 12px; letter-spacing: .04em; }
+#recorrido[data-paso="3"] strong { color: var(--respaldo-tinta); font-size: 17px; }
+#recorrido p { margin: 4px 0 6px; }
+#recorrido div { display: flex; gap: 6px; }
+#recorrido button { width: auto; margin: 0; padding: 0 13px; }
+#recorrido[data-paso="3"] button:first-child { background: var(--respaldo-activo); color: var(--respaldo-sobre-activo); }
+.recorrido-mando { outline: 3px solid var(--si-acento,var(--flip-acento,#008048)) !important; outline-offset: -3px; }
+
+#shellLauncher:has(#recorrido) { animation: none; }

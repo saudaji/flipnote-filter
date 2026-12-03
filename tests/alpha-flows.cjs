@@ -38,12 +38,12 @@ async function main() {
     // ── 1 · Primera visita: permiso denegado, la puerta explica y permite recuperar ──
     const { page, errors } = await openFlip(browser, { boot: false, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, torch: true, deny: 1 } });
     await page.locator('#btnSplashOriginal').click();
-    await page.waitForFunction(() => !document.getElementById('cameraGate').hidden);
+    await page.locator('#entradaAlternas').waitFor();
     let state = await cam(page);
     assert.equal(state.denied, 1);
-    assert.equal(state.gateTitle, 'Cámara bloqueada');
-    await page.locator(SNAP).click();   // disparar sin cámara no rompe nada
-    await page.locator('#btnCameraGate').click();
+    assert.match(await page.locator('#entradaEstado').textContent(), /Cámara bloqueada/);
+    assert.ok(await page.locator('#splash').isVisible());
+    await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0 && document.getElementById('cameraGate').hidden);
     state = await cam(page);
     assert.equal(state.live, 1);

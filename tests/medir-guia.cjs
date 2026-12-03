@@ -1,12 +1,13 @@
 // Mide la misma escena y el mismo recorrido en la base y en la entrega.
-const {launch, openFlip, URL} = require('./lib/harness.cjs');
+const {launch, openFlip, cierraPrimera, URL} = require('./lib/harness.cjs');
 const assert=require('node:assert/strict');
 async function medirEntrada(browser, width, height) {
   const {page,context}=await openFlip(browser,{
     url:URL, boot:false, carrete:true, context:{viewport:{width,height},serviceWorkers:'block'}
   });
   try {
-    await page.locator('#guiaPortada').tap();
+    await page.locator('#btnSplashOriginal').tap();await cierraPrimera(page);
+    await page.locator('#shellModule').tap();await page.locator('.guia-enlaces .guia-entrada').tap();
     await page.evaluate(()=>document.fonts.ready);
     const lista=page.locator('.guia-lista');
     const indice=lista.getByRole('navigation');
@@ -36,7 +37,8 @@ async function medirEntrada(browser, width, height) {
     await page.evaluate(()=>localStorage.setItem('flip.guia.catalogo',JSON.stringify(
       flipInventario.fichas().map(f=>f.id).slice(8))));
     await page.reload();
-    await page.locator('#guiaPortada').tap();
+    await page.locator('#btnSplashOriginal').tap();await cierraPrimera(page);
+    await page.locator('#shellModule').tap();await page.locator('.guia-enlaces .guia-entrada').tap();
     assert.equal(await lista.locator('h3').first().textContent(),'Lo nuevo');
     assert.equal(await lista.locator('[data-probar]').count(),4);
     const actualizado=await lista.evaluate(n=>n.scrollHeight/n.clientHeight);
@@ -64,7 +66,11 @@ async function medirEntrada(browser, width, height) {
     let taps=0;
     const tap = async selector=>{await page.locator(selector).first().tap(); taps++;};
     const begin=Date.now();
-    if(await page.locator('#primeraPanel').count()) await tap('[data-plantilla="PRENSA:ENGR"]');
+    if(await page.locator('#recorrido').isVisible()) {
+      await page.locator('#recorrido').getByRole('button',{name:'Saltar'}).tap();taps++;
+      await tap('#shellModule');await page.getByRole('button',{name:'Plantillas',exact:true}).tap();taps++;
+      await tap('[data-plantilla="PRENSA:ENGR"]');
+    }
     else {
       await tap('#deckGroups [data-nav-open="digital"]');
       await tap('#navPicker [data-nav-variants="PRENSA"]');

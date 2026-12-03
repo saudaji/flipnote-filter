@@ -143,9 +143,10 @@ function probe(file) {
   return JSON.parse(raw);
 }
 
-// Con `carrete: true` FLIP abre como primera sesión y enseña sola la hoja de Plantillas: quien no la prueba, la cierra.
+// Quien arranca sin ajustes puede saltar el recorrido antes de probar otro flujo.
 async function cierraPrimera(page) {
-  await page.waitForFunction(() => !window.flipPrimeraSesion || document.querySelector('#primeraPanel[open]'), null, { timeout: 8000 }).catch(() => {});
-  await page.evaluate(() => document.querySelector('#primeraPanel[open]')?.close());
+  if (await page.evaluate(() => window.flipPrimeraSesion && !localStorage.getItem('flip.primera.vista'))) {
+    await page.locator('#recorrido').getByRole('button', {name: 'Saltar'}).click();
+  }
 }
 module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, stageTab, saveDataUrl, encodeClip, probe };

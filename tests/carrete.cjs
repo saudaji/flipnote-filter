@@ -7,7 +7,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/carrete.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE } = require('./lib/harness.cjs');
 const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas se hacen pasar por un iPhone)
 
 (async () => {
@@ -15,9 +15,7 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
   try {
     const { page, errors } = await openFlip(browser, { carrete: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await page.waitForFunction(() => typeof flipCarrete !== 'undefined' && typeof renderCameraPhoto === 'function' && vid.videoWidth > 0);
-    // Con el carrete real el arnés no siembra ajustes: FLIP abre como la primera vez y enseña las plantillas. Aquí no se prueba eso.
-    await page.waitForFunction(() => !window.flipPrimeraSesion || document.querySelector('#primeraPanel[open]'), null, { timeout: 8000 }).catch(() => {});
-    await page.evaluate(() => document.querySelector('#primeraPanel[open]')?.close());
+    await cierraPrimera(page);
     await page.waitForTimeout(500);
     const downloads = [];
     page.on('download', d => { downloads.push(d.suggestedFilename()); d.cancel().catch(() => {}); });

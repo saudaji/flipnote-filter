@@ -1,7 +1,7 @@
 // Colectores interceptados antes de navegar. Nunca se conecta a servicios reales.
 'use strict';
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
-const {launch,ENGINE,pickCamera,pickVariant,openFlip}=require('./lib/harness.cjs');
+const {launch,ENGINE,pickCamera,pickVariant,openFlip,cierraPrimera,openModule}=require('./lib/harness.cjs');
 const base=new URL(process.env.FLIP_URL || 'http://127.0.0.1:8794');
 const read=name=>fs.readFileSync(path.join(__dirname,'../docs',name),'utf8');
 const release=read('sw.js').match(/const CACHE = '([^']+)'/)[1];
@@ -55,10 +55,21 @@ async function setup(browser,{configured=false,pref,gpc=false,dnt=false,usaba=fa
   await page.goto(base.href+'?entrada='+pass+'#'+pass);
   return {context,page,traffic,external,pageErrors};
 }
+function enlaceGuia(p) {
+  const url=new URL(p.url());url.searchParams.set('guia','1');return url.href;
+}
+async function abrirPrivacidad(p) {
+  if(!await p.locator('#guiaPanel').isVisible())await p.goto(enlaceGuia(p));
+  await p.locator('#teleAbrir').click();
+}
+async function cerrarPrivacidad(p) {
+  await p.locator('#teleCerrar').click();
+  await p.locator('#guiaPanel header button').click();
+}
 async function abrirCamara(p) {
   await p.locator('#btnSplashOriginal').click();
   await p.waitForFunction(()=>vid.videoWidth>0 && !cameraRequest);
-  if(await p.locator('#primeraPanel').isVisible())await p.locator('#primeraPanel header button').click();
+  await cierraPrimera(p);
 }
 async function recorrer(p) {
   await abrirCamara(p);
@@ -77,7 +88,7 @@ async function recorrer(p) {
 function keys(obj,esperadas) {assert.deepEqual(Object.keys(obj).sort(),esperadas.split(' ').filter(Boolean).sort());}
 const device='version motor motorMayor sistema sistemaMayor instalada';
 const data={
-  abre:'visita dias',volvio:'dias',camara:'permiso lado ancho alto',elige:'look',look:'modulo look',
+  recorrido:'parada saltado',abre:'visita dias',volvio:'dias',camara:'permiso lado ancho alto',elige:'look',look:'modulo look',
   foto:'modulo look ms bytes ancho alto',video:'modulo look ms bytes ancho alto duracion',
   vio:'tipo',instalada:'',guardado:'resultado via',modulo:'modulo',ritmo:'modulo mediana p95',pase:'accion',
 };
@@ -135,13 +146,13 @@ async function local(browser,cfg) {
   assert.equal(await p.evaluate(()=>flipTelemetria.estado().activa),false);
   assert.deepEqual(await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('flip.telemetria'))),[]);
   if(!cfg.configured) {
-    await p.locator('#teleAbrir').click();
+    await abrirPrivacidad(p);
     assert.equal(await p.locator('#teleActiva').isVisible(),false);
     assert.equal(await p.getByRole('button',{name:/enviar/i}).count(),0);
     await p.locator('#teleDetalle summary').click();
     const pack=await p.locator('#telePaquete').textContent();
     await p.locator('#teleEnviar').click();assert.equal(await p.evaluate(()=>copia),pack);
-    await p.locator('#teleCerrar').click();await p.evaluate(()=>flipTelemetria.enciende());
+    await cerrarPrivacidad(p);await p.evaluate(()=>flipTelemetria.enciende());
   }
   await recorrer(p);await p.waitForTimeout(1400);
   assert.deepEqual(t.external,[]);assert.deepEqual(t.pageErrors,[]);
@@ -173,8 +184,8 @@ async function arranque(browser,faltaModulo) {
 }
 async function escenario(browser) {
   const t=await setup(browser,{configured:true}),p=t.page;
-  await p.locator('#teleAbrir').click();await p.locator('#teleActiva').check();await p.locator('#teleCerrar').click();
-  await p.locator('#btnSplashStage').click();await p.waitForFunction(()=>window.flipStage?.status().ok);
+  await abrirPrivacidad(p);await p.locator('#teleActiva').check();await cerrarPrivacidad(p);
+  await abrirCamara(p);await openModule(p,'stage');await p.waitForFunction(()=>window.flipStage?.status().ok);
   await p.locator('#rigPhoto').click();
   await espera(()=>t.traffic.some(x=>x.obj.event==='foto'));
   await p.locator('#rigRec').click();await p.waitForFunction(()=>document.getElementById('stageRig').classList.contains('is-recording'));
@@ -188,12 +199,12 @@ async function escenario(browser) {
 }
 async function denegada(browser) {
   const t=await setup(browser,{configured:true}),p=t.page;
-  await p.locator('#teleAbrir').click();await p.locator('#teleActiva').check();await p.locator('#teleCerrar').click();
+  await abrirPrivacidad(p);await p.locator('#teleActiva').check();await cerrarPrivacidad(p);
   await p.evaluate(()=>{
     window.dispositivos=navigator.mediaDevices;
     dispositivos.getUserMedia=()=>Promise.reject(new DOMException('SELLO_PRIVADO','NotAllowedError'));
   });
-  await p.locator('#btnSplashOriginal').click();await p.waitForSelector('#cameraGate:not([hidden])');
+  await p.locator('#btnSplashOriginal').click();await p.locator('#cameraGate:not([hidden])').waitFor();
   await espera(()=>t.traffic.some(x=>x.obj.properties?.permiso==='negado'));
   t.traffic.forEach(revisa);await t.context.close();
 }
@@ -214,8 +225,8 @@ async function main() {
     await arranque(browser,false);await arranque(browser,true);await denegada(browser);await escenario(browser);
     console.log('✓ Sin destino y sin permiso: 0 peticiones. Portada anterior sin aviso. Fallos locales sobreviven a recargar.');
     const t=await setup(browser,{configured:true,gpc:true}),p=t.page;
-    await falloDePagina(p);
-    await p.locator('#teleAbrir').click();
+    await p.goto(enlaceGuia(p));await falloDePagina(p);
+    await abrirPrivacidad(p);
     const aviso=await p.locator('#teleAviso').evaluate(el=>({texto:el.innerText,px:parseFloat(getComputedStyle(el).fontSize)}));
     assert.match(aviso.texto,/navegador y del sistema/);assert.ok(aviso.px>=16);
     await p.locator('#teleTema').selectOption('Cámara');
@@ -224,7 +235,7 @@ async function main() {
     assert.equal(t.external.length,0);await p.locator('#teleEnviar').click();
     await espera(()=>t.traffic.length===1);assert.equal(t.traffic[0].body,preview);
     assert.ok(t.traffic[0].obj.extra.bitacora.includes('toque'));assert.equal(t.traffic[0].obj.extra.errores.length,1);
-    await p.locator('#teleActiva').check();await p.locator('#teleCerrar').click();
+    await p.locator('#teleActiva').check();await cerrarPrivacidad(p);
     await recorrer(p);
     const eventos=n=>t.traffic.filter(x=>x.obj.event===n).map(x=>x.obj.properties);
     await espera(()=>eventos('vio').length && eventos('ritmo').length);
@@ -274,7 +285,7 @@ async function main() {
     await p.reload();await espera(()=>eventos('volvio').length);
     assert.equal(eventos('abre').at(-1).visita,'regreso');assert.equal(eventos('volvio')[0].dias,1);
     const ids=t.traffic.filter(x=>x.obj.event==='abre').map(x=>x.obj.distinct_id);assert.notEqual(ids[0],ids.at(-1));
-    await p.reload();await espera(()=>eventos('abre').length===3);assert.equal(eventos('volvio').length,1);
+    await p.goto(enlaceGuia(p));await espera(()=>eventos('abre').length===3);assert.equal(eventos('volvio').length,1);
     await p.evaluate(()=>{
       const ultimo=Number(localStorage.getItem('flip.telemetria.ultimo'));
       localStorage.setItem('flip.telemetria.ultimo',String(ultimo-1));
@@ -282,7 +293,7 @@ async function main() {
     });
     await espera(()=>eventos('volvio').length===2);
     const count=t.traffic.length;
-    await p.locator('#teleAbrir').click();
+    await abrirPrivacidad(p);
     const pendientes=await p.evaluate(()=>{
       flipTelemetria.evento('vio',{tipo:'video'});const antes=flipTelemetria.estado().pendientes;
       document.getElementById('teleActiva').click();flipTelemetria.evento('vio',{tipo:'foto'});return [antes,flipTelemetria.estado().pendientes];

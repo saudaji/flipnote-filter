@@ -1,7 +1,5 @@
 // Entrar a FLIP y quedarse sin cámara: lo que tiene que seguir siendo verdad.
-//   · la portada ofrece sus cuatro entradas a la vista (ENCENDER CÁMARA, MÚSICA, FOTO O VIDEO, FLIP STAGE), sin
-//     tecla intermedia, sin subtítulos ni rótulos del modelo, caben sin encimarse y dice que nada se sube; por
-//     MÚSICA ni por FOTO O VIDEO se pide la cámara;
+//   · si se niega la cámara, música y archivo entran sin volver a pedir permiso;
 //   · elegir la fuente de sonido (SONO y WMP) está en español y con las teclas del aparato;
 //   · con la cámara denegada, la puerta de cámara sale en todos los módulos que la usan, dentro de
 //     su pantalla y sin avisos en inglés; «usar un archivo» abre el selector y no vuelve a pedirla;
@@ -59,24 +57,13 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
   try {
     // ── 1 · La portada y la entrada sin cámara ──
     let { page, errors, context } = await openFlip(browser, { sceneCamera: SCENE, boot: false });
-    await watchCamera(page, false);
-    const cover = await page.evaluate(() => {
-      const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
-      const doors = [...document.querySelectorAll('.splash-doors .splash-door')].filter(d => d.getClientRects().length);
-      const rects = doors.map(box), cruces = [];
-      for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) { const a = rects[i], b = rects[j]; if (Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1) cruces.push(i + '×' + j); }
-      const hero = box(document.querySelector('.splash-hero')), nota = box(document.querySelector('.splash-nota'));
-      return {
-        doors: doors.map(d => d.textContent.replace(/\s+/g, ' ').trim()),
-        note: document.querySelector('.splash-nota').textContent.trim(),
-        relleno: [...document.querySelectorAll('#splash .splash-door-sub, #splash .splash-tag, #splash .splash-hero > b, #splash .splash-hero > u')].length + (/FL-27|LISTA|hola/i.test(document.getElementById('splash').innerText) ? 1 : 0),
-        cabe: { cruces, pantallaArriba: hero.b <= rects[0].t + 1, notaAbajo: rects.every(r => r.b <= nota.t + 1), dentro: nota.b <= innerHeight && rects.every(r => r.l >= 0 && r.r <= innerWidth) },
-      };
-    });
-    assert.deepEqual(cover.doors, ['ENCENDER CÁMARA', 'MÚSICA', 'FOTO O VIDEO', 'FLIP STAGE'], 'cuatro entradas a la vista, sin tecla intermedia ni subtítulos: ' + JSON.stringify(cover.doors));
-    assert.equal(cover.relleno, 0, 'sin «FL-27 · LISTA», «hola», el rótulo del modelo ni subtítulos que repiten el título');
-    assert.deepEqual(cover.cabe, { cruces: [], pantallaArriba: true, notaAbajo: true, dentro: true }, 'las entradas caben sin encimarse, bajo la pantalla y sobre la nota: ' + JSON.stringify(cover.cabe));
-    assert.equal(cover.note, 'Todo se procesa en tu dispositivo. Nada se sube.');
+    async function negarEntrada() {
+      await watchCamera(page, true);
+      await page.locator('#btnSplashOriginal').click();
+      await page.locator('#entradaAlternas').waitFor();
+      return asked(page);
+    }
+    const intentos = await negarEntrada();
     await page.locator('#btnSplashSono').click();
     await page.waitForFunction(() => document.body.dataset.tab === 'sono');
     await page.waitForTimeout(500);
@@ -84,7 +71,7 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     const sono = await page.evaluate(() => ({ tab: document.body.dataset.tab, text: document.getElementById('sonoPerm').textContent.replace(/\s+/g, ' '), key: getComputedStyle(document.getElementById('btnSonoStart')).backgroundColor,
       under: Math.round(parseFloat(getComputedStyle(document.getElementById('sonoPerm')).top) - document.getElementById('shellTop').getBoundingClientRect().bottom) }));
     assert.equal(sono.tab, 'sono');
-    assert.equal(await asked(page), 0, 'entrar por MÚSICA no pide la cámara');
+    assert.equal(await asked(page), intentos, 'entrar por MÚSICA no pide la cámara');
     assert.ok(/ELIGE LA FUENTE DE SONIDO/i.test(sono.text) && /MICRÓFONO/.test(sono.text) && /ARCHIVO DE AUDIO/.test(sono.text) && !ENGLISH.test(sono.text), 'SONO pregunta la fuente en español: ' + sono.text);
     assert.notEqual(sono.key, 'rgba(0, 0, 0, 0)', 'con una tecla de verdad');
     assert.equal(sono.under, 0, 'y sin comerse la barra de arriba');
@@ -92,25 +79,26 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     await page.waitForFunction(() => document.body.dataset.tab === 'wmp');
     const wmp = await page.evaluate(() => document.getElementById('wmpPerm').textContent.replace(/\s+/g, ' '));
     assert.ok(/ELIGE LA FUENTE DE SONIDO/i.test(wmp) && !ENGLISH.test(wmp), 'WMP también: ' + wmp);
-    assert.equal(await asked(page), 0);
-    step('portada: cuatro entradas a la vista; MÚSICA entra sin cámara y pregunta la fuente en español');
+    assert.equal(await asked(page), intentos);
+    step('portada: MÚSICA entra sin volver a pedir cámara y pregunta la fuente en español');
     await context.close();
 
     ({ page, errors, context } = await openFlip(browser, { sceneCamera: SCENE, boot: false }));
-    await watchCamera(page, false);
+    const intentosArchivo = await negarEntrada();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('#btnSplashArchivo').click()]);
     assert.ok(chooser, 'FOTO O VIDEO abre el selector de archivos');
     await page.waitForTimeout(600);
     const file = await page.evaluate(() => ({ tab: document.body.dataset.tab, pill: (document.querySelector('.edit-src-pill.active') || {}).id, gate: !document.getElementById('cameraGate').hidden }));
     assert.deepEqual(file, { tab: 'edit', pill: 'editSrcPhoto', gate: false });
-    assert.equal(await asked(page), 0, 'entrar por FOTO O VIDEO no pide la cámara');
+    assert.equal(await asked(page), intentosArchivo, 'entrar por FOTO O VIDEO no pide la cámara');
     step('FOTO O VIDEO: abre el selector en EDIT sin pedir la cámara');
     await context.close();
 
     // ── 2 · Cámara denegada ──
     ({ page, errors, context } = await openFlip(browser, { sceneCamera: SCENE, boot: false }));
-    await watchCamera(page, true);
-    await page.locator('#btnSplashOriginal').click();
+    await negarEntrada();
+    await page.locator('#btnSplashSono').click();
+    await openModule(page, 'cam');
     await page.waitForFunction(() => !document.getElementById('cameraGate').hidden, null, { timeout: 8000 });
     const cam = await gate(page);
     assert.equal(cam.title, 'Cámara bloqueada');
@@ -153,10 +141,10 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
 
     // ── 4 · STAGE sin cámara ──
     ({ page, errors, context } = await openFlip(browser, { sceneCamera: SCENE, boot: false }));
-    await watchCamera(page, true);
+    const intentosStage = await negarEntrada();
     await page.locator('#btnSplashStage').click();
     await page.waitForSelector('#rigScreen');
-    assert.ok(await asked(page) >= 1, 'STAGE pide la cámara al entrar, como siempre');
+    assert.ok(await asked(page) > intentosStage, 'STAGE pide la cámara al entrar, como siempre');
     await page.waitForTimeout(3200);
     const stage = { light: Math.round(await brightness(page, '#rigScreen')), note: await page.evaluate(() => (document.querySelector('.rig-note') || {}).textContent || '') };
     assert.ok(stage.light > 24, 'el monitor no se queda en negro: ' + stage.light);

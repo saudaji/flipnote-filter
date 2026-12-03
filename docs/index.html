@@ -189,9 +189,13 @@
   </script>
   <script>
     // Antes de que la app escriba sus ajustes iniciales.
+    const entradaDirecta = !!location.hash || new URLSearchParams(location.search).has('compartida');
     try {
-      window.flipPrimeraSesion = !['flipSettings','flip_audio_settings','flip.primera.vista','flip.favoritos','flip.piel','flip.telemetria'].some(k => localStorage.getItem(k) !== null)
-        && !location.hash && !new URLSearchParams(location.search).has('compartida');
+      const ajustesPrevios = ['flipSettings','flip_audio_settings','flip.favoritos','flip.piel','flip.telemetria'];
+      const pendiente = localStorage.getItem('flip.primera.pendiente') === '1';
+      window.flipPrimeraSesion = !entradaDirecta && !localStorage.getItem('flip.primera.vista')
+        && (pendiente || !ajustesPrevios.some(k => localStorage.getItem(k) !== null));
+      if (window.flipPrimeraSesion) localStorage.setItem('flip.primera.pendiente','1');
     } catch (_) { window.flipPrimeraSesion = false; }
   </script>
   <script src="./telemetria.js"></script>
@@ -3372,13 +3376,12 @@
 
 <div id="splash">
   <div class="splash-title"><img class="rollo-titulo" src="./brand/rollo-en-anil/marca/horizontal-clara.svg" alt="FLIP"></div>
-  <div class="splash-doors">
-    <span class="permiso-linea">Al encenderla, tu navegador te pedirá usar la cámara.</span>
-    <button class="splash-door" id="btnSplashOriginal">
-      <span class="splash-door-label">ENCENDER CÁMARA</span>
-    </button>
-    <!-- Sin cámara, a la vista y de un toque: música o un archivo propio. Ninguna pide la cámara.
-         (textos v137: fuera la tecla intermedia «sonido o archivo» y los subtítulos que repetían el título) -->
+  <button type="button" id="btnSplashOriginal" aria-label="Toca a flip para entrar">
+    <span class="splash-hero" aria-hidden="true"></span>
+    <span class="entrada-invitacion">toca a flip para entrar</span>
+  </button>
+  <div class="splash-doors" id="entradaAlternas" hidden>
+    <p id="entradaEstado" role="status"></p>
     <div class="splash-par-teclas">
       <button class="splash-door" id="btnSplashSono">
         <span class="splash-door-label">MÚSICA</span>
@@ -3392,7 +3395,6 @@
     </button>
   </div>
   <p class="splash-nota">Todo se procesa en tu dispositivo. Nada se sube.</p>
-  <button type="button" id="guiaPortada" class="guia-entrada">Guía</button>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir">Respaldo</button>
 </div>
@@ -3403,7 +3405,7 @@
   <p id="teleAviso">Si aceptas, compartes qué cámaras usas, si vuelves, rendimiento, errores y datos del navegador y del sistema. Nunca mandamos fotos, video, audio, nombres ni ubicación. Apágalo aquí.</p>
   <label id="teleOpcion" hidden><input id="teleActiva" type="checkbox" role="switch"> Compartir uso y errores</label>
   <details id="teleDatos"><summary>Datos que se comparten</summary>
-    <p>Al aceptar se incluye tu primer recorrido de esta sesión: apertura, permiso de cámara, look elegido, foto y vista del carrete. También se registra si vuelves otro día y cuántos días han pasado.</p>
+    <p>Al aceptar se incluye tu primer recorrido de esta sesión: apertura, permiso de cámara, paradas del recorrido y si lo saltaste, look elegido, foto y vista del carrete. También se registra si vuelves otro día y cuántos días han pasado.</p>
     <p>Cada evento lleva la hora, la versión de FLIP, el motor del navegador, el sistema y sus versiones principales, si instalaste la app y una clave aleatoria de esta sesión.</p>
     <p>Uso: módulo y look de catálogo (un clon se llama «propio»), lado y resolución de cámara, fotos y videos con tamaño, dimensiones, tiempo de captura y duración, destino y resultado al guardar, instalación, envío o recepción de un look y tiempos entre cuadros (mediana y percentil 95).</p>
     <p>Errores: tipo de falla, mensaje clasificado, módulo, pestaña, look, archivo de la app, línea, columna, repeticiones y últimas acciones. Cada error tiene una clave aleatoria. No se adjuntan imágenes, audio, textos tuyos, enlaces de looks ni ubicación. El servidor recibe la conexión de red.</p>
@@ -15494,19 +15496,34 @@ async function _bootFromSplash() {
   if (IS_STAGE_OUT) return; // OUTPUT window never boots through the splash/normal camera path
   if (_splashBooting) return;
   _splashBooting = true;
-  splash.classList.add('hidden');
+  document.getElementById('entradaAlternas').hidden = true;
+  if (entradaDirecta) splash.classList.add('hidden');
   try {
     cameraRunning = activeTab === 'cam';
     await startCamera(facingMode);
+    splash.classList.add('hidden');
+    if (activeTab === 'cam') window.flipGuia?.permiso();
   } catch (err) {
-    // Sin cámara (denegada o no disponible) se entra igual: la puerta del visor lo explica y
-    // ofrece seguir con un archivo, y los módulos sin cámara siguen sirviendo.
-    cameraFailed(err);
+    if (entradaDirecta) { cameraFailed(err); return; }
+    document.getElementById('entradaEstado').textContent = cameraGateMessage(err)[0] + '. Puedes entrar por aquí.';
+    document.getElementById('entradaAlternas').hidden = false;
+    document.getElementById('btnSplashSono').focus({preventScroll:true});
   } finally {
     _splashBooting = false;
     syncCameraGate();
   }
 }
+
+// Mientras la portada cubre la app, el teclado recorre sus puertas visibles.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab' || splash.classList.contains('hidden') || document.querySelector('dialog[open], #flipBootFail')) return;
+  const puertas = [...splash.querySelectorAll('button')].filter(b => b.getClientRects().length);
+  const foco = puertas.indexOf(document.activeElement);
+  if (foco === -1 || (e.shiftKey ? foco === 0 : foco === puertas.length - 1)) {
+    e.preventDefault();
+    puertas[e.shiftKey ? puertas.length - 1 : 0].focus();
+  }
+});
 
 document.getElementById('btnSplashOriginal').addEventListener('click', e => {
   e.stopPropagation();

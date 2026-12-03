@@ -1,6 +1,6 @@
 // Prueba con cámara de escena y destinos de prueba interceptados en memoria.
 const assert=require('node:assert/strict'), path=require('node:path'), fs=require('node:fs');
-const {launch,URL:base,ENGINE,PIXEL,IPHONE}=require('./lib/harness.cjs');
+const {launch,URL:base,ENGINE,PIXEL,IPHONE,cierraPrimera}=require('./lib/harness.cjs');
 const origen=new URL(base).origin;
 async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=false,medir=true}={}){
  const context=await browser.newContext({...ENGINE==='webkit'?IPHONE:PIXEL,serviceWorkers:'block'});
@@ -40,11 +40,20 @@ async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=
  };
  return {p,context,requests,events,errors,captura};
 }
+async function esperarTomas(p,numero) {
+ const fin=Date.now()+12000;
+ while(Date.now()<fin){
+   if(await p.evaluate(async n=>(await flipCarrete.list()).length===n,numero))return;
+   await p.waitForTimeout(60);
+ }
+ assert.fail('El carrete no guardó '+numero+' tomas');
+}
 async function sesion(browser,piel,acepta){
  const {p,context,requests,events,errors,captura}=await abrir(browser,{piel,correo:acepta});
  try{
   await captura('01-portada');
-  await p.locator('#btnSplashOriginal').tap();await p.waitForSelector('#primeraPanel[open]');await captura('02-plantillas');
+  await p.locator('#btnSplashOriginal').tap();await cierraPrimera(p);await p.locator('#shellModule').tap();
+  await p.getByRole('button',{name:'Plantillas',exact:true}).tap();await p.waitForSelector('#primeraPanel[open]');await captura('02-plantillas');
   assert.equal(await p.locator('[data-plantilla]').count(),4);
   await p.locator('[data-plantilla="PRENSA:ENGR"]').tap();
   // La escena elegida tiene tintas rojas. Espera a verlas en el visor antes de disparar.
@@ -60,10 +69,11 @@ async function sesion(browser,piel,acepta){
   await captura('03-camara');
   assert.deepEqual(await p.evaluate(()=>[camFamily,camVariant]),['PRENSA','ENGR']);
   await p.evaluate(()=>{const e=new Event('beforeinstallprompt');e.prompt=()=>{window.instalaciones=(window.instalaciones||0)+1;};dispatchEvent(e);});
-  await p.locator('#deckShutter').tap();await p.waitForFunction(async()=> (await flipCarrete.list()).length===1);await captura('04-foto-guardada');
+  await p.locator('#deckShutter').tap();await p.waitForFunction(()=>document.querySelector('#deckGallery').classList.contains('has-shot'));
+  await esperarTomas(p,1);await captura('04-foto-guardada');
   await p.locator('#deckGallery').tap();await p.waitForFunction(()=>document.querySelector('#viewerStage img')?.naturalWidth>0);await p.locator('#guiaConsentimiento').waitFor({state:'visible'});await captura('05-carrete');
   assert.deepEqual(requests,[]);
-  const medida=await p.evaluate(()=>flipMedirPrimera.resultados.foto);assert.equal(medida.toques,3);
+  const medida=await p.evaluate(()=>flipMedirPrimera.resultados.foto);assert.equal(medida.toques,6);
   await p.locator('#guiaConsentimiento').getByRole('button',{name:acepta?'Sí, compartir':'No, gracias'}).tap();
   await p.locator('#viewerClose').tap();await captura('06-variantes');
   await p.locator('#shellModule').tap();
@@ -85,7 +95,7 @@ async function sesion(browser,piel,acepta){
     if(id!=='PRENSA:DIARIO'){await p.locator('#shellModule').tap();await p.locator('.guia-enlaces .guia-entrada').tap();}
   }
   const tres=await p.evaluate(()=>flipMedirPrimera.resultados.guia);assert.equal(tres.fichas.length,3);
-  await p.locator('#deckShutter').tap();await p.waitForFunction(async()=> (await flipCarrete.list()).length===2);
+  await p.locator('#deckShutter').tap();await esperarTomas(p,2);
   await p.locator('#deckGallery').tap();await p.waitForSelector('#guiaInstalar:not([hidden])');await p.locator('#guiaInstalar').tap();
   assert.equal(await p.evaluate(()=>window.instalaciones),1);await p.locator('#viewerClose').tap();
   await p.locator('#deckGallery').tap();await p.waitForFunction(()=>document.querySelector('#viewerStage img')?.naturalWidth>0);
@@ -96,6 +106,7 @@ async function sesion(browser,piel,acepta){
   assert.equal(await p.locator('#guiaConsentimiento').isVisible(),false);
   await p.waitForTimeout(1300);
   if(acepta){
+    assert.deepEqual(events.filter(e=>e.event==='recorrido').map(e=>[e.properties.parada,e.properties.saltado]),[[1,true]]);
     const embudo=events.map(e=>e.event).filter(e=>['abre','camara','elige','foto','vio'].includes(e));
     assert.deepEqual(embudo.slice(0,5),['abre','camara','elige','foto','vio']);
     assert.equal(events.find(e=>e.event==='elige').properties.look,'PRENSA:ENGR');
@@ -116,7 +127,8 @@ async function comprobarHojas(browser,piel,tema){
     const s=getComputedStyle(n);
     return [s.backgroundColor,s.backgroundImage,s.color,s.font,s.border,s.borderRadius,s.boxShadow];
   };
-  await p.locator('#teleAbrir').tap();
+  await p.locator('#btnSplashOriginal').tap();await cierraPrimera(p);
+  await p.locator('#shellModule').tap();await p.locator('.guia-enlaces .guia-entrada').tap();await p.locator('#teleAbrir').tap();
   await p.locator('#telePanel').getByRole('button',{name:'Respaldo',exact:true}).tap();
   const referencia=await p.locator('#mudanzaPanel').evaluate(aspecto);
   const tecla=await p.locator('#mudanzaArchivo').evaluate(aspecto);
@@ -133,11 +145,12 @@ async function comprobarHojas(browser,piel,tema){
       await p.screenshot({path:path.join(process.env.FLIP_HOJAS,piel+'-'+tema+'-'+nombre+'.png'),animations:'disabled',scale:'css'});
     }
   }
-  await p.locator('#guiaPortada').tap();await hoja('guiaPanel','guia','header button');
-  await p.locator('#guiaPanel header button').tap();await p.locator('#btnSplashOriginal').tap();
+  await hoja('guiaPanel','guia','header button');
+  await p.locator('#guiaPanel header button').tap();await p.locator('#shellModule').tap();
+  await p.getByRole('button',{name:'Plantillas',exact:true}).tap();
   await hoja('primeraPanel','plantillas','[data-plantilla]');
   await p.locator('[data-plantilla="PRENSA:ENGR"]').tap();
-  await p.locator('#deckShutter').tap();await p.waitForFunction(async()=>(await flipCarrete.list()).length===1);
+  await p.locator('#deckShutter').tap();await esperarTomas(p,1);
   await p.locator('#deckGallery').tap();
   await hoja('guiaConsentimiento','medicion','button');
   console.log('Hojas iguales · '+piel+' '+tema);
@@ -156,7 +169,7 @@ async function comprobarHojas(browser,piel,tema){
   await sesion(browser,'interfaz',true);await sesion(browser,'objeto',false);
   for(const cfg of [{anterior:true},{negar:true}]){
    const {p,context,requests}=await abrir(browser,cfg);await p.locator('#btnSplashOriginal').tap();
-   if(cfg.negar){await p.waitForSelector('#cameraGate:not([hidden])');assert.equal(await p.locator('#btnCameraGateFile').isVisible(),true);}
+   if(cfg.negar){await p.locator('#entradaAlternas').waitFor();assert.equal(await p.locator('#btnSplashArchivo').isVisible(),true);}
    else await p.waitForFunction(()=>vid.videoWidth>0 && !cameraRequest);
    assert.equal(await p.locator('#primeraPanel').isVisible(),false);assert.deepEqual(requests,[]);await context.close();
   }

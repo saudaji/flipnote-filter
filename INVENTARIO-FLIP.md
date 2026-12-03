@@ -143,7 +143,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | RECIBIR UN LOOK | Abre en tu cámara el look que te compartieron. | CLON › LOOKS › Recibir | [Ver](docs/guia/recibir.webp) |
 | Carrete | Revisa las tomas guardadas en este navegador. | Cámara › Carrete | [Ver](docs/guia/carrete.webp) |
 | Guardar mis tomas | Lleva las tomas a Fotos, Descargas o tu carpeta. | Carrete › Compartir, Bajar o Carpeta | [Ver](docs/guia/guardar.webp) |
-| Respaldo | Copia tus ajustes y, si quieres, tus tomas. | Portada › Privacidad y respaldo › Respaldo | [Ver](docs/guia/respaldo.webp) |
+| Respaldo | Copia tus ajustes y, si quieres, tus tomas. | Modos › Guía › Privacidad y respaldo › Respaldo | [Ver](docs/guia/respaldo.webp) |
 | Mudanza | Lleva ajustes y tomas de una casa a otra. | Respaldo › Guardar mis cosas › Abrir un respaldo | [Ver](docs/guia/mudanza.webp) |
 
 ## Editar y mezclar

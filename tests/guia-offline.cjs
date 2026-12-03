@@ -1,6 +1,6 @@
 // Instalación real del servicio, corte de red y primera foto en una página nueva.
 const assert=require('node:assert/strict'), path=require('node:path');
-const {launch,URL:base,PIXEL,IPHONE,ENGINE}=require('./lib/harness.cjs');
+const {launch,URL:base,PIXEL,IPHONE,ENGINE,cierraPrimera}=require('./lib/harness.cjs');
 (async()=>{
  const browser=await launch();
  try {
@@ -20,7 +20,8 @@ const {launch,URL:base,PIXEL,IPHONE,ENGINE}=require('./lib/harness.cjs');
   });
   assert.ok(sizes.nuevos<=600000,JSON.stringify(sizes));await page.evaluate(()=>localStorage.clear());
   await ctx.setOffline(true);await page.reload();
-  await page.locator('#btnSplashOriginal').tap();await page.waitForSelector('#primeraPanel[open]');
+  await page.locator('#btnSplashOriginal').tap();await cierraPrimera(page);await page.locator('#shellModule').tap();
+  await page.getByRole('button',{name:'Plantillas',exact:true}).tap();await page.waitForSelector('#primeraPanel[open]');
   await page.waitForFunction(()=>[...document.querySelectorAll('#primeraPanel img')].every(n=>n.naturalWidth>0));
   await page.locator('[data-plantilla="PRENSA:ENGR"]').tap();await page.locator('#deckShutter').tap();
   await page.waitForFunction(async()=> (await flipCarrete.list()).length===1);

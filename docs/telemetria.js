@@ -3,11 +3,11 @@
   'use strict';
   const CONFIG = { errores: { destino: '' }, uso: { destino: '', llave: '' } };
   const POR_DEFECTO = 'no';
-  const VERSION = 'flipnote-filter-v145-beta'; // La prueba la coteja con CACHE del servicio.
+  const VERSION = 'flipnote-filter-v146-beta'; // La prueba la coteja con CACHE del servicio.
   const KEY = 'flip.telemetria', FIRST = KEY + '.inicio', LAST = KEY + '.ultimo', INSTALLED = KEY + '.instalada';
   const modules = ['cam','up','ascii','sono','wmp','scrash','fusion','sflow','edit','stage','portal','estampillas'];
   const origins = ['arranque','aplicación','promesa','cámara','sensor','grabación','carrete','gráficos'];
-  const names = ['abre','camara','modulo','look','foto','video','guardado','instalada','ritmo','pase','elige','vio','volvio'];
+  const names = ['abre','camara','modulo','look','foto','video','guardado','instalada','ritmo','pase','elige','vio','volvio','recorrido'];
   const tab = () => modules.includes(document.body?.dataset.tab) ? document.body?.dataset.tab : 'cam';
   const modulo = () => {
     const key=window.flipShell?.module(); return modules.includes(key)?key:tab();
@@ -56,6 +56,7 @@
     switch(name) {
       case 'abre': return {visita:choose(d.visita,['primera','regreso']),dias:num(d.dias)};
       case 'camara': return {permiso:choose(d.permiso,['concedido','negado','sin cámara']),lado:choose(d.lado,['frontal','trasera']),ancho:num(d.ancho),alto:num(d.alto)};
+      case 'recorrido': return {parada:choose(d.parada,[1,2,3,4,5]),saltado:d.saltado===true};
       case 'volvio': return {dias:num(d.dias)};
       case 'elige': return {look:media(d).look};
       case 'vio': return {tipo:choose(d.tipo,['foto','video'])};
@@ -119,8 +120,10 @@
   const primeros = new Map();
   let espera = configured && window.flipPrimeraSesion && !read(KEY);
   function evento(name,d={}) {
-    if (!active && espera && ['camara','elige','foto','vio'].includes(name) && !primeros.has(name)) {
-      if (name !== 'camara' || d.permiso === 'concedido') primeros.set(name, fields(name,d));
+    if (!active && espera && ['camara','elige','foto','vio','recorrido'].includes(name)) {
+      const datos = fields(name,d);
+      const clave = name==='recorrido' ? name+datos.parada : name;
+      if (!primeros.has(clave) && (name !== 'camara' || d.permiso === 'concedido')) primeros.set(clave,[name,datos]);
     }
     if (!active || !names.includes(name) || !navigator.onLine || events>=200) return;
     crumbs.push(name); if (crumbs.length>20) crumbs.shift();
@@ -199,7 +202,7 @@
     if(read(KEY)!=='si') return;
     id=uuid(); active=true;
     visita(true);
-    if (espera) for (const [name,datos] of primeros) evento(name,datos);
+    if (espera) for (const [name,datos] of primeros.values()) evento(name,datos);
     primeros.clear(); espera=false;
     enter();
   }

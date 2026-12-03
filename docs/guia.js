@@ -60,7 +60,7 @@ globalThis.flipInventario = (() => {
     ['recibir',7,'RECIBIR UN LOOK','Abre en tu cámara el look que te compartieron.','CLON › LOOKS › Recibir','CLON:NUEVO'],
     ['carrete',7,'Carrete','Revisa las tomas guardadas en este navegador.','Cámara › Carrete',''],
     ['guardar',7,'Guardar mis tomas','Lleva las tomas a Fotos, Descargas o tu carpeta.','Carrete › Compartir, Bajar o Carpeta',''],
-    ['respaldo',7,'Respaldo','Copia tus ajustes y, si quieres, tus tomas.','Portada › Privacidad y respaldo › Respaldo',''],
+    ['respaldo',7,'Respaldo','Copia tus ajustes y, si quieres, tus tomas.','Modos › Guía › Privacidad y respaldo › Respaldo',''],
     ['mudanza',7,'Mudanza','Lleva ajustes y tomas de una casa a otra.','Respaldo › Guardar mis cosas › Abrir un respaldo',''],
     ['interfaz',8,'INTERFAZ','Usa la cámara con una botonera plana.','Modos › Piel',''],
     ['objeto',8,'OBJETO','Convierte la cámara en un aparato con relieve.','Modos › Piel',''],

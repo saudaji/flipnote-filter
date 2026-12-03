@@ -76,7 +76,9 @@
   const entrada=boton('Guía',abrirGuia); entrada.className='guia-entrada';
   const desdeMenu=boton('Plantillas',mostrarPlantillas);
   nav.append(entrada,desdeMenu); $('shellLauncher').querySelector('.launcher-head h2').after(nav);
-  $('guiaPortada').onclick=abrirGuia;
+  const consultas=el('div',null,'guia-acciones');
+  consultas.append(boton('Ver el recorrido', repetirRecorrido),$('teleAbrir'));
+  guia.insertBefore(consultas,buscar);
   if(CORREO_OPINION){
     const bloque=el('div',null,'guia-opinion'), mensaje=el('a','Cuéntanos'), previo=el('small');
     const version=tele?.preparaReporte('opinión').version;
@@ -96,7 +98,7 @@
   try{const ids=JSON.parse(leer('flip.guia.catalogo'));if(Array.isArray(ids))conocidos=new Set(ids);}catch(_){}
   const nuevos=()=>oficiales().filter(f=>(conocidos && !conocidos.has(f.id)) || f.nueva>Number(leer('flip.guia.edicion')));
   function puntos(){
-    const hay=nuevos().length>0;for(const b of [entrada,$('guiaPortada')])b.classList.toggle('guia-nueva',hay);
+    entrada.classList.toggle('guia-nueva',nuevos().length>0);
   }
   puntos();
   const normal=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -181,9 +183,101 @@
     const fichas=catalogo.fichas();opciones.replaceChildren(...catalogo.plantillas.map(id=>tarjeta(fichas.find(f=>f.id===id),true)));
     primera.showModal();
   }
+  const paradas=[
+    'Toma fotos o graba video con el disparador. Encuentra tus tomas en el carrete.',
+    'Elige una cámara y prueba más de 50 looks en vivo.',
+    'Clona fotos tuyas o de Pinterest. Escanea texturas. Comparte filtros por enlace o QR.',
+    'Abre Modos para hacer música, entrar a STAGE o editar fotos y videos.',
+    'Por si te pierdes, aquí está la Guía. También puedes repetir el recorrido.'
+  ];
+  const nota=el('section',null,'hoja-piel');
+  nota.id='recorrido'; nota.hidden=true; nota.setAttribute('aria-label','Recorrido');
+  const cuenta=el('strong'), frase=el('p'), acciones=el('div');
+  frase.id='recorridoFrase'; frase.setAttribute('aria-live','polite');
+  const siguiente=boton('Siguiente',()=>avanzar()), saltar=boton('Saltar',()=>terminar(true));
+  const probarClon=boton('Probar ahora',()=>{
+    terminar(false);
+    flipShell.pickCam('CLON',CAM_FAMILIES.CLON.variants[0].id);
+  });
+  acciones.append(probarClon,siguiente,saltar); nota.append(cuenta,frase,acciones);
+  let paso=-1, mando=null;
+  const cajon=$('navPicker'), lanzador=$('shellLauncher');
+  function selectorClon(){return cajon.querySelector('[data-nav-family="CLON"]');}
+  function ubicar(){
+    if(!mando || nota.hidden)return;
+    const r=mando.getBoundingClientRect(), h=nota.offsetHeight, margen=8;
+    const ref=paso===2 ? cajon.querySelector('.nav-panel').getBoundingClientRect() : r;
+    const arriba=ref.top-h-margen;
+    nota.style.top=Math.max(margen,Math.min(innerHeight-h-margen,arriba>=margen?arriba:ref.bottom+margen))+'px';
+    nota.style.left=Math.max(margen,Math.min(innerWidth-nota.offsetWidth-margen,(r.left+r.right-nota.offsetWidth)/2))+'px';
+  }
+  function desmarcar(){
+    if(!mando)return;
+    mando.classList.remove('recorrido-mando');
+    mando.removeAttribute('aria-describedby');
+    mando=null;
+  }
+  function cerrarCajon(){
+    if(cajon.open)cajon.dispatchEvent(new Event('cancel',{cancelable:true}));
+  }
+  function terminar(saltado){
+    if(paso<0)return;
+    tele?.evento('recorrido',{parada:paso+1,saltado});
+    const devolverFoco=nota.contains(document.activeElement) && paso!==2 ? mando : null;
+    paso=-1; desmarcar(); nota.hidden=true; nota.remove(); cerrarCajon();
+    devolverFoco?.focus({preventScroll:true});
+    guardar('flip.primera.vista','1');
+    try{localStorage.removeItem('flip.primera.pendiente');}catch(_){}
+  }
+  function avanzar(){
+    if(paso===paradas.length-1){terminar(false);return;}
+    tele?.evento('recorrido',{parada:paso+1,saltado:false});
+    mostrarParada(paso+1);
+  }
+  function muestraDeCamara(){
+    const tiles=[...document.querySelectorAll('.nav-strip-tile')];
+    const caja=document.querySelector('.nav-strip-items').getBoundingClientRect();
+    return tiles.find(t=>{
+      const r=t.getBoundingClientRect();
+      return r.width && r.left>=caja.left-1 && r.right<=caja.right+1 && t.getAttribute('aria-pressed')!=='true';
+    }) || tiles.find(t=>t.getAttribute('aria-pressed')==='true');
+  }
+  function mostrarParada(indice){
+    desmarcar(); paso=indice;
+    if(indice!==2)cerrarCajon();
+    if(indice===2)document.querySelector('#deckGroups [data-nav-open="custom"]').click();
+    if(indice===4)flipShell.openLauncher(true);
+    const mandos=[()=>$('deckShutter'),muestraDeCamara,selectorClon,()=>$('shellModule'),()=>entrada];
+    mando=mandos[indice]();
+    const host=indice===2?cajon:indice===4?lanzador:document.body;
+    host.append(nota); nota.hidden=false; nota.dataset.paso=String(indice+1);
+    cuenta.textContent=(indice+1)+' / '+paradas.length+(indice===2?' · CLON y ESCÁNER':'');
+    frase.textContent=paradas[indice]; probarClon.hidden=indice!==2;
+    mando.classList.add('recorrido-mando'); mando.setAttribute('aria-describedby',frase.id);
+    ubicar(); siguiente.focus({preventScroll:true}); requestAnimationFrame(ubicar);
+  }
+  document.addEventListener('click',e=>{
+    if(!mando || !mando.contains(e.target))return;
+    // El control conserva su manejador: dispara, elige un look o abre su hoja.
+    avanzar();
+  });
+  cajon.addEventListener('close',()=>{if(paso===2 && !cajon.open)avanzar();});
+  const geometria=new ResizeObserver(ubicar);
+  for(const nodo of [nota,$('camDeck'),lanzador])geometria.observe(nodo);
+  addEventListener('resize',ubicar);
+  function iniciarRecorrido(){
+    flipShell.openLauncher(false); flipShell.goModule('cam'); _toggleCamEdit(false);
+    mostrarParada(0);
+  }
+  async function repetirRecorrido(){
+    guia.close(); pendiente=false;
+    if(!$('splash').classList.contains('hidden'))await _bootFromSplash();
+    if(!$('splash').classList.contains('hidden'))return;
+    iniciarRecorrido();
+  }
   function permisoCam(){
     if(!pendiente || leer('flip.primera.vista') || flipShell.module()!=='cam')return;
-    pendiente=false; sesionInicial=true;guardar('flip.primera.vista','1');mostrarPlantillas();
+    pendiente=false; sesionInicial=true; iniciarRecorrido();
     estudio?.permiso();
   }
   const accionesSinCamara=new Set(['instalar','offline','respaldo','mudanza','interfaz','objeto','principal','oscuro','carrete','guardar','plantillas','paleta']);

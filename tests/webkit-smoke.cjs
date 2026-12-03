@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { webkit, devices } = require('playwright-core');
+const { pickCamera } = require('./lib/harness.cjs');
 const URL = process.env.FLIP_URL || 'http://127.0.0.1:8760';
 
 async function launchWebKit() {
@@ -61,9 +62,31 @@ async function main() {
     });
     const variants = await page.evaluate(() => Object.entries(CAM_FAMILIES).flatMap(([family, cfg]) => cfg.variants.map(v => [family, v.id])));
     for (const [family, variant] of variants) {
-      await page.evaluate(([f, v]) => { _setCamFamily(f); if (camVariant !== v) { camVariant = v; _applyCamState(); } }, [family, variant]);
-      await page.waitForTimeout(family === 'SLHT' ? 4000 : 600);
+      if (family === 'PRENSA' && variant === 'ENGR') {
+        await page.evaluate(() => {
+          const pintar = _renderCamEngineFrame, cuadrosAntes = flipPapel.state().frames;
+          window.__engr = { vacios: 0, lista: false };
+          _renderCamEngineFrame = function (source, w, h, ctx, mirror, opciones) {
+            const cuadro = pintar.apply(this, arguments);
+            if (opciones?.path === 'preview' && ctx.canvas === display && camFamily === 'PRENSA' && camVariant === 'ENGR') {
+              if (ctx.getImageData(ctx.canvas.width >> 1, ctx.canvas.height >> 1, 1, 1).data[3] !== 255) window.__engr.vacios++;
+              if (flipPapel.state().frames > cuadrosAntes) {
+                window.__engr.lista = true;
+                _renderCamEngineFrame = pintar;
+              }
+            }
+            return cuadro;
+          };
+        });
+        await pickCamera(page, family, variant);
+        await page.waitForFunction(() => window.__engr.lista, null, { timeout: 8000 });
+        assert.equal(await page.evaluate(() => window.__engr.vacios), 0, 'el visor conserva un cuadro opaco mientras se prepara ENGR');
+      } else {
+        await page.evaluate(([f, v]) => _setCamFamily(f, v), [family, variant]);
+        await page.waitForTimeout(family === 'SLHT' ? 4000 : 600);
+      }
       const seen = await level();
+      assert.deepEqual(await page.evaluate(() => [camFamily, camVariant]), [family, variant], 'la cámara solicitada está puesta');
       assert.ok(seen.alpha === 255 && seen.std > 2, family + ' ' + variant + ' pinta en WebKit: ' + JSON.stringify(seen));
     }
     console.log('✓ ' + variants.length + ' cámaras pintan');

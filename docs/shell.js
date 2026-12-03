@@ -1076,8 +1076,10 @@
 
     function fitCaption() {
       if (!fullCaption || rail.hidden) return;
+      captionNode.classList.remove('is-wrapped');
       captionNode.textContent = fullCaption;
       if (captionNode.scrollWidth > captionNode.clientWidth) captionNode.textContent = shortCaption;
+      captionNode.classList.toggle('is-wrapped', captionNode.scrollWidth > captionNode.clientWidth);
     }
     new ResizeObserver(fitCaption).observe(captionNode);
     document.fonts.ready.then(fitCaption);

@@ -143,7 +143,13 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await page.locator('#navRail [data-nav-open="variants"]').click();
     const objeto = await page.evaluate(() => {
       const [inv, pal] = document.querySelectorAll('.reaccion-teclas[aria-label="Opciones de REACCIÓN"] button'), box = pal.getBoundingClientRect(), last = document.querySelector('#navPicker[open] [data-nav-variant="REAC"]');
-      return { ...flipReaccion.options(), dice: pal.textContent.trim(), pressed: inv.getAttribute('aria-pressed'), cabe: box.right <= innerWidth && box.height >= 28, entera: (() => { const r = document.createRange(); r.selectNodeContents(last); return r.getBoundingClientRect().width <= last.clientWidth - 2; })(), visor: document.getElementById('display').getBoundingClientRect().height > 150 };
+      const rango = document.createRange();
+      rango.selectNodeContents(last.querySelector('span'));
+      const texto = rango.getBoundingClientRect(), tecla = last.getBoundingClientRect();
+      const visible = document.elementFromPoint(texto.x + texto.width / 2, texto.y + texto.height / 2);
+      const entera = texto.width <= last.clientWidth - 2 && texto.left >= tecla.left && texto.right <= tecla.right
+        && texto.top >= tecla.top && texto.bottom <= tecla.bottom && last.contains(visible);
+      return { ...flipReaccion.options(), dice: pal.textContent.trim(), pressed: inv.getAttribute('aria-pressed'), cabe: box.right <= innerWidth && box.height >= 28, entera, visor: document.getElementById('display').getBoundingClientRect().height > 150 };
     });
     assert.deepEqual(objeto, { invert: true, palette: 'orquidea', dice: 'COLOR: ORQUÍDEA', pressed: 'true', cabe: true, entera: true, visor: true });
     await page.keyboard.press('Escape');

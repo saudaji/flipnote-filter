@@ -7,7 +7,7 @@
 //   · AL GOLPE: el disparador cierra el ojo y espera; la foto sale con el siguiente golpe, una por
 //     toque, y si no llega ninguno sale sola a los 2,5 s;
 //   · con el micrófono de verdad (el falso de Chrome pita cada segundo) el oído mide algo;
-//   · se enciende desde el cajón «cámaras y filtros».
+//   · se enciende en dos toques desde la tecla de la cámara puesta.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/listen.cjs
 'use strict';
 const assert = require('node:assert/strict');
@@ -23,6 +23,27 @@ const print = page => page.evaluate(() => {
   for (let i = 0; i < d.length; i += 4) { sum += d[i] + d[i + 1] + d[i + 2]; if (i >= 4 && Math.abs(d[i] - d[i - 4]) > 24) edges++; }
   return { sum, edges };
 });
+
+async function abrirEscucha(page, piel) {
+  await page.locator('#navRail [data-nav-open="variants"]').tap();
+  const row = await page.locator('#navPicker[open][data-current="true"] .si-escucha').evaluate(fila => {
+    const botones = [...fila.querySelectorAll('.si-chip')];
+    return {
+      teclas: botones.map(b => b.innerText.trim()),
+      frase: !!document.querySelector('.si-escucha-dice'),
+      rotulo: !!fila.querySelector(':scope > small'),
+      enteras: botones.every(b => {
+        const r = b.getBoundingClientRect();
+        return r.height >= 44 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight
+          && b.scrollWidth <= b.clientWidth + 1
+          && [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y => b.contains(document.elementFromPoint(x, y))));
+      }),
+    };
+  });
+  const teclas = ['sigue el sonido', 'dispara al golpe'];
+  assert.deepEqual(row, { teclas: piel === 'interfaz' ? teclas : teclas.map(t => t.toUpperCase()), frase: false, rotulo: false, enteras: true },
+    piel + ' · los dos mandos de ESCUCHA están enteros y alcanzables al abrir la cámara puesta');
+}
 
 (async () => {
   const browser = await launch();
@@ -105,12 +126,8 @@ const print = page => page.evaluate(() => {
     // ── Con el micrófono de verdad ──
     await page.evaluate(() => { flipEscucha.inject(null); return flipEscucha.set(false); });
     assert.equal(await page.evaluate(() => document.body.dataset.escucha), 'no');
-    await page.locator('.si-abrir').click();
-    await page.waitForTimeout(300);
-    // (v137: sin rótulo ni frase que expliquen: las dos teclas se leen solas)
-    const row = await page.evaluate(() => ({ teclas: [document.getElementById('escuchaOn').innerText.trim(), document.getElementById('escuchaGolpe').innerText.trim()], frase: !!document.querySelector('.si-escucha-dice'), rotulo: !!document.querySelector('.si-escucha > small'), alto: Math.round(document.getElementById('escuchaOn').getBoundingClientRect().height), dentro: document.getElementById('escuchaGolpe').getBoundingClientRect().right <= innerWidth, enteras: [...document.querySelectorAll('.si-escucha .si-chip')].every(b => b.scrollWidth <= b.clientWidth + 1) }));
-    assert.ok(row.teclas[0] === 'sigue el sonido' && row.teclas[1] === 'dispara al golpe' && !row.frase && !row.rotulo && row.alto >= 44 && row.dentro && row.enteras, 'la fila ESCUCHA en el cajón: ' + JSON.stringify(row));
-    await page.locator('#escuchaOn').click();
+    await abrirEscucha(page, 'interfaz');
+    await page.locator('#escuchaOn').tap();
     await page.waitForFunction(() => flipEscucha.on && flipEscucha.state().mic, null, { timeout: 12000 });
     await page.waitForTimeout(3500);
     const real = await page.evaluate(() => ({ ...flipEscucha.state(), oye: document.getElementById('shellMic').dataset.oye, dice: document.getElementById('shellMic').getAttribute('aria-label'), chip: document.getElementById('escuchaOn').classList.contains('is-on'), descansa: document.body.classList.contains('is-resting') }));
@@ -119,8 +136,20 @@ const print = page => page.evaluate(() => {
     assert.ok(Math.max(real.peak.bass, real.peak.mid, real.peak.high) > 0.2, 'el oído mide el pitido del micrófono de prueba: ' + JSON.stringify(real.peak));
     await page.locator('#escuchaOn').click();
     await page.waitForFunction(() => !flipEscucha.on && !flipEscucha.state().mic, null, { timeout: 6000 });
+    step('con micrófono real el oído mide; se enciende y se apaga desde la cámara puesta', { picos: Object.fromEntries(Object.entries(real.peak).map(([k, v]) => [k, +v.toFixed(2)])) });
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 821, height: 395 });
+    await page.evaluate(() => _setCamFamily('FILM', 'BNNOCHE3200'));
+    for (const piel of ['interfaz', 'objeto']) {
+      await page.evaluate(piel => flipPiel.set(piel), piel);
+      await abrirEscucha(page, piel);
+      await page.locator('#escuchaGolpe').tap();
+      assert.equal(await page.locator('#escuchaGolpe').getAttribute('aria-pressed'), 'true');
+      await page.locator('#escuchaGolpe').tap();
+      await page.keyboard.press('Escape');
+    }
     assert.deepEqual(errors, [], 'sin errores');
-    step('con micrófono real el oído mide; se enciende y se apaga desde el cajón', { picos: Object.fromEntries(Object.entries(real.peak).map(([k, v]) => [k, +v.toFixed(2)])) });
+    step('FILM en horizontal: ESCUCHA queda a dos toques en ambas pieles');
     console.log('LISTEN PASS');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

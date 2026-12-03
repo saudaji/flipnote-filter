@@ -1458,6 +1458,13 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   font-size: 10.5px !important;
   letter-spacing: 0;
 }
+@media (orientation: landscape) and (max-height: 540px) {
+  #camDeck.nav-camera #deckGroups {
+    flex-wrap: wrap;
+    height: auto !important;
+  }
+  #camDeck.nav-camera #deckGroups .deck-group { flex: 1 1 22%; }
+}
 .nav-rail {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(44px, 3fr);
@@ -1489,10 +1496,15 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   touch-action: pan-y;
   text-align: left;
 }
-.nav-rail [data-nav-open] span, .nav-rail [data-nav-previous] {
+.nav-rail [data-nav-open] span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.nav-rail [data-nav-open] span.is-wrapped,
+.nav-rail [data-nav-previous] {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .nav-rail [data-nav-open] svg { flex: 0 0 14px; width: 14px; height: 14px; }
 .nav-rail [data-nav-previous]:disabled { visibility: hidden; }

@@ -1,7 +1,8 @@
 // ENCIMADOS de la pantalla de CÁMARA (v137): lo que se pidió («nada debe estorbar sobre la imagen», «que no se
 // esté encimando información entre botones y pills que afecte legibilidad o acceso a función»).
 //   1 · los dos rieles del marco (gestos.js, colores.js): ninguna caja de sus teclas cruza la imagen, cada tecla
-//       mide al menos 40 × 40, todo dentro del cristal; el de COLOR solo en las cámaras con colores. En las dos
+//       mide al menos 44 × 44, dentro del cristal o del margen de COLOR en OBJETO ancho. El de COLOR solo en
+//       las cámaras con colores. En las dos
 //       pieles, en 395 × 821 (el teléfono de verdad) y 395 × 741 (la batería), de pie y apaisado, y en 1280 × 800;
 //       en los cuatro cuadros (de pie, 821) o en 4:3 y 9:16;
 //   2 · el detector (tests/lib/encimados.js) recorre todas las cámaras —una variante de cada una— y las variantes
@@ -60,17 +61,17 @@ async function abre(browser, cfg, piel) {
 const pon = async (page, f, v) => { await page.evaluate(([f, v]) => { if (f === 'CLON') { _setCamFamily('CLON'); flipClon.use(v); } else { _setCamFamily(f); camVariant = v; _applyCamState(); } }, [f, v]); await page.waitForTimeout(WEBKIT ? 320 : 230); };
 const aspecto = async (page, a) => { await page.evaluate(a => { const [w, h] = a.split(':').map(Number); applyCamAspect(w, h); }, a); await page.waitForTimeout(WEBKIT ? 380 : 280); };
 
-// Los rieles: fuera de la imagen, teclas de 40 × 40 o más, dentro del cristal y de la pantalla. Y la imagen no se
+// Los rieles: fuera de la imagen, teclas de 44 × 44 o más, acotados por el cristal y el margen de COLOR. Y la imagen no se
 // encoge por ellos si alguna disposición (al lado o tendidos en la franja de arriba y de abajo) le deja su tamaño
 // sin rieles (el de la v136); si ninguna puede, la que deja más imagen.
 function tamanos(G, a, colores) {
   const R = 44, L = colores ? R : 0;
-  const F = 42, T = colores ? F : 0;   // (de lado, 44 de ancho; tendidos, 42 de alto)
+  const F = 44, T = colores ? F : 0;   // (de lado, 44 de ancho; tendidos, 44 de alto)
   const v136 = Math.min(G.w, G.h * a), lateral = Math.min(G.w - L - R, G.h * a), franja = Math.min(G.h - T - F, G.w / a) * a;
   const mixta = colores ? Math.min(G.w - R, (G.h - F) * a) : 0;   // (COLOR de lado, CUADRO tendido debajo)
   return { v136, lateral, franja, mixta, mejor: Math.max(lateral, franja, mixta), cabe: Math.max(lateral, franja, mixta) >= v136 - 1 };
 }
-function revisaRieles(r, donde, conColor) {
+function revisaRieles(r, donde, conColor, objetoAncho) {
   const I = r.imagen, G = r.cristal;
   const t = tamanos(G, r.a, conColor);
   assert.ok(I.w >= t.mejor - 1.5 && (!t.cabe || I.w >= t.v136 - 1.5), donde + ': la imagen no se encoge por los rieles (' + r.modo + '): ' + JSON.stringify({ imagen: I, ...t }));
@@ -79,13 +80,15 @@ function revisaRieles(r, donde, conColor) {
   for (const riel of [r.der, r.izq]) {
     if (!riel) continue;
     assert.ok(!cruza(riel, I), donde + ': un riel cruza la imagen: ' + JSON.stringify({ riel, I }));
-    assert.ok(riel.x >= G.x - 0.5 && riel.x + riel.w <= G.x + G.w + 0.5 && riel.y >= G.y - 0.5 && riel.y + riel.h <= G.y + G.h + 0.5, donde + ': un riel se sale del cristal: ' + JSON.stringify({ riel, G }));
+    const margenColor = objetoAncho && r.modo !== 'franja' && riel === r.izq;
+    const limite = margenColor ? Math.max(G.y + G.h, r.consola) : G.y + G.h;
+    assert.ok(riel.x >= G.x - 0.5 && riel.x + riel.w <= G.x + G.w + 0.5 && riel.y >= G.y - 0.5 && riel.y + riel.h <= limite + 0.5, donde + ': un riel sale de su sitio: ' + JSON.stringify({ riel, G, limite }));
   }
   const vistas = r.teclas.filter(t => cruza(t.caja, t.riel === 'der' ? r.der : r.izq));   // (las que se deslizaron fuera de su riel no se ven)
   assert.ok(vistas.length >= 2, donde + ': teclas en los rieles: ' + JSON.stringify(r.teclas));
   for (const t of vistas) {
     assert.ok(!cruza(t.caja, I), donde + ': ' + t.que + ' está sobre la imagen: ' + JSON.stringify({ t, I }));
-    assert.ok(t.caja.w >= 40 && t.caja.h >= 40, donde + ': ' + t.que + ' mide menos de 40 px: ' + JSON.stringify(t.caja));
+    assert.ok(t.caja.w >= 44 && t.caja.h >= 44, donde + ': ' + t.que + ' mide menos de 44 px: ' + JSON.stringify(t.caja));
   }
   return vistas.length;
 }
@@ -108,14 +111,17 @@ function revisaRieles(r, donde, conColor) {
         return out;
       });
       const problemas = [];
+      const objetoAncho = piel === 'objeto' && cfg.vp[0] >= 768 && cfg.vp[1] >= 541;
       medidas[k] = {};
       for (const a of cfg.aspectos) {
         await aspecto(page, a);
         for (const [f, v] of lista) {
           await pon(page, f, v);
           const donde = k + ' · ' + a + ' · ' + f + ':' + v;
-          const [d, r] = await page.evaluate(o => [__encimados(o), { a: OUT_W / OUT_H, ...flipGestos.rieles() }], { ignorar: IGNORAR });
-          revisaRieles(r, donde, CON_COLOR.has(f + ':' + v));
+          const [d, r] = await page.evaluate(o => [__encimados(o), {
+            a: OUT_W / OUT_H, consola: document.getElementById('camDeck').getBoundingClientRect().top, ...flipGestos.rieles(),
+          }], { ignorar: IGNORAR });
+          revisaRieles(r, donde, CON_COLOR.has(f + ':' + v), objetoAncho);
           if (d.cruces.length || d.cortes.length || d.sobreImagen.length) problemas.push({ donde, cruces: d.cruces.slice(0, 4), cortes: d.cortes.slice(0, 4), sobreImagen: d.sobreImagen.slice(0, 4) });
           // (antes —v136, sin rieles— la imagen llenaba el cristal: es la cuenta de relayout sobre el mismo cristal)
           if (f === 'DSI' && v === 'STD') { const [aw, ah] = a.split(':').map(Number), G = r.cristal, w = Math.min(G.w, G.h * aw / ah); medidas[k][a] = { cristal: [G.w, G.h], antes: [Math.floor(w), Math.floor(w * ah / aw)], conColor: [r.imagen.w, r.imagen.h], modoCon: r.modo }; }
@@ -126,7 +132,23 @@ function revisaRieles(r, donde, conColor) {
         }
       }
       assert.deepEqual(problemas, [], k + ': nada encimado, cortado ni sobre la imagen');
+      if (cfg.vp[0] > cfg.vp[1] && cfg.touch) {
+        const fila = await page.locator('#deckGroups').evaluate(n => ({ ancho: n.clientWidth, contenido: n.scrollWidth }));
+        assert.ok(fila.contenido <= fila.ancho, k + ': todos los cajones caben en horizontal: ' + JSON.stringify(fila));
+      }
       step(k + ': rieles fuera de la imagen y nada encimado, cortado ni sobre la imagen', { cuadros: cfg.aspectos, camaras: lista.length, imagen: medidas[k] });
+      if (objetoAncho) {
+        await aspecto(page, '4:3');
+        await pon(page, 'DSI', 'STD');
+        const color = await page.locator('#gesColor .ges-muestras').evaluate(fila => {
+          const riel = fila.getBoundingClientRect();
+          return [...fila.querySelectorAll('.ges-muestra')].filter(b => {
+            const tecla = b.getBoundingClientRect();
+            return tecla.height >= 44 && tecla.top >= riel.top - 0.5 && tecla.bottom <= riel.bottom + 0.5;
+          }).length;
+        });
+        assert.equal(color, 10, k + ': las diez muestras de DSi se ven enteras de pie');
+      }
 
       // ── 3 · el riel de COLOR (una vez por piel, en el teléfono de verdad) ──
       if (cfg.n === '395×821') {

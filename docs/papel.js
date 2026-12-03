@@ -1167,13 +1167,22 @@ void main() {
   function ajustaVisor(targetCtx, options) {
     if (typeof display === 'undefined' || !display || !targetCtx || targetCtx.canvas !== display) return;
     let w = OUT_W, h = OUT_H;
-    if (visorQuiere(targetCtx, options)) ({ w, h } = medidaVisor());
+    const papel = visorQuiere(targetCtx, options);
+    if (papel) ({ w, h } = medidaVisor());
     else if (!VISOR.grande) return;
     if (display.width === w && display.height === h) return;
-    // (cambiar la medida de la tela borra su estado: el suavizado que la app le dejó se le vuelve a poner)
+    // Redimensionar borra el visor. El papel puede seguir horneándose durante varios cuadros.
+    let anterior;
+    if (papel && display.width && display.height) {
+      anterior = document.createElement('canvas');
+      anterior.width = display.width;
+      anterior.height = display.height;
+      anterior.getContext('2d').drawImage(display, 0, 0);
+    }
     const smooth = targetCtx.imageSmoothingEnabled, quality = targetCtx.imageSmoothingQuality;
     display.width = w; display.height = h;
     targetCtx.imageSmoothingEnabled = smooth; try { if (quality) targetCtx.imageSmoothingQuality = quality; } catch (_) {}
+    if (anterior) targetCtx.drawImage(anterior, 0, 0, w, h);
     VISOR.grande = w !== OUT_W || h !== OUT_H; VISOR.w = w; VISOR.h = h; VISOR.cambios++;
   }
   function envolver() {

@@ -98,6 +98,8 @@ async function main() {
     const context = await browser.newContext({ ...PIXEL, acceptDownloads: true });
     if (hz) await context.addInitScript(value => { window.__energyHz = value; }, hz);
     if (arg('--grano', '') === 'no') await context.addInitScript(() => { try { localStorage.setItem('flip.rollo.grano', 'no'); } catch (_) {} });
+    // (no es una primera sesión: la hoja de Plantillas no debe abrirse sola encima de los mandos)
+    await context.addInitScript(() => { try { localStorage.setItem('flip.primera.vista', '1'); } catch (_) {} });
     await context.addInitScript(instrument);
     await context.addInitScript({ path: path.join(__dirname, 'scenes.js') });
     await context.addInitScript({ path: path.join(__dirname, 'lib', 'page-kit.js') });

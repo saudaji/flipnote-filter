@@ -39,7 +39,9 @@
   //  paleta —vfd.js renderStd—; las demás no tienen hoja de mandos, `_getCamEditMode` es null)
   const editable = () => { try { return typeof _getCamEditMode === 'function' ? !!_getCamEditMode() : true; } catch (_) { return true; } };
   let dsiEnVisor = false;
-  const quiere = () => body.dataset.tab === 'cam' && !body.classList.contains('portal-mode') && !(window.flipLab && flipLab.active) && !body.dataset.look && !!contexto() && editable() && !tabs.classList.contains('cam-color-hidden')
+  // (al salir de DSi la marca se suelta aquí mismo: si se vuelve antes de que la otra cámara pinte un cuadro,
+  //  la paleta no debe entrar con una marca vieja)
+  const quiere = () => (camFamily === 'DSI' || (dsiEnVisor = false), true) && body.dataset.tab === 'cam' && !body.classList.contains('portal-mode') && !(window.flipLab && flipLab.active) && !body.dataset.look && !!contexto() && editable() && !tabs.classList.contains('cam-color-hidden')
     && (camFamily !== 'DSI' || dsiEnVisor);
   function cuadroPintado(family) {
     const esDsi = family === 'DSI';

@@ -143,4 +143,9 @@ function probe(file) {
   return JSON.parse(raw);
 }
 
-module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, openModule, pickVariant, pickCamera, stageTab, saveDataUrl, encodeClip, probe };
+// Con `carrete: true` FLIP abre como primera sesión y enseña sola la hoja de Plantillas: quien no la prueba, la cierra.
+async function cierraPrimera(page) {
+  await page.waitForFunction(() => !window.flipPrimeraSesion || document.querySelector('#primeraPanel[open]'), null, { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => document.querySelector('#primeraPanel[open]')?.close());
+}
+module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, stageTab, saveDataUrl, encodeClip, probe };

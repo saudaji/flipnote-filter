@@ -2,12 +2,13 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE } = require('./lib/harness.cjs');
 const W = 240, H = 180, url = process.env.FLIP_URL;
 const log = (name, result) => console.log('✓', name, JSON.stringify(result));
 async function prepare(browser, w=W, h=H, fps=30) {
   const run = await openFlip(browser,{carrete:true,sceneCamera:{rango:true,w,h,fps,fotoMs:35,
     obturador:{manual:true,escena:'gris',reloj:fps===20}},context:{serviceWorkers:'block',viewport:{width:395,height:821}}});
+  await cierraPrimera(run.page);
   await run.page.evaluate(async ({w,h}) => {
     FlipKit.select('FILM','RETRATO400'); FlipKit.hold();
     await flipFilm.ready('RETRATO400');

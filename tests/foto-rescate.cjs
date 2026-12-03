@@ -2,7 +2,7 @@
 // El límite simulado solo afecta a los lienzos 2D de captura, nunca al sensor simulado.
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera, cierraPrimera } = require('./lib/harness.cjs');
 
 (async () => {
   const browser = await launch();
@@ -10,6 +10,7 @@ const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
     const { page, errors } = await openFlip(browser, {
       carrete: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 },
     });
+    await cierraPrimera(page);
     await page.evaluate(async () => {
       const input = document.createElement('canvas');
       const images = [];
@@ -70,15 +71,9 @@ const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
       // El mismo instante que lee el disparador, antes de la toma del sensor.
       btnCap.addEventListener('click', () => { window.__visor = window.__muestra(display); }, true);
     });
-    const cameras = [];
-    for (const group of ['film','digital','custom']) {
-      await page.locator('#deckGroups [data-group="'+group+'"]').click();
-      await page.waitForFunction(g => document.querySelector('#deckGroups .is-on')?.dataset.group === g, group);
-      const tiles = await page.locator('#deckLooks [data-family]:visible').evaluateAll(nodes =>
-        nodes.map(n => [n.dataset.family, n.dataset.variant || '']));
-      assert.ok(tiles.length);
-      cameras.push(...tiles);
-    }
+    // El mazo ya no se despliega por grupo (se elige en el selector): la lista sale de sus teclas, visibles o no.
+    const cameras = await page.locator('#deckLooks [data-family]').evaluateAll(nodes =>
+      nodes.map(n => [n.dataset.family, n.dataset.variant || '']));
     assert.equal(cameras.length, 32, 'deben recorrerse las 32 cámaras');
     const failures = [];
     async function shoot(family, variant, entrada, mode) {

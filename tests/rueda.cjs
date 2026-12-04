@@ -81,8 +81,9 @@ async function checkLayout(page) {
   });
 }
 
-async function checkStrip(strip, wheel, context) {
-  const result = await strip.evaluate(async el => {
+let shortStrips = 0, maxEndGap = 0;
+async function checkStrip(strip, wheel, context, measureFilm = false) {
+  const result = await strip.evaluate(async (el,measure) => {
     const nextFrame = () => new Promise(requestAnimationFrame);
     await nextFrame();
     await nextFrame();
@@ -90,22 +91,45 @@ async function checkStrip(strip, wheel, context) {
     const box = el.getBoundingClientRect(), max = el.scrollWidth-el.clientWidth;
     const start = el.scrollLeft;
     const errors = [];
+    let film;
+    let endGap = null;
     for (const [i,chip] of chips.entries()) {
       const r = chip.getBoundingClientRect();
-      if (r.width<64 || r.height<44 || chip.scrollWidth>chip.clientWidth+1 || (i && r.left-chips[i-1].getBoundingClientRect().right<7.99)) {
+      const clipped = [...chip.children].some(label=>{
+        const text = label.getBoundingClientRect();
+        return text.left<r.left-.1 || text.right>r.right+.1 || text.top<r.top-.1 || text.bottom>r.bottom+.1;
+      });
+      if (r.width<64 || r.height<44 || clipped || chip.scrollWidth>chip.clientWidth+1 || (i && r.left-chips[i-1].getBoundingClientRect().right<7.99)) {
         errors.push({chip:chip.textContent,width:r.width,height:r.height});
       }
+    }
+    if (measure) {
+      el.scrollLeft = 0;
+      const rects = chips.map(c => c.getBoundingClientRect());
+      const firstPartial = rects.find(r => r.left<box.right && r.right>box.right);
+      film = {full:rects.filter(r => r.left>=box.left-.1 && r.right<=box.right+.1).length,
+        peek:firstPartial ? box.right-firstPartial.left : 0, width:box.width, travel:max,
+        minHeight:Math.min(...rects.map(r=>r.height)), gap:rects[1].left-rects[0].right,
+        widths:rects.map(r=>+r.width.toFixed(2))};
+    }
+    if (chips.length>=4 && chips.length<=6) {
+      el.scrollLeft = max;
+      endGap = box.right-chips.at(-1).getBoundingClientRect().right;
+      if (Math.abs(endGap)>1) errors.push({gapAtEnd:endGap,count:chips.length});
+      el.scrollLeft = start;
     }
     if (max > 1) {
       const step = Math.max(1, chips[0].getBoundingClientRect().width / 2);
       const stops = [0, ...Array.from({length:Math.ceil(max/step)},(_,i) => (i+1)*step), max];
       const seen = new Set();
+      const reachable = new Set();
       for (const at of stops) {
         el.scrollLeft = Math.max(0,Math.min(max,at));
         const pos = el.scrollLeft;
         if (seen.has(pos)) continue;
         seen.add(pos);
         const rects = chips.map(c => c.getBoundingClientRect());
+        rects.forEach((r,i)=>{ if (r.left>=box.left-1 && r.right<=box.right+1) reachable.add(i); });
         for (const side of ['left','right']) {
           if (side==='left' ? pos<=1 : pos>=max-1) continue;
           const edge = box[side];
@@ -114,13 +138,26 @@ async function checkStrip(strip, wheel, context) {
           if (!r || peek<16-.1 || peek>r.width/2+.1) errors.push({side,pos,peek,width:r?.width});
         }
       }
+      if (reachable.size!==chips.length) errors.push({fullyReachable:reachable.size,total:chips.length});
       el.scrollLeft = start;
     }
-    return {left:box.left,right:box.right,overflow:max>1,errors};
-  });
+    return {left:box.left,right:box.right,overflow:max>1,errors,film,endGap};
+  },measureFilm);
   const dial = await wheel.count() ? await wheel.boundingBox() : null;
   if (dial) assert.ok(Math.abs(result.left-dial.x)<1 && Math.abs(result.right-dial.x-dial.width)<1,context+' · márgenes');
   assert.deepEqual(result.errors,[],context+' · asomo');
+  if (result.endGap!==null) {
+    shortStrips++;
+    maxEndGap = Math.max(maxEndGap,Math.abs(result.endGap));
+  }
+  if (measureFilm) {
+    console.log('FICHAS FILM',context,JSON.stringify(result.film));
+    assert.equal(result.film.full,3,context+' · tres fichas enteras al entrar');
+    if (process.env.FLIP_RUEDA_CAPTURAS) {
+      const [piel,width] = context.split(' / ');
+      await strip.page().screenshot({path:require('node:path').join(process.env.FLIP_RUEDA_CAPTURAS,'FILM-'+width+'-'+piel+'.png'),scale:'css'});
+    }
+  }
   return result.overflow;
 }
 
@@ -170,12 +207,13 @@ async function run() {
           const layout = await checkLayout(page);
           if (!layout) continue;
           const bank = page.locator('#palettes .cs-bank:visible'), wheel = bank.getByRole('slider');
-          overflowing += Number(await checkStrip(bank.locator('.cs-strip'),wheel,[piel,width,family,variant,sec].join(' / ')));
+          const filmStart = family==='FILM' && sec==='cam' && !checked.has('scroll');
+          overflowing += Number(await checkStrip(bank.locator('.cs-strip'),wheel,[piel,width,family,variant,sec].join(' / '),filmStart));
           if (!layout.count) continue;
           pages++;
           assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && layout.width>=layout.strip-1 && layout.height>=56 && layout.gap>=8, family+'/'+sec+' '+JSON.stringify(layout));
           const chips = bank.locator('.cs-chip:not([role="switch"])');
-          if (family==='FILM' && sec==='cam' && !checked.has('scroll')) {
+          if (filmStart) {
             const strip = bank.locator('.cs-strip');
             const values = () => page.locator('#filmEditPanel input').evaluateAll(ns=>ns.map(n=>n.value));
             const before = await values();
@@ -247,6 +285,7 @@ async function run() {
       const racks = await checkModules(browser,width,height,piel);
       console.log(piel,width,'asomo en',overflowing,'páginas de cámara y',racks,'páginas de bastidor con desplazamiento');
     }
+    console.log('TIRAS 4–6',JSON.stringify({pages:shortStrips,maxEndGap}));
   } catch (error) { console.error(location); throw error; } finally {await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

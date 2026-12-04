@@ -326,7 +326,7 @@ body[data-tab="cam"] #palettes .cs-pane .cs-slot {
 }
 .cs-bank .cs-chip {
   display:flex; flex:0 0 auto; flex-direction:column; justify-content:center; align-items:center;
-  gap:3px; min-width:64px; min-height:44px; padding:4px 10px;
+  gap:3px; min-width:64px; min-height:44px; padding:4px 5px;
 }
 .cs-bank .cs-chip[aria-pressed="true"], .cs-bank .cs-segment[aria-pressed="true"], .cs-bank .cs-chip[aria-checked="true"] {
   border-color:var(--wheel-accent); color:var(--wheel-accent);
@@ -361,8 +361,12 @@ body[data-tab="cam"] #palettes #csSections .cs-key { flex:1 0 auto !important; m
 .cs-rack .cs-bank { flex:0 0 auto; }
 
 /* La tira y la rueda comparten los dos márgenes, incluso en la consola corta. */
-.cs-strip.cs-peek { scroll-snap-type:x mandatory; scroll-padding-inline:var(--cs-snap-inset); }
-.cs-strip.cs-peek .cs-chip { flex:0 0 var(--cs-chip-width); scroll-snap-align:start; }
+.cs-strip.cs-peek { scroll-snap-type:x mandatory; }
+.cs-strip.cs-peek .cs-chip {
+  flex:0 0 var(--cs-chip-width); scroll-snap-align:var(--cs-align);
+  scroll-margin-inline-start:var(--cs-snap-inset);
+}
+.cs-strip:not(.cs-peek):has(> .cs-chip:nth-child(4)) .cs-chip { flex-grow:1; }
 :is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-bank {
   display:grid; grid-template-columns:minmax(0,1fr); row-gap:8px;
 }

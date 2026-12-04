@@ -50,27 +50,61 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     return {min:0,max:e.options.length-1,step:1,cur:activeIndex(e.options),val:Number,pos:Number};
   }
   const factory = (e,s) => e.input ? s.pos(e.input.defaultValue) : e.initial;
-// En reposo, queda una ficha incompleta hacia cada lado por el que aún se puede avanzar.
-  // Inicio y fin muestran 42 px. En paradas interiores, 42 = 17 + 8 + 17.
-  const GAP = 8, EDGE = 42, INSET = (EDGE + GAP) / 2;
+  // Al encajar la tira, conserva una fracción legible de la ficha a cada lado.
+  const GAP = 8, PEEK = 17;
+  function stripLayout(width, natural) {
+    const n = natural.length;
+    const maxFull = Math.min(n-1, Math.max(1, Math.floor((width-PEEK)/(78+GAP))));
+    for (let full=maxFull; full>=1; full--) {
+      const upper = Math.max(64, Math.floor((width-(full+1)*GAP-2*PEEK)/full));
+      for (let base=upper; base>=64; base--) {
+        const sizes = natural.map(w => Math.max(base,w));
+        const insets = Array(n).fill(null);
+        const covered = Array(n).fill(false);
+        const span = start => sizes.slice(start,start+full).reduce((sum,w) => sum+w,0);
+        // La primera y la última ficha absorben solo lo necesario para el asomo del extremo.
+        const startPeek = width-span(0)-full*GAP, endPeek = width-span(n-full)-full*GAP;
+        if (Math.min(startPeek,endPeek)<PEEK) continue;
+        sizes[0] += Math.max(0,startPeek - (sizes[full]/2-1));
+        sizes[n-1] += Math.max(0,endPeek - (sizes[n-full-1]/2-1));
+        covered.fill(true,0,full);
+        covered.fill(true,n-full);
+        for (let i=1;i+full<n;i++) {
+          // Lo que queda tras las fichas enteras y sus huecos se divide entre los dos cortes.
+          const room = width - span(i) - (full+1)*GAP;
+          const low = Math.max(PEEK,room - (sizes[i+full]/2-1));
+          const high = Math.min(sizes[i-1]/2-1,room-PEEK);
+          if (low>high) continue;
+          insets[i] = GAP + clamp(room/2,low,high);
+          covered.fill(true,i,i+full);
+        }
+        if (covered.every(Boolean)) return {sizes,insets};
+      }
+    }
+    return null;
+  }
   function fitStrip(strip) {
     const width = strip.getBoundingClientRect().width;
     const chips = [...strip.children];
     if (!width || !chips.length) return;
-    const natural = chips.map(chip => {
-      const text = Math.max(chip.firstElementChild.getBoundingClientRect().width,
-        chip.lastElementChild.getBoundingClientRect().width);
-      return Math.max(64,Math.ceil(text + 22));
+    const css = getComputedStyle(chips[0]);
+    const edges = [css.paddingLeft,css.paddingRight,css.borderLeftWidth,css.borderRightWidth].reduce((sum,v) => sum+parseFloat(v),0);
+    const natural = chips.map(chip => Math.max(64,Math.ceil(Math.max(
+      chip.firstElementChild.getBoundingClientRect().width,
+      chip.lastElementChild.getBoundingClientRect().width) + edges)));
+    const total = natural.reduce((sum,n) => sum+n,(chips.length-1)*GAP);
+    const shape = [width,...natural].join('/');
+    if (strip.fitShape===shape) return;
+    strip.fitShape = shape;
+    const layout = total>width ? stripLayout(width,natural) : null;
+    strip.classList.toggle('cs-peek',!!layout);
+    if (!layout) return;
+    chips.forEach((chip,i) => {
+      const inset = layout.insets[i];
+      chip.style.setProperty('--cs-chip-width',layout.sizes[i]+'px');
+      chip.style.setProperty('--cs-snap-inset',(inset || 0)+'px');
+      chip.style.setProperty('--cs-align',i===0 || inset!==null ? 'start' : i===chips.length-1 ? 'end' : 'none');
     });
-    if (natural.reduce((sum,n) => sum+n, (chips.length-1)*GAP) <= width) {
-      strip.classList.remove('cs-peek');
-      return;
-    }
-    const minimum = Math.max(EDGE*2,...natural);
-    const full = Math.max(1,Math.floor((width-EDGE)/(minimum+GAP)));
-    strip.style.setProperty('--cs-chip-width', `calc((100% - ${EDGE}px) / ${full} - ${GAP}px)`);
-    strip.style.setProperty('--cs-snap-inset',INSET+'px');
-    strip.classList.add('cs-peek');
   }
   const fits = new Set();
   let fitFrame = 0;
@@ -84,7 +118,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     });
   }
   const stripObserver = new ResizeObserver(entries => {
-    for (const {target} of entries) queueFit(target);
+    for (const {target} of entries) fitStrip(target);
   });
 
 
@@ -130,6 +164,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     }
     if (items.length !== bank.items.length || items.some((e,i) => bank.items[i] !== e)) {
       bank.strip.replaceChildren(...items.map(e => e.chip));
+      bank.strip.fitShape = null;
       bank.items = items;
     }
     bank.key = key;

@@ -2016,6 +2016,15 @@ body.portal-mode #osdHint:not(.is-on) { visibility: hidden; }
 #navPicker .nav-panel { padding: 8px; gap: 8px; }
 #navPicker [data-nav-previous] { width: 100%; margin-bottom: 8px; text-align: start; padding-inline: 12px; }
 #navPicker [data-nav-back] { position: absolute; top: max(4px,env(safe-area-inset-top)); left: 8px; z-index: 2; }
+/* La hoja de variantes aprovecha su alto: con pocas variantes, fichas grandes y centradas en vez de media
+   hoja vacía; con muchas, la cuadrícula de siempre. (Solo donde la hoja ocupa la botonera: teléfono en vertical.) */
+@media (max-width: 600px) and (orientation: portrait) {
+  #navPicker .nav-content[data-view="variants"] { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
+  #navPicker .nav-content[data-view="variants"] .nav-grid { min-height: 0; max-height: 100%; grid-auto-rows: minmax(46px, 1fr); }
+  #navPicker .nav-content[data-view="variants"] .nav-grid:has(> :last-child:nth-child(-n+3)) { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+  #navPicker .nav-content[data-view="variants"] .nav-grid:has(> :last-child:nth-child(n+5):nth-child(-n+6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #navPicker .nav-content[data-view="variants"] .nav-grid:has(> :last-child:nth-child(-n+6)) > .nav-option { aspect-ratio: 4 / 3; align-self: stretch; min-height: 46px; }
+}
 #shellTop #btnCamEditClose { display: none !important; }
 body.cam-edit-open #shellTop #btnCamEditClose { display: block !important; }
 body.cam-edit-open #shellTop :is(#shellBack, #shellModule) { display: none !important; }

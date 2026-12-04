@@ -1095,6 +1095,10 @@ body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitc
   background: var(--si-g-tinta) -76px -24px / var(--si-grano-tam) var(--si-grano-tam) repeat;
   opacity: var(--si-grano-op);
 }
+/* En la cápsula de 16 px, la tinta más oscura de Barro necesita otro tramo del mismo campo. */
+body[data-piel="interfaz"][data-paleta="barro"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitch > i::after {
+  background-position: -44px -28px;
+}
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckShutter { z-index: 2147483001 !important; }
 body[data-piel="interfaz"] #deckShutter .silueta :is(.si-grano-cuerpo, .si-grano-cara, .si-grano-pupila, .si-grano-parar) { display: none; }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckShutter .silueta :is(.si-grano-cuerpo, .si-grano-cara, .si-grano-pupila, .si-grano-parar) {

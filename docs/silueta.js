@@ -274,10 +274,10 @@
     const blanco = (() => { const r = new Float32Array(AZ * AZ); let seed = 27019; for (let i = 0; i < r.length; i++) r[i] = ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) + 0.5) / 4294967296; return r; })();
     // el umbral de un punto (0…1), con un desfase para sacar del mismo ruido dos repartos que no coinciden
     const umbral = (x, y, dx, dy) => (azul || blanco)[(((y + (dy || 0)) % AZ + AZ) % AZ) * AZ + ((x + (dx || 0)) % AZ + AZ) % AZ];
-    // Canto limpio y angosto (Ticket 36 · Ley de Integración R1/R2): caída monotónica de ~1.7 px CSS
-    // (10–90 %) que iguala el diámetro del grano (FWHM ~1.75 px CSS), sin aureola y sin ondulación de
+    // Canto limpio y angosto (Ticket 36 · Ley de Integración R1/R2): caída monotónica de ~1.8 px CSS
+    // (10–90 %) que iguala el diámetro del grano (FWHM ~1.78 px CSS), sin aureola y sin ondulación de
     // fieltro (DESHILACHA = 0). BLANDO = 0.88 mezcla suavizado continuo con un toque leve de ruido azul.
-    const DENTRO = 1.25, FUERA = 1.35, BLANDO = 0.88;
+    const DENTRO = 1.45, FUERA = 1.55, BLANDO = 0.88;
     const funde = (p, u) => BLANDO * p + (u < p ? 1 - BLANDO : 0);
     const cae = t => t * t * (3 - 2 * t);
     const punto = (q, u) => (q <= -DENTRO ? 1 : q >= FUERA ? 0 : funde(cae((FUERA - q) / (FUERA + DENTRO)), u));
@@ -402,8 +402,189 @@
     };
     new MutationObserver(pedir).observe(body, { attributes: true, attributeFilter: ['data-tema', 'data-paleta'] });
     addEventListener('resize', () => { if (escala && densidad() !== escala) pedir(); });
-    return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.map(p => p[0]) }) };
+    return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.map(p => p[0]) }), cargaAzul, umbral, punto, rgba, densidad };
   })();
+
+  // ── Contorno del visor (Ticket 36B · Paso 3): Variantes 1 (R2 $DANGO) y 2 (R1 $MIKAN) ──
+  // Interruptor temporal ?contorno=1 | ?contorno=2 guardado en localStorage ('flip.contorno').
+  // Nunca grano sobre #display; nunca filter, mask ni clip-path sobre el lienzo de la imagen.
+  const CONTORNO_KEY = 'flip.contorno';
+  {
+    let c = '1';
+    try {
+      const q = new URLSearchParams(location.search).get('contorno');
+      if (q === '1' || q === '2') { c = q; localStorage.setItem(CONTORNO_KEY, q); }
+      else { const g = localStorage.getItem(CONTORNO_KEY); if (g === '1' || g === '2') c = g; }
+    } catch (_) {}
+    body.dataset.contorno = c;
+  }
+  const marcoVisor = (() => {
+    const display = $('display');
+    const cv = el('canvas', { id: 'siMarcoVisor', 'aria-hidden': 'true' });
+    cv.hidden = true;
+    document.body.appendChild(cv);
+    const teselas = { claro: null, oscuro: null };
+    const cargaTesela = modo => {
+      if (teselas[modo]) return teselas[modo];
+      const img = new Image();
+      img.onload = () => { if (body.dataset.piel === 'interfaz') pedirPintar(); };
+      img.src = modo === 'oscuro' ? './brand/silueta/grano-oscuro.webp' : './brand/silueta/grano.webp';
+      teselas[modo] = img;
+      return img;
+    };
+    const sdBox = (ax, ay, hw, hh, rad) => {
+      const px = ax - (hw - rad), py = ay - (hh - rad);
+      return Math.hypot(Math.max(px, 0), Math.max(py, 0)) + Math.min(Math.max(px, py), 0) - rad;
+    };
+    let clave = '', raf = 0;
+    function pintar() {
+      raf = 0;
+      if (!display || body.dataset.piel !== 'interfaz' || body.dataset.tab !== 'cam') { cv.hidden = true; clave = ''; return; }
+      const r = display.getBoundingClientRect();
+      if (r.width < 40 || r.height < 40 || getComputedStyle(display).display === 'none') { cv.hidden = true; clave = ''; return; }
+      const v2 = body.dataset.contorno === '2';
+      const T = v2 ? 7 : 0, PAD = 2, M = T + PAD;
+      const bx = r.left - M, by = r.top - M, bw = r.width + 2 * M, bh = r.height + 2 * M;
+      const s = horno.densidad();
+      const W = Math.max(1, Math.round(bw * s)), H = Math.max(1, Math.round(bh * s));
+      const tema = body.dataset.tema === 'oscuro' ? 'oscuro' : 'claro';
+      const paleta = body.dataset.paleta || 'olivo';
+      const granoOn = body.dataset.grano !== 'no';
+      const nivel = body.dataset.granoNivel || 'medio';
+      const tile = granoOn ? cargaTesela(tema) : null;
+      const tileOk = !!(tile && tile.complete && tile.naturalWidth);
+      const azulOk = horno.estado().azul ? 1 : 0;
+      const edgeL = r.left > 2 ? 1 : 0, edgeR = (window.innerWidth - r.right) > 2 ? 1 : 0;
+      const firma = [W, H, Math.round(bx * 2), Math.round(by * 2), v2 ? 2 : 1, tema, paleta, granoOn ? 1 : 0, nivel, tileOk ? 1 : 0, azulOk, edgeL, edgeR].join('|');
+      cv.hidden = false;
+      cv.style.left = bx + 'px'; cv.style.top = by + 'px'; cv.style.width = bw + 'px'; cv.style.height = bh + 'px';
+      if (firma === clave) return;
+      clave = firma;
+      if (cv.width !== W) cv.width = W;
+      if (cv.height !== H) cv.height = H;
+      const g = cv.getContext('2d');
+      const img = g.createImageData(W, H), d = img.data;
+      const cs = getComputedStyle(body);
+      const earth = horno.rgba(cs.getPropertyValue('--si-visor-fondo').trim() || '#EEE8D8');
+      const bezel = v2 ? horno.rgba(cs.getPropertyValue('--si-tecla').trim() || '#D9D1BC') : null;
+      const cx = W / 2, cy = H / 2, halfW = (r.width / 2) * s, halfH = (r.height / 2) * s;
+      const umbral = horno.umbral, punto = horno.punto;
+      if (!v2) {
+        // Variante 1 (R2 $DANGO): R = 18 px CSS, tierra con grano entra limpiamente por las 4 esquinas y bordes
+        const R = 18 * s;
+        const shiftH = 1.0 * s, shiftW = (edgeL && edgeR ? 1.0 : 0) * s;
+        const hw = halfW - shiftW, hh = halfH - shiftH;
+        const cornerBand = Math.min(Math.ceil((M + 18 + 3) * s), Math.ceil(Math.min(W, H) / 2));
+        const stripBand = Math.min(Math.ceil((M + 3) * s), cornerBand);
+        const pintaPx = (x, y) => {
+          const ax = Math.abs(x + 0.5 - cx), ay = Math.abs(y + 0.5 - cy);
+          const sdf = sdBox(ax, ay, hw, hh, R);
+          if (sdf <= -1.6 * s) return;
+          const a = punto(-sdf / s, umbral(x, y));
+          if (a <= 0.002) return;
+          const i = (y * W + x) * 4;
+          d[i] = earth[0]; d[i + 1] = earth[1]; d[i + 2] = earth[2]; d[i + 3] = Math.round(255 * a);
+        };
+        for (let y = 0; y < H; y++) {
+          const enTiraY = y < stripBand || y >= H - stripBand;
+          const enEsqY = y < cornerBand || y >= H - cornerBand;
+          if (enTiraY) { for (let x = 0; x < W; x++) pintaPx(x, y); }
+          else if (enEsqY) {
+            for (let x = 0; x < cornerBand; x++) pintaPx(x, y);
+            for (let x = Math.max(cornerBand, W - cornerBand); x < W; x++) pintaPx(x, y);
+          } else {
+            for (let x = 0; x < stripBand; x++) pintaPx(x, y);
+            for (let x = Math.max(stripBand, W - stripBand); x < W; x++) pintaPx(x, y);
+          }
+        }
+      } else {
+        // Variante 2 (R1 $MIKAN): aro concéntrico de 7 px, R_ext = 22 px, R_int = 15 px
+        const Rin = 15 * s, Rext = 22 * s, hwExt = halfW + T * s, hhExt = halfH + T * s;
+        const cornerBand = Math.min(Math.ceil((M + 15 + 3) * s), Math.ceil(Math.min(W, H) / 2));
+        const stripBand = Math.min(Math.ceil((M + 3) * s), cornerBand);
+        const pintaPx = (x, y) => {
+          const ax = Math.abs(x + 0.5 - cx), ay = Math.abs(y + 0.5 - cy);
+          const sdfIn = sdBox(ax, ay, halfW, halfH, Rin);
+          if (sdfIn <= -1.6 * s) return;
+          const sdfExt = sdBox(ax, ay, hwExt, hhExt, Rext);
+          const enFoto = ax <= halfW && ay <= halfH;
+          if (!enFoto && sdfExt >= 1.6 * s) return;
+          const u = umbral(x, y);
+          const aIn = punto(-sdfIn / s, u);
+          if (aIn <= 0.002) return;
+          const aExt = punto(sdfExt / s, u);
+          const i = (y * W + x) * 4;
+          if (enFoto) {
+            // Sobre las esquinas de #display: tierra opaca detrás del borde suave exterior del aro (0 % fuga)
+            const k = aExt;
+            d[i] = Math.round(earth[0] * (1 - k) + bezel[0] * k);
+            d[i + 1] = Math.round(earth[1] * (1 - k) + bezel[1] * k);
+            d[i + 2] = Math.round(earth[2] * (1 - k) + bezel[2] * k);
+            d[i + 3] = Math.round(255 * aIn);
+          } else {
+            const a = aIn * aExt;
+            if (a <= 0.002) return;
+            d[i] = bezel[0]; d[i + 1] = bezel[1]; d[i + 2] = bezel[2]; d[i + 3] = Math.round(255 * a);
+          }
+        };
+        for (let y = 0; y < H; y++) {
+          const enTiraY = y < stripBand || y >= H - stripBand;
+          const enEsqY = y < cornerBand || y >= H - cornerBand;
+          if (enTiraY) { for (let x = 0; x < W; x++) pintaPx(x, y); }
+          else if (enEsqY) {
+            for (let x = 0; x < cornerBand; x++) pintaPx(x, y);
+            for (let x = Math.max(cornerBand, W - cornerBand); x < W; x++) pintaPx(x, y);
+          } else {
+            for (let x = 0; x < stripBand; x++) pintaPx(x, y);
+            for (let x = Math.max(stripBand, W - stripBand); x < W; x++) pintaPx(x, y);
+          }
+        }
+      }
+      g.putImageData(img, 0, 0);
+      // Grano del tema anclado a (0, 0) de la ventana, SOLO sobre los píxeles del marco (source-atop: 0 % sobre la foto)
+      if (tileOk && granoOn) {
+        const op = parseFloat(cs.getPropertyValue('--si-grano-op')) || 0.67;
+        g.save();
+        g.globalCompositeOperation = 'source-atop';
+        g.globalAlpha = op;
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        const pat = g.createPattern(tile, 'repeat');
+        if (pat) {
+          const scaleTile = (256 * s) / tile.naturalWidth;
+          const mat = new DOMMatrix();
+          mat.translateSelf(-bx * s, -by * s);
+          mat.scaleSelf(scaleTile, scaleTile);
+          pat.setTransform(mat);
+          g.fillStyle = pat;
+          g.fillRect(0, 0, W, H);
+        }
+        g.restore();
+      }
+    }
+    const pedirPintar = () => { if (!raf) raf = requestAnimationFrame(pintar); };
+    horno.cargaAzul.then(pedirPintar);
+    if (display && typeof ResizeObserver !== 'undefined') new ResizeObserver(pedirPintar).observe(display);
+    new MutationObserver(pedirPintar).observe(body, { attributes: true, attributeFilter: ['data-piel', 'data-tab', 'data-tema', 'data-paleta', 'data-grano', 'data-grano-nivel', 'data-contorno', 'class'] });
+    if (display) new MutationObserver(pedirPintar).observe(display, { attributes: true, attributeFilter: ['style', 'width', 'height'] });
+    addEventListener('resize', pedirPintar);
+    addEventListener('flip:bordes', pedirPintar);
+    return { pintar: pedirPintar };
+  })();
+  function setContorno(v) {
+    const c = String(v) === '2' ? '2' : '1';
+    body.dataset.contorno = c;
+    try { localStorage.setItem(CONTORNO_KEY, c); } catch (_) {}
+    if (shell.measureDeck) shell.measureDeck();
+    if (typeof window.relayout === 'function') { try { window.relayout(); } catch (_) {} }
+    requestAnimationFrame(() => {
+      if (shell.measureDeck) shell.measureDeck();
+      if (typeof window.relayout === 'function') { try { window.relayout(); } catch (_) {} }
+      dispatchEvent(new Event('resize'));
+      marcoVisor.pintar();
+    });
+    return c;
+  }
 
   // ── Apariencia: piel, tema y grano, juntos al pie del lanzador ──────────────
   // (textos v137: las cuatro con una sola lógica —cada ficha dice lo que está puesto y un toque lo cambia— y
@@ -450,5 +631,5 @@
   let piel = 'interfaz';
   try { if (localStorage.getItem(KEY) === 'objeto') piel = 'objeto'; } catch (_) {}
   setPiel(piel);
-  window.flipPiel = { set: setPiel, get: () => body.dataset.piel, paleta: value => (value === undefined ? body.dataset.paleta : setPaleta(value)), paletas: PALETAS.slice(), wink: guinar, drawer: abrir, dizzy: marear, bordes: horno.estado };
+  window.flipPiel = { set: setPiel, get: () => body.dataset.piel, paleta: value => (value === undefined ? body.dataset.paleta : setPaleta(value)), paletas: PALETAS.slice(), contorno: value => (value === undefined ? body.dataset.contorno : setContorno(value)), wink: guinar, drawer: abrir, dizzy: marear, bordes: horno.estado };
 })();

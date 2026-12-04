@@ -33,12 +33,13 @@ CLARO = dict(
     seed=27,
     dark=(24, 26, 34),
     light=(255, 255, 253),
-    a_dark=0.045,
-    a_light=0.255,
+    a_dark=0.044,
+    a_light=0.335,
     v0=0.0,
-    croma=0.70,
-    t_dark=((24, -6, -18), (-12, 4, 20)),
-    t_light=((0, -10, -14), (-14, -4, 5)),
+    v_max=2.8,
+    croma=0.60,
+    t_dark=((20, -5, -15), (-10, 3, 16)),
+    t_light=((0, -6, -8), (-8, -2, 3)),
 )
 
 # Receta OSCURO (calibrada sobre las 4 tierras oscuras: olivo, barro, petróleo, añil)
@@ -46,12 +47,13 @@ OSCURO = dict(
     seed=31,
     dark=(0, 0, 0),
     light=(250, 246, 238),
-    a_dark=0.96,
-    a_light=0.096,
-    v0=0.0,
-    croma=1.10,
+    a_dark=1.10,
+    a_light=0.104,
+    v0=0.04,
+    v_max=1.95,
+    croma=1.15,
     t_dark=((0, 0, 0), (0, 0, 0)),
-    t_light=((36, -12, -26), (-20, 6, 28)),
+    t_light=((38, -12, -26), (-20, 7, 28)),
 )
 
 
@@ -93,10 +95,10 @@ def hornea_tesela(cfg, path):
     dark, light = cfg['dark'], cfg['light']
     t_dark, t_light = cfg['t_dark'], cfg['t_light']
     a_dark, a_light = cfg['a_dark'], cfg['a_light']
-    v0, croma = cfg['v0'], cfg['croma']
+    v0, v_max, croma = cfg['v0'], cfg.get('v_max', 2.8), cfg['croma']
     pixels = []
     for i, v in enumerate(luz):
-        vv = max(-2.8, min(2.8, v)) - v0
+        vv = max(-2.8, min(v_max, v)) - v0
         ink, tinte, a = (dark, t_dark, -vv * a_dark) if vv < 0 else (light, t_light, vv * a_light)
         c0 = max(-1, min(1, round(calido[i] * croma)))
         c1 = max(-1, min(1, round(frio[i] * croma)))

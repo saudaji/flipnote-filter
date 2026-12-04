@@ -394,7 +394,11 @@ body[data-piel="interfaz"].si-bordes-listos #deckGallery:not(.has-shot) b::befor
   border-image: var(--si-f-tecla-12) var(--si-sl-12) fill / 14px / var(--si-borde-outset) repeat !important;
 }
 body[data-piel="interfaz"].si-bordes-listos #deckGallery:not(.has-shot):active b::before { filter: brightness(.9); }
-body[data-piel="interfaz"] #deckGallery.has-shot b { background-color: var(--si-banda) !important; }
+body[data-piel="interfaz"] #deckGallery.has-shot b { background-color: var(--si-banda) !important; overflow: hidden; }
+body[data-piel="interfaz"].si-bordes-listos #deckGallery.has-shot b::before {
+  content: '' !important; display: block !important; position: absolute !important; top: 0; bottom: 0; left: 0; right: 0; z-index: 2; pointer-events: none; box-sizing: border-box;
+  border: 1px solid transparent !important; border-image: var(--si-f-marco-mini) var(--si-sl-12) fill / 14px repeat !important; background: none !important;
+}
 body[data-piel="interfaz"] #deckGallery.has-shot b svg { display: none; }
 body[data-piel="interfaz"] #deckGallery b svg { width: 16px; height: 16px; }
 body[data-piel="interfaz"] #deckGallery:active b { transform: scale(.955) !important; }
@@ -1002,3 +1006,25 @@ body[data-piel="interfaz"] #gesColor .ges-libre.is-on { box-shadow: none !import
 body[data-piel="interfaz"] #gesColor .ges-campo i { box-shadow: none !important; }
 body[data-piel="interfaz"] #gesColor > .grano { z-index: 5 !important; }
 body[data-piel="interfaz"] #deckShutter .ges-rafaga { box-shadow: none !important; }
+
+/* ── Contorno del visor (Ticket 36B · Paso 3): Variantes 1 (R2 $DANGO) y 2 (R1 $MIKAN) ── */
+body[data-piel="interfaz"] #siMarcoVisor {
+  position: fixed; z-index: 4; pointer-events: none;
+}
+body[data-piel="interfaz"][data-contorno="2"] {
+  --glass-x: 7px;
+  --glass-top: calc(var(--shell-top) + 7px);
+  --glass-bottom: calc(var(--deck-h) + 7px);
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  body[data-piel="interfaz"][data-contorno="2"] {
+    --glass-x: 7px;
+    --lcd-rim: 7px;
+    --glass-top: 7px;
+    --glass-bottom: calc(7px + env(safe-area-inset-bottom, 0px));
+  }
+}
+body[data-piel="interfaz"][data-contorno="2"] #gesColor[data-forma="franja"] { transform: translateY(-5px); }
+body[data-piel="interfaz"][data-contorno="2"] #gesRiel[data-forma="franja"] { transform: translateY(5px); }
+body[data-piel="interfaz"][data-contorno="2"] #gesColor[data-forma="riel"] { transform: translateX(-5px); }
+body[data-piel="interfaz"][data-contorno="2"] #gesRiel[data-forma="riel"] { transform: translateX(5px); }

@@ -44,8 +44,9 @@ body[data-piel="interfaz"] {
   /* letra: una sola familia (Chivo, ya cargada), gorda y apretada */
   --si-fuente: 'Chivo', 'Archivo', system-ui, sans-serif;
   --si-rotulo: 700 12px/1 var(--si-fuente);
-  /* El visor llega de lado a lado, de la barra a la banda: sin marco. */
-  --lcd-gap: 0px; --lcd-rim: 0px; --glass-x: 0px; --glass-top: var(--shell-top); --glass-bottom: var(--deck-h);
+  --si-aro: 7px;
+  --lcd-gap: 0px; --lcd-rim: 0px; --glass-x: var(--si-aro);
+  --glass-top: calc(var(--shell-top) + var(--si-aro)); --glass-bottom: calc(var(--deck-h) + var(--si-aro));
   --grano-margen: 0px; --grano-canto: 0px;
   --ink: var(--si-tinta); --ink-dim: var(--si-suave);
   --shell-top: 52px;
@@ -126,7 +127,10 @@ body[data-piel="interfaz"][data-paleta="anil"][data-tema="oscuro"] {
 html:has(body[data-piel="interfaz"][data-paleta="anil"]) { background: #151726 !important; }
 html:has(body[data-piel="interfaz"][data-paleta="anil"]:not([data-tema="oscuro"])) { background: #EDE5D8 !important; }
 @media (orientation: landscape) and (max-height: 540px) {
-  body[data-piel="interfaz"] { --glass-top: 0px; --glass-bottom: env(safe-area-inset-bottom, 0px); }
+  body[data-piel="interfaz"] {
+    --lcd-rim: var(--si-aro); --glass-top: var(--si-aro);
+    --glass-bottom: calc(var(--si-aro) + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* ── Superficies ── */
@@ -1007,24 +1011,11 @@ body[data-piel="interfaz"] #gesColor .ges-campo i { box-shadow: none !important;
 body[data-piel="interfaz"] #gesColor > .grano { z-index: 5 !important; }
 body[data-piel="interfaz"] #deckShutter .ges-rafaga { box-shadow: none !important; }
 
-/* ── Contorno del visor (Ticket 36B · Paso 3): Variantes 1 (R2 $DANGO) y 2 (R1 $MIKAN) ── */
+/* El aro ocupa el espacio reservado alrededor de la imagen viva. */
 body[data-piel="interfaz"] #siMarcoVisor {
   position: fixed; z-index: 4; pointer-events: none;
 }
-body[data-piel="interfaz"][data-contorno="2"] {
-  --glass-x: 7px;
-  --glass-top: calc(var(--shell-top) + 7px);
-  --glass-bottom: calc(var(--deck-h) + 7px);
-}
-@media (orientation: landscape) and (max-height: 540px) {
-  body[data-piel="interfaz"][data-contorno="2"] {
-    --glass-x: 7px;
-    --lcd-rim: 7px;
-    --glass-top: 7px;
-    --glass-bottom: calc(7px + env(safe-area-inset-bottom, 0px));
-  }
-}
-body[data-piel="interfaz"][data-contorno="2"] #gesColor[data-forma="franja"] { transform: translateY(-5px); }
-body[data-piel="interfaz"][data-contorno="2"] #gesRiel[data-forma="franja"] { transform: translateY(5px); }
-body[data-piel="interfaz"][data-contorno="2"] #gesColor[data-forma="riel"] { transform: translateX(-5px); }
-body[data-piel="interfaz"][data-contorno="2"] #gesRiel[data-forma="riel"] { transform: translateX(5px); }
+body[data-piel="interfaz"] #gesColor[data-forma="franja"] { transform: translateY(-5px); }
+body[data-piel="interfaz"] #gesRiel[data-forma="franja"] { transform: translateY(5px); }
+body[data-piel="interfaz"] #gesColor[data-forma="riel"] { transform: translateX(-5px); }
+body[data-piel="interfaz"] #gesRiel[data-forma="riel"] { transform: translateX(5px); }

@@ -97,23 +97,27 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
     await page.waitForTimeout(380);
     // (v140: ACUTANCIA y ENFOQUE viven en la página CUERPO de la consola)
     await page.evaluate(() => flipConsole.section('film-body'));
-    await page.waitForFunction(() => document.getElementById('filmAcutancia').offsetWidth > 0);
+    await page.locator('#filmEditPanel .cs-chip[data-input="filmAcutancia"]').waitFor();
     await page.waitForTimeout(200);
     const layout = await page.evaluate(() => {
-      const slots = [...document.querySelectorAll('#filmEditPanel .cs-slot:not([hidden])')].filter(el => el.offsetWidth);
+      const bank = document.querySelector('#filmEditPanel .cs-bank');
+      const chips = [...bank.querySelectorAll('.cs-chip[data-input]')];
       const keys = document.getElementById('filmCapturaKeys');
       const buttons = [...keys.querySelectorAll('button:not([hidden])')];
-      const textFits = [...buttons, ...slots.flatMap(slot => [...slot.querySelectorAll('.film-lbl,.film-val')])].every(el => {
-        const rg = document.createRange(); rg.selectNodeContents(el);
-        const text = rg.getBoundingClientRect(), box = el.closest('.cs-slot,button').getBoundingClientRect();
-        return rg.getClientRects().length === 1 && text.left >= box.left - 1 && text.right <= box.right + 1
-          && text.bottom <= box.bottom + 1;
+      const labels = chips.flatMap(chip => [...chip.querySelectorAll('.cs-name,.cs-number')]);
+      const textFits = [...buttons,...labels].every(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect(), box = el.closest('button').getBoundingClientRect();
+        return range.getClientRects().length === 1 && text.left >= box.left - 1 && text.right <= box.right + 1
+          && text.top >= box.top - 1 && text.bottom <= box.bottom + 1;
       });
-      return { textFits, knobs: slots.slice(-2).map(slot => slot.querySelector('input').id),
-        noOverlap: slots.every(slot => slot.getBoundingClientRect().bottom <= keys.getBoundingClientRect().top + 1) };
+      const strip = bank.querySelector('.cs-strip').getBoundingClientRect();
+      const wheel = bank.querySelector('[role="slider"]').getBoundingClientRect();
+      return {textFits, controls:chips.slice(-2).map(chip => chip.dataset.input),
+        noOverlap:wheel.top >= strip.bottom + 7.99 && keys.getBoundingClientRect().top >= wheel.bottom};
     });
-    // (cuerpo manual: ISO, VELOCIDAD y ENFOQUE van juntos al principio; ACUTANCIA, detrás)
-    assert.deepEqual(layout, { textFits: true, knobs: ['filmFocus', 'filmAcutancia'], noOverlap: true });
+    assert.deepEqual(layout, {textFits:true,controls:['filmFocus','filmAcutancia'],noOverlap:true});
     await page.evaluate(() => { flipConsole.section('cam'); _toggleCamEdit(false); });
     const shot = (measure = false) => page.evaluate(async measure => {
       const takePhoto = flipFilmCuerpo.takePhoto, samples = {};

@@ -97,7 +97,7 @@
       if (!visible(pane)) continue;
       pane.querySelectorAll('input[type="range"][id]').forEach(i => { out.r[i.id] = i.value; });
       pane.querySelectorAll('input[type="checkbox"][id]').forEach(i => { out.r[i.id] = i.checked ? '1' : '0'; });
-      pane.querySelectorAll('button.active, button[aria-pressed="true"]').forEach(b => { if (b.closest('.cs-knob, .cs-toggle')) return; const s = selDe(b, id); if (s) out.b.push(s); });
+      pane.querySelectorAll('button.active, button[aria-pressed="true"]').forEach(b => { if (b.closest('.cs-bank, .cs-toggle')) return; const s = selDe(b, id); if (s) out.b.push(s); });
     }
     const tabs = $('palColorTabs'), sw = $('palSwatches');
     // (v137: la paleta se elige también en el riel de COLOR, con AJUSTES cerrado: cuenta si la cámara tiene colores)

@@ -66,37 +66,6 @@ body[data-tab="cam"] #palettes .cs-slot > input[type="range"],
 body[data-tab="cam"] #palettes .cs-slot input[type="checkbox"] {
   position: absolute !important; left: 0; top: 0; width: 1px !important; height: 1px !important; margin: 0 !important; opacity: 0; pointer-events: none;
 }
-:is(body[data-tab="cam"] #palettes, .cs-rack) .cs-knob {
-  order: 1; flex: none; position: relative; width: calc(var(--cs-k, 74) * var(--cu)); height: calc(var(--cs-k, 74) * var(--cu));
-  background: url('./brand/rollo-en-anil/materiales/perilla-humo.webp') center / contain no-repeat; cursor: ns-resize; touch-action: none; outline: 0;
-}
-body[data-tab="cam"] #palettes .cs-pane[data-cs-n="5"] { --cs-k: 69; }
-body[data-tab="cam"] #palettes .cs-pane[data-cs-n="6"] { --cs-k: 56; }
-body[data-tab="cam"] #palettes .cs-pane[data-cs-n="6"] .cs-slot > [class$="-lbl"] { font-size: calc(6.4 * var(--cu)) !important; font-stretch: 72%; letter-spacing: .03em !important; }
-body[data-tab="cam"] #palettes .cs-pane[data-cs-n="6"] .cs-slot > [class$="-val"] { font-size: calc(9 * var(--cu)) !important; }
-body[data-tab="cam"] #palettes .cs-pane[data-cs-rows="2"] { --cs-k: 62; }
-body[data-tab="cam"] #palettes .cs-pane[data-cs-n="3"], body[data-tab="cam"] #palettes .cs-pane[data-cs-n="4"], body[data-tab="cam"] #palettes #camMobileUtilityDock { --cs-k: 84; }
-body[data-tab="cam"] #palettes .cs-pane[data-cs-n="3"] .cs-slot, body[data-tab="cam"] #palettes .cs-pane[data-cs-n="4"] .cs-slot { height: calc(112 * var(--cu)); }
-/* (FILM en blanco y negro lleva siete perillas: cuatro y tres, del tamaño de dos filas) */
-body[data-tab="cam"] #palettes #filmEditPanel.cs-pane[data-cs-rows="2"] { --cs-k: 62; }
-body[data-tab="cam"] #palettes #filmEditPanel.cs-pane[data-cs-rows="2"] .cs-slot { height: calc(89 * var(--cu)); }
-:is(body[data-tab="cam"] #palettes, .cs-rack) .cs-knob[data-cs-kind="sel3"] { background-image: url('./body/console-sel3.webp'); cursor: pointer; }
-:is(body[data-tab="cam"] #palettes, .cs-rack) .cs-knob[data-cs-kind="sel2"] { background-image: url('./body/console-sel2.webp'); cursor: pointer; }
-:is(body[data-tab="cam"] #palettes, .cs-rack) .cs-knob > i {
-  position: absolute; inset: 0; pointer-events: none; will-change: transform;
-  background: url('./brand/rollo-en-anil/materiales/perilla-marca.webp') center / contain no-repeat; transform: rotate(var(--turn, 0deg));
-}
-:is(body[data-tab="cam"] #palettes, .cs-rack) .cs-knob.is-held > i { transition: none; }
-/* Luz viva (light.js): el cuerpo de la perilla gira unos grados con la inclinación del teléfono y
-   se lleva sus brillos; la marca sigue marcando el valor y la escala, serigrafiada en la placa,
-   no se mueve (por eso va en pieza aparte). Los selectores no giran: llevan sus rótulos. */
-:is(body[data-tab="cam"] #palettes, .cs-rack) .cs-knob:not([data-cs-kind]) { isolation: isolate; background-image: url('./body/console-scale.webp'); }
-:is(body[data-tab="cam"] #palettes, .cs-rack) .cs-knob:not([data-cs-kind])::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: url('./brand/rollo-en-anil/materiales/perilla-humo.webp') center / contain no-repeat;
-  transform: rotate(var(--lt, 0deg)); will-change: transform;
-}
-:is(body[data-tab="cam"] #palettes, .cs-rack) .cs-knob:focus-visible { filter: drop-shadow(0 0 calc(3 * var(--cu)) rgba(240, 174, 43, .9)); }
 /* Serigrafía: el nombre del mando, y su valor en ámbar como en un visor de siete segmentos. */
 body[data-tab="cam"] #palettes .cs-slot > [class$="-lbl"], body[data-tab="cam"] #palettes .cs-slot > .cs-lbl, body[data-tab="cam"] #palettes .cs-cell > .cs-lbl,
 body[data-tab="cam"] #palettes .cs-slot .zoom-meta > :first-child, body[data-tab="cam"] #palettes .cs-slot .fps-toggle > label {
@@ -329,3 +298,81 @@ body.wmp-file #wmpArea.visible { bottom: calc(156px + var(--wmpHUD-h, 72px)) !im
 #lcdBar { display: flex; align-items: stretch !important; gap: 2px; height: 7px; width: 100%; }
 #lcdBar > i { flex: 1 1 0; background: currentColor; opacity: .16; }
 #lcdBar > i.on { opacity: .82; }
+
+/* Fichas y rueda comparten el ancho disponible bajo el visor. Las filas originales
+   conservan la selección de cámara y sus eventos, fuera del flujo y del árbol accesible. */
+body[data-tab="cam"] #palettes .cs-pane .cs-slot {
+  position: absolute !important; visibility: hidden; pointer-events: none; overflow: hidden;
+  width: 1px !important; max-width: 1px !important; height: 1px !important;
+}
+:is(#sonoHUD,#wmpHUD,#fusionHUD,#sflowHUD,#scrashControls) .cr-page .cr-knobs { display:none !important; }
+.cs-rack, body[data-tab="cam"] #palettes { touch-action: manipulation; }
+.cs-bank {
+  --wheel-ink: #fff4db; --wheel-accent: #ffc46a; --wheel-bed: #252729; --chip-face: #34383b;
+  box-sizing:border-box; order:0; flex:0 0 100%; width:100%; min-width:0; color:var(--wheel-ink);
+  margin:0 0 8px; font-family:var(--font-ui);
+}
+.cs-bank[hidden], .cs-bank [hidden] { display:none !important; }
+.cs-strip, body[data-tab="cam"] #palettes > #csSections {
+  display:flex; gap:8px; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain;
+  touch-action:pan-x; scrollbar-width:none;
+}
+.cs-strip::-webkit-scrollbar, #csSections::-webkit-scrollbar { display:none; }
+.cs-strip { align-items:stretch; justify-content:flex-start; }
+.cs-bank .cs-chip, .cs-bank .cs-segment {
+  appearance:none; box-sizing:border-box; border:1px solid #656460; border-radius:8px;
+  background:var(--chip-face); color:var(--wheel-ink); font:600 11px/1.12 var(--font-ui);
+  letter-spacing:.02em; cursor:pointer; white-space:nowrap; margin:0; text-align:center; touch-action:pan-x;
+}
+.cs-bank .cs-chip {
+  display:flex; flex:0 0 auto; flex-direction:column; justify-content:center; align-items:center;
+  gap:3px; min-width:64px; min-height:44px; padding:4px 10px;
+}
+.cs-bank .cs-chip[aria-pressed="true"], .cs-bank .cs-segment[aria-pressed="true"], .cs-bank .cs-chip[aria-checked="true"] {
+  border-color:var(--wheel-accent); color:var(--wheel-accent);
+}
+.cs-number { font-size:14px; font-variant-numeric:tabular-nums; }
+.cs-line { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:24px; margin-top:8px; }
+.cs-output { font:700 18px/1.1 var(--font-ui); font-variant-numeric:tabular-nums; color:var(--wheel-accent); }
+.cs-segments { display:flex; gap:4px; }
+.cs-bank .cs-segment { min-width:42px; height:26px; padding:0 7px; }
+.cs-wheel {
+  box-sizing:border-box; position:relative; overflow:hidden; isolation:isolate; height:56px; width:100%; touch-action:none;
+  border-radius:8px; border:1px solid #171819; cursor:ew-resize; color:var(--wheel-accent);
+  background:linear-gradient(#292b2c,#7e807b 26%,#4a4b47 50%,#303231 78%,#1a1b1a);
+  box-shadow:inset 0 1px 3px #0009,0 1px 0 #fff4;
+}
+.cs-wheel::before { content:''; position:absolute; inset:-150% -15%; pointer-events:none;
+  background:linear-gradient(90deg,transparent 25%,#fff2 48%,transparent 72%); transform:rotate(var(--lt,0deg)); }
+.cs-wheel::after { content:''; position:absolute; top:0; bottom:0; left:50%; width:2px;
+  background:currentColor; box-shadow:0 0 5px currentColor; pointer-events:none; }
+.cs-track { position:absolute; left:calc(50% - 600px); right:-72px; top:24%; bottom:21%;
+  background:repeating-linear-gradient(90deg,#171a1b 0 1px,#ffffff70 1px 2px,transparent 2px 12px); pointer-events:none; }
+.cs-track::after { content:''; position:absolute; inset:-5px 0;
+  background:repeating-linear-gradient(90deg,#dedbcc 0 2px,transparent 2px 60px); }
+.cs-factory { position:absolute; left:calc(50% - 3px); bottom:2px; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.cs-wheel:focus-visible, .cs-bank button:focus-visible { outline:2px solid var(--wheel-accent); outline-offset:-3px; }
+body[data-tab="cam"] #palettes #csSections .cs-key { flex:1 0 auto !important; min-width:max-content !important; padding-inline:6px !important; }
+
+
+
+.cs-neighbors { margin-left:auto; color:var(--wheel-ink); white-space:pre; font:600 11px/1 var(--font-ui); }
+.cs-neighbors:empty, .cs-segments:empty { display:none; }
+.cs-rack .cs-bank { flex:0 0 auto; }
+
+/* En la placa corta, la lectura queda fija al lado de la tira, fuera del camino del pulgar. */
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-bank {
+  display:grid; grid-template-columns:minmax(64px,1fr) auto; gap:8px;
+}
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-line { margin:0; padding-inline:4px; }
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-neighbors,
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-line:has(.cs-segment) .cs-output { display:none; }
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-wheel { grid-column:1/-1; }
+.cs-rack .cs-bank { margin-bottom:0; }
+#sonoHUD .cs-rack { padding-block:4px; }
+:is(#wmpHUD,#fusionHUD) .cs-rack .cr-split { min-width:0; }
+#wmpHUD .cs-rack .cr-split > .cr-keys, #wmpHUD .cs-rack .cr-split > .cr-col { flex:1 1 0; }
+:is(#wmpHUD,#fusionHUD) .cs-rack .cr-keys {
+  flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; touch-action:pan-x;
+}
+:is(#wmpHUD,#fusionHUD) .cs-rack .cr-keys > .cs-key { flex:1 0 auto !important; min-width:54px !important; }

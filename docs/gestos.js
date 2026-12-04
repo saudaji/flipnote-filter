@@ -474,7 +474,7 @@
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
     if (e.key === 'm' || e.key === 'M') { e.preventDefault(); sonido(); return; }
     if (body.dataset.tab !== 'cam' || body.classList.contains('portal-mode') || abierto()) return;
-    if (t && t.closest && t.closest('.cs-knob, .cs-toggle')) return;
+    if (t && t.closest && t.closest('.cs-bank, .cs-toggle')) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
       const dir = e.key === 'ArrowRight' ? 1 : -1, name = window.flipFavoritos ? flipFavoritos.paso(dir) : '';

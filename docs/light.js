@@ -13,7 +13,7 @@
 (function () {
   'use strict';
 
-  const PIECES = '#deckShutter, .hw-candy, .cs-knob:not([data-cs-kind]), .rig-knob .dial, .flip-knob';
+  const PIECES = '#deckShutter, .hw-candy, .cs-wheel, .rig-knob .dial, .flip-knob';
   const MAX_TURN = 34;          // grados que puede girar un brillo
   const GAIN = 1.7;             // cuánto gira por grado de inclinación
   const DEAD = 0.5;             // por debajo de esto no se toca nada (el pulso de la mano)

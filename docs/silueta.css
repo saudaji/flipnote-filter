@@ -762,21 +762,6 @@ body[data-piel="interfaz"] :is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrash
 }
 body[data-piel="interfaz"][data-tab="cam"] #palettes .cs-pane[data-cs-n="6"] .cs-slot > [class$="-lbl"], body[data-piel="interfaz"][data-tab="cam"] #palettes .cs-pane[data-cs-rows="2"] .cs-slot > [class$="-lbl"] { font-size: 9px !important; }
 body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-slot:has(.cs-knob.is-held) > [class$="-val"] { color: var(--si-aviso) !important; }
-/* La perilla: el arco del recorrido (270°, lleno hasta el valor) y encima el disco con su aguja. */
-body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-knob {
-  isolation: isolate; border-radius: 50%;
-  background: conic-gradient(from 225deg, var(--si-acento) 0 calc(var(--turn, 0deg) + 135deg), var(--si-banda-tecla) 0 270deg, transparent 0) !important;
-}
-body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-knob[data-cs-kind] { background: conic-gradient(from 225deg, var(--si-banda-tecla) 0 270deg, transparent 0) !important; }
-body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-knob::before {
-  content: '' !important; position: absolute; z-index: -1; top: 12% !important; bottom: 12% !important; left: 12% !important; right: 12% !important; pointer-events: none; transform: none !important; will-change: auto !important;
-  border-radius: 50%; background: var(--si-banda-tecla-act) !important; box-shadow: 0 0 0 3px var(--si-banda) !important;
-}
-body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-knob > i { background: none !important; }
-body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-knob > i::before { content: ''; position: absolute; left: 50%; top: 17%; width: 5px; height: 12px; margin-left: -2.5px; border-radius: 999px; background: var(--si-banda-tinta); }
-body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-knob.is-held > i::before { background: var(--si-aviso); }
-body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-knob:focus-visible { filter: none; outline: 2.5px solid var(--si-acento); outline-offset: 2px; }
-body[data-piel="interfaz"] #palettes #camFpsCtrl.is-off .cs-knob { opacity: .34; filter: none; }
 /* El interruptor: pista de la banda y botón marfil (encendido, de acento). */
 body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-toggle { background: var(--si-banda-tecla) !important; border-radius: 999px; }
 body[data-piel="interfaz"] :is(#palettes, .cs-rack) .cs-toggle > i { background: none !important; }
@@ -898,3 +883,24 @@ body[data-piel="interfaz"].con-filtros #modeDeck { gap: 0; padding-top: 2px; }
 }
 /* (ASCII es una sigla: se queda como está, como en MODOS) */
 body[data-piel="interfaz"] .deck-group[data-filtro="ascii"] { text-transform: none !important; }
+
+/* La misma pieza y medidas que OBJETO, con tinta y canto de la banda. */
+body[data-piel="interfaz"] .cs-bank {
+  --wheel-ink:var(--si-banda-tinta); --wheel-accent:var(--si-banda-tinta); --wheel-bed:var(--si-banda-tecla);
+  --chip-face:var(--si-banda-tecla); font-family:var(--si-fuente);
+}
+body[data-piel="interfaz"] .cs-bank :is(.cs-chip,.cs-segment) {
+  --si-m:var(--si-banda-tecla); --si-f:var(--si-f-banda-tecla); --si-r:10px;
+  background:var(--si-m); border-color:transparent; border-radius:var(--si-r); font-family:var(--si-fuente);
+}
+body[data-piel="interfaz"].si-bordes-listos .cs-bank :is(.cs-chip,.cs-segment) {
+  border-image:var(--si-f) var(--si-sl-22) fill / 14px / 0 repeat;
+}
+body[data-piel="interfaz"] .cs-bank :is([aria-pressed="true"],[aria-checked="true"]) {
+  --si-m:var(--si-acento); --si-f:var(--si-f-acento); color:var(--si-sobre-acento);
+}
+body[data-piel="interfaz"] .cs-wheel { border:0; background:var(--wheel-bed); box-shadow:none; }
+body[data-piel="interfaz"] .cs-wheel::before { display:none; }
+body[data-piel="interfaz"] .cs-track { background:repeating-linear-gradient(90deg,var(--si-banda-suave) 0 1px,transparent 1px 12px); }
+body[data-piel="interfaz"] .cs-track::after { background:repeating-linear-gradient(90deg,var(--si-banda-tinta) 0 2px,transparent 2px 60px); }
+body[data-piel="interfaz"] .cs-wheel::after { box-shadow:none; }

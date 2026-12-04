@@ -507,19 +507,20 @@
   // rápido. ratio (0..1) es en qué punto del recorrido cae: el resorte se tensa y la muesca sube un
   // pelo de tono (se nota como tensión, no como nota).
   let lastTick = 0, tickRun = 0;
-  function detent(x, ratio) {
+  function detent(x, ratio, factory = false) {
     const now = performance.now(), gap = now - lastTick;
     if (gap < 30) return false;
     tickRun = gap < 90 ? Math.min(tickRun + 1, 8) : 0;
     lastTick = now;
     const level = recording() ? 0 : micLive() ? 0.3 : 1;
-    const gain = KINDS.tick.down.gain * level * (1 - tickRun * 0.05);
+    const gain = KINDS.tick.down.gain * level * (factory ? 1.2 : 1 - tickRun * 0.05);
     const shape = { rate: ratio == null || !isFinite(ratio) ? 1 : 0.93 + 0.16 * Math.max(0, Math.min(1, ratio)), lp: tickRun > 1 ? 8000 - (tickRun - 1) * 650 : 0 };
     const sounded = prefs.sound && level > 0 && !document.hidden ? play('tick', gain, x, 0, shape) : false;
     // Despacio, una vibración por muesca; deprisa, una de cada dos o de cada tres: el motor no zumba.
     const stride = tickRun >= 6 ? 3 : tickRun >= 2 ? 2 : 1;
-    const vibrated = tickRun % stride === 0 ? buzz(KINDS.tick.down.vib, 0) : false;
-    log.push({ kind: 'tick', phase: 'down', sound: sounded ? 'tick' : '', vib: vibrated ? KINDS.tick.down.vib : 0, gain: +gain.toFixed(3), at: Math.round(now) });
+    const pulse = factory ? 9 : KINDS.tick.down.vib;
+    const vibrated = (factory || tickRun % stride === 0) && buzz(pulse, 0);
+    log.push({ kind: 'tick', phase: 'down', sound: sounded ? 'tick' : '', vib: vibrated ? pulse : 0, gain: +gain.toFixed(3), at: Math.round(now) });
     if (log.length > 60) log.shift();
     return true;
   }

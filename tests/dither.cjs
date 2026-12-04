@@ -89,11 +89,11 @@ const same = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] 
     await page.waitForFunction(() => flipConsole.state().open);
     const panel = await page.evaluate(() => ({ section: flipConsole.state().section, shown: document.getElementById('dsiEditPanel').style.display, knobs: flipConsole.state().knobs.length }));
     assert.equal(panel.shown, 'block', 'DSi · STD enseña su página de cámara');
-    const knob = await page.evaluateHandle(() => flipConsole.knob('dsiTrama'));
-    const box = await knob.asElement().boundingBox();
+    const knob = page.locator('#palettes .cs-wheel:visible');
+    const box = await knob.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 70, { steps: 8 });
+    await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2, { steps: 8 });
     const lcd = await page.evaluate(() => document.getElementById('lcdParam').textContent + ' ' + document.getElementById('lcdValue').textContent);
     await page.mouse.up();
     const turned = await page.evaluate(() => ({ value: dsiTramaVal, label: document.getElementById('vDsiTrama').textContent }));

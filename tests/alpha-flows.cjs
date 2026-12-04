@@ -170,7 +170,7 @@ async function main() {
       assert.ok(await sheetOpen(), 'AJUSTES no abre la hoja en ' + family);
       // Tocar dentro de la consola (otra sección y su primera perilla) no la cierra.
       await page.locator('#csSections [data-sec="frame"]').click();
-      const knob = page.locator('#palettes .cs-knob:visible').first();
+      const knob = page.locator('#palettes .cs-wheel:visible').first();
       if (await knob.count()) await knob.click();
       assert.ok(await sheetOpen(), 'la consola de ' + family + ' se cierra al usarla');
       await page.locator('#btnCamEditClose').click();

@@ -13,7 +13,7 @@ async function main() {
     await page.evaluate(() => { window.__vib = []; navigator.vibrate = pattern => { window.__vib.push(pattern); return true; }; });
     const history = [];
     const take = async () => { const fresh = await page.evaluate(() => ({ log: flipFeel.log(true), vib: window.__vib.splice(0) })); history.push(...fresh.log); return fresh; };
-    const center = async selector => { const box = await page.locator(selector).first().boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+    const center = async selector => { const box = await page.locator(selector).first().boundingBox(); return [box.x + box.width * .65, box.y + box.height / 2]; };
     const press = async (selector, hold = 70) => {
       const [x, y] = await center(selector);
       await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(hold); await page.mouse.up();
@@ -131,10 +131,10 @@ async function main() {
     await press('#deckAdjust');
     await page.evaluate(() => { flipConsole.section('frame'); const fps = document.getElementById('camFpsSlider'); fps.value = '24'; fps.dispatchEvent(new Event('input', { bubbles: true })); });
     await take();
-    const box = await page.locator('#camFpsCtrl .cs-knob').boundingBox();
-    const kx = box.x + box.width / 2, ky = box.y + box.height / 2;
+    const box = await page.locator('#camMobileUtilityDock .cs-wheel').boundingBox();
+    const kx = box.x + box.width * .65, ky = box.y + box.height / 2;
     await page.mouse.move(kx, ky); await page.mouse.down();
-    for (let step = 1; step <= 14; step++) { await page.mouse.move(kx, ky + 8 * step); await page.waitForTimeout(45); }
+    for (let step = 1; step <= 14; step++) { await page.mouse.move(kx - 8 * step, ky); await page.waitForTimeout(45); }
     await page.mouse.up(); await page.waitForTimeout(120);
     got = await take();
     const ticks = got.log.filter(e => e.kind === 'tick');
@@ -145,8 +145,8 @@ async function main() {
     // Ningún pulso por debajo de 5 ms (el motor no arranca) ni por encima de 13 (deja de ser un clic).
     for (const kind of Object.values(kinds)) for (const step of Object.values(kind)) if (step && step.vib) for (const [i, ms] of [].concat(step.vib).entries()) if (i % 2 === 0) assert.ok(ms >= 5 && ms <= 13, 'pulso fuera de rango: ' + ms);
     // …y al llegar al tope, la perilla topa: una vez, no una por cada intento de seguir girando.
-    await page.mouse.move(kx, ky); await page.mouse.down();
-    for (let step = 1; step <= 30; step++) { await page.mouse.move(kx, ky - 12 * step); await page.waitForTimeout(40); }
+    await page.mouse.move(box.x + 2, ky); await page.mouse.down();
+    for (let step = 1; step <= 30; step++) { await page.mouse.move(box.x + 2 + 12 * step, ky); await page.waitForTimeout(40); }
     await page.mouse.up(); await page.waitForTimeout(120);
     got = await take();
     assert.equal(got.log.filter(e => e.kind === 'stop').length, 1, 'un tope al llegar al máximo: ' + JSON.stringify(got.log.map(e => e.kind)));

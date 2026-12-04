@@ -96,15 +96,15 @@ async function navegador() {
     const measure = () => page.evaluate(() => {
       const panel = document.getElementById('filmEditPanel'), host = document.getElementById('palettes');
       const plate = host.getBoundingClientRect(), view = display.getBoundingClientRect();
-      const slots = [...panel.querySelectorAll('.cs-slot')].filter(el => el.offsetParent);
-      const labels = slots.map(s => s.querySelector('.film-lbl').textContent);
-      const knobs = slots.map(s => s.querySelector('.cs-knob').getBoundingClientRect());
+      const slots = [...panel.querySelectorAll('.cs-chip')];
+      const labels = slots.map(s => s.querySelector('.cs-name').textContent);
+      const knobs = [panel.querySelector('.cs-wheel').getBoundingClientRect()];
       const tabs = [...host.querySelectorAll('#csSections .cs-key')].filter(el => el.offsetParent);
       const boxes = tabs.map(tab => tab.getBoundingClientRect());
-      const text = slots.flatMap(s => [...s.querySelectorAll('.film-lbl, .film-val')].map(el => el.getBoundingClientRect()));
-      const inside = r => r.left >= plate.left - 1 && r.right <= plate.right + 1 && r.top >= plate.top - 1 && r.bottom <= plate.bottom + 1;
+      const text = slots.flatMap(s => [...s.querySelectorAll('.cs-name, .cs-number')].map(el => el.getBoundingClientRect()));
+      const inside = r => r.top >= plate.top - 1 && r.bottom <= plate.bottom + 1;
       const disjoint = rects => rects.every((a, i) => rects.slice(i + 1).every(b => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
-      return { viewport: [innerWidth, innerHeight], labels, knobSize: knobs[0].width, clear: knobs.concat(text).every(r => inside(r) && r.bottom <= boxes[0].top + 1) && boxes.every(inside) && disjoint(knobs.concat(text, boxes)) && plate.top >= view.bottom - 1 };
+      return { viewport: [innerWidth, innerHeight], labels, knobSize: knobs[0].width, clear: knobs.concat(text).every(r => inside(r) && r.bottom <= boxes[0].top + 1) && knobs[0].width >= panel.clientWidth-1 && knobs[0].height >= 56 && slots.every(s => s.scrollWidth <= s.clientWidth + 1) && boxes.every(inside) && disjoint(knobs.concat(text, boxes)) && plate.top >= view.bottom - 1 };
     });
     for (const height of [821, 741]) {
       await page.setViewportSize({ width: 395, height });
@@ -133,6 +133,7 @@ async function navegador() {
     assert.equal((await ajustes()).cyan, -50);
     await cyanKnob.press('End');
     assert.equal((await ajustes()).cyan, 50);
+    await page.locator('.cs-chip[data-input="filmCopy"]').click();
     const copyKnob = page.getByRole('slider', { name: 'COPIA', exact: true });
     await copyKnob.press('Home');
     assert.equal((await ajustes()).copy, -2);

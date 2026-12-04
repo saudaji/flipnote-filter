@@ -25,11 +25,11 @@ async function main() {
     const shot = name => shots ? page.screenshot({ path: path.join(shots, name + '.png') }) : null;
     const centre = selector => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, selector);
     const value = id => page.evaluate(id => Number(document.getElementById(id).value), id);
-    const turn = async (selector, dy) => {
+    const turn = async (selector, dx) => {
       const [x, y] = await centre(selector);
       await page.mouse.move(x, y);
       await page.mouse.down();
-      for (let i = 1; i <= 8; i++) await page.mouse.move(x, y - dy * i / 8);
+      for (let i = 1; i <= 8; i++) await page.mouse.move(x + dx * i / 8, y);
       return [x, y];
     };
     await settle(700);
@@ -51,10 +51,10 @@ async function main() {
           const host = document.getElementById('palettes'), plate = host.getBoundingClientRect(), glass = display.getBoundingClientRect();
           const shown = el => !!el.offsetParent && getComputedStyle(el).visibility !== 'hidden';
           const out = [];
-          for (const el of host.querySelectorAll('.cs-knob, .cs-toggle, .cs-key, .cs-keys button, .pal-swatch, .pcs-slot, [class$="-lbl"], [class$="-val"]')) {
+          for (const el of host.querySelectorAll('.cs-wheel, .cs-toggle, .cs-key, .cs-keys button, .pal-swatch, .pcs-slot, [class$="-lbl"], [class$="-val"]')) {
             if (!shown(el)) continue;
             const box = el.getBoundingClientRect();
-            if (box.left < plate.left - 1 || box.right > plate.right + 1 || box.top < plate.top - 1 || box.bottom > plate.bottom + 1) out.push((el.id || el.className || el.textContent).toString().slice(0, 28));
+            if ((!el.closest('#csSections') && (box.left < plate.left - 1 || box.right > plate.right + 1)) || box.top < plate.top - 1 || box.bottom > plate.bottom + 1) out.push((el.id || el.className || el.textContent).toString().slice(0, 28));
           }
           const scrolls = [host, ...host.querySelectorAll('.cs-pane')].filter(el => shown(el) && el.scrollHeight > el.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)).map(el => el.id);
           const ranges = [...host.querySelectorAll('input[type="range"]')].filter(el => shown(el) && el.getBoundingClientRect().width > 4 && getComputedStyle(el).opacity !== '0').map(el => el.id);
@@ -79,7 +79,7 @@ async function main() {
     await page.locator('#deckAdjust').click();
     await settle(450);
     const before = await value('stampEngrave');
-    let [x, y] = await turn('#stampEditPanel .cs-slot:has(#stampEngrave) .cs-knob', 64);
+    let [x, y] = await turn('#stampEditPanel .cs-wheel', 146);
     const lcd = await page.evaluate(() => ({ on: document.getElementById('shellLcd').classList.contains('is-readout'), param: document.getElementById('lcdParam').textContent, value: document.getElementById('lcdValue').textContent, bar: document.querySelectorAll('#lcdBar > i.on').length, tall: document.getElementById('lcdBar').firstElementChild.getBoundingClientRect().height }));
     await shot('gesto-girar');
     await page.mouse.up();
@@ -98,10 +98,10 @@ async function main() {
 
     const frame = await page.evaluate(() => stampFrameMode);
     // (el sello de PRINT lleva dos interruptores: MARCO y MATASELLOS; aquí, el del marco)
-    await page.locator('#stampEditPanel .cs-toggle[aria-label="MARCO"]').click();
+    await page.locator('#stampEditPanel .cs-chip[role="switch"]:has-text("MARCO")').click();
     await settle(150);
     assert.notEqual(await page.evaluate(() => stampFrameMode), frame, 'el interruptor cambia el marco');
-    await page.locator('#stampEditPanel .cs-toggle[aria-label="MARCO"]').click();
+    await page.locator('#stampEditPanel .cs-chip[role="switch"]:has-text("MARCO")').click();
     await page.locator('#stampEditPanel [data-stamppal]').nth(2).click();
     await settle(150);
     assert.equal(await page.evaluate(() => document.querySelectorAll('#stampEditPanel [data-stamppal].active').length), 1, 'una tecla de paleta con piloto');
@@ -109,7 +109,7 @@ async function main() {
     await settle(200);
     assert.equal(await page.evaluate(() => flipConsole.state().section), 'frame');
     const fps = await value('camFpsSlider');
-    await turn('#camFpsCtrl .cs-knob', -48);
+    await turn('#camMobileUtilityDock .cs-wheel', -48);
     await page.mouse.up();
     assert.ok(await value('camFpsSlider') < fps, 'girar hacia abajo baja la cadencia');
     await page.locator('#camAspect .asp-btn[data-aw="16"]').click();
@@ -122,8 +122,7 @@ async function main() {
     await page.locator('#deckAdjust').click();
     await settle(400);
     const tone = await page.evaluate(() => auto03ToneMode);
-    [x, y] = await centre('#auto03EditPanel .cs-knob');
-    await page.mouse.click(x, y);
+    await page.locator('#auto03EditPanel .cs-segment').last().click();
     await settle(450);
     assert.notEqual(await page.evaluate(() => auto03ToneMode), tone, 'un toque en el selector pasa a la opción siguiente');
     await page.keyboard.press('Escape');
@@ -166,13 +165,19 @@ async function main() {
       const report = await page.evaluate(({ hud }) => {
         const host = document.getElementById(hud), rack = host.querySelector(':scope > .cs-rack'), plate = rack.getBoundingClientRect();
         const shown = el => !!el.offsetParent && getComputedStyle(el).visibility !== 'hidden';
-        const out = [...rack.querySelectorAll('.cs-knob, .cs-toggle, .cs-key')].filter(el => shown(el) && (el.getBoundingClientRect().left < plate.left - 1 || el.getBoundingClientRect().right > plate.right + 1)).length;
+        const out = [...rack.querySelectorAll('.cs-wheel, .cs-toggle, .cs-key')].filter(el => {
+          if (!shown(el)) return false;
+          const group = el.closest('.cr-keys'), r = el.getBoundingClientRect();
+          const strip = group && getComputedStyle(group).overflowX === 'auto';
+          const bounds = strip ? group.getBoundingClientRect() : r;
+          return bounds.left < plate.left - 1 || bounds.right > plate.right + 1 || (strip && r.width > bounds.width);
+        }).length;
         const bar = [...document.querySelectorAll('#modeDeck, #flipBottomNav, #barSflow')].find(shown);
         return {
           visible: shown(rack), plate: [Math.round(plate.left), Math.round(plate.top), Math.round(plate.width), Math.round(plate.height)], view: [innerWidth, innerHeight], out,
           scroll: [host, rack].some(el => el.scrollHeight > el.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)),
           ranges: [...host.querySelectorAll('input[type="range"]')].filter(shown).length,
-          sliders: host.querySelectorAll('input[type="range"]').length, knobs: rack.querySelectorAll('.cs-knob').length,
+          sliders: host.querySelectorAll('input[type="range"]').length, knobs: rack.querySelectorAll('.cs-chip[data-input]').length,
           keys: rack.querySelectorAll('.cs-key:not(.cr-tab)').length, pages: rack.querySelectorAll('.cr-page').length,
           overBar: bar ? plate.bottom > bar.getBoundingClientRect().bottom : false,
         };
@@ -186,17 +191,18 @@ async function main() {
       // Girar una perilla cambia el valor del módulo, y su rótulo de valor lo dice.
       if (knobPage !== null) { await page.locator(rack + ' .cr-tab[data-page="' + knobPage + '"]').click(); await page.waitForTimeout(250); }
       assert.ok(await page.evaluate(id => { const knob = flipConsole.knob(id); return !!knob && !!knob.offsetParent && getComputedStyle(knob).visibility !== 'hidden'; }, knobId), key + ': la perilla de ' + knobId + ' está a la vista');
+      await page.locator(rack + ' .cs-chip[data-input="' + knobId + '"]').click();
       const was = await page.evaluate(id => Number(document.getElementById(id).value), knobId);
       const up = await page.evaluate(id => { const el = document.getElementById(id); return Number(el.value) < (Number(el.min || 0) + Number(el.max || 100)) / 2; }, knobId);
-      const box = await page.evaluate(id => { const r = flipConsole.knob(id).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, knobId);
+      const box = await page.evaluate(id => { const r = flipConsole.knob(id).closest('.cs-bank').querySelector('.cs-wheel').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, knobId);
       await page.mouse.move(box[0], box[1]);
       await page.mouse.down();
-      for (let i = 1; i <= 8; i++) await page.mouse.move(box[0], box[1] + (up ? -7 : 7) * i);
+      for (let i = 1; i <= 8; i++) await page.mouse.move(box[0] + (up ? 7 : -7) * i, box[1]);
       await page.mouse.up();
       await page.waitForTimeout(250);
       const now = await page.evaluate(id => Number(document.getElementById(id).value), knobId);
       assert.ok(up ? now > was : now < was, key + ': girar mueve ' + knobId + ' · ' + was + ' → ' + now);
-      const label = await page.evaluate(id => flipConsole.knob(id).parentElement.querySelector('.cr-val').textContent, knobId);
+      const label = await page.evaluate(id => flipConsole.knob(id).querySelector('.cs-number').textContent, knobId);
       assert.ok(label.includes(String(now)), key + ': el valor de la placa sigue al del módulo · «' + label + '» / ' + now);
       // Pulsar una tecla apagada la enciende en el módulo (y en la placa).
       if (knobPage !== null) { await page.locator(rack + ' .cr-tab[data-page="0"]').click(); await page.waitForTimeout(250); }

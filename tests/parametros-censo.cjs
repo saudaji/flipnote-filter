@@ -1,0 +1,50 @@
+'use strict';
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const { launch, openFlip, cierraPrimera } = require('./lib/harness.cjs');
+
+// Los controles originales siguen en sus filas. La disponibilidad de una fila depende
+// de la cámara, la película, los permisos del sensor y la sección que muestra la placa.
+function snapshot() {
+  const panel = [...document.querySelectorAll('#palettes > .cs-pane')].find(p => p.offsetParent);
+  if (!panel) return [];
+  return [...panel.querySelectorAll('input,select,button')].filter(el => {
+    if (el.closest('.cs-bank') || el.hidden) return false;
+    const row = el.closest('.cs-slot');
+    return row ? !!row.offsetParent : !!el.offsetParent;
+  }).map(el => {
+    const data = Object.fromEntries(Object.entries(el.dataset).filter(([k]) => !k.startsWith('cs')));
+    if (el.tagName === 'BUTTON') return [el.id, data, el.textContent.trim(), el.matches('.active,.is-on,[aria-pressed="true"]')];
+    return [el.id, el.type, el.min || '', el.max || '', el.step || '', el.defaultValue || '', el.defaultChecked || false,
+      el.options ? [...el.options].map(o => [o.value, o.text, o.defaultSelected]) : []];
+  });
+}
+async function main() {
+  const browser = await launch();
+  try {
+    for (const [width,height] of [[395,741],[360,640]]) for (const piel of ['interfaz','objeto']) {
+      const {page,context} = await openFlip(browser,{piel,sceneCamera:{scene:'roomLit',w:640,h:480},context:{viewport:{width,height},serviceWorkers:'block'}});
+      await cierraPrimera(page);
+      const rows = {};
+      const families = await page.evaluate(() => Object.entries(CAM_FAMILIES).map(([f,c]) => [f,c.variants[0].id]));
+      for (const [family,variant] of families) {
+        await page.evaluate(([f,v]) => flipShell.pickCam(f,v), [family,variant]);
+        await page.locator('#deckAdjust').click();
+        for (const sec of await page.evaluate(() => flipConsole.state().sections)) {
+          await page.evaluate(s=>flipConsole.section(s),sec);
+          rows[family+'/'+variant+'/'+sec] = await page.evaluate(snapshot);
+        }
+        await page.locator('.camera-back:visible').first().click();
+      }
+      await context.close();
+      const json = JSON.stringify(rows,null,2)+'\n';
+      const digest = crypto.createHash('sha256').update(json).digest('hex');
+      if (process.env.FLIP_CENSO_DIR) fs.writeFileSync(require('node:path').join(process.env.FLIP_CENSO_DIR, 'censo-'+width+'-'+piel+'.json'), json);
+      console.log(width, piel, Object.keys(rows).length, digest);
+      assert.equal(digest, '500b636a0c30be6510918dc77dcae2ebb37fb8e658b0bc71caaa8f3e8d563789');
+    }
+  } finally { await browser.close(); }
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
+

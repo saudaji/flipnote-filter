@@ -1,0 +1,131 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {launch, openFlip, cierraPrimera, ENGINE} = require('./lib/harness.cjs');
+
+// Valores esperados del mando original. El arrastre nunca escribe en ese mando desde la prueba.
+function readSource(chip) {
+  const input = document.getElementById(chip.dataset.input);
+  if (!input) {
+    const label = chip.querySelector('.cs-name').textContent;
+    const row = [...chip.closest('.cs-pane').querySelectorAll('.auto03-row')].find(r => r.querySelector('.auto03-lbl').textContent === label);
+    const buttons = [...row.querySelectorAll('button')];
+    return {index:buttons.findIndex(b=>b.classList.contains('active')),max:buttons.length-1};
+  }
+  const order = input.dataset.orden?.split(',').map(Number);
+  const index = v => order ? order.indexOf(+v) : Math.round((+v-Number(input.min))/Number(input.step || 1));
+  return {index:index(input.value),max:order ? order.length-1 : index(input.max),home:index(input.defaultValue)};
+}
+
+async function drag(page,box,delta,slow=false) {
+  const x = delta>0 ? box.x+2 : box.x+box.width-2, y = box.y+box.height*.55;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  if (slow) await page.waitForTimeout(Math.ceil(Math.abs(delta)/.29));
+  await page.mouse.move(x+delta,y);
+  await page.mouse.up();
+}
+
+async function reach(page,chip,box,goal) {
+  const {max} = await chip.evaluate(readSource);
+  const fine = Math.max(6,Math.min(24,(box.width-2)/Math.max(1,max)));
+  for (let turn=0;turn<6;turn++) {
+    const {index} = await chip.evaluate(readSource);
+    if (index===goal) return;
+    const left = goal-index;
+    const slow = Math.abs(left)<=5 || turn>=2;
+    const pitch = slow ? fine : Math.min(fine,(box.width-2)/max);
+    const distance = Math.min(Math.abs(left)*pitch,box.width-5,slow && max*fine>box.width ? 84 : Infinity);
+    await drag(page,box,Math.sign(left)*Math.max(6,distance),slow && max*fine>box.width);
+  }
+  assert.equal((await chip.evaluate(readSource)).index,goal,(await chip.innerText())+' · arrastre');
+}
+
+async function checkLayout(page) {
+  return page.evaluate(()=>{
+    const pane = [...document.querySelectorAll('#palettes .cs-pane')].find(e=>e.offsetParent);
+    const bank = pane?.querySelector('.cs-bank:not([hidden])');
+    if (!bank) return null;
+    const wheel = bank.querySelector('.cs-wheel'), strip = bank.querySelector('.cs-strip');
+    const r = wheel.getBoundingClientRect(), t = strip.getBoundingClientRect();
+    const chips = [...strip.children];
+    const clean = chips.every((el,i)=>{
+      const box = el.getBoundingClientRect();
+      return box.width>=64 && box.height>=44 && el.scrollWidth<=el.clientWidth+1 &&
+        (!i || box.left-chips[i-1].getBoundingClientRect().right>=7.99);
+    });
+    return {clean,width:r.width,height:r.height,strip:t.width,gap:r.top-t.bottom,sliders:bank.querySelectorAll('[role="slider"]:not([hidden])').length,
+      count:chips.filter(c=>c.getAttribute('role')!=='switch').length,old:document.querySelectorAll('#palettes .cs-knob').length};
+  });
+}
+
+async function run() {
+  const browser = await launch();
+  try {
+    for (const [width,height] of [[395,741],[360,640]]) for (const piel of ['interfaz','objeto']) {
+      const {page,context,errors} = await openFlip(browser,{piel,sceneCamera:{scene:'roomLit',w:640,h:480},context:{viewport:{width,height},serviceWorkers:'block'}});
+      await cierraPrimera(page);
+      const checked = new Set();
+      let pages = 0, seed = 34;
+      const families = await page.evaluate(()=>Object.entries(CAM_FAMILIES).flatMap(([f,c])=>c.variants.filter(v=>!v.oculta).map(v=>[f,v.id])));
+      for (const [family,variant] of families) {
+        await page.evaluate(([f,v])=>flipShell.pickCam(f,v),[family,variant]);
+        await page.locator('#deckAdjust').click();
+        for (const sec of await page.evaluate(()=>flipConsole.state().sections)) {
+          await page.evaluate(s=>flipConsole.section(s),sec);
+          const layout = await checkLayout(page);
+          if (!layout?.count) continue;
+          pages++;
+          assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && layout.width>=layout.strip-1 && layout.height>=56 && layout.gap>=8, family+'/'+sec+' '+JSON.stringify(layout));
+          const bank = page.locator('#palettes .cs-bank:visible'), wheel = bank.getByRole('slider');
+          const box = await wheel.boundingBox();
+          const chips = bank.locator('.cs-chip:not([role="switch"])');
+          if (family==='FILM' && sec==='cam' && !checked.has('scroll')) {
+            const strip = bank.locator('.cs-strip');
+            const values = () => page.locator('#filmEditPanel input').evaluateAll(ns=>ns.map(n=>n.value));
+            const before = await values();
+            if (ENGINE==='chromium') {
+              const cdp = await context.newCDPSession(page), r=await strip.boundingBox();
+              const touch = (type,x) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x==null?[]:[{x,y:r.y+20}]});
+              await touch('touchStart',r.x+r.width-15);
+              for(let i=1;i<=10;i++) await touch('touchMove',r.x+r.width-15-i*20);
+              await touch('touchEnd'); await cdp.detach();
+            } else await strip.evaluate(el=>el.scrollBy(220,0));
+            assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza');
+            assert.deepEqual(await values(),before);
+            checked.add('scroll');
+          }
+          for (const chip of await chips.all()) {
+            const label = await chip.locator('.cs-name').innerText();
+            const info = await chip.evaluate(readSource);
+            const id = (await chip.getAttribute('data-input') || label)+'/'+info.max;
+            if (checked.has(id)) continue;
+            checked.add(id);
+            if (await chip.getAttribute('aria-pressed')!=='true') await chip.click();
+            assert.equal(await wheel.getAttribute('aria-label'),label);
+            assert.ok(await wheel.getAttribute('aria-valuetext'));
+            await drag(page,box,4);
+            assert.equal((await chip.evaluate(readSource)).index,info.index,'temblor de dedo');
+            const home = info.home ?? info.index;
+            for (const goal of [0,info.max,home,...Array.from({length:5},()=>{
+              seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+              return Math.floor(seed/4294967296*(info.max+1));
+            })]) await reach(page,chip,box,goal);
+            await wheel.focus();
+            await page.keyboard.press('Home');
+            await page.keyboard.press('ArrowRight');
+            assert.equal((await chip.evaluate(readSource)).index,Math.min(1,info.max));
+            await page.keyboard.press(home===0?'End':'Home');
+            await wheel.dblclick();
+            assert.equal((await chip.evaluate(readSource)).index,home,label+' · fábrica');
+          }
+        }
+        await page.locator('.camera-back:visible').first().click();
+      }
+      console.log(piel,width,pages+' páginas con rueda',checked.size-1+' parámetros/rangos');
+      assert.deepEqual(errors,[]);
+      await context.close();
+    }
+  } finally {await browser.close();}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});
+

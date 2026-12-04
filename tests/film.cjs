@@ -748,9 +748,9 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
 
     // Cada película enseña las perillas que le tocan, con RESPLANDOR, DIFUSIÓN y ACUTANCIA.
     const shown = () => page.evaluate(() => ({
-      knobs: [...document.querySelectorAll('#filmEditPanel .cs-slot')].filter(el => el.offsetParent).map(el => el.querySelector('[class$="-lbl"]').textContent + ' ' + el.querySelector('[class$="-val"]').textContent),
+      knobs: [...document.querySelectorAll('#filmEditPanel .cs-chip')].map(el => el.firstChild.textContent + ' ' + el.lastChild.textContent),
       // (ningún rótulo queda tapado por las teclas de abajo)
-      clear: (() => { const key = document.querySelector('.cs-key[data-sec="cam"]'), top = key && key.offsetParent ? key.getBoundingClientRect().top : NaN; return [...document.querySelectorAll('#filmEditPanel .cs-slot')].filter(el => el.offsetParent).every(el => el.querySelector('[class$="-val"]').getBoundingClientRect().bottom <= top + 1); })(),
+      clear: (() => { const key = document.querySelector('.cs-key[data-sec="cam"]'), top = key && key.offsetParent ? key.getBoundingClientRect().top : NaN; return [...document.querySelectorAll('#filmEditPanel .cs-chip')].every(el => el.lastChild.getBoundingClientRect().bottom <= top + 1); })(),
     }));
     await pickCamera(page, 'FILM', 'BNCLASICO400');
     await page.waitForFunction(() => String(flipFilm.state().film).startsWith('BNCLASICO400'), null, { timeout: 8000 });
@@ -785,12 +785,12 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     // las perillas
     await page.locator('#deckAdjust').click();
     await page.waitForTimeout(500);
-    const knobs = await page.evaluate(() => [...document.querySelectorAll('#filmEditPanel .cs-slot')].filter(el => el.offsetParent).map(el => el.querySelector('[class$="-lbl"]').textContent + ' ' + el.querySelector('[class$="-val"]').textContent));
+    const knobs = await page.evaluate(() => [...document.querySelectorAll('#filmEditPanel .cs-chip')].map(el => el.firstChild.textContent + ' ' + el.lastChild.textContent));
     assert.deepEqual(knobs, ['EXPOSICIÓN 0', 'LUCES 7', 'RESPLANDOR 0', 'DIFUSIÓN 0', 'EMPUJE 0', 'FORMATO 35 MM', 'PAPEL NORMAL', 'LUZ AUTO', 'GRANO SÍ'], 'un negativo de color: nueve perillas, con su valor');
     assert.ok((await shown()).clear, 'las nueve caben sin taparse');
     assert.equal(await page.evaluate(() => document.getElementById('filmPaper').max), '3', 'el papel de un negativo de color llega a SALA');
     const before = await view();
-    await page.locator('#filmEditPanel .cs-knob').first().focus();
+    await page.locator('#filmEditPanel .cs-wheel').first().focus();
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
     await page.waitForTimeout(400);
     const after = await page.evaluate(() => ({ s: flipFilm.settings(), text: document.getElementById('vFilmEv').textContent }));

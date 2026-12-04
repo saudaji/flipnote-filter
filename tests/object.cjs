@@ -128,12 +128,12 @@ const dark = c => c[0] + c[1] + c[2] < 60, cream = c => c[0] > 200 && c[1] > 195
     await page.waitForTimeout(300);
     await tilt(50, 0, 250);
     const knob = await (async () => { await tilt(50, 20, 500); return page.evaluate(() => {
-      const k = document.querySelector('#palettes .cs-knob:not([data-cs-kind])');
+      const k = document.querySelector('#camMobileUtilityDock .cs-wheel');
       const m = new DOMMatrix(getComputedStyle(k, '::before').transform), mark = new DOMMatrix(getComputedStyle(k.querySelector('i')).transform);
-      return { body: +(Math.atan2(m.b, m.a) * 180 / Math.PI).toFixed(1), mark: +(Math.atan2(mark.b, mark.a) * 180 / Math.PI).toFixed(1), turn: flipLight.state().turn, value: getComputedStyle(k).getPropertyValue('--turn').trim() };
+      return { body: +(Math.atan2(m.b, m.a) * 180 / Math.PI).toFixed(1), mark: +(Math.atan2(mark.b, mark.a) * 180 / Math.PI).toFixed(1), turn: flipLight.state().turn, index: getComputedStyle(k,'::after').left, width:k.clientWidth };
     }); })();
     assert.ok(Math.abs(knob.body - knob.turn) < 1.5 && Math.abs(knob.body) > 5, 'el cuerpo de la perilla gira con la luz: ' + JSON.stringify(knob));
-    assert.ok(Math.abs(knob.mark - parseFloat(knob.value || '0')) < 1.5, 'la marca sigue marcando el valor, no la luz: ' + JSON.stringify(knob));
+    assert.ok(Math.abs(knob.mark) < 1.5 && Math.abs(parseFloat(knob.index)-knob.width/2)<1, 'la marca sigue marcando el valor, no la luz: ' + JSON.stringify(knob));
     if (shots) await page.screenshot({ path: path.join(shots, 'consola-luz.png') });
     await page.keyboard.press('Escape');
     step('las perillas giran su brillo y conservan su marca', knob);

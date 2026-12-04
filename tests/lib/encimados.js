@@ -46,7 +46,7 @@
       }
       return { c, desliza };
     }
-    const CTL = 'button, [role="button"], input:not([type="hidden"]), select, textarea, label, .cs-knob, .cs-toggle';
+    const CTL = 'button, [role="button"], input:not([type="hidden"]), select, textarea, label, .cs-wheel, .cs-toggle';
     const dueño = el => el.closest(CTL);
     const nombre = el => { if (!el) return ''; const id = el.id ? '#' + el.id : ''; const cls = typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''; const t = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 24); return el.tagName.toLowerCase() + id + cls + (t ? ' «' + t + '»' : ''); };
     const unidades = [];

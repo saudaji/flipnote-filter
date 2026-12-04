@@ -165,11 +165,11 @@ async function fabrica(page) {
     tecla(iso, 'Home'); pasos.push(document.getElementById('vFilmIso').textContent);
     // Con los rótulos más largos (1/2000 y 3200), todo cabe en su perilla y nada pisa la fila de teclas.
     m.knob('filmVelocidad', -2000); m.knob('filmIso', 3200); await m.wait(150);
-    const slots = [...document.querySelectorAll('#filmEditPanel .cs-slot:not([hidden])')].filter(el => el.offsetWidth);
+    const slots = [...document.querySelectorAll('#filmEditPanel .cs-chip')];
     const keys = document.getElementById('filmCapturaKeys').getBoundingClientRect();
-    const cabe = slots.flatMap(slot => [...slot.querySelectorAll('.film-lbl,.film-val')]).every(el => {
+    const cabe = slots.flatMap(slot => [...slot.querySelectorAll('.cs-name,.cs-number')]).every(el => {
       const rg = document.createRange(); rg.selectNodeContents(el);
-      const t = rg.getBoundingClientRect(), box = el.closest('.cs-slot').getBoundingClientRect();
+      const t = rg.getBoundingClientRect(), box = el.closest('.cs-chip').getBoundingClientRect();
       return rg.getClientRects().length === 1 && t.left >= box.left - 1 && t.right <= box.right + 1 && t.bottom <= box.bottom + 1;
     });
     const encima = slots.some(slot => slot.getBoundingClientRect().bottom > keys.top + 1);

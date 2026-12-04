@@ -251,11 +251,11 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
     await page.waitForFunction(() => flipConsole.state().open);
     const knobsOf = () => page.evaluate(() => flipConsole.state().knobs.filter(k => /^press/.test(k.id)).map(k => k.label));
     assert.deepEqual(await knobsOf(), ['PUNTO', 'TINTA', 'PAPEL', 'REGISTRO'], 'CMYK: cuatro perillas');
-    const knob = await page.evaluateHandle(() => flipConsole.knob('pressDot'));
-    const box = await knob.asElement().boundingBox();
+    const knob = page.locator('#palettes .cs-wheel:visible');
+    const box = await knob.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 60, { steps: 8 });
+    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 8 });
     const lcd = await page.evaluate(() => document.getElementById('lcdParam').textContent + ' ' + document.getElementById('lcdValue').textContent);
     await page.mouse.up();
     const turned = await page.evaluate(() => pressDotVal);

@@ -27,7 +27,7 @@ body[data-piel="interfaz"] {
   --si-banda-tinta: #20261A; --si-banda-ficha: #20261A; --si-banda-ficha-tinta: #F8F3E6; --si-pulsa-banda: .92;
   /* la luz: un aerógrafo suave dentro de las hojas y las tarjetas (nunca llega al canto) y un halo tenue
      alrededor de lo encendido */
-  --si-luz-hoja: rgba(255, 253, 246, .5); --si-brillo-acento: 0 0 16px rgba(0, 150, 84, .38);
+  --si-luz-hoja: rgba(255, 253, 246, .5); --si-brillo-acento: none;
   /* el campo: el degradado de aerógrafo de las pantallas enteras sin visor (portada, lanzador, visor de
      la toma). Va de lado a lado de la pantalla, muy bajo, sobre la misma tierra: mostaza y salvia. */
   --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(226, 172, 44, .34) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(120, 152, 84, .32) 0%, transparent 64%);
@@ -53,7 +53,7 @@ body[data-piel="interfaz"] {
 }
 body[data-piel="interfaz"][data-tema="oscuro"] {
   --si-fondo: #171B12;
-  --si-luz-hoja: rgba(214, 222, 170, .06); --si-brillo-acento: 0 0 18px rgba(0, 170, 96, .42);
+  --si-luz-hoja: rgba(214, 222, 170, .06); --si-brillo-acento: none;
   --si-carta: #21261A;
   --si-tecla: #2D3324; --si-tecla-off: #1C2016;
   --si-tinta: #F3EEDD; --si-sobre-tinta: #171B12; --si-suave: #ADAA98;
@@ -416,16 +416,11 @@ body[data-piel="interfaz"] .hw-switch[aria-checked="true"] i { transform: transl
 body[data-piel="interfaz"] #deckAdjust[aria-pressed="true"] { --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); color: var(--si-sobre-tinta) !important; filter: none; }
 
 /* ── El disparador: la cámara que guiña ──
-   Es del mismo material que las teclas y su línea no está trazada: es un rocío de tinta, puntos
-   sueltos que se aprietan en el contorno y se pierden hacia afuera en el grano. silueta.js hornea el
-   cuerpo entero (verde con el canto punteado + rocío) en una imagen que va dentro del dibujo, debajo
-   de la cara; el cuerpo y el trazo vectoriales solo se ven mientras esa imagen no está. Un punto de la
-   imagen es un punto físico: se pinta sin interpolar (salvo con el latido de la escucha, que la
-   escala de continuo). El guiño, la pupila y el latido se mueven con ella. */
-/* …y su luz: un halo verde muy tenue detrás, quieto (la única pieza verde de la botonera brilla un poco). */
+   Mismo lenguaje de canto limpio que todas las teclas, sin rocío de tinta ni aureola. El verde de
+   flip no cambia. */
 body[data-piel="interfaz"] #deckShutter .silueta { position: relative; }
-body[data-piel="interfaz"] #deckShutter::before { content: '' !important; display: block !important; position: absolute; top: -8px; bottom: -10px; left: -10px; right: -12px; pointer-events: none; background: radial-gradient(closest-side at 52% 56%, rgba(0, 150, 84, .26), rgba(0, 150, 84, 0)); }
-body[data-piel="interfaz"] #deckShutter .silueta .horneada { image-rendering: pixelated; }
+body[data-piel="interfaz"] #deckShutter::before { content: none !important; display: none !important; }
+body[data-piel="interfaz"] #deckShutter .silueta .horneada { image-rendering: auto; }
 body[data-piel="interfaz"][data-escucha="si"] #deckShutter .silueta .horneada { image-rendering: auto; }
 body[data-piel="interfaz"]:not(.si-bordes-listos) #deckShutter .silueta .horneada { display: none; }
 body[data-piel="interfaz"].si-bordes-listos #deckShutter .silueta > g > g:not(.cara) { display: none; }
@@ -435,10 +430,9 @@ body[data-piel="interfaz"] #deckShutter::after, body[data-piel="interfaz"] #deck
 body[data-piel="interfaz"] #deckShutter .silueta { display: block; width: 88px; height: 84px; overflow: visible; pointer-events: none; }
 body[data-piel="interfaz"] #deckShutter:active, body[data-piel="interfaz"] #deckShutter.guino { transform: scale(.955) !important; }
 body[data-piel="interfaz"] #modeDeck #deckShutter { transform: none !important; }
-/* La cámara verde del símbolo, con sus ojos: marfil y pupila oscura. En claro lleva contorno de tinta;
-   en oscuro, de marfil. */
-body[data-piel="interfaz"] #deckShutter { --flip-acento: var(--si-acento); --flip-tinta-acento: #FFF3DF; --flip-borde-disparador: var(--si-tinta); }
-body[data-piel="interfaz"][data-tema="oscuro"] #deckShutter { --flip-borde-disparador: #FFF3DF; }
+/* La cámara verde del símbolo, con sus ojos: marfil y pupila oscura. Sin línea de contorno. */
+body[data-piel="interfaz"] #deckShutter { --flip-acento: var(--si-acento); --flip-tinta-acento: #FFF3DF; --flip-borde-disparador: none; }
+body[data-piel="interfaz"][data-tema="oscuro"] #deckShutter { --flip-borde-disparador: none; }
 body[data-piel="interfaz"] #deckShutter .silueta :is(.pupila, .parar) { fill: var(--si-noche); }
 /* Al pulsar, el ojo abierto se cierra y queda como el otro, guiñado: un parpadeo corto, sin más
    adorno. Se cierra rápido (70 ms) y se abre algo más despacio, como un párpado. */
@@ -888,23 +882,123 @@ body[data-piel="interfaz"].con-filtros #modeDeck { gap: 0; padding-top: 2px; }
 /* (ASCII es una sigla: se queda como está, como en MODOS) */
 body[data-piel="interfaz"] .deck-group[data-filtro="ascii"] { text-transform: none !important; }
 
-/* La misma pieza y medidas que OBJETO, con tinta y canto de la banda. */
+/* La misma pieza y medidas que OBJETO, con tinta y canto unificado de la banda. */
 body[data-piel="interfaz"] .cs-bank {
   --wheel-ink:var(--si-banda-tinta); --wheel-accent:var(--si-banda-tinta); --wheel-bed:var(--si-banda-tecla);
   --chip-face:var(--si-banda-tecla); font-family:var(--si-fuente);
 }
 body[data-piel="interfaz"] .cs-bank :is(.cs-chip,.cs-segment) {
-  --si-m:var(--si-banda-tecla); --si-f:var(--si-f-banda-tecla); --si-r:10px;
-  background:var(--si-m); border-color:transparent; border-radius:var(--si-r); font-family:var(--si-fuente);
+  --si-m:var(--si-banda-tecla); --si-f:var(--si-f-banda-tecla-8); --si-r:8px;
+  position:relative; isolation:isolate; background:var(--si-m); border:0 !important; border-radius:var(--si-r);
+  box-shadow:none !important; font-family:var(--si-fuente);
 }
 body[data-piel="interfaz"].si-bordes-listos .cs-bank :is(.cs-chip,.cs-segment) {
-  border-image:var(--si-f) var(--si-sl-22) fill / 14px / 0 repeat;
+  background:none !important;
+}
+body[data-piel="interfaz"].si-bordes-listos .cs-bank :is(.cs-chip,.cs-segment)::before {
+  content:''; position:absolute; inset:0; z-index:-1; pointer-events:none; box-sizing:border-box;
+  border:1.6px solid transparent; border-radius:var(--si-r); background:var(--si-m) padding-box;
+  border-image:var(--si-f) var(--si-sl-8) fill / 10px / var(--si-borde-outset) repeat;
 }
 body[data-piel="interfaz"] .cs-bank :is([aria-pressed="true"],[aria-checked="true"]) {
-  --si-m:var(--si-acento); --si-f:var(--si-f-acento); color:var(--si-sobre-acento);
+  --si-m:var(--si-acento); --si-f:var(--si-f-acento-8); color:var(--si-sobre-acento) !important;
 }
-body[data-piel="interfaz"] .cs-wheel { border:0; background:var(--wheel-bed); box-shadow:none; }
-body[data-piel="interfaz"] .cs-wheel::before { display:none; }
+body[data-piel="interfaz"] .cs-wheel {
+  position:relative; border:0 !important; background:var(--wheel-bed); box-shadow:none !important; border-radius:8px;
+}
+body[data-piel="interfaz"].si-bordes-listos .cs-wheel { background:none !important; }
+body[data-piel="interfaz"].si-bordes-listos .cs-wheel::before {
+  content:'' !important; display:block !important; position:absolute; inset:0; z-index:-1; pointer-events:none; box-sizing:border-box;
+  transform:none !important; border:1.6px solid transparent; border-radius:8px; background:var(--wheel-bed) padding-box;
+  border-image:var(--si-f-banda-tecla-8) var(--si-sl-8) fill / 10px / var(--si-borde-outset) repeat;
+}
 body[data-piel="interfaz"] .cs-track { background:repeating-linear-gradient(90deg,var(--si-banda-suave) 0 1px,transparent 1px 12px); }
 body[data-piel="interfaz"] .cs-track::after { background:repeating-linear-gradient(90deg,var(--si-banda-tinta) 0 2px,transparent 2px 60px); }
-body[data-piel="interfaz"] .cs-wheel::after { box-shadow:none; }
+body[data-piel="interfaz"] .cs-wheel::after { box-shadow:none !important; }
+
+/* ── Unificación de cantos en cámara: tira (#navStrip), Variantes (#navRail) y paletas (#gesColor) ── */
+/* Tira de cámaras y tecla «Variantes»: mismo canto horneado limpio, sin borde duro ni sombra. */
+body[data-piel="interfaz"] #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode),
+body[data-piel="interfaz"] #camDeck.nav-camera #navRail :is([data-nav-open="variants"], [data-nav-previous]) {
+  --si-m: var(--si-banda-tecla); --si-f: var(--si-f-banda-tecla-8); --si-r: 8px;
+  position: relative; border: 0 !important; box-shadow: none !important;
+}
+body[data-piel="interfaz"] #camDeck.nav-camera #navRail :is([data-nav-open="variants"], [data-nav-previous]) {
+  isolation: isolate;
+}
+body[data-piel="interfaz"] #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode)[aria-pressed="true"] {
+  --si-m: var(--si-acento); --si-f: var(--si-f-acento-8);
+}
+body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode),
+body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera #navRail :is([data-nav-open="variants"], [data-nav-previous]) {
+  background: none !important; overflow: visible !important;
+}
+body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera #navRail :is([data-nav-open="variants"], [data-nav-previous])::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; box-sizing: border-box;
+  border: 1.6px solid transparent; border-radius: var(--si-r); background: var(--si-m) padding-box;
+  border-image: var(--si-f) var(--si-sl-8) fill / 10px / var(--si-borde-outset) repeat;
+}
+body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode)::before {
+  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none; box-sizing: border-box;
+  border: 1.6px solid transparent; border-radius: var(--si-r); background: var(--si-m) padding-box;
+  border-image: var(--si-f) var(--si-sl-8) fill / 10px / var(--si-borde-outset) repeat;
+}
+body[data-piel="interfaz"] #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode) > span {
+  position: relative; z-index: 1;
+}
+/* La miniatura de cada cámara en la tira sube sobre el grano (nunca grano sobre imagen) y lleva su
+   marco interior integrado del color de la ficha (tecla o acento). */
+body[data-piel="interfaz"] #camDeck.nav-camera .nav-strip-tile { isolation: auto !important; }
+body[data-piel="interfaz"] #camDeck.nav-camera .nav-strip-tile i {
+  position: relative !important; z-index: 2147483001 !important; border-radius: 6px !important; overflow: hidden;
+}
+body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera .nav-strip-tile i::before {
+  content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; box-sizing: border-box;
+  border: 1px solid transparent; border-image: var(--si-f-marco-strip) var(--si-sl-6) fill / 8px repeat;
+}
+body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera .nav-strip-tile[aria-pressed="true"] i::before {
+  border-image-source: var(--si-f-marco-strip-on);
+}
+/* En tema oscuro, las píldoras crema (cámara, digital, Listo) llevan grano.webp para que no reciban
+   las motas oscuras fuertes de la tesela oscura (mismo grano y tamaño, sin estática negra). */
+body[data-piel="interfaz"][data-tema="oscuro"].si-bordes-listos:not([data-grano="no"]) :is(#shellModule, .deck-group.is-on, #palettes #btnCamEditClose) {
+  z-index: 2147483001 !important;
+}
+body[data-piel="interfaz"][data-tema="oscuro"].si-bordes-listos:not([data-grano="no"]) :is(#shellModule, .deck-group.is-on, #palettes #btnCamEditClose)::after {
+  content: '' !important; display: block !important; position: absolute !important; z-index: 2 !important; pointer-events: none;
+  top: var(--si-iy, 0px) !important; bottom: var(--si-iy, 0px) !important; left: var(--si-ix, 0px) !important; right: var(--si-ix, 0px) !important;
+  border: 0 !important; border-image: none !important; border-radius: var(--si-r, 999px) !important;
+  background: url('./brand/silueta/grano.webp') 0 0 / var(--si-grano-tam, 256px) var(--si-grano-tam, 256px) repeat !important;
+  opacity: var(--si-grano-op) !important; box-shadow: none !important;
+}
+
+/* Botones de color de la paleta (#gesColor): sin sombra ni anillo duro. Cada muestra se funde con
+   la tierra por el mismo canto horneado; la elegida se marca en una ficha de acento horneada (el
+   mismo gesto de selección que las teclas y la cámara puesta). */
+body[data-piel="interfaz"] #gesColor { isolation: isolate; }
+body[data-piel="interfaz"] #gesColor :is(.ges-muestra, .ges-ranura, .ges-libre) {
+  box-shadow: none !important; position: relative;
+}
+body[data-piel="interfaz"] #gesColor :is(.ges-muestra i, .ges-ranura.llena i) {
+  box-shadow: none !important; border-radius: 8px !important; overflow: hidden;
+}
+body[data-piel="interfaz"].si-bordes-listos #gesColor :is(.ges-muestra i, .ges-ranura.llena i)::before {
+  content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; box-sizing: border-box;
+  border: 1px solid transparent; border-image: var(--si-f-marco-paleta) var(--si-sl-8) fill / 10px repeat;
+}
+body[data-piel="interfaz"].si-bordes-listos #gesColor :is(.ges-muestra.is-on, .ges-ranura.is-on, .ges-libre.is-on)::before {
+  content: ''; position: absolute; left: 4px; top: 4px; width: 36px; height: 36px; z-index: 0; pointer-events: none; box-sizing: border-box;
+  border: 1.6px solid transparent; border-radius: 12px; background: var(--si-acento) padding-box;
+  border-image: var(--si-f-acento-12) var(--si-sl-12) fill / 14px / var(--si-borde-outset) repeat;
+}
+body[data-piel="interfaz"] #gesColor :is(.ges-muestra.is-on i, .ges-ranura.is-on i) {
+  z-index: 1; left: 9px; top: 9px; width: 26px; height: 26px;
+}
+body[data-piel="interfaz"].si-bordes-listos #gesColor :is(.ges-muestra.is-on i, .ges-ranura.is-on i)::before {
+  border-image-source: var(--si-f-marco-paleta-on);
+}
+body[data-piel="interfaz"] #gesColor .ges-libre i { z-index: 1; }
+body[data-piel="interfaz"] #gesColor .ges-libre.is-on { box-shadow: none !important; }
+body[data-piel="interfaz"] #gesColor .ges-campo i { box-shadow: none !important; }
+body[data-piel="interfaz"] #gesColor > .grano { z-index: 5 !important; }
+body[data-piel="interfaz"] #deckShutter .ges-rafaga { box-shadow: none !important; }

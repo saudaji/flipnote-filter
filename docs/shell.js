@@ -81,6 +81,7 @@
   // ── Construcción ────────────────────────────────────────────────────────────
   document.body.prepend(el('div', { id: 'camBody', 'aria-hidden': 'true' }));
   const top = el('header', { id: 'shellTop' }, `
+    <button class="camera-back" id="shellBack" type="button" hidden aria-label="Volver a cámara">‹ Cámara</button>
     <button class="hw hw-keycap" data-color="slate" id="shellModule" type="button" aria-haspopup="dialog" aria-label="Cambiar de módulo">${icon('cam')}<span id="shellModuleName">CAM</span>${icon('chev', 'class="chev"')}</button>
     <div class="hw-lcd" id="shellLcd" role="status" aria-live="off">
       <div id="lcdLine1"><span id="lcdLook">FLIP</span><span id="lcdRec"><i></i><span id="lcdRecTime">REC 00:00</span></span></div>
@@ -278,18 +279,8 @@
   const GROUPS = [['film', 'FILM'], ['digital', 'DIGITAL'], ['custom', 'CUSTOM']];
   const groupOf = family => (CAM_FAMILIES[family] && CAM_FAMILIES[family].grupo) || 'digital';
   const groups = $('deckGroups');
-  // (modulos v137) Los filtros del modo CÁMARA van en la misma fila que los cajones de cámaras: un solo
-  // selector de «qué cámara», siempre a la vista dentro del modo, con lo puesto encendido. Entrar a un filtro
-  // y volver a las cámaras es un toque. Los nombres son los de MODOS (no se renombra nada).
-  // En las cámaras la fila enseña sus tres cajones; en un filtro, una sola tecla CÁMARAS que vuelve a ellas.
-  // («RETRO» pasó a llamarse «cámaras»: decisión de producto.)
-  const FILTROS = MODES[0][4].filter(([key]) => key !== 'cam'), CAMARAS = MODES[0][4].find(([key]) => key === 'cam');
-  groups.innerHTML = GROUPS.map(([id, label]) => `<button class="deck-group" type="button" role="tab" data-group="${id}"><span>${label}</span></button>`).join('') +
-    `<button class="deck-group deck-filtro deck-camaras" type="button" role="tab" data-filtro="cam"><span>${CAMARAS[1]}</span></button>` +
-    '<i class="deck-sep" aria-hidden="true"></i>' +
-    FILTROS.map(([key, label]) => `<button class="deck-group deck-filtro" type="button" role="tab" data-filtro="${key}"><span>${label}</span></button>`).join('');
-  groups.setAttribute('aria-label', 'Cámaras y filtros');
-  const groupsHome = groups.nextElementSibling;   // (la tira: la fila vuelve aquí al salir de un filtro)
+  const FILTROS = MODES[0][4].filter(([key]) => key !== 'cam');
+  groups.innerHTML = GROUPS.map(([id, label]) => `<button class="deck-group" type="button" role="tab" data-group="${id}"><span>${label}</span></button>`).join('');
   let camOfGroup = {};
   try { camOfGroup = JSON.parse(localStorage.getItem('flip.grupos') || '{}') || {}; } catch (_) {}
   Object.entries(CAM_FAMILIES).forEach(([key, cfg]) => {
@@ -308,11 +299,6 @@
     else if (variant && variant !== camVariant && _getCamFamilyConfig().variants.some(v => v.id === variant)) { camVariant = variant; _applyCamState(); saveSettings(); }
     globalThis.flipTelemetria?.elegida();
   }
-  groups.addEventListener('click', event => {
-    const filtro = event.target.closest('[data-filtro]');
-    if (filtro) { if (window.flipShell) flipShell.goModule(filtro.dataset.filtro); return; }
-
-  });
   let hintTimer = 0;
   function hint(text, ms = 1900) {
     const node = $('osdHint');
@@ -396,7 +382,8 @@
     });
     const variantLabel = all.find(v => v.id === camVariant)?.label || '';
     const name = lookLabel.text || (cfg.soloVariante && variantLabel && camVariant !== 'NUEVO' ? variantLabel : (cfg.displayLabel || cfg.label) + (list.length > 1 || (cfg.porVariante && variantLabel) ? ' · ' + variantLabel : ''));
-    $('lcdLook').textContent = name;   // (camara v137: sin el prefijo «PORTAL »: la fila de PORTAL ya está a la vista)
+    if (currentModule() === 'cam') $('lcdLook').textContent = name;
+    else if (currentModule() === 'portal') $('lcdLook').textContent = 'PORTAL · ' + name;   // (camara v137: sin el prefijo «PORTAL »: la fila de PORTAL ya está a la vista)
     syncFormat();
   }
   // (modulos v137) La fila de cámaras y filtros: en las cámaras se enciende su cajón; en un filtro, el filtro.
@@ -524,12 +511,7 @@
       document.documentElement.dataset.consola = !spec.hud || consoleOpen[tab] ? 'abierta' : 'cerrada';
       observa(spec);
     }
-    // (modulos v137) En un filtro de CÁMARA (ASCII, FLOW, GLITCH) la fila de cámaras y filtros viaja con la
-    // botonera: siempre a la vista para cambiar de filtro o volver a las cámaras de un toque.
-    const enFiltro = FILTROS.some(([key]) => key === tab) && tab !== 'portal';
-    document.body.classList.toggle('con-filtros', enFiltro);
-    if (enFiltro) { if (groups.parentElement !== modeDeck) modeDeck.insertBefore(groups, deckMain); }
-    else if (groups.parentElement !== deck) deck.insertBefore(groups, groupsHome);
+    document.body.classList.toggle('con-filtros', FILTROS.some(([key]) => key === tab) && tab !== 'portal');
     paintFiltros();
     // El botón de contexto: GIRAR la cámara o elegir la FUENTE (un archivo, el micrófono).
     const context = $('deckFlip'), source = !!(spec && spec.source);
@@ -680,6 +662,11 @@
     } else if (activeTab !== key) switchTab(key);
     else syncTab(activeTab);
   }
+  $('shellBack').addEventListener('click', () => {
+    if (document.body.classList.contains('cam-edit-open')) _toggleCamEdit(false);
+    goModule('cam');
+    $('shellModule').focus({ preventScroll: true });
+  });
   $('shellModule').addEventListener('click', () => openLauncher(true));
   $('launcherClose').addEventListener('click', () => openLauncher(false));
   launcher.addEventListener('click', event => {
@@ -1019,15 +1006,18 @@
     const key = currentModule();
     const entry = MODULES.find(m => m[0] === key), mode = modeOf(key);
     // La tecla dice el modo; la variante (ASCII, FLOW…) la dice la pantallita.
-    $('shellModuleName').textContent = mode[1];
+    const moduleName = key === 'cam' || mode[4].length === 1 ? mode[1] : mode[4].find(([id]) => id === key)[1];
+    document.body.dataset.module = key;
+    $('shellBack').hidden = key === 'cam';
+    $('shellModuleName').textContent = moduleName;
     $('shellModule').querySelector('svg').outerHTML = icon(mode[3]);
-    $('shellModule').setAttribute('aria-label', 'Cambiar de modo: ' + mode[1]);
+    $('shellModule').setAttribute('aria-label', 'Abrir Modos · ' + moduleName);
     document.body.dataset.modo = mode[0];
     syncDeck(key);   // (modulos v137: el módulo que se ve, también si vive sobre CAM)
     if (tab === 'cam') { syncCam(); if (deckOf()) paintDeck(); else syncMode(); requestAnimationFrame(measureDeck); }
     else {
       // (camara v137: la pantallita calla cuando repetiría la tecla de modo: SONO · SONO, ESTAMPILLAS · ESTAMPILLAS)
-      $('lcdLook').textContent = entry ? (entry[1] === mode[1] ? '' : entry[1]) : String(key).toUpperCase();
+      $('lcdLook').textContent = moduleName;
       $('lcdFps').textContent = entry ? entry[2].toUpperCase().slice(0, 22) : '';
     }
   }

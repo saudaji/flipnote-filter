@@ -1211,6 +1211,12 @@ void main() { o = uColor; }`;
       ring.style.display = on ? 'block' : 'none';
       if (on) { ring.firstChild.lastChild.setAttribute('stroke-dashoffset', (100 - 100 * still.progress).toFixed(1)); place(ring, clamp(state.shape.cx / w, .06, .94), clamp(state.shape.cy / h, .06, .94)); }
     }
+    const live = !!state.shape && state.amount > 0.08 && !state.wait;
+    const canStyle = live || selected >= 0;
+    const deck = bar.parentElement;
+    deck.classList.toggle('portal-con-look', canStyle);
+    bar.querySelector('#portalLock').disabled = !live || panes.length >= MAX_PANES;
+    bar.querySelector('#portalErase').disabled = !panes.length;
     if (now < (state.hintUntil || 0)) return;                                 // un aviso puntual sigue en pantalla
     const seen = state.hands.length;
     const text = trk.phase === 'loading' ? 'Cargando el seguimiento de manos…'
@@ -1247,6 +1253,13 @@ void main() { o = uColor; }`;
       }
     }
     buildBar(); syncBar();
+    bar.parentElement.classList.remove('portal-con-look');
+    if (!document.getElementById('portalHelp')) {
+      const help = document.createElement('p');
+      help.id = 'portalHelp';
+      help.textContent = 'Abre el pulgar y el índice en L para probar un look.';
+      bar.after(help);
+    }
     setLook('');
     start();
     if (typeof _resetCamEngineState === 'function') _resetCamEngineState('capture');

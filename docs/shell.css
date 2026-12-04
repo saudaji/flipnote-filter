@@ -1968,3 +1968,16 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
 .recorrido-mando { outline: 3px solid var(--si-acento,var(--flip-acento,#008048)) !important; outline-offset: -3px; }
 
 #shellLauncher:has(#recorrido) { animation: none; }
+
+/* La navegación entre módulos se queda en el encabezado. */
+.camera-back {
+  box-sizing: border-box; min-width: 44px; min-height: 44px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: var(--nav-key); color: var(--nav-ink);
+  font: 700 12px/1.2 var(--si-fuente, system-ui); cursor: pointer;
+}
+.camera-back[hidden], #camDeck #deckGroups[data-en="filtro"], #portalHelp { display: none !important; }
+body.portal-mode #camDeck:not(.portal-con-look) :is(.deck-looks, #portalBar:has(#portalErase:disabled)) { display: none !important; }
+body.portal-mode #camDeck:not(.portal-con-look) #portalHelp {
+  display: block !important; margin: 8px; color: var(--nav-ink); text-align: center; font: 600 13px/1.4 var(--si-fuente, system-ui);
+}
+body.portal-mode #osdHint:not(.is-on) { visibility: hidden; }

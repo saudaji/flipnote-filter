@@ -360,15 +360,29 @@ body[data-tab="cam"] #palettes #csSections .cs-key { flex:1 0 auto !important; m
 .cs-neighbors:empty, .cs-segments:empty { display:none; }
 .cs-rack .cs-bank { flex:0 0 auto; }
 
-/* En la placa corta, la lectura queda fija al lado de la tira, fuera del camino del pulgar. */
+/* La tira y la rueda comparten los dos márgenes, incluso en la consola corta. */
+.cs-strip.cs-peek { scroll-snap-type:x mandatory; scroll-padding-inline:var(--cs-snap-inset); }
+.cs-strip.cs-peek .cs-chip { flex:0 0 var(--cs-chip-width); scroll-snap-align:start; }
 :is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-bank {
-  display:grid; grid-template-columns:minmax(64px,1fr) auto; gap:8px;
+  display:grid; grid-template-columns:minmax(0,1fr); row-gap:8px;
 }
-:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-line { margin:0; padding-inline:4px; }
-:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-neighbors,
-:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-line:has(.cs-segment) .cs-output { display:none; }
-:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-wheel { grid-column:1/-1; }
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-strip { grid-column:1; grid-row:1; }
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-wheel { grid-column:1; grid-row:2; }
+.cs-wheel-value { display:none; }
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-wheel-value {
+  display:block; position:absolute; inset:2px auto auto 5px; padding:1px 5px;
+  border-radius:4px; font:700 16px/1.1 var(--font-ui); font-variant-numeric:tabular-nums;
+  color:var(--wheel-ink); background:var(--chip-face); pointer-events:none;
+}
+:is(#palettes.cs-compact, #palettes[data-sec="frame"], .cs-rack) .cs-line { display:none; }
+:is(#palettes.cs-compact, .cs-rack) .cs-bank:has(.cs-segment) { row-gap:0; }
+:is(#palettes.cs-compact, .cs-rack) .cs-bank:has(.cs-segment) .cs-line {
+  display:flex; grid-column:1; grid-row:2; justify-content:flex-end; margin:2px 0;
+}
+:is(#palettes.cs-compact, .cs-rack) .cs-line :is(.cs-output,.cs-neighbors) { display:none; }
+:is(#palettes.cs-compact, .cs-rack) .cs-bank:has(.cs-segment) .cs-wheel { grid-row:3; }
 .cs-rack .cs-bank { margin-bottom:0; }
+.cs-rack .cs-bank .cs-chip { min-height:44px !important; }
 #sonoHUD .cs-rack { padding-block:4px; }
 :is(#wmpHUD,#fusionHUD) .cs-rack .cr-split { min-width:0; }
 #wmpHUD .cs-rack .cr-split > .cr-keys, #wmpHUD .cs-rack .cr-split > .cr-col { flex:1 1 0; }
@@ -376,3 +390,20 @@ body[data-tab="cam"] #palettes #csSections .cs-key { flex:1 0 auto !important; m
   flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; touch-action:pan-x;
 }
 :is(#wmpHUD,#fusionHUD) .cs-rack .cr-keys > .cs-key { flex:1 0 auto !important; min-width:54px !important; }
+:is(#wmpHUD,#sflowHUD) .cs-rack { padding-block:calc(4 * var(--cu)); }
+/* En la placa de menor altura, GRANO comparte la fila de las teclas de captura. */
+#palettes.cs-low[data-sec="cam"] #filmEditPanel .cs-bank:has(.cs-segment) { position:relative; row-gap:8px; }
+#palettes.cs-low[data-sec="cam"] #filmEditPanel .cs-bank:has(.cs-segment) .cs-wheel { grid-row:2; }
+#palettes.cs-low[data-sec="cam"] #filmEditPanel .cs-bank:has(.cs-segment) .cs-line {
+  position:absolute; top:calc(100% + 8px); left:0; margin:0;
+}
+body[data-tab="cam"] #palettes.cs-low[data-sec="cam"] #filmEditPanel:has(.cs-segment) #filmCapturaKeys {
+  flex:1 1 0; min-width:0; margin-left:96px !important; overflow-x:auto !important;
+  scrollbar-width:none; justify-content:flex-start; touch-action:pan-x;
+}
+body[data-tab="cam"] #palettes.cs-low #filmEditPanel:has(.cs-segment) #filmCapturaKeys button {
+  flex:1 0 auto !important; min-width:max-content !important; padding-inline:4px !important;
+}
+body[data-tab="cam"] #palettes.cs-low #auto03EditPanel:has(.cs-segment) #auto03ModeNote {
+  margin:0 !important; padding:0 !important;
+}

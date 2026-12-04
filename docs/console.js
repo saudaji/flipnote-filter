@@ -50,6 +50,44 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     return {min:0,max:e.options.length-1,step:1,cur:activeIndex(e.options),val:Number,pos:Number};
   }
   const factory = (e,s) => e.input ? s.pos(e.input.defaultValue) : e.initial;
+// En reposo, queda una ficha incompleta hacia cada lado por el que aún se puede avanzar.
+  // Inicio y fin muestran 42 px. En paradas interiores, 42 = 17 + 8 + 17.
+  const GAP = 8, EDGE = 42, INSET = (EDGE + GAP) / 2;
+  function fitStrip(strip) {
+    const width = strip.getBoundingClientRect().width;
+    const chips = [...strip.children];
+    if (!width || !chips.length) return;
+    const natural = chips.map(chip => {
+      const text = Math.max(chip.firstElementChild.getBoundingClientRect().width,
+        chip.lastElementChild.getBoundingClientRect().width);
+      return Math.max(64,Math.ceil(text + 22));
+    });
+    if (natural.reduce((sum,n) => sum+n, (chips.length-1)*GAP) <= width) {
+      strip.classList.remove('cs-peek');
+      return;
+    }
+    const minimum = Math.max(EDGE*2,...natural);
+    const full = Math.max(1,Math.floor((width-EDGE)/(minimum+GAP)));
+    strip.style.setProperty('--cs-chip-width', `calc((100% - ${EDGE}px) / ${full} - ${GAP}px)`);
+    strip.style.setProperty('--cs-snap-inset',INSET+'px');
+    strip.classList.add('cs-peek');
+  }
+  const fits = new Set();
+  let fitFrame = 0;
+  function queueFit(strip) {
+    fits.add(strip);
+    if (fitFrame) return;
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = 0;
+      for (const el of fits) if (el.isConnected) fitStrip(el);
+      fits.clear();
+    });
+  }
+  const stripObserver = new ResizeObserver(entries => {
+    for (const {target} of entries) queueFit(target);
+  });
+
+
   function bankFor(parent) {
     const root = make('div','cs-bank'), strip = make('div','cs-strip'), line = make('div','cs-line');
     const output = make('strong','cs-output'), names = make('span','cs-neighbors'), segments = make('div','cs-segments');
@@ -58,12 +96,14 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     wheel.dataset.feel = 'none';
     wheel.setAttribute('role','slider');
     wheel.setAttribute('aria-orientation','horizontal');
-    wheel.append(track, mark);
+    const wheelValue = make('strong','cs-wheel-value');
+    wheel.append(track, mark, wheelValue);
     line.append(output, names, segments);
     root.append(strip,line,wheel);
     parent.prepend(root);
-    const bank = {root,strip,wheel,track,mark,output,names,segments,items:[],saved:new Map()};
+    const bank = {root,strip,wheel,track,mark,output,wheelValue,names,segments,items:[],saved:new Map()};
     wheel.bank = bank;
+    stripObserver.observe(strip);
     return bank;
   }
   function chipFor(e) {
@@ -97,6 +137,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     select(bank, items.includes(saved) ? saved : items.find(e => !e.toggle));
     bank.root.hidden = !items.length;
     items.forEach(paint);
+    if (items.length) queueFit(bank.strip);
   }
   function select(bank,e) {
     if (!bank) return;
@@ -136,6 +177,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
   function paint(e) {
     if (!e.chip) return;
     const text = current(e), name = nameOf(e);
+    if (e.chipValue.textContent !== text || e.chipName.textContent !== name) queueFit(e.bank.strip);
     setText(e.chipName,name);
     setText(e.chipValue,text);
     if (e.toggle) { e.chip.setAttribute('aria-checked',String(e.toggle.getAttribute('aria-checked') === 'true')); return; }
@@ -144,6 +186,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     const s = scale(e), index = Math.round((s.cur-s.min)/s.step);
     const unit = e.input?.id === 'camFpsSlider' ? ' fps' : ['filmEv','filmCopy'].includes(e.input?.id) ? ' EV' : '';
     setText(b.output,text + unit);
+    setText(b.wheelValue,text + unit);
     const names = b.labels;
     setText(b.names,names && names.length > 3 ? [names[index-1] && ('‹ ' + names[index-1]),names[index+1] && (names[index+1] + ' ›')].filter(Boolean).join('   ') : '');
     b.wheel.setAttribute('aria-label',name);
@@ -288,6 +331,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     // (camara v137: la placa mide 384 × 276 —antes 240—: las teclas y las pestañas pasan a 42 de alto, el dedo; ver gestos.js)
     const unit = clamp(Math.min((innerWidth - 12) / 384, (room - 8) / 276), 0.72, 1.22);
     host.classList.toggle('cs-compact', unit < .97);
+    host.classList.toggle('cs-low', unit < .8);
     host.style.setProperty('--cu', unit.toFixed(4) + 'px');
     // El marco de las teclas, en píxeles enteros de la pantalla: si no, se le ven las costuras.
     const dpr = window.devicePixelRatio || 1, snap = n => (Math.max(1, Math.round(n * unit * dpr)) / dpr).toFixed(4) + 'px';
@@ -494,6 +538,7 @@ function commit(e) {
   }
   function buildRack(R) {
     for (const list of [knobs, toggles]) for (let i = list.length - 1; i >= 0; i--) if (list[i].rack === R) list.splice(i, 1);
+    for (const strip of R.rack.querySelectorAll('.cs-strip')) stripObserver.unobserve(strip);
     R.keys = [];
     R.rack.textContent = '';
     const row = spec => {
@@ -608,6 +653,8 @@ function commit(e) {
     syncRack(R);
   }
   addEventListener('resize', () => racks.forEach(layoutRack));
+
+  document.fonts?.ready.then(() => document.querySelectorAll('.cs-strip').forEach(queueFit));
 
   window.flipConsole = {
     // Para las pruebas: la sección a la vista y los parámetros disponibles.

@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {launch, openFlip, cierraPrimera, ENGINE} = require('./lib/harness.cjs');
+const {launch, openFlip, cierraPrimera, openModule, ENGINE} = require('./lib/harness.cjs');
 
 // Valores esperados del mando original. El arrastre nunca escribe en ese mando desde la prueba.
 function readSource(chip) {
@@ -16,13 +16,36 @@ function readSource(chip) {
   return {index:index(input.value),max:order ? order.length-1 : index(input.max),home:index(input.defaultValue)};
 }
 
+// El puerto WebKit para macOS expone el arrastre táctil en su protocolo Input.
+// La API pública touchscreen de Playwright solo envía toques aislados.
+function webkitTouch(page,type,x,y) {
+  const session = page._connection.toImpl(page).delegate._pageProxySession;
+  return session.send('Input.dispatchTouchEvent',{type,touchPoints:[{id:1,x:Math.round(x),y:Math.round(y)}]});
+}
+
+async function resetWheel(page,wheel) {
+  if (ENGINE !== 'webkit') return wheel.dblclick();
+  const box = await wheel.boundingBox(), x = box.x+box.width/2, y = box.y+box.height/2;
+  for (let i=0;i<2;i++) {
+    await webkitTouch(page,'touchStart',x,y);
+    await webkitTouch(page,'touchEnd',x,y);
+  }
+}
+
 async function drag(page,box,delta,slow=false) {
   const x = delta>0 ? box.x+4 : box.x+box.width-4, y = box.y+box.height*.55;
-  await page.mouse.move(x,y);
-  await page.mouse.down();
-  if (slow) await page.waitForTimeout(Math.ceil(Math.abs(delta)/.29));
-  await page.mouse.move(x+delta,y);
-  await page.mouse.up();
+  if (ENGINE==='webkit') {
+    await webkitTouch(page,'touchStart',x,y);
+    if (slow) await page.waitForTimeout(Math.ceil(Math.abs(delta)/.29));
+    await webkitTouch(page,'touchMove',x+delta,y);
+    await webkitTouch(page,'touchEnd',x+delta,y);
+  } else {
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    if (slow) await page.waitForTimeout(Math.ceil(Math.abs(delta)/.29));
+    await page.mouse.move(x+delta,y);
+    await page.mouse.up();
+  }
 }
 
 async function reach(page,chip,box,goal) {
@@ -58,6 +81,77 @@ async function checkLayout(page) {
   });
 }
 
+async function checkStrip(strip, wheel, context) {
+  const result = await strip.evaluate(async el => {
+    const nextFrame = () => new Promise(requestAnimationFrame);
+    await nextFrame();
+    await nextFrame();
+    const chips = [...el.children];
+    const box = el.getBoundingClientRect(), max = el.scrollWidth-el.clientWidth;
+    const start = el.scrollLeft;
+    const errors = [];
+    for (const [i,chip] of chips.entries()) {
+      const r = chip.getBoundingClientRect();
+      if (r.width<64 || r.height<44 || chip.scrollWidth>chip.clientWidth+1 || (i && r.left-chips[i-1].getBoundingClientRect().right<7.99)) {
+        errors.push({chip:chip.textContent,width:r.width,height:r.height});
+      }
+    }
+    if (max > 1) {
+      const step = Math.max(1, chips[0].getBoundingClientRect().width / 2);
+      const stops = [0, ...Array.from({length:Math.ceil(max/step)},(_,i) => (i+1)*step), max];
+      const seen = new Set();
+      for (const at of stops) {
+        el.scrollLeft = Math.max(0,Math.min(max,at));
+        const pos = el.scrollLeft;
+        if (seen.has(pos)) continue;
+        seen.add(pos);
+        const rects = chips.map(c => c.getBoundingClientRect());
+        for (const side of ['left','right']) {
+          if (side==='left' ? pos<=1 : pos>=max-1) continue;
+          const edge = box[side];
+          const r = rects.find(r => r.left < edge && r.right > edge);
+          const peek = r ? (side==='left' ? r.right-edge : edge-r.left) : 0;
+          if (!r || peek<16-.1 || peek>r.width/2+.1) errors.push({side,pos,peek,width:r?.width});
+        }
+      }
+      el.scrollLeft = start;
+    }
+    return {left:box.left,right:box.right,overflow:max>1,errors};
+  });
+  const dial = await wheel.count() ? await wheel.boundingBox() : null;
+  if (dial) assert.ok(Math.abs(result.left-dial.x)<1 && Math.abs(result.right-dial.x-dial.width)<1,context+' · márgenes');
+  assert.deepEqual(result.errors,[],context+' · asomo');
+  return result.overflow;
+}
+
+
+async function checkModules(browser,width,height,piel) {
+  let overflowing = 0;
+  for (const key of ['sono','wmp','fusion','scrash','sflow']) {
+    const {page,context,errors} = await openFlip(browser,{piel,sceneCamera:{scene:'roomLit',w:640,h:480},context:{viewport:{width,height},serviceWorkers:'block'}});
+    try {
+      await cierraPrimera(page);
+      await openModule(page,key);
+      if (key==='wmp' && await page.locator('#wmpPerm').isVisible()) {
+        await page.locator('#deckFlip').click();
+        await page.locator('#wmpPerm').waitFor({state:'hidden'});
+      }
+      if (await page.evaluate(()=>!flipShell.consoleOpen())) await page.locator('#deckAdjust').click();
+      const rack = page.locator('.cs-rack:visible');
+      await rack.waitFor();
+      const tabs = await rack.locator('.cr-tab').all();
+      for (const tab of tabs.length ? tabs : [null]) {
+        if (tab) await tab.click();
+        for (const bank of await rack.locator('.cs-bank:visible').all()) {
+          overflowing += Number(await checkStrip(bank.locator('.cs-strip'),bank.getByRole('slider'),[piel,width,key,tab && await tab.textContent()].filter(Boolean).join(' / ')));
+        }
+      }
+      assert.deepEqual(errors,[],key);
+    } finally { await context.close(); }
+  }
+  return overflowing;
+}
+
 async function run() {
   const browser = await launch();
   let location = '';
@@ -66,7 +160,7 @@ async function run() {
       const {page,context,errors} = await openFlip(browser,{piel,sceneCamera:{scene:'roomLit',w:640,h:480},context:{viewport:{width,height},serviceWorkers:'block'}});
       await cierraPrimera(page);
       const checked = new Set();
-      let pages = 0, seed = 34;
+      let pages = 0, overflowing = 0, seed = 34;
       const families = await page.evaluate(()=>Object.entries(CAM_FAMILIES).flatMap(([f,c])=>c.variants.filter(v=>!v.oculta).map(v=>[f,v.id])));
       for (const [family,variant] of families) {
         await page.evaluate(([f,v])=>flipShell.pickCam(f,v),[family,variant]);
@@ -74,10 +168,12 @@ async function run() {
         for (const sec of await page.evaluate(()=>flipConsole.state().sections)) {
           await page.evaluate(s=>flipConsole.section(s),sec);
           const layout = await checkLayout(page);
-          if (!layout?.count) continue;
+          if (!layout) continue;
+          const bank = page.locator('#palettes .cs-bank:visible'), wheel = bank.getByRole('slider');
+          overflowing += Number(await checkStrip(bank.locator('.cs-strip'),wheel,[piel,width,family,variant,sec].join(' / ')));
+          if (!layout.count) continue;
           pages++;
           assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && layout.width>=layout.strip-1 && layout.height>=56 && layout.gap>=8, family+'/'+sec+' '+JSON.stringify(layout));
-          const bank = page.locator('#palettes .cs-bank:visible'), wheel = bank.getByRole('slider');
           const chips = bank.locator('.cs-chip:not([role="switch"])');
           if (family==='FILM' && sec==='cam' && !checked.has('scroll')) {
             const strip = bank.locator('.cs-strip');
@@ -108,7 +204,7 @@ async function run() {
               await finger('touchMove',target.x+target.dir*34,y);
               await touch('touchEnd');
               assert.notEqual(await page.locator('#'+target.id).inputValue(),target.old,'buscar, luego elegir y ajustar sin levantar el dedo');
-              await wheel.dblclick();
+              await resetWheel(page,wheel);
               await cdp.detach();
             } else await strip.evaluate(el=>el.scrollBy(220,0));
             assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza');
@@ -139,7 +235,7 @@ async function run() {
             await page.keyboard.press('ArrowRight');
             assert.equal((await chip.evaluate(readSource)).index,Math.min(1,info.max));
             await page.keyboard.press(home===0?'End':'Home');
-            await wheel.dblclick();
+            await resetWheel(page,wheel);
             assert.equal((await chip.evaluate(readSource)).index,home,label+' · fábrica');
           }
         }
@@ -148,6 +244,8 @@ async function run() {
       console.log(piel,width,pages+' páginas con rueda',checked.size-1+' parámetros/rangos');
       assert.deepEqual(errors,[]);
       await context.close();
+      const racks = await checkModules(browser,width,height,piel);
+      console.log(piel,width,'asomo en',overflowing,'páginas de cámara y',racks,'páginas de bastidor con desplazamiento');
     }
   } catch (error) { console.error(location); throw error; } finally {await browser.close();}
 }

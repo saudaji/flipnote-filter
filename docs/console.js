@@ -69,6 +69,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
   function chipFor(e) {
     const chip = e.chip = make('button', 'cs-chip');
     chip.type = 'button';
+    chip.parameter = e;
     if (e.input) chip.dataset.input = e.input.id;
     if (e.toggle) chip.setAttribute('role','switch');
     const label = make('span','cs-name'), value = make('b','cs-number');
@@ -104,12 +105,18 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
       bank.wheel.classList.remove('is-held');
       hold = null;
     }
+    const changed = bank.active !== e;
     bank.active = e;
     if (e) bank.saved.set(bank.key,e);
     for (const item of bank.items) if (!item.toggle) item.chip.setAttribute('aria-pressed',String(item === e));
     bank.wheel.hidden = bank.output.parentElement.hidden = !e;
     if (e) {
       const labels = stops(e);
+      if (changed && e.chip.isConnected) {
+        const tile = e.chip.getBoundingClientRect(), strip = bank.strip.getBoundingClientRect();
+        if (tile.left < strip.left) bank.strip.scrollLeft += tile.left-strip.left;
+        else if (tile.right > strip.right) bank.strip.scrollLeft += tile.right-strip.right;
+      }
       bank.labels = labels;
       const short = labels && labels.length <= 3 ? labels : [];
       const signature = JSON.stringify(short);
@@ -320,19 +327,41 @@ function commit(e) {
     readout(e);
     return true;
   }
-  let hold = null, lastTap = null;
-  document.addEventListener('pointerdown',ev => {
-    const wheel = ev.target.closest('.cs-wheel'), e = wheel?.bank.active;
-    if (!e || hold || ev.button>0) return;
-    ev.preventDefault();
+  let hold = null, lastTap = null, fromChip = null;
+  function engage(wheel, e, ev, transferred = false) {
     wheel.setPointerCapture(ev.pointerId);
     wheel.focus({preventScroll:true});
     wheel.classList.add('is-held');
     const s = scale(e);
     hold = {wheel,e,id:ev.pointerId,x:ev.clientX,y:ev.clientY,last:ev.clientX,time:ev.timeStamp,position:s.cur,
-      count:(s.max-s.min)/s.step,width:wheel.clientWidth,moved:false,changed:false};
+      count:(s.max-s.min)/s.step,width:wheel.clientWidth,moved:false,changed:false,transferred};
+  }
+  document.addEventListener('pointerdown',ev => {
+    if (hold || fromChip || ev.button>0) return;
+    const wheel = ev.target.closest('.cs-wheel');
+    if (wheel?.bank.active) {
+      ev.preventDefault();
+      engage(wheel,wheel.bank.active,ev);
+      return;
+    }
+    const e = ev.target.closest('.cs-chip')?.parameter;
+    if (e && !e.toggle) fromChip = {e,id:ev.pointerId,x:ev.clientX,y:ev.clientY};
   });
   document.addEventListener('pointermove',ev => {
+    // La tira conserva el desplazamiento nativo. Bajar desde una ficha hasta la rueda
+    // permite elegir y ajustar con el mismo contacto, incluso después de buscar la ficha.
+    if (fromChip?.id === ev.pointerId) {
+      const {e,x,y} = fromChip, dx = Math.abs(ev.clientX-x), dy = ev.clientY-y;
+      if (dx >= 6 && dx >= dy) fromChip = null;
+      else if (dy >= 8) {
+        const wheel = e.bank.wheel, r = wheel.getBoundingClientRect();
+        if (ev.clientY >= r.top && ev.clientY <= r.bottom && ev.clientX >= r.left && ev.clientX <= r.right) {
+          fromChip = null;
+          select(e.bank,e);
+          engage(wheel,e,ev,true);
+        }
+      }
+    }
     const h = hold;
     if (!h || ev.pointerId!==h.id) return;
     if (!h.moved && Math.abs(ev.clientX-h.x)<6) return;
@@ -346,12 +375,14 @@ function commit(e) {
     if (setValue(h.e,h.position,ev.clientX)) h.changed = true;
   });
   function release(ev) {
+    if (ev.type === 'lostpointercapture' && ev.target !== hold?.wheel) return;
+    if (fromChip?.id === ev.pointerId) fromChip = null;
     const h = hold;
     if (!h || ev.pointerId!==h.id) return;
     hold = null;
     h.wheel.classList.remove('is-held');
     if (h.changed) commit(h.e);
-    if (ev.type!=='pointerup' || h.moved || Math.hypot(ev.clientX-h.x,ev.clientY-h.y)>=6) { lastTap=null; return; }
+    if (ev.type!=='pointerup' || h.transferred || h.moved || Math.hypot(ev.clientX-h.x,ev.clientY-h.y)>=6) { lastTap=null; return; }
     if (lastTap?.e === h.e && ev.timeStamp-lastTap.at<340 && Math.abs(ev.clientX-lastTap.x)<24) {
       if (setValue(h.e,factory(h.e,scale(h.e)),ev.clientX,true)) { commit(h.e); feel()?.tap('slide','down',ev.clientX); }
       lastTap = null;

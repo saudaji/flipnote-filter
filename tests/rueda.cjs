@@ -60,6 +60,7 @@ async function checkLayout(page) {
 
 async function run() {
   const browser = await launch();
+  let location = '';
   try {
     for (const [width,height] of [[395,741],[360,640]]) for (const piel of ['interfaz','objeto']) {
       const {page,context,errors} = await openFlip(browser,{piel,sceneCamera:{scene:'roomLit',w:640,h:480},context:{viewport:{width,height},serviceWorkers:'block'}});
@@ -77,7 +78,6 @@ async function run() {
           pages++;
           assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && layout.width>=layout.strip-1 && layout.height>=56 && layout.gap>=8, family+'/'+sec+' '+JSON.stringify(layout));
           const bank = page.locator('#palettes .cs-bank:visible'), wheel = bank.getByRole('slider');
-          const box = await wheel.boundingBox();
           const chips = bank.locator('.cs-chip:not([role="switch"])');
           if (family==='FILM' && sec==='cam' && !checked.has('scroll')) {
             const strip = bank.locator('.cs-strip');
@@ -88,7 +88,28 @@ async function run() {
               const touch = (type,x) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x==null?[]:[{x,y:r.y+20}]});
               await touch('touchStart',r.x+r.width-15);
               for(let i=1;i<=10;i++) await touch('touchMove',r.x+r.width-15-i*20);
-              await touch('touchEnd'); await cdp.detach();
+              await touch('touchEnd');
+              await page.waitForTimeout(500);
+              assert.deepEqual(await values(),before);
+              const target = await strip.evaluate(el => {
+                const r = el.getBoundingClientRect();
+                const chip = [...el.children].find(c => {
+                  const b = c.getBoundingClientRect();
+                  return c.dataset.input && c.getAttribute('aria-pressed') === 'false' && b.left >= r.left && b.right <= r.right;
+                });
+                const b = chip.getBoundingClientRect(), input = document.getElementById(chip.dataset.input);
+                return {id:input.id,x:b.x+b.width/2,y:b.y+b.height/2,dir:Number(input.value) === Number(input.max) ? -1 : 1,old:input.value};
+              });
+              const dial = await wheel.boundingBox(), y = dial.y+dial.height/2;
+              const finger = (type,x,y) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:[{x,y}]});
+              await finger('touchStart',target.x,target.y);
+              await finger('touchMove',target.x,target.y+12);
+              await finger('touchMove',target.x,y);
+              await finger('touchMove',target.x+target.dir*34,y);
+              await touch('touchEnd');
+              assert.notEqual(await page.locator('#'+target.id).inputValue(),target.old,'buscar, luego elegir y ajustar sin levantar el dedo');
+              await wheel.dblclick();
+              await cdp.detach();
             } else await strip.evaluate(el=>el.scrollBy(220,0));
             assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza');
             assert.deepEqual(await values(),before);
@@ -100,9 +121,11 @@ async function run() {
             const id = (await chip.getAttribute('data-input') || label)+'/'+info.max;
             if (checked.has(id)) continue;
             checked.add(id);
+            location = [piel,width,family,variant,sec,id].join(' / ');
             if (await chip.getAttribute('aria-pressed')!=='true') await chip.click();
             assert.equal(await wheel.getAttribute('aria-label'),label);
             assert.ok(await wheel.getAttribute('aria-valuetext'));
+            const box = await wheel.boundingBox();
             await drag(page,box,4);
             assert.equal((await chip.evaluate(readSource)).index,info.index,'temblor de dedo');
             const home = info.home ?? info.index;
@@ -125,7 +148,7 @@ async function run() {
       assert.deepEqual(errors,[]);
       await context.close();
     }
-  } finally {await browser.close();}
+  } catch (error) { console.error(location); throw error; } finally {await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
 

@@ -247,7 +247,10 @@
   function mostrarParada(indice){
     desmarcar(); paso=indice;
     if(indice!==2)cerrarCajon();
-    if(indice===2)document.querySelector('#deckGroups [data-nav-open="custom"]').click();
+    if(indice===2){
+      document.querySelector('#deckGroups [data-group="custom"]').click();
+      document.querySelector('[data-nav-all]').click();
+    }
     if(indice===4)flipShell.openLauncher(true);
     const mandos=[()=>$('deckShutter'),muestraDeCamara,selectorClon,()=>$('shellModule'),()=>entrada];
     mando=mandos[indice]();

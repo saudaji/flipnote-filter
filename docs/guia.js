@@ -54,8 +54,8 @@ globalThis.flipInventario = (() => {
     ['cuadro',6,'Cuadro','Cambia la proporción de la foto desde el marco.','Cámara › Cuadro','DSI:STD'],
     ['pellizco',6,'Zoom con dos dedos','Acerca un detalle con dos dedos.','Cámara › Pellizca el visor','DSI:STD',true],
     ['deslizar',6,'Deslizar entre favoritos','Recorre tus looks guardados con el dedo.','Cámara › Guarda favoritos › Desliza en el visor','DSI:STD',true],
-    ['escucha',5,'SIGUE EL SONIDO','Mueve el look al ritmo del lugar.','Cámara puesta › SIGUE EL SONIDO','DSI:STD'],
-    ['golpe',5,'DISPARA AL GOLPE','Dispara cuando el micrófono detecte un golpe.','Cámara puesta › DISPARA AL GOLPE','VFD:STD'],
+    ['escucha',5,'SIGUE EL SONIDO','Mueve el look al ritmo del lugar.','DIGITAL › DSi › Variantes › SIGUE EL SONIDO','DSI:STD'],
+    ['golpe',5,'DISPARA AL GOLPE','Dispara cuando el micrófono detecte un golpe.','DIGITAL › DSi › Variantes › DISPARA AL GOLPE','VFD:STD'],
     ['pasar',7,'PASAR','Pasa un look guardado por enlace o código QR.','CLON › LOOKS › Elige un look › PASAR','CLON:NUEVO'],
     ['recibir',7,'RECIBIR UN LOOK','Abre en tu cámara el look que te compartieron.','CLON › LOOKS › Recibir','CLON:NUEVO'],
     ['carrete',7,'Carrete','Revisa las tomas guardadas en este navegador.','Cámara › Carrete',''],
@@ -101,7 +101,7 @@ globalThis.flipInventario = (() => {
       ['Textura','TEXTURA','Pon una textura guardada encima de la imagen.']],
     portal:[['ASCII','ASCII','Llena la ventana de letras.'],['SONO','SONO','Dibuja ondas de sonido dentro de la ventana.'],['WMP','ESCENAS','Pon un visualizador musical dentro de la ventana.']]
   };
-  const rutaPagina={stage:'STAGE › TALLER',estampillas:'ESTAMPILLAS › AJUSTES',edit:'ESTUDIO › CAPAS › +',portal:'CÁMARA › PORTAL'};
+  const rutaPagina={stage:'STAGE › TALLER',estampillas:'ESTAMPILLAS › Parámetros',edit:'ESTUDIO › CAPAS › +',portal:'Modos › CÁMARA › PORTAL › Abre una ventana'};
   const plantillas=['FILM:VIVA50','PRENSA:ENGR','CONSOLA:PIXEL','VFD:NEON'];
   const novedades={plantillas:1};
   const otras=[
@@ -109,12 +109,12 @@ globalThis.flipInventario = (() => {
     ['texturas','TEXTURAS','Vuelve a usar una superficie escaneada.','ESCÁNER › TEXTURAS','ESCANER:PLANA'],
     ['doble-toque','Zoom con dos toques','Alterna entre el encuadre completo y el doble de aumento.','Cámara › Dos toques en el visor','DSI:STD',true],
     ['invertir','INVERTIR','Haz crecer el coral en las sombras.','VFD › REACCIÓN › INVERTIR','VFD:REAC'],
-    ['falso','FALSO COLOR','Encuentra zonas demasiado claras u oscuras antes de disparar.','FILM › AJUSTES › CÁMARA › FALSO COLOR','FILM:RETRATO400'],
-    ['proteger','PROTEGER','Conserva detalle en luces altas con un sensor compatible.','FILM › AJUSTES › CÁMARA › PROTEGER','FILM:RETRATO400'],
-    ['doble','DOBLE','Superpón dos tomas en una sola foto.','FILM › AJUSTES › CÁMARA › DOBLE','FILM:RETRATO400'],
-    ['flash','FLASH','Ilumina el primer plano cuando el sensor admite linterna.','FILM › AJUSTES › CUERPO › FLASH','FILM:RETRATO400'],
-    ['lut','LUT','Lleva el color de la película a otro editor.','FILM › AJUSTES › SALIDA › LUT','FILM:RETRATO400'],
-    ['archivos','ARCHIVOS','Revela un lote de fotos con la misma película.','FILM › AJUSTES › SALIDA › ARCHIVOS','FILM:RETRATO400']
+    ['falso','FALSO COLOR','Encuentra zonas demasiado claras u oscuras antes de disparar.','FILM › Parámetros › CÁMARA › FALSO COLOR','FILM:RETRATO400'],
+    ['proteger','PROTEGER','Conserva detalle en luces altas con un sensor compatible.','FILM › Parámetros › CÁMARA › PROTEGER','FILM:RETRATO400'],
+    ['doble','DOBLE','Superpón dos tomas en una sola foto.','FILM › Parámetros › CÁMARA › DOBLE','FILM:RETRATO400'],
+    ['flash','FLASH','Ilumina el primer plano cuando el sensor admite linterna.','FILM › Parámetros › CUERPO › FLASH','FILM:RETRATO400'],
+    ['lut','LUT','Lleva el color de la película a otro editor.','FILM › Parámetros › SALIDA › LUT','FILM:RETRATO400'],
+    ['archivos','ARCHIVOS','Revela un lote de fotos con la misma película.','FILM › Parámetros › SALIDA › ARCHIVOS','FILM:RETRATO400']
   ];
   const foto = (f,v) => './body/look-'+encodeURIComponent(f)+(v?'-'+encodeURIComponent(v):'')+'.webp';
   function fichas() {
@@ -127,7 +127,7 @@ globalThis.flipInventario = (() => {
       const primera=variantes[0]; if(!primera) continue;
       const imagen=v=>foto(f,f==='CLON'?'NUEVO':v);
       add('cam-'+f,g,nombre,frase,base,imagen(primera.id),{modulo:'cam',familia:f,variante:primera.id});
-      for(const v of variantes) add(f+':'+v.id,g,v.label,frases[f+':'+v.id] || frases[v.id] || frases[v.label] || frase,base+' › '+v.label,imagen(v.id),{modulo:'cam',familia:f,variante:v.id});
+      for(const v of variantes) add(f+':'+v.id,g,v.label,frases[f+':'+v.id] || frases[v.id] || frases[v.label] || frase,c.porVariante ? 'FILM › '+v.label : variantes.length>1 ? base+' › Variantes › '+v.label : base,imagen(v.id),{modulo:'cam',familia:f,variante:v.id});
     }
     for(const [,modo,,,subs] of flipShell.modes) for(const [key,label] of subs){
       const [g,frase]=modulos[key] || [4,'Abre este modo para crear una imagen.'];
@@ -141,7 +141,7 @@ globalThis.flipInventario = (() => {
     for(const [id,nombre,frase,seccion] of controles){
       const grupo={cam:'CÁMARA',head:'CABEZAL','film-body':'CUERPO'}[seccion];
       const bn=['filmFilter','filmToner'].includes(id);
-      add(id,6,nombre,frase,'FILM › AJUSTES › '+grupo+' › '+nombre,'./guia/'+seccion+'-ajustes.webp',
+      add(id,6,nombre,frase,'FILM › Parámetros › '+grupo+' › '+nombre,'./guia/'+seccion+'-ajustes.webp',
         {modulo:'cam',familia:'FILM',variante:bn?'BNFINO100':'RETRATO400',seccion,control:id});
     }
     for(const [modulo,opciones] of Object.entries(paginas))for(const [pagina,nombre,frase] of opciones){

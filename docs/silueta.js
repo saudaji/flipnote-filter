@@ -23,17 +23,46 @@
   const capas = [[8.8, 9.6], [4.4, 4.8], [0, 0]].map(([x, y]) => `<path transform="translate(${x} ${y})" d="${CUERPO}"/>`).join('');
   shutter.insertAdjacentHTML('beforeend', `
     <svg class="silueta" viewBox="0 0 88 84" aria-hidden="true">
-      <image class="horneada" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/>
+      <defs>
+        <mask id="siCuerpoGrano" x="-4" y="-4" width="96" height="92" maskUnits="userSpaceOnUse" style="mask-type:alpha">
+          <use href="#siCuerpo"/>
+        </mask>
+        <pattern id="siPatronCuerpo" width="256" height="256" patternUnits="userSpaceOnUse">
+          <image id="si-grano-acento" width="256" height="256"/>
+        </pattern>
+        <pattern id="siPatronNoche" width="256" height="256" patternUnits="userSpaceOnUse">
+          <image id="si-grano-noche" width="256" height="256"/>
+        </pattern>
+        <pattern id="siPatronPupila" href="#siPatronNoche" patternTransform="scale(.802319)"/>
+        <pattern id="siPatronRec" width="256" height="256" patternUnits="userSpaceOnUse" patternTransform="scale(.802319)">
+          <image id="si-grano-rec" width="256" height="256"/>
+        </pattern>
+        <pattern id="siPatronOjoCara" width="256" height="256" patternUnits="userSpaceOnUse" patternTransform="scale(.802319)">
+          <image id="si-grano-marfil" width="256" height="256"/>
+        </pattern>
+      </defs>
+      <image id="siCuerpo" class="horneada" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/>
+      <rect class="si-grano-cuerpo" x="-4" y="-4" width="96" height="92" mask="url(#siCuerpoGrano)" fill="url(#siPatronCuerpo)"/>
       <g transform="translate(-2.0139528 -5.7885711) scale(1.2463874)">
         <g fill="none" stroke="var(--flip-borde-disparador, none)" stroke-width="1.043" stroke-linejoin="round">${capas}</g>
         <g fill="var(--flip-acento, #3D5FE6)">${capas}</g>
         <g class="cara">
-          <path d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--flip-tinta-acento, #FFF3DF)"/>
-          <path class="cerrado" transform="translate(65.5 -1) scale(-1 1)" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--flip-tinta-acento, #FFF3DF)"/>
-          <g class="ojo"><circle cx="43" cy="34" r="8" fill="var(--flip-tinta-acento, #FFF3DF)"/><g class="mira"><circle class="pupila" cx="43" cy="34" r="4.3" fill="var(--flip-acento, #3D5FE6)"/></g></g>
+          <path id="siGuino" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
+          <path id="siCerrado" class="cerrado" transform="translate(65.5 -1) scale(-1 1)" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
+          <use class="si-grano-cara" href="#siGuino"/>
+          <use class="si-grano-cara cerrado" href="#siCerrado"/>
+          <g class="ojo">
+            <circle id="siOjo" cx="43" cy="34" r="8" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
+            <use class="si-grano-cara" href="#siOjo"/>
+            <g class="mira">
+              <circle id="siPupila" class="pupila" cx="43" cy="34" r="4.3" fill="var(--si-pintura-pupila, var(--flip-acento, #3D5FE6))"/>
+              <use class="si-grano-pupila" href="#siPupila"/>
+            </g>
+          </g>
         </g>
       </g>
-      <rect class="parar" x="37.64" y="35.64" width="12.72" height="12.72" rx="1.7" fill="var(--flip-tinta-acento, #FFF3DF)"/>
+      <rect id="siParar" class="parar" x="37.64" y="35.64" width="12.72" height="12.72" rx="1.7" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
+      <use class="si-grano-parar parar" href="#siParar"/>
     </svg>`);
   // En la piel OBJETO la mascota es un render en volumen (shell.css): su ojo derecho va por capas
   // para moverse igual que este (mismas clases de estado en el disparador, mismas variables).
@@ -246,7 +275,7 @@
       ['banda-carta', '--si-banda-carta', 16, 'r'], ['acento-16', '--si-acento', 16, 'r'], ['tecla-12', '--si-tecla', 12, 'r'], ['acento-12', '--si-acento', 12, 'r'],
       ['banda-tecla-8', '--si-banda-tecla', 8, 'r'], ['acento-8', '--si-acento', 8, 'r'],
       ['hoja', '--si-banda', 26, 'h'], ['hoja-clara', '--si-fondo', 26, 'h'], ['marco-mini', '--si-banda', 12, 'm'],
-      ['marco-strip', '--si-banda-tecla', 6, 'm'], ['marco-strip-on', '--si-acento', 6, 'm'],
+      ['marco-mini-on', '--si-acento', 12, 'm'], ['marco-strip', '--si-banda-tecla', 6, 'm'], ['marco-strip-on', '--si-acento', 6, 'm'],
       ['marco-paleta', '--si-banda', 8, 'm'], ['marco-paleta-on', '--si-acento', 8, 'm'],
       ['mascota', null, 0, 'mascota'],                              // el cuerpo del disparador, con el mismo canto limpio
     ];
@@ -285,22 +314,30 @@
     // Una textura de nueve cortes. Se hornea a la densidad de la pantalla: un punto de la textura es un
     // punto físico (el corte se redondea a puntos enteros y la escala sale de ahí). La forma tiene su
     // contorno a 2 px CSS del borde de la textura (lo que sale con border-image-outset).
-    function hornear(color, rCss, forma, sl, E) {
-      const [cr, cg, cb, ca] = color, k = ca / 255, s = sl / ((forma === 'h' ? 26 : rCss) + 2);
+    function hornear(color, rCss, forma, sl, E, perfiles) {
+      const [cr, cg, cb, ca] = color, s = sl / ((forma === 'h' ? 26 : rCss) + 2);
       const out = 2 * s, R = rCss * s;
       const W = 2 * sl + E, H = forma === 'h' ? sl + E : W;
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const g = cv.getContext('2d'), img = g.createImageData(W, H), d = img.data;
-      const bx = W / 2 - out, by = H / 2 - out;
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const px = Math.abs(x + 0.5 - W / 2) - (bx - R);
-          const py = forma === 'h' ? (out + R) - (y + 0.5) : Math.abs(y + 0.5 - H / 2) - (by - R);
-          let sdf = Math.hypot(Math.max(px, 0), Math.max(py, 0)) + Math.min(Math.max(px, py), 0) - R;   // < 0 dentro
-          if (forma === 'm') sdf = -sdf;                                                                // el marco pinta lo de fuera del hueco
-          const i = (y * W + x) * 4;
-          d[i] = cr; d[i + 1] = cg; d[i + 2] = cb; d[i + 3] = Math.round(255 * k * punto(sdf / s, umbral(x, y)));
+      const clave = forma + rCss;
+      let perfil = perfiles.get(clave);
+      if (!perfil) {
+        perfil = new Float32Array(W * H);
+        const bx = W / 2 - out, by = H / 2 - out;
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const px = Math.abs(x + 0.5 - W / 2) - (bx - R);
+            const py = forma === 'h' ? (out + R) - (y + 0.5) : Math.abs(y + 0.5 - H / 2) - (by - R);
+            const sdf = Math.hypot(Math.max(px, 0), Math.max(py, 0)) + Math.min(Math.max(px, py), 0) - R;
+            perfil[y * W + x] = punto((forma === 'm' ? -sdf : sdf) / s, umbral(x, y));
+          }
         }
+        perfiles.set(clave, perfil);
+      }
+      for (let px = 0; px < perfil.length; px++) {
+        const i = px * 4;
+        d[i] = cr; d[i + 1] = cg; d[i + 2] = cb; d[i + 3] = Math.round(ca * perfil[px]);
       }
       g.putImageData(img, 0, 0);
       return cv;
@@ -357,14 +394,14 @@
       if (mia !== vuelta) return;
       const s = densidad(), E = Math.round(E_CSS * s);
       const cortes = Object.fromEntries(Object.entries(CORTES).map(([r, c]) => [r, Math.round(c * s)]));
-      const codificando = [];
+      const codificando = [], perfiles = new Map();
       let trabajo = 0;
       for (const [nombre, variable, r, forma] of PIEZAS) {
         await pausa();                                                // en ratos libres: ningún cuadro espera
         if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
         const t = performance.now();
         const color = (de, prop) => rgba(getComputedStyle(de).getPropertyValue(prop).trim() || '#000');
-        const cv = forma === 'mascota' ? hornearMascota(s, color(shutter, '--flip-acento')) : hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E);
+        const cv = forma === 'mascota' ? hornearMascota(s, color(shutter, '--flip-acento')) : hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E, perfiles);
         trabajo += performance.now() - t;
         // La codificación del navegador puede esperar más que el dibujo. Ya puede ir horneándose la siguiente.
         codificando.push(new Promise(resolve => cv.toBlob(blob => resolve({ nombre, forma, blob }), 'image/png')));
@@ -405,6 +442,138 @@
     return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.map(p => p[0]) }), cargaAzul, umbral, punto, rgba, densidad };
   })();
 
+  // Las piezas opacas reciben tinta calibrada para el valor que tienen debajo.
+  // Las dos teselas de la tierra se conservan. El campo de las piezas se genera una
+  // vez y las tintas se preparan al cambiar de paleta o tema, fuera del ciclo del visor.
+  const granoPiezas = (() => {
+    const lado = 208, medio = 0.67, paso = 4, amplitud = 14, tinte = 2;
+    const anchoLut = 2 * tinte + 1;
+    const tintas = ['tinta', 'suave', 'fondo', 'sobre-acento', 'banda-ficha', 'banda-tecla', 'banda-carta', 'tecla',
+      'carta', 'acento', 'acento-pulsado', 'marfil', 'visor-pildora', 'peligro', 'noche', 'rec'];
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = lado;
+    const g = cv.getContext('2d');
+    const img = g.createImageData(lado, lado);
+    const lineal = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const srgb = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+    const limita = (v, min, max) => Math.max(min, Math.min(max, v));
+    function lab(rgb) {
+      const [r, v, b] = rgb.map(x => lineal(x / 255));
+      const f = x => x > 0.008856 ? Math.cbrt(x) : (903.296296 * x + 16) / 116;
+      const x = f((0.4124564 * r + 0.3575761 * v + 0.1804375 * b) / 0.95047);
+      const y = f(0.2126729 * r + 0.7151522 * v + 0.0721750 * b);
+      const z = f((0.0193339 * r + 0.1191920 * v + 0.9503041 * b) / 1.08883);
+      return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+    }
+    function deLab(l, a, b) {
+      const f = v => v > 6 / 29 ? v ** 3 : (116 * v - 16) / 903.296296;
+      const y0 = (l + 16) / 116;
+      const x = 0.95047 * f(y0 + a / 500), y = f(y0), z = 1.08883 * f(y0 - b / 200);
+      return [3.2404542 * x - 1.5371385 * y - 0.4985314 * z,
+        -0.9692660 * x + 1.8760108 * y + 0.0415560 * z,
+        0.0556434 * x - 0.2040259 * y + 1.0572252 * z].map(v => limita(srgb(v), 0, 255));
+    }
+    let campo;
+    function prepararCampo() {
+      let semilla = 782091;
+      const uniforme = () => {
+        semilla ^= semilla << 13; semilla ^= semilla >>> 17; semilla ^= semilla << 5;
+        return ((semilla >>> 0) + 0.5) / 4294967296;
+      };
+      function gauss() {
+        const fase = uniforme() * 2 * Math.PI, radio = Math.sqrt(-2 * Math.log(uniforme()));
+        return radio * Math.cos(fase);
+      }
+      return Uint16Array.from({ length: lado * lado }, () => {
+        const l = limita(Math.round(gauss() * paso), -amplitud, amplitud);
+        const a = limita(Math.round(gauss()), -tinte, tinte);
+        const b = limita(Math.round(gauss()), -tinte, tinte);
+        return ((l + amplitud) * anchoLut + a + tinte) * anchoLut + b + tinte;
+      });
+    }
+    function hornear(color) {
+      if (!campo) campo = prepararCampo();
+      const [l, a, b] = lab(color);
+      // Compensa la caída de amplitud del escalado bilineal a 256 px CSS.
+      const sombra = l < 11;
+      const sigma = (l >= 75 ? 1.36 : l >= 34 ? 2.95 : sombra ? 4.91 : 4.55) * 1.5;
+      const croma = sigma * (sombra ? 0.28 : 0.30);
+      const lut = new Uint8ClampedArray((2 * amplitud + 1) * anchoLut ** 2 * 4);
+      let i = 0;
+      for (let dl = -amplitud; dl <= amplitud; dl++) {
+        for (let da = -tinte; da <= tinte; da++) {
+          for (let db = -tinte; db <= tinte; db++) {
+            const z = dl / paso;
+            // En tierra oscura la tinta negra se satura antes que la clara.
+            // Una caída suave en la cola clara conserva la simetría en ese extremo.
+            const luz = sombra ? z - 0.29 * Math.max(0, z - 1.25) - 0.035 : z;
+            const objetivo = deLab(limita(l + sigma * luz, 0, 100), a + da * croma, b + db * croma);
+            const delta = objetivo.map((v, k) => v - color[k]);
+            const alfa = Math.min(1, Math.ceil(255 * Math.max(...delta.map((d, k) => {
+              const espacio = d < 0 ? color[k] : 255 - color[k];
+              return espacio ? Math.abs(d) / (medio * espacio) : 0;
+            }))) / 255);
+            for (let k = 0; k < 3; k++) lut[i++] = alfa ? color[k] + delta[k] / (medio * alfa) : 0;
+            lut[i++] = alfa * 255;
+          }
+        }
+      }
+      for (let px = 0; px < campo.length; px++) {
+        const j = 4 * px, k = 4 * campo[px];
+        img.data[j] = lut[k];
+        img.data[j + 1] = lut[k + 1];
+        img.data[j + 2] = lut[k + 2];
+        img.data[j + 3] = lut[k + 3];
+      }
+      g.putImageData(img, 0, 0);
+      return new Promise(resolve => cv.toBlob(resolve));
+    }
+    let actual = '', vuelta = 0, urls = [];
+    function pedir() {
+      const estilo = getComputedStyle(body);
+      const valores = tintas.map(tinta => estilo.getPropertyValue('--si-' + tinta).trim());
+      const firma = valores.join('|');
+      if (body.dataset.piel !== 'interfaz' || firma === actual) return;
+      actual = firma;
+      const mia = ++vuelta;
+      body.classList.remove('si-grano-piezas');
+      const pausa = () => new Promise(resolve => {
+        if (window.requestIdleCallback) requestIdleCallback(resolve, { timeout: 100 });
+        else setTimeout(resolve, 16);
+      });
+      (async () => {
+        const preparadas = new Map();
+        for (const valor of new Set(valores)) {
+          await pausa();
+          if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
+          preparadas.set(valor, hornear(Array.from(horno.rgba(valor)).slice(0, 3)));
+        }
+        await Promise.all([...preparadas].map(async ([valor, promesa]) => {
+          preparadas.set(valor, await promesa);
+        }));
+        if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
+        const nuevas = new Map([...preparadas].filter(([, blob]) => blob).map(([c, blob]) => [c, URL.createObjectURL(blob)]));
+        tintas.forEach((tinta, i) => {
+          const url = nuevas.get(valores[i]);
+          body.style.setProperty('--si-g-' + tinta, url ? 'url("' + url + '")' : 'none');
+          const patron = $('si-grano-' + tinta);
+          if (patron && url) patron.setAttribute('href', url);
+        });
+        const anteriores = urls;
+        urls = [...nuevas.values()];
+        body.classList.add('si-grano-piezas');
+        requestAnimationFrame(() => anteriores.forEach(url => URL.revokeObjectURL(url)));
+      })();
+    }
+    new MutationObserver(() => {
+      if (body.dataset.piel !== 'interfaz') {
+        ++vuelta;
+        actual = '';
+      } else pedir();
+    }).observe(body, { attributes: true, attributeFilter: ['data-tema', 'data-paleta', 'data-piel'] });
+    return { pedir };
+  })();
+
   // ── Aro del visor: 7 px de canto, radios 22 / 15 ────────────────────────────
   // El aro se hornea solo fuera del rectángulo de #display, sin modificar su lienzo.
   (() => {
@@ -412,14 +581,14 @@
     const cv = el('canvas', { id: 'siMarcoVisor', 'aria-hidden': 'true' });
     cv.hidden = true;
     document.body.appendChild(cv);
-    const teselas = { claro: null, oscuro: null };
-    const cargaTesela = modo => {
-      if (teselas[modo]) return teselas[modo];
-      const img = new Image();
-      img.onload = () => { if (body.dataset.piel === 'interfaz') pedirPintar(); };
-      img.src = modo === 'oscuro' ? './brand/silueta/grano-oscuro.webp' : './brand/silueta/grano.webp';
-      teselas[modo] = img;
-      return img;
+    let tesela;
+    const cargaTesela = url => {
+      if (!url) return null;
+      if (tesela?.getAttribute('src') === url) return tesela;
+      tesela = new Image();
+      tesela.onload = pedirPintar;
+      tesela.src = url;
+      return tesela;
     };
     const sdBox = (ax, ay, hw, hh, rad) => {
       const px = ax - (hw - rad), py = ay - (hh - rad);
@@ -439,19 +608,20 @@
       const paleta = body.dataset.paleta || 'olivo';
       const granoOn = body.dataset.grano !== 'no';
       const nivel = body.dataset.granoNivel || 'medio';
-      const tile = granoOn ? cargaTesela(tema) : null;
+      const cs = getComputedStyle(body);
+      const tinta = body.classList.contains('si-grano-piezas') && cs.getPropertyValue('--si-g-tecla').split('"')[1];
+      const tile = granoOn ? cargaTesela(tinta) : null;
       const tileOk = !!(tile && tile.complete && tile.naturalWidth);
       const azulOk = horno.estado().azul ? 1 : 0;
-      const firma = [W, H, s, bx, by, tema, paleta, nivel, granoOn, tileOk, azulOk].join('|');
+      const firma = [W, H, s, bx, by, tema, paleta, nivel, granoOn, tinta, tileOk, azulOk].join('|');
       cv.hidden = false;
-      cv.style.left = bx + 'px'; cv.style.top = by + 'px'; cv.style.width = bw + 'px'; cv.style.height = bh + 'px';
       if (firma === clave) return;
       clave = firma;
+      cv.style.left = bx + 'px'; cv.style.top = by + 'px'; cv.style.width = bw + 'px'; cv.style.height = bh + 'px';
       if (cv.width !== W) cv.width = W;
       if (cv.height !== H) cv.height = H;
       const g = cv.getContext('2d');
       const img = g.createImageData(W, H), d = img.data;
-      const cs = getComputedStyle(body);
       const bezel = horno.rgba(cs.getPropertyValue('--si-tecla').trim());
       const cx = (M + r.width / 2) * s, cy = (M + r.height / 2) * s;
       const halfW = r.width * s / 2, halfH = r.height * s / 2;
@@ -558,5 +728,6 @@
   let piel = 'interfaz';
   try { if (localStorage.getItem(KEY) === 'objeto') piel = 'objeto'; } catch (_) {}
   setPiel(piel);
+  granoPiezas.pedir();
   window.flipPiel = { set: setPiel, get: () => body.dataset.piel, paleta: value => (value === undefined ? body.dataset.paleta : setPaleta(value)), paletas: PALETAS.slice(), wink: guinar, drawer: abrir, dizzy: marear, bordes: horno.estado };
 })();

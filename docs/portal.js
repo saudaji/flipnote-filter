@@ -1214,7 +1214,13 @@ void main() { o = uColor; }`;
     const live = !!state.shape && state.amount > 0.08 && !state.wait;
     const canStyle = live || selected >= 0;
     const deck = bar.parentElement;
-    deck.classList.toggle('portal-con-look', canStyle);
+    if (deck.classList.contains('portal-con-look') !== canStyle) {
+      deck.classList.toggle('portal-con-look', canStyle);
+      if (canStyle) {
+        const track = document.getElementById('deckLooks'), tile = track.querySelector('.is-on');
+        if (tile) track.scrollLeft += tile.getBoundingClientRect().left - track.getBoundingClientRect().left - (track.clientWidth - tile.offsetWidth) / 2;
+      }
+    }
     bar.querySelector('#portalLock').disabled = !live || panes.length >= MAX_PANES;
     bar.querySelector('#portalErase').disabled = !panes.length;
     if (now < (state.hintUntil || 0)) return;                                 // un aviso puntual sigue en pantalla
@@ -1264,7 +1270,7 @@ void main() { o = uColor; }`;
       const help = document.createElement('p');
       help.id = 'portalHelp';
       help.textContent = 'Abre el pulgar y el índice en L para probar un look.';
-      bar.after(help);
+      document.getElementById('deckLooks').parentElement.append(help);
     }
     setLook('');
     start();

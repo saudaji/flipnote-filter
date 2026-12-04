@@ -944,7 +944,7 @@ button.launcher-card strong, .launcher-modo strong { font: 800 16px/1 var(--font
 .launcher-modo { position: relative; z-index: 1; min-height: 44px; }
 .launcher-card em { --tone: #242646; --rollo-ico-ink: #FFF3DC; }
 .launcher-card.is-on em { --tone: #FFF3DC; --rollo-ico-ink: #008048; }
-.launcher-subs { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 7px; }
+.launcher-subs { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; }
 .launcher-sub {
   flex: 1 1 0; min-width: 56px; min-height: 40px; padding: 0 8px; border-radius: 9px; text-align: center;
   font: 800 11px/1 var(--font-ui); letter-spacing: .09em; color: #242646;
@@ -1915,7 +1915,7 @@ body[data-piel="interfaz"] :is(#mudanzaPanel, .hoja-piel) :is(button, #mudanzaIr
 .guia-enlaces { display: flex; flex: none; gap: 10px; flex-wrap: wrap; }
 /* En Modos van en el renglón del título, a la derecha: las cinco tarjetas siguen cabiendo sin desplazar. */
 .launcher-head .guia-enlaces { margin-left: auto; margin-right: 10px; flex-wrap: nowrap; gap: 8px; }
-.launcher-head .guia-enlaces button { min-height: 40px; border-radius: 999px; padding: 6px 13px; font: 700 13px/1 var(--font-ui); }
+.launcher-head .guia-enlaces button { min-height: 44px; border-radius: 999px; padding: 6px 13px; font: 700 13px/1 var(--font-ui); }
 body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: var(--si-fuente); text-transform: lowercase; letter-spacing: -.01em; }
 .guia-enlaces button, .guia-enlaces a, #guiaInstalar { position: relative; min-height: 44px; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 9px; padding: 6px 14px; font: 600 14px var(--font-ui,system-ui); }
 .guia-opinion { display: flex; align-items: center; gap: 8px; } .guia-opinion small { white-space: pre-line; }
@@ -1941,7 +1941,7 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
 .guia-pregunta div { display: flex; gap: 8px; }
 .guia-pregunta div button { flex: 1; }
 #shellViewer [hidden] { display: none !important; }
-.guia-descubre :is(.nav-strip-mode,.ges-estrella) { outline: 2px solid currentColor; outline-offset: -2px; }
+.guia-descubre :is([data-nav-open="variants"],.ges-estrella) { outline: 2px solid currentColor; outline-offset: -2px; }
 
 
 /* La marca dibujada y su invitación forman una sola tecla. */
@@ -1976,9 +1976,10 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
   font: 700 12px/1.2 var(--si-fuente, system-ui); cursor: pointer;
 }
 .camera-back[hidden], #camDeck #deckGroups[data-en="filtro"], #portalHelp { display: none !important; }
-body.portal-mode #camDeck:not(.portal-con-look) :is(.deck-looks, #portalBar:has(#portalErase:disabled)) { display: none !important; }
+body.portal-mode #camDeck:not(.portal-con-look) :is(#deckLooks, #portalBar:has(#portalErase:disabled)) { visibility: hidden; pointer-events: none; }
 body.portal-mode #camDeck:not(.portal-con-look) #portalHelp {
-  display: block !important; margin: 8px; color: var(--nav-ink); text-align: center; font: 600 13px/1.4 var(--si-fuente, system-ui);
+  display: grid !important; position: absolute; inset: 0; place-content: center; margin: 0; padding: 8px;
+  color: var(--nav-ink); text-align: center; font: 600 13px/1.4 var(--si-fuente, system-ui);
 }
 body.portal-mode #osdHint:not(.is-on) { visibility: hidden; }
 
@@ -2056,4 +2057,37 @@ body[data-piel="interfaz"] #camDeck.nav-camera .si-banda-cabeza.nav-quick .si-ra
 }
 body[data-piel="interfaz"] #camDeck.nav-camera .si-rapidas .si-chip {
   min-width: 44px; min-height: 44px !important;
+}
+
+#shellLauncher #launcherClose { flex: 0 0 44px; width: 44px; margin-right: 8px; font-size: 22px; }
+@media (max-width: 375px) {
+  #guiaPanel .guia-tarjetas img { aspect-ratio: 2.1; }
+  #shellLauncher .launcher-head { padding-inline: 0; }
+  #shellLauncher .launcher-head .guia-enlaces { margin-right: 8px; }
+}
+
+@media (min-width: 768px) and (min-height: 541px) {
+  body[data-piel="objeto"] #camDeck.nav-camera :is(#deckGroups,#navRail) { margin-block: 0 !important; }
+}
+body:has(#navPicker[open]) #shellModule { visibility: hidden; }
+body.portal-mode #camDeck > :is(.si-banda-cabeza,.reaccion-teclas,.consola-paseo) { display: none !important; }
+body.portal-mode #camDeck:not(.portal-con-look) .hw-labeled:has(#deckAdjust) { visibility: hidden; }
+
+@media (orientation: landscape) and (max-height: 540px) {
+  #camDeck.nav-camera .nav-with-strip > button { padding-inline: 4px; }
+  #camDeck.nav-camera .nav-rail .nav-strip-tile { width: clamp(44px, 100%, 72px); }
+  body[data-piel="interfaz"] #camDeck.nav-strip-compact .deck-main { align-content: stretch; }
+  body[data-piel="interfaz"] #camDeck.nav-strip-compact :is(.deck-left, .deck-right) {
+    align-self: stretch; justify-content: space-between; padding-block: 8px !important;
+  }
+  body[data-piel="objeto"] #camDeck.nav-strip-compact #deckGroups { margin-bottom: 0 !important; }
+}
+
+#shellLauncher .launcher-grid { grid-auto-rows: max-content; align-content: start; }
+#shellLauncher :is(.launcher-sub, .si-personal button) { min-height: 44px; }
+@media (max-width: 600px) {
+  #shellLauncher .launcher-grid { gap: 8px !important; }
+  #shellLauncher .launcher-card { padding: 8px 12px !important; gap: 8px !important; }
+  #shellLauncher .launcher-modo { grid-template-columns: 32px 1fr; min-height: 32px; }
+  #shellLauncher .launcher-modo em { width: 32px; height: 32px; }
 }

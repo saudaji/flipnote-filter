@@ -156,8 +156,8 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | CAPAS | Mezcla fotos, video, texto y trazos por capas. | Modos › ESTUDIO › CAPAS | [Ver](docs/guia/edit.webp) |
 | FUSIÓN | Mezcla la cámara con distorsión en vivo. | Modos › ESTUDIO › FUSIÓN | [Ver](docs/guia/fusion.webp) |
 | UPLOAD | Aplica una cámara a un archivo local. | Guía › UPLOAD | [Ver](docs/guia/up.webp) |
-| TEXTO | Escribe sobre la lámina de tu foto. | VIRTUAL › PÍXEL FINO › TEXTO | [Ver](docs/guia/texto.webp) |
-| FIRMA | Firma la imagen con el dedo. | VIRTUAL › PÍXEL FINO › FIRMA | [Ver](docs/guia/firma.webp) |
+| TEXTO | Escribe sobre la lámina de tu foto. | DIGITAL › VIRTUAL › Variantes › PÍXEL FINO › TEXTO | [Ver](docs/guia/texto.webp) |
+| FIRMA | Firma la imagen con el dedo. | DIGITAL › VIRTUAL › Variantes › PÍXEL FINO › FIRMA | [Ver](docs/guia/firma.webp) |
 | DIBUJO | Dibuja encima de tu imagen. | ESTUDIO › CAPAS › + › DIBUJO | [Ver](docs/guia/edit-Trazo.webp) |
 | ETIQUETA | Pon una etiqueta de papel sobre la imagen. | ESTUDIO › CAPAS › + › ETIQUETA | [Ver](docs/guia/edit-Etiqueta.webp) |
 | TEXTO | Escribe y acomoda un texto sobre el fondo. | ESTUDIO › CAPAS › + › TEXTO | [Ver](docs/guia/edit-Texto.webp) |
@@ -175,7 +175,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 |---|---|---|---|
 | CÁMARAS | Escoge una cámara y toma una foto. | Modos › CÁMARA › CÁMARAS | [Ver](docs/guia/cam.webp) |
 | VIDEO | Graba el look que ves en el visor. | Cámara › Foto o video | [Ver](docs/guia/video.webp) |
-| GIF | Guarda una animación corta en píxel. | VIRTUAL › PÍXEL FINO › GIF | [Ver](docs/guia/gif.webp) |
+| GIF | Guarda una animación corta en píxel. | DIGITAL › VIRTUAL › Variantes › PÍXEL FINO › GIF | [Ver](docs/guia/gif.webp) |
 | Favoritos | Guarda la cámara y sus ajustes en la estrella. | Cámara › ★ | [Ver](docs/guia/favoritos.webp) |
 | VARIOS | Haz varias versiones de una toma con tus favoritos. | Cámara › ★ › VARIOS | [Ver](docs/guia/rafaga.webp) |
 | Cuadro | Cambia la proporción de la foto desde el marco. | Cámara › Cuadro | [Ver](docs/guia/cuadro.webp) |
@@ -219,7 +219,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | ESCENAS | Anima escenas al ritmo de tu música. | Modos › SONO › ESCENAS | [Ver](docs/guia/wmp.webp) |
 | STAGE | Mezcla y proyecta visuales en vivo. | Modos › STAGE | [Ver](docs/guia/stage.webp) |
 | SIGUE EL SONIDO | Mueve el look al ritmo del lugar. | DIGITAL › DSi › Variantes › SIGUE EL SONIDO | [Ver](docs/guia/escucha.webp) |
-| DISPARA AL GOLPE | Dispara cuando el micrófono detecte un golpe. | DIGITAL › DSi › Variantes › DISPARA AL GOLPE | [Ver](docs/guia/golpe.webp) |
+| DISPARA AL GOLPE | Dispara cuando el micrófono detecte un golpe. | DIGITAL › VFD › Variantes › DISPARA AL GOLPE | [Ver](docs/guia/golpe.webp) |
 | IMAGEN | Combina la cámara con un generador de fondo. | STAGE › TALLER › IMAGEN | [Ver](docs/guia/stage-src.webp) |
 | MEZCLA | Mezcla dos señales y recorta por brillo. | STAGE › TALLER › MEZCLA | [Ver](docs/guia/stage-mix.webp) |
 | ECO | Deja una estela con los cuadros anteriores. | STAGE › TALLER › ECO | [Ver](docs/guia/stage-fb.webp) |

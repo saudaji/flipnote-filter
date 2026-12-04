@@ -114,7 +114,7 @@
       </div>
     </div>`);
   const launcher = el('div', { id: 'shellLauncher', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modos de FLIP' }, `
-    <div class="launcher-head"><h2>MODOS</h2><button id="shellSettings" class="camera-back" type="button" title="Formato y audio" aria-label="Formato, resolución y audio">${icon('gear')}</button><button class="hw hw-candy sm" id="launcherClose" type="button" aria-label="Cerrar">${icon('close')}</button></div>
+    <div class="launcher-head"><button class="camera-back" id="launcherClose" type="button" aria-label="Volver a cámara">‹</button><h2>MODOS</h2><button id="shellSettings" class="camera-back" type="button" title="Formato y audio" aria-label="Formato, resolución y audio">${icon('gear')}</button></div>
     <div class="launcher-grid">${MODES.map(([id, title, , ico, subs]) => subs.length === 1
       ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-module="${subs[0][0]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
       : `<div class="launcher-card" data-mode="${id}"><div class="launcher-modo"><em>${icon(ico)}</em><strong>${title}</strong></div>` +
@@ -207,7 +207,7 @@
   if (head) {
     const key = el('button', { type: 'button', id: 'rolloGrano', class: 'hw hw-keycap' });
     key.addEventListener('click', () => setGrano(document.body.dataset.grano === 'no'));
-    head.insertBefore(key, head.querySelector('#launcherClose'));
+    head.append(key);
   }
   setGrano(granoOn);
   new MutationObserver(granoSoon).observe(document.body, { attributes: true, attributeFilter: ['data-tab', 'data-tema'] });
@@ -357,7 +357,7 @@
       const on = custom ? tile.dataset.look === custom : tile.dataset.family === camFamily && (!tile.dataset.variant || tile.dataset.variant === camVariant);
       tile.classList.toggle('is-on', on);
       tile.setAttribute('aria-selected', String(on));
-      if (tile.dataset.group) tile.hidden = tile.dataset.group !== group;
+      if (tile.dataset.group) tile.hidden = !document.body.classList.contains('portal-mode') && tile.dataset.group !== group;
     });
     paintFiltros();
     const mine = camFamily + (cfg.porVariante ? ':' + camVariant : '');
@@ -387,7 +387,7 @@
     else if (currentModule() === 'portal') $('lcdLook').textContent = 'PORTAL · ' + name;   // (camara v137: sin el prefijo «PORTAL »: la fila de PORTAL ya está a la vista)
     syncFormat();
   }
-  // (modulos v137) La fila de cámaras y filtros: en las cámaras se enciende su cajón; en un filtro, el filtro.
+  // Las pestañas pertenecen al catálogo de cámara. El encabezado identifica los demás módulos.
   function paintFiltros() {
     groups.dataset.en = (window.flipShell ? flipShell.module() : 'cam') === 'cam' ? 'camaras' : 'filtro';
   }
@@ -634,6 +634,7 @@
     const mirror = () => {
       const on = micSource.classList.contains('active') || micSource.classList.contains('pending');
       mic.classList.toggle('is-on', on);
+      mic.classList.toggle('active', on);
       mic.setAttribute('aria-pressed', String(on));
     };
     new MutationObserver(mirror).observe(micSource, { attributes: true, attributeFilter: ['class'] });
@@ -652,6 +653,7 @@
     if (window.flipRest) flipRest[open ? 'hold' : 'release']('launcher');
     if (open) {
       const here = currentModule(), mode = modeOf(here)[0];
+      $('launcherClose').setAttribute('aria-label', 'Volver a ' + $('shellModuleName').textContent);
       launcher.querySelectorAll('.launcher-card').forEach(card => card.classList.toggle('is-on', card.dataset.mode === mode));
       for (const spec of MODES) {
         const last = lastOf(spec);
@@ -1019,7 +1021,7 @@
     document.body.dataset.tab = tab;
     const key = currentModule();
     const entry = MODULES.find(m => m[0] === key), mode = modeOf(key);
-    // La tecla dice el modo; la variante (ASCII, FLOW…) la dice la pantallita.
+    // La tecla de Modos identifica la herramienta que se está usando.
     const moduleName = key === 'cam' || mode[4].length === 1 ? mode[1] : (mode[4].find(([id]) => id === key)?.[1] || entry?.[1] || String(key).toUpperCase());
     $('shellBack').hidden = key === 'cam';
     $('shellModuleName').textContent = moduleName;
@@ -1029,7 +1031,7 @@
     syncDeck(key);   // (modulos v137: el módulo que se ve, también si vive sobre CAM)
     if (tab === 'cam') { syncCam(); if (deckOf()) paintDeck(); else syncMode(); requestAnimationFrame(measureDeck); }
     else {
-      // (camara v137: la pantallita calla cuando repetiría la tecla de modo: SONO · SONO, ESTAMPILLAS · ESTAMPILLAS)
+      // En los demás módulos la pantallita conserva el nombre del módulo real.
       $('lcdLook').textContent = moduleName;
       $('lcdFps').textContent = entry ? entry[2].toUpperCase().slice(0, 22) : '';
     }
@@ -1090,15 +1092,23 @@
     let stripCatalog, selectedStripTile;
     const thumbPath = (family, variant) => './body/look-' + encodeURIComponent(family) + '-' + encodeURIComponent(variant) + '.webp';
 
-    function centerStripTile() {
-      if (!selectedStripTile || !stripItems.clientWidth) return;
-      const row = stripItems.getBoundingClientRect(), tile = selectedStripTile.getBoundingClientRect();
-      stripItems.scrollLeft += tile.left + (tile.width - row.width) / 2 - row.left;
+    function labelWholeTiles() {
+      const row = stripItems.getBoundingClientRect();
+      for (const tile of stripItems.children) {
+        const box = tile.getBoundingClientRect();
+        tile.classList.toggle('strip-caption', box.width > 0 && box.left >= row.left - .25 && box.right <= row.right + .25);
+      }
     }
+    function centerStripTile() {
+      if (!stripItems.clientWidth) return;
+      if (selectedStripTile) {
+        const row = stripItems.getBoundingClientRect(), tile = selectedStripTile.getBoundingClientRect();
+        stripItems.scrollLeft += tile.left + (tile.width - row.width) / 2 - row.left;
+      }
+      labelWholeTiles();
+    }
+    stripItems.addEventListener('scroll', labelWholeTiles, { passive: true });
     new ResizeObserver(centerStripTile).observe(stripItems);
-    const stripCaptions = new IntersectionObserver(entries => {
-      for (const entry of entries) entry.target.classList.toggle('strip-caption', entry.intersectionRatio >= .999);
-    }, { root: stripItems, threshold: .999 });
 
     function paintStrip(group) {
       if (stripCatalog !== group) {
@@ -1106,7 +1116,6 @@
         stripItems.setAttribute('aria-label', 'Cámaras de ' + labels.get(group));
         const cards = catalog.filter(item => item.group === group);
         stripItems.scrollLeft = 0;
-        stripCaptions.disconnect();
         stripItems.replaceChildren(...cards.map(({ family, variant, label, photo }) => {
           const tile = el('button', { class: 'nav-strip-tile', type: 'button', 'data-strip-family': family, 'aria-label': label, title: label, 'data-feel': 'slide' });
           if (variant) tile.dataset.stripVariant = variant;
@@ -1117,7 +1126,7 @@
           tile.addEventListener('click', () => pickCam(family, variant));
           return tile;
         }));
-        for (const tile of stripItems.children) stripCaptions.observe(tile);
+        labelWholeTiles();
       }
       let selected;
       for (const tile of stripItems.children) {
@@ -1156,7 +1165,7 @@
       else if (!inline && groups.nextElementSibling !== strip) groups.after(strip);
       rail.classList.toggle('nav-with-strip', inline);
       deck.classList.toggle('nav-strip-compact', inline);
-      const height = inline ? 0 : landscape ? 56 : gap;
+      const height = inline ? 0 : landscape ? Math.max(56, innerHeight - 284) : gap;
       const h = height + 'px';
       if (deck.style.getPropertyValue('--nav-strip-height') !== h) deck.style.setProperty('--nav-strip-height', h);
     };
@@ -1195,11 +1204,10 @@
 
     function alignPanel() {
       panel.style.removeProperty('min-height');
-      if (!dialog.open || body.dataset.piel !== 'interfaz'
-        || !matchMedia('(max-width: 600px) and (orientation: portrait)').matches) return;
-      const bar = rail.getBoundingClientRect(), sheet = panel.getBoundingClientRect();
-      // Si el canto cae sobre una tecla, la hoja arranca al borde de la banda entera.
-      if (sheet.top > bar.top && sheet.top < bar.bottom) panel.style.minHeight = (sheet.bottom - bar.top) + 'px';
+      if (!dialog.open || !matchMedia('(max-width: 600px) and (orientation: portrait)').matches) return;
+      // La hoja ocupa la botonera de cámara y deja el visor a la vista.
+      const top = deck.getBoundingClientRect().top;
+      panel.style.minHeight = Math.max(0, panel.getBoundingClientRect().bottom - top) + 'px';
     }
     window.addEventListener('resize', alignPanel);
     new ResizeObserver(alignPanel).observe(deck);
@@ -1285,7 +1293,7 @@
       }
       content.dataset.view = 'variants';
       content.replaceChildren(grid);
-      open(nameOf(family), trigger);
+      open('Variantes · ' + nameOf(family), trigger);
     }
 
     groups.addEventListener('click', event => {
@@ -1344,8 +1352,8 @@
 
     let start, swiped = false;
     rail.addEventListener('pointerdown', event => {
-      if (!event.target.closest('[data-nav-open], [data-nav-all]') || !event.isPrimary || event.button !== 0) return;
       swiped = false;
+      if (!event.target.closest('[data-nav-open], [data-nav-all]') || !event.isPrimary || event.button !== 0) return;
       start = { x: event.clientX, y: event.clientY, id: event.pointerId };
       if (event.pointerType === 'mouse') event.target.setPointerCapture(event.pointerId);
     });

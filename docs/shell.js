@@ -82,7 +82,7 @@
   document.body.prepend(el('div', { id: 'camBody', 'aria-hidden': 'true' }));
   const top = el('header', { id: 'shellTop' }, `
     <button class="camera-back" id="shellBack" type="button" hidden aria-label="Volver a cámara">‹ Cámara</button>
-    <button class="hw hw-keycap" data-color="slate" id="shellModule" type="button" aria-haspopup="dialog" aria-label="Cambiar de módulo">${icon('cam')}<span id="shellModuleName">CAM</span>${icon('chev', 'class="chev"')}</button>
+    <button class="hw hw-keycap" data-color="slate" id="shellModule" type="button" aria-haspopup="dialog" aria-controls="shellLauncher" aria-expanded="false" aria-label="Cambiar de módulo">${icon('cam')}<span id="shellModuleName">CAM</span>${icon('chev', 'class="chev"')}</button>
     <div class="hw-lcd" id="shellLcd" role="status" aria-live="off">
       <div id="lcdLine1"><span id="lcdLook">FLIP</span><span id="lcdRec"><i></i><span id="lcdRecTime">REC 00:00</span></span></div>
       <div id="lcdLine2"><span id="lcdFps">-- FPS</span><span id="lcdFormat">4:3 HD</span><span class="lcd-batt" id="lcdBatt" hidden><i></i><i></i><i></i><i></i></span></div>
@@ -648,12 +648,16 @@
   let overlay = '';
   const currentModule = () => overlay || activeTab;
   function openLauncher(open) {
+    const restoreFocus = !open && launcher.contains(document.activeElement);
     launcher.classList.toggle('is-open', open);
+    $('shellModule').setAttribute('aria-expanded', String(open));
+    if (restoreFocus) $('shellModule').focus({ preventScroll: true });
     // Con el lanzador abierto un rato nadie mira la cámara: descansa (rest.js).
     if (window.flipRest) flipRest[open ? 'hold' : 'release']('launcher');
     if (open) {
       const here = currentModule(), mode = modeOf(here)[0];
       $('launcherClose').setAttribute('aria-label', 'Volver a ' + $('shellModuleName').textContent);
+      $('launcherClose').focus({ preventScroll: true });
       launcher.querySelectorAll('.launcher-card').forEach(card => card.classList.toggle('is-on', card.dataset.mode === mode));
       for (const spec of MODES) {
         const last = lastOf(spec);
@@ -687,6 +691,15 @@
   });
   $('shellModule').addEventListener('click', () => openLauncher(true));
   $('launcherClose').addEventListener('click', () => openLauncher(false));
+  launcher.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const keys = [...launcher.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled)')]
+      .filter(node => node.getClientRects().length);
+    const edge = event.shiftKey ? keys[0] : keys.at(-1);
+    if (document.activeElement !== edge) return;
+    event.preventDefault();
+    (event.shiftKey ? keys.at(-1) : keys[0]).focus();
+  });
   launcher.addEventListener('click', event => {
     const sub = event.target.closest('button[data-module]');
     if (sub) { openLauncher(false); goModule(sub.dataset.module); }
@@ -1024,6 +1037,9 @@
     // La tecla de Modos identifica la herramienta que se está usando.
     const moduleName = key === 'cam' || mode[4].length === 1 ? mode[1] : (mode[4].find(([id]) => id === key)?.[1] || entry?.[1] || String(key).toUpperCase());
     $('shellBack').hidden = key === 'cam';
+    const closeSettings = $('btnCamEditClose');
+    closeSettings.textContent = key === 'portal' ? '‹ PORTAL' : '‹ Cámaras';
+    closeSettings.setAttribute('aria-label', key === 'portal' ? 'Volver a PORTAL' : 'Volver a cámaras');
     $('shellModuleName').textContent = moduleName;
     $('shellModule').querySelector('svg').outerHTML = icon(mode[3]);
     $('shellModule').setAttribute('aria-label', 'Abrir Modos · ' + moduleName);

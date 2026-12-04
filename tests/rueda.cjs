@@ -17,7 +17,7 @@ function readSource(chip) {
 }
 
 async function drag(page,box,delta,slow=false) {
-  const x = delta>0 ? box.x+2 : box.x+box.width-2, y = box.y+box.height*.55;
+  const x = delta>0 ? box.x+4 : box.x+box.width-4, y = box.y+box.height*.55;
   await page.mouse.move(x,y);
   await page.mouse.down();
   if (slow) await page.waitForTimeout(Math.ceil(Math.abs(delta)/.29));
@@ -34,7 +34,7 @@ async function reach(page,chip,box,goal) {
     const left = goal-index;
     const slow = Math.abs(left)<=5 || turn>=2;
     const pitch = slow ? fine : Math.min(fine,(box.width-2)/max);
-    const distance = Math.min(Math.abs(left)*pitch,box.width-5,slow && max*fine>box.width ? 84 : Infinity);
+    const distance = Math.min(Math.abs(left)*pitch,box.width-9,slow && max*fine>box.width ? 84 : Infinity);
     await drag(page,box,Math.sign(left)*Math.max(6,distance),slow && max*fine>box.width);
   }
   assert.equal((await chip.evaluate(readSource)).index,goal,(await chip.innerText())+' · arrastre');
@@ -125,6 +125,7 @@ async function run() {
             if (await chip.getAttribute('aria-pressed')!=='true') await chip.click();
             assert.equal(await wheel.getAttribute('aria-label'),label);
             assert.ok(await wheel.getAttribute('aria-valuetext'));
+            await wheel.click({trial:true});
             const box = await wheel.boundingBox();
             await drag(page,box,4);
             assert.equal((await chip.evaluate(readSource)).index,info.index,'temblor de dedo');

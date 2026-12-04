@@ -1226,7 +1226,13 @@ void main() { o = uColor; }`;
       : state.amount < 0.2 ? (seen === 1 ? 'Abre el pulgar y el índice en L' : 'Haz un marco con las dos manos y sepáralas')
       : panes.length < 2 && state.hintLock < 3 ? (still.on ? 'Déjalo quieto un segundo para fijarlo' : 'Toca el pulgar con el anular para fijarlo')
       : '';
-    if (text !== state.shown) { state.shown = text; if (text.startsWith('Déjalo quieto') || text.startsWith('Toca el pulgar')) state.hintLock++; if (window.flipShell) flipShell.hint(text, 0); }
+    const help = document.getElementById('portalHelp');
+    if (help && !canStyle) {
+      const guidance = trk.phase === 'failed' || trk.phase === 'loading' ? text :
+        panes.length ? 'Toca una ventana fijada para cambiar su look.' : 'Abre el pulgar y el índice en L para probar un look.';
+      if (help.textContent !== guidance) help.textContent = guidance;
+    }
+    if (text !== state.shown) { state.shown = text; if (text.startsWith('Déjalo quieto') || text.startsWith('Toca el pulgar')) state.hintLock++; if (window.flipShell) flipShell.hint(canStyle ? text : '', 0); }
   }
 
   // ── Módulo ────────────────────────────────────────────────────────────────

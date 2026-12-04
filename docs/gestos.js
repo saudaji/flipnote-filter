@@ -343,33 +343,17 @@
   }
   ficha.addEventListener('click', () => { const id = cuadro(); if (id) { ficha.classList.remove('pasa'); void ficha.offsetWidth; ficha.classList.add('pasa'); } });
 
-  // ── El sonido de las teclas, a la vista ─────────────────────────────────────
-  const SPK = 'M4 9.5h3.4L12 5.8v12.4l-4.6-3.7H4z';
-  const ICON_ON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${SPK}"/><path d="M15.4 9.2a4 4 0 0 1 0 5.6M17.9 6.7a7.6 7.6 0 0 1 0 10.6"/></svg>`;
-  const ICON_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${SPK}"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></svg>`;
-  const sonidoKey = shell.el('button', { class: 'hw hw-candy sm', id: 'gesSonido', type: 'button', 'data-feel': 'none', 'aria-pressed': 'true' }, ICON_ON);
-  const gear = $('shellSettings');
-  if (gear && gear.parentElement) gear.parentElement.insertBefore(sonidoKey, gear);
+  // El interruptor está en Formato y audio › Teclas.
   const sonando = () => !!(window.flipFeel && flipFeel.prefs().sound);
-  function pintaSonido() {
-    const on = sonando();
-    sonidoKey.innerHTML = on ? ICON_ON : ICON_OFF;
-    sonidoKey.classList.toggle('is-off', !on);
-    sonidoKey.setAttribute('aria-pressed', String(on));
-    sonidoKey.setAttribute('aria-label', on ? 'Sonido de las teclas: encendido. Toca para apagarlo' : 'Sonido de las teclas: apagado. Toca para encenderlo');
-  }
   function sonido(on, x) {
     if (!window.flipFeel) return null;
     const want = on == null ? !sonando() : !!on;
     flipFeel.set({ sound: want });
     flipFeel.mount($('flipFeelPills'));                       // (las pastillas del panel, al día)
-    pintaSonido();
     if (want) setTimeout(() => tap('switch', x), 0);          // la respuesta es la propia tecla: se oye
     return want;
   }
-  sonidoKey.addEventListener('click', event => sonido(null, event.clientX));
-  document.addEventListener('click', event => { if (event.target && event.target.closest && event.target.closest('[data-feel-pref]')) setTimeout(pintaSonido, 0); });
-  pintaSonido();
+
 
   // ── Los dedos sobre el visor ─────────────────────────────────────────────────
   const rectImg = () => display.getBoundingClientRect();
@@ -571,12 +555,7 @@ body[data-piel="interfaz"] :is(.ges-zoom, .ges-nombre) { background: var(--si-vi
 #gesRiel[data-forma="franja"] .ges-favs { flex-direction: row; width: auto; height: 44px; min-width: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; }
 #deckShutter .ges-rafaga { position: absolute; z-index: 5; top: -2px; right: -6px; min-width: 26px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: #F4F1EA; color: #15160F; font: 800 12px/22px var(--si-fuente, var(--font-ui, system-ui)); font-variant-numeric: tabular-nums; text-align: center; pointer-events: none; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
 #deckShutter .ges-rafaga[hidden] { display: none; }
-body[data-piel="interfaz"] #gesSonido { --si-m: transparent; --si-f: none; --si-canto: none; color: var(--si-tinta) !important; width: 44px !important; height: 44px !important; --si-iy: 4px; --si-ix: 4px; flex: 0 0 auto; }
-body[data-piel="interfaz"] #gesSonido:active { --si-m: var(--si-tecla); --si-f: var(--si-f-tecla); --si-canto: ''; }
-#gesSonido svg { width: 21px; height: 21px; }
-#gesSonido.is-off svg { opacity: .62; }
-body:not([data-tab]) #gesSonido { display: none; }
-@media (orientation: landscape) and (max-height: 540px) { #gesSonido { display: none !important; } }
+
 /* ── Nada se encima en la pantalla de CÁMARA (v137) ── */
 /* INTERFAZ: si las teclas rápidas de una cámara no caben junto a la variante, bajan a un segundo renglón. */
 body[data-piel="interfaz"] #camDeck .si-banda-cabeza.ges-dos-filas { grid-template-columns: minmax(0, 1fr) auto !important; grid-template-rows: 50px auto; height: auto !important; row-gap: 0; padding-bottom: 6px; }
@@ -643,7 +622,7 @@ body[data-tab="cam"] #palettes #palFreeBox input[type="color"] { height: calc(42
     const head = document.querySelector('#camDeck .si-banda-cabeza');
     if (!head) return;
     let dos = false;
-    if (body.dataset.piel === 'interfaz' && head.offsetParent) {
+    if (body.dataset.piel === 'interfaz' && head.offsetParent && !head.classList.contains('nav-quick')) {
       const raps = [...head.querySelectorAll(':scope > .si-rapidas')].filter(visto);
       if (raps.length) {
         const cs = getComputedStyle(head), avail = head.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), gap = parseFloat(cs.columnGap) || 8;

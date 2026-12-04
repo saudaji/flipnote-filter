@@ -88,9 +88,8 @@
       <div id="lcdLine2"><span id="lcdFps">-- FPS</span><span id="lcdFormat">4:3 HD</span><span class="lcd-batt" id="lcdBatt" hidden><i></i><i></i><i></i><i></i></span></div>
       <div id="lcdReadout" aria-hidden="true"><div><span id="lcdParam"></span><span id="lcdValue"></span></div><div id="lcdBar">${'<i></i>'.repeat(16)}</div></div>
     </div>
-    <button class="hw hw-candy sm" id="shellMic" type="button" aria-label="Micrófono">${icon('mic')}</button>
     <button class="hw hw-candy sm" id="shellAudio" type="button" aria-label="Entradas de audio">${icon('audio')}</button>
-    <button class="hw hw-candy sm" data-color="slate" id="shellSettings" type="button" aria-label="Formato, resolución y audio">${icon('gear')}</button>`);
+`);
   const lcd = el('div', { id: 'lcd', 'aria-hidden': 'true' });
   const osd = el('div', { id: 'osd' }, `
     <div id="osdFrame"></div>
@@ -110,15 +109,15 @@
       </div>
       <button class="hw" id="deckShutter" type="button" aria-label="Disparar"><i></i></button>
       <div class="deck-right">
-        <div class="hw-labeled"><button class="hw hw-candy" data-color="mustard" id="deckAdjust" type="button" aria-label="Ajustes de esta cámara">${icon('sliders')}</button><span class="hw-print">AJUSTES</span></div>
+        <div class="hw-labeled"><button class="hw hw-candy" data-color="mustard" id="deckAdjust" type="button" aria-label="Parámetros de la cámara">${icon('sliders')}</button><span class="hw-print">Parámetros</span></div>
         <div class="hw-labeled"><button class="hw hw-candy" data-color="mint" id="deckFlip" type="button" aria-label="Cambiar entre cámara frontal y trasera">${icon('flip')}</button><span class="hw-print"></span></div>
       </div>
     </div>`);
   const launcher = el('div', { id: 'shellLauncher', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modos de FLIP' }, `
-    <div class="launcher-head"><h2>MODOS</h2><button class="hw hw-candy sm" id="launcherClose" type="button" aria-label="Cerrar">${icon('close')}</button></div>
+    <div class="launcher-head"><h2>MODOS</h2><button id="shellSettings" class="camera-back" type="button" title="Formato y audio" aria-label="Formato, resolución y audio">${icon('gear')}</button><button class="hw hw-candy sm" id="launcherClose" type="button" aria-label="Cerrar">${icon('close')}</button></div>
     <div class="launcher-grid">${MODES.map(([id, title, , ico, subs]) => subs.length === 1
       ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-module="${subs[0][0]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
-      : `<div class="launcher-card" data-mode="${id}"><button class="hw launcher-modo" type="button" data-go-mode="${id}"><em>${icon(ico)}</em><strong>${title}</strong></button>` +
+      : `<div class="launcher-card" data-mode="${id}"><div class="launcher-modo"><em>${icon(ico)}</em><strong>${title}</strong></div>` +
         `<div class="launcher-subs" role="group" aria-label="Variantes de ${title}">${subs.map(([key, label]) => `<button class="hw launcher-sub" type="button" data-module="${key}">${label}</button>`).join('')}</div></div>`).join('')}</div>`);
   // (textos v137: un solo nombre, «carrete», en la tecla, el título y el lector de pantalla; antes TOMA / ÚLTIMA TOMA / CARRETE)
   const viewer = el('div', { id: 'shellViewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Carrete' }, `
@@ -222,7 +221,7 @@
     const rect = osd.getBoundingClientRect();
     return rect.width > 40 && rect.height > 40 ? { w: rect.width, h: rect.height } : null;
   };
-  let deckHeight = -1, navGap = 0, layoutCameraStrip = () => {};
+  let deckHeight = -1, layoutCameraStrip = () => {};
   function measureDeck() {
     if (document.body.dataset.tab !== 'cam') return;
     const landscape = matchMedia('(orientation: landscape) and (max-height: 540px)').matches;
@@ -230,13 +229,15 @@
     // La tira usa el sobrante de los cuadros anchos. En INTERFAZ solo se reserva el riel superior si hay colores.
     const compact = !landscape && matchMedia('(max-width: 600px)').matches && deck.classList.contains('nav-camera');
     const box = osd.getBoundingClientRect();
-    const free = box.height + (deckHeight < 0 ? navGap : deckHeight - height + navGap);
+    const strip = $('navStrip'), rail = $('navRail');
+    const rowGap = parseFloat(getComputedStyle(deck).rowGap) || 0;
+    const extraRow = !compact || !strip || !rail ? 0 : strip.parentElement === rail
+      ? Math.max(0, rail.offsetHeight - 44) : strip.offsetHeight + rowGap;
+    // Mide el espacio que habría sin la tira usando su altura real. Así la decisión
+    // de compactarla no depende de la reserva calculada en el cuadro anterior.
+    const free = box.height + Math.max(0, deckHeight) - height + extraRow;
     const railSpace = document.body.dataset.piel === 'interfaz' && !window.flipColores?.quiere() ? 44 : 88;
-    const gap = compact ? Math.max(0, Math.floor(free - box.width * OUT_H / OUT_W - railSpace)) : 0;
-    if (gap !== navGap) {
-      navGap = gap;
-      deck.style.setProperty('--nav-gap', gap + 'px');
-    }
+    const gap = compact ? Math.max(0, Math.floor(free - box.width * OUT_H / OUT_W - railSpace - rowGap)) : 0;
     layoutCameraStrip(gap, landscape);
     height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
     const resized = height !== deckHeight;
@@ -388,13 +389,7 @@
   }
   // (modulos v137) La fila de cámaras y filtros: en las cámaras se enciende su cajón; en un filtro, el filtro.
   function paintFiltros() {
-    const here = window.flipShell ? flipShell.module() : 'cam', enCam = here === 'cam', group = groupOf(camFamily);
-    groups.dataset.en = enCam ? 'camaras' : 'filtro';
-    groups.querySelectorAll('.deck-group').forEach(key => {
-      const on = key.dataset.filtro ? key.dataset.filtro === here : enCam && key.dataset.group === group;
-      key.classList.toggle('is-on', on);
-      key.setAttribute(key.dataset.group ? 'aria-pressed' : 'aria-selected', String(on));
-    });
+    groups.dataset.en = (window.flipShell ? flipShell.module() : 'cam') === 'cam' ? 'camaras' : 'filtro';
   }
   function syncFormat() {
     const res = { low: 'SD', medium: 'HD', high: 'HD+', max: 'MÁX' }[flipAudioSettings?.resolution] || '';
@@ -514,6 +509,7 @@
     document.body.classList.toggle('con-filtros', FILTROS.some(([key]) => key === tab) && tab !== 'portal');
     paintFiltros();
     // El botón de contexto: GIRAR la cámara o elegir la FUENTE (un archivo, el micrófono).
+    $('deckAdjust').setAttribute('aria-label', 'Parámetros de ' + (tab === 'cam' ? 'la cámara' : $('shellModuleName').textContent));
     const context = $('deckFlip'), source = !!(spec && spec.source);
     context.querySelector('svg').outerHTML = icon(source ? 'folder' : 'flip');
     context.setAttribute('aria-label', source ? 'Elegir la fuente' : 'Cambiar entre cámara frontal y trasera');
@@ -625,11 +621,21 @@
   }
 
   // ── Banda superior ──────────────────────────────────────────────────────────
-  $('shellSettings').addEventListener('click', () => _toggleFlipSettings(true));
+  $('shellSettings').addEventListener('click', () => {
+    openLauncher(false);
+    _toggleFlipSettings(true);
+  });
   const micSource = $('btnMicMobile'), audioSource = $('btnAudioIO');
+  _ensureFlipSettingsUI();
+  const mic = el('button', { type: 'button', id: 'shellMic', class: 'flip-settings-pill', 'aria-label': 'Micrófono' }, 'Micrófono');
+  $('flipSettingsAudio').prepend(mic);
   if (micSource) {
     $('shellMic').addEventListener('click', () => micSource.click());
-    const mirror = () => $('shellMic').classList.toggle('is-on', micSource.classList.contains('active') || micSource.classList.contains('pending'));
+    const mirror = () => {
+      const on = micSource.classList.contains('active') || micSource.classList.contains('pending');
+      mic.classList.toggle('is-on', on);
+      mic.setAttribute('aria-pressed', String(on));
+    };
     new MutationObserver(mirror).observe(micSource, { attributes: true, attributeFilter: ['class'] });
     mirror();
   } else $('shellMic').hidden = true;
@@ -647,7 +653,17 @@
     if (open) {
       const here = currentModule(), mode = modeOf(here)[0];
       launcher.querySelectorAll('.launcher-card').forEach(card => card.classList.toggle('is-on', card.dataset.mode === mode));
-      launcher.querySelectorAll('.launcher-sub').forEach(sub => { const on = sub.dataset.module === here; sub.classList.toggle('is-on', on); sub.setAttribute('aria-pressed', String(on)); });
+      for (const spec of MODES) {
+        const last = lastOf(spec);
+        for (const sub of launcher.querySelectorAll('[data-mode="' + spec[0] + '"] .launcher-sub')) {
+          const key = sub.dataset.module, on = key === here;
+          sub.classList.toggle('is-on', on);
+          sub.setAttribute('aria-pressed', String(on));
+          const remembered = !on && key === last && spec[0] !== mode;
+          sub.toggleAttribute('data-last-mode', remembered);
+          sub.setAttribute('aria-label', sub.textContent + (remembered ? ' · última usada' : ''));
+        }
+      }
     }
   }
   function goModule(key) {
@@ -670,10 +686,8 @@
   $('shellModule').addEventListener('click', () => openLauncher(true));
   $('launcherClose').addEventListener('click', () => openLauncher(false));
   launcher.addEventListener('click', event => {
-    // Una variante lleva a su módulo; la tarjeta de un modo, a la última variante que se usó en él.
-    const sub = event.target.closest('[data-module]'), door = event.target.closest('[data-go-mode]');
-    const key = sub ? sub.dataset.module : door ? lastOf(MODES.find(mode => mode[0] === door.dataset.goMode)) : '';
-    if (key) { openLauncher(false); goModule(key); }
+    const sub = event.target.closest('button[data-module]');
+    if (sub) { openLauncher(false); goModule(sub.dataset.module); }
   });
 
   // ── Botoneras de los demás módulos: mismos mandos, iconos propios ───────────
@@ -1006,8 +1020,7 @@
     const key = currentModule();
     const entry = MODULES.find(m => m[0] === key), mode = modeOf(key);
     // La tecla dice el modo; la variante (ASCII, FLOW…) la dice la pantallita.
-    const moduleName = key === 'cam' || mode[4].length === 1 ? mode[1] : mode[4].find(([id]) => id === key)[1];
-    document.body.dataset.module = key;
+    const moduleName = key === 'cam' || mode[4].length === 1 ? mode[1] : (mode[4].find(([id]) => id === key)?.[1] || entry?.[1] || String(key).toUpperCase());
     $('shellBack').hidden = key === 'cam';
     $('shellModuleName').textContent = moduleName;
     $('shellModule').querySelector('svg').outerHTML = icon(mode[3]);
@@ -1042,19 +1055,17 @@
     const rail = el('div', { class: 'nav-rail', id: 'navRail' });
     const dialog = el('dialog', { class: 'nav-dialog', id: 'navPicker', 'aria-labelledby': 'navTitle' });
     const currentKey = el('button', { type: 'button', 'data-nav-open': 'variants', 'data-feel': 'key', 'aria-haspopup': 'dialog', 'aria-controls': dialog.id, 'aria-expanded': 'false' }, '<span></span>' + icon('chev'));
+    const allKey = el('button', { type: 'button', 'data-nav-all': '', 'aria-haspopup': 'dialog', 'aria-controls': dialog.id, 'aria-expanded': 'false' }, 'Ver todas');
+    const backKey = el('button', { type: 'button', class: 'camera-back', 'data-nav-back': '', 'aria-label': 'Volver a cámaras' }, '‹ Cámaras');
     const previousKey = el('button', { type: 'button', 'data-nav-previous': '', 'data-feel': 'key', hidden: '' });
     const panel = el('section', { class: 'nav-panel' }, '<h2 id="navTitle" tabindex="-1"></h2><div class="nav-content"></div>');
-    dialog.append(panel);
+    dialog.append(backKey, panel);
     body.append(dialog);
-    rail.append(currentKey, previousKey);
-    deck.insertBefore(rail, groups);
-    groups.setAttribute('role', 'group');
+    rail.append(currentKey, allKey);
+    groups.after(rail);
     for (const key of groups.querySelectorAll('[data-group]')) {
       key.dataset.navOpen = key.dataset.group;
-      key.setAttribute('role', 'button');
-      key.setAttribute('aria-haspopup', 'dialog');
-      key.setAttribute('aria-controls', dialog.id);
-      key.setAttribute('aria-expanded', 'false');
+      key.setAttribute('aria-controls', 'navStrip');
     }
 
     const title = panel.firstElementChild, content = title.nextElementSibling;
@@ -1071,14 +1082,12 @@
     const cameraId = ({ family, variant }) => isFilm(family) ? family + ':' + variant : family;
     const cameraName = ({ family, variant }) => (isFilm(family) && variantName(family, variant)) || nameOf(family);
     const sameLook = (family, variant) => family === camFamily && (!variant || variant === camVariant);
-    let current, previous, opener, fullCaption, shortCaption;
-    const captionNode = currentKey.firstElementChild;
+    let current, previous, opener, browsing = groupOf(camFamily);
     const strip = el('div', { class: 'nav-strip', id: 'navStrip', hidden: '' });
     const stripItems = el('div', { class: 'nav-strip-items', role: 'group', tabindex: '0' });
-    const stripMode = el('button', { class: 'nav-strip-mode', type: 'button', 'data-feel': 'key', 'aria-pressed': 'false' });
-    strip.append(stripMode, stripItems);
+    strip.append(stripItems);
     groups.after(strip);
-    let showStripVariants = false, stripCatalog, selectedStripTile;
+    let stripCatalog, selectedStripTile;
     const thumbPath = (family, variant) => './body/look-' + encodeURIComponent(family) + '-' + encodeURIComponent(variant) + '.webp';
 
     function centerStripTile() {
@@ -1091,21 +1100,12 @@
       for (const entry of entries) entry.target.classList.toggle('strip-caption', entry.intersectionRatio >= .999);
     }, { root: stripItems, threshold: .999 });
 
-    function paintStrip(group, film, siblings) {
-      const expanded = showStripVariants && siblings && !film;
-      const key = expanded ? camFamily : group;
-      stripMode.hidden = !siblings || film;
-      stripMode.setAttribute('aria-pressed', String(expanded));
-      stripMode.setAttribute('aria-label', expanded ? 'Ver cámaras del cajón en la tira' : 'Ver variantes de ' + nameOf(camFamily) + ' en la tira');
-      stripMode.title = stripMode.getAttribute('aria-label');
-      const modeLabel = expanded ? 'Cámaras' : 'Variantes';
-      if (stripMode.textContent !== modeLabel) stripMode.textContent = modeLabel;
-      if (stripCatalog !== key) {
-        stripCatalog = key;
-        stripItems.setAttribute('aria-label', expanded ? 'Variantes de ' + nameOf(camFamily) : 'Cámaras de ' + labels.get(group));
-        const cards = expanded ? variantsOf(camFamily).map(v => ({
-          family: camFamily, variant: v.id, label: v.label, photo: 'url("' + thumbPath(camFamily, v.id) + '")',
-        })) : catalog.filter(item => item.group === group);
+    function paintStrip(group) {
+      if (stripCatalog !== group) {
+        stripCatalog = group;
+        stripItems.setAttribute('aria-label', 'Cámaras de ' + labels.get(group));
+        const cards = catalog.filter(item => item.group === group);
+        stripItems.scrollLeft = 0;
         stripCaptions.disconnect();
         stripItems.replaceChildren(...cards.map(({ family, variant, label, photo }) => {
           const tile = el('button', { class: 'nav-strip-tile', type: 'button', 'data-strip-family': family, 'aria-label': label, title: label, 'data-feel': 'slide' });
@@ -1130,10 +1130,20 @@
         centerStripTile();
       }
     }
-    stripMode.addEventListener('click', () => {
-      showStripVariants = !showStripVariants;
-      paintNav();
+    // Un arrastre con ratón o dedo nunca confirma la tarjeta sobre la que termina.
+    let origin, dragged;
+    stripItems.addEventListener('pointerdown', event => {
+      origin = { x: event.clientX, y: event.clientY };
+      dragged = false;
     });
+    stripItems.addEventListener('pointermove', event => {
+      if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 8) dragged = true;
+    });
+    stripItems.addEventListener('pointerup', () => { origin = null; });
+    stripItems.addEventListener('pointercancel', () => { origin = null; dragged = true; });
+    stripItems.addEventListener('click', event => {
+      if (dragged && event.detail) event.stopImmediatePropagation();
+    }, true);
 
     layoutCameraStrip = (gap, landscape) => {
       if (strip.hidden) return;
@@ -1141,32 +1151,16 @@
       const quick = landscape && [...deck.querySelectorAll('.nav-quick, .reaccion-teclas')]
         .some(n => n.getBoundingClientRect().height > 1);
       const shortLandscape = landscape && (innerHeight < 350 || quick);
-      const inline = landscape ? shortLandscape : !mobile || gap < 44;
+      const inline = landscape ? shortLandscape : !mobile || gap < 52;
       if (inline && strip.parentElement !== rail) rail.append(strip);
       else if (!inline && groups.nextElementSibling !== strip) groups.after(strip);
       rail.classList.toggle('nav-with-strip', inline);
       deck.classList.toggle('nav-strip-compact', inline);
-      const height = inline ? 0 : landscape ? 56 : Math.max(Math.min(gap, 140), gap - 54);
-      const restore = mobile ? gap - height : 0;
-      const h = height + 'px', extra = restore + 'px';
+      const height = inline ? 0 : landscape ? 56 : gap;
+      const h = height + 'px';
       if (deck.style.getPropertyValue('--nav-strip-height') !== h) deck.style.setProperty('--nav-strip-height', h);
-      if (deck.style.getPropertyValue('--nav-extra') !== extra) deck.style.setProperty('--nav-extra', extra);
     };
 
-    function fitCaption() {
-      if (!fullCaption || rail.hidden) return;
-      captionNode.classList.remove('is-wrapped');
-      captionNode.textContent = fullCaption;
-      if (captionNode.scrollWidth > captionNode.clientWidth) captionNode.textContent = shortCaption;
-      captionNode.classList.toggle('is-wrapped', captionNode.scrollWidth > captionNode.clientWidth);
-    }
-    new ResizeObserver(() => requestAnimationFrame(fitCaption)).observe(captionNode);
-    document.fonts.ready.then(fitCaption);
-
-    function labelKey(button, node, caption, label) {
-      if (node.textContent !== caption) node.textContent = caption;
-      if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
-    }
     function paintNav() {
       const inCamera = flipShell.module() === 'cam' && !body.dataset.look;
       deck.classList.toggle('nav-camera', inCamera);
@@ -1177,24 +1171,26 @@
         return;
       }
       const active = { family: camFamily, variant: camVariant };
-      if (current && cameraId(current) !== cameraId(active)) previous = current;
-      current = active;
-      const group = groupOf(camFamily), film = isFilm(camFamily);
-      const siblings = variantsOf(camFamily).length > 1;
-      const camera = nameOf(camFamily), variant = variantName(camFamily, camVariant);
-      const caption = siblings && variant && camera !== variant ? camera + ' · ' + variant : cameraName(active);
-      if (caption !== fullCaption) {
-        fullCaption = caption;
-        shortCaption = siblings && variant ? variant : caption;
-        fitCaption();
-        const opens = film ? 'Películas' : siblings ? 'Variantes' : 'Cámaras de ' + labels.get(group);
-        currentKey.setAttribute('aria-label', caption + ' · ' + opens);
+      if (!current || cameraId(current) !== cameraId(active) || current.variant !== active.variant) {
+        if (current && cameraId(current) !== cameraId(active)) previous = current;
+        browsing = groupOf(camFamily);
       }
+      current = active;
+      for (const key of groups.querySelectorAll('[data-group]')) {
+        const on = key.dataset.group === browsing;
+        key.classList.toggle('is-on', on);
+        key.setAttribute('aria-selected', String(on));
+        key.tabIndex = on ? 0 : -1;
+        key.removeAttribute('aria-pressed');
+      }
+      const siblings = !isFilm(camFamily) && variantsOf(camFamily).length > 1;
+      currentKey.hidden = !siblings || browsing !== groupOf(camFamily);
+      currentKey.firstElementChild.textContent = 'Variantes';
+      currentKey.setAttribute('aria-label', 'Variantes de ' + cameraName(active));
+      allKey.setAttribute('aria-label', 'Ver todas las cámaras de ' + labels.get(browsing));
       previousKey.hidden = !previous;
-      rail.classList.toggle('nav-has-previous', !!previous);
-      const prior = previous ? cameraName(previous) : '';
-      labelKey(previousKey, previousKey, prior, prior ? 'Volver a ' + prior : '');
-      paintStrip(group, film, siblings);
+      previousKey.textContent = previous ? 'La anterior · ' + cameraName(previous) : '';
+      paintStrip(browsing);
     }
 
     function alignPanel() {
@@ -1222,7 +1218,7 @@
 
     function open(label, trigger) {
       title.textContent = label;
-      dialog.dataset.current = String(trigger === currentKey);
+      dialog.dataset.current = String(trigger === currentKey || (trigger === allKey && browsing === groupOf(camFamily) && currentKey.hidden));
       if (!dialog.open) {
         opener = trigger;
         opener.setAttribute('aria-expanded', 'true');
@@ -1267,16 +1263,10 @@
           key.setAttribute('aria-label', camera.label + ', última de ' + label);
         }
         card.append(key);
-        const count = variantsOf(family).length;
-        if (!isFilm(family) && count > 1) {
-          const siblings = el('button', { type: 'button', 'data-nav-variants': family, 'data-feel': 'key', 'aria-label': count + ' variantes de ' + camera.label }, '<span>' + count + '</span>');
-          siblings.addEventListener('click', () => showVariants(family, trigger));
-          card.append(siblings);
-        }
         grid.append(card);
       }
       content.dataset.view = group === 'film' ? 'film' : 'cameras';
-      content.replaceChildren(grid);
+      content.replaceChildren(previousKey, grid);
       open(label, trigger);
     }
     function showVariants(family, trigger) {
@@ -1300,27 +1290,66 @@
 
     groups.addEventListener('click', event => {
       const key = event.target.closest('[data-group]');
-      if (key && !rail.hidden) showCameras(key.dataset.group, key);
+      if (key && !rail.hidden) {
+        browsing = key.dataset.group;
+        paintNav();
+      }
     });
-    currentKey.addEventListener('click', () => {
-      if (!isFilm(camFamily) && variantsOf(camFamily).length > 1) showVariants(camFamily, currentKey);
-      else showCameras(groupOf(camFamily), currentKey);
+    groups.addEventListener('keydown', event => {
+      const keys = [...groups.querySelectorAll('[data-group]')];
+      const index = keys.indexOf(event.target);
+      if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1
+        : (index + (event.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length;
+      keys[next].focus();
+      keys[next].click();
     });
+    // Como un menú de arrastre: también se puede subir desde Ver todas y soltar
+    // sobre una foto. Fuera de una foto el cajón queda abierto, sin elegir nada.
+    let gridDrag;
+    allKey.addEventListener('pointerdown', event => {
+      if (event.isPrimary && event.button === 0) gridDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, open: false };
+    });
+    document.addEventListener('pointermove', event => {
+      if (!gridDrag || event.pointerId !== gridDrag.id || gridDrag.open) return;
+      const dy = gridDrag.y - event.clientY;
+      if (dy < 24 || dy < Math.abs(event.clientX - gridDrag.x)) return;
+      gridDrag.open = true;
+      start = null;
+      showCameras(browsing, allKey);
+    }, true);
+    document.addEventListener('pointerup', event => {
+      if (!gridDrag || event.pointerId !== gridDrag.id) return;
+      const dragged = gridDrag.open;
+      gridDrag = null;
+      if (!dragged) return;
+      const tile = document.elementFromPoint(event.clientX, event.clientY)?.closest('.nav-option');
+      // El clic de compatibilidad pertenece a este mismo arrastre.
+      const swallow = click => { click.preventDefault(); click.stopImmediatePropagation(); };
+      document.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', swallow, true), 0);
+      if (tile && content.contains(tile)) { close(); pickCam(tile.dataset.navFamily, tile.dataset.navVariant); }
+    }, true);
+    document.addEventListener('pointercancel', () => { gridDrag = null; }, true);
+    allKey.addEventListener('click', () => showCameras(browsing, allKey));
+    currentKey.addEventListener('click', () => showVariants(camFamily, currentKey));
+    backKey.addEventListener('click', () => close());
     previousKey.addEventListener('click', () => {
-      if (previous) pickCam(previous.family, previous.variant);
+      if (previous) { close(); pickCam(previous.family, previous.variant); }
     });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('keydown', event => event.stopPropagation());
 
     let start, swiped = false;
-    currentKey.addEventListener('pointerdown', event => {
-      if (!event.isPrimary || event.button !== 0) return;
+    rail.addEventListener('pointerdown', event => {
+      if (!event.target.closest('[data-nav-open], [data-nav-all]') || !event.isPrimary || event.button !== 0) return;
       swiped = false;
       start = { x: event.clientX, y: event.clientY, id: event.pointerId };
-      if (event.pointerType === 'mouse') currentKey.setPointerCapture(event.pointerId);
+      if (event.pointerType === 'mouse') event.target.setPointerCapture(event.pointerId);
     });
-    currentKey.addEventListener('pointerup', event => {
+    rail.addEventListener('pointerup', event => {
       if (!start || event.pointerId !== start.id) return;
       const dx = event.clientX - start.x, dy = event.clientY - start.y;
       start = null;
@@ -1334,8 +1363,8 @@
         dispatchEvent(new CustomEvent('flip:paso-variante', { detail: direction }));
       }
     });
-    currentKey.addEventListener('pointercancel', () => { start = null; });
-    currentKey.addEventListener('click', event => {
+    rail.addEventListener('pointercancel', () => { start = null; });
+    rail.addEventListener('click', event => {
       if (!swiped || !event.detail) return;
       event.stopImmediatePropagation();
       swiped = false;

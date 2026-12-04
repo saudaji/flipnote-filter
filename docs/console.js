@@ -34,8 +34,13 @@
   bar.innerHTML = SECTIONS.map(([key, label]) => `<button class="cs-key" type="button" role="tab" data-sec="${key}">${label}</button>`).join('');
   host.appendChild(bar);
   const done = $('btnCamEditClose');
-  // (camara v137: se cierra con la misma ✕ que MODOS y CARRETE, no con «LISTO»)
-  if (done) { done.classList.add('cs-key', 'cs-cerrar'); done.setAttribute('aria-label', 'Cerrar los ajustes'); if (window.flipShell && flipShell.icon) done.innerHTML = flipShell.icon('close'); bar.appendChild(done); }
+  if (done) {
+    done.className = 'camera-back';
+    done.dataset.feel = 'key';
+    done.setAttribute('aria-label', 'Volver a cámaras');
+    done.textContent = '‹ Cámaras';
+    $('shellTop').prepend(done);
+  }
 
   const knobs = [], toggles = [], selectors = [];
   const labelOf = row => { const el = row.querySelector('[class$="-lbl"], .cs-lbl, .zoom-meta > :first-child, .fps-toggle > label'); return el ? el.textContent.trim() : ''; };

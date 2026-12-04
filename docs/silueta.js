@@ -208,13 +208,10 @@
   };
   new MutationObserver(granoGaleria).observe(body, { attributes: true, attributeFilter: ['class', 'data-piel'] });
 
-  // ── El grano fino: un punto de la tesela, un punto físico de la pantalla ──────
-  // La tesela de grano (256 × 256) se pinta a 256 / densidad px CSS: cada punto del ruido cae en un
-  // punto físico (a 3× de densidad, un tercio de px CSS), sin grumos y sin arena gorda. Cambia si
-  // cambia la densidad (zoom, otra pantalla).
-  const granoTam = () => document.documentElement.style.setProperty('--si-grano-tam', (256 / Math.max(0.25, window.devicePixelRatio || 1)).toFixed(4) + 'px');
-  granoTam();
-  addEventListener('resize', granoTam);
+  // ── El grano: tamaño constante en px CSS (256 × 256 px CSS en todas las densidades) ──
+  // La tesela (208 × 208) se pinta a 256 px CSS con escalado suave: su FWHM (1.5–1.9 px CSS) no
+  // cambia entre densidad 1, 2, 2.625 y 3.
+  document.documentElement.style.setProperty('--si-grano-tam', '256px');
 
   // ── El canto comido por el grano ─────────────────────────────────────────────
   // Ninguna forma de esta piel tiene filo: su canto es una franja de ~2 px donde el grano decide,

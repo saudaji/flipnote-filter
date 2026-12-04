@@ -537,23 +537,27 @@ body[data-piel="interfaz"] .rest-note { --si-m: var(--si-visor-pildora); --si-f:
 body[data-piel="interfaz"] .rest-note span { font: 500 12px/1.3 var(--si-fuente); letter-spacing: -.005em; text-transform: none; color: var(--si-pantalla-suave); }
 body[data-piel="interfaz"] .rest-note i { box-shadow: none; animation: none; background: var(--si-aviso); }
 
-/* ── El grano: fino, quieto y ENCIMA de todo menos de la imagen ──
-   Las mismas capas que pone shell.js (.grano) en cada barra y cada hoja, aquí con la tesela de ruido
-   fino (design/silueta/grano.py): ruido blanco de película, de dos tintas (motas oscuras y claras, sin
-   velo: el negro de la banda sigue negro). Cada punto de la tesela cae en UN punto físico de la
-   pantalla: silueta.js pone su tamaño a 256 / densidad px CSS (--si-grano-tam) y se pinta sin
-   interpolar, así no hay grumos (lo que da el suavizado) ni arena gorda (dos puntos físicos por punto).
-   La amplitud se regula con la opacidad de la capa (--si-grano-op): suave .55, medio .75, marcado 1.
+/* ── El grano: cuerpo de película en px CSS, quieto y ENCIMA de todo menos de la imagen ──
+   Las mismas capas que pone shell.js (.grano) en cada barra y cada hoja, aquí con dos teselas
+   estáticas sin modos de fusión (design/silueta/grano.py): grano.webp (claro) y grano-oscuro.webp
+   (oscuro), ≤ 80 KB entre las dos. Cada tesela (208 × 208) se pinta a 256 × 256 px CSS con escalado
+   suave (image-rendering: auto), así el tamaño aparente (FWHM 1.5–1.9 px CSS) se mantiene igual a
+   densidad 1, 2, 2.625 y 3, sin repetición visible y sin velo sobre las ocho tierras.
+   La amplitud se regula con --si-grano-op: SUAVE .40 (0.6×), MEDIO .67 (1.0× = referencia), MARCADO 1.
    Cubre el fondo, los rótulos, las teclas y el disparador. Lo único que queda por encima es la imagen:
-   el visor y los lienzos (que no están en ninguna barra), las miniaturas de las cámaras, la última
-   toma, la foto del visor de tomas y el QR de PASAR. No se mueve nunca. Se apaga con SIN GRANO, igual
-   que en la piel OBJETO (que lleva otro grano, el suyo). */
-body[data-piel="interfaz"] { --si-grano-op: .75; }
+   el visor y los lienzos, las miniaturas de las cámaras, la última toma, la foto del visor de tomas
+   y el QR de PASAR. No se mueve nunca. Se apaga con SIN GRANO, igual que en la piel OBJETO. */
+body[data-piel="interfaz"] { --si-grano-op: .67; --si-grano-tam: 256px; }
+body[data-piel="interfaz"][data-grano-nivel="suave"] { --si-grano-op: .40; }
+body[data-piel="interfaz"][data-grano-nivel="marcado"] { --si-grano-op: 1; }
 body[data-piel="interfaz"] .grano {
-  background: url('./brand/silueta/grano.webp') 0 0 / var(--si-grano-tam, 85.3333px) var(--si-grano-tam, 85.3333px) repeat !important;
+  background: url('./brand/silueta/grano.webp') 0 0 / var(--si-grano-tam, 256px) var(--si-grano-tam, 256px) repeat !important;
   opacity: var(--si-grano-op) !important;
-  image-rendering: pixelated;
+  image-rendering: auto;
   border-radius: 0 !important; clip-path: none !important; -webkit-mask: none !important; mask: none !important;
+}
+body[data-piel="interfaz"][data-tema="oscuro"] .grano {
+  background-image: url('./brand/silueta/grano-oscuro.webp') !important;
 }
 body[data-piel="interfaz"] .grano.leve, body[data-piel="interfaz"] #lcd > .grano, body[data-piel="interfaz"] .splash-hero > .grano { display: none !important; }
 body:not([data-piel="interfaz"]) :is(#modeDeck, #palettes, .si-cajon, .clon-galeria, .clon-capa) > .grano { display: none; }

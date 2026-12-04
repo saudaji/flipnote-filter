@@ -7,7 +7,7 @@
 //     teclas en peso 800 y tracking negativo, y la letra de puntos fuera de todo lo que mide ≤ 12 px;
 //   · el canto comido se hornea al arrancar (texturas de nueve cortes en URLs blob:), se pone
 //     si-bordes-listos, se rehornea al cambiar de tema y las URLs viejas se sueltan;
-//   · el grano es fino (un punto de ruido por punto físico: medido por autocorrelación) y se nota sin
+//   · el tamaño del grano se mide en px CSS por autocorrelación y se nota sin
 //     velar; el canto de las formas está comido por ese mismo ruido; y el grano nunca va sobre el
 //     visor, ni en las esquinas de la hoja que sube sobre él, ni sobre el QR de PASAR (que se lee);
 //   · no hay rayas entre los cortes del border-image con densidad 3,4;
@@ -136,14 +136,25 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.ok(szClaro + szOscuro <= 80 * 1024, 'las dos teselas pesan ≤ 80 KB juntas: ' + ((szClaro + szOscuro) / 1024).toFixed(1) + ' KB');
     assert.ok(grano.tesela && grano.pintado === 'auto' && Math.abs(parseFloat(grano.tam) - 256) < 0.5 && grano.opacidad > 0.4 && grano.opacidad <= 1, 'la tesela de grano, a 256 px CSS con escalado suave: ' + JSON.stringify(grano));
     // Medida CIE Lab (L*, a*, b*) y FWHM en px CSS en claro y oscuro, comparando con SIN GRANO para el velo (ΔL*).
-    const medirGrano = async () => {
-      const liso = await page.addStyleTag({ content: 'body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; }' });
-      const parche = await page.evaluate(() => { const b = document.getElementById('shellLcd').getBoundingClientRect(); return { x: b.x + 6, y: b.y + 4, width: b.width - 12, height: b.height - 8 }; });
+    const sinLetra = `
+      body * { -webkit-text-fill-color: transparent !important; }
+      body svg:not(#deckShutter .silueta) { visibility: hidden !important; }
+      #shellModuleName, .deck-group > span, #navRail [data-nav-open="variants"] > span { background: none !important; }
+    `;
+    const medirGrano = async (selector = '#shellLcd', recorte = [6, 4, -6, -4]) => {
+      const liso = await page.addStyleTag({ content: sinLetra });
+      const parche = await page.evaluate(([sel, [l, t, r, b]]) => {
+        const q = document.querySelector(sel).getBoundingClientRect();
+        return { x: q.x + l, y: q.y + t, width: (r > 0 ? r : q.width + r) - l, height: (b > 0 ? b : q.height + b) - t };
+      }, [selector, recorte]);
       const conShot = (await page.screenshot({ clip: parche })).toString('base64');
-      await page.evaluate(() => { document.body.dataset.grano = 'no'; });
-      await page.waitForTimeout(60);
+      const antes = await page.evaluate(() => {
+        const valor = document.body.dataset.grano;
+        document.body.dataset.grano = 'no';
+        return valor;
+      });
       const sinShot = (await page.screenshot({ clip: parche })).toString('base64');
-      await page.evaluate(() => { delete document.body.dataset.grano; });
+      await page.evaluate(valor => { document.body.dataset.grano = valor; }, antes);
       await liso.evaluate(node => node.remove());
       return page.evaluate(async ([conData, sinData]) => {
         const carga = async data => {
@@ -198,28 +209,52 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
           return 6 * devicePixelRatio;
         };
         const fwhmCss = (halfLag(acf) + halfLag(acfy)) / devicePixelRatio;
-        return { fwhm: +fwhmCss.toFixed(2), sL: +sL.toFixed(2), dL: +(mL - baseL).toFixed(2), abRatio: +(sAB / (sL || 1)).toFixed(2), skew: +skew.toFixed(2), kurt: +kurt.toFixed(2) };
+        return { fwhm: fwhmCss, sL, dL: mL - baseL, abRatio: sAB / (sL || 1), skew, kurt };
       }, [conShot, sinShot]);
     };
-    const granoClaro = await medirGrano();
+    const medirTema = async () => {
+      await page.waitForFunction(() => document.body.classList.contains('si-grano-piezas') && flipPiel.bordes().listo);
+      const medidas = {};
+      medidas.tierra = await medirGrano();
+      medidas.camara = await medirGrano('#shellModule', [17, 11, -17, -11]);
+      medidas.digital = await medirGrano('.deck-group.is-on', [20, 13, -20, -13]);
+      medidas.variantes = await medirGrano('#navRail [data-nav-open="variants"]', [10, 8, -10, -8]);
+      medidas.mascota = await medirGrano('#deckShutter .silueta', [13, 46, 37, 64]);
+      medidas.punto = await medirGrano('#deckModeSwitch > i', [4, 4, -4, -4]);
+      const tinte = await page.addStyleTag({ content: DYE });
+      const muestra = await caja(page, '#gesColor .ges-muestra.is-on i');
+      const pixeles = await magenta(page, { x: muestra.x + 4, y: muestra.y + 4, width: muestra.width - 8, height: muestra.height - 8 });
+      await tinte.evaluate(node => node.remove());
+      assert.equal(pixeles, 0, 'ni una mota de grano sobre la muestra de color');
+      return medidas;
+    };
+    const granoClaro = await medirTema();
     await page.evaluate(() => document.getElementById('rolloTema').click());
-    await page.waitForFunction(() => document.body.dataset.tema === 'oscuro' && document.body.classList.contains('si-bordes-listos'), null, { timeout: 15000 });
-    await page.waitForTimeout(200);
-    const teselaOsc = await page.evaluate(() => /brand\/silueta\/grano-oscuro\.webp/.test(getComputedStyle(document.querySelector('#shellTop > .grano')).backgroundImage));
-    const granoOscuro = await medirGrano();
+    await page.waitForFunction(() => document.body.dataset.tema === 'oscuro' && flipPiel.bordes().listo);
+    const teselaOscura = await page.evaluate(() => /brand\/silueta\/grano-oscuro\.webp/.test(getComputedStyle(document.querySelector('#shellTop > .grano')).backgroundImage));
+    assert.ok(teselaOscura, 'olivo oscuro conserva grano-oscuro.webp');
+    const granoOscuro = await medirTema();
     await page.evaluate(() => document.getElementById('rolloTema').click());
-    await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && document.body.classList.contains('si-bordes-listos'), null, { timeout: 15000 });
-    await page.waitForTimeout(200);
-    assert.ok(teselaOsc, 'en tema oscuro usa la tesela grano-oscuro.webp');
-    assert.ok(granoClaro.fwhm >= 1.5 && granoClaro.fwhm <= 1.9 && granoOscuro.fwhm >= 1.5 && granoOscuro.fwhm <= 1.9, 'tamaño del grano (FWHM) en 1.5–1.9 px CSS: ' + JSON.stringify({ claro: granoClaro.fwhm, oscuro: granoOscuro.fwhm }));
-    assert.ok(granoClaro.sL >= 1.1 && granoClaro.sL <= 1.6, 'fuerza en crema (σ L*) en 1.1–1.6: ' + JSON.stringify(granoClaro));
-    assert.ok(granoOscuro.sL >= 3.8 && granoOscuro.sL <= 5.4, 'fuerza en oscuro (σ L*) en 3.8–5.4: ' + JSON.stringify(granoOscuro));
-    assert.ok(Math.abs(granoClaro.dL) <= 0.8 && Math.abs(granoOscuro.dL) <= 0.8, 'sin velo (|ΔL*| ≤ 0.8): ' + JSON.stringify({ claro: granoClaro.dL, oscuro: granoOscuro.dL }));
-    assert.ok(Math.abs(granoClaro.skew) <= 0.6 && Math.abs(granoOscuro.skew) <= 0.6, 'campana simétrica (|skew| ≤ 0.6): ' + JSON.stringify({ claro: granoClaro.skew, oscuro: granoOscuro.skew }));
-    assert.ok(Math.abs(granoClaro.kurt) <= 0.6 && Math.abs(granoOscuro.kurt) <= 0.6, 'campana continua (|kurt| ≤ 0.6): ' + JSON.stringify({ claro: granoClaro.kurt, oscuro: granoOscuro.kurt }));
-    assert.ok(granoClaro.abRatio >= 0.25 && granoClaro.abRatio <= 0.40 && granoOscuro.abRatio >= 0.25 && granoOscuro.abRatio <= 0.40, 'croma sutil (σ_ab / σ_L* en 0.25–0.40): ' + JSON.stringify({ claro: granoClaro.abRatio, oscuro: granoOscuro.abRatio }));
+    await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && flipPiel.bordes().listo);
+    const rangos = { clara: [1.1, 1.6], media: [2.4, 3.5], oscura: [3.8, 5.4] };
+    const tonos = {
+      claro: { tierra: 'clara', camara: 'oscura', digital: 'oscura', variantes: 'clara', mascota: 'media', punto: 'oscura' },
+      oscuro: { tierra: 'oscura', camara: 'clara', digital: 'clara', variantes: 'oscura', mascota: 'media', punto: 'clara' },
+    };
+    const entre = (n, min, max) => n >= min && n <= max;
+    for (const [tema, medidas] of Object.entries({ claro: granoClaro, oscuro: granoOscuro })) {
+      for (const [pieza, datos] of Object.entries(medidas)) {
+        const tono = tonos[tema][pieza];
+        const mensaje = tema + ' · ' + pieza + ' · ' + JSON.stringify(datos);
+        assert.ok(entre(datos.fwhm, 1.5, 1.9), 'FWHM 1.5–1.9 px CSS · ' + mensaje);
+        assert.ok(entre(datos.sL, ...rangos[tono]), 'fuerza de grano para pieza ' + tono + ' · ' + mensaje);
+        assert.ok(Math.abs(datos.dL) <= 0.8, 'velo ≤ 0.8 L* · ' + mensaje);
+        assert.ok(Math.abs(datos.skew) <= 0.6 && Math.abs(datos.kurt) <= 0.6, 'asimetría y curtosis ≤ 0.6 · ' + mensaje);
+        assert.ok(entre(datos.abRatio, 0.25, 0.4), 'croma sutil 0.25–0.40 · ' + mensaje);
+      }
+    }
     // El canto: transición limpia y angosta (10–90 % en 1.5–2.2 px CSS) y sin aureola (ni en píldora ni en disparador).
-    const sinGrano = await page.addStyleTag({ content: 'body .grano { display: none !important; }' });
+    await page.evaluate(() => { document.body.dataset.grano = 'no'; });
     const borde = await page.evaluate(() => { const b = document.getElementById('shellModule').getBoundingClientRect(); return { x: b.x + b.width * 0.3, y: b.y + 4 - 4, width: b.width * 0.4, height: 10 }; });
     const cantoPildora = await page.evaluate(async data => {
       const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
@@ -239,7 +274,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       return { ancho1090: +((y90 - y10) / devicePixelRatio).toFixed(2), halo: +halo.toFixed(2) };
     }, (await page.screenshot({ clip: borde })).toString('base64'));
     assert.ok(cantoPildora.ancho1090 >= 1.5 && cantoPildora.ancho1090 <= 2.2, 'canto de píldora limpio y angosto (10–90 % en 1.5–2.2 px CSS): ' + JSON.stringify(cantoPildora));
-    assert.ok(cantoPildora.halo <= 1.5, 'sin aureola fuera de la píldora: ' + JSON.stringify(cantoPildora));
+    assert.equal(cantoPildora.halo, 0, 'sin aureola fuera de la píldora: ' + JSON.stringify(cantoPildora));
     // El disparador (la mascota): cuerpo horneado con el mismo canto limpio, sin rocío de tinta ni aureola.
     const mascota = await page.evaluate(() => { const b = document.getElementById('deckShutter').getBoundingClientRect(), i = document.querySelector('#deckShutter .silueta .horneada'); return { horno: /^blob:/.test(i.getAttribute('href') || ''), trazo: getComputedStyle(document.querySelector('#deckShutter .silueta > g > g')).display, clip: { x: b.x + 37, y: b.y - 6, width: 12, height: 16 } }; });
     const lineaMascota = await page.evaluate(async data => {
@@ -265,7 +300,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       const y10 = cruza(0.1), y90 = cruza(0.9);
       return { ancho1090: +((y90 - y10) / devicePixelRatio).toFixed(2), tintaOsc };
     }, (await page.screenshot({ clip: mascota.clip })).toString('base64'));
-    await sinGrano.evaluate(node => node.remove());
+    await page.evaluate(() => { document.body.dataset.grano = 'si'; });
     assert.ok(mascota.horno && mascota.trazo === 'none', 'el disparador lleva su cuerpo horneado y ya no pinta el trazo vectorial: ' + JSON.stringify(mascota));
     assert.ok(lineaMascota.tintaOsc === 0 && lineaMascota.ancho1090 >= 1.5 && lineaMascota.ancho1090 <= 2.2, 'el disparador pierde rocío y aureola: canto limpio 1.5–2.2 px CSS: ' + JSON.stringify(lineaMascota));
     // Nunca grano sobre el visor ni sobre el interior del marco del visor.
@@ -297,9 +332,11 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await page.evaluate(() => _setCamFamily('DSI'));
     await page.waitForTimeout(250);
     await page.keyboard.press('Escape');
-    step('grano de película en px CSS, cantos limpios sin aureola y nunca sobre el visor', { claro: granoClaro, oscuro: granoOscuro, canto: cantoPildora, mascota: lineaMascota, visor: enVisor, esquinas, hoja: enHoja });
+    step('grano de película en px CSS, por pieza y por tema', { claro: granoClaro, oscuro: granoOscuro });
+    step('cantos limpios sin aureola y nunca sobre el visor', { canto: cantoPildora, mascota: lineaMascota, visor: enVisor, esquinas, hoja: enHoja });
 
     // ── 5 · Sin rayas entre cortes (densidad de la pantalla: ' + dpr + ') ──
+    await page.evaluate(() => { document.body.dataset.grano = 'no'; });
     const limpio = await page.addStyleTag({ content: 'body .grano { display: none !important; } body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #navPicker .nav-option img { display: none !important; } #navPicker .nav-option img + span { background: none !important; }' });   // (la muestra de cada variante es una foto: aquí se mira la mancha de la tecla, no la foto)
     await page.locator('#navRail [data-nav-open="variants"]').click();
     await page.waitForTimeout(400);
@@ -323,6 +360,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       }, shot);
     }
     await limpio.evaluate(node => node.remove());
+    await page.evaluate(() => { document.body.dataset.grano = 'si'; });
     await page.keyboard.press('Escape');
     assert.ok(Object.values(rayas).every(v => v <= 3), 'ninguna raya dentro de las manchas (desvío máximo de una fila o columna, sobre 255): ' + JSON.stringify(rayas));
     step('sin rayas entre cortes', rayas);

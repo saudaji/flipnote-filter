@@ -1,5 +1,5 @@
 // Dos pieles sobre la misma estructura: lo que tiene que seguir siendo verdad.
-//   · de fábrica se abre la piel INTERFAZ («Silueta»): visor de lado a lado, sin marco de aparato;
+//   · de fábrica se abre la piel INTERFAZ («Silueta»): visor con el aro de 7 px de INTERFAZ;
 //   · el disparador es la silueta de la cámara y, al pulsarlo, cierra el ojo un instante (y dispara);
 //   · la banda dice la variante y «cámaras y filtros» abre un cajón que no mueve la imagen;
 //   · el grano es opcional también aquí: de película, encima de todo (también del disparador) y
@@ -19,16 +19,32 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await page.waitForTimeout(900);
 
-    // ── De fábrica: INTERFAZ, con el visor de lado a lado ──
+    // ── De fábrica: INTERFAZ, con el aro elegido de 7 px CSS ──
     const base = await page.evaluate(() => ({ piel: document.body.dataset.piel, guardada: localStorage.getItem('flip.piel'), vw: innerWidth,
       marco: getComputedStyle(document.getElementById('lcd')).display, key: document.getElementById('flipPiel').textContent.trim() }));
     assert.equal(base.piel, 'interfaz', 'la piel de fábrica');
     assert.equal(base.marco, 'none', 'sin marco de aparato alrededor del visor');
     assert.equal(base.key, 'PIEL INTERFAZ', 'la ficha dice la piel puesta (textos v137: antes decía a cuál se cambiaba)');
     const top = await box(page, '#shellTop'), deck = await box(page, '#camDeck'), glass = await box(page, '#osd');
-    assert.deepEqual([glass.x, glass.r], [0, base.vw], 'el visor llega de borde a borde');
-    assert.ok(Math.abs(glass.y - top.b) <= 1 && Math.abs(glass.b - deck.y) <= 1, 'el visor va de la barra a la banda: ' + JSON.stringify({ top: top.b, glass, deck: deck.y }));
-    step('piel INTERFAZ de fábrica, visor sin marco', { visor: glass.w + '×' + glass.h });
+    assert.deepEqual([glass.x, glass.r], [7, base.vw - 7], 'el aro reserva 7 px a cada lado');
+    assert.ok((base.vw - glass.w) / base.vw <= 0.04, 'el ancho se reduce hasta 4 %');
+    const aro = await page.evaluate(() => {
+      const canvas = document.getElementById('siMarcoVisor');
+      const marco = canvas.getBoundingClientRect();
+      const foto = document.getElementById('display').getBoundingClientRect();
+      const s = canvas.width / marco.width;
+      const px = (x, y) => canvas.getContext('2d').getImageData(
+        Math.floor((x - marco.left) * s), Math.floor((y - marco.top) * s), 1, 1).data[3];
+      return {
+        opaco: px(foto.left - 4, (foto.top + foto.bottom) / 2),
+        esquinas: [[foto.left + 1, foto.top + 1], [foto.right - 1, foto.top + 1],
+          [foto.left + 1, foto.bottom - 1], [foto.right - 1, foto.bottom - 1]].map(([x, y]) => px(x, y)),
+      };
+    });
+    assert.ok(aro.opaco > 0, 'el marco se pinta fuera de la imagen');
+    assert.deepEqual(aro.esquinas, [0, 0, 0, 0], 'el marco deja limpias las cuatro esquinas de la imagen');
+    assert.ok(top.b <= glass.y && glass.b <= deck.y, 'el cristal cabe entre la barra y la banda');
+    step('piel INTERFAZ de fábrica, con el aro elegido', { visor: glass.w + '×' + glass.h, esquinas: aro.esquinas });
 
     // ── Nada se sale y todo se puede tocar ──
     const fit = await page.evaluate(() => {
@@ -133,7 +149,26 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     // Se tiñe el grano de magenta y se cuentan píxeles: donde hay grano todo sale magenta.
     const grain = await page.evaluate(() => { const style = getComputedStyle(document.querySelector('#shellTop > .grano')); return { on: document.body.dataset.grano, tesela: style.backgroundImage.includes('brand/silueta/grano.webp'), key: document.getElementById('rolloGrano').textContent.trim() }; });
     assert.deepEqual(grain, { on: 'si', tesela: true, key: 'CON GRANO' }, 'grano de película en la piel nueva (la ficha dice lo que está puesto)');
-    const dye = await page.addStyleTag({ content: 'html body[data-piel] .grano.grano { background: #f0f !important; opacity: 1 !important; }' });
+    const dye = await page.addStyleTag({ content: `
+      html body[data-piel] .grano.grano { background: #f0f !important; opacity: 1 !important; }
+      body[data-piel].si-grano-piezas:not([data-grano="no"]) {
+        --si-g-tinta: linear-gradient(#f0f, #f0f) !important;
+        --si-g-carta: linear-gradient(#f0f, #f0f) !important;
+        --si-g-suave: linear-gradient(#f0f, #f0f) !important;
+        --si-g-tecla: linear-gradient(#f0f, #f0f) !important;
+        --si-g-banda-ficha: linear-gradient(#f0f, #f0f) !important;
+        --si-g-banda-tecla: linear-gradient(#f0f, #f0f) !important;
+        --si-grano-op: 1 !important;
+      }
+      body[data-piel]:not([data-grano="no"]) :is(#shellModule, #shellLcd, #navRail, #deckGroups) {
+        -webkit-text-fill-color: #f0f !important;
+      }
+      body[data-piel]:not([data-grano="no"]) :is(#shellModule, #navRail) svg { visibility: hidden; }
+      body[data-piel] .si-grano-cuerpo { fill: #f0f; }
+      body[data-piel] #deckShutter .silueta .cara { visibility: hidden; }
+      body[data-piel] .si-grano-cara { --si-pintura-ojo: #f0f !important; }
+      body[data-piel] .si-grano-pupila { --si-pintura-pupila: #f0f !important; }
+    ` });
     await page.waitForTimeout(250);
     const magenta = async (selector, inset = 3) => {
       const r = await page.evaluate(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }, selector);
@@ -149,7 +184,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         return +(hit / (d.length / 4)).toFixed(3);
       }, shot);
     };
-    const cover = { barra: await magenta('#shellTop'), disparador: await magenta('#deckShutter', 14), teclas: await magenta('#deckAdjust'), banda: await magenta('#navRail'), grupos: await magenta('.deck-groups'),   // (v137: sin placa del pie; los cajones de cámaras son la otra barra de la banda)
+    const cover = { barra: await magenta('#shellLcd', 8), disparador: await magenta('#deckShutter', 24), teclas: await magenta('#deckAdjust'), banda: await magenta('#navRail'), grupos: await magenta('.deck-group.is-on', 12),   // (v137: sin placa del pie; los cajones de cámaras son la otra barra de la banda)
      
       imagen: await magenta('#display'), toma: await magenta('#deckGallery b', 5) };
     await page.locator('#deckGroups [data-nav-open="digital"]').click();

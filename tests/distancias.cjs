@@ -60,7 +60,8 @@ function geometry() {
     const r = n.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return r.width > 0 && r.height > 0 && top && (top === n || n.contains(top) || top.contains(n));
   });
-  return { visor, banda, mandos: counts.length,
+  const aro = parseFloat(getComputedStyle(document.body).getPropertyValue('--si-aro')) || 0;
+  return { visor, banda, aro, mandos: counts.length,
     mandosTira: counts.filter(n => n.closest('#navStrip')).length,
     hueco: banda ? +(banda[1] - visor[1] - visor[3]).toFixed(1) : null, hoja,
     fondo: hoja ? getComputedStyle(document.querySelector('#navPicker'), '::backdrop').backgroundColor : null };
@@ -213,7 +214,14 @@ async function measure(browser, piel, width, height) {
       const base = before?.[format];
       if (format === '4:3') assert.ok(sinTira <= (base ? base.mandos - base.mandosTira : saved.mandos), 'C4 · subieron los mandos fuera de la tira');
       const minimum = before?.[format].visor.slice(2) || saved.cuadro[formats.findIndex(([w, h]) => w + ':' + h === format)];
-      assert.ok(dims.visor.slice(2).every((n, i) => n >= minimum[i] - 1), 'C4 · encogió el visor ' + format);
+      const introdujoAro = dims.aro === 7 && !base?.aro;
+      const reserva = introdujoAro ? 14 : 0;
+      const [ancho, alto] = format.split(':').map(Number);
+      const cambioAncho = reserva * Math.max(1, ancho / alto);
+      const cambioAlto = reserva * Math.max(1, alto / ancho);
+      assert.ok(dims.visor[2] >= minimum[0] - cambioAncho - 1 && dims.visor[3] >= minimum[1] - cambioAlto - 1,
+        'C4 · encogió el visor más allá del espacio del aro ' + format);
+      if (dims.aro) assert.equal(dims.aro, 7, 'C4 · el aro de INTERFAZ mide 7 px');
     }
     if (soloGeometria) {
       for (const [formato, actual] of Object.entries(out.cuadros)) {

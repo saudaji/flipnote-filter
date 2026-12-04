@@ -23,17 +23,46 @@
   const capas = [[8.8, 9.6], [4.4, 4.8], [0, 0]].map(([x, y]) => `<path transform="translate(${x} ${y})" d="${CUERPO}"/>`).join('');
   shutter.insertAdjacentHTML('beforeend', `
     <svg class="silueta" viewBox="0 0 88 84" aria-hidden="true">
-      <image class="horneada" x="-8" y="-8" width="104" height="100" preserveAspectRatio="none"/>
+      <defs>
+        <mask id="siCuerpoGrano" x="-4" y="-4" width="96" height="92" maskUnits="userSpaceOnUse" style="mask-type:alpha">
+          <use href="#siCuerpo"/>
+        </mask>
+        <pattern id="siPatronCuerpo" width="256" height="256" patternUnits="userSpaceOnUse">
+          <image id="si-grano-acento" width="256" height="256"/>
+        </pattern>
+        <pattern id="siPatronNoche" width="256" height="256" patternUnits="userSpaceOnUse">
+          <image id="si-grano-noche" width="256" height="256"/>
+        </pattern>
+        <pattern id="siPatronPupila" href="#siPatronNoche" patternTransform="scale(.802319)"/>
+        <pattern id="siPatronRec" width="256" height="256" patternUnits="userSpaceOnUse" patternTransform="scale(.802319)">
+          <image id="si-grano-rec" width="256" height="256"/>
+        </pattern>
+        <pattern id="siPatronOjoCara" width="256" height="256" patternUnits="userSpaceOnUse" patternTransform="scale(.802319)">
+          <image id="si-grano-marfil" width="256" height="256"/>
+        </pattern>
+      </defs>
+      <image id="siCuerpo" class="horneada" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/>
+      <rect class="si-grano-cuerpo" x="-4" y="-4" width="96" height="92" mask="url(#siCuerpoGrano)" fill="url(#siPatronCuerpo)"/>
       <g transform="translate(-2.0139528 -5.7885711) scale(1.2463874)">
         <g fill="none" stroke="var(--flip-borde-disparador, none)" stroke-width="1.043" stroke-linejoin="round">${capas}</g>
         <g fill="var(--flip-acento, #3D5FE6)">${capas}</g>
         <g class="cara">
-          <path d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--flip-tinta-acento, #FFF3DF)"/>
-          <path class="cerrado" transform="translate(65.5 -1) scale(-1 1)" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--flip-tinta-acento, #FFF3DF)"/>
-          <g class="ojo"><circle cx="43" cy="34" r="8" fill="var(--flip-tinta-acento, #FFF3DF)"/><g class="mira"><circle class="pupila" cx="43" cy="34" r="4.3" fill="var(--flip-acento, #3D5FE6)"/></g></g>
+          <path id="siGuino" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
+          <path id="siCerrado" class="cerrado" transform="translate(65.5 -1) scale(-1 1)" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
+          <use class="si-grano-cara" href="#siGuino"/>
+          <use class="si-grano-cara cerrado" href="#siCerrado"/>
+          <g class="ojo">
+            <circle id="siOjo" cx="43" cy="34" r="8" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
+            <use class="si-grano-cara" href="#siOjo"/>
+            <g class="mira">
+              <circle id="siPupila" class="pupila" cx="43" cy="34" r="4.3" fill="var(--si-pintura-pupila, var(--flip-acento, #3D5FE6))"/>
+              <use class="si-grano-pupila" href="#siPupila"/>
+            </g>
+          </g>
         </g>
       </g>
-      <rect class="parar" x="37.64" y="35.64" width="12.72" height="12.72" rx="1.7" fill="var(--flip-tinta-acento, #FFF3DF)"/>
+      <rect id="siParar" class="parar" x="37.64" y="35.64" width="12.72" height="12.72" rx="1.7" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
+      <use class="si-grano-parar parar" href="#siParar"/>
     </svg>`);
   // En la piel OBJETO la mascota es un render en volumen (shell.css): su ojo derecho va por capas
   // para moverse igual que este (mismas clases de estado en el disparador, mismas variables).
@@ -202,19 +231,25 @@
   for (const host of [cajon, $('modeDeck'), $('palettes')]) if (host && !host.querySelector(':scope > .grano')) host.appendChild(el('i', { class: 'grano', 'aria-hidden': 'true' }));
   // La galería de looks de CLON (la hace clon.js al usarla por primera vez) también es una hoja con su
   // grano; y su capa de PASAR/RECIBIR, que la tapa, lleva el suyo (por debajo del QR: silueta.css).
+  const granoColor = () => {
+    const gc = $('gesColor');
+    if (!gc) return;
+    let l = gc.querySelector(':scope > .grano');
+    if (!l) { l = el('i', { class: 'grano', 'aria-hidden': 'true' }); gc.appendChild(l); }
+    l.hidden = body.dataset.piel !== 'interfaz';
+  };
   const granoGaleria = () => {
     const g = body.dataset.piel === 'interfaz' && $('clonGaleria');
     if (g) for (const host of [g, g.querySelector('#clonCapa')]) if (host && !host.querySelector(':scope > .grano')) host.appendChild(el('i', { class: 'grano', 'aria-hidden': 'true' }));
+    granoColor();
   };
   new MutationObserver(granoGaleria).observe(body, { attributes: true, attributeFilter: ['class', 'data-piel'] });
+  requestAnimationFrame(granoColor);
 
-  // ── El grano fino: un punto de la tesela, un punto físico de la pantalla ──────
-  // La tesela de grano (256 × 256) se pinta a 256 / densidad px CSS: cada punto del ruido cae en un
-  // punto físico (a 3× de densidad, un tercio de px CSS), sin grumos y sin arena gorda. Cambia si
-  // cambia la densidad (zoom, otra pantalla).
-  const granoTam = () => document.documentElement.style.setProperty('--si-grano-tam', (256 / Math.max(0.25, window.devicePixelRatio || 1)).toFixed(4) + 'px');
-  granoTam();
-  addEventListener('resize', granoTam);
+  // ── El grano: tamaño constante en px CSS (256 × 256 px CSS en todas las densidades) ──
+  // La tesela (208 × 208) se pinta a 256 px CSS con escalado suave: su FWHM (1.5–1.9 px CSS) no
+  // cambia entre densidad 1, 2, 2.625 y 3.
+  document.documentElement.style.setProperty('--si-grano-tam', '256px');
 
   // ── El canto comido por el grano ─────────────────────────────────────────────
   // Ninguna forma de esta piel tiene filo: su canto es una franja de ~2 px donde el grano decide,
@@ -237,12 +272,15 @@
       ['tecla', '--si-tecla', 22, 'r'], ['tinta', '--si-tinta', 22, 'r'], ['acento', '--si-acento', 22, 'r'], ['acento-osc', '--si-acento-pulsado', 22, 'r'],
       ['marfil', '--si-marfil', 22, 'r'], ['peligro', '--si-peligro', 22, 'r'], ['pildora', '--si-visor-pildora', 22, 'r'],
       ['banda-tecla', '--si-banda-tecla', 22, 'r'], ['banda-ficha', '--si-banda-ficha', 22, 'r'], ['banda', '--si-banda', 22, 'r'], ['carta', '--si-carta', 22, 'r'], ['banda-carta-22', '--si-banda-carta', 22, 'r'],
-      ['banda-carta', '--si-banda-carta', 16, 'r'], ['acento-16', '--si-acento', 16, 'r'], ['tecla-12', '--si-tecla', 12, 'r'],
+      ['banda-carta', '--si-banda-carta', 16, 'r'], ['acento-16', '--si-acento', 16, 'r'], ['tecla-12', '--si-tecla', 12, 'r'], ['acento-12', '--si-acento', 12, 'r'],
+      ['banda-tecla-8', '--si-banda-tecla', 8, 'r'], ['acento-8', '--si-acento', 8, 'r'],
       ['hoja', '--si-banda', 26, 'h'], ['hoja-clara', '--si-fondo', 26, 'h'], ['marco-mini', '--si-banda', 12, 'm'],
-      ['mascota', null, 0, 'mascota'],                              // el cuerpo del disparador, con su línea de tinta hecha rocío
+      ['marco-mini-on', '--si-acento', 12, 'm'], ['marco-strip', '--si-banda-tecla', 6, 'm'], ['marco-strip-on', '--si-acento', 6, 'm'],
+      ['marco-paleta', '--si-banda', 8, 'm'], ['marco-paleta-on', '--si-acento', 8, 'm'],
+      ['mascota', null, 0, 'mascota'],                              // el cuerpo del disparador, con el mismo canto limpio
     ];
-    // El canto mide en px CSS: el corte de cada radio (R + 2 de margen para el punteado que sale de la pieza).
-    const CORTES = { 22: 24, 16: 18, 12: 14, h26: 28 };
+    // El canto mide en px CSS: el corte de cada radio (R + 2 de margen para la caída que sale de la pieza).
+    const CORTES = { 22: 24, 16: 18, 12: 14, 8: 10, 6: 8, h26: 28 };
     let escala = 0, urls = [], vuelta = 0, horneadas = 0, ms = 0, timer = 0, azul = null;
     // Los rangos del ruido azul (128 × 128, toroidal). Si la imagen no llega, vale un ruido blanco de
     // la misma forma: el canto sale punteado igual, solo que menos parejo.
@@ -265,65 +303,49 @@
     const blanco = (() => { const r = new Float32Array(AZ * AZ); let seed = 27019; for (let i = 0; i < r.length; i++) r[i] = ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) + 0.5) / 4294967296; return r; })();
     // el umbral de un punto (0…1), con un desfase para sacar del mismo ruido dos repartos que no coinciden
     const umbral = (x, y, dx, dy) => (azul || blanco)[(((y + (dy || 0)) % AZ + AZ) % AZ) * AZ + ((x + (dx || 0)) % AZ + AZ) % AZ];
-    // El punteado del canto, en px CSS desde el contorno (+ fuera): lleno de DENTRO hacia adentro, vacío
-    // de FUERA hacia afuera; entre medias la densidad cae con CAIDA (más rala hacia afuera).
-    // BLANDO es cuánto de cada punto es difuminado liso y cuánto punteado: 0 sería punteado duro (cada
-    // punto, forma o fondo: quedaba con demasiado filo) y 1 un difuminado sin grano. La media no cambia:
-    // el canto pesa lo mismo, solo que ahora es un difuminado con grano, que es lo que se busca.
-    // La referencia es algodón fotografiado en película: el borde está DESENFOCADO (una caída ancha y
-    // redonda, de ~3,5 px CSS) y el grano va encima, leve. DENTRO no pasa de 1,6: hasta ahí llega el núcleo
-    // liso de cada pieza; FUERA no pasa de 2: ahí acaba la textura.
-    const DENTRO = 1.6, FUERA = 1.95, BLANDO = 0.8;
+    // Canto limpio y angosto (Ticket 36 · Ley de Integración R1/R2): caída monotónica de ~1.8 px CSS
+    // (10–90 %) que iguala el diámetro del grano (FWHM ~1.78 px CSS), sin aureola y sin ondulación de
+    // fieltro (DESHILACHA = 0). BLANDO = 0.88 mezcla suavizado continuo con un toque leve de ruido azul.
+    const DENTRO = 1.45, FUERA = 1.55, BLANDO = 0.88;
     const funde = (p, u) => BLANDO * p + (u < p ? 1 - BLANDO : 0);
     const cae = t => t * t * (3 - 2 * t);
     const punto = (q, u) => (q <= -DENTRO ? 1 : q >= FUERA ? 0 : funde(cae((FUERA - q) / (FUERA + DENTRO)), u));
-    // Lo deshilachado: el contorno no va recto, entra y sale despacio (un ruido lento, de celda ~1,6 px
-    // CSS, hasta medio px), como la orilla de un fieltro. Con el punteado encima, el canto se lee de
-    // estambre y no de imprenta. La rejilla del ruido tiene HILOS celdas por arista: se repite justo
-    // con la arista de la textura (48 px CSS) y no deja escalón donde border-image la repite.
-    const HILOS = 30, DESHILACHA = 0.4;
-    const hilos = (() => { const t = new Float32Array(HILOS * HILOS); let seed = 9173; for (let i = 0; i < t.length; i++) t[i] = ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2147483648) - 1; return t; })();
-    const hilo = (x, y) => {
-      x = ((x % HILOS) + HILOS) % HILOS; y = ((y % HILOS) + HILOS) % HILOS;
-      const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), x1 = (x0 + 1) % HILOS, y1 = (y0 + 1) % HILOS;
-      const arriba = hilos[y0 * HILOS + x0] + (hilos[y0 * HILOS + x1] - hilos[y0 * HILOS + x0]) * sx, abajo = hilos[y1 * HILOS + x0] + (hilos[y1 * HILOS + x1] - hilos[y1 * HILOS + x0]) * sx;
-      return arriba + (abajo - arriba) * sy;
-    };
     const rgba = css => { const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillStyle = css; g.fillRect(0, 0, 1, 1); return g.getImageData(0, 0, 1, 1).data; };
     // Una textura de nueve cortes. Se hornea a la densidad de la pantalla: un punto de la textura es un
-    // punto físico, como el grano (el corte se redondea a puntos enteros y la escala sale de ahí). La
-    // forma tiene su contorno a 2 px CSS del borde de la textura (lo que sale con border-image-outset).
-    function hornear(color, rCss, forma, sl, E) {
-      const [cr, cg, cb, ca] = color, k = ca / 255, s = sl / ((forma === 'h' ? 26 : rCss) + 2);
+    // punto físico (el corte se redondea a puntos enteros y la escala sale de ahí). La forma tiene su
+    // contorno a 2 px CSS del borde de la textura (lo que sale con border-image-outset).
+    function hornear(color, rCss, forma, sl, E, perfiles) {
+      const [cr, cg, cb, ca] = color, s = sl / ((forma === 'h' ? 26 : rCss) + 2);
       const out = 2 * s, R = rCss * s;
       const W = 2 * sl + E, H = forma === 'h' ? sl + E : W;
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const g = cv.getContext('2d'), img = g.createImageData(W, H), d = img.data;
-      const bx = W / 2 - out, by = H / 2 - out, celda = E / HILOS;
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const px = Math.abs(x + 0.5 - W / 2) - (bx - R);
-          const py = forma === 'h' ? (out + R) - (y + 0.5) : Math.abs(y + 0.5 - H / 2) - (by - R);
-          let sdf = Math.hypot(Math.max(px, 0), Math.max(py, 0)) + Math.min(Math.max(px, py), 0) - R;   // < 0 dentro
-          if (forma === 'm') sdf = -sdf;                                                                // el marco pinta lo de fuera del hueco
-          const i = (y * W + x) * 4;
-          d[i] = cr; d[i + 1] = cg; d[i + 2] = cb; d[i + 3] = Math.round(255 * k * punto(sdf / s + DESHILACHA * hilo((x - sl) / celda, (y - sl) / celda), umbral(x, y)));
+      const clave = forma + rCss;
+      let perfil = perfiles.get(clave);
+      if (!perfil) {
+        perfil = new Float32Array(W * H);
+        const bx = W / 2 - out, by = H / 2 - out;
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const px = Math.abs(x + 0.5 - W / 2) - (bx - R);
+            const py = forma === 'h' ? (out + R) - (y + 0.5) : Math.abs(y + 0.5 - H / 2) - (by - R);
+            const sdf = Math.hypot(Math.max(px, 0), Math.max(py, 0)) + Math.min(Math.max(px, py), 0) - R;
+            perfil[y * W + x] = punto((forma === 'm' ? -sdf : sdf) / s, umbral(x, y));
+          }
         }
+        perfiles.set(clave, perfil);
+      }
+      for (let px = 0; px < perfil.length; px++) {
+        const i = px * 4;
+        d[i] = cr; d[i + 1] = cg; d[i + 2] = cb; d[i + 3] = Math.round(ca * perfil[px]);
       }
       g.putImageData(img, 0, 0);
       return cv;
     }
-    // La mascota (el disparador) es del mismo material, pero no es un rectángulo y lleva línea. Su línea
-    // no se TRAZA: es un rocío de tinta, puntos sueltos que se aprietan sobre el contorno y se van
-    // aclarando hacia afuera hasta perderse en el grano del fondo (y unos pocos caen dentro, sobre el
-    // verde). El verde tiene el canto punteado como las teclas, así que verde y tinta se mezclan punto
-    // a punto en la orilla: la silueta de cámara se lee de un vistazo y no hay ningún filo dibujado. El
-    // rocío no mide lo mismo en todo el contorno (GRUESO lo engorda y lo adelgaza despacio, como una
-    // tinta que cargó más en unos tramos). Se hornea el cuerpo entero, ya en color, en una imagen que
-    // va dentro del dibujo (debajo de la cara): la distancia de cada punto al contorno sale de una
-    // transformada de distancia en dos pasadas. El ruido es fijo: nada hierve.
-    const MARGEN = 8;                                               // px CSS de aire alrededor del dibujo, para el rocío
-    function hornearMascota(s, verde, tinta) {
+    // La mascota (el disparador): mismo lenguaje de canto limpio que todas las demás piezas, sin rocío
+    // de tinta ni aureola. El verde de flip no cambia.
+    const MARGEN = 4;                                               // px CSS de aire para el canto limpio
+    function hornearMascota(s, verde) {
       const W = Math.round((88 + 2 * MARGEN) * s), H = Math.round((84 + 2 * MARGEN) * s);
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const g = cv.getContext('2d', { willReadFrequently: true });
@@ -352,19 +374,10 @@
         return t;
       };
       const aDentro = distancia(1), aFuera = distancia(0);
-      // el rocío: cuánta tinta sobre el contorno, hasta dónde llega afuera y adentro (px CSS) y su caída
-      const CARGA = 0.6, AFUERA = 1.75, ADENTRO = 1.25, COLA = 1.25;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        const i = y * W + x, q = (dentro[i] ? -(aFuera[i] - 0.5) : aDentro[i] - 0.5) / s + DESHILACHA * hilo(x / (1.6 * s), y / (1.6 * s));
-        let at = 0;
-        if (q > -4 && q < 7) {
-          const X = x / s, Y = y / s, grueso = 1 + 0.34 * Math.sin(X * 0.33 + 1.4 * Math.sin(Y * 0.21 + 0.6)) * Math.cos(Y * 0.29 - 0.9);
-          const densidad = CARGA * (q >= 0 ? Math.exp(-Math.pow(q / (AFUERA * grueso), COLA)) : Math.exp(-Math.pow(q / ADENTRO, 2)));
-          at = 0.5 * densidad + (umbral(x, y, 41, 17) < densidad ? 0.5 : 0);   // (el rocío, menos fundido que el canto: fundido del todo volvía a leerse como una línea)
-        }
-        // tinta sobre verde, los dos fundidos: en la orilla se mezclan en vez de alternarse punto a punto
-        const av = punto(q, umbral(x, y)), a = at + av * (1 - at);
-        if (a > 0.004) { const kt = at / a, kv = 1 - kt; d[i * 4] = Math.round(tinta[0] * kt + verde[0] * kv); d[i * 4 + 1] = Math.round(tinta[1] * kt + verde[1] * kv); d[i * 4 + 2] = Math.round(tinta[2] * kt + verde[2] * kv); d[i * 4 + 3] = Math.round(255 * a); } else d[i * 4 + 3] = 0;
+        const i = y * W + x, q = (dentro[i] ? -(aFuera[i] - 0.5) : aDentro[i] - 0.5) / s;
+        const a = punto(q, umbral(x, y));
+        if (a > 0.004) { d[i * 4] = verde[0]; d[i * 4 + 1] = verde[1]; d[i * 4 + 2] = verde[2]; d[i * 4 + 3] = Math.round(255 * a); } else d[i * 4 + 3] = 0;
       }
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.putImageData(img, 0, 0);
@@ -381,14 +394,14 @@
       if (mia !== vuelta) return;
       const s = densidad(), E = Math.round(E_CSS * s);
       const cortes = Object.fromEntries(Object.entries(CORTES).map(([r, c]) => [r, Math.round(c * s)]));
-      const codificando = [];
+      const codificando = [], perfiles = new Map();
       let trabajo = 0;
       for (const [nombre, variable, r, forma] of PIEZAS) {
         await pausa();                                                // en ratos libres: ningún cuadro espera
         if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
         const t = performance.now();
         const color = (de, prop) => rgba(getComputedStyle(de).getPropertyValue(prop).trim() || '#000');
-        const cv = forma === 'mascota' ? hornearMascota(s, color(shutter, '--flip-acento'), color(shutter, '--flip-borde-disparador')) : hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E);
+        const cv = forma === 'mascota' ? hornearMascota(s, color(shutter, '--flip-acento')) : hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E, perfiles);
         trabajo += performance.now() - t;
         // La codificación del navegador puede esperar más que el dibujo. Ya puede ir horneándose la siguiente.
         codificando.push(new Promise(resolve => cv.toBlob(blob => resolve({ nombre, forma, blob }), 'image/png')));
@@ -426,7 +439,248 @@
     };
     new MutationObserver(pedir).observe(body, { attributes: true, attributeFilter: ['data-tema', 'data-paleta'] });
     addEventListener('resize', () => { if (escala && densidad() !== escala) pedir(); });
-    return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.map(p => p[0]) }) };
+    return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.map(p => p[0]) }), cargaAzul, umbral, punto, rgba, densidad };
+  })();
+
+  // Las piezas opacas reciben tinta calibrada para el valor que tienen debajo.
+  // Las dos teselas de la tierra se conservan. El campo de las piezas se genera una
+  // vez y las tintas se preparan al cambiar de paleta o tema, fuera del ciclo del visor.
+  const granoPiezas = (() => {
+    const lado = 208, medio = 0.67, paso = 4, amplitud = 14, tinte = 2;
+    const anchoLut = 2 * tinte + 1;
+    const tintas = ['tinta', 'suave', 'fondo', 'sobre-acento', 'banda-ficha', 'banda-tecla', 'banda-carta', 'tecla',
+      'carta', 'acento', 'acento-pulsado', 'marfil', 'visor-pildora', 'peligro', 'noche', 'rec'];
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = lado;
+    const g = cv.getContext('2d');
+    const img = g.createImageData(lado, lado);
+    const lineal = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const srgb = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+    const limita = (v, min, max) => Math.max(min, Math.min(max, v));
+    function lab(rgb) {
+      const [r, v, b] = rgb.map(x => lineal(x / 255));
+      const f = x => x > 0.008856 ? Math.cbrt(x) : (903.296296 * x + 16) / 116;
+      const x = f((0.4124564 * r + 0.3575761 * v + 0.1804375 * b) / 0.95047);
+      const y = f(0.2126729 * r + 0.7151522 * v + 0.0721750 * b);
+      const z = f((0.0193339 * r + 0.1191920 * v + 0.9503041 * b) / 1.08883);
+      return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+    }
+    function deLab(l, a, b) {
+      const f = v => v > 6 / 29 ? v ** 3 : (116 * v - 16) / 903.296296;
+      const y0 = (l + 16) / 116;
+      const x = 0.95047 * f(y0 + a / 500), y = f(y0), z = 1.08883 * f(y0 - b / 200);
+      return [3.2404542 * x - 1.5371385 * y - 0.4985314 * z,
+        -0.9692660 * x + 1.8760108 * y + 0.0415560 * z,
+        0.0556434 * x - 0.2040259 * y + 1.0572252 * z].map(v => limita(srgb(v), 0, 255));
+    }
+    let campo;
+    function prepararCampo() {
+      let semilla = 782091;
+      const uniforme = () => {
+        semilla ^= semilla << 13; semilla ^= semilla >>> 17; semilla ^= semilla << 5;
+        return ((semilla >>> 0) + 0.5) / 4294967296;
+      };
+      function gauss() {
+        const fase = uniforme() * 2 * Math.PI, radio = Math.sqrt(-2 * Math.log(uniforme()));
+        return radio * Math.cos(fase);
+      }
+      return Uint16Array.from({ length: lado * lado }, () => {
+        const l = limita(Math.round(gauss() * paso), -amplitud, amplitud);
+        const a = limita(Math.round(gauss()), -tinte, tinte);
+        const b = limita(Math.round(gauss()), -tinte, tinte);
+        return ((l + amplitud) * anchoLut + a + tinte) * anchoLut + b + tinte;
+      });
+    }
+    function hornear(color) {
+      if (!campo) campo = prepararCampo();
+      const [l, a, b] = lab(color);
+      // Compensa la caída de amplitud del escalado bilineal a 256 px CSS.
+      const sombra = l < 11;
+      const sigma = (l >= 75 ? 1.36 : l >= 34 ? 2.95 : sombra ? 4.91 : 4.55) * 1.5;
+      const croma = sigma * (sombra ? 0.28 : 0.30);
+      const lut = new Uint8ClampedArray((2 * amplitud + 1) * anchoLut ** 2 * 4);
+      let i = 0;
+      for (let dl = -amplitud; dl <= amplitud; dl++) {
+        for (let da = -tinte; da <= tinte; da++) {
+          for (let db = -tinte; db <= tinte; db++) {
+            const z = dl / paso;
+            // En tierra oscura la tinta negra se satura antes que la clara.
+            // Una caída suave en la cola clara conserva la simetría en ese extremo.
+            const luz = sombra ? z - 0.29 * Math.max(0, z - 1.25) - 0.035 : z;
+            const objetivo = deLab(limita(l + sigma * luz, 0, 100), a + da * croma, b + db * croma);
+            const delta = objetivo.map((v, k) => v - color[k]);
+            const alfa = Math.min(1, Math.ceil(255 * Math.max(...delta.map((d, k) => {
+              const espacio = d < 0 ? color[k] : 255 - color[k];
+              return espacio ? Math.abs(d) / (medio * espacio) : 0;
+            }))) / 255);
+            for (let k = 0; k < 3; k++) lut[i++] = alfa ? color[k] + delta[k] / (medio * alfa) : 0;
+            lut[i++] = alfa * 255;
+          }
+        }
+      }
+      for (let px = 0; px < campo.length; px++) {
+        const j = 4 * px, k = 4 * campo[px];
+        img.data[j] = lut[k];
+        img.data[j + 1] = lut[k + 1];
+        img.data[j + 2] = lut[k + 2];
+        img.data[j + 3] = lut[k + 3];
+      }
+      g.putImageData(img, 0, 0);
+      return new Promise(resolve => cv.toBlob(resolve));
+    }
+    let actual = '', vuelta = 0, urls = [];
+    function pedir() {
+      const estilo = getComputedStyle(body);
+      const valores = tintas.map(tinta => estilo.getPropertyValue('--si-' + tinta).trim());
+      const firma = valores.join('|');
+      if (body.dataset.piel !== 'interfaz' || firma === actual) return;
+      actual = firma;
+      const mia = ++vuelta;
+      body.classList.remove('si-grano-piezas');
+      const pausa = () => new Promise(resolve => {
+        if (window.requestIdleCallback) requestIdleCallback(resolve, { timeout: 100 });
+        else setTimeout(resolve, 16);
+      });
+      (async () => {
+        const preparadas = new Map();
+        for (const valor of new Set(valores)) {
+          await pausa();
+          if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
+          preparadas.set(valor, hornear(Array.from(horno.rgba(valor)).slice(0, 3)));
+        }
+        await Promise.all([...preparadas].map(async ([valor, promesa]) => {
+          preparadas.set(valor, await promesa);
+        }));
+        if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
+        const nuevas = new Map([...preparadas].filter(([, blob]) => blob).map(([c, blob]) => [c, URL.createObjectURL(blob)]));
+        tintas.forEach((tinta, i) => {
+          const url = nuevas.get(valores[i]);
+          body.style.setProperty('--si-g-' + tinta, url ? 'url("' + url + '")' : 'none');
+          const patron = $('si-grano-' + tinta);
+          if (patron && url) patron.setAttribute('href', url);
+        });
+        const anteriores = urls;
+        urls = [...nuevas.values()];
+        body.classList.add('si-grano-piezas');
+        requestAnimationFrame(() => anteriores.forEach(url => URL.revokeObjectURL(url)));
+      })();
+    }
+    new MutationObserver(() => {
+      if (body.dataset.piel !== 'interfaz') {
+        ++vuelta;
+        actual = '';
+      } else pedir();
+    }).observe(body, { attributes: true, attributeFilter: ['data-tema', 'data-paleta', 'data-piel'] });
+    return { pedir };
+  })();
+
+  // ── Aro del visor: 7 px de canto, radios 22 / 15 ────────────────────────────
+  // El aro se hornea solo fuera del rectángulo de #display, sin modificar su lienzo.
+  (() => {
+    const display = $('display');
+    const cv = el('canvas', { id: 'siMarcoVisor', 'aria-hidden': 'true' });
+    cv.hidden = true;
+    document.body.appendChild(cv);
+    let tesela;
+    const cargaTesela = url => {
+      if (!url) return null;
+      if (tesela?.getAttribute('src') === url) return tesela;
+      tesela = new Image();
+      tesela.onload = pedirPintar;
+      tesela.src = url;
+      return tesela;
+    };
+    const sdBox = (ax, ay, hw, hh, rad) => {
+      const px = ax - (hw - rad), py = ay - (hh - rad);
+      return Math.hypot(Math.max(px, 0), Math.max(py, 0)) + Math.min(Math.max(px, py), 0) - rad;
+    };
+    let clave = '', raf = 0;
+    function pintar() {
+      raf = 0;
+      if (!display || body.dataset.piel !== 'interfaz' || body.dataset.tab !== 'cam') { cv.hidden = true; clave = ''; return; }
+      const r = display.getBoundingClientRect();
+      if (r.width < 40 || r.height < 40 || getComputedStyle(display).display === 'none') { cv.hidden = true; clave = ''; return; }
+      const T = 7, PAD = 2, M = T + PAD;
+      const bx = r.left - M, by = r.top - M, bw = r.width + 2 * M, bh = r.height + 2 * M;
+      const s = horno.densidad();
+      const W = Math.max(1, Math.round(bw * s)), H = Math.max(1, Math.round(bh * s));
+      const tema = body.dataset.tema === 'oscuro' ? 'oscuro' : 'claro';
+      const paleta = body.dataset.paleta || 'olivo';
+      const granoOn = body.dataset.grano !== 'no';
+      const nivel = body.dataset.granoNivel || 'medio';
+      const cs = getComputedStyle(body);
+      const tinta = body.classList.contains('si-grano-piezas') && cs.getPropertyValue('--si-g-tecla').split('"')[1];
+      const tile = granoOn ? cargaTesela(tinta) : null;
+      const tileOk = !!(tile && tile.complete && tile.naturalWidth);
+      const azulOk = horno.estado().azul ? 1 : 0;
+      const firma = [W, H, s, bx, by, tema, paleta, nivel, granoOn, tinta, tileOk, azulOk].join('|');
+      cv.hidden = false;
+      if (firma === clave) return;
+      clave = firma;
+      cv.style.left = bx + 'px'; cv.style.top = by + 'px'; cv.style.width = bw + 'px'; cv.style.height = bh + 'px';
+      if (cv.width !== W) cv.width = W;
+      if (cv.height !== H) cv.height = H;
+      const g = cv.getContext('2d');
+      const img = g.createImageData(W, H), d = img.data;
+      const bezel = horno.rgba(cs.getPropertyValue('--si-tecla').trim());
+      const cx = (M + r.width / 2) * s, cy = (M + r.height / 2) * s;
+      const halfW = r.width * s / 2, halfH = r.height * s / 2;
+      const Rin = 15 * s, Rext = 22 * s;
+      const cornerBand = Math.ceil((M + 18) * s);
+      const stripBand = Math.ceil((M + 2) * s);
+      const pintaPx = (x, y) => {
+        const ax = Math.abs(x + 0.5 - cx), ay = Math.abs(y + 0.5 - cy);
+        const fueraFoto = Math.max(ax - halfW, ay - halfH);
+        // Reserva además el borde de muestreo del lienzo del aro.
+        if (fueraFoto < 1) return;
+        const exterior = sdBox(ax, ay, halfW + T * s, halfH + T * s, Rext);
+        if (exterior >= 1.6 * s) return;
+        const interior = sdBox(ax, ay, halfW, halfH, Rin);
+        const u = horno.umbral(x, y);
+        const a = horno.punto(exterior / s, u) * horno.punto(-interior / s, u);
+        const i = (y * W + x) * 4;
+        d[i] = bezel[0]; d[i + 1] = bezel[1]; d[i + 2] = bezel[2];
+        d[i + 3] = Math.round(255 * a);
+      };
+      for (let y = 0; y < H; y++) {
+        if (y < stripBand || y >= H - stripBand) {
+          for (let x = 0; x < W; x++) pintaPx(x, y);
+        } else {
+          const banda = y < cornerBand || y >= H - cornerBand ? cornerBand : stripBand;
+          for (let x = 0; x < Math.min(banda, W); x++) pintaPx(x, y);
+          for (let x = Math.max(banda, W - banda); x < W; x++) pintaPx(x, y);
+        }
+      }
+      g.putImageData(img, 0, 0);
+      // Grano del tema anclado a (0, 0) de la ventana, SOLO sobre los píxeles del marco (source-atop: 0 % sobre la foto)
+      if (tileOk && granoOn) {
+        const op = parseFloat(cs.getPropertyValue('--si-grano-op')) || 0.67;
+        g.save();
+        g.globalCompositeOperation = 'source-atop';
+        g.globalAlpha = op;
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        const pat = g.createPattern(tile, 'repeat');
+        if (pat) {
+          const scaleTile = (256 * s) / tile.naturalWidth;
+          const mat = new DOMMatrix();
+          mat.translateSelf(-bx * s, -by * s);
+          mat.scaleSelf(scaleTile, scaleTile);
+          pat.setTransform(mat);
+          g.fillStyle = pat;
+          g.fillRect(0, 0, W, H);
+        }
+        g.restore();
+      }
+    }
+    const pedirPintar = () => { if (!raf) raf = requestAnimationFrame(pintar); };
+    horno.cargaAzul.then(pedirPintar);
+    if (display && typeof ResizeObserver !== 'undefined') new ResizeObserver(pedirPintar).observe(display);
+    new MutationObserver(pedirPintar).observe(body, { attributes: true, attributeFilter: ['data-piel', 'data-tab', 'data-tema', 'data-paleta', 'data-grano', 'data-grano-nivel', 'class'] });
+    if (display) new MutationObserver(pedirPintar).observe(display, { attributes: true, attributeFilter: ['style', 'width', 'height'] });
+    addEventListener('resize', pedirPintar);
+    addEventListener('flip:bordes', pedirPintar);
+    pedirPintar();
   })();
 
   // ── Apariencia: piel, tema y grano, juntos al pie del lanzador ──────────────
@@ -474,5 +728,6 @@
   let piel = 'interfaz';
   try { if (localStorage.getItem(KEY) === 'objeto') piel = 'objeto'; } catch (_) {}
   setPiel(piel);
+  granoPiezas.pedir();
   window.flipPiel = { set: setPiel, get: () => body.dataset.piel, paleta: value => (value === undefined ? body.dataset.paleta : setPaleta(value)), paletas: PALETAS.slice(), wink: guinar, drawer: abrir, dizzy: marear, bordes: horno.estado };
 })();

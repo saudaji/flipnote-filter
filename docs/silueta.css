@@ -1092,7 +1092,7 @@ body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"
 ):not(:disabled)::after {
   content: '' !important; display: block !important; position: absolute !important;
   inset: var(--si-iy, 0px) var(--si-ix, 0px) !important; pointer-events: none;
-  width: auto !important; height: auto !important; z-index: 2 !important;
+  width: auto !important; height: auto !important; z-index: var(--si-g-z, 2) !important;
   border: 0 !important; border-image: none !important; border-radius: var(--si-r, 999px) !important;
   background: var(--si-g-pieza, none) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
   opacity: var(--si-grano-op) !important; box-shadow: none !important; filter: none !important;
@@ -1123,7 +1123,7 @@ body[data-piel="interfaz"] #deckShutter .silueta .si-grano-parar { --si-pintura-
 /* La letra y los iconos sobre una pieza reciben su propia tinta. Las letras finas no
    reciben la amplitud del fondo oscuro. No se cambia la forma ni la caja del rótulo. */
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(
-  #shellModuleName, .deck-group > span, #navRail [data-nav-open="variants"] > span, .nav-strip-tile > span
+  #shellModuleName, #lcdLook, .deck-group > span, #navRail [data-nav-open="variants"] > span, .nav-strip-tile > span, .cs-output
 ) {
   position: relative; z-index: 3;
   background: var(--si-g-letra, var(--si-g-tinta)) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat, currentColor;
@@ -1136,7 +1136,7 @@ body[data-piel="interfaz"][data-tema="oscuro"] :is(#shellModuleName, .deck-group
 body[data-piel="interfaz"] .deck-group:not(.is-on) > span { --si-g-letra: var(--si-g-suave); }
 body[data-piel="interfaz"] .nav-strip-tile[aria-pressed="true"] > span { --si-g-letra: var(--si-g-sobre-acento); }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(
-  .deck-group:not(.is-on), #navRail [data-nav-all], #shellLcd > div, .hw-print, .hw-print > b
+  .deck-group:not(.is-on), #navRail [data-nav-all], #shellLcd, .hw-print, .hw-print > b
 ) { position: relative; z-index: 2147483001; }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(#shellModule, #navRail [data-nav-open="variants"]) > svg {
   position: relative; z-index: 3;
@@ -1177,10 +1177,20 @@ body[data-piel="interfaz"].si-bordes-listos .flip-toast::before {
 }
 body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) :is(#recorrido, .flip-toast, .rest-note)::after {
   content: '' !important; display: block !important; position: absolute !important;
-  inset: 0 !important; z-index: 1 !important; border-radius: 22px !important; pointer-events: none;
+  inset: 0 !important; z-index: -1 !important; border-radius: 22px !important; pointer-events: none;
   background: var(--si-g-carta) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
   opacity: var(--si-grano-op) !important;
 }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(.flip-toast, .rest-note)::after {
   background-image: var(--si-g-visor-pildora) !important;
+}
+
+
+/* El grano de la mancha queda debajo de símbolos y leyendas pequeñas en estas superficies. */
+body[data-piel="interfaz"] :is(.launcher-card, .launcher-sub, .splash-door, #btnCamEditClose, .cs-chip, .cs-segment, .cs-key, .cs-keys button) {
+  --si-g-z: -1;
+}
+body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #shellLcd { background: transparent !important; }
+body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #palettes :is(.cs-line, .cs-slot > .cs-lbl, .cs-slot > .cs-val) {
+  position: relative; z-index: 2147483001;
 }

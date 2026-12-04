@@ -139,7 +139,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const sinLetra = `
       body * { -webkit-text-fill-color: transparent !important; }
       body svg:not(#deckShutter .silueta) { visibility: hidden !important; }
-      #shellModuleName, .deck-group > span, #navRail [data-nav-open="variants"] > span { background: none !important; }
+      #shellModuleName, #lcdLook, .deck-group > span, #navRail [data-nav-open="variants"] > span { background: none !important; }
     `;
     const medirGrano = async (selector = '#shellLcd', recorte = [6, 4, -6, -4]) => {
       const liso = await page.addStyleTag({ content: sinLetra });

@@ -1531,9 +1531,19 @@ body[data-piel="interfaz"] #camDeck.nav-camera > .si-banda-cabeza.nav-quick {
   text-align: center;
 }
 .nav-strip-tile i {
+  position: relative;
+  overflow: hidden;
   align-self: stretch;
   border-radius: 4px;
   background: var(--nav-paper) center / cover no-repeat;
+}
+.nav-strip-tile canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
 }
 .nav-strip-tile span { overflow-wrap: anywhere; }
 .nav-strip-tile:not(.strip-caption) span { visibility: hidden; }
@@ -1793,7 +1803,7 @@ body[data-piel="objeto"][data-tab="cam"] #camDeck :is(.hw-candy, .hw-keycap, #de
 #viewerFolder, #viewerFolderOff, #mudanzaAbrir { min-height: 44px; }
 @media (max-width: 519px) and (orientation: portrait) {
   body[data-piel="objeto"] #camDeck #deckGallery { top: -45px; }
-  body[data-piel="objeto"] #camDeck.nav-camera #deckGallery { top: -37px; width: 44px; height: 44px; }
+  body[data-piel="objeto"] #camDeck.nav-camera #deckGallery { top: -29px; width: 44px; height: 44px; }
 }
 @media (max-width: 410px) {
   #shellLauncher [data-mode="camara"] .launcher-sub {
@@ -2034,7 +2044,8 @@ body #flipSettingsAudio #shellMic { width: auto !important; min-width: 96px; hei
   body[data-piel="objeto"] #camDeck.nav-camera #deckShutter { width: 92px; height: 92px; justify-self: center; }
 }
 #camDeck.nav-camera .clon-teclas, #camDeck.nav-camera .clon-rapidas { gap: 8px !important; }
-#camDeck.nav-camera .clon-teclas > button:not([data-clon="copiar"]) { filter: saturate(.45); }
+#camDeck.nav-camera :is(.clon-teclas,.clon-rapidas) > button:not([data-clon="copiar"]) { filter: saturate(.45); }
+#camDeck :is(.clon-teclas,.clon-rapidas) > button[hidden] { display: none !important; }
 
 #camDeck.nav-camera .nav-rail [data-nav-all] { touch-action: none; }
 #camDeck.nav-camera .nav-rail [data-nav-open="variants"] { touch-action: pan-y; }
@@ -2090,4 +2101,14 @@ body.portal-mode #camDeck:not(.portal-con-look) .hw-labeled:has(#deckAdjust) { v
   #shellLauncher .launcher-card { padding: 8px 12px !important; gap: 8px !important; }
   #shellLauncher .launcher-modo { grid-template-columns: 32px 1fr; min-height: 32px; }
   #shellLauncher .launcher-modo em { width: 32px; height: 32px; }
+}
+
+/* Una sola separación entre filas deja libre el alto del visor en vertical. */
+@media (max-width: 600px) and (orientation: portrait) {
+  body[data-piel] #camDeck.nav-camera { row-gap: 8px !important; }
+  body[data-piel] #camDeck.nav-camera :is(#deckGroups,#navRail) { margin-block: 0 !important; }
+  body[data-piel="interfaz"] #camDeck.nav-camera.nav-tall-format .deck-main { height: 74px !important; grid-template-rows: minmax(0, 1fr); }
+  body[data-piel="interfaz"] #camDeck.nav-camera.nav-tall-format :is(.deck-left,.deck-right) { padding-block: 0 !important; }
+  body[data-piel="interfaz"] #camDeck.nav-camera.nav-tall-format #deckShutter,
+  body[data-piel="interfaz"] #camDeck.nav-camera.nav-tall-format #deckShutter .silueta { width: 76px !important; height: 72px !important; }
 }

@@ -225,6 +225,7 @@
   function measureDeck() {
     if (document.body.dataset.tab !== 'cam') return;
     const landscape = matchMedia('(orientation: landscape) and (max-height: 540px)').matches;
+    deck.classList.toggle('nav-tall-format', OUT_H >= OUT_W);
     let height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
     // La tira usa el sobrante de los cuadros anchos. En INTERFAZ solo se reserva el riel superior si hay colores.
     const compact = !landscape && matchMedia('(max-width: 600px)').matches && deck.classList.contains('nav-camera');
@@ -1108,6 +1109,31 @@
     let stripCatalog, selectedStripTile;
     const thumbPath = (family, variant) => './body/look-' + encodeURIComponent(family) + '-' + encodeURIComponent(variant) + '.webp';
 
+    // Las fichas visitadas recuerdan el último cuadro de esta sesión en memoria.
+    // Sólo se copia el visor ya pintado; no se invoca otro motor ni se pide otra cámara.
+    const livePhotos = new Map();
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let lastPhotoVariant;
+    $('vid').addEventListener('timeupdate', () => {
+      if (!selectedStripTile || strip.hidden || document.hidden || dialog.open || !stripItems.clientWidth
+          || !vid.videoWidth || !display.width || !display.height || window.flipRest?.holding()) return;
+      const key = cameraId(current);
+      const variant = current.family + ':' + current.variant;
+      if (lastPhotoVariant === variant && reduceMotion.matches) return;
+      let canvas = livePhotos.get(key);
+      if (!canvas) {
+        canvas = el('canvas', { 'aria-hidden': 'true' });
+        livePhotos.set(key, canvas);
+      }
+      const scale = 96 / Math.max(display.width, display.height);
+      const w = Math.max(1, Math.round(display.width * scale));
+      const h = Math.max(1, Math.round(display.height * scale));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      canvas.getContext('2d').drawImage(display, 0, 0, w, h);
+      if (!canvas.isConnected) selectedStripTile.firstElementChild.append(canvas);
+      lastPhotoVariant = variant;
+    });
+
     function labelWholeTiles() {
       const row = stripItems.getBoundingClientRect();
       for (const tile of stripItems.children) {
@@ -1137,6 +1163,8 @@
           if (variant) tile.dataset.stripVariant = variant;
           const thumb = el('i', { 'aria-hidden': 'true' }), text = el('span');
           thumb.style.backgroundImage = photo;
+          const visited = livePhotos.get(cameraId({ family, variant }));
+          if (visited) thumb.append(visited);
           text.textContent = label;
           tile.append(thumb, text);
           tile.addEventListener('click', () => pickCam(family, variant));

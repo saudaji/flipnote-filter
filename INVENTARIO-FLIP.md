@@ -182,7 +182,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | Zoom con dos dedos | Acerca un detalle con dos dedos. | Cámara › Pellizca el visor | [Ver](docs/guia/pellizco.webp) |
 | Deslizar entre favoritos | Recorre tus looks guardados con el dedo. | Cámara › Guarda favoritos › Desliza en el visor | [Ver](docs/guia/deslizar.webp) |
 | Plantillas | Elige el resultado por su foto. | Modos › Plantillas | [Ver](docs/guia/plantillas.webp) |
-| EXPOSICIÓN | Aclara u oscurece la película. | FILM › Parámetros › CÁMARA › EXPOSICIÓN | [Ver](docs/guia/cam-ajustes.webp) |
+| EXPOSICIÓN | Desliza la rueda para aclarar u oscurecer la película. | FILM › Parámetros › CÁMARA › EXPOSICIÓN | [Ver](docs/guia/cam-ajustes.webp) |
 | ISO | Fija la sensibilidad en celulares compatibles con control manual. | FILM › Parámetros › CUERPO › ISO | [Ver](docs/guia/film-body-ajustes.webp) |
 | VELOCIDAD | Alarga las luces o congela el movimiento. | FILM › Parámetros › CUERPO › VELOCIDAD | [Ver](docs/guia/film-body-ajustes.webp) |
 | ENFOQUE | Elige la distancia que quieres ver nítida. | FILM › Parámetros › CUERPO › ENFOQUE | [Ver](docs/guia/film-body-ajustes.webp) |
@@ -190,7 +190,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | RESPLANDOR | Extiende un halo alrededor de las luces intensas. | FILM › Parámetros › CÁMARA › RESPLANDOR | [Ver](docs/guia/cam-ajustes.webp) |
 | DIFUSIÓN | Suaviza los bordes brillantes. | FILM › Parámetros › CÁMARA › DIFUSIÓN | [Ver](docs/guia/cam-ajustes.webp) |
 | EMPUJE | Cambia el contraste y el grano del revelado. | FILM › Parámetros › CÁMARA › EMPUJE | [Ver](docs/guia/cam-ajustes.webp) |
-| FORMATO | Cambia el tamaño aparente del grano. | FILM › Parámetros › CÁMARA › FORMATO | [Ver](docs/guia/cam-ajustes.webp) |
+| FORMATO | Desliza la rueda para cambiar el tamaño aparente del grano. | FILM › Parámetros › CÁMARA › FORMATO | [Ver](docs/guia/cam-ajustes.webp) |
 | PAPEL | Decide el contraste de la copia. | FILM › Parámetros › CÁMARA › PAPEL | [Ver](docs/guia/cam-ajustes.webp) |
 | FILTRO | Cambia el contraste entre colores en blanco y negro. | FILM › Parámetros › CÁMARA › FILTRO | [Ver](docs/guia/cam-ajustes.webp) |
 | VIRADO | Tiñe una copia en blanco y negro. | FILM › Parámetros › CÁMARA › VIRADO | [Ver](docs/guia/cam-ajustes.webp) |

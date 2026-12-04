@@ -71,11 +71,11 @@ globalThis.flipInventario = (() => {
     ['plantillas',6,'Plantillas','Elige el resultado por su foto.','Modos › Plantillas','']
   ];
   const controles = [
-    ['filmEv','EXPOSICIÓN','Aclara u oscurece la película.','cam'],['filmIso','ISO','Fija la sensibilidad en celulares compatibles con control manual.','film-body'],
+    ['filmEv','EXPOSICIÓN','Desliza la rueda para aclarar u oscurecer la película.','cam'],['filmIso','ISO','Fija la sensibilidad en celulares compatibles con control manual.','film-body'],
     ['filmVelocidad','VELOCIDAD','Alarga las luces o congela el movimiento.','film-body'],['filmFocus','ENFOQUE','Elige la distancia que quieres ver nítida.','film-body'],
     ['filmLuces','LUCES','Extiende el brillo alrededor de las luces.','cam'],['filmResplandor','RESPLANDOR','Extiende un halo alrededor de las luces intensas.','cam'],
     ['filmDifusion','DIFUSIÓN','Suaviza los bordes brillantes.','cam'],['filmPush','EMPUJE','Cambia el contraste y el grano del revelado.','cam'],
-    ['filmFormat','FORMATO','Cambia el tamaño aparente del grano.','cam'],['filmPaper','PAPEL','Decide el contraste de la copia.','cam'],
+    ['filmFormat','FORMATO','Desliza la rueda para cambiar el tamaño aparente del grano.','cam'],['filmPaper','PAPEL','Decide el contraste de la copia.','cam'],
     ['filmFilter','FILTRO','Cambia el contraste entre colores en blanco y negro.','cam'],['filmToner','VIRADO','Tiñe una copia en blanco y negro.','cam'],
     ['filmLight','LUZ','Ajusta la película a la luz de la escena.','cam'],['filmGrain','GRANO','Elige si se ve el grano de la película.','cam'],
     ['filmCyan','CIAN','Corrige el cian de la copia.','head'],['filmMagenta','MAGENTA','Corrige el magenta de la copia.','head'],

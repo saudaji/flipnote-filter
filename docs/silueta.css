@@ -1054,11 +1054,11 @@ body[data-piel="interfaz"] #siMarcoVisor {
 }
 
 /* El núcleo opaco sube sobre el grano de la tierra; el grano de esa pieza sigue su canto. */
-body[data-piel="interfaz"] :is(#shellModule, .deck-group.is-on, #shellTop #btnCamEditClose, #deckModeSwitch) {
+body[data-piel="interfaz"] :is(#shellModule, .deck-group.is-on, #shellTop #btnCamEditClose) {
   --si-g-pieza: var(--si-g-banda-ficha);
 }
 body[data-piel="interfaz"] #deckModeSwitch { --si-g-pieza: var(--si-g-tecla); }
-body[data-piel="interfaz"] :is(#navRail [data-nav-open="variants"], #navRail [data-nav-previous],
+body[data-piel="interfaz"] :where(#navRail [data-nav-open="variants"], #navRail [data-nav-previous],
   .nav-strip-mode, .nav-strip-tile, .cs-chip, .cs-segment, .cs-key, .cs-keys button) {
   --si-g-pieza: var(--si-g-banda-tecla);
 }
@@ -1152,6 +1152,7 @@ body[data-piel="interfaz"] .clon-borra.is-seguro { --si-g-pieza: var(--si-g-peli
 body[data-piel="interfaz"] :is(#recorrido, .flip-toast) { isolation: isolate; }
 body[data-piel="interfaz"] #recorrido { border-radius: 22px; box-shadow: none; }
 body[data-piel="interfaz"] :is(#mudanzaPanel, .hoja-piel, #navPicker .nav-panel):not(#recorrido) { box-shadow: none; }
+body[data-piel="interfaz"] #navPicker .nav-panel { border-color: transparent; }
 body[data-piel="interfaz"].si-bordes-listos :is(#mudanzaPanel, .hoja-piel):not(#recorrido) {
   border-image: var(--si-f-carta) var(--si-sl-22) / 24px / var(--si-borde-outset) repeat;
 }

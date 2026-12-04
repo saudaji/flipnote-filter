@@ -220,6 +220,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       medidas.digital = await medirGrano('.deck-group.is-on', [20, 13, -20, -13]);
       medidas.variantes = await medirGrano('#navRail [data-nav-open="variants"]', [10, 8, -10, -8]);
       medidas.mascota = await medirGrano('#deckShutter .silueta', [13, 46, 37, 64]);
+      medidas.pista = await medirGrano('#deckModeSwitch', [26, 15, -10, -15]);
       medidas.punto = await medirGrano('#deckModeSwitch > i', [4, 4, -4, -4]);
       const tinte = await page.addStyleTag({ content: DYE });
       const muestra = await caja(page, '#gesColor .ges-muestra.is-on i');
@@ -238,8 +239,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && flipPiel.bordes().listo);
     const rangos = { clara: [1.1, 1.6], media: [2.4, 3.5], oscura: [3.8, 5.4] };
     const tonos = {
-      claro: { tierra: 'clara', camara: 'oscura', digital: 'oscura', variantes: 'clara', mascota: 'media', punto: 'oscura' },
-      oscuro: { tierra: 'oscura', camara: 'clara', digital: 'clara', variantes: 'oscura', mascota: 'media', punto: 'clara' },
+      claro: { tierra: 'clara', camara: 'oscura', digital: 'oscura', variantes: 'clara', mascota: 'media', pista: 'clara', punto: 'oscura' },
+      oscuro: { tierra: 'oscura', camara: 'clara', digital: 'clara', variantes: 'oscura', mascota: 'media', pista: 'oscura', punto: 'clara' },
     };
     const entre = (n, min, max) => n >= min && n <= max;
     for (const [tema, medidas] of Object.entries({ claro: granoClaro, oscuro: granoOscuro })) {

@@ -286,11 +286,18 @@ function persona(page, tel) {
 // Teclas de la lámina, la variante, la barrita de lo elegido y las fichas del visor: ninguna se cruza con
 // otra ni sale cortada (el nombre de la variante tampoco).
 const ENCIMADOS = () => {
-  const vis = el => { if (!el || el.closest('[hidden]')) return false; const r = el.getBoundingClientRect(), s = getComputedStyle(el); if (!(r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > 0 && r.top < innerHeight)) return false;
+  // Una ficha desplazada sólo ocupa la porción que se ve dentro de su tira.
+  const expuesto = el => {
+    const r = el.getBoundingClientRect(), tira = el.closest('.nav-strip-items');
+    if (!tira) return r;
+    const t = tira.getBoundingClientRect(), left = Math.max(r.left,t.left), right = Math.min(r.right,t.right);
+    return { left, right, width: Math.max(0,right-left), top: r.top, bottom: r.bottom, height: r.height };
+  };
+  const vis = el => { if (!el || el.closest('[hidden]')) return false; const r = expuesto(el), s = getComputedStyle(el); if (!(r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > 0 && r.top < innerHeight)) return false;
     // (v137: lo que una hoja abierta tapa por completo —el riel del visor bajo el cajón— no está a la vista)
     const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
     return !top || top === el || el.contains(top) || top.contains(el); };
-  const R = [...document.querySelectorAll('[data-pixel], #navRail button, .pixel-barra .pixel-mini, #gesCuadro, #deckShutter')].filter(vis).map(e => ({ e, r: e.getBoundingClientRect(), n: e.dataset.pixel || e.id || e.className.split(' ')[0] }));
+  const R = [...document.querySelectorAll('[data-pixel], #navRail button, .pixel-barra .pixel-mini, #gesCuadro, #deckShutter')].filter(vis).map(e => ({ e, r: expuesto(e), n: e.dataset.pixel || e.id || e.className.split(' ')[0] }));
   const cruces = [], cortes = [];
   for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
     const a = R[i].r, b = R[j].r;

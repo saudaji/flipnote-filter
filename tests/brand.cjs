@@ -136,6 +136,7 @@ const contrast = (a, b) => {
     assert.ok(contrast(dark.print, 'rgb(45, 49, 77)') >= 4.5, 'la serigrafía se lee sobre la carcasa oscura: ' + dark.print);
     assert.ok(contrast(dark.keyInk, 'rgb(255, 243, 220)') >= 4.5, 'la tinta de una tecla clara sigue siendo oscura: ' + dark.keyInk);
     // La hoja de ajustes es una pieza clara: sus textos no pueden heredar la tinta invertida.
+    await page.locator('#shellModule').click();
     await page.locator('#shellSettings').click();
     await page.waitForTimeout(600);
     const sheet = await page.evaluate(() => {

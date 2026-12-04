@@ -291,11 +291,12 @@ async function main() {
     assert.equal(st.waiting, false); assert.equal(st.panes, 1); assert.ok(st.amount < 0.02, 'sin manos no queda ventana viva: ' + st.amount);
     assert.ok(greenness(await zone(INSIDE)) > greenness(plain) + 18, 'el portal fijado sigue vivo sin manos');
     // Otro estilo y otro portal, más pequeño y en otro sitio: un vitral.
-    await page.locator('#deckLooks [data-family="DLPHN"]').click();
+    assert.equal(await page.locator('#deckLooks [data-family="DLPHN"]').isVisible(), false);
     const SMALL = [[[0.08, 0.95], [0.08, 0.75], [0.12, 0.95]], [[0.3, 0.95], [0.3, 0.75], [0.26, 0.95]]];
     await hands(SMALL);
     await settle(900);
     assert.equal((await S()).shape, 'quad');
+    await page.locator('#deckLooks [data-family="DLPHN"]').click();
     await page.locator('#portalLock').click();
     await settle(400);
     st = await S();

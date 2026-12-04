@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { webkit, devices } = require('playwright-core');
-const { pickCamera } = require('./lib/harness.cjs');
+const { pickCamera, cierraPrimera } = require('./lib/harness.cjs');
 const URL = process.env.FLIP_URL || 'http://127.0.0.1:8760';
 
 async function launchWebKit() {
@@ -53,6 +53,7 @@ async function main() {
     assert.deepEqual([boot.done, boot.screen, boot.ios], [true, false, true], 'arranca como iPhone: ' + JSON.stringify(boot));
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
+    await cierraPrimera(page);
     await page.waitForTimeout(1000);
     const level = () => page.evaluate(() => {
       const c = document.createElement('canvas'); c.width = 32; c.height = 24; const x = c.getContext('2d'); x.drawImage(display, 0, 0, 32, 24);

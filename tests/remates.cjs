@@ -8,7 +8,7 @@ const { URL, ENGINE, launch, openFlip, pickCamera } = require('./lib/harness.cjs
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
 const oldNames = /\b(?:flip(?:note)|game\s*boy|w[m]p(?:\s+blue)?|b&w|amber(?:\s+crt)?|lo-fi|sono\s+red|ascii\s+blue|tel[eé]fonos?)\b|flip camera/iu;
 const oldAscii = /\b(?:classic|typo|density|font|set|ink|tint|blocks|min|paper|default|reset|clean|sketch|cyber|ghost)\b|\p{Extended_Pictographic}/iu;
-const band = '#shellModuleName,#deckGroups button > span,#navRail button > span,#navRail [data-nav-previous],.deck-main .hw-print b,.deck-right .hw-print,#deckAdjust svg,#deckFlip svg';
+const band = '#shellModuleName,#deckGroups button > span,#navRail button > span,#navRail [data-nav-all],.nav-strip-tile.strip-caption > span,.deck-main .hw-print b,.deck-right .hw-print,#deckAdjust svg,#deckFlip svg';
 const launcher = '#shellLauncher .launcher-card strong,#shellLauncher .launcher-sub,#shellLauncher .si-personal button,#launcherClose svg';
 const paint = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 
@@ -65,6 +65,7 @@ async function contrast(page, selectors = band) {
     range.selectNodeContents(node);
     const text = range.getBoundingClientRect();
     const rect = node.textContent.trim() && text.width ? text : r;
+    if (node.matches('.nav-strip-tile span') && !node.closest('button').contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))) return [];
     return [{
       label: node.textContent.trim() || node.closest('button')?.getAttribute('aria-label'),
       x: Math.round((rect.left + rect.right) / 2),
@@ -159,15 +160,16 @@ async function checkFilmingLayout(page) {
     const r = selector => document.querySelector(selector).getBoundingClientRect();
     const rail = r('#navRail'), groups = r('#deckGroups'), main = r('#camDeck .deck-main');
     const strip = r('#navStrip');
-    return { espacios: [groups.top - rail.bottom, strip.top - groups.bottom, main.top - strip.bottom, innerHeight - main.bottom], visor: r('#display').toJSON() };
+    return { espacios: [strip.top - groups.bottom, rail.top - strip.bottom, main.top - rail.bottom, innerHeight - main.bottom], visor: r('#display').toJSON() };
   });
   const { espacios } = antes;
   assert.ok(Math.max(...espacios) <= 24,
     'la tira ocupa el espacio entre filtros y disparador en 4:3: ' + espacios);
   await page.locator('#deckGroups [data-nav-open="digital"]').tap();
+    await page.locator('[data-nav-all]').tap();
   const abierto = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
-    const hoja = rect('#navPicker .nav-panel'), tecla = rect('#navRail [data-nav-open="variants"]');
+    const hoja = rect('#navPicker .nav-panel'), tecla = rect('[data-nav-all]');
     const lista = document.querySelector('#navPicker .nav-content');
     const fichas = [...lista.querySelectorAll('.nav-card')].map(card => {
       const cam = card.querySelector('.nav-option').getBoundingClientRect();
@@ -186,19 +188,21 @@ async function checkFilmingLayout(page) {
   assert.equal(abierto.cabe, true, 'las fichas de DIGITAL caben en la hoja');
   assert.deepEqual(abierto.visor, antes.visor, 'la hoja conserva el cuadro del visor');
   const [primera] = abierto.fichas;
-  assert.ok(abierto.fichas.some(f => f.count) && abierto.fichas.some(f => !f.count), 'DIGITAL mezcla cámaras con y sin variantes');
+  assert.ok(abierto.fichas.length===14 && abierto.fichas.every(f => !f.count), 'DIGITAL conserva las 14 fichas completas, cada una con un solo blanco');
   for (const ficha of abierto.fichas) {
     for (const parte of ['cam', 'foto']) {
       assert.ok(ficha[parte].every((n, i) => Math.abs(n - primera[parte][i]) <= 0.5), 'todas las fichas y fotos son del mismo tamaño');
     }
     assert.ok(ficha.dentro, 'el número tiene una zona de toque de 44 px dentro de su ficha');
   }
-  await page.locator('#navPicker [data-nav-variants="DSI"]').tap();
+  await page.locator('#navPicker [data-nav-family="DSI"]').tap();
+  await page.locator('[data-nav-open="variants"]').tap();
   assert.equal(await page.locator('#navPicker [data-nav-family="DSI"][data-nav-variant]').count(), 2);
   await page.keyboard.press('Escape');
   assert.ok(await page.locator('#navRail [data-nav-open="variants"]').isVisible());
   for (const familia of ['DSI', 'OSCAM']) {
     await page.locator('#deckGroups [data-nav-open="digital"]').tap();
+    await page.locator('[data-nav-all]').tap();
     await page.locator('#navPicker [data-nav-family="' + familia + '"]').tap();
     assert.equal(await page.evaluate(() => camFamily), familia, 'la ficha abre la cámara de un toque');
   }
@@ -270,16 +274,14 @@ async function camera(browser, piel, width, height) {
     assert.deepEqual(await page.evaluate(() => [activePal, asciiActivePal, uploadActivePal, vfdActivePal, typoPaletteKey]), [8, 1, 5, 3, 'blocks']);
     assert.equal(await page.locator('.ges-muestra.is-on').getAttribute('aria-label'), 'Color Azul reproductor');
     const title = page.locator('#navRail [data-nav-open="variants"] > span');
-    assert.equal(await title.textContent(), 'DSi · STD');
+    assert.equal(await title.textContent(), 'Variantes');
     const shape = await hitAreas(page);
     assert.ok(shape.count >= 20, 'se midieron los mandos de la cámara');
     assert.deepEqual(shape.failures, [], piel + ' · zonas de toque en ' + width + '×' + height);
     if (width === 395) {
-      await title.evaluate(node => node.style.maxWidth = '26px');
-      await page.waitForFunction(() => document.querySelector('#navRail [data-nav-open="variants"] > span').textContent === 'STD');
-      assert.equal(await title.locator('..').getAttribute('aria-label'), 'DSi · STD · Variantes');
-      await title.evaluate(node => node.style.removeProperty('max-width'));
-      await page.waitForFunction(() => document.querySelector('#navRail [data-nav-open="variants"] > span').textContent === 'DSi · STD');
+      assert.equal(await title.locator('..').getAttribute('aria-label'), 'Variantes de DSi');
+      assert.ok(await title.evaluate(n=>n.scrollWidth<=n.clientWidth+1), 'Variantes cabe sin cortar');
+      assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · STD');
       await checkNames(page);
       await checkTheme(page, piel);
       if (piel === 'interfaz') await checkFilmingLayout(page);
@@ -345,8 +347,10 @@ async function checkCierre26D(browser) {
       await page.locator('#gesColor').waitFor();
       await paint(page);
       const previous = page.locator('[data-nav-previous]');
+      await page.locator('[data-nav-all]').click();
       const form = await previous.evaluate(n => ({ text: n.textContent, boxes: n.getClientRects().length }));
       if (piel === 'objeto') check(!form.text && !form.boxes, '3 · volver sin cámara anterior', form);
+      await page.locator('[data-nav-back]').click();
       await shot('01-dsi-inicial');
 
       await pickCamera(page, 'VFD', 'NEON');
@@ -354,8 +358,12 @@ async function checkCierre26D(browser) {
       await paint(page);
       const gap = await page.evaluate(() => display.getBoundingClientRect().top - document.querySelector('#shellTop').getBoundingClientRect().bottom);
       if (piel === 'interfaz') check(Math.abs(gap) <= 1, '2 · hueco encima del visor', gap);
-      check(await previous.isVisible() && await previous.getAttribute('aria-label') === 'Volver a DSi', '3 · volver con cámara anterior');
+      check(!await previous.isVisible(), '3 · la anterior está en Ver todas');
+      await page.locator('[data-nav-all]').click();
+      check(await previous.isVisible() && await previous.innerText() === 'La anterior · DSi', '3 · volver con cámara anterior');
+      await page.locator('[data-nav-back]').click();
       await shot('02-vfd-neon');
+      await page.locator('[data-nav-all]').click();
 
       // Se retrasa un cuadro del visor para poder observar la selección antes del primer dibujo real de DSi.
       const transition = await page.evaluate(async () => {

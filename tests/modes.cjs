@@ -20,6 +20,12 @@ const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', estampillas
     await page.waitForTimeout(600);
     await page.locator('#shellModule').click();
     await page.waitForTimeout(500);
+    assert.equal(await page.locator('#shellModule').getAttribute('aria-expanded'), 'true');
+    assert.ok(await page.locator('#launcherClose').evaluate(n => n === document.activeElement));
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await page.locator('#shellLauncher').evaluate(n => n.contains(document.activeElement)));
+    await page.keyboard.press('Tab');
+    assert.ok(await page.locator('#launcherClose').evaluate(n => n === document.activeElement));
     const launcher = await page.evaluate(() => {
       const grid = document.querySelector('.launcher-grid');
       return {
@@ -35,7 +41,7 @@ const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', estampillas
     for (const card of launcher.cards) {
       assert.equal(card.name, NAMES[card.mode]);
       assert.deepEqual(card.subs, EXPECTED[card.mode], card.mode + ': sus variantes');
-      assert.ok(card.touch >= 40, card.mode + ': teclas que se pueden tocar (' + card.touch + ' px)');
+      assert.ok(card.touch >= 44, card.mode + ': teclas que se pueden tocar (' + card.touch + ' px)');
     }
     assert.ok(launcher.fits, 'las cinco caben sin desplazar');
     assert.deepEqual(launcher.cards.filter(card => card.on).map(card => card.mode), ['camara'], 'solo la tarjeta en uso va marcada');
@@ -51,22 +57,24 @@ const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', estampillas
         await openModule(page, key);
         await page.waitForTimeout(500);
         const state = await page.evaluate(() => ({ module: flipShell.module(), mode: flipShell.mode(), key: document.getElementById('shellModuleName').textContent, body: document.body.dataset.modo }));
-        assert.deepEqual(state, { module: key, mode, key: NAMES[mode], body: mode }, key + ' → ' + JSON.stringify(state));
+        assert.deepEqual(state, { module: key, mode, key: ({portal:'PORTAL',ascii:'ASCII',sflow:'FLOW',scrash:'GLITCH',sono:'ONDAS',wmp:'ESCENAS',edit:'CAPAS',fusion:'FUSIÓN'})[key] || NAMES[mode], body: mode }, key + ' → ' + JSON.stringify(state));
         seen[key] = state.key;
       }
     }
     step('los once módulos, cada uno bajo su modo', seen);
 
-    // ── La tarjeta de un modo vuelve a su última variante, también tras recargar ──
+    // ── La subtecla recordada abre la última herramienta de su grupo ──
     await openModule(page, 'scrash');
     await openModule(page, 'sono');
     await page.locator('#shellModule').click();
-    await page.locator('[data-go-mode="camara"]').click();
+    const last = page.locator('[data-mode="camara"] [data-last-mode]');
+    assert.equal(await last.getAttribute('data-module'), 'scrash');
+    await last.click();
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => flipShell.module()), 'scrash', 'CÁMARA vuelve a GLITCH, la última que se usó');
     assert.equal(await page.evaluate(() => localStorage.getItem('flip.modo.camara')), 'scrash');
     assert.deepEqual(errors, [], 'sin errores');
-    step('la tarjeta de un modo lleva a su última variante');
+    step('Modos señala la última herramienta de cada grupo y la abre en un toque');
     console.log('MODES PASS');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

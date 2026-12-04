@@ -77,6 +77,7 @@ const cruces = (page, root) => page.evaluate(sel => {
     step('MODOS: nombres solos y fichas de estado', { fichas: modos.fichas });
 
     // ── 2 · Engrane ──
+    await page.locator('#shellModule').click();
     await page.locator('#shellSettings').click();
     await page.waitForTimeout(400);
     const hoja = await page.evaluate(() => ({

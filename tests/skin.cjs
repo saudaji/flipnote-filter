@@ -48,6 +48,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     });
     assert.deepEqual(fit, { out: [], small: [], scroll: false }, 'todo dentro de la pantalla y tocable');
     await page.locator('#deckGroups [data-nav-open="digital"]').click();
+    await page.locator('[data-nav-all]').click();
     assert.equal(await page.locator('#navPicker[open] [data-nav-family]').count(), 14);
     assert.equal(await page.locator('#navPicker[open] .portal-look').count(), 0);
     await page.keyboard.press('Escape');
@@ -105,26 +106,28 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     const variants = drawer.locator('[data-nav-variant]');
     assert.equal(await variants.count(), 2);
     for (const k of await variants.all()) assert.ok((await k.boundingBox()).height >= 44);
-    assert.equal(band.variante, 'DSi · STD');
+    assert.equal(band.variante, 'Variantes');
+    assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · STD');
     assert.equal(await drawer.locator('[aria-current="true"]').innerText(), 'STD');
     assert.deepEqual(await box(page, '#display'), before, 'abrir el cajón conserva el visor');
     await drawer.locator('[data-nav-variant="LGCY"]').click();
-    assert.equal(await bandKey.innerText(), 'DSi · LGCY');
+    assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · LGCY');
     const fila = await page.evaluate(() => { const vis = el => el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
       return { teclas: [...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => k.dataset.group || k.dataset.filtro), on: [...document.querySelectorAll('#deckGroups .deck-group.is-on')].filter(vis).map(k => k.dataset.group || k.dataset.filtro),
         alto: Math.min(...[...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => Math.round(k.getBoundingClientRect().height))) }; });
-    assert.deepEqual(fila.teclas, ['film', 'digital', 'custom', 'portal', 'ascii', 'sflow', 'scrash'], 'la fila: los tres cajones y los filtros del modo CÁMARA');
+    assert.deepEqual(fila.teclas, ['film', 'digital', 'custom'], 'la fila contiene sólo las tres pestañas de cámara');
     assert.deepEqual(fila.on, ['digital'], 'encendido el cajón puesto');
     assert.ok(fila.alto >= 44, 'teclas de la fila de 44 px: ' + fila.alto);
-    await page.locator('#deckGroups [data-filtro="ascii"]').click();
+    await page.locator('#shellModule').click();
+    await page.locator('#shellLauncher [data-module="ascii"]').click();
     await page.waitForTimeout(700);
     const after = await page.evaluate(() => { const vis = el => el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
       return { module: flipShell.module(), enBotonera: !!document.getElementById('deckGroups').closest('#modeDeck'), teclas: [...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => k.dataset.group || k.dataset.filtro), on: [...document.querySelectorAll('#deckGroups .is-on')].filter(vis).map(k => k.dataset.filtro) }; });
-    assert.deepEqual(after, { module: 'ascii', enBotonera: true, teclas: ['cam', 'portal', 'ascii', 'sflow', 'scrash'], on: ['ascii'] }, 'un toque lleva al filtro; ahí la fila sigue a la vista con CÁMARAS para volver');
-    await page.locator('#deckGroups [data-filtro="cam"]').click();
+    assert.deepEqual(after, { module: 'ascii', enBotonera: false, teclas: [], on: [] }, 'el filtro elegido en Modos tiene su propio encabezado y suprime la fila de cámaras');
+    await page.locator('#shellBack').click();
     await page.waitForTimeout(700);
     assert.equal(await page.evaluate(() => flipShell.module()), 'cam', 'CÁMARAS vuelve a las cámaras de un toque');
-    step('la banda dice la variante; los filtros a la vista, ida y vuelta a un toque', { variante: band.variante, fila: fila.teclas });
+    step('una tecla de variantes y tres grupos; los filtros se abren en Modos y vuelven en un toque', { variante: band.variante, fila: fila.teclas });
 
     // ── Grano: opcional, encima de todo (también del disparador) menos de la imagen ──
     // Se tiñe el grano de magenta y se cuentan píxeles: donde hay grano todo sale magenta.
@@ -150,6 +153,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
      
       imagen: await magenta('#display'), toma: await magenta('#deckGallery b', 5) };
     await page.locator('#deckGroups [data-nav-open="digital"]').click();
+    await page.locator('[data-nav-all]').click();
     cover.miniatura = await magenta('#navPicker[open] [data-nav-family="DSI"] i', 5);
     await page.keyboard.press('Escape');   // (5 px hacia dentro: la miniatura y la toma tienen esquina de 12 y lo de fuera de la esquina es la barra)
     for (const name of ['barra', 'disparador', 'teclas', 'banda', 'grupos']) assert.ok(cover[name] > 0.98, 'el grano cubre ' + name + ': ' + JSON.stringify(cover));

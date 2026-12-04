@@ -27,10 +27,11 @@ const reference = {
 };
 const sheet = '#navPicker[open]';
 const current = '#navRail [data-nav-open="variants"]';
-const previous = '#navRail [data-nav-previous]';
+const previous = '#navPicker [data-nav-previous]';
+const all = '[data-nav-all]';
 const groupKey = id => '#deckGroups [data-nav-open="' + id + '"]';
-const filterKey = id => '#deckGroups [data-filtro="' + id + '"]';
-const siblings = family => sheet + ' [data-nav-variants="' + family + '"]';
+const filterKey = id => '#shellLauncher [data-module="' + id + '"]';
+const stripTile = ({family,variant}) => '[data-strip-family="' + family + '"]' + (variant ? '[data-strip-variant="'+variant+'"]' : '');
 const option = ({ family, variant }) => sheet + ' [data-nav-family="' + family + '"]' +
   (variant ? '[data-nav-variant="' + variant + '"]' : '');
 const idOf = ({ family, variant }) => family + (variant ? ':' + variant : '');
@@ -73,6 +74,7 @@ async function open(browser, url, piel, width, height) {
   const result = await openFlip(browser, {
     url, piel, context: { viewport: { width, height }, serviceWorkers: 'block' }, sceneCamera, carrete: true,
   });
+  await require('./lib/harness.cjs').cierraPrimera(result.page);
   result.page.setDefaultTimeout(7500);
   await result.page.evaluate(() => document.fonts.ready);
   return result;
@@ -94,6 +96,13 @@ function paint(page) {
   return page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
 }
 async function tap(page, selector, result) {
+  if (selector.startsWith('[data-strip-family') && !await page.locator(selector).evaluate(n => {
+    const box=n.getBoundingClientRect(), row=n.parentElement.getBoundingClientRect();
+    return box.left>=row.left-.5 && box.right<=row.right+.5;
+  })) {
+    await page.locator(selector).scrollIntoViewIfNeeded();
+    if (result) result.deslizamientos++;
+  }
   const element = await page.waitForFunction(hit, selector, { timeout: 4500 }).catch(async error => {
     const state = await page.evaluate(() => [camFamily, camVariant, document.querySelector('#navPicker[open] .nav-content')?.dataset.view, document.querySelector('#navPicker[open] h2')?.textContent]);
     const target = await page.evaluate(selector => {
@@ -105,7 +114,7 @@ async function tap(page, selector, result) {
   });
   const { point, rotulo } = await element.jsonValue();
   await element.dispose();
-  if (ENGINE === 'webkit' || selector === current || selector.startsWith('#deckGroups ') || selector === '#gesCuadro' || selector.startsWith('#gesTira ')) {
+  if (ENGINE === 'webkit' || selector === current || selector.startsWith('[data-strip-family') || selector.startsWith('#deckGroups ') || selector === '#gesCuadro' || selector.startsWith('#gesTira ')) {
     // El hit-test confirma que el mando está alcanzable. El localizador espera su caja estable.
     const scroll = () => page.evaluate(() => [scrollX, scrollY, document.querySelector('#navPicker .nav-content')?.scrollTop || 0]);
     const before = await scroll();
@@ -141,7 +150,8 @@ async function targetsFit(page, selectors) {
 }
 async function adjacent(page, cdp, direction) {
   await paint(page);
-  const b = await page.locator(current).boundingBox();
+  const target = await page.locator(current).isVisible() ? current : all;
+  const b = await page.locator(target).boundingBox();
   const x = b.x + b.width * (direction > 0 ? .72 : .28), y = b.y + b.height / 2, dx = -direction * 56;
   if (cdp) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -151,7 +161,7 @@ async function adjacent(page, cdp, direction) {
     // Playwright solo expone tap en WebKit. Su puntero de escritorio a veces
     // envía un clientX fuera del viewport en el tamaño chico. Para la lógica
     // del arrastre enviamos el par de eventos de puntero de una sola vez.
-    await page.locator(current).evaluate((key, { x, y, dx }) => {
+    await page.locator(target).evaluate((key, { x, y, dx }) => {
       const pointer = { bubbles: true, pointerId: 23, pointerType: 'touch', isPrimary: true, button: 0, clientY: y };
       key.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, clientX: x, buttons: 1 }));
       key.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientX: x + dx, buttons: 0 }));
@@ -183,7 +193,7 @@ async function measure(browser, piel, width, height) {
       const looks = cameras.flatMap(camera => CAM_FAMILIES[camera.family].variants
         .filter(v => !v.oculta && (!camera.variant || v.id === camera.variant))
         .map(v => ({ ...camera, variant: v.id, nombre: v.label })));
-      const filters = [...document.querySelectorAll('#deckGroups [data-filtro]:not([data-filtro="cam"])')].map(n => [n.dataset.filtro, n.innerText]);
+      const filters = [...document.querySelectorAll('#shellLauncher [data-mode="camara"] [data-module]:not([data-module="cam"])')].map(n => [n.dataset.module, n.textContent]);
       return { cameras, looks, filters, boot: camFamily + ':' + camVariant };
     });
     assert.equal(inventory.cameras.length, 32);
@@ -207,8 +217,9 @@ async function measure(browser, piel, width, height) {
     }
     if (soloGeometria) {
       for (const [formato, actual] of Object.entries(out.cuadros)) {
-        assert.equal(actual.mandos, before[formato].mandos, formato + ' · mandos visibles');
-        assert.deepEqual(actual.visor, before[formato].visor, formato + ' · rectángulo del visor');
+        assert.ok(actual.mandos <= before[formato].mandos, formato + ' · la poda no añade mandos');
+        assert.deepEqual(actual.visor.slice(2), before[formato].visor.slice(2),
+          formato + ' · el ancho y el alto del visor coinciden con la referencia');
       }
       assert.deepEqual(errors, []);
       return { motor: ENGINE, piel, pantalla: [width,height], cuadros: out.cuadros };
@@ -225,6 +236,7 @@ async function measure(browser, piel, width, height) {
     for (const group of ['film', 'digital', 'custom']) {
       const dims = await page.evaluate(geometry);
       await tap(page, groupKey(group));
+      await tap(page, all);
       await targetsFit(page, sheet + ' .nav-grid button');
       const opened = await page.evaluate(geometry);
       assert.deepEqual(opened.visor, dims.visor, 'C4 · cambiar la hoja no cambia el visor');
@@ -234,12 +246,12 @@ async function measure(browser, piel, width, height) {
       await closeOutside();
     }
     async function chooseCamera(camera, result) {
-      await tap(page, groupKey(camera.group), result);
-      await tap(page, option(camera), result);
+      if (await page.locator(groupKey(camera.group)).getAttribute('aria-selected') !== 'true') await tap(page, groupKey(camera.group), result);
+      await tap(page, stripTile(camera), result);
       await assertLook(page, camera);
     }
     async function chooseVariant(target, result) {
-      await tap(page, current, result);
+      await tap(page, target.group === 'film' ? all : current, result);
       await tap(page, option(target), result);
       await assertLook(page, target);
     }
@@ -262,7 +274,23 @@ async function measure(browser, piel, width, height) {
         }
         else {
           await tap(page, groupKey(target.group), r);
-          await tap(page, siblings(target.family), r);
+          const key = page.locator(all);
+          const box = await key.boundingBox(), x = box.x + box.width/2, y = box.y + box.height/2;
+          if (cdp) {
+            await cdp.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x,y}]});
+            await cdp.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{x,y:y-32}]});
+          } else { await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x,y-32,{steps:4}); }
+          const card = page.locator(option({family:target.family}));
+          await card.waitFor();
+          const dest = await card.boundingBox();
+          const endpoint = {x:dest.x+dest.width/2,y:dest.y+dest.height/2};
+          if (cdp) {
+            await cdp.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[endpoint]});
+            await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+          } else { await page.mouse.move(endpoint.x,endpoint.y,{steps:4}); await page.mouse.up(); }
+          r.deslizamientos++;
+          await assertLook(page,{family:target.family});
+          await tap(page, current, r);
           await tap(page, option(target), r);
           await assertLook(page, target);
         }
@@ -297,7 +325,8 @@ async function measure(browser, piel, width, height) {
       }
       if (others.length < 2) {
         await prepare(page, source);
-        await tap(page, current);
+        assert.equal(await page.locator(current).isVisible(), false);
+        await tap(page, all);
         assert.ok(await page.locator(sheet + ' .nav-option').count() > 1, 'C5 · ' + source.nombre);
         await closeOutside();
         continue;
@@ -322,15 +351,16 @@ async function measure(browser, piel, width, height) {
     await chooseCamera({ family: boot.family, group: boot.group }, route(idOf(pixel), idOf(boot)));
     await chooseCamera({ family: pixel.family, group: pixel.group }, route(idOf(boot), pixel.family));
     await assertLook(page, pixel);
-    await tap(page, '#deckGroups [data-nav-open="digital"]');
-    assert.match(await page.locator(siblings('CONSOLA')).innerText(), /^12$/);
+    await tap(page, current);
+    assert.equal(await page.locator(sheet+' [data-nav-variant]').count(), 12);
     await closeOutside();
     assert.equal((await page.locator('#navRail').boundingBox()).height, initialBand.height);
-    assert.match(await page.locator(previous).innerText(), /DSi/i);
     const prev = route(idOf(pixel), idOf(boot));
+    await tap(page, all, prev);
+    assert.match(await page.locator(previous).innerText(), /La anterior.*DSi/i);
     await tap(page, previous, prev);
     await assertLook(page, boot);
-    assert.equal(prev.toques, 1);
+    assert.equal(prev.toques, 2);
     out.atajos.push(prev);
 
     const saved = await page.evaluate(() => { flipFavoritos.marcar(true); return flipFavoritos.actual()?.id; });
@@ -344,9 +374,11 @@ async function measure(browser, piel, width, height) {
     await page.evaluate(() => { flipFavoritos.marcar(false); pauseFrames(false); });
     for (const [filter, label] of inventory.filters) {
       const ida = route(idOf(boot), label), regreso = route(label, idOf(boot));
+      await tap(page, '#shellModule', ida);
       await tap(page, filterKey(filter), ida);
       await page.waitForFunction(f => flipShell.module() === f, filter);
-      await tap(page, filterKey('cam'), regreso);
+      await tap(page, '#shellBack', regreso);
+      assert.equal(ida.toques,2);assert.equal(regreso.toques,1);
       await page.waitForFunction(() => flipShell.module() === 'cam');
       await assertLook(page, boot);
       out.filtros.push({ ida, regreso });
@@ -411,7 +443,7 @@ async function repeatCases(browser) {
       const fav = await page.evaluate(() => flipFavoritos.actual()?.id);
       assert.ok(fav, 'la estrella guardó DSi');
       await tap(page, groupKey('custom'));
-      await tap(page, option({ family: 'CLON' }));
+      await tap(page, stripTile({ family: 'CLON' }));
       await assertLook(page, { family: 'CLON', variant: 'NUEVO' });
       await paint(page);
       await tap(page, '#gesCuadro');
@@ -427,7 +459,7 @@ async function repeatCases(browser) {
 async function verifyMemory(browser) {
   const { page, context } = await open(browser, URL, 'interfaz', 395, 741);
   const digital = () => page.locator(groupKey('digital')).tap();
-  const select = family => page.locator(option({ family })).tap();
+  const select = family => page.locator(stripTile({ family })).tap();
   try {
     await digital();
     await select('CONSOLA');

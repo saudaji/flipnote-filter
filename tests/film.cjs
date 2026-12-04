@@ -607,7 +607,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     const keys = '#deckGroups [data-nav-open]';
     assert.deepEqual(await page.locator(keys).allTextContents(), ['FILM', 'DIGITAL', 'CUSTOM']);
     assert.equal(await page.locator(keys + '.is-on').getAttribute('data-nav-open'), 'digital');
-    const openDrawer = group => page.locator('#deckGroups [data-nav-open="' + group + '"]').click();
+    const openDrawer = async group => { await page.locator('#deckGroups [data-nav-open="' + group + '"]').click(); await page.locator('[data-nav-all]').click(); };
     const tileIds = () => page.locator('#navPicker[open] [data-nav-family]').evaluateAll(cards => cards.map(card => card.dataset.navFamily + (card.dataset.navVariant ? ':' + card.dataset.navVariant : '')));
     await openDrawer('digital');
     const digital = await tileIds();

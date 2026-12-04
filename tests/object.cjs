@@ -141,6 +141,7 @@ const dark = c => c[0] + c[1] + c[2] < 60, cream = c => c[0] > 200 && c[1] > 195
     // ── 4 · Hoja de formato y audio ──
     const closed = await page.evaluate(() => ['flipSettingsBackdrop', 'flipSettingsPanel'].map(id => { const cs = getComputedStyle(document.getElementById(id)); return [cs.visibility, cs.backdropFilter || cs.webkitBackdropFilter || 'none']; }));
     assert.deepEqual(closed, [['hidden', 'none'], ['hidden', 'none']], 'cerrada, la hoja no se dibuja ni desenfoca');
+    await page.locator('#shellModule').click();
     await page.locator('#shellSettings').click();
     await page.waitForFunction(() => document.getElementById('flipSettingsPanel').classList.contains('open'));
     await page.waitForTimeout(350);

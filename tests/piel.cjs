@@ -107,10 +107,12 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
         const s = getComputedStyle(e);
         if (/Doto/.test(s.fontFamily) && parseFloat(s.fontSize) <= 12.5 && s.visibility !== 'hidden') puntos.push(e.id || e.className || e.tagName);
       }
-      const pesos = Object.fromEntries(['#shellModuleName', '#deckGroups [data-filtro="portal"]', '.deck-group', '#navRail [data-nav-open="variants"] span', '#navRail [data-nav-open="variants"]'].map(sel => [sel, +getComputedStyle(document.querySelector(sel)).fontWeight]));
-      return { pesos, chivo: document.fonts.check('800 12px Chivo') && /^"?Chivo/.test(getComputedStyle(document.querySelector('#deckGroups [data-filtro="portal"]')).fontFamily), modo: t('#shellModuleName'), filtro: t('#deckGroups [data-filtro="portal"]'), ascii: t('#deckGroups [data-filtro="ascii"]'), variante: t('#navPicker [data-nav-variant]'), lectura: t('#lcdLook'), toma: !!document.querySelector('.si-toma .hw-print'), placa: !!document.querySelector('.si-placa, #camDeck .rollo-pie'), seccion: (sel => document.querySelector(sel) ? t(sel) : null)('.si-cajon-fila:not([hidden]) > small'),   // (modulos v137: la fila FILTROS, con su rótulo, salió del cajón; si queda un rótulo a la vista, en minúsculas)
+      const pesos = Object.fromEntries(['#shellModuleName', '#shellLauncher [data-module="portal"]', '.deck-group', '#navRail [data-nav-open="variants"] span', '#navRail [data-nav-open="variants"]'].map(sel => [sel, +getComputedStyle(document.querySelector(sel)).fontWeight]));
+      return { pesos, chivo: document.fonts.check('800 12px Chivo') && /^"?Chivo/.test(getComputedStyle(document.querySelector('#shellLauncher [data-module="portal"]')).fontFamily), modo: t('#shellModuleName'), filtro: t('#shellLauncher [data-module="portal"]'), ascii: t('#shellLauncher [data-module="ascii"]'), variante: t('#navPicker [data-nav-variant]'), lectura: t('#lcdLook'), toma: !!document.querySelector('.si-toma .hw-print'), placa: !!document.querySelector('.si-placa, #camDeck .rollo-pie'), seccion: (sel => document.querySelector(sel) ? t(sel) : null)('.si-cajon-fila:not([hidden]) > small'),   // (modulos v137: la fila FILTROS, con su rótulo, salió del cajón; si queda un rótulo a la vista, en minúsculas)
         familia: cs('#lcdFps').fontFamily, puntos };
     });
+    await page.keyboard.press('Escape');
+    letra.modo.visto = await page.locator('#shellModuleName').innerText();
     assert.ok(letra.modo.texto === 'CÁMARA' && letra.modo.visto === 'cámara' && letra.modo.caja === 'lowercase', 'la tecla de modo se lee en minúsculas y su texto no cambia: ' + JSON.stringify(letra.modo));
     assert.ok(letra.filtro.caja === 'lowercase' && letra.filtro.peso >= 700 && letra.filtro.tracking < 0, 'un filtro: minúsculas, gordo y apretado: ' + JSON.stringify(letra.filtro));
     assert.ok(letra.ascii.caja === 'none' && letra.ascii.visto === 'ASCII', 'ASCII es una sigla y se queda: ' + JSON.stringify(letra.ascii));
@@ -123,7 +125,6 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.deepEqual(letra.puntos, [], 'nada de letra de puntos a 12 px o menos');
     step('letra: minúsculas con CSS, siglas como están, gorda y apretada', { modo: letra.modo.visto, filtro: letra.filtro.visto, ascii: letra.ascii.visto, lectura: letra.lectura.visto });
 
-    await page.keyboard.press('Escape');
 
     // ── 4 · El grano: fino (un punto físico por punto de ruido), y nunca sobre el visor ──
     const grano = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('#shellTop > .grano')); return { pintado: s.imageRendering, tam: s.backgroundSize, esperado: (256 / devicePixelRatio).toFixed(4), tesela: /brand\/silueta\/grano\.webp/.test(s.backgroundImage), opacidad: +s.opacity }; });
@@ -206,8 +207,11 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const limpio = await page.addStyleTag({ content: 'body .grano { display: none !important; } body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #navPicker .nav-option img { display: none !important; } #navPicker .nav-option img + span { background: none !important; }' });   // (la muestra de cada variante es una foto: aquí se mira la mancha de la tecla, no la foto)
     await page.locator('#navRail [data-nav-open="variants"]').click();
     await page.waitForTimeout(400);
+    await page.keyboard.press('Escape');
     const rayas = {};
     for (const sel of ['#shellModule', '#navPicker [aria-current="true"]', '#navPicker [data-nav-variant]:not([aria-current])', '.deck-group.is-on']) {   // (modulos v137: los filtros salieron del cajón)
+      if (sel.startsWith('#navPicker') && !await page.locator('#navPicker').isVisible()) await page.locator('[data-nav-open="variants"]').click();
+      if (!sel.startsWith('#navPicker') && await page.locator('#navPicker').isVisible()) await page.keyboard.press('Escape');
       const r = await page.evaluate(sel => { const e = document.querySelector(sel), b = e.getBoundingClientRect(), s = getComputedStyle(e); const iy = parseFloat(s.getPropertyValue('--si-iy')) || 0, ix = parseFloat(s.getPropertyValue('--si-ix')) || 0; const h = b.height - 2 * iy; return { x: b.x + ix + h / 2 + 2, y: b.y + iy + 5, width: b.width - 2 * ix - h - 4, height: h - 10 }; }, sel);   // (lejos del canto moteado: ahí el ruido es a propósito)
       const shot = (await page.screenshot({ clip: r })).toString('base64');
       rayas[sel] = await page.evaluate(async data => {

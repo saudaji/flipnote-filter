@@ -83,12 +83,13 @@ const URL0 = process.env.PIXEL_URL || 'http://localhost:8760';
     tray: /tray-oscuro/.test(getComputedStyle(document.querySelector('.deck-looks')).borderImageSource), print: getComputedStyle(document.querySelector('#camDeck .hw-print')).color }));
   assert.ok(dark.shell && dark.bezel && dark.tray, 'la carcasa oscura lleva sus marcos: ' + JSON.stringify(dark));
   await shot('06-cam-oscura');
+  await c.tap('#shellModule');
   await c.tap('#shellSettings');
   await P.sleep(700);
   await shot('07-ajustes-oscura');
   await js(() => { const panel = document.getElementById('flipSettingsPanel'); if (panel.classList.contains('open')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   await P.sleep(400);
-  if (await js(() => document.getElementById('flipSettingsPanel').classList.contains('open'))) { await c.tap('#shellSettings'); await P.sleep(400); }
+  if (await js(() => document.getElementById('flipSettingsPanel').classList.contains('open'))) { await c.tap('#flipSettingsBackdrop'); await P.sleep(400); }
   await js(() => flipRollo.setTheme('principal'));
   step('carcasa oscura', dark);
 

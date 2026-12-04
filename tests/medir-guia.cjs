@@ -72,8 +72,13 @@ async function medirEntrada(browser, width, height) {
       await tap('[data-plantilla="PRENSA:ENGR"]');
     }
     else {
-      await tap('#deckGroups [data-nav-open="digital"]');
-      await tap('#navPicker [data-nav-variants="PRENSA"]');
+      if(await page.locator('[data-nav-all]').count()){
+        await tap('[data-strip-family="PRENSA"]');
+        await tap('[data-nav-open="variants"]');
+      }else{
+        await tap('#deckGroups [data-nav-open="digital"]');
+        await tap('#navPicker [data-nav-variants="PRENSA"]');
+      }
       await tap('#navPicker [data-nav-variant="ENGR"]');
     }
     await tap('#deckShutter');

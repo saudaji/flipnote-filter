@@ -486,16 +486,23 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     }
 
     // ── 6 · el sonido de las teclas ──
+    async function sonidoTeclas(page){
+      await page.locator('#shellModule').tap();
+      await page.locator('#shellSettings').tap();
+      await page.locator('#flipSegFormat').tap();
+      await page.locator('[data-feel-pref="sound"]').tap();
+      await page.locator('#flipSettingsBackdrop').tap({position:{x:8,y:8}});
+    }
     const suena = async () => { await page.evaluate(() => flipFeel.log(true)); await page.locator('#deckFlip').click(); await page.waitForTimeout(80); await page.locator('#gesCuadro').click(); await page.waitForTimeout(500); await page.locator('#deckModeSwitch').click(); await page.waitForTimeout(80); await page.locator('#deckModeSwitch').click(); await page.waitForTimeout(120); return page.evaluate(() => flipFeel.log(true).filter(e => e.phase === 'down')); };
     n = 0;
-    await toca('#gesSonido');
-    const off = await page.evaluate(() => ({ pref: flipFeel.prefs().sound, pastilla: (() => { const p = document.querySelector('#flipFeelPills [data-feel-pref="sound"]'); return p ? p.getAttribute('aria-pressed') : 'sin panel'; })(), tecla: document.getElementById('gesSonido').getAttribute('aria-pressed') }));
+    await sonidoTeclas(page);
+    const off = await page.evaluate(() => ({ pref: flipFeel.prefs().sound, pastilla: (() => { const p = document.querySelector('#flipFeelPills [data-feel-pref="sound"]'); return p ? p.getAttribute('aria-pressed') : 'sin panel'; })(), tecla: document.querySelector('[data-feel-pref="sound"]').getAttribute('aria-pressed') }));
     const mudo = await suena();
-    await toca('#gesSonido');
+    await sonidoTeclas(page);
     const con = await suena();
     assert.ok(off.pref === false && off.tecla === 'false' && off.pastilla !== 'true' && mudo.length > 0 && mudo.every(e => !e.sound), 'apagado: ninguna tecla suena (y la pastilla del panel lo sabe): ' + JSON.stringify({ off, mudo }));
     assert.ok(con.some(e => e.sound), 'encendido: suenan: ' + JSON.stringify(con));
-    ahora.sonido = { apagar: 1, encender: 1 };
+    ahora.sonido = { abrirModos: 1, abrirFormato: 1, cambiar: 1 };
     step('el sonido de las teclas: un toque lo apaga (nada suena), otro lo enciende; el panel sincronizado', { mudo: mudo.length, con: con.filter(e => e.sound).length });
 
     // ── 7 · cuenta de toques en esta medida ──
@@ -516,13 +523,13 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       const z = await page.evaluate(() => flipGestos.estado().z);
       await page.locator('#gesCuadro').click(); await page.waitForTimeout(300);
       await page.locator('#gesTira .ges-estrella').click();
-      const ui = await page.evaluate(() => { const vis = s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 20 && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility !== 'hidden'; }; return { cuadro: _getCurrentAspectId(), ficha: vis('#gesCuadro'), tira: vis('#gesTira'), sonido: vis('#gesSonido'), favs: flipFavoritos.visibles().length }; });
+      const ui = await page.evaluate(() => { const vis = s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 20 && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility !== 'hidden'; }; return { cuadro: _getCurrentAspectId(), ficha: vis('#gesCuadro'), tira: vis('#gesTira'), sonidoEnPreferencias: !!document.querySelector('#flipFeelPills [data-feel-pref="sound"]'), favs: flipFavoritos.visibles().length }; });
       await hoja(page, 'gestos-objeto');
       const rielO = await rielesFuera(page, 'teléfono OBJETO');
-      await page.locator('#gesSonido').click();
+      await sonidoTeclas(page);
       const offO = await page.evaluate(() => flipFeel.prefs().sound);
-      await page.locator('#gesSonido').click();
-      assert.ok(Math.abs(z - 2.5) < 0.1 && ui.cuadro === '9:16' && ui.ficha && ui.tira && ui.sonido && ui.favs === 1 && offO === false, 'OBJETO: pellizco, cuadro, estrella y sonido a la vista: ' + JSON.stringify({ z, ui, offO }));
+      await sonidoTeclas(page);
+      assert.ok(Math.abs(z - 2.5) < 0.1 && ui.cuadro === '9:16' && ui.ficha && ui.tira && ui.sonidoEnPreferencias && ui.favs === 1 && offO === false, 'OBJETO: pellizco, cuadro, estrella y sonido a la vista: ' + JSON.stringify({ z, ui, offO }));
       step('piel OBJETO en el teléfono: pellizco, ficha de cuadro, tira y tecla de sonido (en el riel, fuera de la imagen)', { z: +z.toFixed(2), ...ui, riel: rielO });
       await context.close();
     }

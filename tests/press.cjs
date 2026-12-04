@@ -236,6 +236,7 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
     // ── 5 · En la app: bandeja, consola y pantallita ──
     await page.evaluate(values => PressKit.set(values), DEFAULTS);
     await page.locator('#deckGroups [data-nav-open="digital"]').click();
+    await page.locator('[data-nav-all]').click();
     const tile = page.locator('#navPicker[open] [data-nav-family="PRENSA"]');
     const thumb = await tile.locator('i').evaluate(n => getComputedStyle(n).backgroundImage);
     await tile.click();

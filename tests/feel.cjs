@@ -79,8 +79,8 @@ async function main() {
     assert.ok(dura('interfaz', 'keyDown') < dura('objeto', 'keyDown') && dura('interfaz', 'shutterFire') < dura('objeto', 'shutterFire'), 'la voz de INTERFAZ es más corta');
     assert.equal((await page.evaluate(() => flipFeel.state())).voice, 'interfaz', 'la piel de fábrica habla con su voz');
     // Cada pieza nueva tiene su tacto: ninguna tecla cae al botón genérico ni se queda muda.
-    const mapa = await page.evaluate(() => Object.fromEntries(['.launcher-modo', '.launcher-sub', '.deck-filtro', '#navRail [data-nav-open="variants"]', '[data-mode-label]', '#deckShutter', '#deckModeSwitch'].map(sel => [sel, flipFeel.kindOf(document.querySelector(sel))])));
-    assert.deepEqual(mapa, { '.launcher-modo': 'primary', '.launcher-sub': 'key', '.deck-filtro': 'switch', '#navRail [data-nav-open="variants"]': 'key', '[data-mode-label]': 'switch', '#deckShutter': 'shutter', '#deckModeSwitch': 'switch' });
+    const mapa = await page.evaluate(() => Object.fromEntries(['.launcher-card[data-module="stage"]', '.launcher-sub', '.deck-group', '#navRail [data-nav-open="variants"]', '[data-mode-label]', '#deckShutter', '#deckModeSwitch'].map(sel => [sel, flipFeel.kindOf(document.querySelector(sel))])));
+    assert.deepEqual(mapa, { '.launcher-card[data-module="stage"]': 'primary', '.launcher-sub': 'key', '.deck-group': 'switch', '#navRail [data-nav-open="variants"]': 'key', '[data-mode-label]': 'switch', '#deckShutter': 'shutter', '#deckModeSwitch': 'switch' });
 
     // 1 · Botón redondo (secundario): baja y sube, sordo, con un pulso corto.
     await press('#deckAdjust');
@@ -103,6 +103,7 @@ async function main() {
 
     // 4 · La ficha del cajón suena al elegirla.
     await page.locator('#deckGroups [data-nav-open="digital"]').click();
+    await page.locator('[data-nav-all]').click();
     await page.waitForTimeout(350);
     await take();
     const [lx, ly] = await center('#navPicker[open] [data-nav-family="DLPHN"]');
@@ -112,7 +113,10 @@ async function main() {
     got = await take();
     assert.deepEqual(got.log.map(e => [e.kind, e.sound]), [['slide', 'slide']]);
     assert.deepEqual(got.vib, [[5, 14, 7]]);
-    assert.equal(await page.locator('#navRail [data-nav-previous]').evaluate(n => flipFeel.kindOf(n)), 'key');
+    await page.locator('[data-nav-all]').click();
+    assert.equal(await page.locator('#navPicker [data-nav-previous]').evaluate(n => flipFeel.kindOf(n)), 'key');
+    await page.locator('[data-nav-back]').click();
+    await take();
 
     // 5 · Un cambio automático (clic por código) no suena ni vibra.
     await page.evaluate(() => { document.getElementById('deckAdjust').click(); document.getElementById('deckAdjust').click(); });
@@ -190,6 +194,7 @@ async function main() {
     assert.ok(Math.abs(got.log[0].gain - kinds.key.down.gain) < 0.12, 'micrófono cerrado: vuelve el volumen');
 
     // 10 · Los dos ajustes: sonido y vibración.
+    await press('#shellModule');
     await press('#shellSettings');
     await page.locator('#flipFeelPills [data-feel-pref="sound"]').click();
     assert.equal((await page.evaluate(() => flipFeel.prefs())).sound, false);

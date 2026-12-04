@@ -89,15 +89,44 @@ async function photo(page, folder, name) {
 async function shortcuts(page) {
   await page.evaluate(() => _setCamFamily('DSI', 'STD'));
   const tira = page.locator('#navStrip');
+  const photo = tira.locator('[data-strip-family="DSI"] canvas');
+  await photo.waitFor();
+  // El mismo sensor virtual cambia de luz. La miniatura debe seguir al visor.
+  await page.evaluate(() => { window.__flipSceneCamera.scene = 'flat'; window.__flipSceneCamera.options = { value: 12 }; });
+  const matchesVisor = ({ light }) => {
+    const thumb = document.querySelector('[data-strip-family="DSI"] canvas');
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 8;
+    const ctx = sample.getContext('2d', { willReadFrequently: true });
+    const red = source => {
+      ctx.drawImage(source, 0, 0, 8, 8);
+      const pixels = ctx.getImageData(0, 0, 8, 8).data;
+      let total = 0;
+      for (let i = 0; i < pixels.length; i += 4) total += pixels[i];
+      return total / 64;
+    };
+    // El tramado DSi cambia si se muestrea a otra escala. Compara ambas imágenes
+    // tras el mismo primer escalado que recibe la foto en la pantalla.
+    const scaled = document.createElement('canvas');
+    scaled.width = thumb.width;
+    scaled.height = thumb.height;
+    scaled.getContext('2d').drawImage(document.getElementById('display'), 0, 0, scaled.width, scaled.height);
+    const onScreen = red(scaled);
+    return (light ? onScreen > 60 : onScreen < 25) && Math.abs(red(thumb) - onScreen) < 5;
+  };
+  await page.waitForFunction(matchesVisor, { light: false });
+  await page.evaluate(() => { window.__flipSceneCamera.options = { value: 245 }; });
+  await page.waitForFunction(matchesVisor, { light: true });
+  await page.evaluate(() => { window.__flipSceneCamera.scene = 'roomLit'; window.__flipSceneCamera.options = {}; });
   await tira.locator('[data-strip-family="AUTO03"]').tap();
   assert.equal(await page.evaluate(() => camFamily), 'AUTO03', 'una ficha cambia de cámara con un toque');
   assert.equal(await tira.locator('[data-strip-family="AUTO03"]').getAttribute('aria-pressed'), 'true');
-  await tira.locator('.nav-strip-mode').tap();
-  const flash = tira.locator('[data-strip-variant="FLASH"]');
-  assert.match(await flash.locator('i').evaluate(n => getComputedStyle(n).backgroundImage), /look-AUTO03-FLASH\.webp/);
+  await page.locator('[data-nav-open="variants"]').tap();
+  const flash = page.locator('#navPicker [data-nav-variant="FLASH"]');
+  assert.match(await flash.locator('img').getAttribute('src'), /look-AUTO03-FLASH\.webp/);
   await flash.tap();
-  assert.equal(await page.evaluate(() => camVariant), 'FLASH', 'una ficha de la tira cambia de variante con un toque');
-  await tira.locator('.nav-strip-mode').tap();
+  assert.equal(await page.evaluate(() => camVariant), 'FLASH');
+  assert.equal(await tira.locator('[aria-pressed="true"]').getAttribute('data-strip-family'), 'AUTO03');
   await pickCamera(page, 'FILM', 'VIVA50');
   const film = tira.locator('[data-strip-family="FILM"][data-strip-variant="VIVA50"]');
   assert.equal(await film.getAttribute('aria-pressed'), 'true');

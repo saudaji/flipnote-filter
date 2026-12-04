@@ -25,7 +25,9 @@ const print = page => page.evaluate(() => {
 });
 
 async function abrirEscucha(page, piel) {
-  await page.locator('#navRail [data-nav-open="variants"]').tap();
+  const variants = page.locator('#navRail [data-nav-open="variants"]');
+  const opener = (await variants.isVisible()) ? variants : page.locator('[data-nav-all]');
+  await opener.tap();
   const row = await page.locator('#navPicker[open][data-current="true"] .si-escucha').evaluate(fila => {
     const botones = [...fila.querySelectorAll('.si-chip')];
     return {
@@ -132,7 +134,7 @@ async function abrirEscucha(page, piel) {
     await page.waitForTimeout(3500);
     const real = await page.evaluate(() => ({ ...flipEscucha.state(), oye: document.getElementById('shellMic').dataset.oye, dice: document.getElementById('shellMic').getAttribute('aria-label'), chip: document.getElementById('escuchaOn').classList.contains('is-on'), descansa: document.body.classList.contains('is-resting') }));
     assert.ok(real.mic && real.chip, 'la escucha abrió el micrófono');
-    assert.ok(real.oye === 'escucha' && /escuchando/.test(real.dice), 'la barra lo dice (la ficha del micrófono, encendida; sin palabras a la vista): ' + JSON.stringify({ oye: real.oye, dice: real.dice }));
+    assert.ok(real.oye === 'escucha' && /escuchando/.test(real.dice), 'la ficha del micrófono en Audio comunica que está escuchando: ' + JSON.stringify({ oye: real.oye, dice: real.dice }));
     assert.ok(Math.max(real.peak.bass, real.peak.mid, real.peak.high) > 0.2, 'el oído mide el pitido del micrófono de prueba: ' + JSON.stringify(real.peak));
     await page.locator('#escuchaOn').click();
     await page.waitForFunction(() => !flipEscucha.on && !flipEscucha.state().mic, null, { timeout: 6000 });

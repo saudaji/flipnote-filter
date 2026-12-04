@@ -80,8 +80,33 @@ async function openModule(page, key) {
   await page.locator('#shellLauncher [data-module="' + key + '"]').click();
 }
 
-// Elige una variante en la hoja de la cámara que está puesta.
+// Las películas son fichas de la tira. Las variantes digitales viven en su hoja.
 async function pickVariant(page, id) {
+  if (!await page.locator('[data-nav-all]').count()) return pickVariantBeforeStrip(page, id);
+  const sheet = page.locator('#navPicker');
+  if (!await sheet.isVisible() && await page.evaluate(v => camVariant === v, id)) return;
+  if (await page.evaluate(() => !!CAM_FAMILIES[camFamily].porVariante)) {
+    await page.locator('#navStrip [data-strip-variant="' + id + '"]').click();
+    return;
+  }
+  if (!(await sheet.isVisible())) await page.locator('[data-nav-open="variants"]').click();
+  await sheet.locator('[data-nav-variant="' + id + '"]').click();
+}
+
+async function pickCamera(page, family, variant) {
+  if (!await page.locator('[data-nav-all]').count()) return pickCameraBeforeStrip(page, family, variant);
+  if (await page.evaluate(() => flipShell.module() !== 'cam')) await page.locator('#shellBack').click();
+  const { group, film } = await page.evaluate(f => ({
+    group: CAM_FAMILIES[f].grupo || 'digital', film: !!CAM_FAMILIES[f].porVariante
+  }), family);
+  await page.locator('#deckGroups [data-group="' + group + '"]').click();
+  const tile = '[data-strip-family="' + family + '"]' + (film && variant ? '[data-strip-variant="' + variant + '"]' : '');
+  await page.locator('#navStrip ' + tile).first().click();
+  if (!film && variant) await pickVariant(page, variant);
+}
+// Se conserva la ruta original para las comparaciones con una URL de referencia.
+// Elige una variante en la hoja de la cámara que está puesta.
+async function pickVariantBeforeStrip(page, id) {
   const sheet = page.locator('#navPicker');
   if (await sheet.count()) {
     if (!(await sheet.isVisible())) await page.locator('#navRail [data-nav-open="variants"]').click();
@@ -94,7 +119,7 @@ async function pickVariant(page, id) {
   if (await page.evaluate(() => document.body.classList.contains('banda-abierta'))) await page.locator('.si-abrir').click();
 }
 // Elige una cámara por su cajón. Una película es una ficha; una variante digital se elige en su hoja.
-async function pickCamera(page, family, variant) {
+async function pickCameraBeforeStrip(page, family, variant) {
   const { group, film } = await page.evaluate(f => ({ group: CAM_FAMILIES[f]?.grupo || 'digital', film: !!CAM_FAMILIES[f]?.porVariante }), family);
   if (await page.locator('#navPicker').count()) {
     if (await page.evaluate(() => flipShell.module() !== 'cam')) await page.locator('#deckGroups [data-filtro="cam"]').click();
@@ -117,7 +142,7 @@ async function pickCamera(page, family, variant) {
   await tile.scrollIntoViewIfNeeded();
   await page.waitForTimeout(250);
   if (!(await tile.evaluate(el => el.classList.contains('is-on')))) await tile.click();
-  if (variant && !film) await pickVariant(page, variant);
+  if (variant && !film) await pickVariantBeforeStrip(page, variant);
 }
 // Abre un módulo del TALLER de STAGE como una persona: si STAGE está en la vista FÁCIL, primero TALLER.
 async function stageTab(page, id) {

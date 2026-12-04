@@ -179,6 +179,7 @@ async function main() {
         await measure('cam ' + family + (variant ? ' ' + variant : ''), 1600);
       }
       await pick('DSI', 'STD');
+      await page.locator('#shellModule').click();
       await page.locator('#shellSettings').click();
       await measure('cam DSI + hoja abierta');
       await page.keyboard.press('Escape');

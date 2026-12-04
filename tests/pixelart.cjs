@@ -611,6 +611,13 @@ async function shot(page, canvasExpr, name) {
   const rects = () => page.evaluate(() => flipPixel.state().lamina.rects);
   let R = await rects();
   let [px, py] = await aPantalla(R.texto[0] + 6, R.texto[1] + 3);
+  // Al elegir la variante, la banda de la cabeza tarda unos 50 ms en asentarse y tapa ese punto del visor:
+  // nadie toca tan rápido. Se espera (hasta 2 s) a que el visor quede despejado y se vuelve a medir el punto.
+  for (const desde = Date.now(); Date.now() - desde < 2000;) {
+    [px, py] = await aPantalla(R.texto[0] + 6, R.texto[1] + 3);
+    if (await page.evaluate(([x, y]) => (document.elementFromPoint(x, y) || {}).id === 'display', [px, py])) break;
+    await page.waitForTimeout(50);
+  }
   assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, [px, py]), 'display', 'el texto se toca sobre el visor');
   await page.mouse.click(px, py);
   await page.waitForSelector('textarea.pixel-editor', { timeout: 3000 });

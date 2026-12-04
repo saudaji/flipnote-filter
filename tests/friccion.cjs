@@ -1,0 +1,187 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { launch, openFlip, cierraPrimera, ENGINE } = require('./lib/harness.cjs');
+
+// Cuenta blancos de acción que pueden recibir un toque. La ventana desplazable de
+// la tira es un contenedor. El selector de color libre sí cuenta como mando fijo.
+function inventario() {
+  const hit = (n) => {
+    const r = n.getBoundingClientRect();
+    return (
+      r.width && r.height && !n.disabled && n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    );
+  };
+  const name = (n) => n.id || n.getAttribute('aria-label') || n.innerText;
+  const controls = [
+    ...document.querySelectorAll('button,select,input,label,a[href],[role=button],[role=switch]'),
+  ].filter(hit);
+  const deck = controls.filter((n) => n.closest('#camDeck'));
+  const distances = [];
+  for (const [i, node] of deck.entries()) {
+    const a = node.getBoundingClientRect();
+    assertSize(node, a);
+    for (const other of deck.slice(i + 1)) {
+      const b = other.getBoundingClientRect();
+      const dx = Math.max(0, a.left - b.right, b.left - a.right);
+      const dy = Math.max(0, a.top - b.bottom, b.top - a.bottom);
+      // El final de una tira recortada no extiende el blanco fuera de su ventana.
+      const clip = (n) => n.closest('.nav-strip-items')?.getBoundingClientRect();
+      const ca = clip(node),
+        cb = clip(other);
+      const horizontal = Math.max(
+        dx,
+        (cb ? Math.max(cb.left, b.left) : b.left) - (ca ? Math.min(ca.right, a.right) : a.right),
+        (ca ? Math.max(ca.left, a.left) : a.left) - (cb ? Math.min(cb.right, b.right) : b.right)
+      );
+      distances.push({ a: name(node), b: name(other), px: Math.hypot(horizontal, dy) });
+    }
+  }
+  function assertSize(n, r) {
+    if (Math.min(r.width, r.height) < 43.99) throw Error(name(n) + ' mide ' + r.width + ' × ' + r.height);
+  }
+  return {
+    fixed: controls.filter((n) => !n.matches('.nav-strip-tile,.ges-muestra')).map(name),
+    closest: distances.sort((a, b) => a.px - b.px)[0],
+    variants: deck.filter((n) => /variant/i.test(n.getAttribute('aria-label') || n.textContent)).length,
+    names: document
+      .querySelector('#camDeck')
+      .innerText.split(/\s+/)
+      .filter((n) => n.toLowerCase() === 'dsi').length,
+  };
+}
+async function comprobar(browser, piel, width, height) {
+  const {
+    page: p,
+    context,
+    errors,
+  } = await openFlip(browser, {
+    piel,
+    sceneCamera: { scene: 'roomLit', w: 640, h: 480 },
+    context: { viewport: { width, height }, serviceWorkers: 'block' },
+  });
+  try {
+    await cierraPrimera(p);
+    const tap = (selector) => p.locator(selector).tap();
+    await p.locator('[data-strip-family="DSI"].strip-caption').waitFor();
+    const result = await p.evaluate(inventario);
+    assert.ok(result.fixed.length <= 14, result.fixed.join(', '));
+    assert.ok(result.closest.px >= 7.99, JSON.stringify(result.closest));
+    assert.equal(result.variants, 1);
+    assert.equal(result.names, 1);
+    assert.deepEqual(await p.locator('#deckGroups button').evaluateAll((ns) => ns.map((n) => n.dataset.group)), [
+      'film',
+      'digital',
+      'custom',
+    ]);
+    assert.equal(await p.locator('#camDeck [data-module],#camDeck [data-filtro]').count(), 0);
+    await p.evaluate(() => {
+      window.toquesDePrueba = 0;
+      document.addEventListener(
+        'pointerdown',
+        (event) => {
+          if (event.isTrusted && event.pointerType === 'touch') window.toquesDePrueba++;
+        },
+        true
+      );
+    });
+    const routes = [];
+    const route = async (selectors, check, limit) => {
+      const before = await p.evaluate(() => window.toquesDePrueba);
+      for (const selector of selectors) await tap(selector);
+      await p.waitForFunction(check);
+      const taps = (await p.evaluate(() => window.toquesDePrueba)) - before;
+      assert.equal(taps, selectors.length, 'cada acción debe llegar con un toque físico');
+      assert.ok(taps <= limit, selectors.join(' → '));
+      routes.push(taps);
+    };
+    await route(['[data-strip-family="AUTO03"]'], () => camFamily === 'AUTO03', 2);
+    await tap('[data-strip-family="DSI"]');
+    await p.locator('.ges-libre:visible').waitFor();
+    await p.locator('[data-strip-family="DSI"].strip-caption').waitFor();
+    const withPrevious = await p.evaluate(inventario);
+    assert.ok(withPrevious.fixed.length <= 14, withPrevious.fixed.join(', '));
+    assert.equal(withPrevious.names, 1);
+    await tap('[data-nav-all]');
+    assert.match(await p.locator('[data-nav-previous]').innerText(), /La anterior/);
+    assert.equal(await p.locator('#navPicker [data-nav-variants],#navPicker [data-nav-variant]').count(), 0);
+    await tap('[data-nav-previous]');
+    assert.equal(await p.evaluate(() => camFamily), 'AUTO03');
+    await route(['[data-nav-open="variants"]', '[data-nav-variant="FLASH"]'], () => camVariant === 'FLASH', 2);
+    await tap('[data-nav-open="variants"]');
+    await route(['[data-nav-back]'], () => !document.querySelector('#navPicker').open, 1);
+    await tap('#deckAdjust');
+    await route(['#btnCamEditClose'], () => !document.body.classList.contains('cam-edit-open'), 1);
+    await route(['[data-group="custom"].deck-group', '[data-strip-family="CLON"]'], () => camFamily === 'CLON', 3);
+    assert.equal(await p.locator('[data-nav-open="variants"]').isVisible(), false);
+    for (const [id, label] of [
+      ['portal', 'PORTAL'],
+      ['ascii', 'ASCII'],
+      ['sflow', 'FLOW'],
+      ['scrash', 'GLITCH'],
+    ]) {
+      await route(['#shellModule', '#shellLauncher [data-module="' + id + '"]'], () => flipShell.module() !== 'cam', 2);
+      assert.equal(await p.locator('#shellModuleName').textContent(), label);
+      assert.ok((await p.locator('#lcdLook').textContent()).includes(label));
+      if (id === 'portal') {
+        assert.ok(await p.locator('#portalHelp').isVisible());
+        assert.equal(await p.locator('#deckLooks button:visible').count(), 0);
+        const visor = await p.locator('#display').boundingBox();
+        // Una mano controlada por la prueba abre la ventana real del módulo.
+        await p.evaluate(() => {
+          const hand = new Float32Array(42);
+          for (let i = 0; i < 21; i++) {
+            hand[i * 2] = 0.5;
+            hand[i * 2 + 1] = 0.65;
+          }
+          hand[1] = 0.85;
+          hand[8] = 0.7;
+          hand[17] = 0.3;
+          flipPortal.use(() => [hand]);
+        });
+        await p.locator('#deckLooks [data-look="ASCII"]').waitFor();
+        for (const family of ['DSI', 'FILM', 'CLON'])
+          assert.ok(
+            await p
+              .locator('#deckLooks [data-family="' + family + '"]')
+              .first()
+              .isVisible()
+          );
+        assert.deepEqual(await p.locator('#display').boundingBox(), visor, 'abrir una ventana no mueve el visor');
+        await tap('#deckLooks [data-look="ASCII"]');
+        assert.ok((await p.locator('#lcdLook').textContent()).includes('ASCII'));
+        await p.evaluate(() => flipPortal.use(() => []));
+        await p.locator('#deckLooks [data-look="ASCII"]').waitFor({ state: 'hidden' });
+      }
+      await route(['#shellBack'], () => flipShell.module() === 'cam', 1);
+    }
+    assert.deepEqual(errors, []);
+    console.log(
+      ENGINE,
+      piel,
+      width + '×' + height,
+      result.fixed.length + ' mandos',
+      withPrevious.fixed.length + ' con anterior',
+      result.closest.px.toFixed(2) + ' px',
+      'toques (misma, variante, volver, parámetros, otro grupo, cuatro módulos ida/vuelta)',
+      routes.join('/')
+    );
+  } finally {
+    await context.close();
+  }
+}
+(async () => {
+  const b = await launch();
+  try {
+    for (const piel of ['interfaz', 'objeto'])
+      for (const [w, h] of [
+        [395, 741],
+        [360, 640],
+      ])
+        await comprobar(b, piel, w, h);
+  } finally {
+    await b.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

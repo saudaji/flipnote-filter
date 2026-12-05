@@ -223,6 +223,8 @@ body.is-recording #lcdLook { display: none; }
 .lcd-batt i { width: 3px; height: 8px; background: var(--lcd-ink); opacity: .16; }
 .lcd-batt i.on { opacity: 1; }
 @media (max-width: 767px) { #shellAudio { display: none; } }
+/* «Abrir archivo» (solo escritorio) con la misma zona de toque que el resto de la barra. */
+#shellTop #abrirArchivoDesktop { height: 44px; align-self: center; }
 
 /* ── Visor ───────────────────────────────────────────────────────────────── */
 #lcd {

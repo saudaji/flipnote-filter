@@ -80,11 +80,19 @@ async function openModule(page, key) {
   await page.locator('#shellLauncher [data-module="' + key + '"]').click();
 }
 
+// Cuando la tira de cámaras no cabe (pantalla corta, 9:16) se pliega tras «Cámaras»: se despliega como lo haría una persona.
+async function unfoldCameras(page) {
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const folded = page.locator('#navCameraToggle[aria-expanded="false"]:not([hidden])');
+  if (await folded.count() && await folded.isVisible()) await folded.click();
+}
+
 // Las películas son fichas de la tira. Las variantes digitales viven en su hoja.
 async function pickVariant(page, id) {
   if (!await page.locator('[data-nav-all]').count()) return pickVariantBeforeStrip(page, id);
   const sheet = page.locator('#navPicker');
   if (!await sheet.isVisible() && await page.evaluate(v => camVariant === v, id)) return;
+  if (!await sheet.isVisible()) await unfoldCameras(page);
   if (await page.evaluate(() => !!CAM_FAMILIES[camFamily].porVariante)) {
     await page.locator('#navStrip [data-strip-variant="' + id + '"]').click();
     return;
@@ -99,6 +107,7 @@ async function pickCamera(page, family, variant) {
   const { group, film } = await page.evaluate(f => ({
     group: CAM_FAMILIES[f].grupo || 'digital', film: !!CAM_FAMILIES[f].porVariante
   }), family);
+  await unfoldCameras(page);
   await page.locator('#deckGroups [data-group="' + group + '"]').click();
   const tile = '[data-strip-family="' + family + '"]' + (film && variant ? '[data-strip-variant="' + variant + '"]' : '');
   await page.locator('#navStrip ' + tile).first().click();

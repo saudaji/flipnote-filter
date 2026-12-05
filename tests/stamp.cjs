@@ -174,6 +174,9 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     if (ENGINE === 'webkit') { await tap(page, '#btnSplashOriginal'); await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 }); }
     await page.addInitScript(KIT);
     await page.evaluate(KIT);
+    // El cursor queda donde estuvo la puerta de entrada. Si cae sobre el visor, el papel enciende la lámpara
+    // del cursor. Las medidas de esta prueba son con la luz de fábrica.
+    await page.evaluate(() => window.flipPapel && flipPapel.luz('fija'));
     await page.evaluate(async () => { await document.fonts.ready; await new Promise(r => setTimeout(r, 200)); });
 
     // ── 1 · El visor en vivo, con la cámara de verdad encendida ──

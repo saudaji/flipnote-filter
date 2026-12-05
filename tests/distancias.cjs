@@ -263,9 +263,12 @@ async function measure(browser, piel, width, height) {
       await closeOutside();
     }
     async function chooseCamera(camera, result) {
+      // Con la tira plegada (pantalla corta), «Cámaras» la despliega: un toque más, como en Variantes.
+      const extra = await openCamerasForVariants(page, result);
       if (await page.locator(groupKey(camera.group)).getAttribute('aria-selected') !== 'true') await tap(page, groupKey(camera.group), result);
       await tap(page, stripTile(camera), result);
       await assertLook(page, camera);
+      return extra;
     }
     async function chooseVariant(target, result) {
       const extra = await openCamerasForVariants(page, result);
@@ -277,8 +280,8 @@ async function measure(browser, piel, width, height) {
     for (const camera of inventory.cameras) {
       await prepare(page, boot);
       const r = route(idOf(boot), idOf(camera));
-      await chooseCamera(camera, r);
-      assert.ok(r.toques <= 2 && r.deslizamientos <= 1, 'C2 · ' + r.hacia);
+      const extra = await chooseCamera(camera, r);
+      assert.ok(r.toques <= 2 + extra && r.deslizamientos <= 1, 'C2 · ' + r.hacia);
       out.camaras.push(r);
     }
     for (const source of sources) for (const target of inventory.looks) {
@@ -287,9 +290,9 @@ async function measure(browser, piel, width, height) {
       let extra = 0;
       if (idOf(source) !== idOf(target)) {
         if (source.family === target.family) extra = await chooseVariant(target, r);
-        else if (target.group === 'film') await chooseCamera(target, r);
+        else if (target.group === 'film') extra = await chooseCamera(target, r);
         else if (byFamily.get(target.family).length === 1) {
-          await chooseCamera({ family: target.family, group: target.group }, r);
+          extra = await chooseCamera({ family: target.family, group: target.group }, r);
           await assertLook(page, target);
         }
         else {
@@ -349,6 +352,7 @@ async function measure(browser, piel, width, height) {
       if (others.length < 2) {
         await prepare(page, source);
         assert.equal(await page.locator(current).isVisible(), false);
+        await openCamerasForVariants(page);
         await tap(page, all);
         assert.ok(await page.locator(sheet + ' .nav-option').count() > 1, 'C5 · ' + source.nombre);
         await closeOutside();

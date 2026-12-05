@@ -1,0 +1,31 @@
+:root { color-scheme: dark; background: #101216; color: #eff1eb; font: 15px system-ui, sans-serif; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+main { max-width: 1280px; margin: auto; padding: 42px clamp(18px, 5vw, 65px); }
+header { padding: 0 0 24px; border-bottom: 1px solid #343940; margin-bottom: 24px; }
+header span { color: #b8e782; letter-spacing: .15em; font: 12px ui-monospace, monospace; }
+h1 { margin: 7px 0 0; font-size: clamp(32px, 6vw, 57px); font-weight: 650; letter-spacing: -.065em; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 24px; }
+.screen { min-height: 220px; aspect-ratio: 16 / 10; background: #08090c; border: 1px solid #343940; border-radius: 12px; display: grid; place-items: center; overflow: hidden; }
+.screen.drag { border-color: #b8e782; }
+.screen label { cursor: pointer; text-align: center; }
+.screen label span { display: block; color: #b8e782; margin-top: 8px; }
+.screen canvas { width: 100%; height: 100%; object-fit: contain; min-height: 0; min-width: 0; }
+.screen:has(canvas:not([hidden])) label { display: none; }
+.scrub { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; margin-top: 14px; }
+output { font: 12px ui-monospace, monospace; color: #b8e782; }
+.controls { padding: 18px; background: #181b21; border: 1px solid #343940; border-radius: 12px; display: flex; flex-direction: column; gap: 11px; }
+.controls label { font-weight: 620; }
+.controls label:has(input[type="range"]) { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
+.disk { margin: 8px 0 0; }
+input[type="file"] { width: 100%; color: #d2d6d7; }
+input[type="range"] { width: 100%; min-width: 20px; }
+input, progress { accent-color: #b8e782; }
+button, select { min-height: 42px; border: 1px solid #4b535b; border-radius: 7px; padding: 0 11px; font: inherit; }
+button:not(:disabled), select { cursor: pointer; }
+button#render:not(:disabled) { color: #152016; background: #b8e782; border-color: #b8e782; font-weight: 700; }
+button:disabled { opacity: .55; }
+progress { width: 100%; }
+.controls p { min-height: 1.6em; margin: 0; color: #ced2d6; font-size: 13px; overflow-wrap: anywhere; }
+a { color: #b8e782; }
+@media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }

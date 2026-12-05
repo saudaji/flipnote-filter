@@ -2112,12 +2112,40 @@ body.portal-mode #camDeck:not(.portal-con-look) .hw-labeled:has(#deckAdjust) { v
   #shellLauncher .launcher-modo em { width: 32px; height: 32px; }
 }
 
-/* Una sola separación entre filas deja libre el alto del visor en vertical. */
-@media (max-width: 600px) and (orientation: portrait) {
-  body[data-piel] #camDeck.nav-camera { row-gap: 8px !important; }
-  body[data-piel] #camDeck.nav-camera :is(#deckGroups,#navRail) { margin-block: 0 !important; }
-  body[data-piel="interfaz"] #camDeck.nav-camera.nav-tall-format .deck-main { height: 74px !important; grid-template-rows: minmax(0, 1fr); }
-  body[data-piel="interfaz"] #camDeck.nav-camera.nav-tall-format :is(.deck-left,.deck-right) { padding-block: 0 !important; }
-  body[data-piel="interfaz"] #camDeck.nav-camera.nav-tall-format #deckShutter,
-  body[data-piel="interfaz"] #camDeck.nav-camera.nav-tall-format #deckShutter .silueta { width: 76px !important; height: 72px !important; }
+/* La tira y el disparador conservan sus medidas al cambiar de cuadro.
+   La anchura de la ficha deja ver tres cámaras y el principio de la siguiente. */
+@media (max-width: 1023px) and (orientation: portrait) {
+  body[data-piel] #camDeck.nav-camera {
+    --nav-strip-height: 86px;
+    row-gap: 8px !important;
+  }
+  body[data-piel] #camDeck.nav-camera :is(#deckGroups, #navRail) {
+    width: 100%;
+    box-sizing: border-box;
+    margin-block: 0 !important;
+  }
+  body[data-piel="objeto"] #camDeck.nav-camera {
+    padding-block: 0 max(4px, env(safe-area-inset-bottom));
+  }
+  body[data-piel="objeto"] #camDeck.nav-camera .deck-main { height: 84px; }
+  body[data-piel="interfaz"] #camDeck.nav-camera .deck-main { height: 88px !important; }
+  #camDeck.nav-camera .nav-strip-tile { width: clamp(96px, calc((100% - 24px) / 3.35), 116px); }
+  body[data-piel] #camDeck.nav-camera #deckShutter { width: 88px !important; height: 84px !important; }
+}
+/* El botón queda en la franja de controles que el visor reserva bajo el cuadro. */
+#osd #navCameraToggle {
+  pointer-events: auto; bottom: 0; left: 0; height: 44px; min-width: 44px;
+  box-sizing: border-box; padding: 0 10px; align-items: center; gap: 6px;
+  border: 0; border-radius: 8px; background: var(--nav-key); color: var(--nav-ink);
+  font: 700 12px/1 var(--si-fuente, system-ui); cursor: pointer; touch-action: manipulation;
+}
+#navCameraToggle svg { width: 14px; height: 14px; transform: rotate(180deg); }
+#navCameraToggle[aria-expanded="true"] svg { transform: none; }
+@media (max-width: 1023px) and (orientation: portrait) {
+  #camDeck.nav-camera[data-visor="franja"] #navStrip {
+    height: min(var(--nav-strip-height), var(--visor-strip-height));
+  }
+  #camDeck.nav-camera[data-visor="plegado"] > :is(#deckGroups, #navStrip, #navRail) {
+    position: absolute; inset-inline: 0; bottom: 0; visibility: hidden; pointer-events: none;
+  }
 }

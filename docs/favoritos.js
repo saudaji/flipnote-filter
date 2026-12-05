@@ -313,7 +313,7 @@
     <div class="ges-favs" role="listbox" aria-orientation="vertical" aria-label="Favoritos"></div>
     <button class="ges-varios" type="button" data-feel="switch" aria-pressed="false" aria-label="Varios looks de un mismo momento">${ICON_VARIOS}<em></em></button>`);
   const star = el.querySelector('.ges-estrella'), row = el.querySelector('.ges-favs'), multi = el.querySelector('.ges-varios');
-  let firma = '';
+  let firma = '', ultimaFichaCentrada;
   function paint() {
     const list = visibles(), cur = actual(), on = !!cur;
     star.classList.toggle('is-on', on);
@@ -356,6 +356,10 @@
     if (window.flipGestos && flipGestos.coloca) flipGestos.coloca();
     // la ficha que está puesta, a la vista (la tira va de pie: se desliza en vertical)
     const live = row.querySelector('.ges-fav.is-on');
+    // Una selección múltiple puede estar varios puestos más allá de la cámara
+    // activa. Respeta el desplazamiento del dedo durante los repintados.
+    if (S.varios || live === ultimaFichaCentrada) return;
+    ultimaFichaCentrada = live;
     if (live && row.scrollHeight > row.clientHeight + 1 && (live.offsetTop < row.scrollTop || live.offsetTop + live.offsetHeight > row.scrollTop + row.clientHeight)) row.scrollTop = live.offsetTop - 4;
     // (en la FRANJA de debajo de la imagen —4:3, 1:1, 16:9 en el teléfono— se desliza de lado)
     if (live && row.scrollWidth > row.clientWidth + 1 && (live.offsetLeft < row.scrollLeft || live.offsetLeft + live.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = live.offsetLeft - 4;

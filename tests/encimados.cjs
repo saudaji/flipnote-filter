@@ -73,7 +73,9 @@ function tamanos(G, a, colores) {
 }
 function revisaRieles(r, donde, conColor, objetoAncho) {
   const I = r.imagen, G = r.cristal;
-  const t = tamanos(G, r.a, conColor);
+  // En el teléfono vertical la franja es fija y la imagen aprovecha todo el
+  // cristal entre los rieles. El resto de las superficies elige la mejor disposición.
+  const t = r.vertical ? { mejor: Math.min(G.w, (G.h - r.reserva.t - r.reserva.b) * r.a) } : tamanos(G, r.a, conColor);
   assert.ok(I.w >= t.mejor - 1.5 && (!t.cabe || I.w >= t.v136 - 1.5), donde + ': la imagen no se encoge por los rieles (' + r.modo + '): ' + JSON.stringify({ imagen: I, ...t }));
   assert.ok(I && G && r.der, donde + ': imagen, cristal y riel derecho: ' + JSON.stringify(r));
   assert.equal(!!r.izq, conColor, donde + ': el riel de COLOR sale ' + (conColor ? 'con' : 'sin') + ' colores: ' + JSON.stringify(r.izq));
@@ -119,7 +121,7 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
           await pon(page, f, v);
           const donde = k + ' · ' + a + ' · ' + f + ':' + v;
           const [d, r] = await page.evaluate(o => [__encimados(o), {
-            a: OUT_W / OUT_H, consola: document.getElementById('camDeck').getBoundingClientRect().top, ...flipGestos.rieles(),
+            vertical: matchMedia('(max-width: 1023px) and (orientation: portrait)').matches, a: OUT_W / OUT_H, consola: document.getElementById('camDeck').getBoundingClientRect().top, ...flipGestos.rieles(),
           }], { ignorar: IGNORAR });
           revisaRieles(r, donde, CON_COLOR.has(f + ':' + v), objetoAncho);
           if (d.cruces.length || d.cortes.length || d.sobreImagen.length) problemas.push({ donde, cruces: d.cruces.slice(0, 4), cortes: d.cortes.slice(0, 4), sobreImagen: d.sobreImagen.slice(0, 4) });

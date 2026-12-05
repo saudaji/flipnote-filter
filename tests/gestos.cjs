@@ -398,7 +398,9 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     await toca('#gesTira .ges-fav:nth-child(' + (idx('AUTO03:DAY') + 1) + ')');
     await toca('#gesTira .ges-fav:nth-child(' + (idx('FILM:RETRATO400') + 1) + ')');
     {
-      const b = page.locator('#gesTira .ges-fav').nth(idx('CLON:' + looks[0])), r = await b.boundingBox();
+      const b = page.locator('#gesTira .ges-fav').nth(idx('CLON:' + looks[0]));
+      await b.scrollIntoViewIfNeeded();
+      const r = await b.boundingBox();
       const p = { x: r.x + r.width / 2, y: r.y + r.height / 2, id: 0 };
       await touch('start', [p]); await page.waitForTimeout(620); await touch('end', []); n++;
       await page.waitForTimeout(200);

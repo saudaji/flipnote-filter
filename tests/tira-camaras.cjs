@@ -149,7 +149,8 @@ async function railsFollowDeck(page) {
       for (let i = 0; i < 10; i++) {
         await frames();
         const { der, imagen, cristal } = flipGestos.rieles();
-        if (der.y < imagen.y + imagen.h - 0.5 || der.y + der.h > cristal.y + cristal.h + 0.5) {
+        const cruza = der.y < imagen.y + imagen.h - 0.5 && der.y + der.h > imagen.y + 0.5;
+        if (cruza || der.y < cristal.y - 0.5 || der.y + der.h > cristal.y + cristal.h + 0.5) {
           problems.push({ cuadro: w + ':' + h, cuadroDeTransicion: i, der, imagen, cristal });
         }
       }

@@ -201,9 +201,29 @@
   const enCam = () => body.dataset.tab === 'cam' && !body.classList.contains('portal-mode') && !(window.flipLab && flipLab.active);
   const quiere = () => { const on = enCam(); return { der: on, izq: on && !!(window.flipColores && flipColores.quiere()) }; };
   let reserva = { modo: 'lateral', l: 0, r: 0, t: 0, b: 0, firma: '' };
+  const telefonoVertical = matchMedia('(max-width: 1023px) and (orientation: portrait)');
+  const pocoAlto = matchMedia('(max-height: 760px)');
+  const consolaVertical = () => telefonoVertical.matches && $('camDeck').classList.contains('nav-camera');
+  function bandasNormales(g, colores) {
+    const juntas = pocoAlto.matches;
+    const arriba = colores || juntas ? FRANJA : 0, abajo = juntas ? 0 : FRANJA;
+    // Ancla la paleta para los seis formatos. Solo aparta el mínimo necesario
+    // para que el formato más ancho no deje más de 96 px entre dos piezas.
+    const libre = (g.h - arriba - abajo - g.w * 9 / 16) / 2;
+    const margen = colores ? Math.max(0, Math.ceil(libre - 95)) : 0;
+    return { modo: 'franja', l: 0, r: 0, t: arriba + margen, b: abajo + margen, margen };
+  }
+  function bandasVerticales(g, colores) {
+    return $('camDeck').dataset.visor
+      ? { modo: 'franja', l: 0, r: 0, t: 0, b: FRANJA, margen: 0 }
+      : bandasNormales(g, colores);
+  }
   // El plan de un cuadro de proporción a en el cristal g, con los rieles q.
   function plan(g, q, a) {
     const L = q.izq ? RIEL : 0, R = q.der ? RIEL : 0, T = q.izq ? FRANJA : 0, B = q.der ? FRANJA : 0;
+    // Las muestras permanecen arriba. En pantallas cortas CUADRO comparte esa
+    // franja y ambas tiras conservan su desplazamiento horizontal independiente.
+    if (consolaVertical()) return bandasVerticales(g, q.izq);
     const wl = Math.max(40, Math.min(g.w - L - R, g.h * a));
     const x0 = clamp((g.w - wl) / 2, L, Math.max(L, g.w - R - wl));
     const hf = Math.max(40, Math.min(g.h - T - B, g.w / a)), wf = hf * a;
@@ -266,6 +286,27 @@
   }
   // Una franja: justo debajo (CUADRO y favoritos, alineada a la derecha) o justo encima (COLOR) de la imagen, a su ancho.
   function colocaFranja(node, lado, g, r) {
+    if (consolaVertical()) {
+      const bajoElVisor = !!$('camDeck').dataset.visor;
+      const juntos = bajoElVisor || pocoAlto.matches;
+      const arriba = !bajoElVisor && (juntos || lado === 'arriba');
+      const margen = bandasVerticales({ w: g.width, h: g.height }, quiere().izq).margen;
+      const y = arriba ? g.top + margen : g.bottom - margen - FRANJA;
+      const cuadro = lado === 'abajo';
+      const boton = bajoElVisor ? $('navCameraToggle').offsetWidth : 0;
+      const inicio = boton ? boton + 8 : 0;
+      const espacioColor = quiere().izq ? 2 * RIEL + 8 : 0;
+      const espacioCuadro = g.width - inicio - espacioColor;
+      // El ancho natural incluye las miniaturas fuera del área de desplazamiento.
+      // scrollWidth del riel exterior mide solo la ventana ya encogida.
+      const teclas = [...riel.querySelectorAll('button')].filter(key => key.offsetWidth).length;
+      const anchoCuadro = juntos ? Math.min(espacioCuadro, teclas * RIEL) : g.width;
+      const disponible = cuadro ? anchoCuadro : g.width - inicio - (juntos ? anchoCuadro + 8 : 0);
+      Object.assign(node.style, { top: Math.round(y) + 'px', bottom: '', maxHeight: '',
+        maxWidth: (cuadro ? disponible : Math.floor(disponible / RIEL) * RIEL) + 'px',
+        left: cuadro ? '' : Math.round(g.left + inicio) + 'px', right: cuadro ? Math.round(ancho() - g.right) + 'px' : '' });
+      return;
+    }
     const band = lado === 'abajo' ? g.bottom - r.bottom : r.top - g.top;
     const aire = clamp(band - FRANJA, 0, 4);
     const y = lado === 'abajo' ? Math.min(g.bottom - FRANJA, r.bottom + aire) : Math.max(g.top, r.top - aire - FRANJA);
@@ -703,6 +744,7 @@ body[data-tab="cam"] #palettes #palFreeBox input[type="color"] { height: calc(42
   const caja = el => { if (!el || el.hidden) return null; const b = el.getBoundingClientRect(); if (b.width < 1 && b.height < 1) return null; return { x: +b.left.toFixed(1), y: +b.top.toFixed(1), w: +b.width.toFixed(1), h: +b.height.toFixed(1) }; };
   window.flipGestos = {
     coloca, dice, cuadro, sonido,
+    bandasNormales: g => bandasNormales(g, quiere().izq),
     // zoom(z, {x, y}): pone el zoom con el punto (0…1 sobre la imagen) quieto; sin argumentos, lo dice.
     zoom(z, u) { if (z != null) { const L = limites(); pon(clamp(z, L.min, L.max), u || { x: 0.5, y: 0.5 }, fuenteBajo(u || { x: 0.5, y: 0.5 }, Z.z, Z.cx, Z.cy)); } return { z: Z.z, sensor: sensorDe(Z.z), digital: digitalDe(Z.z), c: [Z.cx, Z.cy] }; },
     estado: () => ({ z: +Z.z.toFixed(4), sensor: +sensorDe(Z.z).toFixed(4), digital: +digitalDe(Z.z).toFixed(4), c: [+Z.cx.toFixed(4), +Z.cy.toFixed(4)], limites: limites(), hw: hw(), dedos: P.size, pinza: !!pinza, indicador, recorteMs: +Z.ms.toFixed(3), recortes: Z.frames, sonido: sonando() }),

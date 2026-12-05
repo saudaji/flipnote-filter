@@ -356,7 +356,7 @@ async function checkCierre26D(browser) {
       await pickCamera(page, 'VFD', 'NEON');
       await page.locator('#gesColor').waitFor({ state: 'hidden' });
       await paint(page);
-      const { gap, aro, marcoPintado } = await page.evaluate(() => {
+      const { gap, aro, marcoPintado, aireDesigual } = await page.evaluate(() => {
         const foto = display.getBoundingClientRect();
         const gap = foto.top - document.querySelector('#shellTop').getBoundingClientRect().bottom;
         const marco = document.getElementById('siMarcoVisor');
@@ -364,9 +364,12 @@ async function checkCierre26D(browser) {
         const r = marco.getBoundingClientRect(), s = marco.width / r.width;
         const marcoPintado = !marco.hidden && marco.getContext('2d').getImageData(
           Math.round(marco.width / 2), Math.floor((foto.top - r.top - aro / 2) * s), 1, 1).data[3] > 0;
-        return { gap, aro, marcoPintado };
+        const { cristal, reserva } = flipGestos.rieles();
+        const arriba = foto.top - cristal.y - reserva.t;
+        const abajo = cristal.y + cristal.h - reserva.b - foto.bottom;
+        return { gap, aro, marcoPintado, aireDesigual: Math.abs(arriba-abajo) };
       });
-      if (piel === 'interfaz') check(aro === 7 && marcoPintado && Math.abs(gap - aro) <= 1, '2 · el aro ocupa el hueco encima del visor', { gap, aro, marcoPintado });
+      if (piel === 'interfaz') check(aro === 7 && marcoPintado && gap >= aro - 1 && aireDesigual <= 8, '2 · aro pintado sobre el visor y aire repartido', { gap, aro, marcoPintado, aireDesigual });
       check(!await previous.isVisible(), '3 · la anterior está en Ver todas');
       await page.locator('[data-nav-all]').click();
       check(await previous.isVisible() && await previous.innerText() === 'La anterior · DSi', '3 · volver con cámara anterior');

@@ -225,22 +225,8 @@
   function measureDeck() {
     if (document.body.dataset.tab !== 'cam') return;
     const landscape = matchMedia('(orientation: landscape) and (max-height: 540px)').matches;
-    deck.classList.toggle('nav-tall-format', OUT_H >= OUT_W);
-    let height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
-    // La tira usa el sobrante de los cuadros anchos. En INTERFAZ solo se reserva el riel superior si hay colores.
-    const compact = !landscape && matchMedia('(max-width: 600px)').matches && deck.classList.contains('nav-camera');
-    const box = osd.getBoundingClientRect();
-    const strip = $('navStrip'), rail = $('navRail');
-    const rowGap = parseFloat(getComputedStyle(deck).rowGap) || 0;
-    const extraRow = !compact || !strip || !rail ? 0 : strip.parentElement === rail
-      ? Math.max(0, rail.offsetHeight - 44) : strip.offsetHeight + rowGap;
-    // Mide el espacio que habría sin la tira usando su altura real. Así la decisión
-    // de compactarla no depende de la reserva calculada en el cuadro anterior.
-    const free = box.height + Math.max(0, deckHeight) - height + extraRow;
-    const railSpace = document.body.dataset.piel === 'interfaz' && !window.flipColores?.quiere() ? 44 : 88;
-    const gap = compact ? Math.max(0, Math.floor(free - box.width * OUT_H / OUT_W - railSpace - rowGap)) : 0;
-    layoutCameraStrip(gap, landscape);
-    height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
+    layoutCameraStrip(landscape);
+    const height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
     const resized = height !== deckHeight;
     if (resized) {
       deckHeight = height;
@@ -1106,6 +1092,50 @@
     const stripItems = el('div', { class: 'nav-strip-items', role: 'group', tabindex: '0' });
     strip.append(stripItems);
     groups.after(strip);
+    const selector = el('button', { id: 'navCameraToggle', type: 'button', hidden: '',
+      'aria-controls': 'deckGroups navStrip navRail', 'aria-expanded': 'false' }, 'Cámaras' + icon('chev'));
+    osd.append(selector);
+    const filas = [groups, strip, rail];
+    function setSelector(state) {
+      if ((deck.dataset.visor || '') === state) return;
+      if (state) deck.dataset.visor = state;
+      else delete deck.dataset.visor;
+      selector.hidden = state !== 'plegado' && state !== 'abierto';
+      selector.setAttribute('aria-expanded', String(state === 'abierto'));
+      for (const row of filas) row.inert = state === 'plegado';
+    }
+    selector.addEventListener('click', () => {
+      setSelector(deck.dataset.visor === 'plegado' ? 'abierto' : 'plegado');
+      measureDeck();
+      if (deck.dataset.visor === 'abierto') centerStripTile();
+    });
+
+    function fitPortraitControls(mobile) {
+      if (!mobile) { setSelector(''); return; }
+      // Reconstruye el cristal con grupos y variantes presentes y sin la tira.
+      // Sirve igual al cambiar de formato, al girar o al abrir el selector.
+      const gap = parseFloat(getComputedStyle(deck).rowGap) || 0;
+      const folded = deck.dataset.visor === 'plegado';
+      const missing = folded ? filas.reduce((sum, row) => sum + row.offsetHeight + gap, 0) : 0;
+      const glassWithoutStrip = osd.clientHeight + Math.max(0, deckHeight)
+        - deck.offsetHeight - missing + strip.offsetHeight;
+      const imageHeight = osd.clientWidth * OUT_H / OUT_W;
+      const fullStrip = parseFloat(getComputedStyle(deck).getPropertyValue('--nav-strip-height'));
+      const fullGlass = { w: osd.clientWidth, h: glassWithoutStrip - fullStrip };
+      const bands = window.flipGestos?.bandasNormales(fullGlass);
+      if (bands && imageHeight <= fullGlass.h - bands.t - bands.b) {
+        setSelector('');
+        return;
+      }
+      // En compacto, cuadro y color comparten una sola fila táctil de 44 px.
+      const stripSpace = Math.floor(glassWithoutStrip - imageHeight - 44);
+      if (stripSpace >= 56) {
+        deck.style.setProperty('--visor-strip-height', stripSpace + 'px');
+        setSelector('franja');
+      } else {
+        setSelector(deck.dataset.visor === 'abierto' ? 'abierto' : 'plegado');
+      }
+    }
     let stripCatalog, selectedStripTile;
     const thumbPath = (family, variant) => './body/look-' + encodeURIComponent(family) + '-' + encodeURIComponent(variant) + '.webp';
 
@@ -1198,20 +1228,20 @@
       if (dragged && event.detail) event.stopImmediatePropagation();
     }, true);
 
-    layoutCameraStrip = (gap, landscape) => {
-      if (strip.hidden) return;
-      const mobile = matchMedia('(max-width: 600px) and (orientation: portrait)').matches;
+    layoutCameraStrip = landscape => {
+      if (strip.hidden) { setSelector(''); return; }
+      const mobile = matchMedia('(max-width: 1023px) and (orientation: portrait)').matches;
       const quick = landscape && [...deck.querySelectorAll('.nav-quick, .reaccion-teclas')]
         .some(n => n.getBoundingClientRect().height > 1);
       const shortLandscape = landscape && (innerHeight < 350 || quick);
-      const inline = landscape ? shortLandscape : !mobile || gap < 52;
+      const inline = landscape ? shortLandscape : !mobile;
       if (inline && strip.parentElement !== rail) rail.append(strip);
       else if (!inline && groups.nextElementSibling !== strip) groups.after(strip);
       rail.classList.toggle('nav-with-strip', inline);
       deck.classList.toggle('nav-strip-compact', inline);
-      const height = inline ? 0 : landscape ? Math.max(56, innerHeight - 284) : gap;
-      const h = height + 'px';
+      const h = landscape && !inline ? Math.max(56, innerHeight - 284) + 'px' : '';
       if (deck.style.getPropertyValue('--nav-strip-height') !== h) deck.style.setProperty('--nav-strip-height', h);
+      fitPortraitControls(mobile);
     };
 
     function paintNav() {
@@ -1220,6 +1250,7 @@
       rail.hidden = !inCamera;
       strip.hidden = !inCamera;
       if (!inCamera) {
+        setSelector('');
         if (dialog.open) close(false);
         return;
       }

@@ -121,6 +121,8 @@ async function recorrer(browser, piel) {
       await tap('#flipPiel');
       await tap('#launcherClose');
     }
+    const selector = p.locator('#navCameraToggle[aria-expanded="false"]:visible');
+    if (await selector.count()) await selector.tap();
     await tap('#deckGroups [data-group="custom"]');
     await tap('[data-strip-family="CLON"]');
     assert.equal(await p.locator('[data-clon="textura"]:visible').count(), 0, 'sin textura aplicada no se ofrece quitarla');

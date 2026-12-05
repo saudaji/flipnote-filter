@@ -2,8 +2,7 @@
 //   · de fábrica se abre la piel INTERFAZ («Silueta»): visor con el aro de 7 px de INTERFAZ;
 //   · el disparador es la silueta de la cámara y, al pulsarlo, cierra el ojo un instante (y dispara);
 //   · la banda dice la variante y «cámaras y filtros» abre un cajón que no mueve la imagen;
-//   · el grano es opcional también aquí: de película, encima de todo (también del disparador) y
-//     nunca sobre la imagen (visor, miniaturas de cámaras, última toma);
+//   · el grano es opcional, debajo de textos e iconos y fuera de la imagen (visor, cámaras y última toma);
 //   · la tecla PIEL cambia a OBJETO y de vuelta, sin recargar, y se recuerda;
 //   · nada se sale de la pantalla y todo lo que se toca mide lo que un dedo necesita.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/skin.cjs
@@ -31,18 +30,23 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     const aro = await page.evaluate(() => {
       const canvas = document.getElementById('siMarcoVisor');
       const marco = canvas.getBoundingClientRect();
-      const foto = document.getElementById('display').getBoundingClientRect();
-      const s = canvas.width / marco.width;
+      const display = document.getElementById('display'), foto = display.getBoundingClientRect();
+      const sx = canvas.width / marco.width, sy = canvas.height / marco.height;
+      const centroY = (foto.top + foto.bottom) / 2;
       const px = (x, y) => canvas.getContext('2d').getImageData(
-        Math.floor((x - marco.left) * s), Math.floor((y - marco.top) * s), 1, 1).data[3];
+        Math.floor((x - marco.left) * sx), Math.floor((y - marco.top) * sy), 1, 1).data[3];
       return {
-        opaco: px(foto.left - 4, (foto.top + foto.bottom) / 2),
+        radio: getComputedStyle(display).borderRadius,
+        opaco: px(foto.left - 4, centroY),
+        centro: px((foto.left + foto.right) / 2, centroY),
         esquinas: [[foto.left + 1, foto.top + 1], [foto.right - 1, foto.top + 1],
           [foto.left + 1, foto.bottom - 1], [foto.right - 1, foto.bottom - 1]].map(([x, y]) => px(x, y)),
       };
     });
     assert.ok(aro.opaco > 0, 'el marco se pinta fuera de la imagen');
-    assert.deepEqual(aro.esquinas, [0, 0, 0, 0], 'el marco deja limpias las cuatro esquinas de la imagen');
+    assert.equal(aro.radio, '15px', 'la vista usa el radio interior del aro');
+    assert.deepEqual(aro.esquinas, [255, 255, 255, 255], 'detrás de las cuatro puntas se pinta el material opaco del aro');
+    assert.equal(aro.centro, 0, 'el material del aro no invade el centro');
     assert.ok(top.b <= glass.y && glass.b <= deck.y, 'el cristal cabe entre la barra y la banda');
     step('piel INTERFAZ de fábrica, con el aro elegido', { visor: glass.w + '×' + glass.h, esquinas: aro.esquinas });
 
@@ -145,29 +149,19 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     assert.equal(await page.evaluate(() => flipShell.module()), 'cam', 'CÁMARAS vuelve a las cámaras de un toque');
     step('una tecla de variantes y tres grupos; los filtros se abren en Modos y vuelven en un toque', { variante: band.variante, fila: fila.teclas });
 
-    // ── Grano: opcional, encima de todo (también del disparador) menos de la imagen ──
-    // Se tiñe el grano de magenta y se cuentan píxeles: donde hay grano todo sale magenta.
+    // El magenta distingue el material de la tinta y de la imagen ya compuestas.
     const grain = await page.evaluate(() => { const style = getComputedStyle(document.querySelector('#shellTop > .grano')); return { on: document.body.dataset.grano, tesela: style.backgroundImage.includes('brand/silueta/grano.webp'), key: document.getElementById('rolloGrano').textContent.trim() }; });
     assert.deepEqual(grain, { on: 'si', tesela: true, key: 'CON GRANO' }, 'grano de película en la piel nueva (la ficha dice lo que está puesto)');
     const dye = await page.addStyleTag({ content: `
       html body[data-piel] .grano.grano { background: #f0f !important; opacity: 1 !important; }
       body[data-piel].si-grano-piezas:not([data-grano="no"]) {
         --si-g-tinta: linear-gradient(#f0f, #f0f) !important;
-        --si-g-carta: linear-gradient(#f0f, #f0f) !important;
-        --si-g-suave: linear-gradient(#f0f, #f0f) !important;
         --si-g-tecla: linear-gradient(#f0f, #f0f) !important;
         --si-g-banda-ficha: linear-gradient(#f0f, #f0f) !important;
         --si-g-banda-tecla: linear-gradient(#f0f, #f0f) !important;
         --si-grano-op: 1 !important;
       }
-      body[data-piel]:not([data-grano="no"]) :is(#shellModule, #shellLcd, #navRail, #deckGroups) {
-        -webkit-text-fill-color: #f0f !important;
-      }
-      body[data-piel]:not([data-grano="no"]) :is(#shellModule, #navRail) svg { visibility: hidden; }
       body[data-piel] .si-grano-cuerpo { fill: #f0f; }
-      body[data-piel] #deckShutter .silueta .cara { visibility: hidden; }
-      body[data-piel] .si-grano-cara { --si-pintura-ojo: #f0f !important; }
-      body[data-piel] .si-grano-pupila { --si-pintura-pupila: #f0f !important; }
     ` });
     await page.waitForTimeout(250);
     const magenta = async (selector, inset = 3) => {
@@ -184,20 +178,30 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         return +(hit / (d.length / 4)).toFixed(3);
       }, shot);
     };
-    const cover = { barra: await magenta('#shellLcd', 8), disparador: await magenta('#deckShutter', 24), teclas: await magenta('#deckAdjust'), banda: await magenta('#navRail'), grupos: await magenta('.deck-group.is-on', 12),   // (v137: sin placa del pie; los cajones de cámaras son la otra barra de la banda)
-     
-      imagen: await magenta('#display'), toma: await magenta('#deckGallery b', 5) };
-    await page.locator('#deckGroups [data-nav-open="digital"]').click();
+    const cover = {
+      barra: await magenta('#shellLcd', 8),
+      disparador: await magenta('#deckShutter', 24),
+      teclas: await magenta('#deckAdjust'),
+      banda: await magenta('#navRail'),
+      grupos: await magenta('.deck-group.is-on', 12),
+      ojos: await magenta('#deckShutter .silueta .ojo circle', 5),
+      imagen: await magenta('#display', 6),
+      toma: await magenta('#deckGallery b', 6),
+    };
     await page.locator('[data-nav-all]').click();
     cover.miniatura = await magenta('#navPicker[open] [data-nav-family="DSI"] i', 5);
-    await page.keyboard.press('Escape');   // (5 px hacia dentro: la miniatura y la toma tienen esquina de 12 y lo de fuera de la esquina es la barra)
-    for (const name of ['barra', 'disparador', 'teclas', 'banda', 'grupos']) assert.ok(cover[name] > 0.98, 'el grano cubre ' + name + ': ' + JSON.stringify(cover));
-    for (const name of ['imagen', 'miniatura', 'toma']) assert.equal(cover[name], 0, 'ni una mota sobre ' + name + ': ' + JSON.stringify(cover));
+    await page.keyboard.press('Escape');
+    for (const name of ['barra', 'disparador', 'teclas', 'banda', 'grupos']) {
+      assert.ok(cover[name] > 0.1 && cover[name] < 0.995, 'grano debajo de la tinta en ' + name + ': ' + JSON.stringify(cover));
+    }
+    for (const name of ['ojos', 'imagen', 'miniatura', 'toma']) {
+      assert.equal(cover[name], 0, 'ni una mota sobre ' + name + ': ' + JSON.stringify(cover));
+    }
     await page.evaluate(() => flipGrano.set(false));
     assert.equal(await magenta('#shellTop'), 0, 'SIN GRANO lo quita');
     await page.evaluate(() => flipGrano.set(true));
     await dye.evaluate(node => node.remove());
-    step('grano opcional: encima de todo (también del disparador) y nunca sobre la imagen', cover);
+    step('grano opcional debajo de la tinta y fuera de la imagen', cover);
 
     // ── Cambiar de piel, sin recargar, y que se recuerde ──
     await page.locator('#shellModule').click();

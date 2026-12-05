@@ -45,6 +45,7 @@ body[data-piel="interfaz"] {
   --si-fuente: 'Chivo', 'Archivo', system-ui, sans-serif;
   --si-rotulo: 700 12px/1 var(--si-fuente);
   --si-aro: 7px;
+  --si-r-imagen: calc(var(--si-r-puerta) - var(--si-aro));
   --lcd-gap: 0px; --lcd-rim: 0px; --glass-x: var(--si-aro);
   --glass-top: calc(var(--shell-top) + var(--si-aro)); --glass-bottom: calc(var(--deck-h) + var(--si-aro));
   --grano-margen: 0px; --grano-canto: 0px;
@@ -140,7 +141,23 @@ body[data-piel="interfaz"] #camBody { background: var(--si-visor-fondo) !importa
 /* STAGE pone sus mandos directamente sobre el fondo: ahí el fondo es el claro (o el del tema), para que se lean. */
 body[data-piel="interfaz"].stage-mode #camBody { background: var(--si-fondo) !important; }
 body[data-piel="interfaz"] #lcd { display: none !important; }
-body[data-piel="interfaz"] :is(#display, #flash, #osd, #cameraGate:not(.en-modulo)) { border-radius: 0 !important; }
+body[data-piel="interfaz"] :is(#display, #cameraGate:not(.en-modulo)) { border-radius: var(--si-r-imagen) !important; }
+body[data-piel="interfaz"] :is(#flash, #osd) {
+  border-radius: 0 !important;
+  clip-path: inset(var(--si-visor-arriba, 0px) var(--si-visor-derecha, 0px)
+    var(--si-visor-abajo, 0px) var(--si-visor-izquierda, 0px) round var(--si-r-imagen));
+}
+/* PORTAL no usa la colocación de avisos de gestos.js. Su aviso pertenece a la vista. */
+body[data-piel="interfaz"].portal-mode #osdHint {
+  bottom: calc(var(--si-visor-abajo, 0px) + 14px);
+  max-width: calc(100% - var(--si-visor-izquierda, 0px) - var(--si-visor-derecha, 0px) - 32px);
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  body[data-piel="interfaz"].is-recording #osdRec {
+    top: calc(var(--si-visor-arriba, 0px) + 9px) !important;
+    left: calc(var(--si-visor-izquierda, 0px) + 10px) !important;
+  }
+}
 body[data-piel="interfaz"] .rollo-pie { display: none !important; }
 /* Las pantallas de los demás modos: la imagen sola, sin marco de aparato. */
 body[data-piel="interfaz"] :is(#asciiCanvas, #sonoCanvas, #wmpCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas, #uploadCanvas) { box-shadow: none !important; border-radius: 0 !important; }
@@ -286,10 +303,7 @@ body[data-piel="interfaz"].banda-abierta .si-abrir svg { transform: rotate(180de
 /* El cajón (variantes y filtros) es una hoja que sube sobre el visor; cerrado no existe. */
 .si-cajon { display: none; }
 body[data-piel="interfaz"].banda-abierta .si-cajon { display: grid; gap: 12px; position: absolute; left: 0; right: 0; bottom: 100%; padding: 18px 12px 12px; background: var(--si-banda); border-top-left-radius: var(--si-r-hoja); border-top-right-radius: var(--si-r-hoja); }
-/* Las hojas que suben llevan el canto comido solo arriba (textura «hoja»: esquinas de 26). Los lados
-   llegan al borde de la pantalla: el canto lateral se queda 1 px fuera de ella (outset de 3 px). Va a
-   z −2: las cartas de la galería no aíslan (su miniatura tiene que subir sobre el grano) y sus manchas,
-   a z −1, tienen que quedar encima de la hoja. */
+/* El canto de la hoja llega al borde de la pantalla y queda debajo de su grano. */
 body[data-piel="interfaz"].si-bordes-listos.banda-abierta .si-cajon { background: none; isolation: isolate; }
 body[data-piel="interfaz"].si-bordes-listos :is(.si-cajon, .clon-galeria:not(.escribiendo))::before {
   content: ''; position: absolute; z-index: -2; top: 0; bottom: 0; left: 0; right: 0; pointer-events: none; box-sizing: border-box;
@@ -339,7 +353,7 @@ body[data-piel="interfaz"] #deckShutter.mirando:not(.guino, :active) .silueta .o
 /* Los tres cajones de cámaras: tres fichas sobre la tira. La puesta es una cápsula marfil con la
    letra de la banda (16,5:1); las otras, solo la palabra. Fila de 34 px; cada ficha mide 44 de alto
    para el dedo (sobresale 5 px por arriba y por abajo) y su mancha, 26. */
-body[data-piel="interfaz"] .deck-groups { display: flex; gap: 4px; height: 38px; margin: 0 !important; padding: 0 9px !important; align-items: center; background: var(--si-banda) !important; border-radius: 0 !important; box-shadow: 0 1px 0 var(--si-banda) !important; position: relative; }
+body[data-piel="interfaz"] .deck-groups { display: flex; gap: 4px; height: 38px; margin: 0 !important; padding: 0 9px !important; align-items: center; background: transparent !important; border-radius: 0 !important; box-shadow: none !important; position: relative; }
 /* (camara v137: la fila mide 38 y la caja de 44 sale 3 por arriba y 3 por abajo: ya no pisa la banda ni la tira de cámaras) */
 body[data-piel="interfaz"] .deck-group { --si-m: transparent; --si-canto: none; --si-iy: 9px; height: 44px; margin: -3px 0 !important; padding: 0 12px !important; font: 800 11.5px/1 var(--si-fuente) !important; font-stretch: normal; letter-spacing: -.01em !important; text-transform: lowercase; font-variant-numeric: tabular-nums; color: var(--si-banda-suave) !important; display: flex; align-items: center; }
 body[data-piel="interfaz"] .deck-group.is-on { --si-m: var(--si-banda-ficha); --si-f: var(--si-f-banda-ficha); --si-canto: ''; color: var(--si-banda-ficha-tinta) !important; }
@@ -372,7 +386,7 @@ body[data-piel="interfaz"] .look.is-on span { font-size: 15.5px !important; font
 
 /* ── Botonera: última toma, FOTO/VIDEO, disparador, AJUSTES y GIRAR ──
    La mascota es lo único verde de la botonera: el interruptor, AJUSTES y la toma van en tinta. */
-body[data-piel="interfaz"] .deck-main { height: 90px !important; padding: 0 12px; border-top: 0 !important; grid-template-columns: 1fr 104px 1fr !important; background: var(--si-fondo); }
+body[data-piel="interfaz"] .deck-main { height: 90px !important; padding: 0 12px; border-top: 0 !important; grid-template-columns: 1fr 104px 1fr !important; background: transparent; }
 body[data-piel="interfaz"] #modeDeck { background: var(--si-fondo); padding-left: 0 !important; padding-right: 0 !important; }
 body[data-piel="interfaz"] #modeDeck .deck-main { height: 96px !important; }
 body[data-piel="interfaz"] .deck-left { gap: 20px !important; align-items: flex-start !important; padding-top: 12px; }
@@ -387,6 +401,7 @@ body[data-piel="interfaz"] .si-toma > .hw-print { display: block; }
    en el ::before de la miniatura; el núcleo, en su propio fondo recortado 1,6 px hacia dentro. */
 body[data-piel="interfaz"] #deckGallery { width: 44px !important; height: 44px !important; margin: -4px -1px -4px; padding: 4px 1px 4px; background: none !important; box-shadow: none !important; border: 0 !important; border-image: none !important; border-radius: 0 !important; display: grid; place-items: center; }
 body[data-piel="interfaz"] #deckGallery b { inset: auto !important; }
+body[data-piel="interfaz"] #deckGallery.has-shot b { position: relative; }
 body[data-piel="interfaz"] #deckGallery::before, body[data-piel="interfaz"] #deckGallery::after { content: none !important; }
 body[data-piel="interfaz"] #deckGallery b { --si-m: var(--si-tecla); position: static; box-sizing: border-box; width: 42px !important; height: 36px !important; padding: 0; isolation: isolate; border-radius: var(--si-r-mini) !important; box-shadow: none !important; background-color: var(--si-m) !important; background-size: cover !important; background-position: center !important; display: grid; place-items: center; color: var(--si-tinta); transform: none !important; }
 body[data-piel="interfaz"] #deckGallery b::before { content: none !important; }
@@ -441,7 +456,7 @@ body[data-piel="interfaz"] #modeDeck #deckShutter { transform: none !important; 
 /* La cámara verde del símbolo, con sus ojos: marfil y pupila oscura. Sin línea de contorno. */
 body[data-piel="interfaz"] #deckShutter { --flip-acento: var(--si-acento); --flip-tinta-acento: #FFF3DF; --flip-borde-disparador: none; }
 body[data-piel="interfaz"][data-tema="oscuro"] #deckShutter { --flip-borde-disparador: none; }
-body[data-piel="interfaz"] #deckShutter .silueta :is(.pupila, .parar) { fill: var(--si-pintura-pupila, var(--si-noche)); }
+body[data-piel="interfaz"] #deckShutter .silueta :is(.pupila, .parar) { fill: var(--si-noche); }
 /* Al pulsar, el ojo abierto se cierra y queda como el otro, guiñado: un parpadeo corto, sin más
    adorno. Se cierra rápido (70 ms) y se abre algo más despacio, como un párpado. */
 #deckShutter .silueta .ojo { transform-box: fill-box; transform-origin: center; transition: transform .16s cubic-bezier(.3, .7, .3, 1), opacity .06s linear; }
@@ -451,7 +466,7 @@ body[data-piel="interfaz"] #deckShutter .silueta :is(.pupila, .parar) { fill: va
 #deckShutter .silueta .parar { opacity: 0; transition: opacity .12s ease; }
 body.is-recording #deckShutter .silueta .cara { opacity: 0; }
 body.is-recording #deckShutter .silueta .parar { opacity: 1; }
-body[data-piel="interfaz"].cam-video:not(.is-recording) #deckShutter .silueta .pupila { fill: var(--si-pintura-pupila, var(--si-rec)); }
+body[data-piel="interfaz"].cam-video:not(.is-recording) #deckShutter .silueta .pupila { fill: var(--si-rec); }
 @media (prefers-reduced-motion: reduce) { #deckShutter .silueta :is(.ojo, .cerrado) { transition: none !important; } }
 
 /* STAGE: sus teclas llevan rótulos más cortos de cuerpo que las de la cámara (caben ocho por fila). */
@@ -518,7 +533,7 @@ body[data-piel="interfaz"] #viewerTitle { text-transform: lowercase; }
 /* La tira del carrete: miniaturas de esquina de 12; la que se ve, con un aro de acento. */
 body[data-piel="interfaz"] .viewer-roll { padding: 4px 4px 6px; }
 body[data-piel="interfaz"] .viewer-carpeta button { font: 600 12px/1.2 var(--si-fuente) !important; color: var(--si-suave) !important; }
-body[data-piel="interfaz"] .viewer-roll button { border-radius: var(--si-r-mini); box-shadow: none; }
+body[data-piel="interfaz"] .viewer-roll button { border-radius: var(--si-r-mini); box-shadow: none; overflow: hidden; }
 body[data-piel="interfaz"] .viewer-roll button[aria-selected="true"] { box-shadow: none; }
 body[data-piel="interfaz"] .viewer-roll button.es-video::before { z-index: 2; text-shadow: none; }
 body[data-piel="interfaz"].si-bordes-listos :is(.viewer-roll button, .clon-mini)::after {
@@ -530,10 +545,9 @@ body[data-piel="interfaz"].si-bordes-listos :is(.viewer-roll button[aria-selecte
 }
 body[data-piel="interfaz"] .viewer-roll { position: relative; z-index: 2147483001; }
 body[data-piel="interfaz"] .viewer-stage :is(img, video) {
-  box-sizing: border-box; border: var(--si-aro) solid var(--si-tecla);
-}
-body[data-piel="interfaz"].si-bordes-listos .viewer-stage :is(img, video) {
-  border-image: var(--si-f-tecla) var(--si-sl-22) / var(--si-aro) repeat;
+  box-sizing: border-box;
+  border: var(--si-aro) solid var(--si-tecla);
+  border-radius: var(--si-r-puerta);
 }
 .si-personal { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding: 12px 3px 2px; }
 .si-personal > button { flex: 1 1 0; min-width: 96px; min-height: 40px; padding: 0 8px !important; font-size: 10px !important; white-space: nowrap; }
@@ -564,33 +578,33 @@ body[data-piel="interfaz"] .rest-note { --si-m: var(--si-visor-pildora); --si-f:
 body[data-piel="interfaz"] .rest-note span { font: 500 12px/1.3 var(--si-fuente); letter-spacing: -.005em; text-transform: none; color: var(--si-pantalla-suave); }
 body[data-piel="interfaz"] .rest-note i { box-shadow: none; animation: none; background: var(--si-aviso); }
 
-/* ── El grano: cuerpo de película en px CSS, quieto y ENCIMA de todo menos de la imagen ──
-   Las mismas capas que pone shell.js (.grano) en cada barra y cada hoja, aquí con dos teselas
-   estáticas sin modos de fusión (design/silueta/grano.py): grano.webp (claro) y grano-oscuro.webp
-   (oscuro), ≤ 80 KB entre las dos. Cada tesela (208 × 208) se pinta a 256 × 256 px CSS con escalado
-   suave (image-rendering: auto), así el tamaño aparente (FWHM 1.5–1.9 px CSS) se mantiene igual a
-   densidad 1, 2, 2.625 y 3, sin repetición visible y sin velo sobre las ocho tierras.
-   La amplitud se regula con --si-grano-op: SUAVE .40 (0.6×), MEDIO .67 (1.0× = referencia), MARCADO 1.
-   Cubre el fondo, los rótulos, las teclas y el disparador. Lo único que queda por encima es la imagen:
-   el visor y los lienzos, las miniaturas de las cámaras, la última toma, la foto del visor de tomas
-   y el QR de PASAR. No se mueve nunca. Se apaga con SIN GRANO, igual que en la piel OBJETO. */
+/* ── El grano de la tierra va debajo de la tinta ──
+   Teselas estáticas a 256 px CSS. Las piezas con fondo propio llevan su tesela
+   entre el núcleo y el contenido. Las imágenes conservan sus píxeles. */
 body[data-piel="interfaz"] {
   --si-grano-op: .67; --si-grano-tam: 256px;
+  --si-grano-intensidad: calc(var(--si-grano-op) * var(--si-grano-factor, 1));
   --si-g-vacio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='208' height='208'/%3E");
 }
 body[data-piel="interfaz"][data-grano-nivel="suave"] { --si-grano-op: .40; }
 body[data-piel="interfaz"][data-grano-nivel="marcado"] { --si-grano-op: 1; }
+/* Fuerza elegida para MEDIO de noche. SUAVE y MARCADO conservan sus proporciones de día. */
+body[data-piel="interfaz"][data-tema="oscuro"] { --si-grano-op: .405; }
+body[data-piel="interfaz"][data-tema="oscuro"][data-grano-nivel="suave"] { --si-grano-factor: .597; }
+body[data-piel="interfaz"][data-tema="oscuro"][data-grano-nivel="marcado"] { --si-grano-factor: 1.493; }
 body[data-piel="interfaz"] .grano {
   background: url('./brand/silueta/grano.webp') 0 0 / var(--si-grano-tam, 256px) var(--si-grano-tam, 256px) repeat !important;
-  opacity: var(--si-grano-op) !important;
-  image-rendering: auto;
+  opacity: var(--si-grano-intensidad) !important;
+  image-rendering: auto; z-index: -1 !important;
   border-radius: 0 !important; clip-path: none !important; -webkit-mask: none !important; mask: none !important;
 }
+body[data-piel="interfaz"] :where(:has(> .grano:not(.leve))) { isolation: isolate; }
+body[data-piel="interfaz"] #camDeck.nav-camera :is(.nav-rail, .nav-strip) { background: transparent; }
 body[data-piel="interfaz"][data-tema="oscuro"] .grano {
-  background-image: url('./brand/silueta/grano-oscuro.webp') !important;
+  background-image: var(--si-g-fondo, none) !important;
 }
-body[data-piel="interfaz"][data-tema="oscuro"].si-grano-piezas:is([data-paleta="barro"], [data-paleta="anil"]) .grano {
-  background-image: var(--si-g-fondo) !important;
+body[data-piel="interfaz"][data-tema="oscuro"]:not(.si-grano-piezas) .grano {
+  background-image: none !important;
 }
 body[data-piel="interfaz"] .grano.leve, body[data-piel="interfaz"] #lcd > .grano, body[data-piel="interfaz"] .splash-hero > .grano { display: none !important; }
 body:not([data-piel="interfaz"]) :is(#modeDeck, #palettes, .si-cajon, .clon-galeria, .clon-capa) > .grano { display: none; }
@@ -601,14 +615,9 @@ body[data-piel="interfaz"]:not([data-grano="no"]) #palettes > .grano { display: 
 /* Las hojas de esquina redonda: su grano sigue la esquina (fuera de ella está el visor). */
 body[data-piel="interfaz"] .si-cajon > .grano { border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0 !important; }
 body[data-piel="interfaz"] :is(.hw-candy, #deckShutter, .hw-lcd, #deckGallery) { z-index: auto; }
-/* La imagen sube por encima del grano de su barra. Para eso nada entre la barra y la imagen puede
-   apilar por su cuenta (ni aislamiento ni transformaciones). */
-body[data-piel="interfaz"] .look { isolation: auto !important; }
 body[data-piel="interfaz"] .look:active { transform: none !important; opacity: .82; }
-/* El gesto de pulsar vive en la miniatura (que ya apila por su cuenta), no en la pieza. */
 body[data-piel="interfaz"] .look i { transition: transform .09s ease; }
 body[data-piel="interfaz"] .look:active i { transform: scale(.955); }
-body[data-piel="interfaz"] .look i, body[data-piel="interfaz"] #deckGallery.has-shot b, body[data-piel="interfaz"] .viewer-stage { position: relative !important; z-index: 2147483001 !important; }
 body[data-piel="interfaz"] #deckGallery.pop { animation: none; }
 /* La toma recién guardada se sella: la miniatura entra, se pasa un pelo y asienta, con un aro de acento. */
 body[data-piel="interfaz"] #deckGallery.pop b { animation: si-sello .18s cubic-bezier(.3, 1.3, .5, 1); }
@@ -727,8 +736,8 @@ body[data-piel="interfaz"] .clon-capa { background: var(--si-banda); }
 /* El QR se queda negro sobre blanco, nítido, sin esquina ni grano: lo tiene que leer otra cámara. */
 body[data-piel="interfaz"] #clonQr { border-radius: 0 !important; filter: none !important; image-rendering: pixelated; }
 /* Las cartas: esquina 16, mancha de la carta de la banda, miniatura de esquina 11 y la firma de color en
-   una píldora de 4. La puesta, en acento. Sin aislamiento: la miniatura tiene que subir por encima del grano. */
-body[data-piel="interfaz"] .clon-carta { --si-m: var(--si-banda-carta); --si-f: var(--si-f-banda-carta); --si-sl: var(--si-sl-16); --si-bw: 18px; --si-r: var(--si-r-carta); position: relative; isolation: auto !important; padding: 5px 5px 0; color: var(--si-banda-tinta); }
+   una píldora de 4. La puesta, en acento. */
+body[data-piel="interfaz"] .clon-carta { --si-m: var(--si-banda-carta); --si-f: var(--si-f-banda-carta); --si-sl: var(--si-sl-16); --si-bw: 18px; --si-r: var(--si-r-carta); position: relative; isolation: isolate; padding: 5px 5px 0; color: var(--si-banda-tinta); }
 body[data-piel="interfaz"] .clon-carta:active { transform: none; }
 body[data-piel="interfaz"] .clon-carta:active .clon-mini { transform: scale(.96); transition: transform .08s; }
 body[data-piel="interfaz"] .clon-mini { aspect-ratio: 118 / 84; border-radius: 11px; box-shadow: none; }
@@ -912,11 +921,10 @@ body[data-piel="interfaz"] .deck-looks { background: transparent !important; }
 /* ── CLON: el grano de la galería y lo que va por encima de él ──
    La galería lleva su propia capa de grano (silueta.js), debajo de las miniaturas de los looks (son
    imagen) y debajo de la capa de PASAR/RECIBIR, que lleva la suya, debajo del QR. */
-body[data-piel="interfaz"] .clon-galeria > .grano { z-index: 3 !important; border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0 !important; }
+body[data-piel="interfaz"] .clon-galeria > .grano { border-radius: var(--si-r-hoja) var(--si-r-hoja) 0 0 !important; }
 body[data-piel="interfaz"] .clon-galeria.escribiendo > .grano { border-radius: 0 0 var(--si-r-hoja) var(--si-r-hoja) !important; }
 body[data-piel="interfaz"] .clon-mini { position: relative; z-index: 4; }
 body[data-piel="interfaz"] .clon-capa { z-index: 5; }
-body[data-piel="interfaz"] .clon-capa > .grano { z-index: 1 !important; }
 body[data-piel="interfaz"] #clonQr { position: relative; z-index: 2; }
 
 /* ── (modulos v137) La fila de cámaras y filtros ──
@@ -973,12 +981,9 @@ body[data-piel="interfaz"].si-bordes-listos .cs-wheel::before {
 body[data-piel="interfaz"] .cs-track { background:repeating-linear-gradient(90deg,var(--si-banda-suave) 0 1px,transparent 1px 12px); }
 body[data-piel="interfaz"] .cs-track::after { background:repeating-linear-gradient(90deg,var(--si-banda-tinta) 0 2px,transparent 2px 60px); }
 body[data-piel="interfaz"] .cs-wheel::after { box-shadow:none !important; }
-body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) .cs-wheel {
-  z-index: 2147483001;
-}
 body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) .cs-wheel::before {
   border-image-slice: var(--si-sl-8);
-  background-image: -webkit-cross-fade(var(--si-g-vacio), var(--si-g-banda-tecla), var(--si-grano-op));
+  background-image: -webkit-cross-fade(var(--si-g-vacio), var(--si-g-banda-tecla), var(--si-grano-intensidad));
   background-size: var(--si-grano-tam) var(--si-grano-tam);
 }
 
@@ -1005,18 +1010,22 @@ body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera #navRail :is([da
   border-image: var(--si-f) var(--si-sl-8) fill / 10px / var(--si-borde-outset) repeat;
 }
 body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode)::before {
-  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none; box-sizing: border-box;
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; box-sizing: border-box;
   border: 1.6px solid transparent; border-radius: var(--si-r); background: var(--si-m) padding-box;
   border-image: var(--si-f) var(--si-sl-8) fill / 10px / var(--si-borde-outset) repeat;
 }
 body[data-piel="interfaz"] #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode) > span {
   position: relative; z-index: 1;
 }
-/* La miniatura de cada cámara en la tira sube sobre el grano (nunca grano sobre imagen) y lleva su
-   marco interior integrado del color de la ficha (tecla o acento). */
-body[data-piel="interfaz"] #camDeck.nav-camera .nav-strip-tile { isolation: auto !important; }
+/* La franja bajo el rótulo elegido usa el verde oscuro de las teclas activas. */
+body[data-piel="interfaz"] #camDeck.nav-camera .nav-strip-tile[aria-pressed="true"] > span {
+  background: var(--si-acento-pulsado);
+  border-radius: 0 0 4px 4px;
+}
+/* La miniatura y su marco se recortan con la misma curva. */
+body[data-piel="interfaz"] #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode) { isolation: isolate; }
 body[data-piel="interfaz"] #camDeck.nav-camera .nav-strip-tile i {
-  position: relative !important; z-index: 2147483001 !important; border-radius: 6px !important; overflow: hidden;
+  position: relative !important; border-radius: 6px !important; overflow: hidden;
 }
 body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera .nav-strip-tile i::before {
   content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; box-sizing: border-box;
@@ -1052,7 +1061,6 @@ body[data-piel="interfaz"].si-bordes-listos #gesColor :is(.ges-muestra.is-on i, 
 }
 body[data-piel="interfaz"] #gesColor .ges-libre.is-on { box-shadow: none !important; }
 body[data-piel="interfaz"] #gesColor .ges-campo i { box-shadow: none !important; }
-body[data-piel="interfaz"] #gesColor > .grano { z-index: 5 !important; }
 body[data-piel="interfaz"] #gesColor :is(.ges-muestra, .ges-ranura.llena, .ges-libre, .ges-campo) > i {
   z-index: 6;
 }
@@ -1060,14 +1068,19 @@ body[data-piel="interfaz"] #deckShutter .ges-rafaga { box-shadow: none !importan
 
 /* El aro ocupa el espacio reservado alrededor de la imagen viva. */
 body[data-piel="interfaz"] #siMarcoVisor {
-  position: fixed; z-index: 4; pointer-events: none;
+  position: fixed; z-index: 2; pointer-events: none;
 }
 
 /* El núcleo opaco sube sobre el grano de la tierra; el grano de esa pieza sigue su canto. */
 body[data-piel="interfaz"] :is(#shellModule, .deck-group.is-on, #shellTop #btnCamEditClose) {
   --si-g-pieza: var(--si-g-banda-ficha);
 }
-body[data-piel="interfaz"] #deckModeSwitch { --si-g-pieza: var(--si-g-tecla); }
+body[data-piel="interfaz"] :is(#deckModeSwitch, .hw-candy) { --si-g-pieza: var(--si-g-tecla); }
+body[data-piel="interfaz"] #deckAdjust[aria-pressed="true"] { --si-g-pieza: var(--si-g-tinta); }
+body[data-piel="interfaz"] #palettes #csSections .cs-key[aria-selected="true"] {
+  --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc);
+  --si-g-pieza: var(--si-g-acento-pulsado);
+}
 body[data-piel="interfaz"] :where(#navRail [data-nav-open="variants"], #navRail [data-nav-previous],
   .nav-strip-mode, .nav-strip-tile, .cs-chip, .cs-segment, .cs-key, .cs-keys button) {
   --si-g-pieza: var(--si-g-banda-tecla);
@@ -1076,15 +1089,7 @@ body[data-piel="interfaz"] :is(.nav-strip-tile, .nav-strip-mode, .cs-chip, .cs-s
   --si-g-pieza: var(--si-g-acento);
 }
 
-body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) :is(#shellModule, .deck-group.is-on, #deckModeSwitch,
-  #navRail [data-nav-open="variants"], #navRail [data-nav-previous], .nav-strip-tile, .nav-strip-mode, #shellTop #btnCamEditClose,
-  .cs-bank :is(.cs-chip, .cs-segment), #palettes :is(.cs-key, .cs-keys button), .cs-rack :is(.cs-key, .cs-keys button),
-  .launcher-card, .launcher-sub, .launcher-head .guia-enlaces button, .splash-door, .viewer-actions button, .flip-settings-panel button,
-  .si-chip, .clon-tecla, .clon-carta, .clon-recibe, .clon-deshacer, :is(#cameraGate, .fuente-sonido) :is(button, label)
-):not(:disabled) {
-  z-index: 2147483001 !important;
-}
-body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) :is(#shellModule, .deck-group.is-on, #deckModeSwitch,
+body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) :is(#shellModule, .deck-group.is-on, #deckModeSwitch, .hw-candy,
   #navRail [data-nav-open="variants"], #navRail [data-nav-previous], .nav-strip-tile, .nav-strip-mode, #shellTop #btnCamEditClose,
   .cs-bank :is(.cs-chip, .cs-segment), #palettes :is(.cs-key, .cs-keys button), .cs-rack :is(.cs-key, .cs-keys button),
   .launcher-card, .launcher-sub, .launcher-head .guia-enlaces button, .splash-door, .viewer-actions button, .flip-settings-panel button,
@@ -1092,10 +1097,33 @@ body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"
 ):not(:disabled)::after {
   content: '' !important; display: block !important; position: absolute !important;
   inset: var(--si-iy, 0px) var(--si-ix, 0px) !important; pointer-events: none;
-  width: auto !important; height: auto !important; z-index: var(--si-g-z, 2) !important;
+  width: auto !important; height: auto !important; z-index: -1 !important;
   border: 0 !important; border-image: none !important; border-radius: var(--si-r, 999px) !important;
   background: var(--si-g-pieza, none) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
-  opacity: var(--si-grano-op) !important; box-shadow: none !important; filter: none !important;
+  opacity: var(--si-grano-intensidad) !important; box-shadow: none !important; filter: none !important;
+}
+/* Dejar el material liso bajo estas tintas evita teñir incluso los bordes suavizados. */
+body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas :is(#deckFlip, #deckAdjust)::after {
+  content: '' !important; position: absolute !important; inset: var(--si-iy) var(--si-ix) !important;
+  z-index: -1 !important; pointer-events: none; border-radius: var(--si-r) !important;
+  background: var(--si-g-pieza) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
+  opacity: var(--si-grano-intensidad) !important;
+  -webkit-mask-image: radial-gradient(circle, transparent 13px, #000 17px) !important;
+  mask-image: radial-gradient(circle, transparent 13px, #000 17px) !important;
+}
+body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas :is(#shellLauncher .guia-entrada, #palettes #csSections .cs-key[aria-selected="true"])::after {
+  content: '' !important; position: absolute !important; inset: 0 !important;
+  z-index: -1 !important; pointer-events: none; border-radius: 999px !important;
+  background: var(--si-g-pieza) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
+  opacity: var(--si-grano-intensidad) !important;
+  -webkit-mask-image: linear-gradient(#000, transparent 25%, transparent 75%, #000) !important;
+  mask-image: linear-gradient(#000, transparent 25%, transparent 75%, #000) !important;
+}
+body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas[data-grano="no"] :is(#deckFlip, #deckAdjust, #shellLauncher .guia-entrada, #palettes #csSections .cs-key[aria-selected="true"])::after {
+  opacity: 0 !important;
+}
+body[data-piel="interfaz"] :is(#deckFlip > svg, #deckAdjust > svg, #shellLauncher .guia-entrada) {
+  will-change: transform;
 }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitch > i {
   z-index: 3;
@@ -1103,44 +1131,16 @@ body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitc
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitch > i::after {
   content: '' !important; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: var(--si-g-tinta) -76px -24px / var(--si-grano-tam) var(--si-grano-tam) repeat;
-  opacity: var(--si-grano-op);
+  opacity: var(--si-grano-intensidad);
 }
 /* En la cápsula de 16 px, la tinta más oscura de Barro necesita otro tramo del mismo campo. */
 body[data-piel="interfaz"][data-paleta="barro"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitch > i::after {
   background-position: -44px -28px;
 }
-body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckShutter { z-index: 2147483001 !important; }
-body[data-piel="interfaz"] #deckShutter .silueta :is(.si-grano-cuerpo, .si-grano-cara, .si-grano-pupila, .si-grano-parar) { display: none; }
-body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckShutter .silueta :is(.si-grano-cuerpo, .si-grano-cara, .si-grano-pupila, .si-grano-parar) {
-  display: inline;
-}
-body[data-piel="interfaz"] #deckShutter .silueta pattern image { opacity: var(--si-grano-op); }
-body[data-piel="interfaz"] #deckShutter .silueta .si-grano-cara { --si-pintura-ojo: url(#siPatronOjoCara); }
-body[data-piel="interfaz"] #deckShutter .silueta .si-grano-pupila { --si-pintura-pupila: url(#siPatronPupila); }
-body[data-piel="interfaz"].cam-video:not(.is-recording) #deckShutter .silueta .si-grano-pupila { --si-pintura-pupila: url(#siPatronRec); }
-body[data-piel="interfaz"] #deckShutter .silueta .si-grano-parar { --si-pintura-pupila: url(#siPatronNoche); }
-
-/* La letra y los iconos sobre una pieza reciben su propia tinta. Las letras finas no
-   reciben la amplitud del fondo oscuro. No se cambia la forma ni la caja del rótulo. */
-body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(
-  #shellModuleName, #lcdLook, .deck-group > span, #navRail [data-nav-open="variants"] > span, .nav-strip-tile > span, .cs-output
-) {
-  position: relative; z-index: 3;
-  background: var(--si-g-letra, var(--si-g-tinta)) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat, currentColor;
-  background-image: -webkit-cross-fade(var(--si-g-vacio), var(--si-g-letra, var(--si-g-tinta)), var(--si-grano-op));
-  -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-body[data-piel="interfaz"] :is(#shellModuleName, .deck-group.is-on > span) { --si-g-letra: var(--si-g-carta); }
-body[data-piel="interfaz"][data-tema="oscuro"] :is(#shellModuleName, .deck-group.is-on > span) { --si-g-letra: var(--si-g-fondo); }
-body[data-piel="interfaz"] .deck-group:not(.is-on) > span { --si-g-letra: var(--si-g-suave); }
-body[data-piel="interfaz"] .nav-strip-tile[aria-pressed="true"] > span { --si-g-letra: var(--si-g-sobre-acento); }
-body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(
-  .deck-group:not(.is-on), #navRail [data-nav-all], #shellLcd, .hw-print, .hw-print > b
-) { position: relative; z-index: 2147483001; }
-body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(#shellModule, #navRail [data-nav-open="variants"]) > svg {
-  position: relative; z-index: 3;
-}
+body[data-piel="interfaz"] #deckShutter .silueta .si-grano-cuerpo { display: none; }
+body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckShutter .silueta .si-grano-cuerpo { display: inline; }
+body[data-piel="interfaz"] #deckShutter .silueta pattern image { opacity: var(--si-grano-intensidad); }
+body[data-piel="interfaz"] #shellLcd { background: transparent !important; }
 
 body[data-piel="interfaz"] :is(.launcher-card, .splash-door, .clon-carta, .clon-recibe, .clon-deshacer) {
   --si-g-pieza: var(--si-g-carta);
@@ -1179,18 +1179,8 @@ body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"
   content: '' !important; display: block !important; position: absolute !important;
   inset: 0 !important; z-index: -1 !important; border-radius: 22px !important; pointer-events: none;
   background: var(--si-g-carta) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
-  opacity: var(--si-grano-op) !important;
+  opacity: var(--si-grano-intensidad) !important;
 }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(.flip-toast, .rest-note)::after {
   background-image: var(--si-g-visor-pildora) !important;
-}
-
-
-/* El grano de la mancha queda debajo de símbolos y leyendas pequeñas en estas superficies. */
-body[data-piel="interfaz"] :is(.launcher-card, .launcher-sub, .splash-door, #btnCamEditClose, .cs-chip, .cs-segment, .cs-key, .cs-keys button) {
-  --si-g-z: -1;
-}
-body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #shellLcd { background: transparent !important; }
-body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #palettes :is(.cs-line, .cs-slot > .cs-lbl, .cs-slot > .cs-val) {
-  position: relative; z-index: 2147483001;
 }

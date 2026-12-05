@@ -583,17 +583,18 @@ body[data-piel="interfaz"] .rest-note i { box-shadow: none; animation: none; bac
    entre el núcleo y el contenido. Las imágenes conservan sus píxeles. */
 body[data-piel="interfaz"] {
   --si-grano-op: .67; --si-grano-tam: 256px;
+  --si-grano-intensidad: calc(var(--si-grano-op) * var(--si-grano-factor, 1));
   --si-g-vacio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='208' height='208'/%3E");
 }
 body[data-piel="interfaz"][data-grano-nivel="suave"] { --si-grano-op: .40; }
 body[data-piel="interfaz"][data-grano-nivel="marcado"] { --si-grano-op: 1; }
-/* La opción de noche conserva la distancia relativa de SUAVE y MARCADO a MEDIO. */
+/* Fuerza elegida para MEDIO de noche. SUAVE y MARCADO conservan sus proporciones de día. */
 body[data-piel="interfaz"][data-tema="oscuro"] { --si-grano-op: .405; }
-body[data-piel="interfaz"][data-tema="oscuro"][data-grano-nivel="suave"] { --si-grano-op: .24; }
-body[data-piel="interfaz"][data-tema="oscuro"][data-grano-nivel="marcado"] { --si-grano-op: .605; }
+body[data-piel="interfaz"][data-tema="oscuro"][data-grano-nivel="suave"] { --si-grano-factor: .597; }
+body[data-piel="interfaz"][data-tema="oscuro"][data-grano-nivel="marcado"] { --si-grano-factor: 1.493; }
 body[data-piel="interfaz"] .grano {
   background: url('./brand/silueta/grano.webp') 0 0 / var(--si-grano-tam, 256px) var(--si-grano-tam, 256px) repeat !important;
-  opacity: var(--si-grano-op) !important;
+  opacity: var(--si-grano-intensidad) !important;
   image-rendering: auto; z-index: -1 !important;
   border-radius: 0 !important; clip-path: none !important; -webkit-mask: none !important; mask: none !important;
 }
@@ -982,7 +983,7 @@ body[data-piel="interfaz"] .cs-track::after { background:repeating-linear-gradie
 body[data-piel="interfaz"] .cs-wheel::after { box-shadow:none !important; }
 body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) .cs-wheel::before {
   border-image-slice: var(--si-sl-8);
-  background-image: -webkit-cross-fade(var(--si-g-vacio), var(--si-g-banda-tecla), var(--si-grano-op));
+  background-image: -webkit-cross-fade(var(--si-g-vacio), var(--si-g-banda-tecla), var(--si-grano-intensidad));
   background-size: var(--si-grano-tam) var(--si-grano-tam);
 }
 
@@ -1015,6 +1016,11 @@ body[data-piel="interfaz"].si-bordes-listos #camDeck.nav-camera :is(.nav-strip-t
 }
 body[data-piel="interfaz"] #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode) > span {
   position: relative; z-index: 1;
+}
+/* La franja bajo el rótulo elegido usa el verde oscuro de las teclas activas. */
+body[data-piel="interfaz"] #camDeck.nav-camera .nav-strip-tile[aria-pressed="true"] > span {
+  background: var(--si-acento-pulsado);
+  border-radius: 0 0 4px 4px;
 }
 /* La miniatura y su marco se recortan con la misma curva. */
 body[data-piel="interfaz"] #camDeck.nav-camera :is(.nav-strip-tile, .nav-strip-mode) { isolation: isolate; }
@@ -1071,6 +1077,10 @@ body[data-piel="interfaz"] :is(#shellModule, .deck-group.is-on, #shellTop #btnCa
 }
 body[data-piel="interfaz"] :is(#deckModeSwitch, .hw-candy) { --si-g-pieza: var(--si-g-tecla); }
 body[data-piel="interfaz"] #deckAdjust[aria-pressed="true"] { --si-g-pieza: var(--si-g-tinta); }
+body[data-piel="interfaz"] #palettes #csSections .cs-key[aria-selected="true"] {
+  --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc);
+  --si-g-pieza: var(--si-g-acento-pulsado);
+}
 body[data-piel="interfaz"] :where(#navRail [data-nav-open="variants"], #navRail [data-nav-previous],
   .nav-strip-mode, .nav-strip-tile, .cs-chip, .cs-segment, .cs-key, .cs-keys button) {
   --si-g-pieza: var(--si-g-banda-tecla);
@@ -1090,7 +1100,30 @@ body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"
   width: auto !important; height: auto !important; z-index: -1 !important;
   border: 0 !important; border-image: none !important; border-radius: var(--si-r, 999px) !important;
   background: var(--si-g-pieza, none) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
-  opacity: var(--si-grano-op) !important; box-shadow: none !important; filter: none !important;
+  opacity: var(--si-grano-intensidad) !important; box-shadow: none !important; filter: none !important;
+}
+/* Dejar el material liso bajo estas tintas evita teñir incluso los bordes suavizados. */
+body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas :is(#deckFlip, #deckAdjust)::after {
+  content: '' !important; position: absolute !important; inset: var(--si-iy) var(--si-ix) !important;
+  z-index: -1 !important; pointer-events: none; border-radius: var(--si-r) !important;
+  background: var(--si-g-pieza) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
+  opacity: var(--si-grano-intensidad) !important;
+  -webkit-mask-image: radial-gradient(circle, transparent 13px, #000 17px) !important;
+  mask-image: radial-gradient(circle, transparent 13px, #000 17px) !important;
+}
+body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas :is(#shellLauncher .guia-entrada, #palettes #csSections .cs-key[aria-selected="true"])::after {
+  content: '' !important; position: absolute !important; inset: 0 !important;
+  z-index: -1 !important; pointer-events: none; border-radius: 999px !important;
+  background: var(--si-g-pieza) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
+  opacity: var(--si-grano-intensidad) !important;
+  -webkit-mask-image: linear-gradient(#000, transparent 25%, transparent 75%, #000) !important;
+  mask-image: linear-gradient(#000, transparent 25%, transparent 75%, #000) !important;
+}
+body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas[data-grano="no"] :is(#deckFlip, #deckAdjust, #shellLauncher .guia-entrada, #palettes #csSections .cs-key[aria-selected="true"])::after {
+  opacity: 0 !important;
+}
+body[data-piel="interfaz"] :is(#deckFlip > svg, #deckAdjust > svg, #shellLauncher .guia-entrada) {
+  will-change: transform;
 }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitch > i {
   z-index: 3;
@@ -1098,7 +1131,7 @@ body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitc
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitch > i::after {
   content: '' !important; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: var(--si-g-tinta) -76px -24px / var(--si-grano-tam) var(--si-grano-tam) repeat;
-  opacity: var(--si-grano-op);
+  opacity: var(--si-grano-intensidad);
 }
 /* En la cápsula de 16 px, la tinta más oscura de Barro necesita otro tramo del mismo campo. */
 body[data-piel="interfaz"][data-paleta="barro"].si-grano-piezas:not([data-grano="no"]) #deckModeSwitch > i::after {
@@ -1106,7 +1139,7 @@ body[data-piel="interfaz"][data-paleta="barro"].si-grano-piezas:not([data-grano=
 }
 body[data-piel="interfaz"] #deckShutter .silueta .si-grano-cuerpo { display: none; }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) #deckShutter .silueta .si-grano-cuerpo { display: inline; }
-body[data-piel="interfaz"] #deckShutter .silueta pattern image { opacity: var(--si-grano-op); }
+body[data-piel="interfaz"] #deckShutter .silueta pattern image { opacity: var(--si-grano-intensidad); }
 body[data-piel="interfaz"] #shellLcd { background: transparent !important; }
 
 body[data-piel="interfaz"] :is(.launcher-card, .splash-door, .clon-carta, .clon-recibe, .clon-deshacer) {
@@ -1146,7 +1179,7 @@ body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"
   content: '' !important; display: block !important; position: absolute !important;
   inset: 0 !important; z-index: -1 !important; border-radius: 22px !important; pointer-events: none;
   background: var(--si-g-carta) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
-  opacity: var(--si-grano-op) !important;
+  opacity: var(--si-grano-intensidad) !important;
 }
 body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(.flip-toast, .rest-note)::after {
   background-image: var(--si-g-visor-pildora) !important;

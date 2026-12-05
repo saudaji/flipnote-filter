@@ -601,7 +601,7 @@
       const tema = body.dataset.tema === 'oscuro' ? 'oscuro' : 'claro';
       const paleta = body.dataset.paleta || 'olivo';
       const granoOn = body.dataset.grano !== 'no';
-      const op = parseFloat(cs.getPropertyValue('--si-grano-op'));
+      const op = parseFloat(cs.getPropertyValue('--si-grano-op')) * (parseFloat(cs.getPropertyValue('--si-grano-factor')) || 1);
       const glass = osd.getBoundingClientRect();
       const recorte = [r.top - glass.top, glass.right - r.right, glass.bottom - r.bottom, r.left - glass.left]
         .map(v => Math.max(0, v) + 'px');

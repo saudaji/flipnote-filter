@@ -1094,7 +1094,8 @@
     groups.after(strip);
     const selector = el('button', { id: 'navCameraToggle', type: 'button', hidden: '',
       'aria-controls': 'deckGroups navStrip navRail', 'aria-expanded': 'false' }, 'Cámaras' + icon('chev'));
-    osd.append(selector);
+    // Va junto a #osd y no dentro: la piel INTERFAZ recorta #osd con la curva de la imagen.
+    osd.after(selector);
     const filas = [groups, strip, rail];
     function setSelector(state) {
       if ((deck.dataset.visor || '') === state) return;

@@ -2133,12 +2133,14 @@ body.portal-mode #camDeck:not(.portal-con-look) .hw-labeled:has(#deckAdjust) { v
   body[data-piel] #camDeck.nav-camera #deckShutter { width: 88px !important; height: 84px !important; }
 }
 /* El botón queda en la franja de controles que el visor reserva bajo el cuadro. */
-#osd #navCameraToggle {
-  pointer-events: auto; bottom: 0; left: 0; height: 44px; min-width: 44px;
+body #navCameraToggle {
+  position: fixed; z-index: 7; display: flex; bottom: var(--glass-bottom); left: var(--glass-x);
+  pointer-events: auto; height: 44px; min-width: 44px;
   box-sizing: border-box; padding: 0 10px; align-items: center; gap: 6px;
   border: 0; border-radius: 8px; background: var(--nav-key); color: var(--nav-ink);
   font: 700 12px/1 var(--si-fuente, system-ui); cursor: pointer; touch-action: manipulation;
 }
+body #navCameraToggle[hidden], body:not([data-tab="cam"]) #navCameraToggle { display: none !important; }
 #navCameraToggle svg { width: 14px; height: 14px; transform: rotate(180deg); }
 #navCameraToggle[aria-expanded="true"] svg { transform: none; }
 @media (max-width: 1023px) and (orientation: portrait) {

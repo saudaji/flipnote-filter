@@ -50,16 +50,27 @@
   // nombrar localStorage lanza un error y la app moría al cargar. Entonces se usa una copia en
   // memoria: los ajustes no se recuerdan de una visita a otra, pero la cámara funciona.
   (function () {
-    function memory() {
-      var data = {};
+    function memory(initial) {
+      var data = Object.assign(Object.create(null), initial);
       return {
         getItem: function (key) { return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null; },
         setItem: function (key, value) { data[key] = String(value); },
         removeItem: function (key) { delete data[key]; },
-        clear: function () { data = {}; },
+        clear: function () { data = Object.create(null); },
         key: function (index) { return Object.keys(data)[index] || null; },
         get length() { return Object.keys(data).length; }
       };
+    }
+    var frame;
+    try { frame = window.frameElement; } catch (error) {}
+    if (frame && frame.hasAttribute('data-archivo-motor')) {
+      Object.defineProperty(window, 'localStorage', { configurable: true, value: memory(frame.archivoAjustes) });
+      Object.defineProperty(window, 'sessionStorage', { configurable: true, value: memory() });
+      var seed = frame.archivoSemilla >>> 0;
+      Math.random = function () { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+      window.__flipNoStorage = true;
+      window.__flipArchivoMotor = true;
+      return;
     }
     var names = ['localStorage', 'sessionStorage'];
     for (var i = 0; i < names.length; i++) {
@@ -15225,8 +15236,13 @@ function setUploadResultReady(blob,ext){
 // File inputs are now inside buttons/dropzone for iOS Safari compatibility
 const fileInputInBtn  = document.getElementById('fileInputInBtn');
 const fileInputInDrop = document.getElementById('fileInputInDrop');
-fileInputInBtn.addEventListener('change',  e=>{if(e.target.files[0])_withProgress(e.target.files[0], handleFile);e.target.value='';});
-fileInputInDrop.addEventListener('change', e=>{if(e.target.files[0])_withProgress(e.target.files[0], handleFile);e.target.value='';});
+function _openUploadInput(event) {
+  const file = event.target.files[0];
+  if (file && !window.flipRenderArchivo?.open(file)) _withProgress(file, handleFile);
+  event.target.value = '';
+}
+fileInputInBtn.addEventListener('change', _openUploadInput);
+fileInputInDrop.addEventListener('change', _openUploadInput);
 
 // ── Modo de archivo (DOS TINTAS / ASCII) ─────────────────────────────
 let uploadMode = 'flip'; // 'flip' | 'ascii' | 'scrash'
@@ -15254,8 +15270,9 @@ dropZone.addEventListener('dragover', e=>{e.preventDefault();dropZone.classList.
 dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('dragover'));
 dropZone.addEventListener('drop',     e=>{e.preventDefault();dropZone.classList.remove('dragover');handleFile(e.dataTransfer.files[0]);});
 
-async function handleFile(file){
+async function handleFile(file, { archivoClasico = false } = {}){
   if(!file)return;
+  if (!archivoClasico && window.flipRenderArchivo?.open(file)) return;
   const isVideo=file.type.startsWith('video/') || (!file.type && /\.(mov|mp4|m4v|webm|hevc)$/i.test(file.name||''));
   const isImage=file.type.startsWith('image/') || (!file.type && /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(file.name||''));
   if(!isVideo&&!isImage){flipToast('Ese archivo no se puede abrir.');return;}
@@ -22130,7 +22147,7 @@ function _initFlipOsBoot() {
 _initFlipOsBoot();
 for (const set of Object.values(_camLayerSets)) _parkCamLayers(set);
 
-if ('serviceWorker' in navigator) {
+if (!window.__flipArchivoMotor && 'serviceWorker' in navigator) {
   const hadWorker = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').catch(() => {});
   // Actualización desde una alfa anterior: en la portada se recarga sola; con la app en uso
@@ -22227,5 +22244,6 @@ window.__flipMainReady = true;                              // el guion llegó h
 <script src="./mudanza.js"></script>
 <script src="./guia.js"></script>
 <script src="./primera-vez.js"></script>
+<script type="module" src="./archivo/entrada.js"></script>
 </body>
 </html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Procesar archivo · FLIP</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./render.css">
+<main>
+  <header><span>FLIP / LABORATORIO</span><h1>Procesar archivo</h1></header>
+  <div class="layout">
+    <section class="monitor" aria-label="Vista previa">
+      <div class="screen" id="drop">
+        <canvas id="preview" hidden></canvas>
+        <label for="file">Suelta un video aquí <span>o elige un archivo</span></label>
+      </div>
+      <label class="scrub">Fotograma <input id="seek" type="range" min="0" max="0" step="0.001" value="0" disabled><output id="time">0:00.000</output></label>
+      <video id="source" preload="metadata" muted playsinline hidden></video>
+    </section>
+    <section class="controls" aria-label="Ajustes de render">
+      <label class="file" for="file">Archivo de video</label>
+      <input id="file" type="file" accept="video/*,.mp4,.mov,.webm">
+      <p id="media">MP4 o MOV · AVC / HEVC con AAC opcional</p>
+      <label for="look">Cámara y variante</label>
+      <select id="look">
+        <option value="dsi">DSi · STD</option>
+        <option value="film">FILM · RETRATO 400</option>
+        <option value="none">Sin efecto</option>
+      </select>
+      <label id="cellRow">Celda <input id="cell" type="range" min="1" max="4" value="1"><output id="cellValue">1</output></label>
+      <label id="evRow" hidden>Exposición <input id="ev" type="range" min="-6" max="6" step="1" value="0"><output id="evValue">0 EV</output></label>
+      <label id="grainRow" hidden><input id="grain" type="checkbox" checked> Grano FILM</label>
+      <label class="disk" id="diskRow" hidden><input id="disk" type="checkbox"> Guardar directo a disco</label>
+      <button id="render" disabled>Renderizar</button>
+      <button id="cancel" disabled>Cancelar</button>
+      <progress id="progress" value="0" max="1" aria-label="Progreso de render"></progress>
+      <p id="status" role="status">Elige un video para empezar.</p>
+      <a id="result" hidden>Descargar MP4</a>
+    </section>
+  </div>
+  <iframe id="camera" src="/docs/index.html" title="Motor de cámara de FLIP" tabindex="-1" hidden
+    allow="camera 'none'; microphone 'none'; accelerometer 'none'; gyroscope 'none'"></iframe>
+</main>
+<script type="module" src="./page.js"></script>
+</html>

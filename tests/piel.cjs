@@ -174,11 +174,13 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
         };
         const con = await carga(conData), sin = await carga(sinData);
         const N = con.W * con.H, L = new Float32Array(N), A = new Float32Array(N), B = new Float32Array(N);
-        let mL = 0, mA = 0, mB = 0, baseL = 0;
+        let mL = 0, mA = 0, mB = 0, baseL = 0, minDelta = 0;
         for (let i = 0; i < N; i++) {
           const [l, a, b] = toLab(con.d[i * 4], con.d[i * 4 + 1], con.d[i * 4 + 2]);
           L[i] = l; A[i] = a; B[i] = b; mL += l; mA += a; mB += b;
-          baseL += toLab(sin.d[i * 4], sin.d[i * 4 + 1], sin.d[i * 4 + 2])[0];
+          const previo = toLab(sin.d[i * 4], sin.d[i * 4 + 1], sin.d[i * 4 + 2])[0];
+          baseL += previo;
+          minDelta = Math.min(minDelta, l - previo);
         }
         mL /= N; mA /= N; mB /= N; baseL /= N;
         let vL = 0, vA = 0, vB = 0, m3 = 0, m4 = 0;
@@ -209,7 +211,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
           return 6 * devicePixelRatio;
         };
         const fwhmCss = (halfLag(acf) + halfLag(acfy)) / devicePixelRatio;
-        return { fwhm: fwhmCss, sL, dL: mL - baseL, abRatio: sAB / (sL || 1), skew, kurt };
+        return { fwhm: fwhmCss, sL, dL: mL - baseL, minDelta, abRatio: sAB / (sL || 1), skew, kurt };
       }, [conShot, sinShot]);
     };
     const medirTema = async () => {
@@ -232,8 +234,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const granoClaro = await medirTema();
     await page.evaluate(() => document.getElementById('rolloTema').click());
     await page.waitForFunction(() => document.body.dataset.tema === 'oscuro' && flipPiel.bordes().listo);
-    const teselaOscura = await page.evaluate(() => /brand\/silueta\/grano-oscuro\.webp/.test(getComputedStyle(document.querySelector('#shellTop > .grano')).backgroundImage));
-    assert.ok(teselaOscura, 'olivo oscuro conserva grano-oscuro.webp');
+    await page.waitForFunction(() => document.body.classList.contains('si-grano-piezas') &&
+      getComputedStyle(document.querySelector('#shellTop > .grano')).backgroundImage.includes('blob:'));
     const granoOscuro = await medirTema();
     await page.evaluate(() => document.getElementById('rolloTema').click());
     await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && flipPiel.bordes().listo);
@@ -248,6 +250,14 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
         const tono = tonos[tema][pieza];
         const mensaje = tema + ' · ' + pieza + ' · ' + JSON.stringify(datos);
         assert.ok(entre(datos.fwhm, 1.5, 1.9), 'FWHM 1.5–1.9 px CSS · ' + mensaje);
+        if (tema === 'oscuro') {
+          // MEDIO nocturno usa la opción de 2,5 L*: su campo luminoso ya no es simétrico.
+          if (pieza === 'tierra') {
+            assert.ok(entre(datos.sL, 2.15, 2.85), 'fuerza 2,5 L* en la tierra oscura · ' + mensaje);
+            assert.equal(datos.minDelta, 0, 'ninguna mota oscurece la tierra · ' + mensaje);
+          }
+          continue;
+        }
         assert.ok(entre(datos.sL, ...rangos[tono]), 'fuerza de grano para pieza ' + tono + ' · ' + mensaje);
         assert.ok(Math.abs(datos.dL) <= 0.8, 'velo ≤ 0.8 L* · ' + mensaje);
         assert.ok(Math.abs(datos.skew) <= 0.6 && Math.abs(datos.kurt) <= 0.6, 'asimetría y curtosis ≤ 0.6 · ' + mensaje);

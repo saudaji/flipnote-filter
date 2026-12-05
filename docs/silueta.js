@@ -30,16 +30,6 @@
         <pattern id="siPatronCuerpo" width="256" height="256" patternUnits="userSpaceOnUse">
           <image id="si-grano-acento" width="256" height="256"/>
         </pattern>
-        <pattern id="siPatronNoche" width="256" height="256" patternUnits="userSpaceOnUse">
-          <image id="si-grano-noche" width="256" height="256"/>
-        </pattern>
-        <pattern id="siPatronPupila" href="#siPatronNoche" patternTransform="scale(.802319)"/>
-        <pattern id="siPatronRec" width="256" height="256" patternUnits="userSpaceOnUse" patternTransform="scale(.802319)">
-          <image id="si-grano-rec" width="256" height="256"/>
-        </pattern>
-        <pattern id="siPatronOjoCara" width="256" height="256" patternUnits="userSpaceOnUse" patternTransform="scale(.802319)">
-          <image id="si-grano-marfil" width="256" height="256"/>
-        </pattern>
       </defs>
       <image id="siCuerpo" class="horneada" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/>
       <rect class="si-grano-cuerpo" x="-4" y="-4" width="96" height="92" mask="url(#siCuerpoGrano)" fill="url(#siPatronCuerpo)"/>
@@ -47,22 +37,17 @@
         <g fill="none" stroke="var(--flip-borde-disparador, none)" stroke-width="1.043" stroke-linejoin="round">${capas}</g>
         <g fill="var(--flip-acento, #3D5FE6)">${capas}</g>
         <g class="cara">
-          <path id="siGuino" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
-          <path id="siCerrado" class="cerrado" transform="translate(65.5 -1) scale(-1 1)" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
-          <use class="si-grano-cara" href="#siGuino"/>
-          <use class="si-grano-cara cerrado" href="#siCerrado"/>
+          <path id="siGuino" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--flip-tinta-acento, #FFF3DF)"/>
+          <path id="siCerrado" class="cerrado" transform="translate(65.5 -1) scale(-1 1)" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--flip-tinta-acento, #FFF3DF)"/>
           <g class="ojo">
-            <circle id="siOjo" cx="43" cy="34" r="8" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
-            <use class="si-grano-cara" href="#siOjo"/>
+            <circle id="siOjo" cx="43" cy="34" r="8" fill="var(--flip-tinta-acento, #FFF3DF)"/>
             <g class="mira">
-              <circle id="siPupila" class="pupila" cx="43" cy="34" r="4.3" fill="var(--si-pintura-pupila, var(--flip-acento, #3D5FE6))"/>
-              <use class="si-grano-pupila" href="#siPupila"/>
+              <circle id="siPupila" class="pupila" cx="43" cy="34" r="4.3" fill="var(--flip-acento, #3D5FE6)"/>
             </g>
           </g>
         </g>
       </g>
-      <rect id="siParar" class="parar" x="37.64" y="35.64" width="12.72" height="12.72" rx="1.7" fill="var(--si-pintura-ojo, var(--flip-tinta-acento, #FFF3DF))"/>
-      <use class="si-grano-parar parar" href="#siParar"/>
+      <rect id="siParar" class="parar" x="37.64" y="35.64" width="12.72" height="12.72" rx="1.7" fill="var(--flip-tinta-acento, #FFF3DF)"/>
     </svg>`);
   // En la piel OBJETO la mascota es un render en volumen (shell.css): su ojo derecho va por capas
   // para moverse igual que este (mismas clases de estado en el disparador, mismas variables).
@@ -225,7 +210,7 @@
   gallery.before(toma);
   toma.append(gallery);
 
-  // El grano de esta piel va encima de cada barra: el cajón y la botonera de los demás modos son
+  // Cada barra de esta piel lleva su grano de fondo: el cajón y la botonera de los demás modos son
   // barras que la piel OBJETO no cuenta (allí el grano les llega de la carcasa de fondo).
   // La consola de perillas también: sin su capa quedaba lisa en medio de una pantalla con grano.
   for (const host of [cajon, $('modeDeck'), $('palettes')]) if (host && !host.querySelector(':scope > .grano')) host.appendChild(el('i', { class: 'grano', 'aria-hidden': 'true' }));
@@ -448,8 +433,8 @@
   const granoPiezas = (() => {
     const lado = 208, medio = 0.67, paso = 4, amplitud = 14, tinte = 2;
     const anchoLut = 2 * tinte + 1;
-    const tintas = ['tinta', 'suave', 'fondo', 'sobre-acento', 'banda-ficha', 'banda-tecla', 'banda-carta', 'tecla',
-      'carta', 'acento', 'acento-pulsado', 'marfil', 'visor-pildora', 'peligro', 'noche', 'rec'];
+    const tintas = ['tinta', 'fondo', 'banda-ficha', 'banda-tecla', 'tecla',
+      'carta', 'acento', 'acento-pulsado', 'marfil', 'visor-pildora', 'peligro'];
     const cv = document.createElement('canvas');
     cv.width = cv.height = lado;
     const g = cv.getContext('2d');
@@ -491,11 +476,12 @@
         return ((l + amplitud) * anchoLut + a + tinte) * anchoLut + b + tinte;
       });
     }
-    function hornear(color) {
+    function hornear(color, oscuro) {
       if (!campo) campo = prepararCampo();
       const [l, a, b] = lab(color);
       // Compensa la caída de amplitud del escalado bilineal a 256 px CSS.
       const sombra = l < 11;
+      const tierraOscura = oscuro && l < 35;
       const sigma = (l >= 75 ? 1.36 : l >= 34 ? 2.95 : sombra ? 4.91 : 4.55) * 1.5;
       const croma = sigma * (sombra ? 0.28 : 0.30);
       const lut = new Uint8ClampedArray((2 * amplitud + 1) * anchoLut ** 2 * 4);
@@ -507,8 +493,11 @@
             // En tierra oscura la tinta negra se satura antes que la clara.
             // Una caída suave en la cola clara conserva la simetría en ese extremo.
             const luz = sombra ? z - 0.29 * Math.max(0, z - 1.25) - 0.035 : z;
-            const objetivo = deLab(limita(l + sigma * luz, 0, 100), a + da * croma, b + db * croma);
-            const delta = objetivo.map((v, k) => v - color[k]);
+            // Acota las motas claras para preservar el contraste de la tinta suave.
+            const objetivo = tierraOscura
+              ? deLab(l + limita(12.1 * z, 0, 17), a, b)
+              : deLab(limita(l + sigma * luz, 0, 100), a + da * croma, b + db * croma);
+            const delta = objetivo.map((v, k) => tierraOscura ? Math.max(0, v - color[k]) : v - color[k]);
             const alfa = Math.min(1, Math.ceil(255 * Math.max(...delta.map((d, k) => {
               const espacio = d < 0 ? color[k] : 255 - color[k];
               return espacio ? Math.abs(d) / (medio * espacio) : 0;
@@ -532,7 +521,8 @@
     function pedir() {
       const estilo = getComputedStyle(body);
       const valores = tintas.map(tinta => estilo.getPropertyValue('--si-' + tinta).trim());
-      const firma = valores.join('|');
+      const oscuro = body.dataset.tema === 'oscuro';
+      const firma = [oscuro, ...valores].join('|');
       if (body.dataset.piel !== 'interfaz' || firma === actual) return;
       actual = firma;
       const mia = ++vuelta;
@@ -546,7 +536,7 @@
         for (const valor of new Set(valores)) {
           await pausa();
           if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
-          preparadas.set(valor, hornear(Array.from(horno.rgba(valor)).slice(0, 3)));
+          preparadas.set(valor, hornear(Array.from(horno.rgba(valor)).slice(0, 3), oscuro));
         }
         await Promise.all([...preparadas].map(async ([valor, promesa]) => {
           preparadas.set(valor, await promesa);
@@ -575,9 +565,9 @@
   })();
 
   // ── Aro del visor: 7 px de canto, radios 22 / 15 ────────────────────────────
-  // El aro se hornea solo fuera del rectángulo de #display, sin modificar su lienzo.
+  // El aro se prolonga por debajo de la curva visible de #display. El lienzo conserva sus píxeles.
   (() => {
-    const display = $('display');
+    const display = $('display'), osd = $('osd');
     const cv = el('canvas', { id: 'siMarcoVisor', 'aria-hidden': 'true' });
     cv.hidden = true;
     document.body.appendChild(cv);
@@ -600,53 +590,60 @@
       if (!display || body.dataset.piel !== 'interfaz' || body.dataset.tab !== 'cam') { cv.hidden = true; clave = ''; return; }
       const r = display.getBoundingClientRect();
       if (r.width < 40 || r.height < 40 || getComputedStyle(display).display === 'none') { cv.hidden = true; clave = ''; return; }
-      const T = 7, PAD = 2, M = T + PAD;
+      const cs = getComputedStyle(body);
+      const T = parseFloat(cs.getPropertyValue('--si-aro'));
+      const Rext = parseFloat(cs.getPropertyValue('--si-r-puerta'));
+      const Rin = Rext - T;
+      const M = T + 2;
       const bx = r.left - M, by = r.top - M, bw = r.width + 2 * M, bh = r.height + 2 * M;
       const s = horno.densidad();
       const W = Math.max(1, Math.round(bw * s)), H = Math.max(1, Math.round(bh * s));
       const tema = body.dataset.tema === 'oscuro' ? 'oscuro' : 'claro';
       const paleta = body.dataset.paleta || 'olivo';
       const granoOn = body.dataset.grano !== 'no';
-      const nivel = body.dataset.granoNivel || 'medio';
-      const cs = getComputedStyle(body);
+      const op = parseFloat(cs.getPropertyValue('--si-grano-op'));
+      const glass = osd.getBoundingClientRect();
+      const recorte = [r.top - glass.top, glass.right - r.right, glass.bottom - r.bottom, r.left - glass.left]
+        .map(v => Math.max(0, v) + 'px');
       const tinta = body.classList.contains('si-grano-piezas') && cs.getPropertyValue('--si-g-tecla').split('"')[1];
       const tile = granoOn ? cargaTesela(tinta) : null;
       const tileOk = !!(tile && tile.complete && tile.naturalWidth);
       const azulOk = horno.estado().azul ? 1 : 0;
-      const firma = [W, H, s, bx, by, tema, paleta, nivel, granoOn, tinta, tileOk, azulOk].join('|');
+      const firma = [W, H, s, bx, by, bw, bh, Rext, T, tema, paleta, op, granoOn, tinta, tileOk, azulOk, ...recorte].join('|');
       cv.hidden = false;
       if (firma === clave) return;
       clave = firma;
+      for (const [i, lado] of ['arriba', 'derecha', 'abajo', 'izquierda'].entries()) {
+        body.style.setProperty('--si-visor-' + lado, recorte[i]);
+      }
       cv.style.left = bx + 'px'; cv.style.top = by + 'px'; cv.style.width = bw + 'px'; cv.style.height = bh + 'px';
       if (cv.width !== W) cv.width = W;
       if (cv.height !== H) cv.height = H;
       const g = cv.getContext('2d');
       const img = g.createImageData(W, H), d = img.data;
       const bezel = horno.rgba(cs.getPropertyValue('--si-tecla').trim());
-      const cx = (M + r.width / 2) * s, cy = (M + r.height / 2) * s;
-      const halfW = r.width * s / 2, halfH = r.height * s / 2;
-      const Rin = 15 * s, Rext = 22 * s;
-      const cornerBand = Math.ceil((M + 18) * s);
-      const stripBand = Math.ceil((M + 2) * s);
+      const sx = W / bw, sy = H / bh;
+      const halfW = r.width / 2, halfH = r.height / 2;
+      const cornerBand = Math.ceil((M + Rin + 2) * sx);
+      const stripX = Math.ceil((M + 3) * sx), stripY = Math.ceil((M + 3) * sy);
+      const cornerY = Math.ceil((M + Rin + 2) * sy);
       const pintaPx = (x, y) => {
-        const ax = Math.abs(x + 0.5 - cx), ay = Math.abs(y + 0.5 - cy);
-        const fueraFoto = Math.max(ax - halfW, ay - halfH);
-        // Reserva además el borde de muestreo del lienzo del aro.
-        if (fueraFoto < 1) return;
-        const exterior = sdBox(ax, ay, halfW + T * s, halfH + T * s, Rext);
-        if (exterior >= 1.6 * s) return;
-        const interior = sdBox(ax, ay, halfW, halfH, Rin);
-        const u = horno.umbral(x, y);
-        const a = horno.punto(exterior / s, u) * horno.punto(-interior / s, u);
+        const ax = Math.abs((x + 0.5) / sx - bw / 2);
+        const ay = Math.abs((y + 0.5) / sy - bh / 2);
+        // El borde de la foto se antialiasa sobre 2 px de material opaco.
+        if (sdBox(ax, ay, halfW, halfH, Rin) < -2) return;
+        const exterior = sdBox(ax, ay, halfW + T, halfH + T, Rext);
+        if (exterior >= 1.6) return;
+        const a = horno.punto(exterior, horno.umbral(x, y));
         const i = (y * W + x) * 4;
         d[i] = bezel[0]; d[i + 1] = bezel[1]; d[i + 2] = bezel[2];
         d[i + 3] = Math.round(255 * a);
       };
       for (let y = 0; y < H; y++) {
-        if (y < stripBand || y >= H - stripBand) {
+        if (y < stripY || y >= H - stripY) {
           for (let x = 0; x < W; x++) pintaPx(x, y);
         } else {
-          const banda = y < cornerBand || y >= H - cornerBand ? cornerBand : stripBand;
+          const banda = y < cornerY || y >= H - cornerY ? cornerBand : stripX;
           for (let x = 0; x < Math.min(banda, W); x++) pintaPx(x, y);
           for (let x = Math.max(banda, W - banda); x < W; x++) pintaPx(x, y);
         }
@@ -654,7 +651,6 @@
       g.putImageData(img, 0, 0);
       // Grano del tema anclado a (0, 0) de la ventana, SOLO sobre los píxeles del marco (source-atop: 0 % sobre la foto)
       if (tileOk && granoOn) {
-        const op = parseFloat(cs.getPropertyValue('--si-grano-op')) || 0.67;
         g.save();
         g.globalCompositeOperation = 'source-atop';
         g.globalAlpha = op;
@@ -662,10 +658,9 @@
         g.imageSmoothingQuality = 'high';
         const pat = g.createPattern(tile, 'repeat');
         if (pat) {
-          const scaleTile = (256 * s) / tile.naturalWidth;
           const mat = new DOMMatrix();
-          mat.translateSelf(-bx * s, -by * s);
-          mat.scaleSelf(scaleTile, scaleTile);
+          mat.translateSelf(-bx * sx, -by * sy);
+          mat.scaleSelf(256 * sx / tile.naturalWidth, 256 * sy / tile.naturalHeight);
           pat.setTransform(mat);
           g.fillStyle = pat;
           g.fillRect(0, 0, W, H);

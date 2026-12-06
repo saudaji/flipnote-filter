@@ -1230,6 +1230,21 @@
         }
         e=0.;
       }
+      if(uGrade.x>7.5){
+        float L=inputColor.x;
+        p.x=mix(uGrade.y,uGrade.z,pow(max(L,0.),uGrade.w));
+        p.yz=inputColor.yz*uCold.x+uGradeColor.xy;
+        if(uGrade.x<8.5){
+          float C=length(inputColor.yz),h=atan(inputColor.z,inputColor.y);
+          float cool=acos(clamp(cos(h+1.75),-1.,1.))/.60;
+          float warm=acos(clamp(cos(h-.95),-1.,1.))/.36;
+          cool=exp(-cool*cool)*smoothstep(.02,.07,C);
+          warm=exp(-warm*warm)*smoothstep(.02,.06,C);
+          p.x+=uGradeColor.z*cool+uGradeColor.w*warm;
+          p.yz+=inputColor.yz*uCold.y*cool+uWarm.xy*warm;
+        }else p.yz+=uWarm.xy*L;
+        e=0.;
+      }
       if (monoLight >= 0.) { p = vec3(monoLight,0.,0.); e = 0.; }
       // Viñeta y grano, antes de encajar en la paleta (así el grano también trama).
       vec2 c = uv - .5;
@@ -1769,6 +1784,11 @@
         }
         gl.uniform3f(u.uCold,look.linearLight && d[0]===1 ? clamp(.5+unit(5),.82,1.12) : unit(8),op(9),op(10));
         gl.uniform3f(u.uWarm,unit(11),op(12),op(13));
+        if(d[0]>=8){
+          gl.uniform4f(u.uGrade,d[0],unit(1),unit(2),.7+unit(8));
+          gl.uniform3f(u.uCold,.5+unit(5),unit(9)*.40,0);
+          gl.uniform3f(u.uWarm,op(12)*.25,op(13)*.25,0);
+        }
       }
       G.graded=graded;
       G.monochrome=monochrome;
@@ -3137,6 +3157,25 @@
       bias[1]=Math.abs(bias[1])<.008 ? 0 : bias[1]*.86;
     }
     const byte=(v,lo,hi)=>Math.round(255*clamp((v-lo)/(hi-lo),0,1));
+    if(kind===1 && pronounced && shift<-.06 && warmth>0){
+      // Una separación cálido-frío conserva la exposición de los neutros.
+      // En una foto, la amplitud del brazo cálido es más sensible a la iluminación.
+      const warm=clamp(.19*warmth+.81*Math.abs(shift)*.56,.025,.16);
+      const chromaGain=clamp(.44*(sat-1)+.34*Math.abs(shift),.03,.25);
+      return [8,0,255,128,128,128,byte(shift,-.25,.25),byte(warm,-.25,.25),
+        byte(1,.7,1.7),byte(chromaGain,0,.4),0,0,byte(.08*warm,-.1,.1),byte(.12*warm,-.1,.1)];
+    }
+    if(kind===1 && look.glow && look.grain.amount>.043 && look.cdf[0]>.12 && look.chroma<.085){
+      // Con grano grueso, los extremos del histograma incluyen las colas del ruido.
+      // La densidad del negro se estima antes de ajustar una curva de potencia.
+      const noise=look.grain.amount, gamma=1+clamp((noise-.032)*3.9,0,.24);
+      const toe=clamp(black-.14+.22*noise,.015,.085), shoulder=clamp(high+.012,.925,.99);
+      const tint=look.glow.tint||[1,1,1], heat=clamp((tint[0]-tint[2])*look.glow.amount,.0,.65);
+      const drift=clamp(heat*.065,0,.04);
+      return [9,byte(toe,0,1),byte(shoulder,0,1),byte(.20*bias[0]-.017*heat,-.2,.2),
+        byte(.18*bias[1]-.42*drift,-.2,.2),byte(sat-.5*noise,.5,1.5),128,128,
+        byte(gamma,.7,1.7),0,0,0,128,byte(drift,-.1,.1)];
+    }
     return [kind,byte(low,0,1),byte(high,0,1),byte(bias[0],-.2,.2),byte(bias[1],-.2,.2),
       byte(sat,.5,1.5),byte(shift,-.25,.25),byte(warmth,-.25,.25),
       byte(c[0],0,1),byte(c[1],-.4,.4),byte(c[2],-.4,.4),
@@ -4187,7 +4226,7 @@
       const transferLight=ext===134;
       const linearLight=ext===131 || transferLight;
       const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
-      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 7 : 4))) return null;
+      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 9 : 4))) return null;
       const inkLift = ext===129 || ext===133 ? u8() : 0;
       if ((ext===129 || ext===133) && (!inkLift || inkLift>41)) return null;
       const transferV=ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;

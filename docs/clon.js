@@ -372,6 +372,36 @@
   // calor), nada: cada punto toma el color medio de su nivel de luz, sea cálido o frío en la escena
   // (ahí la nube de la referencia es un hilo, y llevar una nube a un hilo no dice nada del color). Si
   // a una misma luz hay varios colores, entero.
+  // «EL COLOR ES EL LOOK.» CLON copia la referencia: sus colores son lo que hay que poner. Conservar los
+  // colores de la escena (una foto de muchos colores pasada por un revelado) solo vale cuando la referencia
+  // enseña colores a los dos lados del gris. Si cae entera de un lado (un duotono, una foto virada, una luz
+  // de gel: la media de su croma pesa tanto como su dispersión), o es toda color sobre una sola línea entre
+  // dos tintas, no dice nada de cómo pasarían por ella los demás colores: se le ponen los suyos.
+  // (los tipos de «grade» que dejan el croma de la escena: 1 y 7 emulsión, 8–10 dominante, 11 lente)
+  const KEEPS_HUE = [1, 7, 8, 9, 10, 11];
+  const ownColor = look => {
+    if (look.own) return true;
+    const m = look.mean ? Math.hypot(look.mean[0], look.mean[1]) : 0;
+    return m >= 0.045 && m >= (look.chroma || 0);
+  };
+  // (al aprender, con la imagen delante: además, las dos tintas que no dependen solo de la luz)
+  function ownColorOf(look, image) {
+    if (look.limited || look.print) return false;                  // (las tintas cerradas ya se copian tal cual)
+    if (ownColor(look)) return true;
+    const lab = new Float32Array(3), stride = Math.max(1, Math.ceil(image.length / (4 * 6000)));
+    let n = 0, colored = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+    for (let i = 0; i < image.length; i += 4 * stride) {
+      toLab(image[i], image[i + 1], image[i + 2], lab, 0);
+      if (lab[0] <= 0.12 || lab[0] >= 0.97) continue;
+      const a = lab[1], b = lab[2];
+      n++; if (Math.hypot(a, b) > 0.035) colored++;
+      sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+    }
+    if (n < 200 || colored < 0.9 * n) return false;
+    const ma = sa / n, mb = sb / n, A = saa / n - ma * ma, B = sbb / n - mb * mb, C = sab / n - ma * mb;
+    const half = (A + B) / 2, root = Math.sqrt(Math.max(0, half * half - (A * B - C * C))), major = half + root, minor = Math.max(0, half - root);
+    return major > 0.04 * 0.04 && minor < 0.04 * major;            // (el eje menor, menos de la quinta parte del mayor)
+  }
   const otKeep = look => { const t = clamp(((look.byLight == null ? 0 : look.byLight) - 0.75) / 0.15, 0, 1); return 1 - t * t * (3 - 2 * t); };
   const otNode = i => { const t = (2 * (i + 0.5) / OT_N - 1); return OT_SPAN * t * Math.abs(t); };   // más fina cerca del gris
   // Las muestras de la referencia, ya ordenadas a lo largo de cada dirección (se hace una vez por look).
@@ -1639,7 +1669,7 @@
     gl.uniform1f(u.uLimited, look.limited ? 1 : 0);
     // En una foto policroma la mezcla de colores depende también del sujeto.
     // Conservar el croma de entrada evita importar el cielo de otra escena.
-    const natural = look.absoluteTone && !look.limited && look.chroma > 0.035 && !look.ground
+    const natural = look.absoluteTone && !look.limited && look.chroma > 0.035 && !look.ground && !ownColor(look)
       ? clamp((0.78 - look.byLight) * 2.8, 0, 0.95) : 0;
     gl.uniform1f(u.uNatural, look.ca ? Math.max(0.9, natural) : natural);
     gl.uniform1f(u.uCA, look.ca || 0);
@@ -1829,8 +1859,10 @@
     const monochrome = (look.transferV === 2 || look.transferV === 6) && !look.bandPal && !look.exact && !extra.aim && !extra.back && !extra.mask
       && (G.sourceHasColor || look.transferV===6 && !G.layoutMatches);
     const paired = !!(look.absoluteTone && !monochrome && (look.exact || G.paired));
+    // (un look aprendido con la v150 de una referencia de color propio trae un «grade» que deja el croma de
+    //  la escena: no se le hace caso)
     const graded = !!(look.grade && scene.layout && look.layout && !look.exact && !extra.aim && !extra.mask
-      && !G.layoutMatches);
+      && !G.layoutMatches && !(KEEPS_HUE.includes(look.grade[0]) && ownColor(look)));
     if (G.graded!==graded || G.look !== look || G.pairedActive !== paired || G.monochrome !== monochrome) {
       loadLook(look);
       if (paired) { gl.uniform1f(u.uNatural,0); gl.uniform1f(u.uBand,0); gl.uniform1f(u.uOutline,0); }
@@ -3853,11 +3885,14 @@
       }
     }
     let response = look.print ? pressResponse(look.print) : colorResponse(look,gradeImage,!!lamp || !!sensorNoise || !!plane,asIs && !light ? asIs.thumb : thumbData);
-    const weakTone=!look.limited && !look.print && !look.pixel && !look.transferV && !look.edgeW
+    // El color es el look: a una referencia de color propio no se le busca la respuesta de una emulsión.
+    const own = ownColorOf(look, asIs && !light ? asIs.thumb : thumbData);
+    if (own && response && KEEPS_HUE.includes(response[0])) response = null;
+    const weakTone=!own && !look.limited && !look.print && !look.pixel && !look.transferV && !look.edgeW
       && look.screen.type==='none' && look.byLight<.72 && look.chroma>.025 && !look.glow
       && look.back>.40;
     const established=response && (response[0]===10 || look.glow);
-    const radial=look.ca && (look.back>.25 || !established);
+    const radial=!own && look.ca && (look.back>.25 || !established);
     if(radial || weakTone){
       look.absoluteTone=true;
       const cast=look.ca ? [0,0] : neutralCast(gradeImage);
@@ -3937,6 +3972,7 @@
         look.layout=sceneLayout(stamp.ctx.getImageData(0,0,32,24).data,32,24);
       }
     }
+    if (own && !look.grade && !ownColor(look)) look.own = true;       // (lo que no se deduce de sus números viaja con el look)
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
     look.name = nameOf(look);
     // «texturas»: los rasgos de la textura de la referencia (su detalle fino, sin el color: el color es el
@@ -4476,7 +4512,8 @@
     const treatment = globalThis.flipClonFilm?.pack(look) || [], v3 = treatment.length > 0;
     const optics = !!(look.ca || look.edgeW);
     const layout = look.layout?.length === 36 ? look.layout : null;
-    const buf = new DataView(new ArrayBuffer((look.grade ? 15 : look.inkLift ? 2 : look.transferV >= 2 ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const ownTag = !!look.own && !look.grade && !look.inkLift && !(look.transferV >= 2);
+    const buf = new DataView(new ArrayBuffer((look.grade ? 15 : look.inkLift ? 2 : look.transferV >= 2 || ownTag ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
     u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0) | (look.absoluteTone ? 16 : 0) | (look.bandPal ? 32 : 0) | (look.print ? 64 : 0) | (optics ? 128 : 0)); u8(K); u8(name.length);
@@ -4499,6 +4536,7 @@
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
     if (layout) { u8(36); layout.forEach(u8); }
     if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===5 ? 138 : look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===6 ? 139 : look.transferV===5 ? 137 : look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
+    else if (ownTag) u8(140);                                       // «el color es el look»
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -4543,7 +4581,8 @@
       const inkLift = ext===129 || ext===133 || ext===136 || ext===138 ? u8() : 0;
       if ((ext===129 || ext===133 || ext===136 || ext===138) && (!inkLift || inkLift>41)) return null;
       const transferV=ext===139 ? 6 : ext===137 || ext===138 ? 5 : ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
-      if (transferV || grade) ext = u8();
+      const ownHue = ext===140;
+      if (transferV || grade || ownHue) ext = u8();
       if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));
       const three = key => (num[key + '.0'] == null || num[key + '.1'] == null || num[key + '.2'] == null ? null : [clamp(num[key + '.0'], 0, 1), clamp(num[key + '.1'], -0.5, 0.5), clamp(num[key + '.2'], -0.5, 0.5)]);
@@ -4559,6 +4598,7 @@
       if (transferV) look.transferV = transferV;
       if (inkLift) look.inkLift=inkLift;
       if (grade) look.grade=grade;
+      if (ownHue) look.own=true;
       if (linearLight) look.linearLight=true;
       if(transferLight)look.transferLight=true;
       if (print) look.print = print;

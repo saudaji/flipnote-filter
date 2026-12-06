@@ -251,6 +251,52 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     assert.ok(distribution.every(v=>v<3),'los looks archivados conservan su reparto: '+JSON.stringify(distribution));
     step('lo que antes no se copiaba: halación, grano por tonos, luz por matiz, contraste local', Object.fromEntries(Object.entries(N).filter(([k]) => k !== 'viejo').map(([k, v]) => [k, [v.lejos, v.cerca, v.otra]])));
 
+    // ── 1c″ · EL COLOR ES EL LOOK: una referencia de color propio se copia con SUS colores ──
+    // (un duotono morado y naranja donde el color no depende solo de la luz: lo cálido de la escena va en
+    //  naranja y lo demás en morado. La v150 lo tomaba por una foto de muchos colores pasada por un revelado
+    //  y dejaba los colores de la escena: el pasto verde seguía verde. Lo mismo con dos tintas opuestas, que
+    //  no caen de un solo lado del gris: ahí lo que manda es que todo el color va sobre una línea.)
+    const propio = await page.evaluate(() => {
+      const E = clonEstilos, n = 384, HUE = [1, 7, 8, 9, 10, 11];
+      const dos = (src, corte, banda, A0, A1, B0, B1) => {
+        const o = document.createElement('canvas'); o.width = o.height = n; const x = o.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, n, n);
+        const d = x.getImageData(0, 0, n, n);
+        for (let i = 0; i < d.data.length; i += 4) {
+          const r = d.data[i], g = d.data[i + 1], b = d.data[i + 2], y = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, t = Math.max(0, Math.min(1, ((r - b) / 255 - corte) / banda));
+          for (let j = 0; j < 3; j++) { const a = A0[j] + (A1[j] - A0[j]) * y, c = B0[j] + (B1[j] - B0[j]) * y; d.data[i + j] = a + (c - a) * t; }
+        }
+        x.putImageData(d, 0, 0); return o;
+      };
+      // cuánto de la imagen es verde de pasto o rojo de camisa: colores que ninguna de las dos referencias trae
+      const ajeno = c => { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, n, n).data; let k = 0; for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2]; if ((g > r * 1.15 && g > b * 1.15 && g > 60) || (r > 150 && g < 60 && b < 60)) k++; } return +(100 * k / (n * n)).toFixed(2); };
+      const pinta = (look, src) => { const o = document.createElement('canvas'); o.width = o.height = n; if (!flipClon._render(look, src, o)) throw Error('sin render'); return o; };
+      const escena = E.scenes.exterior(n), out = { escena: ajeno(escena) };
+      const refs = {
+        morado: dos(E.scenes.exterior(n), 0.25, 0.25, [40, 20, 90], [190, 90, 255], [120, 50, 10], [255, 160, 70]),
+        opuestas: dos(E.scenes.playa(n), 0.02, 0.04, [14, 30, 96], [120, 165, 255], [110, 45, 10], [255, 150, 60]),
+      };
+      for (const k in refs) {
+        const look = flipClon.learn(refs[k], n, n), ida = flipClon.pass.unpack(flipClon.pass.pack(look));
+        // como lo dejó guardado la v150: con el «grade» de una emulsión, que deja el croma de la escena
+        const viejo = { ...JSON.parse(JSON.stringify(look)), grade: [7, 27, 195, 128, 128, 176, 128, 128, 255, 134, 64, 255, 148, 106], linearLight: true };
+        out[k] = { deja: !!(look.grade && HUE.includes(look.grade[0])), own: !!look.own, r: +(Math.hypot(...look.mean) / look.chroma).toFixed(2), sale: ajeno(pinta(look, escena)), pase: !!ida && !!ida.own === !!look.own ? ajeno(pinta(ida, escena)) : -1, v150: ajeno(pinta(viejo, escena)) };
+      }
+      // y una foto de muchos colores sigue pasando sus colores: ahí el look es el revelado
+      const foto = flipClon.learn(E.scenes.cuarto(n), n, n);
+      out.foto = { deja: !!(foto.grade && HUE.includes(foto.grade[0])), own: !!foto.own, sale: ajeno(pinta(foto, escena)) };
+      return out;
+    });
+    assert.ok(propio.escena > 20, 'la escena de prueba trae pasto verde y una camisa roja: ' + propio.escena + ' %');
+    for (const k of ['morado', 'opuestas']) {
+      assert.ok(!propio[k].deja, k + ': a una referencia de color propio no se le pone la respuesta de una emulsión');
+      assert.ok(propio[k].sale < 1, k + ': en la cámara no queda verde de pasto ni rojo de camisa: ' + propio[k].sale + ' %');
+      assert.ok(propio[k].pase >= 0 && propio[k].pase < 1, k + ': el look pasado por enlace sale igual: ' + propio[k].pase + ' %');
+    }
+    assert.ok(propio.morado.r >= 1 && propio.morado.v150 < 1, 'un look guardado con la v150 de una referencia de un solo lado del gris ya sale con sus colores: ' + JSON.stringify(propio.morado));
+    assert.ok(propio.opuestas.r < 1 && propio.opuestas.own, 'dos tintas opuestas: lo dice la imagen, y viaja con el look: ' + JSON.stringify(propio.opuestas));
+    assert.ok(propio.foto.deja && !propio.foto.own && propio.foto.sale > 20, 'una foto de muchos colores sigue dejando pasar los colores de la escena: ' + JSON.stringify(propio.foto));
+    step('el color es el look: una referencia de color propio se copia con sus colores', propio);
+
     // ── 1d · FIGURA: con la máscara de una persona, ella toma el look y lo demás se va al fondo ──
     // (sin máscara el look se reparte por luz: la ventana, que es lo más claro del cuarto, se enciende
     //  igual que la cara. La máscara aquí es conocida: la cabeza y el cuerpo de la escena «cuarto»)

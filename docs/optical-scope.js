@@ -67,11 +67,18 @@ function createVectorState(cols, rows) {
 // Binomial separable [1 4 6 4 1] / 16, σ ≈ 1 celda.
 function vectorBlur(src, dst, tmp, cols, rows) {
   for (let y = 0; y < rows; y++) {
-    const row = y * cols;
-    for (let x = 0; x < cols; x++) {
-      const l2 = src[row + (x > 1 ? x - 2 : 0)], l1 = src[row + (x > 0 ? x - 1 : 0)];
-      const r1 = src[row + (x < cols - 1 ? x + 1 : cols - 1)], r2 = src[row + (x < cols - 2 ? x + 2 : cols - 1)];
-      tmp[row + x] = (l2 + r2 + 4 * (l1 + r1) + 6 * src[row + x]) * 0.0625;
+    const row = y * cols, innerStart = Math.min(2, cols), innerEnd = Math.max(innerStart, cols - 2);
+    for (let x = 0; x < innerStart; x++) {
+      const i = row + x;
+      tmp[i] = (src[row] + src[row + Math.min(cols - 1, x + 2)]
+        + 4 * (src[row + Math.max(0, x - 1)] + src[row + Math.min(cols - 1, x + 1)]) + 6 * src[i]) * 0.0625;
+    }
+    for (let i = row + innerStart; i < row + innerEnd; i++) {
+      tmp[i] = (src[i - 2] + src[i + 2] + 4 * (src[i - 1] + src[i + 1]) + 6 * src[i]) * 0.0625;
+    }
+    for (let x = innerEnd; x < cols; x++) {
+      const i = row + x, last = row + cols - 1;
+      tmp[i] = (src[i - 2] + src[last] + 4 * (src[i - 1] + src[Math.min(i + 1, last)]) + 6 * src[i]) * 0.0625;
     }
   }
   for (let y = 0; y < rows; y++) {

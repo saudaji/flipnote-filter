@@ -237,6 +237,46 @@
     return { period, jump: +jump.toFixed(3), conc: +Math.min(x.conc, y.conc).toFixed(2), shear: [x.shear, y.shear] };
   }
 
+  // Los bloques finos a escala fraccionaria alternan anchos enteros. Medir
+  // la fase en todo el perfil evita confundir un período de 6,25 con 6.
+  function fineGrid(lum, n) {
+    const measure = (vertical, shear) => {
+      const slope = Math.tan(shear*Math.PI/180);
+      const g = new Float32Array(n);
+      for (let y=1; y<n-1; y++) for (let x=1; x<n-1; x++) {
+        const i=y*n+x, jump=Math.abs(lum[i]-lum[i+(vertical?1:n)]);
+        const pos = Math.round((vertical?x:y) - slope*((vertical?y:x)-n/2));
+        if (pos>=0 && pos<n) g[pos] += Math.max(0,jump-0.025);
+      }
+      const sorted = g.slice().sort(), cap = sorted[Math.floor(n*0.94)];
+      if (cap < 0.65) return null;
+      let energy=0;
+      for (let i=0; i<n; i++) { g[i]=Math.min(cap,g[i]); energy+=g[i]; }
+      let best=0, period=0;
+      for (let cycles=n/18; cycles<n/3.4; cycles+=0.10) {
+        const angle=2*Math.PI*cycles/n, c=Math.cos(angle), v=Math.sin(angle);
+        let re=0, im=0, co=1, si=0;
+        for (let i=0; i<n; i++) {
+          re+=g[i]*co; im+=g[i]*si;
+          const next=co*c-si*v; si=co*v+si*c; co=next;
+        }
+        const concentration=Math.hypot(re,im)/energy;
+        if (concentration > best+0.006) { best=concentration; period=n/cycles; }
+      }
+      return best>0.69 ? {period, best} : null;
+    };
+    for (const shear of [0,-2,2,-3,3,-1,1,-4,4]) {
+      const x=measure(true,shear);
+      if (!x) continue;
+      const y=measure(false,-shear);
+      if (y && Math.abs(x.period-y.period)<0.025*x.period) {
+        const period=(x.period+y.period)*Math.cos(shear*Math.PI/180)/2;
+        return { period, conc:Math.min(x.best,y.best), shear:[shear,-shear] };
+      }
+    }
+    return null;
+  }
+
   // ── Luz desigual ────────────────────────────────────────────────────────────
   // Un cartel fotografiado casi nunca está iluminado por igual: de un lado sale más claro que del
   // otro, y entonces cada tinta parece dos o tres. Se busca un plano de luz: los puntos de un mismo
@@ -751,6 +791,10 @@
     //  referencia —sin su resplandor—, se reutilizan)
     if (FINE.lum !== lum) { FINE.lum = lum; FINE.grid = pixelGrid(lum, N); FINE.pow = spectrum(lum, N); FINE.res = null; }
     let grid = FINE.grid;
+    if (limited && pal.colors.length >= 3 && (!grid || grid.period < 13)) {
+      const finer = fineGrid(lum, N);
+      if (finer && (!grid || Math.abs(finer.period-grid.period)<0.7)) grid = finer;
+    }
     // (una referencia pequeña se amplió sin suavizar para medirla: esos «bloques» son del ampliado, no suyos)
     if (grid && fine.zoom > 1 && grid.period <= fine.zoom * 1.25) grid = null;
     let pixel = 0, period = 0;
@@ -804,19 +848,26 @@
         // ¿Hay otro pico en cruz? Entonces son puntos. Se busca con holgura (±12°, ±15 % de radio):
         // en una foto con algo de perspectiva la cruz no cae a 90° exactos.
         const a0 = Math.atan2(tv, tu) + Math.PI / 2;
-        let cross = 0;
+        let cross = 0, cu = 0, cv = 0;
         for (let v = -N / 2; v < N / 2; v++) for (let u = -N / 2; u < N / 2; u++) {
           const r = Math.hypot(u, v);
           if (r < r0 * 0.85 || r > r0 * 1.15) continue;
           let da = Math.abs(Math.atan2(v, u) - a0) % Math.PI;
           if (da > Math.PI / 2) da = Math.PI - da;
-          if (da < 0.21) { const p = P(u, v); if (p > cross) cross = p; }
+          if (da < 0.21) { const p = P(u, v); if (p > cross) { cross = p; cu = u; cv = v; } }
         }
         // El pico afinado por debajo de la celda del espectro (parábola sobre el logaritmo de sus vecinos).
         const fineAt = (m, c, pl) => { const a = Math.log(m + 1e-12), b = Math.log(c + 1e-12), d = Math.log(pl + 1e-12), den = a - 2 * b + d; return Math.abs(den) > 1e-9 ? clamp(0.5 * (a - d) / den, -0.5, 0.5) : 0; };
         const fu = tu + fineAt(P(tu - 1, tv), top, P(tu + 1, tv)), fv = tv + fineAt(P(tu, tv - 1), top, P(tu, tv + 1));
         screen.type = cross > top * 0.15 ? 'dot' : 'line';
-        screen.freq = +(Math.hypot(fu, fv) * perWidth).toFixed(2);
+        let radius = Math.hypot(fu, fv);
+        if (screen.type === 'dot') {
+          const cx = cu + fineAt(P(cu-1,cv),cross,P(cu+1,cv));
+          const cy = cv + fineAt(P(cu,cv-1),cross,P(cu,cv+1));
+          // En perspectiva los dos ejes se proyectan a escalas distintas.
+          radius = Math.sqrt(radius*Math.hypot(cx,cy));
+        }
+        screen.freq = +(radius * perWidth).toFixed(2);
         screen.angle = +Math.atan2(fv, fu).toFixed(4);
         screen.strength = limited ? 1 : +clamp(Math.sqrt(share) * 2.2, 0.15, 1).toFixed(3);
         period = N / r0;
@@ -897,7 +948,9 @@
           // La fuerza: la de todas las escalas juntas (un grano grueso reparte su energía entre varias;
           // con solo la mayor se quedaba en dos tercios). 1,328 = 1 + ¼ + 1/16 + 1/64: lo que suma el ruido blanco.
           const all = Math.sqrt((sd[0] * sd[0] + sd[1] * sd[1] + sd[2] * sd[2] + sd[3] * sd[3]) / 1.328);
-          grain.amount = +clamp(all * 3.2, 0, 0.5).toFixed(3);
+          // Para grumos correlacionados el residuo respecto de los vecinos
+          // pierde amplitud. Se compensa solo la parte con correlación medida.
+          grain.amount = +clamp(all * 3.2 * (1 + 0.28*rho), 0, 0.5).toFixed(3);
           grain.cells = Math.round(fine.span / size);
           grain.ratio = +ratio.toFixed(2); grain.rho = +rho.toFixed(2);
           // Por tramos de luz, relativo al de toda la imagen (1 = como la media). Un tramo sin zonas lisas
@@ -1171,6 +1224,16 @@
             if (uDither.x > 2.5 && uDither.x < 3.5) threshold = .5 + .5 * cos(r.x);
             if (uDither.x > 1.5 && uDither.x < 2.5) threshold = .5 + .25 * (cos(r.x) + cos(r.y));
             index = floor(shade) + step(threshold, fract(shade));
+          }
+          if (cells>0. && uDither.x<.5) {
+            vec3 inputLab=lab(raw);
+            float nearest=10.;
+            for (int i=0; i<8; i++) {
+              if (float(i)>=uPalN) break;
+              vec3 delta=vec3(level,inputLab.yz)-uPal[i];
+              float dist=4.*delta.x*delta.x+dot(delta.yz,delta.yz);
+              if(dist<nearest){nearest=dist;index=float(i);}
+            }
           }
           for (int i = 0; i < 8; i++) if (abs(float(i) - min(uPalN - 1., index)) < .5) col = uPalRgb[i];
         }

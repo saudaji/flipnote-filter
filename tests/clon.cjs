@@ -192,10 +192,11 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     // claridad: contraste local medido y puesto, sin inventar línea de tinta
     assert.ok(N.claridad.claridad && N.claridad.claridad.gain > 0.6 && N.claridad.claridad.gain < 1.6 && N.claridad.claridad.size > 0.007 && N.claridad.claridad.size < 0.018 && !N.claridad.tinta, 'el contraste local se mide (×1 a 1,2 % del ancho) y no se toma por línea de tinta: ' + JSON.stringify([N.claridad.claridad, N.claridad.tinta]));
     assert.ok(N.claridad.lejos < 4.8 && N.claridad.espectro < 0.1, 'y se reconstruye, con su detalle (antes: 4,1 en Chrome y 5,0 en Safari, y espectro a 0,13–0,14): ' + JSON.stringify([N.claridad.lejos, N.claridad.espectro]));
-    // aberración cromática y cuatro tintas: no se clonan todavía (los filos de color y las rosetas); lo que se pide es no inventar
+    // La aberración desplaza los canales en sentidos opuestos. La imprenta tiene cuatro separaciones.
     assert.ok(Math.abs(N.aberracion.franja[0][0] - 2.5) <= 0.5 && Math.abs(N.aberracion.franja[0][1] + 2.5) <= 0.5, 'el banco ve los filos de color de la referencia: ' + JSON.stringify(N.aberracion.franja));
+    assert.ok(N.aberracion.franja[1][0] > 1 && N.aberracion.franja[1][1] < -1, 'el render reproduce los filos opuestos: ' + JSON.stringify(N.aberracion.franja));
     assert.ok(!N.aberracion.resplandor && !N.aberracion.suave && N.aberracion.lejos < 2.4, 'y el clon no los toma por resplandor ni por suavidad: ' + JSON.stringify(N.aberracion));
-    assert.ok(N.imprenta.trama.type === 'dot' && Math.abs(N.imprenta.trama.freq - 48) < 2 && N.imprenta.lejos < 8, 'la impresión a cuatro tintas se ve como trama de puntos a 48: ' + JSON.stringify(N.imprenta.trama));
+    assert.ok(N.imprenta.trama.type === 'cmyk' && Math.abs(N.imprenta.trama.freq - 48) < 2 && N.imprenta.lejos < 8, 'la impresión se reconstruye con cuatro separaciones a 48: ' + JSON.stringify(N.imprenta.trama));
     for (const k of ['cielo', 'claridad', 'aberracion', 'imprenta']) assert.ok(!N[k].resplandor, k + ': sin resplandor donde no lo hay');
     // los looks nuevos viajan, y los de antes siguen llegando
     // (la copia lleva 200 de las 600 muestras de color: con estos estilos, de mucho color, la versión

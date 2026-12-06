@@ -1100,7 +1100,8 @@
       vec2 uv = vUv, q = uv;
       float cells = uCells * uScale;
       vec2 grid = vec2(cells, max(1., floor(cells / aspect + .5)));
-      if (cells > 0.) q = (floor(uv * grid) + .5) / grid;
+      vec2 cellIndex=floor((uBandModel.x>1.5 ? max(vec2(0.),uv-.5/uRes+vec2(.0000001)) : uv)*grid);
+      if (cells > 0.) q = (cellIndex + .5) / grid;
       vec3 src = source(q), raw = src;
       if (uCA != 0. && uAim < .5) {
         src.r = source(.5 + (q-.5)/(1.+uCA)).r;
@@ -1122,7 +1123,10 @@
           + source(q + vec2(a.x, 0.)) + source(q - vec2(a.x, 0.)) + source(q + vec2(0., a.y)) + source(q - vec2(0., a.y))) / 10.;
       }
       vec3 cellLab=vec3(0.);
-      if (uBandRange.y > 0. && cells > 0.) {
+      if(uBandModel.x>1.5 && uBandRange.y>0. && cells>0.){
+        vec4 cell=texture2D(uBlur,vec2(uMirror>.5 ? 1.-q.x : q.x,q.y));
+        cellLab=vec3(dot(cell.rg,vec2(1.,1./255.)),cell.ba-.5);
+      }else if (uBandRange.y > 0. && cells > 0.) {
         // Integra el interior de la celda, en vez de decidir su tinta con un único píxel.
         vec3 sum=vec3(0.);
         for(int y=0;y<3;y++) for(int x=0;x<3;x++)
@@ -1135,7 +1139,12 @@
       }
       vec3 p = lab(src), inputColor=p;
       if(cells>0. && uBandModel.x>.5)p=cellLab;
+      bool prefiltered=uBandModel.x>1.5 && cells<=0. && uDither.x<.5;
+      if(prefiltered)p.x=dot(texture2D(uBlur,vec2(uMirror>.5 ? 1.-q.x : q.x,q.y)).rg,vec2(1.,1./255.));
       float rangeLevel = clamp((p.x-uBandRange.x)*uBandRange.y,0.,1.);
+      if(uBandModel.x>1.5 && uDither.x>1.5){
+        if(rangeLevel<.001)rangeLevel=0.;if(rangeLevel>.999)rangeLevel=1.;
+      }
       float monoLight = -1.;
       if (uResponse.y > 0.) {
         // Respuesta espectral de una emulsión monocroma. Sobre grises
@@ -1274,7 +1283,7 @@
       //  líneas van con onda triangular y los puntos con la suma de cosenos pasada por su propio reparto)
       else if (uDither.x > 2.5) thr = abs(2. * fract(r.x / 6.2831853 + .137) - 1.);   // (el desfase evita que un tono caiga justo sobre un umbral)
       else if (uDither.x > 1.5) { float s = .5 * (cos(r.x) + cos(r.y)), s2 = s * s; thr = .5 + .5 * s * (1.5288 + s2 * (-1.0589 + .5301 * s2)); }
-      else if (uDither.x > .5) thr = bayer4(cells > 0. ? floor(uv * grid) : floor(uv * vec2(fr, fr / aspect))) + .03125;
+      else if (uDither.x > .5) thr = bayer4(cells > 0. ? cellIndex : floor(uv * vec2(fr, fr / aspect))) + .03125;
       vec3 col;
       if (uLimited > .5) {
         // Paleta cerrada: las tintas más cercanas (en OKLab, que es como se parecen los colores), y el
@@ -1338,11 +1347,18 @@
           vec2 offset = vec2(uOutline, uOutline*aspect)/uScale;
           float count = uPalN-1., band = floor(min(inkLevel,.9999)*count);
           float border = 0.;
-          for (int i=0; i<4; i++) {
+          for (int i=0; i<8; i++) {
+            if(i>=4 && !prefiltered)break;
             vec2 signUV = vec2(i==0 || i==2 ? -1. : 1., i<2 ? -1. : 1.);
-            vec3 side = source(q + signUV*offset);
+            if(i>=4)signUV=i==4 ? vec2(-1.,0.) : i==5 ? vec2(1.,0.) : i==6 ? vec2(0.,-1.) : vec2(0.,1.);
+            vec2 sideUV=q+signUV*offset;
+            vec3 side = source(sideUV);
             float other = texture2D(uTone, vec2(clamp(lab(side).x,.002,.998),.5)).r;
             if (uBandRange.y > 0.) other=clamp((lab(side).x-uBandRange.x)*uBandRange.y,0.,1.);
+            if(prefiltered){
+              float light=dot(texture2D(uBlur,vec2(uMirror>.5 ? 1.-sideUV.x : sideUV.x,sideUV.y)).rg,vec2(1.,1./255.));
+              other=clamp((light-uBandRange.x)*uBandRange.y,0.,1.);
+            }
             if (abs(floor(min(other,.9999)*count)-band)>.5 || (uBandRange.y<=0. && length(side-src)>.24)) border=1.;
           }
           col = mix(col, uPalRgb[0], border);
@@ -1396,8 +1412,38 @@
     uniform float uK[5];           // los pesos del desenfoque (centro y cuatro a cada lado)
     vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
     vec3 enc(vec3 c) { return pow(clamp(c, 0., 1.), vec3(1. / 2.2)); }
+    vec3 perceptual(vec3 c){
+      c=lin(c);
+      vec3 m=pow(vec3(dot(c,vec3(.41222147,.53633254,.05144599)),dot(c,vec3(.21190350,.68069955,.10739696)),
+                       dot(c,vec3(.08830246,.28171884,.62997870))),vec3(1./3.));
+      return vec3(dot(m,vec3(.21045426,.79361779,-.00407205)),dot(m,vec3(1.9779985,-2.4285922,.4505937)),dot(m,vec3(.025904,.782772,-.808676)));
+    }
     void main() {
       vec3 s = vec3(0.);
+      if(uMode>5.5){
+        vec2 cell=floor(vT*uGain.xy),pixels=uBox.zw/uStep;
+        vec2 start=ceil(cell*pixels/uGain.xy-.0001),end=ceil((cell+1.)*pixels/uGain.xy-.0001);
+        vec2 span=max(end-start,vec2(1.)),steps=min(span,vec2(16.));
+        vec3 sum=vec3(0.);
+        for(int y=0;y<16;y++){if(float(y)>=steps.y)break;
+          for(int x=0;x<16;x++){if(float(x)>=steps.x)break;
+            vec2 at=start+floor((vec2(float(x),float(y))+.5)*span/steps)+.5;
+            sum+=perceptual(texture2D(uA,uBox.xy+at*uStep).rgb);
+          }
+        }
+        vec3 p=sum/(steps.x*steps.y);
+        float z=clamp(p.x,0.,1.)*255.;gl_FragColor=vec4(floor(z)/255.,fract(z),p.yz+.5);return;
+      }
+      if(uMode>3.5){
+        float value=0.;
+        for(int i=-3;i<=3;i++){
+          float j=abs(float(i)),weight=j<.5 ? 7. : j<1.5 ? 6. : j<2.5 ? 3. : 1.;
+          vec3 c=texture2D(uA,uBox.xy+vT*uBox.zw+float(i)*uStep).rgb;
+          value+=weight*(uMode<4.5 ? perceptual(c).x : dot(c.rg,vec2(1.,1./255.)));
+        }
+        float scaled=clamp(value/27.,0.,1.)*255.;
+        gl_FragColor=vec4(floor(scaled)/255.,fract(scaled),0.,1.);return;
+      }
       if (uMode > 2.5) { gl_FragColor = vec4(enc(uEnergy * (lin(texture2D(uA, vT).rgb) + uGain * lin(texture2D(uB, vT).rgb))), 1.); return; }
       if (uMode > .5 && uMode < 1.5) {
         s = lin(texture2D(uA, vT).rgb) * uK[0];
@@ -1681,20 +1727,51 @@
     return luma>0.82 || shape>0.82 || (luma>0.60 && shape>0.65);
   }
   const rangeProbe = {canvas:null, ctx:null};
-  function bandRange(source,crop,cells,precise) {
+  // La exposición se calcula sobre la misma superficie que se cuantiza:
+  // luz filtrada para contornos, promedio perceptual por celda para mosaicos.
+  function plateRange(source,crop,cells,contour){
+    const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
+    const cap=cells||contour ? 480 : 288, scale=Math.min(1,cap/Math.max(sw*crop[2],sh*crop[3]));
+    const width=Math.max(1,Math.round(sw*crop[2]*scale)),height=Math.max(1,Math.round(sh*crop[3]*scale));
+    const {ctx}=surface(rangeProbe,width,height);ctx.imageSmoothingEnabled=scale<1;
+    ctx.drawImage(source,sw*crop[0],sh*crop[1],sw*crop[2],sh*crop[3],0,0,width,height);
+    const data=ctx.getImageData(0,0,width,height).data,lab=new Float32Array(3);
+    const nx=cells ? Math.max(1,Math.round(cells)) : width,ny=cells ? Math.max(1,Math.round(cells*height/width)) : height;
+    const values=new Float32Array(nx*ny),counts=cells ? new Uint32Array(nx*ny) : null;
+    for(let y=0,i=0;y<height;y++)for(let x=0;x<width;x++,i++){
+      toLab(data[i*4],data[i*4+1],data[i*4+2],lab,0);
+      if(cells){const j=Math.floor(y*ny/height)*nx+Math.floor(x*nx/width);values[j]+=lab[0];counts[j]++;}
+      else values[i]=lab[0];
+    }
+    if(cells)for(let j=0;j<values.length;j++)values[j]/=Math.max(1,counts[j]);
+    if(contour)blurPlane(values,width,height,1.2*scale);
+    const bins=new Uint32Array(8192);
+    for(const L of values)bins[clamp(Math.round(L*8191),0,8191)]++;
+    const tail=Math.floor((cells ? .04 : .03)*values.length);
+    let lo=0,hi=8191,left=0,right=0;
+    while(lo<hi && left+bins[lo]<=tail)left+=bins[lo++];
+    while(hi>lo && right+bins[hi]<tail)right+=bins[hi--];
+    return [lo/8191,hi/8191];
+  }
+
+  function bandRange(source,crop,cells,precise,contour) {
     const w=source.videoWidth || source.naturalWidth || source.width;
     const h=source.videoHeight || source.naturalHeight || source.height;
     const width=Math.round(cells || (precise ? Math.min(192,w) : 96)), height=Math.max(1,Math.round(width*h*crop[3]/(w*crop[2])));
     const {ctx}=surface(rangeProbe,width,Math.min(height,precise ? 200 : 160));
-    ctx.imageSmoothingEnabled=!!cells;
+    ctx.imageSmoothingEnabled=!!cells || contour;
     if (cells) ctx.imageSmoothingQuality='high';
     ctx.drawImage(source,w*crop[0],h*crop[1],w*crop[2],h*crop[3],0,0,width,ctx.canvas.height);
     const d=ctx.getImageData(0,0,width,ctx.canvas.height).data, levels=new Uint32Array(512);
     const lab=new Float32Array(3);
+    const light=contour ? new Float32Array(d.length/4) : null;
     for(let i=0;i<d.length;i+=4) {
       toLab(d[i],d[i+1],d[i+2],lab,0);
-      levels[clamp(Math.round(lab[0]*511),0,511)]++;
+      if(light)light[i/4]=lab[0];
+      else levels[clamp(Math.round(lab[0]*511),0,511)]++;
     }
+    if(light)for(const L of blurPlane(light,width,ctx.canvas.height,.63))
+      levels[clamp(Math.round(L*511),0,511)]++;
     const tail=(cells ? .04 : .03)*d.length/4;
     let lo=0,hi=511,below=0,above=0;
     while(lo<511 && below+levels[lo]<=tail) below+=levels[lo++];
@@ -1796,12 +1873,13 @@
     }
     if (G.sceneAt !== scene.version || scene.version == null) {
       if (look.transferV >= 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
-        const precise=look.transferV===3;
-        const [lo,hi] = bandRange(source,crop,look.pixel,precise);
+        const precise=look.transferV>=3;
+        const contour=look.transferV===4 && !look.pixel && look.screen.type==='none';
+        const [lo,hi] = look.transferV===4 ? plateRange(source,crop,look.pixel,contour) : bandRange(source,crop,look.pixel,precise,false);
         if(precise){
           const binary=!look.pixel && look.screen.type==='none' && look.palette.length===2;
           const threshold=binary ? clamp((look.palette[0][0]**1.36+look.palette[1][0]**1.36)*.5,.43,.55) : .5;
-          gl.uniform2f(u.uBandModel,1,threshold);
+          gl.uniform2f(u.uBandModel,look.transferV>=4 ? 2 : 1,threshold);
         }
         gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
@@ -1880,6 +1958,22 @@
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
       blurred = c1.tex;
+    }
+    if(!plain && !paired && !extra.mask && look.transferV===4 && look.bandPal && !look.pixel && look.screen.type==='none'){
+      const bw=Math.min(w,Math.round(512*(extra.scale||1))),bh=Math.max(1,Math.round(bw*h/w));
+      const a=target('bandH',bw,bh),b=target('bandV',bw,bh);
+      gl.useProgram(G.post);
+      pass(4,from,a,bw,bh,{box:crop,step:[crop[2]/bw,0]});
+      pass(5,a.tex,b,bw,bh,{step:[0,1/bh]});
+      gl.useProgram(G.prog);blurred=b.tex;
+    }
+    if(!plain && !paired && !extra.mask && look.transferV===4 && look.bandPal && look.pixel){
+      const nx=Math.max(1,Math.round(look.pixel*(extra.scale||1))),ny=Math.max(1,Math.round(nx*h/w));
+      const cell=target('bandCells',nx,ny);
+      const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
+      gl.useProgram(G.post);
+      pass(6,from,cell,nx,ny,{box:crop,step:[1/sw,1/sh],gain:[nx,ny,0]});
+      gl.useProgram(G.prog);blurred=cell.tex;
     }
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, blurred);
     gl.uniform1f(u.uClarity, clar ? clar.gain : 0);
@@ -3484,7 +3578,7 @@
         look.screen = {type:'none',freq:0,angle:0,strength:0};
         look.palette=trace.palette; look.shares=trace.shares;
       }
-      look.edgeW = +lineWidth.toFixed(5);
+      look.edgeW = +(Math.max(1,Math.floor(lineWidth*W+.25))/W).toFixed(5);
       look.bandPal = true; look.absoluteTone = true; look.limited = true;
     } else if (!look.limited && !look.pixel && look.screen.type === 'none' && look.chroma > 0.02) {
       const shift = lateralCA(thumbData, tw, th);
@@ -3559,7 +3653,7 @@
     if (look.bandPal || look.absoluteTone && !look.limited && !look.pixel && !look.ca && !look.print
         && look.screen.type === 'none' && !look.glow && look.chroma < .016
         && Math.hypot(...look.mean) < .012 && look.cdf[0]<.06 && look.cdf[32]>.88)
-      look.transferV = look.bandPal ? 3 : 2;
+      look.transferV = look.bandPal ? 4 : 2;
     if (!look.limited && !look.pixel && !look.grain.amount && look.screen.type==='none'){
       const fine=sensorNoise ? sharedGrain(ref.noisyPixels,W,H) : fineGrain(full,W,H);
       if(fine) Object.assign(look.grain,fine);
@@ -4185,7 +4279,7 @@
     }
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
     if (layout) { u8(36); layout.forEach(u8); }
-    if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===3 ? 132 : 128);
+    if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -4227,9 +4321,9 @@
       const linearLight=ext===131 || transferLight;
       const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
       if (grade && (grade[0]<1 || grade[0]>(linearLight ? 9 : 4))) return null;
-      const inkLift = ext===129 || ext===133 ? u8() : 0;
-      if ((ext===129 || ext===133) && (!inkLift || inkLift>41)) return null;
-      const transferV=ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
+      const inkLift = ext===129 || ext===133 || ext===136 ? u8() : 0;
+      if ((ext===129 || ext===133 || ext===136) && (!inkLift || inkLift>41)) return null;
+      const transferV=ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
       if (transferV || grade) ext = u8();
       if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));

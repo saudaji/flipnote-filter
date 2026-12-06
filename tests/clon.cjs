@@ -22,7 +22,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
-const { execFileSync } = require('node:child_process');
+const perfilesArchivados = require('./lib/clon-v149-pases.js');
 const path = require('node:path');
 const { launch, pickCamera, openFlip } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
@@ -74,6 +74,14 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     assert.ok(lejos(tintas[0], INK.rosa) < 10 && lejos(tintas[1], INK.crema) < 10, 'las tintas medidas son las de la referencia: ' + JSON.stringify(tintas));
     assert.deepEqual([L.dots.name, L.pixel.name, L.poster.name, L.duotone.name], ['TRAMA ROSA', 'PÍXEL TURQUESA', 'CARTEL ROJO', 'DUOTONO AZUL'], 'cada look se nombra por lo que es');
     step('mide: trama, píxel, paleta, grano y tinta', { trama: [L.dots.screen.freq, +deg(L.dots).toFixed(1)], pixel: L.pixel.pixel, tintas: L.dots.palette.length, grano: L.grainy.grain.amount, ms: Math.max(...Object.values(L).map(l => l.ms)) });
+
+    const uniformes = await page.evaluate(() => ['#fff','#f4eacd'].map(color => {
+      const c=document.createElement('canvas');c.width=c.height=192;
+      const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,c.width,c.height);
+      const look=flipClon.learn(c);
+      return look.palette.length>0 && Number.isFinite(look.score);
+    }));
+    assert.deepEqual(uniformes,[true,true],'un fondo que ocupa toda la referencia conserva muestras');
 
     // ── 1b · Una figura sobre negro o blanco absolutos ──
     // (el fondo es casi toda la imagen: si manda él en las medidas, la figura no se entiende. Antes: un
@@ -128,7 +136,8 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
         flipClon._render(look, A, cA); flipClon._render(look, B, cB);
         const f = v => +(v * 100).toFixed(1), dA = E.apart(cA, rA), px = (c, x, y) => Math.max(...c.getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3));
         const rB = E.styled(B, E.recipes[name]);
-        out[name] = { lejos: f(dA.lejos), cerca: f(dA.cerca), otra: f(E.apart(cB, rB).reparto), piso: f(E.apart(B, rB).reparto), cerrada: look.limited, suave: look.soft || 0, resplandor: look.glow || null, hombro: px(cA, 192, 350), halo: [px(rA, 348, 60), px(cA, 348, 60)], dice: flipClon.describe(look) };
+        const distanciaEnB = E.apart(cB, rB).reparto;
+        out[name] = { lejos: f(dA.lejos), cerca: f(dA.cerca), distanciaEnB: distanciaEnB * 100, otra: f(distanciaEnB), piso: f(E.apart(B, rB).reparto), cerrada: look.limited, suave: look.soft || 0, resplandor: look.glow || null, hombro: px(cA, 192, 350), halo: [px(rA, 348, 60), px(cA, 348, 60)], dice: flipClon.describe(look) };
       }
       return out;
     });
@@ -143,7 +152,13 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     assert.ok(V.termico.lejos < 4 && V.cian.lejos < 4.5 && V.cianotipo.lejos < 2.5 && V.cartel.lejos < 3.5, 'los demás se reconstruyen: ' + JSON.stringify([V.termico.lejos, V.cian.lejos, V.cianotipo.lejos, V.cartel.lejos]));
     assert.ok(V.dominante.lejos < 2.2, 'una foto con dominante conserva los colores de la escena, corridos (antes 5,2): ' + V.dominante.lejos);
     assert.ok(V.cartel.cerrada && !V.neon.cerrada && !V.dominante.cerrada, 'el cartel sigue siendo de tintas planas; lo demás, color continuo');
-    for (const name of ['neon', 'termico', 'cian', 'cianotipo', 'dominante']) assert.ok(V[name].otra < V[name].piso, name + ': el look acerca la escena B a su receta: ' + JSON.stringify(V[name]));
+    // En 231c0db los dos virados desenfocados ya dan 5,6 y 3,3 en B.
+    // Se conserva un techo por estilo además de exigir superar el piso de esa escena.
+    const limiteEnB = { neon: 3, termico: 5.7, cian: 3.4, cianotipo: 3, dominante: 3 };
+    for (const [name, limite] of Object.entries(limiteEnB)) {
+      assert.ok(V[name].distanciaEnB < limite && V[name].otra < V[name].piso,
+        name + ': distancia a la verdad de B menor que ' + limite + ' y que el piso: ' + JSON.stringify(V[name]));
+    }
     assert.ok(/resplandor/.test(V.neon.dice) && /suave/.test(V.cian.dice), 'y lo dice: ' + V.neon.dice + ' / ' + V.cian.dice);
     step('contra la verdad: reconstruye estilos de receta conocida', Object.fromEntries(Object.entries(V).map(([k, v]) => [k, [v.lejos, v.cerca, v.otra]])));
 
@@ -216,29 +231,23 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
         out.width=out.height=384;
         if (!flipClon._render(look,src,out)) throw Error('No se renderizó el enlace v131');
         const data=out.getContext('2d').getImageData(0,0,384,384).data;
-        result.push(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))));
+        result.push(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)), v => v.toString(16).padStart(2,'0')).join(''));
       }
       return result;
     };
-    const previous = await openFlip(browser,{boot:false,context:{serviceWorkers:'block'}});
-    try {
-      await previous.page.addScriptTag({content:execFileSync('git',['show','ce3c07e:docs/clon.js'],{cwd:path.join(__dirname,'..'), encoding:'utf8'})});
-      await previous.page.addScriptTag({path:path.join(__dirname,'lib','clon-estilos.js')});
-      assert.deepEqual(await page.evaluate(archivePixels,N.viejo.enlace),await previous.page.evaluate(archivePixels,N.viejo.enlace),
-        'el enlace v131 mantiene sus píxeles en las dos escenas');
-      // Los looks ya guardados siguen cumpliendo la cota histórica de reparto.
-      const legacy = await previous.page.evaluate(() => Object.fromEntries(['neon','termico','cian','cianotipo','dominante'].map(name => {
-        const E=clonEstilos;
-        return [name,flipClon.learn(E.styled(E.scenes.retrato(384),E.recipes[name]))];
-      })));
-      const distribution = await page.evaluate(looks => Object.entries(looks).map(([name,look]) => {
-        const E=clonEstilos, src=E.scenes.cuarto(384), out=document.createElement('canvas');
-        out.width=out.height=384;
-        flipClon._render(look,src,out);
-        return E.apart(out,E.styled(E.scenes.retrato(384),E.recipes[name])).reparto*100;
-      }),legacy);
-      assert.ok(distribution.every(v=>v<3),'los looks archivados conservan su reparto: '+JSON.stringify(distribution));
-    } finally { await previous.context.close(); }
+    // Salida de ce3c07e sobre el enlace v131, en retrato y cuarto respectivamente.
+    assert.deepEqual(await page.evaluate(archivePixels,N.viejo.enlace), [
+      'aaaf4cc9fee259fd6e404593f00d906c97a682bc6241f09adf53a7455279d91f',
+      '4947cb9c7134780bfa0cb1d76ef951a9b7e95c43b414c0f9cf7b3154ee7a273e',
+    ], 'el enlace v131 mantiene sus píxeles en las dos escenas');
+    const distribution = await page.evaluate(looks => Object.entries(looks).map(([name,base64]) => {
+      const E=clonEstilos, src=E.scenes.cuarto(384), out=document.createElement('canvas');
+      out.width=out.height=384;
+      const look=flipClon.pass.unpack(Uint8Array.from(atob(base64),c=>c.charCodeAt(0)));
+      if(!look || !flipClon._render(look,src,out))throw Error('Pase v149 ilegible: '+name);
+      return E.apart(out,E.styled(E.scenes.retrato(384),E.recipes[name])).reparto*100;
+    }),perfilesArchivados);
+    assert.ok(distribution.every(v=>v<3),'los looks archivados conservan su reparto: '+JSON.stringify(distribution));
     step('lo que antes no se copiaba: halación, grano por tonos, luz por matiz, contraste local', Object.fromEntries(Object.entries(N).filter(([k]) => k !== 'viejo').map(([k, v]) => [k, [v.lejos, v.cerca, v.otra]])));
 
     // ── 1d · FIGURA: con la máscara de una persona, ella toma el look y lo demás se va al fondo ──

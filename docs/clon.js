@@ -1242,6 +1242,7 @@
       if(uGrade.x>7.5){
         float L=inputColor.x;
         p.x=mix(uGrade.y,uGrade.z,pow(max(L,0.),uGrade.w));
+        if(uGrade.x>10.5)p.x=clamp((L-uGrade.y)/max(.01,uGrade.z-uGrade.y),0.,1.);
         p.yz=inputColor.yz*uCold.x+uGradeColor.xy;
         if(uGrade.x<8.5){
           float C=length(inputColor.yz),h=atan(inputColor.z,inputColor.y);
@@ -1252,6 +1253,7 @@
           p.x+=uGradeColor.z*cool+uGradeColor.w*warm;
           p.yz+=inputColor.yz*uCold.y*cool+uWarm.xy*warm;
         }else p.yz+=uWarm.xy*L;
+        if(uGrade.x>10.5)p.yz=inputColor.yz;
         if(uGrade.x>9.5 && uClarity>0.){
           vec3 env=texture2D(uBlur,vec2(uMirror>.5 ? 1.-q.x : q.x,q.y)).rgb;
           p.x+=uClarity*(L-lab(env).x)*(uGrade.z-uGrade.y);
@@ -1786,7 +1788,7 @@
       // La decisión se actualiza junto con la sonda (tres veces por segundo).
       if (G.layoutOf !== look || G.layoutAt !== scene.version) {
         G.layoutOf=look; G.layoutAt=scene.version;
-        G.sourceHasColor=!!(look.transferV===2 && !look.bandPal && scene.samples
+        G.sourceHasColor=!!((look.transferV===2 || look.transferV===6) && !look.bandPal && scene.samples
           && scene.samples.some((v,i)=>i%3 && Math.abs(v)>.05));
         G.layoutMatches=!!(look.layout && scene.layout && sameLayout(look.layout,scene.layout));
         G.paired=G.layoutMatches;
@@ -1824,8 +1826,8 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     // El look y la curva de tonos solo se vuelven a subir cuando cambian (la escena se mide tres veces
     // por segundo, no treinta).
-    const monochrome = look.transferV === 2 && !look.bandPal && !look.exact && !extra.aim && !extra.back && !extra.mask
-      && G.sourceHasColor;
+    const monochrome = (look.transferV === 2 || look.transferV === 6) && !look.bandPal && !look.exact && !extra.aim && !extra.back && !extra.mask
+      && (G.sourceHasColor || look.transferV===6 && !G.layoutMatches);
     const paired = !!(look.absoluteTone && !monochrome && (look.exact || G.paired));
     const graded = !!(look.grade && scene.layout && look.layout && !look.exact && !extra.aim && !extra.mask
       && !G.layoutMatches);
@@ -1840,7 +1842,11 @@
         const clipped = clamp((.15-q[8])/.12,0,1);
         const toe = (1-highKey)*(.23+.08*clipped)+highKey*.16;
         const shoulder = (1-highKey)*(.78-.11*clipped)+highKey*.84;
-        gl.uniform4f(u.uResponse,toe,shoulder,highKey,1-highKey);
+        if(look.transferV===6){
+          const shadow=q.filter(v=>v<.018).length/q.length, paper=q.filter(v=>v>.982).length/q.length;
+          gl.uniform4f(u.uResponse,.08+.10*Math.sqrt(shadow),.92-.10*Math.sqrt(paper),0,.35);
+        }
+        else gl.uniform4f(u.uResponse,toe,shoulder,highKey,1-highKey);
       }
       if (graded) {
         const d=look.grade, unit=i=>d[i]/255, op=i=>(unit(i)-.5)*.8;
@@ -1864,6 +1870,10 @@
         }
         gl.uniform3f(u.uCold,look.linearLight && d[0]===1 ? clamp(.5+unit(5),.82,1.12) : unit(8),op(9),op(10));
         gl.uniform3f(u.uWarm,unit(11),op(12),op(13));
+        if(d[0]===11){
+          gl.uniform1f(u.uVig,0);
+          gl.uniform1f(u.uClarity,0);
+        }
         if(d[0]>=8){
           gl.uniform4f(u.uGrade,d[0],unit(1),unit(2),.7+unit(8));
           gl.uniform3f(u.uCold,.5+unit(5),unit(9)*.40,0);
@@ -1908,8 +1918,9 @@
     }
     // La suavidad de la referencia: la escena se desenfoca antes de pintarla (en un lienzo pequeño:
     // el desenfoque mide siempre unos 2 puntos de ese lienzo, sea cual sea el tamaño de la salida).
-    const plain = extra.aim || extra.plain, soft = !plain && look.soft > 0 ? look.soft : 0;
-    let glow = !plain && look.glow && look.glow.amount > 0 && !(graded && look.ca && look.glow.tint
+    const radialOnly=graded && look.grade[0]===11;
+    const plain = extra.aim || extra.plain, soft = !plain && !radialOnly && look.soft > 0 ? look.soft : 0;
+    let glow = !plain && !radialOnly && look.glow && look.glow.amount > 0 && !(graded && look.ca && look.glow.tint
       && Math.max(...look.glow.tint)>3) ? look.glow : null;
     if(graded && glow && look.grade[0]===10 && look.ca && glow.size<Math.abs(look.ca)*1.65)glow=null;
     if(graded && glow && look.transferLight){
@@ -2795,7 +2806,7 @@
       }
       return index;
     };
-    const N=colors.length, graph=new Float64Array(N*N), widths=[];
+    const widths=[];
     let count=0, hit=0;
     for(const vertical of [false,true]) {
       const length=vertical?h:w, lines=vertical?w:h, step=vertical?4*w:4;
@@ -2810,7 +2821,7 @@
             const width=v-begin;
             if(begin>=3 && v+2<length && width<=Math.max(6,Math.round(w*.025))) {
               const a=label(start+(begin-3)*step), b=label(i+2*step);
-              if(a!==b) { widths.push(width);hit+=width; graph[a*N+b]++;graph[b*N+a]++; }
+              if(a!==b) { widths.push(width);hit+=width; }
             }
             begin=-1;
           }
@@ -2819,31 +2830,12 @@
     }
     if(widths.length<24 || hit<.39*count || count > .23*2*w*h/3) return null;
     widths.sort((a,b)=>a-b);
-    const order=Array.from({length:N},(_,j)=>j);
-    // Un cambio de objeto puede saltar un tono. Cambiar el orden de luz solo si
-    // los contactos entre tintas respaldan inequívocamente el intercambio.
-    const score=seq=>seq.slice(1).reduce((s,j,k)=>s+graph[seq[k]*N+j],0);
-    let best=score(order), chosen=order.slice();
-    const permutations=(path,used)=>{
-      if(path.length===N) {
-        const total=score(path);
-        if(total>best){best=total;chosen=path.slice();}
-        return;
-      }
-      for(let j=1;j<N;j++) {
-        if (used&(1<<j)) continue;
-        if(labs.some((c,k)=>!(used&(1<<k)) && c[0]<labs[j][0]-.12)) continue;
-        permutations([...path,j],used|(1<<j));
-      }
-    };
-    permutations([0],1);
-    const selected=best>score(order)*1.025?chosen:order;
     const pigment=new Float32Array(3); toLab(...ink,pigment,0);
     const weights=look.shares.filter((_,j)=>keep[j]);
     const mass=Math.min(.2,count*1.5/(w*h));
     const total=weights.reduce((a,b)=>a+b,0);
-    return {palette:[Array.from(pigment),...selected.map(j=>labs[j])],
-      shares:[mass,...selected.map(j=>weights[j]*(1-mass)/total)],
+    return {palette:[Array.from(pigment),...labs],
+      shares:[mass,...weights.map(v=>v*(1-mass)/total)],
       width:Math.max(1,widths[Math.floor(widths.length*.28)]*.5)/w};
   }
 
@@ -3051,40 +3043,32 @@
     return Math.hypot(gx,gy)>.17 ? [gx,gy] : null;
   }
 
-  function rampExposure(data,w,h){
-    const bins=new Map(),lab=new Float32Array(3),step=Math.max(1,Math.ceil(Math.sqrt(w*h/10500)));
-    for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){
-      const i=4*(y*w+x);
-      toLab(data[i],data[i+1],data[i+2],lab,0);
-      const L=lab[0];
-      if(L<.18 || L>.95 || Math.hypot(lab[1],lab[2])<.022)continue;
-      const key=Math.round(170*lab[1]/L)*512+Math.round(170*lab[2]/L);
-      let g=bins.get(key);if(!g){g=[];bins.set(key,g);}
-      g.push([x/w-.5,y/h-.5,Math.log(L)]);
+  // La confianza en una dominante se mide en zonas de diferente luminosidad.
+  // Cada banda aporta un neutro representativo; una pared no gana por su área.
+  function neutralCast(image) {
+    const bins=Array.from({length:8},()=>[]),lab=new Float32Array(3);
+    for(let i=0;i<image.length;i+=4*Math.ceil(image.length/6000)){
+      toLab(image[i],image[i+1],image[i+2],lab,0);
+      const [l,a,b]=lab,c=Math.hypot(a,b);
+      if(l>.12 && l<.94 && c<.13)bins[Math.floor(l*8)].push([c,a,b]);
     }
-    const centered=[];
-    for(const group of bins.values()){
-      if(group.length<12)continue;
-      const center=[0,0,0];for(const p of group)for(let k=0;k<3;k++)center[k]+=p[k]/group.length;
-      for(const p of group)centered.push(p.map((v,k)=>v-center[k]));
+    const points=[];
+    for(const bin of bins){
+      if(bin.length<5)continue;
+      bin.sort((a,b)=>a[0]-b[0]);
+      points.push(bin[Math.floor(bin.length*.20)]);
     }
-    if(centered.length<200)return null;
-    let gx=0,gy=0,confidence=0;
-    for(let iter=0;iter<3;iter++){
-      let xx=0,xy=0,yy=0,xz=0,yz=0,zz=0;
-      for(const [x,y,z] of centered){
-        const residual=Math.abs(z-gx*x-gy*y),weight=iter ? Math.min(1,.023/Math.max(.001,residual)) : 1;
-        xx+=weight*x*x;xy+=weight*x*y;yy+=weight*y*y;xz+=weight*x*z;yz+=weight*y*z;zz+=weight*z*z;
-      }
-      const det=xx*yy-xy*xy;if(det<1)return null;
-      gx=(xz*yy-yz*xy)/det;gy=(yz*xx-xz*xy)/det;confidence=(gx*xz+gy*yz)/Math.max(.001,zz);
-    }
-    return confidence>.43 && Math.hypot(gx,gy)>.09 && Math.hypot(gx,gy)<.9 ? [gx,gy] : null;
+    if(points.length<3)return [0,0];
+    return [1,2].map(ch=>{
+      const vals=points.map(p=>p[ch]).sort((a,b)=>a-b);
+      const lo=vals[Math.floor((vals.length-1)*.20)],hi=vals[Math.ceil((vals.length-1)*.80)];
+      return lo*hi>0 ? Math.sign(lo)*Math.min(Math.abs(lo),Math.abs(hi)) : 0;
+    });
   }
 
   function colorResponse(look, image,lit,originalImage) {
     if (look.limited || look.pixel || look.print || look.screen.type!=='none'
-        || look.soft>.009 || !look.absoluteTone || look.transferV===2) return null;
+        || look.soft>.009 || !look.absoluteTone || look.transferV===2 || look.transferV===6) return null;
     const lab=new Float32Array(3), pts=[], hue=[], sky=[], skin=[];
     const stride=Math.ceil(image.length/(4*2400));
     for(let i=0;i<image.length;i+=4*stride) {
@@ -3237,19 +3221,6 @@
         const {M,knot}=best,byte=(v,lo,hi)=>Math.round(clamp((v-lo)/(hi-lo),0,1)*255);
         const fraction=(knot-low)/(high-low),bend=Math.hypot(...[3,4].map(ch=>M[1][ch]-(1-fraction)*M[0][ch]-fraction*M[2][ch]));
         const reliable=clamp((bend-.013)/.035,0,1)*clamp(1-best.error/(points.length*.001),0,1);
-        const opposite=M[0][3]*M[2][3]+M[0][4]*M[2][4]<0 && Math.hypot(M[2][3]-M[0][3],M[2][4]-M[0][4])>.18;
-        if(opposite){
-          const base=clamp(.5*(low+black-.13),.16,.26);
-          const end=clamp(.5*(high+white),.86,.96);
-          const mid=.52*base+.48*end;
-          // Interpolar ambos canales en el mismo punto que se guarda, incluso
-          // si el quiebre cromático ajustado estaba lejos del gris medio.
-          const f=(mid-knot)/(mid<knot ? knot-low : high-knot),other=M[mid<knot ? 0 : 2];
-          const pigment=ch=>M[1][ch]+Math.abs(f)*(other[ch]-M[1][ch]);
-          return [6,byte(base,0,1),byte(end,0,1),byte(pigment(3),-.2,.2),byte(pigment(4),-.2,.2),128,
-            byte(mid-.5,-.25,.25),128,255,byte(M[0][3],-.4,.4),byte(M[0][4],-.4,.4),
-            255,byte(M[2][3],-.4,.4),byte(M[2][4],-.4,.4)];
-        }
         if(reliable>.08) return [6,byte(low,0,1),byte(high,0,1),byte(M[1][3],-.2,.2),byte(M[1][4],-.2,.2),128,
           byte(center+clamp(reliable+.25,.35,1)*(knot-center)-.5,-.25,.25),128,255,byte(M[0][3],-.4,.4),byte(M[0][4],-.4,.4),
           255,byte(M[2][3],-.4,.4),byte(M[2][4],-.4,.4)];
@@ -3443,17 +3414,6 @@
       const candidates=colors.filter(c=>diff(c)>55 && Math.max(c[c1],c[c2])>140);
       const rank=c=>diff(c)+.56*Math.max(c[c1],c[c2])-.20*c[ch];
       const ink=pick(candidates,rank,.20);
-      if(photographed && ink && paper && averagePaper && Math.min(...averagePaper)<230 && ink[ch]<.14*paper[ch]){
-        // Buscar el núcleo de la tinta entre píxeles de cromaticidad parecida.
-        // El negro mezclado baja ambos canales transmitidos; el papel sube el absorbido.
-        const selected=candidates.filter(c=>rank(c)>rank(ink)*.82);
-        if(selected.length>=4){
-          for(const k of [ch,c1,c2]){
-            const extreme=pick(selected.slice(),c=>k===ch?-c[k]:c[k],.13);
-            ink[k]=Math.round(.52*ink[k]+.48*extreme[k]);
-          }
-        }
-      }
       if(illum && ink && paper){
         const candidates=colors.filter(c=>{
           const d1=c[c1]-c[ch],d2=c[c2]-c[ch];
@@ -3488,39 +3448,124 @@
     screen.inks[3]=pick(black,c=>Math.log(c[3])+Math.min(...c.slice(0,3))*.025,.3)||screen.inks[3];
   }
 
-  // Una rejilla inclinada en perspectiva tiene un paso distinto a cada
-  // lado. Medir los bordes en ventanas cortas evita que se cancelen las fases.
-  function localCells(lum,n,span,screen) {
-    const start=screen.freq>0 ? span/screen.freq/2 : 8;
-    if(start<3 || start>17) return null;
-    const windows=[], large=Math.floor(n/2);
-    for(const [ox,oy] of [[0,0],[n-large,0],[0,n-large],[n-large,n-large]]) {
-      const profiles=[new Float32Array(large),new Float32Array(large)];
-      for(let y=1;y<large-1;y++) for(let x=1;x<large-1;x++) {
-        const j=(oy+y)*n+ox+x;
-        profiles[0][x]+=Math.max(0,Math.abs(lum[j]-lum[j+1])-.025);
-        profiles[1][y]+=Math.max(0,Math.abs(lum[j]-lum[j+n])-.025);
-      }
-      const peaks=profiles.map(g=>{
-        const cap=g.slice().sort()[Math.floor(large*.93)];
-        if(cap<.4) return null;
-        let mass=0;
-        for(let j=0;j<large;j++){g[j]=Math.min(cap,g[j]);mass+=g[j];}
-        let top=0,freq=0;
-        for(let f=large/(start*1.2);f<=large/(start*.8);f+=.08) {
-          const a=f*2*Math.PI/large, rc=Math.cos(a),rs=Math.sin(a);
-          let co=1,si=0,re=0,im=0;
-          for(let x=0;x<large;x++){re+=co*g[x];im+=si*g[x];const t=co*rc-si*rs;si=si*rc+co*rs;co=t;}
-          const p=Math.hypot(re,im)/mass;
-          if(p>top){top=p;freq=f;}
-        }
-        return top>.29?large/freq:0;
-      });
-      if(peaks[0] && peaks[1] && Math.abs(peaks[0]-peaks[1])<.12*start) windows.push((peaks[0]+peaks[1])/2);
+  // Las aristas de una cuadrícula comparten fase en dos ejes. Votar en toda la
+  // miniatura permite medir también si el centro de la referencia es una pared lisa.
+  // En un original de tintas planas cada píxel pertenece a un pigmento.
+  // Los tramos oscuros y estrechos que separan dos rellenos distintos miden
+  // el contorno incluso cuando una de las tintas apenas ocupa superficie.
+  function exactPlate(data,w,h) {
+    const key=p=>(data[p]<<16)|(data[p+1]<<8)|data[p+2];
+    const counts=new Map(),stride=Math.max(1,Math.ceil(w*h/45000));
+    for(let i=0;i<data.length;i+=4*stride){
+      const k=key(i);counts.set(k,(counts.get(k)||0)+1);
+      if(counts.size>8)return null;
     }
-    if(windows.length<2) return null;
-    windows.sort((a,b)=>a-b);
-    return Math.round(span/windows[windows.length>>1]);
+    if(counts.size<3)return null;
+    const inks=Array.from(counts,([k,count])=>{
+      const lab=new Float32Array(3);
+      toLab(k>>16,(k>>8)&255,k&255,lab,0);
+      return {k,lab:Array.from(lab),count};
+    }).sort((a,b)=>a.lab[0]-b.lab[0]);
+    const widths=[],dark=inks[0].k;
+    let runs=0;
+    for(const vertical of [false,true]){
+      const n=vertical?h:w,lines=vertical?w:h,step=vertical?w:1;
+      for(let a=1;a<lines;a+=3){
+        const start=vertical?a:a*w;
+        let from=-1,previous=-1;
+        for(let v=0;v<n;v++){
+          const k=key((start+v*step)*4);
+          if(k===dark){if(from<0)from=v;}
+          else{
+            if(from>=0 && previous>=0){
+              runs++;
+              if(k!==previous && v-from<=Math.max(4,.03*w))widths.push(v-from);
+            }
+            from=-1;previous=k;
+          }
+        }
+      }
+    }
+    widths.sort((a,b)=>a-b);
+    const width=widths.length>=12 && widths.length>runs*.48
+      ? Math.max(1,Math.floor(widths[Math.floor(widths.length*.25)]*.5))/w : 0;
+    const total=inks.reduce((n,i)=>n+i.count,0);
+    return {width,palette:inks.map(i=>i.lab),shares:inks.map(i=>i.count/total)};
+  }
+
+  function inkGrid(data,w,h,look) {
+    const axes=[[],[]], inks=look.palette.map(p=>fromLab(...p));
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+      const i=4*(y*w+x);
+      for(let a=0;a<2;a++){
+        const j=i+(a?4*w:4);
+        const difference=Math.max(Math.abs(data[i]-data[j]),Math.abs(data[i+1]-data[j+1]),Math.abs(data[i+2]-data[j+2]));
+        if(difference>20)axes[a].push([x+.5+(a?0:.5)-w/2,y+.5+(a ? .5 : 0)-h/2,Math.min(100,difference-16)]);
+      }
+    }
+    if(axes.some(v=>v.length<60))return null;
+    function project(points,a,c,s){
+      const n=a?h:w, hist=new Float64Array(n);
+      for(const [x,y,weight] of points){
+        const pos=(a?-s*x+c*y:c*x+s*y)+n/2, i=Math.floor(pos), f=pos-i;
+        if(i>=0 && i+1<n){hist[i]+=(1-f)*weight;hist[i+1]+=f*weight;}
+      }
+      const cap=hist.slice().sort()[Math.floor(n*.97)];let sum=0;
+      for(let i=0;i<n;i++){hist[i]=Math.min(cap,hist[i]);sum+=hist[i];}
+      return {hist,sum};
+    }
+    // El módulo mide la repetición. El argumento sitúa el centro de una celda.
+    function phase({hist,sum},freq){
+      const angle=2*Math.PI*freq/w, c=Math.cos(angle),s=Math.sin(angle);
+      let re=0,im=0,x=1,y=0;
+      for(const weight of hist){
+        re+=weight*x;im+=weight*y;
+        const t=x*c-y*s;y=x*s+y*c;x=t;
+      }
+      return [Math.hypot(re,im)/Math.max(1,sum),Math.atan2(im,re)/(2*Math.PI)];
+    }
+    const max=Math.min(100,w/3);
+    let best=null;
+    for(let deg=-4.5;deg<=4.5;deg+=.5){
+      const angle=deg*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);
+      const projected=axes.map((v,i)=>project(v,i,c,s));
+      for(let f=12;f<=max;f++){
+        const x=phase(projected[0],f);
+        if(x[0]<.24)continue;
+        const y=phase(projected[1],f), strength=Math.min(y[0],x[0]);
+        if(strength>.24 && (!best || strength>best.strength+.004))best={deg,f,strength,projected};
+      }
+    }
+    if(!best)return null;
+    const {deg,projected}=best;
+    let freq=best.f, quality=0,px=0,py=0;
+    for(let f=best.f-.9;f<=best.f+.91;f+=.1){
+      const x=phase(projected[0],f),y=phase(projected[1],f),q=Math.min(x[0],y[0]);
+      if(q>quality){quality=q;freq=f;px=x[1];py=y[1];}
+    }
+    if(quality<.32)return null;
+    const theta=deg*Math.PI/180,c=Math.cos(theta),s=Math.sin(theta),step=w/freq;
+    const rows=Math.ceil(h/step),cols=Math.ceil(freq),labels=new Int16Array(rows*cols).fill(-1);
+    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+      const u=(i+px+.5)*step-w/2,v=(j+py+.5)*step-h/2;
+      const x=Math.floor(c*u-s*v+w/2),y=Math.floor(s*u+c*v+h/2);
+      if(x<0||x>=w||y<0||y>=h)continue;
+      const k=(y*w+x)*4;let min=Infinity;
+      for(let t=0;t<inks.length;t++){
+        const rgb=inks[t],d=(data[k]-rgb[0])**2+(data[k+1]-rgb[1])**2+(data[k+2]-rgb[2])**2;
+        if(d<min){min=d;labels[j*cols+i]=t;}
+      }
+    }
+    // Un damero alterna en diagonal incluso después de rectificar la toma.
+    let cross=0,tiles=0;
+    for(let j=1;j<rows;j++)for(let i=1;i<cols;i++){
+      const k=j*cols+i,a=labels[k],b=labels[k-1],c=labels[k-cols],d=labels[k-cols-1];
+      if(Math.min(a,b,c,d)<0 || a===b && a===c && a===d)continue;
+      tiles++;
+      if(a===d && b===c && a!==b)cross++;
+    }
+    if(tiles<28)return null;
+    return {cells:Math.round(freq*(Math.abs(s)+c)),bayer:cross/tiles>.065};
   }
 
   function learn(source, sw, sh, region) {
@@ -3571,6 +3616,7 @@
       const step = behind.length / Math.max(1, backN);
       for (let k = 0; k < backN; k++) kept.push(behind[Math.floor(k * step)]);
     }
+    if (!kept.length) kept=cand;
     const sn = kept.length, pts = new Float32Array(sn * 5), sparse = new Uint8ClampedArray(sn * 4);
     kept.forEach(([, x, y], k) => { const i = 4 * (y * W + x); pts.set([x / W - 0.5, y / H - 0.5, full[i], full[i + 1], full[i + 2]], k * 5); sparse.set([full[i], full[i + 1], full[i + 2], 255], k * 4); });
     const thumbData = thumb.ctx.getImageData(0, 0, tw, th).data;
@@ -3680,15 +3726,30 @@
       }
     }
     if (sensorNoise && !look.grain.amount) look.grain.sensor = +sensorNoise.toFixed(3);
-    if (look.limited && !look.pixel && look.screen.type === 'none' && look.palette.length >= 4
-        && !sensorNoise && look.error > 0.007 && look.byLight > 0.96) look.limited = false;
-    if (!look.ground || look.back < 0.55 || (!look.limited && ((look.chroma < 0.018 && Math.hypot(...look.mean)<0.02) || look.glow))) {
+    if(look.limited && !look.pixel && look.screen.type==='none' && !sensorNoise && look.error>.006
+        && look.byLight>.85 && look.chroma<.065){
+      // En el interior de una tinta plana se repite el mismo RGB. Un degradado
+      // puede tener pocos centros de color pero no concentra sus muestras en ellos.
+      const counts=new Map();
+      let n=0;
+      for(let i=0;i<full.length;i+=4*Math.max(1,Math.ceil(W*H/8000))){
+        if(isBack(i))continue;
+        const key=(full[i]<<16)|(full[i+1]<<8)|full[i+2];
+        counts.set(key,(counts.get(key)||0)+1);n++;
+      }
+      const top=Array.from(counts.values()).sort((a,b)=>b-a).slice(0,look.palette.length);
+      if(n>=48 && top.reduce((sum,v)=>sum+v,0)<.5*n)look.limited=false;
+    }
+    const inkPlate=look.limited && (look.pixel || ['line','dot'].includes(look.screen.type)
+      || look.palette.length>=3 && look.error<.012);
+    if (inkPlate || !look.ground || look.back < 0.55 || (!look.limited && ((look.chroma < 0.018 && Math.hypot(...look.mean)<0.02) || look.glow))) {
       look.absoluteTone = true;
       const inks = look.palette;
       const separated = inks.every((c, i) => !i || c[0] - inks[i - 1][0] > 0.065);
-      if (look.limited && (separated || look.pixel || look.screen.type !== 'none')) look.bandPal = true;
+      if (look.limited && look.screen.type!=='noise' && (inkPlate || separated || look.pixel || look.screen.type !== 'none')) look.bandPal = true;
     }
-    const trace=tracedInks(full,W,H,look);
+    const flatPlate=!look.pixel && look.screen.type==='none' ? exactPlate(full,W,H) : null;
+    const trace=flatPlate?.width ? flatPlate : tracedInks(full,W,H,look);
     const lineWidth = trace ? trace.width : look.error < 0.025 ? outlineWidth(full, W, H, look) : 0;
     const rosette = printScreen(fd, FFT_N, look, span);
     if (rosette) {
@@ -3696,21 +3757,6 @@
       look.screen.type = 'cmyk';
       look.screen.freq = Math.abs(rosette.freq-Math.round(rosette.freq))<.06 ? Math.round(rosette.freq) : rosette.freq;
       look.print = { paper: rosette.paper, inks: rosette.inks, angles: rosette.angles };
-      // Evitar asignar el mismo pico al negro y a otra separación cuando
-      // las dos tintas aparecen superpuestas en casi toda la muestra.
-      for(let ch=0;ch<4;ch++){
-        const angles=look.print.angles;
-        const aligned=Math.round(angles[ch]/(Math.PI/180))*Math.PI/180;
-        if(Math.abs(angles[ch]-aligned)<.0015)angles[ch]=aligned;
-        if(ch===3)continue;
-        const fold=a=>((a+Math.PI/4)%(Math.PI/2)+Math.PI/2)%(Math.PI/2)-Math.PI/4;
-        if(Math.abs(fold(angles[ch]-angles[3]))<.065) {
-          const others=angles.filter((_,i)=>i!==ch);
-          const signed=fold(others[0]-others[1]);
-          const candidate=others[1]-signed;
-          if(Math.min(...others.map(a=>Math.abs(fold(a-candidate))))>.10) angles[ch]=(candidate+Math.PI)%(Math.PI/2);
-        }
-      }
     } else if (lineWidth) {
       if (trace) {
         look.screen = {type:'none',freq:0,angle:0,strength:0};
@@ -3722,27 +3768,14 @@
       const shift = lateralCA(thumbData, tw, th);
       if (shift) look.ca = +shift.toFixed(5);
     }
-    if (!look.pixel && !look.edgeW && !look.print && look.limited && look.palette.length>=3 && look.screen.type==='line') {
-      const cells=localCells(lum,FFT_N,span,look.screen);
-      if(cells){look.pixel=cells;look.screen={type:'bayer',freq:cells,angle:0,strength:1};look.bandPal=true;}
-    }
-    if (look.pixel && look.screen.type==='bayer' && look.palette.length>=3) {
-      const cells=look.pixel, rows=Math.round(cells*H/W), inks=look.palette.map(c=>fromLab(...c));
-      const label=new Uint8Array(cells*rows);
-      for(let y=0;y<rows;y++)for(let x=0;x<cells;x++){
-        const j=4*(Math.min(H-1,Math.floor((y+.5)*H/rows))*W+Math.min(W-1,Math.floor((x+.5)*W/cells)));
-        let best=Infinity;
-        for(let k=0;k<inks.length;k++){
-          const c=inks[k], v=(c[0]-full[j])**2+(c[1]-full[j+1])**2+(c[2]-full[j+2])**2;
-          if(v<best){best=v;label[y*cells+x]=k;}
-        }
+    if (!look.print && !look.edgeW && look.palette.length>=3 && look.limited
+        && (look.chroma>.012 || look.error<.003)) {
+      const grid=inkGrid(thumbData,tw,th,look);
+      if(grid){
+        look.pixel=grid.cells;
+        look.screen={type:grid.bayer?'bayer':'none',freq:grid.bayer?grid.cells:0,angle:0,strength:grid.bayer?1:0};
+        look.limited=true;look.bandPal=true;look.absoluteTone=true;
       }
-      let tiles=0,cross=0;
-      for(let y=1;y<rows;y++) for(let x=1;x<cells;x++){
-        const k=y*cells+x, a=label[k], b=label[k-1], c=label[k-cells], d=label[k-cells-1];
-        if(a!==b || a!==c || a!==d){ tiles++; if(a!==b && a===d && b===c)cross++; }
-      }
-      if(tiles>32 && cross/tiles<.065)look.screen={type:'none',freq:0,angle:0,strength:0};
     }
     if (look.bandPal && !look.pixel && ['dot','line'].includes(look.screen.type)){
       const step=Math.PI/12, angle=look.screen.angle;
@@ -3765,10 +3798,6 @@
       const stamp=surface({canvas:null,ctx:null},32,24);
       stamp.ctx.drawImage(ref.canvas,0,0,32,24);
       look.layout=sceneLayout(stamp.ctx.getImageData(0,0,32,24).data,32,24);
-    }
-    if (look.bandPal && look.pixel && look.screen.type==='none' && sensorNoise && FINE.grid && FINE.grid.shear){
-      const angle=Math.max(...FINE.grid.shear.map(a=>Math.abs(a)))*Math.PI/180;
-      if(angle>0 && angle<.10)look.pixel=Math.round(look.pixel*(Math.cos(angle)+Math.sin(angle)));
     }
     if (look.bandPal && look.limited && (look.pixel || look.edgeW || ['dot','line'].includes(look.screen.type))) {
       const paper=look.palette.reduce((a,b)=>a[0]>b[0]?a:b);
@@ -3793,7 +3822,17 @@
         }
       }
     }
-    if (look.bandPal || look.absoluteTone && !look.limited && !look.pixel && !look.ca && !look.print
+    if (!look.pixel && !look.print && !look.edgeW && look.screen.type==='none'
+        && look.chroma<.009 && Math.hypot(...look.mean)<.008) {
+      const levels=new Uint32Array(256);
+      for(let i=0;i<full.length;i+=16)levels[full[i+1]]++;
+      const occupied=levels.filter(n=>n>=4).length;
+      if(occupied>=12 && (!look.limited || look.error>.008 || occupied>=32)){
+        look.absoluteTone=true;look.limited=false;delete look.bandPal;
+        if(look.cdf[0]>=.06 || look.cdf[32]<=.88)look.transferV=6;
+      }
+    }
+    if (look.bandPal || !look.transferV && look.absoluteTone && !look.limited && !look.pixel && !look.ca && !look.print
         && look.screen.type === 'none' && !look.glow && look.chroma < .016
         && Math.hypot(...look.mean) < .012 && look.cdf[0]<.06 && look.cdf[32]>.88)
       look.transferV = look.bandPal ? 5 : 2;
@@ -3813,22 +3852,23 @@
         for(let ch=0;ch<3;ch++)gradeImage[offset+ch]*=.4+.6*gain;
       }
     }
-    let rampLight=null;
-    if(!look.limited && !look.glow && !look.print && !look.ca && !look.pixel && look.byLight>.76){
-      const raw=asIs && !light ? asIs.thumb : thumbData;
-      rampLight=rampExposure(raw,tw,th);
-      gradeImage=raw;
-      if(rampLight){
-        gradeImage=new Uint8ClampedArray(raw);
-        const [gx,gy]=rampLight,offset=.21*(Math.abs(gx)+Math.abs(gy));
-        for(let y=0;y<th;y++)for(let x=0;x<tw;x++){
-          const j=(y*tw+x)*4,gain=Math.exp((offset-gx*(x/tw-.5)-gy*(y/th-.5))*3/2.2);
-          for(let c=0;c<3;c++)gradeImage[j+c]=raw[j+c]*gain;
-        }
-      }
+    let response = look.print ? pressResponse(look.print) : colorResponse(look,gradeImage,!!lamp || !!sensorNoise || !!plane,asIs && !light ? asIs.thumb : thumbData);
+    const weakTone=!look.limited && !look.print && !look.pixel && !look.transferV && !look.edgeW
+      && look.screen.type==='none' && look.byLight<.72 && look.chroma>.025 && !look.glow
+      && look.back>.40;
+    const established=response && (response[0]===10 || look.glow);
+    const radial=look.ca && (look.back>.25 || !established);
+    if(radial || weakTone){
+      look.absoluteTone=true;
+      const cast=look.ca ? [0,0] : neutralCast(gradeImage);
+      const bias=x=>Math.round(255*clamp(.5+x/.4,0,1));
+      const black=look.ca ? .06*clamp((.14-look.cdf[0])/.14,0,1) : .30*clamp(look.cdf[0]-.04,0,.22);
+      const white=look.ca ? 1-.06*clamp((look.cdf[32]-.90)/.10,0,1) : 1-.30*clamp(.98-look.cdf[32],0,.22);
+      // Sin una exposición conocida, el contraste de la lente mantiene el gris medio.
+      const radialToe=(black+1-white)/2;
+      response=[look.ca?11:10,Math.round(255*(look.ca?radialToe:black)),Math.round(255*(look.ca?1-radialToe:white)),bias(cast[0]),bias(cast[1]),128,128,128,77,0,0,0,128,128];
     }
-    let response = look.print ? pressResponse(look.print) : colorResponse(look,gradeImage,!!rampLight || !!lamp || !!sensorNoise || !!plane,asIs && !light ? asIs.thumb : thumbData);
-    if(response && (response[0]===1 || response[0]===10) && lamp) {
+    if(!radial && !weakTone && response && (response[0]===1 || response[0]===10) && lamp) {
       // La compensación de luces modifica la exposición; el color de los
       // neutros se lee antes de que el canal más claro llegue a saturarse.
       const original=colorResponse(look,asIs && !light ? asIs.thumb : thumbData,false);
@@ -4458,7 +4498,7 @@
     }
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
     if (layout) { u8(36); layout.forEach(u8); }
-    if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===5 ? 138 : look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===5 ? 137 : look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
+    if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===5 ? 138 : look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===6 ? 139 : look.transferV===5 ? 137 : look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -4499,10 +4539,10 @@
       const transferLight=ext===134;
       const linearLight=ext===131 || transferLight;
       const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
-      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 10 : 4))) return null;
+      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 11 : 4))) return null;
       const inkLift = ext===129 || ext===133 || ext===136 || ext===138 ? u8() : 0;
       if ((ext===129 || ext===133 || ext===136 || ext===138) && (!inkLift || inkLift>41)) return null;
-      const transferV=ext===137 || ext===138 ? 5 : ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
+      const transferV=ext===139 ? 6 : ext===137 || ext===138 ? 5 : ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
       if (transferV || grade) ext = u8();
       if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));

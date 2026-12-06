@@ -20,6 +20,8 @@ async function measure({ id, seed, neon, experiment, control }) {
   const scenes = bank.targets || [item.B, ...Object.keys(clonEstilos.scenes).filter(s => s !== item.A && s !== item.B)];
   const compare = (truth, image) => __clonFrozen.compareCanvases(truth, image, !!item.recipe.pixel);
   const row = { id, seed, familia: item.familia, aprende: item.A, B: item.B, piso: {} };
+  row.receta = {pixel:item.recipe.pixel, trama:item.recipe.halftone, poster:item.recipe.poster,
+    print:item.recipe.print, ca:item.recipe.ca};
   const targets = (neon ? scenes.slice(0, 1) : scenes).map(name => {
     const source = name === item.B ? scB : bank.escena(name);
     const truth = name === item.B ? verdadB : clonBanco.render(source, item.recipe);
@@ -50,7 +52,9 @@ async function measure({ id, seed, neon, experiment, control }) {
     const scores = Object.values(scenes).map(s => s.nota);
     row[key] = { fit: l.score, fitCorregido, qr, paridadPase, ms, bytes: flipClon.pass.pack(l).length,
       media: scores.reduce((a, b) => a + b, 0) / scores.length, peor: Math.min(...scores),
-      scenes, deteccion: { limitado: l.limited, pixel: l.pixel, trama: l.screen, grano: l.grain, borde: l.edge } };
+      scenes, deteccion: { limitado: l.limited, pixel: l.pixel, trama: l.screen, grano: l.grain, borde: l.edge,
+        tintas: l.palette, ca: l.ca, contorno: l.edgeW, absoluto: !!l.absoluteTone,
+        bandas: !!l.bandPal, transferencia: l.transferV || 0, modelo: l.grade?.[0] || 0 } };
   }
   return row;
 }

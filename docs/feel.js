@@ -365,32 +365,38 @@
   // Un banco de sonidos por piel. Se sintetiza el de la piel en uso; el otro, la primera vez que hace falta.
   const buffers = {};
   const seedOf = (bank, index, v) => 977 + (bank === 'interfaz' ? 4099 : 0) + index * 131 + v * 17;
-  // all: de una vez (el primer toque no espera). Si no, una receta por rato libre: sintetizar el
-  // banco entero de golpe es un tirón que al arrancar se nota.
-  const wip = {};
-  function build(bank = skin(), all = true) {
-    if (buffers[bank] || typeof AudioBuffer === 'undefined') return;
-    const names = Object.keys(RECIPES[bank]), made = wip[bank] || (wip[bank] = {});
+  // Cada tecla puede usar su receta aunque el resto del banco siga preparándose.
+  function buildSound(bank, name, index) {
+    const made = buffers[bank] || (buffers[bank] = {});
+    if (made[name] || index < 0 || typeof AudioBuffer === 'undefined') return made[name];
     try {
-      for (let index = 0; index < names.length; index++) {
-        const name = names[index];
-        if (made[name]) continue;
-        made[name] = [];
-        for (let v = 0; v < VARIANTS; v++) {
-          const data = synth(RECIPES[bank][name], seedOf(bank, index, v));
-          const buffer = new AudioBuffer({ length: data.length, sampleRate: RATE, numberOfChannels: 1 });
-          buffer.getChannelData(0).set(data);
-          made[name].push(buffer);
-        }
-        if (!all) { idle(() => build(bank, false), { timeout: 900 }); return; }
+      const variants = [];
+      for (let v = 0; v < VARIANTS; v++) {
+        const data = synth(RECIPES[bank][name], seedOf(bank, index, v));
+        const buffer = new AudioBuffer({ length: data.length, sampleRate: RATE, numberOfChannels: 1 });
+        buffer.getChannelData(0).set(data);
+        variants.push(buffer);
       }
-      buffers[bank] = made;
-      delete wip[bank];
-    } catch (_) { delete wip[bank]; }
+      return made[name] = variants;
+    } catch (_) { return undefined; }
   }
-  if (prefs.sound) idle(() => build(skin(), false), { timeout: 2500 });
+  const warming = new Set();
+  function warm(bank) {
+    if (warming.has(bank)) return;
+    warming.add(bank);
+    const names = Object.keys(RECIPES[bank]);
+    let index = 0;
+    function step() {
+      if (!prefs.sound || index === names.length) { warming.delete(bank); return; }
+      buildSound(bank, names[index], index);
+      index++;
+      idle(step, { timeout: 900 });
+    }
+    idle(step, { timeout: 1200 });
+  }
+  if (prefs.sound) warm(skin());
   // Al cambiar de piel cambia la voz.
-  if (document.body) new MutationObserver(() => { if (prefs.sound) idle(() => build(skin(), false), { timeout: 1200 }); }).observe(document.body, { attributes: true, attributeFilter: ['data-piel'] });
+  if (document.body) new MutationObserver(() => { if (prefs.sound) warm(skin()); }).observe(document.body, { attributes: true, attributeFilter: ['data-piel'] });
 
   // ── Salida ──────────────────────────────────────────────────────────────────
   let ctx = null, bus = null, pending = null;
@@ -412,7 +418,6 @@
         const wait = pending; pending = null;
         if (performance.now() - wait.at < 160) play(wait.sound, wait.gain, wait.x, 0);
       };
-      build();
     }
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
   }
@@ -421,11 +426,11 @@
   // La voz de INTERFAZ es más corta y seca: estos ajustes dejan su jerarquía igual que la de OBJETO.
   const TRIM = { interfaz: { primaryDown: .94, shutterDown: .89, switch: .92, lookTrash: .84 } };
   function play(sound, gain, x, delay, shape) {
-    if (!buffers[skin()]) build();
-    const bank = buffers[skin()] || buffers.objeto || buffers.interfaz;
-    if (!ctx || !bus || !bank || !bank[sound]) return false;
+    if (!ctx || !bus) return false;
+    const bank = skin();
+    const set = buffers[bank]?.[sound] || buildSound(bank, sound, Object.keys(RECIPES[bank]).indexOf(sound));
+    if (!set) return false;
     if (ctx.state !== 'running') { if (!delay) pending = { sound, gain, x, at: performance.now() }; return false; }
-    const set = bank[sound];
     turn[sound] = ((turn[sound] || 0) + 1 + (Math.random() * (set.length - 1) | 0)) % set.length;
     const source = ctx.createBufferSource();
     source.buffer = set[turn[sound]];
@@ -628,7 +633,7 @@
   function set(next) {
     Object.assign(prefs, next);
     try { localStorage.setItem(STORE, JSON.stringify(prefs)); } catch (_) {}
-    if (prefs.sound) { build(); wake(); }
+    if (prefs.sound) { wake(); warm(skin()); }
   }
   function mount(host) {
     if (!host) return;

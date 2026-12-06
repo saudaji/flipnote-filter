@@ -48,13 +48,17 @@ function vectorGrid(w, h) {
 }
 
 function createVectorState(cols, rows) {
-  const n = cols * rows;
+  const n = cols * rows, blockCols = Math.ceil(cols / 8), blockRows = Math.ceil(rows / 8);
+  const localCount = new Uint8Array(blockCols * blockRows);
+  for (let y = 0; y < blockRows; y++) for (let x = 0; x < blockCols; x++) {
+    localCount[y * blockCols + x] = Math.min(8, cols - x * 8) * Math.min(8, rows - y * 8);
+  }
   return {
     cols, rows,
     smooth: new Float32Array(n), fine: new Float32Array(n), wide: new Float32Array(n),
     tmp: new Float32Array(n), grad: new Float32Array(n),
     seen: new Uint8Array(n), drawn: new Uint8Array(n),
-    blockCols: Math.ceil(cols / 8), blockRows: Math.ceil(rows / 8), local: new Float32Array(Math.ceil(cols / 8) * Math.ceil(rows / 8)), localCount: new Uint16Array(Math.ceil(cols / 8) * Math.ceil(rows / 8)), density: new Uint16Array(Math.ceil(cols / 8) * Math.ceil(rows / 8)),
+    blockCols, local: new Float32Array(localCount.length), localCount, density: new Uint16Array(localCount.length), hist: new Uint32Array(64),
     px: new Float32Array(2 * n), py: new Float32Array(2 * n), strength: new Float32Array(2 * n),
     linkA: new Int32Array(2 * n).fill(-1), linkB: new Int32Array(2 * n).fill(-1), used: new Uint8Array(2 * n),
     // el anclaje del haz: la posición filtrada de cada cruce, su velocidad y el cuadro en que se vio
@@ -90,6 +94,32 @@ function vectorBlur(src, dst, tmp, cols, rows) {
   }
 }
 
+function vectorGradients(V) {
+  const { cols, rows, smooth, fine, wide, tmp, grad, hist, local, localCount, blockCols } = V;
+  vectorBlur(smooth, fine, tmp, cols, rows);
+  vectorBlur(fine, wide, tmp, cols, rows);
+  vectorBlur(wide, wide, tmp, cols, rows);
+  // wide pasa a ser la diferencia de gaussianas; su cruce por cero marca el borde.
+  hist.fill(0);
+  local.fill(0);
+  for (let y = 0; y < rows; y++) {
+    const up = (y > 0 ? y - 1 : y) * cols, dn = (y < rows - 1 ? y + 1 : y) * cols, row = y * cols;
+    const blockRow = (y >> 3) * blockCols;
+    for (let x = 0; x < cols; x++) {
+      const p = row + x;
+      const gx = fine[row + (x < cols - 1 ? x + 1 : x)] - fine[row + (x > 0 ? x - 1 : x)];
+      const gy = fine[dn + x] - fine[up + x];
+      const g = Math.sqrt(gx * gx + gy * gy) * 0.5;
+      grad[p] = g;
+      hist[g >= 0.063 ? 63 : (g * 1000) | 0]++;
+      // Media del gradiente por bloques: lo que es textura (un estuco, una tela) tiene borde por todas partes.
+      local[blockRow + (x >> 3)] += g;
+      wide[p] = fine[p] - wide[p];
+    }
+  }
+  for (let b = 0; b < local.length; b++) local[b] /= localCount[b];
+}
+
 // Devuelve las cadenas de contorno del cuadro, ya filtradas y en el orden del haz.
 // stab (0…1) es el mando ESTABILIDAD. A 1 el trazo se ancla (diagnóstico y recetas de una auditoría
 // externa, comprobados aquí con la cámara de un teléfono: el trazo se movía 0,13 celdas por cuadro con
@@ -102,7 +132,7 @@ function vectorBlur(src, dst, tmp, cols, rows) {
 //   · un trazo que falta un cuadro en una zona quieta se sostiene un momento en vez de parpadear;
 //   · el haz no invierte trazos ni cambia de punto de arranque de un cuadro al siguiente.
 function vectorContours(V, luma, sensitivity, detail, firstFrame, stab = 1, dt = 1 / 30) {
-  const { cols, rows, smooth, fine, wide, tmp, grad, px, py, strength, linkA, linkB, used } = V;
+  const { cols, rows, smooth, wide, grad, px, py, strength, linkA, linkB, used, hist, local, blockCols } = V;
   const n = cols * rows;
   if (firstFrame) { smooth.set(luma); V.fAt.fill(-9); V.held.length = 0; V.highS = 0; }
   else {
@@ -114,30 +144,7 @@ function vectorContours(V, luma, sensitivity, detail, firstFrame, stab = 1, dt =
     }
   }
   const frameNo = ++V.frameNo;
-  vectorBlur(smooth, fine, tmp, cols, rows);
-  vectorBlur(fine, wide, tmp, cols, rows);
-  vectorBlur(wide, wide, tmp, cols, rows);
-  // wide pasa a ser la diferencia de gaussianas; su cruce por cero marca el borde.
-  const hist = V.hist || (V.hist = new Uint32Array(64));
-  hist.fill(0);
-  const { local, localCount, blockCols } = V;
-  local.fill(0); localCount.fill(0);
-  for (let y = 0; y < rows; y++) {
-    const up = (y > 0 ? y - 1 : y) * cols, dn = (y < rows - 1 ? y + 1 : y) * cols, row = y * cols;
-    const blockRow = (y >> 3) * blockCols;
-    for (let x = 0; x < cols; x++) {
-      const p = row + x;
-      const gx = fine[row + (x < cols - 1 ? x + 1 : x)] - fine[row + (x > 0 ? x - 1 : x)];
-      const gy = fine[dn + x] - fine[up + x];
-      const g = Math.sqrt(gx * gx + gy * gy) * 0.5;
-      grad[p] = g;
-      hist[g >= 0.063 ? 63 : (g * 1000) | 0]++;
-      // Media del gradiente por bloques: lo que es textura (un estuco, una tela) tiene borde por todas partes.
-      local[blockRow + (x >> 3)] += g; localCount[blockRow + (x >> 3)]++;
-      wide[p] = fine[p] - wide[p];
-    }
-  }
-  for (let b = 0; b < local.length; b++) if (localCount[b]) local[b] /= localCount[b];
+  vectorGradients(V);
   // Umbral: un suelo absoluto que fija SENSITIVITY y otro relativo a la textura de la escena.
   let acc = 0, median = 0;
   while (median < 63 && (acc += hist[median]) < n / 2) median++;
@@ -807,7 +814,8 @@ function drawBeamGL(state, V, lines, ctx, w, h, now, dt, reset, energy, palette,
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.bindVertexArray(null);
   ctx.save();
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (ctx.filter !== 'none') ctx.filter = 'none';
   ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
   ctx.restore();
   // un lienzo que creció para una foto vuelve a su tamaño cuando ya nadie lo usa tan grande
@@ -906,7 +914,8 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
   try { drawn = drawBeamGL(state, V, lines.concat(echoes), ctx, w, h, now, dt, reset, energy, palette, core); } catch (error) { console.warn(String(error && error.message || error)); beamGL.failed = true; }
   if (!drawn) drawBeam2D(V, lines, echoes, ctx, w, h, now, reset, energy, palette, core, sx, sy);
   ctx.save();
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (ctx.filter !== 'none') ctx.filter = 'none';
   ctx.fillStyle = 'rgb(' + palette.hot.join(',') + ')';
   ctx.font = Math.max(11, w / 57) + 'px monospace';
   ctx.fillText('VECTOR  ·  CONTORNO', w * 0.028, h * 0.065);
@@ -1042,9 +1051,7 @@ function drawBeam2D(V, lines, echoes, ctx, w, h, now, reset, energy, palette, co
   V.beam = { mode: '2d' };
 }
 
-function plotOpticalScope(source, srcW, srcH, ctx, mirror, mode, now) {
-  const w = ctx.canvas.width,
-    h = ctx.canvas.height;
+function opticalScopeState(ctx) {
   let state = opticalScopes.get(ctx);
   if (!state) {
     state = createOpticalScope();
@@ -1055,29 +1062,48 @@ function plotOpticalScope(source, srcW, srcH, ctx, mirror, mode, now) {
       opticalScopeRefs.push(new WeakRef(state));
     }
   }
-  {
-    // VECTOR muestrea la escena en celdas cuadradas con la proporción del visor.
-    const [cols, rows] = vectorGrid(w, h);
-    if (!state.vectorInput || state.vectorInput.canvas.height !== rows || state.vectorInput.canvas.width !== cols) {
-      const canvas = document.createElement('canvas');
-      canvas.width = cols; canvas.height = rows;
-      state.vectorInput = canvas.getContext('2d', { willReadFrequently: true });
-      state.vectorLuma = new Float32Array(cols * rows);
-    }
-    const pen = state.vectorInput, luma = state.vectorLuma;
-    pen.save();
-    pen.imageSmoothingEnabled = true;
-    pen.imageSmoothingQuality = 'high';
-    if (mirror) { pen.translate(cols, 0); pen.scale(-1, 1); }
-    pen.drawImage(source, ...cropCoordsForDims(srcW, srcH, w, h), 0, 0, cols, rows);
-    pen.restore();
-    const pixels = pen.getImageData(0, 0, cols, rows).data;
-    for (let j = 0, i = 0; j < luma.length; j++, i += 4) {
-      luma[j] = (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255;
-    }
-    const key = 'STD' + oscamColorMode + w + 'x' + h;
-    const reset = state.mode !== key || state.source !== source || now - state.last > 650 || now < state.last;
-    state.mode = key; state.source = source; state.last = now;
-    plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset);
+  return state;
+}
+function sizeOpticalInput(state, cols, rows) {
+  if (!state.vectorInput || state.vectorInput.canvas.height !== rows || state.vectorInput.canvas.width !== cols) {
+    const canvas = document.createElement('canvas');
+    canvas.width = cols; canvas.height = rows;
+    state.vectorInput = canvas.getContext('2d', { willReadFrequently: true });
+    state.vectorInput.imageSmoothingEnabled = true;
+    state.vectorInput.imageSmoothingQuality = 'high';
+    state.vectorLuma = new Float32Array(cols * rows);
   }
+}
+function warmOpticalScope(ctx) {
+  const { width: w, height: h } = ctx.canvas;
+  const state = opticalScopeState(ctx);
+  const [cols, rows] = vectorGrid(w, h);
+  sizeOpticalInput(state, cols, rows);
+  if (!state.vector || state.vector.cols !== cols || state.vector.rows !== rows) {
+    const V = state.vector = createVectorState(cols, rows);
+    vectorGradients(V);
+  }
+  if (beamInit() && w <= beamGL.maxSide && h <= beamGL.maxSide) {
+    beamGL.canvas.width = Math.max(beamGL.canvas.width, w);
+    beamGL.canvas.height = Math.max(beamGL.canvas.height, h);
+    beamTarget(state, w, h, performance.now());
+  }
+}
+
+function plotOpticalScope(source, srcW, srcH, ctx, mirror, mode, now) {
+  const { width: w, height: h } = ctx.canvas;
+  const state = opticalScopeState(ctx);
+  const [cols, rows] = vectorGrid(w, h);
+  sizeOpticalInput(state, cols, rows);
+  const pen = state.vectorInput, luma = state.vectorLuma;
+  pen.setTransform(mirror ? -1 : 1, 0, 0, 1, mirror ? cols : 0, 0);
+  pen.drawImage(source, ...cropCoordsForDims(srcW, srcH, w, h), 0, 0, cols, rows);
+  const pixels = pen.getImageData(0, 0, cols, rows).data;
+  for (let j = 0, i = 0; j < luma.length; j++, i += 4) {
+    luma[j] = (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255;
+  }
+  const key = 'STD' + oscamColorMode + w + 'x' + h;
+  const reset = state.mode !== key || state.source !== source || now - state.last > 650 || now < state.last;
+  state.mode = key; state.source = source; state.last = now;
+  plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset);
 }

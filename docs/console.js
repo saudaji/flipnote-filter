@@ -509,7 +509,7 @@ function commit(e) {
   // ── Enganches ─────────────────────────────────────────────────────────────
   if (typeof _applyCamState === 'function') {
     const apply = _applyCamState;
-    _applyCamState = function () { const out = apply.apply(this, arguments); sync(); return out; };
+    _applyCamState = function () { const out = apply.apply(this, arguments); if (wasOpen) sync(); return out; };
   }
   let wasOpen = false;
   const vigilaMandos = new MutationObserver(records => {
@@ -528,8 +528,6 @@ function commit(e) {
     } else vigilaMandos.disconnect();
   }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   addEventListener('resize', () => { if (wasOpen) layout(); });
-  layout();
-  sync();
 
   // ══ Las consolas de los demás módulos ═════════════════════════════════════
   // Cada panel (#sonoHUD, #wmpHUD…) conserva sus mandos de siempre, ocultos, y encima lleva una
@@ -671,6 +669,14 @@ function commit(e) {
       requestAnimationFrame(() => dispatchEvent(new Event('resize')));
     }
   }
+  const rackVisibility = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      if (!contentRect.width) continue;
+      const R = racks.find(rack => rack.hud === target);
+      layoutRack(R);
+      syncRack(R);
+    }
+  });
   for (const id of Object.keys(RACKS)) {
     const hud = $(id);
     if (!hud) continue;
@@ -688,12 +694,13 @@ function commit(e) {
     new MutationObserver(records => {
       if (R.queued || records.every(record => R.rack.contains(record.target) || (record.target === hud && record.attributeName === 'style'))) return;
       R.queued = true;
-      requestAnimationFrame(() => { R.queued = false; layoutRack(R); syncRack(R); });
+      requestAnimationFrame(() => {
+        R.queued = false;
+        if (hud.offsetWidth) syncRack(R);
+      });
     }).observe(hud, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'disabled', 'aria-pressed'] });
-    layoutRack(R);
-    syncRack(R);
+    rackVisibility.observe(hud);
   }
-  addEventListener('resize', () => racks.forEach(layoutRack));
 
   document.fonts?.ready.then(() => document.querySelectorAll('.cs-strip').forEach(queueFit));
 

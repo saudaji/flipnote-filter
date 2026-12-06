@@ -5208,8 +5208,7 @@ function _getSonoStackMetrics() {
     stackBottom: barH + progressH + hudH,
   };
 }
-function _syncSonoLayoutVars() {
-  const metrics = _getSonoStackMetrics();
+function _syncSonoLayoutVars(metrics = _getSonoStackMetrics()) {
   document.documentElement.style.setProperty('--sono-hud-bottom', `${metrics.hudBottom}px`);
   document.documentElement.style.setProperty('--sono-stack-bottom', `${metrics.stackBottom}px`);
 }
@@ -5276,24 +5275,27 @@ function relayout() {
   asciiCvs.style.width = aw + 'px';
   asciiCvs.style.height = ah + 'px';
 
-  _syncSonoLayoutVars();
-  const sonoMetrics = _getSonoStackMetrics();
-  const avHS = Math.max(140, viewport.height - viewport.topInset - sonoMetrics.stackBottom);
-  let sw, sh;
-  if (avW / avHS > aspect) { sh = avHS; sw = sh * aspect; }
-  else { sw = avW; sh = sw / aspect; }
-  document.getElementById('sonoCanvas').style.width = sw + 'px';
-  document.getElementById('sonoCanvas').style.height = sh + 'px';
+  const tab = _getSafeActiveTab();
+  if (tab === 'sono') {
+    const metrics = _getSonoStackMetrics();
+    const avHS = Math.max(140, viewport.height - viewport.topInset - metrics.stackBottom);
+    let sw, sh;
+    if (avW / avHS > aspect) { sh = avHS; sw = sh * aspect; }
+    else { sw = avW; sh = sw / aspect; }
+    const sono = document.getElementById('sonoCanvas');
+    _syncSonoLayoutVars(metrics);
+    sono.style.width = sw + 'px';
+    sono.style.height = sh + 'px';
+  }
 
   if (!wmpPseudoFull) {
     const avHW = Math.max(140, viewport.height - viewport.topInset - (document.body.classList.contains('wmp-file') ? 228 : 168));
     document.getElementById('wmpCanvas').style.width = avW + 'px';
     document.getElementById('wmpCanvas').style.height = avHW + 'px';
   }
-  _syncUploadPanelLayout();
+  if (tab === 'up') _syncUploadPanelLayout();
 }
 window.addEventListener('resize', relayout);
-relayout();
 
 // ════════════════════════════════════════════════════════════════════
 // SCANLINES
@@ -5823,10 +5825,17 @@ let _flipWarmStarted = false;
 function _flipWarmAfterFrame() {
   if (_flipWarmStarted) return;
   _flipWarmStarted = true;
-  let index = 0;
-  function step() {
+  let index = 0, lastInput = performance.now();
+  const activity = new AbortController();
+  for (const type of ['pointerdown', 'keydown', 'wheel']) {
+    addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true, signal: activity.signal });
+  }
+  function step(deadline) {
     while (index < _flipAllAssets.length && _flipLoaded.has(_flipAllAssets[index])) index++;
-    if (index >= _flipAllAssets.length) return;
+    if (index >= _flipAllAssets.length) { activity.abort(); return; }
+    const untilQuiet = lastInput + 600 - performance.now();
+    if (untilQuiet > 0) { setTimeout(whenIdle, untilQuiet); return; }
+    if (deadline && deadline.timeRemaining() < 8) { whenIdle(); return; }
     _flipEnsure([_flipAllAssets[index++]]).catch(() => {}).then(whenIdle);
   }
   function whenIdle() {
@@ -5835,7 +5844,9 @@ function _flipWarmAfterFrame() {
   }
   requestAnimationFrame(() => {
     const warmScope = () => _flipEnsure(_flipCameraAssets.OSCAM).then(() => {
-      const compile = () => { if (typeof beamInit === 'function') beamInit(); };
+      const compile = () => {
+        if (typeof warmOpticalScope === 'function' && camFamily !== 'OSCAM') warmOpticalScope(ctxD);
+      };
       if (typeof requestIdleCallback === 'function') requestIdleCallback(compile);
       else setTimeout(compile, 90);
     }).catch(() => {});
@@ -6018,7 +6029,7 @@ function _parkCamLayers(set) {
 }
 function _useCamLayers(renderer, now) {
   const set = _camLayerSets[renderer];
-  if (set) { if (set.parked) { set.parked = false; set.build(); } set.used = now; }
+  if (set) { if (set.parked) { set.build?.(); set.parked = false; } set.used = now; }
   if (now - _camLayerSwept < 2500) return;
   _camLayerSwept = now;
   for (const other of Object.values(_camLayerSets)) if (!other.parked && now - other.used > 6000) _parkCamLayers(other);
@@ -6986,12 +6997,17 @@ function _setCamFamily(fam, variant) {
   if (!CAM_FAMILIES[fam]) return;
   const list = _getCamFamilyConfig(fam).variants;
   const last = camLastVariants[fam];
+  const changed = camFamily !== fam;
   camFamily = fam;
   camVariant = list.find(item => item.id === variant)?.id ||
     list.find(item => item.id === last)?.id || list[0]?.id || 'STD';
   camFamilyTrayOpen = false;
   camEditOpen = false;
   _applyCamState();
+  if (changed && cameraRunning) {
+    camCadenceRestart = true;
+    scheduleFrame(cameraLoop);
+  }
   _saveCamSelectionSoon();
   if (typeof _syncFusionFamPills === 'function') _syncFusionFamPills();
 }
@@ -7334,8 +7350,12 @@ function _buildDolphinScanlines() {
   _dlpScanCtx.fillStyle = vg;
   _dlpScanCtx.fillRect(0, 0, OUT_W, OUT_H);
 }
-_buildDolphinScanlines();
-_camLayerSets.dolphin = { used: 0, parked: false, canvases: () => [_dlpScanCvs], build: () => _buildDolphinScanlines(), drop: () => _dropCanvasCache(_dlpScanCache) };
+_camLayerSets.dolphin = { used: 0, parked: false, canvases: () => [_dlpScanCvs], drop: () => _dropCanvasCache(_dlpScanCache) };
+
+function _getDolphinPreviewScanlines() {
+  if (_dlpScanCvs.width !== OUT_W || _dlpScanCvs.height !== OUT_H) _buildDolphinScanlines();
+  return _dlpScanCvs;
+}
 
 function _getDolphinRenderTarget(sampleW, sampleH) {
   if (sampleW === DSI_W && sampleH === DSI_H) return { canvas: small, ctx: ctxS, buffer: lowBuf };
@@ -7427,7 +7447,7 @@ function _renderDolphinCore(source, srcW, srcH, targetCtx, mirror, options = {})
   const outBuf = renderTarget.buffer;
   const outScan = options.scanCanvas === false
     ? null
-    : (sampleW === DSI_W && sampleH === DSI_H && outW === OUT_W && outH === OUT_H ? _dlpScanCvs : _getDolphinScanCanvas(outW, outH));
+    : (sampleW === DSI_W && sampleH === DSI_H && outW === OUT_W && outH === OUT_H ? _getDolphinPreviewScanlines() : _getDolphinScanCanvas(outW, outH));
   const [sx, sy, sw, sh] = cropCoordsForDims(srcW, srcH, sampleW, sampleH);
   sampleCtx.save();
   sampleCtx.clearRect(0, 0, sampleW, sampleH);
@@ -7596,8 +7616,7 @@ const CASKIA_SEIKO_DITHER_8X8 = [
 
 let _caskiaScanCvs = document.createElement('canvas');
 let _caskiaScanCtx = _caskiaScanCvs.getContext('2d');
-let _caskiaEInkOverlayCvs = document.createElement('canvas');
-let _caskiaEInkOverlayCtx = _caskiaEInkOverlayCvs.getContext('2d');
+let _caskiaEInkPaper = null;
 let _caskiaEInkMemory = new Float32Array(DSI_W * DSI_H);
 let _caskiaSeikoGridCvs = document.createElement('canvas');
 let _caskiaSeikoGridCtx = _caskiaSeikoGridCvs.getContext('2d', { willReadFrequently:true });
@@ -7634,27 +7653,6 @@ function _buildCaskiaOverlay() {
   vg.addColorStop(1, 'rgba(164,172,130,0.35)');
   _caskiaScanCtx.fillStyle = vg;
   _caskiaScanCtx.fillRect(0, 0, OUT_W, OUT_H);
-}
-function _buildCaskiaEInkOverlay() {
-  _caskiaEInkOverlayCvs.width  = OUT_W;
-  _caskiaEInkOverlayCvs.height = OUT_H;
-  _caskiaEInkOverlayCtx.clearRect(0, 0, OUT_W, OUT_H);
-  for (let y = 0; y < OUT_H; y += 2) {
-    for (let x = 0; x < OUT_W; x += 2) {
-      const seed = ((x * 17 + y * 31) & 31) / 31;
-      if (seed < 0.2) continue;
-      _caskiaEInkOverlayCtx.fillStyle = `rgba(90,86,78,${(seed * 0.028).toFixed(3)})`;
-      _caskiaEInkOverlayCtx.fillRect(x, y, 2, 1);
-    }
-  }
-  const vg = _caskiaEInkOverlayCtx.createRadialGradient(
-    OUT_W / 2, OUT_H / 2, OUT_H * 0.18,
-    OUT_W / 2, OUT_H / 2, OUT_H * 0.82
-  );
-  vg.addColorStop(0, 'rgba(255,255,255,0)');
-  vg.addColorStop(1, 'rgba(72,68,60,0.12)');
-  _caskiaEInkOverlayCtx.fillStyle = vg;
-  _caskiaEInkOverlayCtx.fillRect(0, 0, OUT_W, OUT_H);
 }
 function _clamp01(v) {
   return Math.max(0, Math.min(1, v));
@@ -7730,12 +7728,8 @@ function _getCaskiaSeikoPalette() {
   ];
   return neutral.map((base, idx) => _mixRGB(base, cool[idx], tint));
 }
-_buildCaskiaOverlay();
-_buildCaskiaEInkOverlay();
-_camLayerSets.caskia = { used: 0, parked: false, canvases: () => [_caskiaScanCvs, _caskiaEInkOverlayCvs, _caskiaSeikoOverlayCvs],
-  build: () => { _buildCaskiaOverlay(); _buildCaskiaEInkOverlay(); _caskiaSeikoOverlayKey = ''; },
+_camLayerSets.caskia = { used: 0, parked: false, canvases: () => [_caskiaScanCvs, _caskiaSeikoOverlayCvs],
   drop: () => { _dropCanvasCache(_caskiaOverlayCache); _dropCanvasCache(_caskiaEInkOverlayCache); _caskiaSeikoOverlayKey = ''; } };
-_buildCaskiaSeikoOverlay(..._getCaskiaSeikoGridDims());
 
 function _getCaskiaRenderTarget(sampleW, sampleH) {
   if (sampleW === DSI_W && sampleH === DSI_H) return { canvas: small, ctx: ctxS, buffer: lowBuf };
@@ -7753,7 +7747,10 @@ function _getCaskiaRenderTarget(sampleW, sampleH) {
   return target;
 }
 function _getCaskiaOverlayCanvas(outW, outH, sampleW, sampleH) {
-  if (outW === OUT_W && outH === OUT_H && sampleW === DSI_W && sampleH === DSI_H) return _caskiaScanCvs;
+  if (outW === OUT_W && outH === OUT_H && sampleW === DSI_W && sampleH === DSI_H) {
+    if (_caskiaScanCvs.width !== outW || _caskiaScanCvs.height !== outH) _buildCaskiaOverlay();
+    return _caskiaScanCvs;
+  }
   const key = `${outW}x${outH}:${sampleW}x${sampleH}`;
   let canvas = _caskiaOverlayCache.get(key);
   if (!canvas) {
@@ -7778,7 +7775,6 @@ function _getCaskiaOverlayCanvas(outW, outH, sampleW, sampleH) {
   return canvas;
 }
 function _getCaskiaEInkOverlayCanvas(outW, outH) {
-  if (outW === OUT_W && outH === OUT_H) return _caskiaEInkOverlayCvs;
   const key = `${outW}x${outH}`;
   let canvas = _caskiaEInkOverlayCache.get(key);
   if (!canvas) {
@@ -7787,14 +7783,22 @@ function _getCaskiaEInkOverlayCanvas(outW, outH) {
     canvas.height = outH;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, outW, outH);
-    for (let y = 0; y < outH; y += 2) {
-      for (let x = 0; x < outW; x += 2) {
+    // El patrón de (17x + 31y) se repite cada 32 píxeles. La tesela se pinta
+    // una vez y se conserva la misma fase y alfa en cualquier medida.
+    if (!_caskiaEInkPaper) {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 32;
+      const ink = tile.getContext('2d');
+      for (let y = 0; y < 32; y += 2) for (let x = 0; x < 32; x += 2) {
         const seed = ((x * 17 + y * 31) & 31) / 31;
         if (seed < 0.2) continue;
-        ctx.fillStyle = `rgba(90,86,78,${(seed * 0.028).toFixed(3)})`;
-        ctx.fillRect(x, y, 2, 1);
+        ink.fillStyle = `rgba(90,86,78,${(seed * 0.028).toFixed(3)})`;
+        ink.fillRect(x, y, 2, 1);
       }
+      _caskiaEInkPaper = tile;
     }
+    ctx.fillStyle = ctx.createPattern(_caskiaEInkPaper, 'repeat');
+    ctx.fillRect(0, 0, outW, outH);
     const vg = ctx.createRadialGradient(outW / 2, outH / 2, outH * 0.18, outW / 2, outH / 2, outH * 0.82);
     vg.addColorStop(0, 'rgba(255,255,255,0)');
     vg.addColorStop(1, 'rgba(72,68,60,0.12)');
@@ -10704,10 +10708,12 @@ function applyCamAspect(aw, ah) {
   ctxS.imageSmoothingEnabled = false;
   ctxD.imageSmoothingEnabled = false;
   buildScanlines();
-  // Las capas de cada cámara se rehacen al nuevo tamaño solo si esa cámara está en uso; las demás
-  // siguen sueltas y se harán cuando toque pintarlas.
-  for (const set of Object.values(_camLayerSets)) { if (set.parked) continue; set.build(); if (set.drop) set.drop(); }
-  if (!_camLayerSets.caskia.parked && typeof _buildCaskiaSeikoOverlay === 'function') _buildCaskiaSeikoOverlay(..._getCaskiaSeikoGridDims());
+  // Se recupera solo la capa que el próximo cuadro vaya a usar.
+  for (const set of Object.values(_camLayerSets)) {
+    if (set.parked) continue;
+    if (set.build) { set.build(); set.drop?.(); }
+    else _parkCamLayers(set);
+  }
   if (typeof _ensureCaskiaEInkMemory === 'function') _ensureCaskiaEInkMemory();
   _syncAspectButtonsUI();
   if (typeof flipAudioSettings === 'object' && flipAudioSettings) {
@@ -10749,7 +10755,7 @@ let asciiStaticSrc = null, asciiStaticW = 0, asciiStaticH = 0;
 let asciiVideoEl = null;
 let asciiUploading = false;
 let camFpsEnabled = true, camFpsTarget = 8, camLastFrameMs = 0;
-let customCameraFps = false;
+let camCadenceRestart = false, customCameraFps = false;
 const cameraCadence = { DSI:8, AUTO03:30, DLPHN:24, CASKIA:15, VFD:30, OSCAM:30, PRENSA:24, CONSOLA:24, MATRIZ:30, TESELA:30, CHISPA:30, BRASA:30, GUSANO:30, ESPECTRO:30, FILM:30, CLON:30 };
 cameraCadence.ESCANER = 30;   // texturas
 function syncCameraCadence() {
@@ -11000,9 +11006,12 @@ function cameraLoop(t) {
   // La cámara entrega 30 cuadros por segundo: ningún motor de CAM pinta más deprisa. PORTAL sigue
   // los dedos y puede ir a 60.
   cameraLoop.maxFps = portalFast ? 60 : 30;
-  if (!_pipeTestOn && !portalFast && awaitCamFrame(t - camLastFrameMs, minInterval)) { scheduleFrame(cameraLoop, 0, true); return; }
+  const newCamera = camCadenceRestart && !portalOn;
+  if (!newCamera && !_pipeTestOn && !portalFast && awaitCamFrame(t - camLastFrameMs, minInterval)) { scheduleFrame(cameraLoop, 0, true); return; }
   let drew = false;
-  if (t - camLastFrameMs >= minInterval) {
+  if (newCamera || t - camLastFrameMs >= minInterval) {
+    const began = newCamera ? performance.now() : 0;
+    camCadenceRestart = false;
     drew = true;
     _camSensorPrimed = false;
     if (_pipeTestOn) {
@@ -11053,7 +11062,12 @@ function cameraLoop(t) {
       window.flipColores?.cuadroPintado(camFamily);
     }
     _renderCamStickerLayer(ctxD);
-    camLastFrameMs = minInterval ? t - ((t - camLastFrameMs) % minInterval) : t;
+    if (newCamera) {
+      // El primer cuadro no hereda el reloj del motor anterior. Si al arrancar
+      // agotó su intervalo, se da al navegador tiempo para presentar el cuadro.
+      const finished = performance.now();
+      camLastFrameMs = minInterval && finished - began >= minInterval ? finished : t;
+    } else camLastFrameMs = minInterval ? t - ((t - camLastFrameMs) % minInterval) : t;
     frames++;
     _flipWarmAfterFrame();
   }
@@ -11862,7 +11876,7 @@ function _syncNavButtonFromSource(srcId, dstBtn, fallbackLabel = '') {
   if (dstIcon && dstIcon.textContent.trim() !== srcIcon) dstIcon.textContent = srcIcon;
   const srcLabel = src.querySelector('.btn-label')?.textContent?.trim() || fallbackLabel;
   const dstLabel = dstBtn.querySelector('.btn-label');
-  if (dstLabel && srcLabel) dstLabel.textContent = srcLabel;
+  if (dstLabel && srcLabel && dstLabel.textContent !== srcLabel) dstLabel.textContent = srcLabel;
   dstBtn.classList.toggle('recording', src.classList.contains('recording'));
 }
 function _syncActiveNavButton(mode, srcId, navIdx, fallbackLabel = '') {
@@ -11883,6 +11897,15 @@ function renderFlipNav(mode) {
 
   const nav = document.getElementById('flipBottomNav');
   const cfgFn = FLIP_NAV_CFG[mode];
+  const familyTrigger = mode === 'cam' && nav.querySelector('.cam-family-trigger');
+  if (familyTrigger && _navObserver) {
+    const icon = familyTrigger.querySelector('.btn-icon');
+    const label = _getCamFamilyTriggerLabel();
+    if (icon.textContent !== label) icon.textContent = label;
+    familyTrigger.setAttribute('aria-expanded', String(camFamilyTrayOpen || camEditOpen));
+    nav.classList.add('visible');
+    return;
+  }
   _navObserver?.disconnect();
   _navObserver = null;
   if (!cfgFn) { nav.classList.remove('visible'); return; }
@@ -17254,6 +17277,7 @@ let _ctxScrAudioBuf;
   function _resize() {
     // On desktop (≥769px) with sidebar layout: canvas fills the area left of the 300px sidebar.
     // --scrash-stack-bottom is irrelevant there (it reflects sidebar height, not below-canvas space).
+    if (activeTab !== 'scrash' && !(activeTab === 'up' && uploadMode === 'scrash')) return;
     const isSidebar = window.innerWidth >= 769 && document.body.classList.contains('scrash-hud-open');
     const stackBottom = isSidebar ? 96 : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--scrash-stack-bottom')) || 280);
     const avH = Math.max(160, window.innerHeight - 40 - stackBottom);
@@ -17269,10 +17293,8 @@ let _ctxScrAudioBuf;
   }
   window._scrashResizeCanvas = _resize;
   window.addEventListener('resize', () => {
-    _syncScrashHudVisibility();
-    _resize();
+    if (activeTab === 'scrash' || (activeTab === 'up' && uploadMode === 'scrash')) _syncScrashHudVisibility();
   });
-  _resize();
 
   // Aspect ratio selector
   document.querySelectorAll('.scr-asp-btn').forEach(btn => {

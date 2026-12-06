@@ -1733,10 +1733,12 @@
   const rangeProbe = {canvas:null, ctx:null};
   // La exposición se calcula sobre la misma superficie que se cuantiza:
   // luz filtrada para contornos, promedio perceptual por celda para mosaicos.
-  function plateRange(source,crop,cells,contour){
+  function plateRange(source,crop,cells,contour,preview){
     const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
     const length=Math.max(sw*crop[2],sh*crop[3]);
-    const cap=length>480 ? Math.min(480,Math.max(224,4*(cells||0))) : 480, scale=Math.min(1,cap/Math.max(sw*crop[2],sh*crop[3]));
+    // El visor sólo necesita los percentiles de exposición. La captura mide la placa completa.
+    const cap=preview && !cells ? 96 : length>480 ? Math.min(480,Math.max(224,4*(cells||0))) : 480;
+    const scale=Math.min(1,cap/length);
     const width=Math.max(1,Math.round(sw*crop[2]*scale)),height=Math.max(1,Math.round(sh*crop[3]*scale));
     const {ctx}=surface(rangeProbe,width,height);ctx.imageSmoothingEnabled=scale<1;
     ctx.drawImage(source,sw*crop[0],sh*crop[1],sw*crop[2],sh*crop[3],0,0,width,height);
@@ -1875,12 +1877,12 @@
     if (G.sceneAt !== scene.version || scene.version == null) {
       if (look.transferV >= 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
         const precise=look.transferV>=3;
-        const contour=look.transferV===4 && !look.pixel && look.screen.type==='none';
-        const [lo,hi] = look.transferV===4 ? plateRange(source,crop,look.pixel,contour) : bandRange(source,crop,look.pixel,precise);
+        const contour=look.transferV>=4 && !look.pixel && look.screen.type==='none';
+        const [lo,hi] = look.transferV>=4 ? plateRange(source,crop,look.pixel,contour,extra.preview && look.transferV>=5) : bandRange(source,crop,look.pixel,precise);
         if(precise){
           const binary=!look.pixel && look.screen.type==='none' && look.palette.length===2;
           const threshold=binary ? clamp((look.palette[0][0]**1.36+look.palette[1][0]**1.36)*.5,.43,.55) : .5;
-          gl.uniform2f(u.uBandModel,look.transferV>=4 ? 2 : 1,look.transferV===4 ? .72*threshold+.28*.5 : threshold);
+          gl.uniform2f(u.uBandModel,look.transferV>=4 ? 2 : 1,look.transferV>=4 ? .72*threshold+.28*.5 : threshold);
         }
         gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
@@ -1961,7 +1963,7 @@
       gl.useProgram(G.prog);
       blurred = c1.tex;
     }
-    if(!plain && !paired && !extra.mask && look.transferV===4 && look.bandPal && !look.pixel && look.screen.type==='none'){
+    if(!plain && !paired && !extra.mask && look.transferV>=4 && look.bandPal && !look.pixel && look.screen.type==='none'){
       const bw=Math.min(w,Math.round(512*(extra.scale||1))),bh=Math.max(1,Math.round(bw*h/w));
       const a=target('bandH',bw,bh),b=target('bandV',bw,bh);
       gl.useProgram(G.post);
@@ -1969,7 +1971,7 @@
       pass(5,a.tex,b,bw,bh,{step:[0,1/bh]});
       gl.useProgram(G.prog);blurred=b.tex;
     }
-    if(!plain && !paired && !extra.mask && look.transferV===4 && look.bandPal && look.pixel){
+    if(!plain && !paired && !extra.mask && look.transferV>=4 && look.bandPal && look.pixel){
       const nx=Math.max(1,Math.round(look.pixel*(extra.scale||1))),ny=Math.max(1,Math.round(nx*h/w));
       const cell=target('bandCells',nx,ny);
       const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
@@ -3794,7 +3796,7 @@
     if (look.bandPal || look.absoluteTone && !look.limited && !look.pixel && !look.ca && !look.print
         && look.screen.type === 'none' && !look.glow && look.chroma < .016
         && Math.hypot(...look.mean) < .012 && look.cdf[0]<.06 && look.cdf[32]>.88)
-      look.transferV = look.bandPal ? 4 : 2;
+      look.transferV = look.bandPal ? 5 : 2;
     if (!look.limited && !look.pixel && !look.grain.amount && look.screen.type==='none'){
       const fine=sensorNoise ? sharedGrain(ref.noisyPixels,W,H) : fineGrain(full,W,H);
       if(fine) Object.assign(look.grain,fine);
@@ -4191,7 +4193,7 @@
     }
     const reveal = started - S.revealAt < REVEAL_MS && opts.path !== 'capture' ? (started - S.revealAt) / REVEAL_MS : 2;
     const cut = mask && S.figOn;
-    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed: (Math.floor(started / 66) % 97) / 97, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr });
+    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed: (Math.floor(started / 66) % 97) / 97, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = !(look && (look.pixel || look.limited));
@@ -4456,7 +4458,7 @@
     }
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
     if (layout) { u8(36); layout.forEach(u8); }
-    if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
+    if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===5 ? 138 : look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===5 ? 137 : look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -4498,9 +4500,9 @@
       const linearLight=ext===131 || transferLight;
       const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
       if (grade && (grade[0]<1 || grade[0]>(linearLight ? 10 : 4))) return null;
-      const inkLift = ext===129 || ext===133 || ext===136 ? u8() : 0;
-      if ((ext===129 || ext===133 || ext===136) && (!inkLift || inkLift>41)) return null;
-      const transferV=ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
+      const inkLift = ext===129 || ext===133 || ext===136 || ext===138 ? u8() : 0;
+      if ((ext===129 || ext===133 || ext===136 || ext===138) && (!inkLift || inkLift>41)) return null;
+      const transferV=ext===137 || ext===138 ? 5 : ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
       if (transferV || grade) ext = u8();
       if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));

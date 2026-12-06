@@ -1735,12 +1735,13 @@
   // luz filtrada para contornos, promedio perceptual por celda para mosaicos.
   function plateRange(source,crop,cells,contour){
     const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
-    const cap=480, scale=Math.min(1,cap/Math.max(sw*crop[2],sh*crop[3]));
+    const length=Math.max(sw*crop[2],sh*crop[3]);
+    const cap=length>480 ? Math.min(480,Math.max(224,4*(cells||0))) : 480, scale=Math.min(1,cap/Math.max(sw*crop[2],sh*crop[3]));
     const width=Math.max(1,Math.round(sw*crop[2]*scale)),height=Math.max(1,Math.round(sh*crop[3]*scale));
     const {ctx}=surface(rangeProbe,width,height);ctx.imageSmoothingEnabled=scale<1;
     ctx.drawImage(source,sw*crop[0],sh*crop[1],sw*crop[2],sh*crop[3],0,0,width,height);
     const data=ctx.getImageData(0,0,width,height).data,lab=new Float32Array(3);
-    const nx=cells ? Math.max(1,Math.round(cells)) : width,ny=cells ? Math.max(1,Math.round(cells*height/width)) : height;
+    const nx=cells ? clamp(Math.round(cells),1,width) : width,ny=cells ? clamp(Math.round(cells*height/width),1,height) : height;
     const values=new Float32Array(nx*ny),counts=cells ? new Uint32Array(nx*ny) : null;
     for(let y=0,i=0;y<height;y++)for(let x=0;x<width;x++,i++){
       toLab(data[i*4],data[i*4+1],data[i*4+2],lab,0);
@@ -3238,9 +3239,13 @@
         if(opposite){
           const base=clamp(.5*(low+black-.13),.16,.26);
           const end=clamp(.5*(high+white),.86,.96);
-          const mid=.5*(base+end);
-          return [6,byte(base,0,1),byte(end,0,1),byte(M[1][3],-.2,.2),byte(M[1][4],-.2,.2),128,
-            byte(.82*mid+.18*knot-.5,-.25,.25),128,255,byte(M[0][3],-.4,.4),byte(M[0][4],-.4,.4),
+          const mid=.52*base+.48*end;
+          // Interpolar ambos canales en el mismo punto que se guarda, incluso
+          // si el quiebre cromático ajustado estaba lejos del gris medio.
+          const f=(mid-knot)/(mid<knot ? knot-low : high-knot),other=M[mid<knot ? 0 : 2];
+          const pigment=ch=>M[1][ch]+Math.abs(f)*(other[ch]-M[1][ch]);
+          return [6,byte(base,0,1),byte(end,0,1),byte(pigment(3),-.2,.2),byte(pigment(4),-.2,.2),128,
+            byte(mid-.5,-.25,.25),128,255,byte(M[0][3],-.4,.4),byte(M[0][4],-.4,.4),
             255,byte(M[2][3],-.4,.4),byte(M[2][4],-.4,.4)];
         }
         if(reliable>.08) return [6,byte(low,0,1),byte(high,0,1),byte(M[1][3],-.2,.2),byte(M[1][4],-.2,.2),128,
@@ -3327,8 +3332,9 @@
         if(look.ca && !look.glow && mids.length>20 && Math.hypot(...bias)>.02)bias[k]=.75*bias[k]+.25*mid;
       }
       const cast=Math.hypot(...bias);
-      const toe=clamp(.035+.40*(black-.13)+.20*cast,.022,.088);
-      const top=clamp(.28*white+.72*.956-.25*cast,.918,.973);
+      const noisyStock=!look.clarity && !look.ca && look.grain.amount>.035;
+      const toe=clamp(.035+.40*(black-.13)+.20*cast+(noisyStock ? .38*look.grain.amount : 0),.022,.10);
+      const top=clamp((noisyStock ? .12 : .28)*(white-.956)+.956-.14*cast,.92,.973);
       const sat=clamp(1-(look.ca ? 1.35 : 2.4)*cast-(look.clarity ? .10 : look.grain.amount>.035 ? .035 : 0),.81,1.02);
       const strength=look.ca ? .75 : look.clarity ? 1.02 : 1.30;
       return [10,byte(toe,0,1),byte(top,0,1),byte(bias[0]*strength,-.2,.2),byte(bias[1]*strength,-.2,.2),
@@ -3777,7 +3783,12 @@
         const spread=pale.length>=40?pale[Math.floor(pale.length*.81)]/Math.max(1,pale[pale.length>>1])-1:0;
         const possible=Math.min(.965/paper[0]-1,Math.max(amp*.105,spread*.95));
         const limit=light && look.edgeW ? clamp(amp*.12,.025,.14) : .16;
-        if(possible>.006) look.inkLift=Math.round(Math.min(limit,possible)*255);
+        if(possible>.006){
+          // En un grabado de dos tintas la separación deja muestras directas de papel.
+          const screened=look.screen.type==='line' && look.palette.length===2;
+          const lift=screened ? Math.min(.965/paper[0]-1,1.25*possible) : possible;
+          look.inkLift=Math.round(Math.min(limit,lift)*255);
+        }
       }
     }
     if (look.bandPal || look.absoluteTone && !look.limited && !look.pixel && !look.ca && !look.print
@@ -3814,12 +3825,13 @@
         }
       }
     }
-    const response = look.print ? pressResponse(look.print) : colorResponse(look,gradeImage,!!rampLight || !!lamp || !!sensorNoise || !!plane,asIs && !light ? asIs.thumb : thumbData);
+    let response = look.print ? pressResponse(look.print) : colorResponse(look,gradeImage,!!rampLight || !!lamp || !!sensorNoise || !!plane,asIs && !light ? asIs.thumb : thumbData);
     if(response && (response[0]===1 || response[0]===10) && lamp) {
       // La compensación de luces modifica la exposición; el color de los
       // neutros se lee antes de que el canal más claro llegue a saturarse.
       const original=colorResponse(look,asIs && !light ? asIs.thumb : thumbData,false);
-      if(original && (original[0]===1 || original[0]===10)) {
+      if(original && original[0]===10 && response[0]===1)response=original;
+      else if(original && (original[0]===1 || original[0]===10)) {
         response[3]=original[3];response[4]=original[4];
         response[1]=Math.round(.6*response[1]+.4*original[1]);
         response[2]=Math.round(.6*response[2]+.4*original[2]);
@@ -3841,6 +3853,21 @@
         const t=look.glow.tint,spread=Math.max(...t)-Math.min(...t);
         if(spread>.5){
           for(const ch of [3,4])response[ch]=Math.round(128+.65*(response[ch]-128));
+        }
+      }
+      if(response[0]===10 && !look.ca && !look.clarity && look.grain.amount>.035 && look.grain.rho!=null){
+        // A baja correlación el ruido del sensor acorta artificialmente el tamaño del grumo.
+        const grain=look.grain, noise=clamp((.35-grain.rho)/.35,0,1);
+        grain.cells=Math.round(grain.cells/(1+.52*noise));
+        grain.amount=+(grain.amount*(1-.12*noise)).toFixed(4);
+      }
+      if(response[0]===3 && look.glow && !look.glow.tint){
+        const a=response[9]-128,b=response[10]-128,c=response[12]-128,d=response[13]-128;
+        const similar=clamp((a*c+b*d)/Math.max(1,Math.hypot(a,b)*Math.hypot(c,d)),0,1);
+        if(similar>.80 && Math.min(Math.hypot(a,b),Math.hypot(c,d))>20){
+          const rgb=fromLab(.7,(a+c)*.4/255,(b+d)*.4/255),y=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+          look.glow.tint=rgb.map(v=>+clamp(.3+.7*v/Math.max(1,y),.4,1.5).toFixed(2));
+          response[8]=Math.round(.40*response[8]+.60*response[11]);
         }
       }
       if(response[0]===10 && look.clarity)look.clarity.gain=+(look.clarity.gain*.82).toFixed(3);

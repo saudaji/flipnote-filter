@@ -1059,6 +1059,8 @@
     uniform vec3 uPal[8];
     uniform vec3 uPalRgb[8];       // las mismas tintas, ya en RGB de pantalla
     uniform float uBand, uNatural, uCA, uOutline, uPrint;
+    uniform vec4 uResponse;
+    uniform vec2 uBandRange;
     uniform vec4 uAngles;
     uniform vec3 uPaper, uProcess[4];
     uniform vec3 uInk;
@@ -1115,10 +1117,31 @@
         src = (src * 2. + source(q + vec2(b.x, b.y)) + source(q + vec2(-b.x, b.y)) + source(q + vec2(b.x, -b.y)) + source(q + vec2(-b.x, -b.y))
           + source(q + vec2(a.x, 0.)) + source(q - vec2(a.x, 0.)) + source(q + vec2(0., a.y)) + source(q - vec2(0., a.y))) / 10.;
       }
+      if (uBandRange.y > 0. && cells > 0.) {
+        // Integra el interior de la celda, en vez de decidir su tinta con un único píxel.
+        vec3 sum=vec3(0.);
+        for(int y=0;y<3;y++) for(int x=0;x<3;x++)
+          sum += source(q+(vec2(float(x),float(y))-1.)/(3.*grid));
+        src = sum/9.;
+      }
       vec3 p = lab(src);
+      float rangeLevel = clamp((p.x-uBandRange.x)*uBandRange.y,0.,1.);
+      float monoLight = -1.;
+      if (uResponse.y > 0.) {
+        // Respuesta espectral de una emulsión monocroma. Sobre grises
+        // la mezcla de canales es neutra, también por debajo del umbral.
+        float chroma = length(p.yz);
+        vec2 hue = p.yz / max(chroma, .00001);
+        float red = pow(max(0.,dot(hue, normalize(vec2(.88,.48)))), 6.);
+        float blue = pow(max(0.,dot(hue, normalize(vec2(-.2,-1.)))), 6.);
+        p.x += uResponse.z * smoothstep(.015,.08,chroma) * (.15*blue-.20*red);
+        float light = clamp((p.x-uResponse.x)/(uResponse.y-uResponse.x),0.,1.);
+        light = mix(light,light*light*(3.-2.*light),uResponse.w);
+        monoLight = light;
+      }
       // Tonos: la luz de la escena, llevada a la distribución de la referencia.
       p.x = texture2D(uTone, vec2(clamp(p.x, .002, .998), .5)).r;
-      float inkLevel = p.x;
+      float inkLevel = uBandRange.y > 0. ? rangeLevel : p.x;
       // Contraste local: la luz se aparta de la de su entorno (emborronado) «uClarity» veces más.
       if (uClarity > 0.) {
         float lb = texture2D(uTone, vec2(clamp(lab(texture2D(uBlur, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).rgb).x, .002, .998), .5)).r;
@@ -1155,6 +1178,7 @@
       // (el corte va por DENTRO del borde de la máscara: el detector la da un pelo holgada, y con el
       //  corte centrado en su borde asomaba un filo del cuarto de detrás —una raya roja alrededor del pelo—)
       if (uBack.w > .5) p = mix(uBack.xyz, p, smoothstep(.5, .92, texture2D(uMask, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).r));
+      if (monoLight >= 0.) { p = vec3(monoLight,0.,0.); e = 0.; }
       // Viñeta y grano, antes de encajar en la paleta (así el grano también trama).
       vec2 c = uv - .5;
       p.x *= 1. - uVig * dot(c, c) * 2.2;
@@ -1175,6 +1199,7 @@
       // El umbral del tramado en este punto.
       float thr = .5, fr = uDither.y * uScale;
       vec2 w = uv * vec2(1., 1. / aspect);
+      if (uBandRange.y > 0. && cells <= 0.) w -= .5 / uRes.x;
       vec2 r = vec2(cos(uDither.z) * w.x + sin(uDither.z) * w.y, -sin(uDither.z) * w.x + cos(uDither.z) * w.y) * fr * 6.2831853;
       if (uDither.x > 3.5) thr = hash(floor(uv * vec2(fr, fr / aspect)) + uSeed * .37);
       // (los umbrales tienen que repartirse por igual entre 0 y 1: solo así un tono t deja tinta en la
@@ -1222,6 +1247,7 @@
           if (uDither.x > .5) {
             float shade = level * (uPalN - 1.);
             float threshold = thr;
+            if (uBandRange.y > 0. && uDither.x < 1.5) threshold += .5/16.;
             if (uDither.x > 2.5 && uDither.x < 3.5) threshold = .5 + .5 * cos(r.x);
             if (uDither.x > 1.5 && uDither.x < 2.5) threshold = .5 + .25 * (cos(r.x) + cos(r.y));
             index = floor(shade) + step(threshold, fract(shade));
@@ -1345,7 +1371,7 @@
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
       gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
@@ -1478,6 +1504,8 @@
     const palRgb = new Float32Array(24);
     for (let k = 0; k < K; k++) { const c = fromLab(look.palette[k][0], look.palette[k][1], look.palette[k][2]); palRgb[k * 3] = c[0] / 255; palRgb[k * 3 + 1] = c[1] / 255; palRgb[k * 3 + 2] = c[2] / 255; }
     gl.uniform3fv(u.uPalRgb, palRgb);
+    gl.uniform2f(u.uBandRange,0,0);
+    gl.uniform4f(u.uResponse, 0, 0, 0, 0);
     gl.uniform1f(u.uPalN, K);
     gl.uniform3fv(u.uInk, look.palette[0]);
     gl.uniform1f(u.uLimited, look.limited ? 1 : 0);
@@ -1576,6 +1604,27 @@
     const luma=corr(4), shape=corr(0);
     return luma>0.82 || shape>0.82 || (luma>0.60 && shape>0.65);
   }
+  const rangeProbe = {canvas:null, ctx:null};
+  function bandRange(source,crop,cells) {
+    const w=source.videoWidth || source.naturalWidth || source.width;
+    const h=source.videoHeight || source.naturalHeight || source.height;
+    const width=Math.round(cells || 96), height=Math.max(1,Math.round(width*h*crop[3]/(w*crop[2])));
+    const {ctx}=surface(rangeProbe,width,Math.min(height, 160));
+    ctx.imageSmoothingEnabled=!!cells;
+    if (cells) ctx.imageSmoothingQuality='high';
+    ctx.drawImage(source,w*crop[0],h*crop[1],w*crop[2],h*crop[3],0,0,width,ctx.canvas.height);
+    const d=ctx.getImageData(0,0,width,ctx.canvas.height).data, levels=new Uint32Array(512);
+    const lab=new Float32Array(3);
+    for(let i=0;i<d.length;i+=4) {
+      toLab(d[i],d[i+1],d[i+2],lab,0);
+      levels[clamp(Math.round(lab[0]*511),0,511)]++;
+    }
+    const tail=(cells ? .04 : .03)*d.length/4;
+    let lo=0,hi=511,below=0,above=0;
+    while(lo<511 && below+levels[lo]<=tail) below+=levels[lo++];
+    while(hi>0 && above+levels[hi]<=tail) above+=levels[hi--];
+    return [lo/511,hi/511];
+  }
   function draw(look, source, crop, w, h, scene, extra) {
     if (look.absoluteTone) {
       // La decisión se actualiza junto con la sonda (tres veces por segundo).
@@ -1616,13 +1665,30 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     // El look y la curva de tonos solo se vuelven a subir cuando cambian (la escena se mide tres veces
     // por segundo, no treinta).
-    const paired = !!(look.absoluteTone && (look.exact || G.paired));
-    if (G.look !== look || G.pairedActive !== paired) {
+    const monochrome = look.transferV === 2 && !look.bandPal && !look.exact && !extra.aim && !extra.back && !extra.mask
+      && scene.samples && scene.samples.some((v,i) => i%3 && Math.abs(v)>.05);
+    const paired = !!(look.absoluteTone && !monochrome && (look.exact || G.paired));
+    if (G.look !== look || G.pairedActive !== paired || G.monochrome !== monochrome) {
       loadLook(look);
       if (paired) { gl.uniform1f(u.uNatural,0); gl.uniform1f(u.uBand,0); gl.uniform1f(u.uOutline,0); }
+      if (monochrome) {
+        const q = look.cdf;
+        // En una copia de alto contraste predominan los extremos; en una
+        // copia de clave alta con negros separados suele sobrevivir el pie.
+        const highKey = clamp((q[3]-.12)/.09,0,1)*clamp((q[16]-.52)/.16,0,1);
+        const clipped = clamp((.15-q[8])/.12,0,1);
+        const toe = (1-highKey)*(.23+.08*clipped)+highKey*.16;
+        const shoulder = (1-highKey)*(.78-.11*clipped)+highKey*.84;
+        gl.uniform4f(u.uResponse,toe,shoulder,highKey,1-highKey);
+      }
+      G.monochrome=monochrome;
       G.look = look; G.pairedActive = paired; G.sceneAt = -1;
     }
     if (G.sceneAt !== scene.version || scene.version == null) {
+      if (look.transferV === 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
+        const [lo,hi] = bandRange(source,crop,look.pixel);
+        gl.uniform2f(u.uBandRange,lo,1/Math.max(.05,hi-lo));
+      }
       toneCurve(paired ? {...look, absoluteTone:false} : look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tone);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, toneBytes);
@@ -2643,6 +2709,10 @@
       stamp.ctx.drawImage(ref.canvas,0,0,32,24);
       look.layout=sceneLayout(stamp.ctx.getImageData(0,0,32,24).data,32,24);
     }
+    if (look.bandPal || look.absoluteTone && !look.limited && !look.pixel && !look.ca && !look.print
+        && look.screen.type === 'none' && !look.glow && look.chroma < .016
+        && Math.hypot(...look.mean) < .012 && look.cdf[0]<.06 && look.cdf[32]>.88)
+      look.transferV = 2;
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
     look.name = nameOf(look);
     // «texturas»: los rasgos de la textura de la referencia (su detalle fino, sin el color: el color es el
@@ -3182,7 +3252,7 @@
     const treatment = globalThis.flipClonFilm?.pack(look) || [], v3 = treatment.length > 0;
     const optics = !!(look.ca || look.edgeW);
     const layout = look.layout?.length === 36 ? look.layout : null;
-    const buf = new DataView(new ArrayBuffer((layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const buf = new DataView(new ArrayBuffer((look.transferV === 2 ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
     u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0) | (look.absoluteTone ? 16 : 0) | (look.bandPal ? 32 : 0) | (look.print ? 64 : 0) | (optics ? 128 : 0)); u8(K); u8(name.length);
@@ -3204,6 +3274,7 @@
     }
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
     if (layout) { u8(36); layout.forEach(u8); }
+    if (look.transferV === 2) u8(128);
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -3238,10 +3309,12 @@
       if (!!print !== (type === 'cmyk')) return null;
       const ca = flags & 128 ? f32() : 0, width = flags & 128 ? f32() : 0;
       if (!Number.isFinite(ca) || Math.abs(ca)>0.2 || !Number.isFinite(width) || width<0 || width>0.2) return null;
-      const ext = u8();
-      if (ext !== 0 && ext !== 36) return null;
-      const layout = ext ? Array.from({length:36}, u8) : null;
-      if ((layout && u8()!==0) || o!==bytes.length) return null;
+      let ext = u8();
+      const layout = ext === 36 ? Array.from({length:36}, u8) : null;
+      if (layout) ext = u8();
+      const transferV = ext === 128 ? 2 : 0;
+      if (transferV) ext = u8();
+      if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));
       const three = key => (num[key + '.0'] == null || num[key + '.1'] == null || num[key + '.2'] == null ? null : [clamp(num[key + '.0'], 0, 1), clamp(num[key + '.1'], -0.5, 0.5), clamp(num[key + '.2'], -0.5, 0.5)]);
       const look = {
@@ -3253,6 +3326,7 @@
         score: num.score == null ? null : Math.round(clamp(num.score, 0, 100)),
       };
       if (layout) look.layout = layout;
+      if (transferV) look.transferV = transferV;
       if (print) look.print = print;
       if (ca) look.ca = ca;
       if (width) look.edgeW = width;

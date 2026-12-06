@@ -1,5 +1,5 @@
 // ESCÁNER · lo que se ve es lo que se escanea (v137), el recuadro a mano, la galería de texturas (la misma
-// mecánica que los looks de CLON), FONDO (la textura de fondo en ESTUDIO, en un toque) y la LUZ (linterna).
+// mecánica que los looks de CLON), EDITAR (ticket 48: el escaneo al editor, en un toque) y la LUZ (linterna).
 // Con punteros de verdad: toques en un teléfono (395 × 741, y 395 × 821 como un teléfono alto de verdad) y ratón en una
 // computadora (1280 × 800). Lo que tiene que seguir siendo verdad:
 //   · en ESCÁNER el disparador dice ESCANEAR; no hay cuadrilátero automático ni ficha que cambie sola: lo que
@@ -13,8 +13,8 @@
 //   · al escanear, una línea de luz recorre la zona, la textura vuela a la tira y queda elegida; al carrete
 //     NO va ninguna foto;
 //   · la galería es la hoja de CLON: tocar una textura la elige y la enseña grande y repetida en el visor; se
-//     renombra, se borra con dos toques (uno solo no borra) y se puede deshacer; FONDO —en la galería y junto
-//     a la tira— la deja de fondo en ESTUDIO (evento «flip-textura-fondo» con su tesela) y abre ESTUDIO;
+//     renombra, se borra con dos toques (uno solo no borra) y se puede deshacer; EDITAR —en la galería y junto
+//     a la tira— abre ESTUDIO con la página como la foto que se edita (evento «flip-escaneo-editar», ticket 48);
 //   · LUZ aparece solo si la cámara declara linterna; la enciende y apaga; se apaga sola al salir de
 //     ESCÁNER, con la cámara de frente y con la página oculta, y vuelve sola al volver a ESCÁNER.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/escaner.cjs
@@ -64,6 +64,7 @@ async function flujo(browser, medida, opts) {
   await page.evaluate(o => {
     texEscenas.instalar(); Object.assign(window.__flipSceneCamera, { scene: 'superficie', freeze: 0, options: o, torchOptions: { linterna: true, luz: 0, sombra: 0 } });
     window.__texAltas = 0; addEventListener('flip-texturas', e => { if (e.detail.tipo === 'add') window.__texAltas++; });
+    window.__editar = []; addEventListener('flip-escaneo-editar', e => window.__editar.push({ id: e.detail.id, origen: e.detail.origen, blob: e.detail.blob instanceof Blob, get tomado() { return e.defaultPrevented; } }));   // (ticket 48: EDITAR)
     window.__fondos = []; addEventListener('flip-textura-fondo', e => window.__fondos.push({ id: e.detail.id, nombre: e.detail.nombre, lado: e.detail.lado, canvas: e.detail.tesela instanceof HTMLCanvasElement, w: e.detail.tesela.width, h: e.detail.tesela.height, origen: e.detail.origen, get tomado() { return e.defaultPrevented; } }));   // (se lee después: ESTUDIO puede escuchar después que la prueba)
     // la mano que tiembla: la misma vista corrida y girada un poco al azar en cada cuadro (±7 px, ±0,7°)
     const draw = FlipScenes.draw; let s = 7, ox = 0, oy = 0, th = 0; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5;
@@ -201,7 +202,7 @@ async function flujo(browser, medida, opts) {
   await page.waitForTimeout(400);
   const hoja = await page.evaluate(() => { const s = document.getElementById('texGaleria'), r = s.getBoundingClientRect(), v = display.getBoundingClientRect(); const dice = (s.querySelector('.tex-dice') || {}).textContent?.trim() || ''; const seg = [...s.querySelectorAll('.tex-modo-seg button')].map(b => b.textContent.trim().toUpperCase()); return { cartas: s.querySelectorAll('.clon-carta').length, elegida: s.querySelector('.clon-carta.is-on b').textContent, dice, seg, acciones: [...s.querySelectorAll('.clon-elegido .clon-tecla, .clon-cabeza .clon-tecla')].filter(b => !b.hidden).map(b => b.textContent), hoja: [Math.round(r.left), Math.round(r.width), Math.round(r.height)], visor: [Math.round(v.left), Math.round(v.right), Math.round(v.width)] }; });
   await shot('8-galeria');
-  assert.ok(hoja.cartas === 2 && hoja.elegida === llego.nombre && ['★', 'BORRAR', 'FONDO', 'CLON', 'EXPORTAR', 'ABRIR', 'LISTO'].every(a => hoja.acciones.some(t => t.toUpperCase() === a)), medida + ': la hoja de texturas, con sus acciones: ' + JSON.stringify(hoja));
+  assert.ok(hoja.cartas === 2 && hoja.elegida === llego.nombre && ['★', 'BORRAR', 'EDITAR', 'CLON', 'EXPORTAR', 'ABRIR', 'LISTO'].every(a => hoja.acciones.some(t => t.toUpperCase() === a)), medida + ': la hoja de texturas, con sus acciones: ' + JSON.stringify(hoja));
   assert.ok(/^\d+\s*×\s*\d+$/.test(hoja.dice) && hoja.seg.includes('ENTERA') && hoja.seg.includes('REPETIDA'), medida + ': galería muestra solo dimensiones y mando ENTERA | REPETIDA: ' + JSON.stringify({ dice: hoja.dice, seg: hoja.seg }));
   if (desktop) assert.ok(hoja.hoja[0] >= hoja.visor[1] - 4 && hoja.hoja[1] <= 380, 'computadora: la hoja va a la derecha del visor, sin taparlo: ' + JSON.stringify(hoja));
 
@@ -216,33 +217,31 @@ async function flujo(browser, medida, opts) {
   const nombre = await page.evaluate(async id => (await flipTexturas.list()).find(c => c.id === id).nombre, llego.id);
   assert.equal(nombre, 'LINO DEL PATIO', medida + ': se renombra desde su nombre');
 
-  // 6 · FONDO desde la galería: de fondo en ESTUDIO, que se abre con ella puesta
+  // 6 · EDITAR desde la galería (ticket 48): ESTUDIO se abre con la PÁGINA como la foto que se edita
   const volverACam = async () => {
     await press(page.locator('#shellModule'));
     await press(page.locator('#shellLauncher [data-module="cam"]'));
     await page.waitForFunction(() => activeTab === 'cam' && camFamily === 'ESCANER' && vid.videoWidth > 0, null, { timeout: 10000 });
     await page.waitForTimeout(500);
   };
-  // (ESTUDIO la toma —preventDefault— y la pone de fuente: editSource { type: 'textura', id }; si nadie la toma, texturas.js deja una capa TEXTURA en modo FONDO al fondo de la pila)
-  const fondoEn = id => page.evaluate(id => { const d = window.__fondos[window.__fondos.length - 1] || null, s0 = editSteps[0]; return { tab: activeTab, evento: d, fuente: typeof editSource !== 'undefined' ? editSource : null, capaFondo: !!(s0 && s0.engine === 'textura' && s0.params.modo === 'fondo' && s0.params.id === id) }; }, id);
-  const tieneFondo = (f, id) => f.capaFondo || !!(f.evento && f.evento.tomado && f.fuente && f.fuente.type === 'textura' && f.fuente.id === id);
-  const limpiaFondo = () => page.evaluate(() => { for (let i = editSteps.length - 1; i >= 0; i--) if (editSteps[i].engine === 'textura') editSteps.splice(i, 1); if (window._editPonFuente && editSource.type === 'textura') window._editPonFuente({ type: 'cam' }); if (window._editRefresh) window._editRefresh(); });
-  await press(page.locator('#texGaleria [data-tex="fondo"]'));
-  await page.waitForFunction(() => activeTab === 'edit' && window.__fondos.length === 1, null, { timeout: 8000 });
+  // (ESTUDIO la toma —preventDefault— y la abre como su foto: editSource { type: 'photo' }, con el número del escaneo)
+  const editaEn = () => page.evaluate(() => ({ tab: activeTab, evento: window.__editar[window.__editar.length - 1] || null, fuente: typeof editSource !== 'undefined' ? editSource.type : null, escaneo: window.flipEstudio ? flipEstudio.estado().escaneo : null, lienzo: [editCanvas.width, editCanvas.height] }));
+  const limpiaFondo = () => page.evaluate(() => { for (let i = editSteps.length - 1; i >= 0; i--) if (editSteps[i].engine === 'textura') editSteps.splice(i, 1); if (window._editPonFuente && editSource.type !== 'cam') window._editPonFuente({ type: 'cam' }); if (window._editRefresh) window._editRefresh(); });
+  await press(page.locator('#texGaleria [data-tex="editar"]'));
+  await page.waitForFunction(id => activeTab === 'edit' && editSource.type === 'photo' && window.flipEstudio && flipEstudio.estado().escaneo === id, llego.id, { timeout: 10000 });
   await page.waitForTimeout(300);
-  const f1 = await fondoEn(llego.id);
-  await shot('9-fondo-estudio');
-  assert.ok(f1.tab === 'edit' && f1.evento.id === llego.id && f1.evento.canvas && Math.max(f1.evento.w, f1.evento.h) >= 720 && Math.max(f1.evento.w, f1.evento.h) <= 1024 && f1.evento.origen === 'galeria', medida + ': FONDO abre ESTUDIO y le pasa la página/textura: ' + JSON.stringify(f1));
-  assert.ok(tieneFondo(f1, llego.id), medida + ': ESTUDIO la tiene de fondo: ' + JSON.stringify(f1));
+  const f1 = await editaEn();
+  await shot('9-editar-estudio');
+  assert.ok(f1.evento && f1.evento.id === llego.id && f1.evento.blob && f1.evento.tomado && f1.evento.origen === 'galeria', medida + ': EDITAR abre ESTUDIO con la página como su foto: ' + JSON.stringify(f1));
   await limpiaFondo();
   await volverACam();
-  // 7 · FONDO junto a la tira: un toque
-  const fondoKey = page.locator('.tex-rapidas [data-tex="fondo"]:visible, .tex-teclas [data-tex="fondo"]:visible').first();
-  await press(fondoKey);
-  await page.waitForFunction(() => activeTab === 'edit' && window.__fondos.length === 2, null, { timeout: 8000 });
-  const f2 = await fondoEn(llego.id);
-  assert.ok(f2.tab === 'edit' && f2.evento.id === llego.id && f2.evento.origen === 'tira' && tieneFondo(f2, llego.id), medida + ': FONDO junto a la tira, en un toque: ' + JSON.stringify(f2));
-  step(medida + ': FONDO (galería y tira) la deja de fondo en ESTUDIO', { evento: f1.evento, fuente: f1.fuente, capaDeReserva: f1.capaFondo });
+  // 7 · EDITAR junto a la tira: un toque
+  const editarKey = page.locator('.tex-rapidas [data-tex="editar"]:visible, .tex-teclas [data-tex="editar"]:visible').first();
+  await press(editarKey);
+  await page.waitForFunction(id => activeTab === 'edit' && window.__editar.length === 2 && editSource.type === 'photo' && flipEstudio.estado().escaneo === id, llego.id, { timeout: 10000 });
+  const f2 = await editaEn();
+  assert.ok(f2.evento.id === llego.id && f2.evento.origen === 'tira', medida + ': EDITAR junto a la tira, en un toque: ' + JSON.stringify(f2));
+  step(medida + ': EDITAR (galería y tira) lleva la página al editor como su foto', { evento: f1.evento, fuente: f1.fuente, lienzo: f1.lienzo });
   await limpiaFondo();
   await volverACam();
 

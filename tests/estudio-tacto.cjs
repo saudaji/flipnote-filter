@@ -300,7 +300,7 @@ async function telefono(browser) {
   await K.tap('#btnEditAddTexto', 'TEXTO');
   assert.ok(await K.visible('#estudioTexto textarea[data-campo="t"]'), 'el texto nuevo abre su editor ahí mismo');
   await page.keyboard.type('Hola'); K.count('escribir');
-  await page.keyboard.press('Enter'); K.count('Listo (Intro)');
+  await K.tap('#estudioTexto [data-es-ac="listo"]', 'LISTO');   // (ticket 48: en un TEXTO, Intro hace renglón)
   await page.waitForTimeout(400);
   const tx0 = await page.evaluate(() => { const s = editSteps.find(x => x.engine === 'texto'); return s && { t: s.params.t, xf: s.xf }; });
   assert.ok(tx0 && tx0.t === 'Hola', 'el texto queda en su capa: ' + JSON.stringify(tx0));
@@ -568,7 +568,7 @@ async function computadora(browser) {
   // (c) texto suelto
   await K.tap('#btnEditAddTexto', '+ TEXTO');
   assert.ok(await K.visible('#estudioTexto textarea[data-campo="t"]'), 'el texto nuevo, con su editor');
-  await page.keyboard.type('Hola'); K.count('escribir'); await page.keyboard.press('Enter'); K.count('Intro');
+  await page.keyboard.type('Hola'); K.count('escribir'); await K.tap('#estudioTexto [data-es-ac="listo"]', 'LISTO');   // (ticket 48: Intro hace renglón)
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => (editSteps.find(s => s.engine === 'texto') || {}).params.t), 'Hola', 'el texto llega a su capa');
   K.done('(c) un texto suelto');

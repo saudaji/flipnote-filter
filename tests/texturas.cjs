@@ -18,8 +18,8 @@
 //     encuentra la textura correcta entre varias aunque la segunda foto sea de otro ángulo, con otra luz
 //     y a otra distancia; y no inventa una que no está;
 //   · EN LA APP: la cámara ESCÁNER enseña la cámara tal cual (sin cuadrilátero ni ficha); al disparar la
-//     textura entra a la biblioteca (y no sale foto); la tira y la galería la enseñan; FONDO la deja de
-//     fondo en ESTUDIO y ESTUDIO la recibe también como capa; la gravedad endereza AL ESCANEAR, no el visor;
+//     textura entra a la biblioteca (y no sale foto); la tira y la galería la enseñan; EDITAR la lleva
+//     a ESTUDIO como su foto y ESTUDIO la recibe también como capa; la gravedad endereza AL ESCANEAR, no el visor;
 //   · CLON sin biblioteca (o sin parecido) sale idéntico; con una textura parecida la usa como su grano,
 //     lo enseña en una ficha que la quita, y no confunde una trama de semitono con una tela.
 // v136 (ESCÁNER II):
@@ -532,12 +532,13 @@ const KIT = () => {
     if (shots) await page.screenshot({ path: path.join(shots, 'app-galeria' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 82 });
     assert.ok(gal.cartas === 4 && gal.elegida === nueva.c.nombre, 'la galería tiene las cuatro y la nueva elegida: ' + JSON.stringify(gal));
     await page.locator('#texGaleria .clon-carta.is-on').click();                                   // (tocar la elegida no cambia nada)
-    // (v137) FONDO: la textura de fondo en ESTUDIO (ESTUDIO la toma como su fuente; si no, una capa TEXTURA en modo FONDO al fondo)
-    await page.locator('#texGaleria [data-tex="fondo"]').click();
+    // (ticket 48) EDITAR: la PÁGINA entra a ESTUDIO como la foto que se edita (en su proporción)
+    await page.locator('#texGaleria [data-tex="editar"]').click();
     await page.waitForFunction(() => activeTab === 'edit', null, { timeout: 8000 });
+    await page.waitForFunction(id => editSource.type === 'photo' && window.flipEstudio && flipEstudio.estado().escaneo === id, nueva.c.id, { timeout: 8000 });
     await page.waitForTimeout(300);
-    const fondo = await page.evaluate(() => { const s0 = editSteps[0]; return { fuente: typeof editSource !== 'undefined' ? editSource : null, capa0: s0 && s0.engine === 'textura' ? s0.params : null }; });
-    assert.ok((fondo.fuente && fondo.fuente.type === 'textura' && fondo.fuente.id === nueva.c.id) || (fondo.capa0 && fondo.capa0.modo === 'fondo' && fondo.capa0.id === nueva.c.id), 'FONDO deja la textura de fondo en ESTUDIO: ' + JSON.stringify(fondo));
+    const fondo = await page.evaluate(() => ({ fuente: typeof editSource !== 'undefined' ? editSource : null, escaneo: flipEstudio.estado().escaneo, lienzo: [editCanvas.width, editCanvas.height] }));
+    assert.ok(fondo.fuente.type === 'photo' && fondo.escaneo === nueva.c.id && Math.abs(fondo.lienzo[0] / fondo.lienzo[1] - nueva.c.w / nueva.c.h) < 0.05, 'EDITAR deja la página como la foto de ESTUDIO: ' + JSON.stringify(fondo));
     if (shots) await page.screenshot({ path: path.join(shots, 'app-fondo-estudio' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 72 });
     // y como capa (en relieve) con la tecla + CAPA TEXTURA de ESTUDIO (en el teléfono vive en su hoja «+»)
     await page.evaluate(() => document.getElementById('btnEditAddTextura').click());
@@ -561,8 +562,8 @@ const KIT = () => {
       return out;
     }, nueva.c.id);
     assert.ok(capa.relieve > 4 && capa.tinta > 4 && capa.fondo > 4, 'la capa TEXTURA pinta la textura en sus tres modos: ' + JSON.stringify(capa));
-    step('FONDO la deja de fondo en ESTUDIO, y también va como capa', { fondo: fondo.fuente && fondo.fuente.type === 'textura' ? 'fuente de ESTUDIO' : 'capa FONDO', capa: estudio.fila, desviacion: capa });
-    await page.evaluate(() => { for (let i = editSteps.length - 1; i >= 0; i--) if (editSteps[i].engine === 'textura') editSteps.splice(i, 1); if (window._editPonFuente && editSource.type === 'textura') window._editPonFuente({ type: 'cam' }); if (window._editRefresh) window._editRefresh(); });
+    step('EDITAR la lleva a ESTUDIO como su foto, y también va como capa', { fondo: fondo.fuente.type, lienzo: fondo.lienzo, capa: estudio.fila, desviacion: capa });
+    await page.evaluate(() => { for (let i = editSteps.length - 1; i >= 0; i--) if (editSteps[i].engine === 'textura') editSteps.splice(i, 1); if (window._editPonFuente && editSource.type !== 'cam') window._editPonFuente({ type: 'cam' }); if (window._editRefresh) window._editRefresh(); });
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="cam"]').click();
     await page.waitForFunction(() => activeTab === 'cam' && vid.videoWidth > 0, null, { timeout: 10000 });

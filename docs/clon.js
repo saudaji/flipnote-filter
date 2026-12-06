@@ -1060,6 +1060,7 @@
     uniform vec3 uPalRgb[8];       // las mismas tintas, ya en RGB de pantalla
     uniform float uBand, uNatural, uCA, uOutline, uPrint;
     uniform vec4 uGrade, uGradeColor;
+    uniform float uHeadroom;
     uniform vec3 uCold, uWarm;
     uniform vec4 uResponse;
     uniform vec3 uBandRange;
@@ -1086,7 +1087,7 @@
       vec3 m = vec3(c.x + .3963377774 * c.y + .2158037573 * c.z, c.x - .1055613458 * c.y - .0638541728 * c.z, c.x - .0894841775 * c.y - 1.291485548 * c.z);
       m = m * m * m;
       vec3 l = vec3(dot(m, vec3(4.0767416621, -3.3077115913, .2309699292)), dot(m, vec3(-1.2684380046, 2.6097574011, -.3413193965)), dot(m, vec3(-.0041960863, -.7034186147, 1.707614701)));
-      return pow(clamp(l, 0., 1.), vec3(1. / 2.2));
+      return pow(clamp(uHeadroom>.5 ? l*.5 : l, 0., 1.), vec3(1. / 2.2));
     }
     float hash(vec2 p) { p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
     // (mod 4 antes de elevar al cuadrado: con precisión media, 300² ya desborda y saldría negro)
@@ -1180,7 +1181,7 @@
       // (el corte va por DENTRO del borde de la máscara: el detector la da un pelo holgada, y con el
       //  corte centrado en su borde asomaba un filo del cuarto de detrás —una raya roja alrededor del pelo—)
       if (uBack.w > .5) p = mix(uBack.xyz, p, smoothstep(.5, .92, texture2D(uMask, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).r));
-      if (uGrade.x > .5) {
+      if (uGrade.x > .5 && uGrade.x < 6.5) {
         float L=inputColor.x;
         float t=clamp((L-.14)/.84,-.22,1.08);
         float graded=mix(uGrade.y,uGrade.z,t);
@@ -1196,6 +1197,7 @@
           }
           p.x=graded+uGradeColor.z*blue+uGradeColor.w*skin;
           p.yz=inputColor.yz*(uGrade.x>4.5 ? .94 : uGrade.w)+uGradeColor.xy;
+          if(uGrade.x>5.5) p.yz=inputColor.yz*uCold.x+uGradeColor.xy*(.17+.65*clamp(graded,0.,1.));
           if (uClarity>0.) {
             vec3 env=texture2D(uBlur,vec2(uMirror>.5 ? 1.-q.x : q.x,q.y)).rgb;
             p.x=clamp(p.x+uClarity*(L-lab(env).x),0.,1.);
@@ -1205,7 +1207,7 @@
           p.x=graded;
           p.yz=texture2D(uRamp,vec2(clamp(graded,.02,.98),.5)).rg-.5;
         } else if(uGrade.x<3.5) {
-          p=smoothstep(.4,.9,L)*mix(uCold,uWarm,warm);
+          p=smoothstep(uGrade.x>3.1 ? uGrade.y : .4,uGrade.x>3.1 ? uGrade.z : .9,L)*mix(uCold,uWarm,warm);
         } else {
           p=vec3(graded,mix(uCold.yz,uWarm.yz,warm));
         }
@@ -1320,6 +1322,11 @@
       if (uBandRange.z > 0.) col *= uBandRange.z;
       if (uCA != 0. && uGrade.x < .5) col = mix(separated, col, .35);
       if (uPrint > .5) {
+        if(uGrade.x>6.5){
+          vec3 dye=lab(src);
+          dye.x=mix(uGrade.y,uGrade.z,dye.x); dye.yz*=uGrade.w;
+          src=rgb(dye);
+        }
         float black = .8*(1.-max(src.r,max(src.g,src.b)));
         vec4 cover = vec4(clamp((1.-src-black)/max(.01,1.-black),0.,1.),black);
         col = uPaper;
@@ -1351,14 +1358,14 @@
     uniform sampler2D uA, uB;
     uniform vec4 uBox;             // qué parte de la entrada se copia: origen y tamaño
     uniform vec2 uStep;            // al copiar, lo que mide un punto de la salida en la entrada; al desenfocar, el paso
-    uniform float uMode, uFrom;
+    uniform float uMode, uFrom, uEnergy;
     uniform vec3 uGain;            // al sumar el resplandor: cuánto de cada canal (la halación puede ser roja)
     uniform float uK[5];           // los pesos del desenfoque (centro y cuatro a cada lado)
     vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
     vec3 enc(vec3 c) { return pow(clamp(c, 0., 1.), vec3(1. / 2.2)); }
     void main() {
       vec3 s = vec3(0.);
-      if (uMode > 2.5) { gl_FragColor = vec4(enc(lin(texture2D(uA, vT).rgb) + uGain * lin(texture2D(uB, vT).rgb)), 1.); return; }
+      if (uMode > 2.5) { gl_FragColor = vec4(enc(uEnergy * (lin(texture2D(uA, vT).rgb) + uGain * lin(texture2D(uB, vT).rgb))), 1.); return; }
       if (uMode > .5 && uMode < 1.5) {
         s = lin(texture2D(uA, vT).rgb) * uK[0];
         for (int i = 1; i < 5; i++) s += (lin(texture2D(uA, vT + uStep * float(i)).rgb) + lin(texture2D(uA, vT - uStep * float(i)).rgb)) * uK[i];
@@ -1366,7 +1373,7 @@
         vec2 q = uBox.xy + vT * uBox.zw;
         for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
           vec3 c = lin(texture2D(uA, q + (vec2(float(i), float(j)) - 1.5) * .25 * uStep).rgb);
-          if (uMode > 1.5) c *= smoothstep(uFrom, 2. * uFrom, dot(c, vec3(.2126, .7152, .0722)));
+          if (uMode > 1.5) c *= smoothstep(uFrom, 2. * uFrom, uEnergy * dot(c, vec3(.2126, .7152, .0722)));
           s += c;
         }
         s /= 16.;
@@ -1395,7 +1402,7 @@
       };
       const prog = program(VERT, FRAG), post = program(VERT2, FRAG2), v = {};
       gl.useProgram(post);
-      for (const name of ['uA', 'uB', 'uBox', 'uStep', 'uMode', 'uGain', 'uFrom', 'uK']) v[name] = gl.getUniformLocation(post, name);
+      for (const name of ['uA', 'uB', 'uBox', 'uStep', 'uMode', 'uGain', 'uFrom', 'uEnergy', 'uK']) v[name] = gl.getUniformLocation(post, name);
       gl.uniform1i(v.uA, 4); gl.uniform1i(v.uB, 5);
       gl.useProgram(prog);
       G.quad = gl.createBuffer();
@@ -1405,7 +1412,7 @@
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uGrade','uGradeColor','uCold','uWarm','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
       gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
@@ -1603,7 +1610,7 @@
     const box = o.box || [0, 0, 1, 1];
     gl.uniform4f(v.uBox, box[0], box[1], box[2], box[3]);
     gl.uniform2f(v.uStep, o.step[0], o.step[1]);
-    const gn = o.gain || 0; gl.uniform1f(v.uMode, mode); gl.uniform3f(v.uGain, gn[0] == null ? gn : gn[0], gn[1] == null ? gn : gn[1], gn[2] == null ? gn : gn[2]); gl.uniform1f(v.uFrom, o.from || GLOW_FROM);
+    const gn = o.gain || 0; gl.uniform1f(v.uMode, mode); gl.uniform1f(v.uEnergy, o.energy || 1); gl.uniform3f(v.uGain, gn[0] == null ? gn : gn[0], gn[1] == null ? gn : gn[1], gn[2] == null ? gn : gn[2]); gl.uniform1f(v.uFrom, o.from || GLOW_FROM);
     if (o.sigma) { let sum = 0; for (let i = 0; i < 5; i++) { kernel[i] = Math.exp(-i * i / (2 * o.sigma * o.sigma)); sum += i ? 2 * kernel[i] : kernel[i]; } for (let i = 0; i < 5; i++) kernel[i] /= sum; gl.uniform1fv(v.uK, kernel); }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -1725,13 +1732,21 @@
         const d=look.grade, unit=i=>d[i]/255, op=i=>(unit(i)-.5)*.8;
         gl.uniform4f(u.uGrade,d[0],unit(1),unit(2),.5+unit(5));
         gl.uniform4f(u.uGradeColor,op(3)*.5,op(4)*.5,op(6)*.625,op(7)*.625);
+        if(d[0]===5) gl.uniform4f(u.uGrade,7,unit(1),unit(2),.5+unit(5));
+        if(look.linearLight && d[0]===3){
+
+          const dark=look.cdf.filter(l=>l<.045).length/look.cdf.length;
+          const spread=Math.hypot(op(9)-op(12),op(10)-op(13));
+          const toe=.402+.05*clamp((.27-spread)/.18,0,1)+.022*(dark-.15);
+          gl.uniform4f(u.uGrade,3.25,toe,toe+.47,1);
+        }
         if(d[0]===1 && look.cdf[0]<.11 && look.cdf[16]<.45 && look.cdf[32]>.90 && (look.ca || look.glow || look.grain.amount>.03)){
           const strength=clamp(1-look.cdf[0]*4,.5,1);
           const toe=look.ca ? .085 : .18+.045*strength;
-          const shoulder=look.ca ? .95 : .975;
-          gl.uniform4f(u.uGrade,5,toe,shoulder,look.ca ? .94 : .47);
+          const shoulder=look.ca ? .95 : look.linearLight ? .96 : .975;
+          gl.uniform4f(u.uGrade,look.linearLight ? 6 : 5,toe,shoulder,look.ca ? .94 : .47);
         }
-        gl.uniform3f(u.uCold,unit(8),op(9),op(10));
+        gl.uniform3f(u.uCold,look.linearLight && d[0]===1 ? clamp(.5+unit(5),.82,1.12) : unit(8),op(9),op(10));
         gl.uniform3f(u.uWarm,unit(11),op(12),op(13));
       }
       G.graded=graded;
@@ -1802,6 +1817,8 @@
     }
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, blurred);
     gl.uniform1f(u.uClarity, clar ? clar.gain : 0);
+    const headroom=graded && look.linearLight && !!glow;
+    gl.uniform1f(u.uHeadroom,headroom ? 1 : 0);
     const main = glow ? target('m', w, h) : after;
     gl.bindFramebuffer(gl.FRAMEBUFFER, main ? main.fb : null);
     gl.viewport(0, 0, w, h);
@@ -1828,13 +1845,14 @@
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     // El resplandor: lo que brilla en la imagen ya pintada, emborronado y sumado encima.
     if (glow) {
-      const gw = Math.max(32, Math.min(Math.max(32, w >> 1), Math.round(2.4 / glow.size))), gh = Math.max(8, Math.round(gw * h / w)), g1 = target('g1', gw, gh), g2 = target('g2', gw, gh);
+      const gw = Math.max(32, Math.min(Math.max(32, w >> 1), Math.round((headroom ? 1.45 : 2.4) / glow.size))), gh = Math.max(8, Math.round(gw * h / w)), g1 = target('g1', gw, gh), g2 = target('g2', gw, gh);
       gl.useProgram(G.post);
-      pass(2, main.tex, g1, gw, gh, { step: [1 / gw, 1 / gh], from: glow.from });
+      pass(2, main.tex, g1, gw, gh, { step: [1 / gw, 1 / gh], from: headroom && glow.from ? glow.from/(1+glow.amount*(look.grade[0]===3 ? 2.0 : look.cdf[0]<.10 && glow.from>.5 ? .66 : .12)) : glow.from, energy:headroom ? 2 : 1 });
       pass(1, g1.tex, g2, gw, gh, { step: [1 / gw, 0], sigma: glow.size * gw });
       pass(1, g2.tex, g1, gw, gh, { step: [0, 1 / gh], sigma: glow.size * gw });
-      const tint = Array.isArray(glow.tint) && glow.tint.length === 3 ? glow.tint : [1, 1, 1];
-      pass(3, main.tex, after, w, h, { step: [0, 0], plus: g1.tex, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
+      let tint = Array.isArray(glow.tint) && glow.tint.length === 3 ? glow.tint : [1, 1, 1];
+      if(headroom && look.grade[0]===3)tint=tint.map(v=>1+(v-1)*.4);
+      pass(3, main.tex, after, w, h, { step: [0, 0], plus: g1.tex, energy:headroom ? 2 : 1, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
     }
@@ -2360,6 +2378,92 @@
       [0.5+c*x-v*y*h/w,0.5+v*x*w/h+c*y]);
   }
 
+  // Un reflejo suma el mismo nivel a rojo, verde y azul. En el interior de
+  // materiales distintos deja un campo de gradientes que converge en la luz.
+  function specularVeil(data,w,h){
+    const tiles=[], hop=Math.max(4,Math.round(Math.min(w,h)/38));
+    const arm=Math.max(2,Math.round(Math.min(w,h)*.014));
+    const sample=(x,y,c)=>{
+      const j=4*(y*w+x)+c;
+      return (data[j]*2+data[j-4]+data[j+4]+data[j-4*w]+data[j+4*w])/6;
+    };
+    for(let y=arm+1;y<h-arm-1;y+=hop)for(let x=arm+1;x<w-arm-1;x+=hop){
+      const changes=[], center=[];
+      for(let c=0;c<3;c++){
+        const mid=sample(x,y,c),left=sample(x-arm,y,c),right=sample(x+arm,y,c);
+        const low=sample(x,y-arm,c),high=sample(x,y+arm,c);
+        if(Math.max(mid,left,right,low,high)>251)break;
+        if(Math.abs(left+right-2*mid)>8 || Math.abs(low+high-2*mid)>8)break;
+        center.push(mid);changes.push([right-left,high-low]);
+      }
+      if(changes.length!==3)continue;
+      const dx=changes.map(d=>d[0]),dy=changes.map(d=>d[1]);
+      if(Math.max(...dx)-Math.min(...dx)>6 || Math.max(...dy)-Math.min(...dy)>6)continue;
+      const chroma=Math.round((center[0]-center[1])/24)*32+Math.round((center[2]-center[1])/24);
+      tiles.push([x/w,y/h,(dx[0]+dx[1]+dx[2])/3,(dy[0]+dy[1]+dy[2])/3,chroma]);
+    }
+    if(tiles.length<75)return null;
+    const active=tiles.filter(t=>t[2]*t[2]+t[3]*t[3]>50);
+    if(active.length<8)return null;
+    let best=null;
+    function fit(cx,cy,radius){
+      const inv=1/(radius*radius),range=radius*1.7;
+      let cross=0,energy=0,obs=0;const points=[];
+      for(const t of tiles){
+        const x=t[0]-cx,y=t[1]-cy,d=x*x+y*y;
+        if(d>range*range)continue;
+        const scale=-4*arm*inv*Math.exp(-d*inv),gx=scale*x/w,gy=scale*y/h;
+        cross+=gx*t[2]+gy*t[3];energy+=gx*gx+gy*gy;obs+=t[2]**2+t[3]**2;
+        points.push([gx,gy,t]);
+      }
+      if(points.length<14 || energy<.01 || cross<0 || cross*cross<.67*energy*obs)return;
+      const amount=cross/energy;
+      if(amount<28 || amount>200)return;
+      let hit=0,active=0,loss=0;const regions=new Set(),colors=new Set();
+      for(const [x,y,t] of points){
+        const px=x*amount,py=y*amount,mag=Math.hypot(px,py),error=Math.hypot(t[2]-px,t[3]-py);
+        loss+=Math.min(error,30);
+        if(mag<6)continue;active++;
+        if(error>.45*mag+3)continue;
+        hit++;regions.add((t[0]>cx?1:0)+(t[1]>cy?2:0));colors.add(t[4]);
+      }
+      if(hit<9 || hit<active*.72 || regions.size<4 || colors.size<3)return;
+      const score=(cross*cross/energy)/(1+loss/points.length);
+      if(!best || score>best.score)best={cx,cy,radius,amount,score};
+    }
+    // Cada ventana de búsqueda necesita pendientes radiales en los cuatro cuadrantes.
+    for(let y=.12;y<.9;y+=.05)for(let x=.12;x<.9;x+=.05){
+      if(!active.some(p=>Math.abs(p[0]-x)<.08 && Math.abs(p[1]-y)<.08))continue;
+      for(const r of [.075,.105,.14,.18])fit(x,y,r);
+    }
+    if(best){
+      const {cx,cy,radius}=best;
+      for(const dx of [-.016,0,.016])for(const dy of [-.016,0,.016])for(const scale of [.88,1,1.12])fit(cx+dx,cy+dy,radius*scale);
+      const fine=best;
+      for(const dx of [-.007,0,.007])for(const dy of [-.007,0,.007])for(const scale of [.94,1,1.06])fit(fine.cx+dx,fine.cy+dy,fine.radius*scale);
+    }
+    if(best){
+      // Luz aditiva: ningún canal puede estar por debajo de la luz estimada.
+      // Conserva las lámparas dibujadas sobre pigmentos planos.
+      const floors=[],hues=new Set();
+      const step=Math.max(2,Math.round(Math.min(w,h)/95));
+      for(let y=1;y<h;y+=step)for(let x=1;x<w;x+=step){
+        const r=((x/w-best.cx)**2+(y/h-best.cy)**2)/(best.radius**2);
+        if(r>2.8)continue;
+        const i=4*(y*w+x), a=data[i]-data[i+1],b=data[i+2]-data[i+1];
+        if(Math.hypot(a,b)>18)hues.add(Math.round(Math.atan2(b,a)*3/Math.PI));
+        floors.push((Math.min(data[i],data[i+1],data[i+2])+4)*Math.exp(r));
+      }
+      floors.sort((a,b)=>a-b);
+      const bound=floors[Math.floor(floors.length*.04)];
+      if(hues.size<2)return null;
+      // Un centro sobre un borde oscuro tiene un soporte espacial más estrecho.
+      // Ajustar las colas antes de reducir la amplitud de toda la mancha.
+      if(bound<best.amount*.9) best.radius*=.91;
+    }
+    return best;
+  }
+
   function photoSurface(ref) {
     const w = ref.canvas.width, h = ref.canvas.height;
     if (Math.min(w, h) < 32) return null;
@@ -2386,6 +2490,19 @@
       ref.ctx.putImageData(im, 0, 0);
     }
     const im = ref.ctx.getImageData(0, 0, w, h), d = im.data;
+    const veil=specularVeil(d,w,h);
+    if(veil){
+      const {cx,cy,radius,amount}=veil, row=new Float32Array(w);
+      for(let x=0;x<w;x++)row[x]=amount*Math.exp(-((((x+.5)/w-cx)/radius)**2));
+      for(let y=0;y<h;y++){
+        const scale=Math.exp(-((((y+.5)/h-cy)/radius)**2));
+        for(let x=0;x<w;x++){
+          const i=4*(y*w+x), v=row[x]*scale;
+          for(let c=0;c<3;c++)d[i+c]=Math.max(0,d[i+c]-v);
+        }
+      }
+      ref.ctx.putImageData(im,0,0);
+    }
     const residual = [], jumps = new Float64Array(8), counts = new Uint32Array(8);
     const stride = Math.max(1, Math.ceil(Math.sqrt(w*h / 14000))) | 1;
     const offsets = new Map();
@@ -2814,7 +2931,7 @@
     let x=Math.cos(theta), y=Math.sin(theta);
     if(x+.28*y<0){x=-x;y=-y;}
     const ranked=samples.slice().sort((p,q)=>(p[1]-q[1])*x+(p[2]-q[2])*y);
-    const count=Math.max(1,Math.floor(ranked.length*(emit ? .055 : .13)));
+    const count=Math.max(1,Math.floor(ranked.length*(emit ? .12 : .13)));
     const cold=ranked.slice(0,count),warm=ranked.slice(-count);
     const endpoint=arr=>{
       const peak=emit && arr.length ? q(ordered(arr.map(p=>p[0])),.98) : 1;
@@ -2824,7 +2941,7 @@
     const c=endpoint(cold), t=endpoint(warm);
     if(emit) {
       for(let k=1;k<=2;k++){
-        const center=(c[k]+t[k])/2, delta=.57*(t[k]-c[k]);
+        const center=(c[k]+t[k])/2, delta=.49*(t[k]-c[k]);
         c[k]=center-delta;t[k]=center+delta;
       }
     }
@@ -2872,6 +2989,18 @@
       const ratio=clamp(look.cdf[32]/Math.max(white,.1),.82,1);
       for(const end of [c,t]) for(let k=0;k<3;k++) end[k]*=ratio;
     }
+    if(kind===3){
+      for(const point of [c,t]){
+        const [L,a,b]=point;
+        const l=(L+.3963377774*a+.2158037573*b)**3,m=(L-.1055613458*a-.0638541728*b)**3;
+        const s=(L-.0894841775*a-1.291485548*b)**3;
+        const peak=Math.max(4.0767416621*l-3.3077115913*m+.2309699292*s,
+          -1.2684380046*l+2.6097574011*m-.3413193965*s,-.0041960863*l-.7034186147*m+1.707614701*s);
+        // Mezcla parcial: una tinta puede no usar toda la gama del dispositivo.
+        const gain=clamp(1+.45*(1/Math.cbrt(Math.max(.05,peak))-1),.95,1.15);
+        for(let ch=0;ch<3;ch++)point[ch]*=gain;
+      }
+    }
     if(kind===1){
       bias[0]=Math.abs(bias[0])<.008 ? 0 : bias[0]*.86;
       bias[1]=Math.abs(bias[1])<.008 ? 0 : bias[1]*.86;
@@ -2881,6 +3010,17 @@
       byte(sat,.5,1.5),byte(shift,-.25,.25),byte(warmth,-.25,.25),
       byte(c[0],0,1),byte(c[1],-.4,.4),byte(c[2],-.4,.4),
       byte(t[0],0,1),byte(t[1],-.4,.4),byte(t[2],-.4,.4)];
+  }
+
+  // El papel y el negro de proceso delimitan la gama reflectante. Sobre un
+  // soporte menos blanco se reduce también la separación posible entre tintas.
+  function pressResponse(print){
+    const paper=Math.min(...print.paper)/255, black=Math.min(...print.inks[3])/255;
+    const toe=clamp(.47*(1-paper)+.17*black,.018,.16);
+    const shoulder=clamp(.992-.48*toe,.89,.99);
+    const saturation=clamp(1.20-2.65*toe,.82,1.17);
+    const byte=x=>Math.round(clamp(x,0,1)*255);
+    return [5,byte(toe),byte(shoulder),128,128,byte(saturation-.5),128,128,255,128,128,255,128,128];
   }
 
   function processPigments(data,w,h,screen) {
@@ -2912,7 +3052,7 @@
       const c1=(ch+1)%3,c2=(ch+2)%3;
       const diff=c=>Math.min(c[c1],c[c2])-c[ch];
       const candidates=colors.filter(c=>diff(c)>55 && Math.max(c[c1],c[c2])>140);
-      dyes.push(pick(candidates,c=>diff(c)+.15*Math.max(c[c1],c[c2]),.30));
+      dyes.push(pick(candidates,c=>diff(c)+.56*Math.max(c[c1],c[c2])-.20*c[ch],.20));
     }
     const black=neutral.filter(c=>Math.min(c[0],c[1],c[2])>12 && Math.max(c[0],c[1],c[2])<61);
     if(paper)screen.paper=paper;
@@ -3126,12 +3266,15 @@
     if (rosette) {
       processPigments(full,W,H,rosette);
       look.screen.type = 'cmyk';
-      look.screen.freq = rosette.freq;
+      look.screen.freq = Math.abs(rosette.freq-Math.round(rosette.freq))<.06 ? Math.round(rosette.freq) : rosette.freq;
       look.print = { paper: rosette.paper, inks: rosette.inks, angles: rosette.angles };
       // Evitar asignar el mismo pico al negro y a otra separación cuando
       // las dos tintas aparecen superpuestas en casi toda la muestra.
-      for(let ch=0;ch<3;ch++){
+      for(let ch=0;ch<4;ch++){
         const angles=look.print.angles;
+        const aligned=Math.round(angles[ch]/(Math.PI/180))*Math.PI/180;
+        if(Math.abs(angles[ch]-aligned)<.0015)angles[ch]=aligned;
+        if(ch===3)continue;
         const fold=a=>((a+Math.PI/4)%(Math.PI/2)+Math.PI/2)%(Math.PI/2)-Math.PI/4;
         if(Math.abs(fold(angles[ch]-angles[3]))<.065) {
           const others=angles.filter((_,i)=>i!==ch);
@@ -3236,7 +3379,7 @@
         for(let ch=0;ch<3;ch++)gradeImage[offset+ch]*=.4+.6*gain;
       }
     }
-    const response = colorResponse(look,gradeImage,!!lamp || !!sensorNoise || !!plane);
+    const response = look.print ? pressResponse(look.print) : colorResponse(look,gradeImage,!!lamp || !!sensorNoise || !!plane);
     if(response && response[0]===1 && lamp) {
       // La compensación de luces modifica la exposición; el color de los
       // neutros se lee antes de que el canal más claro llegue a saturarse.
@@ -3250,6 +3393,10 @@
     const studioBackdrop=look.ground && look.back>.4 && (look.ground[0]<.05 || look.ground[0]>.95);
     if (response && !(studioBackdrop && look.glow && response[0]===2)) {
       look.grade = response;
+      look.linearLight = true;
+      if(response[0]===3 && look.grain.amount<.02 && (sensorNoise || look.grain.cells>100)){
+        look.grain.amount=0; look.grain.cells=0;
+      }
       if (!look.layout) {
         const stamp=surface({canvas:null,ctx:null},32,24);
         stamp.ctx.drawImage(ref.canvas,0,0,32,24);
@@ -3817,7 +3964,7 @@
     }
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
     if (layout) { u8(36); layout.forEach(u8); }
-    if(look.grade) {u8(130);look.grade.forEach(u8);} else if (look.inkLift) { u8(129); u8(look.inkLift); } else if (look.transferV === 2) u8(128);
+    if(look.grade) {u8(look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(129); u8(look.inkLift); } else if (look.transferV === 2) u8(128);
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -3855,8 +4002,9 @@
       let ext = u8();
       const layout = ext === 36 ? Array.from({length:36}, u8) : null;
       if (layout) ext = u8();
-      const grade = ext===130 ? Array.from({length:14},u8) : null;
-      if (grade && (grade[0]<1 || grade[0]>4)) return null;
+      const linearLight=ext===131;
+      const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
+      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 5 : 4))) return null;
       const inkLift = ext===129 ? u8() : 0;
       if (ext===129 && (!inkLift || inkLift>41)) return null;
       const transferV = ext === 128 || ext===129 ? 2 : 0;
@@ -3876,6 +4024,7 @@
       if (transferV) look.transferV = transferV;
       if (inkLift) look.inkLift=inkLift;
       if (grade) look.grade=grade;
+      if (linearLight) look.linearLight=true;
       if (print) look.print = print;
       if (ca) look.ca = ca;
       if (width) look.edgeW = width;

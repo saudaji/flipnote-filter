@@ -3033,7 +3033,7 @@
   </style>
   <link rel="stylesheet" href="./shell.css">
 <link rel="stylesheet" href="./console.css">
-<link rel="stylesheet" href="./stage.css">
+
 <link rel="stylesheet" href="./brand/rollo-en-anil/tema.css">
 <link rel="stylesheet" href="./brand/rollo-en-anil/app.css">
 <link rel="stylesheet" href="./silueta.css">
@@ -4512,50 +4512,21 @@
      de desktop, pero sin apagar la cámara (ver startMicOnly/stopMicOnly). -->
 <button id="btnMicMobile" type="button" aria-label="Toggle microphone">🎙</button>
 
-<script src="./optical-scope.js"></script>
-<script src="./press.js"></script>
-<script src="./caskia.js"></script>
-<script src="./consola.js"></script>
+
+
+
+
 <!-- Cámaras nuevas en la gráfica (WebGL 1). Si una falta, su cámara cae a AUTO 03. -->
-<script src="./matriz.js"></script>
-<script src="./tesela.js"></script>
-<script src="./tejido.js"></script><!-- TEJIDO: la textura de punto de TESELA (variante TEJIDO) -->
-<script src="./chispa.js"></script>
-<script src="./brasa.js"></script>
-<script src="./cuarto.js"></script>
+<!-- TEJIDO: la textura de punto de TESELA (variante TEJIDO) -->
 <!-- PÍXEL FINO (variante de VIRTUAL): su motor y su codificador de GIF -->
-<script src="./gif.js"></script>
-<script src="./pixelart.js"></script>
-<script src="./gusano.js"></script>
-<script src="./espectro.js"></script>
-<script src="./texturas.js"></script><script src="./escaner.js"></script><!-- texturas: la biblioteca de texturas y la cámara ESCÁNER -->
-<script src="./sono.js"></script>
-<script src="./reaccion.js"></script>
-<script src="./qr.js"></script>
-<script src="./clon.js"></script>
+<script src="./texturas.js"></script><!-- texturas: también restaura las capas guardadas al abrir -->
 <!-- referencias: traer a CLON una imagen de fuera (buscar en Pinterest, pegar, soltar, compartir a FLIP) -->
-<script src="./referencias.js"></script>
-<script src="./film-optica.js"></script>
-<script src="./film-acutancia.js"></script>
-<script src="./film.js"></script>
-<script src="./film-cuerpo.js"></script>
-<script src="./captura.js"></script>
-<script src="./obturador.js"></script>
-<script src="./film-manual.js"></script>
-<script src="./clon-film.js"></script>
 <script src="./stamp.js"></script>
-<script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
-<script src="./estampilla.js"></script><!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
-<script src="./papel.js"></script><!-- papel (v138): el papel de la CREMA como material: relieve, luz en vivo, tinta física -->
+<script src="./etiqueta.js"></script><!-- sellos/etiqueta: también valida los ajustes guardados de EDIT -->
+<!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
+<!-- papel (v138): el papel de la CREMA como material: relieve, luz en vivo, tinta física -->
 <script src="./laboratorio.js"></script><!-- estampillas: la sección ESTAMPILLAS, el laboratorio (v136) -->
-<script src="./night-vision.js"></script>
-<script src="./auto03.js"></script>
-<script src="./vfd.js"></script>
 <script src="./sensor.js"></script>
-<script src="./ascii.js"></script>
-<script src="./flow.js"></script>
-<script src="./glitch.js"></script>
-<script src="./silhouette.js"></script>
 <script src="./frame-runtime.js"></script>
 <script>
 // ════════════════════════════════════════════════════════════════════
@@ -5770,6 +5741,118 @@ const CAM_FAMILIES = {
   },
 };
 
+// Los motores se piden al elegir cámara o módulo. El servicio sin conexión
+// ya guarda las mismas rutas. Tras pintar el visor queda una cola en reposo.
+const _flipFilmAssets = ['film-optica.js', 'film-acutancia.js', 'film.js', 'film-cuerpo.js', 'captura.js',
+  'obturador.js', 'film-manual.js', 'film-lut.js', 'film-archivos.js'];
+const _flipStampAssets = ['estampilla.js', 'papel.js'];
+const _flipClonAssets = [..._flipFilmAssets, 'clon-film.js', 'qr.js', 'clon.js', 'referencias.js', 'silhouette.js'];
+let _flipTextureLookAssets = [];
+try {
+  if (JSON.parse(localStorage.getItem('flip.clon') || '[]')?.length) _flipTextureLookAssets = _flipClonAssets;
+} catch (_) {}
+const _flipCameraAssets = {
+  AUTO03: ['night-vision.js', 'auto03.js'],
+  CASKIA: ['caskia.js'],
+  VFD: ['reaccion.js', 'vfd.js'],
+  OSCAM: ['optical-scope.js'],
+  PRENSA: ['press.js', ..._flipStampAssets],
+  CONSOLA: ['consola.js', 'cuarto.js', 'gif.js', 'pixelart.js'],
+  MATRIZ: ['matriz.js'],
+  TESELA: ['tesela.js', 'tejido.js'],
+  CHISPA: ['chispa.js'],
+  BRASA: ['brasa.js'],
+  GUSANO: ['gusano.js'],
+  ESPECTRO: ['espectro.js'],
+  FILM: _flipFilmAssets,
+  CLON: _flipClonAssets,
+  ESCANER: ['escaner.js', ..._flipTextureLookAssets],
+};
+const _flipModuleAssets = {
+  ascii: ['ascii.js'],
+  sono: ['sono.js'],
+  wmp: ['sono.js'],
+  scrash: ['glitch.js'],
+  sflow: ['silhouette.js', 'flow.js'],
+  edit: [..._flipStampAssets, 'trazo.js', 'estudio-tacto.js', ..._flipTextureLookAssets],
+  stage: ['stage.css', 'silhouette.js'],
+  estampillas: _flipStampAssets,
+};
+const _flipBackupAssets = [..._flipClonAssets, 'mudanza.js'];
+const _flipAuxAssets = ['mp4-flat.js', ..._flipBackupAssets];
+const _flipAllAssets = [...new Set([
+  ...Object.values(_flipCameraAssets).flat(),
+  ...Object.values(_flipModuleAssets).flat(),
+  ..._flipAuxAssets,
+])];
+const _flipLoaded = new Set(), _flipLoads = new Map();
+const _flipDocReady = new Promise(resolve => {
+  if (document.readyState === 'complete') resolve();
+  else addEventListener('load', resolve, { once: true });
+});
+function _flipAssetsPending(assets = []) {
+  return assets.some(asset => !_flipLoaded.has(asset));
+}
+function _flipPendingCamera(family) {
+  return _flipAssetsPending(_flipCameraAssets[family]);
+}
+function _flipEnsure(assets = []) {
+  return Promise.all(assets.map(asset => {
+    if (_flipLoads.has(asset)) return _flipLoads.get(asset);
+    const pending = _flipDocReady.then(() => new Promise((resolve, reject) => {
+      const style = asset.endsWith('.css');
+      const node = document.createElement(style ? 'link' : 'script');
+      if (style) { node.rel = 'stylesheet'; node.href = './' + asset; }
+      else { node.async = false; node.src = './' + asset; }
+      node.onload = () => { _flipLoaded.add(asset); resolve(); };
+      node.onerror = () => {
+        _flipLoads.delete(asset);
+        node.remove();
+        reject(Error('No cargó ' + asset));
+      };
+      document.head.appendChild(node);
+    }));
+    _flipLoads.set(asset, pending);
+    return pending;
+  }));
+}
+window._flipAllLoaded = () => _flipEnsure(_flipAllAssets);
+function _flipLoadError(error) { flipToast(error.message, 3200); }
+
+let _flipWarmStarted = false;
+function _flipWarmAfterFrame() {
+  if (_flipWarmStarted) return;
+  _flipWarmStarted = true;
+  let index = 0;
+  function step() {
+    while (index < _flipAllAssets.length && _flipLoaded.has(_flipAllAssets[index])) index++;
+    if (index >= _flipAllAssets.length) return;
+    _flipEnsure([_flipAllAssets[index++]]).catch(() => {}).then(whenIdle);
+  }
+  function whenIdle() {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(step);
+    else setTimeout(step, 90);
+  }
+  requestAnimationFrame(() => setTimeout(whenIdle, 1800));
+}
+
+const _flipCamPending = new Map();
+function _flipPrepareCamera(family) {
+  if (!_flipPendingCamera(family) || _flipCamPending.has(family)) return;
+  const job = _flipEnsure(_flipCameraAssets[family]);
+  _flipCamPending.set(family, job);
+  job.then(() => {
+    _flipCamPending.delete(family);
+    if (camFamily === family) {
+      _applyCamState();
+      if (family === 'CLON') window.flipClonFilm?.onClonState();
+    }
+  }, error => {
+    _flipCamPending.delete(family);
+    _flipLoadError(error);
+  });
+}
+
 // Las variantes de PRINT que son el sello postal (las pinta stamp.js, con su propio panel de ajustes).
 const SELLO_VARIANTS = new Set(['ENGR', 'INK', 'ISSUE', 'MIA']);   // estampillas: MIA = TUYA, la del laboratorio
 function _esSello(fam = camFamily, variant = camVariant) { return fam === 'PRENSA' && SELLO_VARIANTS.has(variant); }
@@ -5894,6 +5977,10 @@ function _growCameraSurface(canvas, w, h) {
 }
 function _renderCamEngineFrame(source, srcW, srcH, targetCtx, mirror, options = {}) {
   const frame = _createCamEngineFrame(source, srcW, srcH, targetCtx, mirror, options);
+  if (_flipPendingCamera(frame.profile.family)) {
+    _flipPrepareCamera(frame.profile.family);
+    return frame;
+  }
   const previous = renderingProfile;
   renderingProfile = frame.profile;
   try {
@@ -6475,6 +6562,7 @@ function _syncCamThemeClasses() {
 
 // Syncs derived vars and body/UI state from camFamily + camVariant
 function _applyCamState() {
+  _flipPrepareCamera(camFamily);
   const fam = _getCamFamilyConfig();
   if (!fam.variants.some(v => v.id === camVariant)) camVariant = fam.variants[0]?.id || 'STD';
   if (!customCameraFps) {
@@ -11544,6 +11632,10 @@ function awaitCamFrame(due, minInterval) {
 function cameraLoop(t) {
   if (!cameraRunning) { _camLoopAlive = false; return; }
   _camLoopAlive = true;
+  if (_flipPendingCamera(camFamily)) {
+    scheduleFrame(cameraLoop, 0, true);
+    return;
+  }
   if (stream && (!vid.videoWidth || vid.paused || vid.readyState < 2)) {
     if (t - _camVideoReviveT > 900) {
       _camVideoReviveT = t;
@@ -11618,6 +11710,7 @@ function cameraLoop(t) {
     _renderCamStickerLayer(ctxD);
     camLastFrameMs = minInterval ? t - ((t - camLastFrameMs) % minInterval) : t;
     frames++;
+    _flipWarmAfterFrame();
   }
   if (t - lastFPSt >= 1000) { fpsEl.textContent = frames + ' fps'; frames = 0; lastFPSt = t; }
   // Hasta el cuadro siguiente no hay nada que hacer: el hilo duerme y despierta poco antes (el
@@ -12105,7 +12198,14 @@ function _syncScrashHudVisibility() {
 }
 
 document.getElementById('modulePicker').addEventListener('change', event => switchTab(event.target.value));
+let _flipTabTurn = 0;
 function switchTab(tab) {
+  const turn = ++_flipTabTurn;
+  const assets = _flipModuleAssets[tab];
+  if (_flipAssetsPending(assets)) {
+    _flipEnsure(assets).then(() => { if (turn === _flipTabTurn) switchTab(tab); }, _flipLoadError);
+    return;
+  }
   if (activeTab === 'cam' && tab !== 'cam') _stopRecorderSafely(recorder);
   if (activeTab === 'ascii' && tab !== 'ascii') _stopRecorderSafely(asciiRecorder);
   document.getElementById('modulePicker').value = tab;
@@ -14408,7 +14508,8 @@ async function _sealFlipVideo(blob) {
   if (_flipSealed.has(blob)) return _flipSealed.get(blob);
   let out = blob;
   try {
-    if (/mp4/i.test(blob.type) && window.flipMp4) {
+    if (/mp4/i.test(blob.type)) {
+      await _flipEnsure(['mp4-flat.js']);
       const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0 });
       out = flat.blob || blob;
       const tracks = flat.info && flat.info.tracks;
@@ -15126,6 +15227,12 @@ btnCap.addEventListener('click', async () => {
   }
   if (window.flipPixel && flipPixel.disparo('cam')) return;       // (PÍXEL FINO con la tecla GIF: el disparador graba un GIF)
   if (camMode === 'foto') {
+    // Si la cámara acaba de elegirse, espera su motor antes de aceptar la toma.
+    const family = camFamily, variant = camVariant;
+    if (_flipPendingCamera(family)) {
+      try { await _flipEnsure(_flipCameraAssets[family]); } catch (error) { _flipLoadError(error); return; }
+      if (family !== camFamily || variant !== camVariant || camMode !== 'foto' || activeTab !== 'cam') return;
+    }
     // Take photo
     if (_photoBusy) return;                                        // la toma anterior aún se está revelando
     _photoBusy = true;
@@ -22193,7 +22300,7 @@ if (!window.__flipArchivoMotor && 'serviceWorker' in navigator) {
 }
 window.__flipMainReady = true;                              // el guion llegó hasta el final (lo comprueba el vigía de arranque)
 </script>
-<script src="./mp4-flat.js"></script>
+
 <script src="./feel.js"></script>
 <script src="./brand/rollo-en-anil/activar.js"></script>
 <script src="./carrete.js"></script>
@@ -22201,14 +22308,14 @@ window.__flipMainReady = true;                              // el guion llegó h
 <script src="./silueta.js"></script>
 <script src="./escucha.js"></script>
 <script src="./console.js"></script>
-<script src="./film-lut.js"></script>
-<script src="./film-archivos.js"></script>
+
+
 <script src="./light.js"></script>
 <script src="./rest.js"></script>
 <script src="./portal.js"></script>
 <script src="./stage.js"></script>
-<script src="./trazo.js"></script><!-- trazo: dibujar en ESTUDIO (CAPAS) -->
-<script src="./estudio-tacto.js"></script><!-- estudio: cómo se toca ESTUDIO (tira, hojas, pantalla completa, deshacer, mover en el lienzo) -->
+<!-- trazo: dibujar en ESTUDIO (CAPAS) -->
+<!-- estudio: cómo se toca ESTUDIO (tira, hojas, pantalla completa, deshacer, mover en el lienzo) -->
 <script src="./bitacora.js"></script><!-- bitácora: qué se tocó y cómo; se queda en el aparato -->
 <script src="./colores.js"></script><script src="./favoritos.js"></script><script src="./gestos.js"></script><!-- gestos: favoritos y su ráfaga; zoom con dos dedos, cuadro a un toque, deslizar entre favoritos, sonido de las teclas; camara v137: colores.js = el riel de COLOR; gestos.js coloca los dos rieles en el marco -->
 <script>
@@ -22221,7 +22328,7 @@ window.__flipMainReady = true;                              // el guion llegó h
   // Un módulo cuyo arranque falló deja su nombre declarado pero sin valor: hasta preguntar por él lanza.
   var has = function (probe) { try { return !!probe(); } catch (error) { return false; } };
   if (!window.__flipMainReady) core.push('el motor de la cámara');
-  if (!has(function () { return flipSensor && flipSilhouette && nightVision && typeof scheduleFrame === 'function' && typeof plotOpticalScope === 'function' && typeof renderStamp === 'function'; })) core.push('una pieza del motor');
+  if (!has(function () { return flipSensor && typeof scheduleFrame === 'function' && typeof _flipEnsure === 'function'; })) core.push('una pieza del motor');
   if (!has(function () { return flipShell; })) core.push('la carcasa');
   if (!has(function () { return window.flipFeel; })) extra.push('teclas');
   if (!has(function () { return flipPortal; })) extra.push('PORTAL');
@@ -22272,7 +22379,25 @@ window.__flipMainReady = true;                              // el guion llegó h
   };
 })();
 </script>
-<script src="./mudanza.js"></script>
+
+<script>
+// Entradas que pueden usarse aún en la portada, antes del primer cuadro.
+const respaldo = document.getElementById('mudanzaAbrir');
+respaldo.addEventListener('click', function abrirRespaldo() {
+  if (!_flipAssetsPending(_flipBackupAssets)) return;
+  _flipEnsure(_flipBackupAssets).then(() => respaldo.click(), _flipLoadError);
+});
+document.getElementById('teleAbrir').addEventListener('click', () => {
+  _flipEnsure(_flipBackupAssets).catch(_flipLoadError);
+});
+function cargarEntradaDirecta() {
+  if (location.hash === '#mudanza') _flipEnsure(_flipBackupAssets).catch(_flipLoadError);
+  if (/#(clon=|CLON:)/.test(location.hash) || new URLSearchParams(location.search).has('compartida'))
+    _flipEnsure(_flipClonAssets).catch(_flipLoadError);
+}
+cargarEntradaDirecta();
+addEventListener('hashchange', cargarEntradaDirecta);
+</script>
 <script src="./guia.js"></script>
 <script src="./primera-vez.js"></script>
 <script type="module" src="./archivo/entrada.js"></script>

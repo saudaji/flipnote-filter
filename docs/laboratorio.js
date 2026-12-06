@@ -1062,6 +1062,12 @@ const flipLab = (function () {
   }
   let seeded = null;
   function enter() {
+    if (typeof _flipAssetsPending === 'function' && _flipAssetsPending(_flipModuleAssets.estampillas)) {
+      _flipEnsure(_flipModuleAssets.estampillas).then(() => {
+        if (flipShell.module() === 'estampillas') enter();
+      }, _flipLoadError);
+      return;
+    }
     if (!E()) return;
     build();
     if (seeded) { if (state.design) remember(); state.design = clampDesign(seeded); seeded = null; }

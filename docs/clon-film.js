@@ -59,7 +59,7 @@
   }
 
   const current = () => typeof camFamily !== 'undefined' && camFamily === 'CLON'
-    && !flipClon.aim() ? flipClon.current() : null;
+    && window.flipClon && !flipClon.aim() ? flipClon.current() : null;
   const mono = look => flipClon.duotone(look) || look.palette.every(c => Math.hypot(c[1], c[2]) < .025);
   const postKeys = new Set(['paper', 'toner', 'cyan', 'magenta', 'yellow', 'copy']);
   function visible(key, look, bw) {

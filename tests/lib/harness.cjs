@@ -47,6 +47,11 @@ async function openFlip(browser, options = {}) {
     acceptDownloads: true,
     ...(options.context || {}),
   });
+  await context.addInitScript(() => {
+    // Las pruebas que usan el arnés pueden leer los motores incluso después
+    // de recargar o abrir otra página del mismo contexto.
+    addEventListener('load', () => { window.__flipFixtureReady = window._flipAllLoaded?.(); }, { once: true });
+  });
   await context.addInitScript({ path: path.join(__dirname, '..', 'scenes.js') });
   await context.addInitScript({ path: path.join(__dirname, 'page-kit.js') });
   await context.addInitScript({ path: path.join(__dirname, 'silencio.js') });   // (las pruebas no suenan por las bocinas)
@@ -71,6 +76,7 @@ async function openFlip(browser, options = {}) {
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
   }
+  await page.evaluate(() => window.__flipFixtureReady);
   return { context, page, errors };
 }
 

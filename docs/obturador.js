@@ -613,12 +613,14 @@
     return S.doble;
   }
   btnDoble.addEventListener('click', () => setDoble(!S.doble));
-  window.addEventListener('load', () => {
+  function montaObservadores() {
     const watch = (node, fn, opts) => { if (node) new MutationObserver(fn).observe(node, opts); };
     watch($('gesTira'), syncUI, { attributes: true, attributeFilter: ['class'] });
     for (const id of ['escuchaOn','escuchaGolpe']) watch($(id), syncUI, { attributes: true, attributeFilter: ['aria-pressed'] });
     watch($('deckShutter'), () => { if (S.doble) syncBadge(); }, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
-  });
+  }
+  if (document.readyState === 'complete') montaObservadores();
+  else window.addEventListener('load', montaObservadores, { once: true });
 
   function stopBulb() {
     bulbHeld = false;

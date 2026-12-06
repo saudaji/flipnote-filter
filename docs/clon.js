@@ -1202,6 +1202,10 @@
             float linear=clamp((L-uGrade.y)/(uGrade.z-uGrade.y),0.,1.);
             graded=mix(linear,linear*linear*(3.-2.*linear),uGrade.w);
           }
+          if(uGrade.x>1.1 && uGrade.x<1.5){
+            float v=clamp(L,0.,1.);
+            graded=mix(graded,v*v*(3.-2.*v),.38);
+          }
           p.x=graded+uGradeColor.z*blue+uGradeColor.w*skin;
           p.yz=inputColor.yz*(uGrade.x>4.5 ? .94 : uGrade.w)+uGradeColor.xy;
           if(uGrade.x>5.5) p.yz=inputColor.yz*uCold.x+uGradeColor.xy*(.17+.65*clamp(graded,0.,1.));
@@ -1747,6 +1751,7 @@
         const d=look.grade, unit=i=>d[i]/255, op=i=>(unit(i)-.5)*.8;
         gl.uniform4f(u.uGrade,d[0],unit(1),unit(2),.5+unit(5));
         gl.uniform4f(u.uGradeColor,op(3)*.5,op(4)*.5,op(6)*.625,op(7)*.625);
+        if(d[0]===7)gl.uniform4f(u.uGrade,1.25,unit(1),unit(2),.5+unit(5));
         if(d[0]===6) gl.uniform4f(u.uGrade,2.25,unit(1),unit(2),1);
         if(d[0]===5) gl.uniform4f(u.uGrade,7,unit(1),unit(2),.5+unit(5));
         if(look.linearLight && d[0]===3){
@@ -1873,7 +1878,10 @@
       pass(1, g1.tex, g2, gw, gh, { step: [1 / gw, 0], sigma: glow.size * gw });
       pass(1, g2.tex, g1, gw, gh, { step: [0, 1 / gh], sigma: glow.size * gw });
       let tint = Array.isArray(glow.tint) && glow.tint.length === 3 ? glow.tint : [1, 1, 1];
-      if(headroom && look.grade[0]===3)tint=tint.map(v=>1+(v-1)*.16);
+      if(headroom && look.grade[0]===3){
+        const green=clamp((128-look.grade[9])/60,0,1);
+        tint=tint.map(v=>1+(v-1)*(.16+.22*green));
+      }
       pass(3, main.tex, after, w, h, { step: [0, 0], plus: g1.tex, energy:headroom ? 2 : 1, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
@@ -3103,7 +3111,7 @@
       const tint=look.glow.tint||[1,1,1],color=Math.max(...tint)-Math.min(...tint);
       const wash=clamp(color*look.glow.amount*.95,0,.8);
       for(let ch=0;ch<2;ch++)bias[ch]*=1-wash;
-      if(black>.13)low=.46*low+.54*.13;
+      if(black>.13 && look.grain.amount>.055)low=.35*low+.65*.125;
     }
     if(kind===1){
       bias[0]=Math.abs(bias[0])<.008 ? 0 : bias[0]*.86;
@@ -3149,16 +3157,42 @@
       }
       return mix.map(x=>Math.round(x/count));
     };
+    // Con luz desigual la mediana de los píxeles de papel queda en sombra.
+    // La concentración en los 16 colores de sobreimpresión distingue una copia digital.
+    const counts=colors.map(v=>v[3]).sort((a,b)=>b-a);
+    const flatMass=counts.slice(0,16).reduce((a,b)=>a+b,0)/counts.reduce((a,b)=>a+b,0);
+    const photographed=flatMass<.72;
     const neutral=colors.filter(c=>Math.max(c[0],c[1],c[2])-Math.min(c[0],c[1],c[2])<49);
-    const paper=pick(neutral.filter(c=>Math.min(c[0],c[1],c[2])>155),c=>Math.min(c[0],c[1],c[2]),.35);
+    const averagePaper=pick(neutral.filter(c=>Math.min(c[0],c[1],c[2])>155),c=>Math.min(c[0],c[1],c[2]),.35);
+    let paper=pick(neutral.filter(c=>Math.min(c[0],c[1],c[2])>155),c=>Math.min(c[0],c[1],c[2]),photographed ? .065 : .35);
     const dyes=[];
     for(let ch=0;ch<3;ch++) {
       const c1=(ch+1)%3,c2=(ch+2)%3;
       const diff=c=>Math.min(c[c1],c[c2])-c[ch];
       const candidates=colors.filter(c=>diff(c)>55 && Math.max(c[c1],c[c2])>140);
-      dyes.push(pick(candidates,c=>diff(c)+.56*Math.max(c[c1],c[c2])-.20*c[ch],.20));
+      const rank=c=>diff(c)+.56*Math.max(c[c1],c[c2])-.20*c[ch];
+      const ink=pick(candidates,rank,.20);
+      if(photographed && ink && paper && averagePaper && Math.min(...averagePaper)<230 && ink[ch]<.14*paper[ch]){
+        // Buscar el núcleo de la tinta entre píxeles de cromaticidad parecida.
+        // El negro mezclado baja ambos canales transmitidos; el papel sube el absorbido.
+        const selected=candidates.filter(c=>rank(c)>rank(ink)*.82);
+        if(selected.length>=4){
+          for(const k of [ch,c1,c2]){
+            const extreme=pick(selected.slice(),c=>k===ch?-c[k]:c[k],.13);
+            ink[k]=Math.round(.52*ink[k]+.48*extreme[k]);
+          }
+        }
+      }
+      dyes.push(ink);
     }
     const black=neutral.filter(c=>Math.min(c[0],c[1],c[2])>12 && Math.max(c[0],c[1],c[2])<61);
+    if(photographed && averagePaper && paper){
+      const residual=Math.max(...dyes.map((d,i)=>d?d[i]:0));
+      // En papeles mates las tintas conservan reflectancia aun en el núcleo.
+      // La cola más clara puede ser un reflejo y no el blanco del soporte.
+      const confidence=clamp(1-(residual-18)/42,0,1)*clamp((245-Math.min(...averagePaper))/20,0,1);
+      paper=paper.map((v,i)=>Math.round(averagePaper[i]+confidence*(v-averagePaper[i])));
+    }
     if(paper)screen.paper=paper;
     for(let i=0;i<3;i++) if(dyes[i]) screen.inks[i]=dyes[i];
     screen.inks[3]=pick(black,c=>Math.log(c[3])+Math.min(...c.slice(0,3))*.025,.3)||screen.inks[3];
@@ -3504,8 +3538,25 @@
         look.glow.amount=.70+(look.glow.amount-.70)*(.12-.10*green);
         if(!look.glow.from){
           const range=Math.hypot(response[12]-response[9],response[13]-response[10])/255;
-          const gate=GLOW_FROM*(1.20+.30*clamp(range,0,1));
+          const gate=GLOW_FROM*(1.20+.30*clamp(range,0,1)-.18*green);
           look.glow.from=gate*(1+2*look.glow.amount);
+        }
+      }
+      if(response[0]===1 && !look.ca && !look.clarity && response[6]===128 && look.grain.amount>.018
+          && response[5]>140 && Math.hypot(response[3]-128,response[4]-128)<26){
+        // Una emulsión de alta saturación con grano fino conserva los extremos
+        // y concentra el contraste en los tonos medios.
+        response[0]=7;
+        response[5]=Math.min(186,Math.round(response[5]+.40*(response[5]-128)));
+        for(const ch of [3,4])response[ch]=Math.round(128+.38*(response[ch]-128));
+      }
+      if(response[0]===1 && look.glow && look.glow.tint && look.cdf[0]<.10 && look.grain.tone){
+        // En halación cálida con sombras recortadas, la luz que llega al canal
+        // menos sensible incluye fuga del núcleo. Descontarla antes de componer.
+        const t=look.glow.tint,spread=Math.max(...t)-Math.min(...t);
+        if(spread>.5){
+          look.glow.tint=t.map(v=>Math.max(.035,v-.24*spread));
+          for(const ch of [3,4])response[ch]=Math.round(128+.65*(response[ch]-128));
         }
       }
       look.grade = response;
@@ -4127,7 +4178,7 @@
       if (layout) ext = u8();
       const linearLight=ext===131;
       const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
-      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 6 : 4))) return null;
+      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 7 : 4))) return null;
       const inkLift = ext===129 || ext===133 ? u8() : 0;
       if ((ext===129 || ext===133) && (!inkLift || inkLift>41)) return null;
       const transferV=ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;

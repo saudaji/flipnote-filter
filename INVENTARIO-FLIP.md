@@ -151,8 +151,8 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | Nombre en la app | Para qué sirve | Dónde vive | Imagen |
 |---|---|---|---|
 | ESCÁNER | Endereza superficies y guárdalas como texturas. | CUSTOM › ESCÁNER | [Ver](docs/body/look-ESCANER-PLANA.webp) |
-| PLANA | Endereza la superficie y empareja su luz. | CUSTOM › ESCÁNER › Variantes › PLANA | [Ver](docs/body/look-ESCANER-PLANA.webp) |
-| CONTINUA | Crea una textura que se repite sin costuras. | CUSTOM › ESCÁNER › Variantes › CONTINUA | [Ver](docs/body/look-ESCANER-CONTINUA.webp) |
+| PÁGINA | Escanea la página entera, de frente y con luz pareja. | CUSTOM › ESCÁNER › Variantes › PÁGINA | [Ver](docs/body/look-ESCANER-PLANA.webp) |
+| TEXTURA | Crea una textura que se repite sin costuras. | CUSTOM › ESCÁNER › Variantes › TEXTURA | [Ver](docs/body/look-ESCANER-CONTINUA.webp) |
 | CAPAS | Mezcla fotos, video, texto y trazos por capas. | Modos › ESTUDIO › CAPAS | [Ver](docs/guia/edit.webp) |
 | FUSIÓN | Mezcla la cámara con distorsión en vivo. | Modos › ESTUDIO › FUSIÓN | [Ver](docs/guia/fusion.webp) |
 | UPLOAD | Aplica una cámara a un archivo local. | Guía › UPLOAD | [Ver](docs/guia/up.webp) |

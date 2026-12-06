@@ -1764,19 +1764,25 @@ void main() {
     }
     return { g: gn, luz: g, gx, gy, w: gw, h: gh, nit: nit / 2 / Math.max(1, (gw - 2) * (gh - 2)), mean: sumL / Math.max(1, gw * gh), fft: null };
   }
-  // Nitidez relativa en la zona que comparten F y K (distingue desenfoque real de zonas lisas como cielo o márgenes).
+  // Nitidez relativa en la zona que comparten F y K (por eje X e Y para atrapar motion blur direccional;
+  // en zonas lisas como cielo o márgenes ambos tienen detalle bajo y pasan sin falsos rechazos).
   function overlapSharp(F, K, T4) {
-    let nf = 0, nk = 0, cnt = 0;
+    let nxf = 0, nyf = 0, nxk = 0, nyk = 0, cnt = 0;
     const Fl = F.luz, Kl = K.luz, Fw = F.w, Kw = K.w, Kh = K.h;
     for (let y = 2; y < F.h - 2; y += 3) for (let x = 2; x < Fw - 2; x += 3) {
       const qx = T4.a * x - T4.b * y + T4.x, qy = T4.b * x + T4.a * y + T4.y;
       if (qx < 2 || qy < 2 || qx >= Kw - 2 || qy >= Kh - 2) continue;
       const fi = y * Fw + x, ki = ((qy | 0) * Kw) + (qx | 0);
-      nf += Math.abs(Fl[fi + 1] - Fl[fi - 1]) + Math.abs(Fl[fi + Fw] - Fl[fi - Fw]);
-      nk += Math.abs(Kl[ki + 1] - Kl[ki - 1]) + Math.abs(Kl[ki + Kw] - Kl[ki - Kw]);
+      nxf += Math.abs(Fl[fi + 1] - Fl[fi - 1]);
+      nyf += Math.abs(Fl[fi + Fw] - Fl[fi - Fw]);
+      nxk += Math.abs(Kl[ki + 1] - Kl[ki - 1]);
+      nyk += Math.abs(Kl[ki + Kw] - Kl[ki - Kw]);
       cnt++;
     }
-    return cnt >= 40 ? { nf: nf / (2 * cnt), nk: nk / (2 * cnt), cnt } : null;
+    if (cnt < 40) return null;
+    const xf = nxf / cnt, yf = nyf / cnt, xk = nxk / cnt, yk = nyk / cnt;
+    const rx = xk > 1.5 ? xf / xk : 1, ry = yk > 1.5 ? yf / yk : 1;
+    return { nf: (xf + yf) * 0.5, nk: (xk + yk) * 0.5, minR: Math.min(rx, ry), cnt };
   }
   // La correlación de fase de F contra K (a un cuarto): los picos { x, y, v } con F(p) ≈ K(p + (x, y)).
   function fftDe(A, PW, PH) {
@@ -1919,10 +1925,10 @@ void main() {
         if (BAR.lastNit > 2.2 && F.nit < 0.45 * BAR.lastNit) { BAR.movidos++; out = 'movido'; }
         else { BAR.perdidos++; out = 'perdido'; }
       } else {
-        // Rechazo relativo de desenfoque en el solape exacto (cielo/márgenes lisos pasan con ratio ≈ 1)
+        // Rechazo relativo de desenfoque en el solape exacto (total o direccional; zonas lisas pasan con ratio ≈ 1)
         const ov = overlapSharp(F, refK.F, simK(r.T, 1 / BAR_F));
         const s = Math.hypot(r.T.a, r.T.b);
-        if ((ov && ov.nk > 2.2 && ov.nf < 0.58 * ov.nk) || s < 0.8 || s > 1.25) {
+        if ((ov && ((ov.nk > 2.0 && ov.nf < 0.72 * ov.nk) || ov.minR < 0.62)) || s < 0.8 || s > 1.25) {
           BAR.movidos++; out = 'movido';
         } else {
           if (refK !== BAR.K) { BAR.K = refK; BAR.Tp = null; }

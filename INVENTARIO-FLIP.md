@@ -160,7 +160,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | FIRMA | Firma la imagen con el dedo. | DIGITAL › VIRTUAL › Variantes › PÍXEL FINO › FIRMA | [Ver](docs/guia/firma.webp) |
 | DIBUJO | Dibuja encima de tu imagen. | ESTUDIO › CAPAS › + › DIBUJO | [Ver](docs/guia/edit-Trazo.webp) |
 | ETIQUETA | Pon una etiqueta de papel sobre la imagen. | ESTUDIO › CAPAS › + › ETIQUETA | [Ver](docs/guia/edit-Etiqueta.webp) |
-| TEXTO | Escribe y acomoda un texto sobre el fondo. | ESTUDIO › CAPAS › + › TEXTO | [Ver](docs/guia/edit-Texto.webp) |
+| TEXTO | Escribe textos con cinco letras y acomódalos. | ESTUDIO › CAPAS › + › TEXTO | [Ver](docs/guia/edit-Texto.webp) |
 | VENTANA | Abre una ventana en la capa. | ESTUDIO › CAPAS › + › VENTANA | [Ver](docs/guia/edit-Ventana.webp) |
 | FILTRO | Apila otra cámara sobre la imagen. | ESTUDIO › CAPAS › + › FILTRO | [Ver](docs/guia/edit-Cam.webp) |
 | GLITCH | Deforma una capa de video. | ESTUDIO › CAPAS › + › GLITCH | [Ver](docs/guia/edit-Glitch.webp) |

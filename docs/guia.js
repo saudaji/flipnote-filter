@@ -95,7 +95,7 @@ globalThis.flipInventario = (() => {
       ['imagen','IMAGEN','Elige cómo entra la foto en la estampilla.'],['pliego','PLIEGO','Arma una hoja con varias estampillas.']],
     edit:[
       ['Trazo','DIBUJO','Dibuja encima de tu imagen.'],['Etiqueta','ETIQUETA','Pon una etiqueta de papel sobre la imagen.'],
-      ['Texto','TEXTO','Escribe y acomoda un texto sobre el fondo.'],['Ventana','VENTANA','Abre una ventana en la capa.'],
+      ['Texto','TEXTO','Escribe textos con cinco letras y acomódalos.'],['Ventana','VENTANA','Abre una ventana en la capa.'],
       ['Cam','FILTRO','Apila otra cámara sobre la imagen.'],['Glitch','GLITCH','Deforma una capa de video.'],
       ['Ascii','ASCII','Convierte una capa en letras.'],['Flow','FLOW','Mezcla siluetas con el resto de tus capas.'],
       ['Textura','TEXTURA','Pon una textura guardada encima de la imagen.']],

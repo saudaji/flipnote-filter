@@ -379,8 +379,8 @@ body.es-gesto #estudioAcciones { opacity:0; transition:opacity .1s; }
 .es-tp-fila::-webkit-scrollbar { display:none; }
 #editHUD #editLayersList .es-tp-colores .es-fondo-c { width:34px; height:34px; flex:0 0 auto; }
 .es-tp-colores { padding:6px 4px; }
-.es-seg { display:inline-flex; flex:0 0 auto; gap:2px; padding:2px; border-radius:999px; background:var(--si-tecla, rgba(32,38,26,.1)); }
-.es-seg-b { box-sizing:border-box; min-width:44px; height:40px; padding:0 12px; border:0; border-radius:999px; background:transparent; color:var(--si-tinta, #20261a); display:inline-flex; align-items:center; justify-content:center; gap:6px;
+.es-seg { display:inline-flex; flex:0 0 auto; gap:4px; padding:0; border-radius:999px; background:none; }
+.es-seg-b { box-sizing:border-box; min-width:44px; height:44px; padding:0 12px; border:0; border-radius:999px; background:transparent; color:var(--si-tinta, #20261a); display:inline-flex; align-items:center; justify-content:center; gap:6px;
   font:800 10.5px/1 var(--si-fuente, var(--font-ui, system-ui, sans-serif)); letter-spacing:.05em; white-space:nowrap; cursor:pointer; -webkit-tap-highlight-color:transparent; }
 .es-seg-b svg { width:20px; height:20px; display:block; }
 .es-seg-b span { color:inherit; }

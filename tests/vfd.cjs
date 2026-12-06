@@ -54,7 +54,8 @@ const KIT = () => {
 async function main() {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720 } });
+    // Las muestras usan FlipKit y el estado interno de las variantes VFD.
+    const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720 } });
     await page.waitForFunction(() => vid.videoWidth > 0 && window.flipVfd);
     await page.evaluate(KIT);
     await page.evaluate(() => { FlipKit.hold(); applyCamAspect(4, 3); });

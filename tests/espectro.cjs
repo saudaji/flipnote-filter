@@ -123,7 +123,8 @@ const KIT = () => {
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { boot: false, desktop: true });
+    // La sonda lee el motor de ESPECTRO antes de abrir su interfaz.
+    const { page, errors } = await openFlip(browser, { todoCargado: true, boot: false, desktop: true });
     await page.waitForFunction(() => document.readyState === 'complete');
     if (await page.evaluate(() => typeof window.renderEspectro) !== 'function') await page.addScriptTag({ path: path.join(__dirname, '..', 'docs', 'espectro.js') });
     await page.evaluate(KIT);

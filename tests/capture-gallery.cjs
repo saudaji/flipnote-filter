@@ -46,7 +46,8 @@ async function main() {
   fs.mkdirSync(out, { recursive: true });
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser);
+    // Cada muestra se genera con FlipKit y el motor de la familia indicada.
+    const { page, errors } = await openFlip(browser, { todoCargado: true });
     await page.exposeFunction('__save', (rel, dataUrl) => saveDataUrl(path.join(out, rel), dataUrl));
     if (face) await page.evaluate(url => FlipKit.loadFace(url), 'data:image/png;base64,' + fs.readFileSync(face).toString('base64'));
     await page.evaluate(() => FlipKit.hold());

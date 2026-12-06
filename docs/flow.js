@@ -557,3 +557,953 @@ void main() {
     stats: () => ({ frames: G.frames, ms: +G.ms.toFixed(2), gpu: !!G.gl, failed: G.failed, stateFloat: G.stateFloat }),
   };
 })();
+// ════════════════════════════════════════════════════════════════════
+// SILHOUETTE FLOW  —  isolated standalone component
+// ════════════════════════════════════════════════════════════════════
+{
+  // ── State ──────────────────────────────────────────────────────────
+  let _sfRafId         = 0;
+  let flowGeneration = 0;
+  let _sfActive        = false;
+  let _sfColorKey      = 'palette';
+  let _sfAuraKey       = 'm';
+  let _sfMaskSeq       = -1;     // última máscara del detector ya incorporada
+  let _sfVectors       = null;   // campo de distancias de esa máscara
+  let _sfVectorsKey    = '';
+  let _sfPretextCache  = null;   // {chars:[{ch,x,y}], cw, ch}
+  let _sfResizeTimer   = 0;
+  let _sfMode          = 'cam';  // 'cam' | 'audio'
+  let _sfAudioStartT   = 0;
+  let _sfFreqData      = null;
+  let _sfMaskSmooth    = null;   // persistent Float32Array — temporal smoothing of the raw mask (anti-snapping)
+  const _sfEff = { density: window._sfParams.density, fill: window._sfParams.fill, thresh: window._sfParams.thresh, dim: window._sfParams.dim, trail: window._sfParams.trail }; // eased param values (lerp target = SFP)
+
+  const SF_AURA_DEPTH  = { s: 6, m: 12, l: 22 };
+  const SF_COLOR_MAP   = {
+    white  : '#ffffff',
+    green  : '#00ff41',
+    cyan   : '#00e5ff',
+    orange : '#ff6d00',
+  };
+  const SF_CHARS       = '01アイウエオカキクケコ★◆●○';
+
+  // ── Playground params (FLARE/DENSITY/FILL/THRESH/DIM) ────────────────
+  // Live reference to the globally-declared window._sfParams (see near
+  // saveSettings) so sliders below can read/write it directly and the
+  // render loops pick up changes on the very next frame — no re-kick needed.
+  const SFP = window._sfParams;
+  function _sfFontSize() { return Math.round(_sfEff.density); }  // DENSITY = grid font size (px), eased
+
+  // Per-frame ease of DENSITY/FILL/THRESH/DIM toward their slider targets
+  // (α~0.25) — keeps slider drags and subject motion feeling fluid instead
+  // of snapping frame-to-frame.
+  function _sfUpdateEff() {
+    const a = 0.25;
+    _sfEff.density += (SFP.density - _sfEff.density) * a;
+    _sfEff.fill     += (SFP.fill    - _sfEff.fill)    * a;
+    _sfEff.thresh   += (SFP.thresh  - _sfEff.thresh)  * a;
+    _sfEff.dim      += (SFP.dim     - _sfEff.dim)     * a;
+    _sfEff.trail    += (SFP.trail   - _sfEff.trail)   * a;
+  }
+
+  // Temporal smoothing of the raw confidence/binary mask — reallocates on
+  // size change. Feeds the distance field so silhouette edges glide instead
+  // of jittering frame to frame.
+  function _sfSmoothMask(raw, W, H, blend = 0.35) {
+    const n = W * H;
+    if (!_sfMaskSmooth || _sfMaskSmooth.length !== n) {
+      _sfMaskSmooth = new Float32Array(raw);
+      return _sfMaskSmooth;
+    }
+    for (let i = 0; i < n; i++) _sfMaskSmooth[i] += (raw[i] - _sfMaskSmooth[i]) * blend;
+    return _sfMaskSmooth;
+  }
+  function _sfFont()     { return `bold ${_sfFontSize()}px monospace`; }
+
+  // FILL progressive interior population: deterministic per-glyph hash so
+  // the SAME subset of grid glyphs is "on" every frame at a given fill%
+  // (no per-frame Math.random() — that would flicker). 0% → nothing lights
+  // up (contour-only), 100% → every eligible interior glyph lights up.
+  function _sfFillInclude(gi, fillPct) {
+    if (fillPct <= 0) return false;
+    if (fillPct >= 100) return true;
+    return ((gi * 2654435761) >>> 0) % 100 < fillPct;
+  }
+
+  // rgb(...)/#hex → rgba(...) string helper for the glow gradient
+  function _sfRGBA(color, a) {
+    if (color.startsWith('rgb(')) return color.replace('rgb(', 'rgba(').replace(')', `,${a})`);
+    const h = color.replace('#', '');
+    const r = parseInt(h.substring(0, 2), 16) || 0;
+    const g = parseInt(h.substring(2, 4), 16) || 0;
+    const b = parseInt(h.substring(4, 6), 16) || 0;
+    return `rgba(${r},${g},${b},${a})`;
+  }
+
+  // Mix a rgb(...)/#hex colour toward white by t (0..1) — used near the
+  // aura's inner edge for an incandescent look (no shadowBlur needed).
+  function _sfMixWhite(color, t) {
+    t = Math.max(0, Math.min(1, t));
+    if (t <= 0) return color;
+    let r, g, b;
+    if (color.startsWith('rgb(')) {
+      const m = color.match(/rgb\((\d+),(\d+),(\d+)\)/);
+      r = m ? +m[1] : 255; g = m ? +m[2] : 255; b = m ? +m[3] : 255;
+    } else {
+      const h = color.replace('#', '');
+      r = parseInt(h.substring(0, 2), 16) || 0;
+      g = parseInt(h.substring(2, 4), 16) || 0;
+      b = parseInt(h.substring(4, 6), 16) || 0;
+    }
+    r = Math.round(r + (255 - r) * t);
+    g = Math.round(g + (255 - g) * t);
+    b = Math.round(b + (255 - b) * t);
+    return `rgb(${r},${g},${b})`;
+  }
+
+
+  // ── Elements ────────────────────────────────────────────────────────
+  const sfCanvas  = document.getElementById('sflowCanvas');
+  const sfBadge   = document.getElementById('sflowStatusBadge');
+  const sfCtx     = sfCanvas.getContext('2d', { willReadFrequently: true });
+
+  // ── TRAIL: persistent offscreen canvas the aura glyphs are stamped onto
+  // so they leave a fading estela instead of vanishing frame-to-frame.
+  // Transparent (not black) so fading via destination-out erases toward
+  // nothing instead of muddying grey. Reallocated on resize.
+  let _sfTrailCanvas = null;
+  let _sfTrailCtx    = null;
+  let _sfTrailFrame  = 0; // parity counter — throttles the micro-blur to every other frame
+  function _sfEnsureTrailCanvas(W, H) {
+    if (!_sfTrailCanvas) {
+      _sfTrailCanvas = document.createElement('canvas');
+      _sfTrailCtx    = _sfTrailCanvas.getContext('2d');
+    }
+    if (_sfTrailCanvas.width !== W || _sfTrailCanvas.height !== H) {
+      _sfTrailCanvas.width  = W;
+      _sfTrailCanvas.height = H;
+    }
+  }
+  // Fades + softens the trail canvas in place, once per frame, BEFORE the
+  // current frame's aura glyphs are stamped on top. `fade` (0..1] controls
+  // how much erases per frame — higher = shorter-lived trail.
+  function _sfTrailStep(fade) {
+    const W = _sfTrailCanvas.width, H = _sfTrailCanvas.height;
+    const tctx = _sfTrailCtx;
+    tctx.save();
+    tctx.globalCompositeOperation = 'destination-out';
+    tctx.fillStyle = `rgba(0,0,0,${fade})`;
+    tctx.fillRect(0, 0, W, H);
+    tctx.restore();
+    // "smooth smooth": cheap diffusion of the OLD trail (no filter:blur
+    // cost) — re-stamp it over itself at a sub-pixel offset + partial
+    // alpha every other frame, alternating offset sign.
+    _sfTrailFrame++;
+    if (_sfTrailFrame % 2 === 0) {
+      const off = (_sfTrailFrame % 4 === 0) ? 0.5 : -0.5;
+      tctx.save();
+      tctx.globalAlpha = 0.5;
+      tctx.drawImage(_sfTrailCanvas, off, off);
+      tctx.restore();
+    }
+  }
+
+  // ── Pretext grid (cached per canvas size) ───────────────────────────
+  function _sfBuildGrid(cw, ch) {
+    const fontSize = _sfFontSize();
+    if (_sfPretextCache?.cw === cw && _sfPretextCache.ch === ch && _sfPretextCache.fontSize === fontSize) {
+      return _sfPretextCache;
+    }
+    const chars = [];
+    for (let y = fontSize, row = 0; y < ch; y += fontSize, row++) {
+      for (let x = 0, col = 0; x < cw; x += fontSize, col++) {
+        const index = ((Math.imul(row + 1, 73856093) ^ Math.imul(col + 1, 19349663)) >>> 0) % SF_CHARS.length;
+        chars.push({ ch: SF_CHARS[index], x, y });
+      }
+    }
+    _sfPretextCache = { chars, cw, ch, fontSize };
+    return _sfPretextCache;
+  }
+
+  // ── Chamfer distance + Sobel normal/tangent ──────────────────────────
+  let flowVectors;
+  function _sfBuildVectors(mask, W, H, maxDist, threshold) {
+    // threshold: 0-1 confidence cutoff for inside/outside (default 0.5).
+    // Lower = more generous/inflated silhouette, higher = stricter.
+    if (typeof threshold !== 'number' || !isFinite(threshold)) threshold = 0.5;
+    // dist[i] = distance to nearest boundary pixel
+    if (flowVectors?.dist.length !== W * H) {
+      flowVectors = { dist:new Float32Array(W * H), nx:new Float32Array(W * H), ny:new Float32Array(W * H) };
+    }
+    const { dist, nx, ny } = flowVectors;
+    const LARGE = 9999;
+    dist.fill(LARGE);
+
+    // Mark boundary: inside (mask >= threshold) pixels adjacent to outside
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i   = y * W + x;
+        const val = mask[i] >= threshold ? 1 : 0;
+        if (val === 0) { dist[i] = 0; continue; }
+        // check 4-neighbours
+        let onEdge = false;
+        if (x > 0     && mask[i - 1]   < threshold) onEdge = true;
+        if (x < W - 1 && mask[i + 1]   < threshold) onEdge = true;
+        if (y > 0     && mask[i - W]   < threshold) onEdge = true;
+        if (y < H - 1 && mask[i + W]   < threshold) onEdge = true;
+        if (onEdge) dist[i] = 0;
+      }
+    }
+
+    // 2-pass chamfer (distance 1 for cardinal, 1.414 for diagonal)
+    // Forward pass
+    for (let y = 1; y < H; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        if (mask[i] < threshold) continue;
+        const d1 = dist[(y-1)*W + (x-1)] + 1.414;
+        const d2 = dist[(y-1)*W +  x   ] + 1.0;
+        const d3 = dist[(y-1)*W + (x+1)] + 1.414;
+        const d4 = dist[ y   *W + (x-1)] + 1.0;
+        dist[i] = Math.min(dist[i], d1, d2, d3, d4);
+      }
+    }
+    // Backward pass
+    for (let y = H - 2; y >= 0; y--) {
+      for (let x = W - 2; x >= 0; x--) {
+        const i = y * W + x;
+        if (mask[i] < threshold) continue;
+        const d1 = dist[(y+1)*W + (x+1)] + 1.414;
+        const d2 = dist[(y+1)*W +  x   ] + 1.0;
+        const d3 = dist[(y+1)*W + (x-1)] + 1.414;
+        const d4 = dist[ y   *W + (x+1)] + 1.0;
+        dist[i] = Math.min(dist[i], d1, d2, d3, d4);
+      }
+    }
+
+    // Sobel on dist field → outward normal
+    nx.fill(0);
+    ny.fill(0);
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        if (mask[i] < threshold || dist[i] > maxDist) continue;
+        const gx =
+          -dist[(y-1)*W+(x-1)] + dist[(y-1)*W+(x+1)]
+          -2*dist[y*W+(x-1)]   + 2*dist[y*W+(x+1)]
+          -dist[(y+1)*W+(x-1)] + dist[(y+1)*W+(x+1)];
+        const gy =
+          -dist[(y-1)*W+(x-1)] - 2*dist[(y-1)*W+x] - dist[(y-1)*W+(x+1)]
+          +dist[(y+1)*W+(x-1)] + 2*dist[(y+1)*W+x] + dist[(y+1)*W+(x+1)];
+        const len = Math.sqrt(gx*gx + gy*gy) || 1;
+        nx[i] = -gx / len;  // inward → outward: negate
+        ny[i] = -gy / len;
+      }
+    }
+    return flowVectors;
+  }
+
+  // ── Badge helper ────────────────────────────────────────────────────
+  function _sfBadge(txt) {
+    sfBadge.textContent = txt;
+    sfBadge.style.display = txt ? '' : 'none';
+  }
+
+  // ── Resize canvas to fill container ─────────────────────────────────
+  function _sfResize() {
+    const area  = document.getElementById('sflowArea');
+    const rect  = area.getBoundingClientRect();
+    const W     = Math.round(rect.width)  || window.innerWidth;
+    const H     = Math.round(rect.height) || (window.innerHeight - 136);
+    if (sfCanvas.width !== W || sfCanvas.height !== H) {
+      sfCanvas.width  = W;
+      sfCanvas.height = H;
+      _sfPretextCache = null;   // invalidate grid
+    }
+  }
+
+  // ── Procedural audio-driven mask ─────────────────────────────────────
+  // Returns a Float32Array(maskW*maskH) of confidences, strictly 0 or 1 (no
+  // in-between), in the same format _sfBuildVectors expects (>= threshold ==
+  // inside), so the existing distance-field / normal / aura-glyph pipeline
+  // can consume it unchanged. NOTE: because this mask is binary, THRESH
+  // (10-90%) never changes the audio-mode blob's size — any cutoff strictly
+  // between 0 and 1 draws the same line. THRESH's visible effect is cam mode
+  // only, where MediaPipe's mask is a continuous confidence field.
+  function _sfAudioMask(maskW, maskH, t) {
+    const mask = new Float32Array(maskW * maskH);
+    if (!extAnalyser) return mask;
+
+    const bufLen = extAnalyser.frequencyBinCount;
+    if (!_sfFreqData || _sfFreqData.length !== bufLen) _sfFreqData = new Uint8Array(bufLen);
+    extAnalyser.getByteFrequencyData(_sfFreqData);
+
+    const bandEnergy = (loFrac, hiFrac) => {
+      const lo = Math.floor(loFrac * bufLen);
+      const hi = Math.max(lo + 1, Math.floor(hiFrac * bufLen));
+      let sum = 0, n = 0;
+      for (let i = lo; i < hi && i < bufLen; i++) { sum += _sfFreqData[i]; n++; }
+      return n ? (sum / n) / 255 : 0;
+    };
+
+    const bass   = bandEnergy(0,    0.08);
+    const lowMid = bandEnergy(0.08, 0.25);
+    const mid    = bandEnergy(0.25, 0.5);
+    const high   = bandEnergy(0.5,  1.0);
+
+    const cx = maskW / 2, cy = maskH / 2;
+    const baseR = Math.min(maskW, maskH) * (0.20 + bass * 0.20); // breathes with bass
+    const rot   = t * 0.4; // slow rotation
+
+    // Radial deformation: a few harmonics driven by different frequency bands
+    const h1k = 3, h1amp = lowMid * baseR * 0.35, h1ph = rot * 1.3;
+    const h2k = 5, h2amp = mid    * baseR * 0.25, h2ph = rot * -0.8 + 1.0;
+    const h3k = 8, h3amp = high   * baseR * 0.15, h3ph = rot * 2.1;
+
+    for (let y = 0; y < maskH; y++) {
+      const dy = y - cy;
+      for (let x = 0; x < maskW; x++) {
+        const dx = x - cx;
+        const theta = Math.atan2(dy, dx);
+        const r = baseR
+          + h1amp * Math.sin(h1k * theta + h1ph)
+          + h2amp * Math.sin(h2k * theta + h2ph)
+          + h3amp * Math.sin(h3k * theta + h3ph);
+        const rad = Math.sqrt(dx * dx + dy * dy);
+        mask[y * maskW + x] = rad <= r ? 1 : 0;
+      }
+    }
+    return mask;
+  }
+
+  // Expose the two pure data functions (no closure state, no DOM writes) so
+  // FLIP_STEP_ENGINES.flowblob (EDIT pipeline) can reuse the same blob math
+  // without duplicating it — see BLOQUE 5 spec.
+  window._sfStepHelpers = { audioMask: _sfAudioMask, buildVectors: _sfBuildVectors, chars: SF_CHARS, auraDepth: SF_AURA_DEPTH };
+
+  // En la gráfica (flow.js): los glifos siguen el movimiento real de la imagen. Devuelve false si no
+  // hay gráfica, y entonces sigue el dibujo de siempre, en el procesador.
+  function _sfGpu(source, sw, sh, stamp, mask, dist, mw, mh, seq) {
+    if (!window.FlipFlow) return false;
+    const pal = _sfColorKey === 'palette' ? _getPal(false) : null;
+    return FlipFlow.frame(sfCtx, { source, sw, sh, stamp, mask, dist, mw, mh, seq, aura: SF_AURA_DEPTH[_sfAuraKey] || SF_AURA_DEPTH.m, ink: pal ? `rgb(${pal.ink[0]},${pal.ink[1]},${pal.ink[2]})` : (SF_COLOR_MAP[_sfColorKey] || '#ffffff'), eff: _sfEff, trail: SFP.trail, rms: FlipAudioReact.read().rms });
+  }
+
+  // ── RAF sub-loop: audio-driven render (no camera / no segmenter) ────
+  async function _sfLoopAudio() {
+    const CW = sfCanvas.width, CH = sfCanvas.height;
+    if (!CW || !CH) return;
+    if (!extAnalyser) return;
+
+    const t = (performance.now() - _sfAudioStartT) / 1000;
+
+    _sfUpdateEff();
+
+    const maskW = 96;
+    const maskH = Math.max(16, Math.round(maskW * CH / CW));
+    const auraDepth = SF_AURA_DEPTH[_sfAuraKey] || SF_AURA_DEPTH.m;
+
+    const maskRaw = _sfAudioMask(maskW, maskH, t);
+    const maskArr = _sfSmoothMask(maskRaw, maskW, maskH);
+    const { dist, nx, ny } = _sfBuildVectors(maskArr, maskW, maskH, auraDepth, _sfEff.thresh / 100);
+    if (_sfGpu(null, CW, CH, 0, maskArr, dist, maskW, maskH)) return;
+
+    // ── Colour ──────────────────────────────────────────────────────
+    let inkHex;
+    if (_sfColorKey === 'palette') {
+      const pal = _getPal(false);
+      inkHex = `rgb(${pal.ink[0]},${pal.ink[1]},${pal.ink[2]})`;
+    } else {
+      inkHex = SF_COLOR_MAP[_sfColorKey] || '#ffffff';
+    }
+
+    const _sfRms = FlipAudioReact.read().rms;
+
+    // ── Clear: subtle radial glow tinted with ink colour instead of flat
+    // black, breathing with rms — keeps the frame from reading as dead.
+    sfCtx.save();
+    const _sfGlowA = 0.08 + _sfRms * 0.04;
+    const _sfGrad  = sfCtx.createRadialGradient(CW / 2, CH / 2, 0, CW / 2, CH / 2, Math.max(CW, CH) * 0.7);
+    _sfGrad.addColorStop(0, _sfRGBA(inkHex, _sfGlowA));
+    _sfGrad.addColorStop(1, 'rgba(0,0,0,1)');
+    sfCtx.fillStyle = _sfGrad;
+    sfCtx.fillRect(0, 0, CW, CH);
+
+    // ── Build/use Pretext grid ───────────────────────────────────────
+    const grid = _sfBuildGrid(CW, CH);
+
+    // ── Render aura characters (additive light, no shadowBlur) ───────
+    sfCtx.textAlign = 'center';
+    sfCtx.textBaseline = 'middle';
+
+    const _sfThresh   = _sfEff.thresh / 100;
+    const _sfFillMul  = _sfEff.fill / 40;
+
+    // TRAIL: aura/halo glyphs are stamped onto a persistent offscreen
+    // canvas (source-over) so old frames linger and fade instead of the
+    // aura simply replacing itself; the fill glyphs below stay direct.
+    // TRAIL=0 bypasses the trail canvas entirely (auraCtx === sfCtx, same
+    // as before this feature — zero extra cost).
+    const _sfTrailOn = SFP.trail > 0;
+    let _sfAuraCtx = sfCtx;
+
+    sfCtx.save();
+    sfCtx.globalCompositeOperation = 'lighter'; // emission — sums luminance instead of painting over
+
+    if (_sfTrailOn) {
+      _sfEnsureTrailCanvas(CW, CH);
+      const _sfFade = 0.25 - 0.23 * (_sfEff.trail / 100); // lerp(0.25, 0.02, trail/100)
+      _sfTrailStep(_sfFade);
+      _sfAuraCtx = _sfTrailCtx;
+      _sfAuraCtx.save();
+      _sfAuraCtx.textAlign = 'center';
+      _sfAuraCtx.textBaseline = 'middle';
+      _sfAuraCtx.globalCompositeOperation = 'source-over';
+    }
+
+    // Halo base pass: same aura glyphs, oversized + very faint — cheap glow
+    // footprint with no shadowBlur.
+    _sfAuraCtx.font = `bold ${Math.round(_sfFontSize() * 1.4)}px monospace`;
+    for (let gi = 0; gi < grid.chars.length; gi++) {
+      const g = grid.chars[gi];
+      const mx = Math.round((g.x / CW) * maskW) | 0;
+      const my = Math.round((g.y / CH) * maskH) | 0;
+      if (mx < 0 || mx >= maskW || my < 0 || my >= maskH) continue;
+      const mi = my * maskW + mx;
+      const d  = dist[mi];
+      if (d <= 0 || d > auraDepth) continue;
+      const push  = (auraDepth - d) * 0.8;
+      const angle = Math.atan2(ny[mi], nx[mi]) + Math.PI / 2;
+      _sfAuraCtx.save();
+      _sfAuraCtx.globalAlpha = 0.06;
+      _sfAuraCtx.fillStyle   = inkHex;
+      _sfAuraCtx.translate(g.x + nx[mi] * push, g.y + ny[mi] * push);
+      _sfAuraCtx.rotate(angle);
+      _sfAuraCtx.fillText(g.ch, 0, 0);
+      _sfAuraCtx.restore();
+    }
+
+    sfCtx.font = _sfFont();
+    if (_sfTrailOn) _sfAuraCtx.font = sfCtx.font;
+    for (let gi = 0; gi < grid.chars.length; gi++) {
+      const g = grid.chars[gi];
+      // Map canvas coord → mask coord (1:1 proportional, no video scale)
+      const mx = Math.round((g.x / CW) * maskW) | 0;
+      const my = Math.round((g.y / CH) * maskH) | 0;
+      if (mx < 0 || mx >= maskW || my < 0 || my >= maskH) continue;
+
+      const mi = my * maskW + mx;
+      const d  = dist[mi];
+      if (d <= 0) continue;   // outside / exactly on boundary → skip
+
+      if (d <= auraDepth) {
+        // Aura band: bright rim glyphs, pushed outward, tangent-rotated.
+        // Eased falloff (gradient, not a hard cut) + incandescent shift
+        // toward white near the boundary. Goes to the trail canvas (or
+        // sfCtx directly when TRAIL=0) so it's what leaves the estela.
+        const depthFrac = d / auraDepth;
+        const alpha     = Math.pow(1 - depthFrac, 1.6);
+        const push      = (auraDepth - d) * 0.8;
+        const normX     = nx[mi];
+        const normY     = ny[mi];
+        const tx        = g.x + normX * push;
+        const ty        = g.y + normY * push;
+        const angle     = Math.atan2(normY, normX) + Math.PI / 2;
+        const col       = _sfMixWhite(inkHex, Math.max(0, 1 - depthFrac * 1.6));
+
+        _sfAuraCtx.save();
+        _sfAuraCtx.globalAlpha = alpha;
+        _sfAuraCtx.fillStyle   = col;
+        _sfAuraCtx.translate(tx, ty);
+        _sfAuraCtx.rotate(angle);
+        _sfAuraCtx.fillText(g.ch, 0, 0);
+        _sfAuraCtx.restore();
+      } else if (maskArr[mi] >= _sfThresh && _sfFillInclude(gi, _sfEff.fill)) {
+        // Deep interior: tenue static fill glyphs (no push, no rotation).
+        // Stable per-glyph hash decides participation (see _sfFillInclude)
+        // so FILL sweeps contour→sparse→full without flicker; alpha
+        // clamped so 100% doesn't blow out to solid. Always direct to
+        // sfCtx — the interior fill never joins the trail/estela.
+        const fillAlpha = Math.min(0.35, (0.15 + 0.07 * _sfRms) * _sfFillMul);
+        if (fillAlpha > 0.001) {
+          sfCtx.save();
+          sfCtx.globalAlpha = fillAlpha;
+          sfCtx.fillStyle   = inkHex;
+          sfCtx.fillText(g.ch, g.x, g.y);
+          sfCtx.restore();
+        }
+      }
+    }
+    sfCtx.restore(); // composite op
+
+    if (_sfTrailOn) {
+      _sfAuraCtx.restore(); // close trail canvas save
+      sfCtx.save();
+      sfCtx.globalCompositeOperation = 'lighter';
+      sfCtx.globalAlpha = 0.85;
+      sfCtx.drawImage(_sfTrailCanvas, 0, 0);
+      sfCtx.restore();
+    }
+
+    sfCtx.restore();
+  }
+
+  // ── RAF render loop ─────────────────────────────────────────────────
+  // La cámara y la silueta llegan a 30 por segundo: ese es el tope. Una vuelta que no dibuja
+  // (el cuadro aún no ha llegado) no cuenta y se repite al refresco siguiente.
+  let _sfDrew = false;
+  async function _sfLoop() {
+    if (!_sfActive) return;
+    const generation = flowGeneration;
+    _sfDrew = false;
+    try {
+      await _sfDrawFrame();
+    } finally {
+      if (_sfActive && generation === flowGeneration) { _sfRafId = 1; scheduleFrame(_sfLoop, 0, !_sfDrew); }
+    }
+  }
+  _sfLoop.maxFps = 30;
+  async function _sfDrawFrame() {
+    if (_sfMode === 'audio') { _sfDrew = true; await _sfLoopAudio(); return; }
+
+    if (!vid.videoWidth || vid.readyState < 2) return;
+
+    // FLOW usa la cámara de la app, no una propia: el cuadro llega por la vía rápida
+    // (sensor.js) y solo si no existe se dibuja el elemento de vídeo.
+    flipSensor.prime(vid);
+    const fast = flipSensor.current(vid, 150);
+    if (!fast && flipSensor.usable(vid) && flipSensor.pending(vid)) return;
+    const camSrc = fast ? fast.canvas : vid;
+    const VW = fast ? fast.width : vid.videoWidth;
+    const VH = fast ? fast.height : vid.videoHeight;
+    const CW = sfCanvas.width;
+    const CH = sfCanvas.height;
+    if (!CW || !CH) return;
+    _sfDrew = true;
+
+    // ── Silueta ──────────────────────────────────────────────────────
+    // El detector compartido infiere en su worker; aquí se le ofrece el cuadro y se usa la
+    // última máscara. Sin máscara todavía (cargando o sin red) se ve la cámara tal cual.
+    flipSilhouette.push(camSrc, 0, 0, VW, VH, false);
+    const detected = flipSilhouette.latest();
+    if (!detected) {
+      const [sx, sy, sw, sh] = cropCoordsForDims(VW, VH, CW, CH);
+      if (!_sfGpu(camSrc, VW, VH, fast ? fast.at : 0, null)) sfCtx.drawImage(camSrc, sx, sy, sw, sh, 0, 0, CW, CH);
+      const phase = flipSilhouette.status();
+      if (phase.phase === 'failed') _sfBadge('FLOW — ' + phase.message);
+      else if (phase.phase === 'loading') _sfBadge('FLOW — cargando el detector de siluetas…');
+      return;
+    }
+    if (sfBadge.textContent) _sfBadge('');
+    const maskW = detected.width;
+    const maskH = detected.height;
+
+    _sfUpdateEff();
+    // ── Compute aura depth in mask px (scale) ───────────────────────
+    const auraDepth = SF_AURA_DEPTH[_sfAuraKey] || SF_AURA_DEPTH.m;
+
+    // El campo de distancias solo se rehace cuando llega una máscara nueva o cambia un ajuste.
+    const vectorsKey = auraDepth + ':' + Math.round(_sfEff.thresh);
+    if (detected.seq !== _sfMaskSeq || vectorsKey !== _sfVectorsKey || !_sfVectors) {
+      if (detected.seq !== _sfMaskSeq) _sfSmoothMask(detected.data, maskW, maskH, 0.6);
+      _sfMaskSeq = detected.seq;
+      _sfVectorsKey = vectorsKey;
+      _sfVectors = _sfBuildVectors(_sfMaskSmooth, maskW, maskH, auraDepth, _sfEff.thresh / 100);
+    }
+    const maskArr = _sfMaskSmooth;
+    const { dist, nx, ny } = _sfVectors;
+    if (_sfGpu(camSrc, VW, VH, fast ? fast.at : 0, maskArr, dist, maskW, maskH, _sfMaskSeq + ':' + _sfVectorsKey)) return;
+
+    // ── Colour ──────────────────────────────────────────────────────
+    let inkHex;
+    if (_sfColorKey === 'palette') {
+      const pal = _getPal(false);
+      inkHex = `rgb(${pal.ink[0]},${pal.ink[1]},${pal.ink[2]})`;
+    } else {
+      inkHex = SF_COLOR_MAP[_sfColorKey] || '#ffffff';
+    }
+
+    // ── Clear & draw video frame ─────────────────────────────────────
+    sfCtx.save();
+    sfCtx.fillStyle = '#000';
+    sfCtx.fillRect(0, 0, CW, CH);
+
+    // BLOQUE 1 — sin espejo nunca: la orientación real de cámara se respeta
+    // en FLOW igual que en el resto de la app (video y aura/glifos sin flip).
+
+    // Fit video into canvas (cover)
+    const vAspect = VW / VH;
+    const cAspect = CW / CH;
+    let dw, dh, dx, dy;
+    if (vAspect > cAspect) {
+      dh = CH; dw = CH * vAspect; dx = (CW - dw) / 2; dy = 0;
+    } else {
+      dw = CW; dh = CW / vAspect; dx = 0; dy = (CH - dh) / 2;
+    }
+    // Each glyph samples the same point in the full camera frame as the cover crop.
+    const scaleX = maskW / dw, scaleY = maskH / dh;
+    sfCtx.globalAlpha = _sfEff.dim / 100;
+    sfCtx.drawImage(camSrc, dx, dy, dw, dh);
+    sfCtx.globalAlpha = 1;
+
+    // ── Build/use Pretext grid ───────────────────────────────────────
+    const grid = _sfBuildGrid(CW, CH);
+
+    // ── Render aura characters (additive light, no shadowBlur) ───────
+    sfCtx.textAlign = 'center';
+    sfCtx.textBaseline = 'middle';
+
+    const _sfRms     = FlipAudioReact.read().rms;
+    const _sfThresh   = _sfEff.thresh / 100;
+    const _sfFillMul  = _sfEff.fill / 40;
+
+    // TRAIL: see _sfLoopAudio for full explanation — same mechanism here.
+    const _sfTrailOn = SFP.trail > 0;
+    let _sfAuraCtx = sfCtx;
+
+    sfCtx.save();
+    sfCtx.globalCompositeOperation = 'lighter'; // emission — sums luminance instead of painting over
+
+    if (_sfTrailOn) {
+      _sfEnsureTrailCanvas(CW, CH);
+      const _sfFade = 0.25 - 0.23 * (_sfEff.trail / 100); // lerp(0.25, 0.02, trail/100)
+      _sfTrailStep(_sfFade);
+      _sfAuraCtx = _sfTrailCtx;
+      _sfAuraCtx.save();
+      _sfAuraCtx.textAlign = 'center';
+      _sfAuraCtx.textBaseline = 'middle';
+      _sfAuraCtx.globalCompositeOperation = 'source-over';
+    }
+
+    // Halo base pass: same aura glyphs, oversized + very faint — cheap glow
+    // footprint with no shadowBlur.
+    _sfAuraCtx.font = `bold ${Math.round(_sfFontSize() * 1.4)}px monospace`;
+    for (let gi = 0; gi < grid.chars.length; gi++) {
+      const g = grid.chars[gi];
+      const mx = Math.floor((g.x - dx) * scaleX);
+      const my = Math.floor((g.y - dy) * scaleY);
+      if (mx < 0 || mx >= maskW || my < 0 || my >= maskH) continue;
+      const mi = my * maskW + mx;
+      const d  = dist[mi];
+      if (d <= 0 || d > auraDepth) continue;
+      const push  = (auraDepth - d) * 0.8;
+      const angle = Math.atan2(ny[mi], nx[mi]) + Math.PI / 2;
+      _sfAuraCtx.save();
+      _sfAuraCtx.globalAlpha = 0.06;
+      _sfAuraCtx.fillStyle   = inkHex;
+      _sfAuraCtx.translate(g.x + nx[mi] * push, g.y + ny[mi] * push);
+      _sfAuraCtx.rotate(angle);
+      _sfAuraCtx.fillText(g.ch, 0, 0);
+      _sfAuraCtx.restore();
+    }
+
+    sfCtx.font = _sfFont();
+    if (_sfTrailOn) _sfAuraCtx.font = sfCtx.font;
+    for (let gi = 0; gi < grid.chars.length; gi++) {
+      const g = grid.chars[gi];
+      // Map canvas coord → mask coord
+      const mx = Math.floor((g.x - dx) * scaleX);
+      const my = Math.floor((g.y - dy) * scaleY);
+      if (mx < 0 || mx >= maskW || my < 0 || my >= maskH) continue;
+
+      const mi = my * maskW + mx;
+      const d  = dist[mi];
+      if (d <= 0) continue;   // outside / exactly on boundary → skip
+
+      if (d <= auraDepth) {
+        // Aura band: bright rim glyphs — density near boundary (d ≈ 0),
+        // pushed outward, tangent-rotated. Eased falloff (gradient, not a
+        // hard cut) + incandescent shift toward white near the boundary.
+        // Goes to the trail canvas (or sfCtx directly when TRAIL=0).
+        const depthFrac = d / auraDepth;
+        const alpha     = Math.pow(1 - depthFrac, 1.6);
+        const push      = (auraDepth - d) * 0.8;
+        const normX     = nx[mi];
+        const normY     = ny[mi];
+        const tx        = g.x + normX * push;
+        const ty        = g.y + normY * push;
+        const angle     = Math.atan2(normY, normX) + Math.PI / 2;
+        const col       = _sfMixWhite(inkHex, Math.max(0, 1 - depthFrac * 1.6));
+
+        _sfAuraCtx.save();
+        _sfAuraCtx.globalAlpha = alpha;
+        _sfAuraCtx.fillStyle   = col;
+        _sfAuraCtx.translate(tx, ty);
+        _sfAuraCtx.rotate(angle);
+        _sfAuraCtx.fillText(g.ch, 0, 0);
+        _sfAuraCtx.restore();
+      } else if (maskArr[mi] >= _sfThresh && _sfFillInclude(gi, _sfEff.fill)) {
+        // Deep interior: tenue static fill glyphs (no push, no rotation).
+        // Which glyphs participate is decided by a stable per-glyph hash
+        // (see _sfFillInclude) so FILL sweeps contour→sparse→full without
+        // flicker; alpha is clamped so 100% doesn't blow out to solid.
+        // Always direct to sfCtx — never joins the trail/estela.
+        const fillAlpha = Math.min(0.35, (0.15 + 0.07 * _sfRms) * _sfFillMul);
+        if (fillAlpha > 0.001) {
+          sfCtx.save();
+          sfCtx.globalAlpha = fillAlpha;
+          sfCtx.fillStyle   = inkHex;
+          sfCtx.fillText(g.ch, g.x, g.y);
+          sfCtx.restore();
+        }
+      }
+    }
+    sfCtx.restore(); // composite op
+
+    if (_sfTrailOn) {
+      _sfAuraCtx.restore(); // close trail canvas save
+      sfCtx.save();
+      sfCtx.globalCompositeOperation = 'lighter';
+      sfCtx.globalAlpha = 0.85;
+      sfCtx.drawImage(_sfTrailCanvas, 0, 0);
+      sfCtx.restore();
+    }
+
+    sfCtx.restore();
+  }
+
+  // ── Start (audio-driven, no camera / no MediaPipe) ───────────────────
+  function _sfStartAudioMode() {
+    flowGeneration++;
+    _sfMode = 'audio';
+    _sfResize();
+    _sfAudioStartT = performance.now();
+    _sfActive = true;
+    _sfBadge('');
+    cancelFrame(_sfLoop);
+    _sfRafId = 1; scheduleFrame(_sfLoop);
+  }
+
+  // Exposed so startExtAudio() can kick-start FLOW's audio mode when the
+  // user is already on the sflow tab when they activate ext audio.
+  window._sflowStartExtAudio = function() {
+    if (extAudioMode && extAnalyser && !_sfActive) _sfStartAudioMode();
+  };
+
+  // ── Start camera ────────────────────────────────────────────────────
+  // FLOW comparte la cámara de la app. Con una cámara propia, en Android había que cerrar una
+  // y abrir otra al entrar y al salir del módulo, y la segunda apertura podía fallar.
+  async function _sfStart(facing) {
+    const generation = ++flowGeneration;
+    if (extAudioMode && extAnalyser) { _sfStartAudioMode(); return; }
+    _sfMode = 'cam';
+    _sfMaskSmooth = null;
+    _sfMaskSeq = -1;
+    _sfVectors = null;
+    _sfBadge('FLOW — iniciando cámara…');
+    try {
+      if (facing && facing !== facingMode) { await startCamera(facing); facingMode = facing; }
+      else if (!stream) await startCamera(facingMode);
+      if (generation !== flowGeneration) return;
+    } catch (e) {
+      if (generation !== flowGeneration) return;
+      console.warn('SF cam error', e);
+      // F5 — móvil: el mic convive con la cámara; solo si la cámara no está disponible se cae
+      // al blob de audio del mic.
+      if (extMicOnlyMode && extAnalyser) { _sfStartAudioMode(); return; }
+      _sfBadge('');            // lo cuenta la puerta de cámara, que ofrece activarla o usar un archivo
+      return;
+    }
+
+    // La vista previa empieza ya; el detector de siluetas se carga mientras tanto.
+    flipSilhouette.start().then(ok => {
+      if (generation === flowGeneration && !ok) _sfBadge('FLOW — ' + flipSilhouette.status().message);
+    });
+
+    _sfResize();
+    _sfActive = true;
+    _sfBadge('');
+    cancelFrame(_sfLoop);
+    _sfRafId = 1; scheduleFrame(_sfLoop);
+  }
+  // Al entrar en el módulo arranca solo; ya no hace falta pulsar CAM.
+  window._sflowAutoStart = function() {
+    if (!_sfActive) _sfStart();
+  };
+  sfCanvas.addEventListener('click', () => {
+    if (flipSilhouette.status().phase === 'failed') { _sfBadge('FLOW — cargando el detector de siluetas…'); flipSilhouette.retry(); }
+  });
+
+  // Exposed so startMicOnly() can re-acquire FLOW's own camera stream when iOS
+  // kills it after a second getUserMedia(audio) call (see F4 mic móvil).
+  window._sflowRestartCam = function() {
+    if (_sfActive && _sfMode === 'cam' && !stream) startCamera(facingMode).catch(() => {});
+  };
+
+  // ── Stop (exposed globally so switchTab can call it) ────────────────
+  window._sflowStop = function _sflowStop() {
+    flowGeneration++;
+    _sfActive = false;
+    _stopRecorderSafely(_sfRecorder);
+    _sfMode = 'cam';
+    cancelFrame(_sfLoop);
+    _sfRafId = 0;
+    // Clear canvas
+    sfCtx.clearRect(0, 0, sfCanvas.width, sfCanvas.height);
+    if (_sfTrailCanvas) _sfTrailCtx.clearRect(0, 0, _sfTrailCanvas.width, _sfTrailCanvas.height);
+    if (window.FlipFlow) FlipFlow.reset();
+    _sfBadge('');
+  }
+
+  // ── Button: CAM ─────────────────────────────────────────────────────
+  document.getElementById('btnSflowCam').addEventListener('click', () => {
+    if (_sfActive) {
+      _sflowStop();
+    } else {
+      _sfStart();
+    }
+  });
+
+  // ── Button: FLIP ────────────────────────────────────────────────────
+  document.getElementById('btnSflowFlip').addEventListener('click', () => {
+    if (_sfActive && _sfMode === 'cam') _sfStart(facingMode === 'user' ? 'environment' : 'user');
+    else _toggleCamera();
+  });
+
+  // ── Color picker ────────────────────────────────────────────────────
+  document.querySelectorAll('[data-sflow-color]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      _sfColorKey = btn.dataset.sflowColor;
+      document.querySelectorAll('[data-sflow-color]').forEach(b =>
+        b.classList.toggle('active', b === btn));
+    });
+  });
+
+  // ── Aura size picker ────────────────────────────────────────────────
+  document.querySelectorAll('[data-sflow-aura]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      _sfAuraKey = btn.dataset.sflowAura;
+      document.querySelectorAll('[data-sflow-aura]').forEach(b =>
+        b.classList.toggle('active', b === btn));
+    });
+  });
+
+  // ── Playground sliders: DENSITY / FILL / THRESH / DIM ────────────────
+  // Reads/writes SFP (== window._sfParams) live — the render loops above
+  // ease toward these targets (_sfUpdateEff) each frame, no re-kick needed.
+  const SF_DEFAULTS = { density: 8, fill: 40, thresh: 50, dim: 60, trail: 45 };
+  let _sfSaveTimer = 0;
+  function _sfSyncSliderUI(id, vid, val, suffix) {
+    const e = document.getElementById(id);
+    if (e) e.value = val;
+    const v = document.getElementById(vid);
+    if (v) v.textContent = val + suffix;
+  }
+  function _sfQueueSave() {
+    clearTimeout(_sfSaveTimer);
+    _sfSaveTimer = setTimeout(saveSettings, 300);
+  }
+  document.getElementById('sflowDensity').addEventListener('input', e => {
+    SFP.density = +e.target.value;
+    document.getElementById('vSflowDensity').textContent = SFP.density + 'px';
+    _sfPretextCache = null; // invalidate grid — font size changed
+    _sfQueueSave();
+  });
+  document.getElementById('sflowFill').addEventListener('input', e => {
+    SFP.fill = +e.target.value;
+    document.getElementById('vSflowFill').textContent = SFP.fill + '%';
+    _sfQueueSave();
+  });
+  document.getElementById('sflowThresh').addEventListener('input', e => {
+    SFP.thresh = +e.target.value;
+    document.getElementById('vSflowThresh').textContent = SFP.thresh + '%';
+    _sfQueueSave();
+  });
+  document.getElementById('sflowDim').addEventListener('input', e => {
+    SFP.dim = +e.target.value;
+    document.getElementById('vSflowDim').textContent = SFP.dim + '%';
+    _sfQueueSave();
+  });
+  document.getElementById('sflowTrail').addEventListener('input', e => {
+    SFP.trail = +e.target.value;
+    document.getElementById('vSflowTrail').textContent = SFP.trail + '%';
+    _sfQueueSave();
+  });
+  document.getElementById('btnSflowReset').addEventListener('click', () => {
+    Object.assign(SFP, SF_DEFAULTS);
+    _sfSyncSliderUI('sflowDensity', 'vSflowDensity', SFP.density, 'px');
+    _sfSyncSliderUI('sflowFill',    'vSflowFill',    SFP.fill,    '%');
+    _sfSyncSliderUI('sflowThresh',  'vSflowThresh',  SFP.thresh,  '%');
+    _sfSyncSliderUI('sflowDim',     'vSflowDim',     SFP.dim,     '%');
+    _sfSyncSliderUI('sflowTrail',   'vSflowTrail',   SFP.trail,   '%');
+    _sfPretextCache = null;
+    saveSettings();
+  });
+
+  // ── HUD layout sync: keeps #sflowArea's bottom clear of #sflowHUD ────
+  // Exposed globally so switchTab() (defined earlier in the file, outside
+  // this block) can call it right after toggling #sflowHUD's visibility.
+  window._sfSyncHudLayout = function() {
+    const hud = document.getElementById('sflowHUD');
+    const h = (hud && hud.classList.contains('visible')) ? (hud.offsetHeight || 0) : 0;
+    document.documentElement.style.setProperty('--sflow-hud-h', h + 'px');
+  };
+  // Also re-sync whenever the HUD's own height changes (row wrap on resize,
+  // orientation change touch-target media query, etc).
+  new ResizeObserver(() => window._sfSyncHudLayout()).observe(document.getElementById('sflowHUD'));
+
+  // ── Photo snap ──────────────────────────────────────────────────────
+  document.getElementById('btnSflowSnap').addEventListener('click', async () => {
+    if (!_sfActive) { flipToast('Enciende la cámara primero.'); return; }
+    flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
+    await saveBlob(await _canvasToJpeg(sfCanvas), _flipName('flow', 'jpg'));
+  });
+
+  // ── Video record ────────────────────────────────────────────────────
+  let _sfRecorder = null, _sfRecChunks = [], _sfRecMime = '', _sfRecTimer = null, _sfRecJob = null;
+  const btnSflowRec = document.getElementById('btnSflowRec');
+  const _sfRecResetUI = () => {
+    clearInterval(_sfRecTimer); btnSflowRec.style.color = '';
+    btnSflowRec.classList.remove('recording');
+    btnSflowRec.querySelector('.btn-icon').textContent = '⏺';
+    btnSflowRec.querySelector('.btn-label').textContent = 'REC';
+  };
+  btnSflowRec.addEventListener('click', async () => {
+    if (_sfRecorder && _sfRecorder.state !== 'inactive') { _stopRecorderSafely(_sfRecorder); return; }
+    if (_flipRecBusy()) return;
+    if (!_sfActive) { flipToast('Enciende la cámara primero.'); return; }
+    _sfRecChunks = [];
+    try {
+      _sfRecJob = await _createFlipRecordingJob(sfCanvas, 30, 6_000_000, {});
+      _sfRecorder = _sfRecJob.recorder;
+      _sfRecMime = _sfRecJob.mime;
+    } catch (e) {
+      if (_sfRecJob) { _sfRecJob.cleanup(); _sfRecJob = null; }
+      globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
+    }
+    const releaseSfFinalize = _bindRecorderFinalize(_sfRecorder, {
+      addChunk: chunk => _sfRecChunks.push(chunk),
+      onFinalize: async () => {
+        releaseSfFinalize();
+        if (_sfRecJob) { _sfRecJob.cleanup(); _sfRecJob = null; }
+        _sfRecorder = null;
+        _sfRecResetUI();
+        if (!_sfRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
+        _sfRecMime = _resolveRecordedMime(_sfRecMime, _sfRecChunks);
+        const blob = new Blob(_sfRecChunks, { type: _sfRecMime });
+        await saveBlob(blob, _flipName('flow', _videoExtFromMime(_sfRecMime)));
+      }
+    });
+    _sfRecorder.start(250);
+    let sfS = 0;
+    _sfRecTimer = setInterval(() => {
+      sfS++;
+      const mm = String(sfS/60|0).padStart(2,'0'), ss = String(sfS%60).padStart(2,'0');
+      btnSflowRec.querySelector('.btn-label').textContent = mm + ':' + ss;
+      if (sfS >= 110) btnSflowRec.style.color = '#ff4444';
+      if (sfS >= 120) { clearInterval(_sfRecTimer); _stopRecorderSafely(_sfRecorder); }
+    }, 1000);
+    btnSflowRec.classList.add('recording');
+    btnSflowRec.querySelector('.btn-icon').textContent = '⏹';
+  });
+
+  // ── Resize observer ─────────────────────────────────────────────────
+  new ResizeObserver(() => {
+    clearTimeout(_sfResizeTimer);
+    _sfResizeTimer = setTimeout(() => {
+      _sfResize();
+      _sfPretextCache = null;
+      window._sfSyncHudLayout();
+    }, 200);
+  }).observe(document.getElementById('sflowArea'));
+}

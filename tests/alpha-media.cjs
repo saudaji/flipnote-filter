@@ -11,7 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { launch, openFlip, probe, PIXEL, openModule, pickVariant, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, probe, PIXEL, openModule, pickVariant, pickCamera } = require('./lib/harness.cjs');
 
 const args = process.argv.slice(2);
 const refAt = args.indexOf('--old-ref');
@@ -136,7 +136,7 @@ async function cameraMedia(browser) {
 
 // Servidor propio cuyo contenido cambia de la alfa anterior a la actual en el mismo origen.
 function serve(getRoot) {
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf', '.otf': 'font/otf' };
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf', '.otf': 'font/otf' };
   const server = http.createServer((req, res) => {
     let file = decodeURIComponent(req.url.split('?')[0]);
     if (file === '/') file = '/index.html';
@@ -180,7 +180,8 @@ async function serviceWorkerUpdate(browser) {
     assert.ok(await installed(), 'la alfa nueva se instala sola con la anterior abierta');
     const installMs = Date.now() - began;
     await page.reload();
-    await page.waitForFunction(() => typeof nightVision !== 'undefined', null, { timeout: 10000 });
+    // La instalación cachea NIGHT, pero recién se ejecuta al elegir AUTO 03.
+    assert.equal(await page.evaluate(async () => !!await caches.match('./night-vision.js')), true);
     const after = await page.evaluate(async () => ({ caches: await caches.keys(), splash: !splash.classList.contains('hidden'), gate: !!document.getElementById('cameraGate') }));
     assert.equal(after.caches.length, 1, 'queda una sola caché: ' + after.caches);
     assert.notDeepEqual(after.caches, before.caches);
@@ -188,7 +189,11 @@ async function serviceWorkerUpdate(browser) {
     // Y sigue arrancando sin red con la versión nueva.
     await context.setOffline(true);
     await page.reload();
-    await page.waitForFunction(() => typeof nightVision !== 'undefined');
+    await page.locator('#btnSplashOriginal').click();
+    await page.waitForFunction(() => vid.videoWidth > 0);
+    await cierraPrimera(page);
+    await pickCamera(page, 'AUTO03', 'NIGHT');
+    await page.waitForFunction(() => camFamily === 'AUTO03' && camVariant === 'NIGHT' && typeof nightVision !== 'undefined');
     await context.setOffline(false);
     step('actualización desde la alfa anterior', { ref: oldRef, antes: before.caches, despues: after.caches, primeraApertura: firstOpen, instalacionMs: installMs, siguienteApertura: 'alfa nueva' });
   } finally {

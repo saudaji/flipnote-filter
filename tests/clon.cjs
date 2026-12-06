@@ -34,7 +34,8 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
   const browser = await launch();
   try {
     const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
-    await page.waitForTimeout(600);
+    await pickCamera(page, 'CLON');
+    await pickCamera(page, 'DSI');
     await page.addScriptTag({ path: REFS });
     await page.evaluate(() => localStorage.removeItem('flip.clon'));
 

@@ -202,7 +202,8 @@ const KIT = `(${function () {
   const browser = await launch();
   try {
     // (sin tocar el disparador de la portada: con la sesión del Mac bloqueada, WebKit no acepta toques)
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 }, boot: false });
+    // Las escenas sintéticas se dibujan por la API de CASKIA.
+    const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 }, boot: false });
     await page.waitForSelector('#btnSplashOriginal', { state: 'attached' });
     await page.evaluate(() => document.getElementById('btnSplashOriginal').click());
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });

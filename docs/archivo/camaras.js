@@ -145,8 +145,10 @@ function paint(frame, width, height, time, audio, stamp = 0) {
   }
 }
 
-// No se inicia una descarga de un detector ni se consume la última máscara de la
-// cámara. En archivo el motor usa su comportamiento para una escena sin máscara.
+// El documento del archivo no enciende el visor y no tiene precarga en reposo.
+// La API síncrona de cuadros se publica cuando sus motores ya están disponibles.
+await _flipEnsure([...new Set(['silhouette.js', ...Array.from(archiveFamilies.keys()).flatMap(family => _flipCameraAssets[family] || [])])]);
+// El archivo nunca usa la máscara de una cámara viva ni inicia el detector.
 flipSilhouette.use(() => null);
 window.flipArchivoMotor = { familyList, choose, items, change, prepare, paint,
   close: () => { film?.close(); film = null; },

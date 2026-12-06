@@ -170,7 +170,8 @@ assert.deepEqual(P.perfilDe('PURPURA400','v138').swap,P.STOCKS.PURPURA400.swap);
 async function pruebaNavegador() {
   const {launch,openFlip}=require('./lib/harness.cjs'), browser=await launch();
   try {
-    const {page}=await openFlip(browser);
+    // Se llama al revelador y a su física sin abrir la cámara FILM.
+    const {page}=await openFlip(browser, { todoCargado: true });
     const cambiadas=await page.evaluate(async aprobadas=>{
       FlipKit.hold();
       const escena=FlipKit.paint('roomLit',1,{w:256,h:144}), cambiadas=[];

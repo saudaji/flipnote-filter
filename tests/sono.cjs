@@ -66,11 +66,11 @@ function kit() {
     await page.evaluate(() => { document.addEventListener('pointerdown', () => window.__T.ctx.resume(), { once: true }); });
     await page.mouse.click(4, 4);
     await page.waitForFunction(() => window.__T.ctx.state === 'running', null, { timeout: 5000 });
-    assert.ok(await page.evaluate(() => !!window.flipSono), 'sono.js cargado');
 
     // ── 1 · OÍDO + WMP FIRE: barrido de 40 a 8000 Hz ──
     await openModule(page, 'wmp');
     await page.waitForFunction(() => activeTab === 'wmp' && wmpRunning, null, { timeout: 10000 });
+    assert.ok(await page.evaluate(() => !!window.flipSono), 'sono.js cargado al entrar en WMP');
     const sweep = await page.evaluate(async () => {
       const T = window.__T;
       if (wmpRandom) document.getElementById('btnWmpRandom').click();

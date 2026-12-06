@@ -613,12 +613,14 @@
     return S.doble;
   }
   btnDoble.addEventListener('click', () => setDoble(!S.doble));
-  window.addEventListener('load', () => {
+  function montaObservadores() {
     const watch = (node, fn, opts) => { if (node) new MutationObserver(fn).observe(node, opts); };
     watch($('gesTira'), syncUI, { attributes: true, attributeFilter: ['class'] });
     for (const id of ['escuchaOn','escuchaGolpe']) watch($(id), syncUI, { attributes: true, attributeFilter: ['aria-pressed'] });
     watch($('deckShutter'), () => { if (S.doble) syncBadge(); }, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
-  });
+  }
+  if (document.readyState === 'complete') montaObservadores();
+  else window.addEventListener('load', montaObservadores, { once: true });
 
   function stopBulb() {
     bulbHeld = false;
@@ -1067,4 +1069,6 @@
         memoriaGpu: { actualBytes: st?.curBytes || 0, picoBytes: Math.max(S.peak,st?.peakBytes || 0), exp1Bytes: S.primera ? st.exp1W*st.exp1H*8 : 0 } };
     }
   };
+  // Al cargarse a demanda, CAPTURA puede haber registrado ya la pista y no repetir el aviso.
+  if (typeof stream !== 'undefined' && stream) onTrack(stream.getVideoTracks()[0] || null);
 })();

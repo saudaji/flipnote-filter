@@ -47,6 +47,12 @@ async function openFlip(browser, options = {}) {
     acceptDownloads: true,
     ...(options.context || {}),
   });
+  if (options.todoCargado) {
+    await context.addInitScript(() => {
+      addEventListener('load', () => { window.__flipFixtureReady = window._flipAllLoaded?.(); }, { once: true });
+    });
+  }
+  if (options.setupContext) await options.setupContext(context);
   await context.addInitScript({ path: path.join(__dirname, '..', 'scenes.js') });
   await context.addInitScript({ path: path.join(__dirname, 'page-kit.js') });
   await context.addInitScript({ path: path.join(__dirname, 'silencio.js') });   // (las pruebas no suenan por las bocinas)
@@ -71,6 +77,7 @@ async function openFlip(browser, options = {}) {
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
   }
+  if (options.todoCargado) await page.evaluate(() => window.__flipFixtureReady);
   return { context, page, errors };
 }
 
@@ -111,6 +118,8 @@ async function pickCamera(page, family, variant) {
   await page.locator('#deckGroups [data-group="' + group + '"]').click();
   const tile = '[data-strip-family="' + family + '"]' + (film && variant ? '[data-strip-variant="' + variant + '"]' : '');
   await page.locator('#navStrip ' + tile).first().click();
+  await page.waitForFunction(f => camFamily === f &&
+    (typeof _flipPendingCamera !== 'function' || !_flipPendingCamera(f)), family);
   if (!film && variant) await pickVariant(page, variant);
 }
 // Se conserva la ruta original para las comparaciones con una URL de referencia.

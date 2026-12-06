@@ -142,7 +142,8 @@ const BATERIA = async (page, plano) => page.evaluate(async plano => {
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { boot: ENGINE !== 'webkit' });
+    // La batería mide el render de estampilla y su material directamente.
+    const { page, errors } = await openFlip(browser, { boot: ENGINE !== 'webkit', todoCargado: true });
     if (ENGINE === 'webkit') { await tap(page, '#btnSplashOriginal'); await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 }); }
     await page.addInitScript(KIT);
     await page.evaluate(KIT);
@@ -465,7 +466,8 @@ const BATERIA = async (page, plano) => page.evaluate(async plano => {
 
     // ── 9 · En la computadora, la luz es el cursor sobre el visor (una lámpara encima del punto) ──
     {
-      const desk = await openFlip(browser, { desktop: true, boot: ENGINE !== 'webkit' });
+      // La sonda del relieve usa directamente el motor de PRENSA.
+      const desk = await openFlip(browser, { desktop: true, boot: ENGINE !== 'webkit', todoCargado: true });
       if (ENGINE === 'webkit') { await tap(desk.page, '#btnSplashOriginal'); await desk.page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 }); }
       await desk.page.evaluate(KIT);
       await desk.page.evaluate(async () => { await document.fonts.ready; FlipKit.hold(); PapelKit.set({ wear: 50 }); FlipKit.select('PRENSA', 'ENGR'); for (let i = 0; i < 30; i++) { await new Promise(r => requestAnimationFrame(r)); FlipKit.frame('portrait', 0, 8e6 + i * 41); } });
@@ -515,16 +517,11 @@ const BATERIA = async (page, plano) => page.evaluate(async plano => {
     //  el cuadro siguiente ya no es idéntico bit a bit —144 puntos a ±1, de antes de esta versión—)
     assert.deepEqual(errors, [], 'sin errores en la página');
     const fresca = async (ref, plano) => {
-      const ctx = await browser.newContext({ ...(ENGINE === 'webkit' ? require('./lib/harness.cjs').IPHONE : require('./lib/harness.cjs').PIXEL), serviceWorkers: 'block' });
-      if (ref) await routeRef(ctx);
-      if (ENGINE === 'webkit') await ctx.addInitScript(config => { window.__flipSceneCamera = config; }, { scene: 'roomLit', w: 720, h: 1280, fps: 30 });
-      await ctx.addInitScript({ path: path.join(__dirname, 'scenes.js') });
-      await ctx.addInitScript({ path: path.join(__dirname, 'lib', 'page-kit.js') });
-      await ctx.addInitScript({ path: path.join(__dirname, 'lib', 'silencio.js') });
-      if (ENGINE === 'webkit') await ctx.addInitScript({ path: path.join(__dirname, 'lib', 'scene-camera.js') });
-      const pg = await ctx.newPage(), errs = [];
-      pg.on('pageerror', e => errs.push(String(e && e.message || e)));
-      await pg.goto(FLIP_URL);
+      // La comparación genera cada cuadro con _renderCamEngineFrame, sin seleccionar PRENSA en la interfaz.
+      const { context: ctx, page: pg, errors: errs } = await openFlip(browser, {
+        boot: false, carrete: true, url: FLIP_URL, todoCargado: true,
+        context: { serviceWorkers: 'block' }, setupContext: ref ? routeRef : undefined,
+      });
       await tap(pg, '#btnSplashOriginal');
       await pg.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
       const out = await BATERIA(pg, plano);

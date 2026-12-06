@@ -8,7 +8,8 @@ const { launch, openFlip } = require('./lib/harness.cjs');
 async function main() {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser);
+    // Las sondas entregan escenas al haz y leen su estado directamente.
+    const { page, errors } = await openFlip(browser, { todoCargado: true });
     const m = await page.evaluate(() => {
       FlipKit.hold();
       FlipKit.select('OSCAM', 'STD');

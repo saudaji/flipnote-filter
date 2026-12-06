@@ -308,7 +308,8 @@ const KIT = () => {
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { boot: false, desktop: true });
+    // La sonda pide glifos al motor CHISPA directamente.
+    const { page, errors } = await openFlip(browser, { todoCargado: true, boot: false, desktop: true });
     await page.waitForFunction(() => document.readyState === 'complete');
     // Si la app todavía no carga el motor, se carga aquí.
     if (await page.evaluate(() => typeof window.renderChispa) !== 'function') await page.addScriptTag({ path: path.join(__dirname, '..', 'docs', 'chispa.js') });

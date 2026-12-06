@@ -3033,7 +3033,7 @@
   </style>
   <link rel="stylesheet" href="./shell.css">
 <link rel="stylesheet" href="./console.css">
-<link rel="stylesheet" href="./stage.css">
+
 <link rel="stylesheet" href="./brand/rollo-en-anil/tema.css">
 <link rel="stylesheet" href="./brand/rollo-en-anil/app.css">
 <link rel="stylesheet" href="./silueta.css">
@@ -4512,50 +4512,21 @@
      de desktop, pero sin apagar la cámara (ver startMicOnly/stopMicOnly). -->
 <button id="btnMicMobile" type="button" aria-label="Toggle microphone">🎙</button>
 
-<script src="./optical-scope.js"></script>
-<script src="./press.js"></script>
-<script src="./caskia.js"></script>
-<script src="./consola.js"></script>
+
+
+
+
 <!-- Cámaras nuevas en la gráfica (WebGL 1). Si una falta, su cámara cae a AUTO 03. -->
-<script src="./matriz.js"></script>
-<script src="./tesela.js"></script>
-<script src="./tejido.js"></script><!-- TEJIDO: la textura de punto de TESELA (variante TEJIDO) -->
-<script src="./chispa.js"></script>
-<script src="./brasa.js"></script>
-<script src="./cuarto.js"></script>
+<!-- TEJIDO: la textura de punto de TESELA (variante TEJIDO) -->
 <!-- PÍXEL FINO (variante de VIRTUAL): su motor y su codificador de GIF -->
-<script src="./gif.js"></script>
-<script src="./pixelart.js"></script>
-<script src="./gusano.js"></script>
-<script src="./espectro.js"></script>
-<script src="./texturas.js"></script><script src="./escaner.js"></script><!-- texturas: la biblioteca de texturas y la cámara ESCÁNER -->
-<script src="./sono.js"></script>
-<script src="./reaccion.js"></script>
-<script src="./qr.js"></script>
-<script src="./clon.js"></script>
+<script src="./texturas.js"></script><!-- texturas: también restaura las capas guardadas al abrir -->
 <!-- referencias: traer a CLON una imagen de fuera (buscar en Pinterest, pegar, soltar, compartir a FLIP) -->
-<script src="./referencias.js"></script>
-<script src="./film-optica.js"></script>
-<script src="./film-acutancia.js"></script>
-<script src="./film.js"></script>
-<script src="./film-cuerpo.js"></script>
-<script src="./captura.js"></script>
-<script src="./obturador.js"></script>
-<script src="./film-manual.js"></script>
-<script src="./clon-film.js"></script>
 <script src="./stamp.js"></script>
-<script src="./etiqueta.js"></script><!-- sellos/etiqueta: la capa ETIQUETA de EDIT (usa el papel y el desgaste de stamp.js) -->
-<script src="./estampilla.js"></script><!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
-<script src="./papel.js"></script><!-- papel (v138): el papel de la CREMA como material: relieve, luz en vivo, tinta física -->
+<script src="./etiqueta.js"></script><!-- sellos/etiqueta: también valida los ajustes guardados de EDIT -->
+<!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
+<!-- papel (v138): el papel de la CREMA como material: relieve, luz en vivo, tinta física -->
 <script src="./laboratorio.js"></script><!-- estampillas: la sección ESTAMPILLAS, el laboratorio (v136) -->
-<script src="./night-vision.js"></script>
-<script src="./auto03.js"></script>
-<script src="./vfd.js"></script>
 <script src="./sensor.js"></script>
-<script src="./ascii.js"></script>
-<script src="./flow.js"></script>
-<script src="./glitch.js"></script>
-<script src="./silhouette.js"></script>
 <script src="./frame-runtime.js"></script>
 <script>
 // ════════════════════════════════════════════════════════════════════
@@ -5237,8 +5208,7 @@ function _getSonoStackMetrics() {
     stackBottom: barH + progressH + hudH,
   };
 }
-function _syncSonoLayoutVars() {
-  const metrics = _getSonoStackMetrics();
+function _syncSonoLayoutVars(metrics = _getSonoStackMetrics()) {
   document.documentElement.style.setProperty('--sono-hud-bottom', `${metrics.hudBottom}px`);
   document.documentElement.style.setProperty('--sono-stack-bottom', `${metrics.stackBottom}px`);
 }
@@ -5305,24 +5275,27 @@ function relayout() {
   asciiCvs.style.width = aw + 'px';
   asciiCvs.style.height = ah + 'px';
 
-  _syncSonoLayoutVars();
-  const sonoMetrics = _getSonoStackMetrics();
-  const avHS = Math.max(140, viewport.height - viewport.topInset - sonoMetrics.stackBottom);
-  let sw, sh;
-  if (avW / avHS > aspect) { sh = avHS; sw = sh * aspect; }
-  else { sw = avW; sh = sw / aspect; }
-  document.getElementById('sonoCanvas').style.width = sw + 'px';
-  document.getElementById('sonoCanvas').style.height = sh + 'px';
+  const tab = _getSafeActiveTab();
+  if (tab === 'sono') {
+    const metrics = _getSonoStackMetrics();
+    const avHS = Math.max(140, viewport.height - viewport.topInset - metrics.stackBottom);
+    let sw, sh;
+    if (avW / avHS > aspect) { sh = avHS; sw = sh * aspect; }
+    else { sw = avW; sh = sw / aspect; }
+    const sono = document.getElementById('sonoCanvas');
+    _syncSonoLayoutVars(metrics);
+    sono.style.width = sw + 'px';
+    sono.style.height = sh + 'px';
+  }
 
   if (!wmpPseudoFull) {
     const avHW = Math.max(140, viewport.height - viewport.topInset - (document.body.classList.contains('wmp-file') ? 228 : 168));
     document.getElementById('wmpCanvas').style.width = avW + 'px';
     document.getElementById('wmpCanvas').style.height = avHW + 'px';
   }
-  _syncUploadPanelLayout();
+  if (tab === 'up') _syncUploadPanelLayout();
 }
 window.addEventListener('resize', relayout);
-relayout();
 
 // ════════════════════════════════════════════════════════════════════
 // SCANLINES
@@ -5771,6 +5744,140 @@ const CAM_FAMILIES = {
   },
 };
 
+// Los motores se piden al elegir cámara o módulo. El servicio sin conexión
+// ya guarda las mismas rutas. Tras pintar el visor queda una cola en reposo.
+const _flipFilmAssets = ['film-optica.js', 'film-acutancia.js', 'film.js', 'film-cuerpo.js', 'captura.js',
+  'obturador.js', 'film-manual.js', 'film-lut.js', 'film-archivos.js'];
+const _flipStampAssets = ['estampilla.js', 'papel.js'];
+const _flipClonAssets = [..._flipFilmAssets, 'clon-film.js', 'qr.js', 'clon.js', 'referencias.js', 'silhouette.js'];
+let _flipTextureLookAssets = [];
+try {
+  if (JSON.parse(localStorage.getItem('flip.clon') || '[]')?.length) _flipTextureLookAssets = _flipClonAssets;
+} catch (_) {}
+const _flipCameraAssets = {
+  AUTO03: ['night-vision.js', 'auto03.js'],
+  CASKIA: ['caskia.js'],
+  VFD: ['reaccion.js', 'vfd.js'],
+  OSCAM: ['optical-scope.js'],
+  PRENSA: ['press.js', ..._flipStampAssets],
+  CONSOLA: ['consola.js', 'cuarto.js', 'gif.js', 'pixelart.js'],
+  MATRIZ: ['matriz.js'],
+  TESELA: ['tesela.js', 'tejido.js'],
+  CHISPA: ['chispa.js'],
+  BRASA: ['brasa.js'],
+  GUSANO: ['gusano.js'],
+  ESPECTRO: ['espectro.js'],
+  FILM: _flipFilmAssets,
+  CLON: _flipClonAssets,
+  ESCANER: ['escaner.js', ..._flipTextureLookAssets],
+};
+const _flipModuleAssets = {
+  ascii: ['ascii.js'],
+  sono: ['sono.js'],
+  wmp: ['sono.js'],
+  scrash: ['glitch.js'],
+  sflow: ['silhouette.js', 'flow.js'],
+  edit: [..._flipStampAssets, 'trazo.js', 'estudio-tacto.js', ..._flipTextureLookAssets],
+  stage: ['stage.css', 'silhouette.js'],
+  estampillas: _flipStampAssets,
+};
+const _flipBackupAssets = [..._flipClonAssets, 'mudanza.js'];
+const _flipAuxAssets = ['mp4-flat.js', ..._flipBackupAssets];
+const _flipAllAssets = [...new Set([
+  ...Object.values(_flipCameraAssets).flat(),
+  ...Object.values(_flipModuleAssets).flat(),
+  ..._flipAuxAssets,
+])];
+const _flipLoaded = new Set(), _flipLoads = new Map();
+const _flipDocReady = new Promise(resolve => {
+  if (document.readyState === 'complete') resolve();
+  else addEventListener('load', resolve, { once: true });
+});
+function _flipAssetsPending(assets = []) {
+  return assets.some(asset => !_flipLoaded.has(asset));
+}
+function _flipPendingCamera(family) {
+  return _flipAssetsPending(_flipCameraAssets[family]);
+}
+function _flipEnsure(assets = []) {
+  return Promise.all(assets.map(asset => {
+    if (_flipLoads.has(asset)) return _flipLoads.get(asset);
+    const pending = _flipDocReady.then(() => new Promise((resolve, reject) => {
+      const style = asset.endsWith('.css');
+      const node = document.createElement(style ? 'link' : 'script');
+      if (style) { node.rel = 'stylesheet'; node.href = './' + asset; }
+      else { node.async = false; node.src = './' + asset; }
+      node.onload = () => { _flipLoaded.add(asset); resolve(); };
+      node.onerror = () => {
+        _flipLoads.delete(asset);
+        node.remove();
+        reject(Error('No cargó ' + asset));
+      };
+      document.head.appendChild(node);
+    }));
+    _flipLoads.set(asset, pending);
+    return pending;
+  }));
+}
+window._flipAllLoaded = () => _flipEnsure(_flipAllAssets);
+function _flipLoadError(error) { flipToast(error.message, 3200); }
+
+let _flipWarmStarted = false;
+function _flipWarmAfterFrame() {
+  if (_flipWarmStarted) return;
+  _flipWarmStarted = true;
+  let index = 0, lastInput = performance.now();
+  const activity = new AbortController();
+  for (const type of ['pointerdown', 'keydown', 'wheel']) {
+    addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true, signal: activity.signal });
+  }
+  function step(deadline) {
+    while (index < _flipAllAssets.length && _flipLoaded.has(_flipAllAssets[index])) index++;
+    if (index >= _flipAllAssets.length) { activity.abort(); return; }
+    const untilQuiet = lastInput + 600 - performance.now();
+    if (untilQuiet > 0) { setTimeout(whenIdle, untilQuiet); return; }
+    if (deadline && !deadline.didTimeout && deadline.timeRemaining() < 8) { whenIdle(); return; }
+    // Cada carga se separa de la siguiente para que el visor tenga tiempo de pintar.
+    _flipEnsure([_flipAllAssets[index++]]).catch(() => {}).then(() => setTimeout(whenIdle, 80));
+  }
+  function whenIdle() {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 240 });
+    else setTimeout(step, 90);
+  }
+  requestAnimationFrame(() => {
+    const warmPhoto = () => { if (typeof flipCarrete !== 'undefined') flipCarrete.preparePhotoWorker?.(); };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(warmPhoto, { timeout: 700 });
+    else setTimeout(warmPhoto, 90);
+    const warmScope = () => _flipEnsure(_flipCameraAssets.OSCAM).then(() => {
+      const compile = () => {
+        if (typeof warmOpticalScope === 'function' && camFamily !== 'OSCAM') warmOpticalScope(ctxD);
+      };
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(compile, { timeout: 500 });
+      else setTimeout(compile, 90);
+    }).catch(() => {});
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(warmScope, { timeout: 500 });
+    else setTimeout(warmScope, 90);
+    setTimeout(whenIdle, 1800);
+  });
+}
+
+const _flipCamPending = new Map();
+function _flipPrepareCamera(family) {
+  if (!_flipPendingCamera(family) || _flipCamPending.has(family)) return;
+  const job = _flipEnsure(_flipCameraAssets[family]);
+  _flipCamPending.set(family, job);
+  job.then(() => {
+    _flipCamPending.delete(family);
+    if (camFamily === family) {
+      _applyCamState();
+      if (family === 'CLON') window.flipClonFilm?.onClonState();
+    }
+  }, error => {
+    _flipCamPending.delete(family);
+    _flipLoadError(error);
+  });
+}
+
 // Las variantes de PRINT que son el sello postal (las pinta stamp.js, con su propio panel de ajustes).
 const SELLO_VARIANTS = new Set(['ENGR', 'INK', 'ISSUE', 'MIA']);   // estampillas: MIA = TUYA, la del laboratorio
 function _esSello(fam = camFamily, variant = camVariant) { return fam === 'PRENSA' && SELLO_VARIANTS.has(variant); }
@@ -5895,6 +6002,10 @@ function _growCameraSurface(canvas, w, h) {
 }
 function _renderCamEngineFrame(source, srcW, srcH, targetCtx, mirror, options = {}) {
   const frame = _createCamEngineFrame(source, srcW, srcH, targetCtx, mirror, options);
+  if (_flipPendingCamera(frame.profile.family)) {
+    _flipPrepareCamera(frame.profile.family);
+    return frame;
+  }
   const previous = renderingProfile;
   renderingProfile = frame.profile;
   try {
@@ -5916,6 +6027,34 @@ function _dropCanvasCache(cache) {
   for (const item of cache.values()) { const c = item && (item.canvas || item); if (c && typeof c.width === 'number' && c.getContext) { c.width = 0; c.height = 0; } }
   cache.clear();
 }
+let _dropVfdCaptureCaches = null;
+// PRENSA pinta en la gráfica: al dejar de usarse suelta su contexto (el sistema limita cuántos hay).
+_camLayerSets.press = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipPress) flipPress.release(); } };
+_camLayerSets.film = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipFilm) flipFilm.release(); } };
+_camLayerSets.clon = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipClon) flipClon.release(); } };
+_camLayerSets.consola = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipConsola) flipConsola.release(); } };
+// Las cámaras nuevas, igual: cada una suelta su gráfica (window.flipMatriz.release(), etc.) a los seis segundos sin uso.
+for (const [renderer, api] of [['matriz', 'flipMatriz'], ['tesela', 'flipTesela'], ['chispa', 'flipChispa'], ['brasa', 'flipBrasa'], ['cuarto', 'flipCuarto'], ['gusano', 'flipGusano'], ['espectro', 'flipEspectro'], ['pixel', 'flipPixel']]) {
+  _camLayerSets[renderer] = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { const m = window[api]; if (m && typeof m.release === 'function') m.release(); } };
+}
+_camLayerSets.escaner = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipEscaner) flipEscaner.release(); } };   // texturas
+_camLayerSets.stamp = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (typeof _stampRelease === 'function') _stampRelease(); } };
+_camLayerSets.oscam = { used: 0, parked: false, canvases: () => [], build: () => {},
+  drop: () => { if (typeof releaseOpticalScopes === 'function') releaseOpticalScopes(); } };
+_camLayerSets.dsi = { used: 0, parked: false, canvases: () => [], build: () => {},
+  drop: () => { _dropCanvasCache(_dsiScanCache); _dropCanvasCache(_dsiRenderTargetCache); } };
+_camLayerSets.auto03 = { used: 0, parked: false, canvases: () => [], build: () => {},
+  drop: () => { _dropCanvasCache(_auto03RenderTargetCache); _dropCanvasCache(_auto03BloomTargetCache); } };
+// Suelta las cachés de lienzos a tamaño de foto (no tocan los del visor, que son de tamaño fijo).
+function _dropCaptureCaches() {
+  for (const cache of [_dsiScanCache, _dsiRenderTargetCache, _dlpScanCache, _dlpRenderTargetCache,
+    _caskiaRenderTargetCache, _caskiaOverlayCache, _caskiaEInkOverlayCache,
+    _softCanvases]) _dropCanvasCache(cache);
+  _dropCanvasCache(_auto03RenderTargetCache);
+  _dropCanvasCache(_auto03BloomTargetCache);
+  _dropVfdCaptureCaches?.();
+}
+
 function _parkCamLayers(set) {
   set.parked = true;
   for (const c of set.canvases()) { c.width = 0; c.height = 0; }
@@ -5923,7 +6062,7 @@ function _parkCamLayers(set) {
 }
 function _useCamLayers(renderer, now) {
   const set = _camLayerSets[renderer];
-  if (set) { if (set.parked) { set.parked = false; set.build(); } set.used = now; }
+  if (set) { if (set.parked) { set.build?.(); set.parked = false; } set.used = now; }
   if (now - _camLayerSwept < 2500) return;
   _camLayerSwept = now;
   for (const other of Object.values(_camLayerSets)) if (!other.parked && now - other.used > 6000) _parkCamLayers(other);
@@ -6476,6 +6615,7 @@ function _syncCamThemeClasses() {
 
 // Syncs derived vars and body/UI state from camFamily + camVariant
 function _applyCamState() {
+  _flipPrepareCamera(camFamily);
   const fam = _getCamFamilyConfig();
   if (camFamily === 'ESCANER' && (camVariant === 'PAGINA' || camVariant === 'PÁGINA')) camVariant = 'PLANA';
   if (camFamily === 'ESCANER' && camVariant === 'TEXTURA') camVariant = 'CONTINUA';
@@ -6509,91 +6649,99 @@ function _applyCamState() {
   document.getElementById('camFamilyBadge').textContent = fam.displayLabel || fam.label;
   document.getElementById('camEditTitle').textContent = 'AJUSTES · ' + (fam.displayLabel || fam.label);
   const editMode = _getCamEditMode();
-  const dlpPanel = document.getElementById('dlpEditPanel');
-  const caskiaPanel = document.getElementById('caskiaEditPanel');
-  const auto03Panel = document.getElementById('auto03EditPanel');
-  const stampPanel = document.getElementById('stampEditPanel');
-  const oscamPanel = document.getElementById('oscamEditPanel');
-  const oscamStaticOnlyRow = document.getElementById('oscamStaticOnlyRow');
-  dlpPanel.style.display = editMode === 'dolphin' ? 'block' : 'none';
-  caskiaPanel.style.display = editMode === 'caskia' ? 'block' : 'none';
-  auto03Panel.style.display = editMode === 'auto03' ? 'block' : 'none';
-  stampPanel.style.display = editMode === 'stamp' ? 'block' : 'none';
-  // La trama es de DSi · STD; LGCY es la difusión de error de siempre.
-  document.getElementById('dsiEditPanel').style.display = (camFamily === 'DSI' && camVariant === 'STD') ? 'block' : 'none';
-  _syncDsiTramaUI();
-  oscamPanel.style.display = editMode === 'oscam' ? 'block' : 'none';
-  // PRENSA: el descuadre de planchas hace falta con más de una tinta; el par de tintas es de RISO.
-  document.getElementById('pressEditPanel').style.display = editMode === 'press' ? 'block' : 'none';
-  document.getElementById('filmEditPanel').style.display = editMode === 'film' ? 'block' : 'none';
+  for (const [id, active] of [
+    ['dlpEditPanel', editMode === 'dolphin'],
+    ['caskiaEditPanel', editMode === 'caskia'],
+    ['auto03EditPanel', editMode === 'auto03'],
+    ['stampEditPanel', editMode === 'stamp'],
+    ['dsiEditPanel', camFamily === 'DSI' && camVariant === 'STD'],
+    ['oscamEditPanel', editMode === 'oscam'],
+    ['pressEditPanel', editMode === 'press'],
+    ['filmEditPanel', editMode === 'film'],
+    ['fxEditPanel', editMode === 'fx'],
+  ]) {
+    const panel = document.getElementById(id), displayMode = active ? 'block' : 'none';
+    if (panel.style.display !== displayMode) panel.style.display = displayMode;
+  }
+  if (camFamily === 'DSI') _syncDsiTramaUI();
   if (camFamily === 'CLON') window.flipClonFilm?.syncUI();
-  else window.flipFilm?.syncUI();
+  else if (editMode === 'film') window.flipFilm?.syncUI();
   window.flipCaptura?.onCamState();
-  document.getElementById('fxEditPanel').style.display = editMode === 'fx' ? 'block' : 'none';
-  _syncFxCamUI();
-  document.getElementById('pressRegRow').classList.toggle('visible', editMode === 'press' && camVariant !== 'DIARIO');
-  document.getElementById('pressPairRow').classList.toggle('visible', editMode === 'press' && camVariant === 'RISO');
-  _syncPressUI();
-  oscamStaticOnlyRow.classList.toggle('visible', editMode === 'oscam');
-  oscamStaticOnlyRow.querySelector('.oscam-lbl').textContent = 'DETALLE';
-  document.getElementById('oscamPresence').closest('.oscam-ctrl-row').querySelector('.oscam-lbl').textContent = 'PERSISTENCIA';
-  document.getElementById('caskiaGhost').value = caskiaSeikoGhostVal;
-  document.getElementById('vCaskiaGhost').textContent = caskiaSeikoGhostVal;
-  document.getElementById('caskiaDither').value = caskiaSeikoDitherVal;
-  document.getElementById('vCaskiaDither').textContent = caskiaSeikoDitherVal;
-  document.getElementById('caskiaContrast').value = caskiaSeikoContrastVal;
-  document.getElementById('vCaskiaContrast').textContent = caskiaSeikoContrastVal;
-  document.getElementById('caskiaTint').value = caskiaSeikoTintVal;
-  document.getElementById('vCaskiaTint').textContent = caskiaSeikoTintVal;
-  document.getElementById('caskiaSoft').value = caskiaSeikoSoftnessVal;
-  document.getElementById('vCaskiaSoft').textContent = caskiaSeikoSoftnessVal;
-  document.getElementById('oscamIntensity').value = oscamIntensityVal;
-  document.getElementById('vOscamIntensity').textContent = oscamIntensityVal;
-  document.getElementById('oscamDetail').value = oscamDetailVal;
-  document.getElementById('vOscamDetail').textContent = oscamDetailVal;
-  document.getElementById('oscamPresence').value = oscamPresenceVal;
-  document.getElementById('vOscamPresence').textContent = oscamPresenceVal;
-  document.getElementById('oscamTrace').value = oscamTraceVal;
-  document.getElementById('vOscamTrace').textContent = oscamTraceVal;
-  document.getElementById('oscamStability').value = oscamStabilityVal;
-  document.getElementById('vOscamStability').textContent = oscamStabilityVal;
-  document.getElementById('oscamDefinition').value = oscamDefinitionVal;
-  document.getElementById('vOscamDefinition').textContent = oscamDefinitionVal;
-  document.querySelectorAll('.oscam-color-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.osccol === oscamColorMode);
-  });
-  document.getElementById('auto03ModeNote').textContent =
-    (fam.variants.find(v => v.id === camVariant)?.hint) || '';
-  document.querySelectorAll('.auto03-btn[data-a03tone]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.a03tone === auto03ToneMode);
-  });
-  document.querySelectorAll('.auto03-btn[data-a03sharp]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.a03sharp === auto03SharpMode);
-  });
-  document.querySelectorAll('.auto03-btn[data-a03noise]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.a03noise === auto03NoiseMode);
-  });
-  document.querySelectorAll('.auto03-btn[data-a03stamp]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.a03stamp === auto03StampMode);
-  });
-  document.getElementById('stampEngrave').value = stampEngraveVal;
-  document.getElementById('vStampEngrave').textContent = stampEngraveVal;
-  document.getElementById('stampInk').value = stampInkVal;
-  document.getElementById('vStampInk').textContent = stampInkVal;
-  document.getElementById('stampDetail').value = stampDetailVal;
-  document.getElementById('vStampDetail').textContent = stampDetailVal;
-  document.getElementById('stampPaper').value = stampPaperVal;
-  document.getElementById('vStampPaper').textContent = stampPaperVal;
-  document.getElementById('stampWear').value = stampWearVal;                     // sellos/etiqueta
-  document.getElementById('vStampWear').textContent = stampWearVal;
-  document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => btn.classList.toggle('active', btn.dataset.stamppost === stampPostmarkMode));
-  if (window.flipEstampilla) flipEstampilla.syncPanel();                          // estampillas: NOMBRE
-  document.querySelectorAll('.stamp-btn[data-stamppal]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.stamppal === stampPaletteMode);
-  });
-  document.querySelectorAll('.stamp-btn[data-stampframe]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.stampframe === stampFrameMode);
-  });
+  if (editMode === 'fx') _syncFxCamUI();
+  if (editMode === 'press') {
+    document.getElementById('pressRegRow').classList.toggle('visible', camVariant !== 'DIARIO');
+    document.getElementById('pressPairRow').classList.toggle('visible', camVariant === 'RISO');
+    _syncPressUI();
+  }
+  if (editMode === 'caskia') {
+    document.getElementById('caskiaGhost').value = caskiaSeikoGhostVal;
+    document.getElementById('vCaskiaGhost').textContent = caskiaSeikoGhostVal;
+    document.getElementById('caskiaDither').value = caskiaSeikoDitherVal;
+    document.getElementById('vCaskiaDither').textContent = caskiaSeikoDitherVal;
+    document.getElementById('caskiaContrast').value = caskiaSeikoContrastVal;
+    document.getElementById('vCaskiaContrast').textContent = caskiaSeikoContrastVal;
+    document.getElementById('caskiaTint').value = caskiaSeikoTintVal;
+    document.getElementById('vCaskiaTint').textContent = caskiaSeikoTintVal;
+    document.getElementById('caskiaSoft').value = caskiaSeikoSoftnessVal;
+    document.getElementById('vCaskiaSoft').textContent = caskiaSeikoSoftnessVal;
+  }
+  if (editMode === 'oscam') {
+    const oscamStaticOnlyRow = document.getElementById('oscamStaticOnlyRow');
+    oscamStaticOnlyRow.classList.add('visible');
+    oscamStaticOnlyRow.querySelector('.oscam-lbl').textContent = 'DETALLE';
+    document.getElementById('oscamPresence').closest('.oscam-ctrl-row').querySelector('.oscam-lbl').textContent = 'PERSISTENCIA';
+    document.getElementById('oscamIntensity').value = oscamIntensityVal;
+    document.getElementById('vOscamIntensity').textContent = oscamIntensityVal;
+    document.getElementById('oscamDetail').value = oscamDetailVal;
+    document.getElementById('vOscamDetail').textContent = oscamDetailVal;
+    document.getElementById('oscamPresence').value = oscamPresenceVal;
+    document.getElementById('vOscamPresence').textContent = oscamPresenceVal;
+    document.getElementById('oscamTrace').value = oscamTraceVal;
+    document.getElementById('vOscamTrace').textContent = oscamTraceVal;
+    document.getElementById('oscamStability').value = oscamStabilityVal;
+    document.getElementById('vOscamStability').textContent = oscamStabilityVal;
+    document.getElementById('oscamDefinition').value = oscamDefinitionVal;
+    document.getElementById('vOscamDefinition').textContent = oscamDefinitionVal;
+    document.querySelectorAll('.oscam-color-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.osccol === oscamColorMode);
+    });
+  }
+  if (editMode === 'auto03') {
+    document.getElementById('auto03ModeNote').textContent =
+      (fam.variants.find(v => v.id === camVariant)?.hint) || '';
+    document.querySelectorAll('.auto03-btn[data-a03tone]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.a03tone === auto03ToneMode);
+    });
+    document.querySelectorAll('.auto03-btn[data-a03sharp]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.a03sharp === auto03SharpMode);
+    });
+    document.querySelectorAll('.auto03-btn[data-a03noise]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.a03noise === auto03NoiseMode);
+    });
+    document.querySelectorAll('.auto03-btn[data-a03stamp]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.a03stamp === auto03StampMode);
+    });
+  }
+  if (editMode === 'stamp') {
+    document.getElementById('stampEngrave').value = stampEngraveVal;
+    document.getElementById('vStampEngrave').textContent = stampEngraveVal;
+    document.getElementById('stampInk').value = stampInkVal;
+    document.getElementById('vStampInk').textContent = stampInkVal;
+    document.getElementById('stampDetail').value = stampDetailVal;
+    document.getElementById('vStampDetail').textContent = stampDetailVal;
+    document.getElementById('stampPaper').value = stampPaperVal;
+    document.getElementById('vStampPaper').textContent = stampPaperVal;
+    document.getElementById('stampWear').value = stampWearVal;                     // sellos/etiqueta
+    document.getElementById('vStampWear').textContent = stampWearVal;
+    document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => btn.classList.toggle('active', btn.dataset.stamppost === stampPostmarkMode));
+    if (window.flipEstampilla) flipEstampilla.syncPanel();                          // estampillas: NOMBRE
+    document.querySelectorAll('.stamp-btn[data-stamppal]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.stamppal === stampPaletteMode);
+    });
+    document.querySelectorAll('.stamp-btn[data-stampframe]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.stampframe === stampFrameMode);
+    });
+  }
   document.getElementById('btnCamEditDock').disabled = !_hasCamEditor();
   const mb = document.getElementById('btnMode');
   if (mb) { mb.textContent = legacyMode ? 'LGCY' : 'DSi'; mb.classList.toggle('legacy', legacyMode); }
@@ -6865,6 +7013,19 @@ function _updateFreePal() {
   _refreshPaletteDrivenView();
 }
 
+let _camSelectionSave = 0;
+function _saveCamSelectionSoon() {
+  if (_camSelectionSave) return;
+  _camSelectionSave = setTimeout(_flushCamSelection, 0);
+}
+function _flushCamSelection() {
+  if (!_camSelectionSave) return;
+  clearTimeout(_camSelectionSave);
+  _camSelectionSave = 0;
+  saveSettings();
+}
+window.addEventListener('pagehide', _flushCamSelection);
+
 // Shared family setter — reused by the CAM family tray and FUSION's family pills
 // (F3) so both drive the same global camFamily the pipeline's cam step reads.
 function _setCamFamily(fam, variant) {
@@ -6873,13 +7034,20 @@ function _setCamFamily(fam, variant) {
   const last = camLastVariants[fam];
   if (fam === 'ESCANER' && (variant === 'PAGINA' || variant === 'PÁGINA')) variant = 'PLANA';
   if (fam === 'ESCANER' && variant === 'TEXTURA') variant = 'CONTINUA';
+  const changed = camFamily !== fam, previousFps = camFpsTarget;
   camFamily = fam;
   camVariant = list.find(item => item.id === variant)?.id ||
     list.find(item => item.id === last)?.id || list[0]?.id || 'STD';
   camFamilyTrayOpen = false;
   camEditOpen = false;
   _applyCamState();
-  saveSettings();
+  // Despierta el visor si el nuevo motor tiene una cadencia más alta. Al pasar a uno
+  // más lento, su intervalo todavía manda y la paleta espera al primer cuadro real.
+  if (changed && cameraRunning && camFpsTarget > previousFps) {
+    camCadenceRestart = true;
+    scheduleFrame(cameraLoop);
+  }
+  _saveCamSelectionSoon();
   if (typeof _syncFusionFamPills === 'function') _syncFusionFamPills();
 }
 
@@ -6891,7 +7059,7 @@ document.getElementById('camVariantPill').addEventListener('click', e => {
   if (!btn) return;
   camVariant = btn.dataset.variant;
   _applyCamState();
-  saveSettings();
+  _saveCamSelectionSoon();
 });
 
 // ── DLPHN edit panel handlers ─────────────────────────────────────
@@ -7221,8 +7389,12 @@ function _buildDolphinScanlines() {
   _dlpScanCtx.fillStyle = vg;
   _dlpScanCtx.fillRect(0, 0, OUT_W, OUT_H);
 }
-_buildDolphinScanlines();
-_camLayerSets.dolphin = { used: 0, parked: false, canvases: () => [_dlpScanCvs], build: () => _buildDolphinScanlines(), drop: () => _dropCanvasCache(_dlpScanCache) };
+_camLayerSets.dolphin = { used: 0, parked: false, canvases: () => [_dlpScanCvs], drop: () => _dropCanvasCache(_dlpScanCache) };
+
+function _getDolphinPreviewScanlines() {
+  if (_dlpScanCvs.width !== OUT_W || _dlpScanCvs.height !== OUT_H) _buildDolphinScanlines();
+  return _dlpScanCvs;
+}
 
 function _getDolphinRenderTarget(sampleW, sampleH) {
   if (sampleW === DSI_W && sampleH === DSI_H) return { canvas: small, ctx: ctxS, buffer: lowBuf };
@@ -7314,7 +7486,7 @@ function _renderDolphinCore(source, srcW, srcH, targetCtx, mirror, options = {})
   const outBuf = renderTarget.buffer;
   const outScan = options.scanCanvas === false
     ? null
-    : (sampleW === DSI_W && sampleH === DSI_H && outW === OUT_W && outH === OUT_H ? _dlpScanCvs : _getDolphinScanCanvas(outW, outH));
+    : (sampleW === DSI_W && sampleH === DSI_H && outW === OUT_W && outH === OUT_H ? _getDolphinPreviewScanlines() : _getDolphinScanCanvas(outW, outH));
   const [sx, sy, sw, sh] = cropCoordsForDims(srcW, srcH, sampleW, sampleH);
   sampleCtx.save();
   sampleCtx.clearRect(0, 0, sampleW, sampleH);
@@ -7483,8 +7655,7 @@ const CASKIA_SEIKO_DITHER_8X8 = [
 
 let _caskiaScanCvs = document.createElement('canvas');
 let _caskiaScanCtx = _caskiaScanCvs.getContext('2d');
-let _caskiaEInkOverlayCvs = document.createElement('canvas');
-let _caskiaEInkOverlayCtx = _caskiaEInkOverlayCvs.getContext('2d');
+let _caskiaEInkPaper = null;
 let _caskiaEInkMemory = new Float32Array(DSI_W * DSI_H);
 let _caskiaSeikoGridCvs = document.createElement('canvas');
 let _caskiaSeikoGridCtx = _caskiaSeikoGridCvs.getContext('2d', { willReadFrequently:true });
@@ -7521,27 +7692,6 @@ function _buildCaskiaOverlay() {
   vg.addColorStop(1, 'rgba(164,172,130,0.35)');
   _caskiaScanCtx.fillStyle = vg;
   _caskiaScanCtx.fillRect(0, 0, OUT_W, OUT_H);
-}
-function _buildCaskiaEInkOverlay() {
-  _caskiaEInkOverlayCvs.width  = OUT_W;
-  _caskiaEInkOverlayCvs.height = OUT_H;
-  _caskiaEInkOverlayCtx.clearRect(0, 0, OUT_W, OUT_H);
-  for (let y = 0; y < OUT_H; y += 2) {
-    for (let x = 0; x < OUT_W; x += 2) {
-      const seed = ((x * 17 + y * 31) & 31) / 31;
-      if (seed < 0.2) continue;
-      _caskiaEInkOverlayCtx.fillStyle = `rgba(90,86,78,${(seed * 0.028).toFixed(3)})`;
-      _caskiaEInkOverlayCtx.fillRect(x, y, 2, 1);
-    }
-  }
-  const vg = _caskiaEInkOverlayCtx.createRadialGradient(
-    OUT_W / 2, OUT_H / 2, OUT_H * 0.18,
-    OUT_W / 2, OUT_H / 2, OUT_H * 0.82
-  );
-  vg.addColorStop(0, 'rgba(255,255,255,0)');
-  vg.addColorStop(1, 'rgba(72,68,60,0.12)');
-  _caskiaEInkOverlayCtx.fillStyle = vg;
-  _caskiaEInkOverlayCtx.fillRect(0, 0, OUT_W, OUT_H);
 }
 function _clamp01(v) {
   return Math.max(0, Math.min(1, v));
@@ -7617,12 +7767,8 @@ function _getCaskiaSeikoPalette() {
   ];
   return neutral.map((base, idx) => _mixRGB(base, cool[idx], tint));
 }
-_buildCaskiaOverlay();
-_buildCaskiaEInkOverlay();
-_camLayerSets.caskia = { used: 0, parked: false, canvases: () => [_caskiaScanCvs, _caskiaEInkOverlayCvs, _caskiaSeikoOverlayCvs],
-  build: () => { _buildCaskiaOverlay(); _buildCaskiaEInkOverlay(); _caskiaSeikoOverlayKey = ''; },
+_camLayerSets.caskia = { used: 0, parked: false, canvases: () => [_caskiaScanCvs, _caskiaSeikoOverlayCvs],
   drop: () => { _dropCanvasCache(_caskiaOverlayCache); _dropCanvasCache(_caskiaEInkOverlayCache); _caskiaSeikoOverlayKey = ''; } };
-_buildCaskiaSeikoOverlay(..._getCaskiaSeikoGridDims());
 
 function _getCaskiaRenderTarget(sampleW, sampleH) {
   if (sampleW === DSI_W && sampleH === DSI_H) return { canvas: small, ctx: ctxS, buffer: lowBuf };
@@ -7640,7 +7786,10 @@ function _getCaskiaRenderTarget(sampleW, sampleH) {
   return target;
 }
 function _getCaskiaOverlayCanvas(outW, outH, sampleW, sampleH) {
-  if (outW === OUT_W && outH === OUT_H && sampleW === DSI_W && sampleH === DSI_H) return _caskiaScanCvs;
+  if (outW === OUT_W && outH === OUT_H && sampleW === DSI_W && sampleH === DSI_H) {
+    if (_caskiaScanCvs.width !== outW || _caskiaScanCvs.height !== outH) _buildCaskiaOverlay();
+    return _caskiaScanCvs;
+  }
   const key = `${outW}x${outH}:${sampleW}x${sampleH}`;
   let canvas = _caskiaOverlayCache.get(key);
   if (!canvas) {
@@ -7665,7 +7814,6 @@ function _getCaskiaOverlayCanvas(outW, outH, sampleW, sampleH) {
   return canvas;
 }
 function _getCaskiaEInkOverlayCanvas(outW, outH) {
-  if (outW === OUT_W && outH === OUT_H) return _caskiaEInkOverlayCvs;
   const key = `${outW}x${outH}`;
   let canvas = _caskiaEInkOverlayCache.get(key);
   if (!canvas) {
@@ -7674,14 +7822,22 @@ function _getCaskiaEInkOverlayCanvas(outW, outH) {
     canvas.height = outH;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, outW, outH);
-    for (let y = 0; y < outH; y += 2) {
-      for (let x = 0; x < outW; x += 2) {
+    // El patrón de (17x + 31y) se repite cada 32 píxeles. La tesela se pinta
+    // una vez y se conserva la misma fase y alfa en cualquier medida.
+    if (!_caskiaEInkPaper) {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 32;
+      const ink = tile.getContext('2d');
+      for (let y = 0; y < 32; y += 2) for (let x = 0; x < 32; x += 2) {
         const seed = ((x * 17 + y * 31) & 31) / 31;
         if (seed < 0.2) continue;
-        ctx.fillStyle = `rgba(90,86,78,${(seed * 0.028).toFixed(3)})`;
-        ctx.fillRect(x, y, 2, 1);
+        ink.fillStyle = `rgba(90,86,78,${(seed * 0.028).toFixed(3)})`;
+        ink.fillRect(x, y, 2, 1);
       }
+      _caskiaEInkPaper = tile;
     }
+    ctx.fillStyle = ctx.createPattern(_caskiaEInkPaper, 'repeat');
+    ctx.fillRect(0, 0, outW, outH);
     const vg = ctx.createRadialGradient(outW / 2, outH / 2, outH * 0.18, outW / 2, outH / 2, outH * 0.82);
     vg.addColorStop(0, 'rgba(255,255,255,0)');
     vg.addColorStop(1, 'rgba(72,68,60,0.12)');
@@ -7883,691 +8039,6 @@ function renderCaskia(source, srcW, srcH, targetCtx, mirror, now = performance.n
   targetCtx.drawImage(_caskiaSeikoOverlayCvs, 0, 0, width, height);
 }
 
-// ════════════════════════════════════════════════════════════════════
-// VFD RENDER — emisivo editable + THRML termográfico
-// ════════════════════════════════════════════════════════════════════
-const VFD_B8 = [
-   0,  32,   8,  40,   2,  34,  10,  42,
-  48,  16,  56,  24,  50,  18,  58,  26,
-  12,  44,   4,  36,  14,  46,   6,  38,
-  60,  28,  52,  20,  62,  30,  54,  22,
-   3,  35,  11,  43,   1,  33,   9,  41,
-  51,  19,  59,  27,  49,  17,  57,  25,
-  15,  47,   7,  39,  13,  45,   5,  37,
-  63,  31,  55,  23,  61,  29,  53,  21,
-].map(v => v * 4);
-const THRML_COLS = [
-  [  2,   5,  12],
-  [ 18,  28,  82],
-  [  8, 102, 154],
-  [ 64, 176, 212],
-  [246, 210,  84],
-  [255, 118,  24],
-  [255, 245, 234],
-];
-
-let _vfdCvs = document.createElement('canvas');
-let _vfdCtx = _vfdCvs.getContext('2d');
-let _vfdThermalCvs = document.createElement('canvas');
-let _vfdThermalCtx = _vfdThermalCvs.getContext('2d');
-const _vfdRenderTargetCache = new Map();
-const _vfdOverlayCache = new Map();
-const _vfdThermalOverlayCache = new Map();
-
-function _buildVFDOverlay() {
-  _vfdCvs.width  = OUT_W;
-  _vfdCvs.height = OUT_H;
-  _vfdCtx.clearRect(0, 0, OUT_W, OUT_H);
-  _vfdCtx.fillStyle = 'rgba(0,0,0,0.18)';
-  for (let y = 1; y < OUT_H; y += 2) _vfdCtx.fillRect(0, y, OUT_W, 1);
-  const vg = _vfdCtx.createRadialGradient(
-    OUT_W / 2, OUT_H / 2, OUT_H * 0.20,
-    OUT_W / 2, OUT_H / 2, OUT_H * 0.80
-  );
-  vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, 'rgba(0,0,0,0.65)');
-  _vfdCtx.fillStyle = vg;
-  _vfdCtx.fillRect(0, 0, OUT_W, OUT_H);
-}
-function _buildVfdThermalOverlay() {
-  _vfdThermalCvs.width  = OUT_W;
-  _vfdThermalCvs.height = OUT_H;
-  _vfdThermalCtx.clearRect(0, 0, OUT_W, OUT_H);
-  _vfdThermalCtx.strokeStyle = 'rgba(255,255,255,0.03)';
-  _vfdThermalCtx.lineWidth = 1;
-  for (let x = 0; x <= OUT_W; x += OUT_W / 8) {
-    _vfdThermalCtx.beginPath();
-    _vfdThermalCtx.moveTo(x, 0);
-    _vfdThermalCtx.lineTo(x, OUT_H);
-    _vfdThermalCtx.stroke();
-  }
-  for (let y = 0; y <= OUT_H; y += OUT_H / 6) {
-    _vfdThermalCtx.beginPath();
-    _vfdThermalCtx.moveTo(0, y);
-    _vfdThermalCtx.lineTo(OUT_W, y);
-    _vfdThermalCtx.stroke();
-  }
-  const vg = _vfdThermalCtx.createRadialGradient(
-    OUT_W / 2, OUT_H / 2, OUT_H * 0.24,
-    OUT_W / 2, OUT_H / 2, OUT_H * 0.86
-  );
-  vg.addColorStop(0, 'rgba(255,255,255,0)');
-  vg.addColorStop(1, 'rgba(0,0,0,0.24)');
-  _vfdThermalCtx.fillStyle = vg;
-  _vfdThermalCtx.fillRect(0, 0, OUT_W, OUT_H);
-}
-function _getVfdStdCols() {
-  const pal = vfdCustomPal || VFD_PALETTES[vfdActivePal] || VFD_PALETTES[0];
-  const core = pal.ink;
-  const accent = pal.paper;
-  const off = [0, 4, 8];
-  return [
-    [0, 3, 6],
-    _mixRGB(off, core, 0.22),
-    _mixRGB(off, core, 0.48),
-    _mixRGB(off, core, 0.92),
-    _mixRGB(core, accent, 0.60),
-    _mixRGB(accent, [255, 245, 214], 0.28),
-  ];
-}
-_buildVFDOverlay();
-_buildVfdThermalOverlay();
-_camLayerSets.vfd = { used: 0, parked: false, canvases: () => [_vfdCvs, _vfdThermalCvs], build: () => { _buildVFDOverlay(); _buildVfdThermalOverlay(); },
-  drop: () => { _dropCanvasCache(_vfdOverlayCache); _dropCanvasCache(_vfdThermalOverlayCache); if (typeof _vfdCrtGlow !== 'undefined' && _vfdCrtGlow) for (const glow of _vfdCrtGlow) { glow.canvas.width = 0; glow.canvas.height = 0; } } };
-// PRENSA pinta en la gráfica: al dejar de usarse suelta su contexto (el sistema limita cuántos hay).
-_camLayerSets.press = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipPress) flipPress.release(); } };
-_camLayerSets.film = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipFilm) flipFilm.release(); } };
-_camLayerSets.clon = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipClon) flipClon.release(); } };
-_camLayerSets.consola = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipConsola) flipConsola.release(); } };
-// Las cámaras nuevas, igual: cada una suelta su gráfica (window.flipMatriz.release(), etc.) a los seis segundos sin uso.
-for (const [renderer, api] of [['matriz', 'flipMatriz'], ['tesela', 'flipTesela'], ['chispa', 'flipChispa'], ['brasa', 'flipBrasa'], ['cuarto', 'flipCuarto'], ['gusano', 'flipGusano'], ['espectro', 'flipEspectro'], ['pixel', 'flipPixel']]) {
-  _camLayerSets[renderer] = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { const m = window[api]; if (m && typeof m.release === 'function') m.release(); } };
-}
-_camLayerSets.escaner = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipEscaner) flipEscaner.release(); } };   // texturas
-_camLayerSets.stamp = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (typeof _stampRelease === 'function') _stampRelease(); } };
-_camLayerSets.oscam = { used: 0, parked: false, canvases: () => [], build: () => {},
-  drop: () => { if (typeof releaseOpticalScopes === 'function') releaseOpticalScopes(); } };
-_camLayerSets.dsi = { used: 0, parked: false, canvases: () => [], build: () => {},
-  drop: () => { _dropCanvasCache(_dsiScanCache); _dropCanvasCache(_dsiRenderTargetCache); } };
-_camLayerSets.auto03 = { used: 0, parked: false, canvases: () => [], build: () => {},
-  drop: () => { _dropCanvasCache(_auto03RenderTargetCache); _dropCanvasCache(_auto03BloomTargetCache); } };
-// Suelta las cachés de lienzos a tamaño de foto (no tocan los del visor, que son de tamaño fijo).
-function _dropCaptureCaches() {
-  for (const cache of [_dsiScanCache, _dsiRenderTargetCache, _dlpScanCache, _dlpRenderTargetCache,
-    _caskiaRenderTargetCache, _caskiaOverlayCache, _caskiaEInkOverlayCache,
-    _vfdRenderTargetCache, _vfdOverlayCache, _vfdThermalOverlayCache, _softCanvases]) _dropCanvasCache(cache);
-  if (typeof _auto03RenderTargetCache !== 'undefined') _dropCanvasCache(_auto03RenderTargetCache);
-  if (typeof _auto03BloomTargetCache !== 'undefined') _dropCanvasCache(_auto03BloomTargetCache);
-}
-
-function _getVfdRenderTarget(sampleW, sampleH) {
-  if (sampleW === DSI_W && sampleH === DSI_H) return { canvas: small, ctx: ctxS, buffer: lowBuf };
-  const key = `${sampleW}x${sampleH}`;
-  let target = _vfdRenderTargetCache.get(key);
-  if (!target) {
-    const canvas = document.createElement('canvas');
-    canvas.width = sampleW;
-    canvas.height = sampleH;
-    const ctx = canvas.getContext('2d', { willReadFrequently:true });
-    ctx.imageSmoothingEnabled = false;
-    target = { canvas, ctx, buffer: new Uint8ClampedArray(sampleW * sampleH * 4) };
-    _vfdRenderTargetCache.set(key, target);
-  }
-  return target;
-}
-function _getVfdOverlayCanvas(outW, outH) {
-  if (outW === OUT_W && outH === OUT_H) return _vfdCvs;
-  const key = `${outW}x${outH}`;
-  let canvas = _vfdOverlayCache.get(key);
-  if (!canvas) {
-    canvas = document.createElement('canvas');
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, outW, outH);
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    const pitch = outH / (OUT_H / 2);
-    for (let k = 0; k * pitch < outH; k++) ctx.fillRect(0, (k + 0.5) * pitch, outW, pitch / 2);
-    const vg = ctx.createRadialGradient(outW / 2, outH / 2, outH * 0.20, outW / 2, outH / 2, outH * 0.80);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(0,0,0,0.65)');
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, outW, outH);
-    _vfdOverlayCache.set(key, canvas);
-  }
-  return canvas;
-}
-function _getVfdThermalOverlayCanvas(outW, outH) {
-  if (outW === OUT_W && outH === OUT_H) return _vfdThermalCvs;
-  const key = `${outW}x${outH}`;
-  let canvas = _vfdThermalOverlayCache.get(key);
-  if (!canvas) {
-    canvas = document.createElement('canvas');
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, outW, outH);
-    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= outW; x += outW / 8) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, outH); ctx.stroke();
-    }
-    for (let y = 0; y <= outH; y += outH / 6) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(outW, y); ctx.stroke();
-    }
-    const vg = ctx.createRadialGradient(outW / 2, outH / 2, outH * 0.24, outW / 2, outH / 2, outH * 0.86);
-    vg.addColorStop(0, 'rgba(255,255,255,0)');
-    vg.addColorStop(1, 'rgba(0,0,0,0.24)');
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, outW, outH);
-    _vfdThermalOverlayCache.set(key, canvas);
-  }
-  return canvas;
-}
-function _getVfdCaptureSampleDims() {
-  return { sampleW: DSI_W, sampleH: DSI_H };
-}
-const thermalRanges = new WeakMap();
-// ── VFD · CRT: un televisor de tubo con colorizador ─────────────────────────────────────
-// Referencia: una cámara metida en un televisor de tubo a través de un colorizador analógico.
-// El colorizador solo mira la luminancia: lo oscuro y lo plano se hunden en negro; los contornos
-// salen en arcoíris (el tono sale de hacia dónde mira el borde, así cambia a lo largo de la línea)
-// y los flojos, punteados; lo claro se rellena con un tono que gira muy deprisa con la luz, y lo
-// más claro se quema en rosa con las rayas de la subportadora. La croma llega tarde y se corre a
-// la derecha. Encima va el tubo: rejilla de fósforo, líneas de barrido, resplandor, zumbido y viñeta.
-// Todo es continuo en la luz y el azar va atado al reloj del cuadro: la foto sale igual que el visor.
-let _vfdCrtLevel = null;
-const _vfdCrtMaskCache = new Map();
-const _vfdCrtHist = new Uint32Array(256);
-let _vfdCrtGlow = null, _vfdCrtHaze = null;
-const VFD_CRT_HUES = (() => {
-  const table = new Uint8Array(256 * 3);
-  for (let i = 0; i < 256; i++) {
-    const h = i / 256 * 6, x = Math.round(255 * (1 - Math.abs(h % 2 - 1)));
-    const c = h < 1 ? [255, x, 0] : h < 2 ? [x, 255, 0] : h < 3 ? [0, 255, x] : h < 4 ? [0, x, 255] : h < 5 ? [x, 0, 255] : [255, 0, x];
-    table[3 * i] = c[0]; table[3 * i + 1] = c[1]; table[3 * i + 2] = c[2];
-  }
-  return table;
-})();
-// El relleno: del negro al rosa por los fríos (verde azulado, azul, violeta, magenta), con cuatro
-// franjas finas de otro color que dibujan curvas de nivel dentro de las zonas lisas.
-const VFD_CRT_FILL = (() => {
-  const stops = [
-    [0, 0, 0, 0], [0.10, 0, 86, 104], [0.22, 18, 54, 255], [0.30, 18, 54, 255], [0.33, 130, 255, 236], [0.36, 50, 36, 255],
-    [0.47, 96, 24, 255], [0.495, 40, 255, 150], [0.52, 116, 20, 255], [0.62, 166, 16, 255],
-    [0.66, 176, 14, 255], [0.69, 226, 255, 54], [0.72, 255, 0, 226],
-    [0.84, 255, 26, 168], [0.88, 255, 26, 168], [0.905, 255, 208, 62], [0.93, 255, 0, 191], [1, 255, 0, 191],
-  ];
-  const table = new Uint8Array(256 * 3);
-  for (let i = 0, k = 0; i < 256; i++) {
-    const f = i / 255;
-    while (k < stops.length - 2 && f > stops[k + 1][0]) k++;
-    const a = stops[k], b = stops[k + 1], t = Math.max(0, Math.min(1, (f - a[0]) / (b[0] - a[0] || 1)));
-    for (let c = 0; c < 3; c++) table[3 * i + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * t);
-  }
-  return table;
-})();
-function _vfdCrtNoise(x, y, f) {
-  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(f, 1274126177) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1103515245);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-// La máscara del tubo: franjas de fósforo rojo, verde y azul y una línea de barrido por fila de
-// la señal. Es una celda mínima que se repite como patrón (estirada en alto hasta casar con las
-// filas): no hace falta un lienzo del tamaño de la foto.
-function _getVfdCrtMask(outW, outH, rows) {
-  const pitch = Math.max(3, 3 * Math.round(outW / 510)), tall = Math.max(2, Math.round(outH / rows));
-  const key = pitch + 'x' + tall;
-  let mask = _vfdCrtMaskCache.get(key);
-  if (mask) return mask;
-  if (_vfdCrtMaskCache.size >= 6) _vfdCrtMaskCache.clear();
-  const band = pitch / 3;
-  const cell = document.createElement('canvas');
-  cell.width = pitch; cell.height = tall;
-  const c = cell.getContext('2d');
-  ['rgb(255,112,112)', 'rgb(112,255,112)', 'rgb(112,112,255)'].forEach((color, i) => { c.fillStyle = color; c.fillRect(i * band, 0, band, tall); });
-  for (let row = 0; row < tall; row++) {                                     // el haz: más luz en el centro de la línea
-    const beam = 0.4 + 0.6 * Math.pow(Math.sin(Math.PI * (row + 0.5) / tall), 0.8);
-    c.fillStyle = 'rgba(0,0,0,' + (1 - beam).toFixed(3) + ')';
-    c.fillRect(0, row, pitch, 1);
-  }
-  mask = { cell, tall, patterns: new WeakMap() };
-  _vfdCrtMaskCache.set(key, mask);
-  return mask;
-}
-function _renderVfdCrt(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, now) {
-  const out = renderTarget.buffer, n = sampleW * sampleH;
-  // Niveles por percentiles del cuadro, como el control automático del aparato: con cualquier
-  // exposición hay algo quemado en rosa y algo en color. Un solo estado para visor, foto y vídeo,
-  // con inercia medida en tiempo: un objeto que entra no hace parpadear el resto.
-  const hist = _vfdCrtHist;
-  hist.fill(0);
-  for (let i = 0; i < n; i += 3) hist[lum[i]]++;
-  const total = Math.ceil(n / 3);
-  let acc = 0, p2 = -1, p70 = -1, p92 = -1, p98 = 255;
-  for (let v = 0; v < 256; v++) {
-    acc += hist[v];
-    if (p2 < 0 && acc >= total * 0.02) p2 = v;
-    if (p70 < 0 && acc >= total * 0.70) p70 = v;
-    if (p92 < 0 && acc >= total * 0.92) p92 = v;
-    if (acc >= total * 0.98) { p98 = v; break; }
-  }
-  const wantMid = Math.max(70, Math.min(196, p70));
-  const wantHi = Math.max(wantMid + 34, Math.min(242, p92));
-  const wantGain = Math.min(2, 190 / Math.max(60, p98 - p2));
-  let level = _vfdCrtLevel;
-  const dt = level ? now - level.at : -1;
-  if (!level || dt < 0 || dt > 900 || Math.abs(level.mid - wantMid) > 60 || Math.abs(level.hi - wantHi) > 60) {
-    level = _vfdCrtLevel = { mid: wantMid, hi: wantHi, gain: wantGain, at: now };
-  } else {
-    const k = 1 - Math.exp(-dt / 240);
-    level.mid += (wantMid - level.mid) * k; level.hi += (wantHi - level.hi) * k; level.gain += (wantGain - level.gain) * k;
-    level.at = now;
-  }
-  const mid = level.mid, hi = level.hi, gain = level.gain;
-  const invSpan = 1 / (hi - mid), invBurn = 1 / Math.max(10, (255 - hi) * 0.6);
-  const E0 = 20, invE = 1 / 56;
-  // Manchas de pureza del tubo: un velo rojizo y verdoso muy tenue en lo oscuro.
-  if (!_vfdCrtHaze || _vfdCrtHaze.w !== sampleW || _vfdCrtHaze.h !== sampleH) {
-    _vfdCrtHaze = { w: sampleW, h: sampleH, x: new Float32Array(sampleW), y: new Float32Array(sampleH) };
-    for (let x = 0; x < sampleW; x++) _vfdCrtHaze.x[x] = 0.5 + 0.5 * Math.sin(x / sampleW * 5.1 + 0.7);
-    for (let y = 0; y < sampleH; y++) _vfdCrtHaze.y[y] = 0.5 + 0.5 * Math.sin(y / sampleH * 3.9 + 2.1);
-  }
-  const hazeX = _vfdCrtHaze.x, hazeY = _vfdCrtHaze.y, hues = VFD_CRT_HUES, fill = VFD_CRT_FILL;
-  const frame = Math.floor(now / 33.4), slow = Math.floor(now / 100), drift = (now * 0.03) % 256;
-  const crawl = 36 * Math.sin(now / 1700);                                     // las franjas del relleno reptan
-  // De vez en cuando el sincronismo se va: una banda de líneas se corre unos puntos durante un instante.
-  const slot = Math.floor(now / 170);
-  const tearOn = _vfdCrtNoise(1, 2, slot) < 0.07;
-  const tearTop = tearOn ? Math.floor(_vfdCrtNoise(3, 4, slot) * sampleH) : -1;
-  const tearEnd = tearOn ? tearTop + 4 + Math.floor(_vfdCrtNoise(5, 6, slot) * 16) : -1;
-  const tearBy = 2 + Math.floor(_vfdCrtNoise(7, 8, slot) * 5);
-  for (let y = 0; y < sampleH; y++) {
-    const row = y * sampleW, even = !(y & 1);
-    const shove = y >= tearTop && y < tearEnd ? tearBy : _vfdCrtNoise(7, y, frame) < 0.035 ? 1 : 0;
-    const down = y < sampleH - 1 ? sampleW : 0;
-    // Dos series de azar por línea: la nieve cambia en cada cuadro; el punteado, cada tres.
-    let snow = (_vfdCrtNoise(11, y, frame) * 4294967296) | 0;
-    let dots = (_vfdCrtNoise(13, y, slow) * 4294967296) | 0;
-    let cr = 0, cb = 0, skip = false;
-    for (let x = 0; x < sampleW; x++) {
-      snow = (Math.imul(snow, 1664525) + 1013904223) | 0;
-      dots = (Math.imul(dots, 22695477) + 1) | 0;
-      if (!(x & 7)) skip = _vfdCrtNoise(x >> 3, y >> 1, frame >> 2) < (skip ? 0.5 : 0.014);   // un tramo de croma que salta
-      const sx = x > shove ? x - shove : 0, idx = row + sx, L = lum[idx];
-      const gx = lum[idx + (sx < sampleW - 1 ? 1 : 0)] - L, gy = lum[idx + down] - L;
-      const e = ((gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy)) * gain;
-      let r = 0, g = 0, b = 0;
-      if (L > mid) {                                                         // relleno: el color sale de la luz
-        const f = L >= hi ? 1 : (L - mid) * invSpan;
-        let at = (f * 255 + crawl * f * (1 - f)) | 0;                        // el reptar se anula en los dos extremos: sin saltos
-        if (skip) at += 72;
-        at = (at > 255 ? at - 256 : at) * 3;
-        const v = f < 0.2 ? f * 5 : 1;
-        r = fill[at] * v; g = fill[at + 1] * v; b = fill[at + 2] * v;
-        if (L > hi) {                                                        // luces: rosa quemado, con las rayas de la subportadora
-          const burn = Math.min(1, (L - hi) * invBurn), s = burn < 0.2 ? burn * 5 : 1;
-          if (x & 1) { g += s * (6 + 34 * burn); b += s * 10 * burn; }
-          else { g += s * (92 + 78 * burn); b += s * (36 + 20 * burn); }
-        }
-      }
-      if (e > E0) {                                                          // contorno en arcoíris
-        const o = e >= E0 + 56 ? 1 : (e - E0) * invE;
-        // Los bordes flojos solo prenden en una línea de cada dos y con huecos: salen punteados.
-        if ((o > 0.6 || even) && (dots >>> 8) < (0.14 + 0.86 * o * o) * 16777216) {
-          // El tono sale de la orientación del borde (el doble del ángulo): los dos lados de un trazo fino comparten color.
-          const h3 = (((Math.atan2(gy, gx) * 81.49 + L * 0.5 + drift) | 0) & 255) * 3;
-          const v = 0.5 + 0.5 * o, white = 34 * o;
-          const er = hues[h3] * v + white, eg = hues[h3 + 1] * v + white, eb = hues[h3 + 2] * v + white;
-          if (er > r) r = er; if (eg > g) g = eg; if (eb > b) b = eb;
-        }
-      }
-      if (r + g + b < 20) {                                                  // negro de tubo, con su nieve y su velo
-        const grain = (snow >>> 24) * 0.035, veil = hazeX[x] * hazeY[y];
-        r = 3 + grain + veil * 24; g = 4 + grain * 0.8 + (1 - veil) * 8; b = 5 + grain + veil * 3;
-        if ((snow & 0x7ff00) === 0) { const h3 = ((snow >>> 20) & 255) * 3; r = hues[h3] * 0.7; g = hues[h3 + 1] * 0.7; b = hues[h3 + 2] * 0.7; }   // una chispa suelta
-      }
-      // La croma llega tarde: la luminancia se queda en su sitio y el color se corre a la derecha.
-      const Y = (r * 77 + g * 150 + b * 29) / 256;
-      cr += (r - Y - cr) * 0.5; cb += (b - Y - cb) * 0.5;
-      const o4 = (row + x) << 2;
-      out[o4] = Y + cr; out[o4 + 1] = Y - 0.509 * cr - 0.194 * cb; out[o4 + 2] = Y + cb; out[o4 + 3] = 255;
-    }
-  }
-  renderTarget.ctx.putImageData(new ImageData(out, sampleW, sampleH), 0, 0);
-  // El tubo. El resplandor sale de una cadena de reducciones a la mitad: no depende de ctx.filter.
-  if (!_vfdCrtGlow) _vfdCrtGlow = [0, 1, 2].map(() => { const canvas = document.createElement('canvas'); return { canvas, ctx: canvas.getContext('2d') }; });
-  let from = renderTarget.canvas;
-  for (let i = 0; i < 3; i++) {
-    const glow = _vfdCrtGlow[i], w = Math.max(4, sampleW >> (i + 1)), h = Math.max(4, sampleH >> (i + 1));
-    if (glow.canvas.width !== w || glow.canvas.height !== h) { glow.canvas.width = w; glow.canvas.height = h; }
-    glow.ctx.globalCompositeOperation = 'copy';
-    glow.ctx.imageSmoothingEnabled = true;
-    glow.ctx.drawImage(from, 0, 0, w, h);
-    from = glow.canvas;
-  }
-  const mask = _getVfdCrtMask(outW, outH, sampleH), ctx = targetCtx;
-  ctx.save();
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
-  ctx.globalCompositeOperation = 'multiply';                                  // rejilla de fósforo y líneas de barrido
-  let pattern = mask.patterns.get(ctx);
-  if (!pattern) { pattern = ctx.createPattern(mask.cell, 'repeat'); mask.patterns.set(ctx, pattern); }
-  if (pattern.setTransform) pattern.setTransform(new DOMMatrix([1, 0, 0, outH / (sampleH * mask.tall), 0, 0]));
-  ctx.fillStyle = pattern;
-  ctx.fillRect(0, 0, outW, outH);
-  ctx.globalCompositeOperation = 'lighter';                                   // el fósforo se desborda
-  ctx.globalAlpha = 0.3;
-  ctx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
-  ctx.globalAlpha = 0.34;
-  ctx.drawImage(_vfdCrtGlow[0].canvas, 0, 0, outW, outH);
-  ctx.globalAlpha = 0.3;
-  ctx.drawImage(_vfdCrtGlow[2].canvas, 0, 0, outW, outH);
-  // La barra de zumbido: una franja algo más clara que baja despacio.
-  const bar = ((now * 0.00009) % 1.4 - 0.2) * outH, tall = outH * 0.16;
-  const hum = ctx.createLinearGradient(0, bar, 0, bar + tall);
-  hum.addColorStop(0, 'rgba(210,225,255,0)'); hum.addColorStop(0.5, 'rgba(210,225,255,.05)'); hum.addColorStop(1, 'rgba(210,225,255,0)');
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = hum;
-  ctx.fillRect(0, bar, outW, tall);
-  // El cristal curvo: las esquinas se apagan.
-  ctx.globalCompositeOperation = 'source-over';
-  const shade = ctx.createRadialGradient(outW / 2, outH / 2, Math.min(outW, outH) * 0.36, outW / 2, outH / 2, Math.hypot(outW, outH) * 0.56);
-  shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,.66)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, outW, outH);
-  ctx.restore();
-  targetCtx.imageSmoothingEnabled = false;
-}
-// ── VFD · NEÓN: fósforo sobre negro ─────────────────────────────────────────────────────
-// Un tubo que solo enciende lo que tiene luz. El fondo es negro; lo iluminado se dibuja con líneas de
-// barrido en zigzag (puntos que se ven), del violeta en la penumbra al naranja y al lima en lo más
-// claro; la penumbra es polvo de puntos sueltos; los contornos van en violeta con el corazón casi
-// blanco; y todo desborda en un halo magenta. Mismos niveles automáticos que CRT (por percentiles
-// del cuadro, con inercia), en su propio estado.
-const VFD_NEON_FILL = (() => {
-  const stops = [[0, 74, 22, 255], [0.2, 206, 34, 255], [0.4, 255, 64, 160], [0.6, 255, 132, 64], [0.8, 255, 206, 66], [1, 198, 255, 86]];
-  const table = new Uint8Array(256 * 3);
-  for (let i = 0, k = 0; i < 256; i++) {
-    const f = i / 255;
-    while (k < stops.length - 2 && f > stops[k + 1][0]) k++;
-    const a = stops[k], b = stops[k + 1], t = Math.max(0, Math.min(1, (f - a[0]) / (b[0] - a[0] || 1)));
-    for (let c = 0; c < 3; c++) table[3 * i + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * t);
-  }
-  return table;
-})();
-let _vfdNeonLevel = null;
-function _renderVfdNeon(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, now) {
-  const out = renderTarget.buffer, n = sampleW * sampleH, hist = _vfdCrtHist, fill = VFD_NEON_FILL;
-  hist.fill(0);
-  for (let i = 0; i < n; i += 3) hist[lum[i]]++;
-  const total = Math.ceil(n / 3);
-  let acc = 0, p2 = -1, p58 = -1, p97 = 255;
-  for (let v = 0; v < 256; v++) {
-    acc += hist[v];
-    if (p2 < 0 && acc >= total * 0.02) p2 = v;
-    if (p58 < 0 && acc >= total * 0.58) p58 = v;
-    if (acc >= total * 0.97) { p97 = v; break; }
-  }
-  // Se enciende lo que pasa de «algo más que la mitad del cuadro»: siempre queda fondo negro.
-  const wantLo = Math.max(44, Math.min(204, p58 + 8)), wantHi = Math.max(wantLo + 40, Math.min(250, p97));
-  const wantGain = Math.min(2, 190 / Math.max(60, p97 - p2));
-  let level = _vfdNeonLevel;
-  const dt = level ? now - level.at : -1;
-  if (!level || dt < 0 || dt > 900 || Math.abs(level.lo - wantLo) > 60) level = _vfdNeonLevel = { lo: wantLo, hi: wantHi, gain: wantGain, at: now };
-  else { const k = 1 - Math.exp(-dt / 240); level.lo += (wantLo - level.lo) * k; level.hi += (wantHi - level.hi) * k; level.gain += (wantGain - level.gain) * k; level.at = now; }
-  const lo = level.lo, hi = level.hi, inv = 1 / (hi - lo), gain = level.gain;
-  const frame = Math.floor(now / 66.7), crawl = Math.floor(now / 190);          // las líneas bajan despacio; el polvo titila
-  for (let y = 0; y < sampleH; y++) {
-    const row = y * sampleW, down = y < sampleH - 1 ? sampleW : 0;
-    let rnd = (_vfdCrtNoise(17, y, frame) * 4294967296) | 0;
-    for (let x = 0; x < sampleW; x++) {
-      rnd = (Math.imul(rnd, 1664525) + 1013904223) | 0;
-      const idx = row + x, L = lum[idx], dice = rnd >>> 8;
-      const gx = lum[idx + (x < sampleW - 1 ? 1 : 0)] - L, gy = lum[idx + down] - L;
-      const e = ((gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy)) * gain;
-      let r = 0, g = 0, b = 0;
-      if (L > lo) {
-        const f = L >= hi ? 1 : (L - lo) * inv;
-        const zx = x % 6, line = (y + (zx < 3 ? zx : 5 - zx) + crawl) % 3;      // zigzag: 0 1 2 2 1 0
-        // Lo más encendido lleva dos de cada tres líneas; el resto, una; la penumbra, solo polvo.
-        const lit = f < 0.28 ? dice < f * 1.9 * 16777216 : (f > 0.66 ? line !== 1 : line === 0) && dice > 0.045 * 16777216;
-        if (lit) { const at = ((f * 255) | 0) * 3, v = 0.6 + 0.4 * f; r = fill[at] * v; g = fill[at + 1] * v; b = fill[at + 2] * v; }
-      }
-      if (e > 24) {                                                            // contorno: violeta, con el corazón casi blanco
-        const o = e >= 88 ? 1 : (e - 24) / 64, v = 0.45 + 0.55 * o;
-        const er = (150 + 105 * o) * v, eg = (60 + 170 * o * o) * v, eb = 255 * v;
-        if (o > 0.5 || dice < (0.2 + 0.8 * o) * 16777216) { if (er > r) r = er; if (eg > g) g = eg; if (eb > b) b = eb; }
-      }
-      const o4 = idx << 2;
-      out[o4] = r; out[o4 + 1] = g; out[o4 + 2] = b; out[o4 + 3] = 255;
-    }
-  }
-  renderTarget.ctx.putImageData(new ImageData(out, sampleW, sampleH), 0, 0);
-  // El halo: la misma cadena de reducciones que CRT; la más ancha se tiñe de magenta.
-  if (!_vfdCrtGlow) _vfdCrtGlow = [0, 1, 2].map(() => { const canvas = document.createElement('canvas'); return { canvas, ctx: canvas.getContext('2d') }; });
-  let from = renderTarget.canvas;
-  for (let i = 0; i < 3; i++) {
-    const glow = _vfdCrtGlow[i], w = Math.max(4, sampleW >> (i + 1)), h = Math.max(4, sampleH >> (i + 1));
-    if (glow.canvas.width !== w || glow.canvas.height !== h) { glow.canvas.width = w; glow.canvas.height = h; }
-    glow.ctx.globalCompositeOperation = 'copy';
-    glow.ctx.imageSmoothingEnabled = true;
-    glow.ctx.drawImage(from, 0, 0, w, h);
-    from = glow.canvas;
-  }
-  const wide = _vfdCrtGlow[2];
-  wide.ctx.globalCompositeOperation = 'multiply';
-  wide.ctx.fillStyle = 'rgb(255,84,240)';
-  wide.ctx.fillRect(0, 0, wide.canvas.width, wide.canvas.height);
-  const ctx = targetCtx;
-  ctx.save();
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
-  ctx.imageSmoothingEnabled = false;                                           // los puntos se ven como puntos
-  ctx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
-  ctx.imageSmoothingEnabled = true;
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 0.5; ctx.drawImage(_vfdCrtGlow[0].canvas, 0, 0, outW, outH);
-  ctx.globalAlpha = 0.6; ctx.drawImage(_vfdCrtGlow[1].canvas, 0, 0, outW, outH);
-  ctx.globalAlpha = 1; ctx.drawImage(wide.canvas, 0, 0, outW, outH);
-  ctx.globalCompositeOperation = 'source-over';
-  const shade = ctx.createRadialGradient(outW / 2, outH / 2, Math.min(outW, outH) * 0.4, outW / 2, outH / 2, Math.hypot(outW, outH) * 0.58);
-  shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,.5)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, outW, outH);
-  ctx.restore();
-  targetCtx.imageSmoothingEnabled = false;
-}
-// ── VFD · POLVO: polvo de fósforo sobre negro ───────────────────────────────────────────
-// Casi todo es negro. La luz no se pinta: se espolvorea. Cada zona iluminada es una nube de puntos
-// sueltos (tramado ordenado, más denso cuanta más luz) que va del azul al verde azulado; lo más
-// claro se cierra en manchas naranjas; y los bordes son un hilo fino casi blanco con un fleco azul.
-// Sin halo: los puntos son nítidos. Titila apenas (el umbral del tramado tiembla de cuadro a cuadro).
-const VFD_DUST_FILL = (() => {
-  const stops = [[0, 24, 40, 190], [0.3, 40, 96, 255], [0.52, 44, 196, 190], [0.68, 150, 220, 110], [0.8, 250, 196, 70], [1, 255, 150, 60]];
-  const table = new Uint8Array(256 * 3);
-  for (let i = 0, k = 0; i < 256; i++) {
-    const f = i / 255;
-    while (k < stops.length - 2 && f > stops[k + 1][0]) k++;
-    const a = stops[k], b = stops[k + 1], t = Math.max(0, Math.min(1, (f - a[0]) / (b[0] - a[0] || 1)));
-    for (let c = 0; c < 3; c++) table[3 * i + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * t);
-  }
-  return table;
-})();
-const VFD_DUST_BAYER = Uint8Array.from([0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]);
-let _vfdDustLevel = null;
-function _renderVfdDust(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, now) {
-  const out = renderTarget.buffer, n = sampleW * sampleH, hist = _vfdCrtHist, fill = VFD_DUST_FILL, bayer = VFD_DUST_BAYER;
-  hist.fill(0);
-  for (let i = 0; i < n; i += 3) hist[lum[i]]++;
-  const total = Math.ceil(n / 3);
-  let acc = 0, p2 = -1, p50 = -1, p98 = 255;
-  for (let v = 0; v < 256; v++) {
-    acc += hist[v];
-    if (p2 < 0 && acc >= total * 0.02) p2 = v;
-    if (p50 < 0 && acc >= total * 0.5) p50 = v;
-    if (acc >= total * 0.98) { p98 = v; break; }
-  }
-  const wantLo = Math.max(36, Math.min(190, p50)), wantHi = Math.max(wantLo + 48, Math.min(252, p98));
-  const wantGain = Math.min(2, 190 / Math.max(60, p98 - p2));
-  let level = _vfdDustLevel;
-  const dt = level ? now - level.at : -1;
-  if (!level || dt < 0 || dt > 900 || Math.abs(level.lo - wantLo) > 60) level = _vfdDustLevel = { lo: wantLo, hi: wantHi, gain: wantGain, at: now };
-  else { const k = 1 - Math.exp(-dt / 240); level.lo += (wantLo - level.lo) * k; level.hi += (wantHi - level.hi) * k; level.gain += (wantGain - level.gain) * k; level.at = now; }
-  const lo = level.lo, inv = 1 / (level.hi - lo), gain = level.gain;
-  const frame = Math.floor(now / 83.4);
-  for (let y = 0; y < sampleH; y++) {
-    const row = y * sampleW, down = y < sampleH - 1 ? sampleW : 0, by = (y & 3) << 2;
-    let rnd = (_vfdCrtNoise(23, y, frame) * 4294967296) | 0;
-    for (let x = 0; x < sampleW; x++) {
-      rnd = (Math.imul(rnd, 1664525) + 1013904223) | 0;
-      const idx = row + x, L = lum[idx];
-      const gx = lum[idx + (x < sampleW - 1 ? 1 : 0)] - L, gy = lum[idx + down] - L;
-      const e = ((gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy)) * gain;
-      let r = 0, g = 0, b = 0;
-      if (L > lo) {
-        const f = L >= level.hi ? 1 : (L - lo) * inv;
-        // polvo: se enciende si la luz supera el umbral del tramado (que tiembla un poco); lo más claro, siempre
-        const th = (bayer[by + (x & 3)] + ((rnd >>> 28) - 8) * 0.14 + 0.5) / 16;
-        if (f > 0.82 || f * f * 0.9 > th) { const at = ((f * 255) | 0) * 3; r = fill[at]; g = fill[at + 1]; b = fill[at + 2]; }
-      }
-      if (e > 30) {                                                            // borde: hilo casi blanco; el borde flojo, fleco azul punteado
-        const o = e >= 110 ? 1 : (e - 30) / 80;
-        if (o > 0.45) { const v = 0.55 + 0.45 * o; r = 255 * v; g = (196 + 40 * o) * v; b = (206 + 36 * o) * v; }
-        else if (((rnd >>> 8) & 3) === 0 && b < 200) { r = 46; g = 96; b = 255; }
-      }
-      const o4 = idx << 2;
-      out[o4] = r; out[o4 + 1] = g; out[o4 + 2] = b; out[o4 + 3] = 255;
-    }
-  }
-  renderTarget.ctx.putImageData(new ImageData(out, sampleW, sampleH), 0, 0);
-  const ctx = targetCtx;
-  ctx.save();
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
-  ctx.imageSmoothingEnabled = false;                                           // cada punto, un punto
-  ctx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
-  ctx.restore();
-  targetCtx.imageSmoothingEnabled = false;
-}
-function _renderVfdCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
-  const sampleW = Math.max(32, options.sampleW || DSI_W);
-  const sampleH = Math.max(32, options.sampleH || DSI_H);
-  const outW = Math.max(1, Math.round(options.outW || targetCtx.canvas?.width || OUT_W));
-  const outH = Math.max(1, Math.round(options.outH || targetCtx.canvas?.height || OUT_H));
-  // STD, THRML, CRT, NEÓN y POLVO en la gráfica (vfd.js) si la hay; si no, el procesador de aquí abajo.
-  if (window.flipVfd && flipVfd.render(source, srcW, srcH, targetCtx, mirror, renderVariant(), { now: options.now ?? performance.now(), sampleW, sampleH, outW, outH, pal: vfdCustomPal || VFD_PALETTES[vfdActivePal] || VFD_PALETTES[0] })) return;
-  const renderTarget = _getVfdRenderTarget(sampleW, sampleH);
-  const sampleCtx = renderTarget.ctx;
-  const outBuf = renderTarget.buffer;
-  const [sx, sy, sw, sh] = cropCoordsForDims(srcW, srcH, sampleW, sampleH);
-  sampleCtx.save();
-  sampleCtx.clearRect(0, 0, sampleW, sampleH);
-  if (mirror) { sampleCtx.translate(sampleW, 0); sampleCtx.scale(-1, 1); }
-  sampleCtx.drawImage(source, sx, sy, sw, sh, 0, 0, sampleW, sampleH);
-  sampleCtx.restore();
-  const { data: src } = sampleCtx.getImageData(0, 0, sampleW, sampleH);
-  const lum = _fillCamLumBuf(src, sampleW, sampleH);
-
-  if (renderVariant() === 'CRT') {
-    _renderVfdCrt(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, options.now ?? performance.now());
-    return;
-  }
-  if (renderVariant() === 'NEON') {
-    _renderVfdNeon(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, options.now ?? performance.now());
-    return;
-  }
-  if (renderVariant() === 'DUST') {
-    _renderVfdDust(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, options.now ?? performance.now());
-    return;
-  }
-  if (renderVariant() === 'REAC' && window.renderReaccion) {                      // docs/reaccion.js
-    renderReaccion(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, options.now ?? performance.now());
-    return;
-  }
-  if (renderVariant() === 'THRML') {
-    let minG = 255, maxG = 0;
-    for (let i = 0; i < lum.length; i++) {
-      if (lum[i] < minG) minG = lum[i];
-      if (lum[i] > maxG) maxG = lum[i];
-    }
-    // Autorrango con inercia, como el de una cámara térmica: un objeto que entra no hace parpadear el resto.
-    let span = thermalRanges.get(targetCtx);
-    // Un corte de escena reajusta de golpe; los cambios graduales se siguen con inercia.
-    if (!span || Math.abs(minG - span.min) > 48 || Math.abs(maxG - span.max) > 48) thermalRanges.set(targetCtx, span = { min: minG, max: maxG });
-    span.min += (minG - span.min) * 0.18; span.max += (maxG - span.max) * 0.18;
-    minG = span.min; maxG = span.max;
-    const range = maxG - minG || 1;
-    for (let y = 0; y < sampleH; y++) {
-      for (let x = 0; x < sampleW; x++) {
-        const idx = y * sampleW + x;
-        const i = idx << 2;
-        const norm = lum[idx] + (Math.min(1, range/56)) * ((lum[idx] - minG) * 255 / range - lum[idx]);
-        const left = x ? lum[idx - 1] : lum[idx];
-        const up = y ? lum[idx - sampleW] : lum[idx];
-        const edge = (Math.abs(lum[idx] - left) + Math.abs(lum[idx] - up)) * 0.52;
-        let therm = norm * 0.86 + edge * 1.05;
-        if (norm > 180) therm += 16;
-        therm = Math.max(0, Math.min(255, therm));
-        let band;
-        if      (therm < 24) band = 0;
-        else if (therm < 58) band = 1;
-        else if (therm < 96) band = 2;
-        else if (therm < 148) band = 3;
-        else if (therm < 198) band = 4;
-        else if (therm < 234) band = 5;
-        else                  band = 6;
-        if (edge > 42 && band < THRML_COLS.length - 1) band += 1;
-        const c = THRML_COLS[Math.min(THRML_COLS.length - 1, band)];
-        outBuf[i] = c[0]; outBuf[i + 1] = c[1]; outBuf[i + 2] = c[2]; outBuf[i + 3] = 255;
-      }
-    }
-    sampleCtx.putImageData(new ImageData(outBuf, sampleW, sampleH), 0, 0);
-    targetCtx.imageSmoothingEnabled = false;
-    targetCtx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
-    targetCtx.save();
-    targetCtx.globalCompositeOperation = 'screen';
-    targetCtx.globalAlpha = 0.08;
-    drawBlurred(targetCtx, renderTarget.canvas, 1, outW, outH);
-    targetCtx.restore();
-    targetCtx.drawImage(_getVfdThermalOverlayCanvas(outW, outH), 0, 0, outW, outH);
-    return;
-  }
-
-  const cols = _getVfdStdCols();
-  for (let y = 0; y < sampleH; y++) {
-    for (let x = 0; x < sampleW; x++) {
-      const idx = y * sampleW + x;
-      const i = idx << 2;
-      const bayer = VFD_B8[((y & 7) << 3) | (x & 7)];
-      const ditLum = Math.max(0, Math.min(255, lum[idx] + (bayer >> 2) - 32));
-      let band;
-      if      (ditLum < 42) band = 0;
-      else if (ditLum < 100) band = 1;
-      else if (ditLum < 160) band = 2;
-      else if (ditLum < 210) band = 3;
-      else if (ditLum < 235) band = 4;
-      else                   band = 5;
-      const c = cols[band];
-      outBuf[i] = c[0]; outBuf[i + 1] = c[1]; outBuf[i + 2] = c[2]; outBuf[i + 3] = 255;
-    }
-  }
-  sampleCtx.putImageData(new ImageData(outBuf, sampleW, sampleH), 0, 0);
-  targetCtx.imageSmoothingEnabled = false;
-  targetCtx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
-  targetCtx.save();
-  targetCtx.globalCompositeOperation = 'screen';
-  targetCtx.globalAlpha = 0.34;
-  drawBlurred(targetCtx, renderTarget.canvas, 4, outW, outH);
-  targetCtx.globalAlpha = 0.16;
-  drawBlurred(targetCtx, renderTarget.canvas, 1.6, outW, outH);
-  targetCtx.globalAlpha = 1;
-  targetCtx.globalCompositeOperation = 'source-over';
-  targetCtx.restore();
-  targetCtx.drawImage(_getVfdOverlayCanvas(outW, outH), 0, 0, outW, outH);
-}
-function renderVFD(source, srcW, srcH, targetCtx, mirror, now) {
-  _renderVfdCore(source, srcW, srcH, targetCtx, mirror, { now });
-}
 
 // ════════════════════════════════════════════════════════════════════
 // AUTO 03 RENDER — CCD digicam / early premium digital color camera
@@ -11276,10 +10747,12 @@ function applyCamAspect(aw, ah) {
   ctxS.imageSmoothingEnabled = false;
   ctxD.imageSmoothingEnabled = false;
   buildScanlines();
-  // Las capas de cada cámara se rehacen al nuevo tamaño solo si esa cámara está en uso; las demás
-  // siguen sueltas y se harán cuando toque pintarlas.
-  for (const set of Object.values(_camLayerSets)) { if (set.parked) continue; set.build(); if (set.drop) set.drop(); }
-  if (!_camLayerSets.caskia.parked && typeof _buildCaskiaSeikoOverlay === 'function') _buildCaskiaSeikoOverlay(..._getCaskiaSeikoGridDims());
+  // Se recupera solo la capa que el próximo cuadro vaya a usar.
+  for (const set of Object.values(_camLayerSets)) {
+    if (set.parked) continue;
+    if (set.build) { set.build(); set.drop?.(); }
+    else _parkCamLayers(set);
+  }
   if (typeof _ensureCaskiaEInkMemory === 'function') _ensureCaskiaEInkMemory();
   _syncAspectButtonsUI();
   if (typeof flipAudioSettings === 'object' && flipAudioSettings) {
@@ -11321,7 +10794,7 @@ let asciiStaticSrc = null, asciiStaticW = 0, asciiStaticH = 0;
 let asciiVideoEl = null;
 let asciiUploading = false;
 let camFpsEnabled = true, camFpsTarget = 8, camLastFrameMs = 0;
-let customCameraFps = false;
+let camCadenceRestart = false, customCameraFps = false;
 const cameraCadence = { DSI:8, AUTO03:30, DLPHN:24, CASKIA:15, VFD:30, OSCAM:30, PRENSA:24, CONSOLA:24, MATRIZ:30, TESELA:30, CHISPA:30, BRASA:30, GUSANO:30, ESPECTRO:30, FILM:30, CLON:30 };
 cameraCadence.ESCANER = 30;   // texturas
 function syncCameraCadence() {
@@ -11332,7 +10805,7 @@ const _isMobile      = window.innerWidth <= 768 || /Mobi|Android/i.test(navigato
 const IS_ANDROID     = /Android/i.test(navigator.userAgent);
 // (un iPad dice ser un Mac: se le reconoce por tener pantalla táctil)
 const _IS_IOS        = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const ASCII_DEV_MAX     = IS_ANDROID ? (window.flipAscii && window.WebGL2RenderingContext ? 160 : 120) : (_isMobile ? 900 : 1400);   // con la gráfica (ascii.js) el teléfono aguanta 160 en vivo
+const ASCII_DEV_MAX     = IS_ANDROID ? (window.WebGL2RenderingContext ? 160 : 120) : (_isMobile ? 900 : 1400);   // con la gráfica (ascii.js) el teléfono aguanta 160 en vivo
 // Live preview cap: still lighter than final render, but high enough to recover dense glyph texture.
 const ASCII_PREVIEW_MAX = IS_ANDROID ? 72 : (_isMobile ? 220 : 420);
 const ASCII_ANDROID_DEFAULT = 56;
@@ -11549,6 +11022,10 @@ function awaitCamFrame(due, minInterval) {
 function cameraLoop(t) {
   if (!cameraRunning) { _camLoopAlive = false; return; }
   _camLoopAlive = true;
+  if (_flipPendingCamera(camFamily)) {
+    scheduleFrame(cameraLoop, 0, true);
+    return;
+  }
   if (stream && (!vid.videoWidth || vid.paused || vid.readyState < 2)) {
     if (t - _camVideoReviveT > 900) {
       _camVideoReviveT = t;
@@ -11568,9 +11045,12 @@ function cameraLoop(t) {
   // La cámara entrega 30 cuadros por segundo: ningún motor de CAM pinta más deprisa. PORTAL sigue
   // los dedos y puede ir a 60.
   cameraLoop.maxFps = portalFast ? 60 : 30;
-  if (!_pipeTestOn && !portalFast && awaitCamFrame(t - camLastFrameMs, minInterval)) { scheduleFrame(cameraLoop, 0, true); return; }
+  const newCamera = camCadenceRestart && !portalOn;
+  if (!newCamera && !_pipeTestOn && !portalFast && awaitCamFrame(t - camLastFrameMs, minInterval)) { scheduleFrame(cameraLoop, 0, true); return; }
   let drew = false;
-  if (t - camLastFrameMs >= minInterval) {
+  if (newCamera || t - camLastFrameMs >= minInterval) {
+    const began = newCamera ? performance.now() : 0;
+    camCadenceRestart = false;
     drew = true;
     _camSensorPrimed = false;
     if (_pipeTestOn) {
@@ -11621,8 +11101,14 @@ function cameraLoop(t) {
       window.flipColores?.cuadroPintado(camFamily);
     }
     _renderCamStickerLayer(ctxD);
-    camLastFrameMs = minInterval ? t - ((t - camLastFrameMs) % minInterval) : t;
+    if (newCamera) {
+      // El primer cuadro no hereda el reloj del motor anterior. Si al arrancar
+      // agotó su intervalo, se da al navegador tiempo para presentar el cuadro.
+      const finished = performance.now();
+      camLastFrameMs = minInterval && finished - began >= minInterval ? finished : t;
+    } else camLastFrameMs = minInterval ? t - ((t - camLastFrameMs) % minInterval) : t;
     frames++;
+    _flipWarmAfterFrame();
   }
   if (t - lastFPSt >= 1000) { fpsEl.textContent = frames + ' fps'; frames = 0; lastFPSt = t; }
   // Hasta el cuadro siguiente no hay nada que hacer: el hilo duerme y despierta poco antes (el
@@ -12110,7 +11596,14 @@ function _syncScrashHudVisibility() {
 }
 
 document.getElementById('modulePicker').addEventListener('change', event => switchTab(event.target.value));
+let _flipTabTurn = 0;
 function switchTab(tab) {
+  const turn = ++_flipTabTurn;
+  const assets = _flipModuleAssets[tab];
+  if (_flipAssetsPending(assets)) {
+    _flipEnsure(assets).then(() => { if (turn === _flipTabTurn) switchTab(tab); }, _flipLoadError);
+    return;
+  }
   if (activeTab === 'cam' && tab !== 'cam') _stopRecorderSafely(recorder);
   if (activeTab === 'ascii' && tab !== 'ascii') _stopRecorderSafely(asciiRecorder);
   document.getElementById('modulePicker').value = tab;
@@ -12186,7 +11679,7 @@ function switchTab(tab) {
   document.getElementById('palettes' ).style.display = (isUp || isSono || isWmp || isScrash || isAscii || isSflow || isFusion || isEdit || isStage) ? 'none' : '';
   fpsEl.style.display = isCam ? '' : 'none';
   // Stop SF cam when leaving the tab
-  if (!isSflow) _sflowStop();
+  if (!isSflow) window._sflowStop?.();
 
   // Themes
   document.body.classList.toggle('ascii-mode', isAscii);
@@ -12422,7 +11915,7 @@ function _syncNavButtonFromSource(srcId, dstBtn, fallbackLabel = '') {
   if (dstIcon && dstIcon.textContent.trim() !== srcIcon) dstIcon.textContent = srcIcon;
   const srcLabel = src.querySelector('.btn-label')?.textContent?.trim() || fallbackLabel;
   const dstLabel = dstBtn.querySelector('.btn-label');
-  if (dstLabel && srcLabel) dstLabel.textContent = srcLabel;
+  if (dstLabel && srcLabel && dstLabel.textContent !== srcLabel) dstLabel.textContent = srcLabel;
   dstBtn.classList.toggle('recording', src.classList.contains('recording'));
 }
 function _syncActiveNavButton(mode, srcId, navIdx, fallbackLabel = '') {
@@ -12443,6 +11936,15 @@ function renderFlipNav(mode) {
 
   const nav = document.getElementById('flipBottomNav');
   const cfgFn = FLIP_NAV_CFG[mode];
+  const familyTrigger = mode === 'cam' && nav.querySelector('.cam-family-trigger');
+  if (familyTrigger && _navObserver) {
+    const icon = familyTrigger.querySelector('.btn-icon');
+    const label = _getCamFamilyTriggerLabel();
+    if (icon.textContent !== label) icon.textContent = label;
+    familyTrigger.setAttribute('aria-expanded', String(camFamilyTrayOpen || camEditOpen));
+    nav.classList.add('visible');
+    return;
+  }
   _navObserver?.disconnect();
   _navObserver = null;
   if (!cfgFn) { nav.classList.remove('visible'); return; }
@@ -12491,6 +11993,7 @@ function renderFlipNav(mode) {
   const _origSwitch = switchTab;
   switchTab = function(tab) {
     _origSwitch(tab);
+    if (activeTab !== tab) return;
     relayout(); // stack vars depend on auto-height HUDs — resync on every tab change
     renderFlipNav(tab);
     _updateExportBar(tab);
@@ -13878,9 +13381,7 @@ function _ensureFlipSettingsUI() {
     secFormat: document.getElementById('flipSettingsFormat'),
     secAudio: document.getElementById('flipSettingsAudio'),
   };
-  _renderFlipSettingsSections();
   _bindFlipSettingsPanel();
-  _syncFlipSettingsUI();
   return _flipSettingsDom;
 }
 function _renderFlipSettingsSections() {
@@ -13901,12 +13402,13 @@ function _renderFlipSettingsSections() {
   // (textos v137: sin «Proporción» —los dibujos de cuadro lo dicen— ni las dos frases que explicaban; las teclas
   //  OFF · ON · LO-FI dejan FORMATO, donde «audio» salía cuatro veces, y abren la pestaña AUDIO)
   if (window.flipFeel) flipFeel.mount(_flipSettingsDom.secFormat.querySelector('#flipFeelPills'));
-  _flipSettingsDom.secAudio.innerHTML = `
+  // La carcasa ya insertó su botón de micrófono en esta sección.
+  _flipSettingsDom.secAudio.insertAdjacentHTML('beforeend', `
     <div class="flip-settings-block">
       <div id="flipAudioModePills" class="flip-settings-pills"></div>
     </div>
     <div id="flipAudioCards"></div>
-  `;
+  `);
 
   const tiles = _flipSettingsDom.secFormat.querySelector('#flipFormatTiles');
   FLIP_FORMAT_OPTIONS.forEach(opt => {
@@ -14081,6 +13583,10 @@ function _setFlipSettingsSection(sectionId) {
 function _toggleFlipSettings(open) {
   const dom = _ensureFlipSettingsUI();
   const nextOpen = typeof open === 'boolean' ? open : !dom.panel.classList.contains('open');
+  if (nextOpen && !dom.secFormat.firstElementChild) {
+    _renderFlipSettingsSections();
+    _syncFlipSettingsUI();
+  }
   dom.panel.classList.toggle('open', nextOpen);
   dom.backdrop.classList.toggle('open', nextOpen);
   dom.panel.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
@@ -14120,7 +13626,8 @@ function _bindFlipSettingsPanel() {
 _ensureFlipSettingsUI();
 (() => {
   const [aw, ah] = String((flipAudioSettings && flipAudioSettings.aspectRatio) || _getCurrentAspectId() || '4:3').split(':').map(n => parseInt(n, 10));
-  if (aw && ah) applyCamAspect(aw, ah);
+  if (aw && ah && (aw !== camAspW || ah !== camAspH)) applyCamAspect(aw, ah);
+  else _syncAspectButtonsUI();
 })();
 
 // Preloader: fade out after fonts load or 1.5s max, whichever comes first
@@ -14413,7 +13920,8 @@ async function _sealFlipVideo(blob) {
   if (_flipSealed.has(blob)) return _flipSealed.get(blob);
   let out = blob;
   try {
-    if (/mp4/i.test(blob.type) && window.flipMp4) {
+    if (/mp4/i.test(blob.type)) {
+      await _flipEnsure(['mp4-flat.js']);
       const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0 });
       out = flat.blob || blob;
       const tracks = flat.info && flat.info.tracks;
@@ -14557,10 +14065,18 @@ function _canvasToJpeg(canvas, quality, opts) {
       cx.fillRect(0, 0, canvas.width, canvas.height);
       cx.restore();
     } catch (_) {}
-    return new Promise(r => {
-      try { canvas.toBlob(blob => { globalThis.flipTelemetria?.codificada(blob,inicio,canvas.width,canvas.height); r(blob || null); }, 'image/jpeg', quality); }
+    const done = blob => {
+      globalThis.flipTelemetria?.codificada(blob,inicio,canvas.width,canvas.height);
+      return blob || null;
+    };
+    const encode = () => new Promise(r => {
+      try { canvas.toBlob(blob => r(done(blob)), 'image/jpeg', quality); }
       catch (_) { r(null); }
     });
+    if (opts.photo && typeof flipCarrete !== 'undefined' && typeof flipCarrete.encodePhoto === 'function') {
+      return flipCarrete.encodePhoto(canvas, quality).then(blob => blob?.size ? done(blob) : encode());
+    }
+    return encode();
   }
   // Flatten onto opaque background before JPEG encode to prevent black-canvas artifacts
   const flat = document.createElement('canvas');
@@ -14744,6 +14260,11 @@ function waitForCameraFrame(video) {
 }
 let flashPhotoPending = false;
 async function cameraPhoto() {
+  const family = camFamily, variant = camVariant, tab = activeTab, mode = camMode, source = stream;
+  if (_flipPendingCamera(family)) {
+    try { await _flipEnsure(_flipCameraAssets[family]); } catch (error) { _flipLoadError(error); return null; }
+    if (family !== camFamily || variant !== camVariant || tab !== activeTab || mode !== camMode || source !== stream) return null;
+  }
   const fin = globalThis.flipTelemetria?.toma();
   const foto = await _cameraPhoto();
   fin?.(foto);
@@ -14823,7 +14344,9 @@ function _matchStillFraming(bitmap, video) {
   }
   return best;
 }
-// Comprueba la superficie real, con la memoria que ya ocupa esta toma. Si falla,
+const _photoSizesOK = new Set();
+// Comprueba la superficie real en el primer uso de los tamaños chicos. Las tomas grandes
+// siguen comprobando en cada disparo, con la memoria que ya ocupa esa toma. Si falla,
 // busca el mayor lado largo utilizable con la misma proporción.
 function _photoCanvas(w, h, shot) {
   const c = document.createElement('canvas');
@@ -14841,7 +14364,13 @@ function _photoCanvas(w, h, shot) {
       return ok;
     } catch (_) { return false; }
   }
-  if (!fits(side)) {
+  const key = w * h <= 2000000 && side <= 2048 ? w + 'x' + h : '';
+  let known = false;
+  if (key && _photoSizesOK.has(key)) {
+    c.width = w; c.height = h;
+    known = !!c.getContext('2d');
+  }
+  if (!known && !fits(side)) {
     let lo = 0, hi = side;
     while (hi - lo > 1) {
       const mid = Math.floor((lo + hi) / 2);
@@ -14849,6 +14378,8 @@ function _photoCanvas(w, h, shot) {
     }
     if (!lo || !fits(lo)) { _dropCanvas(c); throw Error('Sin superficie para la foto'); }
     if (shot) shot.tope = [c.width, c.height];
+  } else if (key && !known && _photoSizesOK.size < 32) {
+    _photoSizesOK.add(key);
   }
   if (shot && (!shot.lienzo || c.width * c.height > shot.lienzo[0] * shot.lienzo[1])) shot.lienzo = [c.width, c.height];
   return c;
@@ -14930,13 +14461,20 @@ async function renderCameraPhoto() {
   const shot = { cam: camFamily + '/' + camVariant, toma: [vid.videoWidth, vid.videoHeight], red: false };
   _lastPhotoInfo = { from: 'video' };
   const slot = {};
-  let backup, visor, blob;
+  let backup, snapshot, visor, blob;
   try {
     // Congela el visor antes de takePhoto: el sensor puede pausar el video o cambiar de cuadro.
     visor = _fotoLuz(display, display.width, display.height, slot);
     shot.visor = visor.mean;
-    backup = _photoCanvas(display.width, display.height, shot);
-    backup.getContext('2d').drawImage(display, 0, 0, backup.width, backup.height);
+    // La captura del visor se pide antes de tocar el sensor. Su copia a un
+    // lienzo completo solo hace falta si toca rescatar la foto.
+    if (options.renderFrame && typeof createImageBitmap === 'function') {
+      try { snapshot = createImageBitmap(display).catch(() => null); } catch (_) {}
+    }
+    if (!snapshot) {
+      backup = _photoCanvas(display.width, display.height, shot);
+      backup.getContext('2d').drawImage(display, 0, 0, backup.width, backup.height);
+    }
     if (options.renderFrame) {
       blob = await _renderCameraJpeg(options, shot);
       if (!blob) return null; // toma cancelada o primera exposición de DOBLE
@@ -14954,6 +14492,11 @@ async function renderCameraPhoto() {
     shot.luzFallida = shot.luz;
     shot.motivo = String(error.message || error);
     try {
+      const image = snapshot && await snapshot;
+      if (image) {
+        backup = _photoCanvas(image.width, image.height, shot);
+        backup.getContext('2d').drawImage(image, 0, 0, backup.width, backup.height);
+      }
       const src = backup || display;
       const rescued = await _canvasToJpeg(src, undefined, { inPlace: src !== display });
       const photo = await _jpegLuz(rescued, slot);
@@ -14964,6 +14507,7 @@ async function renderCameraPhoto() {
       return rescued;
     } catch (_) { return null; }
   } finally {
+    if (snapshot) void snapshot.then(image => image?.close());
     _dropCanvas(backup);
     _dropCanvas(slot.canvas);
     shot.camino = _lastPhotoInfo?.from;
@@ -15044,7 +14588,7 @@ async function _renderCameraJpeg(options, shot) {
       _lastPhotoInfo = { ..._lastPhotoInfo, out: [width, height], video: [vid.videoWidth, vid.videoHeight] };
     }
     // (cuanto más grande la foto, menos se le perdona la compresión)
-    const jpeg = await _canvasToJpeg(canvas, width * height > 2500000 ? 0.95 : undefined, { inPlace: true });
+    const jpeg = await _canvasToJpeg(canvas, width * height > 2500000 ? 0.95 : undefined, { inPlace: true, photo: true });
     if (!jpeg?.size) throw Error('JPEG vacío');
     return jpeg;
   } finally {
@@ -15549,10 +15093,10 @@ document.addEventListener('keydown', e => {
 
 document.getElementById('btnSplashOriginal').addEventListener('click', e => {
   e.stopPropagation();
-  _bootFromSplash();
+  const boot = _bootFromSplash();
   if (window.flipRollo) {
     flipRollo.showMode(document.getElementById('shellLcd'), 'cam');
-    flipRollo.playBoot();
+    boot.then(() => requestAnimationFrame(() => requestAnimationFrame(() => flipRollo.playBoot())));
   }
 });
 
@@ -15580,80 +15124,6 @@ document.getElementById('btnSplashStage').addEventListener('click', e => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════
-// ASCII CAPTURE & SHARE
-// ════════════════════════════════════════════════════════════════════
-document.getElementById('btnAsciiCapture').addEventListener('click', async () => {
-  if (asciiCamMode === 'foto') {
-    // Take photo — re-render at full quality if live preview was capped
-    flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
-    if (asciiSubMode === 'typo' && asciiCols > TYPO_PREVIEW_MAX) {
-      const { data: _px } = ctxAS.getImageData(0, 0, 512, 384);
-      _renderTypoSync(_px, 512, 384, asciiCols, false);
-    } else if (asciiCols > ASCII_PREVIEW_MAX) {
-      // Sync render at full asciiCols using last-sampled ctxAS frame
-      const { data: _px } = ctxAS.getImageData(0, 0, 512, 384);
-      _renderASCIISync(_px, 512, 384, asciiCols);
-    }
-    await saveBlob(await _canvasToJpeg(asciiCvs), _flipName('ascii', 'jpg'));
-  } else {
-    // Toggle video recording
-    const asciiCapBtn = document.getElementById('btnAsciiCapture');
-    if (!asciiRecorder || asciiRecorder.state === 'inactive') {
-      if (_flipRecBusy()) return;
-      asciiRecChunks = [];
-      asciiRecordingHighQuality = true;
-      _asciiAdaptiveFpsCap = 0;
-      _asciiFpsHist = [];
-      _asciiLastFT = 0;
-      let asciiRecordingJob = null;
-      try {
-        asciiRecordingJob = await _createFlipRecordingJob(asciiCvs, 30, 6_000_000, _getAsciiRecordingOptions());
-        asciiRecorder = asciiRecordingJob.recorder;
-        asciiRecMime = asciiRecordingJob.mime;
-      } catch (e) {
-        asciiRecordingHighQuality = false;
-        if (asciiRecordingJob) asciiRecordingJob.cleanup();
-        globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');
-        return;
-      }
-      let asciiRecTimer = null;
-      const releaseAsciiFinalize = _bindRecorderFinalize(asciiRecorder, {
-        addChunk: chunk => asciiRecChunks.push(chunk),
-        onFinalize: async () => {
-          releaseAsciiFinalize();
-          asciiRecordingHighQuality = false;
-          if (asciiRecordingJob) { asciiRecordingJob.cleanup(); asciiRecordingJob = null; }
-          asciiRecorder = null;
-          clearInterval(asciiRecTimer); asciiCapBtn.style.color = '';
-          asciiCapBtn.classList.remove('recording'); _syncAsciiCaptureVisual(false);
-          if (!asciiRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
-          asciiRecMime = _resolveRecordedMime(asciiRecMime, asciiRecChunks);
-          const ext = _videoExtFromMime(asciiRecMime);
-          const blob = new Blob(asciiRecChunks, { type: asciiRecMime });
-          await saveBlob(blob, _flipName('ascii', ext));
-        }
-      });
-      asciiRecorder.start(250);
-      let asciiS = 0;
-      asciiRecTimer = setInterval(() => {
-        asciiS++;
-        const mm=String(asciiS/60|0).padStart(2,'0'), ss=String(asciiS%60).padStart(2,'0');
-        asciiCapBtn.querySelector('.btn-icon').textContent = mm+':'+ss;
-        if (asciiS >= 110) asciiCapBtn.style.color = '#ff4444';
-        _syncActiveNavButton('ascii', 'btnAsciiCapture', 1, 'STOP');
-        if (asciiS >= 120) { clearInterval(asciiRecTimer); asciiRecordingHighQuality = false; _stopRecorderSafely(asciiRecorder); }
-      }, 1000);
-      asciiCapBtn.classList.add('recording'); _syncAsciiCaptureVisual(true);
-    } else {
-      asciiRecordingHighQuality = false;
-      _stopRecorderSafely(asciiRecorder);
-    }
-  }
-});
-document.getElementById('btnAsciiShare').addEventListener('click', async () => {
-  await _shareOrDownload(await canvasToBlob(ctxAscii), _flipName('ascii', 'png'));
-});
 
 // ════════════════════════════════════════════════════════════════════
 // UPLOAD EDIT PANEL
@@ -15914,300 +15384,12 @@ document.getElementById('btnAsciiMode').addEventListener('click', () => {
   _syncAsciiCaptureVisual(false);
 });
 
-// ════════════════════════════════════════════════════════════════════
-// ASCII SETTINGS PANEL
-// ════════════════════════════════════════════════════════════════════
-function bindSlider(id, valId, suffix, getter, setter) {
-  const el = document.getElementById(id);
-  const vEl= document.getElementById(valId);
-  el.addEventListener('input', () => {
-    const v = getter(el.value);
-    vEl.textContent = v + suffix;
-    setter(v); asciiSettingsChanged();
-  });
-}
-
-bindSlider('acChars',   'vChars',   '',   v=>parseInt(v),              v=>{_setAsciiModeCols(v); _syncAsciiColsUI();});
-bindSlider('acSpace',   'vSpace',   '',   v=>parseInt(v),              v=>{acSpaceVal=v;});
-bindSlider('acFrame',   'vFrame',   'px', v=>parseInt(v),              v=>{acFrameVal=v;});
-bindSlider('acBright',  'vBright',  '%',  v=>parseInt(v),              v=>{acBrightVal=v;});
-bindSlider('acContrast','vContrast','%',  v=>parseInt(v),              v=>{acContrastVal=v;});
-bindSlider('acSat',     'vSat',     '%',  v=>parseInt(v),              v=>{acSatVal=v;});
-bindSlider('acHue',     'vHue',     '°',  v=>parseInt(v),              v=>{acHueVal=v;});
-bindSlider('acGray',    'vGray',    '%',  v=>parseInt(v),              v=>{acGrayVal=v;});
-bindSlider('acSepia',   'vSepia',   '%',  v=>parseInt(v),              v=>{acSepiaVal=v;});
-bindSlider('acInvert',  'vInvert',  '%',  v=>parseInt(v),              v=>{acInvertVal=v;});
-bindSlider('acThresh',  'vThresh',  '',   v=>parseInt(v),              v=>{acThreshVal=v;});
-bindSlider('acSharp',   'vSharp',   '',   v=>parseInt(v),              v=>{acSharpVal=v;});
-bindSlider('acEdge',    'vEdge',    '',   v=>(parseInt(v)/10).toFixed(1), v=>{acEdgeVal=parseFloat(v);});
-
-document.getElementById('acGradient').addEventListener('change',e=>{acGradientVal=e.target.value;asciiSettingsChanged();});
-document.getElementById('acQuality' ).addEventListener('change',e=>{acQualityVal=e.target.value;asciiSettingsChanged();});
-document.getElementById('btnAsciiModeClassic').addEventListener('click', () => {
-  asciiTypoCols = asciiSubMode === 'typo' ? asciiCols : asciiTypoCols;
-  asciiSubMode = 'classic';
-  asciiCols = asciiClassicCols;
-  _writeAsciiPresetPreference(asciiSubMode);
-  _resetTypoTransient(false);
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-});
-document.getElementById('btnAsciiModeTypo').addEventListener('click', () => {
-  asciiClassicCols = asciiSubMode === 'classic' ? asciiCols : asciiClassicCols;
-  asciiSubMode = 'typo';
-  asciiCols = asciiTypoCols;
-  _writeAsciiPresetPreference(asciiSubMode);
-  _syncTypoCamUI();
-  _attachTypoInteractionHandlers();
-  _ensureTypoCamInit(true).then(ok => {
-    if (!ok) {
-      asciiSubMode = 'classic';
-      asciiCols = asciiClassicCols;
-      _writeAsciiPresetPreference(asciiSubMode);
-      _syncTypoCamUI();
-      flipToast('La tipografía no cargó: va el ASCII clásico.');
-    }
-    asciiSettingsChanged();
-    saveSettings();
-  }).catch(() => {
-    asciiSubMode = 'classic';
-    asciiCols = asciiClassicCols;
-    _writeAsciiPresetPreference(asciiSubMode);
-    _syncTypoCamUI();
-    saveSettings();
-  });
-});
-document.querySelectorAll('[data-typo-font]').forEach(btn => btn.addEventListener('click', () => {
-  typoFontPreset = btn.dataset.typoFont;
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-}));
-document.querySelectorAll('[data-typo-palette]').forEach(btn => btn.addEventListener('click', () => {
-  typoPaletteKey = btn.dataset.typoPalette;
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-}));
-document.querySelectorAll('[data-typo-color]').forEach(btn => btn.addEventListener('click', () => {
-  typoColorMode = btn.dataset.typoColor;
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-}));
-document.querySelectorAll('[data-typo-ink]').forEach(btn => btn.addEventListener('click', () => {
-  typoInkKey = btn.dataset.typoInk;
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-}));
-document.querySelectorAll('[data-typo-paper]').forEach(btn => btn.addEventListener('click', () => {
-  typoPaperKey = btn.dataset.typoPaper;
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-}));
-document.querySelectorAll('[data-ascii-ink]').forEach(btn => btn.addEventListener('click', () => {
-  asciiInkKey = btn.dataset.asciiInk;
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-}));
-document.querySelectorAll('[data-ascii-paper]').forEach(btn => btn.addEventListener('click', () => {
-  asciiPaperKey = btn.dataset.asciiPaper;
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-}));
-document.getElementById('typoInkPicker')?.addEventListener('input', e => {
-  typoInkCustom = e.target.value;
-  typoInkKey = 'custom';
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-});
-document.getElementById('typoPaperPicker')?.addEventListener('input', e => {
-  typoPaperCustom = e.target.value;
-  typoPaperKey = 'custom';
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-});
-document.getElementById('asciiInkPicker')?.addEventListener('input', e => {
-  asciiInkCustom = e.target.value;
-  asciiInkKey = 'custom';
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-});
-document.getElementById('asciiPaperPicker')?.addEventListener('input', e => {
-  asciiPaperCustom = e.target.value;
-  asciiPaperKey = 'custom';
-  _syncTypoCamUI();
-  asciiSettingsChanged();
-  saveSettings();
-});
-bindSlider('typoField', 'vTypoField', 'px', v=>parseInt(v), v=>{
-  typoFieldVal = v;
-  _syncTypoFieldValue();
-  if (asciiStaticSrc) _commitTypoInteractionFrame();
-});
-document.getElementById('btnTypoStickerTray').addEventListener('click', () => {
-  typoStickerTrayOpen = !typoStickerTrayOpen;
-  _syncTypoCamUI();
-});
-const btnTypoGyro = document.getElementById('btnTypoGyro');
-if (btnTypoGyro) btnTypoGyro.addEventListener('click', async () => {
-  await _setTypoGyroEnabled(!typoGyroEnabled);
-  saveSettings();
-});
-const btnTypoAstro = document.getElementById('btnTypoAstro');
-if (btnTypoAstro) btnTypoAstro.addEventListener('click', () => {
-  _setTypoAstroEnabled(!typoAstroEnabled);
-  saveSettings();
-});
-const typoGyroEl = document.getElementById('typoGyro');
-if (typoGyroEl) {
-  typoGyroEl.addEventListener('input', e => {
-    typoGyroStrength = Math.max(10, Math.min(150, Math.round(parseFloat(e.target.value) || 60)));
-    _syncTypoCamUI();
-    saveSettings();
-  });
-}
-document.querySelectorAll('[data-sticker-tool]').forEach(btn => btn.addEventListener('click', () => {
-  const tool = btn.dataset.stickerTool;
-  if (tool === 'photo') {
-    stickerState.activeTool = null;
-    openPhotoStickerPicker();
-    return;
-  }
-  if (_isStickerShapeTool(tool)) {
-    stickerState.lastShape = tool;
-    stickerState.photoMaskShape = tool;
-  }
-  stickerState.activeTool = tool === 'move' ? null : (stickerState.activeTool === tool ? null : tool);
-  if (!stickerState.activeTool) stickerState.selectedSticker = null;
-  _syncTypoCamUI();
-  if (asciiStaticSrc) _commitTypoInteractionFrame();
-}));
-const btnTypoDeleteSticker = document.getElementById('btnTypoDeleteSticker');
-if (btnTypoDeleteSticker) btnTypoDeleteSticker.addEventListener('click', () => {
-  _removeTypoSticker(stickerState.selectedSticker);   // (textos v137: sin aviso que confirma el toque)
-});
-
-const typoPhotoThreshEl = document.getElementById('typoPhotoThresh');
-if (typoPhotoThreshEl) {
-  typoPhotoThreshEl.addEventListener('input', async e => {
-    typoPhotoThreshold = Math.max(40, Math.min(220, Math.round(parseFloat(e.target.value) || 128)));
-    _syncTypoCamUI();
-    const sticker = stickerState.selectedSticker;
-    if (!sticker || sticker.shape !== 'photo') return;
-    try {
-      await _refreshPhotoSticker(sticker, typoPhotoThreshold);
-      if (asciiStaticSrc) _commitTypoInteractionFrame();
-      saveSettings();
-    } catch (_) {
-      flipToast('No se pudo recortar la foto.');
-    }
-  });
-}
-const btnAsciiDefaultQuick = document.getElementById('btnAsciiDefaultQuick');
-if (btnAsciiDefaultQuick) btnAsciiDefaultQuick.addEventListener('click', () => document.getElementById('btnAsciiDefault')?.click());
 const btnScrashAnimateQuick = document.getElementById('btnScrashAnimateQuick');
 if (btnScrashAnimateQuick) btnScrashAnimateQuick.addEventListener('click', () => document.getElementById('btnScrashAnimate')?.click());
 const btnScrashAdvancedQuick = document.getElementById('btnScrashAdvancedQuick');
 if (btnScrashAdvancedQuick) btnScrashAdvancedQuick.addEventListener('click', () => document.querySelector('.flip-advanced-toggle[data-target="advanced-scrash"]')?.click());
 const btnScrashResetQuick = document.getElementById('btnScrashResetQuick');
 if (btnScrashResetQuick) btnScrashResetQuick.addEventListener('click', () => document.getElementById('btnScrashReset')?.click());
-document.querySelectorAll('[data-ascii-pane-btn]').forEach(btn => btn.addEventListener('click', () => _setAsciiEditorPane(btn.dataset.asciiPaneBtn)));
-_syncAsciiEditorPane();
-const btnAsciiResetQuick = document.getElementById('btnAsciiResetQuick');
-if (btnAsciiResetQuick) btnAsciiResetQuick.addEventListener('click', () => document.getElementById('acReset')?.click());
-_attachTypoInteractionHandlers();
-
-function bindCheckbox(cbId, sliderId, setter) {
-  const cb=document.getElementById(cbId), sl=document.getElementById(sliderId);
-  cb.addEventListener('change',()=>{setter(cb.checked);sl.disabled=!cb.checked;asciiSettingsChanged();});
-}
-bindCheckbox('cbThresh','acThresh',v=>{acThreshOn=v;});
-bindCheckbox('cbSharp', 'acSharp', v=>{acSharpOn=v;});
-bindCheckbox('cbEdge',  'acEdge',  v=>{acEdgeOn=v;});
-
-// Pythonization — mode buttons (OFF / CHARS / CODE)
-const _pyModeBtns = ['btnPyOff','btnPyChars','btnPyCode'];
-const _pyModeVals = ['off','chars','code'];
-_pyModeBtns.forEach((bid, idx) => {
-  document.getElementById(bid).addEventListener('click', () => {
-    pySubMode = _pyModeVals[idx];
-    _pyModeBtns.forEach((b,j) => document.getElementById(b).classList.toggle('active', j === idx));
-    document.getElementById('pyControls').classList.toggle('visible', pySubMode !== 'off');
-    asciiSettingsChanged();
-  });
-});
-// Pythonization — palette buttons (PY / SPY / IDE)
-const _pyPalBtns = ['btnPyPal0','btnPyPal1','btnPyPal2'];
-_pyPalBtns.forEach((bid, idx) => {
-  document.getElementById(bid).addEventListener('click', () => {
-    pyPalIdx = idx;
-    _pyPalBtns.forEach((b,j) => document.getElementById(b).classList.toggle('active', j === idx));
-    asciiSettingsChanged();
-  });
-});
-bindSlider('acChaos', 'vChaos', '', v=>parseInt(v), v=>{chaosVal=v;});
-
-// Action buttons
-document.getElementById('acCopy').addEventListener('click', () => {
-  asciiCvs.toBlob(async blob => {
-    try {
-      await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
-      const btn=document.getElementById('acCopy'), orig=btn.textContent;
-      btn.textContent='✓ COPIED'; setTimeout(()=>btn.textContent=orig, 1500);
-    } catch(_) { flipToast('No se pudo copiar: guárdala como imagen.'); }
-  });
-});
-document.getElementById('acTxt').addEventListener('click', () => {
-  if (!lastAsciiText) return;
-  saveBlob(new Blob([lastAsciiText],{type:'text/plain'}), _flipName('ascii', 'txt'));
-});
-document.getElementById('acPng').addEventListener('click', async () => {
-  flash.classList.add('on'); setTimeout(()=>flash.classList.remove('on'),120);
-  await saveBlob(await canvasToBlob(ctxAscii), _flipName('ascii', 'png'));
-});
-document.getElementById('acReset').addEventListener('click', () => {
-  const defs={acChars:100,acSpace:1,acFrame:0,acBright:100,acContrast:100,acSat:100,acHue:0,acGray:0,acSepia:0,acInvert:0,acThresh:128,acSharp:9,acEdge:10};
-  const lbls={acChars:['vChars',''],acSpace:['vSpace',''],acFrame:['vFrame','px'],acBright:['vBright','%'],acContrast:['vContrast','%'],acSat:['vSat','%'],acHue:['vHue','°'],acGray:['vGray','%'],acSepia:['vSepia','%'],acInvert:['vInvert','%'],acThresh:['vThresh',''],acSharp:['vSharp',''],acEdge:['vEdge','']};
-  Object.entries(defs).forEach(([id,val])=>{
-    const el=document.getElementById(id);if(!el)return;
-    el.value=val;
-    const[lblId,suffix]=lbls[id];
-    document.getElementById(lblId).textContent=(id==='acEdge'?(val/10).toFixed(1):val)+suffix;
-  });
-  asciiClassicCols=100;asciiTypoCols=_getAsciiDefaultCols('typo');asciiSubMode='classic';asciiCols=asciiClassicCols;acSpaceVal=1;acFrameVal=0;acBrightVal=100;acContrastVal=100;
-  acSatVal=100;acHueVal=0;acGrayVal=0;acSepiaVal=0;acInvertVal=0;
-  acThreshVal=128;acSharpVal=9;acEdgeVal=1.0;
-  acThreshOn=false;acSharpOn=false;acEdgeOn=false;
-  acGradientVal='normal';acQualityVal='none';
-  document.getElementById('cbThresh').checked=false;document.getElementById('acThresh').disabled=true;
-  document.getElementById('cbSharp' ).checked=false;document.getElementById('acSharp' ).disabled=true;
-  document.getElementById('cbEdge'  ).checked=false;document.getElementById('acEdge'  ).disabled=true;
-  document.getElementById('acGradient').value='normal';
-  document.getElementById('acQuality' ).value='none';
-  typoFontPreset='sans'; typoPaletteKey='classic'; typoColorMode='tint'; typoInkKey='auto'; typoPaperKey='auto'; asciiInkKey='auto'; asciiPaperKey='auto'; typoInkCustom='#F4F1E8'; typoPaperCustom='#0A0A0A'; asciiInkCustom='#F4F1E8'; asciiPaperCustom='#0A0A0A'; _resetTypoState({ clearStickers:true, closeTray:true, clearSelection:true }); _syncTypoCamUI();
-  // Reset Smooth Mode
-  _asciiSmoothMode=false;
-  // Reset pythonization
-  pySubMode='off'; pyPalIdx=0; chaosVal=0;
-  _pyModeBtns.forEach((b,i)=>document.getElementById(b).classList.toggle('active',i===0));
-  _pyPalBtns.forEach((b,i)=>document.getElementById(b).classList.toggle('active',i===0));
-  document.getElementById('pyControls').classList.remove('visible');
-  document.getElementById('acChaos').value=0; document.getElementById('vChaos').textContent='0';
-  _asciiAdaptiveFpsCap = 0;
-  _asciiFpsHist = [];
-  _asciiLastFT = 0;
-  asciiSettingsChanged();
-  saveSettings();
-});
 
 // ════════════════════════════════════════════════════════════════════
 // SONOMORPH
@@ -16317,410 +15499,6 @@ function analyzeAudio() {
   return window.flipSono ? flipSono.hear(heard, freqData, sr, _sonoAn.fftSize) : heard;
 }
 
-// ── Audio field generation ────────────────────────────────────────────
-let sonoField, sonoColumns, sonoDiagonals;
-function generateSonoField(amp, pitchNorm, blowStr, t, audio) {
-  if (!sonoColumns || sonoColumns.length !== DSI_W || sonoField.length !== DSI_W * DSI_H) {
-    sonoField = new Float32Array(DSI_W * DSI_H);
-    sonoColumns = new Float64Array(DSI_W);
-    sonoDiagonals = new Float64Array(DSI_W + DSI_H - 1);
-  }
-  const field = sonoField;
-  // Sin gráfica, el mismo campo que pinta sono.js (espectro y trazo X-Y), en el procesador.
-  if (audio && window.flipSono) return flipSono.fieldCPU(field, DSI_W, DSI_H, audio, t);
-  const sf = 0.035 + pitchNorm * 0.13;    // spatial freq
-  const cx = DSI_W / 2, cy = DSI_H / 2;
-  const ampScale = 0.25 + amp * 0.75;
-  for (let x = 0; x < DSI_W; x++) sonoColumns[x] = Math.sin(x * sf + t * 2);
-  for (let i = 0; i < sonoDiagonals.length; i++) sonoDiagonals[i] = Math.sin(i * sf * 0.8 - t * 1.9) * 0.55;
-
-  for (let y = 0; y < DSI_H; y++) {
-    const rowWave = Math.sin(y * sf * 0.75 + t * 1.4);
-    for (let x = 0; x < DSI_W; x++) {
-      const dx = x - cx, dy = y - cy;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-
-      // Layered sine wave interference
-      let v = sonoColumns[x] * rowWave;
-      v +=    sonoDiagonals[x + y];
-      v +=    Math.sin(dist * sf * 1.3         - t * 2.6) * 0.4;
-
-      // Blow: concentric expanding rings
-      if (blowStr > 0.02) {
-        v += Math.sin(dist * 0.28 - t * 4.5) * blowStr * 1.8;
-      }
-
-      // Normalize ~(-3,3) → (0,1) modulated by amplitude
-      field[y * DSI_W + x] = Math.max(0, Math.min(1, (v + 2.8) / 5.6 * ampScale));
-    }
-  }
-  return field;
-}
-
-// ── Dos tintas a partir del campo de sonido ──────────────────────────────────
-function renderSonoFlip(field, audio, chaosN) {
-  const p = _getPal(false);
-  const [PR, PG, PB] = p.paper, [IR, IG, IB] = p.ink;
-  const { bassE, midE, trebE } = audio;
-
-  for (let y = 0; y < DSI_H; y++) {
-    const row8 = (y & 7) << 3;
-    for (let x = 0; x < DSI_W; x++) {
-      const i4  = (y * DSI_W + x) << 2;
-      const gray = field[y * DSI_W + x] * 255;
-      const isInk = gray < BAYER8[row8 + (x & 7)];
-      let r = isInk ? IR : PR, g = isInk ? IG : PG, b = isInk ? IB : PB;
-
-      if (chaosN > 0) {
-        const chaosMid = Math.min(1, chaosN * 2);
-        const chaosHi  = Math.max(0, chaosN * 2 - 1);
-        const fR = Math.min(255, bassE * 255 * 2.5);
-        const fG = Math.min(255, midE  * 255 * 2.5);
-        const fB = Math.min(255, trebE * 255 * 2.5);
-        const hue = ((x * 7 + y * 13 + sonoT * 55) % 360) / 360;
-        const [hr, hg, hb] = hslToRgb(hue, 1, 0.5);
-        r = r * (1 - chaosMid) + fR * (chaosMid - chaosHi) + hr * chaosHi;
-        g = g * (1 - chaosMid) + fG * (chaosMid - chaosHi) + hg * chaosHi;
-        b = b * (1 - chaosMid) + fB * (chaosMid - chaosHi) + hb * chaosHi;
-        r = Math.max(0, Math.min(255, r | 0));
-        g = Math.max(0, Math.min(255, g | 0));
-        b = Math.max(0, Math.min(255, b | 0));
-      }
-      lowBuf[i4] = r; lowBuf[i4+1] = g; lowBuf[i4+2] = b; lowBuf[i4+3] = 255;
-    }
-  }
-  ctxS.putImageData(new ImageData(lowBuf, DSI_W, DSI_H), 0, 0);
-  ctxSonoFlip.drawImage(small, 0, 0, OUT_W, OUT_H);
-  ctxSonoFlip.drawImage(scanCvs, 0, 0);
-}
-
-// ── Warp a sono field vertically using the scope waveform ─────────────
-function warpFieldByWave(field, timeData, strength) {
-  const result = new Float32Array(DSI_W * DSI_H);
-  const sLen = timeData.length;
-  for (let y = 0; y < DSI_H; y++) {
-    for (let x = 0; x < DSI_W; x++) {
-      const si = Math.min(sLen - 1, Math.floor(x / DSI_W * sLen));
-      const wv = (timeData[si] - 128) / 128; // –1..1
-      const dy = Math.round(wv * DSI_H * 0.22 * strength);
-      const sy = Math.max(0, Math.min(DSI_H - 1, y - dy));
-      result[y * DSI_W + x] = field[sy * DSI_W + x];
-    }
-  }
-  return result;
-}
-
-// ── SCOPE render → sonoScopeCvs (offscreen, for blend support) ────────
-function renderSonoScope(timeData, sens) {
-  const cx = ctxSonoScope;
-  cx.imageSmoothingEnabled = false;
-  cx.fillStyle = '#000';
-  cx.fillRect(0, 0, OUT_W, OUT_H);
-  // Grid
-  cx.strokeStyle = '#002200'; cx.lineWidth = 1;
-  for (let x = 0; x <= OUT_W; x += OUT_W / 8)  { cx.beginPath(); cx.moveTo(x, 0); cx.lineTo(x, OUT_H); cx.stroke(); }
-  for (let y = 0; y <= OUT_H; y += OUT_H / 6)  { cx.beginPath(); cx.moveTo(0, y); cx.lineTo(OUT_W, y); cx.stroke(); }
-  // Waveform
-  const step = OUT_W / timeData.length;
-  cx.strokeStyle = '#00ff41'; cx.lineWidth = 2;
-  cx.shadowColor = '#00ff41'; cx.shadowBlur = 8;
-  cx.beginPath();
-  for (let i = 0; i < timeData.length; i++) {
-    const v = ((timeData[i] - 128) / 128) * sens;
-    const y = OUT_H / 2 + v * OUT_H / 2 * 0.82;
-    i === 0 ? cx.moveTo(0, y) : cx.lineTo(i * step, y);
-  }
-  cx.stroke(); cx.shadowBlur = 0;
-  // Scanlines
-  cx.fillStyle = 'rgba(0,0,0,0.18)';
-  for (let y = 0; y < OUT_H; y += 2) cx.fillRect(0, y, OUT_W, 1);
-}
-
-// ── SCOPE render with SONO organic noise on the waveform line ─────────
-// sonoField: the current sono field Float32Array (DSI_W×DSI_H)
-// noiseStr: 0=no noise, 1=full noise
-function renderSonoScopeBlended(timeData, sens, sonoField, noiseStr) {
-  const cx = ctxSonoScope;
-  cx.imageSmoothingEnabled = false;
-  cx.fillStyle = '#000';
-  cx.fillRect(0, 0, OUT_W, OUT_H);
-  // Grid
-  cx.strokeStyle = '#002200'; cx.lineWidth = 1;
-  for (let x = 0; x <= OUT_W; x += OUT_W / 8)  { cx.beginPath(); cx.moveTo(x, 0); cx.lineTo(x, OUT_H); cx.stroke(); }
-  for (let y = 0; y <= OUT_H; y += OUT_H / 6)  { cx.beginPath(); cx.moveTo(0, y); cx.lineTo(OUT_W, y); cx.stroke(); }
-  // Waveform with SONO-field noise baked into the line
-  const step = OUT_W / timeData.length;
-  const glowStr = 8 + noiseStr * 18;
-  cx.strokeStyle = '#00ff41'; cx.lineWidth = 1.5 + noiseStr * 1.5;
-  cx.shadowColor = '#00ff41'; cx.shadowBlur = glowStr;
-  cx.beginPath();
-  for (let i = 0; i < timeData.length; i++) {
-    const v = ((timeData[i] - 128) / 128) * sens;
-    const baseY = OUT_H / 2 + v * OUT_H / 2 * 0.82;
-    // Sample sono field to add organic squiggle
-    const fx = Math.min(DSI_W - 1, Math.floor(i / timeData.length * DSI_W));
-    const normY = Math.max(0, Math.min(1, (baseY / OUT_H)));
-    const fy = Math.min(DSI_H - 1, Math.floor(normY * DSI_H));
-    const sv = sonoField[fy * DSI_W + fx]; // 0..1
-    const noise = (sv - 0.5) * noiseStr * OUT_H * 0.55;
-    const y = baseY + noise;
-    i === 0 ? cx.moveTo(0, y) : cx.lineTo(i * step, y);
-  }
-  cx.stroke(); cx.shadowBlur = 0;
-  // Scanlines
-  cx.fillStyle = 'rgba(0,0,0,0.18)';
-  for (let y = 0; y < OUT_H; y += 2) cx.fillRect(0, y, OUT_W, 1);
-}
-
-// ── Convert scope canvas → dos tintas clásico (hard threshold) ──────────
-function renderScopeToLegacy() {
-  ctxS.imageSmoothingEnabled = false;
-  ctxS.drawImage(sonoScopeCvs, 0, 0, DSI_W, DSI_H);
-  const { data: src } = ctxS.getImageData(0, 0, DSI_W, DSI_H);
-  const p = _getPal(false);
-  const [PR, PG, PB] = p.paper, [IR, IG, IB] = p.ink;
-  for (let i = 0; i < DSI_W * DSI_H; i++) {
-    const i4 = i << 2;
-    const gray = (src[i4] * 77 + src[i4+1] * 150 + src[i4+2] * 29) >> 8;
-    const isInk = gray < 128;
-    lowBuf[i4]   = isInk ? IR : PR;
-    lowBuf[i4+1] = isInk ? IG : PG;
-    lowBuf[i4+2] = isInk ? IB : PB;
-    lowBuf[i4+3] = 255;
-  }
-  ctxS.putImageData(new ImageData(lowBuf, DSI_W, DSI_H), 0, 0);
-  ctxSonoLeg.imageSmoothingEnabled = false;
-  ctxSonoLeg.drawImage(small, 0, 0, OUT_W, OUT_H);
-}
-
-// ── Convert scope canvas → ASCII (derive field from pixel luminance) ──
-function renderScopeToAscii() {
-  ctxS.imageSmoothingEnabled = false;
-  ctxS.drawImage(sonoScopeCvs, 0, 0, DSI_W, DSI_H);
-  const { data: src } = ctxS.getImageData(0, 0, DSI_W, DSI_H);
-  const field = new Float32Array(DSI_W * DSI_H);
-  for (let i = 0; i < DSI_W * DSI_H; i++) {
-    const i4 = i << 2;
-    field[i] = (src[i4] * 77 + src[i4+1] * 150 + src[i4+2] * 29) / (255 * 256);
-  }
-  renderSonoAscii(field, { bassE:0, midE:0, trebE:0 }, sonoChaosVal / 100);
-}
-
-// ── Dos tintas clásico (umbral fijo, sin trama) ─────────────
-function renderSonoLegacy(field, audio, chaosN) {
-  const p = _getPal(false);
-  const [PR, PG, PB] = p.paper, [IR, IG, IB] = p.ink;
-  const { bassE, midE, trebE } = audio;
-
-  for (let y = 0; y < DSI_H; y++) {
-    for (let x = 0; x < DSI_W; x++) {
-      const i4  = (y * DSI_W + x) << 2;
-      const gray = field[y * DSI_W + x] * 255;
-      const isInk = gray < 128; // hard threshold, no dithering
-      let r = isInk ? IR : PR, g = isInk ? IG : PG, b = isInk ? IB : PB;
-
-      if (chaosN > 0) {
-        const chaosMid = Math.min(1, chaosN * 2);
-        const chaosHi  = Math.max(0, chaosN * 2 - 1);
-        const fR = Math.min(255, bassE * 255 * 2.5);
-        const fG = Math.min(255, midE  * 255 * 2.5);
-        const fB = Math.min(255, trebE * 255 * 2.5);
-        const hue = ((x * 7 + y * 13 + sonoT * 55) % 360) / 360;
-        const [hr, hg, hb] = hslToRgb(hue, 1, 0.5);
-        r = r * (1 - chaosMid) + fR * (chaosMid - chaosHi) + hr * chaosHi;
-        g = g * (1 - chaosMid) + fG * (chaosMid - chaosHi) + hg * chaosHi;
-        b = b * (1 - chaosMid) + fB * (chaosMid - chaosHi) + hb * chaosHi;
-        r = Math.max(0, Math.min(255, r | 0));
-        g = Math.max(0, Math.min(255, g | 0));
-        b = Math.max(0, Math.min(255, b | 0));
-      }
-      lowBuf[i4] = r; lowBuf[i4+1] = g; lowBuf[i4+2] = b; lowBuf[i4+3] = 255;
-    }
-  }
-  ctxS.putImageData(new ImageData(lowBuf, DSI_W, DSI_H), 0, 0);
-  ctxSonoLeg.drawImage(small, 0, 0, OUT_W, OUT_H);
-  // No scanlines for legacy pure pixel art look
-}
-
-// ── ASCII render from sono field ──────────────────────────────────────
-function renderSonoAscii(field, audio, chaosN) {
-  const p = _getPal(false);
-  const { bassE, midE, trebE } = audio;
-  const grad  = ASCII_GRADIENTS.normal;
-  const nChars= grad.length;
-  const cols  = 80;
-  const rows  = Math.round(cols * OUT_H / OUT_W);
-  const cW    = OUT_W / cols;
-  const cH    = OUT_H / rows;
-  const sFW   = DSI_W / cols;
-  const sFH   = DSI_H / rows;
-
-  ctxSonoAsc.fillStyle = '#000';
-  ctxSonoAsc.fillRect(0, 0, OUT_W, OUT_H);
-  const fontSize = Math.max(4, Math.floor(cH * 0.92));
-  ctxSonoAsc.font = `bold ${fontSize}px monospace`;
-  ctxSonoAsc.textBaseline = 'top';
-  ctxSonoAsc.imageSmoothingEnabled = false;
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      let sum = 0, cnt = 0;
-      const x0 = Math.floor(c * sFW),  x1 = Math.min(Math.ceil((c+1)*sFW), DSI_W);
-      const y0 = Math.floor(r * sFH),  y1 = Math.min(Math.ceil((r+1)*sFH), DSI_H);
-      for (let py = y0; py < y1; py++)
-        for (let px = x0; px < x1; px++)
-          sum += field[py * DSI_W + px], cnt++;
-      const v  = cnt ? sum / cnt : 0;
-      const ci = Math.min(Math.floor(v * nChars), nChars - 1);
-      if (ci < 2) continue;
-      const ch = grad[ci];
-
-      if (chaosN < 0.01) {
-        ctxSonoAsc.fillStyle = `rgb(${p.ink})`;
-      } else {
-        const chaosMid = Math.min(1, chaosN * 2);
-        const chaosHi  = Math.max(0, chaosN * 2 - 1);
-        const fR = Math.min(255, bassE * 255 * 2.5);
-        const fG = Math.min(255, midE  * 255 * 2.5);
-        const fB = Math.min(255, trebE * 255 * 2.5);
-        const hue = ((c * 11 + r * 17 + sonoT * 35) % 360) / 360;
-        const [hr, hg, hb] = hslToRgb(hue, 1, 0.5);
-        let cr = p.ink[0], cg = p.ink[1], cb = p.ink[2];
-        cr = cr*(1-chaosMid) + fR*(chaosMid-chaosHi) + hr*chaosHi;
-        cg = cg*(1-chaosMid) + fG*(chaosMid-chaosHi) + hg*chaosHi;
-        cb = cb*(1-chaosMid) + fB*(chaosMid-chaosHi) + hb*chaosHi;
-        ctxSonoAsc.fillStyle = `rgb(${cr|0},${cg|0},${cb|0})`;
-      }
-      ctxSonoAsc.fillText(ch, c * cW, r * cH);
-    }
-  }
-}
-
-// ── Format mm:ss ──────────────────────────────────────────────────────
-function fmtTime(s) {
-  if (!isFinite(s)) return '0:00';
-  const m = Math.floor(s / 60), ss = Math.floor(s % 60);
-  return m + ':' + String(ss).padStart(2, '0');
-}
-
-// ── SONO render loop ──────────────────────────────────────────────────
-function sonoLoop(ts) {
-  if (!sonoRunning) return;
-  if (sonoLastRAF) sonoT += (ts - sonoLastRAF) / 1000;
-  sonoLastRAF = ts;
-
-  const audio  = analyzeAudio();
-  const chaosN = sonoChaosVal / 100;
-  const mixN   = sonoMixVal   / 100;
-  const sens   = 1.0;
-
-  // Update SONO file progress bar
-  if (sonoFileLoaded && sonoAudioEl.src) {
-    const cur = sonoAudioEl.currentTime, dur = sonoAudioEl.duration;
-    document.getElementById('sonoProgFill').style.width = (isFinite(dur) && dur > 0 ? (cur / dur) * 100 : 0) + '%';
-    document.getElementById('sonoProgTime').textContent = fmtTime(cur);
-    document.getElementById('sonoProgDur').textContent  = fmtTime(dur);
-  }
-
-  ctxSono.globalAlpha = 1;
-
-  // La gráfica (sono.js) pinta el cuadro entero, giro de color incluido; sin ella, el procesador.
-  const gpuDrawn = !!(window.flipSono && flipSono.sono(ctxSono, { preset: sonoPreset, mix: mixN, chaos: chaosN, hue: sonoHueDeg(), blend: sonoBlendMode, audio, t: sonoT, pal: _getPal(false), bayer: BAYER8, grad: ASCII_GRADIENTS.normal }));
-  if (gpuDrawn) { /* ya está en el lienzo */ } else if (sonoPreset === 1) {
-    // ── SCOPE ↔ SONO DUAL MODE ─────────────────────────────────────────
-    // sonoMixVal slider: 0=pure scope  50=both interact  100=pure sono
-    const scopeN = 1.0 - mixN;  // scope weight
-    const sonoN  = mixN;         // sono weight
-
-    // Shared trail: both signals leave ghosting in the same canvas
-    if (mixN > 0.02 && mixN < 0.98) {
-      const fadeA = 0.10 + mixN * 0.12; // very soft — 0.10 at scope-heavy, 0.22 at sono-heavy
-      ctxSono.fillStyle = `rgba(0,0,0,${fadeA.toFixed(2)})`;
-      ctxSono.fillRect(0, 0, OUT_W, OUT_H);
-    } else {
-      ctxSono.fillStyle = '#000';
-      ctxSono.fillRect(0, 0, OUT_W, OUT_H);
-    }
-
-    // Generate sono field (shared between both render paths)
-    const rawField = generateSonoField(audio.amp, audio.pitchNorm, audio.blowStr, sonoT, audio);
-
-    // SCOPE LINE — boosted amplitude + sono organic noise on the line
-    if (scopeN > 0.01) {
-      const ampMod  = 1.0 + sonoN * audio.amp * 4.0;
-      const noiseStr = sonoN * 0.85; // how much sono field warps the scope line
-      if (noiseStr > 0.02) {
-        renderSonoScopeBlended(audio.timeData, sens * ampMod, rawField, noiseStr);
-      } else {
-        renderSonoScope(audio.timeData, sens * ampMod);
-      }
-      ctxSono.globalAlpha = scopeN;
-      ctxSono.drawImage(sonoScopeCvs, 0, 0);
-      ctxSono.globalAlpha = 1;
-    }
-
-    // SONO FIELD — geometry displaced by scope waveform
-    if (sonoN > 0.01) {
-      const warpStr = scopeN * 0.75; // how much scope waveform bends the sono field
-      const field = warpStr > 0.02 ? warpFieldByWave(rawField, audio.timeData, warpStr) : rawField;
-      if (sonoBlendMode === 'flip') {
-        renderSonoLegacy(field, audio, chaosN);
-        ctxSono.globalAlpha = sonoN;
-        ctxSono.drawImage(sonoLegCvs, 0, 0);
-      } else {
-        renderSonoAscii(field, audio, chaosN);
-        ctxSono.globalAlpha = sonoN;
-        ctxSono.drawImage(sonoAscCvs, 0, 0);
-      }
-      ctxSono.globalAlpha = 1;
-    }
-  } else {
-    // SONO mode
-    const field = generateSonoField(audio.amp, audio.pitchNorm, audio.blowStr, sonoT, audio);
-
-    // Base layer: SONO visualization always rendered first
-    if (mixN < 0.99) {
-      renderSonoFlip(field, audio, chaosN);
-      ctxSono.globalAlpha = 1;
-      ctxSono.drawImage(sonoFlipCvs, 0, 0);
-    } else {
-      ctxSono.fillStyle = '#000';
-      ctxSono.fillRect(0, 0, OUT_W, OUT_H);
-    }
-
-    // Blend layer on top
-    if (mixN > 0.01) {
-      if (sonoBlendMode === 'flip') {
-        renderSonoLegacy(field, audio, chaosN);
-        ctxSono.globalAlpha = mixN;
-        ctxSono.drawImage(sonoLegCvs, 0, 0);
-        ctxSono.globalAlpha = 1;
-      } else {
-        renderSonoAscii(field, audio, chaosN);
-        ctxSono.globalAlpha = mixN;
-        ctxSono.drawImage(sonoAscCvs, 0, 0);
-        ctxSono.globalAlpha = 1;
-      }
-    }
-  }
-  // El filtro de la pantalla gira solo lo que el cuadro no trae girado (y solo se toca si cambia).
-  const hueLeft = sonoHueLeft();
-  if (hueLeft !== sonoLoop._hue) { sonoLoop._hue = hueLeft; sonoCvs.style.filter = hueLeft > 0 ? `hue-rotate(${hueLeft}deg)` : ''; }
-
-  // Amp dot
-  // El piloto sube por escalones y solo se toca cuando cambia: escribirle un color distinto en
-  // cada cuadro obligaba a recalcular estilos y repintar 60 o 120 veces por segundo.
-  const step = Math.round(Math.min(1, audio.amp * 2) * 6);
-  if (step !== sonoLoop._lamp && ts - (sonoLoop._lampT || 0) > 70) {
-    sonoLoop._lamp = step; sonoLoop._lampT = ts;
-    const lum = Math.round(step * 42.5);
-    const dot  = document.getElementById('sonoAmpDot');
-    dot.style.background  = `rgb(${lum},${lum >> 1},0)`;
-    dot.style.boxShadow   = lum > 60 ? `0 0 ${lum >> 2}px rgba(255,${lum>>1},0,.7)` : 'none';
-  }
-
-  scheduleFrame(sonoLoop);
-}
 
 // ── Mic start/stop ────────────────────────────────────────────────────
 async function startSonoMic() {
@@ -18542,6 +17320,7 @@ let _ctxScrAudioBuf;
   function _resize() {
     // On desktop (≥769px) with sidebar layout: canvas fills the area left of the 300px sidebar.
     // --scrash-stack-bottom is irrelevant there (it reflects sidebar height, not below-canvas space).
+    if (activeTab !== 'scrash' && !(activeTab === 'up' && uploadMode === 'scrash')) return;
     const isSidebar = window.innerWidth >= 769 && document.body.classList.contains('scrash-hud-open');
     const stackBottom = isSidebar ? 96 : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--scrash-stack-bottom')) || 280);
     const avH = Math.max(160, window.innerHeight - 40 - stackBottom);
@@ -18557,10 +17336,8 @@ let _ctxScrAudioBuf;
   }
   window._scrashResizeCanvas = _resize;
   window.addEventListener('resize', () => {
-    _syncScrashHudVisibility();
-    _resize();
+    if (activeTab === 'scrash' || (activeTab === 'up' && uploadMode === 'scrash')) _syncScrashHudVisibility();
   });
-  _resize();
 
   // Aspect ratio selector
   document.querySelectorAll('.scr-asp-btn').forEach(btn => {
@@ -18927,151 +17704,6 @@ function _applyScrash(srcCtx, dstCtx, w, h, t, audioMod, p) {
 }
 
 // Reads band energies (bass/mid/treble/rms, each 0..1) off a given AnalyserNode. Shared by
-// _renderScrashAudioSource (audio-only source painting) and the camera branch of _scrashLoop
-// (so a live camera feed can ALSO be modulated by _applyScrash's audioMod when ext audio runs
-// alongside the camera).
-function _scrashComputeBands(freqData, timeData) {
-  const freqN = freqData.length;
-  const bassEnd = Math.max(1, Math.floor(freqN * 0.08));
-  const midEnd  = Math.max(bassEnd + 1, Math.floor(freqN * 0.35));
-  let bassE = 0, midE = 0, trebE = 0;
-  for (let i = 0;       i < bassEnd; i++) bassE += freqData[i];
-  for (let i = bassEnd; i < midEnd;  i++) midE  += freqData[i];
-  for (let i = midEnd;  i < freqN;   i++) trebE += freqData[i];
-  bassE = Math.min(1, (bassE / (bassEnd * 255)) * 3);
-  midE  = Math.min(1, (midE  / ((midEnd - bassEnd) * 255)) * 3);
-  trebE = Math.min(1, (trebE / ((freqN - midEnd) * 255)) * 3);
-  let rms = 0;
-  for (let i = 0; i < timeData.length; i++) { const v = (timeData[i] - 128) / 128; rms += v * v; }
-  rms = Math.min(1, Math.sqrt(rms / timeData.length) * 3);
-  return { bassE, midE, trebE, rms };
-}
-function _scrashReadAudioBands(an) {
-  const { freqData, timeData } = sampleAudio(an);
-  return _scrashComputeBands(freqData, timeData);
-}
-
-// EXT AUDIO / MIC: paints an audio-reactive source image into _ctxScrTmp when there's no camera
-// frame. Field of stacked horizontal wave bands fills the WHOLE frame (not just the edges), a
-// full-width time-domain waveform overlay, radial fade+zoom persistence (trails flow inward
-// instead of scrolling off one side), and a transient flash. Returns band energies so
-// _applyScrash can additively modulate a few params.
-function _renderScrashAudioSource(w, h, t) {
-  const an = extAnalyser;
-  const freqN = an.frequencyBinCount;
-  const { freqData, timeData } = sampleAudio(an);
-
-  const { bassE, midE, trebE, rms } = _scrashComputeBands(freqData, timeData);
-  const react = (typeof FlipAudioReact !== 'undefined') ? FlipAudioReact.read() : null;
-  const transient = react ? react.transient : 0;
-
-  if (_scrAudioBuf.width !== w || _scrAudioBuf.height !== h) {
-    _scrAudioBuf.width = w; _scrAudioBuf.height = h;
-  }
-
-  // 1) Persistence: fade to black, then zoom the previous buffer slightly toward center so
-  //    trails flow inward and fill the middle instead of scrolling off one side.
-  _ctxScrAudioBuf.globalCompositeOperation = 'source-over';
-  const zw = w * 0.99, zh = h * 0.99; // draw buffer onto itself at 99% scale, centered → inward drift
-  _ctxScrAudioBuf.drawImage(_scrAudioBuf, (w - zw) / 2, (h - zh) / 2, zw, zh);
-  _ctxScrAudioBuf.fillStyle = 'rgba(5,3,10,0.12)';
-  _ctxScrAudioBuf.fillRect(0, 0, w, h);
-
-  // 2) Field of stacked horizontal wave bands spanning the FULL width — bass in the central
-  //    bands (wide, slow, tall amplitude), mids at mid frequency, treble as fine ripple.
-  const bandCount = 6;
-  const bandGap = h / (bandCount + 1);
-  for (let bi = 0; bi < bandCount; bi++) {
-    const cy = bandGap * (bi + 1);
-    // distance from the vertical center (0 at middle band(s), 1 at outer bands)
-    const distFromCenter = Math.abs((bi + 0.5) / bandCount - 0.5) * 2;
-    const bassWeight = 1 - distFromCenter;      // graves dominan bandas centrales
-    const trebWeight = distFromCenter;          // agudos dominan bandas externas
-    const ampBase = h * 0.045 * (0.5 + bassE * bassWeight * 1.6 + midE * 0.4 + trebE * trebWeight * 0.3);
-    const hue = (bi / bandCount) * 300 + t * 14 + bassE * 40;
-    const sat = 70 + rms * 30;
-    const light = 45 + (bassE * bassWeight + trebE * trebWeight) * 20;
-    const alpha = 0.55 + rms * 0.35;
-    _ctxScrAudioBuf.strokeStyle = `hsla(${hue % 360},${sat}%,${light}%,${alpha})`;
-    _ctxScrAudioBuf.lineWidth = Math.max(2, 2 + bassE * bassWeight * 6 + rms * 3);
-    _ctxScrAudioBuf.beginPath();
-    const freqSlow  = 0.6 + midE * 1.2;
-    const freqMed   = 2 + midE * 3;
-    const freqFast  = 6 + trebE * 14;
-    const phase     = t * (0.6 + bassE * 1.2) + bi * 0.9;
-    const cols = 64;
-    for (let c = 0; c <= cols; c++) {
-      const nx = c / cols;
-      const x = nx * w;
-      const y = cy
-        + Math.sin(nx * Math.PI * 2 * freqSlow + phase) * ampBase
-        + Math.sin(nx * Math.PI * 2 * freqMed + phase * 1.7) * ampBase * 0.35 * (0.3 + midE)
-        + Math.sin(nx * Math.PI * 2 * freqFast + phase * 2.3) * ampBase * 0.18 * (0.2 + trebE);
-      if (c === 0) _ctxScrAudioBuf.moveTo(x, y); else _ctxScrAudioBuf.lineTo(x, y);
-    }
-    _ctxScrAudioBuf.stroke();
-  }
-
-  // 3) Time-domain waveform overlay, stretched across the full width, centered vertically.
-  _ctxScrAudioBuf.strokeStyle = `hsla(${(t * 40) % 360},90%,${72 - trebE * 20}%,0.9)`;
-  _ctxScrAudioBuf.lineWidth = Math.max(2, 2 + rms * 3);
-  _ctxScrAudioBuf.beginPath();
-  const step = Math.max(1, Math.ceil(timeData.length / w));
-  let n = 0;
-  for (let i = 0; i < timeData.length; i += step, n++) {
-    const x = (n / Math.ceil(timeData.length / step)) * w;
-    const y = h / 2 + ((timeData[i] - 128) / 128) * (h / 2) * (0.5 + midE * 0.5);
-    if (n === 0) _ctxScrAudioBuf.moveTo(x, y); else _ctxScrAudioBuf.lineTo(x, y);
-  }
-  _ctxScrAudioBuf.stroke();
-
-  // 4) Transient flash — a brief radial glow so hits/beats read visually across the frame.
-  if (transient > 0.5) {
-    const flashHue = (bassE > trebE ? 20 : 200) + midE * 60;
-    const flashAlpha = Math.min(0.25, (transient - 0.5) * 0.5);
-    const grad = _ctxScrAudioBuf.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.65);
-    grad.addColorStop(0, `hsla(${flashHue},90%,65%,${flashAlpha})`);
-    grad.addColorStop(1, 'hsla(0,0%,0%,0)');
-    _ctxScrAudioBuf.fillStyle = grad;
-    _ctxScrAudioBuf.fillRect(0, 0, w, h);
-  }
-
-  _ctxScrTmp.clearRect(0, 0, w, h);
-  _ctxScrTmp.drawImage(_scrAudioBuf, 0, 0);
-
-  return { bassE, midE, trebE, rms };
-}
-
-function _scrashLoop(t) {
-  if (!scrashRunning) { _scrRafId = null; return; }
-  if (_scrStartT === null) _scrStartT = t;
-  const elapsed = (t - _scrStartT) / 1000;
-  const SW = scrashCvs.width, SH = scrashCvs.height;
-
-  if (vid.videoWidth) {
-    // Draw video fitting the canvas (letterbox — show full image, no crop)
-    const cam = camSourceForEngines();
-    const vA = cam.w / cam.h, cA = SW / SH;
-    let dx=0, dy=0, dw=SW, dh=SH;
-    if (vA > cA) { dh = SW / vA; dy = (SH - dh) / 2; }
-    else          { dw = SH * vA; dx = (SW - dw) / 2; }
-    _ctxScrTmp.fillStyle='#000'; _ctxScrTmp.fillRect(0,0,SW,SH);
-    _ctxScrTmp.drawImage(cam.source, dx, dy, dw, dh);
-    // Camera + ext audio simultaneously: also feed audioMod so the live feed reacts to the music.
-    // F4: incluye extMicOnlyMode — mic móvil modula GLITCH sin apagar la cámara.
-    const camAudioMod = ((extAudioMode || extMicOnlyMode) && extAnalyser) ? _scrashReadAudioBands(extAnalyser) : undefined;
-    // En la gráfica (glitch.js) si la hay; si no, el procesador de siempre.
-    if (!(window.FlipGlitch && FlipGlitch.render(_scrTmp, ctxScrash, SW, SH, elapsed, camAudioMod))) _applyScrash(_ctxScrTmp, ctxScrash, SW, SH, elapsed, camAudioMod);
-  } else if ((extAudioMode || extMicOnlyMode) && extAnalyser) {
-    const audioMod = _renderScrashAudioSource(SW, SH, elapsed);
-    if (!(window.FlipGlitch && FlipGlitch.render(_scrTmp, ctxScrash, SW, SH, elapsed, audioMod))) _applyScrash(_ctxScrTmp, ctxScrash, SW, SH, elapsed, audioMod);
-  }
-
-  _scrRafId = 1; scheduleFrame(_scrashLoop);
-}
-// La cámara da 30 cuadros por segundo y el efecto depende del tiempo, no del número de vueltas:
-// dibujar 60 o 120 veces era repetir trabajo.
-_scrashLoop.maxFps = 30;
 
 function enterScrash() {
   scrashRunning = true;
@@ -19689,956 +18321,6 @@ if (screen.width > 768) {
   });
 })();
 
-// ════════════════════════════════════════════════════════════════════
-// SILHOUETTE FLOW  —  isolated standalone component
-// ════════════════════════════════════════════════════════════════════
-{
-  // ── State ──────────────────────────────────────────────────────────
-  let _sfRafId         = 0;
-  let flowGeneration = 0;
-  let _sfActive        = false;
-  let _sfColorKey      = 'palette';
-  let _sfAuraKey       = 'm';
-  let _sfMaskSeq       = -1;     // última máscara del detector ya incorporada
-  let _sfVectors       = null;   // campo de distancias de esa máscara
-  let _sfVectorsKey    = '';
-  let _sfPretextCache  = null;   // {chars:[{ch,x,y}], cw, ch}
-  let _sfResizeTimer   = 0;
-  let _sfMode          = 'cam';  // 'cam' | 'audio'
-  let _sfAudioStartT   = 0;
-  let _sfFreqData      = null;
-  let _sfMaskSmooth    = null;   // persistent Float32Array — temporal smoothing of the raw mask (anti-snapping)
-  const _sfEff = { density: window._sfParams.density, fill: window._sfParams.fill, thresh: window._sfParams.thresh, dim: window._sfParams.dim, trail: window._sfParams.trail }; // eased param values (lerp target = SFP)
-
-  const SF_AURA_DEPTH  = { s: 6, m: 12, l: 22 };
-  const SF_COLOR_MAP   = {
-    white  : '#ffffff',
-    green  : '#00ff41',
-    cyan   : '#00e5ff',
-    orange : '#ff6d00',
-  };
-  const SF_CHARS       = '01アイウエオカキクケコ★◆●○';
-
-  // ── Playground params (FLARE/DENSITY/FILL/THRESH/DIM) ────────────────
-  // Live reference to the globally-declared window._sfParams (see near
-  // saveSettings) so sliders below can read/write it directly and the
-  // render loops pick up changes on the very next frame — no re-kick needed.
-  const SFP = window._sfParams;
-  function _sfFontSize() { return Math.round(_sfEff.density); }  // DENSITY = grid font size (px), eased
-
-  // Per-frame ease of DENSITY/FILL/THRESH/DIM toward their slider targets
-  // (α~0.25) — keeps slider drags and subject motion feeling fluid instead
-  // of snapping frame-to-frame.
-  function _sfUpdateEff() {
-    const a = 0.25;
-    _sfEff.density += (SFP.density - _sfEff.density) * a;
-    _sfEff.fill     += (SFP.fill    - _sfEff.fill)    * a;
-    _sfEff.thresh   += (SFP.thresh  - _sfEff.thresh)  * a;
-    _sfEff.dim      += (SFP.dim     - _sfEff.dim)     * a;
-    _sfEff.trail    += (SFP.trail   - _sfEff.trail)   * a;
-  }
-
-  // Temporal smoothing of the raw confidence/binary mask — reallocates on
-  // size change. Feeds the distance field so silhouette edges glide instead
-  // of jittering frame to frame.
-  function _sfSmoothMask(raw, W, H, blend = 0.35) {
-    const n = W * H;
-    if (!_sfMaskSmooth || _sfMaskSmooth.length !== n) {
-      _sfMaskSmooth = new Float32Array(raw);
-      return _sfMaskSmooth;
-    }
-    for (let i = 0; i < n; i++) _sfMaskSmooth[i] += (raw[i] - _sfMaskSmooth[i]) * blend;
-    return _sfMaskSmooth;
-  }
-  function _sfFont()     { return `bold ${_sfFontSize()}px monospace`; }
-
-  // FILL progressive interior population: deterministic per-glyph hash so
-  // the SAME subset of grid glyphs is "on" every frame at a given fill%
-  // (no per-frame Math.random() — that would flicker). 0% → nothing lights
-  // up (contour-only), 100% → every eligible interior glyph lights up.
-  function _sfFillInclude(gi, fillPct) {
-    if (fillPct <= 0) return false;
-    if (fillPct >= 100) return true;
-    return ((gi * 2654435761) >>> 0) % 100 < fillPct;
-  }
-
-  // rgb(...)/#hex → rgba(...) string helper for the glow gradient
-  function _sfRGBA(color, a) {
-    if (color.startsWith('rgb(')) return color.replace('rgb(', 'rgba(').replace(')', `,${a})`);
-    const h = color.replace('#', '');
-    const r = parseInt(h.substring(0, 2), 16) || 0;
-    const g = parseInt(h.substring(2, 4), 16) || 0;
-    const b = parseInt(h.substring(4, 6), 16) || 0;
-    return `rgba(${r},${g},${b},${a})`;
-  }
-
-  // Mix a rgb(...)/#hex colour toward white by t (0..1) — used near the
-  // aura's inner edge for an incandescent look (no shadowBlur needed).
-  function _sfMixWhite(color, t) {
-    t = Math.max(0, Math.min(1, t));
-    if (t <= 0) return color;
-    let r, g, b;
-    if (color.startsWith('rgb(')) {
-      const m = color.match(/rgb\((\d+),(\d+),(\d+)\)/);
-      r = m ? +m[1] : 255; g = m ? +m[2] : 255; b = m ? +m[3] : 255;
-    } else {
-      const h = color.replace('#', '');
-      r = parseInt(h.substring(0, 2), 16) || 0;
-      g = parseInt(h.substring(2, 4), 16) || 0;
-      b = parseInt(h.substring(4, 6), 16) || 0;
-    }
-    r = Math.round(r + (255 - r) * t);
-    g = Math.round(g + (255 - g) * t);
-    b = Math.round(b + (255 - b) * t);
-    return `rgb(${r},${g},${b})`;
-  }
-
-
-  // ── Elements ────────────────────────────────────────────────────────
-  const sfCanvas  = document.getElementById('sflowCanvas');
-  const sfBadge   = document.getElementById('sflowStatusBadge');
-  const sfCtx     = sfCanvas.getContext('2d', { willReadFrequently: true });
-
-  // ── TRAIL: persistent offscreen canvas the aura glyphs are stamped onto
-  // so they leave a fading estela instead of vanishing frame-to-frame.
-  // Transparent (not black) so fading via destination-out erases toward
-  // nothing instead of muddying grey. Reallocated on resize.
-  let _sfTrailCanvas = null;
-  let _sfTrailCtx    = null;
-  let _sfTrailFrame  = 0; // parity counter — throttles the micro-blur to every other frame
-  function _sfEnsureTrailCanvas(W, H) {
-    if (!_sfTrailCanvas) {
-      _sfTrailCanvas = document.createElement('canvas');
-      _sfTrailCtx    = _sfTrailCanvas.getContext('2d');
-    }
-    if (_sfTrailCanvas.width !== W || _sfTrailCanvas.height !== H) {
-      _sfTrailCanvas.width  = W;
-      _sfTrailCanvas.height = H;
-    }
-  }
-  // Fades + softens the trail canvas in place, once per frame, BEFORE the
-  // current frame's aura glyphs are stamped on top. `fade` (0..1] controls
-  // how much erases per frame — higher = shorter-lived trail.
-  function _sfTrailStep(fade) {
-    const W = _sfTrailCanvas.width, H = _sfTrailCanvas.height;
-    const tctx = _sfTrailCtx;
-    tctx.save();
-    tctx.globalCompositeOperation = 'destination-out';
-    tctx.fillStyle = `rgba(0,0,0,${fade})`;
-    tctx.fillRect(0, 0, W, H);
-    tctx.restore();
-    // "smooth smooth": cheap diffusion of the OLD trail (no filter:blur
-    // cost) — re-stamp it over itself at a sub-pixel offset + partial
-    // alpha every other frame, alternating offset sign.
-    _sfTrailFrame++;
-    if (_sfTrailFrame % 2 === 0) {
-      const off = (_sfTrailFrame % 4 === 0) ? 0.5 : -0.5;
-      tctx.save();
-      tctx.globalAlpha = 0.5;
-      tctx.drawImage(_sfTrailCanvas, off, off);
-      tctx.restore();
-    }
-  }
-
-  // ── Pretext grid (cached per canvas size) ───────────────────────────
-  function _sfBuildGrid(cw, ch) {
-    const fontSize = _sfFontSize();
-    if (_sfPretextCache?.cw === cw && _sfPretextCache.ch === ch && _sfPretextCache.fontSize === fontSize) {
-      return _sfPretextCache;
-    }
-    const chars = [];
-    for (let y = fontSize, row = 0; y < ch; y += fontSize, row++) {
-      for (let x = 0, col = 0; x < cw; x += fontSize, col++) {
-        const index = ((Math.imul(row + 1, 73856093) ^ Math.imul(col + 1, 19349663)) >>> 0) % SF_CHARS.length;
-        chars.push({ ch: SF_CHARS[index], x, y });
-      }
-    }
-    _sfPretextCache = { chars, cw, ch, fontSize };
-    return _sfPretextCache;
-  }
-
-  // ── Chamfer distance + Sobel normal/tangent ──────────────────────────
-  let flowVectors;
-  function _sfBuildVectors(mask, W, H, maxDist, threshold) {
-    // threshold: 0-1 confidence cutoff for inside/outside (default 0.5).
-    // Lower = more generous/inflated silhouette, higher = stricter.
-    if (typeof threshold !== 'number' || !isFinite(threshold)) threshold = 0.5;
-    // dist[i] = distance to nearest boundary pixel
-    if (flowVectors?.dist.length !== W * H) {
-      flowVectors = { dist:new Float32Array(W * H), nx:new Float32Array(W * H), ny:new Float32Array(W * H) };
-    }
-    const { dist, nx, ny } = flowVectors;
-    const LARGE = 9999;
-    dist.fill(LARGE);
-
-    // Mark boundary: inside (mask >= threshold) pixels adjacent to outside
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const i   = y * W + x;
-        const val = mask[i] >= threshold ? 1 : 0;
-        if (val === 0) { dist[i] = 0; continue; }
-        // check 4-neighbours
-        let onEdge = false;
-        if (x > 0     && mask[i - 1]   < threshold) onEdge = true;
-        if (x < W - 1 && mask[i + 1]   < threshold) onEdge = true;
-        if (y > 0     && mask[i - W]   < threshold) onEdge = true;
-        if (y < H - 1 && mask[i + W]   < threshold) onEdge = true;
-        if (onEdge) dist[i] = 0;
-      }
-    }
-
-    // 2-pass chamfer (distance 1 for cardinal, 1.414 for diagonal)
-    // Forward pass
-    for (let y = 1; y < H; y++) {
-      for (let x = 1; x < W - 1; x++) {
-        const i = y * W + x;
-        if (mask[i] < threshold) continue;
-        const d1 = dist[(y-1)*W + (x-1)] + 1.414;
-        const d2 = dist[(y-1)*W +  x   ] + 1.0;
-        const d3 = dist[(y-1)*W + (x+1)] + 1.414;
-        const d4 = dist[ y   *W + (x-1)] + 1.0;
-        dist[i] = Math.min(dist[i], d1, d2, d3, d4);
-      }
-    }
-    // Backward pass
-    for (let y = H - 2; y >= 0; y--) {
-      for (let x = W - 2; x >= 0; x--) {
-        const i = y * W + x;
-        if (mask[i] < threshold) continue;
-        const d1 = dist[(y+1)*W + (x+1)] + 1.414;
-        const d2 = dist[(y+1)*W +  x   ] + 1.0;
-        const d3 = dist[(y+1)*W + (x-1)] + 1.414;
-        const d4 = dist[ y   *W + (x+1)] + 1.0;
-        dist[i] = Math.min(dist[i], d1, d2, d3, d4);
-      }
-    }
-
-    // Sobel on dist field → outward normal
-    nx.fill(0);
-    ny.fill(0);
-    for (let y = 1; y < H - 1; y++) {
-      for (let x = 1; x < W - 1; x++) {
-        const i = y * W + x;
-        if (mask[i] < threshold || dist[i] > maxDist) continue;
-        const gx =
-          -dist[(y-1)*W+(x-1)] + dist[(y-1)*W+(x+1)]
-          -2*dist[y*W+(x-1)]   + 2*dist[y*W+(x+1)]
-          -dist[(y+1)*W+(x-1)] + dist[(y+1)*W+(x+1)];
-        const gy =
-          -dist[(y-1)*W+(x-1)] - 2*dist[(y-1)*W+x] - dist[(y-1)*W+(x+1)]
-          +dist[(y+1)*W+(x-1)] + 2*dist[(y+1)*W+x] + dist[(y+1)*W+(x+1)];
-        const len = Math.sqrt(gx*gx + gy*gy) || 1;
-        nx[i] = -gx / len;  // inward → outward: negate
-        ny[i] = -gy / len;
-      }
-    }
-    return flowVectors;
-  }
-
-  // ── Badge helper ────────────────────────────────────────────────────
-  function _sfBadge(txt) {
-    sfBadge.textContent = txt;
-    sfBadge.style.display = txt ? '' : 'none';
-  }
-
-  // ── Resize canvas to fill container ─────────────────────────────────
-  function _sfResize() {
-    const area  = document.getElementById('sflowArea');
-    const rect  = area.getBoundingClientRect();
-    const W     = Math.round(rect.width)  || window.innerWidth;
-    const H     = Math.round(rect.height) || (window.innerHeight - 136);
-    if (sfCanvas.width !== W || sfCanvas.height !== H) {
-      sfCanvas.width  = W;
-      sfCanvas.height = H;
-      _sfPretextCache = null;   // invalidate grid
-    }
-  }
-
-  // ── Procedural audio-driven mask ─────────────────────────────────────
-  // Returns a Float32Array(maskW*maskH) of confidences, strictly 0 or 1 (no
-  // in-between), in the same format _sfBuildVectors expects (>= threshold ==
-  // inside), so the existing distance-field / normal / aura-glyph pipeline
-  // can consume it unchanged. NOTE: because this mask is binary, THRESH
-  // (10-90%) never changes the audio-mode blob's size — any cutoff strictly
-  // between 0 and 1 draws the same line. THRESH's visible effect is cam mode
-  // only, where MediaPipe's mask is a continuous confidence field.
-  function _sfAudioMask(maskW, maskH, t) {
-    const mask = new Float32Array(maskW * maskH);
-    if (!extAnalyser) return mask;
-
-    const bufLen = extAnalyser.frequencyBinCount;
-    if (!_sfFreqData || _sfFreqData.length !== bufLen) _sfFreqData = new Uint8Array(bufLen);
-    extAnalyser.getByteFrequencyData(_sfFreqData);
-
-    const bandEnergy = (loFrac, hiFrac) => {
-      const lo = Math.floor(loFrac * bufLen);
-      const hi = Math.max(lo + 1, Math.floor(hiFrac * bufLen));
-      let sum = 0, n = 0;
-      for (let i = lo; i < hi && i < bufLen; i++) { sum += _sfFreqData[i]; n++; }
-      return n ? (sum / n) / 255 : 0;
-    };
-
-    const bass   = bandEnergy(0,    0.08);
-    const lowMid = bandEnergy(0.08, 0.25);
-    const mid    = bandEnergy(0.25, 0.5);
-    const high   = bandEnergy(0.5,  1.0);
-
-    const cx = maskW / 2, cy = maskH / 2;
-    const baseR = Math.min(maskW, maskH) * (0.20 + bass * 0.20); // breathes with bass
-    const rot   = t * 0.4; // slow rotation
-
-    // Radial deformation: a few harmonics driven by different frequency bands
-    const h1k = 3, h1amp = lowMid * baseR * 0.35, h1ph = rot * 1.3;
-    const h2k = 5, h2amp = mid    * baseR * 0.25, h2ph = rot * -0.8 + 1.0;
-    const h3k = 8, h3amp = high   * baseR * 0.15, h3ph = rot * 2.1;
-
-    for (let y = 0; y < maskH; y++) {
-      const dy = y - cy;
-      for (let x = 0; x < maskW; x++) {
-        const dx = x - cx;
-        const theta = Math.atan2(dy, dx);
-        const r = baseR
-          + h1amp * Math.sin(h1k * theta + h1ph)
-          + h2amp * Math.sin(h2k * theta + h2ph)
-          + h3amp * Math.sin(h3k * theta + h3ph);
-        const rad = Math.sqrt(dx * dx + dy * dy);
-        mask[y * maskW + x] = rad <= r ? 1 : 0;
-      }
-    }
-    return mask;
-  }
-
-  // Expose the two pure data functions (no closure state, no DOM writes) so
-  // FLIP_STEP_ENGINES.flowblob (EDIT pipeline) can reuse the same blob math
-  // without duplicating it — see BLOQUE 5 spec.
-  window._sfStepHelpers = { audioMask: _sfAudioMask, buildVectors: _sfBuildVectors, chars: SF_CHARS, auraDepth: SF_AURA_DEPTH };
-
-  // En la gráfica (flow.js): los glifos siguen el movimiento real de la imagen. Devuelve false si no
-  // hay gráfica, y entonces sigue el dibujo de siempre, en el procesador.
-  function _sfGpu(source, sw, sh, stamp, mask, dist, mw, mh, seq) {
-    if (!window.FlipFlow) return false;
-    const pal = _sfColorKey === 'palette' ? _getPal(false) : null;
-    return FlipFlow.frame(sfCtx, { source, sw, sh, stamp, mask, dist, mw, mh, seq, aura: SF_AURA_DEPTH[_sfAuraKey] || SF_AURA_DEPTH.m, ink: pal ? `rgb(${pal.ink[0]},${pal.ink[1]},${pal.ink[2]})` : (SF_COLOR_MAP[_sfColorKey] || '#ffffff'), eff: _sfEff, trail: SFP.trail, rms: FlipAudioReact.read().rms });
-  }
-
-  // ── RAF sub-loop: audio-driven render (no camera / no segmenter) ────
-  async function _sfLoopAudio() {
-    const CW = sfCanvas.width, CH = sfCanvas.height;
-    if (!CW || !CH) return;
-    if (!extAnalyser) return;
-
-    const t = (performance.now() - _sfAudioStartT) / 1000;
-
-    _sfUpdateEff();
-
-    const maskW = 96;
-    const maskH = Math.max(16, Math.round(maskW * CH / CW));
-    const auraDepth = SF_AURA_DEPTH[_sfAuraKey] || SF_AURA_DEPTH.m;
-
-    const maskRaw = _sfAudioMask(maskW, maskH, t);
-    const maskArr = _sfSmoothMask(maskRaw, maskW, maskH);
-    const { dist, nx, ny } = _sfBuildVectors(maskArr, maskW, maskH, auraDepth, _sfEff.thresh / 100);
-    if (_sfGpu(null, CW, CH, 0, maskArr, dist, maskW, maskH)) return;
-
-    // ── Colour ──────────────────────────────────────────────────────
-    let inkHex;
-    if (_sfColorKey === 'palette') {
-      const pal = _getPal(false);
-      inkHex = `rgb(${pal.ink[0]},${pal.ink[1]},${pal.ink[2]})`;
-    } else {
-      inkHex = SF_COLOR_MAP[_sfColorKey] || '#ffffff';
-    }
-
-    const _sfRms = FlipAudioReact.read().rms;
-
-    // ── Clear: subtle radial glow tinted with ink colour instead of flat
-    // black, breathing with rms — keeps the frame from reading as dead.
-    sfCtx.save();
-    const _sfGlowA = 0.08 + _sfRms * 0.04;
-    const _sfGrad  = sfCtx.createRadialGradient(CW / 2, CH / 2, 0, CW / 2, CH / 2, Math.max(CW, CH) * 0.7);
-    _sfGrad.addColorStop(0, _sfRGBA(inkHex, _sfGlowA));
-    _sfGrad.addColorStop(1, 'rgba(0,0,0,1)');
-    sfCtx.fillStyle = _sfGrad;
-    sfCtx.fillRect(0, 0, CW, CH);
-
-    // ── Build/use Pretext grid ───────────────────────────────────────
-    const grid = _sfBuildGrid(CW, CH);
-
-    // ── Render aura characters (additive light, no shadowBlur) ───────
-    sfCtx.textAlign = 'center';
-    sfCtx.textBaseline = 'middle';
-
-    const _sfThresh   = _sfEff.thresh / 100;
-    const _sfFillMul  = _sfEff.fill / 40;
-
-    // TRAIL: aura/halo glyphs are stamped onto a persistent offscreen
-    // canvas (source-over) so old frames linger and fade instead of the
-    // aura simply replacing itself; the fill glyphs below stay direct.
-    // TRAIL=0 bypasses the trail canvas entirely (auraCtx === sfCtx, same
-    // as before this feature — zero extra cost).
-    const _sfTrailOn = SFP.trail > 0;
-    let _sfAuraCtx = sfCtx;
-
-    sfCtx.save();
-    sfCtx.globalCompositeOperation = 'lighter'; // emission — sums luminance instead of painting over
-
-    if (_sfTrailOn) {
-      _sfEnsureTrailCanvas(CW, CH);
-      const _sfFade = 0.25 - 0.23 * (_sfEff.trail / 100); // lerp(0.25, 0.02, trail/100)
-      _sfTrailStep(_sfFade);
-      _sfAuraCtx = _sfTrailCtx;
-      _sfAuraCtx.save();
-      _sfAuraCtx.textAlign = 'center';
-      _sfAuraCtx.textBaseline = 'middle';
-      _sfAuraCtx.globalCompositeOperation = 'source-over';
-    }
-
-    // Halo base pass: same aura glyphs, oversized + very faint — cheap glow
-    // footprint with no shadowBlur.
-    _sfAuraCtx.font = `bold ${Math.round(_sfFontSize() * 1.4)}px monospace`;
-    for (let gi = 0; gi < grid.chars.length; gi++) {
-      const g = grid.chars[gi];
-      const mx = Math.round((g.x / CW) * maskW) | 0;
-      const my = Math.round((g.y / CH) * maskH) | 0;
-      if (mx < 0 || mx >= maskW || my < 0 || my >= maskH) continue;
-      const mi = my * maskW + mx;
-      const d  = dist[mi];
-      if (d <= 0 || d > auraDepth) continue;
-      const push  = (auraDepth - d) * 0.8;
-      const angle = Math.atan2(ny[mi], nx[mi]) + Math.PI / 2;
-      _sfAuraCtx.save();
-      _sfAuraCtx.globalAlpha = 0.06;
-      _sfAuraCtx.fillStyle   = inkHex;
-      _sfAuraCtx.translate(g.x + nx[mi] * push, g.y + ny[mi] * push);
-      _sfAuraCtx.rotate(angle);
-      _sfAuraCtx.fillText(g.ch, 0, 0);
-      _sfAuraCtx.restore();
-    }
-
-    sfCtx.font = _sfFont();
-    if (_sfTrailOn) _sfAuraCtx.font = sfCtx.font;
-    for (let gi = 0; gi < grid.chars.length; gi++) {
-      const g = grid.chars[gi];
-      // Map canvas coord → mask coord (1:1 proportional, no video scale)
-      const mx = Math.round((g.x / CW) * maskW) | 0;
-      const my = Math.round((g.y / CH) * maskH) | 0;
-      if (mx < 0 || mx >= maskW || my < 0 || my >= maskH) continue;
-
-      const mi = my * maskW + mx;
-      const d  = dist[mi];
-      if (d <= 0) continue;   // outside / exactly on boundary → skip
-
-      if (d <= auraDepth) {
-        // Aura band: bright rim glyphs, pushed outward, tangent-rotated.
-        // Eased falloff (gradient, not a hard cut) + incandescent shift
-        // toward white near the boundary. Goes to the trail canvas (or
-        // sfCtx directly when TRAIL=0) so it's what leaves the estela.
-        const depthFrac = d / auraDepth;
-        const alpha     = Math.pow(1 - depthFrac, 1.6);
-        const push      = (auraDepth - d) * 0.8;
-        const normX     = nx[mi];
-        const normY     = ny[mi];
-        const tx        = g.x + normX * push;
-        const ty        = g.y + normY * push;
-        const angle     = Math.atan2(normY, normX) + Math.PI / 2;
-        const col       = _sfMixWhite(inkHex, Math.max(0, 1 - depthFrac * 1.6));
-
-        _sfAuraCtx.save();
-        _sfAuraCtx.globalAlpha = alpha;
-        _sfAuraCtx.fillStyle   = col;
-        _sfAuraCtx.translate(tx, ty);
-        _sfAuraCtx.rotate(angle);
-        _sfAuraCtx.fillText(g.ch, 0, 0);
-        _sfAuraCtx.restore();
-      } else if (maskArr[mi] >= _sfThresh && _sfFillInclude(gi, _sfEff.fill)) {
-        // Deep interior: tenue static fill glyphs (no push, no rotation).
-        // Stable per-glyph hash decides participation (see _sfFillInclude)
-        // so FILL sweeps contour→sparse→full without flicker; alpha
-        // clamped so 100% doesn't blow out to solid. Always direct to
-        // sfCtx — the interior fill never joins the trail/estela.
-        const fillAlpha = Math.min(0.35, (0.15 + 0.07 * _sfRms) * _sfFillMul);
-        if (fillAlpha > 0.001) {
-          sfCtx.save();
-          sfCtx.globalAlpha = fillAlpha;
-          sfCtx.fillStyle   = inkHex;
-          sfCtx.fillText(g.ch, g.x, g.y);
-          sfCtx.restore();
-        }
-      }
-    }
-    sfCtx.restore(); // composite op
-
-    if (_sfTrailOn) {
-      _sfAuraCtx.restore(); // close trail canvas save
-      sfCtx.save();
-      sfCtx.globalCompositeOperation = 'lighter';
-      sfCtx.globalAlpha = 0.85;
-      sfCtx.drawImage(_sfTrailCanvas, 0, 0);
-      sfCtx.restore();
-    }
-
-    sfCtx.restore();
-  }
-
-  // ── RAF render loop ─────────────────────────────────────────────────
-  // La cámara y la silueta llegan a 30 por segundo: ese es el tope. Una vuelta que no dibuja
-  // (el cuadro aún no ha llegado) no cuenta y se repite al refresco siguiente.
-  let _sfDrew = false;
-  async function _sfLoop() {
-    if (!_sfActive) return;
-    const generation = flowGeneration;
-    _sfDrew = false;
-    try {
-      await _sfDrawFrame();
-    } finally {
-      if (_sfActive && generation === flowGeneration) { _sfRafId = 1; scheduleFrame(_sfLoop, 0, !_sfDrew); }
-    }
-  }
-  _sfLoop.maxFps = 30;
-  async function _sfDrawFrame() {
-    if (_sfMode === 'audio') { _sfDrew = true; await _sfLoopAudio(); return; }
-
-    if (!vid.videoWidth || vid.readyState < 2) return;
-
-    // FLOW usa la cámara de la app, no una propia: el cuadro llega por la vía rápida
-    // (sensor.js) y solo si no existe se dibuja el elemento de vídeo.
-    flipSensor.prime(vid);
-    const fast = flipSensor.current(vid, 150);
-    if (!fast && flipSensor.usable(vid) && flipSensor.pending(vid)) return;
-    const camSrc = fast ? fast.canvas : vid;
-    const VW = fast ? fast.width : vid.videoWidth;
-    const VH = fast ? fast.height : vid.videoHeight;
-    const CW = sfCanvas.width;
-    const CH = sfCanvas.height;
-    if (!CW || !CH) return;
-    _sfDrew = true;
-
-    // ── Silueta ──────────────────────────────────────────────────────
-    // El detector compartido infiere en su worker; aquí se le ofrece el cuadro y se usa la
-    // última máscara. Sin máscara todavía (cargando o sin red) se ve la cámara tal cual.
-    flipSilhouette.push(camSrc, 0, 0, VW, VH, false);
-    const detected = flipSilhouette.latest();
-    if (!detected) {
-      const [sx, sy, sw, sh] = cropCoordsForDims(VW, VH, CW, CH);
-      if (!_sfGpu(camSrc, VW, VH, fast ? fast.at : 0, null)) sfCtx.drawImage(camSrc, sx, sy, sw, sh, 0, 0, CW, CH);
-      const phase = flipSilhouette.status();
-      if (phase.phase === 'failed') _sfBadge('FLOW — ' + phase.message);
-      else if (phase.phase === 'loading') _sfBadge('FLOW — cargando el detector de siluetas…');
-      return;
-    }
-    if (sfBadge.textContent) _sfBadge('');
-    const maskW = detected.width;
-    const maskH = detected.height;
-
-    _sfUpdateEff();
-    // ── Compute aura depth in mask px (scale) ───────────────────────
-    const auraDepth = SF_AURA_DEPTH[_sfAuraKey] || SF_AURA_DEPTH.m;
-
-    // El campo de distancias solo se rehace cuando llega una máscara nueva o cambia un ajuste.
-    const vectorsKey = auraDepth + ':' + Math.round(_sfEff.thresh);
-    if (detected.seq !== _sfMaskSeq || vectorsKey !== _sfVectorsKey || !_sfVectors) {
-      if (detected.seq !== _sfMaskSeq) _sfSmoothMask(detected.data, maskW, maskH, 0.6);
-      _sfMaskSeq = detected.seq;
-      _sfVectorsKey = vectorsKey;
-      _sfVectors = _sfBuildVectors(_sfMaskSmooth, maskW, maskH, auraDepth, _sfEff.thresh / 100);
-    }
-    const maskArr = _sfMaskSmooth;
-    const { dist, nx, ny } = _sfVectors;
-    if (_sfGpu(camSrc, VW, VH, fast ? fast.at : 0, maskArr, dist, maskW, maskH, _sfMaskSeq + ':' + _sfVectorsKey)) return;
-
-    // ── Colour ──────────────────────────────────────────────────────
-    let inkHex;
-    if (_sfColorKey === 'palette') {
-      const pal = _getPal(false);
-      inkHex = `rgb(${pal.ink[0]},${pal.ink[1]},${pal.ink[2]})`;
-    } else {
-      inkHex = SF_COLOR_MAP[_sfColorKey] || '#ffffff';
-    }
-
-    // ── Clear & draw video frame ─────────────────────────────────────
-    sfCtx.save();
-    sfCtx.fillStyle = '#000';
-    sfCtx.fillRect(0, 0, CW, CH);
-
-    // BLOQUE 1 — sin espejo nunca: la orientación real de cámara se respeta
-    // en FLOW igual que en el resto de la app (video y aura/glifos sin flip).
-
-    // Fit video into canvas (cover)
-    const vAspect = VW / VH;
-    const cAspect = CW / CH;
-    let dw, dh, dx, dy;
-    if (vAspect > cAspect) {
-      dh = CH; dw = CH * vAspect; dx = (CW - dw) / 2; dy = 0;
-    } else {
-      dw = CW; dh = CW / vAspect; dx = 0; dy = (CH - dh) / 2;
-    }
-    // Each glyph samples the same point in the full camera frame as the cover crop.
-    const scaleX = maskW / dw, scaleY = maskH / dh;
-    sfCtx.globalAlpha = _sfEff.dim / 100;
-    sfCtx.drawImage(camSrc, dx, dy, dw, dh);
-    sfCtx.globalAlpha = 1;
-
-    // ── Build/use Pretext grid ───────────────────────────────────────
-    const grid = _sfBuildGrid(CW, CH);
-
-    // ── Render aura characters (additive light, no shadowBlur) ───────
-    sfCtx.textAlign = 'center';
-    sfCtx.textBaseline = 'middle';
-
-    const _sfRms     = FlipAudioReact.read().rms;
-    const _sfThresh   = _sfEff.thresh / 100;
-    const _sfFillMul  = _sfEff.fill / 40;
-
-    // TRAIL: see _sfLoopAudio for full explanation — same mechanism here.
-    const _sfTrailOn = SFP.trail > 0;
-    let _sfAuraCtx = sfCtx;
-
-    sfCtx.save();
-    sfCtx.globalCompositeOperation = 'lighter'; // emission — sums luminance instead of painting over
-
-    if (_sfTrailOn) {
-      _sfEnsureTrailCanvas(CW, CH);
-      const _sfFade = 0.25 - 0.23 * (_sfEff.trail / 100); // lerp(0.25, 0.02, trail/100)
-      _sfTrailStep(_sfFade);
-      _sfAuraCtx = _sfTrailCtx;
-      _sfAuraCtx.save();
-      _sfAuraCtx.textAlign = 'center';
-      _sfAuraCtx.textBaseline = 'middle';
-      _sfAuraCtx.globalCompositeOperation = 'source-over';
-    }
-
-    // Halo base pass: same aura glyphs, oversized + very faint — cheap glow
-    // footprint with no shadowBlur.
-    _sfAuraCtx.font = `bold ${Math.round(_sfFontSize() * 1.4)}px monospace`;
-    for (let gi = 0; gi < grid.chars.length; gi++) {
-      const g = grid.chars[gi];
-      const mx = Math.floor((g.x - dx) * scaleX);
-      const my = Math.floor((g.y - dy) * scaleY);
-      if (mx < 0 || mx >= maskW || my < 0 || my >= maskH) continue;
-      const mi = my * maskW + mx;
-      const d  = dist[mi];
-      if (d <= 0 || d > auraDepth) continue;
-      const push  = (auraDepth - d) * 0.8;
-      const angle = Math.atan2(ny[mi], nx[mi]) + Math.PI / 2;
-      _sfAuraCtx.save();
-      _sfAuraCtx.globalAlpha = 0.06;
-      _sfAuraCtx.fillStyle   = inkHex;
-      _sfAuraCtx.translate(g.x + nx[mi] * push, g.y + ny[mi] * push);
-      _sfAuraCtx.rotate(angle);
-      _sfAuraCtx.fillText(g.ch, 0, 0);
-      _sfAuraCtx.restore();
-    }
-
-    sfCtx.font = _sfFont();
-    if (_sfTrailOn) _sfAuraCtx.font = sfCtx.font;
-    for (let gi = 0; gi < grid.chars.length; gi++) {
-      const g = grid.chars[gi];
-      // Map canvas coord → mask coord
-      const mx = Math.floor((g.x - dx) * scaleX);
-      const my = Math.floor((g.y - dy) * scaleY);
-      if (mx < 0 || mx >= maskW || my < 0 || my >= maskH) continue;
-
-      const mi = my * maskW + mx;
-      const d  = dist[mi];
-      if (d <= 0) continue;   // outside / exactly on boundary → skip
-
-      if (d <= auraDepth) {
-        // Aura band: bright rim glyphs — density near boundary (d ≈ 0),
-        // pushed outward, tangent-rotated. Eased falloff (gradient, not a
-        // hard cut) + incandescent shift toward white near the boundary.
-        // Goes to the trail canvas (or sfCtx directly when TRAIL=0).
-        const depthFrac = d / auraDepth;
-        const alpha     = Math.pow(1 - depthFrac, 1.6);
-        const push      = (auraDepth - d) * 0.8;
-        const normX     = nx[mi];
-        const normY     = ny[mi];
-        const tx        = g.x + normX * push;
-        const ty        = g.y + normY * push;
-        const angle     = Math.atan2(normY, normX) + Math.PI / 2;
-        const col       = _sfMixWhite(inkHex, Math.max(0, 1 - depthFrac * 1.6));
-
-        _sfAuraCtx.save();
-        _sfAuraCtx.globalAlpha = alpha;
-        _sfAuraCtx.fillStyle   = col;
-        _sfAuraCtx.translate(tx, ty);
-        _sfAuraCtx.rotate(angle);
-        _sfAuraCtx.fillText(g.ch, 0, 0);
-        _sfAuraCtx.restore();
-      } else if (maskArr[mi] >= _sfThresh && _sfFillInclude(gi, _sfEff.fill)) {
-        // Deep interior: tenue static fill glyphs (no push, no rotation).
-        // Which glyphs participate is decided by a stable per-glyph hash
-        // (see _sfFillInclude) so FILL sweeps contour→sparse→full without
-        // flicker; alpha is clamped so 100% doesn't blow out to solid.
-        // Always direct to sfCtx — never joins the trail/estela.
-        const fillAlpha = Math.min(0.35, (0.15 + 0.07 * _sfRms) * _sfFillMul);
-        if (fillAlpha > 0.001) {
-          sfCtx.save();
-          sfCtx.globalAlpha = fillAlpha;
-          sfCtx.fillStyle   = inkHex;
-          sfCtx.fillText(g.ch, g.x, g.y);
-          sfCtx.restore();
-        }
-      }
-    }
-    sfCtx.restore(); // composite op
-
-    if (_sfTrailOn) {
-      _sfAuraCtx.restore(); // close trail canvas save
-      sfCtx.save();
-      sfCtx.globalCompositeOperation = 'lighter';
-      sfCtx.globalAlpha = 0.85;
-      sfCtx.drawImage(_sfTrailCanvas, 0, 0);
-      sfCtx.restore();
-    }
-
-    sfCtx.restore();
-  }
-
-  // ── Start (audio-driven, no camera / no MediaPipe) ───────────────────
-  function _sfStartAudioMode() {
-    flowGeneration++;
-    _sfMode = 'audio';
-    _sfResize();
-    _sfAudioStartT = performance.now();
-    _sfActive = true;
-    _sfBadge('');
-    cancelFrame(_sfLoop);
-    _sfRafId = 1; scheduleFrame(_sfLoop);
-  }
-
-  // Exposed so startExtAudio() can kick-start FLOW's audio mode when the
-  // user is already on the sflow tab when they activate ext audio.
-  window._sflowStartExtAudio = function() {
-    if (extAudioMode && extAnalyser && !_sfActive) _sfStartAudioMode();
-  };
-
-  // ── Start camera ────────────────────────────────────────────────────
-  // FLOW comparte la cámara de la app. Con una cámara propia, en Android había que cerrar una
-  // y abrir otra al entrar y al salir del módulo, y la segunda apertura podía fallar.
-  async function _sfStart(facing) {
-    const generation = ++flowGeneration;
-    if (extAudioMode && extAnalyser) { _sfStartAudioMode(); return; }
-    _sfMode = 'cam';
-    _sfMaskSmooth = null;
-    _sfMaskSeq = -1;
-    _sfVectors = null;
-    _sfBadge('FLOW — iniciando cámara…');
-    try {
-      if (facing && facing !== facingMode) { await startCamera(facing); facingMode = facing; }
-      else if (!stream) await startCamera(facingMode);
-      if (generation !== flowGeneration) return;
-    } catch (e) {
-      if (generation !== flowGeneration) return;
-      console.warn('SF cam error', e);
-      // F5 — móvil: el mic convive con la cámara; solo si la cámara no está disponible se cae
-      // al blob de audio del mic.
-      if (extMicOnlyMode && extAnalyser) { _sfStartAudioMode(); return; }
-      _sfBadge('');            // lo cuenta la puerta de cámara, que ofrece activarla o usar un archivo
-      return;
-    }
-
-    // La vista previa empieza ya; el detector de siluetas se carga mientras tanto.
-    flipSilhouette.start().then(ok => {
-      if (generation === flowGeneration && !ok) _sfBadge('FLOW — ' + flipSilhouette.status().message);
-    });
-
-    _sfResize();
-    _sfActive = true;
-    _sfBadge('');
-    cancelFrame(_sfLoop);
-    _sfRafId = 1; scheduleFrame(_sfLoop);
-  }
-  // Al entrar en el módulo arranca solo; ya no hace falta pulsar CAM.
-  window._sflowAutoStart = function() {
-    if (!_sfActive) _sfStart();
-  };
-  sfCanvas.addEventListener('click', () => {
-    if (flipSilhouette.status().phase === 'failed') { _sfBadge('FLOW — cargando el detector de siluetas…'); flipSilhouette.retry(); }
-  });
-
-  // Exposed so startMicOnly() can re-acquire FLOW's own camera stream when iOS
-  // kills it after a second getUserMedia(audio) call (see F4 mic móvil).
-  window._sflowRestartCam = function() {
-    if (_sfActive && _sfMode === 'cam' && !stream) startCamera(facingMode).catch(() => {});
-  };
-
-  // ── Stop (exposed globally so switchTab can call it) ────────────────
-  window._sflowStop = function _sflowStop() {
-    flowGeneration++;
-    _sfActive = false;
-    _stopRecorderSafely(_sfRecorder);
-    _sfMode = 'cam';
-    cancelFrame(_sfLoop);
-    _sfRafId = 0;
-    // Clear canvas
-    sfCtx.clearRect(0, 0, sfCanvas.width, sfCanvas.height);
-    if (_sfTrailCanvas) _sfTrailCtx.clearRect(0, 0, _sfTrailCanvas.width, _sfTrailCanvas.height);
-    if (window.FlipFlow) FlipFlow.reset();
-    _sfBadge('');
-  }
-
-  // ── Button: CAM ─────────────────────────────────────────────────────
-  document.getElementById('btnSflowCam').addEventListener('click', () => {
-    if (_sfActive) {
-      _sflowStop();
-    } else {
-      _sfStart();
-    }
-  });
-
-  // ── Button: FLIP ────────────────────────────────────────────────────
-  document.getElementById('btnSflowFlip').addEventListener('click', () => {
-    if (_sfActive && _sfMode === 'cam') _sfStart(facingMode === 'user' ? 'environment' : 'user');
-    else _toggleCamera();
-  });
-
-  // ── Color picker ────────────────────────────────────────────────────
-  document.querySelectorAll('[data-sflow-color]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      _sfColorKey = btn.dataset.sflowColor;
-      document.querySelectorAll('[data-sflow-color]').forEach(b =>
-        b.classList.toggle('active', b === btn));
-    });
-  });
-
-  // ── Aura size picker ────────────────────────────────────────────────
-  document.querySelectorAll('[data-sflow-aura]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      _sfAuraKey = btn.dataset.sflowAura;
-      document.querySelectorAll('[data-sflow-aura]').forEach(b =>
-        b.classList.toggle('active', b === btn));
-    });
-  });
-
-  // ── Playground sliders: DENSITY / FILL / THRESH / DIM ────────────────
-  // Reads/writes SFP (== window._sfParams) live — the render loops above
-  // ease toward these targets (_sfUpdateEff) each frame, no re-kick needed.
-  const SF_DEFAULTS = { density: 8, fill: 40, thresh: 50, dim: 60, trail: 45 };
-  let _sfSaveTimer = 0;
-  function _sfSyncSliderUI(id, vid, val, suffix) {
-    const e = document.getElementById(id);
-    if (e) e.value = val;
-    const v = document.getElementById(vid);
-    if (v) v.textContent = val + suffix;
-  }
-  function _sfQueueSave() {
-    clearTimeout(_sfSaveTimer);
-    _sfSaveTimer = setTimeout(saveSettings, 300);
-  }
-  document.getElementById('sflowDensity').addEventListener('input', e => {
-    SFP.density = +e.target.value;
-    document.getElementById('vSflowDensity').textContent = SFP.density + 'px';
-    _sfPretextCache = null; // invalidate grid — font size changed
-    _sfQueueSave();
-  });
-  document.getElementById('sflowFill').addEventListener('input', e => {
-    SFP.fill = +e.target.value;
-    document.getElementById('vSflowFill').textContent = SFP.fill + '%';
-    _sfQueueSave();
-  });
-  document.getElementById('sflowThresh').addEventListener('input', e => {
-    SFP.thresh = +e.target.value;
-    document.getElementById('vSflowThresh').textContent = SFP.thresh + '%';
-    _sfQueueSave();
-  });
-  document.getElementById('sflowDim').addEventListener('input', e => {
-    SFP.dim = +e.target.value;
-    document.getElementById('vSflowDim').textContent = SFP.dim + '%';
-    _sfQueueSave();
-  });
-  document.getElementById('sflowTrail').addEventListener('input', e => {
-    SFP.trail = +e.target.value;
-    document.getElementById('vSflowTrail').textContent = SFP.trail + '%';
-    _sfQueueSave();
-  });
-  document.getElementById('btnSflowReset').addEventListener('click', () => {
-    Object.assign(SFP, SF_DEFAULTS);
-    _sfSyncSliderUI('sflowDensity', 'vSflowDensity', SFP.density, 'px');
-    _sfSyncSliderUI('sflowFill',    'vSflowFill',    SFP.fill,    '%');
-    _sfSyncSliderUI('sflowThresh',  'vSflowThresh',  SFP.thresh,  '%');
-    _sfSyncSliderUI('sflowDim',     'vSflowDim',     SFP.dim,     '%');
-    _sfSyncSliderUI('sflowTrail',   'vSflowTrail',   SFP.trail,   '%');
-    _sfPretextCache = null;
-    saveSettings();
-  });
-
-  // ── HUD layout sync: keeps #sflowArea's bottom clear of #sflowHUD ────
-  // Exposed globally so switchTab() (defined earlier in the file, outside
-  // this block) can call it right after toggling #sflowHUD's visibility.
-  window._sfSyncHudLayout = function() {
-    const hud = document.getElementById('sflowHUD');
-    const h = (hud && hud.classList.contains('visible')) ? (hud.offsetHeight || 0) : 0;
-    document.documentElement.style.setProperty('--sflow-hud-h', h + 'px');
-  };
-  // Also re-sync whenever the HUD's own height changes (row wrap on resize,
-  // orientation change touch-target media query, etc).
-  new ResizeObserver(() => window._sfSyncHudLayout()).observe(document.getElementById('sflowHUD'));
-
-  // ── Photo snap ──────────────────────────────────────────────────────
-  document.getElementById('btnSflowSnap').addEventListener('click', async () => {
-    if (!_sfActive) { flipToast('Enciende la cámara primero.'); return; }
-    flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
-    await saveBlob(await _canvasToJpeg(sfCanvas), _flipName('flow', 'jpg'));
-  });
-
-  // ── Video record ────────────────────────────────────────────────────
-  let _sfRecorder = null, _sfRecChunks = [], _sfRecMime = '', _sfRecTimer = null, _sfRecJob = null;
-  const btnSflowRec = document.getElementById('btnSflowRec');
-  const _sfRecResetUI = () => {
-    clearInterval(_sfRecTimer); btnSflowRec.style.color = '';
-    btnSflowRec.classList.remove('recording');
-    btnSflowRec.querySelector('.btn-icon').textContent = '⏺';
-    btnSflowRec.querySelector('.btn-label').textContent = 'REC';
-  };
-  btnSflowRec.addEventListener('click', async () => {
-    if (_sfRecorder && _sfRecorder.state !== 'inactive') { _stopRecorderSafely(_sfRecorder); return; }
-    if (_flipRecBusy()) return;
-    if (!_sfActive) { flipToast('Enciende la cámara primero.'); return; }
-    _sfRecChunks = [];
-    try {
-      _sfRecJob = await _createFlipRecordingJob(sfCanvas, 30, 6_000_000, {});
-      _sfRecorder = _sfRecJob.recorder;
-      _sfRecMime = _sfRecJob.mime;
-    } catch (e) {
-      if (_sfRecJob) { _sfRecJob.cleanup(); _sfRecJob = null; }
-      globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
-    }
-    const releaseSfFinalize = _bindRecorderFinalize(_sfRecorder, {
-      addChunk: chunk => _sfRecChunks.push(chunk),
-      onFinalize: async () => {
-        releaseSfFinalize();
-        if (_sfRecJob) { _sfRecJob.cleanup(); _sfRecJob = null; }
-        _sfRecorder = null;
-        _sfRecResetUI();
-        if (!_sfRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
-        _sfRecMime = _resolveRecordedMime(_sfRecMime, _sfRecChunks);
-        const blob = new Blob(_sfRecChunks, { type: _sfRecMime });
-        await saveBlob(blob, _flipName('flow', _videoExtFromMime(_sfRecMime)));
-      }
-    });
-    _sfRecorder.start(250);
-    let sfS = 0;
-    _sfRecTimer = setInterval(() => {
-      sfS++;
-      const mm = String(sfS/60|0).padStart(2,'0'), ss = String(sfS%60).padStart(2,'0');
-      btnSflowRec.querySelector('.btn-label').textContent = mm + ':' + ss;
-      if (sfS >= 110) btnSflowRec.style.color = '#ff4444';
-      if (sfS >= 120) { clearInterval(_sfRecTimer); _stopRecorderSafely(_sfRecorder); }
-    }, 1000);
-    btnSflowRec.classList.add('recording');
-    btnSflowRec.querySelector('.btn-icon').textContent = '⏹';
-  });
-
-  // ── Resize observer ─────────────────────────────────────────────────
-  new ResizeObserver(() => {
-    clearTimeout(_sfResizeTimer);
-    _sfResizeTimer = setTimeout(() => {
-      _sfResize();
-      _sfPretextCache = null;
-      window._sfSyncHudLayout();
-    }, 200);
-  }).observe(document.getElementById('sflowArea'));
-}
 
 // ════════════════════════════════════════════════════════════════════
 // ESTUDIO (FUSIÓN y CAPAS) a la medida de su fuente. Antes todo pasaba por 640 × 480 en 4:3: una foto
@@ -22167,7 +19849,7 @@ if (!window.__flipArchivoMotor && 'serviceWorker' in navigator) {
 }
 window.__flipMainReady = true;                              // el guion llegó hasta el final (lo comprueba el vigía de arranque)
 </script>
-<script src="./mp4-flat.js"></script>
+
 <script src="./feel.js"></script>
 <script src="./brand/rollo-en-anil/activar.js"></script>
 <script src="./carrete.js"></script>
@@ -22175,14 +19857,14 @@ window.__flipMainReady = true;                              // el guion llegó h
 <script src="./silueta.js"></script>
 <script src="./escucha.js"></script>
 <script src="./console.js"></script>
-<script src="./film-lut.js"></script>
-<script src="./film-archivos.js"></script>
+
+
 <script src="./light.js"></script>
 <script src="./rest.js"></script>
 <script src="./portal.js"></script>
 <script src="./stage.js"></script>
-<script src="./trazo.js"></script><!-- trazo: dibujar en ESTUDIO (CAPAS) -->
-<script src="./estudio-tacto.js"></script><!-- estudio: cómo se toca ESTUDIO (tira, hojas, pantalla completa, deshacer, mover en el lienzo) -->
+<!-- trazo: dibujar en ESTUDIO (CAPAS) -->
+<!-- estudio: cómo se toca ESTUDIO (tira, hojas, pantalla completa, deshacer, mover en el lienzo) -->
 <script src="./bitacora.js"></script><!-- bitácora: qué se tocó y cómo; se queda en el aparato -->
 <script src="./colores.js"></script><script src="./favoritos.js"></script><script src="./gestos.js"></script><!-- gestos: favoritos y su ráfaga; zoom con dos dedos, cuadro a un toque, deslizar entre favoritos, sonido de las teclas; camara v137: colores.js = el riel de COLOR; gestos.js coloca los dos rieles en el marco -->
 <script>
@@ -22195,7 +19877,7 @@ window.__flipMainReady = true;                              // el guion llegó h
   // Un módulo cuyo arranque falló deja su nombre declarado pero sin valor: hasta preguntar por él lanza.
   var has = function (probe) { try { return !!probe(); } catch (error) { return false; } };
   if (!window.__flipMainReady) core.push('el motor de la cámara');
-  if (!has(function () { return flipSensor && flipSilhouette && nightVision && typeof scheduleFrame === 'function' && typeof plotOpticalScope === 'function' && typeof renderStamp === 'function'; })) core.push('una pieza del motor');
+  if (!has(function () { return flipSensor && typeof scheduleFrame === 'function' && typeof _flipEnsure === 'function'; })) core.push('una pieza del motor');
   if (!has(function () { return flipShell; })) core.push('la carcasa');
   if (!has(function () { return window.flipFeel; })) extra.push('teclas');
   if (!has(function () { return flipPortal; })) extra.push('PORTAL');
@@ -22246,7 +19928,25 @@ window.__flipMainReady = true;                              // el guion llegó h
   };
 })();
 </script>
-<script src="./mudanza.js"></script>
+
+<script>
+// Entradas que pueden usarse aún en la portada, antes del primer cuadro.
+const respaldo = document.getElementById('mudanzaAbrir');
+respaldo.addEventListener('click', function abrirRespaldo() {
+  if (!_flipAssetsPending(_flipBackupAssets)) return;
+  _flipEnsure(_flipBackupAssets).then(() => respaldo.click(), _flipLoadError);
+});
+document.getElementById('teleAbrir').addEventListener('click', () => {
+  _flipEnsure(_flipBackupAssets).catch(_flipLoadError);
+});
+function cargarEntradaDirecta() {
+  if (location.hash === '#mudanza') _flipEnsure(_flipBackupAssets).catch(_flipLoadError);
+  if (/#(clon=|CLON:)/.test(location.hash) || new URLSearchParams(location.search).has('compartida'))
+    _flipEnsure(_flipClonAssets).catch(_flipLoadError);
+}
+cargarEntradaDirecta();
+addEventListener('hashchange', cargarEntradaDirecta);
+</script>
 <script src="./guia.js"></script>
 <script src="./primera-vez.js"></script>
 <script type="module" src="./archivo/entrada.js"></script>

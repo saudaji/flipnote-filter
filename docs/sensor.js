@@ -62,20 +62,21 @@ const flipSensor = (() => {
   }
 
   // Planos Y, U, V (I420) o Y, UV intercalado (NV12) → RGBA reducido k veces.
-  function fromYuv(raw, layout, w, h, k, d, ow, oh, t, biplanar) {
+  function fromYuv(raw, layout, k, d, ow, oh, t, biplanar) {
     const yo = layout[0].offset, ys = layout[0].stride;
     const uo = layout[1].offset, us = layout[1].stride;
     const vo = biplanar ? uo + 1 : layout[2].offset, vs = biplanar ? us : layout[2].stride;
     const cstep = biplanar ? 2 : 1, half = k >> 1;
     const ty = t.y, trv = t.rv, tgu = t.gu, tgv = t.gv, tbu = t.bu;
+    // ow y oh se redondean hacia abajo: la última muestra + half sigue dentro del plano.
     let o = 0;
-    for (let y = 0; y < oh; y++) {
-      const sy = y * k, sy1 = Math.min(h - 1, sy + half);
+    for (let y = 0, sy = 0; y < oh; y++, sy += k) {
+      const sy1 = sy + half;
       const row0 = yo + sy * ys, row1 = yo + sy1 * ys;
       const crow = sy1 >> 1;
       const urow = uo + crow * us, vrow = vo + crow * vs;
-      for (let x = 0; x < ow; x++) {
-        const sx = x * k, sx1 = Math.min(w - 1, sx + half);
+      for (let x = 0, sx = 0; x < ow; x++, sx += k) {
+        const sx1 = sx + half;
         const luma = half
           ? (raw[row0 + sx] + raw[row0 + sx1] + raw[row1 + sx] + raw[row1 + sx1] + 2) >> 2
           : raw[row0 + sx];
@@ -139,7 +140,7 @@ const flipSensor = (() => {
       fromRgb(state.raw, layout, k, d, ow, oh, kind === 'bgr');
     } else {
       // Sin metadatos, las cámaras entregan BT.601 de rango limitado.
-      fromYuv(state.raw, layout, w, h, k, d, ow, oh, tablesFor(space.matrix, space.fullRange === true), kind === 'biplanar');
+      fromYuv(state.raw, layout, k, d, ow, oh, tablesFor(space.matrix, space.fullRange === true), kind === 'biplanar');
     }
     state.ctx.putImageData(state.image, 0, 0);
     state.width = ow; state.height = oh;
@@ -164,7 +165,9 @@ const flipSensor = (() => {
     let frame = null;
     try {
       frame = new VideoFrame(video);
+      const sampledAt = performance.now();
       if (!(await convertInto(state, frame, video))) { fail(state); return null; }
+      state.sampledAt = sampledAt;
       state.at = performance.now();
       state.fails = 0;
       return state;

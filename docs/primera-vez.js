@@ -310,6 +310,10 @@
     if(a==='interfaz' || a==='objeto'){flipPiel.set(a);if(!portada)flipShell.openLauncher(true);return;}
     if(a==='principal' || a==='oscuro'){flipRollo.setTheme(a);if(!portada)flipShell.openLauncher(true);return;}
     if(a==='carrete' || a==='guardar'){if(portada){$('splash').classList.add('hidden');volverAPortada=true;}flipShell.openViewer(true);return;}
+    if(typeof _flipEnsure==='function'){
+      try { await _flipEnsure([...(_flipModuleAssets[d.modulo]||[]),...(_flipCameraAssets[d.familia]||[])]); }
+      catch(error){ _flipLoadError(error);return false; }
+    }
     flipShell.goModule(d.modulo);
     if(d.pagina)return abrirPagina(d);
     if(d.modulo==='cam')return prepararCamara(d);
@@ -378,7 +382,7 @@
     if(await destino(f.destino)===false)return;
     if(eraPlantilla){
       flipFavoritos.varios(false);
-      if(flipPixel.enCam() && flipPixel.state().lamina.gif)flipPixel.acciones.gif();
+      if(window.flipPixel?.enCam() && flipPixel.state().lamina.gif)flipPixel.acciones.gif();
     }
     probadas.add(f.id);guardar('flip.guia.probadas',JSON.stringify([...probadas]));
     estudio?.prueba(f.id,manual && nuevaPrueba);

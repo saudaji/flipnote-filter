@@ -342,13 +342,16 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
   const cameraEntries = [...knobs,...selectors,...toggles];
   const cameraBanks = new Map();
   for (const entry of cameraEntries) {
-    const pane = entry.row.closest('.cs-pane');
-    if (!cameraBanks.has(pane)) cameraBanks.set(pane,bankFor(pane));
-    entry.pane = pane;
+    entry.pane = entry.row.closest('.cs-pane');
     entry.row.inert = true;
   }
   function syncCamera() {
     if (!document.body.classList.contains("cam-edit-open")) return;
+    if (!cameraBanks.size) {
+      for (const { pane } of cameraEntries) {
+        if (!cameraBanks.has(pane)) cameraBanks.set(pane, bankFor(pane));
+      }
+    }
     for (const [pane,bank] of cameraBanks) {
       if (!pane.offsetParent) continue;
       const items = cameraEntries.filter(e => e.pane===pane && e.row.offsetParent);
@@ -509,21 +512,25 @@ function commit(e) {
   // ── Enganches ─────────────────────────────────────────────────────────────
   if (typeof _applyCamState === 'function') {
     const apply = _applyCamState;
-    _applyCamState = function () { const out = apply.apply(this, arguments); sync(); return out; };
+    _applyCamState = function () { const out = apply.apply(this, arguments); if (wasOpen) sync(); return out; };
   }
   let wasOpen = false;
+  const vigilaMandos = new MutationObserver(records => {
+    if (wasOpen && records.some(r => r.target.parentElement?.closest('.cs-slot') || r.target.matches?.('.cs-slot'))) syncCamera();
+  });
   new MutationObserver(() => {
     const open = document.body.classList.contains('cam-edit-open');
     if (open === wasOpen) return;
     wasOpen = open;
-    if (open) { layout(); host.dataset.sec = available('cam') ? 'cam' : available('color') ? 'color' : 'frame'; sync(); }
+    if (open) {
+      layout();
+      host.dataset.sec = available('cam') ? 'cam' : available('color') ? 'color' : 'frame';
+      sync();
+      vigilaMandos.observe(host, { subtree: true, childList: true, characterData: true, attributes: true,
+        attributeFilter: ['hidden', 'max', 'min', 'step', 'class', 'style'] });
+    } else vigilaMandos.disconnect();
   }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  new MutationObserver(records => {
-    if (wasOpen && records.some(r => r.target.parentElement?.closest('.cs-slot') || r.target.matches?.('.cs-slot'))) syncCamera();
-  }).observe(host,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','max','min','step','class','style']});
   addEventListener('resize', () => { if (wasOpen) layout(); });
-  layout();
-  sync();
 
   // ══ Las consolas de los demás módulos ═════════════════════════════════════
   // Cada panel (#sonoHUD, #wmpHUD…) conserva sus mandos de siempre, ocultos, y encima lleva una
@@ -665,6 +672,14 @@ function commit(e) {
       requestAnimationFrame(() => dispatchEvent(new Event('resize')));
     }
   }
+  const rackVisibility = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      if (!contentRect.width) continue;
+      const R = racks.find(rack => rack.hud === target);
+      layoutRack(R);
+      syncRack(R);
+    }
+  });
   for (const id of Object.keys(RACKS)) {
     const hud = $(id);
     if (!hud) continue;
@@ -682,12 +697,13 @@ function commit(e) {
     new MutationObserver(records => {
       if (R.queued || records.every(record => R.rack.contains(record.target) || (record.target === hud && record.attributeName === 'style'))) return;
       R.queued = true;
-      requestAnimationFrame(() => { R.queued = false; layoutRack(R); syncRack(R); });
+      requestAnimationFrame(() => {
+        R.queued = false;
+        if (hud.offsetWidth) syncRack(R);
+      });
     }).observe(hud, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'disabled', 'aria-pressed'] });
-    layoutRack(R);
-    syncRack(R);
+    rackVisibility.observe(hud);
   }
-  addEventListener('resize', () => racks.forEach(layoutRack));
 
   document.fonts?.ready.then(() => document.querySelectorAll('.cs-strip').forEach(queueFit));
 

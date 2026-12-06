@@ -48,13 +48,17 @@ function vectorGrid(w, h) {
 }
 
 function createVectorState(cols, rows) {
-  const n = cols * rows;
+  const n = cols * rows, blockCols = Math.ceil(cols / 8), blockRows = Math.ceil(rows / 8);
+  const localCount = new Uint8Array(blockCols * blockRows);
+  for (let y = 0; y < blockRows; y++) for (let x = 0; x < blockCols; x++) {
+    localCount[y * blockCols + x] = Math.min(8, cols - x * 8) * Math.min(8, rows - y * 8);
+  }
   return {
     cols, rows,
     smooth: new Float32Array(n), fine: new Float32Array(n), wide: new Float32Array(n),
     tmp: new Float32Array(n), grad: new Float32Array(n),
     seen: new Uint8Array(n), drawn: new Uint8Array(n),
-    blockCols: Math.ceil(cols / 8), blockRows: Math.ceil(rows / 8), local: new Float32Array(Math.ceil(cols / 8) * Math.ceil(rows / 8)), localCount: new Uint16Array(Math.ceil(cols / 8) * Math.ceil(rows / 8)), density: new Uint16Array(Math.ceil(cols / 8) * Math.ceil(rows / 8)),
+    blockCols, local: new Float32Array(localCount.length), localCount, density: new Uint16Array(localCount.length), hist: new Uint32Array(64),
     px: new Float32Array(2 * n), py: new Float32Array(2 * n), strength: new Float32Array(2 * n),
     linkA: new Int32Array(2 * n).fill(-1), linkB: new Int32Array(2 * n).fill(-1), used: new Uint8Array(2 * n),
     // el anclaje del haz: la posición filtrada de cada cruce, su velocidad y el cuadro en que se vio
@@ -67,11 +71,18 @@ function createVectorState(cols, rows) {
 // Binomial separable [1 4 6 4 1] / 16, σ ≈ 1 celda.
 function vectorBlur(src, dst, tmp, cols, rows) {
   for (let y = 0; y < rows; y++) {
-    const row = y * cols;
-    for (let x = 0; x < cols; x++) {
-      const l2 = src[row + (x > 1 ? x - 2 : 0)], l1 = src[row + (x > 0 ? x - 1 : 0)];
-      const r1 = src[row + (x < cols - 1 ? x + 1 : cols - 1)], r2 = src[row + (x < cols - 2 ? x + 2 : cols - 1)];
-      tmp[row + x] = (l2 + r2 + 4 * (l1 + r1) + 6 * src[row + x]) * 0.0625;
+    const row = y * cols, innerStart = Math.min(2, cols), innerEnd = Math.max(innerStart, cols - 2);
+    for (let x = 0; x < innerStart; x++) {
+      const i = row + x;
+      tmp[i] = (src[row] + src[row + Math.min(cols - 1, x + 2)]
+        + 4 * (src[row + Math.max(0, x - 1)] + src[row + Math.min(cols - 1, x + 1)]) + 6 * src[i]) * 0.0625;
+    }
+    for (let i = row + innerStart; i < row + innerEnd; i++) {
+      tmp[i] = (src[i - 2] + src[i + 2] + 4 * (src[i - 1] + src[i + 1]) + 6 * src[i]) * 0.0625;
+    }
+    for (let x = innerEnd; x < cols; x++) {
+      const i = row + x, last = row + cols - 1;
+      tmp[i] = (src[i - 2] + src[last] + 4 * (src[i - 1] + src[Math.min(i + 1, last)]) + 6 * src[i]) * 0.0625;
     }
   }
   for (let y = 0; y < rows; y++) {
@@ -81,6 +92,32 @@ function vectorBlur(src, dst, tmp, cols, rows) {
       dst[row + x] = (tmp[u2 + x] + tmp[d2 + x] + 4 * (tmp[u1 + x] + tmp[d1 + x]) + 6 * tmp[row + x]) * 0.0625;
     }
   }
+}
+
+function vectorGradients(V) {
+  const { cols, rows, smooth, fine, wide, tmp, grad, hist, local, localCount, blockCols } = V;
+  vectorBlur(smooth, fine, tmp, cols, rows);
+  vectorBlur(fine, wide, tmp, cols, rows);
+  vectorBlur(wide, wide, tmp, cols, rows);
+  // wide pasa a ser la diferencia de gaussianas; su cruce por cero marca el borde.
+  hist.fill(0);
+  local.fill(0);
+  for (let y = 0; y < rows; y++) {
+    const up = (y > 0 ? y - 1 : y) * cols, dn = (y < rows - 1 ? y + 1 : y) * cols, row = y * cols;
+    const blockRow = (y >> 3) * blockCols;
+    for (let x = 0; x < cols; x++) {
+      const p = row + x;
+      const gx = fine[row + (x < cols - 1 ? x + 1 : x)] - fine[row + (x > 0 ? x - 1 : x)];
+      const gy = fine[dn + x] - fine[up + x];
+      const g = Math.sqrt(gx * gx + gy * gy) * 0.5;
+      grad[p] = g;
+      hist[g >= 0.063 ? 63 : (g * 1000) | 0]++;
+      // Media del gradiente por bloques: lo que es textura (un estuco, una tela) tiene borde por todas partes.
+      local[blockRow + (x >> 3)] += g;
+      wide[p] = fine[p] - wide[p];
+    }
+  }
+  for (let b = 0; b < local.length; b++) local[b] /= localCount[b];
 }
 
 // Devuelve las cadenas de contorno del cuadro, ya filtradas y en el orden del haz.
@@ -95,7 +132,7 @@ function vectorBlur(src, dst, tmp, cols, rows) {
 //   · un trazo que falta un cuadro en una zona quieta se sostiene un momento en vez de parpadear;
 //   · el haz no invierte trazos ni cambia de punto de arranque de un cuadro al siguiente.
 function vectorContours(V, luma, sensitivity, detail, firstFrame, stab = 1, dt = 1 / 30) {
-  const { cols, rows, smooth, fine, wide, tmp, grad, px, py, strength, linkA, linkB, used } = V;
+  const { cols, rows, smooth, wide, grad, px, py, strength, linkA, linkB, used, hist, local, blockCols } = V;
   const n = cols * rows;
   if (firstFrame) { smooth.set(luma); V.fAt.fill(-9); V.held.length = 0; V.highS = 0; }
   else {
@@ -107,30 +144,7 @@ function vectorContours(V, luma, sensitivity, detail, firstFrame, stab = 1, dt =
     }
   }
   const frameNo = ++V.frameNo;
-  vectorBlur(smooth, fine, tmp, cols, rows);
-  vectorBlur(fine, wide, tmp, cols, rows);
-  vectorBlur(wide, wide, tmp, cols, rows);
-  // wide pasa a ser la diferencia de gaussianas; su cruce por cero marca el borde.
-  const hist = V.hist || (V.hist = new Uint32Array(64));
-  hist.fill(0);
-  const { local, localCount, blockCols } = V;
-  local.fill(0); localCount.fill(0);
-  for (let y = 0; y < rows; y++) {
-    const up = (y > 0 ? y - 1 : y) * cols, dn = (y < rows - 1 ? y + 1 : y) * cols, row = y * cols;
-    const blockRow = (y >> 3) * blockCols;
-    for (let x = 0; x < cols; x++) {
-      const p = row + x;
-      const gx = fine[row + (x < cols - 1 ? x + 1 : x)] - fine[row + (x > 0 ? x - 1 : x)];
-      const gy = fine[dn + x] - fine[up + x];
-      const g = Math.sqrt(gx * gx + gy * gy) * 0.5;
-      grad[p] = g;
-      hist[g >= 0.063 ? 63 : (g * 1000) | 0]++;
-      // Media del gradiente por bloques: lo que es textura (un estuco, una tela) tiene borde por todas partes.
-      local[blockRow + (x >> 3)] += g; localCount[blockRow + (x >> 3)]++;
-      wide[p] = fine[p] - wide[p];
-    }
-  }
-  for (let b = 0; b < local.length; b++) if (localCount[b]) local[b] /= localCount[b];
+  vectorGradients(V);
   // Umbral: un suelo absoluto que fija SENSITIVITY y otro relativo a la textura de la escena.
   let acc = 0, median = 0;
   while (median < 63 && (acc += hist[median]) < n / 2) median++;
@@ -379,27 +393,38 @@ function vectorContours(V, luma, sensitivity, detail, firstFrame, stab = 1, dt =
 
 // Quita los puntos que no cambian la forma (Douglas-Peucker): una recta queda en dos puntos
 // y el haz la traza limpia; una curva conserva los que necesita.
-function vectorSimplify(pts, eps) {
+function vectorPixels(V, pts, sx, sy) {
   const count = pts.length / 2;
-  if (count < 4) return pts;
-  const keep = new Uint8Array(count);
-  keep[0] = 1; keep[count - 1] = 1;
-  const stack = [0, count - 1], limit = eps * eps;
-  while (stack.length) {
-    const b = stack.pop(), a = stack.pop();
-    if (b - a < 2) continue;
-    const ax = pts[2 * a], ay = pts[2 * a + 1], dx = pts[2 * b] - ax, dy = pts[2 * b + 1] - ay, len2 = dx * dx + dy * dy;
-    let worst = 0, at = -1;
-    for (let i = a + 1; i < b; i++) {
-      const qx = pts[2 * i] - ax, qy = pts[2 * i + 1] - ay;
-      const cross = qx * dy - qy * dx;
-      const d = len2 < 1e-6 ? qx * qx + qy * qy : (cross * cross) / len2;
-      if (d > worst) { worst = d; at = i; }
+  let keep = null, points = count;
+  if (count >= 4) {
+    keep = V.simplifyKeep;
+    if (!keep || keep.length < count) keep = V.simplifyKeep = new Uint8Array(count * 2);
+    keep.fill(0, 0, count);
+    keep[0] = keep[count - 1] = 1;
+    points = 2;
+    const stack = V.simplifyStack || (V.simplifyStack = []);
+    stack.push(0, count - 1);
+    const limit = 0.16 * 0.16;
+    while (stack.length) {
+      const b = stack.pop(), a = stack.pop();
+      if (b - a < 2) continue;
+      const ax = pts[2 * a], ay = pts[2 * a + 1], dx = pts[2 * b] - ax, dy = pts[2 * b + 1] - ay, len2 = dx * dx + dy * dy;
+      let worst = 0, at = -1;
+      for (let i = a + 1; i < b; i++) {
+        const qx = pts[2 * i] - ax, qy = pts[2 * i + 1] - ay;
+        const cross = qx * dy - qy * dx;
+        const d = len2 < 1e-6 ? qx * qx + qy * qy : (cross * cross) / len2;
+        if (d > worst) { worst = d; at = i; }
+      }
+      if (at > 0 && worst > limit) { keep[at] = 1; points++; stack.push(a, at, at, b); }
     }
-    if (at > 0 && worst > limit) { keep[at] = 1; stack.push(a, at, at, b); }
   }
-  const out = [];
-  for (let i = 0; i < count; i++) if (keep[i]) out.push(pts[2 * i], pts[2 * i + 1]);
+  const out = new Float32Array(points * 2);
+  for (let i = 0, j = 0; i < count; i++) {
+    if (keep && !keep[i]) continue;
+    out[j++] = pts[2 * i] * sx;
+    out[j++] = pts[2 * i + 1] * sy;
+  }
   return out;
 }
 
@@ -800,7 +825,8 @@ function drawBeamGL(state, V, lines, ctx, w, h, now, dt, reset, energy, palette,
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.bindVertexArray(null);
   ctx.save();
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (ctx.filter !== 'none') ctx.filter = 'none';
   ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
   ctx.restore();
   // un lienzo que creció para una foto vuelve a su tamaño cuando ya nadie lo usa tan grande
@@ -865,7 +891,6 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
     if (m > 1e-6) { const k = 12 * Math.tanh(m / 12) / m; dx *= k; dy *= k; }
     out[0] = x + dx; out[1] = y + dy;
   };
-  const toPx = cells => { const out = new Float32Array(cells.length); for (let i = 0; i < cells.length; i += 2) { out[i] = cells[i] * sx; out[i + 1] = cells[i + 1] * sy; } return out; };
   // Los trazos del cuadro, en píxeles y ya sin los puntos que no cambian la forma (en el orden del haz).
   // El segundo barrido tenue (ESTABILIDAD muy baja) va al final, como una pasada aparte.
   const lines = [], echoes = [], moved = [0, 0], time = now / 1000;
@@ -887,19 +912,20 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
         if (late) { wobble(pts[2 * i], pts[2 * i + 1], arc, -ty / tl, tx / tl, phase, time - 0.045, moved); late[2 * i] = moved[0]; late[2 * i + 1] = moved[1]; }
       }
       pts = live;
-      if (late) echoes.push({ line: toPx(vectorSimplify(late, 0.16)), closed: chain.closed, level: 0, echo: w3 });
+      if (late) echoes.push({ line: vectorPixels(V, late, sx, sy), closed: chain.closed, level: 0, echo: w3 });
     }
-    lines.push({ line: toPx(vectorSimplify(pts, 0.16)), closed: chain.closed, level: chain.level, pts });
+    lines.push({ line: vectorPixels(V, pts, sx, sy), closed: chain.closed, level: chain.level, pts });
   }
   // Energía por unidad de recorrido: una escena cargada se dibuja más tenue.
   const energyNow = Math.max(0.62, Math.min(1, Math.sqrt((1000 * cols) / 192 / Math.max(1, V.structure || V.total))));
   // (suavizado en el tiempo: cuando entra o sale un trazo largo, el brillo de toda la pantalla no pulsa)
   const energy = V.energy = reset || !V.energy ? energyNow : V.energy + (energyNow - V.energy) * (0.18 + 0.82 * (1 - stab));
   let drawn = false;
-  try { drawn = drawBeamGL(state, V, lines.concat(echoes), ctx, w, h, now, dt, reset, energy, palette, core); } catch (error) { console.warn(String(error && error.message || error)); beamGL.failed = true; }
+  try { drawn = drawBeamGL(state, V, echoes.length ? lines.concat(echoes) : lines, ctx, w, h, now, dt, reset, energy, palette, core); } catch (error) { console.warn(String(error && error.message || error)); beamGL.failed = true; }
   if (!drawn) drawBeam2D(V, lines, echoes, ctx, w, h, now, reset, energy, palette, core, sx, sy);
   ctx.save();
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (ctx.filter !== 'none') ctx.filter = 'none';
   ctx.fillStyle = 'rgb(' + palette.hot.join(',') + ')';
   ctx.font = Math.max(11, w / 57) + 'px monospace';
   ctx.fillText('VECTOR  ·  CONTORNO', w * 0.028, h * 0.065);
@@ -1035,9 +1061,7 @@ function drawBeam2D(V, lines, echoes, ctx, w, h, now, reset, energy, palette, co
   V.beam = { mode: '2d' };
 }
 
-function plotOpticalScope(source, srcW, srcH, ctx, mirror, mode, now) {
-  const w = ctx.canvas.width,
-    h = ctx.canvas.height;
+function opticalScopeState(ctx) {
   let state = opticalScopes.get(ctx);
   if (!state) {
     state = createOpticalScope();
@@ -1048,29 +1072,48 @@ function plotOpticalScope(source, srcW, srcH, ctx, mirror, mode, now) {
       opticalScopeRefs.push(new WeakRef(state));
     }
   }
-  {
-    // VECTOR muestrea la escena en celdas cuadradas con la proporción del visor.
-    const [cols, rows] = vectorGrid(w, h);
-    if (!state.vectorInput || state.vectorInput.canvas.height !== rows || state.vectorInput.canvas.width !== cols) {
-      const canvas = document.createElement('canvas');
-      canvas.width = cols; canvas.height = rows;
-      state.vectorInput = canvas.getContext('2d', { willReadFrequently: true });
-      state.vectorLuma = new Float32Array(cols * rows);
-    }
-    const pen = state.vectorInput, luma = state.vectorLuma;
-    pen.save();
-    pen.imageSmoothingEnabled = true;
-    pen.imageSmoothingQuality = 'high';
-    if (mirror) { pen.translate(cols, 0); pen.scale(-1, 1); }
-    pen.drawImage(source, ...cropCoordsForDims(srcW, srcH, w, h), 0, 0, cols, rows);
-    pen.restore();
-    const pixels = pen.getImageData(0, 0, cols, rows).data;
-    for (let j = 0, i = 0; j < luma.length; j++, i += 4) {
-      luma[j] = (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255;
-    }
-    const key = 'STD' + oscamColorMode + w + 'x' + h;
-    const reset = state.mode !== key || state.source !== source || now - state.last > 650 || now < state.last;
-    state.mode = key; state.source = source; state.last = now;
-    plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset);
+  return state;
+}
+function sizeOpticalInput(state, cols, rows) {
+  if (!state.vectorInput || state.vectorInput.canvas.height !== rows || state.vectorInput.canvas.width !== cols) {
+    const canvas = document.createElement('canvas');
+    canvas.width = cols; canvas.height = rows;
+    state.vectorInput = canvas.getContext('2d', { willReadFrequently: true });
+    state.vectorInput.imageSmoothingEnabled = true;
+    state.vectorInput.imageSmoothingQuality = 'high';
+    state.vectorLuma = new Float32Array(cols * rows);
   }
+}
+function warmOpticalScope(ctx) {
+  const { width: w, height: h } = ctx.canvas;
+  const state = opticalScopeState(ctx);
+  const [cols, rows] = vectorGrid(w, h);
+  sizeOpticalInput(state, cols, rows);
+  if (!state.vector || state.vector.cols !== cols || state.vector.rows !== rows) {
+    const V = state.vector = createVectorState(cols, rows);
+    vectorGradients(V);
+  }
+  if (beamInit() && w <= beamGL.maxSide && h <= beamGL.maxSide) {
+    beamGL.canvas.width = Math.max(beamGL.canvas.width, w);
+    beamGL.canvas.height = Math.max(beamGL.canvas.height, h);
+    beamTarget(state, w, h, performance.now());
+  }
+}
+
+function plotOpticalScope(source, srcW, srcH, ctx, mirror, mode, now) {
+  const { width: w, height: h } = ctx.canvas;
+  const state = opticalScopeState(ctx);
+  const [cols, rows] = vectorGrid(w, h);
+  sizeOpticalInput(state, cols, rows);
+  const pen = state.vectorInput, luma = state.vectorLuma;
+  pen.setTransform(mirror ? -1 : 1, 0, 0, 1, mirror ? cols : 0, 0);
+  pen.drawImage(source, ...cropCoordsForDims(srcW, srcH, w, h), 0, 0, cols, rows);
+  const pixels = pen.getImageData(0, 0, cols, rows).data;
+  for (let j = 0, i = 0; j < luma.length; j++, i += 4) {
+    luma[j] = (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255;
+  }
+  const key = 'STD' + oscamColorMode + w + 'x' + h;
+  const reset = state.mode !== key || state.source !== source || now - state.last > 650 || now < state.last;
+  state.mode = key; state.source = source; state.last = now;
+  plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset);
 }

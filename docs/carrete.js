@@ -22,6 +22,7 @@
 // carrete vive en memoria mientras la página esté abierta (persistent: false).
 const flipCarrete = (() => {
   'use strict';
+  const inWorker = typeof window === 'undefined';
   const DB = 'flip-carrete', STORE = 'tomas', MAX_ITEMS = 150, MAX_BYTES = 700 * 1048576;
   let opening = null, memory = null, index = null, nextId = 1, asked = false, asBytes = false;
   const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -46,16 +47,60 @@ const flipCarrete = (() => {
     index = rows.map(card).sort((a, b) => b.id - a.id);
     return index;
   }
+  let photoWorker = null, photoJob = null, photoWorkerFailed = false;
+  function finishPhoto(result) {
+    const job = photoJob;
+    photoJob = null;
+    clearTimeout(job?.timer);
+    if (!result?.blob?.size) {
+      // Después de un fallo no se paga otra espera antes de codificar con toBlob.
+      photoWorkerFailed = true;
+      photoWorker?.terminate();
+      photoWorker = null;
+      job?.resolve(null);
+      return;
+    }
+    if (!job) { result.thumb?.close(); return; }
+    if (result.thumb) decodedThumbs.set(result.blob, result.thumb);
+    job.resolve(result.blob);
+  }
+  function preparePhotoWorker() {
+    // Solo se ha comprobado la paridad de los codificadores en Chromium.
+    if (photoWorkerFailed || navigator.vendor !== 'Google Inc.' ||
+        typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function' ||
+        typeof ImageDecoder !== 'function') return null;
+    if (!photoWorker) {
+      try { photoWorker = new Worker('./carrete.js'); }
+      catch (_) { photoWorkerFailed = true; return null; }
+      photoWorker.onmessage = event => finishPhoto(event.data);
+      photoWorker.onerror = photoWorker.onmessageerror = event => { event.preventDefault(); finishPhoto(null); };
+    }
+    return photoWorker;
+  }
+  function encodePhoto(canvas, quality) {
+    if (photoJob || canvas.width * canvas.height > 2000000 || !preparePhotoWorker()) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const job = photoJob = { resolve, timer: setTimeout(() => finishPhoto(null), 600) };
+      Promise.resolve().then(() => createImageBitmap(canvas)).then(bitmap => {
+        if (photoJob === job) {
+          try { photoWorker.postMessage({ bitmap, quality }, [bitmap]); return; }
+          catch (_) { finishPhoto(null); }
+        }
+        bitmap.close();
+      }, () => { if (photoJob === job) finishPhoto(null); });
+    });
+  }
   // La miniatura de una foto, pequeña (la de un vídeo la da quien llama: es lo que había en el visor).
-  const thumbs = new WeakMap();
+  const thumbs = new WeakMap(), decodedThumbs = new WeakMap();
   function drawThumb(source, w, h) {
-    const c = document.createElement('canvas'), k = 160 / Math.max(w, h);
+    const c = inWorker ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
+    const k = 160 / Math.max(w, h);
     c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
     c.getContext('2d', { willReadFrequently: true }).drawImage(source, 0, 0, c.width, c.height);
     return c;
   }
   // Una sola lectura del JPEG para comprobar el revelado y preparar la miniatura del carrete.
-  async function photoThumb(blob) {
+  async function decodeThumb(blob) {
     let thumb;
     if (typeof ImageDecoder === 'function') {
       let decoder, frame;
@@ -66,13 +111,23 @@ const flipCarrete = (() => {
       } catch (_) { /* sigue con el decodificador de imágenes */ }
       finally { frame?.close(); decoder?.close(); }
     }
-    if (!thumb) {
+    if (!thumb && !inWorker) {
       const image = new Image(), url = URL.createObjectURL(blob);
       try {
         image.src = url; await image.decode();
         thumb = drawThumb(image, image.naturalWidth, image.naturalHeight);
       } finally { URL.revokeObjectURL(url); }
     }
+    return thumb;
+  }
+  async function photoThumb(blob) {
+    const decoded = decodedThumbs.get(blob);
+    let thumb;
+    if (decoded) {
+      decodedThumbs.delete(blob);
+      try { thumb = drawThumb(decoded, decoded.width, decoded.height); }
+      finally { decoded.close(); }
+    } else thumb = await decodeThumb(blob);
     thumbs.set(blob, thumb.toDataURL('image/jpeg', .7));
     return thumb;
   }
@@ -176,8 +231,27 @@ const flipCarrete = (() => {
       quitar: () => guarda(null),
     };
   })();
+  if (inWorker) {
+    // La copia opaca de la cámara llega al trabajador. Se devuelve el mismo
+    // JPEG y la miniatura se decodifica con el mismo camino que en la página.
+    self.onmessage = async ({ data: { bitmap, quality } }) => {
+      let blob;
+      try {
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        blob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+        canvas.width = canvas.height = 1;
+      } catch (_) { self.postMessage({ blob: null }); return; }
+      finally { bitmap.close(); }
+      try {
+        const thumb = (await decodeThumb(blob))?.transferToImageBitmap();
+        if (thumb) { self.postMessage({ blob, thumb }, [thumb]); return; }
+      } catch (_) {}
+      self.postMessage({ blob });
+    };
+  }
   return {
-    add, get, saved, carpeta, photoThumb,
+    add, get, saved, carpeta, photoThumb, encodePhoto, preparePhotoWorker,
     remove: ids => drop([].concat(ids)),
     list: async () => (await load()).map(c => ({ ...c })),
     stats: async () => { const list = await load(); return { count: list.length, pending: list.filter(c => !c.saved).length, bytes: list.reduce((sum, c) => sum + c.size, 0), persistent: !memory }; },

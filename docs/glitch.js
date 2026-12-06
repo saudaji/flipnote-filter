@@ -456,3 +456,148 @@ void main() {
     stats: () => ({ frames: G.frames, ms: +G.ms.toFixed(2), gpu: !!G.gl, failed: G.failed }),
   };
 })();
+// _renderScrashAudioSource (audio-only source painting) and the camera branch of _scrashLoop
+// (so a live camera feed can ALSO be modulated by _applyScrash's audioMod when ext audio runs
+// alongside the camera).
+function _scrashComputeBands(freqData, timeData) {
+  const freqN = freqData.length;
+  const bassEnd = Math.max(1, Math.floor(freqN * 0.08));
+  const midEnd  = Math.max(bassEnd + 1, Math.floor(freqN * 0.35));
+  let bassE = 0, midE = 0, trebE = 0;
+  for (let i = 0;       i < bassEnd; i++) bassE += freqData[i];
+  for (let i = bassEnd; i < midEnd;  i++) midE  += freqData[i];
+  for (let i = midEnd;  i < freqN;   i++) trebE += freqData[i];
+  bassE = Math.min(1, (bassE / (bassEnd * 255)) * 3);
+  midE  = Math.min(1, (midE  / ((midEnd - bassEnd) * 255)) * 3);
+  trebE = Math.min(1, (trebE / ((freqN - midEnd) * 255)) * 3);
+  let rms = 0;
+  for (let i = 0; i < timeData.length; i++) { const v = (timeData[i] - 128) / 128; rms += v * v; }
+  rms = Math.min(1, Math.sqrt(rms / timeData.length) * 3);
+  return { bassE, midE, trebE, rms };
+}
+function _scrashReadAudioBands(an) {
+  const { freqData, timeData } = sampleAudio(an);
+  return _scrashComputeBands(freqData, timeData);
+}
+
+// EXT AUDIO / MIC: paints an audio-reactive source image into _ctxScrTmp when there's no camera
+// frame. Field of stacked horizontal wave bands fills the WHOLE frame (not just the edges), a
+// full-width time-domain waveform overlay, radial fade+zoom persistence (trails flow inward
+// instead of scrolling off one side), and a transient flash. Returns band energies so
+// _applyScrash can additively modulate a few params.
+function _renderScrashAudioSource(w, h, t) {
+  const an = extAnalyser;
+  const freqN = an.frequencyBinCount;
+  const { freqData, timeData } = sampleAudio(an);
+
+  const { bassE, midE, trebE, rms } = _scrashComputeBands(freqData, timeData);
+  const react = (typeof FlipAudioReact !== 'undefined') ? FlipAudioReact.read() : null;
+  const transient = react ? react.transient : 0;
+
+  if (_scrAudioBuf.width !== w || _scrAudioBuf.height !== h) {
+    _scrAudioBuf.width = w; _scrAudioBuf.height = h;
+  }
+
+  // 1) Persistence: fade to black, then zoom the previous buffer slightly toward center so
+  //    trails flow inward and fill the middle instead of scrolling off one side.
+  _ctxScrAudioBuf.globalCompositeOperation = 'source-over';
+  const zw = w * 0.99, zh = h * 0.99; // draw buffer onto itself at 99% scale, centered → inward drift
+  _ctxScrAudioBuf.drawImage(_scrAudioBuf, (w - zw) / 2, (h - zh) / 2, zw, zh);
+  _ctxScrAudioBuf.fillStyle = 'rgba(5,3,10,0.12)';
+  _ctxScrAudioBuf.fillRect(0, 0, w, h);
+
+  // 2) Field of stacked horizontal wave bands spanning the FULL width — bass in the central
+  //    bands (wide, slow, tall amplitude), mids at mid frequency, treble as fine ripple.
+  const bandCount = 6;
+  const bandGap = h / (bandCount + 1);
+  for (let bi = 0; bi < bandCount; bi++) {
+    const cy = bandGap * (bi + 1);
+    // distance from the vertical center (0 at middle band(s), 1 at outer bands)
+    const distFromCenter = Math.abs((bi + 0.5) / bandCount - 0.5) * 2;
+    const bassWeight = 1 - distFromCenter;      // graves dominan bandas centrales
+    const trebWeight = distFromCenter;          // agudos dominan bandas externas
+    const ampBase = h * 0.045 * (0.5 + bassE * bassWeight * 1.6 + midE * 0.4 + trebE * trebWeight * 0.3);
+    const hue = (bi / bandCount) * 300 + t * 14 + bassE * 40;
+    const sat = 70 + rms * 30;
+    const light = 45 + (bassE * bassWeight + trebE * trebWeight) * 20;
+    const alpha = 0.55 + rms * 0.35;
+    _ctxScrAudioBuf.strokeStyle = `hsla(${hue % 360},${sat}%,${light}%,${alpha})`;
+    _ctxScrAudioBuf.lineWidth = Math.max(2, 2 + bassE * bassWeight * 6 + rms * 3);
+    _ctxScrAudioBuf.beginPath();
+    const freqSlow  = 0.6 + midE * 1.2;
+    const freqMed   = 2 + midE * 3;
+    const freqFast  = 6 + trebE * 14;
+    const phase     = t * (0.6 + bassE * 1.2) + bi * 0.9;
+    const cols = 64;
+    for (let c = 0; c <= cols; c++) {
+      const nx = c / cols;
+      const x = nx * w;
+      const y = cy
+        + Math.sin(nx * Math.PI * 2 * freqSlow + phase) * ampBase
+        + Math.sin(nx * Math.PI * 2 * freqMed + phase * 1.7) * ampBase * 0.35 * (0.3 + midE)
+        + Math.sin(nx * Math.PI * 2 * freqFast + phase * 2.3) * ampBase * 0.18 * (0.2 + trebE);
+      if (c === 0) _ctxScrAudioBuf.moveTo(x, y); else _ctxScrAudioBuf.lineTo(x, y);
+    }
+    _ctxScrAudioBuf.stroke();
+  }
+
+  // 3) Time-domain waveform overlay, stretched across the full width, centered vertically.
+  _ctxScrAudioBuf.strokeStyle = `hsla(${(t * 40) % 360},90%,${72 - trebE * 20}%,0.9)`;
+  _ctxScrAudioBuf.lineWidth = Math.max(2, 2 + rms * 3);
+  _ctxScrAudioBuf.beginPath();
+  const step = Math.max(1, Math.ceil(timeData.length / w));
+  let n = 0;
+  for (let i = 0; i < timeData.length; i += step, n++) {
+    const x = (n / Math.ceil(timeData.length / step)) * w;
+    const y = h / 2 + ((timeData[i] - 128) / 128) * (h / 2) * (0.5 + midE * 0.5);
+    if (n === 0) _ctxScrAudioBuf.moveTo(x, y); else _ctxScrAudioBuf.lineTo(x, y);
+  }
+  _ctxScrAudioBuf.stroke();
+
+  // 4) Transient flash — a brief radial glow so hits/beats read visually across the frame.
+  if (transient > 0.5) {
+    const flashHue = (bassE > trebE ? 20 : 200) + midE * 60;
+    const flashAlpha = Math.min(0.25, (transient - 0.5) * 0.5);
+    const grad = _ctxScrAudioBuf.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.65);
+    grad.addColorStop(0, `hsla(${flashHue},90%,65%,${flashAlpha})`);
+    grad.addColorStop(1, 'hsla(0,0%,0%,0)');
+    _ctxScrAudioBuf.fillStyle = grad;
+    _ctxScrAudioBuf.fillRect(0, 0, w, h);
+  }
+
+  _ctxScrTmp.clearRect(0, 0, w, h);
+  _ctxScrTmp.drawImage(_scrAudioBuf, 0, 0);
+
+  return { bassE, midE, trebE, rms };
+}
+
+function _scrashLoop(t) {
+  if (!scrashRunning) { _scrRafId = null; return; }
+  if (_scrStartT === null) _scrStartT = t;
+  const elapsed = (t - _scrStartT) / 1000;
+  const SW = scrashCvs.width, SH = scrashCvs.height;
+
+  if (vid.videoWidth) {
+    // Draw video fitting the canvas (letterbox — show full image, no crop)
+    const cam = camSourceForEngines();
+    const vA = cam.w / cam.h, cA = SW / SH;
+    let dx=0, dy=0, dw=SW, dh=SH;
+    if (vA > cA) { dh = SW / vA; dy = (SH - dh) / 2; }
+    else          { dw = SH * vA; dx = (SW - dw) / 2; }
+    _ctxScrTmp.fillStyle='#000'; _ctxScrTmp.fillRect(0,0,SW,SH);
+    _ctxScrTmp.drawImage(cam.source, dx, dy, dw, dh);
+    // Camera + ext audio simultaneously: also feed audioMod so the live feed reacts to the music.
+    // F4: incluye extMicOnlyMode — mic móvil modula GLITCH sin apagar la cámara.
+    const camAudioMod = ((extAudioMode || extMicOnlyMode) && extAnalyser) ? _scrashReadAudioBands(extAnalyser) : undefined;
+    // En la gráfica (glitch.js) si la hay; si no, el procesador de siempre.
+    if (!(window.FlipGlitch && FlipGlitch.render(_scrTmp, ctxScrash, SW, SH, elapsed, camAudioMod))) _applyScrash(_ctxScrTmp, ctxScrash, SW, SH, elapsed, camAudioMod);
+  } else if ((extAudioMode || extMicOnlyMode) && extAnalyser) {
+    const audioMod = _renderScrashAudioSource(SW, SH, elapsed);
+    if (!(window.FlipGlitch && FlipGlitch.render(_scrTmp, ctxScrash, SW, SH, elapsed, audioMod))) _applyScrash(_ctxScrTmp, ctxScrash, SW, SH, elapsed, audioMod);
+  }
+
+  _scrRafId = 1; scheduleFrame(_scrashLoop);
+}
+// La cámara da 30 cuadros por segundo y el efecto depende del tiempo, no del número de vueltas:
+// dibujar 60 o 120 veces era repetir trabajo.
+_scrashLoop.maxFps = 30;

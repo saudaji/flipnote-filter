@@ -949,3 +949,666 @@
   };
   window.flipVfd = api;
 })();
+// ════════════════════════════════════════════════════════════════════
+// VFD RENDER — emisivo editable + THRML termográfico
+// ════════════════════════════════════════════════════════════════════
+const VFD_B8 = [
+   0,  32,   8,  40,   2,  34,  10,  42,
+  48,  16,  56,  24,  50,  18,  58,  26,
+  12,  44,   4,  36,  14,  46,   6,  38,
+  60,  28,  52,  20,  62,  30,  54,  22,
+   3,  35,  11,  43,   1,  33,   9,  41,
+  51,  19,  59,  27,  49,  17,  57,  25,
+  15,  47,   7,  39,  13,  45,   5,  37,
+  63,  31,  55,  23,  61,  29,  53,  21,
+].map(v => v * 4);
+const THRML_COLS = [
+  [  2,   5,  12],
+  [ 18,  28,  82],
+  [  8, 102, 154],
+  [ 64, 176, 212],
+  [246, 210,  84],
+  [255, 118,  24],
+  [255, 245, 234],
+];
+
+let _vfdCvs = document.createElement('canvas');
+let _vfdCtx = _vfdCvs.getContext('2d');
+let _vfdThermalCvs = document.createElement('canvas');
+let _vfdThermalCtx = _vfdThermalCvs.getContext('2d');
+const _vfdRenderTargetCache = new Map();
+const _vfdOverlayCache = new Map();
+const _vfdThermalOverlayCache = new Map();
+
+function _buildVFDOverlay() {
+  _vfdCvs.width  = OUT_W;
+  _vfdCvs.height = OUT_H;
+  _vfdCtx.clearRect(0, 0, OUT_W, OUT_H);
+  _vfdCtx.fillStyle = 'rgba(0,0,0,0.18)';
+  for (let y = 1; y < OUT_H; y += 2) _vfdCtx.fillRect(0, y, OUT_W, 1);
+  const vg = _vfdCtx.createRadialGradient(
+    OUT_W / 2, OUT_H / 2, OUT_H * 0.20,
+    OUT_W / 2, OUT_H / 2, OUT_H * 0.80
+  );
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.65)');
+  _vfdCtx.fillStyle = vg;
+  _vfdCtx.fillRect(0, 0, OUT_W, OUT_H);
+}
+function _buildVfdThermalOverlay() {
+  _vfdThermalCvs.width  = OUT_W;
+  _vfdThermalCvs.height = OUT_H;
+  _vfdThermalCtx.clearRect(0, 0, OUT_W, OUT_H);
+  _vfdThermalCtx.strokeStyle = 'rgba(255,255,255,0.03)';
+  _vfdThermalCtx.lineWidth = 1;
+  for (let x = 0; x <= OUT_W; x += OUT_W / 8) {
+    _vfdThermalCtx.beginPath();
+    _vfdThermalCtx.moveTo(x, 0);
+    _vfdThermalCtx.lineTo(x, OUT_H);
+    _vfdThermalCtx.stroke();
+  }
+  for (let y = 0; y <= OUT_H; y += OUT_H / 6) {
+    _vfdThermalCtx.beginPath();
+    _vfdThermalCtx.moveTo(0, y);
+    _vfdThermalCtx.lineTo(OUT_W, y);
+    _vfdThermalCtx.stroke();
+  }
+  const vg = _vfdThermalCtx.createRadialGradient(
+    OUT_W / 2, OUT_H / 2, OUT_H * 0.24,
+    OUT_W / 2, OUT_H / 2, OUT_H * 0.86
+  );
+  vg.addColorStop(0, 'rgba(255,255,255,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.24)');
+  _vfdThermalCtx.fillStyle = vg;
+  _vfdThermalCtx.fillRect(0, 0, OUT_W, OUT_H);
+}
+function _getVfdStdCols() {
+  const pal = vfdCustomPal || VFD_PALETTES[vfdActivePal] || VFD_PALETTES[0];
+  const core = pal.ink;
+  const accent = pal.paper;
+  const off = [0, 4, 8];
+  return [
+    [0, 3, 6],
+    _mixRGB(off, core, 0.22),
+    _mixRGB(off, core, 0.48),
+    _mixRGB(off, core, 0.92),
+    _mixRGB(core, accent, 0.60),
+    _mixRGB(accent, [255, 245, 214], 0.28),
+  ];
+}
+_buildVFDOverlay();
+_buildVfdThermalOverlay();
+_camLayerSets.vfd = { used: 0, parked: false, canvases: () => [_vfdCvs, _vfdThermalCvs], build: () => { _buildVFDOverlay(); _buildVfdThermalOverlay(); },
+  drop: () => { _dropCanvasCache(_vfdOverlayCache); _dropCanvasCache(_vfdThermalOverlayCache); if (typeof _vfdCrtGlow !== 'undefined' && _vfdCrtGlow) for (const glow of _vfdCrtGlow) { glow.canvas.width = 0; glow.canvas.height = 0; } } };
+_dropVfdCaptureCaches = () => {
+  for (const cache of [_vfdRenderTargetCache, _vfdOverlayCache, _vfdThermalOverlayCache]) _dropCanvasCache(cache);
+};
+
+function _getVfdRenderTarget(sampleW, sampleH) {
+  if (sampleW === DSI_W && sampleH === DSI_H) return { canvas: small, ctx: ctxS, buffer: lowBuf };
+  const key = `${sampleW}x${sampleH}`;
+  let target = _vfdRenderTargetCache.get(key);
+  if (!target) {
+    const canvas = document.createElement('canvas');
+    canvas.width = sampleW;
+    canvas.height = sampleH;
+    const ctx = canvas.getContext('2d', { willReadFrequently:true });
+    ctx.imageSmoothingEnabled = false;
+    target = { canvas, ctx, buffer: new Uint8ClampedArray(sampleW * sampleH * 4) };
+    _vfdRenderTargetCache.set(key, target);
+  }
+  return target;
+}
+function _getVfdOverlayCanvas(outW, outH) {
+  if (outW === OUT_W && outH === OUT_H) return _vfdCvs;
+  const key = `${outW}x${outH}`;
+  let canvas = _vfdOverlayCache.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, outW, outH);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    const pitch = outH / (OUT_H / 2);
+    for (let k = 0; k * pitch < outH; k++) ctx.fillRect(0, (k + 0.5) * pitch, outW, pitch / 2);
+    const vg = ctx.createRadialGradient(outW / 2, outH / 2, outH * 0.20, outW / 2, outH / 2, outH * 0.80);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.65)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, outW, outH);
+    _vfdOverlayCache.set(key, canvas);
+  }
+  return canvas;
+}
+function _getVfdThermalOverlayCanvas(outW, outH) {
+  if (outW === OUT_W && outH === OUT_H) return _vfdThermalCvs;
+  const key = `${outW}x${outH}`;
+  let canvas = _vfdThermalOverlayCache.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, outW, outH);
+    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= outW; x += outW / 8) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, outH); ctx.stroke();
+    }
+    for (let y = 0; y <= outH; y += outH / 6) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(outW, y); ctx.stroke();
+    }
+    const vg = ctx.createRadialGradient(outW / 2, outH / 2, outH * 0.24, outW / 2, outH / 2, outH * 0.86);
+    vg.addColorStop(0, 'rgba(255,255,255,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.24)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, outW, outH);
+    _vfdThermalOverlayCache.set(key, canvas);
+  }
+  return canvas;
+}
+function _getVfdCaptureSampleDims() {
+  return { sampleW: DSI_W, sampleH: DSI_H };
+}
+const thermalRanges = new WeakMap();
+// ── VFD · CRT: un televisor de tubo con colorizador ─────────────────────────────────────
+// Referencia: una cámara metida en un televisor de tubo a través de un colorizador analógico.
+// El colorizador solo mira la luminancia: lo oscuro y lo plano se hunden en negro; los contornos
+// salen en arcoíris (el tono sale de hacia dónde mira el borde, así cambia a lo largo de la línea)
+// y los flojos, punteados; lo claro se rellena con un tono que gira muy deprisa con la luz, y lo
+// más claro se quema en rosa con las rayas de la subportadora. La croma llega tarde y se corre a
+// la derecha. Encima va el tubo: rejilla de fósforo, líneas de barrido, resplandor, zumbido y viñeta.
+// Todo es continuo en la luz y el azar va atado al reloj del cuadro: la foto sale igual que el visor.
+let _vfdCrtLevel = null;
+const _vfdCrtMaskCache = new Map();
+const _vfdCrtHist = new Uint32Array(256);
+let _vfdCrtGlow = null, _vfdCrtHaze = null;
+const VFD_CRT_HUES = (() => {
+  const table = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const h = i / 256 * 6, x = Math.round(255 * (1 - Math.abs(h % 2 - 1)));
+    const c = h < 1 ? [255, x, 0] : h < 2 ? [x, 255, 0] : h < 3 ? [0, 255, x] : h < 4 ? [0, x, 255] : h < 5 ? [x, 0, 255] : [255, 0, x];
+    table[3 * i] = c[0]; table[3 * i + 1] = c[1]; table[3 * i + 2] = c[2];
+  }
+  return table;
+})();
+// El relleno: del negro al rosa por los fríos (verde azulado, azul, violeta, magenta), con cuatro
+// franjas finas de otro color que dibujan curvas de nivel dentro de las zonas lisas.
+const VFD_CRT_FILL = (() => {
+  const stops = [
+    [0, 0, 0, 0], [0.10, 0, 86, 104], [0.22, 18, 54, 255], [0.30, 18, 54, 255], [0.33, 130, 255, 236], [0.36, 50, 36, 255],
+    [0.47, 96, 24, 255], [0.495, 40, 255, 150], [0.52, 116, 20, 255], [0.62, 166, 16, 255],
+    [0.66, 176, 14, 255], [0.69, 226, 255, 54], [0.72, 255, 0, 226],
+    [0.84, 255, 26, 168], [0.88, 255, 26, 168], [0.905, 255, 208, 62], [0.93, 255, 0, 191], [1, 255, 0, 191],
+  ];
+  const table = new Uint8Array(256 * 3);
+  for (let i = 0, k = 0; i < 256; i++) {
+    const f = i / 255;
+    while (k < stops.length - 2 && f > stops[k + 1][0]) k++;
+    const a = stops[k], b = stops[k + 1], t = Math.max(0, Math.min(1, (f - a[0]) / (b[0] - a[0] || 1)));
+    for (let c = 0; c < 3; c++) table[3 * i + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * t);
+  }
+  return table;
+})();
+function _vfdCrtNoise(x, y, f) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(f, 1274126177) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+// La máscara del tubo: franjas de fósforo rojo, verde y azul y una línea de barrido por fila de
+// la señal. Es una celda mínima que se repite como patrón (estirada en alto hasta casar con las
+// filas): no hace falta un lienzo del tamaño de la foto.
+function _getVfdCrtMask(outW, outH, rows) {
+  const pitch = Math.max(3, 3 * Math.round(outW / 510)), tall = Math.max(2, Math.round(outH / rows));
+  const key = pitch + 'x' + tall;
+  let mask = _vfdCrtMaskCache.get(key);
+  if (mask) return mask;
+  if (_vfdCrtMaskCache.size >= 6) _vfdCrtMaskCache.clear();
+  const band = pitch / 3;
+  const cell = document.createElement('canvas');
+  cell.width = pitch; cell.height = tall;
+  const c = cell.getContext('2d');
+  ['rgb(255,112,112)', 'rgb(112,255,112)', 'rgb(112,112,255)'].forEach((color, i) => { c.fillStyle = color; c.fillRect(i * band, 0, band, tall); });
+  for (let row = 0; row < tall; row++) {                                     // el haz: más luz en el centro de la línea
+    const beam = 0.4 + 0.6 * Math.pow(Math.sin(Math.PI * (row + 0.5) / tall), 0.8);
+    c.fillStyle = 'rgba(0,0,0,' + (1 - beam).toFixed(3) + ')';
+    c.fillRect(0, row, pitch, 1);
+  }
+  mask = { cell, tall, patterns: new WeakMap() };
+  _vfdCrtMaskCache.set(key, mask);
+  return mask;
+}
+function _renderVfdCrt(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, now) {
+  const out = renderTarget.buffer, n = sampleW * sampleH;
+  // Niveles por percentiles del cuadro, como el control automático del aparato: con cualquier
+  // exposición hay algo quemado en rosa y algo en color. Un solo estado para visor, foto y vídeo,
+  // con inercia medida en tiempo: un objeto que entra no hace parpadear el resto.
+  const hist = _vfdCrtHist;
+  hist.fill(0);
+  for (let i = 0; i < n; i += 3) hist[lum[i]]++;
+  const total = Math.ceil(n / 3);
+  let acc = 0, p2 = -1, p70 = -1, p92 = -1, p98 = 255;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (p2 < 0 && acc >= total * 0.02) p2 = v;
+    if (p70 < 0 && acc >= total * 0.70) p70 = v;
+    if (p92 < 0 && acc >= total * 0.92) p92 = v;
+    if (acc >= total * 0.98) { p98 = v; break; }
+  }
+  const wantMid = Math.max(70, Math.min(196, p70));
+  const wantHi = Math.max(wantMid + 34, Math.min(242, p92));
+  const wantGain = Math.min(2, 190 / Math.max(60, p98 - p2));
+  let level = _vfdCrtLevel;
+  const dt = level ? now - level.at : -1;
+  if (!level || dt < 0 || dt > 900 || Math.abs(level.mid - wantMid) > 60 || Math.abs(level.hi - wantHi) > 60) {
+    level = _vfdCrtLevel = { mid: wantMid, hi: wantHi, gain: wantGain, at: now };
+  } else {
+    const k = 1 - Math.exp(-dt / 240);
+    level.mid += (wantMid - level.mid) * k; level.hi += (wantHi - level.hi) * k; level.gain += (wantGain - level.gain) * k;
+    level.at = now;
+  }
+  const mid = level.mid, hi = level.hi, gain = level.gain;
+  const invSpan = 1 / (hi - mid), invBurn = 1 / Math.max(10, (255 - hi) * 0.6);
+  const E0 = 20, invE = 1 / 56;
+  // Manchas de pureza del tubo: un velo rojizo y verdoso muy tenue en lo oscuro.
+  if (!_vfdCrtHaze || _vfdCrtHaze.w !== sampleW || _vfdCrtHaze.h !== sampleH) {
+    _vfdCrtHaze = { w: sampleW, h: sampleH, x: new Float32Array(sampleW), y: new Float32Array(sampleH) };
+    for (let x = 0; x < sampleW; x++) _vfdCrtHaze.x[x] = 0.5 + 0.5 * Math.sin(x / sampleW * 5.1 + 0.7);
+    for (let y = 0; y < sampleH; y++) _vfdCrtHaze.y[y] = 0.5 + 0.5 * Math.sin(y / sampleH * 3.9 + 2.1);
+  }
+  const hazeX = _vfdCrtHaze.x, hazeY = _vfdCrtHaze.y, hues = VFD_CRT_HUES, fill = VFD_CRT_FILL;
+  const frame = Math.floor(now / 33.4), slow = Math.floor(now / 100), drift = (now * 0.03) % 256;
+  const crawl = 36 * Math.sin(now / 1700);                                     // las franjas del relleno reptan
+  // De vez en cuando el sincronismo se va: una banda de líneas se corre unos puntos durante un instante.
+  const slot = Math.floor(now / 170);
+  const tearOn = _vfdCrtNoise(1, 2, slot) < 0.07;
+  const tearTop = tearOn ? Math.floor(_vfdCrtNoise(3, 4, slot) * sampleH) : -1;
+  const tearEnd = tearOn ? tearTop + 4 + Math.floor(_vfdCrtNoise(5, 6, slot) * 16) : -1;
+  const tearBy = 2 + Math.floor(_vfdCrtNoise(7, 8, slot) * 5);
+  for (let y = 0; y < sampleH; y++) {
+    const row = y * sampleW, even = !(y & 1);
+    const shove = y >= tearTop && y < tearEnd ? tearBy : _vfdCrtNoise(7, y, frame) < 0.035 ? 1 : 0;
+    const down = y < sampleH - 1 ? sampleW : 0;
+    // Dos series de azar por línea: la nieve cambia en cada cuadro; el punteado, cada tres.
+    let snow = (_vfdCrtNoise(11, y, frame) * 4294967296) | 0;
+    let dots = (_vfdCrtNoise(13, y, slow) * 4294967296) | 0;
+    let cr = 0, cb = 0, skip = false;
+    for (let x = 0; x < sampleW; x++) {
+      snow = (Math.imul(snow, 1664525) + 1013904223) | 0;
+      dots = (Math.imul(dots, 22695477) + 1) | 0;
+      if (!(x & 7)) skip = _vfdCrtNoise(x >> 3, y >> 1, frame >> 2) < (skip ? 0.5 : 0.014);   // un tramo de croma que salta
+      const sx = x > shove ? x - shove : 0, idx = row + sx, L = lum[idx];
+      const gx = lum[idx + (sx < sampleW - 1 ? 1 : 0)] - L, gy = lum[idx + down] - L;
+      const e = ((gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy)) * gain;
+      let r = 0, g = 0, b = 0;
+      if (L > mid) {                                                         // relleno: el color sale de la luz
+        const f = L >= hi ? 1 : (L - mid) * invSpan;
+        let at = (f * 255 + crawl * f * (1 - f)) | 0;                        // el reptar se anula en los dos extremos: sin saltos
+        if (skip) at += 72;
+        at = (at > 255 ? at - 256 : at) * 3;
+        const v = f < 0.2 ? f * 5 : 1;
+        r = fill[at] * v; g = fill[at + 1] * v; b = fill[at + 2] * v;
+        if (L > hi) {                                                        // luces: rosa quemado, con las rayas de la subportadora
+          const burn = Math.min(1, (L - hi) * invBurn), s = burn < 0.2 ? burn * 5 : 1;
+          if (x & 1) { g += s * (6 + 34 * burn); b += s * 10 * burn; }
+          else { g += s * (92 + 78 * burn); b += s * (36 + 20 * burn); }
+        }
+      }
+      if (e > E0) {                                                          // contorno en arcoíris
+        const o = e >= E0 + 56 ? 1 : (e - E0) * invE;
+        // Los bordes flojos solo prenden en una línea de cada dos y con huecos: salen punteados.
+        if ((o > 0.6 || even) && (dots >>> 8) < (0.14 + 0.86 * o * o) * 16777216) {
+          // El tono sale de la orientación del borde (el doble del ángulo): los dos lados de un trazo fino comparten color.
+          const h3 = (((Math.atan2(gy, gx) * 81.49 + L * 0.5 + drift) | 0) & 255) * 3;
+          const v = 0.5 + 0.5 * o, white = 34 * o;
+          const er = hues[h3] * v + white, eg = hues[h3 + 1] * v + white, eb = hues[h3 + 2] * v + white;
+          if (er > r) r = er; if (eg > g) g = eg; if (eb > b) b = eb;
+        }
+      }
+      if (r + g + b < 20) {                                                  // negro de tubo, con su nieve y su velo
+        const grain = (snow >>> 24) * 0.035, veil = hazeX[x] * hazeY[y];
+        r = 3 + grain + veil * 24; g = 4 + grain * 0.8 + (1 - veil) * 8; b = 5 + grain + veil * 3;
+        if ((snow & 0x7ff00) === 0) { const h3 = ((snow >>> 20) & 255) * 3; r = hues[h3] * 0.7; g = hues[h3 + 1] * 0.7; b = hues[h3 + 2] * 0.7; }   // una chispa suelta
+      }
+      // La croma llega tarde: la luminancia se queda en su sitio y el color se corre a la derecha.
+      const Y = (r * 77 + g * 150 + b * 29) / 256;
+      cr += (r - Y - cr) * 0.5; cb += (b - Y - cb) * 0.5;
+      const o4 = (row + x) << 2;
+      out[o4] = Y + cr; out[o4 + 1] = Y - 0.509 * cr - 0.194 * cb; out[o4 + 2] = Y + cb; out[o4 + 3] = 255;
+    }
+  }
+  renderTarget.ctx.putImageData(new ImageData(out, sampleW, sampleH), 0, 0);
+  // El tubo. El resplandor sale de una cadena de reducciones a la mitad: no depende de ctx.filter.
+  if (!_vfdCrtGlow) _vfdCrtGlow = [0, 1, 2].map(() => { const canvas = document.createElement('canvas'); return { canvas, ctx: canvas.getContext('2d') }; });
+  let from = renderTarget.canvas;
+  for (let i = 0; i < 3; i++) {
+    const glow = _vfdCrtGlow[i], w = Math.max(4, sampleW >> (i + 1)), h = Math.max(4, sampleH >> (i + 1));
+    if (glow.canvas.width !== w || glow.canvas.height !== h) { glow.canvas.width = w; glow.canvas.height = h; }
+    glow.ctx.globalCompositeOperation = 'copy';
+    glow.ctx.imageSmoothingEnabled = true;
+    glow.ctx.drawImage(from, 0, 0, w, h);
+    from = glow.canvas;
+  }
+  const mask = _getVfdCrtMask(outW, outH, sampleH), ctx = targetCtx;
+  ctx.save();
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
+  ctx.globalCompositeOperation = 'multiply';                                  // rejilla de fósforo y líneas de barrido
+  let pattern = mask.patterns.get(ctx);
+  if (!pattern) { pattern = ctx.createPattern(mask.cell, 'repeat'); mask.patterns.set(ctx, pattern); }
+  if (pattern.setTransform) pattern.setTransform(new DOMMatrix([1, 0, 0, outH / (sampleH * mask.tall), 0, 0]));
+  ctx.fillStyle = pattern;
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.globalCompositeOperation = 'lighter';                                   // el fósforo se desborda
+  ctx.globalAlpha = 0.3;
+  ctx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
+  ctx.globalAlpha = 0.34;
+  ctx.drawImage(_vfdCrtGlow[0].canvas, 0, 0, outW, outH);
+  ctx.globalAlpha = 0.3;
+  ctx.drawImage(_vfdCrtGlow[2].canvas, 0, 0, outW, outH);
+  // La barra de zumbido: una franja algo más clara que baja despacio.
+  const bar = ((now * 0.00009) % 1.4 - 0.2) * outH, tall = outH * 0.16;
+  const hum = ctx.createLinearGradient(0, bar, 0, bar + tall);
+  hum.addColorStop(0, 'rgba(210,225,255,0)'); hum.addColorStop(0.5, 'rgba(210,225,255,.05)'); hum.addColorStop(1, 'rgba(210,225,255,0)');
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = hum;
+  ctx.fillRect(0, bar, outW, tall);
+  // El cristal curvo: las esquinas se apagan.
+  ctx.globalCompositeOperation = 'source-over';
+  const shade = ctx.createRadialGradient(outW / 2, outH / 2, Math.min(outW, outH) * 0.36, outW / 2, outH / 2, Math.hypot(outW, outH) * 0.56);
+  shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,.66)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.restore();
+  targetCtx.imageSmoothingEnabled = false;
+}
+// ── VFD · NEÓN: fósforo sobre negro ─────────────────────────────────────────────────────
+// Un tubo que solo enciende lo que tiene luz. El fondo es negro; lo iluminado se dibuja con líneas de
+// barrido en zigzag (puntos que se ven), del violeta en la penumbra al naranja y al lima en lo más
+// claro; la penumbra es polvo de puntos sueltos; los contornos van en violeta con el corazón casi
+// blanco; y todo desborda en un halo magenta. Mismos niveles automáticos que CRT (por percentiles
+// del cuadro, con inercia), en su propio estado.
+const VFD_NEON_FILL = (() => {
+  const stops = [[0, 74, 22, 255], [0.2, 206, 34, 255], [0.4, 255, 64, 160], [0.6, 255, 132, 64], [0.8, 255, 206, 66], [1, 198, 255, 86]];
+  const table = new Uint8Array(256 * 3);
+  for (let i = 0, k = 0; i < 256; i++) {
+    const f = i / 255;
+    while (k < stops.length - 2 && f > stops[k + 1][0]) k++;
+    const a = stops[k], b = stops[k + 1], t = Math.max(0, Math.min(1, (f - a[0]) / (b[0] - a[0] || 1)));
+    for (let c = 0; c < 3; c++) table[3 * i + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * t);
+  }
+  return table;
+})();
+let _vfdNeonLevel = null;
+function _renderVfdNeon(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, now) {
+  const out = renderTarget.buffer, n = sampleW * sampleH, hist = _vfdCrtHist, fill = VFD_NEON_FILL;
+  hist.fill(0);
+  for (let i = 0; i < n; i += 3) hist[lum[i]]++;
+  const total = Math.ceil(n / 3);
+  let acc = 0, p2 = -1, p58 = -1, p97 = 255;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (p2 < 0 && acc >= total * 0.02) p2 = v;
+    if (p58 < 0 && acc >= total * 0.58) p58 = v;
+    if (acc >= total * 0.97) { p97 = v; break; }
+  }
+  // Se enciende lo que pasa de «algo más que la mitad del cuadro»: siempre queda fondo negro.
+  const wantLo = Math.max(44, Math.min(204, p58 + 8)), wantHi = Math.max(wantLo + 40, Math.min(250, p97));
+  const wantGain = Math.min(2, 190 / Math.max(60, p97 - p2));
+  let level = _vfdNeonLevel;
+  const dt = level ? now - level.at : -1;
+  if (!level || dt < 0 || dt > 900 || Math.abs(level.lo - wantLo) > 60) level = _vfdNeonLevel = { lo: wantLo, hi: wantHi, gain: wantGain, at: now };
+  else { const k = 1 - Math.exp(-dt / 240); level.lo += (wantLo - level.lo) * k; level.hi += (wantHi - level.hi) * k; level.gain += (wantGain - level.gain) * k; level.at = now; }
+  const lo = level.lo, hi = level.hi, inv = 1 / (hi - lo), gain = level.gain;
+  const frame = Math.floor(now / 66.7), crawl = Math.floor(now / 190);          // las líneas bajan despacio; el polvo titila
+  for (let y = 0; y < sampleH; y++) {
+    const row = y * sampleW, down = y < sampleH - 1 ? sampleW : 0;
+    let rnd = (_vfdCrtNoise(17, y, frame) * 4294967296) | 0;
+    for (let x = 0; x < sampleW; x++) {
+      rnd = (Math.imul(rnd, 1664525) + 1013904223) | 0;
+      const idx = row + x, L = lum[idx], dice = rnd >>> 8;
+      const gx = lum[idx + (x < sampleW - 1 ? 1 : 0)] - L, gy = lum[idx + down] - L;
+      const e = ((gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy)) * gain;
+      let r = 0, g = 0, b = 0;
+      if (L > lo) {
+        const f = L >= hi ? 1 : (L - lo) * inv;
+        const zx = x % 6, line = (y + (zx < 3 ? zx : 5 - zx) + crawl) % 3;      // zigzag: 0 1 2 2 1 0
+        // Lo más encendido lleva dos de cada tres líneas; el resto, una; la penumbra, solo polvo.
+        const lit = f < 0.28 ? dice < f * 1.9 * 16777216 : (f > 0.66 ? line !== 1 : line === 0) && dice > 0.045 * 16777216;
+        if (lit) { const at = ((f * 255) | 0) * 3, v = 0.6 + 0.4 * f; r = fill[at] * v; g = fill[at + 1] * v; b = fill[at + 2] * v; }
+      }
+      if (e > 24) {                                                            // contorno: violeta, con el corazón casi blanco
+        const o = e >= 88 ? 1 : (e - 24) / 64, v = 0.45 + 0.55 * o;
+        const er = (150 + 105 * o) * v, eg = (60 + 170 * o * o) * v, eb = 255 * v;
+        if (o > 0.5 || dice < (0.2 + 0.8 * o) * 16777216) { if (er > r) r = er; if (eg > g) g = eg; if (eb > b) b = eb; }
+      }
+      const o4 = idx << 2;
+      out[o4] = r; out[o4 + 1] = g; out[o4 + 2] = b; out[o4 + 3] = 255;
+    }
+  }
+  renderTarget.ctx.putImageData(new ImageData(out, sampleW, sampleH), 0, 0);
+  // El halo: la misma cadena de reducciones que CRT; la más ancha se tiñe de magenta.
+  if (!_vfdCrtGlow) _vfdCrtGlow = [0, 1, 2].map(() => { const canvas = document.createElement('canvas'); return { canvas, ctx: canvas.getContext('2d') }; });
+  let from = renderTarget.canvas;
+  for (let i = 0; i < 3; i++) {
+    const glow = _vfdCrtGlow[i], w = Math.max(4, sampleW >> (i + 1)), h = Math.max(4, sampleH >> (i + 1));
+    if (glow.canvas.width !== w || glow.canvas.height !== h) { glow.canvas.width = w; glow.canvas.height = h; }
+    glow.ctx.globalCompositeOperation = 'copy';
+    glow.ctx.imageSmoothingEnabled = true;
+    glow.ctx.drawImage(from, 0, 0, w, h);
+    from = glow.canvas;
+  }
+  const wide = _vfdCrtGlow[2];
+  wide.ctx.globalCompositeOperation = 'multiply';
+  wide.ctx.fillStyle = 'rgb(255,84,240)';
+  wide.ctx.fillRect(0, 0, wide.canvas.width, wide.canvas.height);
+  const ctx = targetCtx;
+  ctx.save();
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.imageSmoothingEnabled = false;                                           // los puntos se ven como puntos
+  ctx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 0.5; ctx.drawImage(_vfdCrtGlow[0].canvas, 0, 0, outW, outH);
+  ctx.globalAlpha = 0.6; ctx.drawImage(_vfdCrtGlow[1].canvas, 0, 0, outW, outH);
+  ctx.globalAlpha = 1; ctx.drawImage(wide.canvas, 0, 0, outW, outH);
+  ctx.globalCompositeOperation = 'source-over';
+  const shade = ctx.createRadialGradient(outW / 2, outH / 2, Math.min(outW, outH) * 0.4, outW / 2, outH / 2, Math.hypot(outW, outH) * 0.58);
+  shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,.5)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.restore();
+  targetCtx.imageSmoothingEnabled = false;
+}
+// ── VFD · POLVO: polvo de fósforo sobre negro ───────────────────────────────────────────
+// Casi todo es negro. La luz no se pinta: se espolvorea. Cada zona iluminada es una nube de puntos
+// sueltos (tramado ordenado, más denso cuanta más luz) que va del azul al verde azulado; lo más
+// claro se cierra en manchas naranjas; y los bordes son un hilo fino casi blanco con un fleco azul.
+// Sin halo: los puntos son nítidos. Titila apenas (el umbral del tramado tiembla de cuadro a cuadro).
+const VFD_DUST_FILL = (() => {
+  const stops = [[0, 24, 40, 190], [0.3, 40, 96, 255], [0.52, 44, 196, 190], [0.68, 150, 220, 110], [0.8, 250, 196, 70], [1, 255, 150, 60]];
+  const table = new Uint8Array(256 * 3);
+  for (let i = 0, k = 0; i < 256; i++) {
+    const f = i / 255;
+    while (k < stops.length - 2 && f > stops[k + 1][0]) k++;
+    const a = stops[k], b = stops[k + 1], t = Math.max(0, Math.min(1, (f - a[0]) / (b[0] - a[0] || 1)));
+    for (let c = 0; c < 3; c++) table[3 * i + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * t);
+  }
+  return table;
+})();
+const VFD_DUST_BAYER = Uint8Array.from([0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]);
+let _vfdDustLevel = null;
+function _renderVfdDust(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, now) {
+  const out = renderTarget.buffer, n = sampleW * sampleH, hist = _vfdCrtHist, fill = VFD_DUST_FILL, bayer = VFD_DUST_BAYER;
+  hist.fill(0);
+  for (let i = 0; i < n; i += 3) hist[lum[i]]++;
+  const total = Math.ceil(n / 3);
+  let acc = 0, p2 = -1, p50 = -1, p98 = 255;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (p2 < 0 && acc >= total * 0.02) p2 = v;
+    if (p50 < 0 && acc >= total * 0.5) p50 = v;
+    if (acc >= total * 0.98) { p98 = v; break; }
+  }
+  const wantLo = Math.max(36, Math.min(190, p50)), wantHi = Math.max(wantLo + 48, Math.min(252, p98));
+  const wantGain = Math.min(2, 190 / Math.max(60, p98 - p2));
+  let level = _vfdDustLevel;
+  const dt = level ? now - level.at : -1;
+  if (!level || dt < 0 || dt > 900 || Math.abs(level.lo - wantLo) > 60) level = _vfdDustLevel = { lo: wantLo, hi: wantHi, gain: wantGain, at: now };
+  else { const k = 1 - Math.exp(-dt / 240); level.lo += (wantLo - level.lo) * k; level.hi += (wantHi - level.hi) * k; level.gain += (wantGain - level.gain) * k; level.at = now; }
+  const lo = level.lo, inv = 1 / (level.hi - lo), gain = level.gain;
+  const frame = Math.floor(now / 83.4);
+  for (let y = 0; y < sampleH; y++) {
+    const row = y * sampleW, down = y < sampleH - 1 ? sampleW : 0, by = (y & 3) << 2;
+    let rnd = (_vfdCrtNoise(23, y, frame) * 4294967296) | 0;
+    for (let x = 0; x < sampleW; x++) {
+      rnd = (Math.imul(rnd, 1664525) + 1013904223) | 0;
+      const idx = row + x, L = lum[idx];
+      const gx = lum[idx + (x < sampleW - 1 ? 1 : 0)] - L, gy = lum[idx + down] - L;
+      const e = ((gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy)) * gain;
+      let r = 0, g = 0, b = 0;
+      if (L > lo) {
+        const f = L >= level.hi ? 1 : (L - lo) * inv;
+        // polvo: se enciende si la luz supera el umbral del tramado (que tiembla un poco); lo más claro, siempre
+        const th = (bayer[by + (x & 3)] + ((rnd >>> 28) - 8) * 0.14 + 0.5) / 16;
+        if (f > 0.82 || f * f * 0.9 > th) { const at = ((f * 255) | 0) * 3; r = fill[at]; g = fill[at + 1]; b = fill[at + 2]; }
+      }
+      if (e > 30) {                                                            // borde: hilo casi blanco; el borde flojo, fleco azul punteado
+        const o = e >= 110 ? 1 : (e - 30) / 80;
+        if (o > 0.45) { const v = 0.55 + 0.45 * o; r = 255 * v; g = (196 + 40 * o) * v; b = (206 + 36 * o) * v; }
+        else if (((rnd >>> 8) & 3) === 0 && b < 200) { r = 46; g = 96; b = 255; }
+      }
+      const o4 = idx << 2;
+      out[o4] = r; out[o4 + 1] = g; out[o4 + 2] = b; out[o4 + 3] = 255;
+    }
+  }
+  renderTarget.ctx.putImageData(new ImageData(out, sampleW, sampleH), 0, 0);
+  const ctx = targetCtx;
+  ctx.save();
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.imageSmoothingEnabled = false;                                           // cada punto, un punto
+  ctx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
+  ctx.restore();
+  targetCtx.imageSmoothingEnabled = false;
+}
+function _renderVfdCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
+  const sampleW = Math.max(32, options.sampleW || DSI_W);
+  const sampleH = Math.max(32, options.sampleH || DSI_H);
+  const outW = Math.max(1, Math.round(options.outW || targetCtx.canvas?.width || OUT_W));
+  const outH = Math.max(1, Math.round(options.outH || targetCtx.canvas?.height || OUT_H));
+  // STD, THRML, CRT, NEÓN y POLVO en la gráfica (vfd.js) si la hay; si no, el procesador de aquí abajo.
+  if (window.flipVfd && flipVfd.render(source, srcW, srcH, targetCtx, mirror, renderVariant(), { now: options.now ?? performance.now(), sampleW, sampleH, outW, outH, pal: vfdCustomPal || VFD_PALETTES[vfdActivePal] || VFD_PALETTES[0] })) return;
+  const renderTarget = _getVfdRenderTarget(sampleW, sampleH);
+  const sampleCtx = renderTarget.ctx;
+  const outBuf = renderTarget.buffer;
+  const [sx, sy, sw, sh] = cropCoordsForDims(srcW, srcH, sampleW, sampleH);
+  sampleCtx.save();
+  sampleCtx.clearRect(0, 0, sampleW, sampleH);
+  if (mirror) { sampleCtx.translate(sampleW, 0); sampleCtx.scale(-1, 1); }
+  sampleCtx.drawImage(source, sx, sy, sw, sh, 0, 0, sampleW, sampleH);
+  sampleCtx.restore();
+  const { data: src } = sampleCtx.getImageData(0, 0, sampleW, sampleH);
+  const lum = _fillCamLumBuf(src, sampleW, sampleH);
+
+  if (renderVariant() === 'CRT') {
+    _renderVfdCrt(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, options.now ?? performance.now());
+    return;
+  }
+  if (renderVariant() === 'NEON') {
+    _renderVfdNeon(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, options.now ?? performance.now());
+    return;
+  }
+  if (renderVariant() === 'DUST') {
+    _renderVfdDust(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, options.now ?? performance.now());
+    return;
+  }
+  if (renderVariant() === 'REAC' && window.renderReaccion) {                      // docs/reaccion.js
+    renderReaccion(lum, sampleW, sampleH, renderTarget, targetCtx, outW, outH, options.now ?? performance.now());
+    return;
+  }
+  if (renderVariant() === 'THRML') {
+    let minG = 255, maxG = 0;
+    for (let i = 0; i < lum.length; i++) {
+      if (lum[i] < minG) minG = lum[i];
+      if (lum[i] > maxG) maxG = lum[i];
+    }
+    // Autorrango con inercia, como el de una cámara térmica: un objeto que entra no hace parpadear el resto.
+    let span = thermalRanges.get(targetCtx);
+    // Un corte de escena reajusta de golpe; los cambios graduales se siguen con inercia.
+    if (!span || Math.abs(minG - span.min) > 48 || Math.abs(maxG - span.max) > 48) thermalRanges.set(targetCtx, span = { min: minG, max: maxG });
+    span.min += (minG - span.min) * 0.18; span.max += (maxG - span.max) * 0.18;
+    minG = span.min; maxG = span.max;
+    const range = maxG - minG || 1;
+    for (let y = 0; y < sampleH; y++) {
+      for (let x = 0; x < sampleW; x++) {
+        const idx = y * sampleW + x;
+        const i = idx << 2;
+        const norm = lum[idx] + (Math.min(1, range/56)) * ((lum[idx] - minG) * 255 / range - lum[idx]);
+        const left = x ? lum[idx - 1] : lum[idx];
+        const up = y ? lum[idx - sampleW] : lum[idx];
+        const edge = (Math.abs(lum[idx] - left) + Math.abs(lum[idx] - up)) * 0.52;
+        let therm = norm * 0.86 + edge * 1.05;
+        if (norm > 180) therm += 16;
+        therm = Math.max(0, Math.min(255, therm));
+        let band;
+        if      (therm < 24) band = 0;
+        else if (therm < 58) band = 1;
+        else if (therm < 96) band = 2;
+        else if (therm < 148) band = 3;
+        else if (therm < 198) band = 4;
+        else if (therm < 234) band = 5;
+        else                  band = 6;
+        if (edge > 42 && band < THRML_COLS.length - 1) band += 1;
+        const c = THRML_COLS[Math.min(THRML_COLS.length - 1, band)];
+        outBuf[i] = c[0]; outBuf[i + 1] = c[1]; outBuf[i + 2] = c[2]; outBuf[i + 3] = 255;
+      }
+    }
+    sampleCtx.putImageData(new ImageData(outBuf, sampleW, sampleH), 0, 0);
+    targetCtx.imageSmoothingEnabled = false;
+    targetCtx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
+    targetCtx.save();
+    targetCtx.globalCompositeOperation = 'screen';
+    targetCtx.globalAlpha = 0.08;
+    drawBlurred(targetCtx, renderTarget.canvas, 1, outW, outH);
+    targetCtx.restore();
+    targetCtx.drawImage(_getVfdThermalOverlayCanvas(outW, outH), 0, 0, outW, outH);
+    return;
+  }
+
+  const cols = _getVfdStdCols();
+  for (let y = 0; y < sampleH; y++) {
+    for (let x = 0; x < sampleW; x++) {
+      const idx = y * sampleW + x;
+      const i = idx << 2;
+      const bayer = VFD_B8[((y & 7) << 3) | (x & 7)];
+      const ditLum = Math.max(0, Math.min(255, lum[idx] + (bayer >> 2) - 32));
+      let band;
+      if      (ditLum < 42) band = 0;
+      else if (ditLum < 100) band = 1;
+      else if (ditLum < 160) band = 2;
+      else if (ditLum < 210) band = 3;
+      else if (ditLum < 235) band = 4;
+      else                   band = 5;
+      const c = cols[band];
+      outBuf[i] = c[0]; outBuf[i + 1] = c[1]; outBuf[i + 2] = c[2]; outBuf[i + 3] = 255;
+    }
+  }
+  sampleCtx.putImageData(new ImageData(outBuf, sampleW, sampleH), 0, 0);
+  targetCtx.imageSmoothingEnabled = false;
+  targetCtx.drawImage(renderTarget.canvas, 0, 0, outW, outH);
+  targetCtx.save();
+  targetCtx.globalCompositeOperation = 'screen';
+  targetCtx.globalAlpha = 0.34;
+  drawBlurred(targetCtx, renderTarget.canvas, 4, outW, outH);
+  targetCtx.globalAlpha = 0.16;
+  drawBlurred(targetCtx, renderTarget.canvas, 1.6, outW, outH);
+  targetCtx.globalAlpha = 1;
+  targetCtx.globalCompositeOperation = 'source-over';
+  targetCtx.restore();
+  targetCtx.drawImage(_getVfdOverlayCanvas(outW, outH), 0, 0, outW, outH);
+}
+function renderVFD(source, srcW, srcH, targetCtx, mirror, now) {
+  _renderVfdCore(source, srcW, srcH, targetCtx, mirror, { now });
+}

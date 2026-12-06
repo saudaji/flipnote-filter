@@ -170,7 +170,8 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { boot: ENGINE !== 'webkit' });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { todoCargado: true, boot: ENGINE !== 'webkit' });
     if (ENGINE === 'webkit') { await tap(page, '#btnSplashOriginal'); await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 }); }
     await page.addInitScript(KIT);
     await page.evaluate(KIT);
@@ -693,7 +694,8 @@ const label = c => `${c.v} ${c.scene} ${c.w}x${c.h}${c.frames > 1 ? ' ×' + c.fr
     // ── 12 · Sin WebGL 2: el procesador, con la misma imagen ──
     const refs = await page.evaluate(cases => cases.map(c => StampKit.render('gpu', c).canvas.toDataURL('image/png')), CASES.slice(0, 4));
     assert.deepEqual(errors, [], 'sin errores en la página');
-    const bare = await openFlip(browser, { context: { serviceWorkers: 'block' }, boot: false });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const bare = await openFlip(browser, { todoCargado: true, context: { serviceWorkers: 'block' }, boot: false });
     // (sin WebGL 2 ni WebGL: el grabado y la estampilla, por el procesador)
     await bare.context.addInitScript(() => {
       const original = HTMLCanvasElement.prototype.getContext;

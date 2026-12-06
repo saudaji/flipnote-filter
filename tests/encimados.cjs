@@ -44,7 +44,8 @@ const cruza = (a, b) => !!a && !!b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w -
 async function abre(browser, cfg, piel) {
   const context = { viewport: { width: cfg.vp[0], height: cfg.vp[1] } };
   if (!cfg.touch && !WEBKIT) Object.assign(context, { isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
-  const r = await openFlip(browser, { piel, desktop: !cfg.touch, sceneCamera: SCENE, context });
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const r = await openFlip(browser, { todoCargado: true, piel, desktop: !cfg.touch, sceneCamera: SCENE, context });
   await r.page.addScriptTag({ path: DET });
   await r.page.addScriptTag({ path: REFS });
   await r.page.waitForFunction(() => window.flipGestos && window.flipColores && window.flipFavoritos, null, { timeout: 10000 });

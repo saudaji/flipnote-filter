@@ -171,7 +171,8 @@ const KIT = () => {
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors, context } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors, context } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
     await page.addScriptTag({ path: ESC });
     await page.addScriptTag({ path: REFS });
     await page.evaluate(KIT);
@@ -699,7 +700,8 @@ const KIT = () => {
     // ── 4 · CLON ──
     // Una referencia «impresa en tela»: un cartel suave multiplicado por la textura; otra, el mismo
     // cartel sin textura; y una trama de semitono (que se parece a un tejido y no lo es).
-    const app = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const app = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await app.page.addScriptTag({ path: ESC });
     await app.page.addScriptTag({ path: REFS });
     await app.page.evaluate(KIT);

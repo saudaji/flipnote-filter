@@ -15,7 +15,8 @@ const step = (text, data) => console.log('✓ ' + text + (data ? ' · ' + JSON.s
   const browser = await launch();
   try {
     // ── 1 · Quien pasa: aprende dos looks (uno de color continuo, uno de tintas planas) ──
-    const a = await openFlip(browser, CAM);
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const a = await openFlip(browser, { ...CAM, todoCargado: true });
     await a.page.waitForFunction(() => window.flipClon && window.flipShell && typeof flipQR !== 'undefined');
     await a.page.addScriptTag({ content: fs.readFileSync(path.join(__dirname, 'lib/clon-estilos.js'), 'utf8') });
     const made = await a.page.evaluate(() => {

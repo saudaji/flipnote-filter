@@ -160,7 +160,8 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
   const ahora = {};
   try {
     // ════ Teléfono, piel INTERFAZ ════════════════════════════════════════════
-    const { context, page, errors } = await openFlip(browser, { piel: 'interfaz', sceneCamera: SCENE });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { context, page, errors } = await openFlip(browser, { todoCargado: true, piel: 'interfaz', sceneCamera: SCENE });
     allErrors.push(errors);
     await page.addScriptTag({ path: REFS });
     await page.evaluate(KIT);
@@ -516,7 +517,8 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
 
     // ════ Teléfono, piel OBJETO: lo mismo a la vista ═════════════════════════
     {
-      const { context, page, errors } = await openFlip(browser, { piel: 'objeto', sceneCamera: SCENE });
+      // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+      const { context, page, errors } = await openFlip(browser, { todoCargado: true, piel: 'objeto', sceneCamera: SCENE });
       allErrors.push(errors);
       await page.waitForFunction(() => window.flipGestos && !document.getElementById('gesCapa').hidden, null, { timeout: 10000 });
       await page.waitForTimeout(400);
@@ -525,7 +527,7 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       const z = await page.evaluate(() => flipGestos.estado().z);
       await page.locator('#gesCuadro').click(); await page.waitForTimeout(300);
       await page.locator('#gesTira .ges-estrella').click();
-      const ui = await page.evaluate(() => { const vis = s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 20 && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility !== 'hidden'; }; return { cuadro: _getCurrentAspectId(), ficha: vis('#gesCuadro'), tira: vis('#gesTira'), sonidoEnPreferencias: !!document.querySelector('#flipFeelPills [data-feel-pref="sound"]'), favs: flipFavoritos.visibles().length }; });
+      const ui = await page.evaluate(() => { const vis = s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 20 && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility !== 'hidden'; }; if (!document.querySelector('#flipFeelPills')) { _toggleFlipSettings(true); _toggleFlipSettings(false); } /* (Ajustes se arma al abrirse) */ return { cuadro: _getCurrentAspectId(), ficha: vis('#gesCuadro'), tira: vis('#gesTira'), sonidoEnPreferencias: !!document.querySelector('#flipFeelPills [data-feel-pref="sound"]'), favs: flipFavoritos.visibles().length }; });
       await hoja(page, 'gestos-objeto');
       const rielO = await rielesFuera(page, 'teléfono OBJETO');
       await sonidoTeclas(page);
@@ -538,7 +540,8 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
 
     // ════ Computadora: rueda, flechas, F y M, en las dos pieles ══════════════
     for (const piel of ['interfaz', 'objeto']) {
-      const { context, page, errors } = await openFlip(browser, { piel, desktop: true, sceneCamera: SCENE });
+      // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+      const { context, page, errors } = await openFlip(browser, { todoCargado: true, piel, desktop: true, sceneCamera: SCENE });
       allErrors.push(errors);
       await page.evaluate(KIT);
       await page.waitForFunction(() => window.flipGestos && !document.getElementById('gesCapa').hidden, null, { timeout: 10000 });
@@ -579,7 +582,8 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     // ════ Zoom del sensor (de mentira, 1–4×): sensor hasta su tope, recorte después ════
     if (!WEBKIT) {
       // (con la cámara de mentira del navegador: la de escena pone sus propias capacidades a cada pista)
-      const { context, page, errors } = await openFlip(browser, { piel: 'interfaz', boot: false });
+      // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+      const { context, page, errors } = await openFlip(browser, { todoCargado: true, piel: 'interfaz', boot: false });
       allErrors.push(errors);
       await context.addInitScript(() => {
         const P = MediaStreamTrack.prototype, gc = P.getCapabilities, gs = P.getSettings, ac = P.applyConstraints;

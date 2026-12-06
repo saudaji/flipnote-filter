@@ -35,7 +35,8 @@ const where = page => page.evaluate(() => flipReaccion.probe());
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await page.waitForTimeout(700);
     await page.evaluate(() => { try { localStorage.removeItem('flip.reaccion'); } catch (_) {} flipReaccion.set({ invert: false, palette: 'fosforo' }); });
     assert.equal(await page.locator('.si-rapidas[aria-label="Opciones de REACCIÓN"]').isVisible(), false, 'sin REACCIÓN puesta no hay teclas suyas');

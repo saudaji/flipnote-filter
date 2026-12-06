@@ -82,6 +82,8 @@ async function recorrer(browser, piel) {
     for (const id of ['portal', 'ascii', 'sflow', 'scrash', 'sono', 'wmp', 'edit', 'fusion', 'estampillas', 'stage']) {
       await tap('#shellModule');
       await moduleKey(id);
+      // (el módulo puede llegar a demanda)
+      await p.waitForFunction(k => flipShell.module() === k, id, { timeout: 8000 }).catch(() => {});
       assert.equal(await p.evaluate(() => flipShell.module()), id);
       await tap('#shellBack');
       assert.equal(await p.evaluate(() => flipShell.module()), 'cam');

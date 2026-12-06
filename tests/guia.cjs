@@ -24,7 +24,8 @@ function inventarioMarkdown(fichas){
 (async()=>{
  const browser=await launch();
  try {
-  let {page,context,errors}=await openFlip(browser,{sceneCamera:{scene:'roomLit',w:640,h:480,freeze:2},context:{serviceWorkers:'block'}});
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  let {page,context,errors}=await openFlip(browser, { todoCargado: true, sceneCamera:{scene:'roomLit',w:640,h:480,freeze:2},context:{serviceWorkers:'block'}});
   await context.route(url=>!url.hostname.match(/^(localhost|127\.0\.0\.1|\[::1\])$/),r=>r.abort());
   const fichas=await page.evaluate(()=>flipInventario.fichas());
   const esperado=await page.evaluate(()=>({

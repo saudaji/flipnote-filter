@@ -14,7 +14,8 @@ const casi = (a, b, tol = .01) => Math.abs(a / b - 1) <= tol;
 async function prepare(browser, { w = 320, h = 240, escena = 'rampa', obturador = {}, camara = {}, almacen = null } = {}) {
   const sceneCamera = { rango: true, w, h, fps: 30, fotoMs: 60, ...camara,
     obturador: { manual: true, escena, ajustesViejos: true, retraso: 4, exif: true, tomaPegada: true, rangos: RANGOS, ...obturador } };
-  const run = await openFlip(browser, { carrete: true, boot: !almacen, sceneCamera, context: { serviceWorkers: 'block', viewport: { width: 395, height: 821 } } });
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const run = await openFlip(browser, { todoCargado: true, carrete: true, boot: !almacen, sceneCamera, context: { serviceWorkers: 'block', viewport: { width: 395, height: 821 } } });
   if (almacen) {
     await run.page.evaluate(a => { for (const [k, v] of Object.entries(a)) localStorage.setItem(k, v); }, almacen);
     await run.page.reload();
@@ -124,7 +125,8 @@ async function sinSoporte(browser) {
 }
 // Con la cámara de siempre de cada motor (en el de Safari, la de escena: sin controles de exposición).
 async function safari(browser) {
-  const run = await openFlip(browser, { boot: false, context: { serviceWorkers: 'block' } });
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const run = await openFlip(browser, { todoCargado: true, boot: false, context: { serviceWorkers: 'block' } });
   try {
     await run.page.evaluate(() => localStorage.setItem('flip.film', JSON.stringify({ v: 2, velocidad: 5 })));
     await run.page.reload(); await run.page.locator('#btnSplashOriginal').click();

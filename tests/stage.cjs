@@ -11,7 +11,8 @@ const out = process.argv[2];
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${(+a).toFixed(1)} frente a ${b} (±${tol})`);
 
 async function phone(browser) {
-  const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
   await page.evaluate(() => { localStorage.removeItem('flip.stage.v3'); flipStage.reset(); });
   const settle = ms => page.waitForTimeout(ms);
   const S = () => page.evaluate(() => flipStage.status());
@@ -385,7 +386,8 @@ async function phone(browser) {
 
 // La ventana de salida, en un ordenador.
 async function desktop(browser) {
-  const { page, errors } = await openFlip(browser, { desktop: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const { page, errors } = await openFlip(browser, { todoCargado: true, desktop: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
   await page.evaluate(() => { localStorage.removeItem('flip.stage.v3'); flipStage.reset(); });
   await openModule(page, 'stage');
   await page.waitForFunction(() => flipStage.status().hasA, null, { timeout: 15000 });

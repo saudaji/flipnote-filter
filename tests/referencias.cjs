@@ -34,7 +34,8 @@ const MEDIDO = () => { window.__medido = l => { const o = JSON.parse(JSON.string
   const browser = await launch();
   const tmp = path.join(os.tmpdir(), 'flip-referencias-' + process.pid + '.png');
   try {
-    const { page, context, errors } = await openFlip(browser, { sceneCamera: CAM, context: ENGINE === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {} });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, context, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: CAM, context: ENGINE === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {} });
     // (Pinterest no se visita de verdad: la pestaña que se abre recibe una página vacía)
     await context.route('https://www.pinterest.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>búsqueda</title>' }));
     await page.waitForFunction(() => window.flipClon && window.flipReferencias && window.flipShell, null, { timeout: 15000 });
@@ -253,7 +254,8 @@ const MEDIDO = () => { window.__medido = l => { const o = JSON.parse(JSON.string
     }
 
     // ── 8 · En la piel OBJETO: la tecla en la fila del aparato y el buscador con su piel ──
-    const objeto = await openFlip(browser, { piel: 'objeto', sceneCamera: CAM });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const objeto = await openFlip(browser, { todoCargado: true, piel: 'objeto', sceneCamera: CAM });
     await objeto.page.waitForFunction(() => window.flipReferencias && window.flipClon);
     await pickCamera(objeto.page, 'CLON');
     await objeto.page.waitForFunction(() => camFamily === 'CLON');

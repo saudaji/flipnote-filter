@@ -77,7 +77,8 @@ function testNodePhysics() {
 
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await page.waitForFunction(() => typeof flipFilm !== 'undefined' && typeof flipFilmOptica !== 'undefined' && typeof FlipKit !== 'undefined');
     await page.evaluate(() => localStorage.removeItem('flip.film'));
 

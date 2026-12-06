@@ -50,7 +50,8 @@ async function servidor(url) {
 }
 
 async function abre(browser, url = VIEJA, config = false, options = {}) {
-  const setup = await openFlip(browser, { ...options, url, boot: false, carrete: true, context: { serviceWorkers: 'block' } });
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const setup = await openFlip(browser, { todoCargado: true, ...options, url, boot: false, carrete: true, context: { serviceWorkers: 'block' } });
   if (process.env.FLIP_ENGINE === 'webkit') await setup.context.addInitScript(() => {
     // La hoja del sistema no está disponible en la sesión sin interfaz.
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => false });

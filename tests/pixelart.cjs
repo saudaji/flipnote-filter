@@ -429,7 +429,8 @@ async function shot(page, canvasExpr, name) {
 
 (async () => {
   const browser = await launch();
-  const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
   await page.evaluate(KIT);
   // la cámara de la prueba ve el paisaje (se mueve una nube: el visor tiene algo vivo)
   await page.evaluate(() => { const real = FlipScenes.draw; FlipScenes.draw = (ctx, w, h, name, t, o) => (name === 'roomLit' ? (() => { const c = PK.scene('paisaje', w, h, t); ctx.drawImage(c, 0, 0); })() : real(ctx, w, h, name, t, o)); });
@@ -805,7 +806,8 @@ async function shot(page, canvasExpr, name) {
   const otros = {};
   for (const T of [{ donde: '395 × 821 · OBJETO', tel: true, piel: 'objeto', vp: { width: 395, height: 821 } }, { donde: '1280 × 800 · INTERFAZ', tel: false, piel: 'interfaz', vp: { width: 1280, height: 800 } }]) {
     const ctx = T.tel ? { viewport: T.vp } : { viewport: T.vp, isMobile: false, hasTouch: false, deviceScaleFactor: 1 };
-    const o = await openFlip(browser, { desktop: !T.tel, context: ctx, piel: T.piel, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const o = await openFlip(browser, { todoCargado: true, desktop: !T.tel, context: ctx, piel: T.piel, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
     await pickCamera(o.page, 'CONSOLA');
     await pickVariant(o.page, 'PIXEL');
     await o.page.waitForFunction(() => flipPixel.state().frames > 6, null, { timeout: 15000 });

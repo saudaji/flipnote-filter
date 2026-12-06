@@ -21,7 +21,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
 // events»): allí la tecla se pulsa con su evento de clic, que es lo que escuchan.
 const tap = (page, selector) => ENGINE === 'webkit' ? page.locator(selector).dispatchEvent('click') : page.locator(selector).click();
 async function open(browser) {
-  const opened = await openFlip(browser, { boot: ENGINE !== 'webkit' });
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const opened = await openFlip(browser, { todoCargado: true, boot: ENGINE !== 'webkit' });
   if (ENGINE === 'webkit') {
     await tap(opened.page, '#btnSplashOriginal');
     await opened.page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });

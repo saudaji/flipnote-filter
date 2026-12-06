@@ -112,7 +112,8 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
 (async () => {
   const browser = await launch();
   try {
-    let { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'portrait', w: 1280, h: 720, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    let { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'portrait', w: 1280, h: 720, fps: 30 } });
     await page.addInitScript(KIT);
     await page.evaluate(KIT);
     await page.evaluate(values => PressKit.set(values), DEFAULTS);

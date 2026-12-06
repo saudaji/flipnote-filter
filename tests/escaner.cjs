@@ -64,7 +64,7 @@ async function flujo(browser, medida, opts) {
   await page.evaluate(o => {
     texEscenas.instalar(); Object.assign(window.__flipSceneCamera, { scene: 'superficie', freeze: 0, options: o, torchOptions: { linterna: true, luz: 0, sombra: 0 } });
     window.__texAltas = 0; addEventListener('flip-texturas', e => { if (e.detail.tipo === 'add') window.__texAltas++; });
-    window.__fondos = []; addEventListener('flip-textura-fondo', e => window.__fondos.push({ id: e.detail.id, nombre: e.detail.nombre, lado: e.detail.lado, canvas: e.detail.tesela instanceof HTMLCanvasElement, w: e.detail.tesela.width, h: e.detail.tesela.height, origen: e.detail.origen, tomado: e.defaultPrevented }));
+    window.__fondos = []; addEventListener('flip-textura-fondo', e => window.__fondos.push({ id: e.detail.id, nombre: e.detail.nombre, lado: e.detail.lado, canvas: e.detail.tesela instanceof HTMLCanvasElement, w: e.detail.tesela.width, h: e.detail.tesela.height, origen: e.detail.origen, get tomado() { return e.defaultPrevented; } }));   // (se lee después: ESTUDIO puede escuchar después que la prueba)
     // la mano que tiembla: la misma vista corrida y girada un poco al azar en cada cuadro (±7 px, ±0,7°)
     const draw = FlipScenes.draw; let s = 7, ox = 0, oy = 0, th = 0; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5;
     FlipScenes.draw = function (c, w, h, name) {

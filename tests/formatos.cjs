@@ -53,6 +53,8 @@ function medir() {
             let pie, anchoFicha;
             for (const formato of formatos) {
               await page.evaluate(async f => {
+                // (los mandos de Ajustes se arman la primera vez que se abre el panel)
+                if (!document.querySelector('.flip-settings-tile')) { _toggleFlipSettings(true); _toggleFlipSettings(false); }
                 document.querySelector('.flip-settings-tile[data-aspect="' + f + '"]').click();
                 for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
               }, formato);

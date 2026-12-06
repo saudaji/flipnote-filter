@@ -21,7 +21,8 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await page.waitForFunction(() => typeof renderMatriz === 'function' && vid.videoWidth > 0);
     // En la página: una escena de dos tonos partida por una recta (ángulo en grados, en pantalla) con
     // ruido de sensor (σ = 0,06) nuevo en cada cuadro, y el motor pintando sobre ella.

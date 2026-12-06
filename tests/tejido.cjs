@@ -33,7 +33,8 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'portrait', w: 720, h: 1280, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'portrait', w: 720, h: 1280, fps: 30 } });
     await page.waitForFunction(() => typeof renderTejido === 'function' && vid.videoWidth > 0);
 
     // En la página: fuentes dibujadas, una persona de prueba y las medidas.

@@ -11,7 +11,8 @@ const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30, rango: true, in
 // desde v140 lo publicado ya trae la función.
 
 async function opened(browser, opts = {}) {
-  const r = await openFlip(browser, { boot: false, sceneCamera, context: {
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const r = await openFlip(browser, { todoCargado: true, boot: false, sceneCamera, context: {
     serviceWorkers: 'block', viewport: { width: 395, height: 821 }, ...opts.context,
   }, ...opts });
   await r.page.addScriptTag({ path: path.join(__dirname, 'lib', 'clon-refs.js') });

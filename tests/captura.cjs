@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const {launch,openFlip,ENGINE} = require('./lib/harness.cjs');
 const cam = {rango:true,w:320,h:320,fps:30};
 async function preparar(browser, controlEv, extra={}) {
-  const run=await openFlip(browser,{sceneCamera:{...cam,controlEv,...extra}});
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const run=await openFlip(browser, { todoCargado: true, sceneCamera:{...cam,controlEv,...extra}});
   await run.page.evaluate(async () => {
     FlipKit.select('FILM','RETRATO400');
     FlipKit.hold();
@@ -56,7 +57,8 @@ async function preparar(browser, controlEv, extra={}) {
 }
 async function coste(browser) {
   const {execFileSync}=require('node:child_process');
-  const {context,page}=await openFlip(browser,{sceneCamera:{rango:true,w:320,h:320,fps:30},context:{serviceWorkers:'block'}});
+  // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+  const {context,page}=await openFlip(browser, { todoCargado: true, sceneCamera:{rango:true,w:320,h:320,fps:30},context:{serviceWorkers:'block'}});
   const medir=async modo=>page.evaluate(async modo=>{
     if(camFamily!=='FILM') FlipKit.select('FILM','RETRATO400');
     FlipKit.hold(); flipFilm.set({format:3,grain:true});

@@ -47,7 +47,7 @@ async function openFlip(browser, options = {}) {
     acceptDownloads: true,
     ...(options.context || {}),
   });
-  if (options.todoCargado) {
+  if (options.todoCargado || process.env.FLIP_TODO_CARGADO) {
     await context.addInitScript(() => {
       addEventListener('load', () => { window.__flipFixtureReady = window._flipAllLoaded?.(); }, { once: true });
     });
@@ -77,7 +77,7 @@ async function openFlip(browser, options = {}) {
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
   }
-  if (options.todoCargado) await page.evaluate(() => window.__flipFixtureReady);
+  if (options.todoCargado || process.env.FLIP_TODO_CARGADO) await page.evaluate(() => window.__flipFixtureReady);
   return { context, page, errors };
 }
 
@@ -85,6 +85,8 @@ async function openFlip(browser, options = {}) {
 async function openModule(page, key) {
   await page.locator('#shellModule').click();
   await page.locator('#shellLauncher [data-module="' + key + '"]').click();
+  // (el módulo puede llegar a demanda: se espera a que esté puesto, como lo vería una persona)
+  await page.waitForFunction(k => window.flipShell && flipShell.module() === k, key, { timeout: 8000 }).catch(() => {});
 }
 
 // Cuando la tira de cámaras no cabe (pantalla corta, 9:16) se pliega tras «Cámaras»: se despliega como lo haría una persona.

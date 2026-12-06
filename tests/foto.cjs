@@ -98,6 +98,8 @@ const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
     // ── 3 · MÁXIMA ──
     const three = await page.evaluate(() => {
       const dims = (resolution, photo) => { const d = _getFlipRecordDimensions(display, { aspectRatio: '9:16', resolution, photo }); return [d.width, d.height]; };
+      // (los mandos de Ajustes se arman la primera vez que se abre el panel)
+      if (!document.querySelector('[data-resolution]')) { _toggleFlipSettings(true); _toggleFlipSettings(false); }
       const pills = [...document.querySelectorAll('[data-resolution]')].map(b => b.textContent.trim());
       return { foto: dims('max', true), video: dims('max', false), alta: dims('high', true), pills, lcd: (document.getElementById('lcdFormat') || {}).textContent || '', bits: [_getFlipVideoBitrate(0, null, 30)] };
     });

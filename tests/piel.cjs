@@ -44,7 +44,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, CAM);
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { ...CAM, todoCargado: true });
     await page.waitForFunction(() => document.body.classList.contains('si-bordes-listos'), null, { timeout: 15000 });
     await page.waitForTimeout(500);
 

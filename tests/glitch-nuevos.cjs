@@ -28,7 +28,8 @@ const tap = (page, selector) => page.evaluate(sel => document.querySelector(sel)
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 }, boot: false });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 }, boot: false });
     await page.waitForSelector('#btnSplashOriginal');
     await tap(page, '#btnSplashOriginal');
     await page.waitForFunction(() => typeof _applyScrash === 'function' && window.FlipGlitch && vid.videoWidth > 0, null, { timeout: 15000 });

@@ -6,7 +6,8 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, {
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { todoCargado: true,
       boot: false, piel: process.env.FLIP_PIEL,
       sceneCamera: { scene: 'diagonal', w: 480, h: 360, fps: 30, torch: true, rango: true },
       context: { viewport: { width: 395, height: 821 } },

@@ -153,7 +153,8 @@ function checkFilm(name, shot) {
   cadence();
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
+    // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
+    const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
     await page.locator('#deckModeSwitch').click();
     check('toma corta sin sonido', await take(page, 'corta', 3.5), false);
 

@@ -26,16 +26,14 @@ const { launch, openFlip, pickCamera, cierraPrimera } = require('./lib/harness.c
       input.width = input.height = 0;
       window.ImageCapture = class { async takePhoto() { return images[window.__entrada]; } };
       flipAudioSettings.resolution = 'max';
-      const encode = HTMLCanvasElement.prototype.toBlob;
-      HTMLCanvasElement.prototype.toBlob = function (...args) {
-        if (window.__modo === 'jpeg') {
-          window.__modo = '';
-          const black = document.createElement('canvas');
-          black.width = 32; black.height = 24;
-          black.getContext('2d').fillRect(0,0,32,24);
-          return encode.apply(black,args);
-        }
-        return encode.apply(this,args);
+      const encode = _canvasToJpeg;
+      _canvasToJpeg = function (canvas, ...args) {
+        if (window.__modo !== 'jpeg') return encode(canvas, ...args);
+        window.__modo = '';
+        const black = document.createElement('canvas');
+        black.width = 32; black.height = 24;
+        black.getContext('2d').fillRect(0, 0, 32, 24);
+        return encode(black, ...args);
       };
       const original = _getCamRecordingOptions;
       const proto = CanvasRenderingContext2D.prototype;

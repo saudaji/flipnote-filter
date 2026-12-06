@@ -14552,10 +14552,18 @@ function _canvasToJpeg(canvas, quality, opts) {
       cx.fillRect(0, 0, canvas.width, canvas.height);
       cx.restore();
     } catch (_) {}
-    return new Promise(r => {
-      try { canvas.toBlob(blob => { globalThis.flipTelemetria?.codificada(blob,inicio,canvas.width,canvas.height); r(blob || null); }, 'image/jpeg', quality); }
+    const done = blob => {
+      globalThis.flipTelemetria?.codificada(blob,inicio,canvas.width,canvas.height);
+      return blob || null;
+    };
+    const encode = () => new Promise(r => {
+      try { canvas.toBlob(blob => r(done(blob)), 'image/jpeg', quality); }
       catch (_) { r(null); }
     });
+    if (opts.photo && typeof flipCarrete !== 'undefined' && typeof flipCarrete.encodePhoto === 'function') {
+      return flipCarrete.encodePhoto(canvas, quality).then(blob => blob?.size ? done(blob) : encode());
+    }
+    return encode();
   }
   // Flatten onto opaque background before JPEG encode to prevent black-canvas artifacts
   const flat = document.createElement('canvas');
@@ -14818,7 +14826,9 @@ function _matchStillFraming(bitmap, video) {
   }
   return best;
 }
-// Comprueba la superficie real, con la memoria que ya ocupa esta toma. Si falla,
+const _photoSizesOK = new Set();
+// Comprueba la superficie real en el primer uso de los tamaños chicos. Las tomas grandes
+// siguen comprobando en cada disparo, con la memoria que ya ocupa esa toma. Si falla,
 // busca el mayor lado largo utilizable con la misma proporción.
 function _photoCanvas(w, h, shot) {
   const c = document.createElement('canvas');
@@ -14836,7 +14846,13 @@ function _photoCanvas(w, h, shot) {
       return ok;
     } catch (_) { return false; }
   }
-  if (!fits(side)) {
+  const key = w * h <= 2000000 && side <= 2048 ? w + 'x' + h : '';
+  let known = false;
+  if (key && _photoSizesOK.has(key)) {
+    c.width = w; c.height = h;
+    known = !!c.getContext('2d');
+  }
+  if (!known && !fits(side)) {
     let lo = 0, hi = side;
     while (hi - lo > 1) {
       const mid = Math.floor((lo + hi) / 2);
@@ -14844,6 +14860,8 @@ function _photoCanvas(w, h, shot) {
     }
     if (!lo || !fits(lo)) { _dropCanvas(c); throw Error('Sin superficie para la foto'); }
     if (shot) shot.tope = [c.width, c.height];
+  } else if (key && !known && _photoSizesOK.size < 32) {
+    _photoSizesOK.add(key);
   }
   if (shot && (!shot.lienzo || c.width * c.height > shot.lienzo[0] * shot.lienzo[1])) shot.lienzo = [c.width, c.height];
   return c;
@@ -14925,13 +14943,20 @@ async function renderCameraPhoto() {
   const shot = { cam: camFamily + '/' + camVariant, toma: [vid.videoWidth, vid.videoHeight], red: false };
   _lastPhotoInfo = { from: 'video' };
   const slot = {};
-  let backup, visor, blob;
+  let backup, snapshot, visor, blob;
   try {
     // Congela el visor antes de takePhoto: el sensor puede pausar el video o cambiar de cuadro.
     visor = _fotoLuz(display, display.width, display.height, slot);
     shot.visor = visor.mean;
-    backup = _photoCanvas(display.width, display.height, shot);
-    backup.getContext('2d').drawImage(display, 0, 0, backup.width, backup.height);
+    // La captura del visor se pide antes de tocar el sensor. Su copia a un
+    // lienzo completo solo hace falta si toca rescatar la foto.
+    if (options.renderFrame && typeof createImageBitmap === 'function') {
+      try { snapshot = createImageBitmap(display).catch(() => null); } catch (_) {}
+    }
+    if (!snapshot) {
+      backup = _photoCanvas(display.width, display.height, shot);
+      backup.getContext('2d').drawImage(display, 0, 0, backup.width, backup.height);
+    }
     if (options.renderFrame) {
       blob = await _renderCameraJpeg(options, shot);
       if (!blob) return null; // toma cancelada o primera exposición de DOBLE
@@ -14949,6 +14974,11 @@ async function renderCameraPhoto() {
     shot.luzFallida = shot.luz;
     shot.motivo = String(error.message || error);
     try {
+      const image = snapshot && await snapshot;
+      if (image) {
+        backup = _photoCanvas(image.width, image.height, shot);
+        backup.getContext('2d').drawImage(image, 0, 0, backup.width, backup.height);
+      }
       const src = backup || display;
       const rescued = await _canvasToJpeg(src, undefined, { inPlace: src !== display });
       const photo = await _jpegLuz(rescued, slot);
@@ -14959,6 +14989,7 @@ async function renderCameraPhoto() {
       return rescued;
     } catch (_) { return null; }
   } finally {
+    if (snapshot) void snapshot.then(image => image?.close());
     _dropCanvas(backup);
     _dropCanvas(slot.canvas);
     shot.camino = _lastPhotoInfo?.from;
@@ -15039,7 +15070,7 @@ async function _renderCameraJpeg(options, shot) {
       _lastPhotoInfo = { ..._lastPhotoInfo, out: [width, height], video: [vid.videoWidth, vid.videoHeight] };
     }
     // (cuanto más grande la foto, menos se le perdona la compresión)
-    const jpeg = await _canvasToJpeg(canvas, width * height > 2500000 ? 0.95 : undefined, { inPlace: true });
+    const jpeg = await _canvasToJpeg(canvas, width * height > 2500000 ? 0.95 : undefined, { inPlace: true, photo: true });
     if (!jpeg?.size) throw Error('JPEG vacío');
     return jpeg;
   } finally {

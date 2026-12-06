@@ -142,11 +142,12 @@
   let muestras = new Float32Array(3 * MUESTRAS), nMuestras = 0;
   const pesos = new Float32Array(MUESTRAS);      // lo que es borde cuenta menos (y no pide color propio)
   // Lee las muestras de la imagen ya preparada (RGBA de la gráfica; en alfa, cuánto borde), solo dentro del recuadro.
-  function tomaMuestras(buf, W, H, x0, x1) {
-    const cuenta = (x1 - x0) * H, paso = Math.max(1, Math.floor(Math.sqrt(cuenta / MUESTRAS)));
-    let n = 0;
-    for (let y = (paso >> 1); y < H && n < MUESTRAS; y += paso) {
-      for (let x = x0 + (paso >> 1); x < x1 && n < MUESTRAS; x += paso) { const i = (y * W + x) * 4; aLab(buf[i], buf[i + 1], buf[i + 2], muestras, n * 3); pesos[n] = 1 - 0.8 * buf[i + 3] / 255; n++; }
+  function tomaMuestras(buf) {
+    const n = Math.min(MUESTRAS, buf.length / 4);
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      aLab(buf[p], buf[p + 1], buf[p + 2], muestras, i * 3);
+      pesos[i] = 1 - 0.8 * buf[p + 3] / 255;
     }
     nMuestras = n;
     return n;
@@ -156,9 +157,12 @@
   const tK1 = 0.206, tK2 = 0.03, tK3 = (1 + tK1) / (1 + tK2);
   const toeJS = L => 0.5 * (tK3 * L - tK1 + Math.sqrt((tK3 * L - tK1) ** 2 + 4 * tK2 * tK3 * L));
   const _lab = new Float32Array(3);
-  function extremosLuz(buf, W, H, x0, x1) {
-    const paso = Math.max(1, Math.floor(Math.sqrt((x1 - x0) * H / 3000))), Ls = [];
-    for (let y = paso >> 1; y < H; y += paso) for (let x = x0 + (paso >> 1); x < x1; x += paso) { const i = (y * W + x) * 4; aLab(buf[i], buf[i + 1], buf[i + 2], _lab, 0); Ls.push(_lab[0]); }
+  function extremosLuz(buf) {
+    const Ls = [];
+    for (let i = 0; i < buf.length; i += 4) {
+      aLab(buf[i], buf[i + 1], buf[i + 2], _lab, 0);
+      Ls.push(_lab[0]);
+    }
     Ls.sort((a, b) => a - b);
     const lo = Ls[Math.floor(Ls.length * 0.02)] || 0, hi = Ls[Math.floor(Ls.length * 0.98)] || 1;
     return [toeJS(lo), toeJS(Math.max(hi, lo + 0.05))];
@@ -636,6 +640,17 @@
       gl_FragColor = texture2D(uF, (tf + f) / uSize);
     }`;
 
+  // Empaca los mismos texeles que ya elegía el muestreo de CPU, en el mismo orden.
+  const MUESTRA = `
+    precision highp float;
+    uniform sampler2D uSource;
+    uniform vec2 uSize, uStart;
+    uniform float uStep;
+    void main() {
+      vec2 p = uStart + floor(gl_FragCoord.xy) * uStep;
+      gl_FragColor = texture2D(uSource, (p + 0.5) / uSize);
+    }`;
+
   let canvas = null, gl = null, failed = false, lost = 0, res = null, maxSide = 4096, maxTex = 4096;
   const soltados = new WeakSet();
   let slots = {};
@@ -685,7 +700,7 @@
       const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS), tmax = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       maxTex = Math.max(1024, tmax || 4096);
       maxSide = Math.max(512, Math.min(4096, dims ? Math.min(dims[0], dims[1]) : 4096, maxTex));
-      res = { down: program(DOWN), detail: program(DETAIL), quant: program(QUANT), clean: program(CLEAN), compose: program(COMPOSE), sharp: program(SHARP), src: texture(gl.LINEAR), pal: texture(gl.NEAREST), over: texture(gl.NEAREST) };
+      res = { down: program(DOWN), detail: program(DETAIL), quant: program(QUANT), clean: program(CLEAN), compose: program(COMPOSE), sharp: program(SHARP), muestra: program(MUESTRA), src: texture(gl.LINEAR), pal: texture(gl.NEAREST), over: texture(gl.NEAREST) };
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       const quad = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -950,6 +965,26 @@
     gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, LEE.buf);
     return LEE.buf;
   }
+  const pass = (p, t) => { gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null); gl.viewport(0, 0, t ? t.w : canvas.width, t ? t.h : canvas.height); gl.useProgram(p.prog); return p.u; };
+  const bind = (unit, tex, loc) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc, unit); };
+  const draw = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  function leeMuestras(t, x0, x1, cap, key) {
+    const paso = Math.max(1, Math.floor(Math.sqrt((x1 - x0) * t.h / cap)));
+    const y0 = paso >> 1, sx = x0 + y0;
+    const w = Math.ceil((x1 - sx) / paso), h = Math.ceil((t.h - y0) / paso);
+    let grid = res[key];
+    if (!grid || grid.w !== w || grid.h !== h) {
+      borra(grid);
+      grid = res[key] = target(w, h);
+    }
+    const u = pass(res.muestra, grid);
+    bind(0, t.tex, u.uSource);
+    gl.uniform2f(u.uSize, t.w, t.h);
+    gl.uniform2f(u.uStart, sx, y0);
+    gl.uniform1f(u.uStep, paso);
+    draw();
+    return leeTarget(grid);
+  }
   let ultimoVisor = -1e9;
   // Qué se está pintando: la foto o el video de EDIT, o el flujo de la cámara (si cambia, otra paleta).
   function fuenteId(o) {
@@ -985,9 +1020,6 @@
       const [cx, cy, cw, ch] = up.crop;
       const cropU = mirror ? [(cx + cw) / up.w, cy / up.h, -cw / up.w, ch / up.h] : [cx / up.w, cy / up.h, cw / up.w, ch / up.h];
       const taps = [clamp(Math.ceil(cw / boxW - 0.05), 1, 6), clamp(Math.ceil(ch / H - 0.05), 1, 6)];
-      const pass = (p, t) => { gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null); gl.viewport(0, 0, t ? t.w : canvas.width, t ? t.h : canvas.height); gl.useProgram(p.prog); return p.u; };
-      const bind = (unit, tex, loc) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc, unit); };
-      const draw = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       const k = s.k, A = s.A[k], Ap = s.A[1 - k], Q = s.Q[k], Qp = s.Q[1 - k];
       let u;
       // 1 · reducción
@@ -1012,7 +1044,7 @@
       // ritmo de la paleta; se siguen en el tiempo (sin bombear) y no se tocan mientras se graba un GIF
       let tlo = PAL.tlo, thi = PAL.thi;
       if (AF.sombras && (repasa || tlo == null)) {
-        const [a2, b2] = extremosLuz(leeTarget(A), W, H, bA, W - bA);
+        const [a2, b2] = extremosLuz(leeMuestras(A, bA, W - bA, 3000, 'muestraLuz'));
         if (foto || nueva || tlo == null) { tlo = a2; thi = b2; }
         else if (!PAL.frozen) { tlo += (a2 - tlo) * 0.3; thi += (b2 - thi) * 0.3; }
         if (!foto) { PAL.tlo = tlo; PAL.thi = thi; }
@@ -1029,8 +1061,7 @@
       const t0 = performance.now();
       let palFoto = null;
       if (repasa) {
-        const buf = leeTarget(s.B);
-        tomaMuestras(buf, W, H, bA, W - bA);
+        tomaMuestras(leeMuestras(s.B, bA, W - bA, MUESTRAS, 'muestraPaleta'));
         if (nueva && PAL.K) { actualizaPaleta(K, true); PAL.at = now; }
         else if (foto && PAL.pedido === K && PAL.K && !PAL.frozen) {
           palFoto = { lab: Float32Array.from(PAL.lab), rgb: Uint8Array.from(PAL.rgb), K: PAL.K };

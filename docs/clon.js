@@ -1252,6 +1252,10 @@
           p.x+=uGradeColor.z*cool+uGradeColor.w*warm;
           p.yz+=inputColor.yz*uCold.y*cool+uWarm.xy*warm;
         }else p.yz+=uWarm.xy*L;
+        if(uGrade.x>9.5 && uClarity>0.){
+          vec3 env=texture2D(uBlur,vec2(uMirror>.5 ? 1.-q.x : q.x,q.y)).rgb;
+          p.x+=uClarity*(L-lab(env).x)*(uGrade.z-uGrade.y);
+        }
         e=0.;
       }
       if (monoLight >= 0.) { p = vec3(monoLight,0.,0.); e = 0.; }
@@ -1731,7 +1735,7 @@
   // luz filtrada para contornos, promedio perceptual por celda para mosaicos.
   function plateRange(source,crop,cells,contour){
     const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
-    const cap=cells||contour ? 480 : 288, scale=Math.min(1,cap/Math.max(sw*crop[2],sh*crop[3]));
+    const cap=480, scale=Math.min(1,cap/Math.max(sw*crop[2],sh*crop[3]));
     const width=Math.max(1,Math.round(sw*crop[2]*scale)),height=Math.max(1,Math.round(sh*crop[3]*scale));
     const {ctx}=surface(rangeProbe,width,height);ctx.imageSmoothingEnabled=scale<1;
     ctx.drawImage(source,sw*crop[0],sh*crop[1],sw*crop[2],sh*crop[3],0,0,width,height);
@@ -1754,24 +1758,20 @@
     return [lo/8191,hi/8191];
   }
 
-  function bandRange(source,crop,cells,precise,contour) {
+  function bandRange(source,crop,cells,precise) {
     const w=source.videoWidth || source.naturalWidth || source.width;
     const h=source.videoHeight || source.naturalHeight || source.height;
     const width=Math.round(cells || (precise ? Math.min(192,w) : 96)), height=Math.max(1,Math.round(width*h*crop[3]/(w*crop[2])));
     const {ctx}=surface(rangeProbe,width,Math.min(height,precise ? 200 : 160));
-    ctx.imageSmoothingEnabled=!!cells || contour;
+    ctx.imageSmoothingEnabled=!!cells;
     if (cells) ctx.imageSmoothingQuality='high';
     ctx.drawImage(source,w*crop[0],h*crop[1],w*crop[2],h*crop[3],0,0,width,ctx.canvas.height);
     const d=ctx.getImageData(0,0,width,ctx.canvas.height).data, levels=new Uint32Array(512);
     const lab=new Float32Array(3);
-    const light=contour ? new Float32Array(d.length/4) : null;
     for(let i=0;i<d.length;i+=4) {
       toLab(d[i],d[i+1],d[i+2],lab,0);
-      if(light)light[i/4]=lab[0];
-      else levels[clamp(Math.round(lab[0]*511),0,511)]++;
+      levels[clamp(Math.round(lab[0]*511),0,511)]++;
     }
-    if(light)for(const L of blurPlane(light,width,ctx.canvas.height,.63))
-      levels[clamp(Math.round(L*511),0,511)]++;
     const tail=(cells ? .04 : .03)*d.length/4;
     let lo=0,hi=511,below=0,above=0;
     while(lo<511 && below+levels[lo]<=tail) below+=levels[lo++];
@@ -1875,11 +1875,11 @@
       if (look.transferV >= 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
         const precise=look.transferV>=3;
         const contour=look.transferV===4 && !look.pixel && look.screen.type==='none';
-        const [lo,hi] = look.transferV===4 ? plateRange(source,crop,look.pixel,contour) : bandRange(source,crop,look.pixel,precise,false);
+        const [lo,hi] = look.transferV===4 ? plateRange(source,crop,look.pixel,contour) : bandRange(source,crop,look.pixel,precise);
         if(precise){
           const binary=!look.pixel && look.screen.type==='none' && look.palette.length===2;
           const threshold=binary ? clamp((look.palette[0][0]**1.36+look.palette[1][0]**1.36)*.5,.43,.55) : .5;
-          gl.uniform2f(u.uBandModel,look.transferV>=4 ? 2 : 1,threshold);
+          gl.uniform2f(u.uBandModel,look.transferV>=4 ? 2 : 1,look.transferV===4 ? .72*threshold+.28*.5 : threshold);
         }
         gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
@@ -1908,6 +1908,7 @@
     const plain = extra.aim || extra.plain, soft = !plain && look.soft > 0 ? look.soft : 0;
     let glow = !plain && look.glow && look.glow.amount > 0 && !(graded && look.ca && look.glow.tint
       && Math.max(...look.glow.tint)>3) ? look.glow : null;
+    if(graded && glow && look.grade[0]===10 && look.ca && glow.size<Math.abs(look.ca)*1.65)glow=null;
     if(graded && glow && look.transferLight){
       glow={...glow};
       if(look.grade[0]===3 && glow.amount>.70){
@@ -3047,6 +3048,37 @@
     return Math.hypot(gx,gy)>.17 ? [gx,gy] : null;
   }
 
+  function rampExposure(data,w,h){
+    const bins=new Map(),lab=new Float32Array(3),step=Math.max(1,Math.ceil(Math.sqrt(w*h/10500)));
+    for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){
+      const i=4*(y*w+x);
+      toLab(data[i],data[i+1],data[i+2],lab,0);
+      const L=lab[0];
+      if(L<.18 || L>.95 || Math.hypot(lab[1],lab[2])<.022)continue;
+      const key=Math.round(170*lab[1]/L)*512+Math.round(170*lab[2]/L);
+      let g=bins.get(key);if(!g){g=[];bins.set(key,g);}
+      g.push([x/w-.5,y/h-.5,Math.log(L)]);
+    }
+    const centered=[];
+    for(const group of bins.values()){
+      if(group.length<12)continue;
+      const center=[0,0,0];for(const p of group)for(let k=0;k<3;k++)center[k]+=p[k]/group.length;
+      for(const p of group)centered.push(p.map((v,k)=>v-center[k]));
+    }
+    if(centered.length<200)return null;
+    let gx=0,gy=0,confidence=0;
+    for(let iter=0;iter<3;iter++){
+      let xx=0,xy=0,yy=0,xz=0,yz=0,zz=0;
+      for(const [x,y,z] of centered){
+        const residual=Math.abs(z-gx*x-gy*y),weight=iter ? Math.min(1,.023/Math.max(.001,residual)) : 1;
+        xx+=weight*x*x;xy+=weight*x*y;yy+=weight*y*y;xz+=weight*x*z;yz+=weight*y*z;zz+=weight*z*z;
+      }
+      const det=xx*yy-xy*xy;if(det<1)return null;
+      gx=(xz*yy-yz*xy)/det;gy=(yz*xx-xz*xy)/det;confidence=(gx*xz+gy*yz)/Math.max(.001,zz);
+    }
+    return confidence>.43 && Math.hypot(gx,gy)>.09 && Math.hypot(gx,gy)<.9 ? [gx,gy] : null;
+  }
+
   function colorResponse(look, image,lit,originalImage) {
     if (look.limited || look.pixel || look.print || look.screen.type!=='none'
         || look.soft>.009 || !look.absoluteTone || look.transferV===2) return null;
@@ -3131,8 +3163,14 @@
       for(let j=1;j<3;j++){const gap=t[j]-c[j];c[j]-=.22*gap;t[j]+=.05*gap;}
     }
     if(kind===2){
-      low=clamp(low-.13,.005,.185);
-      high=clamp(high+.025,.78,.98);
+      // Las tintas frías densas alcanzan la frontera de la gama en las sombras.
+      // La pendiente de su croma distingue una tinta oscura de una virada clara.
+      const darkPts=pts.filter(p=>p[0]<black+.055),midPts=pts.filter(p=>Math.abs(p[0]-(black+.16))<.045);
+      const C=v=>Math.hypot(avg(v,1),avg(v,2));
+      const chromaSlope=(C(midPts)-C(darkPts))/.14;
+      const dense=clamp((C(darkPts)-.045)/.065,0,1)*clamp((.24-chromaSlope)/.24,0,1);
+      low=clamp(black-.16+.095*dense-.05*clamp(chromaSlope,0,1),.08,.29);
+      high=clamp(white+.05*(1-clamp((white-.85)/.12,0,1)),.85,.98);
     }
     if(kind===2){
       // Detectar el punto de quiebre de una virada con tres tintas a partir
@@ -3189,7 +3227,7 @@
             error+=(guess-(ch===3?a:b))**2;
           }
         }
-        error+=.014*(knot-center)**2;
+        error+=.001*(knot-center)**2;
         if(!best || error<best.error)best={error,knot,M};
       }
       if(best && points.length>=8){
@@ -3197,8 +3235,16 @@
         const fraction=(knot-low)/(high-low),bend=Math.hypot(...[3,4].map(ch=>M[1][ch]-(1-fraction)*M[0][ch]-fraction*M[2][ch]));
         const reliable=clamp((bend-.013)/.035,0,1)*clamp(1-best.error/(points.length*.001),0,1);
         const opposite=M[0][3]*M[2][3]+M[0][4]*M[2][4]<0 && Math.hypot(M[2][3]-M[0][3],M[2][4]-M[0][4])>.18;
-        if(reliable>.08 && !opposite) return [6,byte(low,0,1),byte(high,0,1),byte(M[1][3],-.2,.2),byte(M[1][4],-.2,.2),128,
-          byte(center+reliable*(knot-center)-.5,-.25,.25),128,255,byte(M[0][3],-.4,.4),byte(M[0][4],-.4,.4),
+        if(opposite){
+          const base=clamp(.5*(low+black-.13),.16,.26);
+          const end=clamp(.5*(high+white),.86,.96);
+          const mid=.5*(base+end);
+          return [6,byte(base,0,1),byte(end,0,1),byte(M[1][3],-.2,.2),byte(M[1][4],-.2,.2),128,
+            byte(.82*mid+.18*knot-.5,-.25,.25),128,255,byte(M[0][3],-.4,.4),byte(M[0][4],-.4,.4),
+            255,byte(M[2][3],-.4,.4),byte(M[2][4],-.4,.4)];
+        }
+        if(reliable>.08) return [6,byte(low,0,1),byte(high,0,1),byte(M[1][3],-.2,.2),byte(M[1][4],-.2,.2),128,
+          byte(center+clamp(reliable+.25,.35,1)*(knot-center)-.5,-.25,.25),128,255,byte(M[0][3],-.4,.4),byte(M[0][4],-.4,.4),
           255,byte(M[2][3],-.4,.4),byte(M[2][4],-.4,.4)];
       }
     }
@@ -3263,12 +3309,30 @@
       // Con grano grueso, los extremos del histograma incluyen las colas del ruido.
       // La densidad del negro se estima antes de ajustar una curva de potencia.
       const noise=look.grain.amount, gamma=1+clamp((noise-.032)*3.9,0,.24);
-      const toe=clamp(black-.14+.22*noise,.015,.085), shoulder=clamp(high+.012,.925,.99);
+      const toe=clamp(.48*(black-.14)+.15*noise,.012,.065), shoulder=clamp(high+.012,.925,.99);
       const tint=look.glow.tint||[1,1,1], heat=clamp((tint[0]-tint[2])*look.glow.amount,.0,.65);
       const drift=clamp(heat*.065,0,.04);
       return [9,byte(toe,0,1),byte(shoulder,0,1),byte(.20*bias[0]-.017*heat,-.2,.2),
         byte(.18*bias[1]-.42*drift,-.2,.2),byte(sat-.5*noise,.5,1.5),128,128,
         byte(gamma,.7,1.7),0,0,0,128,byte(drift,-.1,.1)];
+    }
+    if(kind===1 && !pronounced && (look.ca && (look.cdf[0]>.11 || look.cdf[0]>.09 && !look.glow) || look.clarity ||
+       !look.ca && (!look.glow || look.glow.amount<.30) && (Math.hypot(...bias)>.019 || look.grain.amount>.035) && sat<1.05)){
+      // El sesgo de los neutros se mide también en sombras y medios tonos.
+      const dark=pts.filter(p=>p[0]<black+.055 && Math.hypot(p[1],p[2])<.09);
+      const mids=pts.filter(p=>p[0]>black+.055 && p[0]<black+.20 && Math.hypot(p[1],p[2])<.075);
+      for(let k=0;k<2;k++){
+        const mid=dark.length>=8 ? q(ordered(dark.map(p=>p[k+1])),.5) : bias[k];
+        if(look.clarity || !look.ca && look.grain.amount>.035)bias[k]=.55*bias[k]+.45*mid;
+        if(look.ca && !look.glow && mids.length>20 && Math.hypot(...bias)>.02)bias[k]=.75*bias[k]+.25*mid;
+      }
+      const cast=Math.hypot(...bias);
+      const toe=clamp(.035+.40*(black-.13)+.20*cast,.022,.088);
+      const top=clamp(.28*white+.72*.956-.25*cast,.918,.973);
+      const sat=clamp(1-(look.ca ? 1.35 : 2.4)*cast-(look.clarity ? .10 : look.grain.amount>.035 ? .035 : 0),.81,1.02);
+      const strength=look.ca ? .75 : look.clarity ? 1.02 : 1.30;
+      return [10,byte(toe,0,1),byte(top,0,1),byte(bias[0]*strength,-.2,.2),byte(bias[1]*strength,-.2,.2),
+        byte(sat,.5,1.5),128,128,byte(1,.7,1.7),0,0,0,128,128];
     }
     return [kind,byte(low,0,1),byte(high,0,1),byte(bias[0],-.2,.2),byte(bias[1],-.2,.2),
       byte(sat,.5,1.5),byte(shift,-.25,.25),byte(warmth,-.25,.25),
@@ -3287,7 +3351,54 @@
     return [5,byte(toe),byte(shoulder),128,128,byte(saturation-.5),128,128,255,128,128,255,128,128];
   }
 
+  // El soporte sin tinta aparece en los huecos de cada roseta. Ajustar su
+  // exposición local antes de estimar las densidades de los primarios.
+  function paperIllumination(data,w,h){
+    const tile=Math.max(10,Math.round(Math.min(w,h)/18)),samples=[];
+    for(let y=0;y<h;y+=tile)for(let x=0;x<w;x+=tile){
+      const values=[];
+      for(let j=y;j<Math.min(y+tile,h);j+=2)for(let i=x;i<Math.min(x+tile,w);i+=2){
+        const p=(j*w+i)*4,lo=Math.min(data[p],data[p+1],data[p+2]),hi=Math.max(data[p],data[p+1],data[p+2]);
+        if(lo>110 && hi-lo<58)values.push((data[p]+2*data[p+1]+data[p+2])*.25);
+      }
+      if(values.length<10)continue;
+      values.sort((a,b)=>a-b);
+      const v=values[Math.floor((values.length-1)*.83)];
+      if(v<250)samples.push([(x+.5*tile)/w-.5,(y+.5*tile)/h-.5,Math.log(v)]);
+    }
+    if(samples.length<24)return null;
+    let gain=[Math.log(225),0,0],error=0;
+    for(let it=0;it<5;it++){
+      const M=Array.from({length:3},()=>[0,0,0,0]);error=0;
+      for(const [x,y,z] of samples){
+        const r=z-gain[0]-gain[1]*x-gain[2]*y;
+        const weight=it ? Math.min(1,(r<0?.025:.06)/Math.max(.001,Math.abs(r))) : 1;
+        const row=[1,x,y,z];error+=Math.min(.14,Math.abs(r));
+        for(let i=0;i<3;i++)for(let j=0;j<4;j++)M[i][j]+=weight*row[i]*row[j];
+      }
+      for(let i=0;i<3;i++){const v=M[i][i];if(v<.0001)return null;
+        for(let k=i;k<4;k++)M[i][k]/=v;
+        for(let j=0;j<3;j++)if(i!==j){const d=M[j][i];for(let k=i;k<4;k++)M[j][k]-=d*M[i][k];}}
+      gain=M.map(row=>row[3]);
+    }
+    const length=Math.hypot(gain[1],gain[2]);
+    return length>.10 && length<.95 && error/samples.length<.058 ? gain.slice(1) : null;
+  }
+
   function processPigments(data,w,h,screen) {
+    const illum=paperIllumination(data,w,h);
+    if(illum){
+      const corrected=new Uint8ClampedArray(data.length),[gx,gy]=illum, lift=.19*(Math.abs(gx)+Math.abs(gy));
+      const columns=Array.from({length:w},(_,x)=>Math.exp(lift-gx*(x/w-.5)));
+      for(let y=0;y<h;y++){
+        const v=Math.exp(-gy*(y/h-.5));
+        for(let x=0;x<w;x++){
+          const j=(y*w+x)*4,g=columns[x]*v;
+          for(let k=0;k<3;k++)corrected[j+k]=data[j+k]*g;
+        }
+      }
+      data=corrected;
+    }
     const bins=new Map(), stride=Math.max(1,Math.ceil(Math.sqrt(w*h/70000)));
     for(let y=1;y<h-1;y+=stride) for(let x=1;x<w-1;x+=stride) {
       const i=4*(y*w+x), r=data[i],g=data[i+1],b=data[i+2];
@@ -3296,7 +3407,7 @@
       if(!v){v=[0,0,0,0];bins.set(k,v);}
       v[0]+=r;v[1]+=g;v[2]+=b;v[3]++;
     }
-    const colors=Array.from(bins.values()).filter(b=>b[3]>=6).map(b=>[b[0]/b[3],b[1]/b[3],b[2]/b[3],b[3]]);
+    const colors=Array.from(bins.values()).filter(b=>b[3]>=(illum ? 2 : 6)).map(b=>[b[0]/b[3],b[1]/b[3],b[2]/b[3],b[3]]);
     const pick=(pool,criterion,fraction)=>{
       if(!pool.length) return null;
       pool.sort((a,b)=>criterion(b)-criterion(a));
@@ -3335,6 +3446,15 @@
           }
         }
       }
+      if(illum && ink && paper){
+        const candidates=colors.filter(c=>{
+          const d1=c[c1]-c[ch],d2=c[c2]-c[ch];
+          return Math.min(d1,d2)>32 && Math.min(d1,d2)>.18*Math.max(d1,d2);
+        });
+        const score=c=>(c[c1]+c[c2]-2*c[ch])+.35*Math.max(c[c1],c[c2])-.30*c[ch];
+        const core=pick(candidates,score,.035);
+        if(core)for(let i=0;i<3;i++)ink[i]=Math.round(.28*ink[i]+.72*core[i]);
+      }
       dyes.push(ink);
     }
     const black=neutral.filter(c=>Math.min(c[0],c[1],c[2])>12 && Math.max(c[0],c[1],c[2])<61);
@@ -3344,6 +3464,16 @@
       // La cola más clara puede ser un reflejo y no el blanco del soporte.
       const confidence=clamp(1-(residual-18)/42,0,1)*clamp((245-Math.min(...averagePaper))/20,0,1);
       paper=paper.map((v,i)=>Math.round(averagePaper[i]+confidence*(v-averagePaper[i])));
+    }
+    if(illum && photographed && averagePaper && paper){
+      // En bordes blanqueados por JPEG se conserva mejor la proporción entre canales del soporte.
+      const bright=colors.filter(c=>c[0]>165 && c[1]>158 && c[2]>144 && Math.max(...c.slice(0,3))<249 && c[3]>=3);
+      const ratio=(c,k)=>c[k]/c[0];
+      const select=bright.filter(c=>c[0]>=c[1] && c[1]>=c[2] && c[0]-c[2]<52);
+      if(select.length>5){
+        const median=k=>{const a=select.slice().sort((a,b)=>ratio(a,k)-ratio(b,k)),n=a.reduce((s,p)=>s+p[3],0);let sum=0;for(const p of a){sum+=p[3];if(sum>=n*.42)return ratio(p,k);}return 1;};
+        for(const k of [1,2])paper[k]=Math.round(.22*paper[k]+.78*paper[0]*median(k));
+      }
     }
     if(paper)screen.paper=paper;
     for(let i=0;i<3;i++) if(dyes[i]) screen.inks[i]=dyes[i];
@@ -3578,7 +3708,7 @@
         look.screen = {type:'none',freq:0,angle:0,strength:0};
         look.palette=trace.palette; look.shares=trace.shares;
       }
-      look.edgeW = +(Math.max(1,Math.floor(lineWidth*W+.25))/W).toFixed(5);
+      look.edgeW = +(Math.max(1,Math.floor(lineWidth*W+(light && !sensorNoise && look.palette.at(-1)[0]<.86 ? .65 : .25)))/W).toFixed(5);
       look.bandPal = true; look.absoluteTone = true; look.limited = true;
     } else if (!look.limited && !look.pixel && look.screen.type === 'none' && look.chroma > 0.02) {
       const shift = lateralCA(thumbData, tw, th);
@@ -3609,7 +3739,7 @@
     if (look.bandPal && !look.pixel && ['dot','line'].includes(look.screen.type)){
       const step=Math.PI/12, angle=look.screen.angle;
       const nearest=Math.round(angle/step)*step, skew=angle-nearest;
-      if(Math.abs(skew)<.055 && (Math.abs(skew)<.002 || light || sensorNoise || look.grain.sensor)) {
+      if(Math.abs(skew)<.055 && (Math.abs(skew)<.004 || light || sensorNoise || look.grain.sensor)) {
         look.screen.freq*=Math.cos(skew)+Math.abs(Math.sin(skew));
         look.screen.angle=nearest;
       }
@@ -3670,12 +3800,26 @@
         for(let ch=0;ch<3;ch++)gradeImage[offset+ch]*=.4+.6*gain;
       }
     }
-    const response = look.print ? pressResponse(look.print) : colorResponse(look,gradeImage,!!lamp || !!sensorNoise || !!plane,asIs && !light ? asIs.thumb : thumbData);
-    if(response && response[0]===1 && lamp) {
+    let rampLight=null;
+    if(!look.limited && !look.glow && !look.print && !look.ca && !look.pixel && look.byLight>.76){
+      const raw=asIs && !light ? asIs.thumb : thumbData;
+      rampLight=rampExposure(raw,tw,th);
+      gradeImage=raw;
+      if(rampLight){
+        gradeImage=new Uint8ClampedArray(raw);
+        const [gx,gy]=rampLight,offset=.21*(Math.abs(gx)+Math.abs(gy));
+        for(let y=0;y<th;y++)for(let x=0;x<tw;x++){
+          const j=(y*tw+x)*4,gain=Math.exp((offset-gx*(x/tw-.5)-gy*(y/th-.5))*3/2.2);
+          for(let c=0;c<3;c++)gradeImage[j+c]=raw[j+c]*gain;
+        }
+      }
+    }
+    const response = look.print ? pressResponse(look.print) : colorResponse(look,gradeImage,!!rampLight || !!lamp || !!sensorNoise || !!plane,asIs && !light ? asIs.thumb : thumbData);
+    if(response && (response[0]===1 || response[0]===10) && lamp) {
       // La compensación de luces modifica la exposición; el color de los
       // neutros se lee antes de que el canal más claro llegue a saturarse.
       const original=colorResponse(look,asIs && !light ? asIs.thumb : thumbData,false);
-      if(original && original[0]===1) {
+      if(original && (original[0]===1 || original[0]===10)) {
         response[3]=original[3];response[4]=original[4];
         response[1]=Math.round(.6*response[1]+.4*original[1]);
         response[2]=Math.round(.6*response[2]+.4*original[2]);
@@ -3698,6 +3842,12 @@
         if(spread>.5){
           for(const ch of [3,4])response[ch]=Math.round(128+.65*(response[ch]-128));
         }
+      }
+      if(response[0]===10 && look.clarity)look.clarity.gain=+(look.clarity.gain*.82).toFixed(3);
+      if(response[0]===4){
+        response[1]=Math.round(.42*response[1]+.58*60);
+        response[2]=Math.round(.43*response[2]+.57*230);
+        for(const k of [9,10])response[k]=Math.round(response[k]-.065*(response[k+3]-response[k]));
       }
       look.grade = response;
       look.linearLight = true;
@@ -4320,7 +4470,7 @@
       const transferLight=ext===134;
       const linearLight=ext===131 || transferLight;
       const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
-      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 9 : 4))) return null;
+      if (grade && (grade[0]<1 || grade[0]>(linearLight ? 10 : 4))) return null;
       const inkLift = ext===129 || ext===133 || ext===136 ? u8() : 0;
       if ((ext===129 || ext===133 || ext===136) && (!inkLift || inkLift>41)) return null;
       const transferV=ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;

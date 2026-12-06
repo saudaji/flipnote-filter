@@ -614,7 +614,10 @@ async function shot(page, canvasExpr, name) {
   let [px, py] = await aPantalla(R.texto[0] + 6, R.texto[1] + 3);
   // Al elegir la variante, la banda de la cabeza tarda unos 50 ms en asentarse y tapa ese punto del visor:
   // nadie toca tan rápido. Se espera (hasta 2 s) a que el visor quede despejado y se vuelve a medir el punto.
+  // (La lámina también se vuelve a leer: hasta el primer cuadro del visor, el estado guarda la de los dibujos
+  //  de laboratorio de arriba —otro tamaño—, y con ella el punto cae fuera del visor.)
   for (const desde = Date.now(); Date.now() - desde < 2000;) {
+    R = await rects();
     [px, py] = await aPantalla(R.texto[0] + 6, R.texto[1] + 3);
     if (await page.evaluate(([x, y]) => (document.elementFromPoint(x, y) || {}).id === 'display', [px, py])) break;
     await page.waitForTimeout(50);

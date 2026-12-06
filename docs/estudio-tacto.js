@@ -1005,7 +1005,9 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       document.body.classList.add('es-gesto');
       e.preventDefault(); e.stopPropagation();
       try { (asa || area()).setPointerCapture(e.pointerId); } catch (_) {}
-    } else if (!asa && esImagen()) {                                 // en la imagen, donde no hay nada: la imagen
+    } else if (!asa && esImagen() && !(e.target.closest && e.target.closest('button, input, textarea, select, a, label, [role="button"]'))) {
+      // en la imagen, donde no hay nada: la imagen. (Una tecla puesta sobre la imagen —las de PÍXEL FINO— es de su
+      //  dueña: si el encuadre capturara ese dedo, la tecla no recibiría el toque.)
       E.g.fondo = { enc0: encuadre(), on: false };
       try { area().setPointerCapture(e.pointerId); } catch (_) {}
     }

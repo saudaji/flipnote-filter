@@ -18784,9 +18784,14 @@ function _editClampTexto(p) {
   const o = p && typeof p === 'object' ? p : {}, hex = /^#[0-9a-f]{6}$/i, letras = ['pixel', 'video', 'serif', 'lectura', 'boom'];   // (literal: sin const de fuera, que aún no existe)
   const num = (v, lo, hi, fb) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fb;
   if (!letras.includes(o.f)) return { t: String(o.t || '').slice(0, 130), c: hex.test(o.c) ? o.c : '#ffffff', caja: !!o.caja };
-  return { t: String(o.t || '').split('\n').slice(0, 12).map(l => l.slice(0, 60)).join('\n'), c: hex.test(o.c) ? o.c : '#ffffff', f: o.f,
-    al: ['izq', 'centro', 'der'].includes(o.al) ? o.al : 'centro', lh: num(o.lh, 0.6, 2.4, 1), ls: num(o.ls, -0.1, 0.8, 0), may: !!o.may,
-    tr: ['liso', 'contorno', 'placa'].includes(o.tr) ? o.tr : 'liso' };
+  // (solo los campos que traía, acotados: vuelve tal cual se guardó; lo que falte lo pone letras.js al pintar)
+  const out = { t: String(o.t || '').split('\n').slice(0, 12).map(l => l.slice(0, 60)).join('\n'), c: hex.test(o.c) ? o.c : '#ffffff', f: o.f };
+  if ('al' in o) out.al = ['izq', 'centro', 'der'].includes(o.al) ? o.al : 'centro';
+  if ('lh' in o) out.lh = num(o.lh, 0.6, 2.4, 1);
+  if ('ls' in o) out.ls = num(o.ls, -0.1, 0.8, 0);
+  if ('may' in o) out.may = !!o.may;
+  if ('tr' in o) out.tr = ['liso', 'contorno', 'placa'].includes(o.tr) ? o.tr : 'liso';
+  return out;
 }
 // estudio (ticket 48): el encuadre de la foto o el video que se edita (estudio-tacto.js lo pinta).
 function _editClampEnc(o) {

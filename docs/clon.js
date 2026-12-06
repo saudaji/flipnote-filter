@@ -2000,7 +2000,7 @@
     if (!look || !c || c.id == null) return false;
     if (look.textura) texturaQuita(look.id);
     const t = look._tex, grano = c.rasgos && c.rasgos.grano > 0 ? c.rasgos.grano : 0.1;
-    look.textura = { id: +c.id, nombre: String(c.nombre || ''), lado: t && t.rasgos ? +clamp(t.rasgos.grano * t.lado / grano, 0.03, 2).toFixed(4) : 0.25, fuerza: t && t.rasgos ? +clamp(t.rasgos.detalle / 0.081, 0.15, 1).toFixed(3) : 0.6, grano: (look.grain && look.grain.amount) || 0, distancia: 0, mano: true };
+    look.textura = { id: +c.id, nombre: String(c.nombre || ''), entera: c.continua === false, lado: t && t.rasgos ? +clamp(t.rasgos.grano * t.lado / grano, 0.03, 2).toFixed(4) : 0.25, fuerza: t && t.rasgos ? +clamp(t.rasgos.detalle / 0.081, 0.15, 1).toFixed(3) : 0.6, grano: (look.grain && look.grain.amount) || 0, distancia: 0, mano: true };
     look.grain = { ...look.grain, amount: 0 };
     if (look.screen && look.screen.type !== 'none') { look.textura.trama = look.screen; look.screen = { ...TEX_SIN_TRAMA }; }
     G.look = null; save();
@@ -2710,8 +2710,21 @@
       cut.hidden = !(on && cur && backOf(cur) && !S.aim);
       cut.classList.toggle('is-on', !!(cur && cur.figure)); cut.setAttribute('aria-pressed', cur && cur.figure ? 'true' : 'false');
       cut.setAttribute('aria-label', 'Figura: la persona toma el look y lo demás se va al fondo');
-      const tx = host.querySelector('[data-clon="textura"]');   // «texturas»: la ficha de la textura del look
-      if (tx) { const t = on && cur && !S.aim ? cur.textura : null; tx.hidden = !t; if (t) { tx.lastChild.textContent = t.nombre + ' ✕'; tx.setAttribute('aria-label', 'Quitar la textura ' + t.nombre); } }
+      const tx = host.querySelector('[data-clon="textura"]'), seg = host.querySelector('[data-clon="tex-modo"]');   // «texturas»: ficha + mando ENTERA | REPETIDA
+      if (tx) {
+        const t = on && cur && !S.aim ? cur.textura : null;
+        tx.hidden = !t;
+        if (t) { tx.lastChild.textContent = t.nombre + ' ✕'; tx.setAttribute('aria-label', 'Quitar la textura ' + t.nombre); }
+        if (seg) {
+          seg.hidden = !t;
+          if (t) {
+            const ent = !!t.entera;
+            const bE = seg.querySelector('[data-val="entera"]'), bR = seg.querySelector('[data-val="repetida"]');
+            if (bE) { bE.classList.toggle('is-on', ent); bE.setAttribute('aria-pressed', String(ent)); }
+            if (bR) { bR.classList.toggle('is-on', !ent); bR.setAttribute('aria-pressed', String(!ent)); }
+          }
+        }
+      }
     }
     if (sheet && !sheet.hidden) galleryPaint();
     globalThis.flipClonFilm?.onClonState();
@@ -2729,9 +2742,16 @@
       host.querySelector('[data-clon="abrir"]').addEventListener('click', openKey);
       host.querySelector('[data-clon="galeria"]').addEventListener('click', () => gallery());
       host.querySelector('[data-clon="figura"]').addEventListener('click', figureKey);
-      // «texturas»: la ficha de la textura que lleva el look; tocarla la quita
-      host.insertAdjacentHTML('beforeend', '<button class="hw ' + (host === band ? 'si-chip' : 'hw-keycap') + ' clon-textura is-on" type="button" data-clon="textura" data-feel="switch" hidden><span>TEXTURA</span></button>');
+      // «texturas»: ficha para quitar + mismo mando ENTERA | REPETIDA que galería y ESTUDIO
+      host.insertAdjacentHTML('beforeend', '<button class="hw ' + (host === band ? 'si-chip' : 'hw-keycap') + ' clon-textura is-on" type="button" data-clon="textura" data-feel="switch" hidden><span>TEXTURA</span></button>' +
+        '<div class="tex-modo-seg clon-tex-modo" data-clon="tex-modo" role="group" aria-label="Encuadre de textura" hidden><button type="button" data-val="entera" aria-pressed="false">ENTERA</button><button type="button" data-val="repetida" aria-pressed="true" class="is-on">REPETIDA</button></div>');
       host.querySelector('[data-clon="textura"]').addEventListener('click', () => { const c = current(); if (c) texturaQuita(c.id); });
+      host.querySelector('[data-clon="tex-modo"]').addEventListener('click', e => {
+        const b = e.target.closest('button[data-val]'), c = current();
+        if (!b || !c || !c.textura) return;
+        c.textura.entera = b.dataset.val === 'entera';
+        G.look = null; save(); if (mine()) apply(); paint();
+      });
     }
     for (const id of ['deckLooks', 'deckVariants']) { const node = $(id); if (node) new MutationObserver(() => queueMicrotask(() => { if (mine() && !current() && S.looks.length) { camVariant = S.looks[S.looks.length - 1].id; apply(); } paint(); })).observe(node, { subtree: true, attributes: true, attributeFilter: ['class'] }); }
     // Al abrir FLIP los ajustes se leen antes de que este archivo cargue, cuando CLON aún no tiene sus

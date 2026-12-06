@@ -50,7 +50,7 @@ const flipTexturas = (() => {
     return opening;
   }
   const store = (db, mode) => db.transaction(STORE, mode).objectStore(STORE);
-  const card = r => ({ id: r.id, nombre: r.nombre, fecha: r.fecha, w: r.w, h: r.h, continua: !!r.continua, rasgos: r.rasgos || null, thumb: r.thumb || '', size: r.size || 0, fav: !!r.fav });
+  const card = r => ({ id: r.id, nombre: r.nombre, fecha: r.fecha, w: r.w, h: r.h, continua: !!r.continua, tieneCruda: !!(r.cruda || r.crudaData), rasgos: r.rasgos || null, thumb: r.thumb || '', size: r.size || 0, fav: !!r.fav });
   async function load() {
     if (index) return index;
     const db = await open();
@@ -109,11 +109,11 @@ const flipTexturas = (() => {
     if (!rasgos) { try { const p = await pixelsOf(e.blob, 256); rasgos = rasgosDe(p.data, p.w, p.h); } catch (_) { rasgos = null; } }
     let nombre = String(e.nombre || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 18);
     if (!nombre) {
-      const kind = kindOf(rasgos), used = new Set((await load()).map(c => c.nombre));
+      const kind = e.continua === false ? 'PÁGINA' : kindOf(rasgos), used = new Set((await load()).map(c => c.nombre));
       let n = 1; while (used.has(kind + ' ' + n)) n++;
       nombre = kind + ' ' + n;
     }
-    const row = { nombre, fecha: Date.now(), w: e.w || t.w, h: e.h || t.h, continua: !!e.continua, rasgos, thumb: t.url, size, blob: e.blob, type: e.blob.type || '', cruda: e.cruda || null, crudaType: e.cruda ? e.cruda.type || '' : '' };
+    const row = { nombre, fecha: Date.now(), w: e.w || t.w, h: e.h || t.h, continua: !!e.continua, rasgos, thumb: t.url, size, blob: e.blob, type: e.blob.type || '', cruda: e.cruda || null, crudaType: e.cruda ? e.cruda.type || '' : '', teselaBlob: e.continua ? e.blob : null, teselaType: e.continua ? (e.blob.type || '') : '' };
     const db = await open();
     if (db) {
       // (Safari, a veces, no deja guardar un archivo tal cual en el almacén: ahí se guardan sus bytes.
@@ -151,13 +151,76 @@ const flipTexturas = (() => {
     if (!lleno) { lleno = true; changed('llena', null); }
     return error;
   }
+  function clearCache(id) {
+    for (const key of [...bitmaps.keys()]) if (key.startsWith(id + ':')) { const b = bitmaps.get(key); bitmaps.delete(key); Promise.resolve(b).then(x => x && x.close && x.close()).catch(() => {}); }
+    reliefs.delete(id); tiles.delete(id); pages.delete(id); pageReliefs.delete(id);
+  }
   async function drop(id) {
     id = +id;
     const db = await open();
     if (db) await req(store(db, 'readwrite').delete(id)); else memory.delete(id);
     if (index) index = index.filter(c => c.id !== id);
-    for (const key of [...bitmaps.keys()]) if (key.startsWith(id + ':')) { const b = bitmaps.get(key); bitmaps.delete(key); Promise.resolve(b).then(x => x && x.close && x.close()).catch(() => {}); }
-    reliefs.delete(id);
+    clearCache(id);
+  }
+  // Cambia una entrada ya escaneada entre ENTERA (continua: false, usa cruda) y REPETIDA (continua: true,
+  // genera la tesela desde cruda si aún no la tenía, sin volver a escanear).
+  async function setContinua(id, want) {
+    id = +id; want = !!want;
+    const db = await open();
+    const row = db ? await req(store(db, 'readonly').get(id)) : (memory.get(id) || null);
+    if (!row) return null;
+    if (!!row.continua === want) return card(row);
+    const crudaBlob = blobOf(row.cruda, row.crudaData, row.crudaType);
+    const curBlob = blobOf(row.blob, row.data, row.type);
+    let tesBlob = blobOf(row.teselaBlob, row.teselaData, row.teselaType);
+    if (!want) {
+      if (!crudaBlob) return null;
+      if (!tesBlob && row.continua && curBlob) tesBlob = curBlob;
+      const t = await thumbOf(crudaBlob);
+      row.continua = false; row.w = t.w || row.w; row.h = t.h || row.h; row.thumb = t.url || row.thumb;
+      if (asBytes || row.data) {
+        row.blob = null; row.data = await crudaBlob.arrayBuffer(); row.type = crudaBlob.type || '';
+        if (tesBlob) { row.teselaBlob = null; row.teselaData = await tesBlob.arrayBuffer(); row.teselaType = tesBlob.type || ''; }
+      } else {
+        row.blob = crudaBlob; row.type = crudaBlob.type || '';
+        if (tesBlob) { row.teselaBlob = tesBlob; row.teselaType = tesBlob.type || ''; }
+      }
+    } else {
+      if (!tesBlob) {
+        const srcBlob = crudaBlob || curBlob;
+        if (!srcBlob) return null;
+        if (window.flipEscaner && typeof flipEscaner.tesela === 'function') {
+          const bmp = await createImageBitmap(srcBlob);
+          const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+          const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0);
+          bmp.close && bmp.close();
+          const im = x.getImageData(0, 0, c.width, c.height);
+          const tile = flipEscaner.tesela(im.data, c.width, c.height);
+          const tc = document.createElement('canvas'); tc.width = tile.w; tc.height = tile.h;
+          const tx = tc.getContext('2d'); const tim = tx.createImageData(tile.w, tile.h); tim.data.set(tile.data); tx.putImageData(tim, 0, 0);
+          tesBlob = await encode(tc);
+          c.width = c.height = tc.width = tc.height = 0;
+        } else {
+          tesBlob = srcBlob;
+        }
+      }
+      const t = await thumbOf(tesBlob);
+      row.continua = true; row.w = t.w || row.w; row.h = t.h || row.h; row.thumb = t.url || row.thumb;
+      if (asBytes || row.data) {
+        row.blob = null; row.data = await tesBlob.arrayBuffer(); row.type = tesBlob.type || '';
+        row.teselaBlob = null; row.teselaData = row.data; row.teselaType = row.type;
+      } else {
+        row.blob = tesBlob; row.type = tesBlob.type || '';
+        row.teselaBlob = tesBlob; row.teselaType = row.type;
+      }
+    }
+    row.size = (blobOf(row.blob, row.data, row.type)?.size || 0) + (crudaBlob ? crudaBlob.size : 0);
+    if (db) await req(store(db, 'readwrite').put(row)); else memory.set(id, row);
+    clearCache(id);
+    const updated = card(row), list = await load(), idx = list.findIndex(c => c.id === id);
+    if (idx >= 0) list[idx] = updated;
+    changed('modo', id);
+    return updated;
   }
   async function remove(id) { await drop(id); lleno = false; changed('remove', +id); }
   async function rename(id, text) {
@@ -199,15 +262,17 @@ const flipTexturas = (() => {
     changed('add', row.id);
     return true;
   }
-  // La tesela a un lado largo dado, como ImageBitmap (se guarda la promesa: dos pedidos, una lectura).
+  // La tesela o la página cruda a un lado largo dado, como ImageBitmap.
   const bitmaps = new Map();
-  function bitmap(id, lado) {
+  function bitmap(id, lado, opts) {
     id = +id;
-    const side = Math.max(8, Math.min(4096, Math.round(lado || 512))), key = id + ':' + side;
+    const o = opts || {}, mode = o.cruda ? ':c' : o.tesela ? ':t' : '';
+    const side = Math.max(8, Math.min(4096, Math.round(lado || 512))), key = id + ':' + side + mode;
     if (bitmaps.has(key)) return bitmaps.get(key);
     const p = get(id).then(async row => {
-      if (!row || !row.blob) return null;
-      const full = await createImageBitmap(row.blob), k = side / Math.max(full.width, full.height);
+      const src = o.cruda ? (row && (row.cruda || row.blob)) : (row && row.blob);
+      if (!src) return null;
+      const full = await createImageBitmap(src), k = Math.min(1, side / Math.max(full.width, full.height));
       if (Math.abs(k - 1) < 1e-3) return full;
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(full.width * k)); c.height = Math.max(1, Math.round(full.height * k));
@@ -380,51 +445,83 @@ const flipTexturas = (() => {
   // ── Su relieve encima de una imagen (el grano de un look de CLON) ────────────
   // El relieve: la luz de la tesela sin lo grande, centrada en el gris medio y con una desviación fija
   // (0,18): con «luz suave» al 100 % deja en la imagen un detalle de unos 0,08 de desviación.
-  const reliefs = new Map();
+  const reliefs = new Map(), pages = new Map(), pageReliefs = new Map();
   const RELIEF_SIDE = 384, RELIEF_STD = 0.18;
+  function buildRelief(bm, wrap) {
+    const w = bm.width, h = bm.height, c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bm, 0, 0);
+    const im = x.getImageData(0, 0, w, h), d = im.data, L = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) L[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
+    const B = Float32Array.from(L), T = new Float32Array(w * h), R = Math.max(2, Math.round(Math.min(w, h) / 24));
+    for (let k = 0; k < 3; k++) {
+      for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) { let s = 0; for (let dd = -R; dd <= R; dd++) s += B[y * w + (wrap ? (xx + dd + w) % w : clamp(xx + dd, 0, w - 1))]; T[y * w + xx] = s / (2 * R + 1); }
+      for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) { let s = 0; for (let dd = -R; dd <= R; dd++) s += T[(wrap ? (y + dd + h) % h : clamp(y + dd, 0, h - 1)) * w + xx]; B[y * w + xx] = s / (2 * R + 1); }
+    }
+    let sq = 0;
+    for (let i = 0; i < w * h; i++) { L[i] -= B[i]; sq += L[i] * L[i]; }
+    const k = RELIEF_STD / Math.max(1e-4, Math.sqrt(sq / (w * h)));
+    for (let i = 0; i < w * h; i++) { const v = Math.round(clamp(0.5 + L[i] * k, 0, 1) * 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+    x.putImageData(im, 0, 0);
+    return c;
+  }
   function reliefOf(id) {
     id = +id;
     const have = reliefs.get(id);
     if (have) return have.canvas || null;
     const slot = { canvas: null };
     reliefs.set(id, slot);
-    bitmap(id, RELIEF_SIDE).then(bm => {
-      if (!bm || reliefs.get(id) !== slot) return;
-      const w = bm.width, h = bm.height, c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bm, 0, 0);
-      const im = x.getImageData(0, 0, w, h), d = im.data, L = new Float32Array(w * h);
-      for (let i = 0; i < w * h; i++) L[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
-      // (la tesela es continua: el emborronado da la vuelta por los bordes)
-      const B = Float32Array.from(L), T = new Float32Array(w * h), R = Math.max(2, Math.round(Math.min(w, h) / 24));
-      for (let k = 0; k < 3; k++) {
-        for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) { let s = 0; for (let dd = -R; dd <= R; dd++) s += B[y * w + (xx + dd + w) % w]; T[y * w + xx] = s / (2 * R + 1); }
-        for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) { let s = 0; for (let dd = -R; dd <= R; dd++) s += T[((y + dd + h) % h) * w + xx]; B[y * w + xx] = s / (2 * R + 1); }
-      }
-      let sq = 0;
-      for (let i = 0; i < w * h; i++) { L[i] -= B[i]; sq += L[i] * L[i]; }
-      const k = RELIEF_STD / Math.max(1e-4, Math.sqrt(sq / (w * h)));
-      for (let i = 0; i < w * h; i++) { const v = Math.round(clamp(0.5 + L[i] * k, 0, 1) * 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
-      x.putImageData(im, 0, 0);
+    bitmap(id, RELIEF_SIDE).then(bm => { if (bm && reliefs.get(id) === slot) slot.canvas = buildRelief(bm, true); });
+    return null;
+  }
+  function pageReliefOf(id) {
+    id = +id;
+    const have = pageReliefs.get(id);
+    if (have) return have.canvas || null;
+    const slot = { canvas: null };
+    pageReliefs.set(id, slot);
+    bitmap(id, 768, { cruda: true }).then(bm => { if (bm && pageReliefs.get(id) === slot) slot.canvas = buildRelief(bm, false); });
+    return null;
+  }
+  function pageOf(id) {
+    id = +id;
+    const have = pages.get(id);
+    if (have) return have.canvas || null;
+    const slot = { canvas: null };
+    pages.set(id, slot);
+    bitmap(id, 1024, { cruda: true }).then(bm => {
+      if (!bm || pages.get(id) !== slot) return;
+      const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
+      c.getContext('2d').drawImage(bm, 0, 0);
       slot.canvas = c;
     });
     return null;
   }
-  // t: { id, lado (fracción del ancho que ocupa una tesela), fuerza (0..1) }. false si aún no está.
+  function drawFitWhole(ctx, img, W, H, cover) {
+    const k = cover ? Math.max(W / img.width, H / img.height) : Math.min(W / img.width, H / img.height);
+    const dw = img.width * k, dh = img.height * k;
+    ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+  // t: { id, lado, fuerza, entera? }. Si es entera (página), se ajusta al cuadro sin repetir; si no, se repite.
   function sobre(ctx, t, w, h) {
     if (!t || t.id == null) return false;
-    const c = reliefOf(t.id);
+    const info = (index || []).find(x => x.id === +t.id);
+    const entera = t.entera != null ? !!t.entera : (info ? !info.continua : false);
+    const c = entera ? pageReliefOf(t.id) : reliefOf(t.id);
     if (!c) return false;
-    // (lado: la fracción del ancho que ocupa el cuadrado de la tesela con el que se midió su grano)
-    const side = clamp(t.lado || 0.25, 0.03, 3) * w, k = side / Math.min(c.width, c.height);
     ctx.save();
     ctx.globalAlpha = clamp(t.fuerza == null ? 0.6 : t.fuerza, 0, 1);
     ctx.globalCompositeOperation = 'soft-light';
     ctx.imageSmoothingEnabled = true;
-    const pat = ctx.createPattern(c, 'repeat');
-    ctx.scale(k, k);
-    ctx.fillStyle = pat;
-    ctx.fillRect(0, 0, w / k, h / k);
+    if (entera) {
+      drawFitWhole(ctx, c, w, h, true);
+    } else {
+      const side = clamp(t.lado || 0.25, 0.03, 3) * w, k = side / Math.min(c.width, c.height);
+      const pat = ctx.createPattern(c, 'repeat');
+      ctx.scale(k, k);
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, w / k, h / k);
+    }
     ctx.restore();
     return true;
   }
@@ -451,11 +548,15 @@ const flipTexturas = (() => {
     });
     return null;
   }
-  function capaDefaults(id) { return { id: id == null ? null : +id, modo: 'relieve', escala: 'media', fuerza: 80 }; }
+  function capaDefaults(id) {
+    const info = id == null ? null : (index || []).find(x => x.id === +id);
+    return { id: id == null ? null : +id, modo: 'relieve', encuadre: info && !info.continua ? 'entera' : 'repetida', escala: 'media', fuerza: 80 };
+  }
   function capaClamp(p) {
     const d = capaDefaults(p && p.id), o = Object.assign(d, p || {});
     o.id = o.id == null ? null : +o.id;
     if (!MODOS.includes(o.modo)) o.modo = 'relieve';
+    if (o.encuadre !== 'entera' && o.encuadre !== 'repetida') o.encuadre = d.encuadre;
     if (!ESCALAS[o.escala]) o.escala = 'media';
     o.fuerza = clamp(Math.round(+o.fuerza || 0), 0, 100);
     return o;
@@ -464,16 +565,21 @@ const flipTexturas = (() => {
     const W = ctx.canvas.width, H = ctx.canvas.height, p = capaClamp(params);
     ctx.drawImage(src, 0, 0, W, H);
     if (p.id == null) return;
-    const short = Math.min(W, H), side = ESCALAS[p.escala] * short, a = p.fuerza / 100;
-    const tex = p.modo === 'relieve' ? reliefOf(p.id) : tileOf(p.id);
+    const a = p.fuerza / 100, entera = p.encuadre === 'entera';
+    const tex = entera ? (p.modo === 'relieve' ? pageReliefOf(p.id) : pageOf(p.id)) : (p.modo === 'relieve' ? reliefOf(p.id) : tileOf(p.id));
     if (!tex) return;
-    const k = side / Math.min(tex.width, tex.height);
     ctx.save();
     ctx.globalAlpha = p.modo === 'fondo' ? 1 : a;
     ctx.globalCompositeOperation = p.modo === 'relieve' ? 'soft-light' : p.modo === 'tinta' ? 'multiply' : 'source-over';
     ctx.imageSmoothingEnabled = true;
-    const pat = ctx.createPattern(tex, 'repeat');
-    ctx.scale(k, k); ctx.fillStyle = pat; ctx.fillRect(0, 0, W / k, H / k);
+    if (entera) {
+      if (p.modo === 'fondo') { ctx.fillStyle = '#191c18'; ctx.fillRect(0, 0, W, H); }
+      drawFitWhole(ctx, tex, W, H, p.modo !== 'fondo');
+    } else {
+      const short = Math.min(W, H), side = ESCALAS[p.escala] * short, k = side / Math.min(tex.width, tex.height);
+      const pat = ctx.createPattern(tex, 'repeat');
+      ctx.scale(k, k); ctx.fillStyle = pat; ctx.fillRect(0, 0, W / k, H / k);
+    }
     ctx.restore();
     if (p.modo === 'fondo' && a < 1) { ctx.save(); ctx.globalAlpha = 1 - a; ctx.drawImage(src, 0, 0, W, H); ctx.restore(); }
   }
@@ -481,12 +587,13 @@ const flipTexturas = (() => {
   const esc = text => String(text == null ? '' : text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function etiqueta(step) { const n = step && step.params ? nameOf(step.params.id) : ''; return 'TEXTURA' + (n ? ' · ' + n : ''); }
   function capaPanel(i, step) {
-    const p = capaClamp(step.params), list = index || [];
+    const p = capaClamp(step.params), list = index || [], ent = p.encuadre === 'entera';
     const pill = (act, val, label, on, extra) => `<button class="edit-fam-pill${on ? ' active' : ''}" type="button" data-tex-capa="${act}" data-val="${esc(val)}"${extra || ''}>${label}</button>`;
     return `<div class="edit-fam-panel tex-capa-panel" data-i="${i}">` +
       `<div class="edit-fam-row tex-capa-fila">${list.slice(0, 24).map(c => pill('id', c.id, c.thumb ? `<i style="background-image:url(${c.thumb})"></i>` : esc(c.nombre.slice(0, 6)), c.id === p.id, ` aria-label="${esc(c.nombre)}"`)).join('')}</div>` +
+      `<div class="edit-fam-row"><div class="tex-modo-seg" role="group" aria-label="Encuadre"><button type="button" class="${ent ? 'is-on' : ''}" data-tex-capa="encuadre" data-val="entera" aria-pressed="${ent}">ENTERA</button><button type="button" class="${!ent ? 'is-on' : ''}" data-tex-capa="encuadre" data-val="repetida" aria-pressed="${!ent}">REPETIDA</button></div></div>` +
       `<div class="edit-fam-row">${MODOS.map(m => pill('modo', m, m.toUpperCase(), p.modo === m)).join('')}</div>` +
-      `<div class="edit-fam-row">${Object.keys(ESCALAS).map(s => pill('escala', s, s.toUpperCase(), p.escala === s)).join('')}</div>` +
+      (ent ? '' : `<div class="edit-fam-row">${Object.keys(ESCALAS).map(s => pill('escala', s, s.toUpperCase(), p.escala === s)).join('')}</div>`) +
       `<div class="edit-fam-row tex-capa-fuerza"><span>FUERZA</span><input type="range" min="0" max="100" step="1" value="${p.fuerza}" data-tex-capa-fuerza="${i}"><b>${p.fuerza}</b></div>` +
       `</div>`;
   }
@@ -512,12 +619,19 @@ const flipTexturas = (() => {
     return true;
   }
   // v137: la tesela repetible como lienzo a un lado largo dado (las no continuas, en espejo 2 × 2), sin teñir.
-  async function tesela(id, lado) {
+  async function tesela(id, lado, opts) {
     id = +id;
-    const side = Math.max(16, Math.min(4096, Math.round(lado || 1024)));
+    const o = opts || {}, side = Math.max(16, Math.min(4096, Math.round(lado || 1024)));
     await load();
     const info = (index || []).find(c => c.id === id);
     if (!info) return null;
+    if (o.entera || (!o.repetida && !info.continua)) {
+      const bm = await bitmap(id, side, { cruda: true });
+      if (!bm) return null;
+      const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
+      c.getContext('2d').drawImage(bm, 0, 0);
+      return c;
+    }
     const mirror = !info.continua, bm = await bitmap(id, mirror ? Math.round(side / 2) : side);
     if (!bm) return null;
     const c = document.createElement('canvas'), w = bm.width, h = bm.height;
@@ -527,15 +641,12 @@ const flipTexturas = (() => {
     else for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { x.setTransform(sx, 0, 0, sy, sx < 0 ? w * 2 : 0, sy < 0 ? h * 2 : 0); x.drawImage(bm, 0, 0); }
     return c;
   }
-  // v137: la textura como FONDO de trabajo en ESTUDIO (un toque desde la galería o la tira). Lanza
-  // «flip-textura-fondo» (cancelable: ESTUDIO lo toma con preventDefault); si nadie lo toma, una capa
-  // TEXTURA en modo FONDO al fondo de la pila. Luego abre ESTUDIO. Contrato: alpha2-evidence/v137/escaner/INTERFAZ-FONDO.md
   async function comoFondo(id, opts) {
     const o = opts || {}, c = (await load()).find(x => x.id === +id);
     if (!c) return false;
-    const tile = await tesela(c.id, 1024);
+    const entera = !c.continua, tile = await tesela(c.id, entera ? 1280 : 1024, { entera });
     if (!tile) return false;
-    const detail = { id: c.id, nombre: c.nombre, continua: c.continua, tesela: tile, lado: tile.width, escala: ESCALAS.media, w: c.w, h: c.h, thumb: c.thumb, origen: o.origen || 'api' };
+    const detail = { id: c.id, nombre: c.nombre, continua: c.continua, entera, tesela: tile, lado: tile.width, escala: ESCALAS.media, w: c.w, h: c.h, thumb: c.thumb, origen: o.origen || 'api' };
     let taken = false;
     try { const ev = new CustomEvent('flip-textura-fondo', { detail, cancelable: true }); window.dispatchEvent(ev); taken = ev.defaultPrevented; } catch (_) {}
     if (!taken && typeof editSteps !== 'undefined') {
@@ -575,7 +686,10 @@ const flipTexturas = (() => {
       if (!pill) return;
       const panel = pill.closest('.tex-capa-panel'), i = panel ? +panel.dataset.i : NaN, step = editSteps[i];
       if (!step || step.engine !== 'textura') return;
-      step.params = capaClamp(Object.assign({}, step.params, { [pill.dataset.texCapa]: pill.dataset.texCapa === 'id' ? +pill.dataset.val : pill.dataset.val }));
+      const patch = pill.dataset.texCapa === 'id'
+        ? (() => { const nid = +pill.dataset.val, info = (index || []).find(x => x.id === nid); return { id: nid, encuadre: info && !info.continua ? 'entera' : 'repetida' }; })()
+        : { [pill.dataset.texCapa]: pill.dataset.val };
+      step.params = capaClamp(Object.assign({}, step.params, patch));
       refresh();
     });
     list.addEventListener('input', event => {
@@ -628,7 +742,7 @@ const flipTexturas = (() => {
     return 'rgb(' + lin.map(v => Math.round(255 * Math.pow(clamp(v, 0, 1), 1 / 2.2))).join(',') + ')';
   }
   const firma = c => { const col = c.rasgos && c.rasgos.color; if (!col) return 'linear-gradient(90deg,#3a3a3a,#8a8a8a)'; return 'linear-gradient(90deg,' + [0.55, 0.78, 1, 1.18].map(k => rgbOf(clamp(col[0] * k, 0, 1), col[1], col[2])).join(',') + ')'; };
-  const describe = c => [c.w + ' × ' + c.h, c.continua ? 'continua' : 'tal cual', c.rasgos ? (c.rasgos.periodicidad > 0.45 ? 'se repite' : c.rasgos.coherencia > 0.4 ? 'con veta a ' + c.rasgos.orientacion + '°' : 'al azar') : ''].filter(Boolean).join(' · ');
+  const describe = c => c.w + ' × ' + c.h;
   const current = () => (index || []).find(c => c.id === chosen) || null;
   // (la elegida ya no está, o no hay ninguna elegida: la más nueva)
   function fixChosen() { const l = index || []; if (!l.some(c => c.id === chosen)) chosen = l.length ? l[0].id : null; }
@@ -693,8 +807,9 @@ const flipTexturas = (() => {
     const chip = sheet.querySelector('[data-tex="orden"]');
     chip.hidden = n < 6; chip.textContent = ORDER_LABEL[order] || order.toUpperCase(); chip.setAttribute('aria-label', 'Orden: ' + (order === 'a-z' ? 'por nombre' : order) + '. Toca para cambiarlo');
     sheet.querySelector('.clon-rejilla').innerHTML = shown.map(id => {
-      const c = list.find(x => x.id === id), on = !!cur && cur.id === id, kind = kindOf(c.rasgos);
-      return `<button class="hw clon-carta${on ? ' is-on' : ''}${c.fav ? ' is-fav' : ''}" type="button" data-tex="carta" data-id="${c.id}" role="option" aria-selected="${on}" data-feel="slide" aria-label="${esc(c.nombre)}${c.fav ? ', favorita' : ''}"><i class="clon-mini tex-mini" style="background-image:url(${c.thumb})"><svg class="clon-tipo" viewBox="0 0 10 10" aria-hidden="true" data-tipo="${kind.toLowerCase()}">${SEALS[kind] || SEALS.TEXTURA}</svg>${c.fav ? '<em class="clon-estrellita" aria-hidden="true">★</em>' : ''}</i><span class="clon-firma" style="background:${firma(c)}"></span><b>${esc(c.nombre)}</b></button>`;
+      const c = list.find(x => x.id === id), on = !!cur && cur.id === id, kind = kindOf(c.rasgos), ent = !c.continua;
+      const badge = ent ? '<span class="tex-sello-pagina">PÁGINA</span>' : `<svg class="clon-tipo" viewBox="0 0 10 10" aria-hidden="true" data-tipo="${kind.toLowerCase()}">${SEALS[kind] || SEALS.TEXTURA}</svg>`;
+      return `<button class="hw clon-carta${ent ? ' tex-carta-entera' : ''}${on ? ' is-on' : ''}${c.fav ? ' is-fav' : ''}" type="button" data-tex="carta" data-id="${c.id}" role="option" aria-selected="${on}" data-feel="slide" aria-label="${esc(c.nombre)}${c.fav ? ', favorita' : ''}"><i class="clon-mini tex-mini" style="background-image:url(${c.thumb})">${badge}${c.fav ? '<em class="clon-estrellita" aria-hidden="true">★</em>' : ''}</i><span class="clon-firma" style="background:${firma(c)}"></span><b>${esc(c.nombre)}</b></button>`;
     }).join('');
     const bar = sheet.querySelector('.clon-elegido'), name = sheet.querySelector('.tex-nombre');
     bar.hidden = !cur;
@@ -705,6 +820,13 @@ const flipTexturas = (() => {
     del.classList.toggle('is-seguro', !!sure); del.textContent = sure ? '¿BORRAR?' : 'BORRAR';
     const clonKey = sheet.querySelector('[data-tex="clon"]'), looks = window.flipClon && flipClon.looks ? flipClon.looks().length : 0;
     clonKey.disabled = !looks; clonKey.title = looks ? 'Usarla como el grano del look de CLON' : 'Primero copia un look en CLON';
+    const seg = sheet.querySelector('.tex-modo-seg');
+    if (seg && cur) {
+      const ent = !cur.continua;
+      const bE = seg.querySelector('[data-val="entera"]'), bR = seg.querySelector('[data-val="repetida"]');
+      if (bE) { bE.classList.toggle('is-on', ent); bE.setAttribute('aria-pressed', String(ent)); bE.disabled = !ent && !cur.tieneCruda; }
+      if (bR) { bR.classList.toggle('is-on', !ent); bR.setAttribute('aria-pressed', String(!ent)); }
+    }
     sheet.querySelector('.tex-dice').textContent = cur ? describe(cur) : '';
     const un = sheet.querySelector('.clon-deshacer');
     un.hidden = !undo;
@@ -804,8 +926,8 @@ const flipTexturas = (() => {
       return id;
     } catch (error) { if (error && error.code === 'llena') gallery(true); else say('No pude leer esa imagen', 2600); return null; }
   }
-  // La que se ve grande en el visor mientras la galería está abierta (repetida): un lienzo, o null.
-  function mirando() { if (!sheet || sheet.hidden) return null; const c = current(); return c ? tileOf(c.id) : null; }
+  // La que se ve grande en el visor mientras la galería está abierta: entera o repetida según su modo.
+  function mirando() { if (!sheet || sheet.hidden) return null; const c = current(); if (!c) return null; const canvas = c.continua ? tileOf(c.id) : pageOf(c.id); return canvas ? { canvas, entera: !c.continua } : null; }
   function style() {
     const css = document.createElement('style');
     css.textContent =
@@ -832,8 +954,17 @@ const flipTexturas = (() => {
       '.tex-nombre{min-width:0;height:36px;padding:0 12px;border:0;border-radius:9px;background:#171A22;color:#C9F5D6;font:700 13px/1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;outline:0}' +
       'body[data-piel="interfaz"] .tex-nombre{border-radius:999px;background:var(--si-banda-carta);color:var(--si-banda-tinta);font:800 14px/1 var(--si-fuente);letter-spacing:-.01em;padding:0 14px;height:40px}' +
       'body[data-piel="interfaz"] .tex-nombre:focus{box-shadow:inset 0 0 0 2px var(--si-acento)}' +
-      // las cartas: la tesela repetida 2 × 2 (se ve que es continua)
+      // las cartas: repetida 2 × 2, entera ajustada sin repetir con sello PÁGINA
       '.tex-galeria .tex-mini{background-size:50% 50%;background-repeat:repeat;image-rendering:auto}' +
+      '.tex-galeria .tex-carta-entera .tex-mini{background-size:contain;background-repeat:no-repeat;background-position:center;background-color:#191c18}' +
+      '.tex-sello-pagina{position:absolute;top:5px;left:5px;padding:2px 6px;border-radius:999px;font:800 9px/1.1 var(--si-fuente,system-ui,sans-serif);letter-spacing:.05em;background:var(--si-acento,var(--flip-acento,#008048));color:var(--si-sobre-acento,var(--flip-tinta-acento,#FFF5E4));pointer-events:none}' +
+      // mando único ENTERA | REPETIDA (mismo en galería, CLON y ESTUDIO)
+      '.tex-modo-fila{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}' +
+      '.tex-modo-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:999px;background:rgba(128,128,128,.22);flex:0 0 auto}' +
+      '.tex-modo-seg[hidden]{display:none !important}' +
+      '.tex-modo-seg button{border:0;background:transparent;color:inherit;padding:5px 9px;border-radius:999px;font:800 10px/1 var(--si-fuente,system-ui,sans-serif);letter-spacing:.04em;cursor:pointer;opacity:.75;white-space:nowrap}' +
+      '.tex-modo-seg button.is-on{background:var(--si-acento,var(--flip-acento,#008048));color:var(--si-sobre-acento,var(--flip-tinta-acento,#FFF5E4));opacity:1}' +
+      '.tex-modo-seg button:disabled{opacity:.32;cursor:default}' +
       // en computadora (ancho de sobra): la hoja va a la derecha del visor, alta, con tres columnas
       '@media (min-width:900px) and (min-height:560px){body .clon-galeria.tex-galeria{left:auto;right:12px;top:58px;bottom:12px;width:min(330px,27vw);height:auto;border-radius:22px;grid-template-rows:auto auto minmax(0,1fr) auto}' +
       'body .clon-galeria.tex-galeria .clon-rejilla{grid-template-columns:repeat(2,minmax(0,1fr))}body[data-piel="interfaz"] .clon-galeria.tex-galeria{border-radius:var(--si-r-hoja)}}' +
@@ -853,7 +984,7 @@ const flipTexturas = (() => {
     sheet = flipShell.el('div', { class: 'clon-galeria tex-galeria', id: 'texGaleria', role: 'dialog', 'aria-label': 'Galería de texturas', hidden: '' }, `
       <header class="clon-cabeza"><i class="clon-asa" aria-hidden="true"></i><small>TEXTURAS</small><b class="tex-cuenta"></b><button class="hw clon-tecla clon-orden" type="button" data-tex="orden" data-feel="key" aria-label="Cambiar el orden" hidden></button><button class="hw clon-tecla tex-abrir" type="button" data-tex="abrir" data-feel="key" aria-label="Abrir una foto y escanearla">ABRIR</button><button class="hw clon-tecla" type="button" data-tex="cerrar" data-feel="key">LISTO</button></header>
       <div class="clon-elegido"><button class="hw clon-tecla clon-estrella" type="button" data-tex="fav" data-feel="switch" aria-pressed="false" aria-label="Favorita">★</button><input class="tex-nombre" type="text" maxlength="18" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="Nombre de la textura"><button class="hw clon-tecla clon-borra" type="button" data-tex="borrar" data-feel="none">BORRAR</button>
-        <div class="tex-usar"><button class="hw clon-tecla is-acento" type="button" data-tex="fondo" data-feel="primary" aria-label="Ponerla de fondo en ESTUDIO">FONDO</button><button class="hw clon-tecla" type="button" data-tex="clon" data-feel="key" aria-label="Usarla en CLON">CLON</button><button class="hw clon-tecla" type="button" data-tex="exportar" data-feel="key" aria-label="Exportarla como imagen">EXPORTAR</button></div><p class="tex-dice"></p></div>
+        <div class="tex-usar"><button class="hw clon-tecla is-acento" type="button" data-tex="fondo" data-feel="primary" aria-label="Ponerla de fondo en ESTUDIO">FONDO</button><button class="hw clon-tecla" type="button" data-tex="clon" data-feel="key" aria-label="Usarla en CLON">CLON</button><button class="hw clon-tecla" type="button" data-tex="exportar" data-feel="key" aria-label="Exportarla como imagen">EXPORTAR</button></div><div class="tex-modo-fila"><div class="tex-modo-seg" role="group" aria-label="Encuadre"><button type="button" data-tex="modo" data-val="entera" aria-pressed="false">ENTERA</button><button type="button" data-tex="modo" data-val="repetida" aria-pressed="true" class="is-on">REPETIDA</button></div><p class="tex-dice"></p></div></div>
       <div class="clon-rejilla" role="listbox" aria-label="Texturas guardadas"></div>
       <div class="clon-vacio"><i class="clon-cara" aria-hidden="true"></i><b>TODAVÍA NO HAY TEXTURAS</b><p>Apunta a una tela, un papel o una pared y toca el disparador. Aquí caben hasta ${tope.items}.</p><div><button class="hw clon-tecla is-acento" type="button" data-tex="escanear" data-feel="primary">ESCANEAR</button><button class="hw clon-tecla" type="button" data-tex="abrir" data-feel="key">ABRIR FOTO</button></div></div>
       <div class="clon-deshacer" hidden><i class="clon-cara" aria-hidden="true"></i><span></span><button class="hw clon-tecla" type="button" data-tex="deshacer" data-feel="none">DESHACER</button><u class="clon-tiempo" aria-hidden="true"></u></div>`);
@@ -892,6 +1023,7 @@ const flipTexturas = (() => {
       else if (what === 'fondo' && cur) comoFondo(cur.id, { origen: 'galeria' });
       else if (what === 'clon' && cur) { gallery(false); usarEnClon(cur.id); }
       else if (what === 'exportar' && cur) exportar(cur.id);
+      else if (what === 'modo' && cur) setContinua(cur.id, act.dataset.val === 'repetida').then(paintSheet);
       else if (what === 'escanear') gallery(false);
       else if (what === 'abrir') abrirFoto();
     });
@@ -926,7 +1058,7 @@ const flipTexturas = (() => {
   function usarEnClon(id) {
     const clon = window.flipClon;
     if (!clon || !clon.textura || typeof clon.textura.pon !== 'function') return false;
-    const c = (index || []).find(x => x.id === +id), ok = c && clon.textura.pon(null, { id: c.id, nombre: c.nombre, rasgos: c.rasgos });
+    const c = (index || []).find(x => x.id === +id), ok = c && clon.textura.pon(null, { id: c.id, nombre: c.nombre, rasgos: c.rasgos, continua: c.continua });
     if (!ok) { say('Primero copia un look en CLON', 2600); return false; }
     return true;
   }
@@ -936,7 +1068,7 @@ const flipTexturas = (() => {
 
   return {
     list: async () => (await load()).map(c => ({ ...c })),
-    get, bitmap, add, remove, rename, parecida, exportar, encode,
+    get, bitmap, add, remove, rename, setContinua, parecida, exportar, encode,
     rasgos: rasgosDe, distancia, sobre, aEstudio, decorate, etiqueta, gallery,
     // v136: la elegida, la llegada de una nueva (escaneada o abierta), la estrella, ABRIR y lo que el visor enseña con la galería abierta
     elegida: () => { fixChosen(); return chosen; }, elige: id => { choose(id); return chosen; }, llega, favorito, abrir: abrirFoto, escanearArchivo, usarEnClon, _mirando: mirando,

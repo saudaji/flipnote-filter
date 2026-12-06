@@ -520,9 +520,9 @@ const KIT = () => {
     page.off('download', onFoto);
     const nueva = await page.evaluate(async () => { const all = await flipTexturas.list(), c = all[0], st = flipEscaner.state(); return { ids: all.map(x => x.id), c: { id: c.id, nombre: c.nombre, w: c.w, h: c.h, continua: c.continua }, last: st.lastSave, elegida: flipTexturas.elegida(), tira: document.querySelectorAll('.tex-rapidas .tex-mini-tecla.is-on, .tex-teclas .tex-mini-tecla.is-on').length, carrete: (await flipCarrete.stats()).count }; });
     assert.equal(nueva.c.id, nueva.last.id, 'la nueva es la primera de la lista: ' + JSON.stringify(nueva));
-    assert.ok(nueva.c.continua && nueva.c.w > 100 && nueva.tira >= 1 && nueva.elegida === nueva.c.id, 'al escanear, la textura entra a la biblioteca y a la tira, elegida: ' + JSON.stringify(nueva));
-    assert.ok(fotos.length === 0 && nueva.carrete === carreteAntes, 'y al carrete no va ninguna foto: ' + JSON.stringify({ fotos, carrete: [carreteAntes, nueva.carrete] }));
-    step('escanear guarda la textura (y no saca foto)', { textura: nueva.c, afinada: nueva.last, carrete: nueva.carrete });
+    assert.ok(!nueva.c.continua && nueva.c.w > 100 && nueva.tira >= 1 && nueva.elegida === nueva.c.id, 'en PÁGINA (fábrica), entra entera a la biblioteca y a la tira, elegida: ' + JSON.stringify(nueva));
+    assert.ok(fotos.length === 1 && nueva.carrete === carreteAntes + 1, 'en PÁGINA cae al carrete como cualquier foto: ' + JSON.stringify({ fotos, carrete: [carreteAntes, nueva.carrete] }));
+    step('escanear en PÁGINA guarda entera en biblioteca y carrete', { textura: nueva.c, afinada: nueva.last, carrete: nueva.carrete });
     // la galería y el paso a ESTUDIO
     await page.locator('.tex-rapidas [data-tex="galeria"], .tex-teclas [data-tex="galeria"]').first().click();
     await page.waitForFunction(() => { const s = document.getElementById('texGaleria'); return s && !s.hidden && s.querySelectorAll('.clon-carta').length > 0; }, null, { timeout: 5000 });
@@ -565,12 +565,19 @@ const KIT = () => {
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="cam"]').click();
     await page.waitForFunction(() => activeTab === 'cam' && vid.videoWidth > 0, null, { timeout: 10000 });
-    // CONTINUA: la superficie ya repetida
+    // CONTINUA (TEXTURA): la superficie ya repetida, y al escanear entra como tesela continua sin caer al carrete
     await page.evaluate(() => { camVariant = 'CONTINUA'; _applyCamState(); });
     await page.waitForTimeout(900);
     const continua = await page.evaluate(() => ({ v: camVariant, std: TK.std(display), st: flipEscaner.state().frame }));
     assert.ok(continua.v === 'CONTINUA' && continua.std > 4, 'CONTINUA pinta la superficie repetida: ' + JSON.stringify(continua));
     if (shots) await page.screenshot({ path: path.join(shots, 'app-continua' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 82 });
+    const cTex0 = await page.evaluate(async () => ({ c: (await flipCarrete.stats()).count, n: (await flipTexturas.list()).length }));
+    await page.evaluate(() => { window.__texAltas = 0; });
+    await page.locator('#deckShutter').click();
+    await page.waitForFunction(() => window.__texAltas === 1 && !flipEscaner.escaneando(), null, { timeout: 15000 });
+    await page.waitForTimeout(350);
+    const cTex1 = await page.evaluate(async () => { const all = await flipTexturas.list(); return { c: (await flipCarrete.stats()).count, n: all.length, top: { id: all[0].id, continua: all[0].continua } }; });
+    assert.ok(cTex1.c === cTex0.c && cTex1.n === cTex0.n + 1 && cTex1.top.continua === true, 'en TEXTURA guarda tesela continua y NO cae al carrete: ' + JSON.stringify({ cTex0, cTex1 }));
     await page.evaluate(() => { camVariant = 'PLANA'; _applyCamState(); });
     await page.waitForTimeout(600);
 
@@ -681,8 +688,8 @@ const KIT = () => {
     const barApp = await page.evaluate(async () => { const st = flipEscaner.barrido.estado(), c = (await flipTexturas.list())[0]; return { ultimo: st.ultimo, textura: { id: c.id, w: c.w, h: c.h, nombre: c.nombre }, ficha: ([...document.querySelectorAll('.esc-ficha')].filter(b => b.offsetParent).map(b => b.textContent)[0]) || '' }; });
     await page.evaluate(() => { flipEscaner.sensor.simula(null); window.__barridoT0 = 0; });
     assert.ok(durante.st.on && durante.st.claves >= 3 && durante.ficha === '', 'mantener pulsado barre (sin ficha que cambie: la guía es lo que se juntó, en el visor): ' + JSON.stringify(durante));
-    assert.ok(barApp.ultimo && barApp.ultimo.claves >= 3 && barApp.ultimo.id === barApp.textura.id && barApp.ultimo.w > 405 * 1.4, 'al soltar, la textura del barrido (más grande que un cuadro) entra a la biblioteca: ' + JSON.stringify(barApp));
-    assert.deepEqual(descargas, [], 'y ese toque no saca la foto suelta');
+    assert.ok(barApp.ultimo && barApp.ultimo.claves >= 3 && barApp.ultimo.id === barApp.textura.id && barApp.ultimo.w > 405 * 1.4, 'al soltar, la página del barrido (más grande que un cuadro) entra a la biblioteca: ' + JSON.stringify(barApp));
+    assert.ok(descargas.length === 1 && /^flip_escaner_.*\.jpg$/.test(descargas[0]), 'en PÁGINA el barrido guarda la página completa al carrete (una sola foto): ' + JSON.stringify(descargas));
     step('el barrido en la app', { durante: durante.st, ficha: durante.ficha, ultimo: barApp.ultimo, textura: barApp.textura });
     // (el aviso «ResizeObserver loop…» del motor de Safari es ruido de los observadores de la banda, como en tests/gestos.cjs)
     const errs = errors.filter(e => !/ResizeObserver loop/.test(e));

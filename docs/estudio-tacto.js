@@ -1085,6 +1085,11 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     ctx.fillStyle = '#26241f'; ctx.fillRect(0, 0, w, h);
     const tile = teselaDe(f.id);
     if (!tile) return true;
+    if (f.entera) {
+      const k = Math.min(w / tile.width, h / tile.height), dw = tile.width * k, dh = tile.height * k;
+      ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(tile, (w - dw) / 2, (h - dh) / 2, dw, dh); ctx.restore();
+      return true;
+    }
     let per = patrones.get(ctx);
     if (!per || per.tile !== tile) { per = { tile, pat: ctx.createPattern(tile, 'repeat') }; patrones.set(ctx, per); }
     const side = (f.escala > 0 && f.escala <= 1 ? f.escala : 0.34) * Math.min(w, h), k = side / Math.min(tile.width, tile.height);
@@ -1108,7 +1113,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   }
   function fondoTextura(id, o = {}) {
     if (o.tesela) E.teselas.set(+id, o.tesela);
-    return ponerFondo({ type: 'textura', id: +id, escala: o.escala > 0 ? +o.escala : 0.34 });
+    return ponerFondo({ type: 'textura', id: +id, entera: !!o.entera, escala: o.escala > 0 ? +o.escala : 0.34 });
   }
   function fondoColor(c) { return HEX.test(c) ? ponerFondo({ type: 'color', color: c.toLowerCase() }) : false; }
   async function guardarTesela(id) {
@@ -1343,7 +1348,11 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     // FONDO: la textura o el color de un toque
     fondoBox.addEventListener('click', ev => {
       const t = ev.target.closest('.es-fondo-t'), c = ev.target.closest('.es-fondo-c[data-color]');
-      if (t) fondoTextura(+t.dataset.texId);
+      if (t) {
+        const tid = +t.dataset.texId;
+        if (window.flipTexturas && flipTexturas.list) flipTexturas.list().then(l => { const info = l.find(x => x.id === tid); fondoTextura(tid, { entera: info ? !info.continua : false }); });
+        else fondoTextura(tid);
+      }
       else if (c) fondoColor(c.dataset.color);
       else if (ev.target.closest('.edit-src-pill[data-edit-src]') && !E.aplicando) {   // (DESHACER también toca estas teclas: entonces no)
         const p = ev.target.closest('.edit-src-pill[data-edit-src]');
@@ -1353,13 +1362,13 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     });
     const otro = fondoBox.querySelector('.es-fondo-otro input');
     if (otro) otro.addEventListener('change', () => fondoColor(otro.value));
-    addEventListener('flip-texturas', () => { pintarTexturasFondo(); });
+    addEventListener('flip-texturas', ev => { const d = ev.detail || {}; if (d.id != null && (d.tipo === 'modo' || d.tipo === 'remove')) E.teselas.delete(+d.id); pintarTexturasFondo(); });
     // la textura de la galería como fondo (texturas.js): ESTUDIO se encarga, un fondo y no una capa
     addEventListener('flip-textura-fondo', ev => {
       const d = ev.detail || {};
       if (d.id == null || !d.tesela) return;
       ev.preventDefault();
-      fondoTextura(d.id, { tesela: d.tesela, escala: d.escala });
+      fondoTextura(d.id, { tesela: d.tesela, escala: d.escala, entera: !!d.entera });
       if (movil()) { E.sel = null; E.obj = null; E.hoja = ''; hudHoja(); }
     });
     // la tira: tocar elige; arrastrar reordena

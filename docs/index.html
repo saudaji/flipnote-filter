@@ -5755,14 +5755,15 @@ const CAM_FAMILIES = {
     editMode:'consola',
     paletteContext:null,
   },
-  // texturas: ESCÁNER (escaner.js) endereza la superficie, empareja la luz y guarda la textura en la
-  // biblioteca (texturas.js). PLANA la enseña de frente; CONTINUA, ya repetida sin costura.
+  // texturas: ESCÁNER (escaner.js) ofrece PÁGINA (visor plano → hoja entera al carrete y biblioteca)
+  // y TEXTURA (visor repetido → tesela sin costura en biblioteca). Los id internos PLANA/CONTINUA se
+  // conservan para migrar ajustes guardados y las muestras ya precacheadas en sw.js.
   ESCANER: {
     label:'ESCÁNER',
     displayLabel:'ESCÁNER',
     variants:[
-      { id:'PLANA', label:'PLANA', hint:'PLANA · la superficie de frente, con la luz pareja. Escanea y queda en tus texturas.' },
-      { id:'CONTINUA', label:'CONTINUA', hint:'CONTINUA · la misma superficie, repetida sin costura.' },
+      { id:'PLANA', label:'PÁGINA', hint:'PÁGINA · la página entera, de frente y con luz pareja. Cae al carrete y a tus texturas.' },
+      { id:'CONTINUA', label:'TEXTURA', hint:'TEXTURA · la superficie repetida sin costura en tus texturas.' },
     ],
     grupo:'custom',
     editMode:'fx',
@@ -6476,6 +6477,8 @@ function _syncCamThemeClasses() {
 // Syncs derived vars and body/UI state from camFamily + camVariant
 function _applyCamState() {
   const fam = _getCamFamilyConfig();
+  if (camFamily === 'ESCANER' && (camVariant === 'PAGINA' || camVariant === 'PÁGINA')) camVariant = 'PLANA';
+  if (camFamily === 'ESCANER' && camVariant === 'TEXTURA') camVariant = 'CONTINUA';
   if (!fam.variants.some(v => v.id === camVariant)) camVariant = fam.variants[0]?.id || 'STD';
   if (!customCameraFps) {
     camFpsTarget = _camCadence(camFamily, camVariant);
@@ -6868,6 +6871,8 @@ function _setCamFamily(fam, variant) {
   if (!CAM_FAMILIES[fam]) return;
   const list = _getCamFamilyConfig(fam).variants;
   const last = camLastVariants[fam];
+  if (fam === 'ESCANER' && (variant === 'PAGINA' || variant === 'PÁGINA')) variant = 'PLANA';
+  if (fam === 'ESCANER' && variant === 'TEXTURA') variant = 'CONTINUA';
   camFamily = fam;
   camVariant = list.find(item => item.id === variant)?.id ||
     list.find(item => item.id === last)?.id || list[0]?.id || 'STD';

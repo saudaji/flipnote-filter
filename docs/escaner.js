@@ -771,6 +771,100 @@
     return { k: clamp((TEX_B1 - bad) / (TEX_B1 - TEX_B0), 0, 1), color: +color.toFixed(4), detalle: +detalle.toFixed(3), medio: +dm.toFixed(4), mal: +bad.toFixed(2) };
   }
 
+  // Aplanado de documento (modo PÁGINA): estima la iluminación suave del papel (percentil 90 local,
+  // rellenando por difusión las zonas oscuras de fotos embebidas para no lavarlas) y empareja la luz
+  // sin apagar el contraste del texto ni los colores de la foto.
+  function aplanarDocumento(d, w, h, fuerza) {
+    const s = fuerza == null ? 1 : clamp(fuerza, 0, 1);
+    if (!(s > 0)) return d;
+    const GX = 20, GY = Math.max(8, Math.round(GX * h / Math.max(1, w)));
+    const grid = new Float32Array(GX * GY), valid = new Uint8Array(GX * GY);
+    const step = Math.max(1, Math.floor(Math.max(w, h) / 600));
+    const vals = [];
+    for (let cy = 0; cy < GY; cy++) {
+      const y0 = Math.floor(cy * h / GY), y1 = Math.max(y0 + 1, Math.floor((cy + 1) * h / GY));
+      for (let cx = 0; cx < GX; cx++) {
+        const x0 = Math.floor(cx * w / GX), x1 = Math.max(x0 + 1, Math.floor((cx + 1) * w / GX));
+        vals.length = 0;
+        for (let y = y0; y < y1; y += step) {
+          for (let x = x0; x < x1; x += step) {
+            const i = (y * w + x) * 4;
+            if (d[i + 3] < 200) continue;
+            vals.push(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114);
+          }
+        }
+        if (vals.length >= 4) {
+          vals.sort((a, b) => a - b);
+          grid[cy * GX + cx] = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.92))];
+          valid[cy * GX + cx] = 1;
+        }
+      }
+    }
+    const all = [];
+    for (let i = 0; i < GX * GY; i++) if (valid[i]) all.push(grid[i]);
+    if (all.length < 4) return d;
+    all.sort((a, b) => a - b);
+    const pRef = all[Math.min(all.length - 1, Math.floor(all.length * 0.82))];
+    if (!(pRef > 28)) return d;
+    // Celdas muy por debajo del papel (fotos/dibujos oscuros): se difunden desde las celdas de papel vecinas
+    for (let i = 0; i < GX * GY; i++) if (!valid[i] || grid[i] < pRef * 0.58) valid[i] = 0;
+    const est = Float32Array.from(grid);
+    for (let i = 0; i < GX * GY; i++) if (!valid[i]) est[i] = pRef;
+    for (let it = 0; it < 12; it++) {
+      for (let cy = 0; cy < GY; cy++) for (let cx = 0; cx < GX; cx++) {
+        const idx = cy * GX + cx;
+        if (valid[idx]) continue;
+        let acc = 0, cnt = 0;
+        if (cx > 0) { acc += est[idx - 1]; cnt++; }
+        if (cx < GX - 1) { acc += est[idx + 1]; cnt++; }
+        if (cy > 0) { acc += est[idx - GX]; cnt++; }
+        if (cy < GY - 1) { acc += est[idx + GX]; cnt++; }
+        if (cnt) est[idx] = acc / cnt;
+      }
+    }
+    // Suavizado gaussiano separable (sig = 2.0 celdas) para campo estrictamente suave
+    const sig = 2.0, K = 5, ker = [];
+    for (let k = -K; k <= K; k++) ker.push(Math.exp(-k * k / (2 * sig * sig)));
+    const tmp = new Float32Array(GX * GY), light = new Float32Array(GX * GY);
+    for (let cy = 0; cy < GY; cy++) for (let cx = 0; cx < GX; cx++) {
+      let a = 0, ws = 0;
+      for (let k = -K; k <= K; k++) { const x = cx + k; if (x < 0 || x >= GX) continue; const wk = ker[k + K]; a += est[cy * GX + x] * wk; ws += wk; }
+      tmp[cy * GX + cx] = a / ws;
+    }
+    for (let cy = 0; cy < GY; cy++) for (let cx = 0; cx < GX; cx++) {
+      let a = 0, ws = 0;
+      for (let k = -K; k <= K; k++) { const y = cy + k; if (y < 0 || y >= GY) continue; const wk = ker[k + K]; a += tmp[y * GX + cx] * wk; ws += wk; }
+      light[cy * GX + cx] = a / ws;
+    }
+    const target = pRef < 235 ? Math.min(244, Math.max(pRef, pRef * 1.15)) : pRef;
+    const gain = new Float32Array(GX * GY);
+    for (let i = 0; i < GX * GY; i++) {
+      const g = clamp(target / Math.max(20, light[i]), 0.72, 1.95);
+      gain[i] = 1 + (g - 1) * s;
+    }
+    const gxI = new Int32Array(w), gxF = new Float32Array(w);
+    for (let x = 0; x < w; x++) {
+      let gx = (x + 0.5) * GX / w - 0.5;
+      if (gx < 0) gx = 0; else if (gx > GX - 1) gx = GX - 1;
+      const x0 = Math.min(GX - 2, gx | 0);
+      gxI[x] = x0; gxF[x] = gx - x0;
+    }
+    for (let y = 0; y < h; y++) {
+      let gy = (y + 0.5) * GY / h - 0.5;
+      if (gy < 0) gy = 0; else if (gy > GY - 1) gy = GY - 1;
+      const y0 = Math.min(GY - 2, gy | 0), fy = gy - y0, fy1 = 1 - fy;
+      const r0 = y0 * GX, r1 = (y0 + 1) * GX, row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = (row + x) * 4;
+        if (d[i + 3] < 200) continue;
+        const x0 = gxI[x], fx = gxF[x], fx1 = 1 - fx;
+        const g = (gain[r0 + x0] * fx1 + gain[r0 + x0 + 1] * fx) * fy1 + (gain[r1 + x0] * fx1 + gain[r1 + x0 + 1] * fx) * fy;
+        d[i] = d[i] * g; d[i + 1] = d[i + 1] * g; d[i + 2] = d[i + 2] * g;
+      }
+    }
+    return d;
+  }
+
   // Segunda pasada, ya en el recorte (al disparar, en la CPU): la misma idea a más resolución (rejilla
   // de 32, gaussiana de 1,5 celdas —un 4,7 % del lado—), con un tope más corto (×0,75 a ×1,33). Lo que la
   // primera dejó de una sombra chica se va; la veta y el tejido, que se repiten más seguido, se quedan.
@@ -1375,7 +1469,7 @@ void main() {
     let st = states.get(source);
     if (!st) { st = {}; if (!capture) states.set(source, st); }
     if (!capture && o.own) { sensorOn(); tick(); }
-    const tiled = variant === 'CONTINUA', zq = o.own && REC.on ? recQuad(mirror) : ENTERO, quad = tiled ? zq : ENTERO;
+    const tiled = variant === 'CONTINUA' || variant === 'TEXTURA', zq = o.own && REC.on ? recQuad(mirror) : ENTERO, quad = tiled ? zq : ENTERO;
     // (la luz se mide en lo que se pinta cada LUZ_MS y se acerca sin brincos: con la cámara quieta, nada cambia)
     if (!st.gain || st.quadKey !== quad.join() || performance.now() - (st.detAt || 0) > LUZ_MS) medirLuz(st, source, srcW, srcH, crop, quad, mirror);
     const kTex = st.k == null ? 1 : st.k, flatK = flat * (CFG.mideTextura ? kTex : 1);
@@ -1449,13 +1543,14 @@ void main() {
   }
 
   // ══ El disparo ═════════════════════════════════════════════════════════════
-  // El rectángulo enderezado a la medida de la biblioteca (lado largo hasta LIB_LONG, sin pasar del
+  const esPaginaVar = v => v !== 'CONTINUA' && v !== 'TEXTURA';
+  // El rectángulo enderezado a la medida de la biblioteca (lado largo hasta maxLong, sin pasar del
   // detalle que la fuente tiene de verdad), leído de la gráfica: { data, w, h }.
-  function rectPixels(source, srcW, srcH, crop, quad, gain, flat, sharp, ar, upload, mirror) {
+  function rectPixels(source, srcW, srcH, crop, quad, gain, flat, sharp, ar, upload, mirror, maxLong) {
     const [, , sw, sh] = crop;
     const q = quad.map((v, i) => v * (i % 2 ? sh : sw)), side = (a, b) => Math.hypot(q[a * 2] - q[b * 2], q[a * 2 + 1] - q[b * 2 + 1]);
     const span = Math.max(side(0, 1), side(3, 2), side(0, 3), side(1, 2));
-    const long = Math.round(clamp(span, 64, LIB_LONG)), w = ar >= 1 ? long : Math.max(16, Math.round(long * ar)), h = ar >= 1 ? Math.max(16, Math.round(long / ar)) : long;
+    const long = Math.round(clamp(span, 64, maxLong || LIB_LONG)), w = ar >= 1 ? long : Math.max(16, Math.round(long * ar)), h = ar >= 1 ? Math.max(16, Math.round(long / ar)) : long;
     // (mirror: como la ve el visor de la cámara de frente)
     drawRect(source, srcW, srcH, w, h, { quad, crop, gain, flat, sharp, mode: 0, mirror: !!mirror, fit: [1, 1], upload });
     const gl = G.gl, raw = new Uint8Array(w * h * 4), data = new Uint8ClampedArray(w * h * 4);
@@ -1486,28 +1581,39 @@ void main() {
     try { return escanearCon(source, o, srcW, srcH, crop, t0, up, mirror); } finally { TORCH_FORZADA = null; }
   }
   function escanearCon(source, o, srcW, srcH, crop, t0, up, mirror) {
+    const pagina = o.modo === 'pagina' || o.continua === false;
     let st0 = { geo: { srcW, srcH, crop, mirror, up } };
-    if (o.quad) { st0.quad = o.quad.slice(); st0.found = true; st0.view = inset(st0.quad, INSET); const img = detImage(source, crop); st0.gain = gainsOf(img.px, img.w, img.h, st0.view); }
+    if (o.quad) { st0.quad = o.quad.slice(); st0.found = true; st0.view = pagina ? st0.quad.slice() : inset(st0.quad, INSET); const img = detImage(source, crop); st0.gain = gainsOf(img.px, img.w, img.h, st0.view); }
     // (v137: el cuadrilátero automático solo si se pide; si no, lo visible entero —o el recuadro—, como en el visor)
     else if (o.detectar === true) detectNow(st0, source, crop);
     else { const q = o.detectar === false ? FULL : ENTERO; st0.quad = q.slice(); st0.view = st0.quad; st0.found = false; const img = detImage(source, crop); st0.gain = gainsOf(img.px, img.w, img.h, st0.view); }
-    const st = o.afinar === false ? st0 : sharpened(st0, source, crop);
+    const st = (o.afinar === false || (pagina && o.quad && o.afinar !== true)) ? st0 : sharpened(st0, source, crop);
     // (PARED: el giro que queda, medido otra vez en la imagen grande)
     if (!st.found && CFG.gravedad && up && !mirror) { const b = imagenGrande(source, crop, 1024); st.guinada = 0; st.yawMiss = 0; medirGuinada(st, sampler(b.px, b.w, b.h, crop), 256); }
     const z = zona(st, srcW, srcH, crop, mirror, up), img = detImage(source, crop);
     const gain = !st.found && z.g ? gainsOf(img.px, img.w, img.h, z.view) : st.gain, tex = texturaDe(img.px, img.w, img.h, z.view);
     if (o.aprende !== false) learnFocal(st, z, srcW, srcH, crop);
-    const flat = (o.luz == null ? 1 : o.luz) * (CFG.mideTextura ? tex.k : 1), sharp = (o.detalle == null ? 0.45 : o.detalle) * 0.9;
-    const rect = rectPixels(source, srcW, srcH, crop, z.view, gain, flat, sharp, z.aspect, true, !!o.espejoSalida);
+    const luzReq = o.luz == null ? 1 : o.luz;
+    const flat = luzReq * (CFG.mideTextura ? tex.k : 1), sharp = (o.detalle == null ? 0.45 : o.detalle) * 0.9;
+    // En PÁGINA: si es documento (tex.k < 0.5), se usa aplanado de documento (sin apagar luz por k=0 ni lavar fotos);
+    // si es textura homogénea encuadrada en plano (tex.k >= 0.5), se conserva el aplanado v149 para que al pasarla
+    // a REPETIDA en la galería dé la misma tesela que PLANA en v149 (±1 nivel).
+    const esDoc = pagina && tex.k < 0.5;
+    const maxLong = pagina ? (tex.k >= 0.5 ? LIB_LONG : PHOTO_CAP) : LIB_LONG;
+    const rect = rectPixels(source, srcW, srcH, crop, z.view, gain, esDoc ? 0 : flat, sharp, z.aspect, true, !!o.espejoSalida, maxLong);
     if (flat > 0 && linterna()) quitaBrillo(rect.data, rect.w, rect.h);
-    if (flat > 0) aplanar(rect.data, rect.w, rect.h, flat);
-    const t1 = performance.now(), tile = tesela(rect.data, rect.w, rect.h), t2 = performance.now();
-    const rasgos = window.flipTexturas && flipTexturas.rasgos ? rasgosDe(flipTexturas, tile, rect) : null;
+    if (esDoc) { if (luzReq > 0) aplanarDocumento(rect.data, rect.w, rect.h, luzReq); }
+    else if (flat > 0) aplanar(rect.data, rect.w, rect.h, flat);
+    const t1 = performance.now();
+    const tile = pagina && o.sinTesela ? null : tesela(rect.data, rect.w, rect.h);
+    const t2 = performance.now();
+    const rasgos = window.flipTexturas && flipTexturas.rasgos ? (tile ? rasgosDe(flipTexturas, tile, rect) : flipTexturas.rasgos(rect.data, rect.w, rect.h)) : null;
     return {
       quad: st.quad.map(v => +v.toFixed(4)), vista: z.view.map(v => +v.toFixed(5)), modo: z.modo, guinada: +((st.guinada || 0) * 180 / Math.PI).toFixed(2), found: !!st.found, afinada: !!st.refined, deteccion: st0.last || null,
       aspecto: +z.aspect.toFixed(4), focal: z.from, textura: tex, kf: z.g ? +z.g.kf.toFixed(4) : z.dims ? +z.dims.k.toFixed(4) : null,
-      rect: o.canvas === false ? rect : toCanvas(rect), tesela: o.canvas === false ? tile : toCanvas(tile),
-      costura: { cruda: costura(rect.data, rect.w, rect.h), tesela: costura(tile.data, tile.w, tile.h) }, periodo: tile.periodo, rama: tile.rama || null,
+      rect: o.canvas === false ? rect : toCanvas(rect), tesela: tile ? (o.canvas === false ? tile : toCanvas(tile)) : null,
+      continua: !pagina,
+      costura: { cruda: costura(rect.data, rect.w, rect.h), tesela: tile ? costura(tile.data, tile.w, tile.h) : null }, periodo: tile ? tile.periodo : null, rama: tile ? (tile.rama || null) : 'pagina',
       rasgos, crop: crop.map(v => +v.toFixed(2)), ms: { rect: Math.round(t1 - t0), tesela: Math.round(t2 - t1) },
     };
   }
@@ -1542,16 +1648,57 @@ void main() {
   // los lugares se resuelven a la vez por mínimos cuadrados (el error de cierre se reparte). El mosaico,
   // hasta 2048 de lado, se arma punto por punto con una media recortada por la luz: fuera la cuarta parte
   // más oscura de lo que vieron los claves en ese punto (la sombra del teléfono, que se mueve con él) y la
-  // cuarta más clara (los brillos), con fundido hacia el borde de cada clave. Memoria: hasta 20 claves de
-  // 720 (≈ 23 MB) y el mosaico (≈ 17 MB en 2048).
-  const BAR_KEY = 720, BAR_F = 4, BAR_KEYS = 20, BAR_OUT = 2048, BAR_HOLD = 380;
-  const BAR = { on: false, keys: [], K: null, T: null, Tp: null, n: 0, usados: 0, movidos: 0, perdidos: 0, best: 0, ms: 0, msMax: 0, skip: 0, zona0: null, last: null, arm: 0, mute: 0, uniendo: false, resultado: null };
+  // ══ 5 · EL BARRIDO (v150): escáner de mano completo ════════════════════════
+  // Claves compactas en YCbCr 4:2:0 (1,5 B/px → 48 claves de 800 ≈ 34 MB, bajo el tope de 120 MB),
+  // rechazo relativo de desenfoque (sin BAR.best global que fallaba en zonas lisas/cielo), registro
+  // multiescala con reenganche, cierre global de vueltas y mezcla por teselas 64×64 (≤ 3 s a ×4).
+  const BAR_KEY = 800, BAR_F = 4, BAR_KEYS = 48, BAR_OUT = 2360, BAR_HOLD = 380;
+  const BAR = { on: false, keys: [], K: null, T: null, Tp: null, n: 0, usados: 0, movidos: 0, perdidos: 0, lastNit: 0, estadoCur: 'sigue', ms: 0, msMax: 0, skip: 0, zona0: null, last: null, arm: 0, mute: 0, uniendo: false, resultado: null };
   const ID = { a: 1, b: 0, x: 0, y: 0 };
   const simC = (S, R) => ({ a: S.a * R.a - S.b * R.b, b: S.a * R.b + S.b * R.a, x: S.a * R.x - S.b * R.y + S.x, y: S.b * R.x + S.a * R.y + S.y });
   const simI = S => { const d = S.a * S.a + S.b * S.b, a = S.a / d, b = -S.b / d; return { a, b, x: -(a * S.x - b * S.y), y: -(b * S.x + a * S.y) }; };
   const simP = (S, x, y) => [S.a * x - S.b * y + S.x, S.b * x + S.a * y + S.y];
   const simK = (S, k) => ({ a: S.a, b: S.b, x: S.x * k, y: S.y * k });               // (las mismas coordenadas a otra escala)
   const pow2 = n => { let p = 1; while (p < n) p <<= 1; return p; };
+  function packYuv420(rgba, w, h) {
+    const cw = (w + 1) >> 1, ch = (h + 1) >> 1;
+    const Y = new Uint8Array(w * h), Cb = new Uint8Array(cw * ch), Cr = new Uint8Array(cw * ch);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = (row + x) * 4, r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+        Y[row + x] = (77 * r + 150 * g + 29 * b + 128) >> 8;
+      }
+    }
+    for (let cy = 0; cy < ch; cy++) {
+      const y0 = cy * 2, y1 = Math.min(h - 1, y0 + 1);
+      for (let cx = 0; cx < cw; cx++) {
+        const x0 = cx * 2, x1 = Math.min(w - 1, x0 + 1);
+        const i00 = (y0 * w + x0) * 4, i10 = (y0 * w + x1) * 4, i01 = (y1 * w + x0) * 4, i11 = (y1 * w + x1) * 4;
+        const r = (rgba[i00] + rgba[i10] + rgba[i01] + rgba[i11]) * 0.25;
+        const g = (rgba[i00 + 1] + rgba[i10 + 1] + rgba[i01 + 1] + rgba[i11 + 1]) * 0.25;
+        const b = (rgba[i00 + 2] + rgba[i10 + 2] + rgba[i01 + 2] + rgba[i11 + 2]) * 0.25;
+        const o = cy * cw + cx;
+        Cb[o] = clamp(Math.round(128 - 0.168736 * r - 0.331264 * g + 0.5 * b), 0, 255);
+        Cr[o] = clamp(Math.round(128 + 0.5 * r - 0.418688 * g - 0.081312 * b), 0, 255);
+      }
+    }
+    return { Y, Cb, Cr, cw, ch };
+  }
+  function miniOf(rgba, w, h) {
+    const k = Math.min(1, 96 / Math.max(w, h)), mw = Math.max(8, Math.round(w * k)), mh = Math.max(8, Math.round(h * k));
+    const c = document.createElement('canvas'); c.width = mw; c.height = mh;
+    const x = c.getContext('2d'), im = x.createImageData(mw, mh), d = im.data;
+    for (let j = 0; j < mh; j++) {
+      const sy = Math.min(h - 1, Math.floor((j + 0.5) / k));
+      for (let i = 0; i < mw; i++) {
+        const sx = Math.min(w - 1, Math.floor((i + 0.5) / k)), si = (sy * w + sx) * 4, di = (j * mw + i) * 4;
+        d[di] = rgba[si]; d[di + 1] = rgba[si + 1]; d[di + 2] = rgba[si + 2]; d[di + 3] = 255;
+      }
+    }
+    x.putImageData(im, 0, 0);
+    return c;
+  }
   function fft2d(re, im, W, H, inv) {
     const rr = new Float64Array(Math.max(W, H)), ri = new Float64Array(Math.max(W, H));
     for (let y = 0; y < H; y++) { const o = y * W; for (let x = 0; x < W; x++) { rr[x] = re[o + x]; ri[x] = im[o + x]; } fft2(rr, ri, W, inv); for (let x = 0; x < W; x++) { re[o + x] = rr[x]; im[o + x] = ri[x]; } }
@@ -1561,23 +1708,75 @@ void main() {
   // La luz a un cuarto (cajas de 4 × 4), su gradiente y su nitidez.
   function grisDe(d, w, h) {
     const gw = Math.floor(w / BAR_F), gh = Math.floor(h / BAR_F), g = new Float32Array(gw * gh);
-    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-      let s = 0;
-      for (let j = 0; j < BAR_F; j++) { const o = ((y * BAR_F + j) * w + x * BAR_F) * 4; for (let i = 0; i < BAR_F; i++) s += d[o + i * 4] * 0.299 + d[o + i * 4 + 1] * 0.587 + d[o + i * 4 + 2] * 0.114; }
-      g[y * gw + x] = s / (BAR_F * BAR_F);
+    let sumL = 0;
+    for (let y = 0; y < gh; y++) {
+      const yBase = y * BAR_F;
+      for (let x = 0; x < gw; x++) {
+        const xBase = x * BAR_F;
+        let s = 0;
+        for (let j = 0; j < BAR_F; j++) {
+          let o = ((yBase + j) * w + xBase) * 4;
+          for (let i = 0; i < BAR_F; i++, o += 4) s += d[o] * 0.299 + d[o + 1] * 0.587 + d[o + 2] * 0.114;
+        }
+        const v = s * (1 / (BAR_F * BAR_F));
+        g[y * gw + x] = v;
+        sumL += v;
+      }
     }
     let nit = 0;
-    for (let y = 1; y < gh - 1; y++) for (let x = 1; x < gw - 1; x++) { const i = y * gw + x; nit += Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + gw] - g[i - gw]); }
-    // (se registra la luz normalizada en su vecindad: sin lo que cambia despacio —la sombra del teléfono,
-    //  que no se mueve con la superficie— y con el mismo contraste a la sombra que al sol)
-    const box = (a, R) => { const t = new Float32Array(gw * gh), o = new Float32Array(gw * gh); for (let y = 0; y < gh; y++) { let s = 0, c = 0; for (let x = -R; x <= R; x++) if (x >= 0 && x < gw) { s += a[y * gw + x]; c++; } for (let x = 0; x < gw; x++) { t[y * gw + x] = s / c; const xo = x - R, xi = x + R + 1; if (xo >= 0) { s -= a[y * gw + xo]; c--; } if (xi < gw) { s += a[y * gw + xi]; c++; } } } for (let x = 0; x < gw; x++) { let s = 0, c = 0; for (let y = -R; y <= R; y++) if (y >= 0 && y < gh) { s += t[y * gw + x]; c++; } for (let y = 0; y < gh; y++) { o[y * gw + x] = s / c; const yo = y - R, yi = y + R + 1; if (yo >= 0) { s -= t[yo * gw + x]; c--; } if (yi < gh) { s += t[yi * gw + x]; c++; } } } return o; };
+    for (let y = 1; y < gh - 1; y++) {
+      const r = y * gw;
+      for (let x = 1; x < gw - 1; x++) { const i = r + x; nit += Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + gw] - g[i - gw]); }
+    }
+    // Luz normalizada en vecindad (quita sombra del teléfono que no se mueve con la hoja)
+    const box = (a, R) => {
+      const t = new Float32Array(gw * gh), o = new Float32Array(gw * gh);
+      for (let y = 0; y < gh; y++) {
+        const r = y * gw; let s = 0, c = 0;
+        for (let x = 0; x <= R && x < gw; x++) { s += a[r + x]; c++; }
+        for (let x = 0; x < gw; x++) {
+          t[r + x] = s / c;
+          const xo = x - R, xi = x + R + 1;
+          if (xo >= 0) { s -= a[r + xo]; c--; }
+          if (xi < gw) { s += a[r + xi]; c++; }
+        }
+      }
+      for (let x = 0; x < gw; x++) {
+        let s = 0, c = 0;
+        for (let y = 0; y <= R && y < gh; y++) { s += t[y * gw + x]; c++; }
+        for (let y = 0; y < gh; y++) {
+          o[y * gw + x] = s / c;
+          const yo = y - R, yi = y + R + 1;
+          if (yo >= 0) { s -= t[yo * gw + x]; c--; }
+          if (yi < gh) { s += t[yi * gw + x]; c++; }
+        }
+      }
+      return o;
+    };
     const m = box(g, 6), dv = new Float32Array(gw * gh);
-    for (let i = 0; i < gw * gh; i++) { const d = g[i] - m[i]; dv[i] = d * d; }
+    for (let i = 0; i < gw * gh; i++) { const dd = g[i] - m[i]; dv[i] = dd * dd; }
     const v = box(dv, 6), gn = new Float32Array(gw * gh);
     for (let i = 0; i < gw * gh; i++) gn[i] = (g[i] - m[i]) / Math.sqrt(v[i] + 4);
     const gx = new Float32Array(gw * gh), gy = new Float32Array(gw * gh);
-    for (let y = 1; y < gh - 1; y++) for (let x = 1; x < gw - 1; x++) { const i = y * gw + x; gx[i] = (gn[i + 1] - gn[i - 1]) / 2; gy[i] = (gn[i + gw] - gn[i - gw]) / 2; }
-    return { g: gn, luz: g, gx, gy, w: gw, h: gh, nit: nit / 2 / Math.max(1, (gw - 2) * (gh - 2)), fft: null };
+    for (let y = 1; y < gh - 1; y++) {
+      const r = y * gw;
+      for (let x = 1; x < gw - 1; x++) { const i = r + x; gx[i] = (gn[i + 1] - gn[i - 1]) * 0.5; gy[i] = (gn[i + gw] - gn[i - gw]) * 0.5; }
+    }
+    return { g: gn, luz: g, gx, gy, w: gw, h: gh, nit: nit / 2 / Math.max(1, (gw - 2) * (gh - 2)), mean: sumL / Math.max(1, gw * gh), fft: null };
+  }
+  // Nitidez relativa en la zona que comparten F y K (distingue desenfoque real de zonas lisas como cielo o márgenes).
+  function overlapSharp(F, K, T4) {
+    let nf = 0, nk = 0, cnt = 0;
+    const Fl = F.luz, Kl = K.luz, Fw = F.w, Kw = K.w, Kh = K.h;
+    for (let y = 2; y < F.h - 2; y += 3) for (let x = 2; x < Fw - 2; x += 3) {
+      const qx = T4.a * x - T4.b * y + T4.x, qy = T4.b * x + T4.a * y + T4.y;
+      if (qx < 2 || qy < 2 || qx >= Kw - 2 || qy >= Kh - 2) continue;
+      const fi = y * Fw + x, ki = ((qy | 0) * Kw) + (qx | 0);
+      nf += Math.abs(Fl[fi + 1] - Fl[fi - 1]) + Math.abs(Fl[fi + Fw] - Fl[fi - Fw]);
+      nk += Math.abs(Kl[ki + 1] - Kl[ki - 1]) + Math.abs(Kl[ki + Kw] - Kl[ki - Kw]);
+      cnt++;
+    }
+    return cnt >= 40 ? { nf: nf / (2 * cnt), nk: nk / (2 * cnt), cnt } : null;
   }
   // La correlación de fase de F contra K (a un cuarto): los picos { x, y, v } con F(p) ≈ K(p + (x, y)).
   function fftDe(A, PW, PH) {
@@ -1606,34 +1805,51 @@ void main() {
   function afina(F, K, T0, iters) {
     const cx = F.w / 2, cy = F.h / 2;
     let a = T0.a, b = T0.b, [tx, ty] = simP(T0, cx, cy), al = 1, be = 0;
-    const smp = (A, x, y) => { const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * K.w + x0; return (A[i] * (1 - fx) + A[i + 1] * fx) * (1 - fy) + (A[i + K.w] * (1 - fx) + A[i + K.w + 1] * fx) * fy; };
+    const Kw = K.w, Kh = K.h, Kg = K.g, Kgx = K.gx, Kgy = K.gy, Fg = F.g, Fw = F.w, Fh = F.h;
     const H = new Float64Array(36), g = new Float64Array(6), J = new Float64Array(6);
     let n = 0;
     for (let it = 0; it < (iters || 10); it++) {
       H.fill(0); g.fill(0); n = 0;
-      for (let y = 2; y < F.h - 2; y += 2) for (let x = 2; x < F.w - 2; x += 2) {
-        const ux = x - cx, uy = y - cy, qx = a * ux - b * uy + tx, qy = b * ux + a * uy + ty;
-        if (qx < 1 || qy < 1 || qx > K.w - 2 || qy > K.h - 2) continue;
-        const kv = smp(K.g, qx, qy), kx = smp(K.gx, qx, qy), ky = smp(K.gy, qx, qy), r = al * kv + be - F.g[y * F.w + x];
-        J[0] = al * kx; J[1] = al * ky; J[2] = al * (kx * ux + ky * uy); J[3] = al * (ky * ux - kx * uy); J[4] = kv; J[5] = 1;
-        const wr = Math.abs(r) < 1 ? 1 : 1 / Math.abs(r);                  // (Huber: un brillo no tira del resto)
-        for (let p = 0; p < 6; p++) { g[p] += wr * J[p] * r; for (let q = p; q < 6; q++) H[p * 6 + q] += wr * J[p] * J[q]; }
-        n++;
+      for (let y = 2; y < Fh - 2; y += 2) {
+        const uy = y - cy, fRow = y * Fw;
+        for (let x = 2; x < Fw - 2; x += 2) {
+          const ux = x - cx, qx = a * ux - b * uy + tx, qy = b * ux + a * uy + ty;
+          if (qx < 1 || qy < 1 || qx > Kw - 2 || qy > Kh - 2) continue;
+          const x0 = qx | 0, y0 = qy | 0, fx = qx - x0, fy = qy - y0, i = y0 * Kw + x0, i2 = i + Kw;
+          const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+          const kv = Kg[i] * w00 + Kg[i + 1] * w10 + Kg[i2] * w01 + Kg[i2 + 1] * w11;
+          const kx = Kgx[i] * w00 + Kgx[i + 1] * w10 + Kgx[i2] * w01 + Kgx[i2 + 1] * w11;
+          const ky = Kgy[i] * w00 + Kgy[i + 1] * w10 + Kgy[i2] * w01 + Kgy[i2 + 1] * w11;
+          const r = al * kv + be - Fg[fRow + x];
+          J[0] = al * kx; J[1] = al * ky; J[2] = al * (kx * ux + ky * uy); J[3] = al * (ky * ux - kx * uy); J[4] = kv; J[5] = 1;
+          const wr = Math.abs(r) < 1 ? 1 : 1 / Math.abs(r);                  // (Huber: un brillo no tira del resto)
+          for (let p = 0; p < 6; p++) { const wj = wr * J[p]; g[p] += wj * r; for (let q = p; q < 6; q++) H[p * 6 + q] += wj * J[q]; }
+          n++;
+        }
       }
-      if (n < 60) return null;
+      if (n < 50) return null;
       for (let p = 0; p < 6; p++) for (let q = 0; q < p; q++) H[p * 6 + q] = H[q * 6 + p];
+      // Regularización suave de escala/giro (evita deriva de escala acumulada en barridos largos con perspectiva leve)
+      const reg = n * 0.0015;
+      H[2 * 6 + 2] += reg; g[2] += reg * (a - 1);
+      H[3 * 6 + 3] += reg; g[3] += reg * b;
       const d = resuelve(H, g.map(v => -v), 6);
       if (!d) return null;
       tx += d[0]; ty += d[1]; a += d[2]; b += d[3]; al += d[4]; be += d[5];
       if (Math.abs(d[0]) + Math.abs(d[1]) < 0.01 && Math.abs(d[2]) + Math.abs(d[3]) < 1e-4) break;
     }
-    // la correlación normalizada en lo que se enciman
     let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; n = 0;
-    for (let y = 2; y < F.h - 2; y += 2) for (let x = 2; x < F.w - 2; x += 2) {
-      const ux = x - cx, uy = y - cy, qx = a * ux - b * uy + tx, qy = b * ux + a * uy + ty;
-      if (qx < 1 || qy < 1 || qx > K.w - 2 || qy > K.h - 2) continue;
-      const u = F.g[y * F.w + x], v = smp(K.g, qx, qy); sa += u; sb += v; saa += u * u; sbb += v * v; sab += u * v; n++;
+    for (let y = 2; y < Fh - 2; y += 2) {
+      const uy = y - cy, fRow = y * Fw;
+      for (let x = 2; x < Fw - 2; x += 2) {
+        const ux = x - cx, qx = a * ux - b * uy + tx, qy = b * ux + a * uy + ty;
+        if (qx < 1 || qy < 1 || qx > Kw - 2 || qy > Kh - 2) continue;
+        const x0 = qx | 0, y0 = qy | 0, fx = qx - x0, fy = qy - y0, i = y0 * Kw + x0, i2 = i + Kw;
+        const u = Fg[fRow + x], v = (Kg[i] * (1 - fx) + Kg[i + 1] * fx) * (1 - fy) + (Kg[i2] * (1 - fx) + Kg[i2 + 1] * fx) * fy;
+        sa += u; sb += v; saa += u * u; sbb += v * v; sab += u * v; n++;
+      }
     }
+    if (n < 40) return null;
     const cov = sab / n - sa * sb / (n * n), ncc = cov / Math.sqrt(Math.max(1e-9, (saa / n - sa * sa / (n * n)) * (sbb / n - sb * sb / (n * n))));
     return { T: { a, b, x: tx - (a * cx - b * cy), y: ty - (b * cx + a * cy) }, alfa: al, ncc, n };
   }
@@ -1650,25 +1866,30 @@ void main() {
     for (let r = n - 1; r >= 0; r--) { let s = y[r]; for (let k = r + 1; k < n; k++) s -= A[r * n + k] * x[k]; x[r] = s / A[r * n + r]; }
     return x;
   }
-  // F contra K desde una predicción Tp (de F a K, en puntos del clave): fase (el pico que casa con la
-  // predicción) y luego Gauss-Newton. → afina() en puntos del clave, o null.
-  function registra(F, K, Tp) {
-    const T4 = simK(Tp, 1 / BAR_F), want = simP(T4, 0, 0), peaks = fase(F, K), sig = 0.18 * Math.max(F.w, F.h);
-    let best = null, bs = -1;
-    for (const p of peaks) { const s = p.v * Math.exp(-((p.x - want[0]) ** 2 + (p.y - want[1]) ** 2) / (2 * sig * sig)); if (s > bs) { bs = s; best = p; } }
-    // (el centro de F cae donde dice la fase; giro y escala, los predichos)
-    const c = [F.w / 2, F.h / 2], at = best ? [c[0] + best.x, c[1] + best.y] : simP(T4, c[0], c[1]);
-    const T0 = { a: T4.a, b: T4.b, x: at[0] - (T4.a * c[0] - T4.b * c[1]), y: at[1] - (T4.b * c[0] + T4.a * c[1]) };
-    let r = afina(F, K, T0, 10);
-    // (si la fase se fue con otro pico, la predicción sola)
-    if ((!r || r.ncc < 0.55) && best) { const r2 = afina(F, K, T4, 10); if (r2 && (!r || r2.ncc > r.ncc)) r = r2; }
+  // F contra K desde una predicción Tp (de F a K, en puntos del clave): intenta Gauss-Newton directo
+  // desde la predicción (sin FFT cuando el movimiento es fluido); si no engancha, usa fase con ventana amplia.
+  function registra(F, K, Tp, forcePhase) {
+    const T4 = simK(Tp, 1 / BAR_F);
+    let r = !forcePhase ? afina(F, K, T4, 8) : null;
+    if (r && r.ncc >= 0.72) { r.T = simK(r.T, BAR_F); return r; }
+    const want = simP(T4, 0, 0), peaks = fase(F, K), sig = 0.38 * Math.max(F.w, F.h);
+    const ranked = peaks.map(p => ({ p, s: p.v * Math.exp(-((p.x - want[0]) ** 2 + (p.y - want[1]) ** 2) / (2 * sig * sig)) }))
+      .sort((u, v) => v.s - u.s).slice(0, 3);
+    const c = [F.w / 2, F.h / 2];
+    for (const item of ranked) {
+      const at = [c[0] + item.p.x, c[1] + item.p.y];
+      const T0 = { a: T4.a, b: T4.b, x: at[0] - (T4.a * c[0] - T4.b * c[1]), y: at[1] - (T4.b * c[0] + T4.a * c[1]) };
+      const cand = afina(F, K, T0, 10);
+      if (cand && (!r || cand.ncc > r.ncc)) r = cand;
+      if (r && r.ncc >= 0.78) break;
+    }
     if (!r) return null;
     r.T = simK(r.T, BAR_F);
     return r;
   }
   function barEmpieza() {
     if (!CFG.barrido || BAR.on) return false;
-    Object.assign(BAR, { on: true, keys: [], K: null, T: null, Tp: null, n: 0, usados: 0, movidos: 0, perdidos: 0, best: 0, ms: 0, msMax: 0, skip: 0, zona0: null, last: null, resultado: null });
+    Object.assign(BAR, { on: true, keys: [], K: null, T: null, Tp: null, n: 0, usados: 0, movidos: 0, perdidos: 0, lastNit: 0, estadoCur: 'sigue', ms: 0, msMax: 0, skip: 0, zona0: null, last: null, resultado: null, pool: null });
     return true;
   }
   // Un cuadro del barrido (RGBA w × h ya enderezado). → 'clave' | 'sigue' | 'movido' | 'perdido' | 'lleno'
@@ -1676,81 +1897,122 @@ void main() {
     const t0 = performance.now(), F = grisDe(data, w, h);
     BAR.n++;
     let out = 'sigue';
-    if (!BAR.K) { barClave(data, w, h, F, ID, null); out = 'clave'; }
-    else {
-      BAR.best = Math.max(BAR.best * 0.98, F.nit);
-      if (F.nit < 0.7 * BAR.best) { BAR.movidos++; out = 'movido'; }
-      else {
-        // la predicción: la misma velocidad que traía (en el clave vigente)
-        const Tp = BAR.Tp ? simC(BAR.T, simC(simI(BAR.Tp), BAR.T)) : BAR.T;
-        const r = registra(F, BAR.K.F, Tp);
-        if (!r || r.ncc < 0.55) { BAR.perdidos++; out = 'perdido'; }
-        else {
-          BAR.Tp = BAR.T; BAR.T = r.T; BAR.usados++;
+    if (!BAR.K) {
+      if (F.mean < 12 && F.nit < 1.2) { BAR.perdidos++; out = 'perdido'; }
+      else { barClave(data, w, h, F, ID, null); BAR.lastNit = F.nit; out = 'clave'; }
+    } else if (F.mean < 12 && F.nit < 1.2) {
+      BAR.perdidos++; out = 'perdido';
+    } else {
+      const Tp = BAR.Tp ? simC(BAR.T, simC(simI(BAR.Tp), BAR.T)) : BAR.T;
+      let refK = BAR.K, r = registra(F, refK.F, Tp, false);
+      // Reenganche: si el clave actual no enganchó, probar los últimos claves recientes con fase
+      if (!r || r.ncc < 0.52) {
+        const start = Math.max(0, BAR.keys.length - 5);
+        for (let ki = BAR.keys.length - 1; ki >= start; ki--) {
+          const candK = BAR.keys[ki];
+          if (candK === refK) continue;
+          const r2 = registra(F, candK.F, ID, true);
+          if (r2 && r2.ncc >= 0.58 && (!r || r2.ncc > r.ncc)) { r = r2; refK = candK; }
+        }
+      }
+      if (!r || r.ncc < 0.52) {
+        if (BAR.lastNit > 2.2 && F.nit < 0.45 * BAR.lastNit) { BAR.movidos++; out = 'movido'; }
+        else { BAR.perdidos++; out = 'perdido'; }
+      } else {
+        // Rechazo relativo de desenfoque en el solape exacto (cielo/márgenes lisos pasan con ratio ≈ 1)
+        const ov = overlapSharp(F, refK.F, simK(r.T, 1 / BAR_F));
+        const s = Math.hypot(r.T.a, r.T.b);
+        if ((ov && ov.nk > 2.2 && ov.nf < 0.58 * ov.nk) || s < 0.8 || s > 1.25) {
+          BAR.movidos++; out = 'movido';
+        } else {
+          if (refK !== BAR.K) { BAR.K = refK; BAR.Tp = null; }
+          BAR.Tp = BAR.T; BAR.T = r.T; BAR.usados++; BAR.lastNit = F.nit;
           BAR.last = { data, w, h, F, T: r.T, alfa: r.alfa };
-          const K = BAR.K, c = simP(r.T, w / 2, h / 2), s = Math.hypot(r.T.a, r.T.b), ang = Math.abs(Math.atan2(r.T.b, r.T.a));
-          if (Math.abs(c[0] - K.w / 2) > K.w / 3 || Math.abs(c[1] - K.h / 2) > K.h / 3 || Math.abs(s - 1) > 0.08 || ang > 0.105) {
+          const K = BAR.K, c = simP(r.T, w / 2, h / 2), ang = Math.abs(Math.atan2(r.T.b, r.T.a));
+          if (Math.abs(c[0] - K.w / 2) > K.w * 0.30 || Math.abs(c[1] - K.h / 2) > K.h * 0.30 || Math.abs(s - 1) > 0.06 || ang > 0.08) {
             if (BAR.keys.length < BAR_KEYS) { barClave(data, w, h, F, simC(K.M, r.T), { de: K.id, T: r.T, alfa: r.alfa }); out = 'clave'; } else out = 'lleno';
           }
         }
       }
     }
+    BAR.estadoCur = out;
     const ms = performance.now() - t0; BAR.ms += (ms - BAR.ms) * 0.2; BAR.msMax = Math.max(BAR.msMax, ms);
     return out;
   }
   function barClave(data, w, h, F, M, link) {
-    const k = { id: BAR.keys.length, n: BAR.n, data, w, h, F, M, link, gan: link ? (BAR.K.gan || 1) * link.alfa : 1 };
+    const yuv = packYuv420(data, w, h), mini = miniOf(data, w, h);
+    const k = { id: BAR.keys.length, n: BAR.n, yuv, mini, w, h, F, M, link, gan: 1 };
     if (BAR.K && link) BAR.Tp = simC(simI(link.T), BAR.Tp || ID);
     BAR.keys.push(k); BAR.K = k; BAR.T = ID; BAR.last = null;
+    // Liberar caché FFT de claves viejos para mantener la memoria baja (se rehace solo en cierre si toca)
+    if (BAR.keys.length > 5) { const old = BAR.keys[BAR.keys.length - 6]; if (old && old.F) old.F.fft = null; }
     return k;
   }
-  // Al soltar: el cierre, los lugares de todos, y el mosaico. → Promise<{ data, w, h, claves, … } | null>
+  // Al soltar: el cierre, los lugares de todos, y el mosaico por teselas 64×64 (rápido y bajo 120 MB).
   async function barTermina() {
     if (!BAR.on) return null;
     BAR.on = false;
     const t0 = performance.now(), keys = BAR.keys;
-    // (el último cuadro bueno, si se apartó algo del clave, entra también: cierra la vuelta)
-    if (BAR.last && BAR.lastN === BAR.n && keys.length < BAR_KEYS + 1) { const L = BAR.last, c = simP(L.T, L.w / 2, L.h / 2); if (Math.hypot(c[0] - BAR.K.w / 2, c[1] - BAR.K.h / 2) > BAR.K.w * 0.08) barClave(L.data, L.w, L.h, L.F, simC(BAR.K.M, L.T), { de: BAR.K.id, T: L.T, alfa: L.alfa }); }
-    if (!keys.length) return null;
-    const edges = keys.filter(k => k.link).map(k => ({ i: k.link.de, j: k.id, T: k.link.T }));
-    // 1 · los que se enciman sin ser vecinos (la vuelta que se cierra)
-    let extra = 0;
-    for (let j = 2; j < keys.length; j++) for (let i = 0; i < j - 1; i++) {
-      const Ki = keys[i], Kj = keys[j], Tij = simC(simI(Ki.M), Kj.M), c = simP(Tij, Kj.w / 2, Kj.h / 2);
-      if (Math.abs(c[0] - Ki.w / 2) > Ki.w * 0.4 || Math.abs(c[1] - Ki.h / 2) > Ki.h * 0.4) continue;
-      const r = registra(Kj.F, Ki.F, Tij);
-      if (r && r.ncc > 0.6) { edges.push({ i, j, T: r.T }); extra++; }
+    if (BAR.last && BAR.lastN === BAR.n && keys.length < BAR_KEYS + 1) {
+      const L = BAR.last, c = simP(L.T, L.w / 2, L.h / 2);
+      if (Math.hypot(c[0] - BAR.K.w / 2, c[1] - BAR.K.h / 2) > BAR.K.w * 0.08) barClave(L.data, L.w, L.h, L.F, simC(BAR.K.M, L.T), { de: BAR.K.id, T: L.T, alfa: L.alfa });
     }
-    // 2 · todos los lugares a la vez (el primero fijo): M_j = M_i ∘ T_ij, lineal en (a, b, x, y)
+    if (!keys.length) return null;
+    const edges = keys.filter(k => k.link).map(k => ({ i: k.link.de, j: k.id, T: k.link.T, alfa: k.link.alfa || 1, w: 1.5 }));
+    // 1 · cierre de vueltas y vecinos entre filas (solo Gauss-Newton directo sin FFT, máx 3 enlaces por clave, ncc > 0.72)
+    let extra = 0;
+    for (let j = 2; j < keys.length; j++) {
+      let foundJ = 0;
+      for (let i = j - 2; i >= 0 && foundJ < 3; i--) {
+        const Ki = keys[i], Kj = keys[j], Tij = simC(simI(Ki.M), Kj.M), c = simP(Tij, Kj.w / 2, Kj.h / 2);
+        if (Math.abs(c[0] - Ki.w / 2) > Ki.w * 0.58 || Math.abs(c[1] - Ki.h / 2) > Ki.h * 0.58) continue;
+        const r = afina(Kj.F, Ki.F, simK(Tij, 1 / BAR_F), 8);
+        if (r && r.ncc > 0.72 && r.n >= 180) {
+          const T = simK(r.T, BAR_F), s = Math.hypot(T.a, T.b);
+          if (s > 0.92 && s < 1.08) { edges.push({ i, j, T, alfa: r.alfa || 1, w: r.ncc * r.ncc }); extra++; foundJ++; }
+        }
+      }
+    }
+    // Liberar FFTs temporales antes de resolver
+    for (const k of keys) if (k.F) k.F.fft = null;
+    // 2 · todos los lugares a la vez (el primero fijo): M_j = M_i ∘ T_ij, ponderado por confianza del enlace
     const N = keys.length;
     if (N > 1) {
       const nu = 4 * (N - 1), A = new Float64Array(nu * nu), y = new Float64Array(nu), L = BAR_KEY, KNOWN = [1, 0, 0, 0];
       for (const e of edges) {
-        const { a: ta, b: tb, x: tx, y: ty } = e.T, i = e.i, j = e.j;
-        // a_j = a_i·ta − b_i·tb · b_j = a_i·tb + b_i·ta · x_j = a_i·tx − b_i·ty + x_i · y_j = b_i·tx + a_i·ty + y_i
+        const { a: ta, b: tb, x: tx, y: ty } = e.T, i = e.i, j = e.j, ew = e.w || 1;
         const eqs = [[[[j, 0], 1], [[i, 0], -ta], [[i, 1], tb]], [[[j, 1], 1], [[i, 0], -tb], [[i, 1], -ta]], [[[j, 2], 1], [[i, 0], -tx], [[i, 1], ty], [[i, 2], -1]], [[[j, 3], 1], [[i, 1], -tx], [[i, 0], -ty], [[i, 3], -1]]];
         eqs.forEach((terms, q) => {
-          const w2 = q < 2 ? L * L : 1, coef = []; let rhs = 0;
+          const w2 = (q < 2 ? L * L : 1) * ew, coef = []; let rhs = 0;
           for (const [[k, c], v] of terms) { if (k === 0) rhs -= v * KNOWN[c]; else coef.push([4 * (k - 1) + c, v]); }
           for (const [p1, v1] of coef) { y[p1] += w2 * v1 * rhs; for (const [p2, v2] of coef) A[p1 * nu + p2] += w2 * v1 * v2; }
         });
       }
       const z = resuelve(A, y, nu);
       if (z) for (let k = 1; k < N; k++) keys[k].Mg = { a: z[4 * (k - 1)], b: z[4 * (k - 1) + 1], x: z[4 * (k - 1) + 2], y: z[4 * (k - 1) + 3] };
+      // 2b · ganancia global en el grafo (evita deriva multiplicativa de exposición en cadenas largas)
+      const Ag = new Float64Array(N * N), yg = new Float64Array(N);
+      for (let k = 0; k < N; k++) Ag[k * N + k] += 0.35; // ancla suave hacia log(gan)=0
+      for (const e of edges) {
+        const al = clamp(e.alfa || 1, 0.78, 1.28), lg = Math.log(al), w = e.w || 1;
+        Ag[e.j * N + e.j] += w; Ag[e.i * N + e.i] += w;
+        Ag[e.j * N + e.i] -= w; Ag[e.i * N + e.j] -= w;
+        yg[e.j] += w * lg; yg[e.i] -= w * lg;
+      }
+      const zg = resuelve(Ag, yg, N);
+      if (zg) for (let k = 0; k < N; k++) keys[k].gan = clamp(Math.exp(zg[k]), 0.80, 1.25);
     }
     for (const k of keys) k.Mf = k.Mg || k.M;
-    // 3 · el mosaico, punto por punto (media recortada por luz), a escala del primero
+    // 3 · límites y escala de salida (hasta BAR_OUT = 2560 px)
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const k of keys) for (const [u, v] of [[0, 0], [k.w, 0], [k.w, k.h], [0, k.h]]) { const p = simP(k.Mf, u, v); x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
     const so = Math.min(1, BAR_OUT / Math.max(x1 - x0, y1 - y0)), OW = Math.max(16, Math.ceil((x1 - x0) * so)), OH = Math.max(16, Math.ceil((y1 - y0) * so));
-    const inv = keys.map(k => simI(k.Mf)), box = keys.map(k => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [u, v] of [[0, 0], [k.w, 0], [k.w, k.h], [0, k.h]]) { const p = simP(k.Mf, u, v); a = Math.min(a, (p[0] - x0) * so); b = Math.min(b, (p[1] - y0) * so); c = Math.max(c, (p[0] - x0) * so); d = Math.max(d, (p[1] - y0) * so); } return [a, b, c, d]; });
-    // 3a · la luz que el teléfono lleva consigo (su sombra, el brillo de la lámpara, el viñeteo) cae en el
-    //      mismo lugar de cada cuadro: contra una primera unión chica (mediana de la luz por punto), cada
-    //      clave dice cuánto ve de más o de menos en cada casilla de su cuadro; la mediana de todos los
-    //      claves es ese mapa, que se quita de cada uno antes de la unión buena.
+    const inv = keys.map(k => simI(k.Mf));
+    const box = keys.map(k => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [u, v] of [[0, 0], [k.w, 0], [k.w, k.h], [0, k.h]]) { const p = simP(k.Mf, u, v); a = Math.min(a, (p[0] - x0) * so); b = Math.min(b, (p[1] - y0) * so); c = Math.max(c, (p[0] - x0) * so); d = Math.max(d, (p[1] - y0) * so); } return [a, b, c, d]; });
+    // 3a · mapa de sombra/luz fija al teléfono (24×GY en 1/16 de resolución para rapidez)
     const GX = 24, GY = Math.max(4, Math.round(24 * keys[0].h / keys[0].w)), gmap = new Float32Array(GX * GY).fill(1);
     if (!BAR.media && keys.length >= 3) {
-      const q4 = so / BAR_F, LW = Math.max(8, Math.ceil(OW / BAR_F)), LH = Math.max(8, Math.ceil(OH / BAR_F)), Lm = new Float32Array(LW * LH), tmp = new Float32Array(keys.length);
+      const q4 = so / (BAR_F * 4), LW = Math.max(8, Math.ceil(OW / (BAR_F * 4))), LH = Math.max(8, Math.ceil(OH / (BAR_F * 4))), Lm = new Float32Array(LW * LH), tmp = new Float32Array(keys.length);
       const lumAt = (K, qx, qy) => { const A = K.F.luz, w = K.F.w, X = clamp(qx / BAR_F - 0.5, 0, w - 1.001), Y = clamp(qy / BAR_F - 0.5, 0, K.F.h - 1.001), xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, i = yi * w + xi; return ((A[i] * (1 - fx) + A[i + 1] * fx) * (1 - fy) + (A[i + w] * (1 - fx) + A[i + w + 1] * fx) * fy) / (K.gan || 1); };
       for (let py = 0; py < LH; py++) for (let px = 0; px < LW; px++) {
         const mx = (px + 0.5) / q4 + x0, my = (py + 0.5) / q4 + y0; let n = 0;
@@ -1769,36 +2031,104 @@ void main() {
         }
       }
       for (let c = 0; c < GX * GY; c++) { const l = cells[c].sort((u, v) => u - v); gmap[c] = l.length >= 3 ? l[l.length >> 1] : 1; }
-      // (suave, y con su mediana en 1: solo la forma, no el brillo de todo)
       const sm = new Float32Array(GX * GY);
       for (let cy = 0; cy < GY; cy++) for (let cx = 0; cx < GX; cx++) { let t = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue; t += gmap[Y * GX + X]; n++; } sm[cy * GX + cx] = t / n; }
       const md = Array.from(sm).sort((u, v) => u - v)[sm.length >> 1] || 1;
       for (let c = 0; c < GX * GY; c++) gmap[c] = clamp(sm[c] / md, 0.4, 2.5);
     }
-    const gAt = (K, qx, qy) => { const X = clamp(qx / K.w * GX - 0.5, 0, GX - 1.001), Y = clamp(qy / K.h * GY - 0.5, 0, GY - 1.001), xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, i = yi * GX + xi; return (gmap[i] * (1 - fx) + gmap[i + 1] * fx) * (1 - fy) + (gmap[i + GX] * (1 - fx) + gmap[i + GX + 1] * fx) * fy; };
-    const out = new Uint8ClampedArray(OW * OH * 4), NK = keys.length, sr = new Float32Array(NK), sg = new Float32Array(NK), sb = new Float32Array(NK), sl = new Float32Array(NK), sw = new Float32Array(NK), ord = new Int32Array(NK);
+    const ginv = new Float32Array(GX * GY);
+    for (let c = 0; c < GX * GY; c++) ginv[c] = 1 / gmap[c];
+    // Liberar búferes de registro F y miniaturas antes de reservar el lienzo final (baja el pico de memoria ~20 MB)
+    for (const k of keys) { k.F = null; k.mini = null; }
+    BAR.last = null; BAR.pool = null; BAR.raw = null;
+    // 3b · mezcla rápida por teselas 64×64 (solo visita los 1..6 claves que tocan cada bloque, peso cúbico suave)
+    const out = new Uint8ClampedArray(OW * OH * 4), NK = keys.length, invSo = 1 / so;
+    const TS = 64, TW = Math.ceil(OW / TS), TH = Math.ceil(OH / TS);
+    const med = !!BAR.media;
+    const sr = new Float32Array(12), sg = new Float32Array(12), sb = new Float32Array(12), sl = new Float32Array(12), sw = new Float32Array(12), ord = new Int32Array(12);
+    const kData = keys.map((K, k) => {
+      const S = inv[k], kw = K.w, kh = K.h;
+      return {
+        sa: S.a, sb: S.b, sx: S.x - 0.5, sy: S.y - 0.5,
+        kw, kh, kw1: kw - 1.001, kh1: kh - 1.001,
+        Y: K.yuv.Y, Cb: K.yuv.Cb, Cr: K.yuv.Cr, cw: K.yuv.cw,
+        invG: 1 / (K.gan || 1),
+        eSpan: 1 / (0.18 * (kw < kh ? kw : kh)),
+        gxMul: GX / kw, gyMul: GY / kh,
+      };
+    });
+    const gxMax = GX - 1.001, gyMax = GY - 1.001;
     let tick = performance.now();
-    for (let py = 0; py < OH; py++) {
-      for (let px = 0; px < OW; px++) {
-        const mx = (px + 0.5) / so + x0, my = (py + 0.5) / so + y0;
-        let n = 0;
+    for (let ty = 0; ty < TH; ty++) {
+      const py0 = ty * TS, py1 = Math.min(OH, py0 + TS);
+      for (let tx = 0; tx < TW; tx++) {
+        const px0 = tx * TS, px1 = Math.min(OW, px0 + TS);
+        const list = [];
         for (let k = 0; k < NK; k++) {
-          const bx = box[k]; if (px < bx[0] || px > bx[2] || py < bx[1] || py > bx[3]) continue;
-          const K = keys[k], S = inv[k], qx = S.a * mx - S.b * my + S.x - 0.5, qy = S.b * mx + S.a * my + S.y - 0.5;
-          if (qx < 0 || qy < 0 || qx > K.w - 1.001 || qy > K.h - 1.001) continue;
-          const xi = qx | 0, yi = qy | 0, fx = qx - xi, fy = qy - yi, i0 = (yi * K.w + xi) * 4, d = K.data, gk = 1 / ((K.gan || 1) * gAt(K, qx, qy));
-          const lerp = c => ((d[i0 + c] * (1 - fx) + d[i0 + 4 + c] * fx) * (1 - fy) + (d[i0 + K.w * 4 + c] * (1 - fx) + d[i0 + K.w * 4 + 4 + c] * fx) * fy) * gk;
-          sr[n] = lerp(0); sg[n] = lerp(1); sb[n] = lerp(2); sl[n] = sr[n] * 0.299 + sg[n] * 0.587 + sb[n] * 0.114;
-          sw[n] = clamp(Math.min(qx, K.w - 1 - qx, qy, K.h - 1 - qy) / (0.12 * Math.min(K.w, K.h)), 0.02, 1); ord[n] = n; n++;
+          const bx = box[k];
+          if (px1 >= bx[0] && px0 <= bx[2] && py1 >= bx[1] && py0 <= bx[3]) list.push(kData[k]);
         }
-        if (!n) continue;
-        // por luz, de la más oscura a la más clara; fuera la cuarta parte de cada punta (con 4 o más)
-        for (let i = 1; i < n; i++) { const v = ord[i]; let j = i - 1; while (j >= 0 && sl[ord[j]] > sl[v]) { ord[j + 1] = ord[j]; j--; } ord[j + 1] = v; }
-        // (pruebas, «media»: todas, sin recortar ni quitar el mapa de luz: la unión ingenua)
-        const med = BAR.media, cut = med ? 0 : n >= 4 ? n >> 2 : 0, lo = !med && n === 3 ? 1 : cut, hi = !med && n === 3 ? 2 : n - cut;
-        let r = 0, g = 0, b = 0, ws = 0;
-        for (let i = lo; i < hi; i++) { const k = ord[i], w = !med && n === 3 ? 1 : sw[k]; r += sr[k] * w; g += sg[k] * w; b += sb[k] * w; ws += w; }
-        const o = (py * OW + px) * 4; out[o] = r / ws; out[o + 1] = g / ws; out[o + 2] = b / ws; out[o + 3] = 255;
+        const ln = list.length;
+        if (!ln) continue;
+        for (let py = py0; py < py1; py++) {
+          const my = (py + 0.5) * invSo + y0, rowOff = py * OW;
+          for (let px = px0; px < px1; px++) {
+            const mx = (px + 0.5) * invSo + x0;
+            let n = 0;
+            for (let li = 0; li < ln && n < 12; li++) {
+              const kd = list[li];
+              const qx = kd.sa * mx - kd.sb * my + kd.sx;
+              if (qx < 0 || qx > kd.kw1) continue;
+              const qy = kd.sb * mx + kd.sa * my + kd.sy;
+              if (qy < 0 || qy > kd.kh1) continue;
+              const xi = qx | 0, yi = qy | 0, fx = qx - xi, fy = qy - yi;
+              const kw = kd.kw, Y = kd.Y, i0 = yi * kw + xi, i1 = i0 + kw;
+              const yVal = (Y[i0] + (Y[i0 + 1] - Y[i0]) * fx) * (1 - fy) + (Y[i1] + (Y[i1 + 1] - Y[i1]) * fx) * fy;
+              const ci = (yi >> 1) * kd.cw + (xi >> 1);
+              const cb = kd.Cb[ci] - 128, cr = kd.Cr[ci] - 128;
+              let gk = kd.invG;
+              if (!med) {
+                let gx = qx * kd.gxMul - 0.5; if (gx < 0) gx = 0; else if (gx > gxMax) gx = gxMax;
+                let gy = qy * kd.gyMul - 0.5; if (gy < 0) gy = 0; else if (gy > gyMax) gy = gyMax;
+                const gxi = gx | 0, gyi = gy | 0, gfx = gx - gxi, gfy = gy - gyi, gi = gyi * GX + gxi;
+                const g0 = ginv[gi] + (ginv[gi + 1] - ginv[gi]) * gfx;
+                const g1 = ginv[gi + GX] + (ginv[gi + GX + 1] - ginv[gi + GX]) * gfx;
+                gk *= g0 + (g1 - g0) * gfy;
+              }
+              let rv = yVal + 1.402 * cr; if (rv < 0) rv = 0; else if (rv > 255) rv = 255;
+              let gv = yVal - 0.344136 * cb - 0.714136 * cr; if (gv < 0) gv = 0; else if (gv > 255) gv = 255;
+              let bv = yVal + 1.772 * cb; if (bv < 0) bv = 0; else if (bv > 255) bv = 255;
+              sr[n] = rv * gk; sg[n] = gv * gk; sb[n] = bv * gk; sl[n] = yVal * gk;
+              let dEdge = qx;
+              const d1 = kw - 1 - qx, d2 = qy, d3 = kd.kh - 1 - qy;
+              if (d1 < dEdge) dEdge = d1; if (d2 < dEdge) dEdge = d2; if (d3 < dEdge) dEdge = d3;
+              let fe = dEdge * kd.eSpan; if (fe < 0.01) fe = 0.01; else if (fe > 1) fe = 1;
+              sw[n] = fe * fe * fe;
+              ord[n] = n; n++;
+            }
+            if (!n) continue;
+            const o = (rowOff + px) * 4;
+            if (n === 1) {
+              out[o] = sr[0]; out[o + 1] = sg[0]; out[o + 2] = sb[0]; out[o + 3] = 255;
+            } else if (n === 2 || med) {
+              let r = 0, g = 0, b = 0, ws = 0;
+              for (let i = 0; i < n; i++) { const w = sw[i]; r += sr[i] * w; g += sg[i] * w; b += sb[i] * w; ws += w; }
+              const iw = 1 / ws;
+              out[o] = r * iw; out[o + 1] = g * iw; out[o + 2] = b * iw; out[o + 3] = 255;
+            } else {
+              for (let i = 1; i < n; i++) { const v = ord[i]; let j = i - 1; while (j >= 0 && sl[ord[j]] > sl[v]) { ord[j + 1] = ord[j]; j--; } ord[j + 1] = v; }
+              const medL = sl[ord[n >> 1]];
+              let r = 0, g = 0, b = 0, ws = 0;
+              for (let i = 0; i < n; i++) {
+                const dl = (sl[i] - medL) * (1 / 28);
+                const w = sw[i] / (1 + dl * dl);
+                r += sr[i] * w; g += sg[i] * w; b += sb[i] * w; ws += w;
+              }
+              const iw = 1 / ws;
+              out[o] = r * iw; out[o + 1] = g * iw; out[o + 2] = b * iw; out[o + 3] = 255;
+            }
+          }
+        }
       }
       if (performance.now() - tick > 40) { await new Promise(ok => setTimeout(ok, 0)); tick = performance.now(); }
     }
@@ -1852,40 +2182,96 @@ void main() {
     if (r === 'sigue' || r === 'clave') BAR.lastN = BAR.n;
     return r;
   }
-  // La guía del barrido, en la mirilla: lo que ya se juntó (los claves) y dónde va el cuadro.
+  // La guía viva del barrido, en la mirilla (solo mientras se mantiene pulsado): pinta la miniatura real
+  // de lo ya cubierto y el marco del cuadro actual (blanco enganchado, ámbar movido, rojo perdido).
   function drawGuia(ctx, W, H) {
-    const side = Math.round(Math.min(W, H) * 0.3), pad = Math.round(Math.min(W, H) * 0.035), x0 = pad, y0 = Math.round(H * 0.11), keys = BAR.keys;
+    const side = Math.round(Math.min(W, H) * 0.30), pad = Math.round(Math.min(W, H) * 0.035), x0 = pad, y0 = Math.round(H * 0.05), keys = BAR.keys;
     if (!keys.length) return;
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
     const foot = k => [[0, 0], [k.w, 0], [k.w, k.h], [0, k.h]].map(([u, v]) => simP(k.M, u, v));
     const cur = BAR.K && BAR.T ? [[0, 0], [BAR.K.w, 0], [BAR.K.w, BAR.K.h], [0, BAR.K.h]].map(([u, v]) => simP(simC(BAR.K.M, BAR.T), u, v)) : null;
     for (const p of [].concat(...keys.map(foot), cur || [])) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); d = Math.max(d, p[1]); }
-    const k = side / Math.max(c - a, d - b), ox = x0 + (side - (c - a) * k) / 2, oy = y0 + (side - (d - b) * k) / 2;
+    const inner = side - 12, k = inner / Math.max(1, c - a, d - b), ox = x0 + (side - (c - a) * k) / 2, oy = y0 + (side - (d - b) * k) / 2;
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x0 - 2, y0 - 2, side + 4, side + 4);
+    ctx.fillStyle = 'rgba(14,16,14,.76)';
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x0, y0, side, side, 10); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    else ctx.fillRect(x0, y0, side, side);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0 + 4, y0 + 4, side - 8, side - 8); ctx.clip();
+    for (const kk of keys) {
+      if (kk.mini) {
+        const M = kk.M;
+        ctx.save();
+        ctx.setTransform(M.a * k, M.b * k, -M.b * k, M.a * k, ox + (M.x - a) * k, oy + (M.y - b) * k);
+        ctx.drawImage(kk.mini, 0, 0, kk.w, kk.h);
+        ctx.restore();
+      }
+    }
     const path = pts => { ctx.beginPath(); pts.forEach(([x, y], i) => { const X = ox + (x - a) * k, Y = oy + (y - b) * k; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }); ctx.closePath(); };
-    ctx.fillStyle = 'rgba(255,255,255,.22)'; for (const kk of keys) { path(foot(kk)); ctx.fill(); }
-    if (cur) { path(cur); ctx.lineWidth = Math.max(1.5, side / 90); ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(144,224,129,.75)'; ctx.lineWidth = 1;
+    for (const kk of keys) { path(foot(kk)); ctx.stroke(); }
+    if (cur) {
+      path(cur);
+      ctx.lineWidth = Math.max(2, side / 75);
+      ctx.strokeStyle = BAR.estadoCur === 'perdido' ? '#F54846' : BAR.estadoCur === 'movido' ? '#F0B852' : '#FFFFFF';
+      ctx.stroke();
+    }
+    ctx.restore();
     ctx.restore();
   }
-  // Soltar: el mosaico con la luz pareja (por k, como una toma) y la tesela, a la biblioteca.
-  async function barTerminaYGuarda(guardar) {
+  async function aCarrete(canvas) {
+    if (typeof saveBlob !== 'function' || !canvas || !canvas.width) return false;
+    const blob = await new Promise(ok => canvas.toBlob(b => ok(b), 'image/jpeg', 0.94));
+    if (!blob || !blob.size) return false;
+    const name = typeof _flipName === 'function' ? _flipName('escaner', 'jpg') : 'flip_escaner_' + Date.now() + '.jpg';
+    await saveBlob(blob, name);
+    return true;
+  }
+  // Soltar: en PÁGINA entrega la hoja entera (al carrete y biblioteca como entera); en TEXTURA, tesela sin costura.
+  async function barTerminaYGuarda(guardar, opts) {
     BAR.uniendo = true; FICHA.key = '';
+    const o = opts || {};
+    const pagina = o.modo ? o.modo === 'pagina' : esPaginaVar(typeof camVariant !== 'undefined' ? camVariant : 'PLANA');
     try {
       const r = await barTermina();
       if (!r) return null;
-      const small = escala(r.data, r.w, r.h, DET_LONG), k = CFG.mideTextura ? texturaDe(small.data, small.w, small.h, FULL).k : 1, flat = (S.flat == null ? 1 : S.flat) * k;
-      if (flat > 0) aplanar(r.data, r.w, r.h, flat);
-      const tile = tesela(r.data, r.w, r.h);
-      r.tesela = tile; r.k = k;
-      S.lastSweep = { at: Date.now(), w: r.w, h: r.h, claves: r.claves, tesela: [tile.w, tile.h], rama: tile.rama };
+      const small = escala(r.data, r.w, r.h, DET_LONG), k = CFG.mideTextura ? texturaDe(small.data, small.w, small.h, FULL).k : 1;
+      const luzReq = S.flat == null ? 1 : S.flat;
+      if (pagina && k < 0.5) { if (luzReq > 0) aplanarDocumento(r.data, r.w, r.h, luzReq); }
+      else { const flat = luzReq * k; if (flat > 0) aplanar(r.data, r.w, r.h, flat); }
+      const tile = pagina && o.sinTesela ? null : (!pagina ? tesela(r.data, r.w, r.h) : null);
+      r.tesela = tile; r.k = k; r.continua = !pagina;
+      S.lastSweep = { at: Date.now(), w: r.w, h: r.h, claves: r.claves, continua: !pagina, tesela: tile ? [tile.w, tile.h] : [r.w, r.h], rama: tile ? tile.rama : 'pagina' };
       const lib = window.flipTexturas;
-      if (guardar !== false && lib && typeof lib.add === 'function') {
-        const rect = { data: r.data, w: r.w, h: r.h }, rasgos = lib.rasgos ? rasgosDe(lib, tile, rect) : null, rc = toCanvas(rect), tc = toCanvas(tile);
-        try { const [blob, cruda] = await Promise.all([lib.encode(tc), lib.encode(rc)]); S.lastSweep.id = await lib.add({ blob, cruda, continua: true, rasgos }); S.saved++; }
-        catch (error) { if (!error || error.code !== 'llena') console.warn('ESCÁNER: no se guardó el barrido', error); }
-        rc.width = rc.height = tc.width = tc.height = 0;
+      if (guardar !== false) {
+        const rect = { data: r.data, w: r.w, h: r.h }, rc = toCanvas(rect);
+        if (pagina) {
+          try { await aCarrete(rc); } catch (error) { console.warn('ESCÁNER: carrete barrido', error); }
+          if (lib && typeof lib.add === 'function') {
+            const rasgos = lib.rasgos ? lib.rasgos(rect.data, rect.w, rect.h) : null;
+            try {
+              const cruda = await lib.encode(rc);
+              S.lastSweep.id = await lib.add({ blob: cruda, cruda, continua: false, rasgos });
+              S.saved++;
+              if (typeof lib.llega === 'function') await lib.llega(S.lastSweep.id);
+            } catch (error) { if (!error || error.code !== 'llena') console.warn('ESCÁNER: no se guardó el barrido', error); }
+          }
+          rc.width = rc.height = 0;
+        } else if (lib && typeof lib.add === 'function') {
+          const tOut = tile || tesela(r.data, r.w, r.h);
+          r.tesela = tOut;
+          const rasgos = lib.rasgos ? rasgosDe(lib, tOut, rect) : null, tc = toCanvas(tOut);
+          try {
+            const [blob, cruda] = await Promise.all([lib.encode(tc), lib.encode(rc)]);
+            S.lastSweep.id = await lib.add({ blob, cruda, continua: true, rasgos });
+            S.saved++;
+            if (typeof lib.llega === 'function') await lib.llega(S.lastSweep.id);
+          } catch (error) { if (!error || error.code !== 'llena') console.warn('ESCÁNER: no se guardó el barrido', error); }
+          rc.width = rc.height = tc.width = tc.height = 0;
+        } else {
+          rc.width = rc.height = 0;
+        }
       }
       return r;
     } finally { BAR.uniendo = false; BAR.keys = []; BAR.K = null; BAR.pool = null; BAR.last = null; FICHA.key = ''; }
@@ -1893,10 +2279,11 @@ void main() {
   // (una copia chica de una imagen RGBA, por cajas)
   function escala(d, w, h, long) {
     const k = Math.min(1, long / Math.max(w, h)), ow = Math.max(8, Math.round(w * k)), oh = Math.max(8, Math.round(h * k)), out = new Uint8ClampedArray(ow * oh * 4);
+    const st = Math.max(1, Math.floor(1 / (k * 2)));
     for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
       const X0 = Math.floor(x / k), X1 = Math.max(X0 + 1, Math.floor((x + 1) / k)), Y0 = Math.floor(y / k), Y1 = Math.max(Y0 + 1, Math.floor((y + 1) / k));
       let r = 0, g = 0, b = 0, n = 0;
-      for (let yy = Y0; yy < Math.min(h, Y1); yy++) for (let xx = X0; xx < Math.min(w, X1); xx++) { const i = (yy * w + xx) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      for (let yy = Y0; yy < Math.min(h, Y1); yy += st) for (let xx = X0; xx < Math.min(w, X1); xx += st) { const i = (yy * w + xx) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
       const o = (y * ow + x) * 4; out[o] = r / n; out[o + 1] = g / n; out[o + 2] = b / n; out[o + 3] = 255;
     }
     return { data: out, w: ow, h: oh };
@@ -1938,18 +2325,29 @@ void main() {
     e.stopImmediatePropagation(); e.preventDefault();
     escanearAhora(e.clientX);
   }, true);
-  // La toma (la del sensor si la cámara la da: más detalle; si no, el cuadro del visor), su zona (la que
-  // se veía en el visor, afinada) y la tesela. → { tc, rc, guardar () → promesa del id en la biblioteca }
+  // La toma (sensor o visor): en PÁGINA guarda la hoja entera al carrete y biblioteca (continua: false);
+  // en TEXTURA guarda la tesela sin costura en biblioteca (continua: true).
   function capturaTextura(source, srcW, srcH, outW, outH, mirror) {
-    // (v137) lo que se veía: lo visible (con el zoom de los gestos) o el recuadro; la gravedad endereza aquí, al escanear
+    const pagina = esPaginaVar(typeof camVariant !== 'undefined' ? camVariant : 'PLANA');
     const crop = zonaVista(srcW, srcH, outW, outH, mirror);
-    const r = escanearCon(source, { luz: S.flat == null ? 1 : S.flat, detalle: S.sharp == null ? 0.45 : S.sharp / 0.9, espejoSalida: mirror }, srcW, srcH, crop, performance.now(), liveUp(), mirror);
-    const lib = window.flipTexturas, rc = r.rect, tc = r.tesela;
-    S.lastSave = { at: Date.now(), w: tc.width, h: tc.height, found: false, aspect: r.aspecto, modo: r.modo, rama: r.rama, recuadro: REC.on, crop: r.crop, vista: r.vista };
-    // (se guarda cuando la textura ya llegó a la tira: no antes, o la tira la enseñaría mientras vuela)
-    const guardar = () => (!lib || typeof lib.add !== 'function' ? Promise.resolve(null)
-      : Promise.all([lib.encode(tc), lib.encode(rc)]).then(([blob, cruda]) => lib.add({ blob, cruda, continua: true, rasgos: r.rasgos })).then(id => { S.saved++; S.lastSave.id = id; return id; }));
-    return { tc, rc, guardar, modo: r.modo };
+    const r = escanearCon(source, { modo: pagina ? 'pagina' : 'textura', sinTesela: pagina, luz: S.flat == null ? 1 : S.flat, detalle: S.sharp == null ? 0.45 : S.sharp / 0.9, espejoSalida: mirror }, srcW, srcH, crop, performance.now(), liveUp(), mirror);
+    const lib = window.flipTexturas, rc = r.rect, tc = r.tesela || rc;
+    S.lastSave = { at: Date.now(), w: tc.width, h: tc.height, found: false, aspect: r.aspecto, modo: r.modo, continua: !pagina, rama: r.rama, recuadro: REC.on, crop: r.crop, vista: r.vista };
+    const guardar = async () => {
+      if (pagina) { try { await aCarrete(rc); } catch (error) { console.warn('ESCÁNER: carrete', error); } }
+      if (!lib || typeof lib.add !== 'function') return null;
+      if (pagina) {
+        const cruda = await lib.encode(rc);
+        const id = await lib.add({ blob: cruda, cruda, continua: false, rasgos: r.rasgos });
+        S.saved++; S.lastSave.id = id;
+        return id;
+      }
+      const [blob, cruda] = await Promise.all([lib.encode(tc), lib.encode(rc)]);
+      const id = await lib.add({ blob, cruda, continua: true, rasgos: r.rasgos });
+      S.saved++; S.lastSave.id = id;
+      return id;
+    };
+    return { tc, rc, guardar, modo: r.modo, pagina };
   }
   // Lo visible del visor en puntos de la fuente (la cámara entera, sin el zoom): el recorte centrado de los
   // motores, el zoom de dos dedos (docs/gestos.js recorta la fuente antes del motor; aquí, lo mismo con su
@@ -2035,12 +2433,21 @@ void main() {
     } else { ctx.fillStyle = 'rgba(255,255,255,' + (0.28 * Math.max(0, 1 - (t - 1) * 4)).toFixed(3) + ')'; ctx.fillRect(r[0], r[1], r[2] - r[0], r[3] - r[1]); }
     ctx.restore();
   }
-  // Con la galería abierta, la textura elegida grande y repetida en el visor (como un look de CLON se ve en vivo).
-  function drawVista(ctx, tile, W, H) {
+  // Con la galería abierta: si es ENTERA la muestra completa ajustada al cuadro; si es REPETIDA, en mosaico.
+  function drawVista(ctx, vista, W, H) {
+    const tile = vista && vista.canvas ? vista.canvas : vista, entera = !!(vista && vista.entera);
+    if (!tile || !tile.width) return;
     ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    const side = Math.min(W, H) * 0.46, k = side / Math.min(tile.width, tile.height), pat = ctx.createPattern(tile, 'repeat');
-    ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-tile.width / 2, -tile.height / 2);
-    ctx.fillStyle = pat; ctx.fillRect(-W / k, -H / k, 3 * W / k, 3 * H / k);
+    if (entera) {
+      ctx.fillStyle = '#191c18'; ctx.fillRect(0, 0, W, H);
+      const pad = Math.min(W, H) * 0.06, k = Math.min((W - pad * 2) / tile.width, (H - pad * 2) / tile.height);
+      const dw = tile.width * k, dh = tile.height * k;
+      ctx.drawImage(tile, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    } else {
+      const side = Math.min(W, H) * 0.46, k = side / Math.min(tile.width, tile.height), pat = ctx.createPattern(tile, 'repeat');
+      ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-tile.width / 2, -tile.height / 2);
+      ctx.fillStyle = pat; ctx.fillRect(-W / k, -H / k, 3 * W / k, 3 * H / k);
+    }
     ctx.restore();
   }
   // El botón y su rótulo en ESCÁNER (y de vuelta al salir).
@@ -2322,7 +2729,7 @@ void main() {
 
   window.renderEscaner = renderEscaner;
   window.flipEscaner = {
-    escanear, release, tesela, teselaPeriodo, teselaAzar, costura, squareToQuad, aspectOf,
+    escanear, release, tesela, teselaPeriodo, teselaAzar, costura, squareToQuad, aspectOf, refinar, aplanarDocumento, esPagina: esPaginaVar,
     // (pruebas) escanear como el disparador; la linterna
     escaneaAhora: x => escanearAhora(x), escaneando: () => SCAN.busy, luz: { estado: () => ({ quiere: LUZ.quiere, on: LUZ.on, puede: LUZ.puede }), pon: on => { LUZ.quiere = !!on; try { localStorage.setItem(LUZ_KEY, on ? '1' : '0'); } catch (_) {} luzSync(); return LUZ.quiere; } },
     detectar: (px, w, h) => detectarQuad(px, w, h),
@@ -2367,7 +2774,7 @@ void main() {
     barrido: {
       empieza: () => (ensureGl() ? barEmpieza() : false),
       cuadro(source, o) { o = o || {}; if (!BAR.on) return null; const srcW = source.videoWidth || source.width, srcH = source.videoHeight || source.height; return barAlimenta(source, srcW, srcH, o.crop || [0, 0, srcW, srcH], !!o.espejo, o.arriba !== undefined ? o.arriba : liveUp()); },
-      termina: async o => { BAR.media = !!(o && o.media); try { return await barTerminaYGuarda(!(o && o.guardar === false)); } finally { BAR.media = false; } },
+      termina: async o => { BAR.media = !!(o && o.media); try { return await barTerminaYGuarda(!(o && o.guardar === false), o); } finally { BAR.media = false; } },
       estado: () => ({ on: BAR.on, uniendo: BAR.uniendo, claves: BAR.keys.length, cuadros: BAR.n, usados: BAR.usados, movidos: BAR.movidos, perdidos: BAR.perdidos, ms: +BAR.ms.toFixed(2), msMax: +BAR.msMax.toFixed(1), ultimo: S.lastSweep || null }),
       HOLD: BAR_HOLD,
     },

@@ -34,7 +34,7 @@ globalThis.flipInventario = (() => {
     REVES200:'Baña la escena en rojo y naranja.', PURPURA400:'Vuelve púrpura el follaje y verde agua el cielo.',
     BNFINO100:'Conserva detalle con grano muy fino en blanco y negro.', BNCLASICO400:'Dale grano de reportaje al blanco y negro.',
     BNORTO80:'Oscurece los rojos y aclara el cielo.', BNNOCHE3200:'Haz visible el grano en una noche en blanco y negro.',
-    PLANA:'Endereza la superficie y empareja su luz.', CONTINUA:'Crea una textura que se repite sin costuras.'
+    PLANA:'Escanea la página entera, de frente y con luz pareja.', CONTINUA:'Crea una textura que se repite sin costuras.'
   };
   const modulos = {
     cam:[6,'Escoge una cámara y toma una foto.'], portal:[2,'Abre una ventana visual con las manos.'],

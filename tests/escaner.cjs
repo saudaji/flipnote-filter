@@ -101,14 +101,14 @@ async function flujo(browser, medida, opts) {
   await page.waitForTimeout(350);
   const llego = await page.evaluate(async () => {
     const c = (await flipTexturas.list())[0], chip = [...document.querySelectorAll('.tex-mini-tecla.is-on')].find(b => b.offsetParent), pill = document.getElementById('texPildora');
-    return { id: c.id, nombre: c.nombre, elegida: flipTexturas.elegida(), chip: chip ? +chip.dataset.id : null, pildora: !!pill && !pill.hidden, carrete: (await flipCarrete.stats()).count, guardo: flipEscaner.state().lastSave, zona: flipEscaner.recuadro.zona() };
+    return { id: c.id, nombre: c.nombre, continua: c.continua, elegida: flipTexturas.elegida(), chip: chip ? +chip.dataset.id : null, pildora: !!pill && !pill.hidden, carrete: (await flipCarrete.stats()).count, guardo: flipEscaner.state().lastSave, zona: flipEscaner.recuadro.zona() };
   });
   await shot('4-llego');
   assert.ok(pasada, medida + ': al tocar el disparador empieza la pasada');
   assert.ok(llego.elegida === llego.id && llego.chip === llego.id && !llego.pildora, medida + ': la textura llega a la tira, elegida (sin píldora encima del visor): ' + JSON.stringify(llego));
   assert.ok(near(llego.guardo.crop, llego.zona, 1) && !llego.guardo.recuadro, medida + ': se escaneó exactamente lo visible: ' + JSON.stringify({ guardo: llego.guardo.crop, zona: llego.zona }));
-  assert.ok(llego.carrete === carrete0 && fotos.length === 0, medida + ': al carrete no va ninguna foto: ' + JSON.stringify({ carrete: [carrete0, llego.carrete], fotos }));
-  step(medida + ': escanear lo visible', { textura: llego.nombre, zona: llego.zona, aspecto: llego.guardo.aspect });
+  assert.ok(!llego.continua && llego.carrete === carrete0 + 1 && fotos.length === 1, medida + ': en PÁGINA cae entera al carrete y biblioteca como cualquier foto: ' + JSON.stringify({ continua: llego.continua, carrete: [carrete0, llego.carrete], fotos }));
+  step(medida + ': escanear lo visible (PÁGINA)', { pagina: llego.nombre, zona: llego.zona, aspecto: llego.guardo.aspect });
 
   // 3 · El recuadro a mano: dibujarlo en diagonal, moverlo, cambiarle el tamaño, (dos dedos) y quitarlo
   const V = await visorRect(), at = (fx, fy) => [V[0] + V[2] * fx, V[1] + V[3] * fy];
@@ -199,9 +199,10 @@ async function flujo(browser, medida, opts) {
   await press(page.locator('#texGaleria .clon-carta[data-id="' + llego.id + '"]'));
   await page.waitForFunction(id => flipTexturas.elegida() === id && !!flipTexturas._mirando(), llego.id, { timeout: 6000 });
   await page.waitForTimeout(400);
-  const hoja = await page.evaluate(() => { const s = document.getElementById('texGaleria'), r = s.getBoundingClientRect(), v = display.getBoundingClientRect(); return { cartas: s.querySelectorAll('.clon-carta').length, elegida: s.querySelector('.clon-carta.is-on b').textContent, acciones: [...s.querySelectorAll('.clon-elegido .clon-tecla, .clon-cabeza .clon-tecla')].filter(b => !b.hidden).map(b => b.textContent), hoja: [Math.round(r.left), Math.round(r.width), Math.round(r.height)], visor: [Math.round(v.left), Math.round(v.right), Math.round(v.width)] }; });
+  const hoja = await page.evaluate(() => { const s = document.getElementById('texGaleria'), r = s.getBoundingClientRect(), v = display.getBoundingClientRect(); const dice = (s.querySelector('.tex-dice') || {}).textContent?.trim() || ''; const seg = [...s.querySelectorAll('.tex-modo-seg button')].map(b => b.textContent.trim().toUpperCase()); return { cartas: s.querySelectorAll('.clon-carta').length, elegida: s.querySelector('.clon-carta.is-on b').textContent, dice, seg, acciones: [...s.querySelectorAll('.clon-elegido .clon-tecla, .clon-cabeza .clon-tecla')].filter(b => !b.hidden).map(b => b.textContent), hoja: [Math.round(r.left), Math.round(r.width), Math.round(r.height)], visor: [Math.round(v.left), Math.round(v.right), Math.round(v.width)] }; });
   await shot('8-galeria');
   assert.ok(hoja.cartas === 2 && hoja.elegida === llego.nombre && ['★', 'BORRAR', 'FONDO', 'CLON', 'EXPORTAR', 'ABRIR', 'LISTO'].every(a => hoja.acciones.some(t => t.toUpperCase() === a)), medida + ': la hoja de texturas, con sus acciones: ' + JSON.stringify(hoja));
+  assert.ok(/^\d+\s*×\s*\d+$/.test(hoja.dice) && hoja.seg.includes('ENTERA') && hoja.seg.includes('REPETIDA'), medida + ': galería muestra solo dimensiones y mando ENTERA | REPETIDA: ' + JSON.stringify({ dice: hoja.dice, seg: hoja.seg }));
   if (desktop) assert.ok(hoja.hoja[0] >= hoja.visor[1] - 4 && hoja.hoja[1] <= 380, 'computadora: la hoja va a la derecha del visor, sin taparlo: ' + JSON.stringify(hoja));
 
   // 5 · Renombrarla
@@ -231,7 +232,7 @@ async function flujo(browser, medida, opts) {
   await page.waitForTimeout(300);
   const f1 = await fondoEn(llego.id);
   await shot('9-fondo-estudio');
-  assert.ok(f1.tab === 'edit' && f1.evento.id === llego.id && f1.evento.canvas && Math.max(f1.evento.w, f1.evento.h) === 1024 && f1.evento.origen === 'galeria', medida + ': FONDO abre ESTUDIO y le pasa la textura con su tesela: ' + JSON.stringify(f1));
+  assert.ok(f1.tab === 'edit' && f1.evento.id === llego.id && f1.evento.canvas && Math.max(f1.evento.w, f1.evento.h) >= 720 && Math.max(f1.evento.w, f1.evento.h) <= 1024 && f1.evento.origen === 'galeria', medida + ': FONDO abre ESTUDIO y le pasa la página/textura: ' + JSON.stringify(f1));
   assert.ok(tieneFondo(f1, llego.id), medida + ': ESTUDIO la tiene de fondo: ' + JSON.stringify(f1));
   await limpiaFondo();
   await volverACam();
@@ -297,7 +298,7 @@ async function flujo(browser, medida, opts) {
   await page.waitForTimeout(1200);
   const fuera = await page.evaluate(() => ({ rotulo: document.querySelector('[data-mode-label="foto"]').textContent, aria: document.getElementById('deckShutter').getAttribute('aria-label'), clase: document.body.classList.contains('escaner-activo') }));
   assert.ok(!/ESCANEAR/i.test(fuera.rotulo) && fuera.aria !== 'Escanear' && !fuera.clase, medida + ': fuera de ESCÁNER el disparador vuelve a ser el de foto: ' + JSON.stringify(fuera));
-  assert.deepEqual(fotos, [], medida + ': ningún escaneo bajó una foto');
+  assert.ok(fotos.length === 2 && fotos.every(f => /^flip_escaner_.*\.jpg$/.test(f)), medida + ': las dos capturas en PÁGINA guardaron su foto al carrete: ' + JSON.stringify(fotos));
   // (el aviso «ResizeObserver loop…» del motor de Safari es ruido de los observadores de la banda, como en tests/gestos.cjs)
   const errs = errors.filter(e => !/ResizeObserver loop/.test(e));
   assert.deepEqual(errs, [], medida + ': sin errores de página: ' + errs.join(' | '));
@@ -345,6 +346,134 @@ async function flujo(browser, medida, opts) {
     assert.ok(!sinLuz.visible && !sinLuz.estado.puede, 'sin linterna en la cámara, la tecla LUZ no aparece: ' + JSON.stringify(sinLuz));
     step('sin linterna: sin tecla LUZ', sinLuz);
     await sin.context.close();
+
+    // v150 · Hoja carta (1700×2200): disparo único PÁGINA, paridad PÁGINA→REPETIDA (±1 nivel), barrido 2 velocidades + perdido
+    const carta = await openFlip(browser, { carrete: true, sceneCamera: { scene: 'roomLit', w: 960, h: 720, fps: 30 } });
+    await carta.page.addScriptTag({ path: ESC });
+    const resCarta = await carta.page.evaluate(async () => {
+      const W = 1700, H = 2200;
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const x = c.getContext('2d', { willReadFrequently: true });
+      x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, W, H);
+      const im = x.getImageData(0, 0, W, H), d0 = im.data;
+      let seed = 1337;
+      for (let i = 0; i < W * H; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+        const n = (((seed >>> 24) & 255) / 255 - 0.5) * 6;
+        d0[i * 4] = Math.min(255, Math.max(0, d0[i * 4] + n));
+        d0[i * 4 + 1] = Math.min(255, Math.max(0, d0[i * 4 + 1] + n));
+        d0[i * 4 + 2] = Math.min(255, Math.max(0, d0[i * 4 + 2] + n));
+      }
+      x.putImageData(im, 0, 0);
+      x.strokeStyle = '#181a20'; x.lineWidth = 4; x.strokeRect(90, 90, W - 180, H - 180);
+      x.lineWidth = 3; x.beginPath(); x.moveTo(90, 260); x.lineTo(W - 90, 260); x.moveTo(90, 1080); x.lineTo(W - 90, 1080); x.moveTo(90, 1980); x.lineTo(W - 90, 1980); x.moveTo(W / 2, 1080); x.lineTo(W / 2, 1980); x.stroke();
+      x.lineWidth = 2;
+      for (let y = 140; y < H - 140; y += 60) { x.beginPath(); x.moveTo(90, y); x.lineTo(y % 180 === 0 ? 124 : 110, y); x.stroke(); }
+      for (let xx = 140; xx < W - 140; xx += 60) { x.beginPath(); x.moveTo(xx, 90); x.lineTo(xx, xx % 180 === 0 ? 124 : 110); x.stroke(); }
+      const fx = 150, fy = 300, fw = 1400, fh = 740;
+      const sky = x.createLinearGradient(fx, fy, fx, fy + fh * 0.62); sky.addColorStop(0, '#2a5ca8'); sky.addColorStop(1, '#9fc8ee');
+      x.fillStyle = sky; x.fillRect(fx, fy, fw, fh * 0.62);
+      x.fillStyle = '#fff5cf'; x.beginPath(); x.arc(fx + 1120, fy + 150, 68, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#eef4fa'; x.beginPath(); x.ellipse(fx + 340, fy + 140, 130, 38, 0, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#3b5c49'; x.beginPath(); x.moveTo(fx, fy + fh * 0.62); x.lineTo(fx + 320, fy + 240); x.lineTo(fx + 690, fy + fh * 0.62); x.fill();
+      x.fillStyle = '#2c463b'; x.beginPath(); x.moveTo(fx + 480, fy + fh * 0.62); x.lineTo(fx + 880, fy + 210); x.lineTo(fx + 1320, fy + fh * 0.62); x.fill();
+      const field = x.createLinearGradient(fx, fy + fh * 0.62, fx, fy + fh); field.addColorStop(0, '#62923c'); field.addColorStop(1, '#2b4a1e');
+      x.fillStyle = field; x.fillRect(fx, fy + fh * 0.62, fw, fh * 0.38);
+      x.fillStyle = '#c83e2b'; x.fillRect(fx + 220, fy + 380, 220, 180);
+      x.fillStyle = '#482820'; x.beginPath(); x.moveTo(fx + 195, fy + 385); x.lineTo(fx + 330, fy + 290); x.lineTo(fx + 465, fy + 385); x.fill();
+      x.fillStyle = '#f2d98a'; x.fillRect(fx + 260, fy + 430, 48, 52); x.fillRect(fx + 350, fy + 430, 48, 52);
+      ['#d63228', '#e8a224', '#2c9a4c', '#1f6cc8', '#7d3ca8', '#222428'].forEach((col, i) => { x.fillStyle = col; x.fillRect(fx + 620 + i * 116, fy + 520, 102, 160); });
+      x.strokeStyle = '#181a20'; x.lineWidth = 3; x.strokeRect(fx, fy, fw, fh);
+      x.fillStyle = '#14161c'; x.font = 'bold 54px sans-serif'; x.fillText('BOLETÍN DE CAMPO · HOJA CARTA #44', 150, 195);
+      const parasL = [
+        '1. ESPECIFICACIÓN DE ESCANEO MANUAL', 'El escáner de mano debe entregar una página', 'completa, enderezada y con iluminación pareja',
+        'sin convertirla en un mosaico repetido. Cada', 'trazo de diez puntos tiene que conservar su', 'contraste original para poder leerse al abrir',
+        'la foto desde el carrete o la biblioteca.', '', '2. CONTROL DE RECTITUD Y CONTINUIDAD',
+        'Las líneas horizontales y verticales de este', 'documento sirven como referencia geométrica:', 'al unir los cuadros del barrido no deben',
+        'aparecer dobleces, dobles contornos, saltos', 'de escala ni huecos sin cubrir en las orillas.', 'Línea de prueba: 0123456789 ABCDEFGHIJKLMN',
+        'abcdefghijklmnñopqrstuvwxyz ¿? ¡! (10 pt).'
+      ];
+      const parasR = [
+        '3. TABLA DE REGISTRO DE PRUEBA', 'CÓDIGO    MEDIDA     TOLERANCIA    ESTADO', '-----------------------------------------',
+        'A-01      COBERTURA  >= 99.0 %     META', 'A-02      HUECOS     0             META', 'A-03      DOBLES     NCC >= 0.95   META',
+        'A-04      RECTITUD   <= 0.5 %      META', 'A-05      LADO LARGO >= 2200 px    META', 'A-06      TEXTO 10PT >= 60 %       META',
+        'A-07      UNIÓN x4   <= 3.0 s      META', 'A-08      MEMORIA    <= 120 MB     META', '', '4. NOTAS DE LECTURA EN CAMPO',
+        'Cuando el teléfono pasa sobre una hoja carta', 'con ligera perspectiva, temblor natural y la', 'sombra del propio aparato, la unión compensa.'
+      ];
+      parasL.forEach((line, i) => { x.font = (i === 0 || i === 8) ? 'bold 30px sans-serif' : '28px sans-serif'; x.fillText(line, 145, 1140 + i * 46); });
+      parasR.forEach((line, i) => { x.font = (i === 0 || i === 12) ? 'bold 30px sans-serif' : (i >= 1 && i <= 10 ? '26px monospace' : '28px sans-serif'); x.fillText(line, W / 2 + 45, 1140 + i * 46); });
+      x.font = 'bold 28px monospace'; x.fillText('PIE DE CONTROL · ESQUINA INF. IZQ.', 145, 2050); x.fillText('ESQUINA INF. DER. · PÁG. 1/1', W - 590, 2050);
+      // 1) Paridad PÁGINA -> REPETIDA vs TEXTURA en tela homogénea (<= 1 nivel)
+      const cloth = texEscenas.vista(960, 720, { tex: 'tela', lleno: true, luz: 0.35, sombra: 0.25 }).canvas;
+      const asPag = flipEscaner.escanear(cloth, { modo: 'pagina', sinTesela: true, luz: 1, detalle: 0.45 });
+      const asTex = flipEscaner.escanear(cloth, { modo: 'textura', luz: 1, detalle: 0.45 });
+      const rd = asPag.rect.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, asPag.rect.width, asPag.rect.height);
+      const tFromPag = flipEscaner.tesela(rd.data, asPag.rect.width, asPag.rect.height);
+      const td = asTex.tesela.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, asTex.tesela.width, asTex.tesela.height).data;
+      let maxDiff = 0;
+      if (tFromPag.w === asTex.tesela.width && tFromPag.h === asTex.tesela.height) {
+        for (let i = 0; i < td.length; i += 4) for (let ch = 0; ch < 3; ch++) maxDiff = Math.max(maxDiff, Math.abs(tFromPag.data[i + ch] - td[i + ch]));
+      } else maxDiff = 999;
+
+      // 2) Barrido de hoja carta a 2 velocidades + caso perdido
+      const makeFrame = (cx, cy, tIdx, opts) => {
+        const vw = 800, vh = 600, fc = document.createElement('canvas'); fc.width = vw; fc.height = vh;
+        const fx = fc.getContext('2d', { willReadFrequently: true });
+        const sx = Math.sin(tIdx * 1.9) * (opts.shake || 3), sy = Math.cos(tIdx * 2.3) * (opts.shake || 3), rot = Math.sin(tIdx * 0.7) * (opts.rot || 1.2);
+        fx.fillStyle = '#3b3028'; fx.fillRect(0, 0, vw, vh);
+        fx.save(); fx.translate(vw / 2, vh / 2); fx.rotate(rot * Math.PI / 180);
+        const sw = vw / 1.05, sh = vh / 1.05;
+        fx.drawImage(c, cx + sx - sw / 2, cy + sy - sh / 2, sw, sh, -vw / 2, -vh / 2, vw, vh);
+        fx.restore();
+        fx.save(); fx.globalCompositeOperation = 'multiply';
+        const shg = fx.createRadialGradient(vw * 0.52, vh * 0.82, 20, vw * 0.52, vh * 0.82, vh * 0.36);
+        shg.addColorStop(0, 'rgb(145,145,145)'); shg.addColorStop(1, 'rgb(255,255,255)');
+        fx.fillStyle = shg; fx.fillRect(0, 0, vw, vh); fx.restore();
+        if (opts.blur) { const bb = document.createElement('canvas'); bb.width = vw; bb.height = vh; const bx = bb.getContext('2d'); bx.filter = 'blur(18px)'; bx.drawImage(fc, 0, 0); return bb; }
+        return fc;
+      };
+      const serp = stepPx => {
+        const xs = [360, 850, 1340], ys = [260, 680, 1100, 1520, 1940], wp = [];
+        ys.forEach((y, r) => (r % 2 === 0 ? xs : [...xs].reverse()).forEach(xx => wp.push([xx, y])));
+        const pts = [wp[0]];
+        for (let i = 1; i < wp.length; i++) {
+          const [x0, y0] = wp[i - 1], [x1, y1] = wp[i], n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / stepPx));
+          for (let k = 1; k <= n; k++) pts.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
+        }
+        return pts;
+      };
+      const runSweep = async (stepPx, loseAt) => {
+        const pts = serp(stepPx), b = flipEscaner.barrido; b.empieza();
+        let movidos = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const st = b.cuadro(makeFrame(pts[i][0], pts[i][1], i, { shake: 3, rot: 1.2, blur: loseAt && i >= Math.floor(pts.length * loseAt) }), {});
+          if (st === 'movido') movidos++;
+        }
+        const res = await b.termina({ guardar: false, modo: 'pagina' });
+        const pm = document.createElement('canvas'); pm.width = res.w; pm.height = res.h;
+        const pmx = pm.getContext('2d', { willReadFrequently: true });
+        pmx.fillStyle = '#000'; pmx.fillRect(0, 0, res.w, res.h);
+        pmx.save(); pmx.scale(res.escala, res.escala); pmx.translate(-res.origen[0], -res.origen[1]); pmx.translate(400, 300); pmx.scale(1.05, 1.05); pmx.translate(-pts[0][0], -(pts[0][1] + 3));
+        pmx.fillStyle = '#fff'; pmx.fillRect(10, 10, W - 20, H - 20); pmx.restore();
+        const pmd = pmx.getImageData(0, 0, res.w, res.h).data, d = res.data;
+        let tot = 0, cov = 0;
+        for (let i = 0; i < res.w * res.h; i++) if (pmd[i * 4] > 128) { tot++; if (d[i * 4 + 3] > 240) cov++; }
+        return { w: res.w, h: res.h, longSide: Math.max(res.w, res.h), covPct: +(cov / Math.max(1, tot) * 100).toFixed(2), holes: tot - cov, movidos, claves: res.claves };
+      };
+      return {
+        maxDiff,
+        normal: await runSweep(120, 0),
+        rapido: await runSweep(220, 0),
+        perdido: await runSweep(120, 0.55),
+      };
+    });
+    assert.ok(resCarta.maxDiff <= 1, 'paridad PÁGINA→REPETIDA vs TEXTURA (≤ 1 nivel): ' + resCarta.maxDiff);
+    assert.ok(resCarta.normal.covPct >= 99 && resCarta.normal.holes === 0 && resCarta.normal.longSide >= 2200, 'barrido hoja carta (normal): ' + JSON.stringify(resCarta.normal));
+    assert.ok(resCarta.rapido.covPct >= 99 && resCarta.rapido.holes === 0 && resCarta.rapido.longSide >= 2200, 'barrido hoja carta (rápido): ' + JSON.stringify(resCarta.rapido));
+    assert.ok(resCarta.perdido.movidos >= 10 && resCarta.perdido.h < resCarta.normal.h * 0.80, 'barrido perdido a medias entrega solo lo cubierto sin inventar: ' + JSON.stringify(resCarta.perdido));
+    step('v150 hoja carta + paridad PÁGINA→REPETIDA + barrido 2 velocidades', resCarta);
+    await carta.context.close();
+
     console.log('\nESCÁNER: todo en orden');
   } finally { await browser.close(); }
 })().catch(error => { console.error('\n✗ ' + (error && error.stack || error)); process.exit(1); });

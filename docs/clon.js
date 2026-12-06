@@ -1807,8 +1807,27 @@
     }
     // La suavidad de la referencia: la escena se desenfoca antes de pintarla (en un lienzo pequeño:
     // el desenfoque mide siempre unos 2 puntos de ese lienzo, sea cual sea el tamaño de la salida).
-    const plain = extra.aim || extra.plain, soft = !plain && look.soft > 0 ? look.soft : 0, glow = !plain && look.glow && look.glow.amount > 0 && !(graded && look.ca && look.glow.tint
+    const plain = extra.aim || extra.plain, soft = !plain && look.soft > 0 ? look.soft : 0;
+    let glow = !plain && look.glow && look.glow.amount > 0 && !(graded && look.ca && look.glow.tint
       && Math.max(...look.glow.tint)>3) ? look.glow : null;
+    if(graded && glow && look.transferLight){
+      glow={...glow};
+      if(look.grade[0]===3 && glow.amount>.70){
+        // La estimación en luminancia incluye parte de la fuente en el borde.
+        // La contaminación aumenta cuando domina un único primario.
+        const green=clamp((128-look.grade[9])/60,0,1);
+        glow.amount=.70+(glow.amount-.70)*(.12-.10*green);
+        if(!glow.from){
+          const range=Math.hypot(look.grade[12]-look.grade[9],look.grade[13]-look.grade[10])/255;
+          const gate=GLOW_FROM*(1.20+.30*clamp(range,0,1)-.18*green);
+          glow.from=gate*(1+2*glow.amount);
+        }
+      }
+      if(look.grade[0]===1 && glow.tint && look.cdf[0]<.10 && look.grain.tone){
+        const spread=Math.max(...glow.tint)-Math.min(...glow.tint);
+        if(spread>.5)glow.tint=glow.tint.map(v=>Math.max(.035,v-.24*spread));
+      }
+    }
     let from = G.src;
     const film = !plain && globalThis.flipClonFilm, treatment = film && film.treatmentOf(look);
     const printing = film && film.hasPost(look, treatment);
@@ -3531,17 +3550,6 @@
     }
     const studioBackdrop=look.ground && look.back>.4 && (look.ground[0]<.05 || look.ground[0]>.95);
     if (response && !(studioBackdrop && look.glow && response[0]===2)) {
-      if(response[0]===3 && look.glow.amount>.70){
-        // La estimación en luminancia incluye parte de la fuente en el borde.
-        // La contaminación aumenta cuando domina un único primario.
-        const green=clamp((128-response[9])/60,0,1);
-        look.glow.amount=.70+(look.glow.amount-.70)*(.12-.10*green);
-        if(!look.glow.from){
-          const range=Math.hypot(response[12]-response[9],response[13]-response[10])/255;
-          const gate=GLOW_FROM*(1.20+.30*clamp(range,0,1)-.18*green);
-          look.glow.from=gate*(1+2*look.glow.amount);
-        }
-      }
       if(response[0]===1 && !look.ca && !look.clarity && response[6]===128 && look.grain.amount>.018
           && response[5]>140 && Math.hypot(response[3]-128,response[4]-128)<26){
         // Una emulsión de alta saturación con grano fino conserva los extremos
@@ -3555,12 +3563,12 @@
         // menos sensible incluye fuga del núcleo. Descontarla antes de componer.
         const t=look.glow.tint,spread=Math.max(...t)-Math.min(...t);
         if(spread>.5){
-          look.glow.tint=t.map(v=>Math.max(.035,v-.24*spread));
           for(const ch of [3,4])response[ch]=Math.round(128+.65*(response[ch]-128));
         }
       }
       look.grade = response;
       look.linearLight = true;
+      if(look.glow)look.transferLight=true;
       if(response[0]!==5 && (lamp || plane || sensorNoise) && !look.grain.tone && look.grain.amount<.024
           && (look.ca || look.clarity || response[0]===2 || response[0]===6 || response[0]===1 && !look.glow)){
         look.grain.amount=0;look.grain.cells=0;
@@ -4138,7 +4146,7 @@
     }
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
     if (layout) { u8(36); layout.forEach(u8); }
-    if(look.grade) {u8(look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===3 ? 132 : 128);
+    if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===3 ? 132 : 128);
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -4176,7 +4184,7 @@
       let ext = u8();
       const layout = ext === 36 ? Array.from({length:36}, u8) : null;
       if (layout) ext = u8();
-      const linearLight=ext===131;
+      const linearLight=ext===131 || ext===134;
       const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
       if (grade && (grade[0]<1 || grade[0]>(linearLight ? 7 : 4))) return null;
       const inkLift = ext===129 || ext===133 ? u8() : 0;
@@ -4199,6 +4207,7 @@
       if (inkLift) look.inkLift=inkLift;
       if (grade) look.grade=grade;
       if (linearLight) look.linearLight=true;
+      if(ext===134)look.transferLight=true;
       if (print) look.print = print;
       if (ca) look.ca = ca;
       if (width) look.edgeW = width;

@@ -348,7 +348,8 @@ async function flujo(browser, medida, opts) {
     await sin.context.close();
 
     // v150 · Hoja carta (1700×2200): disparo único PÁGINA, paridad PÁGINA→REPETIDA (±1 nivel), barrido 2 velocidades + perdido
-    const carta = await openFlip(browser, { carrete: true, sceneCamera: { scene: 'roomLit', w: 960, h: 720, fps: 30 } });
+    // (el barrido se maneja por la API del escáner, sin pasar por la interfaz: lo pide ya cargado)
+    const carta = await openFlip(browser, { todoCargado: true, carrete: true, sceneCamera: { scene: 'roomLit', w: 960, h: 720, fps: 30 } });
     await carta.page.addScriptTag({ path: ESC });
     const resCarta = await carta.page.evaluate(async () => {
       const W = 1700, H = 2200;

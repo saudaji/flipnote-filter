@@ -309,7 +309,8 @@ async function frameCost(page, adjustable) {
   try {
     const now = await opened(browser), old = await opened(published(browser));
     const { page } = now;
-    const looks = await page.evaluate(() => ['clean', 'dots', 'silueta'].map(kind => {
+    // Generar los looks guardados con el aprendiz publicado, incluido su esquema original.
+    const looks = await old.page.evaluate(() => ['clean', 'dots', 'silueta'].map(kind => {
       const l = flipClon.learn(clonRefs[kind](384));
       if (kind === 'silueta') l.figure = true;
       return l;

@@ -1005,6 +1005,7 @@
     uniform float uMirror, uCells, uScale, uSeed, uReveal, uAim, uLimited, uEdge, uVig, uSat, uRampMix, uPalN, uFlat;
     uniform vec3 uPal[8];
     uniform vec3 uPalRgb[8];       // las mismas tintas, ya en RGB de pantalla
+    uniform float uBand, uNatural;
     uniform vec3 uInk;
     uniform vec4 uDither;          // tipo (0 nada, 1 ordenado, 2 puntos, 3 líneas, 4 ruido), celdas a lo ancho, ángulo, fuerza
     uniform vec2 uGrain;           // cantidad, celdas a lo ancho
@@ -1057,6 +1058,7 @@
       vec3 p = lab(src);
       // Tonos: la luz de la escena, llevada a la distribución de la referencia.
       p.x = texture2D(uTone, vec2(clamp(p.x, .002, .998), .5)).r;
+      float inkLevel = p.x;
       // Contraste local: la luz se aparta de la de su entorno (emborronado) «uClarity» veces más.
       if (uClarity > 0.) {
         float lb = texture2D(uTone, vec2(clamp(lab(texture2D(uBlur, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).rgb).x, .002, .998), .5)).r;
@@ -1082,7 +1084,9 @@
         float z = clamp(p.x, 0., 1.) * 15., z0 = floor(z), z1 = min(15., z0 + 1.);
         vec3 dm = mix(texture2D(uLut, vec2((z0 + w.x) / 16., w.y)).rgb, texture2D(uLut, vec2((z1 + w.x) / 16., w.y)).rgb, z - z0) - .5;
         vec2 moved = p.yz + dm.xy;
+        vec2 original = p.yz;
         p.yz = mix(ramped, uChroma.zw + (moved - uChroma.zw) * uSat, uOt.y);
+        if (uNatural > 0.) p.yz = mix(p.yz, original + .25 * uChroma.zw, uNatural);
         p.x = clamp(p.x + (dm.z + .5 - 128. / 255.) * .5 * uOt.y, 0., 1.);                   // (la luz que depende del color: un cielo más oscuro, una piel más clara)
       } else p.yz = mix(ab, ramped, uRampMix);
       // Con fondo liso: lo que cae en su tono toma su color (un negro absoluto no lleva el tinte de la figura).
@@ -1150,6 +1154,18 @@
         } else {
           float t = clamp(dot(rr, e1) / max(g11, 1e-5), 0., 1.);
           col = t > mix(.5, thr, uDither.w) ? k2 : k1;
+        }
+        if (uBand > .5) {
+          float level = clamp(inkLevel, 0., 1.);
+          float index = floor(min(level, .9999) * uPalN);
+          if (uDither.x > .5) {
+            float shade = level * (uPalN - 1.);
+            float threshold = thr;
+            if (uDither.x > 2.5 && uDither.x < 3.5) threshold = .5 + .5 * cos(r.x);
+            if (uDither.x > 1.5 && uDither.x < 2.5) threshold = .5 + .25 * (cos(r.x) + cos(r.y));
+            index = floor(shade) + step(threshold, fract(shade));
+          }
+          for (int i = 0; i < 8; i++) if (abs(float(i) - min(uPalN - 1., index)) < .5) col = uPalRgb[i];
         }
         // (con tinta plana la línea está o no está: «uEdge» dice a partir de qué salto de luz se pinta
         //  —con poco, solo los bordes más marcados—; antes se comparaba fuerza × salto con ½, y una
@@ -1235,7 +1251,7 @@
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uNatural', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
       gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
@@ -1249,7 +1265,48 @@
 
   // La curva de tonos: a cada nivel de luz de la escena, el de la referencia que ocupa su mismo puesto.
   const TYPES = { none: 0, bayer: 1, dot: 2, line: 3, noise: 4 };
+  // Con una sola referencia se conocen las tintas y su orden, pero no la exposición
+  // original. En tinta plana anclamos el rango a las sombras y luces de la escena.
+  // En color continuo conservamos la exposición y solo acercamos sus extremos.
+  function transferCurve(look, hist, out) {
+    const sum = hist.reduce((a, b) => a + b, 0);
+    const quantile = q => {
+      let cum = 0;
+      for (let i = 0; i < hist.length; i++) {
+        if (hist[i] && cum + hist[i] >= q * sum) return (i + (q * sum - cum) / hist[i]) / hist.length;
+        cum += hist[i];
+      }
+      return q;
+    };
+    const lo = quantile(0.03), hi = quantile(0.97);
+    const black = look.cdf[0], white = look.cdf[32];
+    const clipped = look.chroma < 0.012 && black < 0.035 && white > 0.95;
+    for (let i = 0; i < 256; i++) {
+      const L = i / 255;
+      let t;
+      if (look.bandPal) {
+        t = (L - lo) / Math.max(0.34, hi - lo);
+      } else if (clipped) {
+        const knee = look.cdf[8] < 0.05 ? 0.30 : 0.21;
+        t = clamp((L - knee) / (1 - 2*knee), 0, 1);
+        t = t * t * (3 - 2 * t);
+      } else {
+        const low = clamp(black - 0.13, -0.12, 0.18);
+        const high = clamp(white - 0.96, -0.22, 0.04);
+        t = L + low * (1 - L) + high * L;
+        if (look.cdf[3] < 0.025 && look.cdf[28] < 0.78 && white < 0.9) {
+          t = clamp((L - 0.39) / 0.51, 0, 1);
+          t = white * t * t * (3 - 2 * t);
+        }
+        t += 0.05 * (L - 0.5 * (lo + hi)) * L * (1 - L);
+      }
+      out[i] = Math.round(255 * clamp(t, 0, 1));
+    }
+    return out;
+  }
+
   function toneCurve(look, sceneHist, amount, out) {
+    if (look.absoluteTone && !look.exact) return transferCurve(look, sceneHist, out);
     const bins = sceneHist.length, cum = new Float32Array(bins + 1);
     // El histograma de la escena sale de pocos puntos: se suaviza un paso antes de acumularlo.
     for (let k = 0; k < bins; k++) cum[k + 1] = cum[k] + 0.25 * sceneHist[Math.max(0, k - 1)] + 0.5 * sceneHist[k] + 0.25 * sceneHist[Math.min(bins - 1, k + 1)];
@@ -1325,6 +1382,12 @@
     gl.uniform1f(u.uPalN, K);
     gl.uniform3fv(u.uInk, look.palette[0]);
     gl.uniform1f(u.uLimited, look.limited ? 1 : 0);
+    // En una foto policroma la mezcla de colores depende también del sujeto.
+    // Conservar el croma de entrada evita importar el cielo de otra escena.
+    const natural = look.absoluteTone && !look.limited && look.chroma > 0.035 && !look.ground
+      ? clamp((0.78 - look.byLight) * 2.8, 0, 0.95) : 0;
+    gl.uniform1f(u.uNatural, natural);
+    gl.uniform1f(u.uBand, look.bandPal ? 1 : 0);
     gl.uniform1f(u.uFlat, look.limited && look.screen.type === 'none' ? 1 : 0);
     gl.uniform1f(u.uCells, look.pixel || 0);
     gl.uniform4f(u.uDither, TYPES[look.screen.type] || 0, look.screen.freq || 0, look.screen.angle || 0, look.screen.strength || 0);
@@ -1850,6 +1913,16 @@
       if (soft) look.soft = soft;
       // (con contraste local no hay línea de tinta: lo que parecía línea era su borde oscuro)
       if (edges.clarity) { look.clarity = edges.clarity; look.edge = 0; }
+    }
+    // Un degradado continuo puede agruparse en pocos centros bien separados.
+    // Las tintas planas, en cambio, dejan un error interior cercano a cero.
+    if (look.limited && !look.pixel && look.screen.type === 'none' && look.palette.length >= 4
+        && look.error > 0.007 && look.byLight > 0.96) look.limited = false;
+    if (!look.ground || look.back < 0.55 || (!look.limited && (look.chroma < 0.008 || look.glow))) {
+      look.absoluteTone = true;
+      const inks = look.palette;
+      const separated = inks.every((c, i) => !i || c[0] - inks[i - 1][0] > 0.065);
+      if (look.limited && (separated || look.pixel || look.screen.type !== 'none')) look.bandPal = true;
     }
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
     look.name = nameOf(look);
@@ -2390,7 +2463,7 @@
     const buf = new DataView(new ArrayBuffer(treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
-    u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0)); u8(K); u8(name.length);
+    u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0) | (look.absoluteTone ? 16 : 0) | (look.bandPal ? 32 : 0)); u8(K); u8(name.length);
     name.forEach(u8);
     for (let k = 0; k < K; k++) { const c = look.palette[k]; u16(c[0] * 10000); i16(c[1] * 10000); i16(c[2] * 10000); u16(((look.shares && look.shares[k]) || 0) * 10000); }
     u8(Math.max(0, SCREEN_TYPES.indexOf(look.screen && look.screen.type)));
@@ -2442,6 +2515,8 @@
         grain: { amount: n('grain.amount', 0, 0, 10), cells: n('grain.cells', 0, 0, 1000) }, edge: n('edge', 0, 0, 10), vignette: n('vignette', 0, 0, 1), tone: n('tone', 1, 0, 1), sat: n('sat', 1, 0, 4),
         score: num.score == null ? null : Math.round(clamp(num.score, 0, 100)),
       };
+      if (flags & 16) look.absoluteTone = true;
+      if (flags & 32) look.bandPal = true;
       if (M && !look.limited) look.ot = ot;
       if (num.soft != null) look.soft = clamp(num.soft, 0, 0.2);
       if (num['glow.amount'] != null) look.glow = { amount: clamp(num['glow.amount'], 0, 3), size: n('glow.size', 0.03, 0.001, 0.2) };

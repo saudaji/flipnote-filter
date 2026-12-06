@@ -1343,13 +1343,18 @@
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name.replace(/\[0\]$/, ''); u[name] = gl.getUniformLocation(p, name); }
     return { p, u };
   }
-  function ensureGl() {
+  // (una gráfica que se pierde no es una que falta: si el contexto se pierde mientras se prepara o a media
+  //  pasada —memoria del teléfono—, FILM no se da por muerto en la sesión; se rehace en la siguiente)
+  const perdida = gl => !!(gl && gl.isContextLost && gl.isContextLost());
+  function ensureGl(urgent) {
     if (G.gl) return true;
     if (G.failed) return false;
+    if (!urgent && G.retryAt && performance.now() < G.retryAt) return false;      // (el visor no lo reintenta en cada cuadro)
+    let gl = null;
     try {
       const state = G, canvas = archiveWorker ? new OffscreenCanvas(16, 16) : document.createElement('canvas');
       canvas.width = canvas.height = 16;
-      const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+      gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('FILM: sin WebGL 2');
       G.float = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
       G.prog = G.float ? { expose: program(gl, FRAG.expose), exposeLuces: program(gl, FRAG.exposeLuces), blur: program(gl, FRAG.blur), luma: program(gl, FRAG.luma), flow: program(gl, FRAG.flow), shutter: program(gl, FRAG.shutter), shutterAt: program(gl, FRAG.shutterAt), conjunto: program(gl, FRAG.conjunto), first: program(gl, FRAG.first), final: program(gl, FRAG.final(false)), paper: program(gl, FRAG.paper) } : { final: program(gl, FRAG.final(true)) };
@@ -1359,12 +1364,17 @@
       const tex = (target, filter) => { const t = gl.createTexture(); gl.bindTexture(target, t); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE); return t; };
       G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), src2: tex(gl.TEXTURE_2D, gl.LINEAR), crf: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
       for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1', 'fg']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); globalThis.flipFilmOptica?.release(gl); globalThis.flipObturador?.release?.(gl); state.gl = null; state.lost++; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0; if (state === G) globalThis.flipCaptura?.desactivar(); });
+      const lostGl = gl;
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); globalThis.flipFilmOptica?.release(lostGl); globalThis.flipObturador?.release?.(lostGl); state.lost++; if (state.gl && state.gl !== lostGl) return; state.gl = null; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0; if (state === G) globalThis.flipCaptura?.desactivar(); });
       G.canvas = canvas; G.gl = gl;
+      G.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0;
       return true;
-    } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; G.gl = null; return false; }
+    } catch (error) {
+      console.warn(String(error && error.message || error));
+      if (perdida(gl)) { G.gl = null; G.retryAt = performance.now() + 1500; return false; }
+      G.failed = true; G.gl = null; return false;
+    }
   }
-  const perdida = gl => !!(gl && gl.isContextLost && gl.isContextLost());
   // Tras una foto, los destinos que rehízo a su tamaño se dejan en un punto: los que el visor usa los rehace a
   // su tamaño en su siguiente cuadro (lo haría igual: no son de su tamaño), y los que solo usa la foto (H0, s1…)
   // no se quedan ocupando decenas de MB mientras se mira por el visor.
@@ -1374,6 +1384,17 @@
     if (!gl || !names || perdida(gl)) return;
     gl.activeTexture(gl.TEXTURE1);
     for (const name of names) { gl.bindTexture(gl.TEXTURE_2D, G.tex[name]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 1, 1, 0, gl.RGBA, gl.HALF_FLOAT, null); G.size[name] = [1, 1]; }
+  }
+  // Tras una excepción del revelado: si la gráfica se perdió, se suelta para rehacerla (y la foto lo dice,
+  // para reintentarse); si no, FILM queda sin gráfica en esta sesión, como siempre.
+  function fallo(error, still, capMod) {
+    console.warn(String(error && error.message || error));
+    if (perdida(G.gl)) {
+      G.gl = null; G.film = null; G.crfRef = null; G.optica = NO_OPTICA; G.motion.have = G.motion.flow = false; G.motion.w = 0;
+      if (still) throw new Error('FILM: se perdió la gráfica');
+      return false;
+    }
+    G.failed = true; capMod?.desactivar(); return false;
   }
   function releaseGpu(state) {
     if (state.gl) { globalThis.flipFilmOptica?.release(state.gl); globalThis.flipObturador?.release?.(state.gl); }
@@ -2028,7 +2049,10 @@
     return G0.now;
   }
   function renderFilm(source, srcW, srcH, ctx, mirror, variant, options) {
-    if (!ensureGl()) {
+    const urgent = options?.path === 'capture' && !options.motion;
+    if (!ensureGl(urgent)) {
+      // (una foto con la gráfica perdida no sale en otro estilo: lo dice, y se reintenta)
+      if (urgent && !G.failed) throw new Error('FILM: se perdió la gráfica');
       const control = window.flipCaptura;
       if (control?.active()?.camEv || control?.state().proteger) control.set({proteger:false});
       return control?.inspeccion2D(source,srcW,srcH,ctx,mirror,options,S.ev-S.push) || false;
@@ -2077,7 +2101,7 @@
     // Falso color: solo en el visor (nunca en foto ni en vídeo).
     if (!capture && !how.hdr && cap && cap.falsoColor) {
       try { develop(source, w, h, { ...how, falseColor: true, camEv: cap.camEv || 0, crf:cap.crf }); }
-      catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
+      catch (error) { return fallo(error, false, capMod); }
       ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = true;
       ctx.drawImage(G.canvas, 0, 0, outW, outH); ctx.restore();
       S.frame++; S.ms += (performance.now() - started - S.ms) * 0.1;
@@ -2086,7 +2110,7 @@
     }
     if (onReel) {
       try { if (shut && (shut.fresh || !G.motion.have)) develop(source, w, h, { ...how, measure: true, seed: 0 }); }
-      catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
+      catch (error) { return fallo(error, false, capMod); }
       ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.imageSmoothingEnabled = true;
       ctx.drawImage(S.reel, 0, 0, outW, outH); ctx.restore();
       S.last = started; pace();
@@ -2100,7 +2124,9 @@
       //  con cada cuadro de cine)
       if (how.foto) G.foto = new Set();
       ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? (((C.m % 211) + 211) % 211) * 1.37 : (Math.floor(started / 42) % 211) * 1.37 });
-    } catch (error) { G.foto = null; console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
+    } catch (error) { G.foto = null; return fallo(error, still, capMod); }
+    // (perdida a media pasada no lanza nada: el lienzo de la gráfica sale vacío. Una foto así no se entrega)
+    if (still && perdida(G.gl)) return fallo(new Error('FILM: se perdió la gráfica'), true, capMod);
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
@@ -2184,6 +2210,8 @@
   window.flipFilm = {
     physics, optica: globalThis.flipFilmOptica || null, release, syncUI, develop: developOne, photoCap: PHOTO_CAP,
     admiteHorquilla: () => ensureGl() && G.float,
+    // (el lado mayor de textura de la gráfica de FILM, si ya la hay: 0 si aún no)
+    maxTextura: () => G.maxTex || 0,
     gl: () => (ensureGl() && G.float ? G.gl : null),
     uploadCrf: lut => (ensureGl() ? (uploadCrf(G.gl, lut), G.tex.crf) : null),
     calibracion(modo) {

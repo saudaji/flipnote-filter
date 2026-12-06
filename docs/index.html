@@ -6192,7 +6192,7 @@ function drawCameraFrame(frame) {
       return frame;
     case 'film':
       if (!(window.renderFilm && renderFilm(frame.source, frame.srcW, frame.srcH, frame.targetCtx, frame.mirror, frame.profile.variant,
-        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH, motion: frame.options.motion, hdr: frame.options.hdr }))) {
+        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH, motion: frame.options.motion, hdr: frame.options.hdr, foto: frame.options.foto }))) {
         // Sin gráfica (WebGL 2) no hay revelado: queda la cámara AUTO 03.
         try { drawCameraFrame({ ...frame, profile: { ...frame.profile, renderer: 'auto03' } }); } catch (_) {}
       }
@@ -14246,8 +14246,10 @@ function _getCamRecordingOptions() {
     // («still», ver sensorStill) y, si no, del cuadro de vídeo entero. El vídeo sigue con la copia rápida.
     const cam = dims ? liveCamFrame() : still || { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight };
     // («motion»: es un cuadro de vídeo —la grabación manda sus medidas en «dims»—, no una foto)
+    // («foto»: FILM suelta la toma en cuanto la tiene en la gráfica, y sus destinos al terminar)
     _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctx, camMirror(), {
       path:'capture', now, resolution:options.resolution, outW:width, outH:height, motion: !!dims, own: true, hdr: still?.hdr, sinZoom: !!still?.hdr?.accumTex,
+      foto: dims ? null : { soltar: still?.soltar || null },
     });
     _renderCamStickerLayer(ctx, false);
   };
@@ -14579,6 +14581,8 @@ async function _renderCameraJpeg(options, shot) {
       }
       // (la toma del sensor y la del flash son lienzos de esta foto; el video y lo que guarda la horquilla, no)
       if (still && still.source !== vid && !still.hdr && !sueltos.includes(still.source)) sueltos.push(still.source);
+      // (y el revelado puede soltarla antes, en cuanto la copia a la gráfica: FILM lo hace)
+      if (still && still.source !== vid && !still.hdr) still.soltar = () => _dropCanvas(still.source);
       const previousResize = _photoGpuResize;
       _photoGpuResize = [];
       try {

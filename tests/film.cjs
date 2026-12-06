@@ -37,7 +37,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/film.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, pickCamera } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 
 (async () => {
@@ -46,6 +46,10 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } });
     await page.waitForTimeout(600);
     await page.evaluate(() => localStorage.removeItem('flip.film'));
+    await cierraPrimera(page);
+    await pickCamera(page, 'FILM', 'RETRATO400');
+    await page.waitForFunction(() => window.flipFilm && !_flipPendingCamera('FILM'));
+    await pickCamera(page, 'DSI', 'STD');
     // El equipo de medida, en la página: cartas de parches y lectura del revelado en luz lineal.
     await page.evaluate(() => {
       const toLin = v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
@@ -860,20 +864,26 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     // quien traía ajustes guardados de antes de los formatos de cine chico conserva SU formato
     await page.evaluate(() => localStorage.setItem('flip.film', JSON.stringify({ ev: 0, push: 0, format: 0, paper: 1, filter: 0, toner: 0, grain: true })));
     await page.reload();
-    await page.waitForFunction(() => window.flipFilm && document.getElementById('vFilmFormat'), null, { timeout: 20000 });
+    await page.locator('#btnSplashOriginal').click();
+    await pickCamera(page, 'FILM');
+    await page.waitForFunction(() => camFamily === 'FILM' && document.getElementById('vFilmFormat'), null, { timeout: 20000 });
     const old = await page.evaluate(() => ({ s: flipFilm.settings(), text: document.getElementById('vFilmFormat').textContent, max: document.getElementById('filmFormat').max }));
     assert.deepEqual([old.s.format, old.text, old.max], [2, '½ CUADRO', '5'], 'lo guardado como medio cuadro sigue siendo medio cuadro: ' + JSON.stringify(old));
     assert.equal(old.s.luces, 7, 'quien guardó sus ajustes antes de LUCES entra con las de fábrica (las luces ya no se truenan)');
     await page.evaluate(() => flipFilm.set({ format: 0 }));
     await page.reload();
-    await page.waitForFunction(() => window.flipFilm && document.getElementById('vFilmFormat'), null, { timeout: 20000 });
+    await page.locator('#btnSplashOriginal').click();
+    await pickCamera(page, 'FILM');
+    await page.waitForFunction(() => camFamily === 'FILM' && document.getElementById('vFilmFormat'), null, { timeout: 20000 });
     assert.deepEqual(await page.evaluate(() => [flipFilm.settings().format, document.getElementById('vFilmFormat').textContent]), [0, 'SÚPER 8'], 'y lo que se guarda ahora se lee tal cual');
     step('los ajustes guardados de antes conservan su formato', old);
 
     // con poca luz la cámara baja sola a 15 cuadros por segundo: ya expone largo, y el obturador se cierra
     const dark = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 15 } });
-    await dark.page.evaluate(() => { localStorage.removeItem('flip.film'); _setCamFamily('FILM'); });
-    await dark.page.waitForFunction(() => camFamily === 'FILM' && flipFilm.state().frame > 3, null, { timeout: 20000 });
+    await dark.page.evaluate(() => localStorage.removeItem('flip.film'));
+    await cierraPrimera(dark.page);
+    await pickCamera(dark.page, 'FILM', 'RETRATO400');
+    await dark.page.waitForFunction(() => camFamily === 'FILM' && window.flipFilm?.state().frame > 3, null, { timeout: 20000 });
     await dark.page.locator('#deckModeSwitch').click();
     await dark.page.waitForFunction(() => camMode === 'video' && flipFilm.state().shuttering && flipFilm.state().cameraMs > 0, null, { timeout: 10000 });
     await dark.page.waitForTimeout(1500);

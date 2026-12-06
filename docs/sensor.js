@@ -165,7 +165,9 @@ const flipSensor = (() => {
     let frame = null;
     try {
       frame = new VideoFrame(video);
+      const sampledAt = performance.now();
       if (!(await convertInto(state, frame, video))) { fail(state); return null; }
+      state.sampledAt = sampledAt;
       state.at = performance.now();
       state.fails = 0;
       return state;

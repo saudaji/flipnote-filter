@@ -108,7 +108,8 @@ const KIT = () => {
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { boot: false, desktop: true });
+    // La sonda monta el mundo 3D desde el global de CUARTO.
+    const { page, errors } = await openFlip(browser, { todoCargado: true, boot: false, desktop: true });
     await page.waitForFunction(() => document.readyState === 'complete');
     if (await page.evaluate(() => typeof window.renderCuarto) !== 'function') await page.addScriptTag({ path: path.join(__dirname, '..', 'docs', 'cuarto.js') });
     await page.evaluate(KIT);

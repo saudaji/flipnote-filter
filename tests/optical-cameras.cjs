@@ -1,6 +1,8 @@
 // Run against a static server for docs/, with playwright-core and Chrome installed.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 
 async function main() {
   const browser = await chromium.launch({
@@ -8,8 +10,18 @@ async function main() {
     args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'],
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    // La ruta que instala la máscara debe recibir la petición de SILUETA.
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     await page.addInitScript(() => { try { localStorage.setItem('flip.primera.vista', '1'); } catch (_) {} });   // (no es la primera vez: sin hoja de plantillas)
+    // Inyecta el detector de prueba cuando la app carga SILUETA al entrar a FLOW.
+    await page.route('**/silhouette.js', route => route.fulfill({
+      contentType: 'text/javascript',
+      body: readFileSync(path.join(__dirname, '../docs/silhouette.js'), 'utf8') + `
+      const mask = new Float32Array(64 * 64);
+      for (let row = 18; row < 46; row++) mask.fill(1, row * 64 + 24, row * 64 + 40);
+      // Máscara conocida en lugar del detector de siluetas.
+      flipSilhouette.use(() => ({ data: mask, width: 64, height: 64 }));`,
+    }));
     await page.goto(process.env.FLIP_URL || 'http://127.0.0.1:8742');
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0);
@@ -58,11 +70,10 @@ async function main() {
     assert.deepEqual(result.calls, [true, false]);
     assert.equal(result.duplicate, null);
     assert.deepEqual(result.jpeg, ['image/jpeg', 'image/jpeg']);
+    await page.locator('#shellModule').click();
+    await page.locator('#shellLauncher [data-module="sflow"]').click();
+    await page.waitForFunction(() => activeTab === 'sflow' && window._sfParams);
     await page.evaluate(() => {
-      const mask = new Float32Array(64 * 64);
-      for (let row = 18; row < 46; row++) mask.fill(1, row * 64 + 24, row * 64 + 40);
-      // Máscara conocida en lugar del detector de siluetas.
-      flipSilhouette.use(() => ({ data: mask, width: 64, height: 64 }));
       window._sfParams.trail = 0;
       window.flowGlyphs = [];
       const ctx = document.getElementById('sflowCanvas').getContext('2d');
@@ -75,8 +86,6 @@ async function main() {
     });
     // FLOW arranca solo al entrar en el módulo. En la gráfica (flow.js) los glifos no pasan por
     // fillText: sus posiciones se leen del propio motor.
-    await page.locator('#shellModule').click();
-    await page.locator('#shellLauncher [data-module="sflow"]').click();
     await page.waitForFunction(() => {
       const probe = window.FlipFlow && FlipFlow.stats().gpu && FlipFlow.probe();
       if (probe) window.flowGlyphs = probe.particles.filter(p => p.kind === 'contorno').map(p => p.x / sflowCanvas.width);

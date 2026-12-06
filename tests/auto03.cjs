@@ -25,7 +25,8 @@ const LIMIT = SAFARI ? { corr: 0.995, mad: 0.6, over3: 1.5 } : { corr: 0.9995, m
 async function main() {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser);
+    // La carta sintética se entrega directamente a renderAuto03.
+    const { page, errors } = await openFlip(browser, { todoCargado: true });
     // 1 · En vivo: el bucle de la cámara pinta DAY con la gráfica.
     await page.evaluate(() => { _setCamFamily('AUTO03'); camVariant = 'DAY'; _applyCamState(); });
     const before = await page.evaluate(() => flipAuto03.state().frames);

@@ -2,13 +2,15 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, cierraPrimera, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, pickCamera, ENGINE } = require('./lib/harness.cjs');
 const W = 240, H = 180, url = process.env.FLIP_URL;
 const log = (name, result) => console.log('✓', name, JSON.stringify(result));
 async function prepare(browser, w=W, h=H, fps=30) {
   const run = await openFlip(browser,{carrete:true,sceneCamera:{rango:true,w,h,fps,fotoMs:35,
     obturador:{manual:true,escena:'gris',reloj:fps===20}},context:{serviceWorkers:'block',viewport:{width:395,height:821}}});
   await cierraPrimera(run.page);
+  await pickCamera(run.page, 'FILM', 'RETRATO400');
+  await run.page.waitForFunction(() => window.flipObturador && !_flipPendingCamera('FILM'));
   await run.page.evaluate(async ({w,h}) => {
     FlipKit.select('FILM','RETRATO400'); FlipKit.hold();
     await flipFilm.ready('RETRATO400');
@@ -388,9 +390,12 @@ async function fallbacks(page) {
   assert.deepEqual(out,{missing:null,cancelled:true,open:false,pending:false});log('Tiempo no informado y pérdida de pista',out);
 }
 async function baseline(browser) {
-  // Servir los tres archivos originales desde git en el mismo origen y motor evita comparar GPUs distintas.
+  // El banco llama directamente a renderFilm y compara dos aplicaciones coherentes en la misma GPU.
   const run=await openFlip(browser,{sceneCamera:{scene:'roomLit',w:640,h:360,fps:30,freeze:1},context:{serviceWorkers:'block'}});
   const {page,context,errors}=run;
+  await cierraPrimera(page);
+  await pickCamera(page, 'FILM', 'RETRATO400');
+  await page.waitForFunction(() => window.flipObturador && !_flipPendingCamera('FILM'));
   async function measure(){
     return page.evaluate(async()=>{
       FlipKit.select('FILM','RETRATO400');FlipKit.hold();await flipFilm.ready('RETRATO400');
@@ -418,10 +423,23 @@ async function baseline(browser) {
   }
   try{
     const after=await measure();
-    for(const [file,type] of [['film.js','text/javascript'],['captura.js','text/javascript'],['index.html','text/html']]){
-      const body=execFileSync('git',['show',(process.env.FLIP_ANTES || 'b62dcc9')+':docs/'+file],{maxBuffer:5<<20});   // (v139: la última versión publicada sin obturador; origin/main ya lo trae)
-      await context.route(file==='index.html'?new URL('/',url || page.url()).href:'**/'+file+'*',route=>route.fulfill({body,contentType:type+'; charset=utf-8'}));
-    }
+    const ref = process.env.FLIP_ANTES || 'b62dcc9';  // v139, la última versión sin obturador
+    const origin = new URL(url || page.url()).origin;
+    const types = { js: 'text/javascript', css: 'text/css', html: 'text/html' };
+    const reference = new Map();
+    await context.route(target => target.origin === origin &&
+      (target.pathname === '/' || /[.](js|css|html)$/.test(target.pathname)), route => {
+      const name = new URL(route.request().url()).pathname.slice(1) || 'index.html';
+      if (!reference.has(name)) {
+        try {
+          reference.set(name, execFileSync('git', ['show', ref + ':docs/' + name],
+            { maxBuffer: 5 << 20, stdio: ['ignore', 'pipe', 'ignore'] }));
+        } catch (_) { reference.set(name, null); }
+      }
+      const body = reference.get(name);
+      return body ? route.fulfill({ body, contentType: types[name.split('.').at(-1)] + '; charset=utf-8' })
+        : route.fulfill({ status: 404 });
+    });
     await page.reload();await page.locator('#btnSplashOriginal').click();await page.waitForFunction(()=>vid.videoWidth>0);
     assert.equal(await page.evaluate(()=>typeof flipObturador),'undefined');
     const before=await measure();log('AUTO a 30 fps y hashes PROTEGER/horquilla',{before,after});
@@ -439,6 +457,9 @@ async function sinFlotantes(browser) {
       localStorage.setItem('flip.film',JSON.stringify({v:2,velocidad:6}));
     });
     await page.reload();await page.locator('#btnSplashOriginal').click();await page.waitForFunction(()=>vid.videoWidth>0);
+    await cierraPrimera(page);
+    await pickCamera(page, 'FILM', 'RETRATO400');
+    await page.waitForFunction(() => window.flipObturador && !_flipPendingCamera('FILM'));
     const result=await page.evaluate(async()=>{
       FlipKit.select('FILM','RETRATO400');FlipKit.hold();await flipFilm.ready('RETRATO400');
       return {float:flipFilm.admiteHorquilla(),doble:!document.getElementById('btnFilmDoble').hidden,

@@ -102,24 +102,36 @@ async function measureBoot(browser) {
   }
 }
 
-// Medida oficial de Neon (ticket 44, measureShutter). El reloj vive en la
-// página y se detiene cuando termina flipCarrete.add. Se sondea fuera del intervalo.
+// Toque real con los motores todavía a demanda. La CPU se frena a partir del
+// primer cuadro y el reloj termina cuando el carrete confirma la escritura.
 async function measureShutter(browser, w, h) {
   const { context, page } = await H.openFlip(browser, {
-    carrete: true,
+    boot: false, carrete: true,
     context: contextOptions,
     sceneCamera: { scene: 'roomLit', w, h, fps: 30 },
   });
   try {
     page.setDefaultTimeout(6000);
-    await page.waitForTimeout(800);
-    await H.cierraPrimera(page);
-    await page.waitForTimeout(400);
-    await page.addScriptTag({ path: path.join(__dirname, 'lib/clon-refs.js') });
+    await page.evaluate(() => {
+      window.__primerCuadro = new Promise(resolve => {
+        const render = _renderCamEngineFrame;
+        _renderCamEngineFrame = function (...args) {
+          const result = render.apply(this, args);
+          if (args[5]?.path === 'preview') { _renderCamEngineFrame = render; resolve(); }
+          return result;
+        };
+      });
+    });
+    await page.locator('#btnSplashOriginal').tap();
+    await page.evaluate(() => window.__primerCuadro);
     await throttle(context, page);
+    await H.cierraPrimera(page);
+    await page.addScriptTag({ path: path.join(__dirname, 'lib/clon-refs.js') });
     const byFam = {};
     for (const [fam, vari] of shots) {
-      await H.pickCamera(page, fam, vari || undefined);
+      if (!await page.evaluate(([family, variant]) => camFamily === family && (!variant || camVariant === variant), [fam, vari])) {
+        await H.pickCamera(page, fam, vari || undefined);
+      }
       if (fam === 'CLON') {
         const active = await page.evaluate(async () => {
           const look = await flipClon.adopt(clonRefs.duotone(400));
@@ -130,26 +142,48 @@ async function measureShutter(browser, w, h) {
       await page.waitForTimeout(700);
       const samples = [];
       for (let r = 0; r < 3; r++) {
-        const m = await page.evaluate(async () => {
+        await page.evaluate(async () => {
           const prev = (await flipCarrete.list()).length;
-          const t0 = performance.now();
-          let tJpeg = 0, tRoll = 0;
-          const origAdd = flipCarrete.add;
-          const done = new Promise(resolve => {
+          const add = flipCarrete.add;
+          const preflight = performance.now();
+          let contact, timer;
+          const shutter = document.getElementById('deckShutter');
+          const atContact = event => { contact = event.timeStamp; };
+          shutter.addEventListener('pointerdown', atContact, { capture: true, once: true });
+          window.__disparo = new Promise(resolve => {
+            timer = setTimeout(() => {
+              flipCarrete.add = add;
+              shutter.removeEventListener('pointerdown', atContact, true);
+              resolve({ error: 'El disparo no llegó al carrete' });
+            }, 15000);
             flipCarrete.add = async function (...args) {
-              tJpeg = performance.now() - t0;
-              const res = await origAdd.apply(this, args);
-              tRoll = performance.now() - t0;
-              flipCarrete.add = origAdd;
-              resolve();
-              return res;
+              flipCarrete.add = add;
+              clearTimeout(timer);
+              shutter.removeEventListener('pointerdown', atContact, true);
+              const before = performance.now();
+              try {
+                const result = await add.apply(this, args);
+                const after = performance.now();
+                if (contact === undefined) resolve({ error: 'Falta el contacto del disparador' });
+                else resolve({
+                  totalMs: +(after - contact).toFixed(1),
+                  playwrightMs: +(after - preflight).toFixed(1),
+                  preflightMs: +(contact - preflight).toFixed(1),
+                  beforeIdbMs: +(before - contact).toFixed(1),
+                  idbMs: +(after - before).toFixed(1),
+                  added: (await flipCarrete.list()).length - prev,
+                });
+                return result;
+              } catch (error) {
+                resolve({ error: String(error.message || error) });
+                throw error;
+              }
             };
           });
-          document.getElementById('deckShutter').click();
-          await Promise.race([done, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout shutter')), 15000))]);
-          const after = (await flipCarrete.list()).length;
-          return { totalMs: +tRoll.toFixed(1), beforeIdbMs: +tJpeg.toFixed(1), idbMs: +(tRoll - tJpeg).toFixed(1), added: after - prev };
         });
+        await page.locator('#deckShutter').tap();
+        const m = await page.evaluate(() => window.__disparo);
+        assert.equal(m.error, undefined, fam + ' · ' + (m.error || ''));
         assert.equal(m.added, 1, fam + ' debe guardar una toma');
         samples.push(m);
         await page.waitForTimeout(500);
@@ -158,6 +192,7 @@ async function measureShutter(browser, w, h) {
       byFam[fam] = {
         medianTotalMs: med(times),
         rangeTotalMs: range(times),
+        medianPlaywrightMs: med(samples.map(s => s.playwrightMs)),
         medianBeforeIdbMs: med(samples.map(s => s.beforeIdbMs)),
         medianIdbMs: med(samples.map(s => s.idbMs)),
         samples,

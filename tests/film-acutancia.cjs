@@ -164,7 +164,8 @@ async function benchmark(page, acutancia) {
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { boot: false });
+    // Se llama directamente al revelador y se lee su salida.
+    const { page, errors } = await openFlip(browser, { todoCargado: true, boot: false });
     const stats = await page.evaluate(measure);
     assert.ok(stats.over >= 2 && Math.max(stats.residual, stats.wideRinging) / stats.over < .2, JSON.stringify(stats));
     assert.ok(stats.clean < 1 && Math.abs(stats.texture - 1) <= .05, JSON.stringify(stats));
@@ -174,7 +175,8 @@ async function benchmark(page, acutancia) {
     assert.ok(stats.small.width > stats.large.width && stats.pushed.normalized > stats.small.normalized, JSON.stringify(stats));
     assert.ok(stats.flat === 0 && Math.abs(stats.grain - 1) <= .1, JSON.stringify(stats));
     console.log('✓ densidad, radio ' + stats.small.radiusPx.toFixed(2) + ' px en SÚPER 8 · ' + stats.large.radiusPx.toFixed(2) + ' px en 4 × 5 · empuje ' + stats.pushed.normalized.toFixed(2) + ' frente a ' + stats.small.normalized.toFixed(2) + ' · grano ×' + stats.grain);
-    const fallback = await openFlip(browser, { boot: false });
+    // Se llama directamente al revelador y se lee su salida.
+    const fallback = await openFlip(browser, { todoCargado: true, boot: false });
     const backed = await fallback.page.evaluate(() => {
       const getExtension = WebGL2RenderingContext.prototype.getExtension;
       WebGL2RenderingContext.prototype.getExtension = function (name) {
@@ -200,7 +202,8 @@ async function benchmark(page, acutancia) {
       for (const [name, png] of await page.evaluate(stillLife)) saveDataUrl(path.join(process.argv[pairs + 1], name), png);
     }
     if (process.argv.includes('--medir')) {
-      const base = process.env.FLIP_BASE_URL && await openFlip(browser, { boot: false, url: process.env.FLIP_BASE_URL });
+      // Se llama directamente al revelador y se lee su salida.
+      const base = process.env.FLIP_BASE_URL && await openFlip(browser, { todoCargado: true, boot: false, url: process.env.FLIP_BASE_URL });
       const before = base ? await benchmark(base.page, 0) : null;
       if (base) await base.context.close();
       console.log('1024×768 · ' + ENGINE + ' · ' + JSON.stringify({ before, zero: await benchmark(page, 0), five: await benchmark(page, 5) }));

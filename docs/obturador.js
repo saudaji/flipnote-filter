@@ -1069,4 +1069,6 @@
         memoriaGpu: { actualBytes: st?.curBytes || 0, picoBytes: Math.max(S.peak,st?.peakBytes || 0), exp1Bytes: S.primera ? st.exp1W*st.exp1H*8 : 0 } };
     }
   };
+  // Al cargarse a demanda, CAPTURA puede haber registrado ya la pista y no repetir el aviso.
+  if (typeof stream !== 'undefined' && stream) onTrack(stream.getVideoTracks()[0] || null);
 })();

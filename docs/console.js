@@ -342,13 +342,16 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
   const cameraEntries = [...knobs,...selectors,...toggles];
   const cameraBanks = new Map();
   for (const entry of cameraEntries) {
-    const pane = entry.row.closest('.cs-pane');
-    if (!cameraBanks.has(pane)) cameraBanks.set(pane,bankFor(pane));
-    entry.pane = pane;
+    entry.pane = entry.row.closest('.cs-pane');
     entry.row.inert = true;
   }
   function syncCamera() {
     if (!document.body.classList.contains("cam-edit-open")) return;
+    if (!cameraBanks.size) {
+      for (const { pane } of cameraEntries) {
+        if (!cameraBanks.has(pane)) cameraBanks.set(pane, bankFor(pane));
+      }
+    }
     for (const [pane,bank] of cameraBanks) {
       if (!pane.offsetParent) continue;
       const items = cameraEntries.filter(e => e.pane===pane && e.row.offsetParent);

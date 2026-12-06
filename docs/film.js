@@ -1922,12 +1922,13 @@
   // Del vídeo se lee el último cuadro que avisó. En Android los motores leen la copia reducida del sensor
   // (sensor.js), que se pide un poco antes de dibujar y se rehace a su propio paso: lleva el cuadro que
   // había cuando se pidió, que puede no ser el último que avisó. Se reconoce cada copia por su hora y se
-  // le pone la del último cuadro que había avisado antes de que la copia estuviera lista.
+  // le pone la hora del cuadro que había avisado antes de tomar la copia, sin sumar la conversión a RGB.
   function sourceFrame(clock, source) {
     const copy = source !== clock.el && typeof flipSensor !== 'undefined' && flipSensor.current ? flipSensor.current(clock.el, 1e9) : null;
     if (!copy || copy.canvas !== source) return { key: clock.seq, at: clock.time };
     let at = null;
-    for (const h of clock.hist) if (h.now <= copy.at) at = h.at;
+    const sampledAt = copy.sampledAt ?? copy.at;
+    for (const h of clock.hist) if (h.now <= sampledAt) at = h.at;
     return { key: copy.at, at: at == null ? clock.time : at };
   }
   // Qué parte del intervalo entre dos cuadros estuvo «abierto» el obturador (solo en modo vídeo).

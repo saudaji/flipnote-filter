@@ -5835,22 +5835,26 @@ function _flipWarmAfterFrame() {
     if (index >= _flipAllAssets.length) { activity.abort(); return; }
     const untilQuiet = lastInput + 600 - performance.now();
     if (untilQuiet > 0) { setTimeout(whenIdle, untilQuiet); return; }
-    if (deadline && deadline.timeRemaining() < 8) { whenIdle(); return; }
-    _flipEnsure([_flipAllAssets[index++]]).catch(() => {}).then(whenIdle);
+    if (deadline && !deadline.didTimeout && deadline.timeRemaining() < 8) { whenIdle(); return; }
+    // Cada carga se separa de la siguiente para que el visor tenga tiempo de pintar.
+    _flipEnsure([_flipAllAssets[index++]]).catch(() => {}).then(() => setTimeout(whenIdle, 80));
   }
   function whenIdle() {
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(step);
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 240 });
     else setTimeout(step, 90);
   }
   requestAnimationFrame(() => {
+    const warmPhoto = () => { if (typeof flipCarrete !== 'undefined') flipCarrete.preparePhotoWorker?.(); };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(warmPhoto, { timeout: 700 });
+    else setTimeout(warmPhoto, 90);
     const warmScope = () => _flipEnsure(_flipCameraAssets.OSCAM).then(() => {
       const compile = () => {
         if (typeof warmOpticalScope === 'function' && camFamily !== 'OSCAM') warmOpticalScope(ctxD);
       };
-      if (typeof requestIdleCallback === 'function') requestIdleCallback(compile);
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(compile, { timeout: 500 });
       else setTimeout(compile, 90);
     }).catch(() => {});
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(warmScope);
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(warmScope, { timeout: 500 });
     else setTimeout(warmScope, 90);
     setTimeout(whenIdle, 1800);
   });
@@ -6022,6 +6026,34 @@ function _dropCanvasCache(cache) {
   for (const item of cache.values()) { const c = item && (item.canvas || item); if (c && typeof c.width === 'number' && c.getContext) { c.width = 0; c.height = 0; } }
   cache.clear();
 }
+let _dropVfdCaptureCaches = null;
+// PRENSA pinta en la gráfica: al dejar de usarse suelta su contexto (el sistema limita cuántos hay).
+_camLayerSets.press = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipPress) flipPress.release(); } };
+_camLayerSets.film = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipFilm) flipFilm.release(); } };
+_camLayerSets.clon = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipClon) flipClon.release(); } };
+_camLayerSets.consola = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipConsola) flipConsola.release(); } };
+// Las cámaras nuevas, igual: cada una suelta su gráfica (window.flipMatriz.release(), etc.) a los seis segundos sin uso.
+for (const [renderer, api] of [['matriz', 'flipMatriz'], ['tesela', 'flipTesela'], ['chispa', 'flipChispa'], ['brasa', 'flipBrasa'], ['cuarto', 'flipCuarto'], ['gusano', 'flipGusano'], ['espectro', 'flipEspectro'], ['pixel', 'flipPixel']]) {
+  _camLayerSets[renderer] = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { const m = window[api]; if (m && typeof m.release === 'function') m.release(); } };
+}
+_camLayerSets.escaner = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipEscaner) flipEscaner.release(); } };   // texturas
+_camLayerSets.stamp = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (typeof _stampRelease === 'function') _stampRelease(); } };
+_camLayerSets.oscam = { used: 0, parked: false, canvases: () => [], build: () => {},
+  drop: () => { if (typeof releaseOpticalScopes === 'function') releaseOpticalScopes(); } };
+_camLayerSets.dsi = { used: 0, parked: false, canvases: () => [], build: () => {},
+  drop: () => { _dropCanvasCache(_dsiScanCache); _dropCanvasCache(_dsiRenderTargetCache); } };
+_camLayerSets.auto03 = { used: 0, parked: false, canvases: () => [], build: () => {},
+  drop: () => { _dropCanvasCache(_auto03RenderTargetCache); _dropCanvasCache(_auto03BloomTargetCache); } };
+// Suelta las cachés de lienzos a tamaño de foto (no tocan los del visor, que son de tamaño fijo).
+function _dropCaptureCaches() {
+  for (const cache of [_dsiScanCache, _dsiRenderTargetCache, _dlpScanCache, _dlpRenderTargetCache,
+    _caskiaRenderTargetCache, _caskiaOverlayCache, _caskiaEInkOverlayCache,
+    _softCanvases]) _dropCanvasCache(cache);
+  _dropCanvasCache(_auto03RenderTargetCache);
+  _dropCanvasCache(_auto03BloomTargetCache);
+  _dropVfdCaptureCaches?.();
+}
+
 function _parkCamLayers(set) {
   set.parked = true;
   for (const c of set.canvases()) { c.width = 0; c.height = 0; }
@@ -6997,14 +7029,16 @@ function _setCamFamily(fam, variant) {
   if (!CAM_FAMILIES[fam]) return;
   const list = _getCamFamilyConfig(fam).variants;
   const last = camLastVariants[fam];
-  const changed = camFamily !== fam;
+  const changed = camFamily !== fam, previousFps = camFpsTarget;
   camFamily = fam;
   camVariant = list.find(item => item.id === variant)?.id ||
     list.find(item => item.id === last)?.id || list[0]?.id || 'STD';
   camFamilyTrayOpen = false;
   camEditOpen = false;
   _applyCamState();
-  if (changed && cameraRunning) {
+  // Despierta el visor si el nuevo motor tiene una cadencia más alta. Al pasar a uno
+  // más lento, su intervalo todavía manda y la paleta espera al primer cuadro real.
+  if (changed && cameraRunning && camFpsTarget > previousFps) {
     camCadenceRestart = true;
     scheduleFrame(cameraLoop);
   }
@@ -10766,7 +10800,7 @@ const _isMobile      = window.innerWidth <= 768 || /Mobi|Android/i.test(navigato
 const IS_ANDROID     = /Android/i.test(navigator.userAgent);
 // (un iPad dice ser un Mac: se le reconoce por tener pantalla táctil)
 const _IS_IOS        = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const ASCII_DEV_MAX     = IS_ANDROID ? (window.flipAscii && window.WebGL2RenderingContext ? 160 : 120) : (_isMobile ? 900 : 1400);   // con la gráfica (ascii.js) el teléfono aguanta 160 en vivo
+const ASCII_DEV_MAX     = IS_ANDROID ? (window.WebGL2RenderingContext ? 160 : 120) : (_isMobile ? 900 : 1400);   // con la gráfica (ascii.js) el teléfono aguanta 160 en vivo
 // Live preview cap: still lighter than final render, but high enough to recover dense glyph texture.
 const ASCII_PREVIEW_MAX = IS_ANDROID ? 72 : (_isMobile ? 220 : 420);
 const ASCII_ANDROID_DEFAULT = 56;
@@ -11640,7 +11674,7 @@ function switchTab(tab) {
   document.getElementById('palettes' ).style.display = (isUp || isSono || isWmp || isScrash || isAscii || isSflow || isFusion || isEdit || isStage) ? 'none' : '';
   fpsEl.style.display = isCam ? '' : 'none';
   // Stop SF cam when leaving the tab
-  if (!isSflow) _sflowStop();
+  if (!isSflow) window._sflowStop?.();
 
   // Themes
   document.body.classList.toggle('ascii-mode', isAscii);
@@ -11954,6 +11988,7 @@ function renderFlipNav(mode) {
   const _origSwitch = switchTab;
   switchTab = function(tab) {
     _origSwitch(tab);
+    if (activeTab !== tab) return;
     relayout(); // stack vars depend on auto-height HUDs — resync on every tab change
     renderFlipNav(tab);
     _updateExportBar(tab);
@@ -13341,9 +13376,7 @@ function _ensureFlipSettingsUI() {
     secFormat: document.getElementById('flipSettingsFormat'),
     secAudio: document.getElementById('flipSettingsAudio'),
   };
-  _renderFlipSettingsSections();
   _bindFlipSettingsPanel();
-  _syncFlipSettingsUI();
   return _flipSettingsDom;
 }
 function _renderFlipSettingsSections() {
@@ -13364,12 +13397,13 @@ function _renderFlipSettingsSections() {
   // (textos v137: sin «Proporción» —los dibujos de cuadro lo dicen— ni las dos frases que explicaban; las teclas
   //  OFF · ON · LO-FI dejan FORMATO, donde «audio» salía cuatro veces, y abren la pestaña AUDIO)
   if (window.flipFeel) flipFeel.mount(_flipSettingsDom.secFormat.querySelector('#flipFeelPills'));
-  _flipSettingsDom.secAudio.innerHTML = `
+  // La carcasa ya insertó su botón de micrófono en esta sección.
+  _flipSettingsDom.secAudio.insertAdjacentHTML('beforeend', `
     <div class="flip-settings-block">
       <div id="flipAudioModePills" class="flip-settings-pills"></div>
     </div>
     <div id="flipAudioCards"></div>
-  `;
+  `);
 
   const tiles = _flipSettingsDom.secFormat.querySelector('#flipFormatTiles');
   FLIP_FORMAT_OPTIONS.forEach(opt => {
@@ -13544,6 +13578,10 @@ function _setFlipSettingsSection(sectionId) {
 function _toggleFlipSettings(open) {
   const dom = _ensureFlipSettingsUI();
   const nextOpen = typeof open === 'boolean' ? open : !dom.panel.classList.contains('open');
+  if (nextOpen && !dom.secFormat.firstElementChild) {
+    _renderFlipSettingsSections();
+    _syncFlipSettingsUI();
+  }
   dom.panel.classList.toggle('open', nextOpen);
   dom.backdrop.classList.toggle('open', nextOpen);
   dom.panel.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
@@ -13583,7 +13621,8 @@ function _bindFlipSettingsPanel() {
 _ensureFlipSettingsUI();
 (() => {
   const [aw, ah] = String((flipAudioSettings && flipAudioSettings.aspectRatio) || _getCurrentAspectId() || '4:3').split(':').map(n => parseInt(n, 10));
-  if (aw && ah) applyCamAspect(aw, ah);
+  if (aw && ah && (aw !== camAspW || ah !== camAspH)) applyCamAspect(aw, ah);
+  else _syncAspectButtonsUI();
 })();
 
 // Preloader: fade out after fonts load or 1.5s max, whichever comes first
@@ -14216,6 +14255,11 @@ function waitForCameraFrame(video) {
 }
 let flashPhotoPending = false;
 async function cameraPhoto() {
+  const family = camFamily, variant = camVariant, tab = activeTab, mode = camMode, source = stream;
+  if (_flipPendingCamera(family)) {
+    try { await _flipEnsure(_flipCameraAssets[family]); } catch (error) { _flipLoadError(error); return null; }
+    if (family !== camFamily || variant !== camVariant || tab !== activeTab || mode !== camMode || source !== stream) return null;
+  }
   const fin = globalThis.flipTelemetria?.toma();
   const foto = await _cameraPhoto();
   fin?.(foto);
@@ -14595,12 +14639,6 @@ btnCap.addEventListener('click', async () => {
   }
   if (window.flipPixel && flipPixel.disparo('cam')) return;       // (PÍXEL FINO con la tecla GIF: el disparador graba un GIF)
   if (camMode === 'foto') {
-    // Si la cámara acaba de elegirse, espera su motor antes de aceptar la toma.
-    const family = camFamily, variant = camVariant;
-    if (_flipPendingCamera(family)) {
-      try { await _flipEnsure(_flipCameraAssets[family]); } catch (error) { _flipLoadError(error); return; }
-      if (family !== camFamily || variant !== camVariant || camMode !== 'foto' || activeTab !== 'cam') return;
-    }
     // Take photo
     if (_photoBusy) return;                                        // la toma anterior aún se está revelando
     _photoBusy = true;

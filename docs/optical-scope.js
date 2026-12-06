@@ -393,27 +393,38 @@ function vectorContours(V, luma, sensitivity, detail, firstFrame, stab = 1, dt =
 
 // Quita los puntos que no cambian la forma (Douglas-Peucker): una recta queda en dos puntos
 // y el haz la traza limpia; una curva conserva los que necesita.
-function vectorSimplify(pts, eps) {
+function vectorPixels(V, pts, sx, sy) {
   const count = pts.length / 2;
-  if (count < 4) return pts;
-  const keep = new Uint8Array(count);
-  keep[0] = 1; keep[count - 1] = 1;
-  const stack = [0, count - 1], limit = eps * eps;
-  while (stack.length) {
-    const b = stack.pop(), a = stack.pop();
-    if (b - a < 2) continue;
-    const ax = pts[2 * a], ay = pts[2 * a + 1], dx = pts[2 * b] - ax, dy = pts[2 * b + 1] - ay, len2 = dx * dx + dy * dy;
-    let worst = 0, at = -1;
-    for (let i = a + 1; i < b; i++) {
-      const qx = pts[2 * i] - ax, qy = pts[2 * i + 1] - ay;
-      const cross = qx * dy - qy * dx;
-      const d = len2 < 1e-6 ? qx * qx + qy * qy : (cross * cross) / len2;
-      if (d > worst) { worst = d; at = i; }
+  let keep = null, points = count;
+  if (count >= 4) {
+    keep = V.simplifyKeep;
+    if (!keep || keep.length < count) keep = V.simplifyKeep = new Uint8Array(count * 2);
+    keep.fill(0, 0, count);
+    keep[0] = keep[count - 1] = 1;
+    points = 2;
+    const stack = V.simplifyStack || (V.simplifyStack = []);
+    stack.push(0, count - 1);
+    const limit = 0.16 * 0.16;
+    while (stack.length) {
+      const b = stack.pop(), a = stack.pop();
+      if (b - a < 2) continue;
+      const ax = pts[2 * a], ay = pts[2 * a + 1], dx = pts[2 * b] - ax, dy = pts[2 * b + 1] - ay, len2 = dx * dx + dy * dy;
+      let worst = 0, at = -1;
+      for (let i = a + 1; i < b; i++) {
+        const qx = pts[2 * i] - ax, qy = pts[2 * i + 1] - ay;
+        const cross = qx * dy - qy * dx;
+        const d = len2 < 1e-6 ? qx * qx + qy * qy : (cross * cross) / len2;
+        if (d > worst) { worst = d; at = i; }
+      }
+      if (at > 0 && worst > limit) { keep[at] = 1; points++; stack.push(a, at, at, b); }
     }
-    if (at > 0 && worst > limit) { keep[at] = 1; stack.push(a, at, at, b); }
   }
-  const out = [];
-  for (let i = 0; i < count; i++) if (keep[i]) out.push(pts[2 * i], pts[2 * i + 1]);
+  const out = new Float32Array(points * 2);
+  for (let i = 0, j = 0; i < count; i++) {
+    if (keep && !keep[i]) continue;
+    out[j++] = pts[2 * i] * sx;
+    out[j++] = pts[2 * i + 1] * sy;
+  }
   return out;
 }
 
@@ -880,7 +891,6 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
     if (m > 1e-6) { const k = 12 * Math.tanh(m / 12) / m; dx *= k; dy *= k; }
     out[0] = x + dx; out[1] = y + dy;
   };
-  const toPx = cells => { const out = new Float32Array(cells.length); for (let i = 0; i < cells.length; i += 2) { out[i] = cells[i] * sx; out[i + 1] = cells[i + 1] * sy; } return out; };
   // Los trazos del cuadro, en píxeles y ya sin los puntos que no cambian la forma (en el orden del haz).
   // El segundo barrido tenue (ESTABILIDAD muy baja) va al final, como una pasada aparte.
   const lines = [], echoes = [], moved = [0, 0], time = now / 1000;
@@ -902,16 +912,16 @@ function plotVectorBeam(state, luma, cols, rows, ctx, w, h, now, reset) {
         if (late) { wobble(pts[2 * i], pts[2 * i + 1], arc, -ty / tl, tx / tl, phase, time - 0.045, moved); late[2 * i] = moved[0]; late[2 * i + 1] = moved[1]; }
       }
       pts = live;
-      if (late) echoes.push({ line: toPx(vectorSimplify(late, 0.16)), closed: chain.closed, level: 0, echo: w3 });
+      if (late) echoes.push({ line: vectorPixels(V, late, sx, sy), closed: chain.closed, level: 0, echo: w3 });
     }
-    lines.push({ line: toPx(vectorSimplify(pts, 0.16)), closed: chain.closed, level: chain.level, pts });
+    lines.push({ line: vectorPixels(V, pts, sx, sy), closed: chain.closed, level: chain.level, pts });
   }
   // Energía por unidad de recorrido: una escena cargada se dibuja más tenue.
   const energyNow = Math.max(0.62, Math.min(1, Math.sqrt((1000 * cols) / 192 / Math.max(1, V.structure || V.total))));
   // (suavizado en el tiempo: cuando entra o sale un trazo largo, el brillo de toda la pantalla no pulsa)
   const energy = V.energy = reset || !V.energy ? energyNow : V.energy + (energyNow - V.energy) * (0.18 + 0.82 * (1 - stab));
   let drawn = false;
-  try { drawn = drawBeamGL(state, V, lines.concat(echoes), ctx, w, h, now, dt, reset, energy, palette, core); } catch (error) { console.warn(String(error && error.message || error)); beamGL.failed = true; }
+  try { drawn = drawBeamGL(state, V, echoes.length ? lines.concat(echoes) : lines, ctx, w, h, now, dt, reset, energy, palette, core); } catch (error) { console.warn(String(error && error.message || error)); beamGL.failed = true; }
   if (!drawn) drawBeam2D(V, lines, echoes, ctx, w, h, now, reset, energy, palette, core, sx, sy);
   ctx.save();
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';

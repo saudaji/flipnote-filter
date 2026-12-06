@@ -47,33 +47,47 @@ const flipCarrete = (() => {
     index = rows.map(card).sort((a, b) => b.id - a.id);
     return index;
   }
+  let photoWorker = null, photoJob = null, photoWorkerFailed = false;
+  function finishPhoto(result) {
+    const job = photoJob;
+    photoJob = null;
+    clearTimeout(job?.timer);
+    if (!result?.blob?.size) {
+      // Después de un fallo no se paga otra espera antes de codificar con toBlob.
+      photoWorkerFailed = true;
+      photoWorker?.terminate();
+      photoWorker = null;
+      job?.resolve(null);
+      return;
+    }
+    if (!job) { result.thumb?.close(); return; }
+    if (result.thumb) decodedThumbs.set(result.blob, result.thumb);
+    job.resolve(result.blob);
+  }
+  function preparePhotoWorker() {
+    // Solo se ha comprobado la paridad de los codificadores en Chromium.
+    if (photoWorkerFailed || navigator.vendor !== 'Google Inc.' ||
+        typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function' ||
+        typeof ImageDecoder !== 'function') return null;
+    if (!photoWorker) {
+      try { photoWorker = new Worker('./carrete.js'); }
+      catch (_) { photoWorkerFailed = true; return null; }
+      photoWorker.onmessage = event => finishPhoto(event.data);
+      photoWorker.onerror = photoWorker.onmessageerror = event => { event.preventDefault(); finishPhoto(null); };
+    }
+    return photoWorker;
+  }
   function encodePhoto(canvas, quality) {
-    if (typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function' ||
-        canvas.width * canvas.height > 2000000) return Promise.resolve(null);
-    let worker;
-    try { worker = new Worker('./carrete.js'); }
-    catch (_) { return Promise.resolve(null); }
+    if (photoJob || canvas.width * canvas.height > 2000000 || !preparePhotoWorker()) return Promise.resolve(null);
     return new Promise(resolve => {
-      const finish = blob => {
-        if (!worker) return;
-        clearTimeout(timer);
-        worker.terminate();
-        worker = null;
-        resolve(blob);
-      };
-      const timer = setTimeout(() => finish(null), 1000);
-      worker.onmessage = ({ data: { blob, thumb } }) => {
-        if (thumb) decodedThumbs.set(blob, thumb);
-        finish(blob);
-      };
-      worker.onerror = worker.onmessageerror = event => { event.preventDefault(); finish(null); };
+      const job = photoJob = { resolve, timer: setTimeout(() => finishPhoto(null), 600) };
       Promise.resolve().then(() => createImageBitmap(canvas)).then(bitmap => {
-        if (worker) {
-          try { worker.postMessage({ bitmap, quality }, [bitmap]); return; }
-          catch (_) { finish(null); }
+        if (photoJob === job) {
+          try { photoWorker.postMessage({ bitmap, quality }, [bitmap]); return; }
+          catch (_) { finishPhoto(null); }
         }
         bitmap.close();
-      }, () => finish(null));
+      }, () => { if (photoJob === job) finishPhoto(null); });
     });
   }
   // La miniatura de una foto, pequeña (la de un vídeo la da quien llama: es lo que había en el visor).
@@ -237,7 +251,7 @@ const flipCarrete = (() => {
     };
   }
   return {
-    add, get, saved, carpeta, photoThumb, encodePhoto,
+    add, get, saved, carpeta, photoThumb, encodePhoto, preparePhotoWorker,
     remove: ids => drop([].concat(ids)),
     list: async () => (await load()).map(c => ({ ...c })),
     stats: async () => { const list = await load(); return { count: list.length, pending: list.filter(c => !c.saved).length, bytes: list.reduce((sum, c) => sum + c.size, 0), persistent: !memory }; },

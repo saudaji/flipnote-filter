@@ -26,7 +26,11 @@ const openModule = async (page, key) => { await tap(page, '#shellModule'); await
     const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 }, boot: false });
     await page.waitForSelector('#btnSplashOriginal');
     await tap(page, '#btnSplashOriginal');
-    await page.waitForFunction(() => vid.videoWidth > 0 && window.FlipFlow && window._sfStepHelpers, null, { timeout: 15000 });
+    await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
+    await openModule(page, 'sflow');
+    await page.waitForFunction(() => activeTab === 'sflow' && window.FlipFlow && window._sfStepHelpers, null, { timeout: 15000 });
+    await tap(page, '#shellBack');
+    await page.waitForFunction(() => activeTab === 'cam');
     await page.evaluate(() => {
       const W = 480, H = 360;
       const canvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c.getContext('2d', { willReadFrequently: true }); };

@@ -93,7 +93,8 @@ const KIT = () => {
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { boot: false, desktop: true });
+    // Los cuadros de esta sonda se pintan con renderBrasa.
+    const { page, errors } = await openFlip(browser, { todoCargado: true, boot: false, desktop: true });
     await page.waitForFunction(() => document.readyState === 'complete');
     if (await page.evaluate(() => typeof window.renderBrasa) !== 'function') await page.addScriptTag({ path: path.join(__dirname, '..', 'docs', 'brasa.js') });
     await page.evaluate(KIT);

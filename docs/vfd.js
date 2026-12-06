@@ -1040,31 +1040,9 @@ _buildVFDOverlay();
 _buildVfdThermalOverlay();
 _camLayerSets.vfd = { used: 0, parked: false, canvases: () => [_vfdCvs, _vfdThermalCvs], build: () => { _buildVFDOverlay(); _buildVfdThermalOverlay(); },
   drop: () => { _dropCanvasCache(_vfdOverlayCache); _dropCanvasCache(_vfdThermalOverlayCache); if (typeof _vfdCrtGlow !== 'undefined' && _vfdCrtGlow) for (const glow of _vfdCrtGlow) { glow.canvas.width = 0; glow.canvas.height = 0; } } };
-// PRENSA pinta en la gráfica: al dejar de usarse suelta su contexto (el sistema limita cuántos hay).
-_camLayerSets.press = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipPress) flipPress.release(); } };
-_camLayerSets.film = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipFilm) flipFilm.release(); } };
-_camLayerSets.clon = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipClon) flipClon.release(); } };
-_camLayerSets.consola = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipConsola) flipConsola.release(); } };
-// Las cámaras nuevas, igual: cada una suelta su gráfica (window.flipMatriz.release(), etc.) a los seis segundos sin uso.
-for (const [renderer, api] of [['matriz', 'flipMatriz'], ['tesela', 'flipTesela'], ['chispa', 'flipChispa'], ['brasa', 'flipBrasa'], ['cuarto', 'flipCuarto'], ['gusano', 'flipGusano'], ['espectro', 'flipEspectro'], ['pixel', 'flipPixel']]) {
-  _camLayerSets[renderer] = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { const m = window[api]; if (m && typeof m.release === 'function') m.release(); } };
-}
-_camLayerSets.escaner = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipEscaner) flipEscaner.release(); } };   // texturas
-_camLayerSets.stamp = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (typeof _stampRelease === 'function') _stampRelease(); } };
-_camLayerSets.oscam = { used: 0, parked: false, canvases: () => [], build: () => {},
-  drop: () => { if (typeof releaseOpticalScopes === 'function') releaseOpticalScopes(); } };
-_camLayerSets.dsi = { used: 0, parked: false, canvases: () => [], build: () => {},
-  drop: () => { _dropCanvasCache(_dsiScanCache); _dropCanvasCache(_dsiRenderTargetCache); } };
-_camLayerSets.auto03 = { used: 0, parked: false, canvases: () => [], build: () => {},
-  drop: () => { _dropCanvasCache(_auto03RenderTargetCache); _dropCanvasCache(_auto03BloomTargetCache); } };
-// Suelta las cachés de lienzos a tamaño de foto (no tocan los del visor, que son de tamaño fijo).
-function _dropCaptureCaches() {
-  for (const cache of [_dsiScanCache, _dsiRenderTargetCache, _dlpScanCache, _dlpRenderTargetCache,
-    _caskiaRenderTargetCache, _caskiaOverlayCache, _caskiaEInkOverlayCache,
-    _vfdRenderTargetCache, _vfdOverlayCache, _vfdThermalOverlayCache, _softCanvases]) _dropCanvasCache(cache);
-  if (typeof _auto03RenderTargetCache !== 'undefined') _dropCanvasCache(_auto03RenderTargetCache);
-  if (typeof _auto03BloomTargetCache !== 'undefined') _dropCanvasCache(_auto03BloomTargetCache);
-}
+_dropVfdCaptureCaches = () => {
+  for (const cache of [_vfdRenderTargetCache, _vfdOverlayCache, _vfdThermalOverlayCache]) _dropCanvasCache(cache);
+};
 
 function _getVfdRenderTarget(sampleW, sampleH) {
   if (sampleW === DSI_W && sampleH === DSI_H) return { canvas: small, ctx: ctxS, buffer: lowBuf };

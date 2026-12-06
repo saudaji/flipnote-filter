@@ -24,7 +24,8 @@ const VARIANTS = [
 async function main() {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser);
+    // La galería de referencia invoca los motores con cuadros fijos.
+    const { page, errors } = await openFlip(browser, { todoCargado: true });
     const rows = [];
     for (const [family, variant] of VARIANTS) {
       rows.push(await page.evaluate(async ({ family, variant, fps }) => {

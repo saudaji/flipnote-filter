@@ -10,7 +10,8 @@ const { launch, openFlip } = require('./lib/harness.cjs');
 async function main() {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser);
+    // Se comprueba la exposición de NIGHT con cuadros sintéticos y su global.
+    const { page, errors } = await openFlip(browser, { todoCargado: true });
     const m = await page.evaluate(async () => {
       FlipKit.hold();
       const R = FlipScenes.ROOM;

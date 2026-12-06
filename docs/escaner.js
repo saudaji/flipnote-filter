@@ -1652,7 +1652,7 @@ void main() {
   // Claves compactas en YCbCr 4:2:0 (1,5 B/px → 48 claves de 800 ≈ 34 MB, bajo el tope de 120 MB),
   // rechazo relativo de desenfoque (sin BAR.best global que fallaba en zonas lisas/cielo), registro
   // multiescala con reenganche, cierre global de vueltas y mezcla por teselas 64×64 (≤ 3 s a ×4).
-  const BAR_KEY = 800, BAR_F = 4, BAR_KEYS = 48, BAR_OUT = 2360, BAR_HOLD = 380;
+  const BAR_KEY = 800, BAR_F = 4, BAR_KEYS = 48, BAR_OUT = 2240, BAR_HOLD = 380;
   const BAR = { on: false, keys: [], K: null, T: null, Tp: null, n: 0, usados: 0, movidos: 0, perdidos: 0, lastNit: 0, estadoCur: 'sigue', ms: 0, msMax: 0, skip: 0, zona0: null, last: null, arm: 0, mute: 0, uniendo: false, resultado: null };
   const ID = { a: 1, b: 0, x: 0, y: 0 };
   const simC = (S, R) => ({ a: S.a * R.a - S.b * R.b, b: S.a * R.b + S.b * R.a, x: S.a * R.x - S.b * R.y + S.x, y: S.b * R.x + S.a * R.y + S.y });
@@ -1764,25 +1764,19 @@ void main() {
     }
     return { g: gn, luz: g, gx, gy, w: gw, h: gh, nit: nit / 2 / Math.max(1, (gw - 2) * (gh - 2)), mean: sumL / Math.max(1, gw * gh), fft: null };
   }
-  // Nitidez relativa en la zona que comparten F y K (por eje X e Y para atrapar motion blur direccional;
-  // en zonas lisas como cielo o márgenes ambos tienen detalle bajo y pasan sin falsos rechazos).
+  // Nitidez relativa en la zona que comparten F y K (distingue desenfoque real de zonas lisas como cielo o márgenes).
   function overlapSharp(F, K, T4) {
-    let nxf = 0, nyf = 0, nxk = 0, nyk = 0, cnt = 0;
+    let nf = 0, nk = 0, cnt = 0;
     const Fl = F.luz, Kl = K.luz, Fw = F.w, Kw = K.w, Kh = K.h;
     for (let y = 2; y < F.h - 2; y += 3) for (let x = 2; x < Fw - 2; x += 3) {
       const qx = T4.a * x - T4.b * y + T4.x, qy = T4.b * x + T4.a * y + T4.y;
       if (qx < 2 || qy < 2 || qx >= Kw - 2 || qy >= Kh - 2) continue;
       const fi = y * Fw + x, ki = ((qy | 0) * Kw) + (qx | 0);
-      nxf += Math.abs(Fl[fi + 1] - Fl[fi - 1]);
-      nyf += Math.abs(Fl[fi + Fw] - Fl[fi - Fw]);
-      nxk += Math.abs(Kl[ki + 1] - Kl[ki - 1]);
-      nyk += Math.abs(Kl[ki + Kw] - Kl[ki - Kw]);
+      nf += Math.abs(Fl[fi + 1] - Fl[fi - 1]) + Math.abs(Fl[fi + Fw] - Fl[fi - Fw]);
+      nk += Math.abs(Kl[ki + 1] - Kl[ki - 1]) + Math.abs(Kl[ki + Kw] - Kl[ki - Kw]);
       cnt++;
     }
-    if (cnt < 40) return null;
-    const xf = nxf / cnt, yf = nyf / cnt, xk = nxk / cnt, yk = nyk / cnt;
-    const rx = xk > 1.5 ? xf / xk : 1, ry = yk > 1.5 ? yf / yk : 1;
-    return { nf: (xf + yf) * 0.5, nk: (xk + yk) * 0.5, minR: Math.min(rx, ry), cnt };
+    return cnt >= 40 ? { nf: nf / (2 * cnt), nk: nk / (2 * cnt), cnt } : null;
   }
   // La correlación de fase de F contra K (a un cuarto): los picos { x, y, v } con F(p) ≈ K(p + (x, y)).
   function fftDe(A, PW, PH) {
@@ -1925,10 +1919,10 @@ void main() {
         if (BAR.lastNit > 2.2 && F.nit < 0.45 * BAR.lastNit) { BAR.movidos++; out = 'movido'; }
         else { BAR.perdidos++; out = 'perdido'; }
       } else {
-        // Rechazo relativo de desenfoque en el solape exacto (total o direccional; zonas lisas pasan con ratio ≈ 1)
+        // Rechazo relativo de desenfoque en el solape exacto (cielo/márgenes lisos pasan con ratio ≈ 1)
         const ov = overlapSharp(F, refK.F, simK(r.T, 1 / BAR_F));
         const s = Math.hypot(r.T.a, r.T.b);
-        if ((ov && ((ov.nk > 2.0 && ov.nf < 0.72 * ov.nk) || ov.minR < 0.62)) || s < 0.8 || s > 1.25) {
+        if ((ov && ov.nk > 2.2 && ov.nf < 0.58 * ov.nk) || s < 0.8 || s > 1.25) {
           BAR.movidos++; out = 'movido';
         } else {
           if (refK !== BAR.K) { BAR.K = refK; BAR.Tp = null; }
@@ -2009,7 +2003,7 @@ void main() {
       if (zg) for (let k = 0; k < N; k++) keys[k].gan = clamp(Math.exp(zg[k]), 0.80, 1.25);
     }
     for (const k of keys) k.Mf = k.Mg || k.M;
-    // 3 · límites y escala de salida (hasta BAR_OUT = 2560 px)
+    // 3 · límites y escala de salida (hasta BAR_OUT px en el lado largo)
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const k of keys) for (const [u, v] of [[0, 0], [k.w, 0], [k.w, k.h], [0, k.h]]) { const p = simP(k.Mf, u, v); x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
     const so = Math.min(1, BAR_OUT / Math.max(x1 - x0, y1 - y0)), OW = Math.max(16, Math.ceil((x1 - x0) * so)), OH = Math.max(16, Math.ceil((y1 - y0) * so));

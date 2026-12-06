@@ -512,15 +512,21 @@ function commit(e) {
     _applyCamState = function () { const out = apply.apply(this, arguments); sync(); return out; };
   }
   let wasOpen = false;
+  const vigilaMandos = new MutationObserver(records => {
+    if (wasOpen && records.some(r => r.target.parentElement?.closest('.cs-slot') || r.target.matches?.('.cs-slot'))) syncCamera();
+  });
   new MutationObserver(() => {
     const open = document.body.classList.contains('cam-edit-open');
     if (open === wasOpen) return;
     wasOpen = open;
-    if (open) { layout(); host.dataset.sec = available('cam') ? 'cam' : available('color') ? 'color' : 'frame'; sync(); }
+    if (open) {
+      layout();
+      host.dataset.sec = available('cam') ? 'cam' : available('color') ? 'color' : 'frame';
+      sync();
+      vigilaMandos.observe(host, { subtree: true, childList: true, characterData: true, attributes: true,
+        attributeFilter: ['hidden', 'max', 'min', 'step', 'class', 'style'] });
+    } else vigilaMandos.disconnect();
   }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  new MutationObserver(records => {
-    if (wasOpen && records.some(r => r.target.parentElement?.closest('.cs-slot') || r.target.matches?.('.cs-slot'))) syncCamera();
-  }).observe(host,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','max','min','step','class','style']});
   addEventListener('resize', () => { if (wasOpen) layout(); });
   layout();
   sync();

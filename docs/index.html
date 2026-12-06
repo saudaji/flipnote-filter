@@ -5833,7 +5833,16 @@ function _flipWarmAfterFrame() {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(step);
     else setTimeout(step, 90);
   }
-  requestAnimationFrame(() => setTimeout(whenIdle, 1800));
+  requestAnimationFrame(() => {
+    const warmScope = () => _flipEnsure(_flipCameraAssets.OSCAM).then(() => {
+      const compile = () => { if (typeof beamInit === 'function') beamInit(); };
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(compile);
+      else setTimeout(compile, 90);
+    }).catch(() => {});
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(warmScope);
+    else setTimeout(warmScope, 90);
+    setTimeout(whenIdle, 1800);
+  });
 }
 
 const _flipCamPending = new Map();
@@ -6594,91 +6603,99 @@ function _applyCamState() {
   document.getElementById('camFamilyBadge').textContent = fam.displayLabel || fam.label;
   document.getElementById('camEditTitle').textContent = 'AJUSTES · ' + (fam.displayLabel || fam.label);
   const editMode = _getCamEditMode();
-  const dlpPanel = document.getElementById('dlpEditPanel');
-  const caskiaPanel = document.getElementById('caskiaEditPanel');
-  const auto03Panel = document.getElementById('auto03EditPanel');
-  const stampPanel = document.getElementById('stampEditPanel');
-  const oscamPanel = document.getElementById('oscamEditPanel');
-  const oscamStaticOnlyRow = document.getElementById('oscamStaticOnlyRow');
-  dlpPanel.style.display = editMode === 'dolphin' ? 'block' : 'none';
-  caskiaPanel.style.display = editMode === 'caskia' ? 'block' : 'none';
-  auto03Panel.style.display = editMode === 'auto03' ? 'block' : 'none';
-  stampPanel.style.display = editMode === 'stamp' ? 'block' : 'none';
-  // La trama es de DSi · STD; LGCY es la difusión de error de siempre.
-  document.getElementById('dsiEditPanel').style.display = (camFamily === 'DSI' && camVariant === 'STD') ? 'block' : 'none';
-  _syncDsiTramaUI();
-  oscamPanel.style.display = editMode === 'oscam' ? 'block' : 'none';
-  // PRENSA: el descuadre de planchas hace falta con más de una tinta; el par de tintas es de RISO.
-  document.getElementById('pressEditPanel').style.display = editMode === 'press' ? 'block' : 'none';
-  document.getElementById('filmEditPanel').style.display = editMode === 'film' ? 'block' : 'none';
+  for (const [id, active] of [
+    ['dlpEditPanel', editMode === 'dolphin'],
+    ['caskiaEditPanel', editMode === 'caskia'],
+    ['auto03EditPanel', editMode === 'auto03'],
+    ['stampEditPanel', editMode === 'stamp'],
+    ['dsiEditPanel', camFamily === 'DSI' && camVariant === 'STD'],
+    ['oscamEditPanel', editMode === 'oscam'],
+    ['pressEditPanel', editMode === 'press'],
+    ['filmEditPanel', editMode === 'film'],
+    ['fxEditPanel', editMode === 'fx'],
+  ]) {
+    const panel = document.getElementById(id), displayMode = active ? 'block' : 'none';
+    if (panel.style.display !== displayMode) panel.style.display = displayMode;
+  }
+  if (camFamily === 'DSI') _syncDsiTramaUI();
   if (camFamily === 'CLON') window.flipClonFilm?.syncUI();
-  else window.flipFilm?.syncUI();
+  else if (editMode === 'film') window.flipFilm?.syncUI();
   window.flipCaptura?.onCamState();
-  document.getElementById('fxEditPanel').style.display = editMode === 'fx' ? 'block' : 'none';
-  _syncFxCamUI();
-  document.getElementById('pressRegRow').classList.toggle('visible', editMode === 'press' && camVariant !== 'DIARIO');
-  document.getElementById('pressPairRow').classList.toggle('visible', editMode === 'press' && camVariant === 'RISO');
-  _syncPressUI();
-  oscamStaticOnlyRow.classList.toggle('visible', editMode === 'oscam');
-  oscamStaticOnlyRow.querySelector('.oscam-lbl').textContent = 'DETALLE';
-  document.getElementById('oscamPresence').closest('.oscam-ctrl-row').querySelector('.oscam-lbl').textContent = 'PERSISTENCIA';
-  document.getElementById('caskiaGhost').value = caskiaSeikoGhostVal;
-  document.getElementById('vCaskiaGhost').textContent = caskiaSeikoGhostVal;
-  document.getElementById('caskiaDither').value = caskiaSeikoDitherVal;
-  document.getElementById('vCaskiaDither').textContent = caskiaSeikoDitherVal;
-  document.getElementById('caskiaContrast').value = caskiaSeikoContrastVal;
-  document.getElementById('vCaskiaContrast').textContent = caskiaSeikoContrastVal;
-  document.getElementById('caskiaTint').value = caskiaSeikoTintVal;
-  document.getElementById('vCaskiaTint').textContent = caskiaSeikoTintVal;
-  document.getElementById('caskiaSoft').value = caskiaSeikoSoftnessVal;
-  document.getElementById('vCaskiaSoft').textContent = caskiaSeikoSoftnessVal;
-  document.getElementById('oscamIntensity').value = oscamIntensityVal;
-  document.getElementById('vOscamIntensity').textContent = oscamIntensityVal;
-  document.getElementById('oscamDetail').value = oscamDetailVal;
-  document.getElementById('vOscamDetail').textContent = oscamDetailVal;
-  document.getElementById('oscamPresence').value = oscamPresenceVal;
-  document.getElementById('vOscamPresence').textContent = oscamPresenceVal;
-  document.getElementById('oscamTrace').value = oscamTraceVal;
-  document.getElementById('vOscamTrace').textContent = oscamTraceVal;
-  document.getElementById('oscamStability').value = oscamStabilityVal;
-  document.getElementById('vOscamStability').textContent = oscamStabilityVal;
-  document.getElementById('oscamDefinition').value = oscamDefinitionVal;
-  document.getElementById('vOscamDefinition').textContent = oscamDefinitionVal;
-  document.querySelectorAll('.oscam-color-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.osccol === oscamColorMode);
-  });
-  document.getElementById('auto03ModeNote').textContent =
-    (fam.variants.find(v => v.id === camVariant)?.hint) || '';
-  document.querySelectorAll('.auto03-btn[data-a03tone]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.a03tone === auto03ToneMode);
-  });
-  document.querySelectorAll('.auto03-btn[data-a03sharp]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.a03sharp === auto03SharpMode);
-  });
-  document.querySelectorAll('.auto03-btn[data-a03noise]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.a03noise === auto03NoiseMode);
-  });
-  document.querySelectorAll('.auto03-btn[data-a03stamp]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.a03stamp === auto03StampMode);
-  });
-  document.getElementById('stampEngrave').value = stampEngraveVal;
-  document.getElementById('vStampEngrave').textContent = stampEngraveVal;
-  document.getElementById('stampInk').value = stampInkVal;
-  document.getElementById('vStampInk').textContent = stampInkVal;
-  document.getElementById('stampDetail').value = stampDetailVal;
-  document.getElementById('vStampDetail').textContent = stampDetailVal;
-  document.getElementById('stampPaper').value = stampPaperVal;
-  document.getElementById('vStampPaper').textContent = stampPaperVal;
-  document.getElementById('stampWear').value = stampWearVal;                     // sellos/etiqueta
-  document.getElementById('vStampWear').textContent = stampWearVal;
-  document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => btn.classList.toggle('active', btn.dataset.stamppost === stampPostmarkMode));
-  if (window.flipEstampilla) flipEstampilla.syncPanel();                          // estampillas: NOMBRE
-  document.querySelectorAll('.stamp-btn[data-stamppal]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.stamppal === stampPaletteMode);
-  });
-  document.querySelectorAll('.stamp-btn[data-stampframe]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.stampframe === stampFrameMode);
-  });
+  if (editMode === 'fx') _syncFxCamUI();
+  if (editMode === 'press') {
+    document.getElementById('pressRegRow').classList.toggle('visible', camVariant !== 'DIARIO');
+    document.getElementById('pressPairRow').classList.toggle('visible', camVariant === 'RISO');
+    _syncPressUI();
+  }
+  if (editMode === 'caskia') {
+    document.getElementById('caskiaGhost').value = caskiaSeikoGhostVal;
+    document.getElementById('vCaskiaGhost').textContent = caskiaSeikoGhostVal;
+    document.getElementById('caskiaDither').value = caskiaSeikoDitherVal;
+    document.getElementById('vCaskiaDither').textContent = caskiaSeikoDitherVal;
+    document.getElementById('caskiaContrast').value = caskiaSeikoContrastVal;
+    document.getElementById('vCaskiaContrast').textContent = caskiaSeikoContrastVal;
+    document.getElementById('caskiaTint').value = caskiaSeikoTintVal;
+    document.getElementById('vCaskiaTint').textContent = caskiaSeikoTintVal;
+    document.getElementById('caskiaSoft').value = caskiaSeikoSoftnessVal;
+    document.getElementById('vCaskiaSoft').textContent = caskiaSeikoSoftnessVal;
+  }
+  if (editMode === 'oscam') {
+    const oscamStaticOnlyRow = document.getElementById('oscamStaticOnlyRow');
+    oscamStaticOnlyRow.classList.add('visible');
+    oscamStaticOnlyRow.querySelector('.oscam-lbl').textContent = 'DETALLE';
+    document.getElementById('oscamPresence').closest('.oscam-ctrl-row').querySelector('.oscam-lbl').textContent = 'PERSISTENCIA';
+    document.getElementById('oscamIntensity').value = oscamIntensityVal;
+    document.getElementById('vOscamIntensity').textContent = oscamIntensityVal;
+    document.getElementById('oscamDetail').value = oscamDetailVal;
+    document.getElementById('vOscamDetail').textContent = oscamDetailVal;
+    document.getElementById('oscamPresence').value = oscamPresenceVal;
+    document.getElementById('vOscamPresence').textContent = oscamPresenceVal;
+    document.getElementById('oscamTrace').value = oscamTraceVal;
+    document.getElementById('vOscamTrace').textContent = oscamTraceVal;
+    document.getElementById('oscamStability').value = oscamStabilityVal;
+    document.getElementById('vOscamStability').textContent = oscamStabilityVal;
+    document.getElementById('oscamDefinition').value = oscamDefinitionVal;
+    document.getElementById('vOscamDefinition').textContent = oscamDefinitionVal;
+    document.querySelectorAll('.oscam-color-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.osccol === oscamColorMode);
+    });
+  }
+  if (editMode === 'auto03') {
+    document.getElementById('auto03ModeNote').textContent =
+      (fam.variants.find(v => v.id === camVariant)?.hint) || '';
+    document.querySelectorAll('.auto03-btn[data-a03tone]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.a03tone === auto03ToneMode);
+    });
+    document.querySelectorAll('.auto03-btn[data-a03sharp]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.a03sharp === auto03SharpMode);
+    });
+    document.querySelectorAll('.auto03-btn[data-a03noise]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.a03noise === auto03NoiseMode);
+    });
+    document.querySelectorAll('.auto03-btn[data-a03stamp]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.a03stamp === auto03StampMode);
+    });
+  }
+  if (editMode === 'stamp') {
+    document.getElementById('stampEngrave').value = stampEngraveVal;
+    document.getElementById('vStampEngrave').textContent = stampEngraveVal;
+    document.getElementById('stampInk').value = stampInkVal;
+    document.getElementById('vStampInk').textContent = stampInkVal;
+    document.getElementById('stampDetail').value = stampDetailVal;
+    document.getElementById('vStampDetail').textContent = stampDetailVal;
+    document.getElementById('stampPaper').value = stampPaperVal;
+    document.getElementById('vStampPaper').textContent = stampPaperVal;
+    document.getElementById('stampWear').value = stampWearVal;                     // sellos/etiqueta
+    document.getElementById('vStampWear').textContent = stampWearVal;
+    document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => btn.classList.toggle('active', btn.dataset.stamppost === stampPostmarkMode));
+    if (window.flipEstampilla) flipEstampilla.syncPanel();                          // estampillas: NOMBRE
+    document.querySelectorAll('.stamp-btn[data-stamppal]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.stamppal === stampPaletteMode);
+    });
+    document.querySelectorAll('.stamp-btn[data-stampframe]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.stampframe === stampFrameMode);
+    });
+  }
   document.getElementById('btnCamEditDock').disabled = !_hasCamEditor();
   const mb = document.getElementById('btnMode');
   if (mb) { mb.textContent = legacyMode ? 'LGCY' : 'DSi'; mb.classList.toggle('legacy', legacyMode); }
@@ -6950,6 +6967,19 @@ function _updateFreePal() {
   _refreshPaletteDrivenView();
 }
 
+let _camSelectionSave = 0;
+function _saveCamSelectionSoon() {
+  if (_camSelectionSave) return;
+  _camSelectionSave = setTimeout(_flushCamSelection, 0);
+}
+function _flushCamSelection() {
+  if (!_camSelectionSave) return;
+  clearTimeout(_camSelectionSave);
+  _camSelectionSave = 0;
+  saveSettings();
+}
+window.addEventListener('pagehide', _flushCamSelection);
+
 // Shared family setter — reused by the CAM family tray and FUSION's family pills
 // (F3) so both drive the same global camFamily the pipeline's cam step reads.
 function _setCamFamily(fam, variant) {
@@ -6962,7 +6992,7 @@ function _setCamFamily(fam, variant) {
   camFamilyTrayOpen = false;
   camEditOpen = false;
   _applyCamState();
-  saveSettings();
+  _saveCamSelectionSoon();
   if (typeof _syncFusionFamPills === 'function') _syncFusionFamPills();
 }
 
@@ -6974,7 +7004,7 @@ document.getElementById('camVariantPill').addEventListener('click', e => {
   if (!btn) return;
   camVariant = btn.dataset.variant;
   _applyCamState();
-  saveSettings();
+  _saveCamSelectionSoon();
 });
 
 // ── DLPHN edit panel handlers ─────────────────────────────────────
@@ -15682,10 +15712,10 @@ document.addEventListener('keydown', e => {
 
 document.getElementById('btnSplashOriginal').addEventListener('click', e => {
   e.stopPropagation();
-  _bootFromSplash();
+  const boot = _bootFromSplash();
   if (window.flipRollo) {
     flipRollo.showMode(document.getElementById('shellLcd'), 'cam');
-    flipRollo.playBoot();
+    boot.then(() => requestAnimationFrame(() => requestAnimationFrame(() => flipRollo.playBoot())));
   }
 });
 

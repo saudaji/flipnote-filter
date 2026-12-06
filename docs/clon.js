@@ -263,7 +263,7 @@
         const concentration=Math.hypot(re,im)/energy;
         if (concentration > best+0.006) { best=concentration; period=n/cycles; }
       }
-      return best>0.69 ? {period, best} : null;
+      return best>(shear ? 0.52 : 0.69) ? {period, best} : null;
     };
     for (const shear of [0,-2,2,-3,3,-1,1,-4,4]) {
       const x=measure(true,shear);
@@ -1100,6 +1100,7 @@
         src.r = source(.5 + (q-.5)/(1.+uCA)).r;
         src.b = source(.5 + (q-.5)/(1.-uCA)).b;
       }
+      vec3 separated = src;
       if (uAim > .5) {                                             // apuntando: la cámara tal cual, con su encuadre
         vec2 d = abs(uv - .5);
         float inside = step(d.x, .38) * step(d.y, .38);
@@ -1257,6 +1258,7 @@
         p.x += (thr - .5) * uDither.w * .34 * step(.5, uDither.x);
         col = rgb(mix(p, uInk, e));
       }
+      if (uCA != 0.) col = mix(separated, col, .35);
       if (uPrint > .5) {
         float black = .8*(1.-max(src.r,max(src.g,src.b)));
         vec4 cover = vec4(clamp((1.-src-black)/max(.01,1.-black),0.,1.),black);
@@ -1379,14 +1381,19 @@
       if (look.bandPal) {
         t = (L - lo) / Math.max(0.34, hi - lo);
       } else if (clipped) {
-        const knee = look.cdf[8] < 0.05 ? 0.30 : 0.21;
+        // Una copia de clave alta conserva unos medios mucho más claros que
+        // un negativo de contraste duro al que se le han cortado las sombras.
+        const knee = look.cdf[8] < 0.055 ? 0.30 : 0.21;
         t = clamp((L - knee) / (1 - 2*knee), 0, 1);
         t = t * t * (3 - 2 * t);
+        if (look.cdf[3]>0.12 && look.cdf[16]>0.62)
+          t = clamp((L-0.10)/0.74,0,1);
       } else {
         const low = clamp(black - 0.13, -0.12, 0.18);
         const high = clamp(white - 0.96, -0.22, 0.04);
         t = L + low * (1 - L) + high * L;
-        if (look.cdf[3] < 0.025 && look.cdf[28] < 0.78 && white < 0.9) {
+        if (black<0.06 && white<0.9 && look.cdf[28]<0.8 &&
+            (look.cdf[3]<0.025 || (look.glow && look.cdf[3]-black<0.11))) {
           t = clamp((L - 0.39) / 0.51, 0, 1);
           t = white * t * t * (3 - 2 * t);
         }
@@ -1481,7 +1488,7 @@
     gl.uniform1f(u.uNatural, look.ca ? Math.max(0.9, natural) : natural);
     gl.uniform1f(u.uCA, look.ca || 0);
     gl.uniform1f(u.uOutline, look.edgeW || 0);
-    gl.uniform1f(u.uPrint, look.print ? 1 : 0);
+    gl.uniform1f(u.uPrint, look.print && look.screen.type === 'cmyk' ? 1 : 0);
     if (look.print) {
       gl.uniform4fv(u.uAngles, look.print.angles);
       gl.uniform3fv(u.uPaper, look.print.paper.map(v => v/255));
@@ -1537,7 +1544,69 @@
     if (o.sigma) { let sum = 0; for (let i = 0; i < 5; i++) { kernel[i] = Math.exp(-i * i / (2 * o.sigma * o.sigma)); sum += i ? 2 * kernel[i] : kernel[i]; } for (let i = 0; i < 5; i++) kernel[i] /= sum; gl.uniform1fv(v.uK, kernel); }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
+  // Cuando vuelve el mismo encuadre sí hay correspondencia entre los tonos.
+  // Comparar el orden de los promedios locales evita confundirlo con otra
+  // escena que simplemente tenga el mismo histograma global.
+  function sceneLayout(data, w, h) {
+    const sums = new Float32Array(36), edges = new Float32Array(36), counts = new Uint16Array(36);
+    for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
+      const i=4*(y*w+x), k=Math.floor(6*y/h)*6+Math.floor(6*x/w);
+      const dx=x+1<w?4:0, dy=y+1<h?4*w:0;
+      let gradient=0;
+      for(let c=0;c<3;c++) gradient=Math.max(gradient,Math.abs(data[i+c]-data[i+c+dx]),Math.abs(data[i+c]-data[i+c+dy]));
+      edges[k]+=Math.min(100,gradient);
+      sums[k]+=0.21*data[i]+0.72*data[i+1]+0.07*data[i+2]; counts[k]++;
+    }
+    const ranks = (sums,tolerance) => {
+      const values=Array.from(sums,(v,i)=>v/Math.max(1,counts[i]));
+      return values.map(v=>Math.round(15*values.reduce((n,t)=>n+(v>t+tolerance?1:v<t-tolerance?0:0.5),0)/36));
+    };
+    const luma=ranks(sums,2), shape=ranks(edges,0.4);
+    return luma.map((v,i)=>(v<<4)|shape[i]);
+  }
+  function sameLayout(a,b) {
+    const corr = shift => {
+      let ab=0, aa=0, bb=0;
+      for (let i=0;i<a.length;i++) {
+        const x=((a[i]>>shift)&15)-7.5,y=((b[i]>>shift)&15)-7.5;
+        ab+=x*y; aa+=x*x; bb+=y*y;
+      }
+      return aa>20 && bb>20 ? ab/Math.sqrt(aa*bb) : 0;
+    };
+    const luma=corr(4), shape=corr(0);
+    return luma>0.82 || shape>0.82 || (luma>0.60 && shape>0.65);
+  }
   function draw(look, source, crop, w, h, scene, extra) {
+    if (look.absoluteTone) {
+      // La decisión se actualiza junto con la sonda (tres veces por segundo).
+      if (G.layoutOf !== look || G.layoutAt !== scene.version) {
+        G.layoutOf=look; G.layoutAt=scene.version;
+        G.paired= !!(look.layout && scene.layout && sameLayout(look.layout,scene.layout));
+        if (!G.paired && scene.samples && !look.print && !look.ca) {
+          // Si la entrada ya está en las tintas medidas, el mapa por bandas
+          // las cuantizaría por segunda vez. Evaluar en el espacio de color.
+          const samples=scene.samples, stride=3*Math.max(1,Math.ceil(samples.length/192));
+          let error=0, refError=0, count=0;
+          const chromaBins=new Float32Array(24);
+          let energy=0;
+          for(let i=0;i<samples.length;i+=stride) {
+            const L=samples[i], a=samples[i+1], b=samples[i+2];
+            const index=clamp(Math.floor(L*look.ramp.length),0,look.ramp.length-1);
+            const tint=look.ramp[index], bin=Math.min(7,Math.floor(L*8))*3;
+            chromaBins[bin]+=a; chromaBins[bin+1]+=b; chromaBins[bin+2]++;
+            energy+=a*a+b*b;
+            error+=Math.hypot(a-tint[0],b-tint[1]);
+            let nearest=Infinity;
+            for(const ink of look.palette) nearest=Math.min(nearest,Math.hypot(L-ink[0],a-ink[1],b-ink[2]));
+            refError+=nearest; count++;
+          }
+          for(let i=0;i<24;i+=3) if(chromaBins[i+2])
+            energy-=(chromaBins[i]**2+chromaBins[i+1]**2)/chromaBins[i+2];
+          const needsColor=!look.limited && look.chroma>0.04 && look.byLight<0.7 && energy/count < 0.45*look.chroma**2*(1-look.byLight);
+          G.paired=needsColor || error/count<0.024 || refError/count<Math.max(0.023,look.error*1.3);
+        }
+      }
+    }
     const gl = G.gl, u = G.u;
     if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
     gl.useProgram(G.prog);
@@ -1547,9 +1616,14 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     // El look y la curva de tonos solo se vuelven a subir cuando cambian (la escena se mide tres veces
     // por segundo, no treinta).
-    if (G.look !== look) { loadLook(look); G.look = look; G.sceneAt = -1; }
+    const paired = !!(look.absoluteTone && (look.exact || G.paired));
+    if (G.look !== look || G.pairedActive !== paired) {
+      loadLook(look);
+      if (paired) { gl.uniform1f(u.uNatural,0); gl.uniform1f(u.uBand,0); gl.uniform1f(u.uOutline,0); }
+      G.look = look; G.pairedActive = paired; G.sceneAt = -1;
+    }
     if (G.sceneAt !== scene.version || scene.version == null) {
-      toneCurve(look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
+      toneCurve(paired ? {...look, absoluteTone:false} : look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tone);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, toneBytes);
       G.sceneAt = scene.version == null ? -1 : scene.version;
@@ -2129,6 +2203,42 @@
     return [x1 - x0 + g * x1, x3 - x0 + hh * x3, x0, y1 - y0 + g * y1, y3 - y0 + hh * y3, y0, g, hh];
   }
 
+  // Si el borde del papel quedó fuera de la foto, dos familias de líneas
+  // largas y perpendiculares aún pueden dar el giro. Se exige que inclinar
+  // ambas proyecciones concentre su energía más que dejarlas horizontales.
+  function tiltOf(data,w,h) {
+    if (Math.min(w,h)<48) return null;
+    const points=[[],[]];
+    for(let y=2;y<h-2;y++) for(let x=2;x<w-2;x++){
+      const i=4*(y*w+x);
+      const diff=step=>Math.abs(data[i+step]-data[i-step])+Math.abs(data[i+1+step]-data[i+1-step])+Math.abs(data[i+2+step]-data[i+2-step]);
+      const dx=diff(4), dy=diff(4*w);
+      if (dx>95 && dx>3*dy) points[0].push([x,y,Math.min(240,dx)]);
+      if (dy>95 && dy>3*dx) points[1].push([y,x,Math.min(240,dy)]);
+    }
+    if(points.some(a=>a.length<60)) return null;
+    const power=(axis,slope)=>{
+      const g=new Float32Array((axis?h:w)+24);
+      for(const [x,y,weight] of points[axis]) {
+        const f=12+x-slope*(y-(axis?w:h)/2), i=Math.floor(f), t=f-i;
+        g[i]+=weight*(1-t); g[i+1]+=weight*t;
+      }
+      return g.reduce((sum,x)=>sum+x*x,0);
+    };
+    const zero=[power(0,0),power(1,0)];
+    let best=1.09, angle=0;
+    for(let deg=-5;deg<=5;deg+=0.5) {
+      if(Math.abs(deg)<1) continue;
+      const a=deg*Math.PI/180, slope=Math.tan(a);
+      const score=Math.min(power(0,-slope)/zero[0],power(1,slope)/zero[1]);
+      if(score>best){best=score;angle=a;}
+    }
+    if(!angle) return null;
+    const c=Math.cos(angle), v=Math.sin(angle);
+    return [[-0.5,-0.5],[0.5,-0.5],[0.5,0.5],[-0.5,0.5]].flatMap(([x,y])=>
+      [0.5+c*x-v*y*h/w,0.5+v*x*w/h+c*y]);
+  }
+
   function photoSurface(ref) {
     const w = ref.canvas.width, h = ref.canvas.height;
     if (Math.min(w, h) < 32) return null;
@@ -2137,9 +2247,11 @@
     const page = detectarQuad(tiny, pw, ph, true), q = page.quad;
     // Los cuatro lados de la hoja deben rodear el motivo. Una ventana dentro
     // de la escena no basta para recortar la referencia.
-    if (q && page.score > 0.79 && Math.max(q[0], q[1], 1-q[2], q[3], 1-q[4], 1-q[5], q[6], 1-q[7]) < 0.21
-        && Math.min(...q.map(v => Math.min(v, 1-v))) > 0.008) {
-      const H = squareToQuad(q);
+    const framed = q && page.score > 0.79 && Math.max(q[0], q[1], 1-q[2], q[3], 1-q[4], 1-q[5], q[6], 1-q[7]) < 0.21
+        && Math.min(...q.map(v => Math.min(v, 1-v))) > 0.008;
+    const corners = framed ? q : tiltOf(tiny,pw,ph);
+    if (corners) {
+      const H = squareToQuad(corners);
       const src = ref.ctx.getImageData(0, 0, w, h).data, im = ref.ctx.createImageData(w, h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const u = (x + 0.5) / w, v = (y + 0.5) / h, z = H[6]*u + H[7]*v + 1;
@@ -2483,16 +2595,30 @@
       const a = look.palette[0], b = look.palette[look.palette.length-1];
       const groups = [[],[]];
       look.palette.forEach((c,i) => groups[+(c[0] > (a[0]+b[0])/2)].push([c,look.shares[i]]));
-      if (b[0]-a[0] > 0.42 && groups.every(g => g.length && g.at(-1)[0][0]-g[0][0][0]<0.19)) {
+      const compact = groups.every(g => {
+        const major=g.filter(x=>x[1]>=0.04);
+        return major.length && major.at(-1)[0][0]-major[0][0][0]<0.22;
+      });
+      if (b[0]-a[0] > 0.42 && compact) {
         const shares = groups.map(g=>g.reduce((sum,x)=>sum+x[1],0));
         look.palette = groups.map((g,i)=>[0,1,2].map(k=>g.reduce((sum,x)=>sum+x[0][k]*x[1],0)/shares[i]));
         look.shares = shares; look.limited = true; look.screen.strength = 1;
       }
     }
+    // En una trama el punto más claro todavía mezcla papel y tinta.
+    if (light && look.limited && look.screen.type === 'none') {
+      const paper=look.palette.at(-1);
+      if (paper[0]>0.76 && paper[0]<0.94 && Math.hypot(paper[1],paper[2])<0.075) {
+        // En un impreso el papel más iluminado conserva mejor el blanco. Subir
+        // solo la fracción que cabe sin quemarlo, con la inclinación observada.
+        const gain=Math.min(0.965/paper[0],Math.exp(Math.hypot(light.bx,light.by)*0.09));
+        for (const ink of look.palette) for(let i=0;i<3;i++) ink[i]=+(ink[i]*gain).toFixed(4);
+      }
+    }
     if (sensorNoise && !look.grain.amount) look.grain.sensor = +sensorNoise.toFixed(3);
     if (look.limited && !look.pixel && look.screen.type === 'none' && look.palette.length >= 4
-        && look.error > 0.007 && look.byLight > 0.96) look.limited = false;
-    if (!look.ground || look.back < 0.55 || (!look.limited && (look.chroma < 0.008 || look.glow))) {
+        && !sensorNoise && look.error > 0.007 && look.byLight > 0.96) look.limited = false;
+    if (!look.ground || look.back < 0.55 || (!look.limited && ((look.chroma < 0.018 && Math.hypot(...look.mean)<0.02) || look.glow))) {
       look.absoluteTone = true;
       const inks = look.palette;
       const separated = inks.every((c, i) => !i || c[0] - inks[i - 1][0] > 0.065);
@@ -2510,6 +2636,12 @@
     } else if (!look.limited && !look.pixel && look.screen.type === 'none' && look.chroma > 0.02) {
       const shift = lateralCA(thumbData, tw, th);
       if (shift) look.ca = +shift.toFixed(5);
+    }
+    if (look.limited && look.ot) { delete look.ot; look.otOwn = 0; }
+    if (look.absoluteTone && !look.print && !look.edgeW && !look.ca && !look.pixel && look.screen.type === 'none') {
+      const stamp=surface({canvas:null,ctx:null},32,24);
+      stamp.ctx.drawImage(ref.canvas,0,0,32,24);
+      look.layout=sceneLayout(stamp.ctx.getImageData(0,0,32,24).data,32,24);
     }
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
     look.name = nameOf(look);
@@ -2799,6 +2931,7 @@
       if (mix > 0) {
         for (let i = 0; i < 64; i++) S.scene.hist[i] += (fresh.hist[i] - S.scene.hist[i]) * mix;
         S.scene.mean[0] += (fresh.mean[0] - S.scene.mean[0]) * mix; S.scene.mean[1] += (fresh.mean[1] - S.scene.mean[1]) * mix;
+        S.scene.layout = !own && look && look.layout ? sceneLayout(all,32,24) : null;
         S.scene.samples = fresh.samples; S.scene.follow = mix;
         S.scene.version = (S.scene.version || 0) + 1;
       }
@@ -3048,7 +3181,8 @@
     const extra = PASS_NUMS2.map(path => { const v = pathOf(look, path); return typeof v === 'number' && isFinite(v) ? v : NaN; }), v2 = extra.some(v => !isNaN(v));
     const treatment = globalThis.flipClonFilm?.pack(look) || [], v3 = treatment.length > 0;
     const optics = !!(look.ca || look.edgeW);
-    const buf = new DataView(new ArrayBuffer((look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const layout = look.layout?.length === 36 ? look.layout : null;
+    const buf = new DataView(new ArrayBuffer((layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
     u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0) | (look.absoluteTone ? 16 : 0) | (look.bandPal ? 32 : 0) | (look.print ? 64 : 0) | (optics ? 128 : 0)); u8(K); u8(name.length);
@@ -3069,6 +3203,7 @@
       look.print.angles.forEach(a => u16(a*10000));
     }
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
+    if (layout) { u8(36); layout.forEach(u8); }
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -3103,7 +3238,10 @@
       if (!!print !== (type === 'cmyk')) return null;
       const ca = flags & 128 ? f32() : 0, width = flags & 128 ? f32() : 0;
       if (!Number.isFinite(ca) || Math.abs(ca)>0.2 || !Number.isFinite(width) || width<0 || width>0.2) return null;
-      if (u8() !== 0 || o !== bytes.length) return null;
+      const ext = u8();
+      if (ext !== 0 && ext !== 36) return null;
+      const layout = ext ? Array.from({length:36}, u8) : null;
+      if ((layout && u8()!==0) || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));
       const three = key => (num[key + '.0'] == null || num[key + '.1'] == null || num[key + '.2'] == null ? null : [clamp(num[key + '.0'], 0, 1), clamp(num[key + '.1'], -0.5, 0.5), clamp(num[key + '.2'], -0.5, 0.5)]);
       const look = {
@@ -3114,6 +3252,7 @@
         grain: { amount: n('grain.amount', 0, 0, 10), cells: n('grain.cells', 0, 0, 1000) }, edge: n('edge', 0, 0, 10), vignette: n('vignette', 0, 0, 1), tone: n('tone', 1, 0, 1), sat: n('sat', 1, 0, 4),
         score: num.score == null ? null : Math.round(clamp(num.score, 0, 100)),
       };
+      if (layout) look.layout = layout;
       if (print) look.print = print;
       if (ca) look.ca = ca;
       if (width) look.edgeW = width;
@@ -3432,6 +3571,7 @@
     if (mask) { FIG.seq = -1; FIG.last = null; mask = mask.faces === undefined ? { data: feather(Float32Array.from(mask.data), mask.width, mask.height), width: mask.width, height: mask.height } : confirmFigure({ ...mask, seq: null }, performance.now()); }
     const all = probe.ctx.getImageData(0, 0, 32, 24).data, own = mask && backOf(look) ? figurePixels(all, 32, 24, mask) : null;
     const scene = own ? sceneOf(own.data, own.count) : sceneOf(all, 32 * 24); scene.version = Math.random();
+    if (!own && look.layout) scene.layout = sceneLayout(all,32,24);
     G.look = null;
     const textured = draw(own ? figureLook(look) : look, source, [0, 0, 1, 1], out.width, out.height, scene, { mirror: false, aim: false, reveal: 2, seed: 0.3, mask: own ? mask : null, back: own ? backOf(look) : null });
     out.getContext('2d').drawImage(G.canvas, 0, 0, out.width, out.height);

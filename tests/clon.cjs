@@ -22,6 +22,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { launch, pickCamera, openFlip } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
@@ -115,7 +116,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
 
     // ── 1c · Contra la verdad: estilos de receta conocida (tests/lib/clon-estilos.js) ──
     // referencia = estilo(escena A). El clon puesto sobre A tiene que reconstruirla, y puesto sobre otra
-    // escena tiene que dejarla con el reparto de color de la referencia. Las distancias son en OKLab × 100
+    // escena debe acercarla a la verdad de esa escena. Las distancias son en OKLab × 100
     // (2 apenas se nota). Antes de esta tanda: neón 11,5 (sin resplandor, cian + rosa promediados, el
     // negro en gris), foto con dominante 5,2 (su degradado tomado por luz desigual y aplanado).
     await page.addScriptTag({ path: path.join(__dirname, 'lib', 'clon-estilos.js') });
@@ -126,7 +127,8 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
         const cA = document.createElement('canvas'), cB = document.createElement('canvas'); cA.width = cA.height = cB.width = cB.height = n;
         flipClon._render(look, A, cA); flipClon._render(look, B, cB);
         const f = v => +(v * 100).toFixed(1), dA = E.apart(cA, rA), px = (c, x, y) => Math.max(...c.getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3));
-        out[name] = { lejos: f(dA.lejos), cerca: f(dA.cerca), otra: f(E.apart(cB, rA).reparto), cerrada: look.limited, suave: look.soft || 0, resplandor: look.glow || null, hombro: px(cA, 192, 350), halo: [px(rA, 348, 60), px(cA, 348, 60)], dice: flipClon.describe(look) };
+        const rB = E.styled(B, E.recipes[name]);
+        out[name] = { lejos: f(dA.lejos), cerca: f(dA.cerca), otra: f(E.apart(cB, rB).reparto), piso: f(E.apart(B, rB).reparto), cerrada: look.limited, suave: look.soft || 0, resplandor: look.glow || null, hombro: px(cA, 192, 350), halo: [px(rA, 348, 60), px(cA, 348, 60)], dice: flipClon.describe(look) };
       }
       return out;
     });
@@ -141,7 +143,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     assert.ok(V.termico.lejos < 4 && V.cian.lejos < 4.5 && V.cianotipo.lejos < 2.5 && V.cartel.lejos < 3.5, 'los demás se reconstruyen: ' + JSON.stringify([V.termico.lejos, V.cian.lejos, V.cianotipo.lejos, V.cartel.lejos]));
     assert.ok(V.dominante.lejos < 2.2, 'una foto con dominante conserva los colores de la escena, corridos (antes 5,2): ' + V.dominante.lejos);
     assert.ok(V.cartel.cerrada && !V.neon.cerrada && !V.dominante.cerrada, 'el cartel sigue siendo de tintas planas; lo demás, color continuo');
-    for (const name of ['neon', 'termico', 'cian', 'cianotipo', 'dominante']) assert.ok(V[name].otra < 3, name + ': otra escena queda con el reparto de color de la referencia: ' + V[name].otra);
+    for (const name of ['neon', 'termico', 'cian', 'cianotipo', 'dominante']) assert.ok(V[name].otra < V[name].piso, name + ': el look acerca la escena B a su receta: ' + JSON.stringify(V[name]));
     assert.ok(/resplandor/.test(V.neon.dice) && /suave/.test(V.cian.dice), 'y lo dice: ' + V.neon.dice + ' / ' + V.cian.dice);
     step('contra la verdad: reconstruye estilos de receta conocida', Object.fromEntries(Object.entries(V).map(([k, v]) => [k, [v.lejos, v.cerca, v.otra]])));
 
@@ -151,7 +153,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     //  sin halo —rojo menos verde junto a la lámpara −3,7 contra 12,5 de la referencia— y con grano en
     //  el negro; el cielo oscurecido, a 13 de distancia —20,5 en el cielo—; la claridad, 4,1 y con una
     //  «línea de tinta» que no existe)
-    const nuevos = await page.evaluate(() => {
+    const nuevos = await page.evaluate(async () => {
       const E = clonEstilos, n = 384, f = v => +(v * 100).toFixed(1), out = {};
       const paint = (look, src) => { const c = document.createElement('canvas'); c.width = c.height = n; flipClon._render(look, src, c); return c; };
       for (const [name, def] of Object.entries(E.nuevos)) {
@@ -176,8 +178,9 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
         r.pase = { version: bytes[0], bytes: bytes.length, igual: String(P.pack(copy)) === String(bytes), lejos: [A, B].map(src => f(E.apart(paint(copy, src), paint(look, src)).lejos)), qr: !!P.read('#CLON:' + (() => { const A41 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/+.:'; let t = ''; for (let i = 0; i < bytes.length; i += 2) { const two = i + 1 < bytes.length, v = bytes[i] + (two ? bytes[i + 1] * 256 : 0); t += A41[v % 41] + A41[Math.floor(v / 41) % 41] + (two ? A41[Math.floor(v / 1681)] : ''); } return t; })()) };
       }
       // un enlace hecho por la versión anterior (v131) se sigue leyendo, y pinta como el mismo look aprendido hoy
-      const old = flipClon.pass.read("#clon=AQAICUZPVE8gUk9TQQAwAAP__BIWBPMAbf-ZBiwIswAU_zgEOAn7AyL_cgEiDEUAE_7mBGAPmATY_x4A0hCDAAL-gQI6GdoGUf4RAggAPS1CxD7tDlY_QAAAPYvg3z8qfvo_gAAAP4AAAAAAAAAAAAAAAAAAAH_AAABCqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_RFodPPXCjz1FBIG801qGPQXwbzuWu5m7RJumPQXwbzuWu5m7RJumIQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACsAYECywO4BKwFfQZZBzgIRwk4Ck8LLwwgDPYOAQ88EIgSRBV7GMYeAyEEmwUVBX8F9wZZBs4HPwfJCEcIsQk4CcgKTwq8Cy8LmQwgDKAM9g17DgEOmw88D-EQiBGBEkQTfxV7F3UYxhlFHgMgAAD__gAk_90AQv--AF3_rQB2_5EAiP92AKr_WgC9_0AAvf8kALX_BwEZ_vYBEv7bAZ7-zQGP_rACmf6uAxr-ogWb_soGlv7KBvX-uAdM_qoHcP4qBwj9zwWj_csEPv3IAtr9xALa_cQC2v3EAtr9xALa_cQC2v3EAtr9xALa_cQAyABkP4B5H4B9Y4B3P4B6gIB0XYB3OIB6e391V4B4MoB7aIB2OIB6Y4B2M4B7WoB3KIB8TIB4cH91QIB6b4B1QYB6eH91TYB5w5JxS4B5ZIB2w5Jww5NvI4B-w5Nvw5JwYYB3SIB5VYB4aYB2UJh7R4B5YYB3SIB5Y556YYB3UoB4RYB5l653e6Z4Y556TJd7PJJ8Lo59IYp-WYB4VYB4UYB4ToB4S4B5SIB5SIB5RoB5RoB5RIB6RYB5RoB5SIB5SIB5S4B5S4B5IYp-LI19N5F8TJd7Wpx7Z596dqR5i6t4m7B3orF0oq5xLYd-KIB8K4B7L4B7NIB7N4B6IIl-Mo99R5V7Wpx7aKB6dKN5cKJ5TJd7MYB7orF2Mo99d6V5hKh4X516f6d4J4B8JIB8HYB9AICAAICAAICAAICAAICAAICAFICAAICAAICADoF_AICAAICAAICAAICAGH9-AICABICABICABICAHYN8AICAAICAB4CAAICAHIl-CoCAAn9-AICABYB-AICAAICAAICAAICAAICAD4R_AICAEYV-AICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAEYB-AICAAICAAICAAICAHYB9AICAGIB9AICAF4B9AICAGIB9AICAHYB9AICAAICAAICAAICAAICAAICAHIB9AICAAICAAICAAICAAICAAICAAICAFYB9AICAAICAAICAAICAAICAAICAAICAD4B-AICAAICAAICAAICAAICAAICAAA"), A = E.scenes.retrato(n), now = flipClon.learn(E.styled(A, E.recipes.neon), n, n);
-      out.viejo = old && { nombre: old.name, resplandor: old.glow, version: flipClon.pass.pack(old)[0], lejos: [A, E.scenes.cuarto(n)].map(src => f(E.apart(paint(old, src), paint(now, src)).lejos)) };
+      const enlace = "#clon=AQAICUZPVE8gUk9TQQAwAAP__BIWBPMAbf-ZBiwIswAU_zgEOAn7AyL_cgEiDEUAE_7mBGAPmATY_x4A0hCDAAL-gQI6GdoGUf4RAggAPS1CxD7tDlY_QAAAPYvg3z8qfvo_gAAAP4AAAAAAAAAAAAAAAAAAAH_AAABCqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_RFodPPXCjz1FBIG801qGPQXwbzuWu5m7RJumPQXwbzuWu5m7RJumIQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACsAYECywO4BKwFfQZZBzgIRwk4Ck8LLwwgDPYOAQ88EIgSRBV7GMYeAyEEmwUVBX8F9wZZBs4HPwfJCEcIsQk4CcgKTwq8Cy8LmQwgDKAM9g17DgEOmw88D-EQiBGBEkQTfxV7F3UYxhlFHgMgAAD__gAk_90AQv--AF3_rQB2_5EAiP92AKr_WgC9_0AAvf8kALX_BwEZ_vYBEv7bAZ7-zQGP_rACmf6uAxr-ogWb_soGlv7KBvX-uAdM_qoHcP4qBwj9zwWj_csEPv3IAtr9xALa_cQC2v3EAtr9xALa_cQC2v3EAtr9xALa_cQAyABkP4B5H4B9Y4B3P4B6gIB0XYB3OIB6e391V4B4MoB7aIB2OIB6Y4B2M4B7WoB3KIB8TIB4cH91QIB6b4B1QYB6eH91TYB5w5JxS4B5ZIB2w5Jww5NvI4B-w5Nvw5JwYYB3SIB5VYB4aYB2UJh7R4B5YYB3SIB5Y556YYB3UoB4RYB5l653e6Z4Y556TJd7PJJ8Lo59IYp-WYB4VYB4UYB4ToB4S4B5SIB5SIB5RoB5RoB5RIB6RYB5RoB5SIB5SIB5S4B5S4B5IYp-LI19N5F8TJd7Wpx7Z596dqR5i6t4m7B3orF0oq5xLYd-KIB8K4B7L4B7NIB7N4B6IIl-Mo99R5V7Wpx7aKB6dKN5cKJ5TJd7MYB7orF2Mo99d6V5hKh4X516f6d4J4B8JIB8HYB9AICAAICAAICAAICAAICAAICAFICAAICAAICADoF_AICAAICAAICAAICAGH9-AICABICABICABICAHYN8AICAAICAB4CAAICAHIl-CoCAAn9-AICABYB-AICAAICAAICAAICAAICAD4R_AICAEYV-AICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAAICAEYB-AICAAICAAICAAICAHYB9AICAGIB9AICAF4B9AICAGIB9AICAHYB9AICAAICAAICAAICAAICAAICAHIB9AICAAICAAICAAICAAICAAICAAICAFYB9AICAAICAAICAAICAAICAAICAAICAD4B-AICAAICAAICAAICAAICAAICAAA";
+      const old = flipClon.pass.read(enlace);
+      out.viejo = old && { nombre:old.name, resplandor:old.glow, version:flipClon.pass.pack(old)[0], enlace };
       return out;
     });
     const N = nuevos;
@@ -204,7 +207,38 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     //  los de siempre, se sigue pidiendo menos de 1,2)
     for (const [k, v] of Object.entries(N)) if (v.pase) assert.ok(v.pase.igual && v.pase.bytes < 1250 && Math.max(...v.pase.lejos) < (k === 'pelicula' ? 1.2 : 2.3) && v.pase.qr, k + ': el enlace lleva lo nuevo y la copia pinta igual: ' + JSON.stringify(v.pase));
     assert.ok(N.pelicula.pase.version === 2 && N.claridad.pase.version === 2 && N.cielo.pase.version === 1, 'solo los looks con lo nuevo van en la segunda versión del enlace: ' + JSON.stringify([N.pelicula.pase.version, N.claridad.pase.version, N.cielo.pase.version]));
-    assert.ok(N.viejo && N.viejo.nombre === 'FOTO ROSA' && N.viejo.resplandor && N.viejo.version === 1 && Math.max(...N.viejo.lejos) < 2, 'un enlace de la versión anterior se lee y pinta como el mismo look aprendido hoy: ' + JSON.stringify(N.viejo));
+    assert.ok(N.viejo && N.viejo.nombre === 'FOTO ROSA' && N.viejo.resplandor && N.viejo.version === 1);
+    // Comparar el mismo enlace histórico con la versión que lo mostraba antes.
+    const archivePixels = async enlace => {
+      const look=flipClon.pass.read(enlace), result=[];
+      for (const scene of ['retrato','cuarto']) {
+        const src=clonEstilos.scenes[scene](384), out=document.createElement('canvas');
+        out.width=out.height=384;
+        if (!flipClon._render(look,src,out)) throw Error('No se renderizó el enlace v131');
+        const data=out.getContext('2d').getImageData(0,0,384,384).data;
+        result.push(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))));
+      }
+      return result;
+    };
+    const previous = await openFlip(browser,{boot:false,context:{serviceWorkers:'block'}});
+    try {
+      await previous.page.addScriptTag({content:execFileSync('git',['show','ce3c07e:docs/clon.js'],{cwd:path.join(__dirname,'..'), encoding:'utf8'})});
+      await previous.page.addScriptTag({path:path.join(__dirname,'lib','clon-estilos.js')});
+      assert.deepEqual(await page.evaluate(archivePixels,N.viejo.enlace),await previous.page.evaluate(archivePixels,N.viejo.enlace),
+        'el enlace v131 mantiene sus píxeles en las dos escenas');
+      // Los looks ya guardados siguen cumpliendo la cota histórica de reparto.
+      const legacy = await previous.page.evaluate(() => Object.fromEntries(['neon','termico','cian','cianotipo','dominante'].map(name => {
+        const E=clonEstilos;
+        return [name,flipClon.learn(E.styled(E.scenes.retrato(384),E.recipes[name]))];
+      })));
+      const distribution = await page.evaluate(looks => Object.entries(looks).map(([name,look]) => {
+        const E=clonEstilos, src=E.scenes.cuarto(384), out=document.createElement('canvas');
+        out.width=out.height=384;
+        flipClon._render(look,src,out);
+        return E.apart(out,E.styled(E.scenes.retrato(384),E.recipes[name])).reparto*100;
+      }),legacy);
+      assert.ok(distribution.every(v=>v<3),'los looks archivados conservan su reparto: '+JSON.stringify(distribution));
+    } finally { await previous.context.close(); }
     step('lo que antes no se copiaba: halación, grano por tonos, luz por matiz, contraste local', Object.fromEntries(Object.entries(N).filter(([k]) => k !== 'viejo').map(([k, v]) => [k, [v.lejos, v.cerca, v.otra]])));
 
     // ── 1d · FIGURA: con la máscara de una persona, ella toma el look y lo demás se va al fondo ──

@@ -1,4 +1,4 @@
-// FLIP_URL=<servidor> node tests/clon-banco.cjs [--json] [--neon] [--muestra] [--cpu4] [--fit-corregido] [--control]
+// FLIP_URL=<servidor> node tests/clon-banco.cjs [--json] [--neon] [--muestra] [--cpu4] [--fit-corregido] [--control] [--exigir-meta]
 'use strict';
 const path = require('node:path');
 const { launch, openFlip } = require('./lib/harness.cjs');
@@ -22,6 +22,7 @@ async function measure({ id, neon, experiment, control }) {
     const t0 = performance.now();
     const l = flipClon.learn(ref);
     const ms = performance.now() - t0;
+    if (!Number.isFinite(l.score)) throw Error(id + ': fit sin nota');
     const scenes = {};
     for (const { name, source, truth } of targets) {
       const out = document.createElement('canvas');
@@ -75,7 +76,10 @@ async function measure({ id, neon, experiment, control }) {
       console.error('Algún pase no cumple tamaño, QR o ida y vuelta.');
       process.exitCode = 1;
     }
-    const result = { segundos: one((Date.now() - start) / 1000), cpu, n: rows.length, resumen, rows };
+    const cumple = mean(rows.map(r=>r.limpia.media)) >= 95 && mean(rows.map(r=>r.foto.media)) >= 90
+      && rows.every(r=>Math.min(r.limpia.peor,r.foto.peor) >= 85);
+    if (flags.has('--exigir-meta') && !cumple) process.exitCode = 1;
+    const result = { cumple, segundos: one((Date.now() - start) / 1000), cpu, n: rows.length, resumen, rows };
     console.log(JSON.stringify(flags.has('--json') ? result : { ...result, rows: undefined }, null, 2));
   } finally {
     await browser.close();

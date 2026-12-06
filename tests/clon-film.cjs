@@ -2,14 +2,13 @@
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { launch, openFlip, URL: BASE, ENGINE } = require('./lib/harness.cjs');
-const ROUTE = new RegExp('^' + BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(/|$)');
+const { readFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30, rango: true, interior: true, fotoMs: 95 };
 // «Antes»: la última versión publicada SIN el revelado de FILM en los clones (v139). Contra ella se compara
 // que de fábrica nada cambió y que un FLIP viejo no se rompe con un look tratado. No puede ser origin/main:
 // desde v140 lo publicado ya trae la función.
-const ANTES = process.env.FLIP_ANTES || 'b62dcc9';
 
 async function opened(browser, opts = {}) {
   const r = await openFlip(browser, { boot: false, sceneCamera, context: {
@@ -20,24 +19,13 @@ async function opened(browser, opts = {}) {
 }
 
 function published(browser) {
-  const cache = new Map(), content = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json',
-    woff2: 'font/woff2', png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', svg: 'image/svg+xml', wasm: 'application/wasm' };
   return { async newContext(opts) {
     const context = await browser.newContext({ ...opts, serviceWorkers: 'block' });
-    await context.route(ROUTE, route => {
-      // (la dirección de la prueba puede llevar carpeta —el sitio público—: el archivo se busca sin ella)
-      const u = new URL(route.request().url()), carpeta = new URL(BASE).pathname.replace(/[^/]*$/, '');
-      const rel = decodeURIComponent(u.pathname.startsWith(carpeta) ? u.pathname.slice(carpeta.length) : u.pathname).replace(/^\/+/, '') || 'index.html';
-      if (!cache.has(rel)) {
-        try {
-          cache.set(rel, execFileSync('git', ['show', ANTES + ':docs/' + rel],
-            { cwd: path.join(__dirname, '..'), maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }));
-        } catch (_) { cache.set(rel, null); }
-      }
-      const body = cache.get(rel);
-      return body ? route.fulfill({ body, contentType: (content[path.extname(rel).slice(1)] || 'application/octet-stream')
-        + (/\.(js|html|css)$/.test(rel) ? '; charset=utf-8' : '') }) : route.fulfill({ status: 404 });
-    });
+    const source = readFileSync(path.join(__dirname, 'lib', 'clon-v139.js'));
+    assert.equal(createHash('sha256').update(source).digest('hex'),
+      '7e68c3d3b72c51e20d6034dadd64a9f9f8b634511fe2cff10ac33e6e5a6c9962', 'el motor archivado es el publicado en v139');
+    await context.route('**/clon.js', route => route.fulfill({contentType:'text/javascript',body:source}));
+    await context.route('**/clon-film.js', route => route.fulfill({contentType:'text/javascript',body:''}));
     return context;
   } };
 }
@@ -309,7 +297,8 @@ async function frameCost(page, adjustable) {
   try {
     const now = await opened(browser), old = await opened(published(browser));
     const { page } = now;
-    const looks = await page.evaluate(() => ['clean', 'dots', 'silueta'].map(kind => {
+    // Generar los looks guardados con el aprendiz publicado, incluido su esquema original.
+    const looks = await old.page.evaluate(() => ['clean', 'dots', 'silueta'].map(kind => {
       const l = flipClon.learn(clonRefs[kind](384));
       if (kind === 'silueta') l.figure = true;
       return l;

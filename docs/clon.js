@@ -1816,17 +1816,313 @@
     if (!top || top[3] < cand.length * 0.25) return null;
     return { rgb: [Math.round(top[0] / top[3]), Math.round(top[1] / top[3]), Math.round(top[2] / top[3])], share: 0 };
   }
+  // de escaner.js
+  function detectarQuad(px, w, h, sinTextura) {
+    const n = w * h, R = new Float32Array(n), Gc = new Float32Array(n), B = new Float32Array(n);
+    for (let i = 0; i < n; i++) { R[i] = px[i * 4]; Gc[i] = px[i * 4 + 1]; B[i] = px[i * 4 + 2]; }
+    const tmp = new Float32Array(n);
+    const blur = c => {                                  // [1 2 1]/4 en x y en y, dos veces (σ ≈ 1)
+      for (let k = 0; k < 2; k++) {
+        for (let y = 0; y < h; y++) { const o = y * w; for (let x = 0; x < w; x++) { const l = x ? c[o + x - 1] : c[o + x], r = x < w - 1 ? c[o + x + 1] : c[o + x]; tmp[o + x] = (l + 2 * c[o + x] + r) * 0.25; } }
+        for (let y = 0; y < h; y++) { const o = y * w, u = y ? o - w : o, d = y < h - 1 ? o + w : o; for (let x = 0; x < w; x++) c[o + x] = (tmp[u + x] + 2 * tmp[o + x] + tmp[d + x]) * 0.25; }
+      }
+    };
+    blur(R); blur(Gc); blur(B);
+    // Borde de color: en cada punto, el canal que más cambia (un borde de puro color también cuenta).
+    const gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      let best = 0, bx = 0, by = 0;
+      for (const c of [R, Gc, B]) {
+        const sx = (c[i - w + 1] + 2 * c[i + 1] + c[i + w + 1]) - (c[i - w - 1] + 2 * c[i - 1] + c[i + w - 1]);
+        const sy = (c[i + w - 1] + 2 * c[i + w] + c[i + w + 1]) - (c[i - w - 1] + 2 * c[i - w] + c[i - w + 1]);
+        const m = sx * sx + sy * sy;
+        if (m > best) { best = m; bx = sx; by = sy; }
+      }
+      gx[i] = bx; gy[i] = by; mag[i] = Math.sqrt(best) * 0.25;
+    }
+    // Umbral: lo más fuerte del cuadro (el 18 % de arriba), y nunca por debajo de un borde visible.
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < n; i++) hist[Math.min(255, mag[i] | 0)]++;
+    let acc = 0, top = 255;
+    for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= n * 0.18) { top = v; break; } }
+    const T = Math.max(10, top);
+    // La «energía de textura»: cuánto borde hay alrededor de cada punto (el borde emborronado). Dentro
+    // de una madera o una tela es pareja aunque haya rayas; en el filo entre la superficie y la mesa
+    // salta. Su propio borde (ex, ey) encuentra el filo de una textura sobre un fondo liso aunque el
+    // filo sea oscuro contra oscuro, y no ve las rayas de la textura.
+    const E = Float32Array.from(mag);
+    for (let k = 0; k < 3; k++) {
+      for (let y = 0; y < h; y++) { const o = y * w; for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let d = -2; d <= 2; d++) { const xx = x + d; if (xx < 0 || xx >= w) continue; s += E[o + xx]; c++; } tmp[o + x] = s / c; } }
+      for (let y = 0; y < h; y++) { const o = y * w; for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let d = -2; d <= 2; d++) { const yy = y + d; if (yy < 0 || yy >= h) continue; s += tmp[yy * w + x]; c++; } E[o + x] = s / c; } }
+    }
+    const ex = new Float32Array(n), ey = new Float32Array(n), em = new Float32Array(n);
+    let emTop = 0;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      ex[i] = (E[i - w + 1] + 2 * E[i + 1] + E[i + w + 1]) - (E[i - w - 1] + 2 * E[i - 1] + E[i + w - 1]);
+      ey[i] = (E[i + w - 1] + 2 * E[i + w] + E[i + w + 1]) - (E[i - w - 1] + 2 * E[i - w] + E[i - w + 1]);
+      em[i] = Math.hypot(ex[i], ey[i]) * 0.25;
+      if (em[i] > emTop) emTop = em[i];
+    }
+    // (se lleva a la escala del borde de luz: su máximo pesa como un borde fuerte)
+    const TE = Math.max(1.5, emTop * 0.25), kE = T * 1.6 / Math.max(1e-3, emTop);
+    // Dos vueltas: primero solo con los bordes de luz (son los más precisos); si así no sale una
+    // superficie, otra vez sumando los bordes de textura.
+    function search(useE) {
+      // Hough: cada punto de borde vota solo en los ángulos cercanos a la dirección de su borde (de luz y de textura).
+      const NT = 180, cx = w / 2, cy = h / 2, D = Math.ceil(Math.hypot(w, h) / 2) + 2, NR = 2 * D + 1;
+      const H = new Float32Array(NT * NR), COS = new Float32Array(NT), SIN = new Float32Array(NT);
+      for (let t = 0; t < NT; t++) { COS[t] = Math.cos(t * Math.PI / NT); SIN[t] = Math.sin(t * Math.PI / NT); }
+      let edges = 0;
+      const vote = (x, y, ax, ay, m) => {
+        let phi = Math.atan2(ay, ax); if (phi < 0) phi += Math.PI;
+        const t0 = Math.round(phi * NT / Math.PI);
+        for (let dt = -3; dt <= 3; dt++) {
+          const t = (t0 + dt + NT) % NT, rho = (x - cx) * COS[t] + (y - cy) * SIN[t];
+          H[t * NR + Math.round(rho) + D] += m * (dt === 0 ? 1 : dt === 1 || dt === -1 ? 0.85 : 0.6);
+        }
+      };
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        if (mag[i] >= T) { edges++; vote(x, y, gx[i], gy[i], mag[i]); }
+        if (useE && em[i] >= TE) vote(x, y, ex[i], ey[i], em[i] * kE);
+      }
+      if (edges < 40) return { quad: null, score: 0, lines: 0 };
+      // Picos (máximos locales), los más fuertes primero; dos rectas casi iguales cuentan como una.
+      const peaks = [];
+      for (let t = 0; t < NT; t++) for (let r = 2; r < NR - 2; r++) {
+        const v = H[t * NR + r];
+        if (v <= 0) continue;
+        let top = true;
+        for (let dt = -2; dt <= 2 && top; dt++) { const tt = t + dt; if (tt < 0 || tt >= NT) continue; for (let dr = -2; dr <= 2; dr++) { if ((dt || dr) && H[tt * NR + r + dr] > v) { top = false; break; } } }
+        if (top) peaks.push([v, t, r - D]);
+      }
+      peaks.sort((a, b) => b[0] - a[0]);
+      const short = Math.min(w, h), minVotes = Math.max(peaks.length ? peaks[0][0] * 0.06 : 0, T * short * 0.07);
+      // (con tope por dirección: en una madera o un tejido las rayas de la propia textura, todas hacia el
+      //  mismo lado, se comerían los huecos, y los bordes de través de la superficie no entrarían)
+      const lines = [], perDir = new Uint8Array(6);
+      for (const [v, t, rho] of peaks) {
+        if (v < minVotes) break;
+        const th = t * Math.PI / NT, dir = Math.min(5, Math.floor(((t + 15) % NT) / 30));
+        if (perDir[dir] >= 6) continue;
+        let dup = false;
+        for (const L of lines) {
+          let dth = Math.abs(th - L.th), drho = Math.abs(rho - L.rho);
+          if (dth > Math.PI / 2) { dth = Math.PI - dth; drho = Math.abs(rho + L.rho); }
+          if (dth < 0.09 && drho < short * 0.05) { dup = true; break; }
+        }
+        if (dup) continue;
+        lines.push({ th, rho, c: Math.cos(th), s: Math.sin(th), v });
+        perDir[dir]++;
+        if (lines.length >= 20) break;
+      }
+      if (lines.length < 4) return { quad: null, score: 0, lines: lines.length };
+      // Parejas de rectas «opuestas» (casi paralelas, bien separadas).
+      const angd = (a, b) => { let d = Math.abs(a - b) % Math.PI; return d > Math.PI / 2 ? Math.PI - d : d; };
+      const pairs = [];
+      for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+        const a = lines[i], b = lines[j];
+        if (angd(a.th, b.th) > 0.52) continue;
+        const flip = Math.abs(a.th - b.th) > Math.PI / 2, gap = Math.abs(a.rho - (flip ? -b.rho : b.rho));
+        if (gap < short * 0.16) continue;
+        let mean = (a.th + (flip ? (b.th > a.th ? b.th - Math.PI : b.th + Math.PI) : b.th)) / 2;
+        mean = ((mean % Math.PI) + Math.PI) % Math.PI;
+        pairs.push({ a, b, th: mean });
+      }
+      const cross = (p, q) => {
+        const det = p.c * q.s - p.s * q.c;
+        if (Math.abs(det) < 1e-6) return null;
+        return [(p.rho * q.s - q.rho * p.s) / det + cx, (p.c * q.rho - q.c * p.rho) / det + cy];
+      };
+      // Qué tan respaldado está un lado: puntos a lo largo con un borde fuerte y en su dirección.
+      const support = (x0, y0, x1, y1) => {
+        const len = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / len, ny = (x1 - x0) / len, K = Math.max(16, Math.round(len / 2));
+        let hits = 0;
+        for (let k = 0; k < K; k++) {
+          const f = 0.08 + 0.84 * (k + 0.5) / K, qx = x0 + (x1 - x0) * f, qy = y0 + (y1 - y0) * f;
+          // (un borde de luz en su sitio cuenta entero; uno de textura —más ancho, emborronado— cuenta 0,6:
+          //  así una recta de luz bien puesta gana a una de textura que pasa más o menos por ahí)
+          let got = 0;
+          for (const d of [0, -1, 1, -2, 2]) {
+            const X = Math.round(qx + nx * d), Y = Math.round(qy + ny * d);
+            if (X < 1 || Y < 1 || X >= w - 1 || Y >= h - 1) continue;
+            const i = Y * w + X;
+            if (mag[i] >= T * 0.7 && Math.abs(gx[i] * nx + gy[i] * ny) / (Math.hypot(gx[i], gy[i]) || 1) > 0.86) { got = 1; break; }
+            if (useE && !got && Math.abs(d) <= 1 && em[i] >= TE && Math.abs(ex[i] * nx + ey[i] * ny) / (Math.hypot(ex[i], ey[i]) || 1) > 0.9) got = 0.6;
+          }
+          hits += got;
+        }
+        return hits / K;
+      };
+      // Qué tan distintos son los dos lados de un lado: la energía de textura y el color, en franjas de 4 a
+      // 10 puntos hacia dentro y hacia fuera. Una raya de la propia textura tiene lo mismo a los dos lados;
+      // el filo de la superficie, no. (n apunta hacia dentro: las esquinas van en el sentido del reloj)
+      const sample = (c, x, y) => { const X = Math.max(0, Math.min(w - 1, Math.round(x))), Y = Math.max(0, Math.min(h - 1, Math.round(y))); return c[Y * w + X]; };
+      const region = (x0, y0, x1, y1) => {
+        const len = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+        let ei = 0, eo = 0, dc = 0, cnt = 0;
+        for (let k = 0; k < 20; k++) {
+          const f = 0.15 + 0.7 * (k + 0.5) / 20, qx = x0 + (x1 - x0) * f, qy = y0 + (y1 - y0) * f;
+          let ri = 0, gi = 0, bi = 0, ro = 0, go = 0, bo = 0;
+          for (const d of [4, 6, 8, 10]) {
+            ei += sample(E, qx + nx * d, qy + ny * d); eo += sample(E, qx - nx * d, qy - ny * d);
+            ri += sample(R, qx + nx * d, qy + ny * d); gi += sample(Gc, qx + nx * d, qy + ny * d); bi += sample(B, qx + nx * d, qy + ny * d);
+            ro += sample(R, qx - nx * d, qy - ny * d); go += sample(Gc, qx - nx * d, qy - ny * d); bo += sample(B, qx - nx * d, qy - ny * d);
+          }
+          dc += (Math.abs(ri - ro) + Math.abs(gi - go) + Math.abs(bi - bo)) / 12; cnt++;
+        }
+        return Math.max(Math.abs(ei - eo) / (ei + eo + 1e-3 + cnt * 4 * 2), (dc / cnt) / 40);
+      };
+      let best = null;
+      for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) {
+        const P = pairs[i], Q = pairs[j];
+        if (angd(P.th, Q.th) < 0.6) continue;
+        if (P.a === Q.a || P.a === Q.b || P.b === Q.a || P.b === Q.b) continue;
+        const cs = [cross(P.a, Q.a), cross(P.a, Q.b), cross(P.b, Q.b), cross(P.b, Q.a)];
+        if (cs.some(c => !c)) continue;
+        if (cs.some(([x, y]) => x < -0.03 * w || x > 1.03 * w || y < -0.03 * h || y > 1.03 * h)) continue;
+        // en orden de giro alrededor del centro, empezando por la esquina de arriba a la izquierda
+        const mx = (cs[0][0] + cs[1][0] + cs[2][0] + cs[3][0]) / 4, my = (cs[0][1] + cs[1][1] + cs[2][1] + cs[3][1]) / 4;
+        cs.sort((p, q) => Math.atan2(p[1] - my, p[0] - mx) - Math.atan2(q[1] - my, q[0] - mx));
+        let tl = 0;
+        for (let k = 1; k < 4; k++) if (cs[k][0] + cs[k][1] < cs[tl][0] + cs[tl][1]) tl = k;
+        const q = [0, 1, 2, 3].map(k => cs[(tl + k) % 4]);
+        // convexo, de área suficiente, sin ángulos imposibles ni lados mínimos
+        let area = 0, convex = true, sign = 0, angOk = true, sideOk = true;
+        for (let k = 0; k < 4; k++) {
+          const p0 = q[k], p1 = q[(k + 1) % 4], p2 = q[(k + 2) % 4];
+          area += p0[0] * p1[1] - p1[0] * p0[1];
+          const ax = p1[0] - p0[0], ay = p1[1] - p0[1], bx = p2[0] - p1[0], by = p2[1] - p1[1], z = ax * by - ay * bx;
+          if (sign === 0) sign = Math.sign(z); else if (Math.sign(z) !== sign) convex = false;
+          const cosT = -(ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1);
+          if (cosT > 0.87 || cosT < -0.87) angOk = false;            // entre 30° y 150°
+          if (Math.hypot(ax, ay) < short * 0.14) sideOk = false;
+        }
+        area = Math.abs(area) / 2;
+        if (!convex || !angOk || !sideOk || area < w * h * 0.08) continue;
+        const sup = [0, 1, 2, 3].map(k => support(q[k][0], q[k][1], q[(k + 1) % 4][0], q[(k + 1) % 4][1]));
+        const mean = (sup[0] + sup[1] + sup[2] + sup[3]) / 4, min = Math.min(...sup);
+        if (min < 0.32 || mean < 0.5) continue;
+        const reg = [0, 1, 2, 3].map(k => region(q[k][0], q[k][1], q[(k + 1) % 4][0], q[(k + 1) % 4][1])), regMin = Math.min(...reg);
+        if (regMin < 0.25) continue;
+        const score = mean * Math.sqrt(min) * (0.72 + 0.28 * Math.min(1, Math.sqrt(area / (w * h) / 0.5))) * (0.4 + 0.6 * Math.min(1, regMin / 0.35));
+        if (!best || score > best.score) best = { score, q, sup, reg };
+      }
+      if (!best) return { quad: null, score: 0, lines: lines.length };
+      const out = [];
+      for (const [x, y] of best.q) out.push(Math.min(1, Math.max(0, x / w)), Math.min(1, Math.max(0, y / h)));
+      return { quad: out, score: +best.score.toFixed(3), lines: lines.length, sup: best.sup.map(v => +v.toFixed(2)), reg: best.reg.map(v => +v.toFixed(2)), textura: useE };
+    }
+    const first = search(false);
+    if (first.quad || sinTextura) return first;                      // (con la linterna, su caída no es un filo: sin la vuelta por textura)
+    const second = search(true);
+    return second.quad ? second : first;
+  }
+  // de escaner.js
+  function squareToQuad(q) {
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = q;
+    const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    if (Math.abs(dx3) < 1e-9 && Math.abs(dy3) < 1e-9) return [x1 - x0, x3 - x0, x0, y1 - y0, y3 - y0, y0, 0, 0];
+    const den = dx1 * dy2 - dx2 * dy1, g = (dx3 * dy2 - dx2 * dy3) / den, hh = (dx1 * dy3 - dx3 * dy1) / den;
+    return [x1 - x0 + g * x1, x3 - x0 + hh * x3, x0, y1 - y0 + g * y1, y3 - y0 + hh * y3, y0, g, hh];
+  }
+
+  function photoSurface(ref) {
+    const w = ref.canvas.width, h = ref.canvas.height;
+    if (Math.min(w, h) < 32) return null;
+    const probe = halve(ref.canvas, 112), pw = probe.width, ph = probe.height;
+    const tiny = probe.getContext('2d').getImageData(0, 0, pw, ph).data;
+    const page = detectarQuad(tiny, pw, ph, true), q = page.quad;
+    // Los cuatro lados de la hoja deben rodear el motivo. Una ventana dentro
+    // de la escena no basta para recortar la referencia.
+    if (q && page.score > 0.79 && Math.max(q[0], q[1], 1-q[2], q[3], 1-q[4], 1-q[5], q[6], 1-q[7]) < 0.21
+        && Math.min(...q.map(v => Math.min(v, 1-v))) > 0.008) {
+      const H = squareToQuad(q);
+      const src = ref.ctx.getImageData(0, 0, w, h).data, im = ref.ctx.createImageData(w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const u = (x + 0.5) / w, v = (y + 0.5) / h, z = H[6]*u + H[7]*v + 1;
+        const xx = clamp((H[0]*u + H[1]*v + H[2]) / z * w - 0.5, 0, w-1.001);
+        const yy = clamp((H[3]*u + H[4]*v + H[5]) / z * h - 0.5, 0, h-1.001);
+        const j = ((yy|0)*w + (xx|0))*4, fx = xx%1, fy = yy%1, o = (y*w+x)*4;
+        for (let k = 0; k < 3; k++) im.data[o+k] = (1-fy)*((1-fx)*src[j+k]+fx*src[j+k+4])
+          + fy*((1-fx)*src[j+k+w*4]+fx*src[j+k+w*4+4]);
+        im.data[o+3] = 255;
+      }
+      ref.ctx.putImageData(im, 0, 0);
+    }
+    const im = ref.ctx.getImageData(0, 0, w, h), d = im.data;
+    const residual = [], jumps = new Float64Array(8), counts = new Uint32Array(8);
+    const stride = Math.max(1, Math.ceil(Math.sqrt(w*h / 14000))) | 1;
+    const offsets = new Map();
+    const key = i => (Math.round((d[i]-d[i+1])/10)+26)*64 + Math.round((d[i+1]-d[i+2])/10)+26;
+    for (let y = 1; y < h-1; y += stride) for (let x = 1; x < w-1; x += stride) {
+      const i = (y*w+x)*4, j = i+w*4;
+      // Las diferencias entre canales separan el ruido de sensor del grano monocromo.
+      const mixed = k => d[i+k]-d[i+4+k]-d[j+k]+d[j+4+k];
+      residual.push(Math.abs(mixed(0)-mixed(1)));
+      for (const [o,phase] of [[i-4,x&7],[i-4*w,y&7]]) {
+        jumps[phase] += Math.min(16, Math.abs(d[i+1]-d[o+1])); counts[phase]++;
+      }
+      const bin = key(i);
+      let samples = offsets.get(bin);
+      if (!samples) { samples = []; offsets.set(bin, samples); }
+      samples.push(Math.min(d[i],d[i+1],d[i+2]));
+    }
+    residual.sort((a,b)=>a-b);
+    const sigma = residual[residual.length>>1] / 1.91;
+    const diffs = Array.from(jumps,(v,i)=>v/Math.max(1,counts[i]));
+    const jpeg = diffs[0] > 1 && diffs[0] > 2.2 * diffs.slice(1).sort((a,b)=>a-b)[3];
+    const noise = sigma >= 2 && sigma <= 17;
+    const glare = new Map();
+    for (const [bin, samples] of offsets) {
+      // El brillo de una zona gris no separa un reflejo de un blanco real.
+      if (samples.length < 90 || Math.max(Math.abs((bin >> 6)-26), Math.abs((bin & 63)-26)) < 4) continue;
+      samples.sort((a,b)=>a-b);
+      const low = samples[samples.length>>2], mid = samples[samples.length>>1];
+      const upper = samples[Math.floor(samples.length*0.8)], peak = samples[Math.floor(samples.length*0.99)];
+      if (upper-low < 9 && peak-upper > 29 && peak-mid < 160) glare.set(bin, mid);
+    }
+    if (glare.size < 2) glare.clear();
+    if (!noise && !jpeg && !glare.size) return null;
+    const src = new Uint8ClampedArray(d), radius = noise ? clamp(sigma*3, 9, 40) : 12;
+    for (let y=1; y<h-1; y++) for (let x=1; x<w-1; x++) {
+      const i=(y*w+x)*4;
+      const base = glare.get(key(i));
+      const veil = base == null ? 0 : Math.max(0,Math.min(src[i],src[i+1],src[i+2])-base-12)*0.8;
+      let nr=0, ng=0, nb=0, n=0;
+      if (noise || (jpeg && (x%8===0 || x%8===7 || y%8===0 || y%8===7))) {
+        for (const j of [i-4,i+4,i-4*w,i+4*w]) {
+          if (Math.max(Math.abs(src[i]-src[j]),Math.abs(src[i+1]-src[j+1]),Math.abs(src[i+2]-src[j+2])) > radius) continue;
+          nr+=src[j]; ng+=src[j+1]; nb+=src[j+2]; n++;
+        }
+      }
+      // El promedio correlaciona el ruido de luminancia y simula grumos de
+      // película. En ruido de sensor se limpia primero el croma.
+      const oldY = 0.2126*src[i] + 0.7152*src[i+1] + 0.0722*src[i+2];
+      const newY = (2*oldY + 0.2126*nr + 0.7152*ng + 0.0722*nb)/(2+n);
+      const restore = noise ? oldY-newY : 0;
+      d[i]=(2*src[i]+nr)/(2+n)-veil+restore;
+      d[i+1]=(2*src[i+1]+ng)/(2+n)-veil+restore;
+      d[i+2]=(2*src[i+2]+nb)/(2+n)-veil+restore;
+    }
+    ref.ctx.putImageData(im,0,0);
+    return noise ? sigma / 255 : null;
+  }
+
   function learn(source, sw, sh, region) {
     const r = region || [0, 0, sw, sh];
     const long = Math.max(r[2], r[3]), k = Math.min(1, 256 / long);
     const tw = Math.max(16, Math.round(r[2] * k)), th = Math.max(16, Math.round(r[3] * k));
     const thumb = surface({ canvas: null, ctx: null }, tw, th);
     thumb.ctx.imageSmoothingEnabled = true; thumb.ctx.imageSmoothingQuality = 'high';
-    thumb.ctx.drawImage(source, r[0], r[1], r[2], r[3], 0, 0, tw, th);
     // El recorte fino, sin reducir: FFT_N de lado del centro de la referencia (o toda, si es pequeña).
     const side = Math.min(FFT_N, Math.floor(Math.min(r[2], r[3])));
     const ref = surface({ canvas: null, ctx: null }, Math.round(r[2]), Math.round(r[3]));
     ref.ctx.drawImage(source, r[0], r[1], r[2], r[3], 0, 0, ref.canvas.width, ref.canvas.height);
+    const sensorNoise = photoSurface(ref);
+    thumb.ctx.drawImage(ref.canvas, 0, 0, tw, th);
     const fineCanvas = surface({ canvas: null, ctx: null }, FFT_N, FFT_N);
     fineCanvas.ctx.imageSmoothingEnabled = false;
     fineCanvas.ctx.drawImage(ref.canvas, (ref.canvas.width - side) / 2, (ref.canvas.height - side) / 2, side, side, 0, 0, FFT_N, FFT_N);
@@ -1891,7 +2187,29 @@
     //  lado. En una imagen de color continuo, un degradado es de la imagen —un cielo, un fondo de
     //  estudio—: deshacerlo le aplanaba los tonos y le cambiaba los colores)
     if (light && !look.limited) { light = null; look = measure(asIs.thumb, asIs.low, asIs.sparse); }
-    if (light) look.light = { bx: +light.bx.toFixed(3), by: +light.by.toFixed(3), r2: light.r2 };
+    if (light) {
+      // Corregir también la imagen de trabajo y su recorte fino antes de medir
+      // textura y contorno. La ganancia del plano se separa en dos ejes.
+      const image = ref.ctx.getImageData(0, 0, W, H);
+      const gx = Float32Array.from({length: W}, (_, x) => Math.exp(-light.bx*((x+0.5)/W-0.5)/2.2));
+      for (let y = 0; y < H; y++) {
+        const gy = Math.exp(-light.by*((y+0.5)/H-0.5)/2.2);
+        for (let x = 0; x < W; x++) {
+          const i = (y*W+x)*4, gain = clamp(gx[x]*gy, 0.55, 1.9);
+          for (let c = 0; c < 3; c++) image.data[i+c] *= gain;
+        }
+      }
+      ref.ctx.putImageData(image, 0, 0);
+      fineCanvas.ctx.drawImage(ref.canvas, (W-side)/2, (H-side)/2, side, side, 0, 0, FFT_N, FFT_N);
+      fd.set(fineCanvas.ctx.getImageData(0, 0, FFT_N, FFT_N).data);
+      for (let i = 0; i < lum.length; i++) {
+        toLab(fd[4*i], fd[4*i+1], fd[4*i+2], tmp, 0);
+        lum[i] = tmp[0];
+      }
+      FINE.lum = null;
+      look = measure(thumbData, lowData, sparse);
+      look.light = { bx: +light.bx.toFixed(3), by: +light.by.toFixed(3), r2: light.r2 };
+    }
     // Suavidad y resplandor (solo en color continuo sin trama ni píxel: en un cartel, el borde es el look).
     let bare = null;
     if (!look.limited && !look.pixel && look.screen.type === 'none') {
@@ -1916,6 +2234,26 @@
     }
     // Un degradado continuo puede agruparse en pocos centros bien separados.
     // Las tintas planas, en cambio, dejan un error interior cercano a cero.
+    if (light && look.limited && look.palette.length > 2) {
+      // Un reflejo deja a veces una copia muy poco frecuente de la misma tinta.
+      const keep = look.palette.map((c,i) => look.shares[i] > 0.024 || !look.palette.some((d,j) =>
+        j !== i && look.shares[j] > 0.08 && Math.abs(c[0]-d[0]) < 0.12 && Math.hypot(c[1]-d[1],c[2]-d[2]) < 0.026));
+      if (keep.filter(Boolean).length >= 2) {
+        look.palette = look.palette.filter((_,i) => keep[i]);
+        look.shares = look.shares.filter((_,i) => keep[i]);
+      }
+    }
+    if (!look.limited && look.chroma < 0.04 && ['dot','line'].includes(look.screen.type)) {
+      const a = look.palette[0], b = look.palette[look.palette.length-1];
+      const groups = [[],[]];
+      look.palette.forEach((c,i) => groups[+(c[0] > (a[0]+b[0])/2)].push([c,look.shares[i]]));
+      if (b[0]-a[0] > 0.42 && groups.every(g => g.length && g.at(-1)[0][0]-g[0][0][0]<0.19)) {
+        const shares = groups.map(g=>g.reduce((sum,x)=>sum+x[1],0));
+        look.palette = groups.map((g,i)=>[0,1,2].map(k=>g.reduce((sum,x)=>sum+x[0][k]*x[1],0)/shares[i]));
+        look.shares = shares; look.limited = true; look.screen.strength = 1;
+      }
+    }
+    if (sensorNoise && !look.grain.amount) look.grain.sensor = +sensorNoise.toFixed(3);
     if (look.limited && !look.pixel && look.screen.type === 'none' && look.palette.length >= 4
         && look.error > 0.007 && look.byLight > 0.96) look.limited = false;
     if (!look.ground || look.back < 0.55 || (!look.limited && (look.chroma < 0.008 || look.glow))) {

@@ -4184,7 +4184,8 @@
       let ext = u8();
       const layout = ext === 36 ? Array.from({length:36}, u8) : null;
       if (layout) ext = u8();
-      const linearLight=ext===131 || ext===134;
+      const transferLight=ext===134;
+      const linearLight=ext===131 || transferLight;
       const grade = ext===130 || linearLight ? Array.from({length:14},u8) : null;
       if (grade && (grade[0]<1 || grade[0]>(linearLight ? 7 : 4))) return null;
       const inkLift = ext===129 || ext===133 ? u8() : 0;
@@ -4207,7 +4208,7 @@
       if (inkLift) look.inkLift=inkLift;
       if (grade) look.grade=grade;
       if (linearLight) look.linearLight=true;
-      if(ext===134)look.transferLight=true;
+      if(transferLight)look.transferLight=true;
       if (print) look.print = print;
       if (ca) look.ca = ca;
       if (width) look.edgeW = width;

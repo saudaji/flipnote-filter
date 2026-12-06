@@ -641,6 +641,27 @@ const flipTexturas = (() => {
     else for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { x.setTransform(sx, 0, 0, sy, sx < 0 ? w * 2 : 0, sy < 0 ? h * 2 : 0); x.drawImage(bm, 0, 0); }
     return c;
   }
+  // EDITAR (ticket 48): el escaneo al editor, en un toque. Una PÁGINA (ENTERA) entra como LA FOTO que se edita
+  // (en su proporción, con encuadre, cámaras, capas y texto: ESTUDIO la toma con «flip-escaneo-editar»); una
+  // textura REPETIDA llena el fondo, como siempre (comoFondo).
+  async function editar(id, opts) {
+    const o = opts || {}, c = (await load()).find(x => x.id === +id);
+    if (!c) return false;
+    if (c.continua) return comoFondo(c.id, o);
+    const row = await get(c.id), blob = row && (row.cruda || row.blob);
+    if (!blob) return comoFondo(c.id, o);
+    try { if (typeof _flipEnsure === 'function') await _flipEnsure(_flipModuleAssets.edit); } catch (_) {}
+    const detail = { id: c.id, nombre: c.nombre, blob, w: c.w, h: c.h, origen: o.origen || 'api', listo: null };
+    let taken = false;
+    try { const ev = new CustomEvent('flip-escaneo-editar', { detail, cancelable: true }); window.dispatchEvent(ev); taken = ev.defaultPrevented; } catch (_) {}
+    if (!taken) return comoFondo(c.id, o);
+    let ok = false;
+    try { ok = !!(await detail.listo); } catch (_) { ok = false; }
+    if (!ok) return comoFondo(c.id, o);
+    if (sheet && !sheet.hidden) gallery(false);
+    if (o.abrir !== false && typeof switchTab === 'function' && typeof activeTab !== 'undefined' && activeTab !== 'edit') switchTab('edit');
+    return true;
+  }
   async function comoFondo(id, opts) {
     const o = opts || {}, c = (await load()).find(x => x.id === +id);
     if (!c) return false;
@@ -767,9 +788,10 @@ const flipTexturas = (() => {
     shown = shown.filter(id => ids.includes(id));
     now.forEach((id, k) => { if (shown.includes(id)) return; if (order !== 'a-z') shown.unshift(id); else shown.splice(k ? shown.indexOf(now[k - 1]) + 1 : 0, 0, id); });
   }
-  // v137: la tira (la elegida), FONDO (un toque: la elegida de fondo en ESTUDIO) y TEXTURAS. ABRIR vive en la galería.
+  // v137: la tira (la elegida), EDITAR (ticket 48: un toque, la elegida al editor) y TEXTURAS. ABRIR vive en la galería.
+  const LAPIZ = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function keysHtml(cls) {
-    return `<span class="tex-tira" role="list" aria-label="Texturas"></span><button class="hw ${cls} tex-fondo" type="button" data-tex="fondo" data-feel="key" hidden><span>FONDO</span></button>` +
+    return `<span class="tex-tira" role="list" aria-label="Texturas"></span><button class="hw ${cls} tex-editar" type="button" data-tex="editar" data-feel="key" hidden>${LAPIZ}<span>EDITAR</span></button>` +
       `<button class="hw ${cls} clon-abre-galeria tex-abre" type="button" data-tex="galeria" data-feel="drawerOpen" aria-haspopup="dialog"><span>TEXTURAS</span><em>0</em></button>`;
   }
   // (v137: solo se escribe lo que cambió —una escritura igual también avisa a quien observa la banda y la hace recolocar—)
@@ -786,8 +808,8 @@ const flipTexturas = (() => {
       const show = cur ? [cur] : [];
       const html = show.map(c => `<button class="hw ${chip} tex-mini-tecla${cur && c.id === cur.id ? ' is-on' : ''}" type="button" data-tex="elige" data-id="${c.id}" role="listitem" aria-label="${esc(c.nombre)}${cur && c.id === cur.id ? ', elegida' : ''}"><i style="background-image:url(${c.thumb})"></i></button>`).join('');
       if (strip._html !== html) { strip._html = html; strip.innerHTML = html; }   // (sin rehacer lo que no cambió)
-      const fondo = host.querySelector('[data-tex="fondo"]');
-      if (fondo) { pon(fondo, 'hidden', !cur); if (cur) attr(fondo, 'aria-label', 'Poner «' + cur.nombre + '» de fondo en ESTUDIO'); }
+      const editarKey = host.querySelector('[data-tex="editar"]');
+      if (editarKey) { pon(editarKey, 'hidden', !cur); if (cur) attr(editarKey, 'aria-label', 'Editar «' + cur.nombre + '» en ESTUDIO'); }
       const key = host.querySelector('[data-tex="galeria"]'), full = estaLlena();
       pon(key.querySelector('span'), 'textContent', full ? 'LLENA' : 'TEXTURAS');
       pon(key.querySelector('em'), 'textContent', String(list.length));
@@ -935,7 +957,10 @@ const flipTexturas = (() => {
     css.textContent =
       '.tex-tira{display:flex;gap:6px}' +
       // (v137) FONDO: solo con una textura elegida (el display de las teclas pisaría [hidden])
-      '.tex-fondo[hidden],.tex-abrir[hidden]{display:none !important}' +
+      '.tex-editar[hidden],.tex-abrir[hidden]{display:none !important}' +
+      // (ticket 48) EDITAR: el lápiz y la palabra
+      '.tex-editar{gap:6px}.tex-editar svg{display:block;width:16px;height:16px;flex:0 0 auto}.tex-usar .tex-editar svg{width:18px;height:18px}' +
+      '.tex-usar .clon-tecla.tex-editar{display:inline-flex;align-items:center;justify-content:center}' +
       // (en la fila de OBJETO, TEXTURAS con su cuenta necesita más que FONDO y LUZ: si no, se corta)
       '.tex-teclas .tex-abre{flex:1.55 1 0}' +
       '.tex-abre.is-llena em,body[data-piel="interfaz"] .clon-abre-galeria.tex-abre.is-llena em{background:#B5770A;color:#FFF3DF}' +
@@ -986,7 +1011,7 @@ const flipTexturas = (() => {
     sheet = flipShell.el('div', { class: 'clon-galeria tex-galeria', id: 'texGaleria', role: 'dialog', 'aria-label': 'Galería de texturas', hidden: '' }, `
       <header class="clon-cabeza"><i class="clon-asa" aria-hidden="true"></i><small>TEXTURAS</small><b class="tex-cuenta"></b><button class="hw clon-tecla clon-orden" type="button" data-tex="orden" data-feel="key" aria-label="Cambiar el orden" hidden></button><button class="hw clon-tecla tex-abrir" type="button" data-tex="abrir" data-feel="key" aria-label="Abrir una foto y escanearla">ABRIR</button><button class="hw clon-tecla" type="button" data-tex="cerrar" data-feel="key">LISTO</button></header>
       <div class="clon-elegido"><button class="hw clon-tecla clon-estrella" type="button" data-tex="fav" data-feel="switch" aria-pressed="false" aria-label="Favorita">★</button><input class="tex-nombre" type="text" maxlength="18" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="Nombre de la textura"><button class="hw clon-tecla clon-borra" type="button" data-tex="borrar" data-feel="none">BORRAR</button>
-        <div class="tex-usar"><button class="hw clon-tecla is-acento" type="button" data-tex="fondo" data-feel="primary" aria-label="Ponerla de fondo en ESTUDIO">FONDO</button><button class="hw clon-tecla" type="button" data-tex="clon" data-feel="key" aria-label="Usarla en CLON">CLON</button><button class="hw clon-tecla" type="button" data-tex="exportar" data-feel="key" aria-label="Exportarla como imagen">EXPORTAR</button></div><div class="tex-modo-fila"><div class="tex-modo-seg" role="group" aria-label="Encuadre"><button type="button" data-tex="modo" data-val="entera" aria-pressed="false">ENTERA</button><button type="button" data-tex="modo" data-val="repetida" aria-pressed="true" class="is-on">REPETIDA</button></div><p class="tex-dice"></p></div></div>
+        <div class="tex-usar"><button class="hw clon-tecla is-acento tex-editar" type="button" data-tex="editar" data-feel="primary" aria-label="Editarla en ESTUDIO">${LAPIZ}<span>EDITAR</span></button><button class="hw clon-tecla" type="button" data-tex="clon" data-feel="key" aria-label="Usarla en CLON">CLON</button><button class="hw clon-tecla" type="button" data-tex="exportar" data-feel="key" aria-label="Exportarla como imagen">EXPORTAR</button></div><div class="tex-modo-fila"><div class="tex-modo-seg" role="group" aria-label="Encuadre"><button type="button" data-tex="modo" data-val="entera" aria-pressed="false">ENTERA</button><button type="button" data-tex="modo" data-val="repetida" aria-pressed="true" class="is-on">REPETIDA</button></div><p class="tex-dice"></p></div></div>
       <div class="clon-rejilla" role="listbox" aria-label="Texturas guardadas"></div>
       <div class="clon-vacio"><i class="clon-cara" aria-hidden="true"></i><b>TODAVÍA NO HAY TEXTURAS</b><p>Apunta a una tela, un papel o una pared y toca el disparador. Aquí caben hasta ${tope.items}.</p><div><button class="hw clon-tecla is-acento" type="button" data-tex="escanear" data-feel="primary">ESCANEAR</button><button class="hw clon-tecla" type="button" data-tex="abrir" data-feel="key">ABRIR FOTO</button></div></div>
       <div class="clon-deshacer" hidden><i class="clon-cara" aria-hidden="true"></i><span></span><button class="hw clon-tecla" type="button" data-tex="deshacer" data-feel="none">DESHACER</button><u class="clon-tiempo" aria-hidden="true"></u></div>`);
@@ -1022,7 +1047,7 @@ const flipTexturas = (() => {
       else if (what === 'borrar') borrar(event.clientX);
       else if (what === 'deshacer') deshacer(event.clientX);
       else if (what === 'estudio' && cur) { gallery(false); aEstudio(cur.id); }
-      else if (what === 'fondo' && cur) comoFondo(cur.id, { origen: 'galeria' });
+      else if (what === 'editar' && cur) editar(cur.id, { origen: 'galeria' });
       else if (what === 'clon' && cur) { gallery(false); usarEnClon(cur.id); }
       else if (what === 'exportar' && cur) exportar(cur.id);
       else if (what === 'modo' && cur) setContinua(cur.id, act.dataset.val === 'repetida').then(paintSheet);
@@ -1046,7 +1071,7 @@ const flipTexturas = (() => {
         const key = event.target.closest('[data-tex]');
         if (!key) return;
         if (key.dataset.tex === 'abrir') { abrirFoto(); return; }
-        if (key.dataset.tex === 'fondo') { const c = current(); if (c) { tap('key', event.clientX); comoFondo(c.id, { origen: 'tira' }); } return; }
+        if (key.dataset.tex === 'editar') { const c = current(); if (c) { tap('key', event.clientX); editar(c.id, { origen: 'tira' }); } return; }
         if (key.dataset.tex === 'elige') { choose(+key.dataset.id); gallery(true); return; }
         if (key.dataset.tex === 'galeria') gallery();
       });
@@ -1076,6 +1101,8 @@ const flipTexturas = (() => {
     elegida: () => { fixChosen(); return chosen; }, elige: id => { choose(id); return chosen; }, llega, favorito, abrir: abrirFoto, escanearArchivo, usarEnClon, _mirando: mirando,
     // v137: la textura como fondo de ESTUDIO (evento «flip-textura-fondo») y su tesela repetible a un lado
     comoFondo, tesela,
+    // ticket 48: EDITAR (una PÁGINA, como la foto que se edita; una textura repetida, de fondo)
+    editar,
     capa: { defaults: capaDefaults, clamp: capaClamp, render: renderCapa },
     MAX_ITEMS, UMBRAL,
     // { count, bytes, llena, tope }; y (pruebas) _tope(items, bytes) baja el tope

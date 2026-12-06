@@ -72,11 +72,15 @@ const flipEstudio = (() => {
     return ({ glitch: 'GLITCH', ascii: 'ASCII', flowblob: 'FLOW', etiqueta: 'ETIQUETA', textura: 'TEXTURA', texto: 'TEXTO' })[st.engine] || String(st.engine).toUpperCase();
   }
 
-  // ── TEXTO: una capa con un texto suelto (se mueve, escala y gira con los dedos, como la etiqueta) ─────────
-  // params: { t: el texto (hasta 3 renglones), c: su color, caja: sobre un recuadro de su color }; su sitio, en xf.
+  // ── TEXTO: una capa con un bloque de texto (se mueve, escala y gira con los dedos, como la etiqueta) ─────────
+  // params: { t: el texto, c: su color, f: su familia (docs/letras.js), al: izq | centro | der, lh: interlineado,
+  //   ls: espaciado entre letras (en cuerpos), may: mayúsculas, tr: liso | contorno | placa }; su sitio, en xf.
+  // Lo guardado antes de las familias ({ t, c, caja }, sin f) se pinta como siempre: hasta 3 renglones, una letra.
   const LETRA = () => (typeof STAMP_SANS === 'string' ? STAMP_SANS : 'system-ui, sans-serif');
+  const conFamilia = p => !!(p && p.f && window.flipLetras && flipLetras.familia(p.f));
   let medidor = null;
   function txtMedida(p, S, s) {
+    if (conFamilia(p)) { const fs = Math.max(4, S * 0.085 * (s || 1)), m = flipLetras.medir(p, fs); return { fs, w: m.w, h: m.h }; }
     if (!medidor) medidor = document.createElement('canvas').getContext('2d');
     const fs = Math.max(4, S * 0.085 * (s || 1)), lines = String(p.t || '').split('\n').slice(0, 3);
     medidor.font = `800 ${fs}px ${LETRA()}`;
@@ -100,6 +104,11 @@ const flipEstudio = (() => {
     ctx.drawImage(src, 0, 0, W, H);
     const p = params || {};
     if (!String(p.t || '').trim()) return;
+    if (conFamilia(p)) {   // (a la medida del lienzo que pinta: en la foto guardada, a su resolución)
+      const xf = p.xf || { x: 0, y: 0, s: 1, r: 0 }, fs = Math.max(4, Math.min(W, H) * 0.085 * (xf.s || 1));
+      flipLetras.pintar(ctx, p, fs, W / 2 + (xf.x || 0) * W, H / 2 + (xf.y || 0) * H, xf.r || 0);
+      return;
+    }
     const xf = p.xf || { x: 0, y: 0, s: 1, r: 0 }, m = txtMedida(p, Math.min(W, H), xf.s), col = HEX.test(p.c) ? p.c : '#ffffff';
     ctx.save();
     ctx.translate(W / 2 + (xf.x || 0) * W, H / 2 + (xf.y || 0) * H);
@@ -186,6 +195,7 @@ const flipEstudio = (() => {
     ajustes: svg(`<path d="M4 7h10M18 7h2M4 17h4M12 17h8" ${L}/><circle cx="16" cy="7" r="2" ${L}/><circle cx="10" cy="17" r="2" ${L}/>`),
     letra: svg(`<path d="M3.5 19 8 5h1.6l4.5 14M5.3 14h7M16 12.5c.6-1 1.6-1.5 2.7-1.5 1.7 0 2.8 1 2.8 2.7V19M21.5 15.4c-.6-.3-1.4-.4-2.3-.4-1.7 0-3 .8-3 2.1 0 1.2.9 2 2.3 2 1.4 0 2.6-.8 3-2" ${L} stroke-width="1.8"/>`),
     fondo: svg(`<path d="M4 4h16v16H4z" ${L}/><path d="M4 9.5 9.5 4M4 15l11-11M4 20.5 20.5 4M9.5 20 20 9.5M15 20l5-5" ${L} stroke-width="1.3"/>`),
+    girar: svg(`<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" ${L}/>`),
   };
   let barra, marco, acciones, tira, texto, fondoBox;
   function build() {
@@ -219,7 +229,7 @@ const flipEstudio = (() => {
     texto = document.createElement('div');
     texto.id = 'estudioTexto';
     texto.hidden = true;
-    a.appendChild(texto);
+    document.body.appendChild(texto);   // (fijo en la pantalla: en el teléfono, pegado arriba del teclado)
     tira = document.createElement('div');
     tira.id = 'estudioTira';
     tira.setAttribute('role', 'list');
@@ -255,7 +265,7 @@ const flipEstudio = (() => {
     if (!hud || $('estudioFondo')) return;
     fondoBox = document.createElement('div');
     fondoBox.id = 'estudioFondo';
-    fondoBox.innerHTML = `<div class="es-sec">FONDO</div><div class="es-fondo-main"></div><div class="es-fondo-tex" role="list" aria-label="Texturas"></div>` +
+    fondoBox.innerHTML = `<div class="es-sec">FONDO</div>` + htmlEncuadre() + `<div class="es-fondo-main"></div><div class="es-fondo-tex" role="list" aria-label="Texturas"></div>` +
       `<div class="es-fondo-col" role="list" aria-label="Colores">` +
       COLORES_FONDO.map(([n, c]) => `<button type="button" class="es-fondo-c" data-color="${c}" aria-label="Color ${n}" style="--c:${c}"></button>`).join('') +
       `<label class="es-fondo-c es-fondo-otro" aria-label="Otro color"><input type="color" value="#2e5eae" tabindex="-1"></label></div>` +
@@ -291,7 +301,8 @@ const flipEstudio = (() => {
   function marcarFondo() {
     if (!fondoBox) return;
     const f = fuente();
-    fondoBox.querySelectorAll('.es-fondo-t').forEach(b => b.classList.toggle('es-on', f.type === 'textura' && +b.dataset.texId === +f.id));
+    fondoBox.querySelectorAll('.es-fondo-t').forEach(b => b.classList.toggle('es-on', (f.type === 'textura' && +b.dataset.texId === +f.id) || (f.type === 'photo' && E.escaneoId != null && +b.dataset.texId === +E.escaneoId)));
+    marcarEncuadre();
     fondoBox.querySelectorAll('.es-fondo-c[data-color]').forEach(b => b.classList.toggle('es-on', f.type === 'color' && String(f.color).toLowerCase() === b.dataset.color));
     const otro = fondoBox.querySelector('.es-fondo-otro');
     if (otro) otro.classList.toggle('es-on', f.type === 'color' && !COLORES_FONDO.some(([, c]) => c === String(f.color).toLowerCase()));
@@ -343,7 +354,52 @@ body.es-dibujando :is(#estudioPleno, #estudioMas) { visibility:hidden; }
 #estudioAcciones .es-chip[hidden] { display:none; }
 #estudioAcciones .es-peligro { color:#ffb4a6; }
 body.es-gesto #estudioAcciones { opacity:0; transition:opacity .1s; }
-#estudioTexto { position:absolute; z-index:5; }
+#estudioTexto { position:fixed; z-index:60; box-sizing:border-box; }
+#estudioTexto[hidden] { display:none; }
+/* la tira de letras y LISTO, bajo el campo */
+#estudioTexto .es-campo-fila { display:flex; gap:8px; align-items:stretch; }
+#estudioTexto .es-campo-fila textarea { flex:1 1 auto; min-width:0; }
+#estudioTexto .es-letra { display:flex; gap:5px; margin-top:8px; overflow-x:auto; scrollbar-width:none; padding:2px; align-items:center; }
+#estudioTexto .es-letra .es-fam { padding:0 10px; flex:1 0 auto; }
+#estudioTexto .es-letra .es-fam span { font-size:14px; }
+#estudioTexto .es-letra .es-fam-puntos { height:13px; }
+@media (max-width: 370px) { #estudioTexto .es-letra .es-fam { padding:0 7px; } #estudioTexto .es-letra .es-fam span { font-size:12.5px; } #estudioTexto .es-letra .es-fam-puntos { height:11px; } }
+#estudioTexto .es-letra::-webkit-scrollbar { display:none; }
+#estudioTexto .es-fam, #estudioTexto .es-listo { height:44px; background:rgba(20,22,16,.88); color:#f6f1e3; box-shadow:0 4px 14px rgba(0,0,0,.28); }
+#estudioTexto .es-listo { flex:0 0 auto; height:auto; min-height:44px; padding:0 14px; background:var(--si-acento, #008048); color:var(--si-sobre-acento, #fff5e4); }
+.es-fam { flex:0 0 auto; box-sizing:border-box; min-width:44px; height:44px; padding:0 12px; border:0; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
+  background:var(--si-tecla, rgba(32,38,26,.1)); color:var(--si-tinta, #20261a); -webkit-tap-highlight-color:transparent; }
+.es-fam span { font-size:16px; line-height:1; white-space:nowrap; color:inherit; letter-spacing:0; }
+.es-fam-puntos { display:block; height:16px; width:auto; background:currentColor; -webkit-mask:var(--m) center/contain no-repeat; mask:var(--m) center/contain no-repeat; }
+.es-fam.es-on, #estudioTexto .es-fam.es-on { background:var(--si-acento, #008048); color:var(--si-sobre-acento, #fff5e4); }
+.es-fam:active { transform:scale(.95); }
+/* los mandos del texto (su hoja, o bajo su fila en la computadora) */
+.es-texto-panel { display:flex; flex-direction:column; gap:8px; margin:2px 0 6px; padding:3px 0; }
+.es-tp-fams .es-fam { padding:0 10px; flex:1 0 auto; } .es-tp-fams .es-fam span { font-size:14px; } .es-tp-fams .es-fam-puntos { height:13px; }
+.es-tp-fila { display:flex; gap:6px; align-items:center; overflow-x:auto; scrollbar-width:none; padding:2px 1px; }
+.es-tp-fila::-webkit-scrollbar { display:none; }
+#editHUD #editLayersList .es-tp-colores .es-fondo-c { width:44px; height:44px; flex:0 0 auto; }   /* (blanco de toque de 44) */
+.es-tp-colores { padding:6px 4px; }
+.es-seg { display:inline-flex; flex:0 0 auto; gap:4px; padding:0; border-radius:999px; background:none; }
+.es-seg-b { box-sizing:border-box; min-width:44px; height:44px; padding:0 12px; border:0; border-radius:999px; background:transparent; color:var(--si-tinta, #20261a); display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  font:800 10.5px/1 var(--si-fuente, var(--font-ui, system-ui, sans-serif)); letter-spacing:.05em; white-space:nowrap; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.es-seg-b svg { width:20px; height:20px; display:block; }
+.es-seg-b span { color:inherit; }
+.es-seg-b.es-on { background:var(--si-acento, #008048); color:var(--si-sobre-acento, #fff5e4); }
+.es-seg-ancho { flex:1 1 auto; } .es-seg-ancho .es-seg-b { flex:1 1 0; }
+.es-tp-may { height:44px !important; }
+.es-tp-des { display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:8px; min-height:40px; font:800 10px/1 var(--si-fuente, var(--font-ui, system-ui, sans-serif)); letter-spacing:.08em; color:var(--si-tinta, #20261a); }
+.es-tp-des input { width:100%; height:36px; margin:0; accent-color:var(--si-acento, #008048); }
+/* el encuadre de la imagen (en FONDO) */
+#estudioFondo .es-fondo-enc { display:flex; flex-direction:column; gap:6px; }
+#estudioFondo .es-fondo-enc[hidden] { display:none; }
+.es-enc-fila { display:flex; gap:6px; align-items:center; }
+.es-enc-fila .es-seg { flex:1 1 auto; } .es-enc-fila .es-seg .es-seg-b { flex:1 1 0; }
+#estudioFondo .es-enc-girar { height:44px; background:var(--si-tecla, rgba(32,38,26,.1)); color:var(--si-tinta, #20261a); }
+.es-enc-formatos { overflow-x:auto; scrollbar-width:none; padding:1px; }
+.es-enc-formatos::-webkit-scrollbar { display:none; }
+.es-enc-formatos .es-formato { flex:0 0 auto; height:44px; padding:0 11px; background:var(--si-tecla, rgba(32,38,26,.1)); }
+.es-enc-formatos .es-formato i { display:block; box-sizing:border-box; border:1.6px solid currentColor; border-radius:2px; }
 #estudioTexto :is(input, textarea) { box-sizing:border-box; width:100%; margin:0; padding:10px 12px; border:0; border-radius:14px; outline:none; resize:none;
   background:rgba(250,246,236,.97); color:#20261a; font:700 16px/1.3 ${F}; letter-spacing:.02em; box-shadow:0 0 0 2px var(--si-acento, #008048), 0 8px 24px rgba(0,0,0,.35); }
 /* FONDO */
@@ -535,7 +591,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       return b;
     };
     const t = fuente().type;
-    const f = tile('es-fuente' + (E.hoja === 'fondo' ? ' es-on' : ''), 'FONDO', 'Fondo: ' + (FUENTES[t] || t), srcCanvas());
+    const f = tile('es-fuente' + (E.hoja === 'fondo' ? ' es-on' : ''), esImagen() ? FUENTES[t] : 'FONDO', 'Fondo: ' + (FUENTES[t] || t), srcCanvas());
     f.dataset.es = 'fuente';
     frag.appendChild(f);
     list.forEach((st, i) => {
@@ -762,13 +818,93 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     for (const g of grupos.reverse()) for (const el of g) frag.appendChild(el);
     list.appendChild(frag);
   }
+  // Los mandos del texto: familia, color (los de siempre y los del escaneo), alineación, mayúsculas, acabado y,
+  // en deslizadores, tamaño, interlineado y espaciado. Lo viejo (sin familia) se ve sin familia elegida.
+  const TAM = { min: 0.25, max: 6 };
+  const tamA = s => Math.round(Math.log(Math.max(TAM.min, Math.min(TAM.max, s || 1)) / TAM.min) / Math.log(TAM.max / TAM.min) * 100);
+  const deTam = v => +(TAM.min * Math.pow(TAM.max / TAM.min, v / 100)).toFixed(4);
+  function famChips(sel, ac, i) {
+    if (!window.flipLetras) return '';
+    return flipLetras.FAMILIAS.map(f => `<button type="button" class="es-fam${f.id === sel ? ' es-on' : ''}" data-es-ac="${ac}" data-fam="${f.id}"${i != null ? ` data-i="${i}"` : ''} aria-pressed="${f.id === sel}" aria-label="Letra ${f.nombre}">${muestraFam(f)}</button>`).join('');
+  }
+  // el nombre de cada familia, en su letra (las de puntos, como máscara del color de la tecla)
+  const muestras = new Map();
+  function muestraFam(f) {
+    if (!f.puntos) return `<span style="font-family:${f.css.replace(/"/g, "'")};font-weight:${f.peso || 400}${f.estira ? ';font-stretch:' + f.estira : ''}">${f.nombre}</span>`;
+    let m = muestras.get(f.id);
+    if (!m) { try { const c = flipLetras.muestra(f.id, 32); m = { url: c.toDataURL(), a: c.width / c.height }; c.width = c.height = 0; } catch (_) { m = { url: '' }; } muestras.set(f.id, m); }
+    return m.url ? `<i class="es-fam-puntos" style="--m:url(${m.url});aspect-ratio:${m.a.toFixed(3)}" aria-hidden="true"></i>` : `<span>${f.nombre}</span>`;
+  }
+  const ICON_AL = {
+    izq: svg(`<path d="M4 6h16M4 10h10M4 14h16M4 18h10" ${L}/>`),
+    centro: svg(`<path d="M4 6h16M7 10h10M4 14h16M7 18h10" ${L}/>`),
+    der: svg(`<path d="M4 6h16M10 10h10M4 14h16M10 18h10" ${L}/>`),
+  };
   function panelTexto(i, st) {
-    const p = st.params || {}, d = document.createElement('div');
+    const p = st.params || {}, d = document.createElement('div'), nuevo = conFamilia(p);
+    const q = nuevo ? flipLetras.normaliza(p) : { f: '', al: 'centro', lh: 1, ls: 0, may: false, tr: p.caja ? 'placa' : 'liso' };
     d.className = 'es-texto-panel';
     d.dataset.i = String(i);
-    d.innerHTML = COLORES_TEXTO.map(([n, c]) => `<button type="button" class="es-fondo-c${String(p.c).toLowerCase() === c ? ' es-on' : ''}" data-es-ac="tcolor" data-i="${i}" data-color="${c}" aria-label="Texto ${n}" style="--c:${c}"></button>`).join('') +
-      `<button type="button" class="es-chip" data-es-ac="tcaja" data-i="${i}" aria-pressed="${!!p.caja}"><span>CON RECUADRO</span></button>`;
+    const colores = COLORES_TEXTO.concat(paletaFuente().map((c, k) => ['del fondo ' + (k + 1), c]));
+    const vistos = new Set();
+    const seg = (ac, val, html, on, aria) => `<button type="button" class="es-seg-b${on ? ' es-on' : ''}" data-es-ac="${ac}" data-i="${i}" data-val="${val}" aria-pressed="${on}"${aria ? ` aria-label="${aria}"` : ''}>${html}</button>`;
+    d.innerHTML =
+      `<div class="es-tp-fila es-tp-fams" role="group" aria-label="Letra">${famChips(q.f, 'tfam', i)}</div>` +
+      `<div class="es-tp-fila es-tp-colores" role="group" aria-label="Color">` +
+      colores.filter(([, c]) => !vistos.has(c) && vistos.add(c)).map(([n, c]) => `<button type="button" class="es-fondo-c${String(p.c).toLowerCase() === c ? ' es-on' : ''}" data-es-ac="tcolor" data-i="${i}" data-color="${c}" aria-label="Texto ${n}" style="--c:${c}"></button>`).join('') + `</div>` +
+      `<div class="es-tp-fila">` +
+      `<div class="es-seg" role="group" aria-label="Alineación">${seg('tal', 'izq', ICON_AL.izq, q.al === 'izq', 'Alinear a la izquierda')}${seg('tal', 'centro', ICON_AL.centro, q.al === 'centro', 'Centrar')}${seg('tal', 'der', ICON_AL.der, q.al === 'der', 'Alinear a la derecha')}</div>` +
+      `<button type="button" class="es-chip es-tp-may" data-es-ac="tmay" data-i="${i}" aria-pressed="${!!q.may}" aria-label="Mayúsculas"><span>AA</span></button></div>` +
+      `<div class="es-tp-fila"><div class="es-seg es-seg-ancho" role="group" aria-label="Acabado">${seg('ttr', 'liso', '<span>LISO</span>', q.tr === 'liso')}${seg('ttr', 'contorno', '<span>CONTORNO</span>', q.tr === 'contorno')}${seg('ttr', 'placa', '<span>PLACA</span>', q.tr === 'placa')}</div></div>` +
+      `<label class="es-tp-des"><span>TAMAÑO</span><input type="range" min="0" max="100" step="1" value="${tamA((st.xf || {}).s)}" data-es-rango="tam" data-i="${i}"></label>` +
+      `<label class="es-tp-des"><span>INTERLINEADO</span><input type="range" min="60" max="240" step="5" value="${Math.round(q.lh * 100)}" data-es-rango="lh" data-i="${i}"></label>` +
+      `<label class="es-tp-des"><span>ESPACIADO</span><input type="range" min="-10" max="80" step="1" value="${Math.round(q.ls * 100)}" data-es-rango="ls" data-i="${i}"></label>`;
     return d;
+  }
+  // Los colores del fondo (si es una foto, un escaneo o una textura): hasta cuatro, de una copia de 32 × 32.
+  let paleta = { key: '', list: [] };
+  function paletaFuente() {
+    const f = fuente(), t = f.type;
+    if (!/^(photo|video|textura)$/.test(t)) return [];
+    const key = t + ':' + (t === 'textura' ? f.id : E.fileRev);
+    if (paleta.key === key) return paleta.list;
+    let src = null; try { src = _editLastSrc; } catch (_) { src = null; }
+    if (!src || !src.width) return [];
+    const list = [];
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, 32, 32);
+      const d = x.getImageData(0, 0, 32, 32).data, cajas = new Map();
+      for (let i = 0; i < d.length; i += 4) {
+        const k = (d[i] >> 5) << 6 | (d[i + 1] >> 5) << 3 | (d[i + 2] >> 5), b = cajas.get(k) || [0, 0, 0, 0];
+        b[0] += d[i]; b[1] += d[i + 1]; b[2] += d[i + 2]; b[3]++; cajas.set(k, b);
+      }
+      const orden = [...cajas.values()].sort((a, b) => b[3] - a[3]).map(b => [b[0] / b[3], b[1] / b[3], b[2] / b[3]]);
+      for (const c0 of orden) {
+        if (list.length >= 4) break;
+        if (list.some(o => Math.hypot(o[0] - c0[0], o[1] - c0[1], o[2] - c0[2]) < 70)) continue;
+        list.push(c0);
+      }
+    } catch (_) { return []; }
+    paleta = { key, list: list.map(c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')) };
+    return paleta.list;
+  }
+  // Un cambio de estilo a un texto. Lo viejo (sin familia) pasa a LECTURA al tocar algo que solo tiene lo nuevo.
+  function estiloTexto(st, patch) {
+    const p = st.params || {};
+    let base = p;
+    if (!conFamilia(p) && Object.keys(patch).some(k => k !== 'c')) base = Object.assign({}, p, { f: 'lectura', tr: p.caja ? 'placa' : 'liso' });
+    const out = Object.assign({}, base, patch);
+    delete out.caja;
+    if (!conFamilia(out)) { if (base.caja != null) out.caja = base.caja; }
+    st.params = out;
+    if (patch.f) recordarLetra(patch.f);
+  }
+  const LETRA_KEY = 'flip.estudio.letra';
+  function recordarLetra(f) { E.letra = f; try { localStorage.setItem(LETRA_KEY, f); } catch (_) {} }
+  function letraDeFabrica() {
+    if (!E.letra) { try { E.letra = localStorage.getItem(LETRA_KEY) || ''; } catch (_) { E.letra = ''; } }
+    return window.flipLetras && flipLetras.familia(E.letra) ? E.letra : 'lectura';
   }
 
   // ── El contorno con agarraderas, y las acciones de lo elegido junto a él ─────────
@@ -837,6 +973,14 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     const g = geo();
     if (!g) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (E.g && E.g.fondo && ptrs.size === 2) {                       // segundo dedo sobre la imagen: escalarla y girarla
+      const [a, b] = [...ptrs.values()];
+      E.g.pinch = { d0: Math.hypot(b.x - a.x, b.y - a.y) || 1, a0: Math.atan2(b.y - a.y, b.x - a.x), m0: [(a.x + b.x) / 2, (a.y + b.y) / 2] };
+      E.g.fondo.enc0 = encuadre(); E.g.fondo.on = true; E.g.moved = true;
+      document.body.classList.add('es-gesto');
+      e.preventDefault(); e.stopPropagation();
+      return;
+    }
     if (E.g && E.g.obj && ptrs.size === 2) {                         // segundo dedo: pellizco
       const [a, b] = [...ptrs.values()];
       E.g.pinch = { d0: Math.hypot(b.x - a.x, b.y - a.y) || 1, a0: Math.atan2(b.y - a.y, b.x - a.x), m0: [(a.x + b.x) / 2, (a.y + b.y) / 2] };
@@ -861,6 +1005,9 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       document.body.classList.add('es-gesto');
       e.preventDefault(); e.stopPropagation();
       try { (asa || area()).setPointerCapture(e.pointerId); } catch (_) {}
+    } else if (!asa && esImagen()) {                                 // en la imagen, donde no hay nada: la imagen
+      E.g.fondo = { enc0: encuadre(), on: false };
+      try { area().setPointerCapture(e.pointerId); } catch (_) {}
     }
   }
   function onMove(e) {
@@ -868,6 +1015,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const G = E.g;
     if (G && !G.obj && e.pointerId === G.id && Math.hypot(e.clientX - G.x0, e.clientY - G.y0) >= 6) G.moved = true;   // (arrastrar en vacío no es un toque: no suelta nada)
+    if (G && G.fondo) { moverImagen(G, e); return; }
     if (!G || !G.obj || !G.pose) return;
     e.preventDefault(); e.stopPropagation();
     const k = G.geo.k;
@@ -887,12 +1035,35 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       aplicar(G, 0, 0, (Math.hypot(v[0], v[1]) || 1) / (Math.hypot(v0[0], v0[1]) || 1), Math.atan2(v[1], v[0]) - Math.atan2(v0[1], v0[0]));
     } else aplicar(G, dx / k, dy / k, 1, 0);
   }
+  // Arrastrar la imagen (pasados 8 puntos: un toque suelto no la mueve), o pellizcarla con dos dedos.
+  function moverImagen(G, e) {
+    const R = G.geo.r, e0 = G.fondo.enc0;
+    if (G.pinch && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x), m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      e.preventDefault();
+      ponEncuadre({ x: e0.x + (m[0] - G.pinch.m0[0]) / R.width, y: e0.y + (m[1] - G.pinch.m0[1]) / R.height, s: e0.s * d / G.pinch.d0, r: e0.r + ang - G.pinch.a0 }, false);
+      return;
+    }
+    if (e.pointerId !== G.id) return;
+    const dx = e.clientX - G.x0, dy = e.clientY - G.y0;
+    if (!G.fondo.on && Math.hypot(dx, dy) < 8) return;
+    G.fondo.on = true; G.moved = true;
+    document.body.classList.add('es-gesto');
+    e.preventDefault();
+    ponEncuadre({ x: e0.x + dx / R.width, y: e0.y + dy / R.height }, false);
+  }
   function onUp(e) {
     document.body.classList.remove('es-gesto');
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
     const G = E.g;
     if (!G) return;
+    if (G.pinch && ptrs.size === 1 && G.fondo) {                     // la imagen: sigue con el dedo que queda
+      const [rest] = [...ptrs.entries()];
+      G.pinch = null; G.id = rest[0]; G.x0 = rest[1].x; G.y0 = rest[1].y; G.fondo.enc0 = encuadre();
+      return;
+    }
     if (G.pinch && ptrs.size === 1) {                                // queda un dedo: sigue arrastrando desde aquí
       const [rest] = [...ptrs.entries()];
       G.pinch = null; G.id = rest[0]; G.x0 = rest[1].x; G.y0 = rest[1].y; G.pose = pose(G.obj); G.caja0 = cajaDe(G.obj, G.geo); G.caja = G.caja0;
@@ -900,6 +1071,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     }
     if (ptrs.size) return;
     E.g = null;
+    if (G.fondo && G.fondo.on) { if (window._editPersist) window._editPersist(); return; }   // (movida la imagen: se anota)
     if (e.type === 'pointercancel') { if (G.obj && G.moved) terminar(G); pintarMarco(); return; }
     const tap = !G.moved && performance.now() - G.t0 < 450;
     if (G.obj && G.moved) { terminar(G); return; }
@@ -909,6 +1081,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     const same = prev && now - prev.t < 340 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 30 && G.obj && prev.obj && prev.obj.st === G.obj.st && prev.obj.sid === G.obj.sid;
     E.tap = { t: now, x: e.clientX, y: e.clientY, obj: G.obj };
     if (same) { E.tap = null; editarContenido(G.obj, G.geo, toPx(G.geo, e)); return; }
+    if (G.obj && G.obj.kind === 'texto') { E.tap = null; editarContenido(G.obj, G.geo, toPx(G.geo, e)); return; }   // (un TEXTO se escribe con un toque)
     if (G.obj) {
       // elegir en el lienzo no mueve el lienzo: con la hoja de una capa abierta, la hoja pasa a esta; si no, nada sube
       E.sel = G.obj.st; E.obj = G.obj;
@@ -954,49 +1127,91 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     return best;
   }
   const MULTI = { arriba: 4, renglones: 4, lema: 3, t: 2 };
+  // El texto de un bloque, ahí mismo: el campo y, para un TEXTO, la tira de las cinco letras y LISTO. En el
+  // teléfono el campo va pegado arriba del teclado (lo que se escribe no queda tapado); Intro hace renglón.
   function abrirTexto(st, g, at) {
     g = g || geo();
     if (!g || !st) return;
     const esTexto = st.engine === 'texto';
+    if (movil() && E.hoja) { E.hoja = ''; hudHoja(); try { _editExpandedPanel = null; } catch (_) {} refrescar(); }   // (la hoja se va: el lienzo, grande)
     const campo = esTexto ? 't' : campoCercano(st, g, at), p = st.params || {};
-    const lines = MULTI[campo] || 1;
-    texto.innerHTML = lines > 1
-      ? `<textarea rows="${lines}" spellcheck="false" enterkeyhint="done" data-campo="${campo}" aria-label="${esTexto ? 'Texto' : 'Texto de la etiqueta'}">${escapar(p[campo] || '')}</textarea>`
+    const lines = esTexto ? Math.max(2, Math.min(5, String(p.t || '').split('\n').length)) : MULTI[campo] || 1;
+    const campoHtml = lines > 1
+      ? `<textarea rows="${lines}" spellcheck="false" enterkeyhint="${esTexto ? 'enter' : 'done'}" data-campo="${campo}" aria-label="${esTexto ? 'Texto' : 'Texto de la etiqueta'}">${escapar(p[campo] || '')}</textarea>`
       : `<input type="text" spellcheck="false" autocomplete="off" enterkeyhint="done" data-campo="${campo}" aria-label="Texto de la etiqueta" value="${escapar(p[campo] || '')}">`;
+    // (un TEXTO: el campo con LISTO a su lado y, debajo, las cinco letras)
+    texto.innerHTML = esTexto
+      ? `<div class="es-campo-fila">${campoHtml}<button type="button" class="es-chip es-listo" data-es-ac="listo">${ICON.listo}<span>LISTO</span></button></div>` +
+        `<div class="es-letra" role="toolbar" aria-label="Letra">${famChips(conFamilia(p) ? p.f : '', 'lfam')}</div>`
+      : campoHtml;
     texto.hidden = false;
+    texto.classList.toggle('es-de-texto', esTexto);
     E.texto = { st, campo };
     E.sel = st; E.obj = { st, kind: esTexto ? 'texto' : 'etiqueta' };
+    const el = texto.querySelector('textarea, input');
+    letraDelCampo(el, st);
     ubicarTexto();
     pintarMarco();
-    const el = texto.firstChild;
     el.focus();   // (en el mismo toque: Safari solo abre el teclado así)
     try { el.select(); } catch (_) {}
     requestAnimationFrame(() => requestAnimationFrame(ubicarTexto));   // (si una hoja se cerró, el lienzo creció)
+    const vv = window.visualViewport;
+    if (vv) { vv.addEventListener('resize', ubicarTexto); vv.addEventListener('scroll', ubicarTexto); }
     el.addEventListener('input', () => {
       const s = E.texto && E.texto.st;
       if (!s) return;
-      if (s.engine === 'texto') s.params = Object.assign({}, s.params, { t: el.value.split('\n').slice(0, 3).map(l => l.slice(0, 40)).join('\n') });
-      else s.params = flipEtiqueta.clamp(Object.assign({}, s.params, { [campo]: el.value }));
+      if (s.engine === 'texto') {
+        const nuevo = conFamilia(s.params), R = nuevo ? flipLetras.MAX_RENGLONES : 3, A = nuevo ? flipLetras.MAX_LARGO : 40;
+        s.params = Object.assign({}, s.params, { t: el.value.split('\n').slice(0, R).map(l => l.slice(0, A)).join('\n') });
+        const n = Math.max(2, Math.min(5, el.value.split('\n').length)); if (el.rows !== n) { el.rows = n; ubicarTexto(); }
+      } else s.params = flipEtiqueta.clamp(Object.assign({}, s.params, { [campo]: el.value }));
       if (window._editPersist) window._editPersist();
       pintarMarco();
     });
-    el.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (lines === 1 || !ev.shiftKey)) { ev.preventDefault(); el.blur(); } else if (ev.key === 'Escape') el.blur(); ev.stopPropagation(); });
-    el.addEventListener('blur', cerrarTexto, { once: true });
+    el.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter' && (lines === 1 || (esTexto ? ev.ctrlKey || ev.metaKey : !ev.shiftKey))) { ev.preventDefault(); el.blur(); }
+      else if (ev.key === 'Escape') el.blur();
+      ev.stopPropagation();
+    });
+    // (tocar una letra de la tira no suelta el campo: el teclado sigue abierto)
+    const alSoltar = ev => { const r = ev.relatedTarget; if (r && texto.contains(r) && r.dataset.esAc !== 'listo') { setTimeout(() => { if (E.texto) el.focus(); }, 0); return; } el.removeEventListener('blur', alSoltar); cerrarTexto(); };
+    el.addEventListener('blur', alSoltar);
   }
-  // El editor, sobre lo que se escribe (el texto suelto: justo encima, para verlo crecer).
+  // El campo escribe con la letra elegida (las de puntos, con la de máquina), en mayúsculas si van así.
+  function letraDelCampo(el, st) {
+    if (!el || !window.flipLetras) return;
+    const p = st.params || {}, fam = conFamilia(p) ? flipLetras.familia(p.f) : null;
+    el.style.fontFamily = fam ? (fam.puntos ? "'IBM Plex Mono', ui-monospace, monospace" : fam.css) : '';
+    el.style.fontWeight = fam ? String(fam.puntos ? 600 : fam.peso || 400) : '';
+    el.style.textTransform = fam && p.may ? 'uppercase' : '';
+  }
+  function cargarLetra(f) { if (window.flipLetras) flipLetras.cargar(f).then(() => { pintarMarco(); ubicarTexto(); }); }
+  // El editor: en el teléfono, un TEXTO va pegado arriba del teclado (lo visible de la pantalla); si no, sobre
+  // lo que se escribe (el texto suelto: justo encima, para verlo crecer).
   function ubicarTexto() {
     if (!E.texto || texto.hidden) return;
     const g = geo(), st = E.texto.st;
     if (!g) return;
-    const esTexto = st.engine === 'texto', c = esTexto ? txtCaja(st, g.W, g.H) : etqCaja(st, g.W, g.H), k = g.k, ox = g.r.left - g.ar.left, oy = g.r.top - g.ar.top;
-    const w = Math.min(g.ar.width - 24, 340), top = Math.max(8, Math.min(g.ar.height - 140, oy + (c ? c.cy - c.h * (esTexto ? 0.5 : 0.35) : g.H * 0.3) * k - (esTexto ? 64 : 0)));
-    texto.style.left = Math.max(12, Math.min(g.ar.width - w - 12, ox + (c ? c.cx : g.W / 2) * k - w / 2)) + 'px';
-    texto.style.top = top + 'px'; texto.style.width = w + 'px';
+    const esTexto = st.engine === 'texto';
+    if (esTexto && movil()) {
+      const vv = window.visualViewport, vh = vv ? vv.height : innerHeight, vt = vv ? vv.offsetTop : 0, vl = vv ? vv.offsetLeft : 0, vw = vv ? vv.width : innerWidth;
+      texto.classList.add('es-dock');
+      texto.style.width = Math.round(vw - 16) + 'px'; texto.style.left = Math.round(vl + 8) + 'px';
+      texto.style.top = Math.round(Math.max(vt + 8, vt + vh - texto.offsetHeight - 8)) + 'px';
+      return;
+    }
+    texto.classList.remove('es-dock');
+    const c = esTexto ? txtCaja(st, g.W, g.H) : etqCaja(st, g.W, g.H), k = g.k, ox = g.r.left - g.ar.left, oy = g.r.top - g.ar.top;
+    const w = Math.min(g.ar.width - 24, esTexto ? 380 : 340), top = Math.max(8, Math.min(g.ar.height - (esTexto ? 190 : 140), oy + (c ? c.cy - c.h * (esTexto ? 0.5 : 0.35) : g.H * 0.3) * k - (esTexto ? 64 : 0)));
+    texto.style.left = Math.round(g.ar.left + Math.max(12, Math.min(g.ar.width - w - 12, ox + (c ? c.cx : g.W / 2) * k - w / 2))) + 'px';
+    texto.style.top = Math.round(g.ar.top + top) + 'px'; texto.style.width = w + 'px';
   }
   function cerrarTexto() {
     if (!E.texto) return;
     const st = E.texto.st;
-    E.texto = null; texto.hidden = true; texto.innerHTML = '';
+    E.texto = null; texto.hidden = true; texto.innerHTML = ''; texto.classList.remove('es-dock', 'es-de-texto');
+    const vv = window.visualViewport;
+    if (vv) { vv.removeEventListener('resize', ubicarTexto); vv.removeEventListener('scroll', ubicarTexto); }
     // un texto que se queda vacío no es nada: se va (si nunca tuvo letra, ni siquiera entra en DESHACER)
     if (st && st.engine === 'texto' && !String((st.params || {}).t || '').trim()) {
       const i = stepIndex(st);
@@ -1015,6 +1230,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     if (!prev || s.length <= prev.n || s[s.length - 1] === prev.last) { if (movil()) hoja(''); return; }
     const st = s[s.length - 1];
     if (st.engine === 'glitch' && JSON.stringify(st.params) === JSON.stringify(_editDefaultGlitchParams())) st.params = glitchInicial();   // (en cero no se vería nada)
+    if (st.engine === 'cam' && st.family === 'ESCANER') { st.family = 'DSI'; st.variant = undefined; }   // (desde ESCÁNER: un filtro de verdad, no el escáner)
     if (st.engine === 'etiqueta' && btn && btn.id === 'btnEditAddEtiqueta' && !st.xf) {
       // pegatina: sobre la imagen, a media medida (en la mesa negra y entera taparía todo)
       st.params = flipEtiqueta.clamp(Object.assign({}, st.params, { mesa: 'IMAGEN' }));
@@ -1047,7 +1263,9 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   function addTexto(t) {
     const s = steps();
     if (s.length >= maxCapas()) return null;
-    const st = { engine: 'texto', on: true, params: { t: t || '', c: '#ffffff', caja: false }, xf: { x: 0, y: 0, s: 1, r: 0 } };
+    const st = { engine: 'texto', on: true, params: { t: t || '', c: '#ffffff', f: letraDeFabrica(), al: 'centro', tr: 'liso' }, xf: { x: 0, y: 0, s: 1, r: 0 } };
+    if (!window.flipLetras) st.params = { t: t || '', c: '#ffffff', caja: false };
+    else cargarLetra(st.params.f);
     E.aplicando++;
     try { s.push(st); try { _editExpandedPanel = null; } catch (_) {} E.sel = st; E.obj = { st, kind: 'texto' }; if (movil()) { E.hoja = ''; hudHoja(); } refrescar(); } finally { E.aplicando--; }
     if (t) { commitYa(); pintarMarco(); return st; }
@@ -1131,6 +1349,80 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     if (fondoBox) { fondoBox.scrollIntoView({ block: 'nearest' }); fondoBox.animate && fondoBox.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 320 }); }
   }
 
+  // ── ENCUADRE: la foto, el escaneo o el video que se edita ─────────────────────
+  // editSource.enc = { modo: 'llenar' | 'ajustar', x, y: su corrimiento (fracciones del lienzo), s: su escala,
+  //   r: su giro, formato: 'original' (la proporción de la imagen) o la de un formato de foto }. Sin enc, como
+  //   siempre (llenar, al centro, en su proporción). Se mueve, se escala y se gira con los dedos sobre la imagen
+  //   (donde no hay otra cosa); LLENAR, AJUSTAR, GIRAR y el formato, en su hoja.
+  const ENC0 = { modo: 'llenar', x: 0, y: 0, s: 1, r: 0, formato: 'original' };
+  const FORMATOS = ['original', '9:16', '4:5', '1:1', '4:3', '3:2', '16:9'];
+  const esImagen = () => { const t = fuente().type; return t === 'photo' || t === 'video'; };
+  const encuadre = () => Object.assign({}, ENC0, fuente().enc || {});
+  const cuarto = r => Math.round(r / (Math.PI / 2));
+  const acotar = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  // La medida del lienzo para una imagen iw × ih: la suya (girada un cuarto, al revés) o la del formato, dentro de ella.
+  function medidaImagen(iw, ih) {
+    const e = encuadre(), q = cuarto(e.r) & 1, w0 = q ? ih : iw, h0 = q ? iw : ih;
+    if (!/^\d+:\d+$/.test(e.formato)) return { w: w0, h: h0 };
+    const [a, b] = e.formato.split(':').map(Number), asp = a / b, w = Math.min(w0, h0 * asp);
+    return { w: Math.max(2, Math.round(w)), h: Math.max(2, Math.round(w / asp)) };
+  }
+  // Pinta la imagen en w × h con su encuadre (lo llama la fuente de CAPAS en index.html, a la vista y en la foto).
+  function pintarImagen(ctx, el, iw, ih, w, h) {
+    if (!el || !iw || !ih) return false;
+    const e = encuadre(), q = cuarto(e.r) & 1, w0 = q ? ih : iw, h0 = q ? iw : ih;
+    const k = (e.modo === 'ajustar' ? Math.min(w / w0, h / h0) : Math.max(w / w0, h / h0)) * e.s;
+    ctx.save();
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
+    ctx.translate(w / 2 + e.x * w, h / 2 + e.y * h); ctx.rotate(e.r); ctx.scale(k, k);
+    ctx.imageSmoothingEnabled = true; try { ctx.imageSmoothingQuality = 'high'; } catch (_) {}
+    ctx.drawImage(el, -iw / 2, -ih / 2, iw, ih);
+    ctx.restore();
+    return true;
+  }
+  function ponEncuadre(patch, guardar) {
+    if (!esImagen()) return false;
+    const e = Object.assign(encuadre(), patch);
+    e.x = acotar(+e.x || 0, -1.5, 1.5); e.y = acotar(+e.y || 0, -1.5, 1.5); e.s = acotar(+e.s || 1, 0.2, 8); e.r = acotar(+e.r || 0, -Math.PI * 4, Math.PI * 4);
+    fuente().enc = e;
+    if (guardar !== false && window._editPersist) window._editPersist();
+    marcarEncuadre();
+    return true;
+  }
+  function htmlEncuadre() {
+    const fmt = f => { if (f === 'original') return '<span>ORIGINAL</span>'; const [a, b] = f.split(':').map(Number), k = 16 / Math.max(a, b); return `<i style="width:${Math.round(a * k)}px;height:${Math.round(b * k)}px"></i><span>${f}</span>`; };
+    return `<div class="es-fondo-enc" hidden><div class="es-enc-fila"><div class="es-seg" role="group" aria-label="Encuadre">` +
+      `<button type="button" class="es-seg-b" data-enc="modo" data-val="llenar" aria-pressed="true"><span>LLENAR</span></button><button type="button" class="es-seg-b" data-enc="modo" data-val="ajustar" aria-pressed="false"><span>AJUSTAR</span></button></div>` +
+      `<button type="button" class="es-chip es-enc-girar" data-enc="girar" aria-label="Girar un cuarto de vuelta">${ICON.girar}<span>GIRAR</span></button></div>` +
+      `<div class="es-enc-fila es-enc-formatos" role="group" aria-label="Formato">${FORMATOS.map(f => `<button type="button" class="es-seg-b es-formato" data-enc="formato" data-val="${f}" aria-pressed="false">${fmt(f)}</button>`).join('')}</div></div>`;
+  }
+  function marcarEncuadre() {
+    const box = fondoBox && fondoBox.querySelector('.es-fondo-enc');
+    if (!box) return;
+    const ver = esImagen();
+    if (box.hidden === ver) box.hidden = !ver;
+    if (!ver) return;
+    const e = encuadre();
+    box.querySelectorAll('[data-enc="modo"]').forEach(b => { const on = b.dataset.val === e.modo; b.classList.toggle('es-on', on); b.setAttribute('aria-pressed', String(on)); });
+    box.querySelectorAll('[data-enc="formato"]').forEach(b => { const on = b.dataset.val === e.formato; b.classList.toggle('es-on', on); b.setAttribute('aria-pressed', String(on)); });
+  }
+  function accionEncuadre(b) {
+    const e = encuadre(), q = cuarto(e.r) * Math.PI / 2;
+    if (b.dataset.enc === 'modo') ponEncuadre({ modo: b.dataset.val, x: 0, y: 0, s: 1, r: q });
+    else if (b.dataset.enc === 'girar') ponEncuadre({ r: ((cuarto(e.r) + 1) % 4) * Math.PI / 2, x: 0, y: 0 });
+    else if (b.dataset.enc === 'formato') ponEncuadre({ formato: b.dataset.val, x: 0, y: 0, s: 1 });
+  }
+  // Un escaneo (ENTERA) llega de la galería o del FONDO: entra como la foto que se edita (en su proporción).
+  async function abrirEscaneo(d) {
+    if (!d || !d.blob || !window._editImportar) return false;
+    const type = await window._editImportar(d.blob);
+    if (!type) return false;
+    importado(d.blob, type, { escaneo: d.id });
+    if (movil()) { E.sel = null; E.obj = null; E.hoja = ''; try { _editExpandedPanel = null; } catch (_) {} hudHoja(); refrescar(); }
+    pintarTira();
+    return true;
+  }
+
   // ── Lo guardado de la fuente (la foto o el video, y la tesela de un fondo de textura) ──────────────────
   const DB = 'flip-estudio', TIENDA = 'fuente';
   function idb() {
@@ -1169,9 +1461,10 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     return E.fileRev;
   }
   // Lo llama index.html cuando la persona elige un archivo de fuente.
-  function importado(file, type) {
+  function importado(file, type, extra) {
     registrarArchivo(file);
-    guardar('ultima', file, { type });
+    E.escaneoId = extra && extra.escaneo != null ? +extra.escaneo : null;
+    guardar('ultima', file, E.escaneoId != null ? { type, escaneo: E.escaneoId } : { type });
     liberarFondoNegro();
     if (window._editPersist) window._editPersist();
     if (movil() && E.hoja === 'fondo') hoja('');
@@ -1190,8 +1483,12 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       const rec = await leer('ultima');
       let ok = null;
       if (rec && rec.blob && window._editImportar) ok = await window._editImportar(rec.blob);
-      if (ok) registrarArchivo(rec.blob);
-      else { const b = $('editSrcCam'); if (b) b.click(); }      // (sin el archivo, la cámara)
+      if (ok) {
+        registrarArchivo(rec.blob);
+        E.escaneoId = rec.escaneo != null ? +rec.escaneo : null;
+        if (window._editEncGuardado) { fuente().enc = Object.assign({}, window._editEncGuardado); if (window._editPersist) window._editPersist(); }
+      } else { const b = $('editSrcCam'); if (b) b.click(); }      // (sin el archivo, la cámara)
+      delete window._editEncGuardado;
     } finally { E.aplicando--; }
     E.hist.present = foto(); E.hist.sig = firma();
     pintarTira();
@@ -1203,7 +1500,8 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   function trazoIds() { return steps().filter(s => s.engine === 'trazo' && s.params && s.params.id).map(s => s.params.id); }
   function srcFoto() {
     const f = fuente(), t = f.type;
-    return { type: t, rev: (t === 'photo' || t === 'video') ? E.fileRev : 0, id: t === 'textura' ? +f.id : undefined, color: t === 'color' ? f.color : undefined, escala: t === 'textura' ? f.escala : undefined };
+    return { type: t, rev: (t === 'photo' || t === 'video') ? E.fileRev : 0, id: t === 'textura' ? +f.id : undefined, color: t === 'color' ? f.color : undefined, escala: t === 'textura' ? f.escala : undefined,
+      enc: (t === 'photo' || t === 'video') && f.enc ? Object.assign({}, f.enc) : undefined };
   }
   function firma() {
     const t = window.flipTrazo && flipTrazo.tacto;
@@ -1254,7 +1552,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       editSteps = JSON.parse(JSON.stringify(snap.steps));
       const t = window.flipTrazo && flipTrazo.tacto;
       if (t) for (const [id, list] of Object.entries(snap.trazo)) t.restore(id, list);
-      const cur = srcFoto(), want = snap.src;
+      const cur = Object.assign({}, srcFoto(), { enc: undefined }), want = Object.assign({}, snap.src, { enc: undefined });
       if (JSON.stringify(cur) !== JSON.stringify(want)) {
         if ((want.type === 'photo' || want.type === 'video') && E.files.get(want.rev) && window._editImportar) {
           if (await window._editImportar(E.files.get(want.rev))) E.fileRev = want.rev;
@@ -1265,6 +1563,8 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
           if (b) b.click();
         }
       }
+      // (el encuadre de la imagen, aparte: no hace falta volver a abrir el archivo)
+      if (esImagen()) { const f = fuente(); if (snap.src.enc) f.enc = Object.assign({}, snap.src.enc); else delete f.enc; if (window._editPersist) window._editPersist(); }
       const s = steps();
       E.sel = selI >= 0 && s[selI] ? s[selI] : null; E.obj = null;
       // (dibujando, se sigue dibujando en la misma capa si sigue ahí)
@@ -1345,12 +1645,37 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
         else { try { _editExpandedPanel = { i: stepIndex(st), kind: KIND[st.engine] }; } catch (_) {} refrescar(); }
       }
     });
+    // la tira de letras del editor de texto (sin quitarle el teclado al campo) y LISTO
+    const sinFoco = ev => { if (ev.target.closest && ev.target.closest('.es-letra, .es-listo')) ev.preventDefault(); };
+    texto.addEventListener('pointerdown', sinFoco); texto.addEventListener('mousedown', sinFoco);
+    texto.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-es-ac]');
+      if (!b || !E.texto) return;
+      const el = texto.querySelector('textarea, input');
+      if (b.dataset.esAc === 'listo') { if (el && document.activeElement === el) el.blur(); else cerrarTexto(); return; }
+      if (b.dataset.esAc === 'lfam') {
+        const st = E.texto.st, f = b.dataset.fam;
+        estiloTexto(st, { f });
+        cargarLetra(f);
+        texto.querySelectorAll('.es-letra .es-fam').forEach(x => { const on = x.dataset.fam === f; x.classList.toggle('es-on', on); x.setAttribute('aria-pressed', String(on)); });
+        letraDelCampo(el, st);
+        if (window._editPersist) window._editPersist();
+        pintarMarco();
+        if (el && document.activeElement !== el) el.focus();
+      }
+    });
     // FONDO: la textura o el color de un toque
     fondoBox.addEventListener('click', ev => {
-      const t = ev.target.closest('.es-fondo-t'), c = ev.target.closest('.es-fondo-c[data-color]');
+      const t = ev.target.closest('.es-fondo-t'), c = ev.target.closest('.es-fondo-c[data-color]'), enc = ev.target.closest('[data-enc]');
+      if (enc) { accionEncuadre(enc); return; }
       if (t) {
         const tid = +t.dataset.texId;
-        if (window.flipTexturas && flipTexturas.list) flipTexturas.list().then(l => { const info = l.find(x => x.id === tid); fondoTextura(tid, { entera: info ? !info.continua : false }); });
+        // (una PÁGINA entra como la foto que se edita, igual que con EDITAR; una textura repetida llena el fondo)
+        if (window.flipTexturas && flipTexturas.list) flipTexturas.list().then(async l => {
+          const info = l.find(x => x.id === tid);
+          if (info && !info.continua && flipTexturas.get) { const row = await flipTexturas.get(tid), blob = row && (row.cruda || row.blob); if (blob && await abrirEscaneo({ id: tid, blob })) { if (movil()) hoja(''); return; } }
+          fondoTextura(tid, { entera: info ? !info.continua : false });
+        });
         else fondoTextura(tid);
       }
       else if (c) fondoColor(c.dataset.color);
@@ -1363,14 +1688,6 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     const otro = fondoBox.querySelector('.es-fondo-otro input');
     if (otro) otro.addEventListener('change', () => fondoColor(otro.value));
     addEventListener('flip-texturas', ev => { const d = ev.detail || {}; if (d.id != null && (d.tipo === 'modo' || d.tipo === 'remove')) E.teselas.delete(+d.id); pintarTexturasFondo(); });
-    // la textura de la galería como fondo (texturas.js): ESTUDIO se encarga, un fondo y no una capa
-    addEventListener('flip-textura-fondo', ev => {
-      const d = ev.detail || {};
-      if (d.id == null || !d.tesela) return;
-      ev.preventDefault();
-      fondoTextura(d.id, { tesela: d.tesela, escala: d.escala, entera: !!d.entera });
-      if (movil()) { E.sel = null; E.obj = null; E.hoja = ''; hudHoja(); }
-    });
     // la tira: tocar elige; arrastrar reordena
     let tdrag = null;
     tira.addEventListener('pointerdown', ev => {
@@ -1435,9 +1752,26 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
         refrescar();
         fondoTextura(id);
       }
-      else if (ac === 'tcolor') { st.params = Object.assign({}, st.params, { c: b.dataset.color }); refrescar(); }
+      else if (ac === 'tcolor') { estiloTexto(st, { c: b.dataset.color }); refrescar(); }
       else if (ac === 'tcaja') { st.params = Object.assign({}, st.params, { caja: !st.params.caja }); refrescar(); }
+      else if (ac === 'tfam') { estiloTexto(st, { f: b.dataset.fam }); cargarLetra(b.dataset.fam); refrescar(); }
+      else if (ac === 'tal') { estiloTexto(st, { al: b.dataset.val }); refrescar(); }
+      else if (ac === 'ttr') { estiloTexto(st, { tr: b.dataset.val }); refrescar(); }
+      else if (ac === 'tmay') { estiloTexto(st, { may: !(conFamilia(st.params) && st.params.may) }); refrescar(); }
       else if (ac === 'textotoggle') { let exp = null; try { exp = _editExpandedPanel; } catch (_) {} try { _editExpandedPanel = exp && exp.kind === 'texto' && exp.i === i ? null : { i, kind: 'texto' }; } catch (_) {} refrescar(); }
+    });
+    // los deslizadores del texto: tamaño (su escala), interlineado y espaciado
+    list.addEventListener('input', ev => {
+      const el = ev.target.closest && ev.target.closest('[data-es-rango]');
+      if (!el) return;
+      const st = steps()[+el.dataset.i];
+      if (!st || st.engine !== 'texto') return;
+      const v = +el.value, k = el.dataset.esRango;
+      if (k === 'tam') st.xf = Object.assign({ x: 0, y: 0, s: 1, r: 0 }, st.xf, { s: deTam(v) });
+      else if (k === 'lh') estiloTexto(st, { lh: v / 100 });
+      else if (k === 'ls') estiloTexto(st, { ls: v / 100 });
+      if (window._editPersist) window._editPersist();
+      pintarMarco();
     });
     // cerrar la hoja tirando de su asa hacia abajo
     let sw = null;
@@ -1481,7 +1815,16 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     });
     // la rueda escala lo elegido (con Mayúsculas, lo gira); en un panel táctil, el pellizco llega como rueda con Ctrl
     a.addEventListener('wheel', ev => {
-      if (!enEdit() || !E.obj || document.body.classList.contains('es-dibujando')) return;
+      if (!enEdit() || document.body.classList.contains('es-dibujando')) return;
+      if (!E.obj) {                                                   // sin nada elegido: la imagen
+        if (!esImagen()) return;
+        ev.preventDefault();
+        const e0 = encuadre();
+        if (ev.shiftKey) ponEncuadre({ r: e0.r + (ev.deltaY || ev.deltaX) * 0.004 }, false);
+        else ponEncuadre({ s: e0.s * Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015)) }, false);
+        clearTimeout(E.encT); E.encT = setTimeout(() => { if (window._editPersist) window._editPersist(); }, 300);
+        return;
+      }
       ev.preventDefault();
       if (ev.shiftKey) empujar(0, 0, 1, (ev.deltaY || ev.deltaX) * 0.004);
       else empujar(0, 0, Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015)), 0);
@@ -1567,16 +1910,39 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     pintarTexturasFondo();
   }
 
+  // Lo que llega de la galería de escaneos (texturas.js) se escucha desde que este archivo carga: ESTUDIO llega a
+  // demanda y la galería avisa en cuanto termina de cargarlo (antes de que se arme la pantalla).
+  //   · la textura como fondo: un fondo y no una capa;
+  addEventListener('flip-textura-fondo', ev => {
+    const d = ev.detail || {};
+    if (d.id == null || !d.tesela) return;
+    ev.preventDefault();
+    fondoTextura(d.id, { tesela: d.tesela, escala: d.escala, entera: !!d.entera });
+    if (movil()) { E.sel = null; E.obj = null; E.hoja = ''; hudHoja(); }
+  });
+  //   · EDITAR (ticket 48): el escaneo entra como la foto que se edita
+  addEventListener('flip-escaneo-editar', ev => {
+    const d = ev.detail || {};
+    if (!d.blob || !window._editImportar) return;
+    ev.preventDefault();
+    d.listo = abrirEscaneo(d);
+  });
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { build(); medir(); }, { once: true });
   else setTimeout(() => { build(); medir(); restaurarFuente(); }, 0);
 
   return {
     paso, filas, entrar, importado, cambio, deshacer, rehacer, pleno, elegir, alternarDibujo,
     pintarFondo, fondoTextura, fondoColor, abrirFondo, addTexto, hoja,
+    // la imagen que se edita: su medida y su encuadre (index.html), y un escaneo que llega para editarse
+    medidaImagen, pintarImagen, encuadre: () => (esImagen() ? encuadre() : null), ponEncuadre, abrirEscaneo,
+    // las letras: que estén antes de componer la foto
+    letrasListas: () => { const usadas = [...new Set(steps().filter(s => s.on && s.engine === 'texto' && conFamilia(s.params)).map(s => s.params.f))]; return window.flipLetras && usadas.length ? flipLetras.listas(usadas) : Promise.resolve(true); },
     // (para las pruebas y las hojas de evidencia)
     estado() {
       return { movil: movil(), pleno: E.pleno, hoja: E.hoja, dibujando: document.body.classList.contains('es-dibujando'), sel: E.sel ? stepIndex(E.sel) : -1,
-        obj: E.obj ? { kind: E.obj.kind, sid: E.obj.sid || null } : null, deshacer: E.hist.past.length, rehacer: E.hist.future.length, fileRev: E.fileRev, fondo: srcFoto() };
+        obj: E.obj ? { kind: E.obj.kind, sid: E.obj.sid || null } : null, deshacer: E.hist.past.length, rehacer: E.hist.future.length, fileRev: E.fileRev, fondo: srcFoto(),
+        escaneo: E.escaneoId != null ? E.escaneoId : null, editando: E.texto ? E.texto.st.engine : '' };
     },
     costo() { const c = E.cost; return { veces: c.n, msMedia: c.n ? +(c.sum / c.n).toFixed(3) : 0, msMax: +c.max.toFixed(3) }; },
     costoCero() { Object.assign(E.cost, { n: 0, sum: 0, max: 0 }); },

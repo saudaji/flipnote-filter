@@ -1059,8 +1059,10 @@
     uniform vec3 uPal[8];
     uniform vec3 uPalRgb[8];       // las mismas tintas, ya en RGB de pantalla
     uniform float uBand, uNatural, uCA, uOutline, uPrint;
+    uniform vec4 uGrade, uGradeColor;
+    uniform vec3 uCold, uWarm;
     uniform vec4 uResponse;
-    uniform vec2 uBandRange;
+    uniform vec3 uBandRange;
     uniform vec4 uAngles;
     uniform vec3 uPaper, uProcess[4];
     uniform vec3 uInk;
@@ -1124,7 +1126,7 @@
           sum += source(q+(vec2(float(x),float(y))-1.)/(3.*grid));
         src = sum/9.;
       }
-      vec3 p = lab(src);
+      vec3 p = lab(src), inputColor=p;
       float rangeLevel = clamp((p.x-uBandRange.x)*uBandRange.y,0.,1.);
       float monoLight = -1.;
       if (uResponse.y > 0.) {
@@ -1178,6 +1180,29 @@
       // (el corte va por DENTRO del borde de la máscara: el detector la da un pelo holgada, y con el
       //  corte centrado en su borde asomaba un filo del cuarto de detrás —una raya roja alrededor del pelo—)
       if (uBack.w > .5) p = mix(uBack.xyz, p, smoothstep(.5, .92, texture2D(uMask, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).r));
+      if (uGrade.x > .5) {
+        float L=inputColor.x;
+        float t=clamp((L-.14)/.84,-.22,1.08);
+        float graded=mix(uGrade.y,uGrade.z,t);
+        vec2 hue=inputColor.yz/max(length(inputColor.yz),.00001);
+        float chroma=smoothstep(.025,.085,length(inputColor.yz));
+        float blue=pow(max(0.,dot(hue,normalize(vec2(-.2,-1.)))),6.)*chroma;
+        float skin=pow(max(0.,dot(hue,normalize(vec2(.6,.8)))),9.)*chroma;
+        float warm=clamp(.5+dot(inputColor.yz-uChroma.xy,vec2(.7071))/.16,0.,1.);
+        if(uGrade.x<1.5 || uGrade.x>4.5) {
+          if (uGrade.x>4.5) graded=smoothstep(uGrade.y,uGrade.z,L);
+          p.x=graded+uGradeColor.z*blue+uGradeColor.w*skin;
+          p.yz=inputColor.yz*uGrade.w+uGradeColor.xy;
+        } else if(uGrade.x<2.5) {
+          p.x=graded;
+          p.yz=texture2D(uRamp,vec2(clamp(graded,.02,.98),.5)).rg-.5;
+        } else if(uGrade.x<3.5) {
+          p=smoothstep(.4,.9,L)*mix(uCold,uWarm,warm);
+        } else {
+          p=vec3(graded,mix(uCold.yz,uWarm.yz,warm));
+        }
+        e=0.;
+      }
       if (monoLight >= 0.) { p = vec3(monoLight,0.,0.); e = 0.; }
       // Viñeta y grano, antes de encajar en la paleta (así el grano también trama).
       vec2 c = uv - .5;
@@ -1247,7 +1272,6 @@
           if (uDither.x > .5) {
             float shade = level * (uPalN - 1.);
             float threshold = thr;
-            if (uBandRange.y > 0. && uDither.x < 1.5) threshold += .5/16.;
             if (uDither.x > 2.5 && uDither.x < 3.5) threshold = .5 + .5 * cos(r.x);
             if (uDither.x > 1.5 && uDither.x < 2.5) threshold = .5 + .25 * (cos(r.x) + cos(r.y));
             index = floor(shade) + step(threshold, fract(shade));
@@ -1275,7 +1299,8 @@
             vec2 signUV = vec2(i==0 || i==2 ? -1. : 1., i<2 ? -1. : 1.);
             vec3 side = source(q + signUV*offset);
             float other = texture2D(uTone, vec2(clamp(lab(side).x,.002,.998),.5)).r;
-            if (abs(floor(min(other,.9999)*count)-band)>.5 || length(side-src)>.24) border=1.;
+            if (uBandRange.y > 0.) other=clamp((lab(side).x-uBandRange.x)*uBandRange.y,0.,1.);
+            if (abs(floor(min(other,.9999)*count)-band)>.5 || (uBandRange.y<=0. && length(side-src)>.24)) border=1.;
           }
           col = mix(col, uPalRgb[0], border);
         } else col = mix(col, uPalRgb[0], uEdge > 0. ? step(mix(.7, .12, uEdge), eg) : 0.);
@@ -1284,7 +1309,8 @@
         p.x += (thr - .5) * uDither.w * .34 * step(.5, uDither.x);
         col = rgb(mix(p, uInk, e));
       }
-      if (uCA != 0.) col = mix(separated, col, .35);
+      if (uBandRange.z > 0.) col *= uBandRange.z;
+      if (uCA != 0. && uGrade.x < .5) col = mix(separated, col, .35);
       if (uPrint > .5) {
         float black = .8*(1.-max(src.r,max(src.g,src.b)));
         vec4 cover = vec4(clamp((1.-src-black)/max(.01,1.-black),0.,1.),black);
@@ -1371,7 +1397,7 @@
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uGrade','uGradeColor','uCold','uWarm','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
       gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
@@ -1504,7 +1530,8 @@
     const palRgb = new Float32Array(24);
     for (let k = 0; k < K; k++) { const c = fromLab(look.palette[k][0], look.palette[k][1], look.palette[k][2]); palRgb[k * 3] = c[0] / 255; palRgb[k * 3 + 1] = c[1] / 255; palRgb[k * 3 + 2] = c[2] / 255; }
     gl.uniform3fv(u.uPalRgb, palRgb);
-    gl.uniform2f(u.uBandRange,0,0);
+    gl.uniform4f(u.uGrade,0,0,0,0);
+    gl.uniform3f(u.uBandRange,0,0,0);
     gl.uniform4f(u.uResponse, 0, 0, 0, 0);
     gl.uniform1f(u.uPalN, K);
     gl.uniform3fv(u.uInk, look.palette[0]);
@@ -1592,7 +1619,7 @@
     const luma=ranks(sums,2), shape=ranks(edges,0.4);
     return luma.map((v,i)=>(v<<4)|shape[i]);
   }
-  function sameLayout(a,b) {
+  function sameLayout(a,b,strict) {
     const corr = shift => {
       let ab=0, aa=0, bb=0;
       for (let i=0;i<a.length;i++) {
@@ -1602,6 +1629,7 @@
       return aa>20 && bb>20 ? ab/Math.sqrt(aa*bb) : 0;
     };
     const luma=corr(4), shape=corr(0);
+    if(strict) return luma>.94 && shape>.73 || shape>.94 && luma>.73;
     return luma>0.82 || shape>0.82 || (luma>0.60 && shape>0.65);
   }
   const rangeProbe = {canvas:null, ctx:null};
@@ -1668,7 +1696,9 @@
     const monochrome = look.transferV === 2 && !look.bandPal && !look.exact && !extra.aim && !extra.back && !extra.mask
       && scene.samples && scene.samples.some((v,i) => i%3 && Math.abs(v)>.05);
     const paired = !!(look.absoluteTone && !monochrome && (look.exact || G.paired));
-    if (G.look !== look || G.pairedActive !== paired || G.monochrome !== monochrome) {
+    const graded = !!(look.grade && scene.layout && look.layout && !look.exact && !extra.aim && !extra.mask
+      && !sameLayout(look.layout,scene.layout,true));
+    if (G.graded!==graded || G.look !== look || G.pairedActive !== paired || G.monochrome !== monochrome) {
       loadLook(look);
       if (paired) { gl.uniform1f(u.uNatural,0); gl.uniform1f(u.uBand,0); gl.uniform1f(u.uOutline,0); }
       if (monochrome) {
@@ -1681,13 +1711,25 @@
         const shoulder = (1-highKey)*(.78-.11*clipped)+highKey*.84;
         gl.uniform4f(u.uResponse,toe,shoulder,highKey,1-highKey);
       }
+      if (graded) {
+        const d=look.grade, unit=i=>d[i]/255, op=i=>(unit(i)-.5)*.8;
+        gl.uniform4f(u.uGrade,d[0],unit(1),unit(2),.5+unit(5));
+        gl.uniform4f(u.uGradeColor,op(3)*.5,op(4)*.5,op(6)*.625,op(7)*.625);
+        if(d[0]===1 && look.cdf[0]<.11 && look.cdf[16]<.45 && look.cdf[32]>.90){
+          const strength=clamp(1-look.cdf[0]*4,.5,1);
+          gl.uniform4f(u.uGrade,5,.10+.10*strength,.93-.05*strength,1.);
+        }
+        gl.uniform3f(u.uCold,unit(8),op(9),op(10));
+        gl.uniform3f(u.uWarm,unit(11),op(12),op(13));
+      }
+      G.graded=graded;
       G.monochrome=monochrome;
       G.look = look; G.pairedActive = paired; G.sceneAt = -1;
     }
     if (G.sceneAt !== scene.version || scene.version == null) {
       if (look.transferV === 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
         const [lo,hi] = bandRange(source,crop,look.pixel);
-        gl.uniform2f(u.uBandRange,lo,1/Math.max(.05,hi-lo));
+        gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
       toneCurve(paired ? {...look, absoluteTone:false} : look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tone);
@@ -2426,6 +2468,87 @@
 
   // Ancho de la tinta oscura que separa dos rellenos distintos. Una sombra
   // ancha y una mancha negra aislada no forman una serie de trazos cortos.
+  // Lee la tinta entre dos rellenos desde ambos lados del trazo. Las sombras
+  // de una foto y los puntos de una trama no forman una cadena de rellenos.
+  function tracedInks(data, w, h, look) {
+    if (look.print || look.pixel || look.palette.length < 3 || look.chroma < .024
+        || !look.limited && look.error > .022) return null;
+    const rgb = look.palette.map(p => fromLab(...p));
+    const stride = Math.max(1,Math.ceil(Math.sqrt(w*h/30000)));
+    const darkSamples=[];
+    for(let y=1;y<h-1;y+=stride) for(let x=1;x<w-1;x+=stride) {
+      const i=(y*w+x)*4, peak=Math.max(data[i],data[i+1],data[i+2]);
+      if(peak<82 && peak-Math.min(data[i],data[i+1],data[i+2])<32) darkSamples.push(i);
+    }
+    if (darkSamples.length<.008*w*h/(stride*stride)) return null;
+    const sum=i=>data[i]+data[i+1]+data[i+2];
+    darkSamples.sort((a,b)=>sum(a)-sum(b));
+    const mid=darkSamples[Math.floor(.24*darkSamples.length)];
+    const ink=[data[mid],data[mid+1],data[mid+2]];
+    const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+    const keep=rgb.map((p,j)=>distance(p,ink)>60 && look.shares[j]>.016);
+    const colors=rgb.filter((_,j)=>keep[j]), labs=look.palette.filter((_,j)=>keep[j]);
+    if(colors.length<2 || colors.length>7) return null;
+    const label=i=>{
+      let best=Infinity,index=-1;
+      for(let j=0;j<colors.length;j++) {
+        const c=colors[j],d=(c[0]-data[i])**2+(c[1]-data[i+1])**2+(c[2]-data[i+2])**2;
+        if(d<best){best=d;index=j;}
+      }
+      return index;
+    };
+    const N=colors.length, graph=new Float64Array(N*N), widths=[];
+    let count=0, hit=0;
+    for(const vertical of [false,true]) {
+      const length=vertical?h:w, lines=vertical?w:h, step=vertical?4*w:4;
+      for(let u=1;u<lines-1;u+=3) {
+        const start=vertical?4*u:4*w*u;
+        let begin=-1;
+        for(let v=1;v<length-1;v++) {
+          const i=start+v*step;
+          if(Math.max(Math.abs(data[i]-ink[0]),Math.abs(data[i+1]-ink[1]),Math.abs(data[i+2]-ink[2]))<32) {
+            count++; if(begin<0) begin=v;
+          } else if(begin>=0) {
+            const width=v-begin;
+            if(begin>=3 && v+2<length && width<=Math.max(6,Math.round(w*.025))) {
+              const a=label(start+(begin-3)*step), b=label(i+2*step);
+              if(a!==b) { widths.push(width);hit+=width; graph[a*N+b]++;graph[b*N+a]++; }
+            }
+            begin=-1;
+          }
+        }
+      }
+    }
+    if(widths.length<24 || hit<.39*count || count > .23*2*w*h/3) return null;
+    widths.sort((a,b)=>a-b);
+    const order=Array.from({length:N},(_,j)=>j);
+    // Un cambio de objeto puede saltar un tono. Cambiar el orden de luz solo si
+    // los contactos entre tintas respaldan inequívocamente el intercambio.
+    const score=seq=>seq.slice(1).reduce((s,j,k)=>s+graph[seq[k]*N+j],0);
+    let best=score(order), chosen=order.slice();
+    const permutations=(path,used)=>{
+      if(path.length===N) {
+        const total=score(path);
+        if(total>best){best=total;chosen=path.slice();}
+        return;
+      }
+      for(let j=1;j<N;j++) {
+        if (used&(1<<j)) continue;
+        if(labs.some((c,k)=>!(used&(1<<k)) && c[0]<labs[j][0]-.12)) continue;
+        permutations([...path,j],used|(1<<j));
+      }
+    };
+    permutations([0],1);
+    const selected=best>score(order)*1.025?chosen:order;
+    const pigment=new Float32Array(3); toLab(...ink,pigment,0);
+    const weights=look.shares.filter((_,j)=>keep[j]);
+    const mass=Math.min(.2,count*1.5/(w*h));
+    const total=weights.reduce((a,b)=>a+b,0);
+    return {palette:[Array.from(pigment),...selected.map(j=>labs[j])],
+      shares:[mass,...selected.map(j=>weights[j]*(1-mass)/total)],
+      width:Math.max(1,widths[Math.floor(widths.length*.28)]*.5)/w};
+  }
+
   function outlineWidth(data, w, h, look) {
     if (look.pixel || look.screen.type!=='none' || look.palette.length<3
         || look.palette[0][0]>0.34 || look.shares[0]>0.18 || look.palette[1][0]-look.palette[0][0]<0.16) return 0;
@@ -2523,6 +2646,186 @@
     for(const a of angles) if(distinct.every(b=>Math.min(Math.abs(a-b),Math.PI/2-Math.abs(a-b))>0.095)) distinct.push(a);
     if(distinct.length<3) return null;
     return {paper, inks, angles, freq:radii.sort((a,b)=>a-b)[2]*span/n};
+  }
+
+  // Estimar una respuesta fotográfica en coordenadas de color. Los extremos
+  // se miden en la referencia; el gris, la saturación y la exposición del
+  // motivo nuevo no deben copiar las proporciones espaciales del original.
+  // La covarianza a un píxel separa grano fino y cuantización del sensor.
+  // Se descartan los bordes y se resta una superficie bilineal en cada parche.
+  function fineGrain(data,w,h) {
+    if(Math.min(w,h)<48) return null;
+    const stats=[], tmp=new Float32Array(3), tile=new Float32Array(64);
+    const hop=Math.max(10,Math.floor(Math.sqrt(w*h/240)));
+    for(let y=2;y<h-9;y+=hop) for(let x=2;x<w-9;x+=hop){
+      let sum=0, lo=1, hi=0, colorNoise=0, grayNoise=0;
+      for(let j=0;j<8;j++) for(let k=0;k<8;k++) {
+        const i=4*((y+j)*w+x+k);
+        toLab(data[i],data[i+1],data[i+2],tmp,0);
+        const v=tile[j*8+k]=tmp[0];
+        sum+=v;lo=Math.min(lo,v);hi=Math.max(hi,v);
+        if(k){
+          const dr=data[i]-data[i-4], dg=data[i+1]-data[i-3], db=data[i+2]-data[i-2];
+          grayNoise+=(dr+dg+db)**2/9;
+          colorNoise+=((dr-dg)**2+(db-dg)**2)/2;
+        }
+      }
+      if(sum/64<.18 || sum/64>.88 || hi-lo>.11 || colorNoise>grayNoise*.75) continue;
+      let xx=0,yy=0;
+      for(let j=0;j<8;j++)for(let k=0;k<8;k++){xx+=(k-3.5)*tile[j*8+k];yy+=(j-3.5)*tile[j*8+k];}
+      for(let j=0;j<8;j++)for(let k=0;k<8;k++)tile[j*8+k]-=sum/64+(xx*(k-3.5)+yy*(j-3.5))/336;
+      let v=0,c=0;
+      for(let j=1;j<8;j++)for(let k=1;k<8;k++){
+        const t=j*8+k;v+=tile[t]*tile[t];c+=tile[t]*(tile[t-1]+tile[t-8])*.5;
+      }
+      stats.push([Math.sqrt(v/49),c/(v+1e-10)]);
+    }
+    if(stats.length<18) return null;
+    stats.sort((a,b)=>a[0]-b[0]);
+    const med=stats[Math.floor(stats.length*.55)][0];
+    if(med<.0017 || med>.034) return null;
+    const middle=stats.slice(stats.length*.30,stats.length*.76).sort((a,b)=>a[1]-b[1]);
+    const corr=middle[middle.length>>1][1];
+    if(corr<.06 || corr>.84) return null;
+    const period=clamp(.95+1.8*corr,1,3);
+    return {amount:+(med*4.7).toFixed(4),cells:Math.round(w/period)};
+  }
+
+  function colorResponse(look, image,lit) {
+    if (look.limited || look.pixel || look.print || look.screen.type!=='none'
+        || !look.absoluteTone || look.transferV===2) return null;
+    const lab=new Float32Array(3), pts=[], hue=[], dark=[], sky=[], skin=[];
+    const stride=Math.ceil(image.length/(4*2400));
+    for(let i=0;i<image.length;i+=4*stride) {
+      toLab(image[i],image[i+1],image[i+2],lab,0);
+      const [L,a,b]=lab;
+      pts.push([L,a,b]);
+      if(L>.15 && L<.97) hue.push(Math.hypot(a,b));
+      if(L<.24) dark.push(L);
+      if(b<-.055 && b< -Math.abs(a)*1.3) sky.push(L);
+      if(a>.018 && b>.015 && b>a*.55 && b<a*1.8) skin.push(L);
+    }
+    const ordered=a=>a.sort((x,y)=>x-y);
+    const q=(a,f)=>a[Math.min(a.length-1,Math.floor(f*a.length))];
+    const light=ordered(pts.map(p=>p[0])); ordered(hue); ordered(sky); ordered(skin);
+    const black=q(light,.004), white=q(light,.996);
+    if (white-black<.22 || !hue.length) return null;
+    const emit=!look.ca && look.glow && look.cdf[0]<.065 && look.cdf[32]<.9 && look.cdf[16]<.30;
+    const ramp=!emit && (look.byLight>.82 || look.chroma<.034 && Math.hypot(...look.mean)>.045);
+    const tinted=!emit && !ramp && look.chroma<.04 && Math.hypot(...look.mean)>.022;
+    const kind=emit?3:ramp?2:tinted?4:1;
+    const fraction=Math.min(.22,Math.max(.05,.12*(white-black)));
+    const neutral=pts.filter(([l,a,b])=>l>white-fraction && Math.hypot(a,b)<.14);
+    const avg=(a,j)=>a.reduce((s,p)=>s+p[j],0)/Math.max(1,a.length);
+    const bias = neutral.length>8 ? [avg(neutral,1),avg(neutral,2)] : [0,0];
+    // En una imagen de dos tintas, el eje principal de croma separa los dos
+    // pigmentos incluso cuando su luminancia es parecida.
+    const samples=emit ? pts.filter(p=>p[0]>Math.max(.08,white*.2)).map(([l,a,b])=>[l,a/l,b/l])
+                       : pts.filter(p=>p[0]>.18 && p[0]<.9);
+    const meanA=avg(samples,1),meanB=avg(samples,2);
+    let aa=0,bb=0,ab=0;
+    for(const [,a,b] of samples){ aa+=(a-meanA)**2; bb+=(b-meanB)**2; ab+=(a-meanA)*(b-meanB); }
+    const theta=.5*Math.atan2(2*ab,aa-bb);
+    let x=Math.cos(theta), y=Math.sin(theta);
+    if(x+.28*y<0){x=-x;y=-y;}
+    const ranked=samples.slice().sort((p,q)=>(p[1]-q[1])*x+(p[2]-q[2])*y);
+    const count=Math.max(1,Math.floor(ranked.length*.13));
+    const cold=ranked.slice(0,count),warm=ranked.slice(-count);
+    const endpoint=arr=>{
+      const l=emit && arr.length ? .68*look.cdf[32]+.32*q(ordered(arr.map(p=>p[0])),.98) : 1;
+      return [l,avg(arr,1)*l,avg(arr,2)*l];
+    };
+    const c=endpoint(cold), t=endpoint(warm);
+    // Las dominantes por matiz se miden solo con suficiente cobertura de
+    // color. La mediana de un cielo azul saturado da una señal más estable
+    // que el promedio de luz de todo el encuadre.
+    const pronounced=sky.length>pts.length*.14 && q(sky,.55)<.52 && look.chroma>.095 && look.cdf[0]>.06 && !look.ca;
+    const shift=pronounced ? clamp((q(sky,.55)-.64)*1.2,-.21,0) : 0;
+    const warmth=pronounced && skin.length>pts.length*.035 ? clamp((q(skin,.70)-.66)*.8,.025,.105) : 0;
+    const sat=clamp(.55+.45*q(hue,.85)/.15,.82,1.16);
+    const lift=lit ? clamp(.975/white,1,1.16) : 1;
+    const high=kind===1 ? .65*white*lift+.35*.975 : Math.min(1,white*lift);
+    const low=kind===1 ? .62*black*lift+.38*.14 : black*lift;
+    if(kind===1){
+      bias[0]=Math.abs(bias[0])<.008 ? 0 : bias[0]*.86;
+      bias[1]=Math.abs(bias[1])<.008 ? 0 : bias[1]*.86;
+    }
+    const byte=(v,lo,hi)=>Math.round(255*clamp((v-lo)/(hi-lo),0,1));
+    return [kind,byte(low,0,1),byte(high,0,1),byte(bias[0],-.2,.2),byte(bias[1],-.2,.2),
+      byte(sat,.5,1.5),byte(shift,-.25,.25),byte(warmth,-.25,.25),
+      byte(c[0],0,1),byte(c[1],-.4,.4),byte(c[2],-.4,.4),
+      byte(t[0],0,1),byte(t[1],-.4,.4),byte(t[2],-.4,.4)];
+  }
+
+  function processPigments(data,w,h,screen) {
+    const bins=new Map(), stride=Math.max(1,Math.ceil(Math.sqrt(w*h/70000)));
+    for(let y=1;y<h-1;y+=stride) for(let x=1;x<w-1;x+=stride) {
+      const i=4*(y*w+x), r=data[i],g=data[i+1],b=data[i+2];
+      const k=(r>>3)*1024+(g>>3)*32+(b>>3);
+      let v=bins.get(k);
+      if(!v){v=[0,0,0,0];bins.set(k,v);}
+      v[0]+=r;v[1]+=g;v[2]+=b;v[3]++;
+    }
+    const colors=Array.from(bins.values()).filter(b=>b[3]>=6).map(b=>[b[0]/b[3],b[1]/b[3],b[2]/b[3],b[3]]);
+    const pick=(pool,criterion,fraction)=>{
+      if(!pool.length) return null;
+      pool.sort((a,b)=>criterion(b)-criterion(a));
+      const lim=pool.reduce((s,b)=>s+b[3],0)*fraction;
+      let count=0; const mix=[0,0,0];
+      for(const c of pool){
+        const weight=Math.min(c[3],Math.max(1,lim-count));
+        for(let j=0;j<3;j++) mix[j]+=c[j]*weight;
+        count+=weight; if(count>=lim) break;
+      }
+      return mix.map(x=>Math.round(x/count));
+    };
+    const neutral=colors.filter(c=>Math.max(c[0],c[1],c[2])-Math.min(c[0],c[1],c[2])<38);
+    const paper=pick(neutral.filter(c=>Math.min(c[0],c[1],c[2])>155),c=>Math.min(c[0],c[1],c[2]),.35);
+    const dyes=[];
+    for(let ch=0;ch<3;ch++) {
+      const c1=(ch+1)%3,c2=(ch+2)%3;
+      const diff=c=>Math.min(c[c1],c[c2])-c[ch];
+      const candidates=colors.filter(c=>diff(c)>55 && Math.max(c[c1],c[c2])>140);
+      dyes.push(pick(candidates,c=>diff(c)+.15*Math.max(c[c1],c[c2]),.30));
+    }
+    const black=neutral.filter(c=>Math.min(c[0],c[1],c[2])>12 && Math.max(c[0],c[1],c[2])<61);
+    if(!paper || dyes.some(c=>!c))return;
+    screen.paper=paper; screen.inks=dyes.concat([pick(black,c=>Math.log(c[3])+Math.min(...c.slice(0,3))*.025,.3)||screen.inks[3]]);
+  }
+
+  // Una rejilla inclinada en perspectiva tiene un paso distinto a cada
+  // lado. Medir los bordes en ventanas cortas evita que se cancelen las fases.
+  function localCells(lum,n,span,screen) {
+    const start=screen.freq>0 ? span/screen.freq/2 : 8;
+    if(start<3 || start>17) return null;
+    const windows=[], large=Math.floor(n/2);
+    for(const [ox,oy] of [[0,0],[n-large,0],[0,n-large],[n-large,n-large]]) {
+      const profiles=[new Float32Array(large),new Float32Array(large)];
+      for(let y=1;y<large-1;y++) for(let x=1;x<large-1;x++) {
+        const j=(oy+y)*n+ox+x;
+        profiles[0][x]+=Math.max(0,Math.abs(lum[j]-lum[j+1])-.025);
+        profiles[1][y]+=Math.max(0,Math.abs(lum[j]-lum[j+n])-.025);
+      }
+      const peaks=profiles.map(g=>{
+        const cap=g.slice().sort()[Math.floor(large*.93)];
+        if(cap<.4) return null;
+        let mass=0;
+        for(let j=0;j<large;j++){g[j]=Math.min(cap,g[j]);mass+=g[j];}
+        let top=0,freq=0;
+        for(let f=large/(start*1.2);f<=large/(start*.8);f+=.08) {
+          const a=f*2*Math.PI/large, rc=Math.cos(a),rs=Math.sin(a);
+          let co=1,si=0,re=0,im=0;
+          for(let x=0;x<large;x++){re+=co*g[x];im+=si*g[x];const t=co*rc-si*rs;si=si*rc+co*rs;co=t;}
+          const p=Math.hypot(re,im)/mass;
+          if(p>top){top=p;freq=f;}
+        }
+        return top>.38?large/freq:0;
+      });
+      if(peaks[0] && peaks[1] && Math.abs(peaks[0]-peaks[1])<.12*start) windows.push((peaks[0]+peaks[1])/2);
+    }
+    if(windows.length<2) return null;
+    windows.sort((a,b)=>a-b);
+    return Math.round(span/windows[windows.length>>1]);
   }
 
   function learn(source, sw, sh, region) {
@@ -2690,18 +2993,74 @@
       const separated = inks.every((c, i) => !i || c[0] - inks[i - 1][0] > 0.065);
       if (look.limited && (separated || look.pixel || look.screen.type !== 'none')) look.bandPal = true;
     }
-    const lineWidth = look.error < 0.025 ? outlineWidth(full, W, H, look) : 0;
+    const trace=tracedInks(full,W,H,look);
+    const lineWidth = trace ? trace.width : look.error < 0.025 ? outlineWidth(full, W, H, look) : 0;
     const rosette = printScreen(fd, FFT_N, look, span);
     if (rosette) {
+      processPigments(full,W,H,rosette);
       look.screen.type = 'cmyk';
       look.screen.freq = rosette.freq;
       look.print = { paper: rosette.paper, inks: rosette.inks, angles: rosette.angles };
+      // Evitar asignar el mismo pico al negro y a otra separación cuando
+      // las dos tintas aparecen superpuestas en casi toda la muestra.
+      for(let ch=0;ch<3;ch++){
+        const angles=look.print.angles;
+        const fold=a=>((a+Math.PI/4)%(Math.PI/2)+Math.PI/2)%(Math.PI/2)-Math.PI/4;
+        if(Math.abs(fold(angles[ch]-angles[3]))<.065) {
+          const others=angles.filter((_,i)=>i!==ch);
+          const signed=fold(others[0]-others[1]);
+          const candidate=others[1]-signed;
+          if(Math.min(...others.map(a=>Math.abs(fold(a-candidate))))>.10) angles[ch]=(candidate+Math.PI)%(Math.PI/2);
+        }
+      }
     } else if (lineWidth) {
+      if (trace) {
+        look.screen = {type:'none',freq:0,angle:0,strength:0};
+        look.palette=trace.palette; look.shares=trace.shares;
+      }
       look.edgeW = +lineWidth.toFixed(5);
       look.bandPal = true; look.absoluteTone = true; look.limited = true;
     } else if (!look.limited && !look.pixel && look.screen.type === 'none' && look.chroma > 0.02) {
       const shift = lateralCA(thumbData, tw, th);
       if (shift) look.ca = +shift.toFixed(5);
+    }
+    if (!look.pixel && !look.edgeW && !look.print && look.limited && look.palette.length>=3 && look.screen.type==='line') {
+      const cells=localCells(lum,FFT_N,span,look.screen);
+      if(cells){look.pixel=cells;look.screen={type:'bayer',freq:cells,angle:0,strength:1};look.bandPal=true;}
+    }
+    if (look.pixel && look.screen.type==='bayer' && look.palette.length>=3) {
+      const cells=look.pixel, rows=Math.round(cells*H/W), inks=look.palette.map(c=>fromLab(...c));
+      const label=new Uint8Array(cells*rows);
+      for(let y=0;y<rows;y++)for(let x=0;x<cells;x++){
+        const j=4*(Math.min(H-1,Math.floor((y+.5)*H/rows))*W+Math.min(W-1,Math.floor((x+.5)*W/cells)));
+        let best=Infinity;
+        for(let k=0;k<inks.length;k++){
+          const c=inks[k], v=(c[0]-full[j])**2+(c[1]-full[j+1])**2+(c[2]-full[j+2])**2;
+          if(v<best){best=v;label[y*cells+x]=k;}
+        }
+      }
+      let tiles=0,cross=0;
+      for(let y=1;y<rows;y++) for(let x=1;x<cells;x++){
+        const k=y*cells+x, a=label[k], b=label[k-1], c=label[k-cells], d=label[k-cells-1];
+        if(a!==b || a!==c || a!==d){ tiles++; if(a!==b && a===d && b===c)cross++; }
+      }
+      if(tiles>32 && cross/tiles<.065)look.screen={type:'none',freq:0,angle:0,strength:0};
+    }
+    if (look.bandPal && !look.pixel && ['dot','line'].includes(look.screen.type)){
+      const step=Math.PI/12, angle=look.screen.angle;
+      const nearest=Math.round(angle/step)*step, skew=angle-nearest;
+      if(Math.abs(skew)<.055 && (Math.abs(skew)<.002 || light || sensorNoise || look.grain.sensor)) {
+        look.screen.freq*=Math.cos(skew)+Math.abs(Math.sin(skew));
+        look.screen.angle=nearest;
+      }
+      if(Math.abs(look.screen.freq-Math.round(look.screen.freq))<.18) look.screen.freq=Math.round(look.screen.freq);
+    }
+    if(look.edgeW && look.palette.length>4) {
+      const keep=look.shares.map((v,i)=>i===0 || v>.016);
+      if(keep.filter(Boolean).length>=3){
+        look.shares=look.shares.filter((_,i)=>keep[i]);
+        look.palette=look.palette.filter((_,i)=>keep[i]);
+      }
     }
     if (look.limited && look.ot) { delete look.ot; look.otOwn = 0; }
     if (look.absoluteTone && !look.print && !look.edgeW && !look.ca && !look.pixel && look.screen.type === 'none') {
@@ -2709,10 +3068,45 @@
       stamp.ctx.drawImage(ref.canvas,0,0,32,24);
       look.layout=sceneLayout(stamp.ctx.getImageData(0,0,32,24).data,32,24);
     }
+    if (look.bandPal && look.pixel && look.screen.type==='none' && sensorNoise && FINE.grid && FINE.grid.shear){
+      const angle=Math.max(...FINE.grid.shear.map(a=>Math.abs(a)))*Math.PI/180;
+      if(angle>0 && angle<.10)look.pixel=Math.round(look.pixel*(Math.cos(angle)+Math.sin(angle)));
+    }
+    if (look.bandPal && look.limited && (look.pixel || look.edgeW || ['dot','line'].includes(look.screen.type))) {
+      const paper=look.palette.reduce((a,b)=>a[0]>b[0]?a:b);
+      if(paper[0]>.76 && paper[0]<.935 && Math.hypot(paper[1],paper[2])<.08) {
+        const amp=light ? Math.hypot(light.bx,light.by) : 0;
+        const pale=[];
+        const prgb=fromLab(...paper), min=Math.min(...prgb)*.88;
+        for(let i=0;i<full.length;i+=4*Math.ceil(W*H/9000)) {
+          const r=full[i],g=full[i+1],b=full[i+2];
+          if(Math.min(r,g,b)>min && Math.max(r,g,b)-Math.min(r,g,b)<55)
+            pale.push((r+g+b)/3);
+        }
+        pale.sort((a,b)=>a-b);
+        const spread=pale.length>=40?pale[Math.floor(pale.length*.81)]/Math.max(1,pale[pale.length>>1])-1:0;
+        const possible=Math.min(.965/paper[0]-1,Math.max(amp*.105,spread*.95));
+        if(possible>.006) look.inkLift=Math.round(Math.min(.16,possible)*255);
+      }
+    }
     if (look.bandPal || look.absoluteTone && !look.limited && !look.pixel && !look.ca && !look.print
         && look.screen.type === 'none' && !look.glow && look.chroma < .016
         && Math.hypot(...look.mean) < .012 && look.cdf[0]<.06 && look.cdf[32]>.88)
       look.transferV = 2;
+    const rawThumb=asIs && !light ? asIs.thumb : thumbData;
+    if (!look.limited && !look.pixel && !look.grain.amount && !sensorNoise && !look.glow && look.screen.type==='none'){
+      const fine=fineGrain(full,W,H);
+      if(fine) look.grain=fine;
+    }
+    const response = colorResponse(look, bare ? bare.ctx.getImageData(0,0,tw,th).data : rawThumb, !!sensorNoise || !!plane);
+    if (response) {
+      look.grade = response;
+      if (!look.layout) {
+        const stamp=surface({canvas:null,ctx:null},32,24);
+        stamp.ctx.drawImage(ref.canvas,0,0,32,24);
+        look.layout=sceneLayout(stamp.ctx.getImageData(0,0,32,24).data,32,24);
+      }
+    }
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
     look.name = nameOf(look);
     // «texturas»: los rasgos de la textura de la referencia (su detalle fino, sin el color: el color es el
@@ -3252,7 +3646,7 @@
     const treatment = globalThis.flipClonFilm?.pack(look) || [], v3 = treatment.length > 0;
     const optics = !!(look.ca || look.edgeW);
     const layout = look.layout?.length === 36 ? look.layout : null;
-    const buf = new DataView(new ArrayBuffer((look.transferV === 2 ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const buf = new DataView(new ArrayBuffer((look.grade ? 15 : look.inkLift ? 2 : look.transferV === 2 ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
     u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0) | (look.absoluteTone ? 16 : 0) | (look.bandPal ? 32 : 0) | (look.print ? 64 : 0) | (optics ? 128 : 0)); u8(K); u8(name.length);
@@ -3274,7 +3668,7 @@
     }
     if (optics) { f32(look.ca || 0); f32(look.edgeW || 0); }
     if (layout) { u8(36); layout.forEach(u8); }
-    if (look.transferV === 2) u8(128);
+    if(look.grade) {u8(130);look.grade.forEach(u8);} else if (look.inkLift) { u8(129); u8(look.inkLift); } else if (look.transferV === 2) u8(128);
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -3312,8 +3706,12 @@
       let ext = u8();
       const layout = ext === 36 ? Array.from({length:36}, u8) : null;
       if (layout) ext = u8();
-      const transferV = ext === 128 ? 2 : 0;
-      if (transferV) ext = u8();
+      const grade = ext===130 ? Array.from({length:14},u8) : null;
+      if (grade && (grade[0]<1 || grade[0]>4)) return null;
+      const inkLift = ext===129 ? u8() : 0;
+      if (ext===129 && (!inkLift || inkLift>41)) return null;
+      const transferV = ext === 128 || ext===129 ? 2 : 0;
+      if (transferV || grade) ext = u8();
       if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));
       const three = key => (num[key + '.0'] == null || num[key + '.1'] == null || num[key + '.2'] == null ? null : [clamp(num[key + '.0'], 0, 1), clamp(num[key + '.1'], -0.5, 0.5), clamp(num[key + '.2'], -0.5, 0.5)]);
@@ -3327,6 +3725,8 @@
       };
       if (layout) look.layout = layout;
       if (transferV) look.transferV = transferV;
+      if (inkLift) look.inkLift=inkLift;
+      if (grade) look.grade=grade;
       if (print) look.print = print;
       if (ca) look.ca = ca;
       if (width) look.edgeW = width;

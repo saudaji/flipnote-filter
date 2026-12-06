@@ -26,8 +26,14 @@ const step = (name, detail) => console.log('✓ ' + name + ' · ' + JSON.stringi
 const dsi = row('cam DSI (recién abierta)');
 const motor = dsi.frames['motor:preview'] || 0;
 assert.ok(motor >= 3 && motor <= 14, 'CAM · DSi dibuja a su cadencia: ' + motor);
-assert.ok(wakes(dsi) <= motor * 6 + 12, 'CAM · DSi duerme entre cuadros: ' + wakes(dsi).toFixed(0) + ' despertares/s para ' + motor + ' cuadros (antes, 120)');
-step('CAM a baja cadencia duerme entre cuadros', { cuadros: motor, despertares: +wakes(dsi).toFixed(0) });
+// Recién abierta, la precarga en reposo trae los módulos que faltan, uno por turno y separados 80 ms: unos
+// 12 temporizadores por segundo mientras dura (medido: 62–63 despertares contra 43–48 sin precarga). Ese tramo
+// lleva su holgura; el tope de siempre se exige con la precarga ya terminada («después de todo»).
+assert.ok(wakes(dsi) <= motor * 6 + 12 + 12, 'CAM · DSi duerme entre cuadros mientras precarga: ' + wakes(dsi).toFixed(0) + ' despertares/s para ' + motor + ' cuadros (antes, 120)');
+const dsiFin = row('cam DSI (después de todo)'), motorFin = dsiFin.frames['motor:preview'] || 0;
+assert.ok(motorFin >= 3 && motorFin <= 14, 'CAM · DSi sigue a su cadencia al final: ' + motorFin);
+assert.ok(wakes(dsiFin) <= motorFin * 6 + 12, 'CAM · DSi duerme entre cuadros con todo cargado: ' + wakes(dsiFin).toFixed(0) + ' despertares/s para ' + motorFin + ' cuadros (antes, 120)');
+step('CAM a baja cadencia duerme entre cuadros', { cuadros: motor, despertares: +wakes(dsi).toFixed(0), alFinal: +wakes(dsiFin).toFixed(0) });
 
 const fast = row('cam OSCAM');
 assert.ok((fast.frames['motor:preview'] || 0) >= 26 && fast.frames['motor:preview'] <= 31.5, 'CAM a 30 no pierde cuadros: ' + fast.frames['motor:preview']);

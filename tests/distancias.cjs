@@ -507,10 +507,13 @@ async function verifyMemory(browser) {
     await assertLook(page, { family: 'CONSOLA', variant: 'PIXEL' });
     await digital();
     await select('DSI');
-    await page.evaluate(() => {
-      const saved = JSON.parse(localStorage.getItem('flipSettings'));
-      saved.camLastVariants.CONSOLA = 'YA-NO-EXISTE';
-      localStorage.setItem('flipSettings', JSON.stringify(saved));
+    // (El dato inválido se escribe al arrancar la página nueva, antes que la app. Escrito en la página vieja, el
+    //  guardado diferido de la cámara recién elegida lo pisa unos milisegundos después con lo que hay en memoria.)
+    await page.addInitScript(() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem('flipSettings'));
+        if (saved && saved.camLastVariants) { saved.camLastVariants.CONSOLA = 'YA-NO-EXISTE'; localStorage.setItem('flipSettings', JSON.stringify(saved)); }
+      } catch (_) {}
     });
     await page.reload();
     if (await enter.isVisible()) await enter.tap();

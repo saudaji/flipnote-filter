@@ -1696,6 +1696,8 @@
       from { opacity:0.3; transform:scale(0.92); }
       to   { opacity:1;   transform:scale(1.05); }
     }
+    /* STAGE arma su consola al abrir y su hoja llega con el módulo: mientras, no se ve. */
+    #stageArea:not(.visible) { display: none; }
     #mudanzaAbrir, #teleAbrir {
       position: absolute; bottom: env(safe-area-inset-bottom, 0px); min-height: 40px;
       border: 0; background: transparent; color: inherit; font: inherit; font-size: 12px;
@@ -3407,7 +3409,7 @@
   </div>
   <p class="splash-nota">Todo se procesa en tu dispositivo. Nada se sube.</p>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
-  <button type="button" id="mudanzaAbrir">Respaldo</button>
+  <button type="button" id="mudanzaAbrir" hidden>Respaldo</button>
 </div>
 
 <dialog id="telePanel" aria-labelledby="teleTitulo">
@@ -11601,9 +11603,13 @@ function switchTab(tab) {
   const turn = ++_flipTabTurn;
   const assets = _flipModuleAssets[tab];
   if (_flipAssetsPending(assets)) {
-    _flipEnsure(assets).then(() => { if (turn === _flipTabTurn) switchTab(tab); }, _flipLoadError);
+    // Mientras llega el módulo, el descanso de la cámara decide con el destino y no con el módulo que se deja.
+    window._flipTabPending = tab;
+    _flipEnsure(assets).then(() => { if (turn === _flipTabTurn) switchTab(tab); },
+      error => { if (turn === _flipTabTurn) window._flipTabPending = null; _flipLoadError(error); });
     return;
   }
+  window._flipTabPending = null;
   if (activeTab === 'cam' && tab !== 'cam') _stopRecorderSafely(recorder);
   if (activeTab === 'ascii' && tab !== 'ascii') _stopRecorderSafely(asciiRecorder);
   document.getElementById('modulePicker').value = tab;

@@ -38,7 +38,7 @@
     };
   }
   const recording = () => { for (const recorder of recorders) if (recorder.state !== 'inactive') return true; return false; };
-  const tab = () => { try { return activeTab; } catch (_) { return 'cam'; } };
+  const tab = () => { try { return window._flipTabPending || activeTab; } catch (_) { return 'cam'; } };
   const inStage = () => tab() === 'stage' || document.body.classList.contains('stage-mode');
   const wantsCamera = () => {
     const now = tab();

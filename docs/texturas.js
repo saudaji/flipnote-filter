@@ -647,6 +647,8 @@ const flipTexturas = (() => {
     const entera = !c.continua, tile = await tesela(c.id, entera ? 1280 : 1024, { entera });
     if (!tile) return false;
     const detail = { id: c.id, nombre: c.nombre, continua: c.continua, entera, tesela: tile, lado: tile.width, escala: ESCALAS.media, w: c.w, h: c.h, thumb: c.thumb, origen: o.origen || 'api' };
+    // (ESTUDIO llega a demanda: antes de avisarle, que esté cargado para tomar el fondo)
+    try { if (typeof _flipEnsure === 'function') await _flipEnsure(_flipModuleAssets.edit); } catch (_) {}
     let taken = false;
     try { const ev = new CustomEvent('flip-textura-fondo', { detail, cancelable: true }); window.dispatchEvent(ev); taken = ev.defaultPrevented; } catch (_) {}
     if (!taken && typeof editSteps !== 'undefined') {

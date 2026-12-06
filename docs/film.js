@@ -1343,13 +1343,18 @@
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name.replace(/\[0\]$/, ''); u[name] = gl.getUniformLocation(p, name); }
     return { p, u };
   }
-  function ensureGl() {
+  // (una gráfica que se pierde no es una que falta: si el contexto se pierde mientras se prepara o a media
+  //  pasada —memoria del teléfono—, FILM no se da por muerto en la sesión; se rehace en la siguiente)
+  const perdida = gl => !!(gl && gl.isContextLost && gl.isContextLost());
+  function ensureGl(urgent) {
     if (G.gl) return true;
     if (G.failed) return false;
+    if (!urgent && G.retryAt && performance.now() < G.retryAt) return false;      // (el visor no lo reintenta en cada cuadro)
+    let gl = null;
     try {
       const state = G, canvas = archiveWorker ? new OffscreenCanvas(16, 16) : document.createElement('canvas');
       canvas.width = canvas.height = 16;
-      const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+      gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       if (!gl) throw new Error('FILM: sin WebGL 2');
       G.float = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
       G.prog = G.float ? { expose: program(gl, FRAG.expose), exposeLuces: program(gl, FRAG.exposeLuces), blur: program(gl, FRAG.blur), luma: program(gl, FRAG.luma), flow: program(gl, FRAG.flow), shutter: program(gl, FRAG.shutter), shutterAt: program(gl, FRAG.shutterAt), conjunto: program(gl, FRAG.conjunto), first: program(gl, FRAG.first), final: program(gl, FRAG.final(false)), paper: program(gl, FRAG.paper) } : { final: program(gl, FRAG.final(true)) };
@@ -1359,10 +1364,37 @@
       const tex = (target, filter) => { const t = gl.createTexture(); gl.bindTexture(target, t); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE); return t; };
       G.tex = { src: tex(gl.TEXTURE_2D, gl.LINEAR), src2: tex(gl.TEXTURE_2D, gl.LINEAR), crf: tex(gl.TEXTURE_2D, gl.LINEAR), curves: tex(gl.TEXTURE_2D, gl.LINEAR), print: tex(gl.TEXTURE_3D, gl.LINEAR) };
       for (const name of ['H', 'H0', 'Hm', 's1', 'a', 'b', 'c', 'wide', 'first', 'd', 'spread', 'e', 'bath', 'Y0', 'Y1', 'f3', 'f2', 'f1', 'fg']) { G.tex[name] = tex(gl.TEXTURE_2D, name === 'H' || name === 'first' || name === 'Y0' || name === 'Y1' ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR); G.fbo[name] = gl.createFramebuffer(); G.size[name] = [0, 0]; }
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); globalThis.flipFilmOptica?.release(gl); globalThis.flipObturador?.release?.(gl); state.gl = null; state.lost++; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0; if (state === G) globalThis.flipCaptura?.desactivar(); });
+      const lostGl = gl;
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); globalThis.flipFilmOptica?.release(lostGl); globalThis.flipObturador?.release?.(lostGl); state.lost++; if (state.gl && state.gl !== lostGl) return; state.gl = null; state.film = null; state.crfRef = null; state.optica = NO_OPTICA; state.motion.have = state.motion.flow = false; state.motion.w = 0; if (state === G) globalThis.flipCaptura?.desactivar(); });
       G.canvas = canvas; G.gl = gl;
+      G.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0;
       return true;
-    } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; G.gl = null; return false; }
+    } catch (error) {
+      console.warn(String(error && error.message || error));
+      if (perdida(gl)) { G.gl = null; G.retryAt = performance.now() + 1500; return false; }
+      G.failed = true; G.gl = null; return false;
+    }
+  }
+  // Tras una foto, los destinos que rehízo a su tamaño se dejan en un punto: los que el visor usa los rehace a
+  // su tamaño en su siguiente cuadro (lo haría igual: no son de su tamaño), y los que solo usa la foto (H0, s1…)
+  // no se quedan ocupando decenas de MB mientras se mira por el visor.
+  function recortar() {
+    const gl = G.gl, names = G.foto;
+    G.foto = null;
+    if (!gl || !names || perdida(gl)) return;
+    gl.activeTexture(gl.TEXTURE1);
+    for (const name of names) { gl.bindTexture(gl.TEXTURE_2D, G.tex[name]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 1, 1, 0, gl.RGBA, gl.HALF_FLOAT, null); G.size[name] = [1, 1]; }
+  }
+  // Tras una excepción del revelado: si la gráfica se perdió, se suelta para rehacerla (y la foto lo dice,
+  // para reintentarse); si no, FILM queda sin gráfica en esta sesión, como siempre.
+  function fallo(error, still, capMod) {
+    console.warn(String(error && error.message || error));
+    if (perdida(G.gl)) {
+      G.gl = null; G.film = null; G.crfRef = null; G.optica = NO_OPTICA; G.motion.have = G.motion.flow = false; G.motion.w = 0;
+      if (still) throw new Error('FILM: se perdió la gráfica');
+      return false;
+    }
+    G.failed = true; capMod?.desactivar(); return false;
   }
   function releaseGpu(state) {
     if (state.gl) { globalThis.flipFilmOptica?.release(state.gl); globalThis.flipObturador?.release?.(state.gl); }
@@ -1384,6 +1416,7 @@
     if (G.size[name][0] !== w || G.size[name][1] !== h) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
       G.size[name] = [w, h];
+      if (G.foto) G.foto.add(name);
       gl.bindFramebuffer(gl.FRAMEBUFFER, G.fbo[name]);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, G.tex[name], 0);
     }
@@ -1594,6 +1627,8 @@
     // (la luz ya acumulada por el obturador lento llega en lineal: el afilado del teléfono se retira solo de una toma directa)
     const adj = !hasAccum && o.acutancia > 0 ? globalThis.flipFilmAcutancia : null;
     const src = adj ? adj.clean(gl, program, G.tex.src, hasHdr ? o.hdr.dark : source, o.acutancia, 'oscura') : G.tex.src;
+    // (una foto: la toma ya está en la gráfica; su lienzo se suelta antes de pedir los destinos del revelado)
+    if (o.foto && o.foto.soltar) o.foto.soltar();
     // 0 · la óptica delante de la película (en 0 no corre ni toca nada)
     let opt = null;
     if ((o.resplandor > 0 || o.difusion > 0) && globalThis.flipFilmOptica) {
@@ -1670,6 +1705,9 @@
         const X = opt ? (lu ? G.prog.exposeLucesOpt || (G.prog.exposeLucesOpt = program(gl, FRAG.exposeLucesOpt)) : G.prog.exposeOpt || (G.prog.exposeOpt = program(gl, FRAG.exposeOpt))) : (lu ? G.prog.exposeLuces : G.prog.expose);
         target(format.small || shut || big ? 'H0' : 'H', w, h); common(X); exposing(X, opt);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        // (una foto ya no vuelve a leer la fuente: su copia en la gráfica, del tamaño de la toma, se suelta
+        //  antes de pedir los demás destinos; el visor la vuelve a subir en su siguiente cuadro)
+        if (o.foto && !adj && !opt) { gl.bindTexture(gl.TEXTURE_2D, G.tex.src); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
       }
       // 1a · el obturador (vídeo): medir el movimiento desde el cuadro anterior y repartir la exposición
       let exposed = 'H0';
@@ -1706,14 +1744,17 @@
         if (lead) { gl.uniform1f(U.u.uLead, lead); bind(3, 'fg', U.u.uGlobal); }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
+      // (una foto suelta cada destino en cuanto deja de leerse en esta pasada: a MÁXIMA cada uno de tamaño
+      //  entero son 28 MB. Solo después de su última lectura: la imagen no cambia)
+      const suelta = names => { if (o.foto) for (const n of names) { gl.bindTexture(gl.TEXTURE_2D, G.tex[n]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 1, 1, 0, gl.RGBA, gl.HALF_FLOAT, null); G.size[n] = [1, 1]; } };
       // 1b · cine chico: la emulsión dispersa la luz unas micras, y aquí unas micras ya son puntos
       if (format.small) {
         const spread = (stock.scatter || physics.SCATTER[stock.kind]) / upp, by = film.mono ? [1, 1, 1] : physics.SCATTER_LAYER, sig = by.map((f,c) => Math.max(0.3, stock.sigmaCapas ? stock.sigmaCapas[c] / upp : spread * f));
-        blur(exposed, 's1', w, h, 1 / w, 0, 0, sig);
-        blur('s1', 'H', w, h, 0, 1 / h, 0, sig);
+        blur(exposed, 's1', w, h, 1 / w, 0, 0, sig); suelta([exposed]);
+        blur('s1', 'H', w, h, 0, 1 / h, 0, sig); suelta(['s1']);
       } else if (big) {
-        blur(exposed, 's1', w, h, 1 / w, 0, 0, big);
-        blur('s1', 'H', w, h, 0, 1 / h, 0, big);
+        blur(exposed, 's1', w, h, 1 / w, 0, 0, big); suelta([exposed]);
+        blur('s1', 'H', w, h, 0, 1 / h, 0, big); suelta(['s1']);
       }
       gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.generateMipmap(gl.TEXTURE_2D);
       // 2 · halación: el rebote cae a «radius» micras; se desenfoca sobre una copia reducida (en color,
@@ -1754,6 +1795,7 @@
         blur('first', 'e', ew, eh, 1 / ew, 0, lod, reach / ef);
         blur('e', 'bath', ew, eh, 0, 1 / eh, 0, reach / ef);
       }
+      suelta(['first', 'd', 'e', 'a', 'c']);                           // (el paso final lee H, b, wide, spread y bath)
     }
     // 5 · revelado final, grano, ampliadora y papel
     // (sin destinos flotantes, LUCES va en su propia versión del paso final: se compila al primer uso)
@@ -2007,7 +2049,10 @@
     return G0.now;
   }
   function renderFilm(source, srcW, srcH, ctx, mirror, variant, options) {
-    if (!ensureGl()) {
+    const urgent = options?.path === 'capture' && !options.motion;
+    if (!ensureGl(urgent)) {
+      // (una foto con la gráfica perdida no sale en otro estilo: lo dice, y se reintenta)
+      if (urgent && !G.failed) throw new Error('FILM: se perdió la gráfica');
       const control = window.flipCaptura;
       if (control?.active()?.camEv || control?.state().proteger) control.set({proteger:false});
       return control?.inspeccion2D(source,srcW,srcH,ctx,mirror,options,S.ev-S.push) || false;
@@ -2044,7 +2089,7 @@
     const fmt = physics.FORMATS[S.format];
     const gate = motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
     const crop = gate ? [sx / srcW + cw * (gate.over / 2 + gate.x), sy / srcH + ch * (gate.over / 2 + gate.y * w / h), cw * (1 - gate.over), ch * (1 - gate.over)] : [sx / srcW, sy / srcH, cw, ch];
-    const how = { stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, luces: S.luces / NLU, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, printKey: S.printKey, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
+    const how = { foto: still && opts.foto ? opts.foto : null, stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, luces: S.luces / NLU, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, printKey: S.printKey, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
     // Captura extendida (captura.js): todo apagado de fábrica → cap === null y la ruta no cambia ni un bit.
     const capMod = globalThis.flipCaptura || null;
     const cap = capMod ? (!still && !opts.hdr ? capMod.tick(source, srcW, srcH, started) : (capMod.active ? capMod.active() : null)) : null;
@@ -2056,7 +2101,7 @@
     // Falso color: solo en el visor (nunca en foto ni en vídeo).
     if (!capture && !how.hdr && cap && cap.falsoColor) {
       try { develop(source, w, h, { ...how, falseColor: true, camEv: cap.camEv || 0, crf:cap.crf }); }
-      catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
+      catch (error) { return fallo(error, false, capMod); }
       ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = true;
       ctx.drawImage(G.canvas, 0, 0, outW, outH); ctx.restore();
       S.frame++; S.ms += (performance.now() - started - S.ms) * 0.1;
@@ -2065,7 +2110,7 @@
     }
     if (onReel) {
       try { if (shut && (shut.fresh || !G.motion.have)) develop(source, w, h, { ...how, measure: true, seed: 0 }); }
-      catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
+      catch (error) { return fallo(error, false, capMod); }
       ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.imageSmoothingEnabled = true;
       ctx.drawImage(S.reel, 0, 0, outW, outH); ctx.restore();
       S.last = started; pace();
@@ -2077,8 +2122,11 @@
       // (la foto espera a su película; la vista previa sigue con la que hubiera mientras llega la nueva.
       //  El grano de la foto es fijo; el de la vista previa cambia 24 veces por segundo, y el del vídeo,
       //  con cada cuadro de cine)
+      if (how.foto) G.foto = new Set();
       ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? (((C.m % 211) + 211) % 211) * 1.37 : (Math.floor(started / 42) % 211) * 1.37 });
-    } catch (error) { console.warn(String(error && error.message || error)); G.failed = true; capMod?.desactivar(); return false; }
+    } catch (error) { G.foto = null; return fallo(error, still, capMod); }
+    // (perdida a media pasada no lanza nada: el lienzo de la gráfica sale vacío. Una foto así no se entrega)
+    if (still && perdida(G.gl)) return fallo(new Error('FILM: se perdió la gráfica'), true, capMod);
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
@@ -2089,6 +2137,7 @@
       ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outW, outH);
     }
     ctx.restore();
+    if (how.foto) recortar();
     if (ready && motion) {
       // el cuadro de cine recién revelado, al rollo (de ahí lo toma el visor)
       if (!S.reel) S.reel = document.createElement('canvas');
@@ -2161,6 +2210,8 @@
   window.flipFilm = {
     physics, optica: globalThis.flipFilmOptica || null, release, syncUI, develop: developOne, photoCap: PHOTO_CAP,
     admiteHorquilla: () => ensureGl() && G.float,
+    // (el lado mayor de textura de la gráfica de FILM, si ya la hay: 0 si aún no)
+    maxTextura: () => G.maxTex || 0,
     gl: () => (ensureGl() && G.float ? G.gl : null),
     uploadCrf: lut => (ensureGl() ? (uploadCrf(G.gl, lut), G.tex.crf) : null),
     calibracion(modo) {

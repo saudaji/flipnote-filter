@@ -6192,7 +6192,7 @@ function drawCameraFrame(frame) {
       return frame;
     case 'film':
       if (!(window.renderFilm && renderFilm(frame.source, frame.srcW, frame.srcH, frame.targetCtx, frame.mirror, frame.profile.variant,
-        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH, motion: frame.options.motion, hdr: frame.options.hdr }))) {
+        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH, motion: frame.options.motion, hdr: frame.options.hdr, foto: frame.options.foto }))) {
         // Sin gráfica (WebGL 2) no hay revelado: queda la cámara AUTO 03.
         try { drawCameraFrame({ ...frame, profile: { ...frame.profile, renderer: 'auto03' } }); } catch (_) {}
       }
@@ -14246,8 +14246,10 @@ function _getCamRecordingOptions() {
     // («still», ver sensorStill) y, si no, del cuadro de vídeo entero. El vídeo sigue con la copia rápida.
     const cam = dims ? liveCamFrame() : still || { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight };
     // («motion»: es un cuadro de vídeo —la grabación manda sus medidas en «dims»—, no una foto)
+    // («foto»: FILM suelta la toma en cuanto la tiene en la gráfica, y sus destinos al terminar)
     _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctx, camMirror(), {
       path:'capture', now, resolution:options.resolution, outW:width, outH:height, motion: !!dims, own: true, hdr: still?.hdr, sinZoom: !!still?.hdr?.accumTex,
+      foto: dims ? null : { soltar: still?.soltar || null },
     });
     _renderCamStickerLayer(ctx, false);
   };
@@ -14318,6 +14320,45 @@ const SENSOR_STILL_FAMILIES = new Set(['FILM', 'CLON', 'PRENSA', 'ESPECTRO', 'CH
 SENSOR_STILL_FAMILIES.add('ESCANER');   // texturas: el escaneo sale de la toma completa del sensor
 let _lastPhotoInfo = null, _sensorCapture = null, _photoBusy = false;
 function flipPhotoInfo() { return _lastPhotoInfo ? { ..._lastPhotoInfo } : null; }
+// ── La foto de FILM en un aparato con poco margen ───────────────────────────
+// Revelar una foto de FILM pide de golpe mucha memoria de imagen: la toma del sensor (12 megapíxeles: unos
+// 49 MB al leerla y 37 MB recortada), su copia en la gráfica y los destinos del revelado (8 bytes por
+// punto). Un teléfono con poco margen puede no aguantarlo: la página se recarga sola o la gráfica se
+// pierde a medio revelar. No se decide por modelo sino por lo que el aparato deja ver:
+//   · memoria declarada (navigator.deviceMemory de 2 GB o menos; Safari no la dice);
+//   · una gráfica cuyas texturas no llegan al lado de la toma del sensor;
+//   · un fallo previo: una foto de FILM que hubo que rescatar (salió en blanco, perdió la gráfica o tronó), o
+//     una página que se cerró a media foto (la marca de «foto en curso» sigue puesta al volver a abrir).
+//     (Un lienzo que no cabe ya se achica solo en cada foto —_photoCanvas—: eso no la marca.)
+// Con poco margen la foto de FILM sale del cuadro de vídeo (sin la toma completa) y a ALTA como mucho.
+// Sin nada de eso la foto no cambia en un solo byte. Un fallo previo se olvida a los 14 días.
+const FOTO_SEGURA = 'flip.foto.segura', FOTO_EN_CURSO = 'flip.foto.curso', FOTO_SEGURA_MS = 14 * 86400000;
+function _fotoSegura() {
+  if (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 2) return 'memoria ' + navigator.deviceMemory + ' GB';
+  const tex = window.flipFilm?.maxTextura?.() || 0;
+  if (tex && tex < SENSOR_STILL_SIDE) return 'texturas de ' + tex;
+  try {
+    const previo = JSON.parse(localStorage.getItem(FOTO_SEGURA) || 'null');
+    if (previo && Date.now() - previo.t < FOTO_SEGURA_MS) return 'fallo previo: ' + (previo.motivo || '?');   // (la bitácora lo apunta en cada foto)
+  } catch (_) {}
+  return '';
+}
+function _fotoSeguraMarca(motivo) {
+  try { localStorage.setItem(FOTO_SEGURA, JSON.stringify({ t: Date.now(), motivo: String(motivo || '').slice(0, 80) })); } catch (_) {}
+}
+// (la marca de «foto en curso» solo la deja una foto de FILM y se quita al terminarla; también al irse
+//  la página por su pie —recargar, cambiar de app—: solo queda si la página murió con la foto a medias)
+function _fotoEnCurso(on) {
+  try { if (on) localStorage.setItem(FOTO_EN_CURSO, String(Date.now())); else localStorage.removeItem(FOTO_EN_CURSO); } catch (_) {}
+}
+try { if (localStorage.getItem(FOTO_EN_CURSO)) { _fotoEnCurso(false); _fotoSeguraMarca('la página se cerró a media foto'); } } catch (_) {}
+addEventListener('pagehide', () => _fotoEnCurso(false));
+document.addEventListener('visibilitychange', () => { if (document.hidden) _fotoEnCurso(false); });
+// La resolución de un escalón más abajo (para el reintento).
+function _resolucionMenor(id) {
+  const ix = FLIP_RESOLUTION_OPTIONS.findIndex(opt => opt.id === id);
+  return FLIP_RESOLUTION_OPTIONS[Math.max(0, (ix < 0 ? 1 : ix) - 1)].id;
+}
 function _stillLuma(source, sx, sy, sw, sh, w, h, slot) {
   if (!slot.canvas) { slot.canvas = document.createElement('canvas'); slot.ctx = slot.canvas.getContext('2d', { willReadFrequently: true }); }
   if (slot.canvas.width !== w || slot.canvas.height !== h) { slot.canvas.width = w; slot.canvas.height = h; }
@@ -14468,6 +14509,9 @@ async function renderCameraPhoto() {
   _lastPhotoInfo = { from: 'video' };
   const slot = {};
   let backup, snapshot, visor, blob;
+  // (FILM: con poco margen, a tamaño seguro; y la marca de «foto en curso» mientras se revela)
+  const film = camFamily === 'FILM' && !!options.renderFrame && !options.portal;
+  if (film) { options.segura = _fotoSegura(); _fotoEnCurso(true); }
   try {
     // Congela el visor antes de takePhoto: el sensor puede pausar el video o cambiar de cuadro.
     visor = _fotoLuz(display, display.width, display.height, slot);
@@ -14497,7 +14541,14 @@ async function renderCameraPhoto() {
     shot.red = true;
     shot.luzFallida = shot.luz;
     shot.motivo = String(error.message || error);
-    try {
+    const intento = _lastPhotoInfo?.from;
+    // El rescate tiene dos caminos; si el primero no sale, el otro (la foto no se pierde):
+    //   · el visor: lo que se veía al disparar, ya en memoria (no pide más), al tamaño de la pantalla;
+    //   · FILM: el reintento, revelada otra vez un escalón más chica y del cuadro de vídeo (sin la toma del
+    //     sensor, que es lo que más memoria pide). Va primero solo si da bastante más imagen que el visor:
+    //     revelar otra vez pide memoria a un aparato que acaba de fallar, y es un instante después.
+    // Y las fotos de FILM siguientes ya salen a tamaño seguro.
+    const rescateVisor = async () => {
       const image = snapshot && await snapshot;
       if (image) {
         backup = _photoCanvas(image.width, image.height, shot);
@@ -14509,13 +14560,41 @@ async function renderCameraPhoto() {
       if (!visor || _fotoFallida(photo, visor)) return null;
       shot.luz = photo.mean;
       shot.salida = [src.width, src.height];
-      _lastPhotoInfo = { ..._lastPhotoInfo, intento: _lastPhotoInfo?.from, from: 'visor', out: shot.salida };
+      _lastPhotoInfo = { ..._lastPhotoInfo, intento, from: 'visor', out: shot.salida };
       return rescued;
-    } catch (_) { return null; }
+    };
+    const rescates = [rescateVisor];
+    if (film) {
+      _fotoSeguraMarca(shot.motivo);
+      const menor = _resolucionMenor(_flipResolutionId({ resolution: options.resolution, photo: true }));
+      const reintento = async () => {
+        const retry = _getCamRecordingOptions();
+        retry.resolution = menor;
+        retry.reintento = true;
+        const again = retry.renderFrame && await _renderCameraJpeg(retry, shot);
+        if (!again || initialStream !== stream || initialTab !== activeTab || shot.cam !== camFamily + '/' + camVariant) return null;
+        const photo = await _jpegLuz(again, slot);
+        if (_fotoFallida(photo, visor)) return null;
+        shot.luz = photo.mean;
+        _lastPhotoInfo = { ..._lastPhotoInfo, intento, from: 'reintento' };
+        return again;
+      };
+      const dims = _getFlipRecordDimensions(display, { aspectRatio: options.aspectRatio, resolution: menor, photo: true });
+      if (dims.width * dims.height >= 1.5 * display.width * display.height) rescates.unshift(reintento);
+      else rescates.push(reintento);
+    }
+    for (const rescate of rescates) {
+      try { const rescued = await rescate(); if (rescued) return rescued; } catch (_) {}
+    }
+    return null;
   } finally {
     if (snapshot) void snapshot.then(image => image?.close());
     _dropCanvas(backup);
     _dropCanvas(slot.canvas);
+    if (film) {
+      _fotoEnCurso(false);
+      if (options.segura) shot.motivo ||= 'tamaño seguro (' + options.segura + ')';
+    }
     shot.camino = _lastPhotoInfo?.from;
     shot.motivo ||= _lastPhotoInfo?.why;
     shot.ms = performance.now() - started;
@@ -14524,6 +14603,9 @@ async function renderCameraPhoto() {
 }
 async function _renderCameraJpeg(options, shot) {
   options.photo = true;                                            // (MÁXIMA solo vale para la foto)
+  // FILM a tamaño seguro (poco margen) o de reintento: ALTA como mucho y sin la toma del sensor.
+  const sinToma = camFamily === 'FILM' && !!(options.segura || options.reintento);
+  if (sinToma && _flipResolutionId(options) === 'max') options.resolution = 'high';
   const dims = _getFlipRecordDimensions(display, options);
   const canvas = _photoCanvas(dims.width, dims.height, shot);
   const { width, height } = canvas;
@@ -14557,8 +14639,10 @@ async function _renderCameraJpeg(options, shot) {
     } else {
       _lastPhotoInfo = { from: 'video' };
       let still = null;
-      if (!options.portal && camFamily === 'FILM' && window.flipObturador?.quiereCaptura()) {
-        still = await flipObturador.capturarFoto({ video: vid, stock: camVariant, width, height, mirror: camMirror(), crop: cropCoordsForDims, shot, sensorStill: () => sensorStill(shot), matchFraming: _matchStillFraming });
+      if (options.reintento) {
+        // (el reintento va por el camino llano: el cuadro de vídeo, sin obturador, destello ni horquilla)
+      } else if (!options.portal && camFamily === 'FILM' && window.flipObturador?.quiereCaptura()) {
+        still = await flipObturador.capturarFoto({ video: vid, stock: camVariant, width, height, mirror: camMirror(), crop: cropCoordsForDims, shot, sensorStill: () => (sinToma ? Promise.resolve(null) : sensorStill(shot)), matchFraming: _matchStillFraming });
         if (!still) return null;
         _lastPhotoInfo = { from: still.from };
       } else if (!options.portal && camFamily === 'FILM' && window.flipFilmCuerpo?.wantsFlash()) {
@@ -14567,7 +14651,7 @@ async function _renderCameraJpeg(options, shot) {
         if (still) sueltos.push(still.source);
         if (!still || pista !== stream || camFamily !== 'FILM' || variante !== camVariant || activeTab !== 'cam' || document.hidden) return null;
         _lastPhotoInfo = { from: flipFilmCuerpo.state().last.from };
-      } else if (!options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
+      } else if (!sinToma && !options.portal && SENSOR_STILL_FAMILIES.has(camFamily) && vid.videoWidth && typeof ImageCapture === 'function') {
         if (window.flipShell && flipShell.hint) flipShell.hint('Revelando la toma completa…', 1600);
         if (window.flipCaptura?.wantsBracket() && (camFamily === 'FILM' ? flipFilm.admiteHorquilla() : window.flipClonFilm?.capturaActiva())) {
           const pista = stream, familia = camFamily, variante = camVariant;
@@ -14579,6 +14663,8 @@ async function _renderCameraJpeg(options, shot) {
       }
       // (la toma del sensor y la del flash son lienzos de esta foto; el video y lo que guarda la horquilla, no)
       if (still && still.source !== vid && !still.hdr && !sueltos.includes(still.source)) sueltos.push(still.source);
+      // (y el revelado puede soltarla antes, en cuanto la copia a la gráfica: FILM lo hace)
+      if (still && still.source !== vid && !still.hdr) still.soltar = () => _dropCanvas(still.source);
       const previousResize = _photoGpuResize;
       _photoGpuResize = [];
       try {

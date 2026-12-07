@@ -485,6 +485,7 @@
     else if (typeof stream !== 'undefined' && stream) onTrack(stream.getVideoTracks()[0]);
     window.flipFilmCuerpo?.onCamState();
     if (isFilmActive()) window.flipObturador?.onCamState();
+    else window.flipObturador?.syncDream();
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') desactivar();
@@ -702,7 +703,7 @@
     }
 
     if (window.flipFilmCuerpo?.busy()) return active();
-    if (window.flipObturador?.ocupado()) return active();
+    if (window.flipObturador?.ocupado() || window.flipDream?.active()) return active();
     if (S.proteger) startSweep(source);
     // El medidor no se detiene nunca con PROTEGER encendida: ni la calibración ni su espera lo frenan.
     if (S.proteger && S.cap && !S.busyPhoto) {
@@ -770,7 +771,7 @@
 
     return {
       camEv: S.proteger ? S.appliedEv : 0,
-      falsoColor: S.falsoColor,
+      falsoColor: S.falsoColor && !(window.flipDream?.active() && window.flipObturador?.ocupado()),
       crf: S.proteger ? S.crf : null,
     };
   }
@@ -1191,7 +1192,7 @@
   }
 
   function wantsBracket() {
-    return S.proteger && !!S.cap && !S.busyPhoto && !window.flipFilmCuerpo?.wantsFlash()
+    return S.proteger && !!S.cap && !S.busyPhoto && !window.flipDream?.active() && !window.flipFilmCuerpo?.wantsFlash()
       && isFilmActive() && typeof ImageCapture === 'function' && !!S.track && S.track.readyState === 'live';
   }
 

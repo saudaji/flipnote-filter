@@ -88,27 +88,29 @@
     }`;
 
   // Pasa una fuente 8-bit a luz lineal física (RGBA16F).
-  const FRAG_LINEAR = `#version 300 es
+  const FRAG_LINEAR = (recovery = '') => `#version 300 es
     precision highp float;
     in vec2 vUv; out vec4 o;
     uniform sampler2D uSrc, uCrf;
     uniform vec4 uCrop; uniform float uMirror, uGain;
     ${CRF_FN}
+    ${recovery}
     void main() {
       vec2 uv = uCrop.xy + vec2(uMirror > .5 ? 1. - vUv.x : vUv.x, vUv.y) * uCrop.zw;
-      o = vec4(crfOf(texture(uSrc, uv).rgb) * uGain, 1.);
+      o = vec4(${recovery ? 'recoverLight' : ''}(crfOf(texture(uSrc, uv).rgb)) * uGain, 1.);
     }`;
 
   // Promedio en curso: mix(uPrev, crf(uSrc) * uGain, uAlpha).
-  const FRAG_ACCUM = `#version 300 es
+  const FRAG_ACCUM = (recovery = '') => `#version 300 es
     precision highp float;
     in vec2 vUv; out vec4 o;
     uniform sampler2D uPrev, uSrc, uCrf;
     uniform vec4 uCrop; uniform float uMirror, uGain, uAlpha;
     ${CRF_FN}
+    ${recovery}
     void main() {
       vec2 uv = uCrop.xy + vec2(uMirror > .5 ? 1. - vUv.x : vUv.x, vUv.y) * uCrop.zw;
-      vec3 cur = crfOf(texture(uSrc, uv).rgb) * uGain;
+      vec3 cur = ${recovery ? 'recoverLight' : ''}(crfOf(texture(uSrc, uv).rgb)) * uGain;
       vec3 prev = texture(uPrev, vUv).rgb;
       o = vec4(mix(prev, cur, uAlpha), 1.);
     }`;
@@ -155,7 +157,7 @@
   const EXPOSE_ACCUM = `#version 300 es
     precision highp float; in vec2 vUv; out vec4 o;
     uniform sampler2D uSrc, uCrf;
-      uniform float uGain, uProtected, uHasLuces;
+      uniform float uGain, uProtected, uHasLuces, uDream;
       uniform vec3 uLuces, uRecip, uFirstRecip;
       uniform sampler2D uFirst;
       ${FIRST_UV}
@@ -174,7 +176,7 @@
             float b = min(1., m + (dot(enPelicula, vec3(.2126, .7152, .0722)) - m) * uLuces.z * (1. - smoothstep(.65, .85, pure)));
             float t = b - uLuces.x;
             if (t > 0.) enPelicula *= (uLuces.x + t / max(1e-4, 1. - t / uLuces.y)) / b;
-          } else {
+          } else if (uDream < .5) {
             float over = smoothstep(.9, 1., max(cEq.r, max(cEq.g, cEq.b)));
             enPelicula *= 1. + 7. * over * over * over;
           }
@@ -207,6 +209,7 @@
   // ── Estado GPU por contexto WebGL 2 (compartido con film.js, sin copias) ──────
   const gpuMap = new WeakMap();
   const HALF_NAMES = ['sub0', 'sub1', 'main', 'live', 'exp1', 'out'];
+  const DREAM_NAMES = ['dreamScene', 'dreamH', 'dreamV', 'dreamLights', 'dreamOut', 'dream8'];
 
   function compile(gl, frag) {
     const mk = (type, src) => {
@@ -264,8 +267,8 @@
     st = {
       quad,
       prog: {
-        linear: compile(gl, FRAG_LINEAR),
-        accum: compile(gl, FRAG_ACCUM),
+        linear: compile(gl, FRAG_LINEAR()),
+        accum: compile(gl, FRAG_ACCUM()),
         blend: compile(gl, FRAG_BLEND),
         doble: compile(gl, FRAG_DOUBLE),
         previewDoble: compile(gl, FRAG_PREVIEW_DOBLE),
@@ -286,7 +289,9 @@
 
   function calcBytes(st) {
     let total = 0;
-    for (const name of HALF_NAMES) total += st.size[name][0] * st.size[name][1] * 8;
+    for (const name of [...HALF_NAMES, ...DREAM_NAMES]) {
+      if (st.size[name]) total += st.size[name][0] * st.size[name][1] * (name === 'dream8' ? 4 : 8);
+    }
     total += st.size.src[0] * st.size.src[1] * 4;
     total += st.size.optSrc[0] * st.size.optSrc[1] * 4;
     st.curBytes = total;
@@ -294,10 +299,15 @@
     return total;
   }
 
-  function bindHalf(gl, st, name, w, h) {
+  function bindHalf(gl, st, name, w, h, byte = false) {
+    if (!st.tex[name]) {
+      st.tex[name] = makeTex(gl);
+      st.fbo[name] = gl.createFramebuffer();
+      st.size[name] = [0, 0];
+    }
     gl.bindTexture(gl.TEXTURE_2D, st.tex[name]);
     if (st.size[name][0] !== w || st.size[name][1] !== h) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      gl.texImage2D(gl.TEXTURE_2D, 0, byte ? gl.RGBA8 : gl.RGBA16F, w, h, 0, gl.RGBA, byte ? gl.UNSIGNED_BYTE : gl.HALF_FLOAT, null);
       st.size[name] = [w, h];
       gl.bindFramebuffer(gl.FRAMEBUFFER, st.fbo[name]);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, st.tex[name], 0);
@@ -311,7 +321,7 @@
   // Soltar el almacenamiento de píxeles y la referencia desde su framebuffer.
   // Los programas se reutilizan en el próximo disparo.
   function freePixels(gl, st, name) {
-    if (!st.size[name][0]) return;
+    if (!st.size[name]?.[0]) return;
     if (st.fbo[name]) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, st.fbo[name]);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
@@ -327,6 +337,7 @@
     const st = gl && gpuMap.get(gl);
     if (!st) return;
     for (const name of ['sub0', 'sub1', 'main', 'live', 'out']) freePixels(gl, st, name);
+    freePixels(gl, st, 'dreamScene');
     freePixels(gl, st, 'src');
     freePixels(gl, st, 'optSrc');
     st.accW = st.accH = st.subN = st.mainN = st.subCur = 0;
@@ -361,8 +372,48 @@
     st.subCur = 0; st.subN = 0; st.mainN = 0;
   }
 
+  function sceneProgram(gl, st, key, enhance) {
+    if (!enhance) return st.prog[key];
+    const name = 'dream-' + key, source = key === 'linear' ? FRAG_LINEAR : FRAG_ACCUM;
+    return st.prog[name] || (st.prog[name] = compile(gl, source(dream().recovery)));
+  }
+
+  function linearFrame(gl, st, target, w, h, crop, mirror, gain, crfTex, enhance) {
+    bindQuad(gl, st);
+    bindHalf(gl, st, target, w, h);
+    const P = sceneProgram(gl, st, 'linear', enhance);
+    gl.useProgram(P.p);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, st.tex.src); gl.uniform1i(P.u.uSrc, 1);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, crfTex); gl.uniform1i(P.u.uCrf, 3);
+    gl.uniform4f(P.u.uCrop, crop[0], 1 - crop[1] - crop[3], crop[2], crop[3]);
+    gl.uniform1f(P.u.uMirror, mirror ? 1 : 0);
+    gl.uniform1f(P.u.uGain, gain);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return st.tex[target];
+  }
+
+  function dreamDraw(gl, st) {
+    return (name, frag, w, h, textures, values = {}) => {
+      const P = st.prog[name] || (st.prog[name] = compile(gl, frag));
+      bindQuad(gl, st);
+      bindHalf(gl, st, name, w, h, name === 'dream8');
+      gl.useProgram(P.p);
+      Object.entries(textures).forEach(([uniform, tex], unit) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniform1i(P.u[uniform], unit);
+      });
+      for (const [uniform, value] of Object.entries(values)) {
+        if (Array.isArray(value)) gl.uniform2fv(P.u[uniform], value);
+        else gl.uniform1f(P.u[uniform], value);
+      }
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return st.tex[name];
+    };
+  }
+
   // Suma un cuadro 8-bit al acumulador lineal (en bloques de CHUNK_SIZE cuadros).
-  function pushFrame(gl, st, source, sw, sh, crop, mirror, camEv, crfTex) {
+  function pushFrame(gl, st, source, sw, sh, crop, mirror, camEv, crfTex, enhance = false) {
     const w = st.accW, h = st.accH;
     const gain = Math.pow(2, -(camEv || 0));
     const c = crop || [0, 0, 1, 1];
@@ -370,22 +421,14 @@
     bindQuad(gl, st);
     if (st.subN === 0) {
       const dst = st.subCur ? 'sub1' : 'sub0';
-      bindHalf(gl, st, dst, w, h);
-      const P = st.prog.linear;
-      gl.useProgram(P.p);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, st.tex.src); gl.uniform1i(P.u.uSrc, 1);
-      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, crfTex); gl.uniform1i(P.u.uCrf, 3);
-      gl.uniform4f(P.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);
-      gl.uniform1f(P.u.uMirror, mirror ? 1 : 0);
-      gl.uniform1f(P.u.uGain, gain);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      linearFrame(gl, st, dst, w, h, c, mirror, gain, crfTex, enhance);
       st.subN = 1;
     } else {
       const prevName = st.subCur ? 'sub1' : 'sub0';
       const nextCur = st.subCur ^ 1;
       const nextName = nextCur ? 'sub1' : 'sub0';
       bindHalf(gl, st, nextName, w, h);
-      const P = st.prog.accum;
+      const P = sceneProgram(gl, st, 'accum', enhance);
       gl.useProgram(P.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, st.tex[prevName]); gl.uniform1i(P.u.uPrev, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, st.tex.src); gl.uniform1i(P.u.uSrc, 1);
@@ -520,6 +563,7 @@
     gl.uniform1f(X.u.uGain, gain);
     gl.uniform1f(X.u.uProtected, hdr.protected ? 1 : 0);
     gl.uniform1f(X.u.uHasLuces, lu ? 1 : 0);
+    gl.uniform1f(X.u.uDream, hdr.dream ? 1 : 0);
     if (lu) gl.uniform3f(X.u.uLuces, lu.k, lu.w, lu.look);
     else gl.uniform3f(X.u.uLuces, 0, 1, 0);
     const rc = hdr.recip || [1, 1, 1];
@@ -555,6 +599,26 @@
   let activeGl = null, pointer = null, muteClick = false, bulbHeld = false;
   const isFilm = () => typeof camFamily !== 'undefined' && camFamily === 'FILM' && activeTab === 'cam' && !window.flipPortal?.active;
   const isPhoto = () => isFilm() && camMode === 'foto';
+  const dream = () => window.flipDream;
+  const dreamOn = () => !!dream()?.active();
+  let dreamWasOn = false;
+  function syncDream() {
+    const on = dreamOn();
+    if (!on && dreamWasOn) {
+      const job = S.job;
+      if (job?.dream) {
+        job.cancelled = true;
+        job.wake?.();
+        dream().updateGuide(null);
+      }
+      const st = activeGl && gpuMap.get(activeGl);
+      if (st) for (const name of DREAM_NAMES) freePixels(activeGl, st, name);
+      dream().releaseClon();
+    }
+    dreamWasOn = on;
+    dream()?.sync();
+    syncBadge();
+  }
   const varios = () => !!window.flipFavoritos?.estado().varios;
   const sound = () => !!window.flipEscucha?.waits();
   // El cuerpo en manual (film-manual.js): ISO o un tiempo rápido fuera de AUTO. Los tiempos rápidos van con su
@@ -571,7 +635,7 @@
     return v.bulb && !bulbHeld ? VELOCIDADES[0] : v;
   }
   function quiereCaptura() {
-    return isPhoto() && (S.doble || effectiveSpeed().ms > 0 || !!cuerpo()?.activo()) && !varios() && flipFilm.admiteHorquilla();
+    return dreamOn() || isPhoto() && (S.doble || effectiveSpeed().ms > 0 || !!cuerpo()?.activo()) && !varios() && flipFilm.admiteHorquilla();
   }
   const btnDoble = $('btnFilmDoble');
   function syncBadge() {
@@ -580,7 +644,7 @@
     sh.classList.toggle('obturador-abierto', !!S.job?.open);
     if (window.flipFavoritos?.armada()) return;
     let badge = sh.querySelector('.ges-rafaga');
-    if (S.doble) {
+    if (S.doble && !dreamOn()) {
       if (!badge) { badge = document.createElement('b'); badge.className = 'ges-rafaga'; badge.setAttribute('aria-hidden','true'); sh.appendChild(badge); }
       const value = S.primera ? '1/2' : '0/2';
       if (badge.textContent !== value) badge.textContent = value;
@@ -604,7 +668,7 @@
     }
     window.flipFilm?.syncUI();
     input.closest('.film-ctrl-row').hidden = !available;
-    syncBadge();
+    syncDream();
   }
   function setDoble(on) {
     if (!on) desactivar();
@@ -630,7 +694,7 @@
     const sh = e.target.closest?.('#deckShutter');
     if (!sh || !e.isPrimary || e.button !== 0) return;
     muteClick = false;
-    if (!isPhoto() || !velocidad().bulb || sound() || varios() || _photoBusy || !vid.videoWidth || !flipFilm.admiteHorquilla()) return;
+    if (dreamOn() || !isPhoto() || !velocidad().bulb || sound() || varios() || _photoBusy || !vid.videoWidth || !flipFilm.admiteHorquilla()) return;
     pointer = e.pointerId; bulbHeld = muteClick = true;
     try { sh.setPointerCapture(pointer); } catch (_) {}
     $('btnCapture').click();
@@ -657,6 +721,7 @@
       btnDoble.classList.remove('is-on'); btnDoble.setAttribute('aria-pressed','false');
     }
     if (job) { job.cancelled = true; job.wake?.(); }
+    if (job?.dream) dream()?.updateGuide(null);
     stopBulb(); discard();
     // (el cuerpo decide por su cuenta si sigue en manual: al salir de FILM u ocultarse, vuelve a continuo)
     cuerpo()?.sync();
@@ -674,8 +739,10 @@
     return manual ? Promise.allSettled([lenta, manual]) : lenta;
   }
   function onCamState() {
-    const stock = S.primera?.stock || S.job?.ctx.stock;
-    if (!isPhoto() || (stock && stock !== camVariant)) desactivar();
+    const job = S.job, stock = S.primera?.stock || job?.ctx.stock;
+    if (job?.dream) {
+      if (!valid(job)) { job.cancelled = true; job.wake?.(); dream().updateGuide(null); }
+    } else if (!isPhoto() || (stock && stock !== camVariant)) desactivar();
     syncUI();
     cuerpo()?.sync();
   }
@@ -734,7 +801,7 @@
     for (let i=0;i<d.length;i+=4) sum += .2126*lut[d[i]] + .7152*lut[d[i+1]] + .0722*lut[d[i+2]];
     return sum / (d.length/4);
   }
-  const preparando = job => valid(job) && (!job.vel.bulb || bulbHeld);
+  const preparando = job => valid(job) && (!job.dream || job.closedAt == null) && (!job.vel.bulb || bulbHeld);
   // Cuadros que se esperan a que una orden de exposición llegue al video. En el teléfono medido la orden se resuelve
   // en ~15 ms, pero el sensor la aplica varios cuadros después: dos cuadros «estables» justo tras pedirla siguen
   // siendo los de antes, y la toma salía hasta 3 veces más oscura de lo medido.
@@ -864,20 +931,26 @@
     const k = Math.min(1, MAX_STILL_SIDE / Math.max(w,h));
     return { w: Math.max(1,Math.round(w*k)), h: Math.max(1,Math.round(h*k)), crop: [x/sw,y/sh,w/sw,h/sh] };
   }
-  const valid = job => !job.cancelled && isPhoto() && !document.hidden && job.track.readyState === 'live' &&
+  const valid = job => !job.cancelled && (job.dream ? dreamOn() && camFamily === job.family : isPhoto()) &&
+    !document.hidden && job.track.readyState === 'live' &&
     job.ctx.video.srcObject?.getVideoTracks()[0] === job.track && job.ctx.stock === camVariant;
   function elapsed(job) {
     return Math.min(job.vel.ms, Math.max(0,(job.closedAt ?? performance.now()) - job.start));
   }
   async function slow(job, gl, st) {
     const {ctx, vel, track} = job, v = ctx.video;
-    const ev = job.ev + await manual(job);
+    const ev = job.ev + (preparando(job) ? await manual(job) : 0);
     if (!valid(job) || (vel.bulb && !bulbHeld)) return null;
     const g = geometry(ctx, v.videoWidth, v.videoHeight);
     resetAcc(st,g.w,g.h);
     job.start = performance.now(); job.open = true; syncBadge();
     let lastId, lastMedia, lastDisplay, intervals = 0, lightMs = 0, expMs = 0, samples = 0;
-    while (valid(job) && elapsed(job) < vel.ms && !(vel.bulb && !bulbHeld)) {
+    if (job.dream) {
+      // La exposición incluye el cuadro visible al abrir, incluso al cortar de inmediato.
+      pushFrame(gl, st, v, v.videoWidth, v.videoHeight, g.crop, ctx.mirror, ev, job.crfTex, true);
+      job.frames++;
+    }
+    while (valid(job) && elapsed(job) < vel.ms && !(vel.bulb && !bulbHeld) && !(job.dream && job.closedAt != null)) {
       const meta = await nextFrame(job, Math.min(180, Math.max(1,vel.ms - elapsed(job))));
       if (!meta || !valid(job) || (vel.bulb && !bulbHeld)) continue;
       const id = meta.presentedFrames || meta.mediaTime;
@@ -890,22 +963,24 @@
       lastMedia = media; lastDisplay = display;
       const e = job.tiempoDudoso ? NaN : track.getSettings().exposureTime / 10;
       if (e > 0) { lightMs += Math.min(dt,e); expMs += e; samples++; }
-      pushFrame(gl,st,v,v.videoWidth,v.videoHeight,g.crop,ctx.mirror,ev,job.crfTex);
+      pushFrame(gl,st,v,v.videoWidth,v.videoHeight,g.crop,ctx.mirror,ev,job.crfTex,!!job.dream);
       job.frames++;
     }
     const duration = elapsed(job);
     job.open = false; syncBadge();
+    if (job.dream) dream().updateGuide(null);
     if (!valid(job) || !job.frames) return null;
     const info = { segundos: duration / 1000, cuadros: job.frames, manualUsado: !!job.manual, luz: job.luz ?? null,
       intervaloMedioMs: job.frames > 1 ? round(intervals/(job.frames-1)) : null,
       exposureTimeMs: samples ? round(expMs/samples) : null, iso: track.getSettings().iso ?? null,
       hueco: samples === job.frames ? round(clamp(1-lightMs/duration,0,1),4) : null };
-    let tex = currentAccTex(gl,st,S.primera ? 'out' : 'live');
+    let tex = currentAccTex(gl,st,S.primera && !job.dream ? 'out' : 'live');
     // Con ISO fijo es manual puro: la película recibe la luz de todo el tiempo abierto, no la de un cuadro.
     // Cada cuadro expuso job.eMs; el acumulador guarda su promedio, así que la suma es el promedio × tiempo / eMs.
     const escala = escalaFija(job, duration);
     if (escala !== 1) { tex = escalar(gl,st,tex,escala); info.escala = round(escala); }
-    return { ...g, tex, info, recip: reciprocidad(job.kind,info.segundos), from: 'obturador-'+vel.id };
+    return { ...g, tex, info, recip: job.dream ? [1, 1, 1] : reciprocidad(job.kind,info.segundos),
+      from: (job.dream ? 'dreamcam-' : 'obturador-') + vel.id };
   }
   const escalaFija = (job, ms) => job.isoFijo && job.manual && job.eMs > 0 ? Math.max(1, ms / job.eMs) : 1;
   // Copia una textura lineal multiplicada por k en una ranura del acumulador que ya no hace falta.
@@ -972,10 +1047,13 @@
     if (!track || !gl) return null;
     const st = gpuFor(gl);
     activeGl = gl; st.peakBytes = st.curBytes;
-    const job = S.job = { ctx, track, vel: effectiveSpeed(), period: 1000/(track.getSettings().frameRate || 30),
+    const controls = dreamOn() ? dream().settings() : null;
+    const job = S.job = { ctx, track, family: camFamily, dream: controls, vel: controls?.sweep || effectiveSpeed(),
+      period: 1000/(track.getSettings().frameRate || 30),
       kind: flipFilm.physics.STOCKS[ctx.stock]?.kind || 'negative', frames: 0, t0: performance.now(),
-      enManual: !!cuerpo()?.activo(), isoFijo: cuerpo()?.isoFijo() || 0 };
+      enManual: !!cuerpo()?.activo(), isoFijo: controls ? 0 : cuerpo()?.isoFijo() || 0 };
     job.restore = () => restore(job);
+    if (controls) dream().updateGuide(job);
     let owned = false;
     try {
       const directa = job.enManual && !job.vel.ms;
@@ -1006,7 +1084,10 @@
       const protectedLight = Math.abs(job.ev) > .005;
       let hdr = { accumTex: shot.tex, recip: shot.recip }, from = shot.from;
       S.lastShot = { modo: job.vel.id, ...shot.info, dimensiones: [shot.w,shot.h], recip: shot.recip, fuente: from };
-      if (S.doble) {
+      if (controls) {
+        hdr.accumTex = dream().optics(gl, shot.tex, shot.w, shot.h, controls, dreamDraw(gl, st));
+        hdr.dream = true;
+      } else if (S.doble) {
         if (!S.primera) {
           storeLinearIntoExp1(gl,st,shot.tex,shot.w,shot.h);
           S.primera = { recip: shot.recip, protected: protectedLight, from, stock: ctx.stock };
@@ -1025,7 +1106,10 @@
       }
       hdr.protected ||= protectedLight;
       hdr.crf = lut;
-      hdr.onDone = () => { freeExp1(gl); freeScratch(gl); };
+      hdr.onDone = () => {
+        if (!controls) freeExp1(gl);
+        freeScratch(gl);
+      };
       owned = true;
       return { source: ctx.video, srcW: shot.w, srcH: shot.h, from, hdr };
     } finally {
@@ -1033,12 +1117,31 @@
       if (!owned) freeScratch(gl);
       S.peak = Math.max(S.peak,st.peakBytes);
       S.job = null; syncBadge();
+      if (controls) dream().updateGuide(null);
     }
   }
-  function activoEnVisor() { return !!(S.job?.open && S.job.frames || S.primera); }
+  function activoEnVisor() {
+    return dreamOn() ? camFamily === 'FILM' && !flipCaptura.active()?.falsoColor : !!(S.job?.open && S.job.frames || S.primera);
+  }
   function visor(gl, source, sw, sh, w, h, opts) {
     const st = gpuFor(gl), job = S.job;
     const hdr = { crf: flipCaptura.crf(), protected: !!S.primera?.protected || Math.abs(job?.ev || opts.camEv || 0) > .005 };
+    if (dreamOn()) {
+      activeGl = gl;
+      const accumulating = job?.dream && job.open && job.frames;
+      const ev = accumulating ? job.ev : opts.camEv || 0;
+      let linear;
+      if (accumulating) linear = currentAccTex(gl, st, 'live');
+      else {
+        const crf = flipFilm.uploadCrf(hdr.crf);
+        uploadSrc(gl, st, source, sw, sh);
+        linear = linearFrame(gl, st, 'dreamScene', w, h, opts.crop, opts.mirror, 2 ** -ev, crf, true);
+      }
+      hdr.protected = Math.abs(ev) > .005;
+      hdr.dream = true;
+      hdr.accumTex = dream().optics(gl, linear, w, h, job?.dream || dream().settings(), dreamDraw(gl, st));
+      return hdr;
+    }
     if (job?.open && job.frames) {
       const tex = currentAccTex(gl,st,'live'), recip = reciprocidad(job.kind,elapsed(job)/1000);
       return Object.assign(hdr,S.primera ? blend(gl,st,{tex,recip},w,h,'out') : {accumTex:tex,recip,peso:(S.doble ? DOBLE_PESO : 1) * escalaFija(job,elapsed(job))});
@@ -1059,10 +1162,34 @@
     return { ...hdr, accumTex: st.tex.live, recip: [1,1,1], firstLight: st.tex.exp1, firstRecip: S.primera.recip, firstScale: scale };
   }
 
+  function clonDream(frame) {
+    const { options, profile, source, srcW, srcH, targetCtx, mirror } = frame;
+    const captured = options.hdr?.dream && options.hdr;
+    if (!captured && (frame.path !== 'preview' || !options.own || !dreamOn() || flipCaptura.active()?.falsoColor ||
+        camFamily !== 'CLON' || profile.variant !== camVariant)) return null;
+    const gl = flipFilm.gl();
+    if (!gl) return null;
+    const st = gpuFor(gl);
+    if (captured) return dream().clonSource(gl, captured.accumTex, srcW, srcH, dreamDraw(gl, st));
+    const canvas = targetCtx.canvas, scale = Math.min(1, 640 / Math.max(canvas.width, canvas.height));
+    const w = Math.max(2, Math.round(canvas.width * scale)), h = Math.max(2, Math.round(canvas.height * scale));
+    const crop = cropCoordsForDims(srcW, srcH, w, h).map((v, i) => v / (i % 2 ? srcH : srcW));
+    const hdr = visor(gl, source, srcW, srcH, w, h, { crop, mirror, camEv: flipCaptura.active()?.camEv });
+    return dream().clonSource(gl, hdr.accumTex, w, h, dreamDraw(gl, st));
+  }
+
+  function cortaDream() {
+    const job = S.job;
+    if (!job?.dream || job.closedAt != null) return;
+    job.closedAt = performance.now();
+    job.wake?.();
+  }
+
   window.flipObturador = { ...pureApi, quiereCaptura, capturarFoto, activoEnVisor, visor, prepareOpticaSrc, expose, release,
+    clonDream, cortaDream, syncDream,
     onTrack, onRelease, onCamState, desactivar, setDoble, impideReposo: () => !!(S.job || S.primera), ocupado: () => !!S.job,
     syncUI, aplicar: apply, ajusteAplicado, LATENCIA_CUADROS,
-    enLenta: () => isPhoto() && effectiveSpeed().ms > 0 && !varios() && flipFilm.admiteHorquilla(),
+    enLenta: () => dreamOn() || isPhoto() && effectiveSpeed().ms > 0 && !varios() && flipFilm.admiteHorquilla(),
     state() {
       const st = activeGl && gpuMap.get(activeGl);
       return { doble: S.doble, tienePrimera: !!S.primera, abierto: !!S.job?.open, cuadros: S.job?.frames || 0, lastShot: S.lastShot,

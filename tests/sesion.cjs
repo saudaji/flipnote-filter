@@ -248,6 +248,29 @@ async function estudio(browser) {
   await context.close();
 }
 
+// Y con el ESTUDIO de verdad (su propio vuelca/carga): un texto escrito vuelve tras recargar, en ESTUDIO.
+async function estudioReal(browser) {
+  const { context, page, errors } = await openFlip(browser, { todoCargado: true, setupContext: ctx => ctx.addInitScript(() => { window.__flipSesionPrueba = true; }) });
+  await openModule(page, 'edit');
+  await page.waitForFunction(() => window.flipEstudio && typeof flipEstudio.vuelca === 'function' && activeTab === 'edit', null, { timeout: 15000 });
+  await page.evaluate(() => flipEstudio.addTexto('HOLA'));
+  await page.waitForTimeout(900);
+  const textos = () => page.evaluate(() => { const d = flipEstudio.vuelca(); return d ? d.steps.filter(s => s.engine === 'texto').map(s => s.params && s.params.t) : null; });
+  const antes = await textos();
+  assert.ok(antes && antes.includes('HOLA'), 'el volcado de ESTUDIO trae el texto: ' + JSON.stringify(antes));
+  await ocultar(page);
+  await page.waitForTimeout(600);
+  await page.reload();
+  await page.waitForFunction(() => window.flipEstudio && typeof flipEstudio.vuelca === 'function' && flipShell.module() === 'edit', null, { timeout: 15000 });
+  await page.waitForFunction(() => { const d = flipEstudio.vuelca(); return d && d.steps.some(s => s.engine === 'texto' && s.params && s.params.t === 'HOLA'); }, null, { timeout: 15000 });
+  const vuelta = await page.evaluate(() => ({ modulo: flipShell.module(), portada: !document.getElementById('splash').classList.contains('hidden') }));
+  assert.equal(vuelta.portada, false); assert.equal(vuelta.modulo, 'edit', 'vuelve a ESTUDIO');
+  assert.deepEqual(await textos(), antes, 'los textos son los mismos');
+  assert.deepEqual(errors, []);
+  step('ESTUDIO de verdad: el texto escrito vuelve tras recargar', { textos: antes });
+  await context.close();
+}
+
 async function grabacion(browser) {
   const { context, page, errors } = await abrir(browser);
   const cuenta = () => page.evaluate(() => flipCarrete.stats().then(s => s.count));
@@ -273,7 +296,7 @@ async function grabacion(browser) {
 (async () => {
   const browser = await launch();
   try {
-    for (const prueba of [vuelve, plazoYRotas, enlace, atras, estudio, grabacion]) await prueba(browser);
+    for (const prueba of [vuelve, plazoYRotas, enlace, atras, estudio, estudioReal, grabacion]) await prueba(browser);
     console.log('sesion: todo bien');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

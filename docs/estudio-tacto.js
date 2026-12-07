@@ -39,10 +39,10 @@ const flipEstudio = (() => {
     g: null, tap: null,              // el gesto en curso sobre el lienzo; el último toque (doble toque)
     hist: { past: [], future: [], present: null, sig: '' },
     aplicando: 0, pend: 0, pendTxt: 0,
-    fileRev: 0, files: new Map(),    // las fuentes de archivo que DESHACER puede devolver
+    fileRev: 0, ultimaRev: 0, files: new Map(),    // las fuentes de archivo que DESHACER puede devolver
     mini: { at: 0, idx: [], src: null, tiles: new WeakMap() },
     cost: { n: 0, sum: 0, max: 0 },
-    texto: null,
+    formato:window._editPipeline?.formato==='original'?null:window._editPipeline?.formato, texto: null,
     teselas: new Map(), teselaPend: new Set(), texList: [],
   };
 
@@ -106,7 +106,11 @@ const flipEstudio = (() => {
     if (!String(p.t || '').trim()) return;
     if (conFamilia(p)) {   // (a la medida del lienzo que pinta: en la foto guardada, a su resolución)
       const xf = p.xf || { x: 0, y: 0, s: 1, r: 0 }, fs = Math.max(4, Math.min(W, H) * 0.085 * (xf.s || 1));
-      flipLetras.pintar(ctx, p, fs, W / 2 + (xf.x || 0) * W, H / 2 + (xf.y || 0) * H, xf.r || 0);
+      let material=null;
+      if(p.relleno==='textura' && p.tex!=null) material=teselaDe(p.tex);
+      if(p.relleno==='foto') material=p.fotoId ? fotoDe(p.fotoId) : fuente().type==='photo' ? _editPhotoImg : fuente().type==='video' ? editVideoEl : vid.videoWidth ? vid : null;
+      if(p.relleno==='camara' && vid.videoWidth) material=vid;
+      flipLetras.pintar(ctx, p, fs, W / 2 + (xf.x || 0) * W, H / 2 + (xf.y || 0) * H, xf.r || 0, material);
       return;
     }
     const xf = p.xf || { x: 0, y: 0, s: 1, r: 0 }, m = txtMedida(p, Math.min(W, H), xf.s), col = HEX.test(p.c) ? p.c : '#ffffff';
@@ -155,14 +159,33 @@ const flipEstudio = (() => {
     if (sel.kind === 'trazo') return trazoCaja(sel.st, sel.sid, g.W, g.H);
     return null;
   }
+  function cercaDelCamino(st,g,c,x,y,pad) {
+    const p=st.params, l=flipLetras.componer(p), fs=.085*g.S*(st.xf?.s||1);
+    const cs=Math.cos(c.r), sn=Math.sin(c.r), dx=x-c.cx, dy=y-c.cy;
+    const v=(-dx*sn+dy*cs)/(fs*l.sy),u=(dx*cs+dy*sn)/(fs*l.sx)-v*l.skew;
+    const extra=pad/(fs*Math.min(l.sx,l.sy));
+    return l.glyphs.some(gl=>{
+      if(!gl.ch.trim())return false;
+      const ax=u-gl.x,ay=v-gl.y,co=Math.cos(gl.r),si=Math.sin(gl.r);
+      return Math.abs(ax*co+ay*si)<=gl.w*gl.z/2+extra && Math.abs(-ax*si+ay*co)<=.57*gl.z+extra;
+    });
+  }
   // Lo que hay bajo el dedo, de la capa de arriba a la de abajo (solo las encendidas).
   function tocado(x, y, g) {
     const list = steps(), pad = 14 / g.k;
+    let seleccionado=null;
     for (let i = list.length - 1; i >= 0; i--) {
       const st = list[i];
       if (!st || !st.on) continue;
       if (st.engine === 'etiqueta') { const c = etqCaja(st, g.W, g.H); if (c && dentro(c, x, y, pad * 0.5)) return { st, kind: 'etiqueta' }; }
-      else if (st.engine === 'texto') { if (String((st.params || {}).t || '').trim() && dentro(txtCaja(st, g.W, g.H), x, y, pad)) return { st, kind: 'texto' }; }
+      else if (st.engine === 'texto') {
+        const c=txtCaja(st,g.W,g.H),p=st.params||{};
+        if(String(p.t||'').trim() && dentro(c,x,y,pad)){
+          const o={st,kind:'texto'};
+          if(!(p.cartel && (p.curva || p.camino)) || cercaDelCamino(st,g,c,x,y,pad))return o;
+          if(st===E.sel)seleccionado=o;
+        }
+      }
       else if (st.engine === 'trazo' && window.flipTrazo && flipTrazo.tacto && st.params && st.params.id) {
         const id = st.params.id, nx = (x - g.W / 2) / g.S, ny = (y - g.H / 2) / g.S;
         let sid = flipTrazo.tacto.hit(id, nx, ny);
@@ -173,7 +196,7 @@ const flipEstudio = (() => {
         if (sid) return { st, kind: 'trazo', sid };
       }
     }
-    return null;
+    return seleccionado;
   }
 
   // ── Elementos propios ────────────────────────────────────────────────────────
@@ -197,6 +220,240 @@ const flipEstudio = (() => {
     fondo: svg(`<path d="M4 4h16v16H4z" ${L}/><path d="M4 9.5 9.5 4M4 15l11-11M4 20.5 20.5 4M9.5 20 20 9.5M15 20l5-5" ${L} stroke-width="1.3"/>`),
     girar: svg(`<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" ${L}/>`),
   };
+  const formatos = {historia:[1080,1920], publicacion:[1080,1350], cuadrado:[1080,1080]};
+  const nombresFormato = {historia:'HISTORIA',publicacion:'PUBLICACIÓN',cuadrado:'CUADRADO',original:'ORIGINAL'};
+  // Cada ficha describe capas corrientes. La primera es el texto que se está escribiendo.
+  const arranques = [
+    {nombre:'ARCO', formato:'historia', papel:'#272338', paleta:['#ffd88f','#ff9b7a'], textura:true,
+      capas:[['TOCADA','boom',1.65,-.09,{curva:100}],['SESIÓN EN VIVO','video',.53,-.34],['SÁBADO • 20 H','video',.54,.19],['FORO CENTRAL','lectura',.52,.33]]},
+    {nombre:'ÓRBITA', formato:'cuadrado', papel:'#1a343f', paleta:['#ffcf73','#fff6da'],
+      capas:[['GIRA • GIRA • GIRA •','lectura',1.35,-.01,{curva:360}],['FLOR','serif',.95,-.01,{linea:true}],['CUADERNO 01','video',.54,-.37],['ARCHIVO VISUAL','pixel',.52,.37]]},
+    {nombre:'ESCALERA', formato:'historia', papel:'#244e97', paleta:['#fff1c5','#ffd24d'],
+      capas:[['Todo','serif',2.25,-.19],['vuelve','boom',1.72,0,{curva:75}],['al mar.','serif',2.18,.19]]},
+    {nombre:'RECORTES', formato:'cuadrado', papel:'#f1c345', paleta:['#221e22','#452d33'], textura:true,
+      capas:[['VENTA','serif',2.55,-.12,{semilla:73}],['DE SEGUNDA MANO','video',.57,-.36],['DE GARAGE','boom',1.60,.14],['DOMINGO • 9–14 H','pixel',.50,.35]]},
+    {nombre:'PORTADA', formato:'publicacion', papel:'#e79bb4', paleta:['#ffd450','#39253b'],
+      capas:[['¡FIESTA!','boom',2.00,-.11,{calca:true}],['ESTÁS INVITADO','pixel',.55,-.35],['VUELTA AL SOL','serif',1.18,.13,{curva:80}],['SÁBADO • 16 H','video',.55,.35]]},
+    {nombre:'PROGRAMA', formato:'publicacion', papel:'#f2e4bb', paleta:['#ae3526','#332522'], textura:true,
+      capas:[['MENÚ','serif',2.60,-.18],['COCINA DE BARRIO','video',.51,-.36],['SOPA DE MILPA\nTACOS DE HONGOS\nAGUA DE JAMAICA','lectura',.72,.12],['13–16 H • $95','video',.53,.36]]}
+  ];
+  const signos={escribe:'Aa',curva:'⌒',textura:'▧',formato:'▯',mas:'···',trazo:'∿',arranques:'▤',relleno:'◐',efectos:'✷',forma:'↔',letra:'Aa',salir:'✓',volver:'‹'};
+  const rotulos={escribe:'TEXTO',curva:'CURVA',textura:'TEXTURA',formato:'FORMATO',mas:'MÁS',trazo:'TRAZO',arranques:'ARRANQUES',relleno:'TINTAS',efectos:'BORDES',forma:'FORMA',letra:'LETRA',salir:'LISTO',volver:'VOLVER'};
+  let riel, fichas, opciones, guias, grupo='', activo=null, caminoEnCurso=null;
+  function tecla(k,label,icon,on=false) {
+    return '<button type="button" data-cartel="'+k+'" aria-pressed="'+on+'">'+(icon?'<b aria-hidden="true">'+icon+'</b>':'')+'<span>'+escapar(label)+'</span></button>';
+  }
+  function ficha(k) {return tecla(k,rotulos[k],signos[k],grupo===k);}
+  function rango(k,label,min,max,step,value) {
+    return '<label>'+label+'<input aria-label="'+label+'" data-rango="'+k+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"></label>';
+  }
+  function color(k,label,value) {return '<label class="ct-color">'+label+'<input aria-label="'+label+'" type="color" data-color-cartel="'+k+'" value="'+value+'"></label>';}
+  function panelCartel() {
+    if(!activo) return;
+    const p=activo.params;
+    const desplazamiento=opciones.dataset.grupo===grupo ? opciones.scrollLeft : 0;
+    fichas.innerHTML=['escribe','curva','textura','formato','mas'].map(ficha).join('');
+    let html='';
+    if(grupo==='mas') html=['arranques','trazo','relleno','efectos','forma','letra','salir'].map(ficha).join('')+tecla('borrar','BORRAR','×');
+    if(grupo==='curva') html=rango('curva','CURVA',-360,360,1,p.curva||0)+tecla('circulo','CÍRCULO','○')+tecla('recta','RECTA','―')+ficha('trazo');
+    if(grupo==='trazo') html=tecla('trazo','DIBUJA EL CAMINO','∿',true)+tecla('recta','RECTA','―');
+    if(grupo==='textura') html=E.texList.map(t=>tecla('tex-'+t.id,t.nombre,'▧',p.tex===t.id)).join('')+tecla('importar','ABRIR TEXTURA','＋');
+    if(grupo==='formato') html=Object.keys(nombresFormato).map(k=>tecla('fmt-'+k,nombresFormato[k],{historia:'9:16',publicacion:'4:5',cuadrado:'1:1',original:'◇'}[k],(E.formato||'original')===k)).join('');
+    if(grupo==='arranques') html=arranques.map((v,i)=>tecla('ini-'+i,v.nombre,'')).join('');
+    if(grupo==='relleno') html=tecla('liso','LISO','●')+color('c','TINTA',p.c)+tecla('degradado','DEGRADADO','◒')+color('c2','SEGUNDA',p.c2||'#fe6949')+ficha('textura')+tecla('foto','FOTO','▣',p.relleno==='foto')+tecla('camara','CÁMARA','◉',p.relleno==='camara')+(p.fotoId?tecla('otra-foto','OTRA FOTO','＋'):'');
+    if(grupo==='relleno') html+=COLORES_TEXTO.concat(paletaFuente().map((c,i)=>['FONDO '+(i+1),c])).map(([n,c])=>tecla('tinta-'+c.slice(1),n.toUpperCase(),'●',p.c===c)).join('');
+    if(grupo==='efectos') html=[['linea','CONTORNO'],['sombra','SOMBRA'],['doble','DOBLE'],['calca','CALCA'],['semilla','RECORTES']].map(([k,l])=>tecla(k,l,'',!!p[k])).join('')+rango('grosor','GROSOR',.01,.22,.01,p.grosor||.06)+color('borde','BORDE',p.borde||'#151526')+(p.semilla?tecla('sin-recortes','SIN RECORTES','×'):'');
+    if(grupo==='forma') html=[['ancho','ANCHO',.45,2,1],['alto','ALTO',.45,2,1],['inclina','INCLINAR',-.65,.65,0],['ls','ESPACIO',-.1,.8,0],['lh','INTERLÍNEA',.6,2.4,1],['escala','TAMAÑO',.25,6,activo.xf?.s||1]].map(([k,l,a,b,v])=>rango(k,l,a,b,.01,p[k]??v)).join('');
+    if(grupo==='letra') html=flipLetras.FAMILIAS.map(f=>tecla('fam-'+f.id,f.nombre,'',p.f===f.id)).join('')+Object.entries(flipLetras.ejes[p.f]||{}).map(([k,[lo,base,hi]])=>rango('eje-'+k,{wght:'PESO',wdth:'ANCHURA',opsz:'ÓPTICO'}[k],lo,hi,1,p.ejes?.[k]??base)).join('')+['izq','centro','der'].map(k=>tecla('al-'+k,k.toUpperCase(),'',p.al===k)).join('')+tecla('may','MAYÚSCULAS','',!!p.may)+tecla('placa','PLACA','',p.tr==='placa');
+    fichas.scrollLeft=0;opciones.dataset.grupo=grupo;
+    opciones.innerHTML=html; opciones.hidden=!html;opciones.scrollLeft=desplazamiento;
+    if(grupo==='arranques') opciones.querySelectorAll('button').forEach((b,i)=>{
+      const plan=arranques[i], c=document.createElement('canvas');c.width=112;c.height=76;
+      const x=c.getContext('2d');x.fillStyle=plan.papel;x.fillRect(0,0,112,76);
+      plan.capas.forEach(([t,f,s,y,tratamiento],j)=>{
+        flipLetras.pintar(x,{cartel:true,t,f,c:plan.paleta[j?1:0],...tratamiento},8*s,56,38+76*y,0);
+      });
+      b.prepend(c);
+    });
+  }
+  function editarCartel(patch,guardar=true) {
+    if(!activo) return;
+    estiloTexto(activo,{cartel:true,...patch});
+    if(guardar) window._editPersist?.();
+    pintarMarco();
+  }
+  function arrancar(i) {
+    const plan=arranques[i], st=activo, pila=steps();
+    if(pila.length+plan.capas.length-1>maxCapas()){flipToast('NO CABEN MÁS CAPAS');return;}
+    const nueva=pila.length===1, foto=esImagen();
+    const texturas=E.texList;
+    const papel=plan.textura && texturas[0], tinta=papel && (texturas[1]||papel);
+    E.aplicando++;
+    try {
+      if(nueva){
+        if(!E.formatoExplicito) E.formato=plan.formato;
+        if(!foto){
+          if(papel) ponerFondo({type:'textura',id:papel.id,entera:!papel.continua,escala:.42,papel:plan.papel});
+          else fondoColor(plan.papel);
+        }
+      }
+      plan.capas.forEach(([base,f,s,y,tratamiento],j)=>{
+        const t=!j && st.params.t.trim() ? st.params.t : base;
+        const params={cartel:true,t,f,c:plan.paleta[j?1:0],al:'centro',...tratamiento};
+        if(!j && tinta)Object.assign(params,{relleno:'textura',tex:tinta.id,linea:true,borde:plan.paleta[0],grosor:.055});
+        const x=i===2?(j-1)*.11:0;
+        const xf={x,y,s,r:0};
+        if(j)pila.push({engine:'texto',on:true,params,xf});else Object.assign(st,{params,xf});
+        cargarLetra(f);
+      });
+      refrescar();
+    } finally {E.aplicando--;}
+    window._editPersist?.();commitYa();pintarMarco();
+  }
+  function salirCartel() { grupo=''; elegir(null); }
+  function construirRiel() {
+    riel=document.createElement('section'); riel.id='cartelRiel';riel.hidden=true;riel.setAttribute('aria-label','Taller de carteles');
+    riel.innerHTML='<div class="ct-cab"><button data-cartel="salir" aria-label="Volver a capas">‹ CAPAS</button><strong>TEXTO</strong><button data-cartel="vista" hidden>VER ENTERO</button><button data-cartel="guardar">↓ GUARDAR</button></div><div class="ct-campo"></div><div class="ct-fichas"></div><div class="ct-opciones"></div><input type="file" accept="image/*" hidden>';
+    $('editHUD').prepend(riel);
+    fichas=riel.querySelector('.ct-fichas');opciones=riel.querySelector('.ct-opciones');
+    guias=document.createElementNS('http://www.w3.org/2000/svg','svg');guias.id='cartelGuias';guias.setAttribute('aria-hidden','true');area().appendChild(guias);
+    riel.addEventListener('pointerdown',ev=>{
+      if(E.texto && ev.target.closest('[data-cartel^="ini-"]')) ev.preventDefault();
+    });
+    riel.addEventListener('click',async ev=>{
+      const b=ev.target.closest('[data-cartel]');if(!b||!activo)return;
+      const k=b.dataset.cartel, p=activo.params;
+      if(k==='vista'){E.vistaEntera=!E.vistaEntera;pintarMarco();return;}
+      if(k==='salir'){salirCartel();return;}
+      if(k==='escribe'){abrirTexto(activo);return;}
+      if(k==='guardar'){$('btnEditSnap').click();return;}
+      if(k==='borrar'){quitarObjeto();return;}
+      if(k==='importar'|| k==='otra-foto' || (k==='foto' && !p.fotoId && fuente().type!=='photo')){
+        const el=riel.querySelector('input[type=file]');el.dataset.destino=k==='importar'?'textura':'foto';el.click();return;
+      }
+      if(k==='foto' && !p.fotoId && E.files.get(E.fileRev)) {await ponerFotoLetra(activo,E.files.get(E.fileRev));panelCartel();return;}
+      if(k.startsWith('fmt-')){E.formatoExplicito=true;E.formato=k.slice(4);window._editPersist?.();}
+      else if(k.startsWith('tinta-')) editarCartel({c:'#'+k.slice(6)});
+      else if(k.startsWith('tex-')) editarCartel({relleno:'textura',tex:Number(k.slice(4))});
+      else if(k.startsWith('fam-')){editarCartel({f:k.slice(4),ejes:null});cargarLetra(k.slice(4));}
+      else if(k.startsWith('al-')) editarCartel({al:k.slice(3)});
+      else if(k.startsWith('ini-')) {arrancar(+k.slice(4));if(E.texto && activo?.params.t)cerrarTexto();}
+      else if(k==='textura'){grupo=k;const id=p.tex??E.texList[0]?.id;if(id!=null)editarCartel({relleno:'textura',tex:id});}
+      else if(k==='curva'){grupo=k;if(!p.curva||p.camino)editarCartel({curva:150,camino:null});}
+      else if(k==='recta'||k==='circulo'){grupo='curva';editarCartel({curva:k==='recta'?0:360,camino:null});}
+      else if(['liso','degradado','foto','camara'].includes(k)) editarCartel({relleno:k});
+      else if(['sombra','linea','doble','calca','may'].includes(k)) editarCartel({[k]:!p[k]});
+      else if(k==='placa') editarCartel({tr:p.tr==='placa'?'liso':'placa'});
+      else if(k==='semilla'||k==='sin-recortes') editarCartel({semilla:k==='semilla'?((Math.random()*2147483646)|0)+1:0});
+      else grupo=k;
+      panelCartel();pintarMarco();
+    });
+    riel.addEventListener('input',ev=>{
+      const el=ev.target,k=el.dataset.rango,c=el.dataset.colorCartel;
+      if(!activo || (!k && !c))return;
+      if(c) editarCartel({[c]:el.value},false);
+      else if(k.startsWith('eje-'))editarCartel({ejes:{...activo.params.ejes,[k.slice(4)]:+el.value}},false);
+      else if(k==='escala'){activo.xf={...activo.xf,s:+el.value};pintarMarco();}
+      else editarCartel(k==='curva'?{curva:+el.value,camino:null}:{[k]:+el.value},false);
+    });
+    riel.addEventListener('change',async ev=>{
+      const el=ev.target;
+      if(el.type==='file' && el.files[0]){
+        const st=activo,file=el.files[0];el.value='';
+        if(el.dataset.destino==='foto'){try{await ponerFotoLetra(st,file);panelCartel();}catch(_){flipToast('NO SE PUDO ABRIR');}return;}
+        try {await _flipEnsure(['escaner.js']);const id=await flipTexturas.escanearArchivo(file);if(id!=null && activo===st){editarCartel({relleno:'textura',tex:id});await pintarTexturasFondo();panelCartel();}} catch(_){flipToast('NO SE PUDO ABRIR');}
+      }else if(el.dataset.rango || el.dataset.colorCartel){window._editPersist?.();commitYa();}
+    });
+  }
+  function sincronizarRiel(o) {
+    if(!riel) return;
+    const st=enEdit() && !E.pleno && !E.hoja && o?.kind==='texto' && o.st.on ? o.st:null;
+    if(st!==activo){if(st)E.ultimoTexto=st;activo=st;E.vistaEntera=false;E.anclaVista=st?.xf?.x||0;grupo=st && !st.params.t?'arranques':'';caminoEnCurso=null;if(st) panelCartel();}
+    const visible=!!st; _editLoop.maxFps=visible?60:24;
+    document.body.classList.toggle('ct-editando',visible);riel.hidden=!visible;
+    if(!visible){document.body.classList.remove('ct-teclado');if(canvas().style.transform)canvas().style.removeProperty('transform');if(guias.childElementCount)guias.replaceChildren();guias._ultimo=null;return;}
+    const parent=movil()?document.body:$('editHUD');if(riel.parentNode!==parent)parent.prepend(riel);
+    if(E.texto?.st===st && texto.parentNode!==riel.querySelector('.ct-campo')) riel.querySelector('.ct-campo').append(texto);
+    // Acercar los formatos cortos permite editar con el mismo tamaño de lienzo.
+    // VER ENTERO recupera los bordes de la publicación en un toque.
+    const cv=canvas(), a=area(), aspect=cv.width/cv.height;
+    const cabe=Math.min(a.clientHeight,a.clientWidth/aspect);
+    const foco=Math.min(a.clientHeight,Math.ceil(innerHeight*.63));
+    const ofrece=movil() && innerHeight>innerWidth && cabe>0 && foco>cabe+2;
+    const vista=riel.querySelector('[data-cartel=vista]');
+    vista.hidden=!ofrece;
+    if(ofrece){const label=E.vistaEntera?'ACERCAR':'VER ENTERO';if(vista.textContent!==label)vista.textContent=label;}
+    const z=ofrece && !E.vistaEntera ? foco/cabe : 1;
+    const limite=Math.max(0,(cabe*aspect*z-a.clientWidth)/2);
+    const tx=Math.max(-limite,Math.min(limite,-E.anclaVista*cabe*aspect*z));
+    const transform=z===1?'':'translateX('+tx+'px) scale('+z+')';
+    if(cv.style.transform!==transform)cv.style.transform=transform;
+    const altura=riel.offsetHeight+'px';
+    if(document.documentElement.style.getPropertyValue('--ct-alto')!==altura) document.documentElement.style.setProperty('--ct-alto',altura);
+  }
+  function guiasCartel(g,c){
+    if(!g||!c || (!activo && !E.g?.moved))return;
+    const rr=guias.style;rr.left=(g.r.left-g.ar.left)+'px';rr.top=(g.r.top-g.ar.top)+'px';rr.width=g.r.width+'px';rr.height=g.r.height+'px';
+    guias.setAttribute('viewBox','0 0 '+g.W+' '+g.H);
+    const st=activo,p=st?.params||{},fs=.085*g.S*(st?.xf?.s||1);
+    let html='';
+    if(st && (p.camino || p.curva || caminoEnCurso)){
+      const l=flipLetras.componer({...p,f:p.f||'lectura'});
+      const pts=caminoEnCurso?.pts || Array.from({length:81},(_,i)=>l.camino(i/80));
+      const points=pts.map(q=>q[0]+','+q[1]).join(' ');
+      html='<polyline transform="translate('+c.cx+' '+c.cy+') rotate('+c.r*180/Math.PI+') scale('+fs*l.sx+' '+fs*l.sy+') skewX('+Math.atan(l.skew)*180/Math.PI+')" points="'+points+'"/>';
+    }
+    if(E.g?.moved){
+      const b=E.formato==='historia'?.13:.06;
+      html+='<rect x="'+(.06*g.W)+'" y="'+(b*g.H)+'" width="'+(.88*g.W)+'" height="'+((1-2*b)*g.H)+'"/>';
+      if(E.g.snapX!=null)html+='<path d="M'+E.g.snapX+' 0V'+g.H+'"/>';
+      if(E.g.snapY!=null)html+='<path d="M0 '+E.g.snapY+'H'+g.W+'"/>';
+    }
+    if(guias._ultimo!==html){guias.innerHTML=html;guias._ultimo=html;}
+  }
+  function imanes(G){
+    const {geo:g,obj:o}=G, xf=o.st.xf,c=cajaDe(o,g),b=E.formato==='historia'?.13:.06;
+    const cs=Math.abs(Math.cos(c.r)),sn=Math.abs(Math.sin(c.r));
+    const ext=[(c.w*cs+c.h*sn)/2,(c.h*cs+c.w*sn)/2];
+    ['x','y'].forEach((k,i)=>{
+      const n=i?g.H:g.W,mid=i?c.cy:c.cx,margin=(i?b:.06)*n;
+      const candidatos=[[n/2,0],[margin,-ext[i]],[n-margin,ext[i]]];
+      for(const st of steps()) if(st!==o.st && st.on && st.engine==='texto')candidatos.push([n/2+(st.xf?.[k]||0)*n,0]);
+      let mejor=7/g.k,delta=0,linea=null;
+      for(const [guia,offset] of candidatos){const d=guia-mid-offset;if(Math.abs(d)<mejor){mejor=Math.abs(d);delta=d;linea=guia;}}
+      xf[k]+=delta/n;G[i?'snapY':'snapX']=linea;
+    });
+  }
+  function seguirCamino(e,fase){
+    if(grupo!=='trazo'||!activo || !enEdit())return false;
+    const g=geo();if(!g)return false;
+    if(fase==='inicio'){
+      if(caminoEnCurso)return true;
+      caminoEnCurso={id:e.pointerId,pts:[]};area().setPointerCapture(e.pointerId);
+    }
+    const pen=caminoEnCurso;if(!pen||pen.id!==e.pointerId)return false;
+    e.preventDefault();e.stopPropagation();
+    const c=txtCaja(activo,g.W,g.H),[x,y]=toPx(g,e),dx=x-c.cx,dy=y-c.cy,fs=.085*g.S*(activo.xf?.s||1),p=activo.params;
+    const v=(-dx*Math.sin(c.r)+dy*Math.cos(c.r))/(fs*(p.alto||1)),u=(dx*Math.cos(c.r)+dy*Math.sin(c.r))/(fs*(p.ancho||1))-(p.inclina||0)*v;
+    // Empezar cerca de un camino existente dobla ese tramo; empezar fuera lo reemplaza.
+    if(fase==='inicio' && p.camino?.length>2){
+      let cerca=16/(fs*g.k), indice=-1;
+      p.camino.forEach(([x,y],i)=>{const d=Math.hypot(x-u,y-v);if(d<cerca){cerca=d;indice=i;}});
+      if(indice>=0){pen.base=p.camino;pen.indice=indice;pen.u=u;pen.v=v;}
+    }
+    if(fase==='fin'){
+      caminoEnCurso=null;
+      if(e.type!=='pointercancel' && pen.pts.length>1){editarCartel({camino:pen.pts,curva:0});grupo='';panelCartel();}
+    }else if(pen.base){
+      const radio=Math.max(2,Math.ceil(pen.base.length*.14));
+      pen.pts=pen.base.map(([x,y],i)=>{const d=Math.abs(i-pen.indice)/radio,w=d<1?(1+Math.cos(d*Math.PI))/2:0;return [x+w*(u-pen.u),y+w*(v-pen.v)];});
+    }else{
+      const prev=pen.pts.at(-1);
+      if(pen.pts.length<2048 && (!prev||Math.hypot(prev[0]-u,prev[1]-v)*fs*g.k>3))pen.pts.push([+u.toFixed(3),+v.toFixed(3)]);
+    }
+    pintarMarco();return true;
+  }
+
   let barra, marco, acciones, tira, texto, fondoBox;
   function build() {
     const a = area();
@@ -536,6 +793,57 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
 html.es-movil.es-apaisado body.es-dibujando #estudioBarra { left:0; right:300px; bottom:0; }
 html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #editHUD { left:auto !important; right:0 !important; top:0 !important; bottom:0 !important; width:300px !important; height:auto !important; }
 `;
+    css.textContent += `
+body.ct-editando #estudioBarra .es-chip.es-pri {padding-inline:7px;font-size:10px}
+body.ct-editando #estudioBarra,body.ct-editando #estudioBarra >div{gap:3px}
+#cartelRiel[hidden], #cartelRiel [hidden] {display:none!important}
+#cartelRiel {box-sizing:border-box;min-width:0;width:100%;font:700 11px/1 Archivo,system-ui,sans-serif;color:var(--si-tinta,#24261b);background:var(--si-fondo,#f1eedf);padding:2px 8px 6px;border-block:1px solid currentColor;order:-5}
+#cartelRiel button,#cartelRiel label {box-sizing:border-box;min-width:44px;min-height:44px;flex:none;border:0;background:var(--si-tecla,#e0ddca);color:inherit;font:inherit;line-height:1.12;border-radius:9px;padding:4px 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:3px}
+#cartelRiel button[aria-pressed=true],#cartelRiel [data-cartel=guardar]{background:var(--si-tinta,#24261b);color:var(--si-fondo,#f1eedf)}
+#cartelRiel .ct-cab {display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px}
+#cartelRiel .ct-cab button {background:transparent;padding-inline:8px}
+#cartelRiel .ct-cab [data-cartel=guardar]{background:var(--si-tinta,#24261b);padding-inline:16px}
+.ct-cab strong {letter-spacing:.16em}
+.ct-fichas,.ct-opciones {display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
+#cartelRiel .ct-fichas button {flex:0 0 calc((100% - 20px)/4.38);flex-direction:column;font-size:10px;letter-spacing:.04em}
+.ct-fichas b,.ct-opciones b {font:700 17px/1 Georgia,serif}
+.ct-opciones {padding-top:4px}
+#cartelRiel .ct-opciones button b {font-size:13px}
+#cartelRiel input[type=range]{width:102px;height:44px;min-width:44px;margin:0;accent-color:var(--si-acento,#007f50)}
+#cartelRiel input[type=color]{width:44px;height:44px;border:0;padding:0;background:none}
+#cartelRiel label{padding-block:0}
+#cartelRiel button[data-cartel^=ini-]{padding:3px;flex-direction:column;font-size:9px;min-width:65px}
+#cartelRiel button[data-cartel^=ini-] canvas{width:56px;height:38px;border-radius:5px}
+#cartelRiel #estudioTexto.es-de-texto {display:block;position:static!important;width:auto!important;box-shadow:none;padding:0;margin:0 0 4px}
+#cartelRiel #estudioTexto .es-letra{margin:0;padding:0}
+#cartelRiel:has(#estudioTexto.es-de-texto:not([hidden])) .ct-fichas{display:none}
+#cartelRiel #estudioTexto textarea {min-height:44px;height:44px;line-height:1.1;border-radius:8px}
+#cartelGuias{position:absolute;pointer-events:none;z-index:2;overflow:hidden}
+#cartelGuias *{stroke:#fff;stroke-width:1.5;stroke-dasharray:5 4;fill:none;vector-effect:non-scaling-stroke;filter:drop-shadow(0 1px 1px #111)}
+body.ct-editando #estudioAcciones{display:none!important}
+body.ct-editando #estudioMarco{border:1px dashed #fff9;box-shadow:0 0 0 1px #10101055}
+body.ct-editando #estudioMarco .es-asa{width:44px;height:44px;margin:-22px;background:radial-gradient(circle,#fff 0 5px,#222 6px,transparent 7px);box-shadow:none}
+html.es-movil body.ct-editando #estudioMarco .es-asa{display:none}
+html:not(.es-movil) body.ct-editando #editHUD{overflow-y:auto}
+html.es-movil body[data-tab=edit].ct-editando :is(#estudioTira,#editHUD,#modeDeck,#barEdit,#shellTop){display:none!important}
+html.es-movil body[data-tab=edit].ct-editando #cartelRiel{position:fixed;z-index:30;left:0;right:0;bottom:calc(48px + env(safe-area-inset-bottom,0px))}
+html.es-movil body[data-tab=edit].ct-editando #estudioBarra{left:0;right:0;bottom:env(safe-area-inset-bottom,0px);height:48px}
+html.es-movil body[data-tab=edit].ct-editando #estudioBarra button{min-width:44px;min-height:44px}
+html.es-movil body[data-tab=edit].ct-editando #editArea{left:0!important;right:0!important;top:env(safe-area-inset-top,0px)!important;bottom:calc(48px + var(--ct-alto,150px) + env(safe-area-inset-bottom,0px))!important}
+body:not([data-tab=edit]) #cartelRiel{display:none!important}
+@media(max-height:540px) and (orientation:landscape){
+  html.es-movil body[data-tab=edit].ct-editando #cartelRiel{left:auto;width:300px;top:0;bottom:48px;overflow:auto}
+  html.es-movil body[data-tab=edit].ct-editando #editArea{right:300px!important;bottom:0!important}
+  html.es-movil body[data-tab=edit].ct-editando #estudioBarra{left:auto;width:300px}
+}
+`;
+    css.textContent += `
+html.es-movil body.ct-editando #editArea {overflow:hidden}
+#cartelRiel .ct-cab [data-cartel=vista]{font-size:10px;padding-inline:6px}
+body[data-tab=edit].ct-teclado #cartelRiel{bottom:calc(48px + var(--ct-teclado))!important}
+body[data-tab=edit].ct-teclado #estudioBarra{bottom:var(--ct-teclado)!important}
+html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-teclado) + 48px + var(--ct-alto))!important}
+`;
     document.head.appendChild(css);
   }
 
@@ -712,6 +1020,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     const i = st ? stepIndex(st) : -1;
     E.sel = i >= 0 ? st : null;
     E.obj = E.sel && o.obj ? Object.assign({ st }, o.obj) : null;
+    if(st?.engine==='texto' && !o.panel){E.obj={st,kind:'texto'};o={...o,obj:E.obj,panel:false};}
     let panel = null;
     if (E.sel && o.panel) panel = { i, kind: KIND[st.engine] };
     try { _editExpandedPanel = panel; } catch (_) {}
@@ -912,8 +1221,10 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     E.marcoSucio = false;
     if (!marco) return;
     const g = geo(), dib = document.body.classList.contains('es-dibujando'), o = dib ? null : E.obj;
+    sincronizarRiel(o);
     const c = o && enEdit() && E.sel && E.sel.on ? (E.g && E.g.caja ? E.g.caja : cajaDe(o, g)) : null;
     if (!c || !g) { marco.classList.remove('es-ver'); acciones.classList.remove('es-ver'); return; }
+    guiasCartel(g,c);
     const k = g.k, ox = g.r.left - g.ar.left, oy = g.r.top - g.ar.top, pad = 6;
     const w = c.w * k + pad * 2, h = c.h * k + pad * 2;
     marco.style.width = w + 'px'; marco.style.height = h + 'px';
@@ -921,7 +1232,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     marco.classList.add('es-ver');
     // las acciones: encima del contorno si cabe; si no, debajo; si tampoco, dentro, arriba; siempre en el lienzo
     const conHoja = movil() && E.hoja === 'capa';
-    if (conHoja || E.texto || E.pleno) { acciones.classList.remove('es-ver'); return; }
+    if (activo || conHoja || E.texto || E.pleno) { acciones.classList.remove('es-ver'); return; }
     acciones.querySelector('[data-ac="texto"]').hidden = !(o.kind === 'etiqueta' || o.kind === 'texto');
     acciones.querySelector('[data-ac="ajustes"]').hidden = o.kind === 'trazo';
     acciones.classList.add('es-ver');
@@ -950,6 +1261,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     if (conXf(o)) {
       const s = Math.max(o.kind === 'texto' ? 0.25 : 0.12, Math.min(o.kind === 'texto' ? 6 : 2.2, P.xf.s * k));
       o.st.xf = { x: P.xf.x + tx / geo0.W, y: P.xf.y + ty / geo0.H, s, r: P.xf.r + a };
+      if (o.kind==='texto' && g===E.g && !g.asa && (tx||ty)) imanes(g);
       g.caja = cajaDe(o, geo0);
     } else {
       const S = geo0.S, p0 = P.p;
@@ -963,6 +1275,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     pintarMarco();
   }
   function onDown(e) {
+    if(seguirCamino(e,'inicio')) return;
     if (!enEdit()) return;
     const asa = e.target.closest && e.target.closest('.es-asa');
     if (e.target.closest && !asa && e.target.closest('#estudioAcciones, #estudioTexto, #estudioBarra')) return;
@@ -1013,6 +1326,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     }
   }
   function onMove(e) {
+    if(seguirCamino(e,'mueve')) return;
     if (!ptrs.has(e.pointerId)) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const G = E.g;
@@ -1056,6 +1370,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     ponEncuadre({ x: e0.x + dx / R.width, y: e0.y + dy / R.height }, false);
   }
   function onUp(e) {
+    if(seguirCamino(e,'fin')) return;
     document.body.classList.remove('es-gesto');
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
@@ -1083,7 +1398,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     const same = prev && now - prev.t < 340 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 30 && G.obj && prev.obj && prev.obj.st === G.obj.st && prev.obj.sid === G.obj.sid;
     E.tap = { t: now, x: e.clientX, y: e.clientY, obj: G.obj };
     if (same) { E.tap = null; editarContenido(G.obj, G.geo, toPx(G.geo, e)); return; }
-    if (G.obj && G.obj.kind === 'texto') { E.tap = null; editarContenido(G.obj, G.geo, toPx(G.geo, e)); return; }   // (un TEXTO se escribe con un toque)
+    if (G.obj?.kind === 'texto') { elegir(G.obj.st,{obj:{kind:'texto'}});abrirTexto(G.obj.st);return; }   // (un TEXTO se escribe con un toque)
     if (G.obj) {
       // elegir en el lienzo no mueve el lienzo: con la hoja de una capa abierta, la hoja pasa a esta; si no, nada sube
       E.sel = G.obj.st; E.obj = G.obj;
@@ -1136,6 +1451,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     if (!g || !st) return;
     const esTexto = st.engine === 'texto';
     if (movil() && E.hoja) { E.hoja = ''; hudHoja(); try { _editExpandedPanel = null; } catch (_) {} refrescar(); }   // (la hoja se va: el lienzo, grande)
+    if(!esTexto && texto.parentNode!==document.body) document.body.appendChild(texto);
     const campo = esTexto ? 't' : campoCercano(st, g, at), p = st.params || {};
     const lines = esTexto ? Math.max(2, Math.min(5, String(p.t || '').split('\n').length)) : MULTI[campo] || 1;
     const campoHtml = lines > 1
@@ -1195,6 +1511,12 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     const g = geo(), st = E.texto.st;
     if (!g) return;
     const esTexto = st.engine === 'texto';
+    if(esTexto && activo===st){
+      const vv=window.visualViewport, oculta=vv&&movil()?Math.max(0,innerHeight-vv.height-vv.offsetTop):0;
+      document.body.classList.toggle('ct-teclado',oculta>60);
+      document.documentElement.style.setProperty('--ct-teclado',oculta+'px');
+      sincronizarRiel(E.obj);return;
+    }
     if (esTexto && movil()) {
       const vv = window.visualViewport, vh = vv ? vv.height : innerHeight, vt = vv ? vv.offsetTop : 0, vl = vv ? vv.offsetLeft : 0, vw = vv ? vv.width : innerWidth;
       texto.classList.add('es-dock');
@@ -1211,6 +1533,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   function cerrarTexto() {
     if (!E.texto) return;
     const st = E.texto.st;
+    document.body.classList.remove('ct-teclado');
     E.texto = null; texto.hidden = true; texto.innerHTML = ''; texto.classList.remove('es-dock', 'es-de-texto');
     const vv = window.visualViewport;
     if (vv) { vv.removeEventListener('resize', ubicarTexto); vv.removeEventListener('scroll', ubicarTexto); }
@@ -1266,10 +1589,16 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     const s = steps();
     if (s.length >= maxCapas()) return null;
     const st = { engine: 'texto', on: true, params: { t: t || '', c: '#ffffff', f: letraDeFabrica(), al: 'centro', tr: 'liso' }, xf: { x: 0, y: 0, s: 1, r: 0 } };
+    const ultimo=E.ultimoTexto && s.includes(E.ultimoTexto) ? E.ultimoTexto : s.filter(c=>c.engine==='texto').at(-1);
+    if(ultimo){
+      const {t:anterior,camino,curva,...estilo}=ultimo.params;
+      Object.assign(st.params,structuredClone(estilo));
+    }
     if (!window.flipLetras) st.params = { t: t || '', c: '#ffffff', caja: false };
     else cargarLetra(st.params.f);
     E.aplicando++;
     try { s.push(st); try { _editExpandedPanel = null; } catch (_) {} E.sel = st; E.obj = { st, kind: 'texto' }; if (movil()) { E.hoja = ''; hudHoja(); } refrescar(); } finally { E.aplicando--; }
+    if (!E.formato && movil() && s.length===1 && ['cam','color','textura'].includes(fuente().type)) E.formato='historia';
     if (t) { commitYa(); pintarMarco(); return st; }
     abrirTexto(st);
     return st;
@@ -1280,7 +1609,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   function teselaDe(id) {
     id = +id;
     const t = E.teselas.get(id);
-    if (t) return t;
+    if (E.teselas.has(id)) return t;
     if (!E.teselaPend.has(id)) { E.teselaPend.add(id); cargarTesela(id).finally(() => E.teselaPend.delete(id)); }
     return null;
   }
@@ -1293,9 +1622,32 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
         try { const bm = await createImageBitmap(rec.blob); c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); } catch (_) { c = null; }
       }
     }
-    if (c) E.teselas.set(+id, c);
+    E.teselas.set(+id, c);
     return c;
   }
+  const fotosLetra=new Map();
+  const lecturaFoto=new Map();
+  function recordarFoto(id,bm){
+    if(fotosLetra.size>=8){const anterior=fotosLetra.keys().next().value;fotosLetra.get(anterior)?.close();fotosLetra.delete(anterior);}
+    fotosLetra.set(id,bm);
+  }
+  async function ponerFotoLetra(st,file){
+    const id='ventana-'+crypto.randomUUID(),bm=await createImageBitmap(file);
+    recordarFoto(id,bm);
+    await guardar(id,file,{type:'photo'});
+    if(steps().includes(st)){estiloTexto(st,{cartel:true,relleno:'foto',fotoId:id});window._editPersist?.();pintarMarco();}
+  }
+  function cargarFotoLetra(id){
+    if(fotosLetra.has(id))return Promise.resolve(fotosLetra.get(id));
+    if(!lecturaFoto.has(id)){
+      lecturaFoto.set(id,leer(id).then(async row=>{
+        if(!row?.blob){fotosLetra.set(id,null);return null;}
+        const bm=await createImageBitmap(row.blob);recordarFoto(id,bm);return bm;
+      }).catch(()=>{fotosLetra.set(id,null);return null;}).finally(()=>lecturaFoto.delete(id)));
+    }
+    return lecturaFoto.get(id);
+  }
+  function fotoDe(id){if(!fotosLetra.has(id))cargarFotoLetra(id);return fotosLetra.get(id);}
   const patrones = new WeakMap();
   // Lo llama la fuente de CAPAS (index.html): pinta el fondo de color o de textura a la medida pedida.
   function pintarFondo(ctx, w, h) {
@@ -1314,6 +1666,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     if (!per || per.tile !== tile) { per = { tile, pat: ctx.createPattern(tile, 'repeat') }; patrones.set(ctx, per); }
     const side = (f.escala > 0 && f.escala <= 1 ? f.escala : 0.34) * Math.min(w, h), k = side / Math.min(tile.width, tile.height);
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.scale(k, k); ctx.fillStyle = per.pat; ctx.fillRect(0, 0, w / k, h / k); ctx.restore();
+    if(HEX.test(f.papel)){ctx.save();ctx.globalAlpha=.74;ctx.fillStyle=f.papel;ctx.fillRect(0,0,w,h);ctx.restore();}
     return true;
   }
   // Un fondo nuevo: si una capa de dibujo tiene FONDO NEGRO (que taparía el fondo entero), se le quita; DESHACER
@@ -1456,8 +1809,10 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       return rec;
     } catch (_) { return null; }
   }
-  function registrarArchivo(blob) {
-    E.fileRev++;
+  const clavesArchivo=new WeakMap();
+  function registrarArchivo(blob, clave) {
+    clavesArchivo.set(blob,clave || clavesArchivo.get(blob) || crypto.randomUUID());
+    E.fileRev=++E.ultimaRev;
     E.files.set(E.fileRev, blob);
     for (const k of [...E.files.keys()]) if (k < E.fileRev - 6) E.files.delete(k);
     return E.fileRev;
@@ -1466,7 +1821,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   function importado(file, type, extra) {
     registrarArchivo(file);
     E.escaneoId = extra && extra.escaneo != null ? +extra.escaneo : null;
-    guardar('ultima', file, E.escaneoId != null ? { type, escaneo: E.escaneoId } : { type });
+    guardar('ultima', file, {type, escaneo:E.escaneoId, clave:clavesArchivo.get(file)});
     liberarFondoNegro();
     if (window._editPersist) window._editPersist();
     if (movil() && E.hoja === 'fondo') hoja('');
@@ -1474,9 +1829,15 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
     marcarFondo();
   }
   let restaurado = false;
-  async function restaurarFuente() {
-    if (restaurado) return;
-    restaurado = true;
+  let restauracion;
+  function restaurarFuente() {
+    if (!restaurado) {
+      restaurado=true;
+      restauracion=restaurarArchivoInicial();
+    }
+    return restauracion;
+  }
+  async function restaurarArchivoInicial() {
     const want = window._editFuenteGuardada;
     if (!want) return;
     delete window._editFuenteGuardada;
@@ -1486,8 +1847,9 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       let ok = null;
       if (rec && rec.blob && window._editImportar) ok = await window._editImportar(rec.blob);
       if (ok) {
-        registrarArchivo(rec.blob);
+        registrarArchivo(rec.blob,rec.clave);
         E.escaneoId = rec.escaneo != null ? +rec.escaneo : null;
+        if(!rec.clave) await guardar('ultima',rec.blob,{type:ok,escaneo:E.escaneoId,clave:clavesArchivo.get(rec.blob)});
         if (window._editEncGuardado) { fuente().enc = Object.assign({}, window._editEncGuardado); if (window._editPersist) window._editPersist(); }
       } else { const b = $('editSrcCam'); if (b) b.click(); }      // (sin el archivo, la cámara)
       delete window._editEncGuardado;
@@ -1502,18 +1864,18 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   function trazoIds() { return steps().filter(s => s.engine === 'trazo' && s.params && s.params.id).map(s => s.params.id); }
   function srcFoto() {
     const f = fuente(), t = f.type;
-    return { type: t, rev: (t === 'photo' || t === 'video') ? E.fileRev : 0, id: t === 'textura' ? +f.id : undefined, color: t === 'color' ? f.color : undefined, escala: t === 'textura' ? f.escala : undefined,
+    return { ...(t==='textura'?{entera:!!f.entera,papel:f.papel}:{}), type: t, rev: (t === 'photo' || t === 'video') ? E.fileRev : 0, id: t === 'textura' ? +f.id : undefined, color: t === 'color' ? f.color : undefined, escala: t === 'textura' ? f.escala : undefined,
       enc: (t === 'photo' || t === 'video') && f.enc ? Object.assign({}, f.enc) : undefined };
   }
   function firma() {
     const t = window.flipTrazo && flipTrazo.tacto;
     const tz = t ? trazoIds().map(id => id + '=' + t.snap(id).map(o => serial(o.p) + ',' + o.dx + ',' + o.dy + ',' + o.b + o.c + o.z + (o.f ? 1 : 0) + (o.tx || '')).join(';')).join('|') : '';
-    return JSON.stringify([srcFoto(), steps(), tz]);
+    return JSON.stringify([srcFoto(), steps(), tz, E.formato]);
   }
   function foto() {
     const t = window.flipTrazo && flipTrazo.tacto, trazo = {};
     if (t) for (const id of trazoIds()) trazo[id] = t.snap(id);
-    return { src: srcFoto(), steps: JSON.parse(JSON.stringify(steps())), trazo };
+    return { formato:E.formato||'original', src: srcFoto(), steps: JSON.parse(JSON.stringify(steps())), trazo };
   }
   function commit() {
     E.pend = 0; clearTimeout(E.pendTxt); E.pendTxt = 0;
@@ -1551,15 +1913,16 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       let exp0 = null; try { exp0 = _editExpandedPanel; } catch (_) {}
       const dibujaba = !!(exp0 && exp0.kind === 'trazo');
       if (E.texto) { E.texto = null; texto.hidden = true; texto.innerHTML = ''; }
+      E.formato=formatos[snap.formato]?snap.formato:'original';
       editSteps = JSON.parse(JSON.stringify(snap.steps));
       const t = window.flipTrazo && flipTrazo.tacto;
       if (t) for (const [id, list] of Object.entries(snap.trazo)) t.restore(id, list);
       const cur = Object.assign({}, srcFoto(), { enc: undefined }), want = Object.assign({}, snap.src, { enc: undefined });
-      if (JSON.stringify(cur) !== JSON.stringify(want)) {
+      if (firmaDocumento(cur) !== firmaDocumento(want)) {
         if ((want.type === 'photo' || want.type === 'video') && E.files.get(want.rev) && window._editImportar) {
           if (await window._editImportar(E.files.get(want.rev))) E.fileRev = want.rev;
         } else if (want.type === 'textura' || want.type === 'color') {
-          ponerFondo(want.type === 'textura' ? { type: 'textura', id: want.id, escala: want.escala } : { type: 'color', color: want.color });
+          ponerFondo(want.type === 'textura' ? { type: 'textura', id: want.id, escala: want.escala, entera:!!want.entera, papel:want.papel } : { type: 'color', color: want.color });
         } else {
           const b = $({ cam: 'editSrcCam', audio: 'editSrcAudio', sono: 'editSrcSono', wmp: 'editSrcWmp' }[want.type] || 'editSrcCam');
           if (b) b.click();
@@ -1569,6 +1932,7 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
       if (esImagen()) { const f = fuente(); if (snap.src.enc) f.enc = Object.assign({}, snap.src.enc); else delete f.enc; if (window._editPersist) window._editPersist(); }
       const s = steps();
       E.sel = selI >= 0 && s[selI] ? s[selI] : null; E.obj = null;
+      if(E.sel?.engine==='texto') E.obj={st:E.sel,kind:'texto'};
       // (dibujando, se sigue dibujando en la misma capa si sigue ahí)
       const sigue = dibujaba && E.sel && E.sel.engine === 'trazo' && E.sel.on;
       try { _editExpandedPanel = sigue ? { i: selI, kind: 'trazo' } : null; } catch (_) {}
@@ -1619,6 +1983,8 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   // ── Cableado ─────────────────────────────────────────────────────────────────
   function wire() {
     const a = area(), hud = $('editHUD'), list = $('editLayersList');
+    construirRiel();
+    new ResizeObserver(()=>{if(activo)sincronizarRiel(E.obj);}).observe(riel);
     a.addEventListener('pointerdown', onDown, true);
     a.addEventListener('pointermove', onMove, true);
     a.addEventListener('pointerup', onUp, true);
@@ -1933,13 +2299,81 @@ html.es-movil.es-apaisado body[data-tab="edit"].es-dibujando:not(.es-pleno) #edi
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { build(); medir(); }, { once: true });
   else setTimeout(() => { build(); medir(); restaurarFuente(); }, 0);
 
+  // Formato 1 para structured clone. La biblioteca de escaneos ya persiste por id.
+  // El volcado no abre IndexedDB, codifica imágenes ni copia los bytes de un Blob.
+  let ultimaFirmaDoc, ultimoDoc;
+  function vuelca() {
+    const clave=firma();
+    if(clave===ultimaFirmaDoc) return ultimoDoc;
+    const doc=foto(), src=doc.src;
+    if(src.type==='photo' || src.type==='video'){
+      const blob=E.files.get(src.rev);
+      if(!blob)return null;
+      src.blob=blob;src.clave=clavesArchivo.get(blob);
+    }
+    delete src.rev;
+    // La misma representación que usa la restauración nativa al leer ajustes.
+    for(const st of doc.steps){
+      if(st.engine==='texto') st.params=_editClampTexto(st.params);
+      if(st.engine==='trazo') st.params.fondo=!!st.params.fondo;
+    }
+    if(src.enc) src.enc=_editClampEnc(src.enc);
+    doc.trazo=structuredClone(doc.trazo);
+    doc.v=1;
+    ultimaFirmaDoc=clave;ultimoDoc=doc;
+    return doc;
+  }
+  function firmaDocumento(doc) {
+    return JSON.stringify(doc,(_,valor)=>{
+      if(valor instanceof Blob)return [valor.type,valor.size];
+      if(!valor || typeof valor!=='object' || Array.isArray(valor))return valor;
+      return Object.fromEntries(Object.keys(valor).sort().map(k=>[k,valor[k]]));
+    });
+  }
+  let cargaPendiente=Promise.resolve();
+  function carga(doc) {
+    if(doc?.v!==1 || !doc.src || !Array.isArray(doc.steps) || doc.steps.length>maxCapas()
+      || !doc.steps.every(st=>st && engines()[st.engine]))return Promise.resolve(false);
+    const aplicarDoc=async()=>{
+      await restaurarFuente();
+      const actual=vuelca();
+      if(actual && firmaDocumento(actual)===firmaDocumento(doc))return true;
+      const {blob,clave,...src}=doc.src;
+      src.rev=0;
+      let archivoNuevo=false;
+      if(src.type==='photo'||src.type==='video'){
+        if(!(blob instanceof Blob))return false;
+        const mismo=actual?.src.clave===clave && clave && actual.src.blob?.size===blob.size && actual.src.blob?.type===blob.type;
+        if(mismo)src.rev=E.fileRev;
+        else {
+          archivoNuevo=true;
+          src.rev=++E.ultimaRev;E.files.set(src.rev,blob);
+          clavesArchivo.set(blob,clave || crypto.randomUUID());
+        }
+      }
+      await poner({...doc,src,trazo:doc.trazo||{}});
+      if(blob && E.fileRev!==src.rev)return false;
+      if(archivoNuevo)await guardar('ultima',blob,{type:src.type,clave:clavesArchivo.get(blob)});
+      E.hist.past=[];E.hist.future=[];botones();
+      return true;
+    };
+    cargaPendiente=cargaPendiente.then(aplicarDoc,aplicarDoc);
+    return cargaPendiente;
+  }
   return {
+    vuelca, carga,
+    vuelcaFormato:()=>E.formato,
+    formato:()=>formatos[E.formato] || null,
     paso, filas, entrar, importado, cambio, deshacer, rehacer, pleno, elegir, alternarDibujo,
     pintarFondo, fondoTextura, fondoColor, abrirFondo, addTexto, hoja,
     // la imagen que se edita: su medida y su encuadre (index.html), y un escaneo que llega para editarse
     medidaImagen, pintarImagen, encuadre: () => (esImagen() ? encuadre() : null), ponEncuadre, abrirEscaneo,
     // las letras: que estén antes de componer la foto
-    letrasListas: () => { const usadas = [...new Set(steps().filter(s => s.on && s.engine === 'texto' && conFamilia(s.params)).map(s => s.params.f))]; return window.flipLetras && usadas.length ? flipLetras.listas(usadas) : Promise.resolve(true); },
+    letrasListas: async () => { await Promise.all(steps().filter(s=>s.on && conFamilia(s.params)).map(async s=>{
+      await flipLetras.esperarEjes(s.params);
+      if(s.params.relleno==='foto' && s.params.fotoId)await cargarFotoLetra(s.params.fotoId);
+      if(s.params.relleno==='textura' && s.params.tex!=null && !E.teselas.has(s.params.tex))await cargarTesela(s.params.tex);
+    })); const usadas = [...new Set(steps().filter(s => s.on && s.engine === 'texto' && conFamilia(s.params)).map(s => s.params.f))]; return window.flipLetras && usadas.length ? flipLetras.listas(usadas) : Promise.resolve(true); },
     // (para las pruebas y las hojas de evidencia)
     estado() {
       return { movil: movil(), pleno: E.pleno, hoja: E.hoja, dibujando: document.body.classList.contains('es-dibujando'), sel: E.sel ? stepIndex(E.sel) : -1,

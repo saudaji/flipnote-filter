@@ -61,6 +61,20 @@ const flipLetras = (() => {
     '>': '#..|.#.|..#|.#.|#..', '[': '##|#.|#.|#.|##', ']': '##|.#|.#|.#|##', '°': '.#.|#.#|.#.|...|...', '@': '.###.|#.###|#.#.#|#.##.|.###.',
     '—': '.....|.....|#####|.....|.....',
   };
+  Object.assign(G, {
+    "•": '...|.##|.##|...|...',
+    "–": '....|....|####|....|....',
+    "º": '.##.|#..#|.##.|....|####',
+    "ª": '.##.|...#|.###|....|####',
+    "«": '....|.#.#|#.#.|.#.#|....',
+    "»": '....|#.#.|.#.#|#.#.|....',
+    "’": '.#|#.|..|..|..',
+    "“": '.#.#|#.#.|#.#.|....|....',
+    "”": '.#.#|.#.#|#.#.|....|....',
+    "…": '.....|.....|.....|.....|#.#.#',
+    "×": '.....|#...#|.#.#.|..#..|.#.#.|#...#',
+    "€": '..##|.##.|###.|.#..|..##',
+  });
   const ACENTO = { 'á': ['a', '..#.'], 'é': ['e', '..#.'], 'ó': ['o', '..#.'], 'ú': ['u', '..#.'], 'ü': ['u', '#..#'], 'ñ': ['n', '.##.'] };
   for (const [ch, [base, row]] of Object.entries(ACENTO)) { const r = G[base].split('|'); r[0] = row; G[ch] = r.join('|'); }
   G['í'] = '.#|..|#.|#.|#.';
@@ -70,10 +84,7 @@ const flipLetras = (() => {
     if (PX[ch]) return PX[ch];
     let src = G[ch], arriba = null;
     if (!src && ACENTO_M[ch]) { src = G[ACENTO_M[ch][0]]; arriba = ACENTO_M[ch][1]; }
-    if (!src) {
-      const base = ch.normalize ? ch.normalize('NFD').replace(/[̀-ͯ]/g, '') : ch;
-      src = G[base] || G[base.toUpperCase()] || G['?'];
-    }
+    if (!src) return null;
     const filas = src.split('|'), w = filas[0].length, px = [];
     filas.forEach((f, y) => { for (let x = 0; x < f.length; x++) if (f[x] === '#') px.push(x, y); });
     if (arriba) for (let x = 0; x < arriba.length; x++) if (arriba[x] === '#') px.push(x, -1);
@@ -136,6 +147,20 @@ const flipLetras = (() => {
     '▶': '#....|##...|###..|####.|###..|##...|#....', '◀': '....#|...##|..###|.####|..###|...##|....#',
     '●': '.....|.###.|#####|#####|#####|.###.|.....', '■': '.....|#####|#####|#####|#####|#####|.....',
   };
+  Object.assign(V, {
+    "•": '.....|.....|.###.|.###.|.###.|.....|.....',
+    "–": '.....|.....|.....|####.|.....|.....|.....',
+    "º": '.###.|#...#|#...#|.###.|.....|#####|.....',
+    "ª": '.###.|....#|.####|#...#|.####|.....|#####',
+    "«": '.....|.....|..#.#|.#.#.|..#.#|.....|.....',
+    "»": '.....|.....|#.#..|.#.#.|#.#..|.....|.....',
+    "’": '..#..|..#..|.#...|.....|.....|.....|.....',
+    "“": '..#.#|.#.#.|.#.#.|.....|.....|.....|.....',
+    "”": '.#.#.|.#.#.|#.#..|.....|.....|.....|.....',
+    "…": '.....|.....|.....|.....|.....|.....|#.#.#',
+    "×": '.....|#...#|.#.#.|..#..|.#.#.|#...#|.....',
+    "€": '..###|.#...|####.|.#...|####.|.#...|..###',
+  });
   // los acentos: [arriba, abajo] (dos filas); en mayúscula van en −3 y −2, en minúscula en −1 y 0
   const AGUDO = ['...#.', '..#..'], DIERESIS = ['.....', '.#.#.'], TILDE = ['.##.#', '#..#.'];
   const VACENTO = { 'Á': ['A', AGUDO], 'É': ['E', AGUDO], 'Í': ['I', AGUDO], 'Ó': ['O', AGUDO], 'Ú': ['U', AGUDO], 'Ü': ['U', DIERESIS], 'Ñ': ['N', TILDE],
@@ -145,10 +170,7 @@ const flipLetras = (() => {
     if (VID[ch]) return VID[ch];
     let src = V[ch], acento = null, fila0 = 0;
     if (!src && VACENTO[ch]) { const [b, a] = VACENTO[ch]; src = V[b]; acento = a; fila0 = b === b.toUpperCase() ? -3 : -1; }
-    if (!src) {
-      const base = ch.normalize ? ch.normalize('NFD').replace(/[̀-ͯ]/g, '') : ch;
-      src = V[base] || V[base.toUpperCase()] || V['?'];
-    }
+    if (!src) return null;
     const filas = src.split('|'), puntos = [];
     filas.forEach((f, y) => { for (let x = 0; x < f.length; x++) if (f[x] === '#') puntos.push(x, y); });
     if (acento) {
@@ -189,7 +211,7 @@ const flipLetras = (() => {
       tr: TRATA.includes(o.tr) ? o.tr : 'liso',
     };
   }
-  const texto = p => { const t = String(p.t || ''); return p.may ? t.toLocaleUpperCase('es-MX') : t; };
+  const texto = p => { const t = String(p.t || '').normalize('NFC'); return p.may ? t.toLocaleUpperCase('es-MX') : t; };
   const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
   const luz = hex => { const [r, g, b] = rgb(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
   const claro = hex => luz(hex) > 0.6;                      // (la placa: la letra del tono contrario, como antes)
@@ -300,16 +322,160 @@ const flipLetras = (() => {
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
 
+  // Coordenadas locales en cuerpos. La vista, la selección y la toma usan el mismo recorrido.
+  const ejes = { lectura: { wght:[100,500,900], wdth:[62,100,125] }, serif: { wght:[100,900,900], opsz:[9,144,144] }, boom: { wght:[300,700,700] } };
+  const archivos = { lectura:'archivo', serif:'fraunces', boom:'fredoka' };
+  const variantes = new Map();
+  function variante(p, fam) {
+    if (!p.ejes || !ejes[fam.id]) return null;
+    const valores = Object.entries(ejes[fam.id]).map(([k,[lo,base,hi]]) => [k, Math.round(num(p.ejes[k],lo,hi,base))]);
+    const id = 'FlipCartel_' + fam.id + '_' + valores.map(v => v[1]).join('_');
+    if (!variantes.has(id)) {
+      const face = new FontFace(id, 'url(brand/fuentes/' + archivos[fam.id] + '.woff2)', { variationSettings: valores.map(([k,v]) => '"' + k + '" ' + v).join(', ') });
+      document.fonts.add(face);
+      if(variantes.size>=48){const previo=variantes.keys().next().value;document.fonts.delete(variantes.get(previo).face);variantes.delete(previo);}
+      variantes.set(id, {id, face, lista:face.load().catch(() => null)});
+    }
+    return variantes.get(id);
+  }
+  function recorrido(p, largo) {
+    if (Array.isArray(p.camino) && p.camino.length > 1) {
+      const pt = p.camino, dist = [0];
+      for (let i=1;i<pt.length;i++) dist.push(dist[i-1]+Math.hypot(pt[i][0]-pt[i-1][0],pt[i][1]-pt[i-1][1]));
+      return u => {
+        const d = Math.max(0, Math.min(1,u))*dist.at(-1);
+        let i=1;
+        while (i<pt.length-1 && dist[i]<d) i++;
+        const a=pt[i-1], b=pt[i], t=(d-dist[i-1])/(dist[i]-dist[i-1] || 1);
+        return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,Math.atan2(b[1]-a[1],b[0]-a[0])];
+      };
+    }
+    const ang=num(p.curva,-360,360,0)*Math.PI/180;
+    if (Math.abs(ang)<0.001) return u => [(u-.5)*largo,0,0];
+    const r=Math.sign(ang)*Math.max(Math.abs(largo/ang),1.45*Math.abs(ang)/(2*Math.PI)), mid=(1+Math.cos(ang/2))/2;
+    return u => { const a=(u-.5)*ang; return [r*Math.sin(a),r*(mid-Math.cos(a)),a]; };
+  }
+  const geometria = new Map();
+  document.fonts?.addEventListener('loadingdone', () => geometria.clear());
+  function componer(raw) {
+    const p=normaliza(raw), fam=familia(p.f), face=variante(raw,fam);
+    const key=JSON.stringify([p,raw.curva,raw.camino,raw.semilla,raw.ancho,raw.alto,raw.inclina,face?.id]);
+    if (geometria.has(key)) return geometria.get(key);
+    if (!medidor) medidor=document.createElement('canvas').getContext('2d');
+    const font=face ? '100px '+face.id : (fam.peso || 400)+' 100px '+(fam.css || 'sans-serif');
+    const fontLectura = '500 100px '+familia('lectura').css;
+    const M=METRICA[fam.puntos], escala=M ? .7/M.cap : 1;
+    const filas=texto(p).split('\n').map(linea => Array.from(linea,ch => {
+      const puntos=M?.glifo(ch);
+      medidor.font=M && !puntos ? fontLectura : font;
+      return {ch,w:puntos ? puntos.w*escala : medidor.measureText(ch).width/100};
+    }));
+    const espacio=p.ls+(M ? M.aire*escala : 0);
+    const anchos=filas.map(f => Math.max(.1,f.reduce((n,c)=>n+c.w+espacio,0)-espacio));
+    const largo=Math.max(...anchos), camino=recorrido(raw,largo);
+    const glyphs=[], sx=num(raw.ancho,.45,2,1), sy=num(raw.alto,.45,2,1), skew=num(raw.inclina,-.65,.65,0);
+    let semilla=raw.semilla|0, ex=.1, ey=.1;
+    const azar=() => {semilla=(Math.imul(semilla,1664525)+1013904223)|0; return (semilla>>>0)/4294967296;};
+    filas.forEach((fila,j)=>{
+      let x=p.al==='izq'?0:p.al==='der'?largo-anchos[j]:(largo-anchos[j])/2;
+      for (const {ch,w} of fila) {
+        const [px,py,a]=camino((x+w/2)/largo), dy=(j-(filas.length-1)/2)*1.18*p.lh;
+        const r=a+(raw.semilla?(azar()-.5)*.45:0), z=raw.semilla ? .75+.46*azar():1;
+        const gx=px-Math.sin(a)*dy, gy=py+Math.cos(a)*dy;
+        const tile=Math.floor(azar()*5);
+        glyphs.push({ch,w,x:gx,y:gy,r,z,tile});
+        const hw=(w/2+.09)*z, hh=.67*z;
+        const dx=Math.abs(Math.cos(r))*hw+Math.abs(Math.sin(r))*hh, dyBox=Math.abs(Math.sin(r))*hw+Math.abs(Math.cos(r))*hh;
+        ex=Math.max(ex,(Math.abs(gx+skew*gy)+dx+Math.abs(skew)*dyBox)*sx); ey=Math.max(ey,(Math.abs(gy)+dyBox)*sy);
+        x+=w+espacio;
+      }
+    });
+    const out={glyphs,sx,sy,skew,font,fontLectura,M,escala,w:2*ex,h:2*ey,camino};
+    if (geometria.size>=64) geometria.delete(geometria.keys().next().value);
+    geometria.set(key,out); return out;
+  }
+  function trazarGlifo(ctx,g,L,color,borde) {
+    ctx.fillStyle=ctx.strokeStyle=color;
+    if (borde) ctx.lineWidth=borde;
+    const gl=L.M?.glifo(g.ch);
+    if (gl) {
+      const u=L.escala;
+      ctx.beginPath();
+      for(let i=0;i<gl.px.length;i+=2) ctx.rect(-g.w/2+gl.px[i]*u,(gl.px[i+1]-L.M.cap/2)*u,u+.001,u+.001);
+      if(borde) ctx.stroke(); else ctx.fill();
+    } else {
+      ctx.scale(.01,.01); ctx.font=L.M ? L.fontLectura : L.font; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+      if (borde) {ctx.lineWidth=borde*100; ctx.strokeText(g.ch,0,35);} else ctx.fillText(g.ch,0,35);
+      ctx.scale(100,100);
+    }
+  }
+  const papeles=['#fff0bf','#ef8ca7','#d6532e','#bbd799','#282731'];
+  let mascara;
+  function pintarCartel(ctx,p,fs,cx,cy,r,material) {
+    const L=componer(p), grosor=num(p.grosor,0,.22,.06), borde=HEX.test(p.borde)?p.borde:'#151526';
+    function inicio(c) {c.save(); c.translate(cx,cy); c.rotate(r||0); c.scale(fs*L.sx,fs*L.sy); c.transform(1,0,L.skew,1,0,0); c.lineJoin='round';}
+    const degradado=p.relleno==='degradado';
+    const compuesto=degradado || (material && ['textura','foto','camara'].includes(p.relleno));
+    let tinta=HEX.test(p.c)?p.c:'#ffffff';
+    inicio(ctx);
+    let m;
+    if(compuesto) {
+      mascara=mascara||document.createElement('canvas');
+      if(mascara.width!==ctx.canvas.width || mascara.height!==ctx.canvas.height){mascara.width=ctx.canvas.width;mascara.height=ctx.canvas.height;}
+      m=mascara.getContext('2d'); m.clearRect(0,0,mascara.width,mascara.height); inicio(m);
+    }
+    for(const g of L.glyphs) {
+      if(!g.ch.trim()) continue;
+      const coloca=c=>{c.save();c.translate(g.x,g.y);c.rotate(g.r);c.scale(g.z,g.z);};
+      coloca(ctx);
+      if(p.semilla || p.tr==='placa') {ctx.fillStyle=p.semilla?papeles[g.tile]:tinta;ctx.fillRect(-g.w/2-.04,-.54,g.w+.08,1.05);}
+      if(p.sombra || p.calca) {ctx.save();ctx.translate(.08,.1);trazarGlifo(ctx,g,L,'#24202a',p.calca ? .16 : .075);trazarGlifo(ctx,g,L,'#24202a',0);ctx.restore();}
+      if(p.calca || p.doble) trazarGlifo(ctx,g,L,'#fff9e9',(p.linea||p.doble||p.tr==='contorno'?grosor*2:0)+.16);
+      if(p.linea || p.doble || p.tr==='contorno') trazarGlifo(ctx,g,L,borde,2*grosor);
+      const col=p.semilla && p.relleno!=='degradado'?(g.tile===4?'#fff7d9':'#221823'):p.tr==='placa'?(claro(p.c)?'#161616':'#fff'):tinta;
+      if(m){coloca(m);trazarGlifo(m,g,L,'#fff',0);m.restore();}
+      else trazarGlifo(ctx,g,L,col,0);
+      ctx.restore();
+    }
+    ctx.restore();
+    if(m){
+      m.restore();m.save();m.globalCompositeOperation='source-in';
+      if(degradado){
+        m.translate(cx,cy);m.rotate(r||0);
+        const w=L.w*fs,h=L.h*fs;
+        const grad=m.createLinearGradient(-w/2,-h/2,w/2,h/2);
+        grad.addColorStop(0,tinta);grad.addColorStop(1,HEX.test(p.c2)?p.c2:'#fe6949');
+        m.fillStyle=grad;m.fillRect(-w/2-fs,-h/2-fs,w+2*fs,h+2*fs);
+      }else if(p.relleno==='foto'||p.relleno==='camara'){
+        const w=material.videoWidth||material.naturalWidth||material.width,h=material.videoHeight||material.naturalHeight||material.height;
+        const box=Math.max(1,L.w*fs),alto=Math.max(1,L.h*fs),k=Math.max(box/w,alto/h);
+        m.translate(cx,cy);m.rotate(r||0);m.drawImage(material,-w*k/2,-h*k/2,w*k,h*k);
+      } else {
+        const pat=m.createPattern(material,'repeat'),k=fs*1.3/material.width;
+        pat.setTransform(new DOMMatrix().scale(k));m.fillStyle=pat;m.fillRect(0,0,mascara.width,mascara.height);
+      }
+      m.restore();ctx.drawImage(mascara,0,0);
+    }
+  }
+
   // ── Lo que usa ESTUDIO ──────────────────────────────────────────────────────
   // La caja del bloque (sin girar), en puntos del lienzo. p: params ya normalizados o no.
+  function usaCartel(p) {
+    if(!p) return false;
+    if(p.cartel) return true;
+    const puntos=METRICA[p.f];
+    return !!puntos && Array.from(texto(p)).some(ch=>ch!=='\n' && !puntos.glifo(ch));
+  }
   function medir(p0, fs) {
+    if(usaCartel(p0)){const l=componer(p0);return {w:(l.w+.2)*fs,h:(l.h+.2)*fs};}
     const p = normaliza(p0), fam = familia(p.f);
     if (fam.puntos) { const b = bloquePuntos(fam, p, fs); return { w: b.w, h: b.h }; }
     const L = layoutWeb(fam, p, fs);
     return { w: L.w, h: L.h };
   }
   // Pinta el bloque centrado en (cx, cy) y girado r. Las letras de puntos, sin giro, caen en puntos enteros.
-  function pintar(ctx, p0, fs, cx, cy, r) {
+  function pintar(ctx, p0, fs, cx, cy, r, material) {
+    if(usaCartel(p0)) return pintarCartel(ctx,p0,fs,cx,cy,r,material);
     const p = normaliza(p0), fam = familia(p.f);
     if (!String(p.t).trim()) return;
     if (!fam.puntos) { pintarWeb(ctx, fam, p, fs, cx, cy, r); return; }
@@ -346,6 +512,7 @@ const flipLetras = (() => {
   }
 
   return {
+    componer, ejes, esperarEjes: p => variante(p, familia(p.f))?.lista,
     FAMILIAS, familia, normaliza, medir, pintar, cargar, listas, lista, muestra, ALINEA, TRATA, MAX_RENGLONES, MAX_LARGO,
     // (pruebas) los glifos de las letras de puntos, en unidades, y el tamaño de unidad para un cuerpo
     glifo: (id, ch) => (id === 'video' ? glifoVideo(ch) : glifoPixel(ch)),

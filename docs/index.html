@@ -18220,7 +18220,7 @@ function loadSettings() {
         });
       // estudio: una pila vacía se respeta (CAPAS arranca vacío) · v137: el fondo de textura o de color, con su textura o su color
       const src0 = s.editPipeline.source || {};
-      window._editPipeline = { source: srcType === 'textura' ? { type: srcType, id: src0.id, escala: src0.escala } : srcType === 'color' ? { type: srcType, color: src0.color }
+      window._editPipeline = { formato: s.editPipeline.formato, source: srcType === 'textura' ? { type: srcType, id: src0.id, escala: src0.escala, entera: !!src0.entera, papel: src0.papel } : srcType === 'color' ? { type: srcType, color: src0.color }
         : (srcType === 'photo' || srcType === 'video') && _editClampEnc(src0.enc) ? { type: srcType, enc: _editClampEnc(src0.enc) } : { type: srcType }, steps };
     }
     // STAGE control state (window._stageState — see declaration near
@@ -18918,6 +18918,18 @@ function _editClampTexto(p) {
   if ('ls' in o) out.ls = num(o.ls, -0.1, 0.8, 0);
   if ('may' in o) out.may = !!o.may;
   if ('tr' in o) out.tr = ['liso', 'contorno', 'placa'].includes(o.tr) ? o.tr : 'liso';
+  if (o.cartel) {
+    out.cartel=true;
+    for (const k of ['sombra','linea','doble','calca']) if(o[k])out[k]=true;
+    for (const k of ['borde','c2']) if(hex.test(o[k]))out[k]=o[k];
+    for (const [k,lo,hi,base] of [['curva',-360,360,0],['ancho',.45,2,1],['alto',.45,2,1],['inclina',-.65,.65,0],['grosor',.01,.22,.06]]) if(k in o)out[k]=num(o[k],lo,hi,base);
+    if(Number.isInteger(o.semilla))out.semilla=o.semilla;
+    if(Number.isSafeInteger(o.tex))out.tex=o.tex;
+    if(typeof o.fotoId==='string' && /^ventana-[a-f0-9-]{36}$/.test(o.fotoId))out.fotoId=o.fotoId;
+    if(['liso','foto','camara','textura','degradado'].includes(o.relleno))out.relleno=o.relleno;
+    if(Array.isArray(o.camino))out.camino=o.camino.slice(0,2048).filter(v=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite));
+    if(o.ejes)out.ejes=Object.fromEntries(['wght','wdth','opsz'].filter(k=>Number.isFinite(o.ejes[k])).map(k=>[k,o.ejes[k]]));
+  }
   return out;
 }
 // estudio (ticket 48): el encuadre de la foto o el video que se edita (estudio-tacto.js lo pinta).
@@ -18955,6 +18967,7 @@ function drawCover(ctx, srcEl, sw, sh, w, h) {
 // ESTUDIO: medida nativa de la fuente de CAPAS (la de la cámara, la foto o el video; las fuentes de
 // sonido, la de las tomas). El cuadro de trabajo tiene su proporción; mientras graba, la del video.
 function _editSourceDims() {
+  const fmt=window.flipEstudio?.formato();if(fmt)return {w:fmt[0],h:fmt[1]};
   const t = editSource.type;
   if (t === 'cam' && vid.videoWidth) return { w: vid.videoWidth, h: vid.videoHeight };
   // (ticket 48: con encuadre, la del formato elegido o la de la imagen girada)
@@ -19109,7 +19122,7 @@ function _editLoop(ts) {
     if ((editSource.type === 'sono' || editSource.type === 'wmp') && window.flipSono && flipSono.release && activeTab !== 'sono' && activeTab !== 'wmp') flipSono.release(editSource.type);
     return;
   }
-  const minInterval = 1000 / 24 - 6;      // el ritmo lo marca el tope del bucle (maxFps)
+  const minInterval = 1000 / _editLoop.maxFps - 6;
   if (ts - _editLastFrameMs >= minInterval) {
     const nat = _editSourceDims();
     const m = _editRecDims || _estudioMedida(nat.w, nat.h, 'vista', _editArea);
@@ -19169,7 +19182,7 @@ _editLoop.maxFps = 24;
     } else if (['cam', 'audio', 'sono', 'wmp'].includes(srcType)) {
       editSource = { type: srcType };
     } else if (srcType === 'textura' && persisted.source.id != null) {   // estudio v137: el fondo de textura (su tesela la trae estudio-tacto.js)
-      editSource = { type: 'textura', id: +persisted.source.id, escala: +persisted.source.escala || 0.34 };
+      editSource = { type: 'textura', id: +persisted.source.id, escala: +persisted.source.escala || 0.34, entera: !!persisted.source.entera, papel: persisted.source.papel };
     } else if (srcType === 'color' && /^#[0-9a-f]{6}$/i.test(persisted.source.color)) {   // estudio v137: el fondo de color liso
       editSource = { type: 'color', color: persisted.source.color };
     } else {
@@ -19180,7 +19193,8 @@ _editLoop.maxFps = 24;
 
   function _editSyncPersistedState() {
     window._editPipeline = {
-      source: editSource.type === 'textura' ? { type: 'textura', id: editSource.id, escala: editSource.escala } : editSource.type === 'color' ? { type: 'color', color: editSource.color }
+      formato: window.flipEstudio?.vuelcaFormato() || window._editPipeline?.formato || 'original',
+      source: editSource.type === 'textura' ? { type: 'textura', id: editSource.id, escala: editSource.escala, entera: !!editSource.entera, papel: editSource.papel } : editSource.type === 'color' ? { type: 'color', color: editSource.color }
         : (editSource.type === 'photo' || editSource.type === 'video') && editSource.enc ? { type: editSource.type, enc: _editClampEnc(editSource.enc) } : { type: editSource.type },   // estudio v137 · ticket 48: con su encuadre
       steps: editSteps.map(s => {
         const out = { engine: s.engine, on: s.on };
@@ -19613,6 +19627,7 @@ _editLoop.maxFps = 24;
     const iw = t === 'photo' ? (el.width || el.naturalWidth) : t === 'video' ? el.videoWidth : 0, ih = t === 'photo' ? (el.height || el.naturalHeight) : t === 'video' ? el.videoHeight : 0;
     if ((t === 'textura' || t === 'color') && window.flipEstudio && flipEstudio.pintarFondo(sctx, m.w, m.h)) {}
     else if ((t === 'photo' || t === 'video') && editSource.enc && window.flipEstudio && flipEstudio.pintarImagen && flipEstudio.pintarImagen(sctx, el, iw, ih, m.w, m.h)) {}
+    else if (window.flipEstudio?.formato() && (iw || el.videoWidth)) drawCover(sctx,el,iw||el.videoWidth,ih||el.videoHeight,m.w,m.h);
     else sctx.drawImage(el, 0, 0, m.w, m.h);
     // (las letras web, cargadas antes de componer: la foto no sale con la de repuesto)
     if (window.flipEstudio && flipEstudio.letrasListas) { try { await flipEstudio.letrasListas(); } catch (_) {} }

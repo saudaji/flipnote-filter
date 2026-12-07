@@ -144,7 +144,8 @@ async function telefono(browser) {
   assert.ok(await page.locator('#estudioTexto textarea[data-campo="t"]').isVisible(), 'un toque sobre el texto lo abre para escribir');
   await tap('#estudioTexto [data-es-ac="listo"]');
   await page.waitForTimeout(300);
-  // la hoja del texto: sus mandos
+  // Del objeto a las miniaturas y a la hoja del texto.
+  await tap('#cartelRiel [data-cartel="salir"]');
   await tap('#estudioTira .es-tile[data-i]:last-child');
   await page.waitForTimeout(400);
   const mandos = await page.evaluate(() => ({ fams: document.querySelectorAll('#editLayersList .es-texto-panel .es-fam').length, al: document.querySelectorAll('#editLayersList [data-es-ac="tal"]').length, tr: [...document.querySelectorAll('#editLayersList [data-es-ac="ttr"]')].map(b => b.textContent), rangos: [...document.querySelectorAll('#editLayersList [data-es-rango]')].map(b => b.dataset.esRango), may: !!document.querySelector('#editLayersList [data-es-ac="tmay"]') }));

@@ -412,8 +412,10 @@ async function baseline(browser) {
       const other=document.createElement('canvas');other.width=640;other.height=360;
       const dark=other.getContext('2d');dark.drawImage(src,0,0);dark.fillStyle='rgba(0,0,0,.5)';dark.fillRect(0,0,640,360);
       const hashes=[];
-      for(const opts of [{camEv:-1,crf:lut},{hdr:{dark:other,bright:src,lut,gainDark:2,gainBright:1}}]){
-        if(!flipFilm.develop(src,{...opts,grain:true,seed:7.31}))throw Error('Sin GPU');
+      // (v153: el grano de las de color cambió a propósito; aquí se compara la imagen de color sin grano y,
+      //  con su grano de siempre, una de blanco y negro)
+      for(const base of [{camEv:-1,crf:lut},{hdr:{dark:other,bright:src,lut,gainDark:2,gainBright:1}}])for(const opts of [{...base,grain:false},{...base,stock:'BNORTO80',grain:true}]){
+        if(!flipFilm.develop(src,{...opts,seed:7.31}))throw Error('Sin GPU');
         const bytes=flipFilm.read().data;
         hashes.push(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''));
       }

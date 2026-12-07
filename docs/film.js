@@ -855,6 +855,15 @@
     // azul-amarillo]. (Auditoría de Neon; referencia: la sensibilidad al contraste de color de Mullen, 1985.)
     const CSF = { negative: [0.45, 0.28], reversal: [0.58, 0.36], mono: [0, 0] };
     const csfOf = stock => stock.grain.csf || CSF[stock.kind];
+    // (v153) Las nubes del grano de color en los formatos grandes. Tres tamaños, en micras de película: el
+    // cristal suelto, la nube de tinte y la aglomeración; una película rápida (menos cristales, mayores) las
+    // lleva más grandes, con más cristales que destacan («chispa») y más cargadas a lo claro («sesgo»).
+    // «fuerza» pone el grano del visor de 35 MM donde estaba; «grueso» y «color», cuánto de cada parte;
+    // «apertura», cuánto promedia un punto las nubes que le caben (con 1,3, la foto reducida al tamaño del
+    // visor mide lo que el visor); «um», la nube de referencia: la fuerza baja con la raíz del tamaño de
+    // la nube y no con el tamaño entero, para que una película rápida siga siendo la de más grano.
+    const NUBE = { fuerza: 1.78, grueso: 1, color: 1, apertura: 1.3, um: 27 };
+    const cloudOf = stock => { const m = clamp(26.6 * Math.pow(stock.grain.rho[0], -0.158), 22, 32); return { um: [0.463 * m, m, 2.22 * m], chispa: 0.48 + 0.024 * (m - 25), sesgo: 0.17 + 0.004 * (m - 25) }; };
 
     // ── LUCES (solo color): las luces que la cámara ya recortó, y cómo ruedan hacia el blanco ──
     // Lo que llega de la cámara ya pasó por su propio hombro: lo más claro viene apretado contra el
@@ -928,7 +937,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { CALIBRACION, perfilDe, bandasDe, negativePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { CALIBRACION, perfilDe, bandasDe, negativePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -1025,6 +1034,40 @@
         return texture(uCrf,vec2(t,.5)).g + max(0.,x-1.);
       }
       vec3 toFilm(vec3 x) { return vec3(filmLight(x.r),filmLight(x.g),filmLight(x.b)); }`;
+  // (v153) El grano de las películas de color, en los formatos grandes. Va en su propia versión del paso
+  // final (las de blanco y negro siguen en la de siempre, letra por letra). Cada tamaño de nube se sortea en
+  // una malla de triángulos —sin esquinas que se noten— con la varianza igual en todo punto, y se ancla a
+  // la película: mide lo mismo en el visor que en la foto. Cuando la nube es más chica que un punto, el
+  // punto ve el promedio de las que le caben (su fuerza baja como baja en un microdensitómetro).
+  // «chispa» afila el sorteo (más cristales sueltos que destacan) y «sesgo» lo carga hacia lo claro.
+  const GRANO_COLOR = `
+      uniform vec3 uGrainPx; uniform vec4 uGrainShape; uniform vec2 uGrainMix;   // lado de la nube fina, media y gruesa, en puntos; (chispa, sesgo, fuerza, apertura); (lo grueso, el color)
+      vec2 gnSorteo(vec2 cell, float salt) {
+        uvec2 q = uvec2(ivec2(cell) + ivec2(131072)) * uvec2(1597334677u, 3812015801u);
+        uint s = uint(floor(salt * 1009.) + 17.) * 747796405u, n = (q.x ^ q.y ^ s) * 277803737u;
+        n = (n >> ((n >> 28u) + 4u)) ^ n; n *= 277803737u;
+        uint a = n ^ (n >> 22u), b = a * 747796405u + 2891336453u;
+        b = ((b >> ((b >> 28u) + 4u)) ^ b) * 277803737u; b ^= (b >> 22u);
+        return vec2(float(a & 0x00ffffffu), float(b & 0x00ffffffu)) * (1. / 16777216.);
+      }
+      float gnMuestra(vec2 cell, float salt, float chispa, float sesgo) {
+        vec2 u = clamp(gnSorteo(cell, salt), .0005, .9995);
+        float g = mix(sqrt(-2. * log(u.x)) * cos(6.2831853 * u.y), log(u.x / (1. - u.x)) * .551329, chispa);
+        return (g + sesgo * (g * g - 1.)) * inversesqrt(1. + 2. * sesgo * sesgo);
+      }
+      float gnNube(vec2 p, float salt, float chispa, float sesgo) {
+        const float F2 = .36602540378, G2 = .21132486540;
+        vec2 i = floor(p + (p.x + p.y) * F2), x0 = p - i + (i.x + i.y) * G2;
+        vec2 i1 = x0.x > x0.y ? vec2(1., 0.) : vec2(0., 1.), x1 = x0 - i1 + G2, x2 = x0 - 1. + 2. * G2;
+        vec3 d = max(vec3(.5) - vec3(dot(x0, x0), dot(x1, x1), dot(x2, x2)), 0.), w = d * d;
+        return dot(w, vec3(gnMuestra(i, salt, chispa, sesgo), gnMuestra(i + i1, salt, chispa, sesgo), gnMuestra(i + 1., salt, chispa, sesgo))) * inversesqrt(max(dot(w, w), 1e-6));
+      }
+      float gnCapa(float lado, mat2 giro, float salt, float chispa, float sesgo) {
+        float t = smoothstep(.75, 1.45, lado), v = 0.;
+        if (t > .001) v += t * gnNube(giro * gl_FragCoord.xy / lado, salt, chispa, sesgo);
+        if (t < .999) v += (1. - t) * gnMuestra(floor(gl_FragCoord.xy), salt + 37.3, chispa, sesgo);
+        return v * inversesqrt(t * t + (1. - t) * (1. - t)) * lado * inversesqrt(lado * lado + uGrainShape.w);
+      }`;
   const FRAG = {
     expose: HEAD + EXPOSE + `void main() { o = vec4(exposure(vUv), 1.); }`,
     exposeLuces: HEAD + EXPOSE_LUCES + `void main() { o = vec4(exposure(vUv), 1.); }`,
@@ -1163,7 +1206,7 @@
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + `
+    final: (simple, luces, opt, adj, grano) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + `
       uniform sampler3D uPrint; uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec3 uDirR, uDirG, uDirB; uniform float uSeed, uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
       // El color del grano: lo que cada capa tiene de propio, sin su parte de luz (esa ya la lleva el grano compartido).
@@ -1217,6 +1260,7 @@
         vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
         return mix(mix(gauss1(i, salt), gauss1(i + vec2(1., 0.), salt), f.x), mix(gauss1(i + vec2(0., 1.), salt), gauss1(i + vec2(1., 1.), salt), f.x), f.y) * 1.5;
       }
+      ${grano ? GRANO_COLOR : ''}
       // LUCES: el matiz en el hombro de la copia (ver «keepHue» en la física). uMatiz = (fuerza, rodilla en la tabla).
       uniform vec2 uMatiz;
       vec3 linDe(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
@@ -1259,8 +1303,8 @@
         // D · el grano: dos tamaños de grumo; su fuerza sale de la tabla (cristales revelados) y del formato
         if (uNoise.x > .5) {
           vec2 p = gl_FragCoord.xy / uNoise.y;
-          vec3 finos = uNoise.y > 1.2 ? grumos(p, uSeed) : gauss(floor(p), uSeed), gruesos = grumos(p * .43, uSeed + 91.);
-          float fino = finos.r, grueso = gruesos.r;
+          ${grano ? '' : `vec3 finos = uNoise.y > 1.2 ? grumos(p, uSeed) : gauss(floor(p), uSeed), gruesos = grumos(p * .43, uSeed + 91.);
+          float fino = finos.r, grueso = gruesos.r;`}
           if (uCry.x > 0.) {
             // Cine chico: los cristales gruesos y los finos, uno por uno (compartidos por las capas); en
             // color, además, el color propio de cada capa, a la escala del grano. En una diapositiva lo
@@ -1281,7 +1325,23 @@
               if (uCry.z > 0.) n -= 1.10 * sig * sig * (1. - n);
             }
           }
-          else if (uMono > .5) n += lookup(xe, NOISE) * uNoise.z * (.8 * fino + .6 * grueso);   // una sola emulsión: un solo grano
+          ${grano ? `else {
+            // Color (v153): el mismo reparto de siempre —lo fino con la fuerza de los cristales finos, lo
+            // grueso con la de los gruesos, compartido por las tres capas, y encima el color propio de cada
+            // capa—, pero dibujado en nubes del tamaño que tienen en la película: tres tamaños, cada uno
+            // con su malla girada, y lo que cada punto alcanza a ver de cada uno. Los giros van a 7,5° más
+            // un múltiplo de 15°: la malla de triángulos tiene seis direcciones y, a otros ángulos, el grano
+            // pesa más a lo largo de los ejes de la imagen que en las diagonales (o al revés).
+            float sp = uGrainShape.x, sk = uGrainShape.y;
+            float o1 = gnCapa(uGrainPx.x, mat2(.9914449, -.1305262, .1305262, .9914449), uSeed + 1.1, sp, sk);
+            float o2 = gnCapa(uGrainPx.y, mat2(.9238795, -.3826834, .3826834, .9238795), uSeed + 17.7, sp * .85, sk * .7);
+            float o3 = gnCapa(uGrainPx.z, mat2(.7933533, -.6087614, .6087614, .7933533), uSeed + 53.3, sp * .55, sk * .35);
+            // (el color, a la escala de la nube y no punto por punto; la capa azul, con las nubes mayores)
+            vec3 tinte = vec3(gnCapa(uGrainPx.y * 1.087, mat2(.6087614, -.7933533, .7933533, .6087614), uSeed + 109.1, sp * .5, 0.),
+                              gnCapa(uGrainPx.y * 1.087, mat2(.9914449, -.1305262, .1305262, .9914449), uSeed + 151.3, sp * .5, 0.),
+                              gnCapa(uGrainPx.y * 1.351, mat2(.7933533, -.6087614, .6087614, .7933533), uSeed + 193.7, sp * .4, 0.));
+            n += uGrainShape.z * (uTie.x * (lookup(xe, FINE) * (.85 * o1 + .527 * o2) + uGrainMix.x * lookup(xe, COARSE) * (.78 * o2 + .626 * o3)) + uGrainMix.y * lookup(xe, NOISE) * colorDe(tinte));
+          }` : `else if (uMono > .5) n += lookup(xe, NOISE) * uNoise.z * (.8 * fino + .6 * grueso);   // una sola emulsión: un solo grano
           else {
             // Color: el grano es el de la plata —el mismo dibujo que en blanco y negro—, compartido por
             // las tres capas, y cada tamaño lleva la fuerza de SUS cristales: los gruesos (la sub-emulsión
@@ -1289,7 +1349,7 @@
             // al subir la exposición. Encima, el color: lo que cada capa tiene de propio (los otros dos
             // canales de esos mismos sorteos), a la misma escala que el grano y rebajado como lo ve el ojo.
             n += uNoise.z * (uTie.x * (lookup(xe, FINE) * fino + lookup(xe, COARSE) * grueso) + lookup(xe, NOISE) * colorDe(vec3(finos.g, finos.b, gruesos.g)));   // (sorteos que el grano compartido no usa; la capa azul, con el dibujo grueso: sus cristales son los mayores)
-          }
+          }`}
         }
         if (uMode > .5) { o = vec4(clamp(n, 0., 1.), 1.); return; }                    // (pruebas: el negativo)
         // E · la ampliadora centra el negativo (uShift) y el papel lo vuelve positivo
@@ -1801,8 +1861,9 @@
     // (sin destinos flotantes, LUCES va en su propia versión del paso final: se compila al primer uso)
     const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !physics.PAPERS[paperIx].cine && !o.mode && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN;
     const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '');
-    const key = adj ? finalKey + 'Adj' : finalKey;
-    const P = G.prog[key] || (G.prog[key] = program(gl, FRAG.final(!G.float, !!lu, !!opt, adj)));
+    // (las de color llevan su grano en otra versión del paso final: las de blanco y negro no cambian de programa)
+    const nubes = !film.mono, key = (adj ? finalKey + 'Adj' : finalKey) + (nubes ? 'Nubes' : '');
+    const P = G.prog[key] || (G.prog[key] = program(gl, FRAG.final(!G.float, !!lu, !!opt, adj, nubes)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -1842,6 +1903,12 @@
     // el grumo de grano mide unas 11 micras: en puntos, según el formato; su fuerza baja con su lado
     const cell = Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
     gl.uniform3f(P.u.uNoise, o.grain === false ? 0 : 1, cell, soften / (cell * upp));
+    if (nubes) {
+      const nube = physics.cloudOf(stock);
+      gl.uniform3f(P.u.uGrainPx, nube.um[0] / upp, nube.um[1] / upp, nube.um[2] / upp);
+      gl.uniform4f(P.u.uGrainShape, nube.chispa, film.reversal ? -nube.sesgo : nube.sesgo, physics.NUBE.fuerza * soften / Math.sqrt(nube.um[1] * physics.NUBE.um), physics.NUBE.apertura);
+      gl.uniform2f(P.u.uGrainMix, physics.NUBE.grueso, physics.NUBE.color);
+    }
     gl.uniform1f(P.u.uSeed, o.seed || 0); gl.uniform1f(P.u.uMode, o.mode || 0); gl.uniform1f(P.u.uMono, film.mono ? 1 : 0);
     gl.uniform1f(P.u.uDither, set.print.half ? 1 : 0); gl.uniform1f(P.u.uHalfOut, inPaper ? 1 : 0); gl.uniform2f(P.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size);
     gl.uniform2f(P.u.uRes, w, h);

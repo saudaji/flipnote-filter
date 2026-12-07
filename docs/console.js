@@ -38,6 +38,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     const table = {filmFormat:'FORMATS',filmPaper:'PAPERS',filmFilter:'FILTERS',filmToner:'TONERS',filmLight:'LIGHTS'}[id];
     if (table && typeof camFamily !== 'undefined' && camFamily === 'FILM') return window.flipFilmPhysics?.[table]?.slice(0, +e.input.max + 1).map(v => v.name);
     if (id === 'filmGrain') return ['NO','SÍ'];
+    if (id === 'dreamSweep') return window.flipDream?.times.map(time => time.label);
     if (id === 'dsiTrama') return DSI_TRAMAS.map(v => v.label);
     if (e.row?.dataset.fx) {
       const cfg = FX_CAM_CTRLS[e.row.dataset.fx].find(c => c.id === e.row.dataset.fxId);
@@ -318,6 +319,16 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
   }
   const visible = el => !!el && el.style.display !== 'none' && !(el.id === 'palColorTabs' && el.classList.contains('cam-color-hidden'));
   const filmPane = $('filmEditPanel');
+  const dreamStyle = document.createElement('style');
+  dreamStyle.textContent = `
+    body[data-tab="cam"] #palettes[data-sec="film-body"] #filmEditPanel[data-dream] > .cs-slot[data-film-body]:not([data-dream-control]),
+    body[data-tab="cam"] #palettes[data-sec="film-body"] #filmEditPanel[data-dream] #btnFilmFalso,
+    body[data-tab="cam"] #palettes #filmEditPanel[data-dream] #filmCapturaKeys > :is(#btnFilmProteger, #btnFilmDoble, #btnFilmFlash) { display: none !important; }
+    body[data-tab="cam"] #palettes #filmCapturaKeys #btnFilmDream { text-transform: uppercase !important; }
+    body[data-tab="cam"] #palettes #filmCapturaKeys #btnFilmDream[hidden] { display: none !important; }
+    body[data-tab="cam"] #palettes #filmEditPanel[data-dream] #btnFilmDream { max-width: 148px; }
+  `;
+  document.head.appendChild(dreamStyle);
   function available(sec) {
     if (sec === 'cam') return FAMILY_PANES.some(id => { const pane = $(id); return pane && pane.style.display === 'block'; });
     if (sec === 'head') return filmPane && filmPane.style.display === 'block' && !!filmPane.querySelector('[data-film-copy]:not([hidden])');

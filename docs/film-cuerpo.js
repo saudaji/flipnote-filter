@@ -125,6 +125,14 @@
     return ok;
   }
 
+  function dreamFocus(on) {
+    const state = camera, distance = state?.stops[state.focusAt - 1];
+    if (!state?.manual || distance == null) return;
+    const turn = ++state.focusTurn;
+    const patch = on ? { focusMode: 'continuous' } : { focusMode: 'manual', focusDistance: distance };
+    return apply(state, patch, ['focusMode', 'focusDistance'], () => camera === state && turn === state.focusTurn);
+  }
+
   function lightOff(job) {
     if (!job.lit) return;
     if (!job.off) job.off = apply(job.state, { torch: false }, ['torch']).then(ok => {
@@ -407,7 +415,7 @@
   }
   window.flipFilmCuerpo = {
     onTrack, onRelease, onCamState, onSwitch, wantsFlash, takePhoto, syncUI: sync,
-    busy: () => !!shot, setFocus, medirLinterna, mapaLuz, compararLuz,
+    busy: () => !!shot, setFocus, dreamFocus, medirLinterna, mapaLuz, compararLuz,
     zoom: (track, value) => camera?.track === track && (camera.manual || shot)
       ? apply(camera, { zoom: value }, ['zoom']) : null,
     state: () => ({ torch: !!camera?.torch, destello: !!camera?.destello, flash: !!camera?.flash,

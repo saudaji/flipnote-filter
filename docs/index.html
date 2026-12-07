@@ -3778,10 +3778,26 @@
     </div>
     <input id="filmFilePicker" type="file" accept="image/*" multiple hidden>
     <div id="filmCapturaKeys" class="cs-keys">
+      <button type="button" id="btnFilmDream" aria-pressed="false" hidden>DREAMCAM</button>
       <button type="button" id="btnFilmProteger" aria-pressed="false" hidden>PROTEGER</button>
       <button type="button" id="btnFilmDoble" aria-pressed="false" hidden>DOBLE</button>
       <button type="button" id="btnFilmFalso" aria-pressed="false">FALSO COLOR</button>
       <button type="button" id="btnFilmFlash" aria-pressed="false" hidden>FLASH</button>
+    </div>
+    <div class="dream-ctrl-row" data-film-body data-dream-control hidden>
+      <span class="film-lbl">ENFOQUE</span>
+      <span class="film-val" id="vDreamFocus">MEDIO</span>
+      <input type="range" id="dreamFocus" aria-label="Enfoque" min="0" max="10" step="1" value="5">
+    </div>
+    <div class="dream-ctrl-row" data-film-body data-dream-control hidden>
+      <span class="film-lbl">BARRIDO</span>
+      <span class="film-val" id="vDreamSweep">1 S</span>
+      <input type="range" id="dreamSweep" aria-label="Barrido" min="0" max="4" step="1" value="2">
+    </div>
+    <div class="dream-ctrl-row" data-film-body data-dream-control hidden>
+      <span class="film-lbl">DESTELLO</span>
+      <span class="film-val" id="vDreamFlare">MEDIO</span>
+      <input type="range" id="dreamFlare" aria-label="Destello" min="0" max="10" step="1" value="5">
     </div>
     <div class="film-ctrl-row" data-film-body>
       <span class="film-lbl">ACUTANCIA</span>
@@ -5763,7 +5779,7 @@ const CAM_FAMILIES = {
 // Los motores se piden al elegir cámara o módulo. El servicio sin conexión
 // ya guarda las mismas rutas. Tras pintar el visor queda una cola en reposo.
 const _flipFilmAssets = ['film-optica.js', 'film-acutancia.js', 'film.js', 'film-cuerpo.js', 'captura.js',
-  'obturador.js', 'film-manual.js', 'film-lut.js', 'film-archivos.js'];
+  'obturador.js', 'dream.js', 'film-manual.js', 'film-lut.js', 'film-archivos.js'];
 const _flipStampAssets = ['estampilla.js', 'papel.js'];
 const _flipClonAssets = [..._flipFilmAssets, 'clon-film.js', 'qr.js', 'clon.js', 'referencias.js', 'silhouette.js'];
 let _flipTextureLookAssets = [];
@@ -6211,12 +6227,19 @@ function drawCameraFrame(frame) {
         try { drawCameraFrame({ ...frame, profile: { ...frame.profile, renderer: 'auto03' } }); } catch (_) {}
       }
       return frame;
-    case 'clon':
-      if (!(window.renderClon && renderClon(frame.source, frame.srcW, frame.srcH, frame.targetCtx, frame.mirror, frame.profile.variant,
-        { now: frame.options.now, path: frame.path, outW: frame.options.outW, outH: frame.options.outH, own: frame.options.own, motion: frame.options.motion, hdr: frame.options.hdr }))) {
+    case 'clon': {
+      if (frame.options.own && window.flipDream?.active()) _useCamLayers('film', frame.now);
+      const dreamFrame = window.flipObturador?.clonDream(frame), input = dreamFrame || frame;
+      const rendered = window.renderClon && renderClon(input.source, input.srcW, input.srcH, frame.targetCtx,
+        dreamFrame ? false : frame.mirror, frame.profile.variant, { now: frame.options.now, path: frame.path,
+          outW: frame.options.outW, outH: frame.options.outH, own: frame.options.own, motion: frame.options.motion,
+          hdr: dreamFrame?.hdr || frame.options.hdr });
+      if (rendered && dreamFrame && frame.options.hdr?.dream) frame.options.hdr.revelada = true;
+      if (!rendered) {
         try { drawCameraFrame({ ...frame, profile: { ...frame.profile, renderer: 'auto03' } }); } catch (_) {}
       }
       return frame;
+    }
     case 'matriz':
     case 'tesela':
     case 'chispa':
@@ -14655,7 +14678,7 @@ async function _renderCameraJpeg(options, shot) {
       let still = null;
       if (options.reintento) {
         // (el reintento va por el camino llano: el cuadro de vídeo, sin obturador, destello ni horquilla)
-      } else if (!options.portal && camFamily === 'FILM' && window.flipObturador?.quiereCaptura()) {
+      } else if (!options.portal && window.flipObturador?.quiereCaptura()) {
         still = await flipObturador.capturarFoto({ video: vid, stock: camVariant, width, height, mirror: camMirror(), crop: cropCoordsForDims, shot, sensorStill: () => (sinToma ? Promise.resolve(null) : sensorStill(shot)), matchFraming: _matchStillFraming });
         if (!still) return null;
         _lastPhotoInfo = { from: still.from };
@@ -14751,7 +14774,10 @@ btnCap.addEventListener('click', async () => {
   if (window.flipPixel && flipPixel.disparo('cam')) return;       // (PÍXEL FINO con la tecla GIF: el disparador graba un GIF)
   if (camMode === 'foto') {
     // Take photo
-    if (_photoBusy) return;                                        // la toma anterior aún se está revelando
+    if (_photoBusy) {
+      window.flipObturador?.cortaDream();
+      return;
+    }
     _photoBusy = true;
     if (!window.flipObturador?.enLenta()) { flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120); }
     let shot = null;

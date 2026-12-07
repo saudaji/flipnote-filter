@@ -66,6 +66,11 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     const grumos = await page.evaluate(() => [2, 4, 6].map(c => flipClon.learn(clonRefs.grainy(400, 34, c)).grain));
     assert.ok(grumos[0].cells > 150 && grumos[0].cells < 300 && grumos[1].cells > 75 && grumos[1].cells < 140 && grumos[2].cells > 35 && grumos[2].cells < 85, 'mide el tamaño del grano: ' + JSON.stringify(grumos.map(g => g.cells)));
     assert.ok(grumos.every(g => g.amount > 0.07 && g.amount < 0.16), 'y su fuerza no depende del tamaño: ' + JSON.stringify(grumos.map(g => g.amount)));
+    // «Grano por octavas»: el grano de punto vivo se guarda por capas (1, 2, 4 y 8 puntos) y así se dibuja; el
+    // de grumo suave, mayor que el punto, no lo explican esas capas y se queda con su octava suave de siempre.
+    const vivo = await page.evaluate(() => flipClon.learn(clonRefs.grainy(400, 34, 1)).grain);
+    assert.ok(Array.isArray(vivo.oct) && vivo.oct.length === 4 && vivo.oct[0] > 0.02 && vivo.oct[0] > 4 * Math.max(vivo.oct[1], vivo.oct[2], vivo.oct[3]) && vivo.fine === 400, 'el grano de un punto es casi todo de la capa fina: ' + JSON.stringify(vivo));
+    assert.ok(Array.isArray(grumos[0].oct) && !grumos[1].oct && !grumos[2].oct, 'por capas solo el que las capas explican: ' + JSON.stringify(grumos.map(g => [g.miss, !!g.oct])));
     assert.ok(L.grainy.rampMix < 0.5 && !L.grainy.limited, 'una foto a color no es un duotono ni una paleta cerrada');
     assert.deepEqual([L.poster.limited, L.poster.palette.length, L.poster.screen.type, L.poster.pixel], [true, 4, 'none', 0], 'cartel: cuatro tintas planas');
     assert.ok(L.poster.edge > 0.2, 'y línea de tinta: ' + L.poster.edge);

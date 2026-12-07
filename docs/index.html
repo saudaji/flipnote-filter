@@ -208,6 +208,19 @@
         && (pendiente || !ajustesPrevios.some(k => localStorage.getItem(k) !== null));
       if (window.flipPrimeraSesion) localStorage.setItem('flip.primera.pendiente','1');
     } catch (_) { window.flipPrimeraSesion = false; }
+    // Volver a donde estaba (sesion.js): si la app se cerró hace poco —el sistema descartó la pestaña, un
+    // atrás, recargar, abrirla otra vez desde su icono—, se salta la portada. Se decide aquí, antes de pintar.
+    // Mandan sobre la instantánea: un enlace (de look, de mudanza, lo compartido), la primera vez y las
+    // entradas de la guía. «Hace poco»: 30 minutos desde la última vez que la app estuvo a la vista.
+    // (Con el navegador manejado por pruebas no vuelve, salvo que la prueba lo pida: las de siempre recargan
+    // y tocan la portada.)
+    window.flipSesionFormato = 1; window.flipSesionPlazo = 30 * 60 * 1000; window.flipSesionVuelve = null;
+    try {
+      const s = JSON.parse(localStorage.getItem('flip.sesion') || 'null'), edad = s ? Date.now() - s.t : -1;
+      if (s && s.v === flipSesionFormato && typeof s.modulo === 'string' && edad >= 0 && edad < flipSesionPlazo
+        && !entradaDirecta && !window.flipPrimeraSesion && !/[?&](medir|guia)=/.test(location.search)
+        && !(navigator.webdriver && !window.__flipSesionPrueba)) window.flipSesionVuelve = s;
+    } catch (_) {}
   </script>
   <script src="./telemetria.js"></script>
   <noscript><div style="position:fixed;left:0;top:0;right:0;bottom:0;background:#E7E0CF;color:#232427;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:28px 22px">FLIP necesita JavaScript para funcionar. Actívalo en los ajustes del navegador y recarga.</div></noscript>
@@ -3411,6 +3424,7 @@
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir" hidden>Respaldo</button>
 </div>
+<script>/* Vuelta a la sesión: la portada no llega a verse (sesion.js pone el resto). */if (window.flipSesionVuelve) document.getElementById('splash').classList.add('hidden');</script>
 
 <dialog id="telePanel" aria-labelledby="teleTitulo">
   <button type="button" id="teleCerrar">Cerrar</button>
@@ -14787,8 +14801,8 @@ btnCap.addEventListener('click', async () => {
           lastBlob = take;
           if (steadyFps) _flipSteady.set(take, steadyFps);
           if (job.audio) _flipConSonido.add(take);
-          // Si la toma se cerró porque la página pasó a segundo plano, se guarda al volver.
-          await whenVisible();
+          // Si la toma se cerró porque la página pasó a segundo plano, entra ya al carrete (si el sistema
+          // descarta la pestaña mientras tanto, no se pierde) y sale del teléfono al volver (shell.js).
           await saveBlob(take, _flipName('cam', ext));
         }
       });
@@ -15162,7 +15176,8 @@ async function _bootFromSplash() {
     splash.classList.add('hidden');
     if (activeTab === 'cam') window.flipGuia?.permiso();
   } catch (err) {
-    if (entradaDirecta) { cameraFailed(err); return; }
+    // (de vuelta a la sesión la portada ya no está: lo que pasó lo cuenta la puerta de la cámara)
+    if (entradaDirecta || window.flipSesionVuelve) { cameraFailed(err); return; }
     document.getElementById('entradaEstado').textContent = cameraGateMessage(err)[0] + '. Puedes entrar por aquí.';
     document.getElementById('entradaAlternas').hidden = false;
     document.getElementById('btnSplashSono').focus({preventScroll:true});
@@ -20076,6 +20091,7 @@ addEventListener('hashchange', cargarEntradaDirecta);
 </script>
 <script src="./guia.js"></script>
 <script src="./primera-vez.js"></script>
+<script src="./sesion.js" defer onerror="document.getElementById('splash').classList.remove('hidden')"></script><!-- sesión: salir sin querer no cuesta nada (volver a donde estaba, y el atrás del sistema); si no llega, la portada de siempre -->
 <script type="module" src="./archivo/entrada.js"></script>
 </body>
 </html>

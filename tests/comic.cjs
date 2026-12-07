@@ -315,7 +315,172 @@ async function run() {
       out.dotFotoW = +dotFoto.toFixed(5);
       out.dotRatio = dotFoto > 0 ? +(dotVisor / dotFoto).toFixed(3) : 0;
 
-      // 10. suelta() libera TODAS las texturas, FBOs, programas, VAOs y VBOs reservados por el motor
+      // 10. Estructura: línea de tinta sobre bordes principales, limpieza sin cortes inventados,
+      //     protección de piel y estabilidad temporal (< 1% en zona quieta con objeto móvil).
+      function makeUploadTex(sc) {
+        const tex = origCreateTex();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sc);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, foreignTex0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, foreignTex1);
+        gl.activeTexture(gl.TEXTURE2);
+        return tex;
+      }
+
+      // Escena estructural: pared lisa neutra, rostro de piel con ojos y boca, y franja de pasto opcional
+      function makeStructCanvas(w, h, withGrass, handPhase, noiseSeed) {
+        const sc = document.createElement('canvas'); sc.width = w; sc.height = h;
+        const ctx = sc.getContext('2d');
+        ctx.fillStyle = '#a49b8f'; ctx.fillRect(0, 0, w, h);
+        if (withGrass) {
+          ctx.fillStyle = '#4e9c38'; ctx.fillRect(0, h * 0.72, w, h * 0.28);
+        }
+        // Cabello y hombros oscuros para dar masa de sombra real (como en retrato / exterior / roomLit)
+        ctx.fillStyle = '#181412';
+        ctx.beginPath(); ctx.ellipse(w * 0.35, h * 0.38, w * 0.16, h * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(w * 0.35, h * 0.78, w * 0.22, h * 0.16, 0, Math.PI, 0); ctx.fill();
+        // Rostro cálido de piel con luz lateral y rasgos interiores (ojos y boca)
+        const sk = ctx.createLinearGradient(w * 0.22, 0, w * 0.48, 0);
+        sk.addColorStop(0, '#f0c2a0'); sk.addColorStop(1, '#a06c50');
+        ctx.fillStyle = sk;
+        ctx.beginPath(); ctx.ellipse(w * 0.35, h * 0.42, w * 0.12, h * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#181412';
+        ctx.beginPath(); ctx.arc(w * 0.31, h * 0.38, w * 0.012, 0, Math.PI * 2); ctx.arc(w * 0.39, h * 0.38, w * 0.012, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#6c2e28'; ctx.lineWidth = Math.max(2, w * 0.006);
+        ctx.beginPath(); ctx.arc(w * 0.35, h * 0.46, w * 0.045, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+        // Objeto móvil en el extremo derecho para prueba de video
+        if (handPhase != null) {
+          const hx = w * (0.80 + 0.07 * Math.sin(handPhase));
+          const hy = h * (0.52 + 0.04 * Math.cos(handPhase * 2));
+          ctx.fillStyle = '#d9a583';
+          ctx.fillRect(hx - w * 0.04, hy - h * 0.14, w * 0.08, h * 0.28);
+        }
+        if (noiseSeed) {
+          const img = ctx.getImageData(0, 0, w, h), d = img.data;
+          let s = noiseSeed >>> 0;
+          for (let i = 0; i < d.length; i += 4) {
+            s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+            const n = (((s >>> 16) / 65536) - 0.5) * 4;
+            d[i] = Math.max(0, Math.min(255, d[i] + n));
+            d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+            d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
+          }
+          ctx.putImageData(img, 0, 0);
+        }
+        return sc;
+      }
+
+      const cfgStruct3 = Object.assign(api.ajustes('TINTA'), {
+        tintas: ['#242e1f', '#567ab4', '#37af3d'],
+        acento: null,
+        sombreado: 'tramado',
+        tamano: 0.0036,
+        contorno: 0.65,
+        sombras: 0.48,
+        papel: { color: '#ffffff', moteado: 0 },
+        semilla: 105,
+      });
+
+      // 10a. Con pasto: la piel NUNCA recibe verde, el pasto SÍ recibe verde, la pared lisa NO se parte
+      const texWithGrass = makeUploadTex(makeStructCanvas(640, 360, true, null, 0));
+      motor.dibuja(texWithGrass, 640, 360, cfgStruct3, foreignFbo);
+      const pxGrass = readFbo(foreignFbo, 640, 360);
+      const isGreen = (buf, o) => buf[o] === 0x37 && buf[o + 1] === 0xaf && buf[o + 2] === 0x3d;
+      const isBlue = (buf, o) => buf[o] === 0x56 && buf[o + 1] === 0x7a && buf[o + 2] === 0xb4;
+      const isDarkPx = (buf, o) => buf[o] === 0x24 && buf[o + 1] === 0x2e && buf[o + 2] === 0x1f;
+      // Nota: readPixels va de abajo (y=0) hacia arriba (y=359)
+      let skinTot = 0, skinGreen = 0, grassTot = 0, grassGreen = 0, wallTot = 0, wallGreen = 0;
+      let contourHits = 0, contourChecks = 0;
+      for (let y = 0; y < 360; y++) {
+        const yTop = 359 - y;
+        for (let x = 0; x < 640; x++) {
+          const o = (y * 640 + x) * 4;
+          // Interior del rostro (piel)
+          const dx = (x - 640 * 0.35) / (640 * 0.09);
+          const dy = (yTop - 360 * 0.42) / (360 * 0.18);
+          if (dx * dx + dy * dy < 0.7 && yTop > 360 * 0.48) {
+            skinTot++;
+            if (isGreen(pxGrass, o)) skinGreen++;
+          }
+          // Franja de pasto (abajo)
+          if (yTop > 360 * 0.80 && yTop < 360 * 0.94 && x > 40 && x < 600) {
+            grassTot++;
+            if (isGreen(pxGrass, o)) grassGreen++;
+          }
+          // Pared lisa superior derecha
+          if (yTop > 360 * 0.08 && yTop < 360 * 0.62 && x > 640 * 0.56 && x < 640 * 0.94) {
+            wallTot++;
+            if (isGreen(pxGrass, o)) wallGreen++;
+          }
+        }
+      }
+      // Comprueba línea de tinta en el contorno del óvalo del rostro (tolerancia ±3 px)
+      for (let k = 0; k < 48; k++) {
+        const ang = (k / 48) * Math.PI * 2;
+        const cx = Math.round(640 * (0.35 + 0.12 * Math.cos(ang)));
+        const cyTop = Math.round(360 * (0.42 + 0.24 * Math.sin(ang)));
+        const cy = 359 - cyTop;
+        contourChecks++;
+        let hit = false;
+        for (let dy = -3; dy <= 3 && !hit; dy++) {
+          for (let dx = -3; dx <= 3 && !hit; dx++) {
+            const nx = cx + dx, ny = cy + dy;
+            if (nx >= 0 && nx < 640 && ny >= 0 && ny < 360 && isDarkPx(pxGrass, (ny * 640 + nx) * 4)) hit = true;
+          }
+        }
+        if (hit) contourHits++;
+      }
+      out.skinThirdPct = +(skinGreen / Math.max(1, skinTot) * 100).toFixed(2);
+      out.grassThirdPct = +(grassGreen / Math.max(1, grassTot) * 100).toFixed(2);
+      out.wallNoSplitGreenPct = +(wallGreen / Math.max(1, wallTot) * 100).toFixed(2);
+      out.contourRecall = +(contourHits / Math.max(1, contourChecks)).toFixed(3);
+
+      // 10b. Sin pasto (solo pared lisa neutra + piel): no inventa corte de 3ª tinta en la pared
+      const texWallOnly = makeUploadTex(makeStructCanvas(640, 360, false, null, 0));
+      motor.dibuja(texWallOnly, 640, 360, cfgStruct3, foreignFbo);
+      const pxWallOnly = readFbo(foreignFbo, 640, 360);
+      let woTot = 0, woGreen = 0;
+      for (let i = 0; i < pxWallOnly.length; i += 4) {
+        woTot++;
+        if (isGreen(pxWallOnly, i)) woGreen++;
+      }
+      out.flatSceneThirdPct = +(woGreen / Math.max(1, woTot) * 100).toFixed(2);
+
+      // 10c. Estabilidad temporal en video animado (12 cuadros con objeto móvil a la derecha + ruido)
+      const vidTexs = [];
+      let prevVid = null, maxStaticVidFlip = 0;
+      for (let f = 0; f < 12; f++) {
+        const vt = makeUploadTex(makeStructCanvas(640, 360, true, f * 0.45, 500 + f * 37));
+        vidTexs.push(vt);
+        motor.dibuja(vt, 640, 360, cfgStruct3, foreignFbo);
+        const cur = readFbo(foreignFbo, 640, 360);
+        if (prevVid) {
+          let stTot = 0, stFlip = 0;
+          // Mitad izquierda (lejos del objeto móvil en x >= 0.68)
+          for (let y = 0; y < 360; y++) {
+            for (let x = 0; x < 384; x++) {
+              stTot++;
+              const o = (y * 640 + x) * 4;
+              if (Math.abs(cur[o] - prevVid[o]) > 24 || Math.abs(cur[o + 1] - prevVid[o + 1]) > 24 || Math.abs(cur[o + 2] - prevVid[o + 2]) > 24) {
+                stFlip++;
+              }
+            }
+          }
+          const pct = stFlip / stTot * 100;
+          if (pct > maxStaticVidFlip) maxStaticVidFlip = pct;
+        }
+        prevVid = cur;
+      }
+      out.videoMaxStaticFlipPct = +maxStaticVidFlip.toFixed(2);
+
+      // 11. suelta() libera TODAS las texturas, FBOs, programas, VAOs y VBOs reservados por el motor
       motor.suelta();
       out.leakedTextures = liveTex.size;
       out.leakedFbos = liveFbo.size;
@@ -324,7 +489,7 @@ async function run() {
       out.leakedBuffers = liveBuf.size;
 
       // Limpieza de recursos propios de la prueba
-      [src640, srcN1, srcN2, foreignTex0, foreignTex1, fboColTex, bigTex].forEach(t => origDelTex(t));
+      [src640, srcN1, srcN2, texWithGrass, texWallOnly, ...vidTexs, foreignTex0, foreignTex1, fboColTex, bigTex].forEach(t => origDelTex(t));
       [foreignFbo, bigFbo].forEach(f => origDelFbo(f));
       origDelVao(foreignVao);
       origDelBuf(foreignBuf);
@@ -350,13 +515,19 @@ async function run() {
     assert.ok(res.noiseFlipTintaPct < 3.0, `Hervido TINTA con ruido distinto >= 3%: ${res.noiseFlipTintaPct}%`);
     assert.ok(res.noiseFlipSketchPct < 3.0, `Hervido SKETCH con ruido distinto >= 3%: ${res.noiseFlipSketchPct}%`);
     assert.ok(res.dotRatio >= 0.80 && res.dotRatio <= 1.25, `Tamaño relativo de punto visor/foto distinto: ratio=${res.dotRatio}`);
+    assert.ok(res.contourRecall >= 0.70, `El contorno de tinta debe cubrir el borde principal: recall=${res.contourRecall}`);
+    assert.ok(res.skinThirdPct < 1.0, `La 3ª tinta no debe caer sobre piel: ${res.skinThirdPct}%`);
+    assert.ok(res.grassThirdPct > 35.0, `La 3ª tinta debe cubrir la región cromática separada (pasto): ${res.grassThirdPct}%`);
+    assert.ok(res.wallNoSplitGreenPct < 3.0, `La pared lisa neutra no debe partirse con la 3ª tinta: ${res.wallNoSplitGreenPct}%`);
+    assert.ok(res.flatSceneThirdPct < 1.0, `Sin región distinta de la piel no debe inventar 3ª tinta: ${res.flatSceneThirdPct}%`);
+    assert.ok(res.videoMaxStaticFlipPct < 1.0, `Video animado: cambio en zona estática >= 1%: ${res.videoMaxStaticFlipPct}%`);
     assert.equal(res.leakedTextures, 0, 'suelta() dejó texturas sin liberar');
     assert.equal(res.leakedFbos, 0, 'suelta() dejó FBOs sin liberar');
     assert.equal(res.leakedPrograms, 0, 'suelta() dejó programas sin liberar');
     assert.equal(res.leakedVaos, 0, 'suelta() dejó VAOs sin liberar');
     assert.equal(res.leakedBuffers, 0, 'suelta() dejó búferes sin liberar');
 
-    console.log('OK · tests/comic.cjs (10/10 comprobaciones en verde)');
+    console.log('OK · tests/comic.cjs (13/13 comprobaciones en verde)');
   } finally {
     await browser.close();
   }

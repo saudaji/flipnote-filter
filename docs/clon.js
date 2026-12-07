@@ -609,7 +609,7 @@
   // una capa de grano de tamaño j dibujada con peso 1 (medido con el propio sombreador, a un punto de la
   // referencia por punto de la salida). Las capas son independientes: suman en energía. De las cuatro medidas
   // de la referencia salen los cuatro pesos (mínimos cuadrados sin negativos, por pasos).
-  const GRAIN_SEES = [[1.0296, 0.7084, 0.4603, 0.285], [0.5154, 1.0336, 0.4667, 0.2501], [0.2575, 0.5105, 0.7449, 0.4326], [0.1299, 0.2515, 0.4516, 0.7385]], GRAIN_COLOR_SEES = 1.034;
+  const GRAIN_SEES = [[1.0303, 0.7339, 0.3454, 0.1219], [0.5152, 0.6906, 0.5942, 0.3125], [0.2589, 0.4288, 0.6462, 0.5844], [0.1294, 0.233, 0.4172, 0.6569]], GRAIN_COLOR_SEES = 0.6915;
   // (las dos medidas gruesas pesan menos: ahí el residuo ya no es solo grano —la imagen misma ondula—, y un
   //  grumo de más se ve mucho peor que uno de menos)
   const GRAIN_TRUST = [1, 1, 0.5, 0.25];
@@ -624,10 +624,11 @@
   }
   // (un look sin «oct» —los de antes, o los que llegan por un pase— sigue con el grano de una sola capa)
   // Lo que las capas dejan sin explicar del residuo medido (0 = lo clavan), con el mismo peso por escala.
-  const GRAIN_MISS = 0.12;
+  // (un grumo suave de dos puntos y medio cae entre dos capas: 0,115 de resto, y con ellas salía más grueso que el suyo)
+  const GRAIN_MISS = 0.1;
   // El reparto de un grano de película fino (la media de varias fotos de película a 960 puntos de ancho), para
   // la referencia que llegó reescalada; y cuánta escala fina le queda a una así frente a su escala más fuerte.
-  const GRAIN_TYPICAL = [1, 0.58, 0.4, 0.14], GRAIN_TYPICAL_FINE = 960, GRAIN_RESAMPLED = 0.4, GRAIN_RESAMPLED_GAIN = 2;
+  const GRAIN_TYPICAL = [1, 1.187, 0.193, 0.204], GRAIN_TYPICAL_FINE = 960, GRAIN_RESAMPLED = 0.4, GRAIN_RESAMPLED_GAIN = 2;
   function grainMiss(sd, A) {
     let e = 0, w = 0;
     for (let k = 0; k < 4; k++) { let p = 0; for (let j = 0; j < 4; j++) p += (GRAIN_SEES[k][j] * A[j]) ** 2; e += GRAIN_TRUST[k] * (Math.sqrt(p) / Math.max(1e-6, sd[k]) - 1) ** 2; w += GRAIN_TRUST[k]; }
@@ -1080,12 +1081,12 @@
           //  cae hacia lo fino más de lo que cae el de ninguna capa—, se queda el grano de una octava suave)
           const oct = grainWeights(sd), miss = grainMiss(sd, oct);
           grain.miss = +miss.toFixed(3); grain.hf = +(sd[0] / sd[top]).toFixed(2); grain.top = top;
-          if (miss < GRAIN_MISS) { grain.oct = oct.map(v => +v.toFixed(4)); grain.fine = Math.round(fine.span); grain.was = grain.amount; }
           // «Referencia reescalada»: una imagen chica ampliada (la miniatura de una red, un repost) trae su grano
           // convertido en grumos suaves de 4 a 8 puntos, sin nada en la escala más fina. Ese tamaño es del
           // reescalado, no de la película: copiarlo daba un grano gigante. Su tamaño real se perdió, así que se
           // dibuja con el reparto de un grano de película fino, con la energía que sí se midió.
-          else if (top >= 2 && sd[0] < GRAIN_RESAMPLED * sd[top]) {
+          // (va antes que las capas medidas: las nubes sí saben dibujar un grumo suave, y lo copiarían tal cual)
+          if (top >= 2 && sd[0] < GRAIN_RESAMPLED * sd[top]) {
             let got = 0, typical = 0;
             for (let k = 0; k < 4; k++) { got += sd[k] * sd[k]; for (let j = 0; j < 4; j++) typical += (GRAIN_SEES[k][j] * GRAIN_TYPICAL[j]) ** 2; }
             // (y con el doble de lo medido: al achicar la imagen su grano se promedió —las mismas fotos, enteras,
@@ -1095,6 +1096,7 @@
             grain.oct = GRAIN_TYPICAL.map(v => +(v * gain).toFixed(4)); grain.fine = GRAIN_TYPICAL_FINE; grain.was = grain.amount;
             grain.cells = Math.round(GRAIN_TYPICAL_FINE / 1.5); grain.resampled = 1;
           }
+          else if (miss < GRAIN_MISS) { grain.oct = oct.map(v => +v.toFixed(4)); grain.fine = Math.round(fine.span); grain.was = grain.amount; }
           if (FINE.color > 0) grain.color = +(FINE.color / GRAIN_COLOR_SEES).toFixed(4);
           // Por tramos de luz, relativo al de toda la imagen (1 = como la media). Un tramo sin zonas lisas
           // toma el de su vecino. Solo se guarda si de verdad cambia con la luz (un
@@ -1239,6 +1241,27 @@
     float hash(vec2 p) { p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
     // (un valor en campana, de dos tiradas: el punto de una película no se reparte parejo)
     float bell(vec2 c) { return clamp(sqrt(-2. * log(max(hash(c), 1e-4))) * cos(6.2831853 * hash(c + 7.31)), -3.5, 3.5); }
+    // «Grano que no sabe de píxeles.» Una capa de grano es una nube continua: valores en campana en los vértices
+    // de una malla de triángulos, mezclados con un peso que deja la MISMA fuerza en todos sus puntos (dividir
+    // entre la raíz de la suma de los pesos al cuadrado). Así el grano vive en fracción del cuadro: la foto más
+    // ancha que la referencia lo enseña más grande y redondo —la referencia ampliada—, nunca en cuadros; y como
+    // la fuerza no depende de dónde caiga el píxel en la malla, un tamaño que no es múltiplo del píxel no late.
+    float cloud(vec2 p, float salt) {
+      const float F2 = .36602540378, G2 = .21132486540;
+      vec2 i = floor(p + (p.x + p.y) * F2), x0 = p - i + (i.x + i.y) * G2;
+      vec2 i1 = x0.x > x0.y ? vec2(1., 0.) : vec2(0., 1.);
+      vec2 x1 = x0 - i1 + G2, x2 = x0 - 1. + 2. * G2;
+      vec3 d = max(vec3(.5) - vec3(dot(x0, x0), dot(x1, x1), dot(x2, x2)), 0.), w = d * d;
+      return dot(w, vec3(bell(i + salt), bell(i + i1 + salt), bell(i + 1. + salt))) * inversesqrt(max(dot(w, w), 1e-6));
+    }
+    // (g: el punto, en celdas de la capa; cpx: cuántos píxeles de la salida mide una celda. Más fina que el
+    //  píxel no hay nube que dibujar: es un valor por píxel, con lo que queda de ella al promediar)
+    float grainLayer(vec2 g, float cpx, float salt) {
+      float t = smoothstep(.75, 1.45, cpx), v = 0.;
+      if (t > .001) v += t * cloud(g, salt);
+      if (t < .999) v += (1. - t) * bell(floor(gl_FragCoord.xy) + salt + 37.3);
+      return v * inversesqrt(t * t + (1. - t) * (1. - t)) * min(1., cpx);
+    }
     // (mod 4 antes de elevar al cuadrado: con precisión media, 300² ya desborda y saldría negro)
     float bayer2(vec2 a) { a = mod(floor(a), 4.); return fract(a.x / 2. + a.y * a.y * .75); }
     float bayer4(vec2 a) { return bayer2(.5 * a) * .25 + bayer2(a); }
@@ -1419,23 +1442,24 @@
         // «Grano por octavas.» El grano de una película no tiene un tamaño: tiene puntos vivos de un punto de
         // ancho, y grumos de dos, de cuatro y de ocho. Una sola capa de grumos suaves medía lo mismo en conjunto,
         // pero a la vista era otra cosa (gusanitos grises): aquí cada tamaño lleva la energía que se le midió a
-        // la referencia, y todos son de punto vivo (una celda, un valor en campana). A los dos gruesos se les
-        // rompe la rejilla punto a punto: el grumo queda de borde roto, no un cuadro. Un tamaño más fino que
-        // el píxel de la salida pesa lo que quedaría de él al promediar. Y parte del grano es de color (las
-        // nubes de tinte no caen juntas en las tres capas).
+        // la referencia. Cada capa es una nube continua (ver «cloud»), girada respecto a las demás para que
+        // las mallas no coincidan: a su tamaño de origen el punto fino es de un píxel, vivo; en una salida más
+        // ancha crece redondo, sin cuadros. Y parte del grano es de color (las nubes de tinte no caen juntas
+        // en las tres capas).
         float fine = uGrainFine.x * uScale, px = uRes.x / fine;
-        vec2 g0 = uv * vec2(fine, fine / aspect), c0 = floor(g0) + uSeed;
-        vec2 jit = (vec2(hash(c0 + 3.7), hash(c0 + 5.9)) - .5) * .5;
-        float g = uGrainOct.x * bell(c0) * min(1., px) + uGrainOct.y * bell(floor(g0 * .5) + uSeed + 17.) * min(1., px * 2.)
-          + uGrainOct.z * bell(floor(g0 * .25 + jit) + uSeed + 31.) * min(1., px * 4.) + uGrainOct.w * bell(floor(g0 * .125 + jit) + uSeed + 53.);
+        vec2 g0 = uv * vec2(fine, fine / aspect);
+        float g = uGrainOct.x * grainLayer(g0, px, uSeed + 3.1)
+          + uGrainOct.y * grainLayer(mat2(.9397, -.3420, .3420, .9397) * g0 * .5, px * 2., uSeed + 17.7)
+          + uGrainOct.z * grainLayer(mat2(.7660, -.6428, .6428, .7660) * g0 * .25, px * 4., uSeed + 31.3)
+          + uGrainOct.w * grainLayer(mat2(.5, -.8660, .8660, .5) * g0 * .125, px * 8., uSeed + 53.9);
         float gl = clamp(p.x, 0., 1.);
         float gt = gl < .3 ? mix(uGrainTone.x, uGrainTone.y, clamp((gl - .075) / .225, 0., 1.)) : gl < .6 ? mix(uGrainTone.y, uGrainTone.z, (gl - .3) / .3) : mix(uGrainTone.z, uGrainTone.w, clamp((gl - .6) / .275, 0., 1.));
         // (nunca más de lo que el punto tiene de luz: ver abajo)
         float hold = min(uGrain.x * gt, gl * 1.2) / uGrain.x;
         p.x += g * hold;
         if (uGrainFine.y > 0.) {
-          vec2 ca = floor(g0 * .5) + uSeed + 71.;
-          p.yz += vec2(bell(ca), bell(ca + 19.)) * uGrainFine.y * hold * min(1., px * 2.);
+          vec2 ca = mat2(.9848, -.1736, .1736, .9848) * g0 * .5;
+          p.yz += vec2(grainLayer(ca, px * 2., uSeed + 71.1), grainLayer(ca, px * 2., uSeed + 97.3)) * uGrainFine.y * hold;
         }
       } else if (uGrain.x > 0.) {
         // (grumos redondos, no cuadros: el valor de cada esquina de la celda, mezclado con suavidad; el
@@ -2481,8 +2505,10 @@
       // (con paleta cerrada, la trama de puntos o de líneas es lo que da los tonos: va entera)
       ['strength', l => l.screen.strength, (l, v) => { l.screen.strength = v; }, look.screen.type === 'none' || (look.limited && (look.screen.type === 'dot' || look.screen.type === 'line')) ? [look.screen.strength] : [0.5, 0.75, 1].map(k => +(clamp(look.screen.strength * k, 0, 1)).toFixed(3)).concat(look.screen.strength < 1 ? [+clamp(look.screen.strength * 1.3, 0, 1).toFixed(3)] : [])],
       ['grain', l => l.grain.amount, (l, v) => { l.grain.amount = v; }, // (el grano no se sube por encima de lo medido: subiría para imitar el detalle que el emborronado quitó)
-      // (ni se ajusta contra una referencia reescalada: sus grumos no son el grano que se va a dibujar)
-      look.grain.amount && !look.grain.resampled ? [0.4, 0.7, 1].map(k => +(look.grain.amount * k).toFixed(3)) : [look.grain.amount || 0]],
+      // (ni se ajusta contra una referencia reescalada: sus grumos no son el grano que se va a dibujar; ni
+      //  cuando las capas clavan lo medido: la base de esta prueba —la referencia alisada— conserva parte de sus
+      //  grumos gruesos, el grano entero «sobraba» contra ella y salía recortado un tercio frente al de verdad)
+      look.grain.amount && !look.grain.resampled && !look.grain.oct ? [0.4, 0.7, 1].map(k => +(look.grain.amount * k).toFixed(3)) : [look.grain.amount || 0]],
       ['edge', l => l.edge, (l, v) => { l.edge = v; }, look.edge ? [0, 0.5, 1, 1.6, 2.5].map(k => +clamp(look.edge * k, 0, 1).toFixed(3)).filter((v, i, a) => a.indexOf(v) === i) : [0]],
     ];
     const best = JSON.parse(JSON.stringify(look));

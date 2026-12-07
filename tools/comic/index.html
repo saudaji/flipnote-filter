@@ -166,11 +166,13 @@
   <h1><span>COMIC · MOTOR</span><span class="badge" id="fpsBadge">-- FPS</span></h1>
 
   <div class="grp">
-    <div class="grp-title">FUENTE</div>
+    <div class="grp-title">FUENTE (LOCAL · NADA AL REPO)</div>
     <div class="row">
       <select id="selEscena" style="flex:1"></select>
+    </div>
+    <div class="row">
+      <button id="btnFoto" class="on" style="flex:1">CARGAR FOTO LOCAL</button>
       <button id="btnCam">CÁMARA</button>
-      <button id="btnFoto">ARCHIVO</button>
       <input id="fileIn" type="file" accept="image/*" class="hidden">
     </div>
   </div>
@@ -276,6 +278,8 @@
 
 <script src="../../docs/comic.js"></script>
 <script src="./escenas.js"></script>
+<script src="../../tests/lib/clon-estilos.js" onerror="void 0"></script>
+<script src="../../tests/scenes.js" onerror="void 0"></script>
 <script>
 (function () {
   'use strict';
@@ -286,10 +290,10 @@
       tintas: ['#242e1f', '#567ab4', '#37af3d'],
       acento: '#ef3e51',
       sombreado: 'tramado',
-      tamano: 0.0036,
-      detalle: 0.42,
-      contorno: 0.38,
-      sombras: 0.62,
+      tamano: 0.0034,
+      detalle: 0.48,
+      contorno: 0.56,
+      sombras: 0.55,
       acentoArea: 0.015,
       papel: { color: '#d7ddd2', moteado: 0.06 },
       semilla: 105,
@@ -300,10 +304,10 @@
       tintas: ['#0e0f12', '#2f446b', '#d96e75', '#87bdd6', '#edd15b'],
       acento: null,
       sombreado: 'punteado',
-      tamano: 0.0065,
-      detalle: 0.50,
+      tamano: 0.0068,
+      detalle: 0.45,
       contorno: 0.0,
-      sombras: 0.30,
+      sombras: 0.34,
       acentoArea: 0.02,
       papel: { color: '#dce6ec', moteado: 0.06 },
       semilla: 106,
@@ -313,12 +317,12 @@
       tintas: ['#0b080a', '#df2d1f'],
       acento: '#f6d43c',
       sombreado: 'rayado',
-      tamano: 0.0076,
-      detalle: 0.48,
+      tamano: 0.0068,
+      detalle: 0.52,
       contorno: 0.78,
       sombras: 0.54,
-      acentoArea: 0.016,
-      papel: { color: '#e6ded2', moteado: 0.28 },
+      acentoArea: 0.015,
+      papel: { color: '#e6ded2', moteado: 0.26 },
       semilla: 107,
     },
     ECLIPSE: {
@@ -327,24 +331,24 @@
       acento: null,
       sombreado: 'punteado',
       tamano: 0.0024,
-      detalle: 0.52,
+      detalle: 0.54,
       contorno: 0.76,
-      sombras: 0.70,
+      sombras: 0.62,
       acentoArea: 0.015,
-      papel: { color: '#dad6de', moteado: 0.24 },
+      papel: { color: '#dad6de', moteado: 0.22 },
       semilla: 108,
     },
     SERIGRAFIA: {
       modo: 'TINTA',
-      tintas: ['#131316', '#355829', '#5230b2'],
+      tintas: ['#131316', '#5230b2', '#355829'],
       acento: '#e4cb52',
       sombreado: 'punteado',
       tamano: 0.0030,
-      detalle: 0.46,
-      contorno: 0.68,
-      sombras: 0.62,
-      acentoArea: 0.024,
-      papel: { color: '#ddd8ce', moteado: 0.18 },
+      detalle: 0.50,
+      contorno: 0.70,
+      sombras: 0.56,
+      acentoArea: 0.018,
+      papel: { color: '#ddd8ce', moteado: 0.16 },
       semilla: 109,
     },
   };
@@ -402,9 +406,38 @@
 
   function loadScene(id) {
     stopCamera();
+    if (id === 'harness:roomLit' && window.FlipScenes) {
+      srcCanvas.width = 1080; srcCanvas.height = 810;
+      window.FlipScenes.draw(srcCanvas.getContext('2d'), 1080, 810, 'roomLit', 0, { noise: false });
+      uploadSource(srcCanvas, 1080, 810);
+      renderOnce();
+      return;
+    }
+    if (id.startsWith('clon:') && window.clonEstilos && window.clonEstilos.scenes) {
+      const key = id.slice(5);
+      const c = window.clonEstilos.scenes[key](1080);
+      uploadSource(c, c.width, c.height);
+      renderOnce();
+      return;
+    }
     window.flipComicEscenas.dibuja(id, srcCanvas, 960, 720);
     uploadSource(srcCanvas, 960, 720);
     renderOnce();
+  }
+
+  function loadLocalFile(file) {
+    if (!file) return;
+    stopCamera();
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      uploadSource(img, img.naturalWidth, img.naturalHeight);
+      document.getElementById('infoRes').textContent = img.naturalWidth + ' × ' + img.naturalHeight + ' · LOCAL: ' + file.name;
+      renderOnce();
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
   }
 
   function stopCamera() {
@@ -470,6 +503,18 @@
 
   // ── UI ──
   const selEscena = document.getElementById('selEscena');
+  if (window.FlipScenes) {
+    const opt = document.createElement('option');
+    opt.value = 'harness:roomLit'; opt.textContent = 'ESCENA: ROOMLIT (1080)';
+    selEscena.appendChild(opt);
+  }
+  if (window.clonEstilos && window.clonEstilos.scenes) {
+    for (const key of ['retrato', 'exterior', 'playa', 'cuarto']) {
+      const opt = document.createElement('option');
+      opt.value = 'clon:' + key; opt.textContent = 'CLON: ' + key.toUpperCase() + ' (1080)';
+      selEscena.appendChild(opt);
+    }
+  }
   for (const e of window.flipComicEscenas.LISTA) {
     const opt = document.createElement('option');
     opt.value = e.id; opt.textContent = e.nombre;
@@ -565,17 +610,16 @@
   document.getElementById('btnCam').onclick = toggleCamera;
   document.getElementById('btnFoto').onclick = () => document.getElementById('fileIn').click();
   document.getElementById('fileIn').onchange = e => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    stopCamera();
-    const img = new Image();
-    img.onload = () => {
-      uploadSource(img, img.naturalWidth, img.naturalHeight);
-      renderOnce();
-      URL.revokeObjectURL(img.src);
-    };
-    img.src = URL.createObjectURL(f);
+    loadLocalFile(e.target.files && e.target.files[0]);
+    e.target.value = '';
   };
+  const stageEl = document.getElementById('stage');
+  stageEl.addEventListener('dragover', e => { e.preventDefault(); });
+  stageEl.addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && f.type.startsWith('image/')) loadLocalFile(f);
+  });
 
   document.getElementById('btnOrig').onclick = e => {
     showOrig = !showOrig;
@@ -654,7 +698,7 @@
   };
 
   syncUI();
-  loadScene('foto_interior');
+  loadScene(window.FlipScenes ? 'harness:roomLit' : 'foto_interior');
   window.addEventListener('beforeunload', () => {
     stopCamera();
     motor.suelta();

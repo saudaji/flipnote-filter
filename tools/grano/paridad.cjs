@@ -200,6 +200,10 @@ const LIMITES = {
           const mVis = M.medirParche(vis.rgba, 1024, 768, (1024 - 256) >> 1, (768 - 256) >> 1, 256, 1024);
           const mFot = M.medirParche(fot.rgba, 2560, 1920, (2560 - 256) >> 1, (1920 - 256) >> 1, 256, 2560);
           const rej = picoRejilla(fot.rgba, 2560, 1920);
+          // (un solo parche de 256 puntos mide la isotropía con ±0,06 de vaivén: se promedian doce)
+          let anisoFot = 0;
+          for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) anisoFot += M.medirParche(fot.rgba, 2560, 1920, 200 + i * 600, 200 + j * 600, 256, 2560).esp.aniso / 12;
+          anisoFot = +anisoFot.toFixed(2);
 
           // Reducir foto MÁXIMA a 1024 × 768 para comparar en igual fracción del cuadro
           const dn = document.createElement('canvas'); dn.width = 1024; dn.height = 768;
@@ -218,7 +222,7 @@ const LIMITES = {
             dnPer: mDn.esp.periodoFracPermil,
             ratioPer: +(mDn.esp.periodoFracPermil / Math.max(1e-6, mVis.esp.periodoFracPermil)).toFixed(2),
             visAniso: mVis.esp.aniso,
-            fotAniso: mFot.esp.aniso,
+            fotAniso: anisoFot,
             rejRatio: rej.ratio,
             rejPer: rej.per,
           });

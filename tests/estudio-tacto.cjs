@@ -315,6 +315,7 @@ async function telefono(browser) {
   K.done('(c) un texto suelto', { xf: tx1 });
 
   // (d) la cámara dentro de una ventana
+  await K.tap('#cartelRiel [data-cartel="salir"]', 'CAPAS');
   await K.tap('#estudioTira [data-es="fuente"]', 'FONDO (miniatura)');
   assert.equal((await K.estado()).hoja, 'fondo', 'la miniatura FONDO abre su hoja');
   await K.limpio('hoja del fondo');

@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLIP · Laboratorio de Grano (FILM · CLON · PROPUESTA)</title>
+<style>
+  :root {
+    --bg: #0f1114; --panel: #171a1f; --line: #282d36; --text: #e8ecf2;
+    --muted: #8b94a3; --accent: #f0b44c; --ok: #4ec98b; --warn: #e06c60;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  h1 { margin: 0; font-size: 16px; letter-spacing: .06em; text-transform: uppercase; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+  .grp { display: flex; align-items: center; gap: 6px; }
+  label { color: var(--muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+  select, button, input[type="range"] {
+    background: #22262e; color: var(--text); border: 1px solid var(--line);
+    border-radius: 5px; padding: 4px 8px; font-size: 12px;
+  }
+  button { cursor: pointer; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  button.on { background: var(--accent); color: #111; border-color: var(--accent); }
+  .sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+  .sl { display: flex; flex-direction: column; gap: 3px; }
+  .sl-top { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .sl-top b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+  @media (max-width: 960px) { .grid3 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+  .card-hd { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+  .tag { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: #262b35; color: var(--muted); }
+  .tag.ok { background: rgba(78,201,139,.16); color: var(--ok); }
+  .tag.warn { background: rgba(224,108,96,.16); color: var(--warn); }
+  .view-wrap { position: relative; background: #000; aspect-ratio: 4 / 3; overflow: hidden; cursor: crosshair; }
+  .view-wrap canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  .meta { padding: 8px 10px; font-size: 11px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 12px; font-variant-numeric: tabular-nums; }
+  .meta b { color: var(--text); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-variant-numeric: tabular-nums; margin-bottom: 14px; }
+  th, td { padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: right; font-size: 12px; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; background: #14171c; }
+  .good { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--warn); font-weight: 600; }
+  .sec-title { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin: 14px 0 6px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>FLIP · Laboratorio de Grano</h1>
+    <div class="sub">Comparación lado a lado sobre la misma imagen: FILM actual · CLON actual · Propuesta (Simplex multi-octava + nubes de tinte + Selwyn)</div>
+  </div>
+  <div class="grp">
+    <button id="btnZoom100" class="on">100 %</button>
+    <button id="btnZoom300">300 %</button>
+    <button id="btnVivo">24 FPS: NO</button>
+  </div>
+</header>
+
+<div class="bar">
+  <div class="grp">
+    <label for="selEscena">Escena</label>
+    <select id="selEscena">
+      <option value="bokeh">NOCHE BOKEH + GRIS</option>
+      <option value="gris">GRIS PLANO (18 %)</option>
+      <option value="cuna">CUÑA DE 11 TONOS</option>
+    </select>
+    <input id="fileImg" type="file" accept="image/*" title="Cargar imagen local">
+  </div>
+  <div class="grp">
+    <label for="selRes">Salida</label>
+    <select id="selRes">
+      <option value="1024">VISOR (1024 × 768)</option>
+      <option value="2560">FOTO MÁXIMA (2560 × 1920)</option>
+    </select>
+  </div>
+  <div class="grp">
+    <label for="selStock">Película</label>
+    <select id="selStock">
+      <option value="CALIDO200">CÁLIDO 200 (FINA)</option>
+      <option value="RETRATO400" selected>RETRATO 400 (MEDIA)</option>
+      <option value="CINE500T">CINE 500T (GRUESA)</option>
+    </select>
+  </div>
+  <div class="grp">
+    <label for="selFormato">Formato</label>
+    <select id="selFormato">
+      <option value="24">½ CUADRO (24 MM)</option>
+      <option value="36" selected>35 MM (36 MM)</option>
+      <option value="70">6 × 7 (70 MM)</option>
+    </select>
+  </div>
+  <div class="grp">
+    <label for="selProp">Propuesta</label>
+    <select id="selProp">
+      <option value="3">PROPUESTA FILM (FÍSICA)</option>
+      <option value="4">PROPUESTA CLON (PARAMÉTRICA)</option>
+    </select>
+  </div>
+  <div class="grp">
+    <label for="selPreset">Preset CLON</label>
+    <select id="selPreset">
+      <option value="vivoFino">GRANO VIVO FINO</option>
+      <option value="vivoMedio">GRANO VIVO INTENSO</option>
+      <option value="pelicula35">NEGATIVO 35 MM</option>
+      <option value="monocromo">PLATA MONOCROMA</option>
+    </select>
+  </div>
+</div>
+
+<div class="sliders">
+  <div class="sl"><div class="sl-top"><span>Fuerza CLON</span><b id="vAmt">0.155</b></div><input id="slAmt" type="range" min="0.02" max="0.30" step="0.005" value="0.155"></div>
+  <div class="sl"><div class="sl-top"><span>Celdas ancho</span><b id="vCells">640</b></div><input id="slCells" type="range" min="180" max="1100" step="10" value="640"></div>
+  <div class="sl"><div class="sl-top"><span>Octava fina</span><b id="vOct1">0.62</b></div><input id="slOct1" type="range" min="0.10" max="0.85" step="0.02" value="0.62"></div>
+  <div class="sl"><div class="sl-top"><span>Chispa (curtosis)</span><b id="vSparkle">0.65</b></div><input id="slSparkle" type="range" min="0" max="1" step="0.02" value="0.65"></div>
+  <div class="sl"><div class="sl-top"><span>Sesgo claro</span><b id="vSkew">0.14</b></div><input id="slSkew" type="range" min="0" max="0.25" step="0.01" value="0.14"></div>
+  <div class="sl"><div class="sl-top"><span>Color tinte</span><b id="vChroma">0.28</b></div><input id="slChroma" type="range" min="0" max="0.55" step="0.02" value="0.28"></div>
+</div>
+
+<div class="grid3">
+  <div class="card">
+    <div class="card-hd"><span>1 · FILM actual</span><span class="tag warn" id="tagFilm">grumos + floor</span></div>
+    <div class="view-wrap"><canvas id="cvFilm"></canvas></div>
+    <div class="meta" id="metaFilm"></div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><span>2 · CLON actual (v152)</span><span class="tag warn" id="tagClon">1 octava · gris</span></div>
+    <div class="view-wrap"><canvas id="cvClon"></canvas></div>
+    <div class="meta" id="metaClon"></div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><span id="hdProp">3 · Propuesta FILM</span><span class="tag ok" id="tagProp">Simplex 3 oct · 0 tex</span></div>
+    <div class="view-wrap"><canvas id="cvProp"></canvas></div>
+    <div class="meta" id="metaProp"></div>
+  </div>
+</div>
+
+<div class="sec-title">Medidas sobre parche central de 256 × 256 (misma zona)</div>
+<table>
+  <thead>
+    <tr>
+      <th>Motor</th>
+      <th>RMS</th>
+      <th>Curt</th>
+      <th>Sesgo</th>
+      <th>rRGB (1/2 px)</th>
+      <th>Croma (1/2 px)</th>
+      <th>Per. eff (‰)</th>
+      <th>Aniso</th>
+      <th>acMax</th>
+      <th>Espectro 8 bandas (2–3 … 24–32 px)</th>
+    </tr>
+  </thead>
+  <tbody id="tbMetricas"></tbody>
+</table>
+
+<div class="sec-title">Costo por punto en el sombreador</div>
+<table>
+  <thead>
+    <tr>
+      <th>Motor</th>
+      <th>Pasadas extra</th>
+      <th>Lecturas textura extra</th>
+      <th>Vértices / punto</th>
+      <th>Hashes / punto</th>
+      <th>Trascendentes</th>
+      <th>GPU (ms)</th>
+    </tr>
+  </thead>
+  <tbody id="tbCostos"></tbody>
+</table>
+
+<script src="./metricas.js"></script>
+<script src="./grano-motor.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const M = window.GranoMetricas;
+  const GM = window.GranoMotor;
+
+  const off = document.createElement('canvas');
+  const eng = GM.createEngine(off);
+
+  const state = {
+    escena: 'bokeh',
+    resW: 1024,
+    stock: 'RETRATO400',
+    formatMm: 36,
+    propModo: 3,
+    zoom: 1,
+    panX: 0.5,
+    panY: 0.5,
+    vivo: false,
+    seed: 7.31,
+    customImg: null,
+    clon: { ...GM.CLON_PRESETS.vivoFino },
+  };
+
+  let srcCanvas = null;
+  function rebuildSource() {
+    const w = state.resW, h = Math.round(w * 0.75);
+    if (state.customImg) {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      c.getContext('2d').drawImage(state.customImg, 0, 0, w, h);
+      srcCanvas = c;
+    } else {
+      srcCanvas = GM.crearEscena(state.escena, w, h);
+    }
+    eng.setSource(srcCanvas);
+  }
+
+  function blitZoom(dstCanvas, rgba, w, h) {
+    const viewW = Math.min(480, Math.round(dstCanvas.clientWidth || 360));
+    const viewH = Math.round(viewW * 0.75);
+    if (dstCanvas.width !== viewW || dstCanvas.height !== viewH) {
+      dstCanvas.width = viewW; dstCanvas.height = viewH;
+    }
+    const tmp = document.createElement('canvas');
+    tmp.width = w; tmp.height = h;
+    tmp.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), w, h), 0, 0);
+    const cropW = Math.max(32, Math.round(viewW / state.zoom));
+    const cropH = Math.max(24, Math.round(viewH / state.zoom));
+    const sx = Math.max(0, Math.min(w - cropW, Math.round(state.panX * w - cropW / 2)));
+    const sy = Math.max(0, Math.min(h - cropH, Math.round(state.panY * h - cropH / 2)));
+    const ctx = dstCanvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tmp, sx, sy, cropW, cropH, 0, 0, viewW, viewH);
+  }
+
+  function runAll(measureMetrics) {
+    const w = state.resW, h = Math.round(w * 0.75);
+    const propKey = state.propModo === 3 ? 'propuestaFilm' : 'propuestaClon';
+    const runs = [
+      { id: 'Film', modo: 1, label: 'FILM actual', costoKey: 'filmActual', cv: $('cvFilm'), meta: $('metaFilm') },
+      { id: 'Clon', modo: 2, label: 'CLON actual (v152)', costoKey: 'clonActual', cv: $('cvClon'), meta: $('metaClon') },
+      { id: 'Prop', modo: state.propModo, label: state.propModo === 3 ? 'Propuesta FILM' : 'Propuesta CLON', costoKey: propKey, cv: $('cvProp'), meta: $('metaProp') },
+    ];
+    $('hdProp').textContent = '3 · ' + (state.propModo === 3 ? 'Propuesta FILM' : 'Propuesta CLON');
+
+    const metricRows = [];
+    const costRows = [];
+    // Medir siempre en la zona lisa de la escena (gris medio o cielo uniforme, sin bordes de foco)
+    const srcRgba = srcCanvas.getContext('2d').getImageData(0, 0, w, h).data;
+    const zMesa = state.escena === 'bokeh' ? { x: Math.round(w * 0.72) + 8, y: Math.round(h * 0.06) + 8, n: 128 } : { x: Math.max(0, (w - 256) >> 1), y: Math.max(0, (h - 256) >> 1), n: 256 };
+    const x0 = zMesa.x, y0 = zMesa.y, mN = zMesa.n;
+    for (const r of runs) {
+      const ms = eng.render({
+        w, h, modo: r.modo, stock: state.stock, formatMm: state.formatMm,
+        seed: state.seed, sparkle: +$('slSparkle').value, skew: +$('slSkew').value,
+        croma: +$('slChroma').value, clon: state.clon, measureGpu: measureMetrics,
+      });
+      const { data } = eng.readRgba();
+      blitZoom(r.cv, data, w, h);
+
+      if (measureMetrics) {
+        const m = M.medirParche(data, w, h, x0, y0, mN, w);
+        r.meta.innerHTML = `<span>RMS <b>${m.forma.rms}</b></span><span>Curt <b>${m.forma.curt}</b></span><span>Sesgo <b>${m.forma.sesgo}</b></span><span>Croma 2px <b>${m.color.croma2Pct}%</b></span><span>Aniso <b>${m.esp.aniso}</b></span><span>GPU <b>${ms.toFixed(1)} ms</b></span>`;
+        metricRows.push({ label: r.label, m });
+        costRows.push({ label: r.label, c: GM.COSTOS[r.costoKey], ms });
+      }
+    }
+
+    if (measureMetrics) {
+      $('tbMetricas').innerHTML = metricRows.map(({ label, m }) => `
+        <tr>
+          <td><b>${label}</b></td>
+          <td>${m.forma.rms}</td>
+          <td class="${m.forma.curt >= 3.2 ? 'good' : ''}">${m.forma.curt}</td>
+          <td class="${m.forma.sesgo >= 0.08 ? 'good' : ''}">${m.forma.sesgo}</td>
+          <td>${m.color.rRGB} / ${m.color.rRGB2}</td>
+          <td>${m.color.cromaPct}% / ${m.color.croma2Pct}%</td>
+          <td>${m.esp.periodoFracPermil}</td>
+          <td class="${Math.abs(m.esp.aniso - 1) <= 0.08 ? 'good' : 'bad'}">${m.esp.aniso}</td>
+          <td class="${m.esp.acMax <= 0.05 ? 'good' : 'bad'}">${m.esp.acMax}</td>
+          <td style="font-family:monospace;font-size:11px">[${m.esp.espPx.join(', ')}]</td>
+        </tr>`).join('');
+
+      $('tbCostos').innerHTML = costRows.map(({ label, c, ms }) => `
+        <tr>
+          <td><b>${label}</b></td>
+          <td>${c.pasadasExtra}</td>
+          <td>${c.lecturasTexExtra}</td>
+          <td>${c.verticesPorPunto}</td>
+          <td>${c.hashesPorPunto}</td>
+          <td>${c.opsTrascendentes}</td>
+          <td>${ms.toFixed(1)} ms</td>
+        </tr>`).join('');
+    }
+  }
+
+  function syncSliders() {
+    const o1 = +$('slOct1').value;
+    const rest = 1 - o1;
+    state.clon.amount = +$('slAmt').value;
+    state.clon.cells = +$('slCells').value;
+    state.clon.oct = [o1, +(rest * 0.72).toFixed(2), +(rest * 0.28).toFixed(2)];
+    state.clon.sparkle = +$('slSparkle').value;
+    state.clon.skew = +$('slSkew').value;
+    state.clon.chroma = +$('slChroma').value;
+    $('vAmt').textContent = state.clon.amount.toFixed(3);
+    $('vCells').textContent = state.clon.cells;
+    $('vOct1').textContent = o1.toFixed(2);
+    $('vSparkle').textContent = state.clon.sparkle.toFixed(2);
+    $('vSkew').textContent = state.clon.skew.toFixed(2);
+    $('vChroma').textContent = state.clon.chroma.toFixed(2);
+  }
+
+  $('selEscena').addEventListener('change', e => { state.escena = e.target.value; state.customImg = null; rebuildSource(); runAll(true); });
+  $('selRes').addEventListener('change', e => { state.resW = +e.target.value; rebuildSource(); runAll(true); });
+  $('selStock').addEventListener('change', e => { state.stock = e.target.value; runAll(true); });
+  $('selFormato').addEventListener('change', e => { state.formatMm = +e.target.value; runAll(true); });
+  $('selProp').addEventListener('change', e => { state.propModo = +e.target.value; runAll(true); });
+  $('selPreset').addEventListener('change', e => {
+    const p = GM.CLON_PRESETS[e.target.value];
+    state.clon = { ...p };
+    $('slAmt').value = p.amount; $('slCells').value = p.cells; $('slOct1').value = p.oct[0];
+    $('slSparkle').value = p.sparkle; $('slSkew').value = p.skew; $('slChroma').value = p.chroma;
+    syncSliders(); runAll(true);
+  });
+  for (const id of ['slAmt', 'slCells', 'slOct1', 'slSparkle', 'slSkew', 'slChroma']) {
+    $(id).addEventListener('input', () => { syncSliders(); runAll(true); });
+  }
+  $('fileImg').addEventListener('change', e => {
+    const f = e.target.files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => { state.customImg = img; rebuildSource(); runAll(true); };
+    img.src = URL.createObjectURL(f);
+  });
+  $('btnZoom100').addEventListener('click', () => {
+    state.zoom = 1; $('btnZoom100').classList.add('on'); $('btnZoom300').classList.remove('on'); runAll(false);
+  });
+  $('btnZoom300').addEventListener('click', () => {
+    state.zoom = 3; $('btnZoom300').classList.add('on'); $('btnZoom100').classList.remove('on'); runAll(false);
+  });
+  document.querySelectorAll('.view-wrap').forEach(el => {
+    el.addEventListener('click', ev => {
+      const r = el.getBoundingClientRect();
+      state.panX = Math.max(0.05, Math.min(0.95, (ev.clientX - r.left) / r.width));
+      state.panY = Math.max(0.05, Math.min(0.95, (ev.clientY - r.top) / r.height));
+      runAll(false);
+    });
+  });
+
+  let raf = 0, lastFrame = 0;
+  function tick(now) {
+    if (!state.vivo) return;
+    if (now - lastFrame >= 41.67) {
+      lastFrame = now;
+      state.seed = ((Math.floor(now / 41.67) % 211) + 1) * 1.37;
+      runAll(false);
+    }
+    raf = requestAnimationFrame(tick);
+  }
+  $('btnVivo').addEventListener('click', () => {
+    state.vivo = !state.vivo;
+    $('btnVivo').textContent = state.vivo ? '24 FPS: SÍ' : '24 FPS: NO';
+    $('btnVivo').classList.toggle('on', state.vivo);
+    if (state.vivo) raf = requestAnimationFrame(tick);
+    else cancelAnimationFrame(raf);
+  });
+
+  rebuildSource();
+  syncSliders();
+  runAll(true);
+
+  // Expuesto para inspección y automatización
+  window.granoLab = { state, runAll, rebuildSource };
+})();
+</script>
+</body>
+</html>

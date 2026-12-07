@@ -1,6 +1,6 @@
 # Inventario de FLIP
 
-178 fichas de fábrica. La guía toma los nombres de la app y conserva las variantes personales de CLON sólo en el aparato.
+184 fichas de fábrica. La guía toma los nombres de la app y conserva las variantes personales de CLON sólo en el aparato.
 
 La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen proviene de una escena de prueba de FLIP.
 
@@ -125,6 +125,12 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | NEGRA | Imprime una estampilla negra con franjas curvas. | DIGITAL › PRINT › Variantes › NEGRA | [Ver](docs/body/look-PRENSA-INK.webp) |
 | SOL | Pon tu imagen dentro de un sol de franjas. | DIGITAL › PRINT › Variantes › SOL | [Ver](docs/body/look-PRENSA-ISSUE.webp) |
 | TUYA | Dispara con la estampilla que diseñaste. | DIGITAL › PRINT › Variantes › TUYA | [Ver](docs/body/look-PRENSA-MIA.webp) |
+| COMIC | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC | [Ver](docs/body/look-COMIC-GRABADO.webp) |
+| GRABADO | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC › Variantes › GRABADO | [Ver](docs/body/look-COMIC-GRABADO.webp) |
+| FOTOCOPIA | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC › Variantes › FOTOCOPIA | [Ver](docs/body/look-COMIC-FOTOCOPIA.webp) |
+| SERIGRAFÍA | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC › Variantes › SERIGRAFÍA | [Ver](docs/body/look-COMIC-SERIGRAFIA.webp) |
+| ECLIPSE | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC › Variantes › ECLIPSE | [Ver](docs/body/look-COMIC-ECLIPSE.webp) |
+| BOCETO | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC › Variantes › BOCETO | [Ver](docs/body/look-COMIC-BOCETO.webp) |
 | LABORATORIO | Diseña una estampilla o un pliego para tus fotos. | Modos › ESTAMPILLAS › LABORATORIO | [Ver](docs/guia/estampillas.webp) |
 | PLANTILLA | Parte de una estampilla ya diseñada. | ESTAMPILLAS › Parámetros › PLANTILLA | [Ver](docs/guia/estampillas-plantilla.webp) |
 | COLOR | Cambia las franjas de color. | ESTAMPILLAS › Parámetros › COLOR | [Ver](docs/guia/estampillas-color.webp) |

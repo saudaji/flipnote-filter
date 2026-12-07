@@ -206,8 +206,8 @@ async function measure(browser, piel, width, height) {
       const filters = [...document.querySelectorAll('#shellLauncher [data-mode="camara"] [data-module]:not([data-module="cam"])')].map(n => [n.dataset.module, n.textContent]);
       return { cameras, looks, filters, boot: camFamily + ':' + camVariant };
     });
-    assert.equal(inventory.cameras.length, 32);
-    assert.equal(inventory.looks.length, 66);
+    assert.equal(inventory.cameras.length, 33);
+    assert.equal(inventory.looks.length, 71);
     assert.equal(inventory.filters.length, 4);
     const boot = inventory.looks.find(l => idOf(l) === inventory.boot);
     const pixel = inventory.looks.find(l => l.family === 'CONSOLA' && l.variant === 'PIXEL');
@@ -369,8 +369,8 @@ async function measure(browser, piel, width, height) {
         out.adyacentes.push({ ...r, deslizamientos: 1 });
       }
     }
-    assert.equal(out.variantes.length, 476);
-    assert.equal(out.adyacentes.length, 122);
+    assert.equal(out.variantes.length, 496);
+    assert.equal(out.adyacentes.length, 132);
     console.error('✓', ENGINE, piel, width, '·', out.camaras.length, 'cámaras,', out.looks.length, 'rutas a looks,', out.variantes.length, 'pares');
 
     await prepare(page, boot);

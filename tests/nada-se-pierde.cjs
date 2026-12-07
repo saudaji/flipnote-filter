@@ -35,10 +35,10 @@ async function recorrer(browser, piel) {
         variants: cfg.variants.filter((v) => !v.oculta).map((v) => v.id),
       }))
     );
-    assert.equal(cameras.length, 17);
+    assert.equal(cameras.length, 18);
     assert.equal(
       cameras.reduce((n, c) => n + c.variants.length, 0),
-      66
+      71
     );
     const visited = new Set();
     for (const c of cameras) {
@@ -55,7 +55,7 @@ async function recorrer(browser, piel) {
         visited.add(c.family + ':' + id);
       }
     }
-    assert.equal(visited.size, 66);
+    assert.equal(visited.size, 71);
     await tap('#deckGroups [data-group="digital"]');
     await tap('[data-strip-family="DSI"]');
     await tap('[data-strip-family="AUTO03"]');

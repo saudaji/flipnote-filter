@@ -7,7 +7,7 @@ globalThis.flipInventario = (() => {
     DSI:[1,'Convierte la escena en puntos de dos colores.'], AUTO03:[0,'Recupera el color de una cámara digital de bolsillo.'],
     DLPHN:[1,'Reduce la escena a una pantalla de bolsillo.'], CASKIA:[1,'Convierte la foto en una pantalla de cristal líquido.'],
     VFD:[2,'Enciende los contornos sobre una pantalla oscura.'], OSCAM:[2,'Traza la escena con líneas de osciloscopio.'],
-    PRENSA:[3,'Imprime tu imagen en papel o estampilla.'], CONSOLA:[1,'Mete la escena en un videojuego.'],
+    PRENSA:[3,'Imprime tu imagen en papel o estampilla.'], COMIC:[3,'Dibuja la escena con tinta, trama y papel.'], CONSOLA:[1,'Mete la escena en un videojuego.'],
     MATRIZ:[2,'Dibuja contornos con puntos de luz.'], TESELA:[1,'Reconstruye la escena con mosaicos.'], CHISPA:[2,'Haz brillar las zonas iluminadas.'],
     BRASA:[2,'Pinta con cobre, oro y letras diminutas.'], GUSANO:[2,'Estampa cintas de puntos de colores.'],
     ESPECTRO:[2,'Convierte la luz en anillos de arcoíris.'], FILM:[0,'Elige el color, contraste y grano de tu película.'],

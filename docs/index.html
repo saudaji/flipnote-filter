@@ -3505,6 +3505,7 @@
     <button class="cam-fam-btn"        data-family="VFD"    title="VFD — Vacuum Fluorescent"><strong>VFD</strong><small>Fósforo fluorescente</small></button>
     <button class="cam-fam-btn"        data-family="OSCAM"  title="OSCAM — Oscilloscope camera"><strong>OSCAM</strong><small>Osciloscopio</small></button>
     <button class="cam-fam-btn"        data-family="PRENSA" title="PRINT — Imprenta y sello postal"><strong>PRINT</strong><small>Imprenta: semitono, periódico, riso y sello postal</small></button>
+    <button class="cam-fam-btn"        data-family="COMIC" title="COMIC — Tinta, trama y papel"><strong>COMIC</strong><small>Dibujo entintado: fotocopia, boceto, grabado y serigrafía</small></button>
     <button class="cam-fam-btn"        data-family="CONSOLA" title="VIRTUAL — Todo en polígonos"><strong>VIRTUAL</strong><small>Todo en polígonos, como un juego de otra generación</small></button>
     <button class="cam-fam-btn"        data-family="MATRIZ" title="MATRIZ — Trazos de fósforo"><strong>MATRIZ</strong><small>Pantalla de puntos: cada trazo sigue el contorno y las diagonales hacen cordón</small></button>
     <button class="cam-fam-btn"        data-family="TESELA" title="TESELA — Baldosas de memoria rota"><strong>TESELA</strong><small>La figura hecha de baldosas de una memoria rota</small></button>
@@ -5430,6 +5431,12 @@ const FX_CAM_CTRLS = {
     { id:'trama', label:'TRAMA', min:0, max:100, def:70, k:0.01 },
     { id:'figura', label:'SELLO', min:0, max:1, def:0, text:['GENERADO', 'CÁMARA'] },
   ],
+  // COMIC (comic.js): las dos parten del estilo (50 lo deja como viene): cuánta masa oscura y el tamaño
+  // del rayado o del punto.
+  COMIC: [
+    { id:'sombra', label:'SOMBRA', min:0, max:100, def:50, k:0.01 },
+    { id:'trama', label:'TRAMA', min:0, max:100, def:50, k:0.01 },
+  ],
   ESPECTRO: [
     { id:'vueltas', label:'VUELTAS', min:0, max:100, def:50, k:0.01 },
     { id:'clave', label:'CLAVE', min:0, max:100, def:70, k:0.01 },
@@ -5500,7 +5507,7 @@ function _fxCamAudio() {
 // Opciones comunes { now, path, outW, outH, audio? } y los mandos de su tabla. El marco de BRASA solo
 // cuando pinta la cámara propia (visor, foto y video de CÁMARA: «own»); en STAGE, PORTAL, FUSION y
 // EDIT va apagado. Sin su archivo, sin gráfica, si falla o si devuelve falso, queda AUTO 03.
-const FX_CAM_FN = { matriz: 'renderMatriz', tesela: 'renderTesela', chispa: 'renderChispa', brasa: 'renderBrasa', cuarto: 'renderCuarto', gusano: 'renderGusano', espectro: 'renderEspectro', pixel: 'renderPixel' };
+const FX_CAM_FN = { matriz: 'renderMatriz', tesela: 'renderTesela', chispa: 'renderChispa', brasa: 'renderBrasa', cuarto: 'renderCuarto', gusano: 'renderGusano', espectro: 'renderEspectro', comic: 'renderComic', pixel: 'renderPixel' };
 FX_CAM_FN.escaner = 'renderEscaner';   // texturas
 const _fxCamFailed = {};
 function _fxCamOptions(frame) {
@@ -5624,6 +5631,21 @@ const CAM_FAMILIES = {
       { id:'MIA', label:'TUYA', hint:'TUYA · la estampilla (o el pliego) que diseñaste en ESTAMPILLAS.' },   // estampillas (laboratorio.js)
     ],
     editMode:'press',
+    paletteContext:null,
+  },
+  // COMIC (comic.js): hermana de PRINT. Ilustración entintada: la escena se vuelve masas de tinta, línea
+  // y trama (rayado, punteado o semitono) sobre papel. Cinco estilos, cada uno con sus tintas.
+  COMIC: {
+    label:'COMIC',
+    displayLabel:'COMIC',
+    variants:[
+      { id:'GRABADO', label:'GRABADO', hint:'GRABADO · negro macizo y rojo rayado, con un toque amarillo, sobre papel crudo.' },
+      { id:'FOTOCOPIA', label:'FOTOCOPIA', hint:'FOTOCOPIA · cómic fotocopiado: verde oscuro, azul y verde en trama, con un toque rojo.' },
+      { id:'SERIGRAFIA', label:'SERIGRAFÍA', hint:'SERIGRAFÍA · tres tintas punteadas —negro, verde y violeta— con un toque amarillo.' },
+      { id:'ECLIPSE', label:'ECLIPSE', hint:'ECLIPSE · tinta negra de punto fino con gris y violeta.' },
+      { id:'BOCETO', label:'BOCETO', hint:'BOCETO · pintura de grano grueso: manchas de color que se deshacen en puntos.' },
+    ],
+    editMode:'fx',
     paletteContext:null,
   },
   // VIRTUAL (la clave interna sigue siendo CONSOLA). Las tres primeras (consola.js): la escena en
@@ -5792,6 +5814,7 @@ const _flipCameraAssets = {
   VFD: ['reaccion.js', 'vfd.js'],
   OSCAM: ['optical-scope.js'],
   PRENSA: ['press.js', ..._flipStampAssets],
+  COMIC: ['comic.js'],
   CONSOLA: ['consola.js', 'cuarto.js', 'gif.js', 'pixelart.js'],
   MATRIZ: ['matriz.js'],
   TESELA: ['tesela.js', 'tejido.js'],
@@ -5944,6 +5967,7 @@ const CAMERA_ENGINE_RENDERERS = Object.freeze({
   BRASA: 'brasa',
   GUSANO: 'gusano',
   ESPECTRO: 'espectro',
+  COMIC: 'comic',
   FILM: 'film',
   CLON: 'clon',
   ESCANER: 'escaner',                   // texturas
@@ -6066,7 +6090,7 @@ _camLayerSets.film = { used: 0, parked: false, canvases: () => [], build: () => 
 _camLayerSets.clon = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipClon) flipClon.release(); } };
 _camLayerSets.consola = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipConsola) flipConsola.release(); } };
 // Las cámaras nuevas, igual: cada una suelta su gráfica (window.flipMatriz.release(), etc.) a los seis segundos sin uso.
-for (const [renderer, api] of [['matriz', 'flipMatriz'], ['tesela', 'flipTesela'], ['chispa', 'flipChispa'], ['brasa', 'flipBrasa'], ['cuarto', 'flipCuarto'], ['gusano', 'flipGusano'], ['espectro', 'flipEspectro'], ['pixel', 'flipPixel']]) {
+for (const [renderer, api] of [['matriz', 'flipMatriz'], ['tesela', 'flipTesela'], ['chispa', 'flipChispa'], ['brasa', 'flipBrasa'], ['cuarto', 'flipCuarto'], ['gusano', 'flipGusano'], ['espectro', 'flipEspectro'], ['comic', 'flipComic'], ['pixel', 'flipPixel']]) {
   _camLayerSets[renderer] = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { const m = window[api]; if (m && typeof m.release === 'function') m.release(); } };
 }
 _camLayerSets.escaner = { used: 0, parked: false, canvases: () => [], build: () => {}, drop: () => { if (window.flipEscaner) flipEscaner.release(); } };   // texturas
@@ -6247,6 +6271,7 @@ function drawCameraFrame(frame) {
     case 'cuarto':
     case 'gusano':
     case 'espectro':
+    case 'comic':
     case 'pixel':                       // (PÍXEL FINO, variante de VIRTUAL: pixelart.js)
     case 'escaner':                     // (texturas: ESCÁNER, escaner.js)
       return _renderFxCam(frame);
@@ -10834,7 +10859,7 @@ let asciiVideoEl = null;
 let asciiUploading = false;
 let camFpsEnabled = true, camFpsTarget = 8, camLastFrameMs = 0;
 let camCadenceRestart = false, customCameraFps = false;
-const cameraCadence = { DSI:8, AUTO03:30, DLPHN:24, CASKIA:15, VFD:30, OSCAM:30, PRENSA:24, CONSOLA:24, MATRIZ:30, TESELA:30, CHISPA:30, BRASA:30, GUSANO:30, ESPECTRO:30, FILM:30, CLON:30 };
+const cameraCadence = { DSI:8, AUTO03:30, DLPHN:24, CASKIA:15, VFD:30, OSCAM:30, PRENSA:24, COMIC:24, CONSOLA:24, MATRIZ:30, TESELA:30, CHISPA:30, BRASA:30, GUSANO:30, ESPECTRO:30, FILM:30, CLON:30 };
 cameraCadence.ESCANER = 30;   // texturas
 function syncCameraCadence() {
   document.getElementById('camFpsVal').textContent = camFpsTarget;
@@ -14350,10 +14375,10 @@ async function _cameraPhoto() {
 //     Si ninguno casa (la escena cambió, la toma vino girada), no se arriesga: se usa el vídeo.
 //   · Si el navegador no la da, tarda de más o falla, la foto sale del cuadro de vídeo entero.
 // flipPhotoInfo() dice de dónde salió la última foto (pruebas y diagnóstico).
-// (PRENSA, ESPECTRO, CHISPA y BRASA entran también: son motores de gráfica que pintan la foto al tamaño
+// (PRENSA, COMIC, ESPECTRO, CHISPA y BRASA entran también: son motores de gráfica que pintan la foto al tamaño
 //  pedido, y con el cuadro de vídeo de 720 la trama fina, las líneas y los destellos salían de una
 //  imagen reescalada. Las cámaras de punto gordo —DSI, CASKIA, VFD…— no ganan nada y se quedan como están.)
-const SENSOR_STILL_FAMILIES = new Set(['FILM', 'CLON', 'PRENSA', 'ESPECTRO', 'CHISPA', 'BRASA']), SENSOR_STILL_SIDE = 4096;
+const SENSOR_STILL_FAMILIES = new Set(['FILM', 'CLON', 'PRENSA', 'COMIC', 'ESPECTRO', 'CHISPA', 'BRASA']), SENSOR_STILL_SIDE = 4096;
 SENSOR_STILL_FAMILIES.add('ESCANER');   // texturas: el escaneo sale de la toma completa del sensor
 let _lastPhotoInfo = null, _sensorCapture = null, _photoBusy = false;
 function flipPhotoInfo() { return _lastPhotoInfo ? { ..._lastPhotoInfo } : null; }

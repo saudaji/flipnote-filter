@@ -615,7 +615,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     const tileIds = () => page.locator('#navPicker[open] [data-nav-family]').evaluateAll(cards => cards.map(card => card.dataset.navFamily + (card.dataset.navVariant ? ':' + card.dataset.navVariant : '')));
     await openDrawer('digital');
     const digital = await tileIds();
-    assert.deepEqual(digital, ['DSI', 'AUTO03', 'DLPHN', 'CASKIA', 'VFD', 'OSCAM', 'PRENSA', 'CONSOLA', 'MATRIZ', 'TESELA', 'CHISPA', 'BRASA', 'GUSANO', 'ESPECTRO']);
+    assert.deepEqual(digital, ['DSI', 'AUTO03', 'DLPHN', 'CASKIA', 'VFD', 'OSCAM', 'PRENSA', 'COMIC', 'CONSOLA', 'MATRIZ', 'TESELA', 'CHISPA', 'BRASA', 'GUSANO', 'ESPECTRO']);
     await page.keyboard.press('Escape');
     await openDrawer('film');
     const film = await tileIds();

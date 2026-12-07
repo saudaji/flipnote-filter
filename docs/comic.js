@@ -1656,3 +1656,171 @@ void main() {
 
   root.flipComic = { MODOS, ajustes, crea };
 })(typeof window !== 'undefined' ? window : globalThis);
+
+// ── La cámara COMIC (v153): el motor de arriba conectado al visor y a la foto de FLIP ──
+//
+// Contrato de «cámara nueva» (el del monolito):
+//   renderComic(fuente, anchoFuente, altoFuente, ctx2d, espejo, variante, opciones) → true si pintó
+//     variante: una de flipComic.VARIANTES (FOTOCOPIA, BOCETO, GRABADO, ECLIPSE, SERIGRAFIA)
+//     opciones: outW, outH, path y las perillas, de 0 a 1, que parten del estilo (0,5 = el estilo tal cual):
+//       sombra (cuánta masa oscura) y trama (el tamaño del rayado o del punto); trazo (cuánta línea de tinta)
+//       se acepta, pero la cámara no lo enseña: sobre una foto apenas se nota.
+//   flipComic.release() suelta la gráfica cuando la cámara deja de usarse.
+// La imagen no se mueve sola: el mismo cuadro da el mismo dibujo (la semilla es del estilo), y el tamaño de
+// la trama va en fracciones del ancho, así que la foto lleva el dibujo del visor.
+(function () {
+  'use strict';
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !window.flipComic) return;
+  const base = window.flipComic;
+  const ESTILOS = {
+    FOTOCOPIA: { modo: 'TINTA', tintas: ['#242e1f', '#567ab4', '#37af3d'], acento: '#ef3e51', sombreado: 'tramado', tamano: 0.0036, detalle: 0.42, contorno: 0.38, sombras: 0.62, acentoArea: 0.015, papel: { color: '#d7ddd2', moteado: 0.06 }, semilla: 105 },
+    BOCETO: { modo: 'SKETCH', colores: 10, tintas: ['#0e0f12', '#2f446b', '#d96e75', '#87bdd6', '#edd15b'], acento: null, sombreado: 'punteado', tamano: 0.0065, detalle: 0.50, contorno: 0.0, sombras: 0.30, acentoArea: 0.02, papel: { color: '#dce6ec', moteado: 0.06 }, semilla: 106 },
+    GRABADO: { modo: 'TINTA', tintas: ['#0b080a', '#df2d1f'], acento: '#f6d43c', sombreado: 'rayado', tamano: 0.0076, detalle: 0.48, contorno: 0.78, sombras: 0.54, acentoArea: 0.016, papel: { color: '#e6ded2', moteado: 0.28 }, semilla: 107 },
+    ECLIPSE: { modo: 'TINTA', tintas: ['#100e13', '#7c7b7e', '#7638b5'], acento: null, sombreado: 'punteado', tamano: 0.0024, detalle: 0.52, contorno: 0.76, sombras: 0.70, acentoArea: 0.015, papel: { color: '#dad6de', moteado: 0.24 }, semilla: 108 },
+    SERIGRAFIA: { modo: 'TINTA', tintas: ['#131316', '#355829', '#5230b2'], acento: '#e4cb52', sombreado: 'punteado', tamano: 0.0030, detalle: 0.46, contorno: 0.68, sombras: 0.62, acentoArea: 0.024, papel: { color: '#ddd8ce', moteado: 0.18 }, semilla: 109 },
+  };
+  const VARIANTES = Object.keys(ESTILOS);
+  const FABRICA = { trazo: 0.5, sombra: 0.5, trama: 0.5 };
+  const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+  const num = (v, d) => (v == null || v === '' || !Number.isFinite(+v) ? d : +v);
+
+  let canvas = null, gl = null, motor = null, paso = null, failed = false, lost = 0, maxSide = 4096, maxTex = 4096;
+  const BIG = { canvas: null };
+  const stats = { frames: 0, ms: 0, size: null, entrada: null, variante: null };
+
+  // El estilo con las perillas puestas (0,5 lo deja como viene).
+  function ajustesDe(variante, o) {
+    const e = ESTILOS[variante] || ESTILOS.GRABADO, opt = o || {};
+    const a = Object.assign({}, e, { tintas: e.tintas.slice(), papel: Object.assign({}, e.papel) });
+    a.contorno = clamp(e.contorno + (clamp(num(opt.trazo, FABRICA.trazo)) - 0.5) * 0.9);
+    a.sombras = clamp(e.sombras + (clamp(num(opt.sombra, FABRICA.sombra)) - 0.5) * 0.9);
+    a.tamano = e.tamano * Math.pow(2, (clamp(num(opt.trama, FABRICA.trama)) - 0.5) * 2);
+    return a;
+  }
+
+  const VERT = '#version 300 es\nin vec2 aPos; out vec2 vUv; void main() { vUv = aPos * .5 + .5; gl_Position = vec4(aPos, 0., 1.); }';
+  // (la entrada del motor va con la primera fila abajo: aquí se recorta, se espeja y se voltea de una vez)
+  const FRAG = '#version 300 es\nprecision highp float; uniform sampler2D uSrc; uniform vec4 uCrop; in vec2 vUv; out vec4 o;\n' +
+    'void main() { o = vec4(texture(uSrc, uCrop.xy + vec2(vUv.x, 1. - vUv.y) * uCrop.zw).rgb, 1.); }';
+
+  function init() {
+    if (gl) return true;
+    if (failed) return false;
+    let c = null, g = null;
+    try {
+      c = document.createElement('canvas'); c.width = 16; c.height = 16;
+      g = c.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
+      if (!g) { failed = true; return false; }
+      const m = base.crea(g);
+      const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error('COMIC: ' + g.getShaderInfoLog(s)); return s; };
+      const prog = g.createProgram(); g.attachShader(prog, sh(g.VERTEX_SHADER, VERT)); g.attachShader(prog, sh(g.FRAGMENT_SHADER, FRAG));
+      g.bindAttribLocation(prog, 0, 'aPos'); g.linkProgram(prog);
+      if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error('COMIC: ' + g.getProgramInfoLog(prog));
+      const vao = g.createVertexArray(), vbo = g.createBuffer();
+      g.bindVertexArray(vao); g.bindBuffer(g.ARRAY_BUFFER, vbo);
+      g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+      g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+      g.bindVertexArray(null); g.bindBuffer(g.ARRAY_BUFFER, null);
+      const tex = () => { const t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t);
+        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); return t; };
+      const src = tex(), ent = tex(), fbo = g.createFramebuffer();
+      g.bindTexture(g.TEXTURE_2D, null);
+      maxTex = g.getParameter(g.MAX_TEXTURE_SIZE) || 4096;
+      const dims = g.getParameter(g.MAX_VIEWPORT_DIMS);
+      maxSide = Math.max(512, Math.min(4096, dims ? Math.min(dims[0], dims[1]) : 4096, maxTex));
+      c.addEventListener('webglcontextlost', event => { event.preventDefault(); if (canvas !== c) return; lost++; gl = null; canvas = null; motor = null; paso = null; });
+      canvas = c; gl = g; motor = m;
+      paso = { prog, vao, vbo, src, ent, fbo, uSrc: g.getUniformLocation(prog, 'uSrc'), uCrop: g.getUniformLocation(prog, 'uCrop'), w: 0, h: 0 };
+      return true;
+    } catch (error) {
+      failed = true;
+      try { const ext = g && g.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); } catch (_) {}
+      if (c) { c.width = 1; c.height = 1; }
+      throw error;
+    }
+  }
+
+  // Una fuente más grande de lo que la gráfica acepta (la toma del sensor en un aparato chico) se
+  // reduce antes de subirla; el recorte va en fracciones, así que no cambia.
+  function sube(source, srcW, srcH) {
+    let src = source, w = srcW, h = srcH;
+    if (Math.max(srcW, srcH) > maxTex) {
+      const k = maxTex / Math.max(srcW, srcH);
+      w = Math.max(1, Math.floor(srcW * k)); h = Math.max(1, Math.floor(srcH * k));
+      if (!BIG.canvas) BIG.canvas = document.createElement('canvas');
+      BIG.canvas.width = w; BIG.canvas.height = h;
+      const g2 = BIG.canvas.getContext('2d');
+      g2.imageSmoothingEnabled = true; try { g2.imageSmoothingQuality = 'high'; } catch (_) {}
+      g2.drawImage(source, 0, 0, w, h);
+      src = BIG.canvas;
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, paso.src);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    if (src === BIG.canvas) { BIG.canvas.width = 1; BIG.canvas.height = 1; }
+    return [w, h];
+  }
+
+  function renderComic(source, srcW, srcH, ctx, mirror, variant, options) {
+    const o = options || {};
+    const OW = Math.max(1, Math.round(o.outW || ctx.canvas.width)), OH = Math.max(1, Math.round(o.outH || ctx.canvas.height));
+    if (!OW || !OH || !srcW || !srcH || !init()) return false;
+    const started = performance.now();
+    // (una salida más grande de lo que la gráfica pinta de una vez se pinta reducida y se estira)
+    const kk = Math.min(1, maxSide / Math.max(OW, OH));
+    const W = Math.max(16, Math.round(OW * kk)), H = Math.max(16, Math.round(OH * kk));
+    const [sx, sy, sw, sh] = typeof cropCoordsForDims === 'function' ? cropCoordsForDims(srcW, srcH, W, H) : [0, 0, srcW, srcH];
+    let texW, texH;
+    try { [texW, texH] = sube(source, srcW, srcH); } catch (error) {
+      return !!gl;                                                 // una fuente sin imagen todavía: el siguiente cuadro
+    }
+    // la entrada del motor: el recorte del cuadro, nunca más grande que la salida
+    const EW = Math.max(16, Math.min(W, Math.round(sw * texW / srcW))), EH = Math.max(16, Math.min(H, Math.round(sh * texH / srcH)));
+    gl.bindTexture(gl.TEXTURE_2D, paso.ent);
+    if (paso.w !== EW || paso.h !== EH) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, EW, EH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); paso.w = EW; paso.h = EH; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, paso.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, paso.ent, 0);
+    gl.viewport(0, 0, EW, EH);
+    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true);
+    gl.useProgram(paso.prog); gl.bindVertexArray(paso.vao);
+    gl.bindTexture(gl.TEXTURE_2D, paso.src);
+    gl.uniform1i(paso.uSrc, 0);
+    if (mirror) gl.uniform4f(paso.uCrop, (sx + sw) / srcW, sy / srcH, -sw / srcW, sh / srcH);
+    else gl.uniform4f(paso.uCrop, sx / srcW, sy / srcH, sw / srcW, sh / srcH);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null);
+    // (la foto pide un lienzo grande: se pinta, se copia y la gráfica vuelve al tamaño del visor)
+    const antes = o.path === 'capture' && (canvas.width !== W || canvas.height !== H) && canvas.width > 16 ? [canvas.width, canvas.height] : null;
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    motor.dibuja(paso.ent, W, H, ajustesDe(variant, o), null);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(canvas, 0, 0, W, H, 0, 0, OW, OH);
+    ctx.restore();
+    if (antes && canvas) { canvas.width = antes[0]; canvas.height = antes[1]; }
+    stats.frames++; stats.ms = performance.now() - started; stats.size = [OW, OH]; stats.entrada = [EW, EH]; stats.variante = ESTILOS[variant] ? variant : 'GRABADO';
+    return true;
+  }
+
+  // Soltar la gráfica cuando la cámara deja de usarse.
+  function release() {
+    if (!gl) return;
+    const g = gl, old = canvas, m = motor;
+    gl = null; canvas = null; motor = null; paso = null;
+    try { m.suelta(); } catch (_) {}
+    try { const ext = g.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); } catch (_) {}
+    if (old) { old.width = 1; old.height = 1; }
+  }
+
+  window.renderComic = renderComic;
+  Object.assign(base, {
+    VARIANTES, FABRICA, renderComic, release,
+    estilo: (variante, opciones) => ajustesDe(variante, opciones),
+    state: () => ({ gl: !!gl, failed, lost, canvas: canvas ? [canvas.width, canvas.height] : null, ...stats, ms: +stats.ms.toFixed(2) }),
+  });
+})();

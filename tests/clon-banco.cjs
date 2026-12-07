@@ -71,6 +71,8 @@ async function measure({ id, seed, neon, experiment, control }) {
     const cpu = flags.has('--cpu4') ? 4 : 1;
     if (cpu > 1) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: cpu });
     if(seeds.length)await page.addScriptTag({path:path.join(__dirname,'lib','clon-semillas.js')});
+    // (calibración: CLON_CAL='{"scene":0.5}' cambia los mandos de «clona el reparto» para esta corrida)
+    if (process.env.CLON_CAL) await page.evaluate(c => Object.assign(flipClon._clone, c), JSON.parse(process.env.CLON_CAL));
     const rows = [];
     for(const seed of seeds.length ? seeds : [null]){
       const ids = await page.evaluate(({sample,seed}) => {

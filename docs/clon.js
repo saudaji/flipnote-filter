@@ -402,6 +402,32 @@
     const half = (A + B) / 2, root = Math.sqrt(Math.max(0, half * half - (A * B - C * C))), major = half + root, minor = Math.max(0, half - root);
     return major > 0.04 * 0.04 && minor < 0.04 * major;            // (el eje menor, menos de la quinta parte del mayor)
   }
+  // «CLONA EL REPARTO.» En una referencia de color propio —o en la que la luz decide el color: un duotono, un
+  // mapa de degradado— también el reparto de la luz es el look: una referencia oscura con dos luces naranjas
+  // tiene que salir oscura y con lo más claro de la escena en naranja, sea cual sea la luz de la escena. Ahí la
+  // luz de la escena se lleva, puesto a puesto, al reparto de la referencia (ver «cloneCurve»); el modelo de
+  // «luz tal cual» de las emulsiones dejaba la escena con su clave y el color salía claro y lavado.
+  // (los tipos de «grade» que pintan según la luz: 2 rampa, 6 dos tintas. 3 emisor, 4 virado y 5 imprenta siguen con su modelo)
+  // (y una referencia con aberración de lente es una FOTO tomada con un objetivo: su look es el objetivo, y la
+  //  escena conserva su color y su luz, como hasta ahora)
+  const BY_LIGHT = [2, 6];
+  const clones = look => !look.limited && !look.print && !look.pixel && !look.transferV && !look.bandPal && !look.ca && !(look.ground && look.back)
+    && (ownColor(look) ? !look.grade || KEEPS_HUE.includes(look.grade[0]) || BY_LIGHT.includes(look.grade[0])
+      : look.byLight >= 0.75 && look.chroma > 0.03 && (!look.grade || BY_LIGHT.includes(look.grade[0])));
+  // Los tonos de la referencia, finos: los de sus muestras de color (600 puntos sin suavizar, los mismos a los
+  // que se lleva el color). Los 33 cuantiles de «cdf» salen de la referencia muy reducida: una lámpara pequeña
+  // se promedia con lo que la rodea y deja de ser lo más claro.
+  function cloneTones(look) {
+    if (look._tones && look._tones.from === (look.ot || look.cdf)) return look._tones.q;
+    let q;
+    if (look.ot) { const M = look.ot.length / 6; q = new Float32Array(M); for (let i = 0; i < M; i++) q[i] = parseInt(look.ot.substr(i * 6, 2), 16) / 255; q.sort(); }
+    else q = Float32Array.from(look.cdf);
+    Object.defineProperty(look, '_tones', { value: { from: look.ot || look.cdf, q }, enumerable: false, configurable: true, writable: true });   // (no se guarda con el look)
+    return q;
+  }
+  // (y si la referencia se midió como de dos tintas o de rampa por la luz, el color sale solo de la luz: el
+  //  reparto de color no entra, que por él se colaba el matiz de la escena —una camisa roja, salmón en un magenta—)
+  const otUse = look => (look.grade && BY_LIGHT.includes(look.grade[0]) && clones(look) ? 0 : otKeep(look));
   const otKeep = look => { const t = clamp(((look.byLight == null ? 0 : look.byLight) - 0.75) / 0.15, 0, 1); return 1 - t * t * (3 - 2 * t); };
   const otNode = i => { const t = (2 * (i + 0.5) / OT_N - 1); return OT_SPAN * t * Math.abs(t); };   // más fina cerca del gris
   // Las muestras de la referencia, ya ordenadas a lo largo de cada dirección (se hace una vez por look).
@@ -1108,6 +1134,7 @@
     uniform vec4 uBack;            // tecla FIGURA: el color del fondo de la referencia (luz, a, b) y ¿va puesta?
     uniform sampler2D uBlur;       // la escena emborronada al ancho del contraste local (si el look lo lleva)
     uniform float uClarity;        // cuánto contraste local se le suma (0 = nada)
+    uniform float uClarityMax;     // tope de lo que suma (0 = sin tope): ver «CLONA EL REPARTO»
     uniform vec2 uOt;              // ¿el look trae su reparto de color? (los de antes, no: van con el color medio por nivel); y cuánto cuenta el color de la escena
     vec3 lab(vec3 c) {
       vec3 l = pow(clamp(c, 0., 1.), vec3(2.2));
@@ -1194,7 +1221,9 @@
       // Contraste local: la luz se aparta de la de su entorno (emborronado) «uClarity» veces más.
       if (uClarity > 0.) {
         float lb = texture2D(uTone, vec2(clamp(lab(texture2D(uBlur, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).rgb).x, .002, .998), .5)).r;
-        p.x = clamp(p.x + uClarity * (p.x - lb), 0., 1.);
+        float lift = uClarity * (p.x - lb);
+        if (uClarityMax > 0.) lift = uClarityMax * lift / (uClarityMax + abs(lift));
+        p.x = clamp(p.x + lift, 0., 1.);
       }
       // Contorno, medido en la fuente.
       float e = 0., eg = 0.;
@@ -1527,7 +1556,7 @@
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandModel','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandModel','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uClarityMax', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
       gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
@@ -1586,7 +1615,53 @@
     return out;
   }
 
+  // La luz de la escena se lleva a la de la referencia por NUEVE puestos de su reparto (el más oscuro, el 2 %,
+  // 10 %, 25 %, la mitad, 75 %, 90 %, 98 % y el más claro), con rectas entre ellos. Puesto a puesto del todo
+  // (los 600) copiaba también la COMPOSICIÓN de la referencia: una mancha plana suya es un escalón en la curva,
+  // y un degradado suave de la escena salía en bandas. Con nueve, la curva lleva la clave, el contraste y las
+  // luces de la referencia, y no sus manchas.
+  // Dónde cae cada puesto en la escena: casi del todo donde cae en una escena corriente (fijo: la imagen no
+  // bombea al mover la cámara, y lo claro de verdad sale más claro), y una cuarta parte donde cae en la escena
+  // que hay delante (su 2 %, su mitad…: un cuarto en penumbra no sale todo en la sombra de la referencia).
+  // Y la curva ni salta ni se aplana del todo: donde la referencia tiene un hueco entre dos tonos (el morado
+  // y el naranja de una lámpara) el paso se da en rampa, y donde es casi plana la escena conserva algo de su
+  // relieve. Los dos topes van centrados (la media de limitar hacia arriba y hacia abajo): el paso no se corre.
+  const CLONE = { scene: 0.25, max: 4, min: 0.2, clarity: 0.1 };
+  const CLONE_AT = [0, 0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98, 1];
+  // (una escena corriente: su luz repartida en campana entre .02 y .98; aquí, la luz de cada puesto)
+  const CLONE_USUAL = CLONE_AT.map(r => 0.02 + 0.96 * (0.5 - Math.sin(Math.asin(1 - 2 * r) / 3)));
+  const cloneWork = { t: new Float32Array(256), f: new Float32Array(256), b: new Float32Array(256), x: new Float32Array(9), y: new Float32Array(9) };
+  function cloneCurve(look, sceneHist, out, follow) {
+    const scene = follow == null ? CLONE.scene : follow;
+    const bins = sceneHist.length, cum = new Float32Array(bins + 1), { t, f, b, x, y } = cloneWork, K = CLONE_AT.length;
+    for (let k = 0; k < bins; k++) cum[k + 1] = cum[k] + 0.25 * sceneHist[Math.max(0, k - 1)] + 0.5 * sceneHist[k] + 0.25 * sceneHist[Math.min(bins - 1, k + 1)];
+    const total = cum[bins], q = cloneTones(look), top = q.length - 1;
+    for (let j = 0, k = 0; j < K; j++) {
+      // (los dos extremos de la escena, sin su 0,2 % más oscuro ni más claro: un punto suelto no es el negro)
+      const want = clamp(CLONE_AT[j], 0.002, 0.998) * total;
+      while (k < bins - 1 && cum[k + 1] < want) k++;
+      const here = total > 0 ? (k + (cum[k + 1] > cum[k] ? (want - cum[k]) / (cum[k + 1] - cum[k]) : 0.5)) / bins : CLONE_USUAL[j];
+      x[j] = CLONE_USUAL[j] + (here - CLONE_USUAL[j]) * scene;
+      if (j && x[j] < x[j - 1] + 0.004) x[j] = x[j - 1] + 0.004;
+      const pos = CLONE_AT[j] * top, lo = Math.min(top - 1, pos | 0);
+      y[j] = q[lo] + (q[lo + 1] - q[lo]) * (pos - lo);
+    }
+    for (let i = 0, j = 0; i < 256; i++) {
+      const L = i / 255;
+      while (j < K - 2 && L > x[j + 1]) j++;
+      t[i] = y[j] + (y[j + 1] - y[j]) * clamp((L - x[j]) / (x[j + 1] - x[j]), 0, 1);
+    }
+    const up = CLONE.max / 255, down = CLONE.min / 255;
+    f[0] = t[0]; for (let i = 1; i < 256; i++) f[i] = Math.min(t[i], f[i - 1] + up);
+    b[255] = t[255]; for (let i = 254; i >= 0; i--) b[i] = Math.max(t[i], b[i + 1] - up);
+    for (let i = 0; i < 256; i++) t[i] = 0.5 * (f[i] + b[i]) - down * i;
+    f[0] = t[0]; for (let i = 1; i < 256; i++) f[i] = Math.max(t[i], f[i - 1]);
+    b[255] = t[255]; for (let i = 254; i >= 0; i--) b[i] = Math.min(t[i], b[i + 1]);
+    for (let i = 0; i < 256; i++) out[i] = Math.round(255 * clamp(0.5 * (f[i] + b[i]) + down * i, 0, 1));
+    return out;
+  }
   function toneCurve(look, sceneHist, amount, out) {
+    if (!look.exact && clones(look)) return cloneCurve(look, sceneHist, out);
     if (look.absoluteTone && !look.exact) return transferCurve(look, sceneHist, out);
     const bins = sceneHist.length, cum = new Float32Array(bins + 1);
     // El histograma de la escena sale de pocos puntos: se suaviza un paso antes de acumularlo.
@@ -1671,7 +1746,9 @@
     // Conservar el croma de entrada evita importar el cielo de otra escena.
     const natural = look.absoluteTone && !look.limited && look.chroma > 0.035 && !look.ground && !ownColor(look)
       ? clamp((0.78 - look.byLight) * 2.8, 0, 0.95) : 0;
-    gl.uniform1f(u.uNatural, look.ca ? Math.max(0.9, natural) : natural);
+    // (quien clona el reparto pone sus colores: la croma de la escena no asoma)
+    const cloned = clones(look);
+    gl.uniform1f(u.uNatural, cloned ? 0 : look.ca ? Math.max(0.9, natural) : natural);
     gl.uniform1f(u.uCA, look.ca || 0);
     gl.uniform1f(u.uOutline, look.edgeW || 0);
     gl.uniform1f(u.uPrint, look.print && look.screen.type === 'cmyk' ? 1 : 0);
@@ -1690,16 +1767,18 @@
     gl.uniform1f(u.uEdge, look.edge || 0);
     gl.uniform1f(u.uVig, look.vignette || 0);
     gl.uniform1f(u.uSat, look.sat == null ? 1 : look.sat);
-    gl.uniform1f(u.uRampMix, look.rampMix);
+    // (quien clona y tiene el color decidido por la luz lo toma entero de su rampa: con «rampMix» a .8 —el tope
+    //  de las referencias de varias tintas— un quinto del color seguía siendo el de la escena)
+    gl.uniform1f(u.uRampMix, cloned && (look.byLight >= 0.9 || (look.grade && BY_LIGHT.includes(look.grade[0]))) ? 1 : look.rampMix);
     if (look.ground && look.back) gl.uniform4f(u.uGround, look.ground[0], look.ground[1], look.ground[2], 1); else gl.uniform4f(u.uGround, 0, 0, 0, 0);
-    gl.uniform2f(u.uOt, look.ot && !look.limited ? 1 : 0, otKeep(look));
+    gl.uniform2f(u.uOt, look.ot && !look.limited ? 1 : 0, otUse(look));
     const ramp = new Uint8Array(look.ramp.length * 4);
     look.ramp.forEach((p, k) => { ramp[k * 4] = Math.round(clamp(p[0] + 0.5, 0, 1) * 255); ramp[k * 4 + 1] = Math.round(clamp(p[1] + 0.5, 0, 1) * 255); ramp[k * 4 + 3] = 255; });
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.ramp);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, look.ramp.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, ramp);
   }
   // Pinta «source» con el look en el lienzo del sombreador (w × h). scene: histograma de luz y color medio.
-  const toneBytes = new Uint8Array(256), lutBytes = new Uint8Array(OT_N * OT_N * OT_N * 4);
+  const toneBytes = new Uint8Array(256), cloudBytes = new Uint8Array(256), lutBytes = new Uint8Array(OT_N * OT_N * OT_N * 4);
   // Un lienzo intermedio (textura + su marco), del tamaño pedido.
   function target(name, w, h) {
     const gl = G.gl;
@@ -1862,7 +1941,7 @@
     // (un look aprendido con la v150 de una referencia de color propio trae un «grade» que deja el croma de
     //  la escena: no se le hace caso)
     const graded = !!(look.grade && scene.layout && look.layout && !look.exact && !extra.aim && !extra.mask
-      && !G.layoutMatches && !(KEEPS_HUE.includes(look.grade[0]) && ownColor(look)));
+      && !G.layoutMatches && !(KEEPS_HUE.includes(look.grade[0]) && ownColor(look)) && !clones(look));
     if (G.graded!==graded || G.look !== look || G.pairedActive !== paired || G.monochrome !== monochrome) {
       loadLook(look);
       if (paired) { gl.uniform1f(u.uNatural,0); gl.uniform1f(u.uBand,0); gl.uniform1f(u.uOutline,0); }
@@ -1928,15 +2007,22 @@
         }
         gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
-      toneCurve(paired ? {...look, absoluteTone:false} : look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
+      // (quien clona el reparto: si lo que hay delante es la propia referencia, puesto a puesto con ella)
+      if (!look.exact && clones(look)) cloneCurve(look, scene.hist, toneBytes, paired ? 1 : null);
+      else toneCurve(paired ? {...look, absoluteTone:false} : look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tone);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, toneBytes);
       G.sceneAt = scene.version == null ? -1 : scene.version;
-      if (look.ot && !look.limited && scene.samples && otKeep(look) > 0.01) {
+      if (look.ot && !look.limited && scene.samples && otUse(look) > 0.01) {
         // La nube de la escena con los tonos ya puestos, y de ahí la tabla. En vivo la tabla sigue a
         // la nueva poco a poco («extra.follow»): la escena se mide con pocos puntos y de golpe parpadearía.
+        // (quien clona el reparto: para la tabla, la nube va con su luz llevada del todo a la de la referencia.
+        //  Así cada nivel de luz de la tabla recibe el color que la referencia tiene A ESA LUZ —el naranja de
+        //  sus luces, el morado de sus medios—, ocupe lo que ocupe ese nivel en la escena; con la luz que se
+        //  pinta, una escena más clara que la referencia repartía su morado entre las luces y salían lavadas)
         const count = scene.samples.length / 3, cloud = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) { cloud[i * 3] = toneBytes[Math.round(clamp(scene.samples[i * 3], 0, 1) * 255)] / 255; cloud[i * 3 + 1] = scene.samples[i * 3 + 1]; cloud[i * 3 + 2] = scene.samples[i * 3 + 2]; }
+        const toneOf = !look.exact && clones(look) ? cloneCurve(look, scene.hist, cloudBytes, 1) : toneBytes;
+        for (let i = 0; i < count; i++) { cloud[i * 3] = toneOf[Math.round(clamp(scene.samples[i * 3], 0, 1) * 255)] / 255; cloud[i * 3 + 1] = scene.samples[i * 3 + 1]; cloud[i * 3 + 2] = scene.samples[i * 3 + 2]; }
         const fresh = transport(look, cloud, count), follow = extra.follow == null || !G.table || G.tableOf !== look.ot ? 1 : extra.follow;
         if (follow >= 1) G.table = fresh; else for (let i = 0; i < fresh.length; i++) G.table[i] += (fresh[i] - G.table[i]) * follow;
         G.tableOf = look.ot;
@@ -1994,7 +2080,12 @@
       crop = [0, 0, 1, 1]; from = a.tex;
     }
     // El contraste local: la escena emborronada a su ancho (en un lienzo pequeño, como la suavidad).
-    const clar = !plain && look.clarity && look.clarity.gain > 0 && look.clarity.size > 0 ? look.clarity : null;
+    // (quien clona el reparto ya trae la luz de la referencia, y su curva puede ser cuatro veces más empinada
+    //  que la escena: ahí el contraste local se suma con tope, que si no cada borde revienta en un halo; y en
+    //  los que pintan según la luz —dos tintas, rampa— no se suma, como no se sumaba en su modelo graduado)
+    const cloning = !plain && !look.exact && clones(look);
+    const clar = !plain && look.clarity && look.clarity.gain > 0 && look.clarity.size > 0
+      && !(cloning && look.grade && BY_LIGHT.includes(look.grade[0])) ? look.clarity : null;
     let blurred = null;
     if (clar) {
       const cw = Math.max(32, Math.min(w, Math.round(2 / clar.size))), ch = Math.max(8, Math.round(cw * h / w)), c1 = target('c1', cw, ch), c2 = target('c2', cw, ch);
@@ -2024,6 +2115,7 @@
     }
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, blurred);
     gl.uniform1f(u.uClarity, clar ? clar.gain : 0);
+    gl.uniform1f(u.uClarityMax, clar && cloning ? CLONE.clarity : 0);
     const headroom=graded && look.linearLight && !!glow;
     gl.uniform1f(u.uHeadroom,headroom ? 1 : 0);
     const main = glow ? target('m', w, h) : after;
@@ -4953,7 +5045,7 @@
     // (pruebas) pone un look sobre una imagen suelta y lo deja en «out»
     // (con «mask» —{ data, width, height }, 1 donde hay persona— y un look de fondo liso, como con la
     //  tecla FIGURA. Si la máscara trae «faces», se confirma como en vivo: solo lo que toca una cara)
-    _render: renderOn,
+    _render: renderOn, _clone: CLONE, _clones: clones,
     learn: (source, w, h, region) => learn(source, w || source.width, h || source.height, region),
     adopt: (source, w, h, region) => adopt(source, w || source.width, h || source.height, region),
     openFile,                              // referencias: una imagen pegada, soltada o compartida entra como con ABRIR

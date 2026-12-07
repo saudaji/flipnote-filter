@@ -155,7 +155,11 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     assert.ok(V.cartel.cerrada && !V.neon.cerrada && !V.dominante.cerrada, 'el cartel sigue siendo de tintas planas; lo demás, color continuo');
     // En 231c0db los dos virados desenfocados ya dan 5,6 y 3,3 en B.
     // Se conserva un techo por estilo además de exigir superar el piso de esa escena.
-    const limiteEnB = { neon: 3, termico: 5.7, cian: 3.4, cianotipo: 3, dominante: 3 };
+    // (v152: los virados clonan la clave de la referencia —ver «clona el reparto»—. Sobre su propia escena
+    //  mejoran (térmico 2,9 → 2,2; cian 3,5 → 2,4; cianotipo 1,5 → 0,6) y el térmico también en B (5,6 → 3,1);
+    //  el cian en B, un cuarto en penumbra, queda en 4,5: ya no sale tan oscuro como la receta sobre esa escena,
+    //  sino con la clave de su referencia.)
+    const limiteEnB = { neon: 3, termico: 4.2, cian: 4.8, cianotipo: 3, dominante: 3 };
     for (const [name, limite] of Object.entries(limiteEnB)) {
       assert.ok(V[name].distanciaEnB < limite && V[name].otra < V[name].piso,
         name + ': distancia a la verdad de B menor que ' + limite + ' y que el piso: ' + JSON.stringify(V[name]));
@@ -296,6 +300,54 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     assert.ok(propio.opuestas.r < 1 && propio.opuestas.own, 'dos tintas opuestas: lo dice la imagen, y viaja con el look: ' + JSON.stringify(propio.opuestas));
     assert.ok(propio.foto.deja && !propio.foto.own && propio.foto.sale > 20, 'una foto de muchos colores sigue dejando pasar los colores de la escena: ' + JSON.stringify(propio.foto));
     step('el color es el look: una referencia de color propio se copia con sus colores', propio);
+
+    // ── 1c‴ · CLONA EL REPARTO: una referencia oscura con dos luces de color sale oscura y con sus luces ──
+    // (un mapa de degradado morado con las luces altas en naranja, sobre una escena: casi toda la imagen es
+    //  morado oscuro y solo lo más claro es naranja. La v151 le ponía sus colores pero dejaba la luz de la
+    //  escena tal cual: una escena corriente salía clara y con medio cuadro naranja o lavanda. Ahora la luz se
+    //  lleva a la de la referencia —su clave, su contraste, sus luces— con una curva suave y casi fija.)
+    const reparto = await page.evaluate(() => {
+      const E = clonEstilos, n = 384;
+      const mapa = stops => src => {
+        const o = document.createElement('canvas'); o.width = o.height = n; const x = o.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, n, n);
+        const d = x.getImageData(0, 0, n, n);
+        for (let i = 0; i < d.data.length; i += 4) {
+          const y = (0.2126 * d.data[i] + 0.7152 * d.data[i + 1] + 0.0722 * d.data[i + 2]) / 255;
+          let k = 1; while (k < stops.length - 1 && stops[k][0] < y) k++;
+          const a = stops[k - 1], b = stops[k], t = Math.min(1, Math.max(0, (y - a[0]) / (b[0] - a[0])));
+          for (let j = 0; j < 3; j++) d.data[i + j] = a[1][j] + (b[1][j] - a[1][j]) * t;
+        }
+        x.putImageData(d, 0, 0); return o;
+      };
+      const noche = mapa([[0, [10, 6, 40]], [0.35, [58, 30, 150]], [0.62, [96, 60, 235]], [0.74, [200, 80, 150]], [0.86, [255, 120, 30]], [1, [255, 190, 90]]]);
+      // la luz media de una imagen (0…1) y cuánto de ella es naranja
+      const mide = c => { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, n, n).data; let luz = 0, nar = 0; for (let i = 0; i < d.length; i += 4) { luz += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; if (d[i] > 170 && d[i] > d[i + 2] * 1.5) nar++; } return { luz: +(luz / (n * n)).toFixed(3), naranja: +(100 * nar / (n * n)).toFixed(1) }; };
+      const pinta = (look, src) => { const o = document.createElement('canvas'); o.width = o.height = n; if (!flipClon._render(look, src, o)) throw Error('sin render'); return o; };
+      const ref = noche(E.scenes.exterior(n)), look = flipClon.learn(ref, n, n);
+      const out = { clona: flipClon._clones(look), ref: mide(ref), propia: +(E.apart(pinta(look, E.scenes.exterior(n)), ref).lejos * 100).toFixed(1) };
+      for (const k of ['retrato', 'cuarto', 'playa']) { const src = E.scenes[k](n), o = pinta(look, src); out[k] = { ...mide(o), aRef: +(E.apart(o, ref).reparto * 100).toFixed(1), sinLook: +(E.apart(src, ref).reparto * 100).toFixed(1), aVerdad: +(E.apart(o, noche(src)).reparto * 100).toFixed(1) }; }
+      // la curva: con una escena de pared lisa (casi toda en un tono) y con una repartida, casi la misma, y sin saltos
+      const lisa = new Float32Array(64).fill(1); lisa[30] = 600; const pareja = new Float32Array(64).fill(10);
+      const a = flipClon._tone(look, lisa), b = flipClon._tone(look, pareja);
+      let salto = 0, baja = false, aparte = 0;
+      for (let i = 1; i < 256; i++) { salto = Math.max(salto, a[i] - a[i - 1], b[i] - b[i - 1]); if (a[i] < a[i - 1] || b[i] < b[i - 1]) baja = true; }
+      for (let i = 0; i < 256; i++) aparte = Math.max(aparte, Math.abs(a[i] - b[i]));
+      out.curva = { salto, baja, aparte };
+      // y una foto de muchos colores no entra: ahí el look sigue siendo el revelado
+      out.foto = flipClon._clones(flipClon.learn(E.scenes.cuarto(n), n, n));
+      return out;
+    });
+    // (en la v151: sobre su propia escena 8,3; la playa con luz .41 y el 44 % en naranja, a 9 de la referencia)
+    assert.ok(reparto.clona === true && reparto.foto === false, 'la referencia de color por luz clona su reparto y la foto de muchos colores no: ' + JSON.stringify([reparto.clona, reparto.foto]));
+    assert.ok(reparto.propia < 3, 'puesta sobre su propia escena sale ella misma: ' + reparto.propia);
+    for (const k of ['retrato', 'cuarto', 'playa']) {
+      const r = reparto[k];
+      assert.ok(Math.abs(r.luz - reparto.ref.luz) < 0.07, k + ': sale con la clave de la referencia (' + reparto.ref.luz + '): ' + JSON.stringify(r));
+      assert.ok(r.naranja > 0.5 && r.naranja < 12, k + ': el naranja solo en lo más claro (en la referencia, el ' + reparto.ref.naranja + ' %): ' + JSON.stringify(r));
+      assert.ok(r.aRef < 3.5 && r.aRef < r.sinLook / 3, k + ': el reparto de color queda junto al de la referencia: ' + JSON.stringify(r));
+    }
+    assert.ok(!reparto.curva.baja && reparto.curva.salto <= 5 && reparto.curva.aparte <= 60, 'la curva no baja, no salta y casi no depende de la escena: ' + JSON.stringify(reparto.curva));
+    step('clona el reparto: una referencia oscura con luces de color sale con su clave y sus luces', reparto);
 
     // ── 1d · FIGURA: con la máscara de una persona, ella toma el look y lo demás se va al fondo ──
     // (sin máscara el look se reparte por luz: la ventana, que es lo más claro del cuarto, se enciende

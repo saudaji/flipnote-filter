@@ -72,7 +72,7 @@ const { launch, openFlip, pickCamera, cierraPrimera } = require('./lib/harness.c
     // El mazo ya no se despliega por grupo (se elige en el selector): la lista sale de sus teclas, visibles o no.
     const cameras = await page.locator('#deckLooks [data-family]').evaluateAll(nodes =>
       nodes.map(n => [n.dataset.family, n.dataset.variant || '']));
-    assert.equal(cameras.length, 32, 'deben recorrerse las 32 cámaras');
+    assert.equal(cameras.length, 33, 'deben recorrerse las 33 cámaras');
     const failures = [];
     async function shoot(family, variant, entrada, mode) {
       await page.evaluate(([i,m]) => { window.__entrada=i; window.__modo=m; }, [entrada,mode]);

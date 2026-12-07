@@ -69,7 +69,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     assert.deepEqual(fit, { out: [], small: [], scroll: false }, 'todo dentro de la pantalla y tocable');
     await page.locator('#deckGroups [data-nav-open="digital"]').click();
     await page.locator('[data-nav-all]').click();
-    assert.equal(await page.locator('#navPicker[open] [data-nav-family]').count(), 14);
+    assert.equal(await page.locator('#navPicker[open] [data-nav-family]').count(), 15);
     assert.equal(await page.locator('#navPicker[open] .portal-look').count(), 0);
     await page.keyboard.press('Escape');
     step('nada cuelga fuera de la pantalla');

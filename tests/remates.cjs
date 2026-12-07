@@ -188,7 +188,7 @@ async function checkFilmingLayout(page) {
   assert.equal(abierto.cabe, true, 'las fichas de DIGITAL caben en la hoja');
   assert.deepEqual(abierto.visor, antes.visor, 'la hoja conserva el cuadro del visor');
   const [primera] = abierto.fichas;
-  assert.ok(abierto.fichas.length===14 && abierto.fichas.every(f => !f.count), 'DIGITAL conserva las 14 fichas completas, cada una con un solo blanco');
+  assert.ok(abierto.fichas.length===15 && abierto.fichas.every(f => !f.count), 'DIGITAL conserva las 15 fichas completas, cada una con un solo blanco');
   for (const ficha of abierto.fichas) {
     for (const parte of ['cam', 'foto']) {
       assert.ok(ficha[parte].every((n, i) => Math.abs(n - primera[parte][i]) <= 0.5), 'todas las fichas y fotos son del mismo tamaño');

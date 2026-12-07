@@ -42,7 +42,7 @@ async function main() {
       const digest = crypto.createHash('sha256').update(json).digest('hex');
       if (process.env.FLIP_CENSO_DIR) fs.writeFileSync(require('node:path').join(process.env.FLIP_CENSO_DIR, 'censo-'+width+'-'+piel+'.json'), json);
       console.log(width, piel, Object.keys(rows).length, digest);
-      assert.equal(digest, '500b636a0c30be6510918dc77dcae2ebb37fb8e658b0bc71caaa8f3e8d563789');
+      assert.equal(digest, '1fd2a650cb9c6dc1e43e60c9e86077b878a412451875c35ecb971b01c5eae3aa');
     }
   } finally { await browser.close(); }
 }

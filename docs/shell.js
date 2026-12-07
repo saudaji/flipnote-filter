@@ -787,8 +787,28 @@
     try { blob = await _sealFlipVideo(blob); } catch (_) {}
     let thumb = '';
     try { thumb = remember(blob, filename) || ''; } catch (_) {}
-    if (!hasRoll() || !esToma(blob)) return originalSave.call(this, blob, filename);
+    if (!hasRoll() || !esToma(blob)) {
+      // (sin carrete, una toma que se cerró al salir espera a que la app vuelva a verse, como antes: oculta no puede bajar)
+      if (document.visibilityState === 'hidden' && typeof whenVisible === 'function') await whenVisible();
+      return originalSave.call(this, blob, filename);
+    }
     let fuera = '', card = null;
+    // Con la app en segundo plano (una toma que se cerró al salir): primero al carrete, que no depende de estar
+    // a la vista y sobrevive a que el sistema descarte la pestaña; sale del teléfono cuando la app vuelve.
+    if (document.visibilityState === 'hidden' && typeof whenVisible === 'function') {
+      try { card = await flipCarrete.add(blob, filename, thumb, false); if (last && last.blob === blob) last.id = card.id; }
+      catch (error) { globalThis.flipTelemetria?.error(error,'carrete'); }
+      if (card) {
+        globalThis.flipTelemetria?.evento('guardado',{resultado:'ok',via:'carrete'});
+        await syncRoll();
+        await whenVisible();
+        try { fuera = await sacar(blob, filename); } catch (error) { globalThis.flipTelemetria?.error(error,'carrete'); }
+        if (fuera) { try { await flipCarrete.saved([card.id]); } catch (_) {} globalThis.flipTelemetria?.evento('guardado',{resultado:'ok',via:fuera}); }
+        await syncRoll();
+        return;
+      }
+      await whenVisible();
+    }
     try { fuera = await sacar(blob, filename); } catch (error) { globalThis.flipTelemetria?.error(error,'carrete'); }
     try { card = await flipCarrete.add(blob, filename, thumb, !!fuera); if (last && last.blob === blob) last.id = card.id; }
     catch (error) { globalThis.flipTelemetria?.error(error,'carrete'); }

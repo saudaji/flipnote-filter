@@ -2060,11 +2060,13 @@ void main() {
   if (typeof window === 'undefined' || typeof document === 'undefined' || !window.flipComic) return;
   const base = window.flipComic;
   const ESTILOS = {
-    FOTOCOPIA: { modo: 'TINTA', tintas: ['#242e1f', '#567ab4', '#37af3d'], acento: '#ef3e51', sombreado: 'tramado', tamano: 0.0036, detalle: 0.42, contorno: 0.38, sombras: 0.62, acentoArea: 0.015, papel: { color: '#d7ddd2', moteado: 0.06 }, semilla: 105 },
-    BOCETO: { modo: 'SKETCH', colores: 10, tintas: ['#0e0f12', '#2f446b', '#d96e75', '#87bdd6', '#edd15b'], acento: null, sombreado: 'punteado', tamano: 0.0065, detalle: 0.50, contorno: 0.0, sombras: 0.30, acentoArea: 0.02, papel: { color: '#dce6ec', moteado: 0.06 }, semilla: 106 },
-    GRABADO: { modo: 'TINTA', tintas: ['#0b080a', '#df2d1f'], acento: '#f6d43c', sombreado: 'rayado', tamano: 0.0076, detalle: 0.48, contorno: 0.78, sombras: 0.54, acentoArea: 0.016, papel: { color: '#e6ded2', moteado: 0.28 }, semilla: 107 },
-    ECLIPSE: { modo: 'TINTA', tintas: ['#100e13', '#7c7b7e', '#7638b5'], acento: null, sombreado: 'punteado', tamano: 0.0024, detalle: 0.52, contorno: 0.76, sombras: 0.70, acentoArea: 0.015, papel: { color: '#dad6de', moteado: 0.24 }, semilla: 108 },
-    SERIGRAFIA: { modo: 'TINTA', tintas: ['#131316', '#355829', '#5230b2'], acento: '#e4cb52', sombreado: 'punteado', tamano: 0.0030, detalle: 0.46, contorno: 0.68, sombras: 0.62, acentoArea: 0.024, papel: { color: '#ddd8ce', moteado: 0.18 }, semilla: 109 },
+    // (v154) los mismos ajustes con que el motor se midió contra cada referencia: la trama ocupa lo que ocupa en ella
+    FOTOCOPIA: { modo: 'TINTA', tintas: ['#242e1f', '#567ab4', '#37af3d'], acento: '#ef3e51', sombreado: 'tramado', tamano: 0.0034, detalle: 0.48, contorno: 0.56, sombras: 0.55, acentoArea: 0.015, papel: { color: '#d7ddd2', moteado: 0.06 }, semilla: 105 },
+    BOCETO: { modo: 'SKETCH', colores: 10, tintas: ['#0e0f12', '#2f446b', '#d96e75', '#87bdd6', '#edd15b'], acento: null, sombreado: 'punteado', tamano: 0.0068, detalle: 0.45, contorno: 0.0, sombras: 0.34, acentoArea: 0.02, papel: { color: '#dce6ec', moteado: 0.06 }, semilla: 106 },
+    GRABADO: { modo: 'TINTA', tintas: ['#0b080a', '#df2d1f'], acento: '#f6d43c', sombreado: 'rayado', tamano: 0.0068, detalle: 0.52, contorno: 0.78, sombras: 0.54, acentoArea: 0.015, papel: { color: '#e6ded2', moteado: 0.26 }, semilla: 107 },
+    ECLIPSE: { modo: 'TINTA', tintas: ['#100e13', '#7c7b7e', '#7638b5'], acento: null, sombreado: 'punteado', tamano: 0.0024, detalle: 0.54, contorno: 0.76, sombras: 0.62, acentoArea: 0.015, papel: { color: '#dad6de', moteado: 0.22 }, semilla: 108 },
+    // el morado es el medio tono y el verde la tinta de una sola zona (antes al revés: la cara salía verde)
+    SERIGRAFIA: { modo: 'TINTA', tintas: ['#131316', '#5230b2', '#355829'], acento: '#e4cb52', sombreado: 'punteado', tamano: 0.0030, detalle: 0.50, contorno: 0.70, sombras: 0.56, acentoArea: 0.018, papel: { color: '#ddd8ce', moteado: 0.16 }, semilla: 109 },
   };
   const VARIANTES = Object.keys(ESTILOS);
   const FABRICA = { trazo: 0.5, sombra: 0.5, trama: 0.5 };

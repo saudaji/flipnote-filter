@@ -1,6 +1,6 @@
 // (compartir a FLIP desde otra app: recibe la imagen y abre CLON con ella; ver sw-compartir.js)
 importScripts('./sw-compartir.js', './guia.js');
-const CACHE = 'flipnote-filter-v153-beta';
+const CACHE = 'flipnote-filter-v154-beta';
 const ASSETS = [
   './guia.js', './primera-vez.js', './sesion.js', './dream.js', ...self.flipInventario.archivos,
   './index.html', './manifest.json', './icon-192.png', './icon-512.png', './frame-runtime.js', './stamp.js', './optical-scope.js', './press.js',

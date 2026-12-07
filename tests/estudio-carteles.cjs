@@ -81,6 +81,9 @@ async function gestos(page, context) {
     await flipEstudio.letrasListas();
   });
   await page.waitForFunction(() => editCanvas.height / editCanvas.width > 1.7);
+  // (y a que el lienzo ya esté acomodado en pantalla con su formato nuevo: medido a medio acomodo salía más grande
+  //  que la pantalla, y los toques de después caían fuera del texto)
+  await page.waitForFunction(() => { const r = editCanvas.getBoundingClientRect(), ok = r.top >= -1 && r.left >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1 && r.height / r.width > 1.7; const igual = ok && window.__cajaLienzo === r.width + 'x' + r.height + '@' + r.left + ',' + r.top; window.__cajaLienzo = r.width + 'x' + r.height + '@' + r.left + ',' + r.top; return igual; }, null, { polling: 120 });
   const cli = await context.newCDPSession(page);
   const touch = async (type, puntos) => {
     await cli.send('Input.dispatchTouchEvent', { type, touchPoints:puntos.map(([x,y], i) => ({x,y,id:i+1})) });

@@ -625,6 +625,9 @@
   // (un look sin «oct» —los de antes, o los que llegan por un pase— sigue con el grano de una sola capa)
   // Lo que las capas dejan sin explicar del residuo medido (0 = lo clavan), con el mismo peso por escala.
   const GRAIN_MISS = 0.12;
+  // El reparto de un grano de película fino (la media de varias fotos de película a 960 puntos de ancho), para
+  // la referencia que llegó reescalada; y cuánta escala fina le queda a una así frente a su escala más fuerte.
+  const GRAIN_TYPICAL = [1, 0.58, 0.4, 0.14], GRAIN_TYPICAL_FINE = 960, GRAIN_RESAMPLED = 0.4, GRAIN_RESAMPLED_GAIN = 2;
   function grainMiss(sd, A) {
     let e = 0, w = 0;
     for (let k = 0; k < 4; k++) { let p = 0; for (let j = 0; j < 4; j++) p += (GRAIN_SEES[k][j] * A[j]) ** 2; e += GRAIN_TRUST[k] * (Math.sqrt(p) / Math.max(1e-6, sd[k]) - 1) ** 2; w += GRAIN_TRUST[k]; }
@@ -1076,8 +1079,22 @@
           // (si las capas de punto vivo no explican lo medido —grumos suaves, mayores que el punto: su residuo
           //  cae hacia lo fino más de lo que cae el de ninguna capa—, se queda el grano de una octava suave)
           const oct = grainWeights(sd), miss = grainMiss(sd, oct);
-          grain.miss = +miss.toFixed(3);
+          grain.miss = +miss.toFixed(3); grain.hf = +(sd[0] / sd[top]).toFixed(2); grain.top = top;
           if (miss < GRAIN_MISS) { grain.oct = oct.map(v => +v.toFixed(4)); grain.fine = Math.round(fine.span); grain.was = grain.amount; }
+          // «Referencia reescalada»: una imagen chica ampliada (la miniatura de una red, un repost) trae su grano
+          // convertido en grumos suaves de 4 a 8 puntos, sin nada en la escala más fina. Ese tamaño es del
+          // reescalado, no de la película: copiarlo daba un grano gigante. Su tamaño real se perdió, así que se
+          // dibuja con el reparto de un grano de película fino, con la energía que sí se midió.
+          else if (top >= 2 && sd[0] < GRAIN_RESAMPLED * sd[top]) {
+            let got = 0, typical = 0;
+            for (let k = 0; k < 4; k++) { got += sd[k] * sd[k]; for (let j = 0; j < 4; j++) typical += (GRAIN_SEES[k][j] * GRAIN_TYPICAL[j]) ** 2; }
+            // (y con el doble de lo medido: al achicar la imagen su grano se promedió —las mismas fotos, enteras,
+            //  miden entre 1,9 y 2,7 veces más—, y un punto fino necesita más contraste que un grumo para verse igual)
+            const gain = GRAIN_RESAMPLED_GAIN * Math.sqrt(got / typical);
+            grain.amount = +clamp(grain.amount * GRAIN_RESAMPLED_GAIN, 0, 0.5).toFixed(3);
+            grain.oct = GRAIN_TYPICAL.map(v => +(v * gain).toFixed(4)); grain.fine = GRAIN_TYPICAL_FINE; grain.was = grain.amount;
+            grain.cells = Math.round(GRAIN_TYPICAL_FINE / 1.5); grain.resampled = 1;
+          }
           if (FINE.color > 0) grain.color = +(FINE.color / GRAIN_COLOR_SEES).toFixed(4);
           // Por tramos de luz, relativo al de toda la imagen (1 = como la media). Un tramo sin zonas lisas
           // toma el de su vecino. Solo se guarda si de verdad cambia con la luz (un
@@ -2464,7 +2481,8 @@
       // (con paleta cerrada, la trama de puntos o de líneas es lo que da los tonos: va entera)
       ['strength', l => l.screen.strength, (l, v) => { l.screen.strength = v; }, look.screen.type === 'none' || (look.limited && (look.screen.type === 'dot' || look.screen.type === 'line')) ? [look.screen.strength] : [0.5, 0.75, 1].map(k => +(clamp(look.screen.strength * k, 0, 1)).toFixed(3)).concat(look.screen.strength < 1 ? [+clamp(look.screen.strength * 1.3, 0, 1).toFixed(3)] : [])],
       ['grain', l => l.grain.amount, (l, v) => { l.grain.amount = v; }, // (el grano no se sube por encima de lo medido: subiría para imitar el detalle que el emborronado quitó)
-      look.grain.amount ? [0.4, 0.7, 1].map(k => +(look.grain.amount * k).toFixed(3)) : [0]],
+      // (ni se ajusta contra una referencia reescalada: sus grumos no son el grano que se va a dibujar)
+      look.grain.amount && !look.grain.resampled ? [0.4, 0.7, 1].map(k => +(look.grain.amount * k).toFixed(3)) : [look.grain.amount || 0]],
       ['edge', l => l.edge, (l, v) => { l.edge = v; }, look.edge ? [0, 0.5, 1, 1.6, 2.5].map(k => +clamp(look.edge * k, 0, 1).toFixed(3)).filter((v, i, a) => a.indexOf(v) === i) : [0]],
     ];
     const best = JSON.parse(JSON.stringify(look));

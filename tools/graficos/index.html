@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>GRÁFICOS · BANCO DE PRUEBAS</title>
+<style>
+  :root { --bg: #0f1011; --panel: #17191b; --line: #2a2d31; --fg: #eceef2; --muted: #8b929f; --hi: #f1e04b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    display: grid; grid-template-columns: 300px 1fr; min-height: 100vh; }
+  @media (max-width: 820px) { body { grid-template-columns: 1fr; } }
+  aside { background: var(--panel); border-right: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 100vh; }
+  h1 { margin: 0; font-size: 13px; letter-spacing: .1em; display: flex; justify-content: space-between; }
+  h1 span { color: var(--hi); }
+  .grp { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  label { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 8px; color: var(--muted); }
+  label.dos { grid-template-columns: 92px 1fr; }
+  output { color: var(--fg); text-align: right; }
+  select, input[type=text], input[type=number], button { background: #101214; color: var(--fg); border: 1px solid var(--line); padding: 5px 6px; font: inherit; min-height: 30px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  .fila { display: flex; gap: 6px; flex-wrap: wrap; }
+  .fila button { flex: 1; }
+  main { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 18px; gap: 10px; overflow: auto; }
+  #vista { max-width: 100%; max-height: calc(100vh - 80px); background: #000; image-rendering: auto; }
+  #estado { color: var(--muted); }
+</style>
+</head>
+<body>
+<aside>
+  <h1>GRÁFICOS <span id="version">—</span></h1>
+  <div class="grp">
+    <label class="dos">VISTA <select id="modo">
+      <option value="gen">GENERADOR</option><option value="kit">KIT (UNA IDENTIDAD)</option><option value="lamina">LÁMINA (6 SEMILLAS)</option>
+      <option value="motivos1">MOTIVOS 1–4</option><option value="motivos2">MOTIVOS 5–8</option><option value="kits">KIT · 6 SEMILLAS</option>
+      <option value="bucles1">BUCLES 1</option><option value="bucles2">BUCLES 2</option><option value="legible">LEGIBILIDAD SOBRE FOTO</option>
+      <option value="c19">COMPOSICIÓN · KIT EN UNA TINTA</option><option value="cgif">COMPOSICIÓN · ESCENA EN PÍXEL</option>
+    </select></label>
+    <label class="dos">GENERADOR <select id="gen"></select></label>
+  </div>
+  <div class="grp" id="mandos"></div>
+  <div class="grp">
+    <label>SEMILLA <input id="semilla" type="number" value="1" min="0" step="1"><output></output></label>
+    <div class="fila"><button id="otra">OTRA SEMILLA</button></div>
+    <label>T <input id="t" type="range" min="0" max="1" step="0.001" value="0"><output id="tv">0</output></label>
+    <label class="dos">MOVER <input id="mover" type="checkbox"></label>
+  </div>
+  <div class="grp">
+    <label class="dos">PALETA <select id="paleta"></select></label>
+    <label class="dos">TINTA <select id="tinta"><option>acento</option><option>tinta</option><option>apoyo</option><option>luz</option></select></label>
+    <label class="dos">SEGUNDA <select id="tinta2"><option value="">—</option><option>apoyo</option><option>luz</option><option>tinta</option></select></label>
+    <label>PÍXEL <input id="pixel" type="number" value="0" min="0" max="16" step="1"><output></output></label>
+    <label class="dos">TEXTO <input id="texto" type="text"></label>
+    <label class="dos">LETRA <select id="letra"></select></label>
+    <label class="dos">FONDO <select id="fondo"><option value="liso">LISO</option><option value="foto">FOTO</option></select></label>
+    <label class="dos">VER CAJA <input id="vercaja" type="checkbox"></label>
+  </div>
+  <div class="grp"><div id="costo">—</div></div>
+</aside>
+<main>
+  <canvas id="vista" width="1080" height="1350"></canvas>
+  <div id="estado">cargando letras…</div>
+</main>
+<script src="../../docs/graficos.js"></script>
+<script>
+'use strict';
+// Banco de flipGraficos: un generador a la vez con sus mandos; el kit de una identidad; láminas (seis semillas
+// de un generador, motivos, kit en seis semillas, bucles, legibilidad); dos composiciones (kit en una tinta sobre
+// una foto dibujada aquí, y escena en píxel con burbujas y ramas); el costo por cuadro y la revisión del bucle.
+// Todo lo que se ve se dibuja aquí: no hay imágenes guardadas.
+const FG = window.flipGraficos;
+const $ = id => document.getElementById(id);
+const PALETAS = {
+  AMARILLO: { fondo: '#151515', tinta: '#efeae0', acento: '#f0de2e', apoyo: '#3b8fd6', luz: '#ffffff' },
+  PAPEL: { fondo: '#ebe5d6', tinta: '#1b1b1b', acento: '#1f3fbf', apoyo: '#d8452a', luz: '#ffffff' },
+  CIAN: { fondo: '#0d1b2a', tinta: '#e8f1f2', acento: '#c6ff3c', apoyo: '#2ad1c9', luz: '#ff6fb5' },
+  NOCHE: { fondo: '#1d2021', tinta: '#e9eef0', acento: '#d8572a', apoyo: '#2f79a8', luz: '#d9eef8' },
+};
+// Paletas de los ocho motivos (fondo, tinta, segunda tinta): las del prototipo de la experiencia.
+const MOTIVO_PAL = {
+  'motivo-iris': ['#ead8bd', '#33212d', '#d34461'], 'motivo-estratos': ['#b5a3d7', '#271a38', '#58457b'],
+  'motivo-anillos': ['#e7442c', '#271d17', '#751d1b'], 'motivo-abanico': ['#dbef81', '#243829', '#729448'],
+  'motivo-onda': ['#c6d8d6', '#172f35', '#648c8b'], 'motivo-prisma': ['#263fb7', '#f5eacb', '#97c9f3'],
+  'motivo-orbital': ['#292825', '#fff3cb', '#ef633e'], 'motivo-pliegue': ['#ec985f', '#321e26', '#935345'],
+};
+const MOTIVOS = Object.keys(MOTIVO_PAL);
+const TEXTOS = { capsula: 'DERIVA', 'texto-reparto': 'SE MUEVE SIN PRISA Y SIN PAUSA COMO LA SAL DEL MAR', ventana: 'HOJAS VERDES' };
+const TIRAS = new Set(['barras', 'sellos', 'capsula', 'texto-reparto']);
+
+// ── letras del banco (las de la casa, servidas desde docs/brand/fuentes) ──
+const medidor = document.createElement('canvas').getContext('2d');
+function letraArchivo(peso, anchura) {
+  const pon = (c, cuerpo) => { c.font = peso + ' ' + cuerpo + 'px Archivo'; if ('fontStretch' in c) c.fontStretch = anchura; };
+  return {
+    nombre: 'archivo-' + peso + '-' + anchura,
+    mide(texto, cuerpo) {
+      pon(medidor, cuerpo);
+      const m = medidor.measureText(texto);
+      return { ancho: m.width, caja: { x: -m.actualBoundingBoxLeft, y: -m.actualBoundingBoxAscent, w: m.actualBoundingBoxLeft + m.actualBoundingBoxRight, h: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent } };
+    },
+    pinta(ctx, texto, x, y, cuerpo) { pon(ctx, cuerpo); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.fillText(texto, x, y); },
+  };
+}
+const LETRAS = {
+  'ARCHIVO 900 ANGOSTA': letraArchivo(900, 'extra-condensed'),
+  'ARCHIVO 900': letraArchivo(900, 'normal'),
+  'ARCHIVO 700 ANCHA': letraArchivo(700, 'expanded'),
+  'ARCHIVO 800': letraArchivo(800, 'semi-expanded'),
+  'PROPIA (TRAZO)': null,
+};
+const LETRA_DE = { capsula: 'ARCHIVO 900', 'texto-reparto': 'ARCHIVO 700 ANCHA' };
+const fuentes = Promise.all([
+  new FontFace('Archivo', 'url(../../docs/brand/fuentes/archivo.woff2)', { weight: '100 900', stretch: '62% 125%' }),
+  new FontFace('Plex Mono', 'url(../../docs/brand/fuentes/plex-mono-400.woff2)', { weight: '400' }),
+].map(f => f.load().then(c => { document.fonts.add(c); return c; })));
+
+// ── ruido para las fotos y la escena ──
+function ruido(semilla) {
+  const P = new Float32Array(4096);
+  let a = semilla >>> 0;
+  for (let i = 0; i < P.length; i++) { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; P[i] = a / 4294967296; }
+  const h = (i, j) => P[(Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) & 4095];
+  return (x, y) => {
+    const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const p = h(i, j), q = h(i + 1, j), r = h(i, j + 1), s = h(i + 1, j + 1);
+    return p + (q - p) * u + (r - p) * v + (p - q - r + s) * u * v;
+  };
+}
+function fbm(n, x, y, oct) { let v = 0, a = 0.5, f = 1, t = 0; for (let o = 0; o < oct; o++) { v += a * n(x * f + o * 17.3, y * f - o * 9.1); t += a; a *= 0.5; f *= 2.03; } return v / t; }
+const sm = (a, b, v) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+const hash01 = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const cresta = n => 1 - Math.abs(2 * n - 1);
+const c01 = v => Math.min(1, Math.max(0, v));
+const fotos = new Map();
+function guardaFoto(k, W, H, pixel) {
+  if (fotos.has(k)) return fotos.get(k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), img = x.createImageData(W, H), d = img.data;
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const [r, g, b] = pixel(px, py), o = (py * W + px) * 4, gr = (hash01(px + 7, py * 3) - 0.5) * 0.07;
+    d[o] = 255 * c01(r + gr); d[o + 1] = 255 * c01(g + gr); d[o + 2] = 255 * c01(b + gr); d[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  fotos.set(k, c);
+  return c;
+}
+
+// Foto de muestra 1: orilla con espuma de encaje sobre arena mojada.
+function fotoMar(W, H) {
+  const n1 = ruido(11), n2 = ruido(23), n3 = ruido(37), n4 = ruido(41), n5 = ruido(53), n6 = ruido(67), n7 = ruido(71), n8 = ruido(83), n9 = ruido(97);
+  const orillas = new Float32Array(W);
+  for (let px = 0; px < W; px++) orillas[px] = 0.7 - 0.5 * (px / W) + 0.1 * (fbm(n1, (px / W) * 1.6, 0.7, 4) - 0.5);
+  return guardaFoto('mar' + W + 'x' + H, W, H, (px, py) => {
+    const u = px / W, v = py / H, dv = v - orillas[px];
+    const lento = fbm(n3, u * 2, v * 3, 3), pv = v * (1.35 - 0.55 * v);
+    const c1 = Math.pow(cresta(fbm(n2, u * 3.5 + lento * 1.2, pv * 34, 3)), 5), c2 = Math.pow(cresta(fbm(n7, u * 12 + lento * 2, pv * 120, 2)), 4);
+    // agua gris azulada con reflejos de sol arriba
+    const sol = 1 + 0.6 * sm(0.5, 0.0, v) * sm(0.0, 0.5, u);
+    let lw = (0.24 + 0.14 * lento + 0.42 * c1 * sol + 0.18 * c2) * (1 - 0.35 * sm(-0.14, -0.01, dv));
+    let r = lw * 0.8, g = lw * 0.92, b = lw * 1.0;
+    const dw = fbm(n3, u * 9, v * 9, 3) - 0.5, f1 = fbm(n5, u * 7 + dw, v * 7 - dw, 5), f2 = fbm(n6, u * 38 + dw * 3, v * 38, 3);
+    const encaje = Math.pow(cresta(fbm(n9, u * 24 + dw * 4, v * 24 - dw * 3, 3)), 3);
+    const banda = Math.exp(-Math.pow((dv + 0.05 - 0.14 * (f1 - 0.5)) / 0.1, 2));
+    let esp = sm(0.4, 0.58, f1 * 0.65 + f2 * 0.5 - 0.12 + banda * 0.32) * banda;
+    esp *= 0.5 + 0.5 * sm(0.25, 0.55, f2 * 0.6 + encaje * 0.6);
+    const estela = Math.pow(cresta(fbm(n8, u * 3 + dw, v * 24, 3)), 9) * sm(-0.3, -0.06, dv) * (1 - sm(-0.04, 0, dv));
+    esp = Math.max(esp, estela * 0.75);
+    const le = 0.62 + 0.24 * f2 + 0.14 * encaje + (hash01(px, py * 5) > 0.992 ? 0.15 : 0);
+    const gra = hash01(px, py), gb = fbm(n4, u * 150, v * 150, 2);
+    let ls = 0.13 + 0.09 * gb + (gra - 0.5) * 0.13;
+    if (gra > 0.993) ls += 0.22;
+    ls += Math.exp(-Math.max(0, dv) * 9) * (0.07 + 0.1 * f2);
+    const kk = sm(-0.008, 0.008, dv);
+    r += (ls * 1.14 - r) * kk; g += (ls * 0.98 - g) * kk; b += (ls * 0.84 - b) * kk;
+    r += (le - r) * esp; g += (le * 0.99 - g) * esp; b += (le * 0.95 - b) * esp;
+    const vi = 1 - 0.35 * Math.pow(Math.hypot(u - 0.45, v - 0.5) / 0.75, 2);
+    return [r * vi * 1.04, g * vi, b * vi * 0.94];
+  });
+}
+// Foto de muestra 2: hojas grandes encimadas, con nervaduras y luz que entra de arriba.
+function fotoHojas(W, H) {
+  const n1 = ruido(5), n2 = ruido(15), hojas = [];
+  let s = 31;
+  const az = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = 0; i < 16; i++) hojas.push({ x: az() * 1.2 - 0.1, y: az() * 1.2 - 0.1, a: az() * Math.PI, l: 0.28 + az() * 0.3, w: 0.09 + az() * 0.07, tono: az() });
+  return guardaFoto('hojas' + W + 'x' + H, W, H, (px, py) => {
+    const u = px / W, v = py / H * (H / W);
+    let col = null;
+    for (let i = hojas.length - 1; i >= 0 && !col; i--) {
+      const q = hojas[i], dx = u - q.x, dy = v - q.y * (H / W), ca = Math.cos(q.a), sa = Math.sin(q.a);
+      const a = (dx * ca + dy * sa) / q.l, b = (-dx * sa + dy * ca) / q.w;
+      if (Math.abs(a) > 1) continue;
+      const ancho = Math.pow(1 - a * a, 0.7);
+      if (Math.abs(b) > ancho) continue;
+      const nerv = Math.exp(-Math.pow(b / 0.05, 2)) * 0.22 + Math.pow(cresta(c01(0.5 + 0.5 * Math.sin(a * 22 + Math.abs(b) * 9))), 10) * 0.08 * ancho;
+      const luz = 0.35 + 0.5 * (1 - v) * (0.6 + 0.4 * q.tono) + 0.12 * fbm(n2, u * 40, v * 40, 2) - 0.25 * Math.abs(b);
+      const gg = (0.32 + 0.35 * q.tono) * luz + nerv, rr = gg * (0.45 + 0.25 * q.tono), bb = gg * 0.32;
+      col = [rr, gg, bb];
+    }
+    if (!col) { const f = fbm(n1, u * 3, v * 3, 3); col = [0.03 + 0.05 * f, 0.07 + 0.1 * f, 0.04 + 0.04 * f]; }
+    return col;
+  });
+}
+// Foto de muestra 3: cielo de tarde con nubes y dos filas de cerros en la bruma.
+function fotoCielo(W, H) {
+  const n1 = ruido(3), n2 = ruido(7), n3 = ruido(19);
+  return guardaFoto('cielo' + W + 'x' + H, W, H, (px, py) => {
+    const u = px / W, v = py / H;
+    const cerro1 = 0.62 + 0.06 * Math.sin(u * 4 + 1) + 0.05 * (fbm(n1, u * 4, 0.3, 4) - 0.5);
+    const cerro2 = 0.74 + 0.05 * Math.sin(u * 3 - 2) + 0.07 * (fbm(n1, u * 6, 3.3, 4) - 0.5);
+    if (v > cerro2) { const f = fbm(n3, u * 60, v * 60, 2); return [0.05 + 0.04 * f, 0.06 + 0.05 * f, 0.09 + 0.05 * f]; }
+    if (v > cerro1) { const k = (v - cerro1) * 4; return [0.32 - k * 0.1, 0.26 - k * 0.08, 0.38 - k * 0.1]; }
+    const k = v / cerro1, nube = sm(0.45, 0.75, fbm(n2, u * 3 + fbm(n3, u * 2, v * 2, 2), v * 8, 5));
+    let r = 0.16 + 0.75 * Math.pow(k, 2.2), g = 0.22 + 0.42 * Math.pow(k, 1.6), b = 0.48 + 0.18 * k;
+    const borde = 0.55 + 0.45 * k;
+    r += (0.98 * borde - r) * nube * 0.75; g += (0.7 * borde - g) * nube * 0.75; b += (0.72 * borde - b) * nube * 0.6;
+    return [r, g, b];
+  });
+}
+
+// Escena en píxel: cielo de noche con nubes en trama, árboles de ramas, una casa con su ventana, una antena y
+// un campo de pasto.
+function escenaPixel(W, H) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), img = x.createImageData(W, H), d = img.data;
+  const CIELO = [[16, 38, 60], [24, 62, 98], [38, 100, 146], [64, 140, 190], [132, 188, 222], [214, 236, 244]];
+  const SOMBRA = [17, 19, 21], PASTO = [200, 88, 44], PASTO2 = [122, 48, 25], LUZ = [242, 198, 96], ROSA = [232, 132, 98];
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const n1 = ruido(5), n2 = ruido(9), n3 = ruido(13);
+  const sil = new Uint8Array(W * H);
+  const pon = (px, py) => { px = Math.round(px); py = Math.round(py); if (px >= 0 && py >= 0 && px < W && py < H) sil[py * W + px] = 1; };
+  const linea = (x0, y0, x1, y1, gr) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+    for (let i = 0; i <= n; i++) { const t = i / n; for (let a = 0; a < gr; a++) for (let b = 0; b < gr; b++) pon(x0 + (x1 - x0) * t + a - (gr >> 1), y0 + (y1 - y0) * t + b - (gr >> 1)); }
+  };
+  let sem = 77;
+  const azar = () => { sem = (Math.imul(sem, 1664525) + 1013904223) >>> 0; return sem / 4294967296; };
+  const mata = (cx, cy, r) => {
+    for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) {
+      const dd = Math.hypot(xx, yy) / r;
+      if (dd < 0.6 || (dd < 1.1 && hash01(Math.round(cx + xx) + 31, Math.round(cy + yy)) > dd - 0.15)) pon(cx + xx, cy + yy);
+    }
+  };
+  const arbol = (x0, y0, ang, largo, prof) => {
+    const x1 = x0 + Math.cos(ang) * largo, y1 = y0 + Math.sin(ang) * largo;
+    linea(x0, y0, x1, y1, prof > 4 ? 3 : prof > 2 ? 2 : 1);
+    if (prof <= 1) mata(x1, y1, 2 + Math.floor(azar() * 3));
+    if (prof === 0) return;
+    const n = azar() < 0.35 ? 3 : 2;
+    for (let i = 0; i < n; i++) arbol(x1, y1, ang + (i - (n - 1) / 2) * (0.5 + azar() * 0.35) + (azar() - 0.5) * 0.3, largo * (0.68 + azar() * 0.14), prof - 1);
+  };
+  const lomas = new Float32Array(W);
+  for (let px = 0; px < W; px++) {
+    const u = px / W, top = H * (0.65 - 0.045 * Math.sin(u * 5.2 + 1) - 0.05 * fbm(n1, u * 5, 1, 3));
+    lomas[px] = top;
+    for (let py = Math.floor(top); py < H; py++) pon(px, py);
+    if (hash01(px, 9) > 0.5) for (let k = 1; k < 1 + hash01(px, 10) * 5; k++) pon(px, top - k);
+  }
+  arbol(W * 0.64, H * 0.67, -Math.PI / 2, H * 0.16, 7);
+  arbol(W * 0.87, H * 0.64, -Math.PI / 2 - 0.12, H * 0.1, 6);
+  arbol(W * 0.43, H * 0.65, -Math.PI / 2 + 0.18, H * 0.08, 6);
+  const cx0 = Math.round(W * 0.09), cx1 = Math.round(W * 0.2), base = Math.round(H * 0.66), muro = Math.round(H * 0.55);
+  for (let px = cx0; px <= cx1; px++) { const techo = muro - Math.round(Math.min(px - cx0, cx1 - px) * 0.75); for (let py = techo; py < base; py++) pon(px, py); }
+  const ax = Math.round(W * 0.3);
+  linea(ax, H * 0.28, ax, H * 0.64, 1);
+  for (let k = 0; k < 4; k++) { const py = Math.round(H * 0.31 + k * 6), a = 4 - k * 0.7; linea(ax - a, py, ax + a, py, 1); }
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const u = px / W, v = py / H, o = (py * W + px) * 4, b = BAYER[(py & 3) * 4 + (px & 3)] / 16;
+    let col;
+    if (sil[py * W + px]) col = SOMBRA;
+    else {
+      const wx = fbm(n3, u * 2, v * 4, 2) * 0.7, nube = fbm(n2, u * 3.2 + wx, v * 10, 4);
+      let lv = 0.5 + v * 4.3 - sm(0.47, 0.63, nube) * 2.3 + sm(0.42, 0.66, v) * (1 - u) * 1.3;
+      lv = Math.max(0, Math.min(CIELO.length - 1.001, lv));
+      const i0 = Math.floor(lv);
+      col = CIELO[lv - i0 > b ? i0 + 1 : i0];
+      if (v > 0.48 && u < 0.5) { const gl = sm(0.48, 0.62, v) * sm(0.5, 0.04, u); if (gl > b * 0.8 + 0.18) col = (px + py) & 1 ? ROSA : CIELO[5]; }
+      if (v < 0.42 && hash01(px, py) > 0.994) col = CIELO[5];
+    }
+    if (px >= cx0 + 4 && px < cx0 + 7 && py >= base - 7 && py < base - 4) col = LUZ;
+    if (py > lomas[px] + 6) {
+      const dens = sm(lomas[px] / H + 0.05, 1, v) * 0.62, alto = 2 + (hash01(px, 3) * 5 | 0);
+      const hoja = hash01(px, Math.floor((py + hash01(px, 5) * 7) / alto));
+      if (hoja < dens) col = hash01(px * 3, py) < 0.42 ? PASTO2 : PASTO;
+    }
+    d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return c;
+}
+
+// ── estado de la vista de un generador ──
+const GENS = FG.lista();
+const porId = Object.fromEntries(GENS.map(g => [g.id, g]));
+const ajustes = {};
+let latido = null, cuadros = [];
+function cajaPara(id, W, H) {
+  if (id === 'barras') return { x: W * 0.1, y: H * 0.46, w: W * 0.8, h: W * 0.09 };
+  if (id === 'sellos') return { x: W * 0.1, y: H * 0.46, w: W * 0.8, h: W * 0.08 };
+  if (id === 'capsula') return { x: W * 0.15, y: H * 0.45, w: W * 0.7, h: W * 0.13 };
+  if (id === 'texto-reparto') return { x: W * 0.1, y: H * 0.42, w: W * 0.8, h: W * 0.16 };
+  if (id === 'umbral') return { x: W * 0.2, y: H * 0.3, w: W * 0.6, h: W * 0.5 };
+  return { x: W * 0.1, y: (H - W * 0.8) / 2, w: W * 0.8, h: W * 0.8 };
+}
+function ajustesDe(id) {
+  const a = Object.assign({}, ajustes[id] || {});
+  a.tinta = $('tinta').value;
+  if ($('tinta2').value) a.tinta2 = $('tinta2').value;
+  if (+$('pixel').value > 0) a.pixel = +$('pixel').value;
+  const tx = $('texto').value;
+  if (tx) a.texto = tx; else if (TEXTOS[id]) a.texto = TEXTOS[id];
+  const l = LETRAS[$('letra').value];
+  if (l) a.letra = l;
+  if ($('fondo').value === 'foto' || id === 'umbral') a.fuente = fotoMar(1080, 1350);
+  return a;
+}
+function armaMandos() {
+  const id = $('gen').value, gen = porId[id], caja = $('mandos');
+  ajustes[id] = ajustes[id] || {};
+  caja.innerHTML = '';
+  for (const m of gen.mandos) {
+    const l = document.createElement('label');
+    const v = ajustes[id][m.id] != null ? ajustes[id][m.id] : m.def;
+    l.innerHTML = '<span>' + m.nombre + '</span><input type="range" min="' + m.min + '" max="' + m.max + '" step="' + (m.paso || 0.01) + '" value="' + v + '"><output></output>';
+    const inp = l.querySelector('input'), out = l.querySelector('output');
+    const muestra = () => { out.textContent = m.opciones ? m.opciones[Math.round(+inp.value - m.min)] : (+inp.value).toFixed(m.paso ? 0 : 2); };
+    inp.oninput = () => { ajustes[id][m.id] = +inp.value; muestra(); dibuja(); };
+    muestra();
+    caja.appendChild(l);
+  }
+  if (!$('texto').value && TEXTOS[id]) $('texto').placeholder = TEXTOS[id];
+  if (LETRA_DE[id]) $('letra').value = LETRA_DE[id];
+}
+const KIT_TEXTO = { titulo: 'OLEAJE', pildora: 'CORRIENTE', texto:'SE MUEVE SIN PRISA Y SIN PAUSA COMO LA SAL DEL MAR', rotulo: 'SÁBADO 9 PM' };
+const letrasKit = () => ({ letra: LETRAS['ARCHIVO 900'], letraPildora: LETRAS['ARCHIVO 900'], letraTexto: LETRAS['ARCHIVO 700 ANCHA'] });
+function dibuja() {
+  const modo = $('modo').value, cv = $('vista'), ctx = cv.getContext('2d'), t = +$('t').value;
+  const vistas = { lamina: () => lamina($('gen').value), motivos1: () => laminaMotivos(0), motivos2: () => laminaMotivos(1), kits: laminaKit, bucles1: () => laminaBucles(0), bucles2: () => laminaBucles(1), legible: laminaLegible, c19: comp19, cgif: compGif };
+  if (vistas[modo]) {
+    const hecho = vistas[modo]();
+    cv.width = hecho.width; cv.height = hecho.height; ctx.drawImage(hecho, 0, 0);
+    $('estado').textContent = hecho.width + ' × ' + hecho.height;
+    return;
+  }
+  if (cv.width !== 1080 || cv.height !== 1350) { cv.width = 1080; cv.height = 1350; }
+  const P = PALETAS[$('paleta').value];
+  ctx.fillStyle = P.fondo; ctx.fillRect(0, 0, 1080, 1350);
+  const foto = fotoMar(1080, 1350);
+  if ($('fondo').value === 'foto' || modo === 'kit') ctx.drawImage(foto, 0, 0);
+  const t0 = performance.now();
+  let r = null, caja = null;
+  if (modo === 'kit') FG.kit(ctx, null, P, +$('semilla').value, t, Object.assign({ fuente: foto }, KIT_TEXTO, letrasKit()));
+  else { const id = $('gen').value; caja = cajaPara(id, 1080, 1350); r = FG.pinta(ctx, id, ajustesDe(id), caja, P, +$('semilla').value, t); }
+  cuadros.push(performance.now() - t0);
+  if (cuadros.length > 90) cuadros.shift();
+  if ($('vercaja').checked && caja) {
+    ctx.save(); ctx.setLineDash([6, 6]); ctx.strokeStyle = '#ff3b6b'; ctx.lineWidth = 1; ctx.strokeRect(caja.x, caja.y, caja.w, caja.h);
+    if (r && r.hueco) { ctx.strokeStyle = '#3bff9b'; ctx.strokeRect(r.hueco.x, r.hueco.y, r.hueco.w, r.hueco.h); }
+    ctx.restore();
+  }
+  const orden = cuadros.slice().sort((a, b) => a - b);
+  $('costo').textContent = 'pinta(): ' + orden[orden.length >> 1].toFixed(2) + ' ms (mediana de ' + orden.length + ', sin rasterizar)';
+}
+function mover() {
+  if (!$('mover').checked) { latido = null; return; }
+  $('t').value = ((performance.now() / 4000) % 1).toFixed(3);
+  $('tv').textContent = (+$('t').value).toFixed(2);
+  dibuja();
+  latido = requestAnimationFrame(mover);
+}
+const enTexto = (x, txt, X, Y, tam, color, peso) => { x.fillStyle = color; x.font = (peso || '') + ' ' + tam + 'px ' + (peso ? 'Archivo' : '"Plex Mono"'); x.textBaseline = 'alphabetic'; x.fillText(txt, X, Y); };
+function hoja(W, H, titulo, sub) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.fillStyle = '#0b0b0c'; x.fillRect(0, 0, W, H);
+  enTexto(x, titulo, 24, 42, 26, '#eceef2', '700');
+  if (sub) enTexto(x, sub, 24, 64, 13, '#8b929f');
+  return { c, x };
+}
+// Dibuja con fn en un lienzo de (w, h) y lo deja reducido a (dw, dh) en x: así una lámina chica se ve como una
+// pieza grande reducida (la línea queda de la pieza grande).
+function reducido(x, w, h, dx, dy, dw, dh, fn) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  fn(c.getContext('2d'));
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  x.drawImage(c, dx, dy, dw, dh);
+}
+
+// ── lámina: seis semillas de un generador, a escala de una pieza de 1080 (línea de 2 px) ──
+const VARIA = {
+  'reticula-curva': i => ({ forma: [4, 0, 1, 2, 3, 4][i] }),
+  puntos: i => ({ forma: [0, 1, 2, 0, 2, 2][i] }),
+  barras: i => ({ forma: i % 2 }),
+  capsula: i => Object.assign({ forma: i % 3, texto: ['CORRIENTE', 'SÁBADO 9 PM', 'HOJAS VERDES'][i % 3], letra: i % 3 ? LETRAS['ARCHIVO 700 ANCHA'] : LETRAS['ARCHIVO 900'] },
+    i === 0 ? { variacion: 0.55 } : i === 3 ? { variacion: 0.85, texto: 'STREAMS' } : i === 4 ? { variacion: 0.8 } : {}),
+  'texto-reparto': i => [
+    { forma: 2, texto: TEXTOS['texto-reparto'] }, { forma: 2, texto: 'CADA OLA BORRA LO QUE ESCRIBIÓ LA ANTERIOR Y VUELVE', cantidad: 3 },
+    { forma: 1, texto: 'SÁBADO 9 PM' }, { forma: 0, texto: '( 9 )' }, { forma: 2, texto: 'HOJAS VERDES EN EL AGUA FRÍA DE LA MAÑANA', cantidad: 2, tinta2: 'tinta' }, { forma: 1, texto: 'LADO B · 1986' },
+  ][i],
+  visor: i => ({ variacion: [0.1, 0.5, 0.9][i % 3], cantidad: [1, 2, 3][Math.floor(i / 2) % 3] }),
+  marco: i => ({ tamano: [0.35, 0, 0.6][i % 3], cantidad: [2, 1, 3][i % 3] }),
+  ventana: i => Object.assign({ variacion: [0.1, 0.5, 0.9][i % 3], texto: ['SIN TÍTULO', 'HOJAS VERDES DE LA MAÑANA', 'SÁBADO 9 PM'][i % 3] }, i >= 3 ? { tinta: 'fondo', relleno: 'acento' } : {}),
+  ramas: i => [{}, { aparicion: 'golpe' }, { tinta2: 'apoyo' }, { tintas: ['acento', 'tinta', 'apoyo'], aparicion: 'golpe' }, {}, { tintas: ['acento', 'tinta', 'apoyo'], tinta2: 'apoyo', aparicion: 'golpe' }][i],
+  burbujas: i => (i === 2 ? { tinta2: 'apoyo' } : {}),
+  umbral: i => ({ cantidad: [2, 3, 1, 2, 3, 0][i], tamano: [0.2, 0.5, 0.2, 0.8, 0.2, 0.3][i], tinta2: i === 4 ? 'fondo' : undefined }),
+  sellos: i => (i === 5 ? { tinta2: 'tinta', variacion: 0 } : {}),
+};
+const nombreMandos = (id, a) => porId[id].mandos.map(m => {
+  const v = a[m.id] != null ? a[m.id] : m.def;
+  return m.nombre.toLowerCase() + ' ' + (m.opciones ? m.opciones[Math.round(v - m.min)].toLowerCase() : (+v).toFixed(m.paso ? 0 : 2).replace(/\.00$/, ''));
+}).join(' · ');
+function lamina(id) {
+  const P = PALETAS.AMARILLO, tira = TIRAS.has(id), bucle = id === 'burbujas' || id === 'ramas';
+  const TW = 600, TH = tira ? 230 : 600, G = 24, CAB = 76, PIE = 30;
+  const W = G + 3 * (TW + G), H = CAB + 2 * (TH + PIE) + G + (bucle ? 300 + PIE + G + 30 : 0);
+  const { c, x } = hoja(W, H, porId[id].nombre + '  ·  ' + id, 'flipGraficos v' + FG.version + ' · seis semillas · paleta AMARILLO · línea de 2 px (escala de una pieza de 1080) · t = 0 · ' + (tira ? 'caja de la tira a escala real' : 'caja de 520 px'));
+  const foto = fotoMar(1080, 1350);
+  for (let i = 0; i < 6; i++) {
+    const col = i % 3, fil = Math.floor(i / 3), tx = G + col * (TW + G), ty = CAB + fil * (TH + PIE);
+    const a = Object.assign({ grosor: 2, texto: TEXTOS[id] }, (VARIA[id] || (() => ({})))(i));
+    if (id === 'ventana') a.pixel = 5;
+    if (id === 'texto-reparto' && !a.letra) a.letra = LETRAS['ARCHIVO 700 ANCHA'];
+    if ((id === 'burbujas' || id === 'ramas') && i >= 4) a.pixel = 4;
+    const sx = 200 + i * 60, sy = 300;
+    if (id === 'visor' || id === 'marco' || id === 'umbral') { a.fuente = foto; a.fuenteCaja = { x: 40 - sx, y: 40 - sy, w: 1080, h: 1350 }; }
+    x.save(); x.translate(tx, ty);
+    x.fillStyle = P.fondo; x.fillRect(0, 0, TW, TH);
+    let caja = { x: 40, y: 40, w: 520, h: 520 };
+    if (tira) {
+      const alto = { barras: 72, sellos: 60, capsula: i % 3 ? 52 : 92, 'texto-reparto': a.forma === 2 ? 130 : 70 }[id];
+      caja = { x: 40, y: (TH - alto) / 2, w: 520, h: alto };
+    }
+    if (id === 'umbral') { x.drawImage(foto, sx, sy, 520, 520, 40, 40, 520, 520); caja = { x: 300, y: 330, w: 220, h: 190 }; }
+    if (id === 'visor') x.drawImage(foto, sx, sy, 520, 520, 40, 40, 520, 520);
+    if (id === 'marco') {   // la foto va recortada al hueco redondo que devuelve el marco
+      const m = FG.pinta(document.createElement('canvas').getContext('2d'), id, a, caja, P, i + 1, 0);
+      x.save();
+      const rr = new Path2D(); rr.roundRect(m.hueco.x, m.hueco.y, m.hueco.w, m.hueco.h, m.radio + 1);
+      x.clip(rr); x.drawImage(foto, sx, sy, 520, 520, 40, 40, 520, 520); x.restore();
+    }
+    const r = FG.pinta(x, id, a, caja, P, i + 1, 0);
+    if (id === 'ventana' && r && r.hueco) {
+      const hh = r.hueco, esc = escenaPixel(Math.round(hh.w / 5), Math.round(hh.h / 5));
+      x.imageSmoothingEnabled = false; x.drawImage(esc, hh.x, hh.y, esc.width * 5, esc.height * 5); x.imageSmoothingEnabled = true;
+    }
+    x.restore();
+    const extra = (a.pixel ? ' · píxel ' + a.pixel : '') + (a.tinta2 ? ' · 2.ª tinta' : '') + (a.tintas ? ' · varios colores' : '') + (a.aparicion ? ' · ' + a.aparicion : '') + (a.relleno ? ' · relleno ' + a.relleno : '') + (tira && a.texto ? ' · «' + a.texto + '»' : '');
+    const pie = 'semilla ' + (i + 1) + ' · ' + nombreMandos(id, a) + extra;
+    enTexto(x, pie.length > 80 ? pie.slice(0, 78) + '…»' : pie, tx, ty + TH + 19, 12, '#8b929f');
+  }
+  if (bucle) {
+    const y0 = CAB + 2 * (TH + PIE) + G + 30, n = 6, S = Math.floor((W - G * (n + 1)) / n);
+    enTexto(x, 'BUCLE · semilla 1 · t = 0 · 0,2 · 0,4 · 0,6 · 0,8 · 1 (el último cuadro es el primero)' + (id === 'ramas' ? ' · de golpe, varios colores' : ''), G, y0 - 10, 15, '#eceef2', '700');
+    for (let k = 0; k < n; k++) {
+      x.save(); x.translate(G + k * (S + G), y0);
+      x.fillStyle = P.fondo; x.fillRect(0, 0, S, S);
+      FG.pinta(x, id, Object.assign({ grosor: 1 }, id === 'ramas' ? { aparicion: 'golpe', tintas: ['acento', 'tinta', 'apoyo'] } : {}), { x: S * 0.067, y: S * 0.067, w: S * 0.866, h: S * 0.866 }, P, 1, k / 5);
+      x.restore();
+    }
+  }
+  return c;
+}
+
+// ── motivos: tres semillas de cada uno y su tira de bucle, con la paleta de su cartel ──
+function laminaMotivos(parte) {
+  const ids = MOTIVOS.slice(parte * 4, parte * 4 + 4), TW = 300, FW = 150, G = 12, CAB = 76, FILA = 300 + 34;
+  const W = 24 + 3 * (TW + G) + 18 + 6 * (FW + 8), H = CAB + 4 * FILA + 10;
+  const { c, x } = hoja(W, H, 'MOTIVOS DE IDENTIDAD · ' + (parte ? '5–8' : '1–4'), 'tres semillas (pieza de 600 px reducida a la mitad: línea de 2 px a 1080) · a la derecha, la semilla 1 en t = 0 · 0,2 · 0,4 · 0,6 · 0,8 · 1');
+  ids.forEach((id, f) => {
+    const [fondo, tinta, dos] = MOTIVO_PAL[id], y0 = CAB + f * FILA, P = { fondo, tinta, acento: tinta, apoyo: dos, luz: '#ffffff' };
+    for (let k = 0; k < 3; k++) {
+      reducido(x, 600, 600, 24 + k * (TW + G), y0, TW, TW, q => { q.fillStyle = fondo; q.fillRect(0, 0, 600, 600); FG.pinta(q, id, { grosor: 2, tinta: 'tinta', tinta2: 'apoyo' }, { x: 30, y: 30, w: 540, h: 540 }, P, k + 1, 0); });
+    }
+    const x0 = 24 + 3 * (TW + G) + 18;
+    for (let k = 0; k < 6; k++) {
+      reducido(x, 300, 300, x0 + k * (FW + 8), y0 + (TW - FW) / 2, FW, FW, q => { q.fillStyle = fondo; q.fillRect(0, 0, 300, 300); FG.pinta(q, id, { grosor: 2, tinta: 'tinta', tinta2: 'apoyo' }, { x: 15, y: 15, w: 270, h: 270 }, P, 1, k / 5); });
+    }
+    enTexto(x, porId[id].nombre + ' · ' + id + ' · ' + nombreMandos(id, {}) + ' · semillas 1, 2, 3', 24, y0 + TW + 20, 12, '#8b929f');
+  });
+  return c;
+}
+
+// ── el kit en una llamada: seis semillas (dos de cada acomodo) sobre tres fotos dibujadas aquí ──
+const KITS = [
+  { foto: fotoMar, p: { fondo: '#111', tinta: '#f2efe8', acento: '#f0de2e', apoyo: '#3b8fd6', luz: '#fff' }, c: KIT_TEXTO },
+  { foto: fotoHojas, p: { fondo: '#0f1a10', tinta: '#f4efd9', acento: '#f4efd9', apoyo: '#ff7a59', luz: '#fff' }, c: { titulo: 'HOJAS', pildora: 'VERDE', texto: 'LA LUZ ENTRA POR LAS HOJAS Y SE QUEDA UN RATO EN EL SUELO', rotulo: 'PATIO NORTE' }, tinta2: 'apoyo' },
+  { foto: fotoCielo, p: { fondo: '#14121c', tinta: '#fff3cb', acento: '#d8ff5c', apoyo: '#ff9ec7', luz: '#fff' }, c: { titulo: 'CIMA', pildora: 'NIEBLA', texto: 'SUBIR TEMPRANO PARA VER EL VALLE LLENARSE DE LUZ', rotulo: '08 DIC · 6 AM' } },
+  { foto: fotoMar, p: { fondo: '#111', tinta: '#f5f1e6', acento: '#f5f1e6', apoyo: '#f0de2e', luz: '#fff' }, c: { titulo: 'MAREA', pildora: 'SAL', texto: 'LO QUE EL AGUA SE LLEVA VUELVE CON LA NOCHE', rotulo: 'LADO B' }, tinta2: 'apoyo' },
+  { foto: fotoHojas, p: { fondo: '#0f1a10', tinta: '#fff', acento: '#ffd23f', apoyo: '#fff', luz: '#fff' }, c: { titulo: 'SOMBRA', pildora: 'FRESCA', texto: 'UN JARDÍN PEQUEÑO CABE ENTERO EN UNA TARDE', rotulo: '20 H' } },
+  { foto: fotoCielo, p: { fondo: '#14121c', tinta: '#fff3cb', acento: '#fff3cb', apoyo: '#ef633e', luz: '#fff' }, c: { titulo: 'ALBA', pildora: 'ORO', texto: 'EL PRIMER RAYO PINTA LOS CERROS DE NARANJA', rotulo: 'N° 07' }, tinta2: 'apoyo' },
+];
+function laminaKit() {
+  const TW = 600, TH = 750, G = 24, CAB = 76, PIE = 34, W = G + 3 * (TW + G), H = CAB + 2 * (TH + PIE);
+  const { c, x } = hoja(W, H, 'EL KIT EN UNA LLAMADA · flipGraficos.kit(…)', 'seis semillas: columna, franja y esquina · cada una se dibuja a 1080 × 1350 y se reduce · fotos de muestra dibujadas en el banco · texto propio');
+  KITS.forEach((k, i) => {
+    const tx = G + (i % 3) * (TW + G), ty = CAB + Math.floor(i / 3) * (TH + PIE);
+    let res;
+    reducido(x, 1080, 1350, tx, ty, TW, TH, q => {
+      const foto = k.foto(1080, 1350);
+      q.drawImage(foto, 0, 0);
+      res = FG.kit(q, null, k.p, i + 1, 0, Object.assign({ fuente: foto, tinta2: k.tinta2 }, k.c, letrasKit()));
+    });
+    enTexto(x, 'semilla ' + (i + 1) + ' · ' + res.acomodo + ' · «' + k.c.titulo + '»' + (k.tinta2 ? ' · dos tintas' : ' · una tinta'), tx, ty + TH + 22, 12, '#8b929f');
+  });
+  return c;
+}
+
+// ── bucles: seis cuadros (t = 0 … 1) de cada generador que se mueve ──
+const BUCLES = [
+  ['reticula', {}, 'c'], ['reticula-curva', { forma: 4 }, 'c'], ['puntos', { forma: 0 }, 'c'], ['puntos', { forma: 2 }, 'c'],
+  ['barras', { forma: 0 }, 't'], ['barras', { forma: 1 }, 't'], ['capsula', { forma: 1, texto: 'SÁBADO 9 PM', letra: 'ARCHIVO 700 ANCHA' }, 't'], ['sellos', { variacion: 0.5 }, 't'],
+  ['visor', { cantidad: 2 }, 'f'], ['marco', { tamano: 0.5, cantidad: 2 }, 'f'], ['umbral', { cantidad: 2 }, 'f'], ['ventana', { variacion: 0.1, texto: 'NOCHE' }, 'c'],
+  ['burbujas', {}, 'c'], ['ramas', { aparicion: 'golpe', tintas: ['acento', 'tinta', 'apoyo'] }, 'c'], ['texto-reparto', { forma: 1, texto: 'SÁBADO 9 PM', letra: 'ARCHIVO 700 ANCHA' }, 't'],
+];
+function laminaBucles(parte) {
+  const filas = BUCLES.slice(parte * 8, parte * 8 + 8), FW = 280, FH = 190, G = 10, IZQ = 200, CAB = 76;
+  const W = 24 + IZQ + 6 * (FW + G), H = CAB + filas.length * (FH + G) + 14, P = PALETAS.AMARILLO, foto = fotoMar(1080, 1350);
+  const { c, x } = hoja(W, H, 'BUCLES · ' + (parte ? '2' : '1'), 't = 0 · 0,2 · 0,4 · 0,6 · 0,8 · 1 (el último cuadro es el primero) · semilla 1 · línea de 1 px');
+  filas.forEach(([id, aj, tipo], f) => {
+    const y0 = CAB + f * (FH + G);
+    enTexto(x, porId[id].nombre, 24, y0 + 22, 15, '#eceef2', '700');
+    const det = Object.keys(aj).filter(k => k !== 'letra').map(k => k + ' ' + (Array.isArray(aj[k]) ? 'varios' : aj[k])).join(' · ');
+    enTexto(x, det.slice(0, 30), 24, y0 + 42, 11, '#8b929f');
+    for (let k = 0; k < 6; k++) {
+      const tx = 24 + IZQ + k * (FW + G);
+      x.save(); x.translate(tx, y0);
+      x.beginPath(); x.rect(0, 0, FW, FH); x.clip();
+      x.fillStyle = P.fondo; x.fillRect(0, 0, FW, FH);
+      const a = Object.assign({ grosor: 1 }, aj);
+      if (a.letra) a.letra = LETRAS[a.letra];
+      let caja = tipo === 't' ? { x: 14, y: FH / 2 - 26, w: FW - 28, h: 52 } : { x: (FW - FH + 20) / 2, y: 10, w: FH - 20, h: FH - 20 };
+      if (id === 'ventana') a.pixel = 2;
+      if (tipo === 'f') { x.drawImage(foto, 320, 380, FW * 1.4, FH * 1.4, 0, 0, FW, FH); a.fuente = foto; a.fuenteCaja = { x: -320 / 1.4, y: -380 / 1.4, w: 1080 / 1.4, h: 1350 / 1.4 }; caja = id === 'umbral' ? { x: 60, y: 22, w: 160, h: 146 } : { x: 10, y: 10, w: FW - 20, h: FH - 20 }; }
+      FG.pinta(x, id, a, caja, P, 1, k / 5);
+      x.restore();
+    }
+  });
+  return c;
+}
+
+// ── legibilidad: visor, marco y retícula sobre una zona clara y una oscura, sin ayuda y con ella ──
+function laminaLegible() {
+  const TW = 600, TH = 420, G = 24, CAB = 76, PIE = 30, W = G + 2 * (TW + G), H = CAB + 2 * (TH + PIE);
+  const { c, x } = hoja(W, H, 'LEGIBILIDAD SOBRE FOTO', 'izquierda: sin la imagen de fondo (no puede saber) · derecha: con ajustes.fuente (un perfil del color que más contrasta, solo en las marcas y rótulos que no se leen) · tinta blanca arriba, amarilla abajo');
+  const foto = fotoMar(1080, 1350);
+  [[260, 520, '#ffffff'], [300, 380, '#f0de2e']].forEach(([sx, sy, ink], f) => [false, true].forEach((con, k) => {
+    const P = { fondo: '#151515', tinta: ink, acento: ink, apoyo: '#3b8fd6', luz: '#ffffff' };
+    const tx = G + k * (TW + G), ty = CAB + f * (TH + PIE);
+    x.save(); x.translate(tx, ty);
+    x.drawImage(foto, sx, sy, TW, TH, 0, 0, TW, TH);
+    const base = con ? { fuente: foto, fuenteCaja: { x: -sx, y: -sy, w: 1080, h: 1350 } } : {};
+    FG.pinta(x, 'visor', Object.assign({ grosor: 2, cantidad: 2, variacion: 0.1 }, base), { x: 10, y: 10, w: 290, h: 220 }, P, 1, 0);
+    FG.pinta(x, 'marco', Object.assign({ grosor: 2, tamano: 0, cantidad: 3 }, base), { x: 320, y: 20, w: 260, h: 200 }, P, 4, 0);
+    FG.pinta(x, 'reticula', Object.assign({ grosor: 2, cantidad: 6, variacion: 0.7 }, base), { x: 40, y: 240, w: 520, h: 170 }, P, 2, 0);
+    x.restore();
+    enTexto(x, (con ? 'con fuente' : 'sin fuente') + ' · ' + (f ? 'agua y espuma, tinta amarilla' : 'espuma y arena, tinta blanca'), tx, ty + TH + 19, 12, '#8b929f');
+  }));
+  return c;
+}
+
+// ── composición 1: la referencia 19 armada por el kit en una llamada (acomodo columna) ──
+function comp19() {
+  const W = 1080, c = document.createElement('canvas'); c.width = W; c.height = W;
+  const x = c.getContext('2d'), foto = fotoMar(W, W);
+  x.drawImage(foto, 0, 0);
+  const P = { fondo: '#111', tinta: '#f2efe8', acento: '#f0de2e', apoyo: '#3b8fd6', luz: '#fff' };
+  FG.kit(x, null, P, 3, 0, Object.assign({ fuente: foto, acomodo: 'columna', lado: 0 }, KIT_TEXTO, letrasKit()));
+  grano(x, W, W, 0.05);
+  return c;
+}
+function grano(x, W, H, fuerza) {
+  const img = x.getImageData(0, 0, W, H), d = img.data;
+  for (let p = 0, i = 0; i < d.length; i += 4, p++) {
+    const n = (hash01(p % W, (p / W) | 0) - 0.5) * 255 * fuerza;
+    d[i] += n; d[i + 1] += n; d[i + 2] += n;
+  }
+  x.putImageData(img, 0, 0);
+}
+
+// ── composición 2: tira de 8 cuadros de una escena en píxel con burbujas (trama y reflejo) y ramas que
+// aparecen de golpe en varios colores ──
+function compGif() {
+  const AW = 228, AH = 150, E = 2, MAT = 14, G = 10, CAB = 58;
+  const CW = AW * E + 2 * MAT, CH = AH * E + 2 * MAT + 22;
+  const W = G + 4 * (CW + G), H = CAB + 2 * (CH + G);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.fillStyle = '#0b0b0c'; x.fillRect(0, 0, W, H);
+  enTexto(x, 'ESCENA EN PÍXEL · burbujas con trama y reflejo + ramas de golpe en varios colores · 8 cuadros (t = 0 … 7/8)', G, 36, 22, '#eceef2', '700');
+  const base = escenaPixel(AW, AH), P = PALETAS.NOCHE;
+  const cuadro = document.createElement('canvas'); cuadro.width = AW; cuadro.height = AH;
+  const q = cuadro.getContext('2d');
+  for (let k = 0; k < 8; k++) {
+    const t = k / 8;
+    q.drawImage(base, 0, 0);
+    FG.pinta(q, 'ramas', { pixel: 1, cantidad: 12, tamano: 0.8, variacion: 0.95, aparicion: 'golpe', tintas: ['tinta', 'acento', '#f0c35a'], tinta2: 'apoyo' }, { x: 1, y: 58, w: AW - 2, h: AH - 59 }, P, 3, t);
+    FG.pinta(q, 'burbujas', { pixel: 1, cantidad: 7, tamano: 0.62, variacion: 0.75, tinta: 'luz' }, { x: 2, y: 2, w: AW - 4, h: AH - 4 }, P, 7, t);
+    const cx = G + (k % 4) * (CW + G), cy = CAB + Math.floor(k / 4) * (CH + G);
+    x.fillStyle = '#1e2021'; x.fillRect(cx, cy, CW, CH);
+    x.imageSmoothingEnabled = false;
+    x.drawImage(cuadro, cx + MAT, cy + MAT, AW * E, AH * E);
+    x.imageSmoothingEnabled = true;
+    FG.rotulo(x, 'HOJAS VERDES  ' + (k + 1) + '/8', cx + MAT, cy + CH - 12, 9, '#8b939a', 1.4);
+  }
+  return c;
+}
+
+// ── costo por cuadro y revisión del bucle (para el informe) ──
+const CAJA_COSTO = {
+  barras: W => ({ x: W * 0.1, y: W * 0.5, w: W * 0.8, h: W * 0.07 }), sellos: W => ({ x: W * 0.1, y: W * 0.5, w: W * 0.8, h: W * 0.07 }),
+  capsula: W => ({ x: W * 0.1, y: W * 0.5, w: W * 0.6, h: W * 0.12 }), 'texto-reparto': W => ({ x: W * 0.1, y: W * 0.5, w: W * 0.8, h: W * 0.12 }),
+  umbral: W => ({ x: W * 0.55, y: W * 0.8, w: W * 0.22, h: W * 0.18 }),
+};
+const AJ_COSTO = {
+  capsula: { texto: 'DERIVA', letra: 'ARCHIVO 900' }, 'texto-reparto': { texto: TEXTOS['texto-reparto'], letra: 'ARCHIVO 700 ANCHA' },
+};
+function ajCosto(id, W) {
+  const a = Object.assign({}, AJ_COSTO[id] || {});
+  if (a.letra) a.letra = LETRAS[a.letra];
+  if (id === 'umbral') a.fuente = fotoMar(W, Math.round(W * 1.25));
+  return a;
+}
+const cajaCosto = (id, W) => (CAJA_COSTO[id] || (w => ({ x: w * 0.1, y: w * 0.1, w: w * 0.8, h: w * 0.8 })))(W);
+const mediana = v => { const o = v.slice().sort((a, b) => a - b); return o[o.length >> 1]; };
+// Costo por cuadro: lotes de 30 cuadros (borrar la caja + pinta con t distinto) cerrados con una lectura de un
+// píxel, que obliga a terminar de dibujar todo el lote; se resta el lote vacío (solo borrar la caja). Se borra la
+// caja y no el lienzo entero: un borrado total haría que el navegador tire los cuadros anteriores sin dibujarlos.
+// «frío» es el primer cuadro sin nada en memoria (geometría y lienzos por armar), con su lectura incluida. El
+// kit se mide igual, sobre el lienzo entero (se borra todo: es una pieza completa).
+function costos() {
+  const out = [], N = 20, PAL = PALETAS.AMARILLO;
+  for (const W of [1080, 2560]) {
+    const H = Math.round(W * 1.25), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    const lote = fn => { ctx.getImageData(0, 0, 1, 1); const t0 = performance.now(); for (let i = 0; i < N; i++) fn(i); ctx.getImageData(0, 0, 1, 1); return (performance.now() - t0) / N; };
+    const cinco = fn => mediana([0, 1, 2, 3, 4].map(fn));
+    for (const g of GENS) {
+      const caja = cajaCosto(g.id, W), aj = ajCosto(g.id, W), borra = () => ctx.clearRect(caja.x - 2, caja.y - 2, caja.w + 4, caja.h + 4);
+      const frio = cinco(() => { FG.olvida(); ctx.clearRect(0, 0, W, H); ctx.getImageData(0, 0, 1, 1); const t0 = performance.now(); FG.pinta(ctx, g.id, aj, caja, PAL, 1, 0); ctx.getImageData(0, 0, 1, 1); return performance.now() - t0; });
+      FG.pinta(ctx, g.id, aj, caja, PAL, 1, 0);
+      const vacio = cinco(() => lote(borra)), cuadro = cinco(() => lote(i => { borra(); FG.pinta(ctx, g.id, aj, caja, PAL, 1, i / N); }));
+      out.push({ id: g.id, ancho: W, frio: +frio.toFixed(2), cuadro: +Math.max(0, cuadro - vacio).toFixed(2) });
+    }
+    const foto = fotoMar(W, H), cont = Object.assign({ fuente: foto }, KIT_TEXTO, letrasKit());
+    const frio = cinco(() => { FG.olvida(); ctx.clearRect(0, 0, W, H); ctx.getImageData(0, 0, 1, 1); const t0 = performance.now(); FG.kit(ctx, null, PAL, 3, 0, cont); ctx.getImageData(0, 0, 1, 1); return performance.now() - t0; });
+    // (el kit se mide cuadro por cuadro, cada uno cerrado con su lectura, menos la lectura sola)
+    const uno = fn => { const v = []; for (let i = 0; i < N; i++) { ctx.clearRect(0, 0, W, H); ctx.getImageData(0, 0, 1, 1); const t0 = performance.now(); fn(i); ctx.getImageData(0, 0, 1, 1); v.push(performance.now() - t0); } return mediana(v); };
+    const cuadro = cinco(() => uno(i => FG.kit(ctx, null, PAL, 3, i / N, cont))) - cinco(() => uno(() => {}));
+    out.push({ id: 'kit (columna, pieza entera)', ancho: W, frio: +frio.toFixed(2), cuadro: +cuadro.toFixed(2) });
+  }
+  return out;
+}
+// El peor caso de cada generador: cada forma, con la cantidad al tope.
+function costosPeores() {
+  const out = [], N = 20, PAL = PALETAS.AMARILLO;
+  for (const W of [1080, 2560]) {
+    const H = Math.round(W * 1.25), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    const lote = fn => { ctx.getImageData(0, 0, 1, 1); const t0 = performance.now(); for (let i = 0; i < N; i++) fn(i); ctx.getImageData(0, 0, 1, 1); return (performance.now() - t0) / N; };
+    for (const g of GENS) {
+      const caja = cajaCosto(g.id, W), forma = g.mandos.find(m => m.id === 'forma'), cant = g.mandos.find(m => m.id === 'cantidad');
+      const borra = () => ctx.clearRect(caja.x - 2, caja.y - 2, caja.w + 4, caja.h + 4);
+      let peor = { ms: -1 };
+      for (let f = forma ? forma.min : 0; f <= (forma ? forma.max : 0); f++) {
+        const aj = Object.assign(ajCosto(g.id, W), forma ? { forma: f } : {}, cant ? { cantidad: cant.max } : {}, { variacion: 1 });
+        FG.pinta(ctx, g.id, aj, caja, PAL, 1, 0);
+        const vacio = mediana([0, 1, 2].map(() => lote(borra)));
+        const ms = mediana([0, 1, 2].map(() => lote(i => { borra(); FG.pinta(ctx, g.id, aj, caja, PAL, 1, i / N); }))) - vacio;
+        if (ms > peor.ms) peor = { ms, forma: forma ? forma.opciones[f - forma.min] : '—', cantidad: cant ? cant.max : '—' };
+      }
+      out.push({ id: g.id, ancho: W, peor: +Math.max(0, peor.ms).toFixed(2), forma: peor.forma, cantidad: peor.cantidad });
+    }
+  }
+  return out;
+}
+function revisa() {
+  const W = 540, H = 675, out = [];
+  const pixeles = (id, aj, sem, t, caja, ancho, alto) => {
+    const cv = document.createElement('canvas'); cv.width = ancho || W; cv.height = alto || H;
+    const ctx = cv.getContext('2d');
+    FG.pinta(ctx, id, aj, caja, PALETAS.AMARILLO, sem, t);
+    return ctx.getImageData(0, 0, cv.width, cv.height).data;
+  };
+  const difiere = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) n++; return n; };
+  for (const g of GENS) {
+    const caja = cajaCosto(g.id, W), aj = ajCosto(g.id, W);
+    if (aj.fuente) aj.fuenteCaja = { x: 0, y: 0, w: W, h: H };
+    const t0 = pixeles(g.id, aj, 1, 0, caja), t1 = pixeles(g.id, aj, 1, 1, caja), tm = pixeles(g.id, aj, 1, 0.37, caja);
+    FG.olvida();
+    const t0b = pixeles(g.id, aj, 1, 0, caja), semillas = [2, 3, 4, 5, 6].map(s => difiere(t0, pixeles(g.id, aj, s, 0, caja)));
+    const fuera = (() => {
+      const cj = { x: 100, y: 120, w: caja.w, h: caja.h }, d = pixeles(g.id, aj, 1, 0.5, cj, W + 200, H + 240);
+      let n = 0;
+      for (let yy = 0; yy < H + 240; yy++) for (let xx = 0; xx < W + 200; xx++) {
+        if (xx >= cj.x && xx < cj.x + cj.w && yy >= cj.y && yy < cj.y + cj.h) continue;
+        if (d[(yy * (W + 200) + xx) * 4 + 3]) n++;
+      }
+      return n;
+    })();
+    out.push({ id: g.id, bucle: difiere(t0, t1), mueve: difiere(t0, tm), repite: difiere(t0, t0b), 'semilla 1 vs 2..6': semillas.join(' '), fuera });
+  }
+  return out;
+}
+
+// ── arranque ──
+async function arranca() {
+  await fuentes;
+  $('version').textContent = 'v' + FG.version;
+  for (const g of GENS) $('gen').add(new Option(g.nombre + ' · ' + g.id, g.id));
+  for (const k in PALETAS) $('paleta').add(new Option(k, k));
+  for (const k in LETRAS) $('letra').add(new Option(k, k));
+  $('gen').onchange = () => { armaMandos(); dibuja(); };
+  ['modo', 'semilla', 'paleta', 'tinta', 'tinta2', 'pixel', 'texto', 'letra', 'fondo', 'vercaja'].forEach(k => { $(k).oninput = dibuja; $(k).onchange = dibuja; });
+  $('t').oninput = () => { $('tv').textContent = (+$('t').value).toFixed(2); dibuja(); };
+  $('mover').onchange = () => { if (!latido) mover(); };
+  $('otra').onclick = () => { $('semilla').value = 1 + Math.floor(Math.random() * 9999); dibuja(); };
+  armaMandos();
+  dibuja();
+  $('estado').textContent = 'listo';
+}
+window.banco = {
+  listo: arranca(), lamina, laminaMotivos, laminaKit, laminaBucles, laminaLegible, comp19, compGif, costos, costosPeores, revisa,
+  lista: () => GENS.map(g => g.id).filter(id => !id.startsWith('motivo-')),
+};
+</script>
+</body>
+</html>

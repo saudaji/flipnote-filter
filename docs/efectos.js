@@ -1003,7 +1003,7 @@ void main() {
 
   float minDim = min(uRes.x, uRes.y);
   vec2 pxScale = vec2(minDim / uRes.x, minDim / uRes.y);
-  float shiftDist = (0.022 + desfase * 0.068) * (1.0 + 0.07 * sin(TAU * uT));
+  float shiftDist = (0.005 + desfase * 0.085) * (1.0 + 0.07 * sin(TAU * uT));
   vec2 dirA = sweepDir * pxScale;
   vec2 dirB = vec2(-sweepDir.y, sweepDir.x) * pxScale;
 

@@ -1,7 +1,7 @@
 'use strict';
 const Tiras=(()=>{
   const kinds=['pal','font','effect','motion'],names={pal:'Paleta',font:'Letra',effect:'Efecto',motion:'Movimiento'};
-  const counts={pal:8,font:4,effect:4,motion:4};
+  const counts={pal:8,font:Dibujo.fonts.length,effect:Dibujo.effects.length,motion:Dibujo.motion.length};
   const desktop=matchMedia('(min-width:821px)');
   const vertical=new URLSearchParams(location.search).get('categorias')==='gesto';
   let samples=[],lastDesk=null,renderedMode='',expanded=false,cacheStamp='',formats=new Map();
@@ -154,7 +154,7 @@ const Tiras=(()=>{
       if(temp.width!==res||temp.height!==Math.round(res/ratio)){temp.width=res;temp.height=Math.round(res/ratio);}
       D.draw(temp,variant,photo,t);
       const ctx=c.getContext('2d'),p=D.paletteOf(variant);ctx.fillStyle=p[1];ctx.fillRect(0,0,c.width,c.height);
-      const o=d.objects.find(v=>v.role===(k==='motion'?'graphic':'title'));
+      const o=d.objects.find(v=>v.role==='title');
       if(k==='pal'||!o){
         const fit=Math.min(c.width/temp.width,c.height/temp.height),width=temp.width*fit;
         ctx.drawImage(temp,(c.width-width)*.5,0,width,temp.height*fit);

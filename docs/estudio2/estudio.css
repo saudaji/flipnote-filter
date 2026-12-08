@@ -1,4 +1,4 @@
-@font-face{font-family:Chivo;src:url(piel/chivo.woff2) format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:Chivo;src:url(../brand/fuentes/chivo.woff2) format('woff2');font-weight:100 900;font-display:swap}
 *{box-sizing:border-box}[hidden]{display:none!important}
 :root{--bed:#171b12;--card:#21261a;--key:#2d3324;--edge:#424839;--ink:#f3eedd;--muted:#adaa98;--vh:100dvh;font:500 15px/1.15 Chivo,system-ui,sans-serif;color:var(--ink);background:var(--bed);color-scheme:dark}
 body{height:var(--vh);overflow:hidden;margin:0;padding:0 clamp(10px,2.6vw,42px) max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column;overscroll-behavior:none}

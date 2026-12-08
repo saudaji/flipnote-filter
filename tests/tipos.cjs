@@ -162,13 +162,13 @@ function verificaContratoYVectores() {
 }
 
 async function verificaEnChrome() {
-  const url = process.env.FLIP_URL || 'http://127.0.0.1:8812';
+  // El módulo solo, en una página en blanco: no necesita servidor (el banco de láminas vive en tools/tipos).
   const navegador = await launch();
   try {
     const pagina = await navegador.newPage();
-    const respuesta = await pagina.goto(`${url}/tipos/`);
-    assert(respuesta?.ok(), 'banco sin respuesta');
-    await pagina.waitForFunction(() => window.bancoTipos);
+    await pagina.setContent('<!doctype html><meta charset="utf-8"><body>');
+    await pagina.addScriptTag({path: archivo});
+    await pagina.waitForFunction(() => typeof flipTipos === 'object');
     const resultado = await pagina.evaluate(({repertorio}) => {
       const api = flipTipos, fallos = [], rendimiento = [];
       const pide = (condición, mensaje) => {if (!condición) fallos.push(mensaje);};

@@ -31,7 +31,7 @@ const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', estampillas
       return {
         title: document.querySelector('#shellLauncher h2').textContent,
         cards: [...document.querySelectorAll('.launcher-card')].map(card => ({ mode: card.dataset.mode, name: card.querySelector('strong').textContent, on: card.classList.contains('is-on'),
-          subs: card.dataset.module ? [card.dataset.module] : [...card.querySelectorAll('.launcher-sub')].map(sub => sub.dataset.module),
+          subs: card.dataset.module ? [card.dataset.module] : [...card.querySelectorAll('button.launcher-sub')].map(sub => sub.dataset.module), puertas: [...card.querySelectorAll('a.launcher-sub')].map(a => a.textContent + ' → ' + a.getAttribute('href')),
           tone: getComputedStyle(card.querySelector('em')).backgroundColor, touch: Math.min(...[...card.querySelectorAll('button'), ...(card.tagName === 'BUTTON' ? [card] : [])].map(b => Math.round(b.getBoundingClientRect().height))) })),
         fits: grid.scrollHeight <= grid.clientHeight + 1,
       };
@@ -41,6 +41,7 @@ const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', estampillas
     for (const card of launcher.cards) {
       assert.equal(card.name, NAMES[card.mode]);
       assert.deepEqual(card.subs, EXPECTED[card.mode], card.mode + ': sus variantes');
+      assert.deepEqual(card.puertas, card.mode === 'estudio' ? ['IDENTIDAD → ./estudio2/'] : [], card.mode + ': sus puertas a otra página');
       assert.ok(card.touch >= 44, card.mode + ': teclas que se pueden tocar (' + card.touch + ' px)');
     }
     assert.ok(launcher.fits, 'las cinco caben sin desplazar');

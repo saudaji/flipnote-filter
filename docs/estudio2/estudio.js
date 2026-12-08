@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id), D=Dibujo;
-const key='flip-estudio-II-borrador-1', copy=v=>structuredClone(v);
+const key='flip.estudio2.borrador', copy=v=>structuredClone(v);
 const names={pal:'PALETA',font:'LETRA',effect:'EFECTO',motion:'MOVIMIENTO',layout:'ACOMODO',format:'FORMATO',kit:'GRÁFICO'};
 const choices={pal:D.palettes.map(a=>a[0]),font:D.fonts.map(a=>a[0]),effect:D.effects,motion:D.motion,layout:D.layoutNames,format:D.formats.map(a=>a[0]+' '+a[1]),kit:D.kits};
 let state={word:'UMBRAL',photo:'',view:'home',doc:null,pick:0}, photo=null,selected=null,mode='pal',panel='',zoom=1;
@@ -126,10 +126,12 @@ function viewport(){
   if(v&&document.activeElement instanceof HTMLTextAreaElement&&v.offsetTop)window.scrollTo(0,0);
 }
 window.visualViewport?.addEventListener('resize',viewport);window.addEventListener('resize',viewport);viewport();
-let lastFrame=-1000;
+// Doce cuadros por segundo; si el aparato no puede con eso, el paso se alarga solo y la pantalla no se traba.
+let lastFrame=-1000,paso=85;
 function animate(ms){
-  if(!document.hidden&&(editorDirty||ms-lastFrame>=85)){
-    const t=(ms%4200)/4200;
+  if(!document.hidden&&(editorDirty||ms-lastFrame>=paso)){
+    const inicio=performance.now();
+    const t=(ms%(D.LAZO*1000))/(D.LAZO*1000);
     if(state.view==='editor'){
       if(!art.hidden&&(editorDirty||state.doc.style.motion)){boxes=D.draw(art,state.doc,photo,t,selected,gesture);}
       Tiras.paint(t);
@@ -137,7 +139,7 @@ function animate(ms){
       const host=$('gallery'),page=Math.floor(host.scrollLeft/Math.max(1,host.clientWidth));
       pictures.forEach(({c,d},i)=>{if(matchMedia('(min-width:821px)').matches||Math.floor(i/4)===page||host.scrollLeft%host.clientWidth>1)D.draw(c,{...d,format:0},photo,t);});
     }
-    lastFrame=ms;editorDirty=false;
+    lastFrame=ms;editorDirty=false;paso=D.clamp(paso*.8+.2*2.4*(performance.now()-inicio),85,400);
   }
   requestAnimationFrame(animate);
 }
@@ -185,7 +187,7 @@ function drawRail(){
     let startX=null;preview.onpointerdown=e=>{startX=e.clientX;preview.setPointerCapture(e.pointerId);};
     preview.onpointerup=e=>{if(startX===null)return;reelFile=D.wrap(reelFile+(e.clientX-startX>24?-1:1),g.files.length);drawRail();};
     rail.append(btn((gameIndex+1)+' / '+count+' · '+g.files.length+' ARCH.',()=>{gameIndex=(gameIndex+1)%count;reelFile=0;drawRail();status(reel[gameIndex].title);},'Siguiente juego'),btn('↓ BAJAR ZIP',()=>download(g)));
-    status('CARRETE LOCAL · '+g.title);return;
+    status('CARRETE · '+g.title);return;
   }
   if(panel==='aux'){
     const aux=state.aux||'layout';rail.append(btn('‹',closePanel,'Volver a estilos'),menu(choices[aux].map((name,i)=>[name,()=>{checkpoint();d.style[aux]=i;D.arrange(d);closePanel();saved();editorDirty=true;}])));
@@ -193,7 +195,7 @@ function drawRail(){
   }
   if(panel==='menu'){
     let commands=[['ACOMODO',()=>{state.aux='layout';panel='aux';drawRail();}],['GRÁFICO',()=>{state.aux='kit';panel='aux';drawRail();}],['FORMATOS',()=>{panel='';Tiras.toggle();}]];
-    commands.push(['ESCRIBIR',()=>{if(!object()||object().role==='graphic')selected=d.objects.find(o=>o.role==='title')?.id;write();}],['PROFUNDIDAD',()=>{if(!object())selected=d.objects[0]?.id;panel='depth';drawRail();info();}],['FOTO',()=>$('file').click()],['CARRETE',openReel],['REHACER',()=>undo(true)],['DUPLICAR',duplicate]);
+    commands.push(['ESCRIBIR',()=>{if(!object()||object().role==='graphic')selected=d.objects.find(o=>o.role==='title')?.id;write();}],['PROFUNDIDAD',()=>{if(!object())selected=d.objects[0]?.id;panel='depth';drawRail();info();}],['FOTO',()=>$('file').click()],['CARRETE',openReel],['JUEGO COMPLETO',()=>sacar(true)],['REHACER',()=>undo(true)],['DUPLICAR',duplicate]);
     rail.append(btn('‹',closePanel,'Volver a estilos'),menu(commands));return;
   }
 }
@@ -234,12 +236,13 @@ $('formatSheet').onclick=Tiras.toggle;
 $('selection').onclick=()=>{panel=panel==='menu'?'':'menu';drawRail();};
 async function openReel(){try{reel=await Carrete.all();gameIndex=0;reelFile=0;panel='reel';drawRail();}catch{status('CARRETE NO DISPONIBLE');}}
 async function download(g){const blob=await Carrete.zip(g),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=g.title.replace(/[^\p{L}\p{N}_-]/gu,'-')+'-juego.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);status('ZIP EN DESCARGAS');}
-$('out').onclick=async()=>{
+async function sacar(juego=false){
   if(exporting)return;exporting=true;$('out').setAttribute('aria-busy','true');
   const snapshot=copy(state.doc),im=photo;
-  try{game=await Carrete.make(snapshot,im,status);if(state.view==='editor'){writing=false;await openReel();}status('CARRETE LOCAL · '+game.files.length+' ARCHIVOS');}
-  catch(err){status('NO SE GUARDÓ · REINTENTA');}finally{exporting=false;$('out').removeAttribute('aria-busy');}
-};
+  try{game=await Carrete.make(snapshot,im,status,juego);if(state.view==='editor'){writing=false;await openReel();}status('EN EL CARRETE · '+game.files.length+(game.files.length===1?' ARCHIVO':' ARCHIVOS'));}
+  catch(err){console.error(err);status('NO SE GUARDÓ · REINTENTA');}finally{exporting=false;$('out').removeAttribute('aria-busy');editorDirty=true;}
+}
+$('out').onclick=()=>sacar(false);
 const art=$('art'),points=new Map();
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),direction=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x);
 function at(e){const r=art.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top,w:r.width,h:r.height};}

@@ -11,9 +11,19 @@ const Dibujo = (() => {
     ['NIEBLA','#c6d8d6','#172f35','#648c8b','#4b6b7a','#f6ead4'],
     ['COBRE','#ec985f','#321e26','#935345','#f5c47b','#ffe8d3']
   ];
-  const fonts=[['BLOQUE','900','Arial Black, Arial, sans-serif'],['EDITORIAL','bold','Georgia, serif'],['CÓDIGO','bold','monospace'],['CURSIVA','italic bold','Georgia, serif']];
-  const effects=['LISO','REGISTRO','PERFIL','ESTELA'], motion=['QUIETO','ÓRBITA','RESPIRA','PULSO'];
+  // Las letras son las de flipTipos (dibujadas en casa); cada una con sus ejes de fábrica o los que aquí se fijan.
+  const fonts=[['GORDA','GORDA',{}],['MÓDULO','MODULO',{}],['TITULAR','TITULAR',{}],['ESTRECHA','GORDA',{ancho:.1,peso:.82}]];
+  // Los efectos de letra son los de flipEfectos (el primero deja la letra lisa).
+  const effects=['LISO','MALLA','LÍNEAS','DESFASE','ESTIRAR','ESCURRIR','ENGORDAR','FLUIR'];
+  const EFECTOS=[null,'malla','lineas','desfase','estirar','escurrir','engordar','fluir'];
+  // Los movimientos son los de flipMovimiento que se dicen con mover, girar, escalar y los ejes de la letra.
+  const motion=['QUIETO','FLOTAR','LATIR','REBOTAR','TEMBLAR','RESPIRAR'];
+  const MOVS=[null,'flotar','latir','rebotar','temblar','respirar'];
   const kits=['ORBITAL','PLIEGUE','IRIS','ESTRATOS','ANILLOS','ABANICO','ONDA','PRISMA'];
+  const MOTIVOS=['motivo-orbital','motivo-pliegue','motivo-iris','motivo-estratos','motivo-anillos','motivo-abanico','motivo-onda','motivo-prisma'];
+  // El acabado de la pieza entera (flipEfectos «acabado»): limpio, papel o polvo.
+  const ACABADOS=[null,{grano:.34,polvo:.28,papel:.72},{grano:.7,polvo:.74,papel:.24}];
+  const LAZO=4;                       // segundos que dura el bucle de una pieza
   const formats=[['CARTEL','4:5',4/5],['HISTORIA','9:16',9/16],['CUADRADO','1:1',1],['PORTADA','16:9',16/9],['AVATAR','1:1',1]];
   const hash=s=>Array.from(s).reduce((n,c)=>(Math.imul(n,31)+c.codePointAt(0))>>>0,7);
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -26,8 +36,8 @@ const Dibujo = (() => {
     const layout=wrap((seed>>>8)+slot*(1+2*((seed>>>13)%4)),8);
     const edition=wrap(cycle+layout+(seed>>>18),3);
     const draw=hash(word+'|'+serial), mix=Math.imul(draw^(draw>>>16),0x45d9f3b)>>>0;
-    return {layout,edition,pal:wrap(seed+3*slot+cycle,8),font:wrap((seed>>>7)+slot+cycle,4),
-      effect:wrap((mix>>>9),4),kit:wrap((seed>>>12)+slot+3*cycle,8),motion:1+wrap(mix,3),finish:edition};
+    return {layout,edition,pal:wrap(seed+3*slot+cycle,8),font:wrap((seed>>>7)+slot+cycle,fonts.length),
+      effect:wrap((mix>>>9),effects.length),kit:wrap((seed>>>12)+slot+3*cycle,8),motion:1+wrap(mix>>>17,motion.length-1),finish:edition};
   }
   function layers(word){
     const input=Entrada.read(word);
@@ -181,74 +191,123 @@ const Dibujo = (() => {
       placed.push(g);
     }
   }
-  // Único punto de sustitución de flipGraficos. El origen está en el centro de la caja.
-  function graficos(c,k,w,h,p,t,finish){
-    c.save();c.scale(w/2,h/2);c.lineJoin='round';
-    const phase=t*Math.PI*2, u=.046*Math.sin(phase);
-    c.strokeStyle=p[2];c.fillStyle=p[3];c.lineWidth=.014;
-    switch(k){
-      case 0: case 4:
-        for(let i=0;i<32;i++){
-          c.beginPath();
-          if(k===0)c.ellipse(.23*Math.cos(i*.12+u),.12*Math.sin(i*.14),.66,.38,i*.085+u,0,Math.PI*2);
-          else c.ellipse(Math.sin(i*.11+u)*.20,Math.cos(i*.15)*.13,.92-i*.023,.85-i*.024,-.41,0,Math.PI*2);
-          c.stroke();
-        }break;
-      case 1: case 7:
-        for(let i=0;i<26;i++){
-          const a=i/25, y=-.89+a*1.78, shift=.38*Math.sin(a*7+u*5);
-          c.beginPath();c.moveTo(-.92+shift*.22,y);c.lineTo(-.22+shift,y-.28);c.lineTo(.22-shift,y+.11);c.lineTo(.90-shift*.25,y-.16);
-          if(k===7){c.lineTo(.30,y+.24);c.closePath();c.fillStyle=i%2?p[3]:p[2];c.fill();}else c.stroke();
-        }break;
-      case 2:case 5:
-        for(let i=0;i<52;i++){
-          let a=i/52*Math.PI*(k===2?2:1.72)-1.6+u;
-          c.save();c.rotate(a);c.beginPath();c.moveTo(.16,0);c.bezierCurveTo(.42,-.21,.72,-.36,.94,-.07);c.lineTo(.73,-.13);c.quadraticCurveTo(.43,-.24,.16,0);c.fillStyle=i%5===0?p[3]:p[2];c.fill();c.restore();
-        }break;
-      default:
-        for(let i=0;i<40;i++){
-          c.beginPath();
-          for(let j=0;j<=70;j++){
-            let xx=j/35-1, a=i/39, yy=(a-.5)*1.4+(.12+.27*Math.sin(a*Math.PI))*Math.sin(xx*4+a*(k===3?4:8)+u*5)*(1-xx*xx);
-            if(!j)c.moveTo(xx*.95,yy);else c.lineTo(xx*.95,yy);
-          }
-          c.strokeStyle=i%7===0?p[3]:p[2];c.stroke();
-        }
+  // GRÁFICOS: los motivos de flipGraficos, en la caja centrada en el origen. La semilla es de la propuesta.
+  const semillaDe=d=>((d.round||0)*7919+(d.style.kit||0)*131+17)>>>0;
+  function graficos(c,k,w,h,p,t,semilla){
+    flipGraficos.pinta(c,MOTIVOS[k],{},{x:-w/2,y:-h/2,w,h},p.slice(1),semilla,t);
+  }
+  // LETRAS: las de título son contornos de flipTipos; los datos chicos van en la letra de la piel.
+  const trazos=new Map();let ejesBase=null;
+  function ejesDe(font,delta){
+    if(!ejesBase){ejesBase={};for(const f of flipTipos.familias())ejesBase[f.id]=Object.fromEntries(f.ejes.map(e=>[e.id,e.def]));}
+    const [,familia,fijos]=fonts[font],e={...ejesBase[familia],...fijos};
+    if(delta)for(const k in delta)if(k in e)e[k]=clamp(e[k]+delta[k],0,1);
+    for(const k in e)e[k]=Math.round(e[k]*50)/50;
+    return [familia,e];
+  }
+  function tipos(c,value,font,display=true,delta=null){
+    if(!display){
+      c.font='600 100px Chivo, Arial, sans-serif';c.textAlign='left';c.textBaseline='alphabetic';
+      const fuente=c.font,m=c.measureText(value),left=m.actualBoundingBoxLeft,right=m.actualBoundingBoxRight;
+      return {width:Math.max(1,left+right),height:Math.max(1,m.actualBoundingBoxAscent+m.actualBoundingBoxDescent),
+        paint(k,stroke){
+          k.font=fuente;k.textAlign='left';k.textBaseline='alphabetic';
+          const x=(left-right)/2,y=(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
+          if(stroke)k.strokeText(value,x,y);else k.fillText(value,x,y);
+        }};
     }
-    if(finish===2){c.fillStyle=p[4];for(let i=0;i<28;i++){let xx=((i*47)%29)/15-.9,yy=((i*17)%31)/16-.9;c.fillRect(xx,yy,.010,.010);}}
-    c.restore();
-  }
-  // Único punto de sustitución de flipTipos. El resto compone cajas y líneas base.
-  function tipos(c,value,font,display=true){
-    const [,weight,family]=fonts[font];
-    c.font=(display?weight:'600')+' 100px '+(display?family:'Chivo, Arial, sans-serif');
-    c.textAlign='left';c.textBaseline='alphabetic';
-    const m=c.measureText(value),left=m.actualBoundingBoxLeft,right=m.actualBoundingBoxRight;
-    return {width:Math.max(1,left+right),height:Math.max(1,m.actualBoundingBoxAscent+m.actualBoundingBoxDescent),
-      paint(stroke,dx=0,dy=0){
-        const x=(left-right)/2+dx,y=(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2+dy;
-        if(stroke)c.strokeText(value,x,y);else c.fillText(value,x,y);
-      }};
-  }
-  // Único punto de sustitución de flipEfectos: trata una forma tipográfica ya medida.
-  function efectos(c,glyph,id,ink,accent,inside=false){
-    c.lineJoin='round';
-    if(id===1||id===3){
-      c.fillStyle=accent;
-      for(let j=id===1?1:4;j>0;j--)glyph.paint(false,j*1.15,j*1.3);
+    const [familia,ejes]=ejesDe(font,delta),key=familia+'|'+JSON.stringify(ejes)+'|'+value;
+    let g=trazos.get(key);
+    if(!g){
+      if(trazos.size>260)trazos.clear();
+      const m=flipTipos.mide(value,familia,ejes,100);
+      g={m,path:flipTipos.traza(value,familia,ejes,100)};trazos.set(key,g);
     }
-    if(id===2){
-      c.save();c.globalAlpha*=inside?1:.19;c.fillStyle=ink;glyph.paint(false);c.restore();
-      c.strokeStyle=inside?accent:ink;c.lineWidth=2.65;glyph.paint(true);
-    }else{c.fillStyle=ink;glyph.paint(false);}
+    const m=g.m,path=g.path,width=Math.max(1,m.ancho),height=Math.max(1,m.alto);
+    return {width,height,paint(k,stroke){
+      k.save();k.translate(-(m.x+m.ancho/2),-(m.y+m.alto/2));
+      if(stroke)k.stroke(path);else k.fill(path);k.restore();
+    }};
   }
-  // Único punto de sustitución de flipMovimiento. La fase cierra en ambos extremos.
-  function movimiento(id,t){
-    const phase=2*Math.PI*(t%1),u=Math.sin(phase);
-    if(id===1)return {dx:0,sx:1,sy:1,angle:.22*u,phase:t%1};
-    if(id===2){const s=.89+.11*Math.cos(phase);return {dx:0,sx:s,sy:s,angle:0,phase:t%1};}
-    if(id===3)return {dx:.045*u,sx:1+.075*u,sy:1-.055*u,angle:0,phase:t%1};
-    return {dx:0,sx:1,sy:1,angle:0,phase:0};
+  // La letra se pinta en la pieza (lisa) o en su capa aparte, la que luego pasa por flipEfectos; SALTA: la capa
+  // ya está hecha y guardada, no se vuelve a pintar.
+  const SALTA={};
+  function pintaLetra(c,glyph,ink,capa,perfil){
+    if(capa===SALTA)return;
+    const k=capa||c;
+    if(capa){k.save();k.setTransform(c.getTransform());k.globalAlpha=c.globalAlpha;}
+    k.lineJoin='round';
+    if(perfil){
+      k.save();k.globalAlpha*=.19;k.fillStyle=ink;glyph.paint(k,false);k.restore();
+      k.strokeStyle=ink;k.lineWidth=2.65;glyph.paint(k,true);
+    }else{k.fillStyle=ink;glyph.paint(k,false);}
+    if(capa)k.restore();
+  }
+  // MOVIMIENTO: el estado del bucle para una capa (quieto si la pieza no se mueve).
+  const QUIETO={dx:0,dy:0,escala:1,giro:0,opacidad:1,ejes:null};
+  function movimiento(d,t,indice){
+    const id=MOVS[d.style.motion];
+    if(!id||t==null)return QUIETO;
+    const e=flipMovimiento.estado(id,{},t,indice);
+    return {dx:e.dx,dy:e.dy,escala:e.escala,giro:e.giro,opacidad:e.opacidad,ejes:e.ejes&&Object.keys(e.ejes).length?e.ejes:null};
+  }
+  // EFECTOS: dos gráficas, una para la pieza grande (el lienzo que se edita y lo que se saca) y otra para las
+  // muestras chicas, para que al alternar tamaños el motor no rehaga sus telas. Cada lienzo de destino guarda la
+  // textura de su capa de letra: mientras la letra no cambie no se vuelve a pintar ni a subir.
+  const graficas={},capas=new Map();let serie=0;
+  function grafica(w,h){
+    const clase=w*h>260000?'grande':'chica';let G=graficas[clase];
+    if(G&&G.gl.isContextLost()){for(const [id,x] of capas)if(x.G===G)capas.delete(id);G=graficas[clase]=undefined;}
+    if(G===false)return null;
+    if(!G){
+      try{
+        const lienzo=document.createElement('canvas'),gl=lienzo.getContext('webgl2',{alpha:true,antialias:false,premultipliedAlpha:false,preserveDrawingBuffer:true});
+        if(!gl||!window.flipEfectos)throw 0;
+        const hoja=document.createElement('canvas');
+        G=graficas[clase]={lienzo,gl,motor:flipEfectos.crea(gl),hoja,tinta:hoja.getContext('2d'),entera:null};
+      }catch(_){graficas[clase]=false;return null;}
+    }
+    if(G.lienzo.width<w||G.lienzo.height<h){G.lienzo.width=Math.max(G.lienzo.width,w);G.lienzo.height=Math.max(G.lienzo.height,h);}
+    return G;
+  }
+  function sube(G,tex,fuente){
+    const gl=G.gl;
+    gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,fuente);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+    G.motor.invalida?.(tex);
+  }
+  function capaDe(lienzo,G,w,h){
+    const id=lienzo.__capa||(lienzo.__capa=++serie);let x=capas.get(id);
+    if(!x||x.G!==G){
+      if(capas.size>=64){const viejo=[...capas].sort((a,b)=>a[1].uso-b[1].uso)[0];try{viejo[1].G.motor.invalida?.(viejo[1].tex);viejo[1].G.gl.deleteTexture(viejo[1].tex);}catch(_){}capas.delete(viejo[0]);}
+      x={G,tex:G.gl.createTexture(),clave:'',uso:0};capas.set(id,x);
+    }
+    x.uso=++serie;
+    if(G.hoja.width!==w||G.hoja.height!==h){G.hoja.width=w;G.hoja.height=h;}
+    return x;
+  }
+  // Pasa una textura por un efecto y deja el resultado en el lienzo de la gráfica (abajo a la izquierda).
+  function pasa(G,tex,w,h,id,ajustes,t){
+    const gl=G.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);gl.enable(gl.SCISSOR_TEST);gl.scissor(0,0,w,h);
+    gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.disable(gl.SCISSOR_TEST);
+    G.motor.aplica(tex,w,h,id,ajustes,t,null);
+  }
+  // El acabado de la pieza entera: se sube lo pintado y vuelve con grano, polvo y papel.
+  function acabado(c,canvas,d,p,t){
+    const mandos=ACABADOS[d.style.finish||0],w=canvas.width,h=canvas.height;
+    if(!mandos)return;
+    const G=grafica(w,h);if(!G)return;
+    try{
+      const gl=G.gl;G.entera||(G.entera=gl.createTexture());
+      sube(G,G.entera,canvas);
+      pasa(G,G.entera,w,h,'acabado',{...mandos,paleta:p.slice(1),semilla:semillaDe(d)},t);
+      c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';
+      c.drawImage(G.lienzo,0,G.lienzo.height-h,w,h,0,0,w,h);c.restore();
+    }catch(_){}
   }
   const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
   const light=color=>rgb(color).reduce((s,v,i)=>s+v*[.213,.715,.072][i],0);
@@ -321,7 +380,7 @@ const Dibujo = (() => {
   function lettering(c,o,d,g,p,opts={}){
     if(!o.text)return;
     const title=o.role==='title',w=g.width,h=g.height,rows=title?linesFor(o.text,w,h):[o.text];
-    const run=rows.map(v=>tipos(c,v,d.style.font,title));
+    const run=rows.map(v=>tipos(c,v,d.style.font,title,title?opts.ejes:null));
     const span=Math.max(...run.map(r=>r.width)),cap=Math.max(...run.map(r=>r.height));
     const rowHeight=h/(rows.length+(rows.length-1)*.18),sy=rowHeight/cap;
     const sx=w/span,stretch=opts.poster&&title&&rows.length===1;
@@ -329,7 +388,7 @@ const Dibujo = (() => {
     for(let i=0;i<rows.length;i++){
       c.save();c.translate(0,(i-(rows.length-1)/2)*rowHeight*1.18);c.scale(xScale,yScale);
       const glyph=run[i],ink=opts.photo?photoInk(c,opts.photo,d.photoMeta,glyph.width+2,glyph.height+2):opts.ink||p[2];
-      efectos(c,glyph,opts.effect??(title?d.style.effect:0),ink,opts.accent||p[3],!!opts.photo);c.restore();
+      pintaLetra(c,glyph,ink,title?opts.capa:null,!!opts.perfil&&!opts.photo);c.restore();
     }
   }
   function rect(c,x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h);}
@@ -374,25 +433,24 @@ const Dibujo = (() => {
     }
   }
   function graphicLayer(c,d,g,p,plan,im,t){
-    const id=d.style.layout,m=movimiento(d.style.motion,t);
-    c.translate(g.width*m.dx,0);c.rotate(m.angle);c.scale(m.sx,m.sy);
+    const id=d.style.layout,fase=t==null?0:t,semilla=semillaDe(d);
     if(im&&plan.mode==='sello'){
       const sw=g.width*.65,sh=g.height*.83;
       c.rotate((d.style.edition||0)===1?.061:-.049);
       rect(c,-sw*.54,-sh*.54,sw*1.08,sh*1.08,p[5]);
       printPhoto(c,im,crop(d.photoMeta,sw/sh),-sw/2,-sh/2,sw,sh);
-      c.translate(sw*.44,sh*.36);graficos(c,d.style.kit,sw*.33,sw*.33,p,m.phase,d.style.finish);return;
+      c.translate(sw*.44,sh*.36);graficos(c,d.style.kit,sw*.33,sw*.33,p,fase,semilla);return;
     }
     if(im&&['duotono','sangre'].includes(plan.mode)){
       if(id===2)c.globalAlpha=.14;
       else if(id===1)c.globalAlpha=.22;
       else c.globalAlpha=.52;
     }
-    graficos(c,d.style.kit,g.width,g.height,p,m.phase,d.style.finish);
+    graficos(c,d.style.kit,g.width,g.height,p,fase,semilla);
   }
-  function titleLayer(c,o,d,g,p,plan,im,cw,ch){
+  function titleLayer(c,o,d,g,p,plan,im,cw,ch,capa=null,ejes=null){
     const id=d.style.layout,ed=d.style.edition||0,w=g.width,h=g.height;
-    let ink=p[2],accent=p[3],effect=d.style.effect,shape=g;
+    let ink=p[2],accent=p[3],shape=g,bg=id===0&&!im?[p[1],p[3],p[5]]:p[1];   // (el desborde va sobre una aguada de tres tonos)
     if(id===3){
       const count=ed===2?3:4,gap=h*.022,rh=(h-gap*(count-1))/count;
       for(let i=0;i<count;i++){
@@ -400,11 +458,11 @@ const Dibujo = (() => {
         const x=(ed===2?1:ed===1?-1:0)*(w-lineWidth)/2;
         c.save();c.translate(x,-h/2+rh/2+i*(rh+gap));
         const solid=i===(ed+1)%count;
-        lettering(c,o,d,{width:lineWidth*(solid?1:.98),height:rh},p,{poster:true,
-          effect:solid?effect:i%2===0?2:0,ink:solid||i%2===0?p[2]:p[4],photo:plan.mode==='letras'&&im&&(solid||i%2!==0)?im:null});
+        lettering(c,o,d,{width:lineWidth*(solid?1:.98),height:rh},p,{poster:true,capa,ejes,
+          perfil:!solid&&i%2===0,ink:solid||i%2===0?p[2]:p[4],photo:plan.mode==='letras'&&im&&(solid||i%2!==0)?im:null});
         c.restore();
       }
-      return;
+      return {ink:p[2],bg:p[1]};
     }
     if(id===4){
       c.fillStyle=p[2];c.beginPath();
@@ -414,17 +472,36 @@ const Dibujo = (() => {
       c.closePath();c.fill();
       if(ed===0){c.strokeStyle=p[1];c.lineWidth=Math.min(w,h)*.007;c.beginPath();c.ellipse(0,0,w*.475,h*.475,0,0,2*Math.PI);c.stroke();}
       ellipse(c,0,-h*.32,w*.014,w*.014,p[1]);ellipse(c,0,h*.32,w*.014,w*.014,p[1]);
-      shape={width:w*.78,height:h*(ed===1?.56:.36)};ink=p[1];accent=p[4];
+      shape={width:w*.78,height:h*(ed===1?.56:.36)};ink=p[1];accent=p[4];bg=p[2];
     }else if(im&&[1,6,7].includes(id)){
       ink=localInk(d,plan,g,p,cw,ch);accent=contrast(ink,p[1],p[2],p[5]);
-      veil(c,w*1.6,h*3.3,ink);
+      veil(c,w*1.6,h*3.3,ink);bg=light(ink)>133?'#17181a':'#fff9ea';
     }else if(id===1){
       rect(c,-w*.55,-h*.7,w*1.1,h*1.4,p[1]);
     }else if(id===6){
-      ink=contrast(p[3],p[1],p[2],p[5]);
+      ink=contrast(p[3],p[1],p[2],p[5]);bg=p[3];
     }
-    lettering(c,o,d,shape,p,{poster:id!==7,ink,accent,effect,photo:plan.mode==='letras'?im:null});
+    lettering(c,o,d,shape,p,{poster:id!==7,ink,accent,capa,ejes,photo:plan.mode==='letras'?im:null});
+    return {ink,bg};
   }
+  // La paleta que recibe el efecto: el fondo que la letra tiene detrás, su tinta y, de los colores de la identidad,
+  // los que se leen sobre ese fondo (los que se confunden con él no entran).
+  function paletaEfecto(p,bg,ink){
+    const fondos=[].concat(bg),dif=c=>Math.min(...fondos.map(f=>Math.abs(light(c)-light(f))));
+    const sirven=[...new Set(p.slice(1))].filter(c=>dif(c)>=64).sort((a,b)=>dif(b)-dif(a));
+    if(!sirven.length)sirven.push(ink);
+    const acento=sirven.find(c=>c!==ink)||sirven[0],apoyo=sirven.find(c=>c!==acento)||acento;
+    return [fondos[0],ink,acento,apoyo,dif(p[5])>=64?p[5]:sirven[0]];
+  }
+  // Los mandos que cada efecto pide aquí: el paso de las líneas se mide en píxeles (una miniatura no aguanta las
+  // mismas que un cartel) y el desfase va con el tamaño de la palabra, para que siga leyéndose.
+  const MANDOS={
+    lineas:(w,h,g)=>g.height<h*.16?{densidad:0,grosor:.86}:{densidad:clamp((Math.min(w,h)/4.6-92)/153,0,.65),grosor:.58},
+    desfase:(w,h,g,d)=>({desfase:clamp((.028*g.height*({3:.25,4:.4}[d.style.layout]||1)/Math.min(w,h)-.005)/.085,0,1),desenfoque:.1,foco:.9}),
+    escurrir:()=>({recorrido:.36}),
+    fluir:()=>({largo:.64,brillo:.4})
+  };
+  const LEGIBLES=new Set(['malla','lineas','desfase']);
   function dataLayer(c,o,d,g,p,plan,im){
     if(!o.text)return;
     let ink=p[2];
@@ -436,8 +513,31 @@ const Dibujo = (() => {
     }
     lettering(c,o,d,g,p,{ink});
   }
-  function draw(canvas,d,photo,t=0,sel=null,gesture=null){
-    const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height,p=paletteOf(d);
+  // El título: se mueve con flipMovimiento y, si lleva efecto, su letra va a una capa que pasa por flipEfectos.
+  function titulo(c,canvas,o,d,g,p,plan,im,w,h,t,indice){
+    const mv=movimiento(d,t,indice),ef=EFECTOS[d.style.effect],G=ef?grafica(w,h):null;
+    const mueve=()=>{c.translate(mv.dx*g.width,mv.dy*g.height);c.rotate(mv.giro);c.scale(mv.escala,mv.escala);c.globalAlpha*=mv.opacidad;};
+    if(G){
+      try{
+        const x=capaDe(canvas,G,w,h);
+        const clave=JSON.stringify([w,h,d.format,d.style.layout,d.style.edition,d.style.font,d.style.pal,o,mv.ejes,plan.mode,d.photoMeta?.colors,im?im.src.length:0,d.objects.length]);
+        const nueva=x.clave!==clave;
+        if(nueva){G.tinta.setTransform(1,0,0,1,0,0);G.tinta.clearRect(0,0,w,h);}
+        const {ink,bg}=titleLayer(c,o,d,g,p,plan,im,w,h,nueva?G.tinta:SALTA,mv.ejes);
+        if(nueva){sube(G,x.tex,G.hoja);x.clave=clave;}
+        const paleta=LEGIBLES.has(ef)?paletaEfecto(p,bg,ink):[[].concat(bg)[0],ink,p[3],p[4],p[5]];
+        pasa(G,x.tex,w,h,ef,{...(MANDOS[ef]?MANDOS[ef](w,h,g,d):null),paleta,semilla:semillaDe(d),capaId:canvas.__capa},t);
+        c.setTransform(1,0,0,1,0,0);c.translate(g.x,g.y);c.rotate(g.angle);mueve();c.rotate(-g.angle);c.translate(-g.x,-g.y);
+        c.drawImage(G.lienzo,0,G.lienzo.height-h,w,h,0,0,w,h);return;
+      }catch(_){c.setTransform(1,0,0,1,0,0);c.translate(g.x,g.y);c.rotate(g.angle);}
+    }
+    mueve();titleLayer(c,o,d,g,p,plan,im,w,h,null,mv.ejes);
+  }
+  // t: fase del bucle de 0 a 1 (null o pieza quieta: el cuadro de reposo).
+  function draw(destino,d,photo,t=0,sel=null,gesture=null){
+    const canvas=destino.canvas||destino,c=destino.canvas?destino:canvas.getContext('2d'),w=canvas.width,h=canvas.height,p=paletteOf(d);
+    if(!MOVS[d.style.motion])t=null;
+    let titulos=0;
     const plan=composition(d),im=d.photoMeta&&photo?.naturalWidth?photo:null;
     c.save();background(c,d,w,h,p,plan,im);
     const boxes=[];
@@ -450,10 +550,11 @@ const Dibujo = (() => {
       }
       c.translate(g.x,g.y);c.rotate(g.angle);
       if(o.role==='graphic')graphicLayer(c,d,g,p,plan,im,t);
-      else if(o.role==='title')titleLayer(c,o,d,g,p,plan,im,w,h);
+      else if(o.role==='title')titulo(c,canvas,o,d,g,p,plan,im,w,h,t,titulos++);
       else dataLayer(c,o,d,g,p,plan,im);
       c.restore();
     }
+    acabado(c,canvas,d,p,t);
     const g=boxes.find(b=>b.id===sel);
     if(g){c.save();c.translate(g.x,g.y);c.rotate(g.angle);c.strokeStyle=p[2];c.lineWidth=Math.max(1,w*.003);c.setLineDash([w*.012,w*.008]);c.strokeRect(-g.width/2,-g.height/2,g.width,g.height);c.setLineDash([]);for(const x of [-1,1])for(const y of [-1,1]){c.fillStyle=p[5];c.fillRect(x*g.width/2-w*.007,y*g.height/2-w*.007,w*.014,w*.014);}c.restore();}
     if(gesture?.guides){c.save();c.strokeStyle='#fff';c.shadowColor='#111';c.shadowBlur=2;c.lineWidth=Math.max(1,w*.0025);
@@ -467,5 +568,5 @@ const Dibujo = (() => {
     }
     c.restore();return boxes;
   }
-  return {palettes,fonts,effects,motion,kits,formats,identity,layers,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash};
+  return {palettes,fonts,effects,motion,kits,formats,identity,layers,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash,LAZO,seMueve:d=>!!MOVS[d.style.motion]};
 })();

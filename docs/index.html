@@ -82,7 +82,7 @@
   // También funciona si la carcasa o el módulo de envío no llegan a cargar.
   (function () {
     var key = 'flip.telemetria.fallos', cache = [], soloMemoria = false;
-    var archivos = ['index.html', 'ascii.js', 'auto03.js', 'bitacora.js', 'brand/rollo-en-anil/activar.js', 'brasa.js', 'captura.js', 'carrete.js', 'caskia.js', 'chispa.js', 'clon-film.js', 'clon.js', 'colores.js', 'consola.js', 'console.js', 'cuarto.js', 'escaner.js', 'escucha.js', 'espectro.js', 'estampilla.js', 'estudio-tacto.js', 'etiqueta.js', 'favoritos.js', 'feel.js', 'film-acutancia.js', 'film-archivos.js', 'film-cuerpo.js', 'film-lut.js', 'film-manual.js', 'film-optica.js', 'film.js', 'flow.js', 'frame-runtime.js', 'gestos.js', 'gif.js', 'glitch.js', 'gusano.js', 'laboratorio.js', 'letras.js', 'light.js', 'matriz.js', 'mp4-flat.js', 'mudanza.js', 'night-vision.js', 'obturador.js', 'optical-scope.js', 'papel.js', 'pixelart.js', 'portal.js', 'press.js', 'qr.js', 'reaccion.js', 'referencias.js', 'rest.js', 'sensor.js', 'shell.js', 'silhouette.js', 'silueta.js', 'sono.js', 'stage.js', 'stamp.js', 'tejido.js', 'telemetria.js', 'tesela.js', 'texturas.js', 'trazo.js', 'vfd.js'];
+    var archivos = ['index.html', 'ascii.js', 'auto03.js', 'bitacora.js', 'brand/rollo-en-anil/activar.js', 'brasa.js', 'captura.js', 'carrete.js', 'caskia.js', 'chispa.js', 'clon-film.js', 'clon.js', 'colores.js', 'consola.js', 'console.js', 'cuarto.js', 'efectos.js', 'escaner.js', 'escucha.js', 'espectro.js', 'estampilla.js', 'estudio-tacto.js', 'estudio2/colores.js', 'estudio2/dibujo.js', 'estudio2/entrada.js', 'estudio2/proyectos.js', 'etiqueta.js', 'favoritos.js', 'feel.js', 'film-acutancia.js', 'film-archivos.js', 'film-cuerpo.js', 'film-lut.js', 'film-manual.js', 'film-optica.js', 'film.js', 'flow.js', 'frame-runtime.js', 'gestos.js', 'gif.js', 'glitch.js', 'graficos.js', 'gusano.js', 'identidad-capa.js', 'laboratorio.js', 'letras.js', 'light.js', 'matriz.js', 'movimiento.js', 'mp4-flat.js', 'mudanza.js', 'night-vision.js', 'obturador.js', 'optical-scope.js', 'papel.js', 'pixelart.js', 'portal.js', 'press.js', 'qr.js', 'reaccion.js', 'referencias.js', 'rest.js', 'sensor.js', 'shell.js', 'silhouette.js', 'silueta.js', 'sono.js', 'stage.js', 'stamp.js', 'tejido.js', 'telemetria.js', 'tesela.js', 'texturas.js', 'tipos.js', 'trazo.js', 'vfd.js'];
     var mensajes = ['FLIP no pudo arrancar', 'La página tuvo un error', 'La operación falló',
       'Permiso denegado', 'No se pudo cargar', 'Propiedad inaccesible', 'Variable sin definir',
       'La operación no es una función', 'La toma tardó de más', 'WebGL perdido', 'Error de sintaxis'];
@@ -5832,7 +5832,7 @@ const _flipModuleAssets = {
   wmp: ['sono.js'],
   scrash: ['glitch.js'],
   sflow: ['silhouette.js', 'flow.js'],
-  edit: [..._flipStampAssets, 'trazo.js', 'letras.js', 'estudio-tacto.js', ..._flipTextureLookAssets],
+  edit: [..._flipStampAssets, 'trazo.js', 'letras.js', 'estudio2/proyectos.js', 'identidad-capa.js', 'estudio-tacto.js', ..._flipTextureLookAssets],
   stage: ['stage.css', 'silhouette.js'],
   estampillas: _flipStampAssets,
 };
@@ -18224,6 +18224,7 @@ function loadSettings() {
       steps = steps
         .filter(st => st && (st.engine === 'cam' || st.engine === 'glitch' || st.engine === 'ascii' || st.engine === 'flowblob'
           || st.engine === 'trazo'   // trazo: la capa de dibujo (docs/trazo.js)
+          || st.engine === 'identidad'   // identidad: la pieza de un proyecto de IDENTIDAD (docs/identidad-capa.js)
           || (st.engine === 'etiqueta' && window.flipEtiqueta)   // sellos/etiqueta: la capa de etiqueta (docs/etiqueta.js)
           || (st.engine === 'textura' && window.flipTexturas)   // estudio: TEXTURA también vuelve al recargar (antes se perdía aquí)
           || st.engine === 'texto'))   // estudio v137: el texto suelto
@@ -18237,6 +18238,7 @@ function loadSettings() {
           else if (st.engine === 'flowblob') out.params = _editClampFlowParams(st.params);
           // trazo: solo su id (los trazos van en su propia llave) y su fondo
           else if (st.engine === 'trazo') out.params = { id: String((st.params && st.params.id) || '').slice(0, 40), fondo: !!(st.params && st.params.fondo) };
+          else if (st.engine === 'identidad') out.params = _editClampIdentidad(st.params);   // identidad
           else if (st.engine === 'etiqueta') out.params = flipEtiqueta.clamp(st.params);   // sellos/etiqueta
           else if (st.engine === 'textura') out.params = flipTexturas.capa.clamp(st.params);   // estudio (TEXTURA)
           else if (st.engine === 'texto') out.params = _editClampTexto(st.params);   // estudio v137 · ticket 48: con su familia, si la tiene
@@ -18957,6 +18959,12 @@ function _editClampTexto(p) {
   }
   return out;
 }
+// identidad: la capa IDENTIDAD (docs/identidad-capa.js), la pieza de un proyecto de ESTUDIO · IDENTIDAD: su proyecto,
+// su centro (fracciones del cuadro), su escala y si lleva su fondo. Va como declaración: loadSettings la usa antes.
+function _editClampIdentidad(p) {
+  const o = p && typeof p === 'object' ? p : {}, num = (v, lo, hi, fb) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fb;
+  return { id: typeof o.id === 'string' ? o.id.slice(0, 60) : '', x: num(o.x, -1.5, 1.5, 0), y: num(o.y, -1.5, 1.5, 0), escala: num(o.escala, 0.12, 3, 0.7), fondo: o.fondo !== false };
+}
 // estudio (ticket 48): el encuadre de la foto o el video que se edita (estudio-tacto.js lo pinta).
 function _editClampEnc(o) {
   if (!o || typeof o !== 'object') return null;
@@ -19129,6 +19137,7 @@ function _editStepParams(step) {
   if (step.engine === 'ascii') return step.params || _editDefaultAsciiParams();
   if (step.engine === 'flowblob') return step.params || _editDefaultFlowParams();
   if (step.engine === 'trazo') return step.params || {};   // trazo: { id, fondo }
+  if (step.engine === 'identidad') return step.params || {};   // identidad: { id, x, y, escala, fondo }
   if (step.engine === 'etiqueta') return step.xf ? Object.assign({}, step.params, { xf: step.xf }) : (step.params || {});   // sellos/etiqueta (docs/etiqueta.js) · estudio: con su sitio en el lienzo (xf)
   if (step.engine === 'textura') return step.params || {};   // texturas: { id, modo, escala, fuerza } (docs/texturas.js)
   if (step.engine === 'texto') return Object.assign({}, step.params, { xf: step.xf });   // estudio v137: el texto suelto { t, c, caja } y su sitio
@@ -19174,6 +19183,7 @@ _editLoop.maxFps = 24;
   const persisted = window._editPipeline;
   const _validEngines = { cam: 1, glitch: 1, ascii: 1, flowblob: 1 };
   _validEngines.trazo = 1;   // trazo: la capa de dibujo (docs/trazo.js)
+  _validEngines.identidad = 1;   // identidad: la pieza de IDENTIDAD (docs/identidad-capa.js)
   if (window.flipEtiqueta) _validEngines.etiqueta = 1;   // sellos/etiqueta: la capa de etiqueta (docs/etiqueta.js)
   if (window.flipTexturas) _validEngines.textura = 1;   // texturas: la capa TEXTURA (docs/texturas.js)
   _validEngines.texto = 1;   // estudio v137: el texto suelto (docs/estudio-tacto.js)
@@ -19188,6 +19198,7 @@ _editLoop.maxFps = 24;
         else if (s.engine === 'ascii') step.params = _editClampAsciiParams(s.params);
         else if (s.engine === 'flowblob') step.params = _editClampFlowParams(s.params);
         else if (s.engine === 'trazo') step.params = Object.assign({}, s.params);   // trazo
+        else if (s.engine === 'identidad') step.params = _editClampIdentidad(s.params);   // identidad
         else if (s.engine === 'etiqueta') step.params = flipEtiqueta.clamp(s.params);   // sellos/etiqueta
         else if (s.engine === 'textura') step.params = flipTexturas.capa.clamp(s.params);   // texturas
         else if (s.engine === 'texto') step.params = _editClampTexto(s.params);   // estudio v137 · ticket 48
@@ -19228,6 +19239,7 @@ _editLoop.maxFps = 24;
         else if (s.engine === 'ascii') out.params = s.params;
         else if (s.engine === 'flowblob') out.params = s.params;
         else if (s.engine === 'trazo') out.params = s.params;   // trazo
+        else if (s.engine === 'identidad') out.params = s.params;   // identidad
         else if (s.engine === 'etiqueta') out.params = s.params;   // sellos/etiqueta
         else if (s.engine === 'textura') out.params = s.params;   // texturas
         else if (s.engine === 'texto') out.params = s.params;   // estudio v137
@@ -19261,6 +19273,7 @@ _editLoop.maxFps = 24;
     if (step.engine === 'ascii') return 'ASCII';
     if (step.engine === 'flowblob') return 'FLOW';
     if (step.engine === 'trazo') return 'DIBUJO';   // trazo (estudio v137: la capa se llama como lo que se hace en ella)
+    if (step.engine === 'identidad') return window.flipIdentidad ? flipIdentidad.etiqueta(step) : 'IDENTIDAD';   // identidad
     if (step.engine === 'texto') return 'TEXTO';   // estudio v137
     if (step.engine === 'etiqueta') return 'ETIQUETA';   // sellos/etiqueta
     if (step.engine === 'textura') return window.flipTexturas ? flipTexturas.etiqueta(step) : 'TEXTURA';   // texturas
@@ -19366,6 +19379,7 @@ _editLoop.maxFps = 24;
       if (step.engine === 'trazo' && _editExpandedPanel && _editExpandedPanel.kind === 'trazo' && _editExpandedPanel.i === i && window.flipTrazo) list.appendChild(flipTrazo.panel(i, step));
       if (window.flipEtiqueta) flipEtiqueta.decorate(row, list, step, i);   // sellos/etiqueta: su tecla ⚙ y su panel
       if (window.flipTexturas) flipTexturas.decorate(row, list, step, i);   // texturas: su tecla ⚙ y su panel
+      if (window.flipIdentidad) flipIdentidad.decorate(row, list, step, i);   // identidad: su tecla ⚙ y su panel
     });
     const full = editSteps.length >= EDIT_MAX_LAYERS;
     document.getElementById('btnEditAddCam').disabled = full;

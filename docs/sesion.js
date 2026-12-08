@@ -86,7 +86,8 @@
     pon('estudio', { v: FORMATO, t: Date.now(), doc }).catch(() => { firmaEstudio = ''; });
   }
   // Al volver: la primera vez que ESTUDIO está a la mano en esta página, recibe su documento (si es de esta sesión).
-  let estudioRepuesto = !vuelta;
+  let estudioRepuesto = !vuelta, avisaRepuesto = null;
+  const estudioListo = estudioRepuesto ? Promise.resolve() : new Promise(ok => { avisaRepuesto = ok; });   // (lo espera identidad-capa.js)
   async function reponEstudio() {
     if (estudioRepuesto || !window.flipEstudio || typeof flipEstudio.carga !== 'function') return;
     estudioRepuesto = true;
@@ -95,7 +96,7 @@
       if (!rec || rec.v !== FORMATO || !rec.doc || vuelta.t - rec.t > PLAZO) return;
       firmaEstudio = firmaDe(rec.doc);
       await flipEstudio.carga(rec.doc);
-    } catch (_) {}
+    } catch (_) {} finally { if (avisaRepuesto) avisaRepuesto(); }
   }
 
   // ── Volver ──────────────────────────────────────────────────────────────────
@@ -202,5 +203,14 @@
     const abre = () => flipShell.verToma(Number(verToma)).catch(() => {});
     if ($('splash').classList.contains('hidden')) abre();
     else new MutationObserver((_, mo) => { if ($('splash').classList.contains('hidden')) { mo.disconnect(); abre(); } }).observe($('splash'), { attributes: true, attributeFilter: ['class'] });
+  }
+  // Se viene de ESTUDIO · IDENTIDAD a poner su pieza en CAPAS («ABRIR EN CAPAS»): a ESTUDIO › CAPAS, donde
+  // identidad-capa.js pone (o enfoca) la capa de ese proyecto en cuanto lo de la sesión ya volvió.
+  const aCapas = intenta(() => { const id = sessionStorage.getItem('flip.capas.identidad'); sessionStorage.removeItem('flip.capas.identidad'); return id; });
+  if (aCapas) {
+    window.flipIdentidadPendiente = { id: aCapas, listo: estudioListo };
+    const va = () => { if (modulo() !== 'edit') flipShell.goModule('edit'); };
+    if ($('splash').classList.contains('hidden')) va();
+    else new MutationObserver((_, mo) => { if ($('splash').classList.contains('hidden')) { mo.disconnect(); va(); } }).observe($('splash'), { attributes: true, attributeFilter: ['class'] });
   }
 })();

@@ -255,9 +255,9 @@ async function telefono(browser) {
 
   // (b) etiqueta: añadir, texto, mover
   await K.tap('#estudioMas', 'AÑADIR');
-  for (const id of ['btnEditAddTrazo', 'btnEditAddEtiqueta', 'btnEditAddTexto', 'btnEditAddVentana', 'btnEditAddCam'])
+  for (const id of ['btnEditAddTrazo', 'btnEditAddEtiqueta', 'btnEditAddTexto', 'btnEditAddVentana', 'btnEditAddIdentidad', 'btnEditAddCam'])
     assert.ok(await K.visible('#' + id + ' .es-carta'), 'cada cosa que se añade, con su miniatura y su nombre: ' + id);
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#editHUD .edit-add-row .edit-add-btn:not([hidden]) span')].slice(0, 5).map(s => s.textContent)), ['DIBUJO', 'ETIQUETA', 'TEXTO', 'VENTANA', 'FILTRO'], 'primero lo que se pone encima');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#editHUD .edit-add-row .edit-add-btn:not([hidden]) span')].slice(0, 6).map(s => s.textContent)), ['DIBUJO', 'ETIQUETA', 'TEXTO', 'VENTANA', 'IDENTIDAD', 'FILTRO'], 'primero lo que se pone encima (IDENTIDAD también)');
   await K.limpio('hoja de añadir');
   await K.shot('b-anadir');
   await K.tap('#btnEditAddEtiqueta', 'ETIQUETA');

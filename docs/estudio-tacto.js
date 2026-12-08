@@ -22,7 +22,8 @@ const flipEstudio = (() => {
   const engines = () => (typeof FLIP_STEP_ENGINES !== 'undefined' ? FLIP_STEP_ENGINES : {});   // (const global: no vive en window)
   const maxCapas = () => { try { return EDIT_MAX_LAYERS; } catch (_) { return 4; } };
   const fuente = () => { try { return editSource || { type: 'cam' }; } catch (_) { return { type: 'cam' }; } };
-  const KIND = { cam: 'fam', glitch: 'glitch', ascii: 'ascii', flowblob: 'flow', trazo: 'trazo', etiqueta: 'etiqueta', textura: 'textura', texto: 'texto' };
+  const KIND = { cam: 'fam', glitch: 'glitch', ascii: 'ascii', flowblob: 'flow', trazo: 'trazo', etiqueta: 'etiqueta', textura: 'textura', texto: 'texto', identidad: 'identidad' };
+  const idn = () => window.flipIdentidad || null;   // la capa IDENTIDAD (docs/identidad-capa.js)
   const HIST_MAX = 60;
   const HEX = /^#[0-9a-f]{6}$/i;
   // (sin morados: la piel es monocroma y los colores de fondo, de papelería)
@@ -69,7 +70,7 @@ const flipEstudio = (() => {
     if (!st) return '';
     if (st.engine === 'cam') { const cfg = typeof CAM_FAMILIES !== 'undefined' && CAM_FAMILIES[st.family || camFamily]; return (cfg && (cfg.displayLabel || cfg.label)) || 'FILTRO'; }
     if (st.engine === 'trazo') return esVentana(st) ? 'VENTANA' : 'DIBUJO';
-    return ({ glitch: 'GLITCH', ascii: 'ASCII', flowblob: 'FLOW', etiqueta: 'ETIQUETA', textura: 'TEXTURA', texto: 'TEXTO' })[st.engine] || String(st.engine).toUpperCase();
+    return ({ glitch: 'GLITCH', ascii: 'ASCII', flowblob: 'FLOW', etiqueta: 'ETIQUETA', textura: 'TEXTURA', texto: 'TEXTO', identidad: 'IDENTIDAD' })[st.engine] || String(st.engine).toUpperCase();
   }
 
   // ── TEXTO: una capa con un bloque de texto (se mueve, escala y gira con los dedos, como la etiqueta) ─────────
@@ -157,6 +158,7 @@ const flipEstudio = (() => {
     if (sel.kind === 'etiqueta') return etqCaja(sel.st, g.W, g.H);
     if (sel.kind === 'texto') return txtCaja(sel.st, g.W, g.H);
     if (sel.kind === 'trazo') return trazoCaja(sel.st, sel.sid, g.W, g.H);
+    if (sel.kind === 'identidad') return idn() ? idn().caja(sel.st, g.W, g.H) : null;
     return null;
   }
   function cercaDelCamino(st,g,c,x,y,pad) {
@@ -178,6 +180,7 @@ const flipEstudio = (() => {
       const st = list[i];
       if (!st || !st.on) continue;
       if (st.engine === 'etiqueta') { const c = etqCaja(st, g.W, g.H); if (c && dentro(c, x, y, pad * 0.5)) return { st, kind: 'etiqueta' }; }
+      else if (st.engine === 'identidad') { const c = idn() && idn().caja(st, g.W, g.H); if (c && dentro(c, x, y, pad * 0.5)) return { st, kind: 'identidad' }; }
       else if (st.engine === 'texto') {
         const c=txtCaja(st,g.W,g.H),p=st.params||{};
         if(String(p.t||'').trim() && dentro(c,x,y,pad)){
@@ -958,7 +961,7 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
   // Las tarjetas de «+»: cada una con su miniatura (pintada con el fondo de ahora) y su nombre, en el orden de lo
   // que se pone encima (dibujo, etiqueta, texto, ventana) a lo que cambia lo de abajo (filtros, textura).
   const CARTAS = [['btnEditAddTrazo', 'trazo', 'DIBUJO'], ['btnEditAddEtiqueta', 'etiqueta', 'ETIQUETA'], ['btnEditAddTexto', 'texto', 'TEXTO'], ['btnEditAddVentana', 'ventana', 'VENTANA'],
-    ['btnEditAddCam', 'cam', 'FILTRO'], ['btnEditAddGlitch', 'glitch', 'GLITCH'], ['btnEditAddAscii', 'ascii', 'ASCII'], ['btnEditAddFlow', 'flowblob', 'FLOW'], ['btnEditAddTextura', 'textura', 'TEXTURA']];
+    ['btnEditAddIdentidad', 'identidad', 'IDENTIDAD'], ['btnEditAddCam', 'cam', 'FILTRO'], ['btnEditAddGlitch', 'glitch', 'GLITCH'], ['btnEditAddAscii', 'ascii', 'ASCII'], ['btnEditAddFlow', 'flowblob', 'FLOW'], ['btnEditAddTextura', 'textura', 'TEXTURA']];
   let cartasAt = 0;
   function cartas(forzar) {
     const row = document.querySelector('#editHUD .edit-add-row');
@@ -1003,7 +1006,8 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
       flipTrazo.tacto.restore(id, []);
     } else if (kind === 'textura' && window.flipTexturas && eng.textura) {
       eng.textura.renderStep(base, x, flipTexturas.capa.defaults(E.texList[0] ? E.texList[0].id : null), null, 0);
-    } else x.drawImage(base, 0, 0, W, H);
+    } else if (kind === 'identidad' && idn()) idn().muestra(base, out);
+    else x.drawImage(base, 0, 0, W, H);
     x.restore();
   }
   function glitchInicial() { return Object.assign(_editDefaultGlitchParams(), { chroma: 12, wave: 6 }); }
@@ -1252,6 +1256,7 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
   const conXf = o => o.kind === 'etiqueta' || o.kind === 'texto';
   function pose(o) {                                    // la postura de lo elegido al empezar el gesto
     if (conXf(o)) return { xf: Object.assign({ x: 0, y: 0, s: 1, r: 0 }, o.st.xf) };
+    if (o.kind === 'identidad') { const p = o.st.params || {}; return { xf: { x: p.x || 0, y: p.y || 0, s: p.escala || 0.7, r: 0 } }; }   // (su sitio va en params; no gira)
     const t = flipTrazo.tacto.pose(o.st.params.id, o.sid);
     return t && { p: t.p.slice(), dx: t.dx, dy: t.dy };
   }
@@ -1262,6 +1267,9 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
       const s = Math.max(o.kind === 'texto' ? 0.25 : 0.12, Math.min(o.kind === 'texto' ? 6 : 2.2, P.xf.s * k));
       o.st.xf = { x: P.xf.x + tx / geo0.W, y: P.xf.y + ty / geo0.H, s, r: P.xf.r + a };
       if (o.kind==='texto' && g===E.g && !g.asa && (tx||ty)) imanes(g);
+      g.caja = cajaDe(o, geo0);
+    } else if (o.kind === 'identidad') {
+      o.st.params = Object.assign({}, o.st.params, { x: P.xf.x + tx / geo0.W, y: P.xf.y + ty / geo0.H, escala: Math.max(0.12, Math.min(3, P.xf.s * k)) });
       g.caja = cajaDe(o, geo0);
     } else {
       const S = geo0.S, p0 = P.p;
@@ -1425,6 +1433,7 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
     if (!o) return;
     if (o.kind === 'trazo') { alternarDibujo(o.st); return; }
     if (o.kind === 'etiqueta' || o.kind === 'texto') abrirTexto(o.st, g, at);
+    if (o.kind === 'identidad') { E.obj = null; elegir(o.st, { panel: true }); }   // (la pieza se edita en su panel)
   }
   // El campo de la etiqueta más cercano al toque, en fracciones de la estampilla (de su composición).
   function campoCercano(st, g, at) {
@@ -1870,12 +1879,19 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
   function firma() {
     const t = window.flipTrazo && flipTrazo.tacto;
     const tz = t ? trazoIds().map(id => id + '=' + t.snap(id).map(o => serial(o.p) + ',' + o.dx + ',' + o.dy + ',' + o.b + o.c + o.z + (o.f ? 1 : 0) + (o.tx || '')).join(';')).join('|') : '';
-    return JSON.stringify([srcFoto(), steps(), tz, E.formato]);
+    return JSON.stringify([srcFoto(), steps(), tz, E.formato, idn() ? idn().firma(steps()) : '']);
   }
+  // (la pieza de cada capa IDENTIDAD también: DESHACER devuelve sus colores, su letra, su texto…)
   function foto() {
     const t = window.flipTrazo && flipTrazo.tacto, trazo = {};
     if (t) for (const id of trazoIds()) trazo[id] = t.snap(id);
-    return { formato:E.formato||'original', src: srcFoto(), steps: JSON.parse(JSON.stringify(steps())), trazo };
+    return { formato:E.formato||'original', src: srcFoto(), steps: JSON.parse(JSON.stringify(steps())), trazo, identidad: idn() ? idn().snap(steps()) : {} };
+  }
+  // identidad-capa.js: la pieza de un proyecto llegó (o cambió en su página): la foto de ahora la lleva, sin paso nuevo.
+  function identidadAlDia(id, doc) {
+    const pre = E.hist.present;
+    if (!pre || E.aplicando || !doc) return;
+    (pre.identidad || (pre.identidad = {}))[id] = JSON.parse(JSON.stringify(doc));
   }
   function commit() {
     E.pend = 0; clearTimeout(E.pendTxt); E.pendTxt = 0;
@@ -1917,6 +1933,7 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
       editSteps = JSON.parse(JSON.stringify(snap.steps));
       const t = window.flipTrazo && flipTrazo.tacto;
       if (t) for (const [id, list] of Object.entries(snap.trazo)) t.restore(id, list);
+      if (snap.identidad && idn()) idn().restore(snap.identidad);
       const cur = Object.assign({}, srcFoto(), { enc: undefined }), want = Object.assign({}, snap.src, { enc: undefined });
       if (firmaDocumento(cur) !== firmaDocumento(want)) {
         if ((want.type === 'photo' || want.type === 'video') && E.files.get(want.rev) && window._editImportar) {
@@ -2242,7 +2259,8 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
       const s = steps();
       if (s.length >= maxCapas()) return;
       const copy = JSON.parse(JSON.stringify(o.st)), xf = copy.xf || { x: 0, y: 0, s: 1, r: 0 };
-      copy.xf = Object.assign({}, xf, { x: xf.x + 0.04, y: xf.y + 0.04 });
+      if (copy.engine === 'identidad') copy.params = Object.assign({}, copy.params, { x: (copy.params.x || 0) + 0.04, y: (copy.params.y || 0) + 0.04 });   // (su sitio va en params)
+      else copy.xf = Object.assign({}, xf, { x: xf.x + 0.04, y: xf.y + 0.04 });
       const at = stepIndex(o.st) + 1;
       s.splice(at, 0, copy);
       E.sel = copy; E.obj = { st: copy, kind: o.kind };
@@ -2306,6 +2324,7 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
     const clave=firma();
     if(clave===ultimaFirmaDoc) return ultimoDoc;
     const doc=foto(), src=doc.src;
+    delete doc.identidad;   // (las piezas viven en sus proyectos: volver a la sesión no las pisa)
     if(src.type==='photo' || src.type==='video'){
       const blob=E.files.get(src.rev);
       if(!blob)return null;
@@ -2364,7 +2383,7 @@ html.es-movil body[data-tab=edit].ct-teclado #editArea{bottom:calc(var(--ct-tecl
     vuelca, carga,
     vuelcaFormato:()=>E.formato,
     formato:()=>formatos[E.formato] || null,
-    paso, filas, entrar, importado, cambio, deshacer, rehacer, pleno, elegir, alternarDibujo,
+    paso, filas, entrar, importado, cambio, deshacer, rehacer, pleno, elegir, alternarDibujo, identidadAlDia,
     pintarFondo, fondoTextura, fondoColor, abrirFondo, addTexto, hoja,
     // la imagen que se edita: su medida y su encuadre (index.html), y un escaneo que llega para editarse
     medidaImagen, pintarImagen, encuadre: () => (esImagen() ? encuadre() : null), ponEncuadre, abrirEscaneo,

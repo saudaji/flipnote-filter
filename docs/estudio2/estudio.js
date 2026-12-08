@@ -84,10 +84,7 @@ function undo(redo=false){
   selected=null;panel=color&&state.view==='editor'?'color':'';writing=false;gesture=null;lastTap=null;show();loadPhoto();saved();status(redo?'REHECHO':'DESHECHO');
 }
 function seedOf(){return state.word+(state.meta?.colors.join('')||'');}
-function create(i){
-  const d={style:D.identity(seedOf(),i),format:0,locks:{},objects:D.layers(state.word),round:i,photoMeta:state.meta||null};
-  D.arrange(d);return d;
-}
+function create(i){return D.propuesta(state.word,i,state.meta);}
 // La foto del estado que se ve (la del inicio o la del proyecto), ya decodificada si se vio antes.
 function loadPhoto(){
   const rev=++readRevision,id=state.fotoId||null;
@@ -415,7 +412,7 @@ function drawRail(){
     if(aux==='layout')rail.append(btn(d.locks.layout?'FIJO':'FIJAR',()=>{checkpoint();d.locks.layout=!d.locks.layout;drawRail();saved();}));return;
   }
   if(panel==='menu'){
-    let commands=[['ACOMODO',()=>{state.aux='layout';panel='aux';drawRail();}],['GRÁFICO',()=>{state.aux='kit';panel='aux';drawRail();}],['FORMATOS',()=>{panel='';Tiras.toggle();}]];
+    let commands=[['ABRIR EN CAPAS',abrirEnCapas],['ACOMODO',()=>{state.aux='layout';panel='aux';drawRail();}],['GRÁFICO',()=>{state.aux='kit';panel='aux';drawRail();}],['FORMATOS',()=>{panel='';Tiras.toggle();}]];
     commands.push(['ESCRIBIR',()=>{if(!object()||object().role==='graphic')selected=d.objects.find(o=>o.role==='title')?.id;write();}],['PROFUNDIDAD',()=>{if(!object())selected=d.objects[0]?.id;panel='depth';drawRail();info();}],['COLOR',()=>Colores.abre()],['FOTO',()=>{destinoFoto='foto';$('file').click();}],['CARRETE',openReel],['JUEGO COMPLETO',()=>sacar(true)],['REHACER',()=>undo(true)],['DUPLICAR',duplicate]);
     rail.append(btn('‹',closePanel,'Volver a estilos'),menu(commands));return;
   }
@@ -461,6 +458,17 @@ async function openReel(){try{reel=await Carrete.all();gameIndex=0;reelFile=0;pa
 // vuelva a donde estaba, sin portada, aunque aquí haya pasado un buen rato.
 async function verEnCarrete(f){
   try{sessionStorage.setItem('flip.carrete.ver',String(f.id));const s=JSON.parse(localStorage.getItem('flip.sesion')||'null');if(s&&typeof s==='object'){s.t=Date.now();localStorage.setItem('flip.sesion',JSON.stringify(s));}}catch(_){}
+  sucio=true;await persiste();location.href='../';
+}
+// La pieza a ESTUDIO › CAPAS de FLIP, como una capa más (identidad-capa.js la pone o la enfoca al llegar; sesion.js
+// lleva a CAPAS). Se guarda antes de irse.
+async function abrirEnCapas(){
+  if(state.view!=='editor'||!state.id)return;
+  try{
+    sessionStorage.setItem('flip.capas.identidad',state.id);
+    let s=null;try{s=JSON.parse(localStorage.getItem('flip.sesion')||'null');}catch(_){}
+    localStorage.setItem('flip.sesion',JSON.stringify({...(s&&typeof s==='object'?s:{}),v:s?.v||1,t:Date.now(),modulo:'edit'}));
+  }catch(_){}
   sucio=true;await persiste();location.href='../';
 }
 async function sacar(juego=false){
@@ -660,7 +668,9 @@ async function arranca(){
   Object.assign(inicio,{word:g.word??inicio.word,fotoId:g.fotoId||null,meta:g.meta||null,library:g.library&&typeof g.library==='object'?g.library:{},galleryX:g.galleryX||0});
   if(inicio.fotoId&&!(await P.imagen(inicio.fotoId))){inicio.fotoId=null;inicio.meta=null;}
   listo=true;
-  const abierto=g.vista==='editor'&&proyectos.get(g.abierto);
+  // (EDITAR A FONDO desde una capa de CAPAS: se abre ese proyecto)
+  let pedido=null;try{pedido=sessionStorage.getItem('flip.estudio2.abrir');sessionStorage.removeItem('flip.estudio2.abrir');}catch(_){}
+  const abierto=proyectos.get(pedido)||g.vista==='editor'&&proyectos.get(g.abierto);
   if(abierto)await abreProyecto(abierto.id);
   else{inicio.view=g.vista==='proyectos'&&proyectos.size?'proyectos':'home';show();loadPhoto();}
   delete document.body.dataset.cargando;

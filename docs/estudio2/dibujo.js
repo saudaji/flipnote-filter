@@ -43,6 +43,14 @@ const Dibujo = (() => {
     const input=Entrada.read(word);
     return [['graphic','GRÁFICO',''],['title','TÍTULO',input.title],['date','FECHA',input.date],['time','HORA',input.time],['place','LUGAR',input.place]].map(([id,label,text])=>({id,role:id,label,text,dx:0,dy:0,scale:1,angle:0}));
   }
+  // La propuesta i de una palabra (y de su foto, si la hay): la misma pieza que da la galería de la página.
+  function propuesta(word,i,meta=null){
+    const d={style:identity(word+(meta?.colors.join('')||''),i),format:0,locks:{},objects:layers(word),round:i,photoMeta:meta||null};
+    arrange(d);return d;
+  }
+  // Sin fondo (CAPAS: la pieza sobre otra imagen): solo la letra y los gráficos. Fuera el fondo, las cartelas que lo
+  // repiten detrás de la letra y el acabado de la pieza entera. Sin pedirlo, todo como siempre.
+  let sinFondo=false;
   // La paleta de la pieza: la propia (doc.paleta, cinco colores elegidos a mano) o la predeterminada / la de su foto.
   const paletteOf=d=>Array.isArray(d.paleta)&&d.paleta.length===5?['PROPIA',...d.paleta]:d.photoMeta?Entrada.palette(d.photoMeta,d.style.pal):palettes[d.style.pal];
   // Imágenes de fondo (doc.fondo.fotoId → imagen dibujable). Las pone quien carga el proyecto (flipProyectos.prepara);
@@ -323,7 +331,7 @@ const Dibujo = (() => {
   // El acabado de la pieza entera: se sube lo pintado y vuelve con grano, polvo y papel.
   function acabado(c,canvas,d,p,t){
     const mandos=ACABADOS[d.style.finish||0],w=canvas.width,h=canvas.height;
-    if(!mandos)return;
+    if(!mandos||sinFondo)return;
     const G=grafica(w,h);if(!G)return;
     try{
       const gl=G.gl;G.entera||(G.entera=gl.createTexture());
@@ -354,6 +362,7 @@ const Dibujo = (() => {
     return Math.abs(light(best)-lum)>=105?best:lum>130?'#171819':'#fff9ea';
   }
   function veil(c,w,h,ink){
+    if(sinFondo)return;
     // Una transición suave conserva el detalle y termina antes del borde del cartel.
     const rgb=light(ink)>133?'12,13,16':'255,247,227';
     c.save();c.scale(w,h);
@@ -419,7 +428,8 @@ const Dibujo = (() => {
   function ellipse(c,x,y,rx,ry,color){c.fillStyle=color;c.beginPath();c.ellipse(x,y,rx,ry,0,0,2*Math.PI);c.fill();}
   function background(c,d,w,h,p,plan,im){
     const id=d.style.layout,ed=d.style.edition||0;
-    if(conFondo(d))fondoPropio(c,d,w,h,p);   // (el fondo elegido a mano toma el lugar de la aguada y de la foto a sangre)
+    if(sinFondo){}   // (sin fondo quedan solo los trazos del acomodo: filetes, lomo, puntos)
+    else if(conFondo(d))fondoPropio(c,d,w,h,p);   // (el fondo elegido a mano toma el lugar de la aguada y de la foto a sangre)
     else{
       rect(c,0,0,w,h,p[1]);
       if(im&&['sangre','duotono'].includes(plan.mode)){
@@ -437,7 +447,7 @@ const Dibujo = (() => {
     }
     if(id===2){
       const side=plan.title[0]<.5,x=side?0:plan.split*w,cw=(side?plan.split:1-plan.split)*w;
-      if(!conFondo(d))rect(c,x,0,cw,h,p[1]);   // (el lomo deja ver el fondo propio)
+      if(!conFondo(d)&&!sinFondo)rect(c,x,0,cw,h,p[1]);   // (el lomo deja ver el fondo propio)
       const ix=x+plan.mx*w,iw=cw-2*plan.mx*w;
       for(let i=0;i<18;i++){
         const pos=i/18,stroke=1+((i*7+d.style.kit)%4);
@@ -446,7 +456,7 @@ const Dibujo = (() => {
       rect(c,ix,h*.48,iw,h*.0025,p[2]);
       for(let i=0;i<3;i++)ellipse(c,ix+iw*(.12+.22*i),h*.095,iw*.07,iw*.07,p[[2,3,4][i]]);
     }
-    if(id===5){
+    if(id===5&&!sinFondo){
       const s=plan.split,side=plan.graphic[0]<.5;
       if(plan.verticalGrid){
         rect(c,s*w,0,(1-s)*w,h,p[3]);rect(c,0,h*.63,s*w,h*.37,p[4]);
@@ -456,7 +466,7 @@ const Dibujo = (() => {
     }
     if(id===6&&!im){
       c.save();c.translate(w*.5,h*.5);c.rotate(plan.title[4]);
-      rect(c,-w,-h*.195,w*2,h*.39,p[3]);
+      if(!sinFondo)rect(c,-w,-h*.195,w*2,h*.39,p[3]);
       rect(c,-w,h*.21,w*2,h*.009,p[2]);c.restore();
     }
   }
@@ -507,7 +517,7 @@ const Dibujo = (() => {
       ink=localInk(d,plan,g,p,cw,ch);accent=contrast(ink,p[1],p[2],p[5]);
       veil(c,w*1.6,h*3.3,ink);bg=light(ink)>133?'#17181a':'#fff9ea';
     }else if(id===1){
-      rect(c,-w*.55,-h*.7,w*1.1,h*1.4,p[1]);
+      if(!sinFondo)rect(c,-w*.55,-h*.7,w*1.1,h*1.4,p[1]);
     }else if(id===6){
       ink=contrast(p[3],p[1],p[2],p[5]);bg=p[3];
     }
@@ -537,7 +547,7 @@ const Dibujo = (() => {
     if(!o.text)return;
     let ink=p[2];
     if(d.style.layout===5)ink=contrast(p[4],p[5],p[2],p[1]);
-    else if((im&&['sangre','duotono'].includes(plan.mode)&&d.style.layout!==2)||[0,1,3,6].includes(d.style.layout)){
+    else if(!sinFondo&&((im&&['sangre','duotono'].includes(plan.mode)&&d.style.layout!==2)||[0,1,3,6].includes(d.style.layout))){
       const glyph=tipos(c,o.text,d.style.font,false);
       const textWidth=Math.min(g.width,glyph.width*g.height/glyph.height);
       rect(c,-textWidth*.55,-g.height*.68,textWidth*1.1,g.height*1.36,p[1]);
@@ -564,14 +574,20 @@ const Dibujo = (() => {
     }
     mueve();titleLayer(c,o,d,g,p,plan,im,w,h,null,mv.ejes);
   }
-  // t: fase del bucle de 0 a 1 (null o pieza quieta: el cuadro de reposo).
-  function draw(destino,d,photo,t=0,sel=null,gesture=null){
+  // t: fase del bucle de 0 a 1 (null o pieza quieta: el cuadro de reposo). opciones.sinFondo: la pieza sin su fondo,
+  // sobre un lienzo transparente (ver sinFondo).
+  function draw(destino,d,photo,t=0,sel=null,gesture=null,opciones=null){
+    sinFondo=!!opciones?.sinFondo;
+    try{return dibuja(destino,d,photo,t,sel,gesture);}finally{sinFondo=false;}
+  }
+  function dibuja(destino,d,photo,t,sel,gesture){
     const canvas=destino.canvas||destino,c=destino.canvas?destino:canvas.getContext('2d'),w=canvas.width,h=canvas.height,p=paletteOf(d);
     if(!MOVS[d.style.motion])t=null;
     let titulos=0;
     const plan=composition(d),foto=d.photoMeta&&photo?.naturalWidth?photo:null;
     // Con un fondo propio, la foto que iba a sangre ya no está detrás: la pieza se lee como una sin foto.
-    const im=foto&&conFondo(d)&&['sangre','duotono'].includes(plan.mode)?null:foto;
+    const im=foto&&(conFondo(d)||sinFondo)&&['sangre','duotono'].includes(plan.mode)?null:foto;
+    if(sinFondo){c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);c.restore();}
     c.save();background(c,d,w,h,p,plan,im);
     const boxes=[];
     for(const o of d.objects){
@@ -601,7 +617,7 @@ const Dibujo = (() => {
     }
     c.restore();return boxes;
   }
-  const api={palettes,fonts,effects,motion,kits,formats,identity,layers,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash,LAZO,
+  const api={palettes,fonts,effects,motion,kits,formats,identity,layers,propuesta,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash,LAZO,
     seMueve:d=>!!MOVS[d.style.motion],fotos,encuadre,falta:null};
   return api;
 })();

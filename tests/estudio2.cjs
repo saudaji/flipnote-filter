@@ -56,12 +56,14 @@ async function main() {
   const browser = await launch();
   try {
     const context = await browser.newContext({ ...PIXEL, acceptDownloads: true });
-    await context.addInitScript(() => { try { localStorage.setItem('flip.entrada.vista', '1'); localStorage.setItem('flip.primera.vista', '1'); } catch (_) {} });
+    await context.addInitScript(() => { window.__flipSesionPrueba = true; try { localStorage.setItem('flip.entrada.vista', '1'); localStorage.setItem('flip.primera.vista', '1'); } catch (_) {} });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     const consola = [];
     page.on('console', m => { if (m.type() === 'error') consola.push(m.text().slice(0, 300)); });
+    const bajadas = [];
+    page.on('download', d => bajadas.push(d.suggestedFilename()));
 
     // 1 · Desde la app: MODOS → ESTUDIO → IDENTIDAD.
     await page.goto(origin);
@@ -126,21 +128,54 @@ async function main() {
     await page.tap('#out');
     const dicho = await until(page, () => { const s = document.getElementById('status').textContent; return /EN EL CARRETE|NO SE GUARDÓ/.test(s) ? s : null; }, null, 120000);
     assert.match(dicho, /EN EL CARRETE · 3 ARCHIVOS/, 'salen imagen, GIF y video: ' + dicho + ' · ' + consola.slice(-3).join(' | '));
-    const tomas = await page.evaluate(async () => Promise.all((await flipCarrete.list()).map(async f => { const g = await flipCarrete.get(f.id); return { nombre: g.filename, tipo: g.blob.type, peso: g.blob.size, mini: (g.thumb || '').length > 200 }; })));
+    const tomas = await page.evaluate(async () => Promise.all((await flipCarrete.list()).map(async f => { const g = await flipCarrete.get(f.id); return { nombre: g.filename, tipo: g.blob.type, peso: g.blob.size, mini: (g.thumb || '').length > 200, fuera: f.saved }; })));
     const de = tipo => tomas.find(t => t.tipo.startsWith(tipo));
     assert.equal(tomas.length, 3, 'tres tomas en el carrete: ' + JSON.stringify(tomas));
     assert.ok(de('image/png') && de('image/png').peso > 20000, 'la imagen: ' + JSON.stringify(tomas));
     assert.ok(de('image/gif') && de('image/gif').peso > 20000, 'el GIF: ' + JSON.stringify(tomas));
     assert.ok(de('video/') && de('video/').peso > 20000, 'el video: ' + JSON.stringify(tomas));
     assert.ok(tomas.every(t => t.mini && /^flip-umbral-/.test(t.nombre)), 'cada toma con su nombre y su miniatura: ' + JSON.stringify(tomas));
-    step('«Sacar» deja imagen, GIF y video en el carrete', tomas.map(t => t.tipo + ' ' + Math.round(t.peso / 1024) + ' KB'));
+    // (y salen solas al aparato, como una toma de la cámara: tres descargas con su nombre, ningún zip)
+    await page.waitForTimeout(400);
+    assert.deepEqual(bajadas.slice().sort(), tomas.map(t => t.nombre).sort(), 'cada archivo baja solo, con su nombre: ' + bajadas);
+    assert.ok(tomas.every(t => t.fuera), 'el carrete sabe que ya salieron: ' + JSON.stringify(tomas));
+    step('«Sacar» deja imagen, GIF y video en el carrete y en el aparato', tomas.map(t => t.tipo + ' ' + Math.round(t.peso / 1024) + ' KB'));
 
-    // 4 · De vuelta a FLIP: lo sacado está en el carrete de la app.
-    await Promise.all([page.waitForURL(origin + '/'), page.tap('#salir')]);
-    await until(page, () => document.readyState === 'complete' && typeof flipShell === 'object' && typeof flipCarrete === 'object');
-    const enCasa = await page.evaluate(async () => (await flipCarrete.list()).length);
-    assert.equal(enCasa, 3, 'la app ve las tres tomas');
-    step('se vuelve a FLIP y el carrete trae lo sacado', { tomas: enCasa });
+    // 4 · Lo recién sacado se repasa ahí mismo (moviéndose) y, de un toque, en el carrete de FLIP abierto en esa toma.
+    const repaso = await page.evaluate(() => {
+      const m = document.querySelector('#reelPreview img, #reelPreview video'), teclas = [...document.querySelectorAll('#rail button')].map(b => b.textContent);
+      return { hay: !!m, etiqueta: m && m.tagName, teclas, desborda: document.documentElement.scrollWidth > innerWidth + 1 };
+    });
+    assert.ok(repaso.hay && !repaso.desborda, 'la pieza sacada se ve al terminar: ' + JSON.stringify(repaso));
+    assert.ok(repaso.teclas.includes('CARRETE ›') && !repaso.teclas.some(t => /ZIP/i.test(t)), 'el repaso lleva al carrete, sin zip: ' + repaso.teclas);
+    const elegida = await page.evaluate(() => reel[gameIndex].files[reelFile % reel[gameIndex].files.length].id);
+    await Promise.all([page.waitForURL(origin + '/'), page.getByRole('button', { name: 'Ver en el carrete de FLIP' }).tap()]);
+    await until(page, () => document.readyState === 'complete' && typeof flipShell === 'object' && document.getElementById('shellViewer').classList.contains('is-open') && !!document.querySelector('#viewerStage img, #viewerStage video') && !!document.querySelector('#viewerRoll [aria-selected="true"]'));
+    const enCasa = await page.evaluate(async () => ({
+      tomas: (await flipCarrete.list()).length, portada: !document.getElementById('splash').classList.contains('hidden'),
+      tira: document.querySelectorAll('#viewerRoll [data-toma]').length, elegida: Number(document.querySelector('#viewerRoll [aria-selected="true"]').dataset.toma),
+      pendientes: !document.getElementById('viewerAllRow').hidden, recado: sessionStorage.getItem('flip.carrete.ver'),
+    }));
+    assert.equal(enCasa.tomas, 3, 'la app ve las tres tomas');
+    assert.equal(enCasa.portada, false, 'se vuelve a la app sin pasar por la portada');
+    assert.equal(enCasa.tira, 3, 'las tres en la tira del carrete');
+    assert.equal(enCasa.elegida, elegida, 'el carrete abre en la toma que se estaba viendo');
+    assert.equal(enCasa.pendientes, false, 'nada queda pendiente de bajar');
+    assert.equal(enCasa.recado, null, 'el recado se consume: recargar no vuelve a abrir el carrete');
+    // (el GIF y el video se mueven en el carrete: uno es imagen animada, el otro un video en bucle)
+    const seMueven = await page.evaluate(async () => {
+      const out = {};
+      // (la tira se vuelve a pintar con cada toque: se busca la tecla cada vez)
+      for (const id of [...document.querySelectorAll('#viewerRoll [data-toma]')].map(k => k.dataset.toma)) {
+        document.querySelector('#viewerRoll [data-toma="' + id + '"]').click(); await new Promise(ok => setTimeout(ok, 600));
+        const m = document.querySelector('#viewerStage img, #viewerStage video'), ficha = await flipCarrete.get(Number(id));
+        out[ficha.blob.type.split(';')[0]] = m.tagName === 'VIDEO' ? (m.loop && m.autoplay ? 'video en bucle' : 'video') : 'imagen';
+      }
+      return out;
+    });
+    assert.equal(seMueven['image/gif'], 'imagen', 'el GIF se ve como imagen animada: ' + JSON.stringify(seMueven));
+    assert.ok(Object.entries(seMueven).some(([tipo, como]) => tipo.startsWith('video/') && como === 'video en bucle'), 'el video corre en bucle: ' + JSON.stringify(seMueven));
+    step('el repaso lleva al carrete de FLIP, abierto en la toma', { ...enCasa, seMueven });
 
     // 5 · Sin red, IDENTIDAD abre desde la caché.
     await context.setOffline(true);

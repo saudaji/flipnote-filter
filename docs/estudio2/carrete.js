@@ -1,6 +1,7 @@
 'use strict';
-// Lo que sale de ESTUDIO II cae al carrete de FLIP (flipCarrete), como cualquier toma. Aquí solo se guarda la
-// lista de cada salida (qué tomas la forman) para poder repasarla junta.
+// Lo que sale de ESTUDIO II cae al carrete de FLIP (flipCarrete) y sale solo al teléfono, como cualquier toma de la
+// cámara: a la carpeta elegida o a Descargas; en iPhone se queda en el carrete y a Fotos se lleva desde ahí. Aquí
+// solo se guarda la lista de cada salida (qué tomas la forman) para poder repasarla junta.
 const Carrete = (() => {
   function db(){
     return new Promise((resolve,reject)=>{
@@ -36,6 +37,16 @@ const Carrete = (() => {
     const c=document.createElement('canvas');c.width=w;c.height=Math.round(w/Dibujo.formats[d.format][2]);Dibujo.draw(c,d,photo,t);return c;
   }
   const par=n=>Math.max(2,Math.round(n/2)*2);
+  const iOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  // Fuera de FLIP, sola (lo mismo que hace shell.js con una toma): true si ya está en el aparato.
+  async function sale(blob,name){
+    try{if(await flipCarrete.carpeta.escribir(blob,name))return true;}catch(_){}
+    if(iOS)return false;   // (una página no escribe en Fotos: se queda en el carrete y de ahí se comparte)
+    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    await new Promise(ok=>setTimeout(ok,280));   // (varias descargas pegadas: el navegador se queda con una)
+    return true;
+  }
   // Sale la pieza que se ve: su imagen y, si se mueve, su GIF y su video. Con juego: la imagen en los cinco formatos.
   async function make(d,photo,progress,juego=false){
     const title=d.objects.find(o=>o.role==='title')?.text||'PIEZA',mueve=Dibujo.seMueve(d);
@@ -63,30 +74,12 @@ const Carrete = (() => {
       // La miniatura de una imagen la hace el carrete; la del video sale de su primer cuadro.
       let mini='';
       if(f.blob.type.startsWith('video/')){try{const c=frame(d,photo,240,0);mini=c.toDataURL('image/jpeg',.7);c.width=0;c.height=0;}catch(_){}}
-      // Si hay carpeta del teléfono ya elegida, sale también ahí, como las tomas de la cámara.
-      let fuera=false;
-      try{fuera=!!(await flipCarrete.carpeta.escribir(f.blob,f.name));}catch(_){}
+      const fuera=await sale(f.blob,f.name);
       const ficha=await flipCarrete.add(f.blob,f.name,mini,fuera);
       game.files.push({name:f.name,id:ficha.id,blob:f.blob});
     }
     await store({...game,files:game.files.map(f=>({name:f.name,id:f.id}))});
     return game;
   }
-  // ZIP sin compresión. Los PNG y el video ya van comprimidos.
-  async function zip(game){
-    const local=[],central=[];let offset=0;
-    const little=(n,len)=>Array.from({length:len},(_,i)=>(n>>>(i*8))&255);
-    const table=Array.from({length:256},(_,i)=>{for(let b=0;b<8;b++)i=(i>>>1)^((i&1)?0xedb88320:0);return i>>>0;});
-    for(const f of game.files){
-      const data=new Uint8Array(await f.blob.arrayBuffer()),name=[...new TextEncoder().encode(f.name)];
-      let crc=-1;for(const b of data)crc=table[(crc^b)&255]^(crc>>>8);
-      const common=[20,0,0,0,0,0,0,0,33,0,...little(~crc,4),...little(data.length,4),...little(data.length,4),...little(name.length,2),0,0];
-      const head=new Uint8Array([80,75,3,4,...common,...name]);local.push(head,data);
-      central.push(new Uint8Array([80,75,1,2,20,0,...common,0,0,0,0,0,0,0,0,0,0,...little(offset,4),...name]));
-      offset+=head.length+data.length;
-    }
-    const size=central.reduce((n,a)=>n+a.length,0),count=central.length;
-    return new Blob([...local,...central,new Uint8Array([80,75,5,6,0,0,0,0,...little(count,2),...little(count,2),...little(size,4),...little(offset,4),0,0])],{type:'application/zip'});
-  }
-  return {make,all,zip};
+  return {make,all};
 })();

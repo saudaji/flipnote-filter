@@ -196,4 +196,11 @@
   // (si la vuelta tropieza, la portada de siempre: nunca una pantalla a medias)
   if (vuelta) try { vuelve(vuelta); } catch (error) { $('splash').classList.remove('hidden'); globalThis.flipTelemetria?.error(error, 'sesión'); }
   if (dentro) { pronto(); pide(); }
+  // Se viene de ESTUDIO · IDENTIDAD a ver lo recién sacado: el carrete abierto en esa toma (pasada la portada, si la hay).
+  const verToma = intenta(() => { const id = sessionStorage.getItem('flip.carrete.ver'); sessionStorage.removeItem('flip.carrete.ver'); return id; });
+  if (verToma) {
+    const abre = () => flipShell.verToma(Number(verToma)).catch(() => {});
+    if ($('splash').classList.contains('hidden')) abre();
+    else new MutationObserver((_, mo) => { if ($('splash').classList.contains('hidden')) { mo.disconnect(); abre(); } }).observe($('splash'), { attributes: true, attributeFilter: ['class'] });
+  }
 })();

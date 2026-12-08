@@ -138,32 +138,46 @@ const Tiras=(()=>{
     for(const b of document.querySelectorAll('[data-format]'))b.setAttribute('aria-pressed',String(d.format===+b.dataset.format));
   }
   const temp=document.createElement('canvas');temp.width=200;temp.height=250;
-  function paint(t){
-    const d=state.doc;if(!d||!samples.length)return;
-    const stamp=JSON.stringify([d.style,d.format,d.objects,d.photoMeta]);
+  // Pinta las miniaturas que lo necesitan, de a pocas por cuadro de pantalla (tope en milisegundos): primero las que
+  // quedaron viejas porque cambió la pieza, luego las que se mueven, cada una a lo más ocho veces por segundo. Las de
+  // formato no se animan (cada una mide distinto y la gráfica tendría que rehacer sus telas en cada vuelta).
+  // Devuelve cuántas pintó.
+  let turno=0;
+  function paint(t,ms=performance.now(),tope=6){
+    const d=state.doc;if(!d||!samples.length)return 0;
+    const stamp=JSON.stringify([d.style,d.format,d.objects,d.photoMeta,photo?photo.src.length:0]);
     if(stamp!==cacheStamp){formats.clear();cacheStamp=stamp;}
-    for(const {c,k,i} of samples){
+    const inicio=performance.now();let hechas=0;
+    for(let n=0;n<samples.length;n++){
+      const s=samples[(turno+n)%samples.length],{c,k,i}=s;
+      const mueve=k!=='format'&&(k==='motion'?i:d.style.motion)>0;
+      if(s.stamp===stamp&&(!mueve||ms-s.ms<120))continue;
       const r=c.getBoundingClientRect(),parent=c.closest('.style-track');
       if(r.width<1||r.height<1||r.bottom<0||r.top>innerHeight)continue;
       if(parent){let pr=parent.getBoundingClientRect();if(r.right<pr.left||r.left>pr.right)continue;}
       if(k==='format'){
-        if(!formats.has(i)){let f=copy(d);f.format=i;D.arrange(f);formats.set(i,f);}D.draw(c,formats.get(i),photo,t);continue;
-      }
-      const variant={...d,style:{...d.style,[k]:i}};
-      const ratio=D.formats[d.format][2];const res=k==='motion'&&d.photoMeta?420:272;
-      if(temp.width!==res||temp.height!==Math.round(res/ratio)){temp.width=res;temp.height=Math.round(res/ratio);}
-      D.draw(temp,variant,photo,t);
-      const ctx=c.getContext('2d'),p=D.paletteOf(variant);ctx.fillStyle=p[1];ctx.fillRect(0,0,c.width,c.height);
-      const o=d.objects.find(v=>v.role==='title');
-      if(k==='pal'||!o){
-        const fit=Math.min(c.width/temp.width,c.height/temp.height),width=temp.width*fit;
-        ctx.drawImage(temp,(c.width-width)*.5,0,width,temp.height*fit);
-        for(let j=0;j<5;j++){ctx.fillStyle=p[j+1];ctx.fillRect(3,c.height*(.16+j*.14),7,c.height*.12);}
+        if(!formats.has(i)){let f=copy(d);f.format=i;D.arrange(f);formats.set(i,f);}D.draw(c,formats.get(i),photo,0);
       }else{
-        const g=D.geometry(o,variant,temp.width,temp.height),sw=Math.min(temp.width,Math.max(g.rx*2*1.16,g.ry*2*1.9)),sh=sw*c.height/c.width;
-        ctx.drawImage(temp,D.clamp(g.x-sw/2,0,temp.width-sw),D.clamp(g.y-sh/2,0,Math.max(0,temp.height-sh)),sw,sh,0,0,c.width,c.height);
+        const variant={...d,style:{...d.style,[k]:i}};
+        const ratio=D.formats[d.format][2];const res=k==='motion'&&d.photoMeta?420:272;
+        if(temp.width!==res||temp.height!==Math.round(res/ratio)){temp.width=res;temp.height=Math.round(res/ratio);}
+        temp.__capa='tira:'+k+':'+i;   // (cada miniatura guarda su propia capa de letra, aunque todas pasen por este lienzo)
+        D.draw(temp,variant,photo,t);
+        const ctx=c.getContext('2d'),p=D.paletteOf(variant);ctx.fillStyle=p[1];ctx.fillRect(0,0,c.width,c.height);
+        const o=d.objects.find(v=>v.role==='title');
+        if(k==='pal'||!o){
+          const fit=Math.min(c.width/temp.width,c.height/temp.height),width=temp.width*fit;
+          ctx.drawImage(temp,(c.width-width)*.5,0,width,temp.height*fit);
+          for(let j=0;j<5;j++){ctx.fillStyle=p[j+1];ctx.fillRect(3,c.height*(.16+j*.14),7,c.height*.12);}
+        }else{
+          const g=D.geometry(o,variant,temp.width,temp.height),sw=Math.min(temp.width,Math.max(g.rx*2*1.16,g.ry*2*1.9)),sh=sw*c.height/c.width;
+          ctx.drawImage(temp,D.clamp(g.x-sw/2,0,temp.width-sw),D.clamp(g.y-sh/2,0,Math.max(0,temp.height-sh)),sw,sh,0,0,c.width,c.height);
+        }
       }
+      s.stamp=stamp;s.ms=ms;hechas++;
+      if(performance.now()-inicio>=tope){turno=(turno+n+1)%samples.length;break;}
     }
+    return hechas;
   }
   desktop.addEventListener('change',()=>{if(state.view==='editor'){drawRail();resizeArt();}});
   return {layout,refresh,paint,toggle,selectFormat,category,kinds};

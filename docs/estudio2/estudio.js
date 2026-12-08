@@ -75,20 +75,28 @@ function openCard(i){
   }
   state.pick=i;state.view='editor';state.sheet=false;selected=null;zoom=1;panel='';mode='pal';show();saved();
 }
+// Las tarjetas se arman una vez; al cambiar la palabra o la foto solo cambian de propuesta. No se dibujan aquí: quedan
+// pendientes y el bucle las pinta de a pocas por cuadro, para que escribir no espere a ocho dibujos por letra.
 function buildGallery(){
-  const host=$('gallery'),pos=host.scrollLeft||state.galleryX||0;host.replaceChildren();pictures=[];
+  const host=$('gallery'),pos=host.scrollLeft||state.galleryX||0,hechas=pictures.length===8&&pictures.every(q=>q.c.isConnected);
+  if(!hechas){host.replaceChildren();pictures=[];}
   for(let page=0;page<2;page++){
-    const div=document.createElement('section');div.className='page';host.append(div);
+    const div=hechas?null:document.createElement('section');if(div){div.className='page';host.append(div);}
     for(let j=0;j<4;j++){
       const i=page*4+j,archived=state.library?.[i];
       let d;
       if(state.doc&&state.pick===i&&state.doc.sourceWord===state.word)d=state.doc;
       else if(archived?.word===state.word)d=archived.doc;
       else d=create(i);
-      const b=btn('',()=>openCard(i),'Editar propuesta '+(i+1)+' · '+D.kits[d.style.kit]);b.className='card';
+      const nombre='Editar propuesta '+(i+1)+' · '+D.kits[d.style.kit],rotulo='<span>'+String(i+1).padStart(2,'0')+' / '+D.kits[d.style.kit]+'</span><span>↗</span>';
+      if(hechas){
+        const q=pictures[i],b=q.c.parentElement;q.d=d;q.ms=null;q.c.style.background=D.paletteOf(d)[1];
+        b.setAttribute('aria-label',nombre);b.title=nombre;b.querySelector('.tag').innerHTML=rotulo;continue;
+      }
+      const b=btn('',()=>openCard(i),nombre);b.className='card';
       const c=document.createElement('canvas');c.style.background=D.paletteOf(d)[1];c.width=288;c.height=360;
-      const tag=document.createElement('span');tag.className='tag';tag.innerHTML='<span>'+String(i+1).padStart(2,'0')+' / '+D.kits[d.style.kit]+'</span><span>↗</span>';
-      b.append(c,tag);div.append(b);pictures.push({c,d});D.draw(c,{...d,format:0},photo,0);
+      const tag=document.createElement('span');tag.className='tag';tag.innerHTML=rotulo;
+      b.append(c,tag);div.append(b);pictures.push({c,d,ms:null});
     }
   }
   host.scrollLeft=pos;
@@ -126,20 +134,31 @@ function viewport(){
   if(v&&document.activeElement instanceof HTMLTextAreaElement&&v.offsetTop)window.scrollTo(0,0);
 }
 window.visualViewport?.addEventListener('resize',viewport);window.addEventListener('resize',viewport);viewport();
-// Doce cuadros por segundo; si el aparato no puede con eso, el paso se alarga solo y la pantalla no se traba.
-let lastFrame=-1000,paso=85;
+// Un cuadro de pantalla nunca espera a más de un dibujo grande. La pieza va a doce por segundo (y de inmediato si se
+// está tocando); si el aparato no puede con eso, su paso se alarga solo. Las miniaturas y las tarjetas se reparten en
+// los cuadros que quedan libres, con tope de tiempo. Mientras se saca una pieza, la pantalla no dibuja: la gráfica es
+// de la salida.
+let lastFrame=-1000,paso=85,ronda=0;
 function animate(ms){
-  if(!document.hidden&&(editorDirty||ms-lastFrame>=paso)){
-    const inicio=performance.now();
+  if(!document.hidden&&!exporting){
     const t=(ms%(D.LAZO*1000))/(D.LAZO*1000);
     if(state.view==='editor'){
-      if(!art.hidden&&(editorDirty||state.doc.style.motion)){boxes=D.draw(art,state.doc,photo,t,selected,gesture);}
-      Tiras.paint(t);
+      if(!art.hidden&&(editorDirty||(state.doc.style.motion&&ms-lastFrame>=paso))){
+        const inicio=performance.now();
+        boxes=D.draw(art,state.doc,photo,t,selected,gesture);
+        paso=D.clamp(paso*.8+.2*2.4*(performance.now()-inicio),85,400);lastFrame=ms;editorDirty=false;
+      }else Tiras.paint(t,ms);
     }else{
       const host=$('gallery'),page=Math.floor(host.scrollLeft/Math.max(1,host.clientWidth));
-      pictures.forEach(({c,d},i)=>{if(matchMedia('(min-width:821px)').matches||Math.floor(i/4)===page||host.scrollLeft%host.clientWidth>1)D.draw(c,{...d,format:0},photo,t);});
+      const todas=matchMedia('(min-width:821px)').matches||host.scrollLeft%host.clientWidth>1,inicio=performance.now();
+      for(let n=0;n<pictures.length;n++){
+        const k=(ronda+n)%pictures.length,q=pictures[k];
+        if(q.ms!=null&&(!(todas||Math.floor(k/4)===page)||ms-q.ms<85))continue;   // (las que no se ven se pintan una vez, para que al deslizar ya estén)
+        D.draw(q.c,{...q.d,format:0},photo,t);q.ms=ms;
+        if(performance.now()-inicio>=7){ronda=(k+1)%pictures.length;break;}
+      }
+      editorDirty=false;
     }
-    lastFrame=ms;editorDirty=false;paso=D.clamp(paso*.8+.2*2.4*(performance.now()-inicio),85,400);
   }
   requestAnimationFrame(animate);
 }
@@ -186,7 +205,7 @@ function drawRail(){
     $('mobileSelection').textContent=$('selection').textContent;
     let startX=null;preview.onpointerdown=e=>{startX=e.clientX;preview.setPointerCapture(e.pointerId);};
     preview.onpointerup=e=>{if(startX===null)return;reelFile=D.wrap(reelFile+(e.clientX-startX>24?-1:1),g.files.length);drawRail();};
-    rail.append(btn((gameIndex+1)+' / '+count+' · '+g.files.length+' ARCH.',()=>{gameIndex=(gameIndex+1)%count;reelFile=0;drawRail();status(reel[gameIndex].title);},'Siguiente juego'),btn('↓ BAJAR ZIP',()=>download(g)));
+    rail.append(btn((gameIndex+1)+' / '+count+' · '+g.files.length+' ARCH.',()=>{gameIndex=(gameIndex+1)%count;reelFile=0;drawRail();status(reel[gameIndex].title);},'Siguiente juego'),btn('CARRETE ›',()=>verEnCarrete(file),'Ver en el carrete de FLIP'));
     status('CARRETE · '+g.title);return;
   }
   if(panel==='aux'){
@@ -235,7 +254,12 @@ $('other').onclick=()=>proposal(1,true);
 $('formatSheet').onclick=Tiras.toggle;
 $('selection').onclick=()=>{panel=panel==='menu'?'':'menu';drawRail();};
 async function openReel(){try{reel=await Carrete.all();gameIndex=0;reelFile=0;panel='reel';drawRail();}catch{status('CARRETE NO DISPONIBLE');}}
-async function download(g){const blob=await Carrete.zip(g),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=g.title.replace(/[^\p{L}\p{N}_-]/gu,'-')+'-juego.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);status('ZIP EN DESCARGAS');}
+// Al carrete de FLIP, abierto en esta toma (sesion.js lo lee al volver). La sesión de la app se refresca para que
+// vuelva a donde estaba, sin portada, aunque aquí haya pasado un buen rato.
+function verEnCarrete(f){
+  try{sessionStorage.setItem('flip.carrete.ver',String(f.id));const s=JSON.parse(localStorage.getItem('flip.sesion')||'null');if(s&&typeof s==='object'){s.t=Date.now();localStorage.setItem('flip.sesion',JSON.stringify(s));}}catch(_){}
+  saved();location.href='../';
+}
 async function sacar(juego=false){
   if(exporting)return;exporting=true;$('out').setAttribute('aria-busy','true');
   const snapshot=copy(state.doc),im=photo;

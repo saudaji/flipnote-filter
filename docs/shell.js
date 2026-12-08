@@ -1069,6 +1069,8 @@
   measureDeck();
   window.flipShell = {
     hint, syncCam, syncTab, measureDeck, openLauncher, openViewer, icon, el, goModule, pickCam,
+    // El carrete abierto en una toma (la que se acaba de sacar en ESTUDIO · IDENTIDAD).
+    async verToma(id) { await syncRoll(); if (!last && !roll.length) return; await openViewer(true); if (roll.some(c => c.id === id)) await pick(id); },
     module: currentModule, mode: () => modeOf(currentModule())[0], modes: MODES,
     // La consola de perillas de un módulo: abrirla o cerrarla, y saber si lo está.
     console: (open, tab = here()) => setConsole(tab, open), consoleOpen: (tab = here()) => !DECKS[tab] || !DECKS[tab].hud || !!consoleOpen[tab],

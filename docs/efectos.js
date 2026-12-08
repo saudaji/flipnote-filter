@@ -2254,7 +2254,7 @@ void main() {
     const progs = Object.create(null);
     const targets = Object.create(null);
     // Caché LRU por capa para el campo de distancias con signo (SDF) y el perfil de columna
-    const MAX_SDF_CACHE = 4;
+    const MAX_SDF_CACHE = 16;   // (una tira de miniaturas son ocho capas a la vez: con cuatro se rehacía el campo de cada una en cada vuelta)
     const sdfCache = [];
     const colCache = [];
 

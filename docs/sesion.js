@@ -1,8 +1,8 @@
 // FLIP · la sesión: salir sin querer no cuesta nada.
 //
-// Si la app se cierra sin que la persona lo quiera —el sistema descarta la pestaña en segundo plano, un gesto
-// de atrás o de recargar, una versión nueva, abrirla otra vez desde su icono—, al volver regresa a donde
-// estaba: el mismo módulo, la misma cámara (de frente o trasera), la consola abierta si lo estaba y el zoom;
+// Si la página se pierde sin que la persona lo quiera —el sistema descarta la pestaña en segundo plano, un gesto
+// de atrás o de recargar, una versión nueva—, al volver regresa a donde estaba (cerrar la app y abrirla otra
+// vez desde su icono es empezar: sale la portada; lo decide index.html con una marca de sessionStorage): el mismo módulo, la misma cámara (de frente o trasera), la consola abierta si lo estaba y el zoom;
 // sin portada, sin preguntar y sin animación de bienvenida. Lo demás ya lo guarda cada parte por su cuenta y
 // vuelve solo al arrancar: la cámara y su variante (con el look de CLON), sus ajustes, FILM, el formato de
 // cuadro, la piel, los looks, el documento de ESTUDIO y el carrete.

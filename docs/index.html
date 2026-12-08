@@ -208,16 +208,20 @@
         && (pendiente || !ajustesPrevios.some(k => localStorage.getItem(k) !== null));
       if (window.flipPrimeraSesion) localStorage.setItem('flip.primera.pendiente','1');
     } catch (_) { window.flipPrimeraSesion = false; }
-    // Volver a donde estaba (sesion.js): si la app se cerró hace poco —el sistema descartó la pestaña, un
-    // atrás, recargar, abrirla otra vez desde su icono—, se salta la portada. Se decide aquí, antes de pintar.
+    // Volver a donde estaba (sesion.js): si la página se perdió sin querer hace poco —el sistema descartó la
+    // pestaña, un atrás, recargar, una versión nueva, ir a IDENTIDAD y volver—, se salta la portada. Cerrar la
+    // app y abrirla otra vez (desde su icono, en otra pestaña) es empezar: sale la portada. La diferencia la da
+    // una marca en sessionStorage, que vive lo que vive la pestaña o la ventana. Se decide aquí, antes de pintar.
     // Mandan sobre la instantánea: un enlace (de look, de mudanza, lo compartido), la primera vez y las
     // entradas de la guía. «Hace poco»: 30 minutos desde la última vez que la app estuvo a la vista.
     // (Con el navegador manejado por pruebas no vuelve, salvo que la prueba lo pida: las de siempre recargan
     // y tocan la portada.)
     window.flipSesionFormato = 1; window.flipSesionPlazo = 30 * 60 * 1000; window.flipSesionVuelve = null;
+    let mismaVentana = false;
+    try { mismaVentana = ['flip.viva', 'flip.carrete.ver', 'flip.capas.identidad'].some(k => sessionStorage.getItem(k) !== null); sessionStorage.setItem('flip.viva', '1'); } catch (_) {}
     try {
       const s = JSON.parse(localStorage.getItem('flip.sesion') || 'null'), edad = s ? Date.now() - s.t : -1;
-      if (s && s.v === flipSesionFormato && typeof s.modulo === 'string' && edad >= 0 && edad < flipSesionPlazo
+      if (mismaVentana && s && s.v === flipSesionFormato && typeof s.modulo === 'string' && edad >= 0 && edad < flipSesionPlazo
         && !entradaDirecta && !window.flipPrimeraSesion && !/[?&](medir|guia)=/.test(location.search)
         && !(navigator.webdriver && !window.__flipSesionPrueba)) window.flipSesionVuelve = s;
     } catch (_) {}

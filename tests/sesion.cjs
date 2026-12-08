@@ -90,15 +90,21 @@ async function vuelve(browser) {
   assert.equal((await instantanea(page)).modulo, 'sono', 'visibilitychange → hidden guarda');
   await mostrar(page);
   step('ocultarse guarda en el acto');
-  // Cerrar la pestaña y abrir otra (el sistema la descartó, o la app se abre desde su icono)
+  // Cerrar la app y abrirla otra vez (otra pestaña u otra ventana: desde su icono) es empezar: la portada.
+  // Lo guardado no se pierde: la instantánea sigue ahí y la cámara, sus ajustes y la piel vuelven como siempre.
   await page.close();
   const otra = await context.newPage();
   otra.on('pageerror', error => errors.push(String(error && error.message || error)));
   await otra.goto(URL);
+  await otra.waitForFunction(() => window.flipShell && document.readyState === 'complete', null, { timeout: 15000 });
+  assert.equal(await otra.evaluate(() => !document.getElementById('splash').classList.contains('hidden')), true, 'abrir de nuevo: sale la portada');
+  assert.equal(await otra.evaluate(() => window.flipSesionVuelve), null, 'abrir de nuevo: no se vuelve a la sesión');
+  // …y dentro de esa misma pestaña, recargar ya vuelve a donde se estaba
+  await otra.reload();
   await listo(otra);
   await otra.waitForFunction(() => flipShell.module() === 'sono', null, { timeout: 15000 });
   assert.equal((await estado(otra)).portada, false);
-  step('cerrar y volver a abrir: SONO, sin portada');
+  step('cerrar y volver a abrir: la portada; recargar en la misma pestaña: SONO, sin portada');
   assert.deepEqual(errors, []);
   await context.close();
 }

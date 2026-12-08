@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Movimiento · FLIP Estudio</title>
+  <link rel="stylesheet" href="/docs/brand/fuentes/letras.css">
+  <link rel="stylesheet" href="banco.css">
+  <script src="/docs/movimiento.js" defer></script>
+  <script src="banco.js" defer></script>
+</head>
+<body>
+  <header>
+    <span>FLIP / ESTUDIO</span>
+    <span>BANCO DE MOVIMIENTO</span>
+  </header>
+  <main>
+    <section class="visor" aria-label="Vista previa">
+      <canvas id="pieza" width="520" height="650" aria-label="Pieza MAREA en movimiento"></canvas>
+      <div class="transporte">
+        <button id="reproduce" type="button">PAUSA</button>
+        <input id="fase" aria-label="Fase del bucle" type="range" min="0" max="1" step="0.001" value="0">
+        <output id="reloj" for="fase">0.00 s</output>
+      </div>
+    </section>
+    <section class="ajustes" aria-label="Ajustes de movimiento">
+      <h1>Movimiento</h1>
+      <fieldset>
+        <legend>PIEZA</legend>
+        <div id="escenas" class="opciones">
+          <button type="button" data-escena="malla" aria-pressed="true">MALLA</button>
+          <button type="button" data-escena="pixel" aria-pressed="false">PÍXEL</button>
+          <label class="archivo">ABRIR FOTO<input id="foto" type="file" accept="image/*"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>MOVIMIENTO</legend>
+        <div id="movimientos" class="opciones"></div>
+        <div class="opciones alcance" role="group" aria-label="Aplicar a">
+          <button type="button" data-alcance="capas" aria-pressed="true">CAPAS</button>
+          <button type="button" data-alcance="pieza" aria-pressed="false">PIEZA</button>
+        </div>
+        <div id="mandos"></div>
+        <div id="variantes"></div>
+        <div class="opciones alcance" role="group" aria-label="Sumar movimiento">
+          <button type="button" data-extra="ola" aria-pressed="false">+ OLA</button>
+          <button type="button" data-extra="rastro" aria-pressed="false">+ RASTRO</button>
+        </div>
+        <label class="mando">DURACIÓN <input id="duracion" type="range" min="2" max="6" step="0.1" value="3.2"><output id="segundos" for="duracion">3.2 s</output></label>
+      </fieldset>
+      <fieldset>
+        <legend>SALIDA</legend>
+        <label class="formato">
+          <span>TAMAÑO</span>
+          <select id="formato">
+            <option value="1080:1350:20">1080 × 1350 · GIF 20 CPS</option>
+            <option value="1080:1920:20">1080 × 1920 · GIF 20 CPS</option>
+            <option value="1080:1350:12">1080 × 1350 · GIF 12 CPS</option>
+            <option value="540:675:8">540 × 675 · LIGERA</option>
+          </select>
+        </label>
+        <div id="salidas" class="opciones">
+          <button type="button" data-tipo="imagen">PNG</button>
+          <button type="button" data-tipo="gif">GIF</button>
+          <button type="button" data-tipo="video">VIDEO</button>
+          <button type="button" data-tipo="pegatina">PEGATINA GIF</button>
+          <button type="button" id="cancela" hidden>CANCELAR</button>
+        </div>
+        <progress id="progreso" value="0" max="1" hidden></progress>
+        <output id="estado" role="status"></output>
+      </fieldset>
+    </section>
+  </main>
+</body>
+</html>

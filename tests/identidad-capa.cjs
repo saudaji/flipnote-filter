@@ -249,10 +249,11 @@ async function main() {
     await page.evaluate(c => { sessionStorage.setItem('flip.estudio2.abrir', c); }, C);
     await page.goto(URL + '/estudio2/');
     await page.waitForFunction(c => typeof state !== 'undefined' && state.view === 'editor' && state.id === c, C, { timeout: 15000 });
-    // (el paso a CAPAS está a la vista junto al título: una tecla de 44 px, sin dejar el dedo en nada)
+    // (el paso al estudio de la app está en la hoja de SACAR: «ABRIR EN ESTUDIO», una tecla de 44 px)
+    await toca('#out', 'SACAR');
     const paso = await page.locator('#aCapas').boundingBox();
-    assert.ok(paso && paso.height >= 44 && paso.width >= 44, 'la tecla CAPAS › se ve y mide 44 px: ' + JSON.stringify(paso));
-    await Promise.all([page.waitForURL(u => !/estudio2/.test(String(u)), { timeout: 15000 }), toca('#aCapas', 'CAPAS ›')]);
+    assert.ok(paso && paso.height >= 44 && paso.width >= 44, 'la tecla ABRIR EN ESTUDIO se ve y mide 44 px: ' + JSON.stringify(paso));
+    await Promise.all([page.waitForURL(u => !/estudio2/.test(String(u)), { timeout: 15000 }), toca('#aCapas', 'ABRIR EN ESTUDIO')]);
     await page.waitForFunction(c => window.flipIdentidad && typeof activeTab !== 'undefined' && activeTab === 'edit' && editSteps.some(s => s.engine === 'identidad' && s.params.id === c), C, { timeout: 20000 });
     await page.waitForFunction(c => { const i = editSteps.findIndex(s => s.engine === 'identidad' && s.params.id === c); return flipEstudio.estado().sel === i && document.querySelector('.idn-panel'); }, C, { timeout: 8000 });
     const aterrizo = await page.evaluate(() => ({ pila: editSteps.map(s => s.engine + ':' + (s.params && s.params.id)), estado: flipEstudio.estado().hoja }));

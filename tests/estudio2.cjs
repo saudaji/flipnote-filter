@@ -125,7 +125,9 @@ async function main() {
     assert.ok(editor.arte.w >= 250 && editor.arte.h >= 300, 'la pieza se ve grande en el teléfono: ' + JSON.stringify(editor.arte));
     assert.ok(editor.sacar.b <= editor.alto && editor.sacar.r <= editor.ancho && editor.sacar.h >= 44 && !editor.desborda, '«Sacar» queda a la mano y nada se sale de la pantalla: ' + JSON.stringify(editor));
     assert.equal(editor.mueve, true, 'la propuesta trae movimiento');
+    // (IDENTIDAD LIBRE: SACAR, arriba, abre su hoja; «↓ AL CARRETE» saca)
     await page.tap('#out');
+    await page.tap('#sacarAhora');
     const dicho = await until(page, () => { const s = document.getElementById('status').textContent; return /EN EL CARRETE|NO SE GUARDÓ/.test(s) ? s : null; }, null, 120000);
     assert.match(dicho, /EN EL CARRETE · 3 ARCHIVOS/, 'salen imagen, GIF y video: ' + dicho + ' · ' + consola.slice(-3).join(' | '));
     const tomas = await page.evaluate(async () => Promise.all((await flipCarrete.list()).map(async f => { const g = await flipCarrete.get(f.id); return { nombre: g.filename, tipo: g.blob.type, peso: g.blob.size, mini: (g.thumb || '').length > 200, fuera: f.saved }; })));
@@ -193,13 +195,14 @@ async function main() {
     assert.equal(primero.length, 1, 'abrir una propuesta crea un proyecto: ' + JSON.stringify(primero));
     assert.ok(primero[0].nombre === 'UMBRAL' && primero[0].mini, 'con el título por nombre y su miniatura: ' + JSON.stringify(primero));
     assert.equal(await page.evaluate(() => state.id), primero[0].id, 'al recargar vuelve al proyecto abierto');
-    await page.tap('#verProyectos');
+    // (IDENTIDAD LIBRE: dentro del editor no hay cabecera; ‹ lleva a los proyectos)
+    await page.tap('#back');
     await until(page, () => !document.getElementById('proyectos').hidden && document.querySelectorAll('#lista .proyecto[data-id] img').length === 1 && document.querySelector('#lista .proyecto[data-id] img').naturalWidth > 0);
     const tarjeta = await page.evaluate(() => { const c = document.querySelector('#lista .proyecto[data-id]'), r = c.getBoundingClientRect(), mas = c.querySelector('.mas').getBoundingClientRect(); return { nombre: c.querySelector('b').textContent, fecha: c.querySelector('small').textContent, cuenta: document.getElementById('tope').textContent, ancho: Math.round(r.width), mas: Math.round(Math.min(mas.width, mas.height)), dentro: r.right <= innerWidth }; });
     assert.ok(tarjeta.nombre === 'UMBRAL' && /^HOY \d\d:\d\d$/.test(tarjeta.fecha) && tarjeta.cuenta === '1 / 50' && tarjeta.mas >= 44 && tarjeta.dentro, 'la galería muestra miniatura, nombre, fecha y la cuenta: ' + JSON.stringify(tarjeta));
     await page.tap('#lista .proyecto[data-id] .abre');
     await until(page, (id) => !document.getElementById('editor').hidden && state.id === id, primero[0].id);
-    await page.tap('#verProyectos');
+    await page.tap('#back');
     await until(page, () => !document.getElementById('proyectos').hidden);
     await page.tap('#lista .proyecto[data-id] .mas >> nth=0');
     await page.getByRole('button', { name: /^Duplicar / }).tap();
@@ -247,8 +250,9 @@ async function main() {
     const pixel = (x = 4, y = 4) => page.evaluate(([x, y]) => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => { const d = document.getElementById('art').getContext('2d').getImageData(x, y, 1, 1).data; ok([d[0], d[1], d[2]]); }))), [x, y]);
     const cerca = (a, hex, tol = 3) => { const b = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return a.every((v, i) => Math.abs(v - b[i]) <= tol); };
     const antes = await pixel();
-    // (IDENTIDAD LIBRE: sin capa elegida, la tira trae las perillas de la pieza; PALETA abre su pista y ahí está ＋ COLOR)
-    await page.tap('#rail [data-k="pieza-pal"]');
+    // (IDENTIDAD LIBRE: las perillas de la pieza están en PIEZA, abajo; PALETA abre su pista y ahí está ＋ COLOR)
+    await page.tap('#rail [data-k="pieza"]');
+    await page.tap('#mobileTools [data-k="pieza-pal"]');
     await page.tap('.color-tile');
     await until(page, () => !!document.querySelector('#mobileTools .colores .sv') && document.querySelectorAll('#rail .muestra').length === 5);
     await page.getByRole('button', { name: 'Fondo liso' }).tap();

@@ -17,13 +17,10 @@
 </main>
 <main id="editor" hidden>
   <div class="bench">
-    <div class="heading"><h1 id="docTitle"></h1><button id="aCapas" aria-label="Abrir esta pieza en CAPAS">CAPAS ›</button><span id="mobileFormatName" class="mobile-label"></span><button id="formatSheet" aria-label="Ver juego de formatos">▦ <span id="formatName"></span></button></div>
-    <div id="stage"><canvas id="art" tabindex="0" aria-label="Pieza editable"></canvas></div>
-    <div class="caption"><span id="mobileSelection" class="mobile-label"></span><button id="selection" aria-label="Acciones de la pieza"></button><span id="measure"></span></div>
+    <div class="barra" aria-label="Barra del proyecto"><button id="back" aria-label="Volver a los proyectos">‹</button><button id="docTitle" aria-label="Nombre del proyecto · tocar para renombrar"></button><button id="undo" aria-label="Deshacer">↶</button><button id="redo" aria-label="Rehacer">↷</button><button id="verCapas" aria-label="Las capas de la pieza" aria-pressed="false">CAPAS</button><button id="out" aria-label="Sacar la pieza" aria-pressed="false">SACAR</button></div>
+    <div id="stage"><canvas id="art" tabindex="0" aria-label="Pieza editable"></canvas><div id="aviso" role="status" hidden></div></div>
     <div id="mobileTools"></div>
-    <div id="rail" aria-label="Tira contextual"></div>
-    <div id="riel" aria-label="Agregar"></div>
-    <nav aria-label="Barra de edición"><button id="back" aria-label="Volver al inicio">‹ <span>Inicio</span></button><button id="undo" aria-label="Deshacer">↶</button><button id="redo" aria-label="Rehacer">↷</button><button id="other">⤨ Otra</button><button id="out">↓ Sacar</button></nav>
+    <div id="rail" aria-label="Agregar y cambiar"></div>
   </div>
   <aside id="desk"><div id="deskColor"></div><div id="deskPanel"></div><div id="desktopStrips"></div><div id="deskFormats"></div><div class="keys"><kbd>⌘ Z</kbd> Deshacer <kbd>⌘ D</kbd> Duplicar <kbd>← ↑ ↓ →</kbd> Mover <kbd>Supr</kbd> Borrar</div></aside>
 </main>

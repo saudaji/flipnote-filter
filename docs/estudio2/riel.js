@@ -1,49 +1,51 @@
 'use strict';
-// EL RIEL, LA TIRA Y LOS PANELES del editor. Fuera de la imagen, siempre:
-//   · el riel (#riel): agregar TEXTO · FORMA · IMAGEN · PINCEL (si hay módulo de trazo) · FONDO, y CAPAS (la pila);
-//   · la tira (#rail): lo que se le puede cambiar a la capa elegida (solo lo que aplica a su tipo) o, sin capa
-//     elegida, las perillas de la pieza (paleta, letra, efecto, movimiento, acomodo, gráfico, acabado, formato…);
-//   · el panel (abajo del lienzo en el teléfono, la columna derecha en la compu): lo que abre una tecla de la tira.
-// Los cambios se ven en vivo sobre la pieza, sin botón de aceptar; cada uno es un paso de DESHACER.
+// LA FILA DE ABAJO Y LOS PANELES del editor. En el teléfono el lienzo manda: arriba una sola fila (‹, nombre, ↶ ↷,
+// CAPAS, SACAR) y abajo otra sola fila (#rail), que es:
+//   · sin nada elegido, el riel para agregar: TEXTO · FORMA · IMAGEN · PINCEL (si hay módulo de trazo) · FONDO · PIEZA;
+//   · con una capa elegida, la tira de esa capa (× la suelta): solo lo que aplica a su tipo;
+//   · escribiendo, ✓ LISTO y la alineación; con una herramienta tomada (el pincel), su nombre y ✓ LISTO.
+// Un panel (color, letra, capas, las perillas de la pieza, sacar…) se abre encima de esa fila, hasta el 38 % del alto,
+// y se cierra al tocar la pieza. En la compu los paneles van a la columna derecha. Los cambios se ven en vivo, sin
+// botón de aceptar; cada uno es un paso de DESHACER.
 const Riel=(()=>{
   const escritorio=matchMedia('(min-width:821px)');
   const host=()=>escritorio.matches?$('deskPanel'):$('mobileTools');
   let moduloPanel=null,herramienta=null;
   const doc=()=>state.doc;
-  function tecla(texto,fn,{desc=texto,dato=null,pulsada=null}={}){
-    const b=btn(texto,fn,desc);if(dato)b.dataset.k=dato;if(pulsada!=null)b.setAttribute('aria-pressed',String(!!pulsada));
+  function tecla(texto,fn,{desc=texto,dato=null,pulsada=null,id=null}={}){
+    const b=btn(texto,fn,desc);if(dato)b.dataset.k=dato;if(id)b.id=id;if(pulsada!=null)b.setAttribute('aria-pressed',String(!!pulsada));
     b.onpointerdown=e=>{if(writing)e.preventDefault();};   // (escribiendo, tocar una tecla no esconde el teclado)
     return b;
   }
   function fila(items,cls='menu'){
     const el=document.createElement('div');el.className=cls;
-    for(const it of items)if(it)el.append(it.nodeType?it:tecla(it[1],it[2],{dato:it[0],pulsada:it[3],desc:it[4]||it[1]}));
+    for(const it of items)if(it)el.append(it.nodeType?it:tecla(it[1],it[2],{dato:it[0],pulsada:it[3],desc:it[4]||it[1],id:it[5]}));
     wheelScroll(el);return el;
   }
   const rotulo=t=>{const s=document.createElement('span');s.className='rotulo';s.textContent=t;return s;};
   // ── AGREGAR ───────────────────────────────────────────────────────────────────────────────────────────────────
-  function agrega(capa,{escribir=false,nueva=false,elegir=true}={}){
+  // sinPaso: sin paso de DESHACER (un módulo que lo da él mismo antes de su primer cambio, como el pincel).
+  function agrega(capa,{escribir=false,nueva=false,elegir=true,sinPaso=false}={}){
     if(state.view!=='editor'||!doc())return null;
     if(doc().objects.length>=60){status('60 CAPAS · BORRA UNA');return null;}
-    Gestos.termina();Lienzo.normaliza(capa);checkpoint();
+    Gestos.termina();Lienzo.normaliza(capa);if(!sinPaso)checkpoint();
     doc().objects.push(capa);if(elegir)selected=capa.id;
-    if(panel.startsWith('capa:')||panel.startsWith('pieza:')||panel==='color')panel='';
+    if(panel!=='modulo')panel='';
     editorDirty=true;saved();info();drawRail();
     if(escribir)Gestos.escribe(capa.id,{nueva:true});
     return capa;
   }
-  function quita(id){
-    const o=doc()?.objects.find(x=>x.id===id);if(!o)return;
-    checkpoint();doc().objects=doc().objects.filter(x=>x!==o);if(selected===id)selected=null;
-    editorDirty=true;saved();info();drawRail();status('BORRADO · ↶ PARA DESHACER');
+  function quita(id,{sinPaso=false}={}){
+    const o=Lienzo.capaPorId(doc(),id);if(!o)return;
+    if(!sinPaso)checkpoint();Lienzo.quitaDe(doc(),o);if(selected===id)selected=null;
+    editorDirty=true;saved();info();drawRail();if(!sinPaso)status('BORRADO');   // (sin paso no hay nada que deshacer: sin aviso)
   }
   function elige(id){
     if(writing)Gestos.termina();
-    selected=id&&doc()?.objects.some(o=>o.id===id)?id:null;
-    if(!selected&&(panel.startsWith('capa:')||panel.startsWith('mando:')))panel='';
+    selected=id&&Lienzo.capaPorId(doc(),id)?id:null;
     editorDirty=true;info();drawRail();
   }
-  // (otra tecla del riel deja la herramienta que estuviera tomada, como el pincel)
+  // (otra tecla deja la herramienta que estuviera tomada, como el pincel)
   function agregaTexto(){sueltaHerramienta();const c=Lienzo.crea('texto',{},doc());agrega(c,{escribir:true,nueva:true});}
   function agregaForma(){
     sueltaHerramienta();const b=Lienzo.bandeja();if(b){try{b.abre('forma',Lienzo.api);}catch(err){console.error(err);}return;}
@@ -66,48 +68,38 @@ const Riel=(()=>{
     if(panel==='modulo')panel='';
     try{h?.alSalir?.();}catch(err){console.error(err);}
   }
-  function abre(p){if(writing&&p!=='write')Gestos.termina();if(panel==='modulo')cierraModulo();panel=panel===p?'':p;drawRail();info();}
+  // Abrir (o, si ya está, cerrar) un panel. Los de la pieza se quedan en su familia: PIEZA y lo de adentro.
+  function abre(p){
+    if(writing&&p!=='write')Gestos.termina();if(panel==='modulo')cierraModulo();
+    panel=panel===p?(p.startsWith('pieza:')?'pieza':''):p;drawRail();info();
+  }
   // El panel de un módulo (la bandeja, el pincel) se va: a la bandeja se le avisa.
   function cierraModulo(){if(!moduloPanel)return;moduloPanel=null;try{Lienzo.bandeja()?.cierra?.();}catch(err){console.error(err);}}
-  // ── EL RIEL ───────────────────────────────────────────────────────────────────────────────────────────────────
-  function pintaRiel(){
-    const r=$('riel');r.replaceChildren();
-    const fondoAbierto=panel==='color'&&!selected;
-    r.append(tecla('TEXTO',agregaTexto,{dato:'texto',desc:'Agregar un texto'}),tecla('FORMA',agregaForma,{dato:'forma',desc:'Agregar una forma'}),
-      tecla('IMAGEN',agregaImagen,{dato:'imagen',desc:'Agregar una imagen'}));
+  // ── LA FILA DE ABAJO ──────────────────────────────────────────────────────────────────────────────────────────
+  function riel(rail){
+    const fondoAbierto=panel==='color'&&!selected,items=[['texto','TEXTO',agregaTexto,false,'Agregar un texto'],['forma','FORMA',agregaForma,false,'Agregar una forma'],
+      ['imagen','IMAGEN',agregaImagen,false,'Agregar una imagen']];
     for(const t of Lienzo.tipos()){
       const def=Lienzo.tipo(t);if(!def?.tecla||['texto','forma','imagen'].includes(t))continue;
-      r.append(tecla(def.tecla,()=>usaTecla(def,t),{dato:'tipo-'+t,pulsada:herramienta===def&&Gestos.tomado()}));
+      items.push(['tipo-'+t,def.tecla,()=>usaTecla(def,t),herramienta===def&&Gestos.tomado()]);
     }
-    r.append(tecla('FONDO',()=>fondoAbierto?Colores.cierra():abreFondo(),{dato:'fondo',pulsada:fondoAbierto,desc:'El fondo de la pieza'}),
-      tecla('CAPAS',()=>abre('capas'),{dato:'capas',pulsada:panel==='capas',desc:'Las capas de la pieza'}));
+    items.push(['fondo','FONDO',()=>fondoAbierto?Colores.cierra():abreFondo(),fondoAbierto,'El fondo de la pieza'],
+      ['pieza','PIEZA',()=>abre('pieza'),panel==='pieza'||panel.startsWith('pieza:'),'Lo de la pieza entera']);
+    const f=fila(items,'menu riel');rail.append(f);
   }
-  // ── LA TIRA ───────────────────────────────────────────────────────────────────────────────────────────────────
   const ES_TEXTO=o=>o.tipo==='texto'||(!!o.role&&o.role!=='graphic');
   function tiraCapa(rail,o){
-    const p=k=>panel==='capa:'+k,items=[['soltar','×',()=>elige(null),false,'Soltar la capa']];
-    items.push(['color','COLOR',()=>{Colores.abre();},false,'Color de la capa']);
-    if(ES_TEXTO(o))items.push(['letra','LETRA',()=>abre('capa:letra'),p('letra')]);
-    if(o.tipo==='texto'||o.role==='title')items.push(['efecto','EFECTO',()=>abre('capa:efecto'),p('efecto')]);
+    const p=k=>panel==='capa:'+k,items=[['soltar','×',()=>elige(null),false,'Soltar la capa']],candado=Lienzo.conCandado(o);
+    if(!o.adorno||!D.adornos(doc(),10,10).find(a=>a.tipo===o.adorno)?.sinColor)items.push(['color','COLOR',()=>{Colores.abre();},false,'Color de la capa']);
+    if(ES_TEXTO(o))items.push(['letra','LETRA',()=>abre('capa:letra'),p('letra')],['efecto','EFECTO',()=>abre('capa:efecto'),p('efecto')]);
     if(o.role==='graphic')items.push(['grafico','GRÁFICO',()=>abre('capa:grafico'),p('grafico')]);
     if(o.tipo==='forma')items.push(['figura','FIGURA',()=>abre('capa:figura'),p('figura')],['contorno','CONTORNO',()=>abre('capa:contorno'),p('contorno')]);
     let extra=[];try{extra=Lienzo.tipo(o.tipo)?.mandos?.(o,Lienzo.api)||[];}catch(err){console.error(err);}
     for(const m of extra)items.push(['mando-'+m.id,m.nombre,()=>{if(m.abre)abre('mando:'+m.id);else{try{m.hace?.(Lienzo.api);}catch(err){console.error(err);}drawRail();}},panel==='mando:'+m.id]);
-    items.push(['opacidad','OPACIDAD',()=>abre('capa:opacidad'),p('opacidad')],['alinear','ALINEAR',()=>abre('capa:alinear'),p('alinear')],
-      ['orden','ORDEN',()=>abre('capa:orden'),p('orden')],['duplicar','DUPLICAR',()=>duplicate()],
-      ['candado',o.candado?'SOLTAR CANDADO':'CANDADO',()=>candado(o),!!o.candado,o.candado?'Quitar el candado':'Poner candado (no se mueve)']);
-    rail.append(fila(items));
-  }
-  function tiraPieza(rail){
-    const d=doc(),plantilla=d.objects.some(o=>o.role),tel=!escritorio.matches,p=k=>panel==='pieza:'+k,items=[];
-    if(tel)items.push(['pieza-pal','PALETA',()=>abre('pieza:pal'),p('pal')]);
-    if(tel&&plantilla)items.push(['pieza-font','LETRA',()=>abre('pieza:font'),p('font')],['pieza-effect','EFECTO',()=>abre('pieza:effect'),p('effect')],['pieza-motion','MOVIMIENTO',()=>abre('pieza:motion'),p('motion')]);
-    if(plantilla)items.push(['pieza-layout','ACOMODO',()=>abre('pieza:layout'),p('layout')],['pieza-kit','GRÁFICO',()=>abre('pieza:kit'),p('kit')]);
-    items.push(['pieza-finish','ACABADO',()=>abre('pieza:finish'),p('finish')]);
-    if(tel)items.push(['pieza-format','FORMATO',()=>abre('pieza:format'),p('format')]);
-    if(plantilla)items.push(['foto','FOTO',()=>{destinoFoto='foto';$('file').click();},false,'La foto de la plantilla']);
-    items.push(['carrete','CARRETE',openReel],['juego','JUEGO COMPLETO',()=>sacar(true),false,'Sacar la pieza en los cinco formatos']);
-    rail.append(fila(items));
+    items.push(['opacidad','OPACIDAD',()=>abre('capa:opacidad'),p('opacidad')],['alinear','ALINEAR',()=>abre('capa:alinear'),p('alinear')]);
+    if(!o.adorno)items.push(['orden','ORDEN',()=>abre('capa:orden'),p('orden')],['duplicar','DUPLICAR',()=>duplicate()]);
+    items.push(['candado',candado?'SOLTAR CANDADO':'CANDADO',()=>ponCandado(o),candado,candado?'Quitar el candado':'Poner candado (no se mueve)']);
+    rail.append(fila(items,'menu tira'));
   }
   function tiraEscribir(rail){
     const o=object(),items=[['listo','✓ LISTO',()=>Gestos.termina()]];
@@ -115,26 +107,47 @@ const Riel=(()=>{
       const al=o.alinea||'centro',sig={izq:'centro',centro:'der',der:'izq'}[al];
       items.push(['alinea',{izq:'⯇ IZQUIERDA',centro:'≡ CENTRO',der:'DERECHA ⯈'}[al],()=>{checkpoint();o.alinea=sig;editorDirty=true;saved();drawRail();},false,'Alineación del texto']);
     }
-    if(o?.role&&o.role!=='graphic'){
-      items.push(['siguiente','SIGUIENTE',()=>{const ts=doc().objects.filter(a=>ES_TEXTO(a)&&!a.oculta),i=ts.findIndex(a=>a.id===selected);const n=ts[(i+1)%ts.length];if(n)Gestos.escribe(n.id);}]);
-    }
-    rail.append(fila(items));
+    rail.append(fila(items,'menu escribir'));
   }
   function tiraModulo(rail){
     const nombre=herramienta?.nombre||'HERRAMIENTA';
-    rail.append(fila([rotulo(nombre),['listo-modulo','✓ LISTO',()=>{sueltaHerramienta();drawRail();}]]));
+    rail.append(fila([rotulo(nombre),['listo-modulo','✓ LISTO',()=>{sueltaHerramienta();selected=null;info();drawRail();editorDirty=true;}]]));   // (listo: de vuelta al riel, para seguir agregando)
   }
-  function candado(o){checkpoint();if(o.candado)delete o.candado;else o.candado=true;saved();drawRail();editorDirty=true;}
+  function ponCandado(o){checkpoint();Lienzo.ponCandado(o,!Lienzo.conCandado(o));saved();drawRail();editorDirty=true;}
   // ── LOS PANELES ───────────────────────────────────────────────────────────────────────────────────────────────
   function opciones(nombres,actual,pon,extra=null){
     return fila(nombres.map((n,i)=>['op-'+i,n,()=>{if(actual()===i)return;checkpoint();pon(i);editorDirty=true;saved();drawRail();},actual()===i]).concat(extra||[]),'menu opciones');
   }
+  // PIEZA: las perillas de la pieza entera. En la compu, paleta, letra, efecto, movimiento y formatos ya están a la
+  // vista en la columna derecha (aquí no se repiten).
   function panelPieza(h,k){
-    const d=doc();
+    const d=doc(),plantilla=d.objects.some(o=>o.role),tel=!escritorio.matches,p=x=>panel==='pieza:'+x,items=[];
+    if(tel)items.push(['pieza-pal','PALETA',()=>abre('pieza:pal'),p('pal')]);
+    if(tel&&plantilla)items.push(['pieza-font','LETRA',()=>abre('pieza:font'),p('font')],['pieza-effect','EFECTO',()=>abre('pieza:effect'),p('effect')],['pieza-motion','MOVIMIENTO',()=>abre('pieza:motion'),p('motion')]);
+    if(plantilla)items.push(['pieza-layout','ACOMODO',()=>abre('pieza:layout'),p('layout')],['pieza-kit','GRÁFICO',()=>abre('pieza:kit'),p('kit')]);
+    items.push(['pieza-finish','ACABADO',()=>abre('pieza:finish'),p('finish')]);
+    if(tel)items.push(['pieza-format','FORMATO',()=>abre('pieza:format'),p('format')]);
+    if(plantilla)items.push(['foto','FOTO',()=>{destinoFoto='foto';$('file').click();},false,'La foto de la plantilla'],['otra','⤨ OTRA',()=>proposal(1,true),false,'Otra propuesta de la plantilla']);
+    items.push(['juego','JUEGO',()=>sacar(true),false,'Sacar la pieza en los cinco formatos']);
+    h.prepend(fila(items,'menu opciones teclas-pieza'));
     if(k==='layout')h.append(opciones(D.layoutNames,()=>d.style.layout,i=>{d.style.layout=i;D.arrange(d);},
       [['fijar',d.locks.layout?'FIJO':'FIJAR',()=>{checkpoint();d.locks.layout=!d.locks.layout;saved();drawRail();},!!d.locks.layout,'Fijar el acomodo (OTRA no lo cambia)']]));
     else if(k==='kit')h.append(opciones(D.kits,()=>d.style.kit,i=>{d.style.kit=i;}));
     else if(k==='finish')h.append(opciones(['LIMPIO','PAPEL','POLVO'],()=>d.style.finish||0,i=>{d.style.finish=i;}));
+  }
+  // SACAR: la pieza al carrete (imagen y, si se mueve, GIF y video), el juego en todos los formatos, lo ya sacado, y
+  // llevar la pieza al estudio de la app como una capa más.
+  function panelSacar(h){
+    h.append(fila([['sacar-ya','↓ AL CARRETE',()=>{panel='';drawRail();sacar(false);},false,'Sacar la pieza al carrete','sacarAhora'],
+      ['sacar-juego','JUEGO COMPLETO',()=>{panel='';drawRail();sacar(true);},false,'Sacar la pieza en los cinco formatos'],
+      ['ver-carrete','VER CARRETE',openReel,false,'Ver lo sacado'],
+      ['a-estudio','ABRIR EN ESTUDIO',abrirEnCapas,false,'Abrir esta pieza en el estudio de FLIP','aCapas']],'menu opciones sacar'));
+  }
+  // Letra y efecto de una capa de texto de plantilla: los suyos desde el primer cambio; «DE LA PIEZA» vuelve a seguir
+  // a la pieza.
+  function propio(o,campo,lista){
+    const actual=()=>o[campo]==null?0:o[campo]+1;
+    return opciones(['DE LA PIEZA',...lista],actual,i=>{if(i===0)delete o[campo];else o[campo]=i-1;});
   }
   function panelCapa(h,k,o){
     const d=doc();
@@ -143,10 +156,10 @@ const Riel=(()=>{
         h.append(opciones(D.fonts.map(f=>f[0]),()=>o.letra|0,i=>{o.letra=i;}));
         const peso=Lienzo.PESOS.findIndex(x=>x[1]===(o.peso||0));
         h.append(opciones(Lienzo.PESOS.map(x=>x[0]),()=>peso,i=>{o.peso=Lienzo.PESOS[i][1];}));
-      }else h.append(opciones(D.fonts.map(f=>f[0]),()=>d.style.font,i=>{d.style.font=i;}));
+      }else h.append(propio(o,'font',D.fonts.map(f=>f[0])));
     }else if(k==='efecto'){
       if(o.tipo==='texto')h.append(opciones(D.effects,()=>o.efecto|0,i=>{o.efecto=i;}));
-      else h.append(opciones(D.effects,()=>d.style.effect,i=>{d.style.effect=i;}));
+      else h.append(propio(o,'effect',D.effects));
     }else if(k==='grafico')h.append(opciones(D.kits,()=>d.style.kit,i=>{d.style.kit=i;}));
     else if(k==='figura'){const fs=['rect','elipse','linea'];h.append(opciones(['RECTÁNGULO','ELIPSE','LÍNEA'],()=>fs.indexOf(o.figura),i=>{
       o.figura=fs[i];if(!o.color)o.color=D.paletteOf(d)[fs[i]==='linea'?2:3];
@@ -196,7 +209,8 @@ const Riel=(()=>{
   function pintaPanel(){
     const h=host(),o=object();
     if(panel==='capas'){Pila.pinta(h);return;}
-    if(panel.startsWith('pieza:'))panelPieza(h,panel.slice(6));
+    if(panel==='sacar'){panelSacar(h);return;}
+    if(panel==='pieza'||panel.startsWith('pieza:'))panelPieza(h,panel.slice(6));
     else if(panel.startsWith('capa:')&&o)panelCapa(h,panel.slice(5),o);
     else if(panel.startsWith('mando:')&&o){
       const m=(Lienzo.tipo(o.tipo)?.mandos?.(o,Lienzo.api)||[]).find(x=>'mando:'+x.id===panel);
@@ -208,30 +222,31 @@ const Riel=(()=>{
   // capa al soltarla (drawRail lo pregunta antes de armar nada).
   function ajusta(){
     const o=object();
-    if(o&&panel.startsWith('pieza:'))panel='';
+    if(o&&(panel==='pieza'||panel.startsWith('pieza:')))panel='';
     if(!o&&(panel.startsWith('capa:')||panel.startsWith('mando:')))panel='';
   }
   function pinta(){
     const rail=$('rail');rail.replaceChildren();rail.hidden=false;
     $('deskPanel').replaceChildren();
     document.body.dataset.panel=panel.split(':')[0]||'';
-    document.body.classList.toggle('con-panel',!!panel&&panel!=='write'&&panel!=='reel');
-    pintaRiel();
+    document.body.classList.toggle('con-panel',!!panel&&!['write','reel','color'].includes(panel));
+    $('verCapas').setAttribute('aria-pressed',String(panel==='capas'));$('out').setAttribute('aria-pressed',String(panel==='sacar'));
     if(panel==='reel'){pintaCarrete(rail);return;}
     if(panel==='color'){Colores.pinta(rail,escritorio.matches?$('deskColor'):$('mobileTools'));return;}
     if(writing)tiraEscribir(rail);
     else if(Gestos.tomado()||panel==='modulo')tiraModulo(rail);
     else if(object())tiraCapa(rail,object());
-    else tiraPieza(rail);
+    else riel(rail);
     pintaPanel();
-    // (la tecla abierta, a la vista en su tira: solo se corre la tira, nunca la página)
-    const on=rail.querySelector('.menu [aria-pressed=true]');
-    if(on){const m=on.parentElement,a=on.offsetLeft-m.offsetLeft,b=a+on.offsetWidth;if(a<m.scrollLeft||b>m.scrollLeft+m.clientWidth)m.scrollLeft=Math.max(0,a-24);}
+    // (la tecla abierta, a la vista en su fila: solo se corre la fila, nunca la página)
+    for(const on of document.querySelectorAll('#rail .menu [aria-pressed=true], #mobileTools .menu [aria-pressed=true]')){
+      const m=on.parentElement,a=on.offsetLeft-m.offsetLeft,b=a+on.offsetWidth;if(a<m.scrollLeft||b>m.scrollLeft+m.clientWidth)m.scrollLeft=Math.max(0,a-24);
+    }
   }
   // ── EL API para los módulos (CONTRATO-LIENZO.md) ─────────────────────────────────────────────────────────────
   Lienzo.api={
-    doc:()=>doc(),elegida:()=>object()||null,capa:id=>doc()?.objects.find(o=>o.id===id)||null,
-    agrega:(capa,op={})=>agrega(capa,op),elige,quita,
+    doc:()=>doc(),elegida:()=>object()||null,capa:id=>Lienzo.capaPorId(doc(),id),
+    agrega:(capa,op={})=>agrega(capa,op),elige,quita:(id,op={})=>quita(id,op),
     paso:()=>checkpoint(),repinta:()=>{editorDirty=true;},guarda:()=>saved(),
     cambia:fn=>{checkpoint();fn();editorDirty=true;saved();},
     tomaGestos:m=>{Gestos.tomaGestos(m);panel=panel==='modulo'?panel:'modulo';drawRail();},
@@ -244,5 +259,5 @@ const Riel=(()=>{
     selectorColor:o=>Colores.suelto(o),guardaBlob:b=>P.guardaFoto(b),imagen:id=>D.imagen(id),estado:s=>status(s),
     entorno:()=>Lienzo.entorno(doc(),art.width,art.height,false,true),
   };
-  return {pinta,ajusta,agrega,quita,elige,ordena,abre,sueltaHerramienta,candado};
+  return {pinta,ajusta,agrega,quita,elige,ordena,abre,sueltaHerramienta,candado:ponCandado};
 })();

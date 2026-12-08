@@ -411,10 +411,13 @@ const Dibujo = (() => {
     }
     if(line)lines.push(line);return lines;
   }
+  // Los renglones de una letra de plantilla: los que escribió la persona (con Intro: `renglones`) o los que acomoda
+  // el título solo. Una capa con letra propia (o.font) va en esa letra aunque sea un dato chico.
+  const renglonesDe=(o,w,h)=>o.renglones&&o.text.includes('\n')?o.text.split('\n').map(r=>r.trim()||' '):o.role==='title'?linesFor(o.text,w,h):[o.text];
   function lettering(c,o,d,g,p,opts={}){
     if(!o.text)return;
-    const title=o.role==='title',w=g.width,h=g.height,rows=title?linesFor(o.text,w,h):[o.text];
-    const run=rows.map(v=>tipos(c,v,d.style.font,title,title?opts.ejes:null));
+    const title=o.role==='title',w=g.width,h=g.height,rows=renglonesDe(o,w,h),propia=o.font!=null;
+    const run=rows.map(v=>tipos(c,v,propia?o.font:d.style.font,title||propia,title?opts.ejes:null));
     const span=Math.max(...run.map(r=>r.width)),cap=Math.max(...run.map(r=>r.height));
     const rowHeight=h/(rows.length+(rows.length-1)*.18),sy=rowHeight/cap;
     const sx=w/span,stretch=opts.poster&&title&&rows.length===1;
@@ -427,50 +430,74 @@ const Dibujo = (() => {
   }
   function rect(c,x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h);}
   function ellipse(c,x,y,rx,ry,color){c.fillStyle=color;c.beginPath();c.ellipse(x,y,rx,ry,0,0,2*Math.PI);c.fill();}
-  function background(c,d,w,h,p,plan,im){
-    const id=d.style.layout,ed=d.style.edition||0;
-    if(sinFondo){}   // (sin fondo quedan solo los trazos del acomodo: filetes, lomo, puntos)
-    else if(conFondo(d))fondoPropio(c,d,w,h,p);   // (el fondo elegido a mano toma el lugar de la aguada y de la foto a sangre)
-    else{
-      rect(c,0,0,w,h,p[1]);
-      if(im&&['sangre','duotono'].includes(plan.mode)){
-        printPhoto(c,plan.mode==='duotono'?duotone(im,p):im,plan.photoCrop,0,0,w,h);
-      }else if(id===0&&d.adornos!==false){
-        // Tinta arrastrada, con la luz fuera de registro respecto de la palabra.
-        const gx=[.11,.87,.58][ed]*w,gy=[.19,.65,.84][ed]*h;
+  // LOS ADORNOS del acomodo (aguada, filete, lomo, barras, raya, puntos, campos, banda): cada uno es una capa de la
+  // pieza. Sin tocar se dibujan exactamente como siempre, debajo de todo; lo que la persona les cambia va en
+  // doc.adornos[tipo] = {oculta, borrada, candado, dx, dy, escala, giro, opacidad, color, nombre} (doc.adornos === false:
+  // ninguno, como EN BLANCO). Los `sangre` llenan de orilla a orilla: traen candado de fábrica (no se eligen al tocar
+  // la pieza) hasta que se les quite en CAPAS. caja: su centro, su medida y su giro, en px.
+  const SANGRE=new Set(['aguada','lomo','campo','campo2','banda']);
+  function adornosDe(d,w,h,p,plan,im){
+    if(d.adornos===false)return [];
+    const id=d.style.layout,ed=d.style.edition||0,cf=conFondo(d),out=[];
+    const caja=(x,y,ww,hh,angle=0)=>({x:x+ww/2,y:y+hh/2,width:ww,height:hh,angle});
+    if(!sinFondo&&!cf&&!(im&&['sangre','duotono'].includes(plan.mode))&&id===0){
+      // Tinta arrastrada, con la luz fuera de registro respecto de la palabra.
+      const gx=[.11,.87,.58][ed]*w,gy=[.19,.65,.84][ed]*h;
+      out.push({tipo:'aguada',nombre:'AGUADA',sinColor:true,caja:caja(0,0,w,h),pinta:c=>{
         const wash=c.createRadialGradient(gx,gy,0,gx,gy,Math.max(w,h)*.91);
-        wash.addColorStop(0,p[5]);wash.addColorStop(.41,p[3]);wash.addColorStop(1,p[1]);rect(c,0,0,w,h,wash);
-      }
+        wash.addColorStop(0,p[5]);wash.addColorStop(.41,p[3]);wash.addColorStop(1,p[1]);rect(c,0,0,w,h,wash);}});
     }
-    if(d.adornos===false)return;   // (los adornos del acomodo se quitaron: queda el fondo solo)
     if(id===7&&!im&&ed===2){
-      const x=plan.title[0]*w,y=(plan.title[1]-.16)*h;
-      rect(c,x-.13*w,y,.26*w,Math.min(w,h)*.002,p[2]);
+      const x=plan.title[0]*w,y=(plan.title[1]-.16)*h,a=Math.min(w,h)*.002;
+      out.push({tipo:'filete',nombre:'FILETE',caja:caja(x-.13*w,y,.26*w,a),pinta:(c,k)=>rect(c,x-.13*w,y,.26*w,a,k||p[2])});
     }
     if(id===2){
       const side=plan.title[0]<.5,x=side?0:plan.split*w,cw=(side?plan.split:1-plan.split)*w;
-      if(!conFondo(d)&&!sinFondo)rect(c,x,0,cw,h,p[1]);   // (el lomo deja ver el fondo propio)
+      if(!cf&&!sinFondo)out.push({tipo:'lomo',nombre:'LOMO',caja:caja(x,0,cw,h),pinta:(c,k)=>rect(c,x,0,cw,h,k||p[1])});   // (el lomo deja ver el fondo propio)
       const ix=x+plan.mx*w,iw=cw-2*plan.mx*w;
-      for(let i=0;i<18;i++){
-        const pos=i/18,stroke=1+((i*7+d.style.kit)%4);
-        rect(c,ix+pos*iw,h*(.84+.02*(i%3===0)),iw*stroke/120,h*.065,p[2]);
-      }
-      rect(c,ix,h*.48,iw,h*.0025,p[2]);
-      for(let i=0;i<3;i++)ellipse(c,ix+iw*(.12+.22*i),h*.095,iw*.07,iw*.07,p[[2,3,4][i]]);
+      out.push({tipo:'barras',nombre:'BARRAS',caja:caja(ix,h*.84,iw*(17/18)+iw*4/120,h*.085),pinta:(c,k)=>{
+        for(let i=0;i<18;i++){const pos=i/18,stroke=1+((i*7+d.style.kit)%4);rect(c,ix+pos*iw,h*(.84+.02*(i%3===0)),iw*stroke/120,h*.065,k||p[2]);}}});
+      out.push({tipo:'raya',nombre:'RAYA',caja:caja(ix,h*.48,iw,h*.0025),pinta:(c,k)=>rect(c,ix,h*.48,iw,h*.0025,k||p[2])});
+      out.push({tipo:'puntos',nombre:'PUNTOS',caja:caja(ix+iw*.05,h*.095-iw*.07,iw*.58,iw*.14),pinta:(c,k)=>{
+        for(let i=0;i<3;i++)ellipse(c,ix+iw*(.12+.22*i),h*.095,iw*.07,iw*.07,k||p[[2,3,4][i]]);}});
     }
     if(id===5&&!sinFondo){
       const s=plan.split,side=plan.graphic[0]<.5;
-      if(plan.verticalGrid){
-        rect(c,s*w,0,(1-s)*w,h,p[3]);rect(c,0,h*.63,s*w,h*.37,p[4]);
-      }else{
-        rect(c,0,s*h,w,(1-s)*h,p[3]);rect(c,(side?.60:0)*w,s*h,.4*w,(1-s)*h,p[4]);
-      }
+      const [a,b]=plan.verticalGrid?[[s*w,0,(1-s)*w,h],[0,h*.63,s*w,h*.37]]:[[0,s*h,w,(1-s)*h],[(side?.60:0)*w,s*h,.4*w,(1-s)*h]];
+      out.push({tipo:'campo',nombre:'CAMPO',caja:caja(...a),pinta:(c,k)=>rect(c,...a,k||p[3])});
+      out.push({tipo:'campo2',nombre:'CAMPO 2',caja:caja(...b),pinta:(c,k)=>rect(c,...b,k||p[4])});
     }
     if(id===6&&!im){
-      c.save();c.translate(w*.5,h*.5);c.rotate(plan.title[4]);
-      if(!sinFondo)rect(c,-w,-h*.195,w*2,h*.39,p[3]);
-      rect(c,-w,h*.21,w*2,h*.009,p[2]);c.restore();
+      const an=plan.title[4],cy=h*.2145;
+      const gira=f=>c=>{c.save();c.translate(w*.5,h*.5);c.rotate(an);f(c);c.restore();};
+      if(!sinFondo)out.push({tipo:'banda',nombre:'BANDA',caja:{x:w*.5,y:h*.5,width:w*2,height:h*.39,angle:an},pinta:(c,k)=>gira(c=>rect(c,-w,-h*.195,w*2,h*.39,k||p[3]))(c)});
+      out.push({tipo:'raya6',nombre:'RAYA',caja:{x:w*.5-Math.sin(an)*cy,y:h*.5+Math.cos(an)*cy,width:w*2,height:h*.009,angle:an},pinta:(c,k)=>gira(c=>rect(c,-w,h*.21,w*2,h*.009,k||p[2]))(c)});
     }
+    for(const a of out)a.sangre=SANGRE.has(a.tipo);
+    return out;
+  }
+  // Un adorno con sus cambios: sin cambios se pinta tal cual (los mismos puntos de siempre).
+  function pintaAdorno(c,a,o,w,h){
+    if(o&&(o.oculta||o.borrada))return;
+    const mueve=!!o&&(!!o.dx||!!o.dy||(o.escala!=null&&o.escala!==1)||!!o.giro),alfa=!!o&&o.opacidad!=null&&o.opacidad<1;
+    if(!mueve&&!alfa){a.pinta(c,o?.color);return;}
+    c.save();if(alfa)c.globalAlpha*=Math.max(0,o.opacidad);
+    if(mueve){const b=a.caja;c.translate(b.x+(o.dx||0)*w,b.y+(o.dy||0)*h);c.rotate(o.giro||0);c.scale(o.escala||1,o.escala||1);c.translate(-b.x,-b.y);}
+    a.pinta(c,o?.color);c.restore();
+  }
+  // El fondo (liso, degradado, imagen, foto a sangre) y encima los adornos; `filtro` dice qué adornos (dibujo por
+  // partes) y `base` si va el fondo.
+  function background(c,d,w,h,p,plan,im,filtro=null,base=true){
+    if(base){
+      if(sinFondo){}   // (sin fondo quedan solo los trazos del acomodo: filetes, lomo, puntos)
+      else if(conFondo(d))fondoPropio(c,d,w,h,p);   // (el fondo elegido a mano toma el lugar de la aguada y de la foto a sangre)
+      else{
+        rect(c,0,0,w,h,p[1]);
+        if(im&&['sangre','duotono'].includes(plan.mode))printPhoto(c,plan.mode==='duotono'?duotone(im,p):im,plan.photoCrop,0,0,w,h);
+      }
+    }
+    const extra=d.adornos&&typeof d.adornos==='object'?d.adornos:null;
+    adornosDe(d,w,h,p,plan,im).forEach((a,i)=>{if(!filtro||filtro(a,i))pintaAdorno(c,a,extra?.[a.tipo],w,h);});
   }
   function graphicLayer(c,d,g,p,plan,im,t){
     const id=d.style.layout,fase=t==null?0:t,semilla=semillaDe(d);
@@ -545,7 +572,7 @@ const Dibujo = (() => {
     fluir:()=>({largo:.64,brillo:.4})
   };
   const LEGIBLES=new Set(['malla','lineas','desfase']);
-  function dataLayer(c,o,d,g,p,plan,im){
+  function dataLayer(c,o,d,g,p,plan,im,canvas=null,t=null){
     if(!o.text)return;
     let ink=p[2];
     if(d.style.layout===5)ink=contrast(p[4],p[5],p[2],p[1]);
@@ -554,11 +581,17 @@ const Dibujo = (() => {
       const textWidth=Math.min(g.width,glyph.width*g.height/glyph.height);
       rect(c,-textWidth*.55,-g.height*.68,textWidth*1.1,g.height*1.36,p[1]);
     }
+    // (un dato con efecto propio: su letra pasa por flipEfectos; la cartela de atrás no)
+    const ef=canvas&&o.effect!=null?EFECTOS[o.effect]:null;
+    if(ef){
+      const tr=c.getTransform(),clave=JSON.stringify([o,d.style.font,ink,p,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100))]);
+      if(conEfecto(c,canvas,o.id,clave,ef,ajustesEfecto(ef,p,p[1],o.color||ink,g.height*Math.hypot(tr.c,tr.d),canvas.width,canvas.height,d),t,k=>lettering(k,o,d,g,p,{ink:o.color||ink})))return;
+    }
     lettering(c,o,d,g,p,{ink:o.color||ink});
   }
   // El título: se mueve con flipMovimiento y, si lleva efecto, su letra va a una capa que pasa por flipEfectos.
   function titulo(c,canvas,o,d,g,p,plan,im,w,h,t,indice){
-    const mv=movimiento(d,t,indice),ef=EFECTOS[d.style.effect],G=ef?grafica(w,h):null;
+    const mv=movimiento(d,t,indice),ef=EFECTOS[o.effect!=null?o.effect:d.style.effect],G=ef?grafica(w,h):null;   // (con efecto propio, el suyo)
     const mueve=()=>{c.translate(mv.dx*g.width,mv.dy*g.height);c.rotate(mv.giro);c.scale(mv.escala,mv.escala);c.globalAlpha*=mv.opacidad;};
     if(G){
       try{
@@ -582,7 +615,7 @@ const Dibujo = (() => {
   // tramo de la pila) y opciones.acabado false (sin el acabado de la pieza entera; ver acaba).
   let parte=null;
   function draw(destino,d,photo,t=0,sel=null,gesture=null,opciones=null){
-    sinFondo=!!opciones?.sinFondo;parte=opciones&&(opciones.fondo===false||opciones.desde!=null||opciones.hasta!=null||opciones.acabado===false)?opciones:null;
+    sinFondo=!!opciones?.sinFondo;parte=opciones&&(opciones.fondo===false||opciones.desde!=null||opciones.hasta!=null||opciones.acabado===false||opciones.adorno)?opciones:null;
     try{return dibuja(destino,d,photo,t,sel,gesture);}finally{sinFondo=false;parte=null;}
   }
   // Una capa libre (con `tipo`) la dibuja quien registró su tipo (Lienzo, lienzo.js): aquí solo se le da su lugar.
@@ -594,9 +627,13 @@ const Dibujo = (() => {
     const plan=composition(d),foto=d.photoMeta&&photo?.naturalWidth?photo:null;
     // Con un fondo propio, la foto que iba a sangre ya no está detrás: la pieza se lee como una sin foto.
     const im=foto&&(conFondo(d)||sinFondo)&&['sangre','duotono'].includes(plan.mode)?null:foto;
-    const sinBase=sinFondo||parte?.fondo===false;
+    const pa=parte?.adorno,sinBase=sinFondo||parte?.fondo===false||(!!pa&&pa.modo!=='abajo');
     if(sinBase){c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);c.restore();}
-    c.save();if(parte?.fondo!==false)background(c,d,w,h,p,plan,im);
+    c.save();
+    if(pa){   // (un gesto sobre un adorno: lo de abajo de él con el fondo, él solo, o lo de encima)
+      const k=adornosDe(d,w,h,p,plan,im).findIndex(a=>a.tipo===pa.tipo);
+      background(c,d,w,h,p,plan,im,(a,i)=>pa.modo==='abajo'?i<k:pa.modo==='sola'?i===k:i>k,pa.modo==='abajo');
+    }else if(parte?.fondo!==false)background(c,d,w,h,p,plan,im);
     const boxes=[],desde=parte?.desde??0,hasta=parte?.hasta??d.objects.length;
     for(let n=0;n<d.objects.length;n++){
       const o=d.objects[n];
@@ -616,7 +653,7 @@ const Dibujo = (() => {
       c.translate(g.x,g.y);c.rotate(g.angle);
       if(o.role==='graphic')graphicLayer(c,d,g,tinteDe(o,p),plan,im,t);
       else if(o.role==='title')titulo(c,canvas,o,d,g,p,plan,im,w,h,t,titulos-1);
-      else dataLayer(c,o,d,g,p,plan,im);
+      else dataLayer(c,o,d,g,p,plan,im,canvas,t);
       c.restore();
     }
     if(parte?.acabado!==false)acabado(c,canvas,d,p,t);
@@ -632,6 +669,38 @@ const Dibujo = (() => {
       if(o?.role==='title')titleLayer(c,o,d,g,p,plan,im,w,h);else if(o&&o.role!=='graphic')dataLayer(c,o,d,g,p,plan,im);c.restore();
     }
     c.restore();return boxes;
+  }
+  // ESCRIBIR en una letra de plantilla: dónde cae cada borde de letra de sus renglones tal como se dibujan (sin el
+  // movimiento), en px del lienzo, relativo al centro de la capa y sin girar. desde: dónde empieza el renglón en o.text.
+  const medidor=document.createElement('canvas').getContext('2d');
+  function medidasLetra(v,font,display){
+    if(!display){
+      medidor.font='600 100px Chivo, Arial, sans-serif';medidor.textAlign='left';medidor.textBaseline='alphabetic';
+      const m=medidor.measureText(v),l=m.actualBoundingBoxLeft,r=m.actualBoundingBoxRight,x0=(l-r)/2,bordes=[];
+      for(let k=0;k<=v.length;k++)bordes.push(x0+medidor.measureText(v.slice(0,k)).width);
+      return {width:Math.max(1,l+r),height:Math.max(1,m.actualBoundingBoxAscent+m.actualBoundingBoxDescent),bordes};
+    }
+    const [familia,ejes]=ejesDe(font,null),m=flipTipos.mide(v,familia,ejes,100),off=-(m.x+m.ancho/2),av=m.avances||[],bordes=[];
+    if(av.length===v.length){for(const a of av)bordes.push(off+a.x);const u=av[av.length-1];bordes.push(off+(u?u.x+u.avance:0));}
+    else for(let k=0;k<=v.length;k++)bordes.push(off+m.x+m.ancho*k/Math.max(1,v.length));   // (letras compuestas: reparto parejo)
+    return {width:Math.max(1,m.ancho),height:Math.max(1,m.alto),bordes};
+  }
+  function filasDeLetra(o,d,w,h){
+    const plan=composition(d),g=geometry(o,d,w,h,plan),title=o.role==='title',id=d.style.layout,ed=d.style.edition||0;
+    let bw=g.width,bh=g.height,ox=0,oy=0,poster=title&&id!==7;
+    if(title&&id===3){const n=ed===2?3:4,gap=bh*.022,rh=(bh-gap*(n-1))/n,i=(ed+1)%n,lw=ed===2?bw*(.64+.36*i/(n-1)):ed===1?bw*(1-.07*i):bw;ox=(ed===2?1:ed===1?-1:0)*(bw-lw)/2;oy=-bh/2+rh/2+i*(rh+gap);bw=lw;bh=rh;poster=true;}
+    else if(title&&id===4){bw=g.width*.78;bh=g.height*(ed===1?.56:.36);}
+    const text=o.text||'',propia=o.font!=null,rows=text?renglonesDe(o,bw,bh):[' '];
+    const med=rows.map(r=>medidasLetra(r,propia?o.font:d.style.font,title||propia));
+    const span=Math.max(...med.map(m=>m.width)),cap=Math.max(...med.map(m=>m.height));
+    const rowHeight=bh/(rows.length+(rows.length-1)*.18),sy=rowHeight/cap,sx=bw/span,stretch=poster&&rows.length===1;
+    const xs=stretch?sx:Math.min(sx,sy),ys=stretch?Math.min(sy,sx*3.1):xs;
+    let ptr=0;
+    const filas=rows.map((r,i)=>{
+      let desde=r.trim()?text.indexOf(r,ptr):-1;if(desde<0)desde=Math.min(ptr,text.length);ptr=desde+r.length;
+      return {desde,largo:Math.min(r.length,text.length-desde),yc:oy+(i-(rows.length-1)/2)*rowHeight*1.18,alto:Math.max(cap*ys,8),xs:med[i].bordes.map(x=>ox+xs*x)};
+    });
+    return {x:g.x,y:g.y,angle:g.angle,filas};
   }
   // El acabado de la pieza sobre un lienzo ya compuesto (el editor lo pone encima de las partes mientras se arrastra).
   function acaba(destino,d,t=0){
@@ -665,6 +734,8 @@ const Dibujo = (() => {
     seMueve:d=>!!MOVS[d.style.motion]||algunaMueve(d),fotos,encuadre,falta:null,
     // (para las capas libres de lienzo.js: la imagen de un fotoId, las letras de la casa, los efectos y el acabado)
     imagen:imagenDe,ejes:ejesDe,glifo:(texto,font,delta)=>tipos(null,texto,font,true,delta),EFECTOS,conEfecto,ajustesEfecto,acaba,
-    capaLibre:null,capaSeMueve:null};
+    capaLibre:null,capaSeMueve:null,filasDeLetra,SANGRE,
+    // (los adornos del acomodo de una pieza, sin dibujar: tipo, nombre, caja y si son a sangre; hayFoto: la de la pieza)
+    adornos:(d,w,h,hayFoto=!!d.photoMeta)=>{const plan=composition(d),im=hayFoto&&!conFondo(d)||hayFoto&&!['sangre','duotono'].includes(plan.mode)?{}:null;return adornosDe(d,w,h,paletteOf(d),plan,im).map(({pinta,...a})=>a);}};
   return api;
 })();

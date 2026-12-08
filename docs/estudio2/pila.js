@@ -1,7 +1,8 @@
 'use strict';
-// CAPAS: la pila de la pieza en una hoja, de la de encima a la de abajo y el FONDO al final (con los ADORNOS de la
-// plantilla, si los trae, justo encima). Cada fila: su miniatura y su nombre; tocarla la elige, el ojo la oculta, el
-// candado la fija, la asa (≡) la sube o la baja arrastrando y deslizarla a la izquierda la borra (con DESHACER).
+// CAPAS: la pila de la pieza en una hoja, de la de encima a la de abajo; luego los adornos de la plantilla (cada uno su
+// fila) y el FONDO al final. Cada fila: su miniatura y su nombre; tocarla la elige, doble toque en el nombre lo cambia,
+// el ojo la oculta, el candado la fija, la asa (≡) la sube o la baja arrastrando (la fila sigue al dedo y las demás le
+// abren lugar) y deslizarla a la izquierda la borra (con DESHACER en el aviso).
 const Pila=(()=>{
   const L='fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
   const svg=p=>'<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">'+p+'</svg>';
@@ -20,84 +21,120 @@ const Pila=(()=>{
   }
   function pinta(host){
     const d=doc(),lista=document.createElement('div');lista.className='pila';lista.setAttribute('role','list');lista.setAttribute('aria-label','Capas');
-    for(let i=d.objects.length-1;i>=0;i--)lista.append(fila(d.objects[i]));
-    if(d.objects.some(o=>o.role))lista.append(filaFija('adornos','ADORNOS',d.adornos===false));
-    lista.append(filaFija('fondo','FONDO',false));
+    for(let i=d.objects.length-1;i>=0;i--){const o=d.objects[i];if(o.role&&o.role!=='graphic'&&!o.text)continue;lista.append(fila(o,true));}   // (un dato vacío de la plantilla no se ve: no tiene fila)
+    for(const {o} of Lienzo.adornos(d).reverse())lista.append(fila(o,false));
+    lista.append(filaFondo());
     host.append(lista);
     requestAnimationFrame(()=>minis(lista));
   }
-  function fila(o){
+  // Una fila: de la pila (con asa para reordenar) o de un adorno (no se reordena: va debajo de todo).
+  function fila(o,conAsa){
     const f=document.createElement('div');f.className='capa-fila';f.dataset.id=o.id;f.setAttribute('role','listitem');
     f.classList.toggle('elegida',o.id===selected);f.classList.toggle('apagada',!!o.oculta);
     const mini=document.createElement('canvas');mini.className='mini';mini.width=88;mini.height=88;
     const nombre=document.createElement('span');nombre.className='nombre';nombre.textContent=Lienzo.nombreDe(o);
     const ojo=boton(o.oculta?ICON.ojoNo:ICON.ojo,o.oculta?'Mostrar '+nombre.textContent:'Ocultar '+nombre.textContent,()=>{
-      checkpoint();if(o.oculta)delete o.oculta;else{o.oculta=true;if(selected===o.id)selected=null;}editorDirty=true;saved();info();drawRail();},!o.oculta);
+      const x=Lienzo.capaPorId(doc(),o.id);checkpoint();if(x.oculta)delete x.oculta;else{x.oculta=true;if(selected===x.id)selected=null;}editorDirty=true;saved();info();drawRail();},!o.oculta);
     ojo.classList.add('ojo');
-    const cand=boton(o.candado?ICON.candado:ICON.abierto,o.candado?'Quitar el candado de '+nombre.textContent:'Poner candado a '+nombre.textContent,()=>Riel.candado(o),!!o.candado);
+    const cerrado=Lienzo.conCandado(o);
+    const cand=boton(cerrado?ICON.candado:ICON.abierto,cerrado?'Quitar el candado de '+nombre.textContent:'Poner candado a '+nombre.textContent,()=>Riel.candado(Lienzo.capaPorId(doc(),o.id)),cerrado);
     cand.classList.add('cand');
-    const asa=document.createElement('span');asa.className='asa';asa.innerHTML=ICON.asa;asa.setAttribute('aria-hidden','true');
-    f.append(mini,nombre,ojo,cand,asa);
-    gestos(f,asa,o);
+    f.append(mini,nombre,ojo,cand);
+    if(conAsa){const asa=document.createElement('span');asa.className='asa';asa.innerHTML=ICON.asa;asa.setAttribute('aria-label','Subir o bajar '+nombre.textContent);f.append(asa);}
+    else{const hueco=document.createElement('span');hueco.className='hueco';f.append(hueco);}
+    gestos(f,o);
     return f;
   }
-  function filaFija(que,nombre,apagada){
-    const f=document.createElement('div');f.className='capa-fila fija';f.dataset.fija=que;f.setAttribute('role','listitem');f.classList.toggle('apagada',apagada);
+  function filaFondo(){
+    const f=document.createElement('div');f.className='capa-fila fija';f.dataset.fija='fondo';f.setAttribute('role','listitem');
     const mini=document.createElement('canvas');mini.className='mini';mini.width=88;mini.height=88;
-    const n=document.createElement('span');n.className='nombre';n.textContent=nombre;f.append(mini,n);
-    if(que==='adornos')f.append(boton(apagada?ICON.ojoNo:ICON.ojo,apagada?'Mostrar los adornos de la plantilla':'Quitar los adornos de la plantilla',()=>{
-      checkpoint();const d=doc();if(d.adornos===false)delete d.adornos;else d.adornos=false;editorDirty=true;saved();drawRail();},!apagada));
-    f.onclick=()=>{if(que==='fondo'){selected=null;Colores.abre();}};
+    const n=document.createElement('span');n.className='nombre';n.textContent='FONDO';f.append(mini,n);
+    f.onclick=()=>{selected=null;Colores.abre();};
     return f;
   }
-  // Las miniaturas: cada capa sola, recortada a su caja; el fondo, la pieza sin capas.
+  // Las miniaturas: cada capa sola (sobre el color del fondo de la pieza), recortada a su caja; el fondo, solo él.
   const hoja=document.createElement('canvas');hoja.__capa='pila:miniatura';
   function minis(lista){
     const d=doc();if(!d||!lista.isConnected)return;
     const A=D.formats[d.format][2],W=240,H=Math.round(W/A);
     if(hoja.width!==W||hoja.height!==H){hoja.width=W;hoja.height=H;}
     for(const f of lista.querySelectorAll('.capa-fila')){
-      const c=f.querySelector('canvas'),k=c.getContext('2d');k.fillStyle=D.paletteOf(d)[1];k.fillRect(0,0,c.width,c.height);   // (cada capa sobre el color del fondo de la pieza)
+      const c=f.querySelector('canvas'),k=c.getContext('2d');k.fillStyle=D.paletteOf(d)[1];k.fillRect(0,0,c.width,c.height);
       try{
         if(f.dataset.fija){
-          if(f.dataset.fija==='adornos'){const d2={...d,objects:[],adornos:undefined};D.draw(hoja,d2,photo,0,null,null,{acabado:false});}
-          else D.draw(hoja,{...d,adornos:false},photo,0,null,null,{hasta:0,acabado:false});
+          D.draw(hoja,{...d,adornos:false},photo,0,null,null,{hasta:0,acabado:false});
           const s=Math.min(c.width/W,c.height/H);k.drawImage(hoja,(c.width-W*s)/2,(c.height-H*s)/2,W*s,H*s);continue;
         }
-        const i=d.objects.findIndex(o=>o.id===f.dataset.id);if(i<0)continue;
-        D.draw(hoja,d,photo,0,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false});
-        const b=Lienzo.caja(d.objects[i],d,W,H),x0=Math.max(0,b.x-b.rx),y0=Math.max(0,b.y-b.ry),x1=Math.min(W,b.x+b.rx),y1=Math.min(H,b.y+b.ry);
+        const o=Lienzo.capaPorId(d,f.dataset.id);if(!o)continue;
+        if(o.adorno)D.draw(hoja,d,photo,0,null,null,{adorno:{tipo:o.adorno,modo:'sola'},hasta:0,acabado:false});
+        else{const i=d.objects.indexOf(o);D.draw(hoja,d,photo,0,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false});}
+        const b=Lienzo.caja(o,d,W,H),x0=Math.max(0,b.x-b.rx),y0=Math.max(0,b.y-b.ry),x1=Math.min(W,b.x+b.rx),y1=Math.min(H,b.y+b.ry);
         if(x1-x0<1||y1-y0<1)continue;
         const s=Math.min(c.width*.9/(x1-x0),c.height*.9/(y1-y0),4);
         k.drawImage(hoja,x0,y0,x1-x0,y1-y0,(c.width-(x1-x0)*s)/2,(c.height-(y1-y0)*s)/2,(x1-x0)*s,(y1-y0)*s);
       }catch(err){console.error(err);}
     }
   }
-  // Tocar elige; deslizar a la izquierda borra; la asa reordena.
-  function gestos(f,asa,o){
+  // Renombrar: doble toque en el nombre; Intro o fuera, listo; vacío, vuelve al de fábrica.
+  function renombra(f,o){
+    const n=f.querySelector('.nombre');if(!n)return;
+    const c=document.createElement('input');c.className='nombre-campo';c.value=Lienzo.nombreDe(o);c.maxLength=24;c.autocomplete='off';c.setAttribute('aria-label','Nombre de la capa');
+    let hecho=false;
+    const listo=guarda=>{
+      if(hecho)return;hecho=true;
+      if(guarda){const x=Lienzo.capaPorId(doc(),o.id),v=c.value.replace(/\s+/g,' ').trim().slice(0,24);if(x&&v!==Lienzo.nombreDe(x)){checkpoint();if(v)x.nombre=v;else delete x.nombre;saved();}}
+      drawRail();
+    };
+    c.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();listo(true);}else if(e.key==='Escape'){e.preventDefault();listo(false);}e.stopPropagation();};
+    c.onblur=()=>listo(true);c.onpointerdown=e=>e.stopPropagation();
+    n.replaceWith(c);c.focus();c.select();
+  }
+  // Tocar elige; doble toque en el nombre lo cambia; deslizar a la izquierda borra; la asa reordena.
+  let ultimo=null;
+  function gestos(f,o){
     let ini=null;
-    f.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.pila-b'))return;ini={x:e.clientX,y:e.clientY,id:e.pointerId,asa:!!e.target.closest('.asa'),eje:''};
-      if(ini.asa){e.preventDefault();f.setPointerCapture(e.pointerId);f.classList.add('arrastre');}});
+    f.addEventListener('pointerdown',e=>{
+      if(e.button!==0||e.target.closest('.pila-b,.nombre-campo'))return;
+      ini={x:e.clientX,y:e.clientY,id:e.pointerId,asa:!!e.target.closest('.asa'),eje:'',enNombre:!!e.target.closest('.nombre')};
+      if(ini.asa){
+        e.preventDefault();f.setPointerCapture(e.pointerId);f.classList.add('arrastre');
+        const filas=[...f.parentElement.querySelectorAll('.capa-fila:not(.fija)[data-id]')].filter(x=>x.querySelector('.asa'));
+        ini.filas=filas;ini.vi=filas.indexOf(f);ini.alto=f.getBoundingClientRect().height+4;ini.destino=ini.vi;
+      }
+    });
     f.addEventListener('pointermove',e=>{
       if(!ini||e.pointerId!==ini.id)return;const dx=e.clientX-ini.x,dy=e.clientY-ini.y;
-      if(ini.asa){f.style.transform='translateY('+dy+'px)';return;}
+      if(ini.asa){
+        f.style.transform='translateY('+dy+'px)';
+        const n=ini.filas.length,dest=D.clamp(ini.vi+Math.round(dy/ini.alto),0,n-1);ini.destino=dest;
+        ini.filas.forEach((x,i)=>{if(x===f)return;const corre=dest>ini.vi&&i>ini.vi&&i<=dest?-ini.alto:dest<ini.vi&&i<ini.vi&&i>=dest?ini.alto:0;x.style.transform=corre?'translateY('+corre+'px)':'';});
+        return;
+      }
       if(!ini.eje&&Math.hypot(dx,dy)>8){ini.eje=Math.abs(dx)>Math.abs(dy)?'x':'y';if(ini.eje==='x')f.setPointerCapture(e.pointerId);}
       if(ini.eje==='x')f.style.transform='translateX('+Math.min(0,dx)+'px)';
     });
     const suelta=(e,cancel)=>{
       if(!ini||e.pointerId!==ini.id)return;const dx=e.clientX-ini.x,dy=e.clientY-ini.y,era=ini;ini=null;
-      f.style.transform='';f.classList.remove('arrastre');
-      if(cancel)return;
+      f.classList.remove('arrastre');
       if(era.asa){
-        const filas=[...f.parentElement.querySelectorAll('.capa-fila:not(.fija)')],alto=f.getBoundingClientRect().height+4;
-        const pasos=Math.round(dy/alto);if(!pasos)return;
-        const l=doc().objects,i=l.indexOf(o),j=D.clamp(i-pasos,0,l.length-1);if(i<0||i===j||filas.length<2)return;
-        checkpoint();l.splice(j,0,l.splice(i,1)[0]);editorDirty=true;saved();drawRail();return;
+        if(!cancel&&era.destino!==era.vi){
+          const l=doc().objects,i=l.indexOf(Lienzo.capaPorId(doc(),o.id)),j=l.indexOf(Lienzo.capaPorId(doc(),era.filas[era.destino].dataset.id));   // (toma el lugar de la fila a la que llegó)
+          if(i>=0&&j>=0){checkpoint();l.splice(j,0,l.splice(i,1)[0]);editorDirty=true;saved();drawRail();return;}   // (se vuelve a armar ya en su orden: nada salta)
+        }
+        for(const x of era.filas)x.style.transform='';return;
       }
+      f.style.transform='';
+      if(cancel)return;
       if(era.eje==='x'&&dx<-72){Riel.quita(o.id);return;}
-      if(!era.eje&&Math.hypot(dx,dy)<8)Riel.elige(o.id);
+      if(!era.eje&&Math.hypot(dx,dy)<8){
+        const ahora=performance.now(),doble=era.enNombre&&ultimo&&ultimo.id===o.id&&ahora-ultimo.t<380;
+        ultimo={id:o.id,t:ahora};
+        if(doble){ultimo=null;renombra(f,o);return;}
+        if(selected!==o.id)Riel.elige(o.id);
+      }
     };
     f.addEventListener('pointerup',e=>suelta(e,false));f.addEventListener('pointercancel',e=>suelta(e,true));
+    f.addEventListener('dblclick',e=>{if(e.target.closest('.nombre'))renombra(f,o);});
   }
   return {pinta};
 })();

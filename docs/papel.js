@@ -648,14 +648,62 @@ void main() {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
     return t;
   }
-  function target(w, h, filter) {
+  // ── El banco: telas de la gráfica y lienzos ya creados, para el horneado que sigue ──
+  // En un teléfono, crear una tela del tamaño del visor cuesta de 15 a 30 ms, y un lienzo, de 7 a 17; cada horneado
+  // pide seis y cinco. Lo que se suelta (solo medidas de visor) se guarda un rato y el siguiente horneado lo reusa:
+  // toda pasada escribe la tela entera, así que lo que traía no cuenta.
+  const BANCO = { telas: [], lienzos: [] };
+  let VEL = 1, VEL_MEDIDA = false;
+  const PUNTOS_REF = 1860000;           // el visor de un teléfono (1024 × 1816): a esa medida van los pesos de los pasos
+  const BANCO_PUNTOS = 2400000, BANCO_TELAS = 8, BANCO_LIENZOS = 6, BANCO_TELAS_MS = 20000, BANCO_LIENZOS_MS = 5000;
+  const REINICIA = typeof CanvasRenderingContext2D !== 'undefined' && typeof CanvasRenderingContext2D.prototype.reset === 'function';
+  const telasEnBanco = (w, h) => BANCO.telas.reduce((n, e) => n + (e.x.w === w && e.x.h === h ? 1 : 0), 0);
+  const lienzosEnBanco = (w, h) => BANCO.lienzos.reduce((n, e) => n + (e.c.width === w && e.c.height === h ? 1 : 0), 0);
+  function nuevaTela(w, h, filter) {
+    const t0 = now();
     const gl = G.gl, t = texture(filter, w, h), f = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('PAPEL: sin tela de gráfica');
+    // (comprobar la tela espera a la gráfica: lo que tarda dice qué tan rápida es en este aparato —1 = el teléfono
+    //  de referencia—, y con eso se ajustan los pesos de los pasos: una computadora hornea en tres cuadros)
+    if (w * h >= 500000) { const v = clamp((now() - t0) / (16 * w * h / PUNTOS_REF), 0.12, 1.5); VEL = VEL_MEDIDA ? VEL * 0.6 + v * 0.4 : v; VEL_MEDIDA = true; }
     return { t, f, w, h };
   }
-  function freeTarget(x) { if (!x || !G.gl) return; G.gl.deleteFramebuffer(x.f); G.gl.deleteTexture(x.t); }
+  function target(w, h, filter) {
+    const i = BANCO.telas.findIndex(e => e.x.w === w && e.x.h === h);
+    if (i < 0) return nuevaTela(w, h, filter);
+    const gl = G.gl, x = BANCO.telas.splice(i, 1)[0].x;
+    gl.bindTexture(gl.TEXTURE_2D, x.t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    return x;
+  }
+  function borrarTela(x) { G.gl.deleteFramebuffer(x.f); G.gl.deleteTexture(x.t); }
+  function freeTarget(x) {
+    if (!x || !G.gl) return;
+    if (x.w * x.h > BANCO_PUNTOS) { borrarTela(x); return; }
+    if (BANCO.telas.length >= BANCO_TELAS) borrarTela(BANCO.telas.shift().x);
+    BANCO.telas.push({ x, at: now() });
+  }
+  function soltarLienzo(c) {
+    if (!c || !c.width) return;
+    if (!REINICIA || c.width * c.height > BANCO_PUNTOS || c.width * c.height < 200000) { c.width = 0; c.height = 0; return; }
+    if (BANCO.lienzos.length >= BANCO_LIENZOS) { const v = BANCO.lienzos.shift().c; v.width = 0; v.height = 0; }
+    BANCO.lienzos.push({ c, at: now() });
+  }
+  // (lost: la gráfica ya no existe; sus telas se fueron con ella)
+  function vaciarBanco(lost) {
+    if (!lost && G.gl) for (const e of BANCO.telas) borrarTela(e.x);
+    BANCO.telas.length = 0;
+    for (const e of BANCO.lienzos) { e.c.width = 0; e.c.height = 0; }
+    BANCO.lienzos.length = 0;
+  }
+  function barrerBanco(t) {
+    for (let i = BANCO.telas.length - 1; i >= 0; i--) if (t - BANCO.telas[i].at > BANCO_TELAS_MS) borrarTela(BANCO.telas.splice(i, 1)[0].x);
+    for (let i = BANCO.lienzos.length - 1; i >= 0; i--) if (t - BANCO.lienzos[i].at > BANCO_LIENZOS_MS) { const c = BANCO.lienzos.splice(i, 1)[0].c; c.width = 0; c.height = 0; }
+  }
+  // Una franja de una pasada (de abajo arriba): la misma pasada, repartida en varios cuadros del visor.
+  function franja(w, h, i, n) { const gl = G.gl, y0 = Math.round(h * i / n), y1 = Math.round(h * (i + 1) / n); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0, w, y1 - y0); }
   function quadPass(prog, fb, w, h, set) {
     const gl = G.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb ? fb.f : null);
@@ -679,7 +727,8 @@ void main() {
     abandonar();
     for (const b of bakes.values()) freeBake(b, lost);
     bakes.clear(); last = null;
-    for (const g of geos.values()) g.vbo = null;
+    for (const g of geos.values()) { g.vbo = null; g.vboPos = null; }
+    vaciarBanco(lost);
     const gl = G.gl;
     if (gl && !lost) { try { const e = gl.getExtension('WEBGL_lose_context'); if (e) e.loseContext(); } catch (_) {} }
     if (G.canvas) { G.canvas.width = 1; G.canvas.height = 1; }
@@ -702,7 +751,7 @@ void main() {
     const fields = new Uint8Array(fw * fh * 4), F = new Float32Array(fw * fh);
     const s = seed >>> 0, fbm = FlipSello.fbm, ra = _stampHash(3, 521, s) * Math.PI, rc = Math.cos(ra), rs = Math.sin(ra);
     for (let y = 0, i = 0; y < fh; y++) {
-      if (y && y % 16 === 0 && now() - t0 >= 5) { pausa(); yield; t0 = now(); }
+      if (y && now() - t0 >= 4) { pausa(); yield; t0 = now(); }
       for (let x = 0; x < fw; x++, i++) {
         const X = x0 + x, Y = y0 + y;
         // flóculos: dos escalas (de 1 a 4 mm), con contraste
@@ -743,7 +792,7 @@ void main() {
     let count = 0, tick = 0;
     for (const k of kinds) {
       for (let i = 0; i < k.n; i++) {
-        if ((++tick & 4095) === 0) { pausa(); yield; t0 = now(); }
+        if ((++tick & 255) === 0 && now() - t0 >= 4) { pausa(); yield; t0 = now(); }
         const cx = AX + rnd() * AW, cy = AY + rnd() * AH;
         if (rnd() > 0.32 + 0.85 * formation(cx, cy)) continue;
         const L = k.L[0] + (k.L[1] - k.L[0]) * Math.pow(rnd(), 1.6);
@@ -784,30 +833,47 @@ void main() {
     return g;
   }
   function correr(it) { let r = it.next(); while (!r.done) r = it.next(); return r.value; }
+  // (en dos pasos: las posiciones y los atributos son ~10 MB de subida en un teléfono)
+  function subePos(g) {
+    if (g.vbo || g.vboPos) return;
+    const gl = G.gl, pos = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, pos); gl.bufferData(gl.ARRAY_BUFFER, g.pos, gl.STATIC_DRAW);
+    g.vboPos = pos;
+  }
   function vboOf(g) {
     if (g.vbo) return g.vbo;
-    const gl = G.gl, pos = gl.createBuffer(), att = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, pos); gl.bufferData(gl.ARRAY_BUFFER, g.pos, gl.STATIC_DRAW);
+    subePos(g);
+    const gl = G.gl, att = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, att); gl.bufferData(gl.ARRAY_BUFFER, g.att, gl.STATIC_DRAW);
-    return (g.vbo = { pos, att });
+    g.vbo = { pos: g.vboPos, att }; g.vboPos = null;
+    return g.vbo;
   }
 
   // ── Las planchas, como máscaras (una tinta por canal), y las manchas ──
   const KEY = (r, g, b) => [r, g, b];
   const BLACK = [0, 0, 0];
-  function lienzo(W, H) { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; }
+  function lienzo(W, H) {
+    const i = BANCO.lienzos.findIndex(e => e.c.width === W && e.c.height === H);
+    if (i >= 0) { const c = BANCO.lienzos.splice(i, 1)[0].c; c.getContext('2d').reset(); return c; }
+    const c = document.createElement('canvas'); c.width = W; c.height = H; return c;
+  }
+  // Por pasos, y cada paso avisa antes lo que pesa (ver PESO_CUADRO): un lienzo, una plancha, el matasellos…
   function* mascarasPasos(job, shape, wear, age, tm) {
     const { W, H, R, u, p, frameOn } = job;
     let t0 = now();
-    const out = { A: lienzo(W, H), B: lienzo(W, H), C: lienzo(W, H), D: lienzo(W, H), low: null, win: null };
+    const kp = W * H / PUNTOS_REF;
+    function* corte(ms) { tm.masks += now() - t0; yield ms * kp; t0 = now(); }
+    const out = { A: null, B: null, C: null, D: null, low: null, win: null };
     let done = false;
     try {
+      for (const k of ['A', 'B', 'C', 'D']) { yield* corte(lienzosEnBanco(W, H) ? 2 : 9); out[k] = lienzo(W, H); }
       const ga = out.A.getContext('2d'), gb = out.B.getContext('2d'), gc = out.C.getContext('2d'), gd = out.D.getContext('2d');
       for (const g of job.plates ? [ga, gc, gd] : [ga, gb, gc, gd]) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); }
       const cols = n => p.cols.map((_, i) => n[i] || BLACK);
       if (job.plates) out.windows = yield* job.plates({ ga, gb, gc, gd });
-      else if (frameOn && job.compose) out.win = job.compose(ga, { PAPER: BLACK, INK: KEY(255, 0, 0), FIELD: BLACK, cols: cols([]), llave: true, color: false });
+      else if (frameOn && job.compose) { yield* corte(10); out.win = job.compose(ga, { PAPER: BLACK, INK: KEY(255, 0, 0), FIELD: BLACK, cols: cols([]), llave: true, color: false }); }
       else { const q = new Path2D(); q.rect(0, 0, W, H); out.win = { path: q, box: { x: 0, y: 0, w: W, h: H } }; }
+      yield* corte(8);
       ga.save(); ga.globalCompositeOperation = 'lighter';
       ga.fillStyle = 'rgb(0,255,0)'; if (shape) ga.fill(shape.path, job.shape ? 'evenodd' : 'nonzero'); else ga.fillRect(0, 0, W, H);
       if (out.win) { ga.fillStyle = 'rgb(0,0,255)'; ga.fill(out.win.path); }
@@ -819,7 +885,7 @@ void main() {
       gl2.fillStyle = '#000'; gl2.fillRect(0, 0, lw, lh);
       gl2.scale(lw / W, lh / H); gl2.fillStyle = '#fff';
       if (shape && frameOn) gl2.fill(shape.path, job.shape ? 'evenodd' : 'nonzero'); else gl2.fillRect(0, 0, W, H);
-      tm.masks += now() - t0; yield; t0 = now();
+      yield* corte(5);
       // los rayos del sol: papel sin tinta sobre la imagen (canal B de D; la ventana los reserva)
       if (job.field) {
         gd.save(); gd.globalCompositeOperation = 'lighter'; gd.fillStyle = '#00f'; job.field(gd, out.win); gd.restore();
@@ -829,20 +895,24 @@ void main() {
       }
       // las franjas, un color por canal (B: los tres primeros; C: los otros dos)
       if (frameOn && job.compose) {
+        yield* corte(8);
         job.compose(gb, { PAPER: BLACK, INK: BLACK, FIELD: BLACK, cols: cols([KEY(255, 0, 0), KEY(0, 255, 0), KEY(0, 0, 255)]), llave: false, color: true });
+        yield* corte(10);
         job.compose(gc, { PAPER: BLACK, INK: BLACK, FIELD: BLACK, cols: cols([BLACK, BLACK, BLACK, KEY(255, 0, 0), KEY(0, 255, 0)]), llave: false, color: true });
       }
       // el matasellos (su tinta ya viene desigual, con sus motas), al canal azul de C
       if (job.postmark) {
+        yield* corte(25);
         const t = lienzo(W, H), tg = t.getContext('2d');
         FlipSello.postmark(tg, { postmark: job.postmark, u, seed: job.seed }, 1);
         tg.globalCompositeOperation = 'source-in'; tg.fillStyle = 'rgb(0,0,255)'; tg.fillRect(0, 0, W, H);
         gc.save(); gc.globalCompositeOperation = 'lighter'; gc.drawImage(t, 0, 0); gc.restore();
-        t.width = 0; t.height = 0;
+        soltarLienzo(t);
       }
       // las manchas de óxido (foxing): núcleo (R) y halo (G); del tamaño de las de verdad (de 0,05 a 1,5 mm),
       // casi todas chicas, más hacia los cantos y en racimos; solo con desgaste
       const dmg = clamp(wear / 0.5, 0, 1) * age;
+      if (dmg > 0.01) yield* corte(10);
       if (dmg > 0.01) {
         const s = (job.seed ^ 0x2545f491) >>> 0, H2 = _stampHash, Wu = R.w / u, Hu = R.h / u;
         const n = Math.round(Wu * Hu / 26 * dmg);
@@ -874,7 +944,7 @@ void main() {
       return out;
     } finally { if (!done) soltarLienzos(out); }
   }
-  function soltarLienzos(M) { for (const c of [M.A, M.B, M.C, M.D, M.low]) if (c) { c.width = 0; c.height = 0; } }
+  function soltarLienzos(M) { for (const k of ['A', 'B', 'C', 'D', 'low']) { soltarLienzo(M[k]); M[k] = null; } }
 
   // ── Hornear: de las máscaras y las fibras a las cuatro texturas que usa cada cuadro ──
   // Por pasos (un generador): en el visor se avanza unos milisegundos por cuadro, sin trabarlo; en una foto
@@ -899,23 +969,42 @@ void main() {
     const gl = G.gl, { W, H, R, u, p, frameOn, seed } = job, tm = { geo: 0, masks: 0, gl: 0 };
     const wear = clamp(p.wear, 0, 1), age = clamp(p.age, 0, 1);
     const vivo = () => { if (G.gl !== gl || gl.isContextLost()) throw new Error('PAPEL: se fue la gráfica a medio horneado'); };
-    const geo = yield* geometriaPasos(seed, R.w / u, R.h / u, job.density || 1, tm);
+    const kp = W * H / PUNTOS_REF, nueva = 16 * kp;
+    // Mientras el procesador calcula la geometría la gráfica está libre: se le piden ya las telas y los lienzos del
+    // horneado, una cosa por cuadro del visor, y quedan en el banco para cuando toquen.
+    const faltan = [];
+    if (W * H <= BANCO_PUNTOS) {
+      for (let i = telasEnBanco(W, H); i < 6; i++) faltan.push(() => BANCO.telas.push({ x: nuevaTela(W, H, gl.LINEAR), at: now() }));
+      if (REINICIA) for (let i = lienzosEnBanco(W, H); i < (job.postmark ? 5 : 4); i++) faltan.push(() => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d'); BANCO.lienzos.push({ c, at: now() }); });
+    }
+    let cuadro = T.cuadros;
+    const gi = geometriaPasos(seed, R.w / u, R.h / u, job.density || 1, tm);
+    let gr = gi.next();
+    while (!gr.done) {
+      if (faltan.length && T.cuadros !== cuadro && G.gl === gl && !gl.isContextLost()) { cuadro = T.cuadros; faltan.shift()(); }
+      yield;
+      gr = gi.next();
+    }
+    const geo = gr.value;
     yield;
     const shape = job.shape ? job.shape() : frameOn ? FlipSello.outline(R, { u, seed, perf: true }) : null;
     const M = yield* mascarasPasos(job, shape, wear, age, tm);
     const tex = {}, tmp = [], masks = [];
     let ok = false, t0 = 0;
     try {
+      function* corte(ms) { tm.gl += now() - t0; yield ms; t0 = now(); vivo(); }
+      const tela = function* (filter) { yield* corte(telasEnBanco(W, H) ? 1 : nueva); return target(W, H, filter); };
       yield;
       t0 = now();
       vivo();
       // 1 · fibras (la geometría sube una vez por semilla y formato)
-      if (!geo.vbo) { vboOf(geo); tm.gl += now() - t0; yield; t0 = now(); vivo(); }
-      const fib = target(W, H, gl.LINEAR); tmp.push(fib);
+      if (!geo.vbo) { const kv = geo.n / 650000; yield* corte(10 * kv); subePos(geo); yield* corte(14 * kv); vboOf(geo); }
+      const fib = yield* tela(gl.LINEAR); tmp.push(fib);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fib.f);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       // (por tandas de fibras: cada tanda empieza en el primer punto de una fibra, la tira sigue entera)
       for (let c = 1; c < geo.cortes.length; c++) {
+        yield* corte(2);
         const pf = G.progs.fib, vb = vboOf(geo);
         gl.bindFramebuffer(gl.FRAMEBUFFER, fib.f); gl.viewport(0, 0, W, H);
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
@@ -929,16 +1018,18 @@ void main() {
         gl.disable(gl.BLEND);
         gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2);
         gl.flush();
-        tm.gl += now() - t0; yield; t0 = now(); vivo();
       }
-      // 2 · máscaras y campos (en dos tandas)
+      // 2 · máscaras y campos (una subida por paso)
+      yield* corte(7 * kp);
       const tA = fromCanvas(M.A), tL = fromCanvas(M.low), tF = texture(gl.LINEAR, geo.fields.w, geo.fields.h, geo.fields.data);
       masks.push(tA, tL, tF);
-      tm.gl += now() - t0; yield; t0 = now(); vivo();
-      const tB = fromCanvas(M.B), tC = fromCanvas(M.C), tD = fromCanvas(M.D);
-      masks.push(tB, tC, tD);
+      yield* corte(7 * kp);
+      const tB = fromCanvas(M.B); masks.push(tB);
+      yield* corte(7 * kp);
+      const tC = fromCanvas(M.C); masks.push(tC);
+      yield* corte(7 * kp);
+      const tD = fromCanvas(M.D); masks.push(tD);
       soltarLienzos(M);
-      tm.gl += now() - t0; yield; t0 = now(); vivo();
       // (los campos van de muestra en muestra: la textura cubre de x0 a x0 + w - 1; se corrige medio texel)
       const fr = [geo.fields.x0 - 0.5, geo.fields.y0 - 0.5, geo.fields.w, geo.fields.h];
       const crease = FlipSello.crease(R, { seed, wear });
@@ -948,10 +1039,11 @@ void main() {
       const common = s => { s.f('uSize', W, H); s.f('uRect', R.x, R.y, R.w, R.h); s.f('uU', u); };
       const seedF = ((seed >>> 0) % 997) * 0.731;
       // 3 · la llave y la forma suavizadas, y la altura
-      const key = target(W, H, gl.LINEAR); tmp.push(key);
+      const key = yield* tela(gl.LINEAR); tmp.push(key);
+      yield* corte(4 * kp);
       quadPass(G.progs.key, key, W, H, s => { common(s); s.t('uMaskA', tA); });
-      if (job.plates) { gl.flush(); tm.gl += now() - t0; yield; t0 = now(); vivo(); }
-      const alt = tex.alt = target(W, H, gl.NEAREST);
+      const alt = tex.alt = yield* tela(gl.NEAREST);
+      yield* corte(8 * kp);
       quadPass(G.progs.alt, alt, W, H, s => {
         common(s); s.t('uFib', fib.t); s.t('uMaskA', tA); s.t('uFields', tF); s.t('uLow', tL); s.t('uKey', key.t);
         s.f('uField', ...fr); s.f('uSeed', seedF);
@@ -961,12 +1053,11 @@ void main() {
         const A = PAPELES[tipo].alto; s.f('uAltoA', A[0], A[1], A[2], A[3]); s.f('uAltoB', A[4], A[5], A[6], A[7]); s.f('uBorroso', PAPELES[tipo].borroso);
       });
       gl.flush();
-      tm.gl += now() - t0; yield; t0 = now(); vivo();
       // 4 · normales
-      const nrm = tex.nrm = target(W, H, gl.LINEAR);
+      const nrm = tex.nrm = yield* tela(gl.LINEAR);
+      yield* corte(6 * kp);
       quadPass(G.progs.nrm, nrm, W, H, s => { common(s); s.t('uHt', alt.t); s.t('uKey', key.t); s.f('uPress', frameOn ? 0.16 : 0); s.f('uHS', PAPELES[tipo].relieve); s.f('uRim', frameOn ? CANTO : 0); s.f('uCrease', ...cr); s.f('uCreaseK', ...creaseK); });
       gl.flush();
-      tm.gl += now() - t0; yield; t0 = now(); vivo();
       // 5 · albedo y material
       const k = (window.flipEtiqueta && flipEtiqueta.kit) || {};
       const PAPER0 = toLin(k.PAPER || [236, 224, 199]), INK = toLin(k.INK || [30, 27, 25]);
@@ -985,10 +1076,11 @@ void main() {
         s.f('uRegA', 0, 0, ...reg(0)); s.f('uRegB', ...reg(1), ...reg(2)); s.f('uRegC', ...reg(3), ...reg(4));
         s.f('uCrease', ...cr); s.f('uCreaseK', ...creaseK); s.f('uLowSize', ...lowSize);
       };
-      tex.alb = target(W, H, gl.LINEAR); quadPass(G.progs.alb, tex.alb, W, H, albSet(0));
-      gl.flush();
-      tm.gl += now() - t0; yield; t0 = now(); vivo();
-      tex.mat = target(W, H, job.plates ? gl.NEAREST : gl.LINEAR); quadPass(G.progs.alb, tex.mat, W, H, albSet(1));
+      // (la pasada más cara: por franjas, cada una en su cuadro del visor)
+      tex.alb = yield* tela(gl.LINEAR);
+      for (let i = 0; i < 4; i++) { yield* corte(12 * kp); franja(W, H, i, 4); quadPass(G.progs.alb, tex.alb, W, H, albSet(0)); gl.disable(gl.SCISSOR_TEST); gl.flush(); }
+      tex.mat = yield* tela(job.plates ? gl.NEAREST : gl.LINEAR);
+      for (let i = 0; i < 2; i++) { yield* corte(9 * kp); franja(W, H, i, 2); quadPass(G.progs.alb, tex.mat, W, H, albSet(1)); gl.disable(gl.SCISSOR_TEST); gl.flush(); }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       tm.gl += now() - t0;
       ok = true;
@@ -1004,6 +1096,11 @@ void main() {
   // inclinación del bisel del canto
   const CANTO = 0.65;
   const PRESUPUESTO = 7;                // ms de horneado por cuadro del visor
+  const PRESUPUESTO_SOLO = 20;          // … y cuando el visor no tiene qué pintar mientras tanto (la primera vez)
+  // Lo que un cuadro del visor le encola a la gráfica, en ms de un teléfono a PUNTOS_REF. Cada paso avisa lo que
+  // pesa ANTES de hacerlo (yield peso): si con él el cuadro se pasa, se deja para el siguiente. Sin esto los pasos
+  // de la gráfica, que no le cuestan nada al procesador, se juntaban todos en un cuadro y la trababan 100–200 ms.
+  const PESO_CUADRO = 22;
 
   // ══ UN CUADRO ════════════════════════════════════════════════════════════════════════════
   const stats = { frames: 0, ms: 0, msAvg: 0, via: '' };
@@ -1014,6 +1111,7 @@ void main() {
   }
   function sweep(t, keep) {
     for (const [k, b] of bakes) if (b !== keep && t - b.used > 5000) { freeBake(b); bakes.delete(k); }
+    barrerBanco(t);
     if (bakes.size <= 3) return;
     const removeOldest = (thumb, limit) => {
       const list = [...bakes.entries()].filter(([, b]) => !!b.thumb === thumb);
@@ -1054,8 +1152,15 @@ void main() {
           if (pend && pend.base !== base) { abandonar(lane); pend = null; }
           if (!pend) { pend = { key, base, it: armarPasos(job) }; pending.set(lane, pend); }
           const t1 = now();
-          let r;
-          do { const t2 = now(); r = pend.it.next(); T.pasos++; T.pasoMax = Math.max(T.pasoMax, now() - t2); } while (!r.done && now() - t1 < PRESUPUESTO);
+          const hay = !job.incremental && last && last.base === base && bakes.get(last.key) === last.b;
+          const presupuesto = hay || job.thumb || job.incremental ? PRESUPUESTO : PRESUPUESTO_SOLO;
+          let r, peso = pend.debe || 0;
+          pend.debe = 0;
+          do {
+            const t2 = now(); r = pend.it.next(); T.pasos++; T.pasoMax = Math.max(T.pasoMax, now() - t2);
+            const w = r.done ? 0 : (+r.value || 0) * VEL;
+            if (w > 0) { if (peso > 0 && peso + w > PESO_CUADRO) { pend.debe = w; break; } peso += w; }
+          } while (!r.done && now() - t1 < presupuesto);
           T.cuadros++;
           if (r.done) { bakes.set(pend.key, r.value); last = { key: pend.key, base: pend.base, b: r.value }; pending.delete(lane); }
           b = bakes.get(key) || (!job.incremental && last && last.base === base && bakes.get(last.key) === last.b ? last.b : null);
@@ -1239,12 +1344,13 @@ void main() {
     paso: t => pasoLuz(t == null ? now() : t),
     // (pruebas) una textura del último horneado: 'alt' (altura en R + G/255), 'nrm', 'alb', 'mat'
     textura: (which, rect) => leerTextura(which, rect),
-    state: () => ({ ...stats, material, ready: !!G.gl && !!G.ready, msInit: G.msInit, paralelo: !!G.ext, failed: G.failed, lost: G.lost, inits: G.inits, bakes: bakes.size, horneado: { ...T },
+    state: () => ({ ...stats, material, ready: !!G.gl && !!G.ready, msInit: G.msInit, paralelo: !!G.ext, failed: G.failed, lost: G.lost, inits: G.inits, bakes: bakes.size, horneado: { ...T }, banco: { telas: BANCO.telas.length, lienzos: BANCO.lienzos.length, velocidad: +VEL.toFixed(2) },
       geo: last && geos.size ? Array.from(geos.values()).map(g => ({ fibras: g.fibras, vertices: g.n, ms: +g.ms.toFixed(1) })) : [], luz: { modo: LUZ.modo, dir: LUZ.dir.slice() } }),
     // (la cámara lleva un rato sin usarse: se suelta todo, también la gráfica; al volver se rehace por pasos)
-    release: () => { drop(false); usado = null; geos.clear(); G.failed = false; },
+    // (la geometría más reciente se queda —son números, no gráfica—: al volver no hay que rehacerla)
+    release: () => { drop(false); usado = null; let g = null; for (const v of geos.values()) if (!g || v.at > g.at) g = v; geos.clear(); if (g) geos.set(g.key, g); G.failed = false; },
     lose: () => { const e = G.gl && G.gl.getExtension('WEBGL_lose_context'); if (e) e.loseContext(); return !!e; },
-    olvidar: () => { abandonar(); for (const b of bakes.values()) freeBake(b); bakes.clear(); last = null; geos.clear(); },
+    olvidar: () => { abandonar(); for (const b of bakes.values()) freeBake(b); bakes.clear(); last = null; geos.clear(); vaciarBanco(false); },
   };
   return window.flipPapel;
 })();

@@ -207,8 +207,11 @@ const flipLab = (function () {
     const x = Math.min(...rs.map(r => r.x)), y = Math.min(...rs.map(r => r.y));
     return { x, y, w: Math.max(...rs.map(r => r.x + r.w)) - x, h: Math.max(...rs.map(r => r.y + r.h)) - y };
   }
+  // (cada paso avisa antes lo que pesa, en ms de un teléfono a 1024 × 1816: papel.js reparte los pasos por cuadro)
   function* plates(g, stamps, rects, W, H) {
     const { ga, gb, gc, gd } = g, { print, postmarkOf } = E().planchas, windows = [];
+    const kp = W * H / 1860000;
+    yield 9 * kp;
     const post = FlipSello.sheet(W, H), pg = post.getContext('2d');
     try {
       for (let i = 0; i < rects.length; i++) {
@@ -219,8 +222,11 @@ const flipLab = (function () {
         for (const ctx of [ga, gb, gc, gd]) {
           ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
         }
+        yield 30 * kp / rects.length;
         print(ga, R, p, u, 'llave');
+        yield 30 * kp / rects.length;
         print(gb, R, p, u, 'color');
+        yield 10 * kp / rects.length;
         gc.globalCompositeOperation = 'lighter';
         gc.fillStyle = `rgb(0,${(dark ? 128 : 0) + Math.round(p.desgaste * 1.27)},0)`;
         gc.fillRect(R.x, R.y, R.w, R.h);
@@ -239,12 +245,13 @@ const flipLab = (function () {
         for (const ctx of [ga, gb, gc, gd]) ctx.restore();
         const mark = postmarkOf(p, R, u);
         if (mark) {
+          yield 25 * kp / rects.length;
           pg.save(); pg.beginPath(); pg.rect(R.x, R.y, R.w, R.h); pg.clip();
           FlipSello.postmark(pg, { postmark: mark, seed: p.seed, u }, 1);
           pg.restore();
         }
-        yield;
       }
+      yield 14 * kp;
       pg.globalCompositeOperation = 'source-in'; pg.fillStyle = '#00f'; pg.fillRect(0, 0, W, H);
       gc.save(); gc.globalCompositeOperation = 'lighter'; gc.drawImage(post, 0, 0); gc.restore();
       return windows;

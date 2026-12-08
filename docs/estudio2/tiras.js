@@ -11,8 +11,9 @@ const Tiras=(()=>{
   function lock(k){
     let b=btn('',()=>{checkpoint();state.doc.locks[k]=!state.doc.locks[k];refresh();saved();},'Fijar '+names[k]);b.className='lock';b.dataset.lock=k;return b;
   }
+  // (en el teléfono la categoría abierta es un panel de la tira de la pieza: deslizar la pista arriba o abajo pasa a otra)
   function category(k){
-    if(!kinds.includes(k))return;mode=k;panel='';drawRail();saved();
+    if(!kinds.includes(k))return;mode=k;panel=desktop.matches?'':'pieza:'+k;drawRail();saved();
   }
   // (elegir una paleta de la tira vuelve a las predeterminadas: la propia queda en el deshacer)
   function change(k,i,take=true){
@@ -100,7 +101,7 @@ const Tiras=(()=>{
     if(i!==state.doc.format){
       checkpoint();state.doc.format=i;D.arrange(state.doc);editorDirty=true;
     }
-    expanded=false;state.sheet=false;panel='';drawRail();resizeArt();info();saved();
+    expanded=false;state.sheet=false;if(panel==='pieza:format'||panel==='')panel='';drawRail();resizeArt();info();saved();
   }
   function toggle(){expanded=!expanded;state.sheet=expanded;panel='';drawRail();saved();}
   function layout(){
@@ -108,29 +109,23 @@ const Tiras=(()=>{
     mode=kinds.includes(mode)?mode:'pal';document.body.dataset.category=mode;
     samples=[];cacheStamp='';formats.clear();
     const desk=$('desktopStrips'),mob=$('mobileTools');desk.replaceChildren();mob.replaceChildren();
-    $('mobileFormats').replaceChildren();$('deskFormats').replaceChildren();$('bigFormats')?.remove();
-    expanded=!!state.sheet;document.body.classList.toggle('sheet-open',expanded&&!panel);const wide=desktop.matches,active=panel==='';
-    if(active&&!wide&&!expanded){
-      const tabs=make('div','categories');tabs.setAttribute('aria-label','Categorías');
-      for(const k of kinds){
-        const b=make('span','');b.textContent=names[k];b.dataset.cat=k;b.setAttribute('aria-selected',String(k===mode));
-        if(k===mode&&k!=='motion'){
-          const icon=make('i','lock-indicator');icon.innerHTML=lockIcon(!!state.doc.locks[k]);b.append(icon);
-        }tabs.append(b);
-      }
-      if(!vertical){
-        const latch=i=>{const k=kinds[i];if(k!=='motion'){checkpoint();state.doc.locks[k]=!state.doc.locks[k];}category(k);};
-        scale(tabs,'Categoría',4,()=>kinds.indexOf(mode),i=>kinds[i]===mode?latch(i):category(kinds[i]),latch);
-        tabs.setAttribute('aria-valuetext',names[mode]+(state.doc.locks[mode]?' fija':''));
-      }
-      mob.append(tabs,track(mode));
-    }
+    $('deskFormats').replaceChildren();$('bigFormats')?.remove();
+    expanded=!!state.sheet&&desktop.matches;document.body.classList.toggle('sheet-open',expanded&&!panel);const wide=desktop.matches;
+    // Teléfono: solo la pista de la categoría que se abrió en la tira de la pieza (PALETA, LETRA, EFECTO,
+    // MOVIMIENTO) o la lista de formatos; con su candado (FIJAR: OTRA no la cambia) al principio.
+    const abierta=!wide&&panel.startsWith('pieza:')?panel.slice(6):'';
+    if(kinds.includes(abierta)){
+      mode=abierta;document.body.dataset.category=mode;
+      const fila=make('div','pista');if(abierta!=='motion')fila.append(lock(abierta));fila.append(track(abierta));mob.append(fila);
+    }else if(abierta==='format')mob.append(formatList(true));
+    const plantilla=state.doc.objects.some(o=>o.role);   // (sin capas de plantilla, letra, efecto y movimiento de la pieza no tienen a quién)
     if(wide)for(const k of kinds){
+      if(k!=='pal'&&!plantilla)continue;
       const row=make('section','strip-row'),head=make('div','strip-head'),h=make('strong','');h.textContent=names[k];head.append(h);
       if(k!=='motion')head.append(lock(k));row.append(head,track(k));desk.append(row);
     }
-    if(wide||active&&!expanded)$(wide?'deskFormats':'mobileFormats').append(formatList());
-    if(expanded&&active){
+    if(wide)$('deskFormats').append(formatList());
+    if(expanded&&!panel){
       const sheet=make('div','');sheet.id='bigFormats';sheet.append(formatList(true));$('stage').append(sheet);
     }
     refresh();

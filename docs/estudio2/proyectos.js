@@ -15,7 +15,7 @@
 //   inicia() → 'idb' | 'memoria'      (sin IndexedDB todo vive en memoria mientras la página esté abierta)
 //   lista() · lee(id) · guarda(p) · borra(id) · duplica(id) · cuenta()     TOPE proyectos como mucho
 //   guardaFoto(blob[, id]) → id · foto(id) → Blob · imagen(id) → <img> decodificada · imagenYa(id)
-//   prepara(p) → {foto}: deja lista la foto y registra la de fondo en Dibujo.fotos, para dibujarlo
+//   prepara(p) → {foto}: deja lista la foto y registra las de la pieza (fondo, capas) en Dibujo.fotos, para dibujarlo
 //   limpia(usadas) borra las fotos que ningún proyecto usa · abreBase() da una conexión (la cierra quien la pide)
 const flipProyectos = (() => {
   const BASE = 'flip-estudio2', VERSION = 2, TOPE = 50;
@@ -161,8 +161,14 @@ const flipProyectos = (() => {
     if (D && D.fotos) D.fotos.set(id, im);
   }
   const imagenYa = id => (id && imagenes.get(id)?.img) || null;
+  // (también las de las capas: toda foto de la pieza va en una propiedad «fotoId», a cualquier profundidad)
+  function fotosDe(doc) {
+    const ids = new Set();
+    JSON.stringify(doc || null, (k, x) => { if (k === 'fotoId' && typeof x === 'string' && x) ids.add(x); return x; });
+    return [...ids];
+  }
   async function prepara(p) {
-    const [im] = await Promise.all([imagen(p.fotoId), p.doc?.fondo?.fotoId ? imagen(p.doc.fondo.fotoId) : null]);
+    const [im] = await Promise.all([imagen(p.fotoId), ...fotosDe(p.doc).map(imagen)]);
     return { foto: im };
   }
   // Borra las fotos que ningún proyecto (ni su deshacer) usa; `usadas` agrega las de fuera (la del inicio).

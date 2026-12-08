@@ -247,6 +247,8 @@ async function main() {
     const pixel = (x = 4, y = 4) => page.evaluate(([x, y]) => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => { const d = document.getElementById('art').getContext('2d').getImageData(x, y, 1, 1).data; ok([d[0], d[1], d[2]]); }))), [x, y]);
     const cerca = (a, hex, tol = 3) => { const b = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return a.every((v, i) => Math.abs(v - b[i]) <= tol); };
     const antes = await pixel();
+    // (IDENTIDAD LIBRE: sin capa elegida, la tira trae las perillas de la pieza; PALETA abre su pista y ahí está ＋ COLOR)
+    await page.tap('#rail [data-k="pieza-pal"]');
     await page.tap('.color-tile');
     await until(page, () => !!document.querySelector('#mobileTools .colores .sv') && document.querySelectorAll('#rail .muestra').length === 5);
     await page.getByRole('button', { name: 'Fondo liso' }).tap();

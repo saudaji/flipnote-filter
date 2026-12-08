@@ -196,7 +196,8 @@ const Dibujo = (() => {
   function geometry(o,d,w,h,plan=composition(d)){
     const [x,y,aw,ah,tilt]=plan[o.role]||plan.place;
     const angle=o.angle+tilt,sin=Math.abs(Math.sin(angle)),cos=Math.abs(Math.cos(angle));
-    const bleed=o.role==='graphic'||(o.role==='title'&&d.style.layout===0&&aw>1);
+    // (una capa de plantilla «libre» ya se tomó con el dedo: sin tope contra el borde, como cualquier capa)
+    const bleed=o.libre||o.role==='graphic'||(o.role==='title'&&d.style.layout===0&&aw>1);
     const ww=aw*w,hh=ah*h,f=Math.min(w,h)*.023;
     const scale=bleed?o.scale:Math.min(o.scale,(w-2*f)/(ww*cos+hh*sin),(h-2*f)/(ww*sin+hh*cos));
     const width=ww*scale,height=hh*scale,rx=(width*cos+height*sin)/2,ry=(width*sin+height*cos)/2;
@@ -206,7 +207,7 @@ const Dibujo = (() => {
   function arrange(d, moving){
     // Se concilian las cajas de texto al soltar, también tras el cambio de proporción.
     const w=1000,h=w/formats[d.format][2],placed=[];
-    const list=d.objects.filter(o=>o.role!=='graphic'&&o.text).sort((a,b)=>Number(a.id===moving)-Number(b.id===moving));
+    const list=d.objects.filter(o=>o.role&&o.role!=='graphic'&&o.text&&!o.libre&&!o.oculta).sort((a,b)=>Number(a.id===moving)-Number(b.id===moving));
     for(const o of list){
       let g=geometry(o,d,w,h);
       const free=b=>placed.every(a=>Math.abs(a.x-b.x)>=a.rx+b.rx+4||Math.abs(a.y-b.y)>=a.ry+b.ry+4);
@@ -434,13 +435,14 @@ const Dibujo = (() => {
       rect(c,0,0,w,h,p[1]);
       if(im&&['sangre','duotono'].includes(plan.mode)){
         printPhoto(c,plan.mode==='duotono'?duotone(im,p):im,plan.photoCrop,0,0,w,h);
-      }else if(id===0){
+      }else if(id===0&&d.adornos!==false){
         // Tinta arrastrada, con la luz fuera de registro respecto de la palabra.
         const gx=[.11,.87,.58][ed]*w,gy=[.19,.65,.84][ed]*h;
         const wash=c.createRadialGradient(gx,gy,0,gx,gy,Math.max(w,h)*.91);
         wash.addColorStop(0,p[5]);wash.addColorStop(.41,p[3]);wash.addColorStop(1,p[1]);rect(c,0,0,w,h,wash);
       }
     }
+    if(d.adornos===false)return;   // (los adornos del acomodo se quitaron: queda el fondo solo)
     if(id===7&&!im&&ed===2){
       const x=plan.title[0]*w,y=(plan.title[1]-.16)*h;
       rect(c,x-.13*w,y,.26*w,Math.min(w,h)*.002,p[2]);
@@ -575,35 +577,49 @@ const Dibujo = (() => {
     mueve();titleLayer(c,o,d,g,p,plan,im,w,h,null,mv.ejes);
   }
   // t: fase del bucle de 0 a 1 (null o pieza quieta: el cuadro de reposo). opciones.sinFondo: la pieza sin su fondo,
-  // sobre un lienzo transparente (ver sinFondo).
+  // sobre un lienzo transparente (ver sinFondo). Para dibujar por partes (el editor, mientras se arrastra una capa):
+  // opciones.fondo false (sin fondo, lienzo limpio y transparente), opciones.desde / hasta (solo las capas de ese
+  // tramo de la pila) y opciones.acabado false (sin el acabado de la pieza entera; ver acaba).
+  let parte=null;
   function draw(destino,d,photo,t=0,sel=null,gesture=null,opciones=null){
-    sinFondo=!!opciones?.sinFondo;
-    try{return dibuja(destino,d,photo,t,sel,gesture);}finally{sinFondo=false;}
+    sinFondo=!!opciones?.sinFondo;parte=opciones&&(opciones.fondo===false||opciones.desde!=null||opciones.hasta!=null||opciones.acabado===false)?opciones:null;
+    try{return dibuja(destino,d,photo,t,sel,gesture);}finally{sinFondo=false;parte=null;}
   }
+  // Una capa libre (con `tipo`) la dibuja quien registró su tipo (Lienzo, lienzo.js): aquí solo se le da su lugar.
+  const algunaMueve=d=>!!api.capaSeMueve&&d.objects.some(o=>o.tipo&&!o.oculta&&api.capaSeMueve(o));
   function dibuja(destino,d,photo,t,sel,gesture){
     const canvas=destino.canvas||destino,c=destino.canvas?destino:canvas.getContext('2d'),w=canvas.width,h=canvas.height,p=paletteOf(d);
-    if(!MOVS[d.style.motion])t=null;
+    if(!MOVS[d.style.motion]&&!algunaMueve(d))t=null;
     let titulos=0;
     const plan=composition(d),foto=d.photoMeta&&photo?.naturalWidth?photo:null;
     // Con un fondo propio, la foto que iba a sangre ya no está detrás: la pieza se lee como una sin foto.
     const im=foto&&(conFondo(d)||sinFondo)&&['sangre','duotono'].includes(plan.mode)?null:foto;
-    if(sinFondo){c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);c.restore();}
-    c.save();background(c,d,w,h,p,plan,im);
-    const boxes=[];
-    for(const o of d.objects){
+    const sinBase=sinFondo||parte?.fondo===false;
+    if(sinBase){c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);c.restore();}
+    c.save();if(parte?.fondo!==false)background(c,d,w,h,p,plan,im);
+    const boxes=[],desde=parte?.desde??0,hasta=parte?.hasta??d.objects.length;
+    for(let n=0;n<d.objects.length;n++){
+      const o=d.objects[n];
+      if(o.tipo){
+        if(n>=desde&&n<hasta&&!o.oculta){c.save();try{api.capaLibre?.(c,o,d,w,h,t,p,sinFondo);}catch(err){console.error(err);}c.restore();}
+        continue;
+      }
       const g=geometry(o,d,w,h,plan);boxes.push({id:o.id,role:o.role,...g});
+      if(o.role==='title')titulos++;
+      if(n<desde||n>=hasta||o.oculta)continue;
       c.save();
+      if(o.opacidad!=null&&o.opacidad<1)c.globalAlpha*=Math.max(0,o.opacidad);
       if(o.role==='graphic'&&d.style.layout===2){
         const left=plan.title[0]<.5;
         c.beginPath();c.rect(left?plan.split*w:0,0,(left?1-plan.split:plan.split)*w,h);c.clip();
       }
       c.translate(g.x,g.y);c.rotate(g.angle);
       if(o.role==='graphic')graphicLayer(c,d,g,tinteDe(o,p),plan,im,t);
-      else if(o.role==='title')titulo(c,canvas,o,d,g,p,plan,im,w,h,t,titulos++);
+      else if(o.role==='title')titulo(c,canvas,o,d,g,p,plan,im,w,h,t,titulos-1);
       else dataLayer(c,o,d,g,p,plan,im);
       c.restore();
     }
-    acabado(c,canvas,d,p,t);
+    if(parte?.acabado!==false)acabado(c,canvas,d,p,t);
     const g=boxes.find(b=>b.id===sel);
     if(g){c.save();c.translate(g.x,g.y);c.rotate(g.angle);c.strokeStyle=p[2];c.lineWidth=Math.max(1,w*.003);c.setLineDash([w*.012,w*.008]);c.strokeRect(-g.width/2,-g.height/2,g.width,g.height);c.setLineDash([]);for(const x of [-1,1])for(const y of [-1,1]){c.fillStyle=p[5];c.fillRect(x*g.width/2-w*.007,y*g.height/2-w*.007,w*.014,w*.014);}c.restore();}
     if(gesture?.guides){c.save();c.strokeStyle='#fff';c.shadowColor='#111';c.shadowBlur=2;c.lineWidth=Math.max(1,w*.0025);
@@ -617,7 +633,38 @@ const Dibujo = (() => {
     }
     c.restore();return boxes;
   }
+  // El acabado de la pieza sobre un lienzo ya compuesto (el editor lo pone encima de las partes mientras se arrastra).
+  function acaba(destino,d,t=0){
+    const canvas=destino.canvas||destino,c=destino.canvas?destino:canvas.getContext('2d');
+    if(!MOVS[d.style.motion]&&!algunaMueve(d))t=null;
+    acabado(c,canvas,d,paletteOf(d),t);
+  }
+  // Un efecto de flipEfectos sobre lo que pinta `pinta(k)` (con la transformación de c ya puesta en k), para las capas
+  // libres: id es la capa (cada una guarda su textura por lienzo de destino), clave cambia cuando cambia lo pintado.
+  // Devuelve false si no hay gráfica (entonces quien llama pinta liso).
+  function conEfecto(c,canvas,id,clave,ef,ajustes,t,pinta){
+    const w=canvas.width,h=canvas.height,G=grafica(w,h);if(!G)return false;
+    try{
+      const x=capaDe({__capa:(canvas.__capa||(canvas.__capa=++serie))+'|'+id},G,w,h),k=w+'x'+h+'|'+clave,nueva=x.clave!==k;
+      if(nueva){
+        G.tinta.setTransform(1,0,0,1,0,0);G.tinta.clearRect(0,0,w,h);
+        G.tinta.save();G.tinta.setTransform(c.getTransform());pinta(G.tinta);G.tinta.restore();
+        sube(G,x.tex,G.hoja);x.clave=k;
+      }
+      pasa(G,x.tex,w,h,ef,{...ajustes,capaId:canvas.__capa+'|'+id},t);
+      c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(G.lienzo,0,G.lienzo.height-h,w,h,0,0,w,h);c.restore();
+      return true;
+    }catch(_){return false;}
+  }
+  // Los mandos y la paleta que un efecto pide para una letra de alto `alto` px sobre el fondo `bg` con tinta `ink`.
+  function ajustesEfecto(ef,p,bg,ink,alto,w,h,d){
+    const paleta=LEGIBLES.has(ef)?paletaEfecto(p,bg,ink):[bg,ink,p[3],p[4],p[5]];
+    return {...(MANDOS[ef]?MANDOS[ef](w,h,{height:alto},d):null),paleta,semilla:semillaDe(d)};
+  }
   const api={palettes,fonts,effects,motion,kits,formats,identity,layers,propuesta,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash,LAZO,
-    seMueve:d=>!!MOVS[d.style.motion],fotos,encuadre,falta:null};
+    seMueve:d=>!!MOVS[d.style.motion]||algunaMueve(d),fotos,encuadre,falta:null,
+    // (para las capas libres de lienzo.js: la imagen de un fotoId, las letras de la casa, los efectos y el acabado)
+    imagen:imagenDe,ejes:ejesDe,glifo:(texto,font,delta)=>tipos(null,texto,font,true,delta),EFECTOS,conEfecto,ajustesEfecto,acaba,
+    capaLibre:null,capaSeMueve:null};
   return api;
 })();

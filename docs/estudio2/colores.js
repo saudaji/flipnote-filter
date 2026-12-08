@@ -21,7 +21,7 @@ const Colores=(()=>{
   function objetivos(){
     const d=state.doc,p=D.paletteOf(d),o=pieza(),out=NOMBRES.map((nombre,i)=>({id:'p'+i,nombre,color:p[i+1]}));
     if(d.fondo?.tipo==='degradado')out.splice(1,0,{id:'fondo2',nombre:'FONDO 2',color:d.fondo.b||p[3]});
-    if(o)out.push({id:'pieza',nombre:o.label,color:o.color||p[2],propio:!!o.color});
+    if(o)out.push({id:'pieza',nombre:typeof Lienzo==='object'?Lienzo.nombreDe(o):o.label,color:o.color||p[2],propio:!!o.color});
     return out;
   }
   const actual=()=>objetivos().find(t=>t.id===objetivo)||objetivos()[0];
@@ -43,7 +43,8 @@ const Colores=(()=>{
     for(const m of b.parentElement.querySelectorAll('.mia'))m.setAttribute('aria-pressed',String(m.dataset.clave===clave));
   }
   function abre(){
-    objetivo=pieza()?'pieza':'p0';vista=selected;panel='color';writing=false;drawRail();info();
+    if(writing)Gestos.termina();
+    objetivo=pieza()?'pieza':'p0';vista=selected;panel='color';drawRail();info();
   }
   function cierra(){panel='';drawRail();info();}
   // Al elegir otra pieza con el color abierto, el color va a esa pieza (y vuelve a la paleta si no hay ninguna).

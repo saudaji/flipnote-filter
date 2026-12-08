@@ -4,6 +4,8 @@
 <header><div class="brand"><a id="salir" href="../" aria-label="Volver a FLIP"><img src="piel/logotipo.svg" alt="FLIP"></a><strong>ESTUDIO</strong><button id="verProyectos" hidden>PROYECTOS <b id="cuenta">0</b></button></div><small id="status" role="status">ARCHIVO LOCAL</small></header>
 <main id="home">
   <div class="heading"><h1>Identidades</h1><span id="folio">01—04 / 08</span></div>
+  <button id="enBlanco" aria-label="Empezar en blanco"><span class="hoja" aria-hidden="true"></span><b>EN BLANCO</b><span aria-hidden="true">＋</span></button>
+  <div class="plantillas"><span>PLANTILLAS</span></div>
   <div class="entry"><input id="seed" aria-label="Palabra de la identidad" placeholder="Título, fecha y lugar" value="UMBRAL" maxlength="180" autocomplete="off"><button id="pick">＋ FOTO</button></div>
   <div id="gallery" aria-label="Ocho propuestas"></div>
   <div class="foot"><span>PROPUESTAS</span><span id="pages">● ○</span></div>
@@ -17,13 +19,13 @@
   <div class="bench">
     <div class="heading"><h1 id="docTitle"></h1><button id="aCapas" aria-label="Abrir esta pieza en CAPAS">CAPAS ›</button><span id="mobileFormatName" class="mobile-label"></span><button id="formatSheet" aria-label="Ver juego de formatos">▦ <span id="formatName"></span></button></div>
     <div id="stage"><canvas id="art" tabindex="0" aria-label="Pieza editable"></canvas></div>
-    <div id="mobileFormats"></div>
     <div class="caption"><span id="mobileSelection" class="mobile-label"></span><button id="selection" aria-label="Acciones de la pieza"></button><span id="measure"></span></div>
     <div id="mobileTools"></div>
-    <div id="rail" aria-label="Tira contextual" hidden></div>
-    <nav aria-label="Barra de edición"><button id="back" aria-label="Volver a propuestas">‹ <span>Inicio</span></button><button id="undo" aria-label="Deshacer">↶</button><button id="other">⤨ Otra</button><button id="out">↓ Sacar</button></nav>
+    <div id="rail" aria-label="Tira contextual"></div>
+    <div id="riel" aria-label="Agregar"></div>
+    <nav aria-label="Barra de edición"><button id="back" aria-label="Volver al inicio">‹ <span>Inicio</span></button><button id="undo" aria-label="Deshacer">↶</button><button id="redo" aria-label="Rehacer">↷</button><button id="other">⤨ Otra</button><button id="out">↓ Sacar</button></nav>
   </div>
-  <aside id="desk"><div id="deskColor"></div><div id="desktopStrips"></div><div id="deskFormats"></div><div class="keys"><kbd>⌘ Z</kbd> Deshacer <kbd>⌘ D</kbd> Duplicar <kbd>← ↑ ↓ →</kbd> Mover</div></aside>
+  <aside id="desk"><div id="deskColor"></div><div id="deskPanel"></div><div id="desktopStrips"></div><div id="deskFormats"></div><div class="keys"><kbd>⌘ Z</kbd> Deshacer <kbd>⌘ D</kbd> Duplicar <kbd>← ↑ ↓ →</kbd> Mover <kbd>Supr</kbd> Borrar</div></aside>
 </main>
 <input type="file" accept="image/*" id="file" hidden>
-<script src="../tipos.js"></script><script src="../efectos.js"></script><script src="../graficos.js"></script><script src="../movimiento.js"></script><script src="../carrete.js"></script><script src="entrada.js"></script><script src="dibujo.js"></script><script src="proyectos.js"></script><script src="carrete.js"></script><script src="imanes.js"></script><script src="tiras.js"></script><script src="colores.js"></script><script src="estudio.js"></script></body></html>
+<script src="../tipos.js"></script><script src="../efectos.js"></script><script src="../graficos.js"></script><script src="../movimiento.js"></script><script src="../carrete.js"></script><script src="entrada.js"></script><script src="dibujo.js"></script><script src="lienzo.js"></script><script src="proyectos.js"></script><script src="carrete.js"></script><script src="imanes.js"></script><script src="tiras.js"></script><script src="colores.js"></script><script src="gestos.js"></script><script src="pila.js"></script><script src="riel.js"></script><script src="estudio.js"></script></body></html>

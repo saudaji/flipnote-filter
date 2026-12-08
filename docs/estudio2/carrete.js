@@ -44,7 +44,7 @@ const Carrete = (() => {
   }
   // Sale la pieza que se ve: su imagen y, si se mueve, su GIF y su video. Con juego: la imagen en los cinco formatos.
   async function make(d,photo,progress,juego=false){
-    const title=d.objects.find(o=>o.role==='title')?.text||'PIEZA',mueve=Dibujo.seMueve(d);
+    const title=d.objects.find(o=>o.role==='title'&&!o.oculta)?.text||d.objects.find(o=>o.tipo==='texto'&&o.texto?.trim())?.texto.trim().split('\n')[0]||'PIEZA',mueve=Dibujo.seMueve(d);   // (en blanco: su primer texto)
     const base='flip-'+title.toLocaleLowerCase('es').normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)+'-'+Date.now().toString(36);
     const formatos=juego?Dibujo.formats.map((_,i)=>i):[d.format],total=formatos.length+(mueve?2:0),salidas=[];
     let n=0;

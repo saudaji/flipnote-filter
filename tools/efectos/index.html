@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>ESTUDIO II · EFECTOS · BANCO DE PRUEBAS</title>
+<link rel="stylesheet" href="../../docs/brand/fuentes/letras.css">
+<style>
+  :root {
+    --bg: #101114;
+    --panel: #17191e;
+    --line: #282c35;
+    --fg: #eceef2;
+    --muted: #8b92a0;
+    --hi: #f2c94c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    min-height: 100vh;
+  }
+  aside {
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    overflow-y: auto;
+    max-height: 100vh;
+  }
+  h1 {
+    margin: 0;
+    font-size: 13px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .badge {
+    background: #232730;
+    border: 1px solid var(--line);
+    padding: 2px 6px;
+    font-size: 11px;
+    color: var(--hi);
+  }
+  .grp {
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .grp-title {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .field {
+    display: grid;
+    grid-template-columns: 96px 1fr 44px;
+    align-items: center;
+    gap: 6px;
+  }
+  .field label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .field output { text-align: right; font-size: 11px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  button, select, input[type="text"], input[type="number"] {
+    background: #222630;
+    color: var(--fg);
+    border: 1px solid var(--line);
+    padding: 5px 8px;
+    font: inherit;
+    cursor: pointer;
+  }
+  input[type="text"] { cursor: text; width: 100%; }
+  button.active { border-color: var(--hi); color: var(--hi); }
+  .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .sw { display: flex; flex-direction: column; gap: 2px; align-items: center; font-size: 9px; color: var(--muted); }
+  .sw input[type="color"] { width: 100%; height: 24px; border: 1px solid var(--line); background: none; padding: 0; cursor: pointer; }
+  main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    gap: 10px;
+  }
+  canvas#out {
+    max-width: min(92vw, 720px);
+    max-height: 82vh;
+    width: auto;
+    height: auto;
+    border: 1px solid var(--line);
+    background: repeating-conic-gradient(#1f222a 0% 25%, #16181e 0% 50%) 50% / 18px 18px;
+  }
+  #stats { color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>EFECTOS <span class="badge">ESTUDIO II</span></h1>
+
+  <div class="grp">
+    <div class="grp-title">Efecto</div>
+    <select id="selEfecto"></select>
+    <div class="row">
+      <button id="btnPlay">▶ Animar</button>
+      <button id="btnStatic">Quieta</button>
+      <button id="btnBench">Medir 1080/2560</button>
+    </div>
+    <div class="field">
+      <label for="rngT">Fase t</label>
+      <input id="rngT" type="range" min="0" max="1" step="0.005" value="0">
+      <output id="outT">0.00</output>
+    </div>
+  </div>
+
+  <div class="grp" id="mandosGrp">
+    <div class="grp-title">Mandos</div>
+    <div id="mandosList"></div>
+  </div>
+
+  <div class="grp">
+    <div class="grp-title">Paleta (5 papeles)</div>
+    <div class="swatches" id="palSwatches"></div>
+    <div class="row">
+      <label style="color:var(--muted);font-size:11px">Semilla</label>
+      <input id="numSeed" type="number" min="1" max="9999" value="42" style="width:76px">
+      <label style="color:var(--muted);font-size:11px;margin-left:auto">
+        <input id="chkBg" type="checkbox" checked> Fondo
+      </label>
+    </div>
+  </div>
+
+  <div class="grp">
+    <div class="grp-title">Capa de entrada</div>
+    <input id="txtSample" type="text" value="FLiP">
+    <div class="row">
+      <select id="selScene" style="flex:1">
+        <option value="numero">Número gigante (57)</option>
+        <option value="cartel">Palabra cartel</option>
+        <option value="doslineas">Dos renglones</option>
+        <option value="arriba">Palabra arriba (estela)</option>
+        <option value="serif">Título serif</option>
+        <option value="paisaje">Paisaje sintético</option>
+        <option value="cinta">Rótulo cinta</option>
+      </select>
+    </div>
+  </div>
+</aside>
+
+<main>
+  <canvas id="out" width="1080" height="1350"></canvas>
+  <div id="stats">—</div>
+</main>
+
+<script src="../../docs/efectos.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const ROLES = ['Fondo', 'Tinta', 'Acento', 'Apoyo', 'Luz'];
+  const PRESETS = {
+    malla:    { scene: 'numero',    text: '57',          pal: ['#f8f8f6', '#0048ff', '#ff00a8', '#ff6a00', '#009e60'], bg: true },
+    lineas:   { scene: 'cartel',    text: 'FLiP',        pal: ['#0e1015', '#f5f4f0', '#ff1f8e', '#14d4c8', '#d4e230'], bg: true },
+    desfase:  { scene: 'cartel',    text: 'FLiP',        pal: ['#0e1015', '#f5f4f0', '#ff1f8e', '#14d4c8', '#ffe45e'], bg: true },
+    estirar:  { scene: 'doslineas', text: 'NUNCA|PARES', pal: ['#101114', '#f5f4f0', '#ff2965', '#24b8ff', '#fff4e0'], bg: true },
+    escurrir: { scene: 'arriba',    text: 'suave',       pal: ['#2844c8', '#f2ece1', '#ff5424', '#f272c4', '#b8c8ff'], bg: true },
+    engordar: { scene: 'serif',     text: 'Primavera',   pal: ['#1e2618', '#f4f7f2', '#e8a820', '#70d89e', '#f8fbf8'], bg: true },
+    fluir:    { scene: 'cartel',    text: 'VIBRAS',      pal: ['#0d0d10', '#ffffff', '#ff3b8e', '#6c22c8', '#fff4fa'], bg: true },
+    tritono:  { scene: 'paisaje',   text: '( F )',       pal: ['#142428', '#d8f56a', '#1d8ac4', '#38e67a', '#ff8db8'], bg: false },
+    casete:   { scene: 'cinta',     text: 'CINTA|ESTUDIO', pal: ['#f018ff', '#ffffff', '#ff2270', '#1ce8ff', '#fff5ff'], bg: false },
+    acabado:  { scene: 'doslineas', text: 'SÁBADO|9 PM', pal: ['#121317', '#f2efe8', '#ff3c6e', '#26b8ff', '#f8f4ea'], bg: true },
+  };
+
+  const catalog = window.flipEfectos.lista();
+  const byId = Object.fromEntries(catalog.map(c => [c.id, c]));
+
+  const canvas = document.getElementById('out');
+  const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
+  const motor = window.flipEfectos.crea(gl);
+
+  // Compositor ligero para mostrar fondo detrás de la capa resultante en el banco
+  const compVS = `#version 300 es
+    in vec2 aPos; out vec2 vUv;
+    void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+  const compFS = `#version 300 es
+    precision highp float;
+    uniform sampler2D uTex; uniform vec3 uBg; uniform float uUseBg;
+    in vec2 vUv; out vec4 o;
+    void main() {
+      vec4 c = texture(uTex, vUv);
+      if (uUseBg > 0.5) {
+        vec3 rgb = c.rgb * c.a + uBg * (1.0 - c.a);
+        o = vec4(rgb, 1.0);
+      } else {
+        o = c;
+      }
+    }`;
+  function mkProg(vs, fs) {
+    const s = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+    const p = gl.createProgram();
+    gl.attachShader(p, s(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, s(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    return p;
+  }
+  const compProg = mkProg(compVS, compFS);
+  const compVao = gl.createVertexArray();
+  const compVbo = gl.createBuffer();
+  gl.bindVertexArray(compVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, compVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  const srcCanvas = document.createElement('canvas');
+  const srcCtx = srcCanvas.getContext('2d');
+  const srcTex = gl.createTexture();
+  const outTex = gl.createTexture();
+  const outFbo = gl.createFramebuffer();
+  let curW = 0, curH = 0;
+
+  function ensureSize(w, h) {
+    if (curW === w && curH === h) return;
+    curW = w; curH = h;
+    canvas.width = w; canvas.height = h;
+    srcCanvas.width = w; srcCanvas.height = h;
+    gl.bindTexture(gl.TEXTURE_2D, outTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, outTex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  function hexToRgb(hex) {
+    const h = hex.replace('#', '');
+    return [parseInt(h.slice(0,2),16)/255, parseInt(h.slice(2,4),16)/255, parseInt(h.slice(4,6),16)/255];
+  }
+
+  function drawScene(scene, text, pal, w, h) {
+    srcCtx.clearRect(0, 0, w, h);
+    if (scene === 'numero') {
+      srcCtx.fillStyle = '#ffffff';
+      srcCtx.textAlign = 'center';
+      srcCtx.textBaseline = 'middle';
+      srcCtx.font = '900 ' + Math.round(h * 0.96) + 'px Archivo, sans-serif';
+      srcCtx.fillText(text || '57', w * 0.48, h * 0.56);
+    } else if (scene === 'cartel') {
+      srcCtx.fillStyle = '#ffffff';
+      srcCtx.textAlign = 'center';
+      srcCtx.textBaseline = 'middle';
+      srcCtx.font = '900 ' + Math.round(w * 0.24) + 'px Archivo, sans-serif';
+      srcCtx.fillText(text || 'FLiP', w * 0.5, h * 0.42);
+    } else if (scene === 'doslineas') {
+      const parts = (text || 'NUNCA|PARES').split('|');
+      srcCtx.fillStyle = '#f5f4f0';
+      srcCtx.textAlign = 'center';
+      srcCtx.textBaseline = 'middle';
+      const sz = Math.round(w * 0.17);
+      srcCtx.font = '900 ' + sz + 'px Archivo, sans-serif';
+      srcCtx.fillText(parts[0] || 'NUNCA', w * 0.5, h * 0.44);
+      srcCtx.fillText(parts[1] || 'PARES', w * 0.5, h * 0.44 + sz * 0.88);
+    } else if (scene === 'arriba') {
+      srcCtx.fillStyle = pal[1] || '#f2ece1';
+      srcCtx.textAlign = 'center';
+      srcCtx.textBaseline = 'middle';
+      srcCtx.font = '700 ' + Math.round(w * 0.26) + 'px Fredoka, sans-serif';
+      srcCtx.fillText(text || 'suave', w * 0.5, h * 0.19);
+    } else if (scene === 'serif') {
+      srcCtx.fillStyle = '#ffffff';
+      srcCtx.textAlign = 'center';
+      srcCtx.textBaseline = 'middle';
+      srcCtx.font = '700 ' + Math.round(w * 0.15) + 'px Fraunces, serif';
+      srcCtx.fillText(text || 'Primavera', w * 0.5, h * 0.5);
+    } else if (scene === 'paisaje') {
+      // Paisaje sintético de colinas y cielo para probar tritono sin foto externa
+      const g = srcCtx.createLinearGradient(0, 0, 0, h * 0.68);
+      g.addColorStop(0, '#5a6a78');
+      g.addColorStop(0.75, '#96a2ac');
+      g.addColorStop(1, '#ece5df');
+      srcCtx.fillStyle = g;
+      srcCtx.fillRect(0, 0, w, h);
+      const hill = (yBase, amp, freq, phase, colTop, colBot) => {
+        const hg = srcCtx.createLinearGradient(0, yBase - amp, 0, h);
+        hg.addColorStop(0, colTop);
+        hg.addColorStop(1, colBot);
+        srcCtx.fillStyle = hg;
+        srcCtx.beginPath();
+        srcCtx.moveTo(0, h);
+        for (let x = 0; x <= w; x += 8) {
+          const u = x / w;
+          const y = yBase - Math.sin(u * freq + phase) * amp - Math.cos(u * freq * 1.9 - phase) * (amp * 0.28);
+          srcCtx.lineTo(x, y);
+        }
+        srcCtx.lineTo(w, h);
+        srcCtx.closePath();
+        srcCtx.fill();
+      };
+      hill(h * 0.52, h * 0.16, 3.1, 0.2, '#4a5460', '#1c242c');
+      hill(h * 0.68, h * 0.14, 4.2, 1.4, '#b8c4bc', '#303a34');
+      hill(h * 0.84, h * 0.10, 3.6, 2.7, '#d4ded2', '#1c2620');
+    } else if (scene === 'cinta') {
+      srcCtx.fillStyle = pal[0] || '#f018ff';
+      srcCtx.fillRect(0, 0, w, h);
+      const parts = (text || 'CINTA|ESTUDIO').split('|');
+      srcCtx.textAlign = 'left';
+      srcCtx.textBaseline = 'middle';
+      const sz = Math.round(h * 0.16);
+      srcCtx.font = '700 ' + sz + 'px Cinzel, serif';
+      srcCtx.lineWidth = Math.max(4, Math.round(sz * 0.08));
+      srcCtx.strokeStyle = '#0a2680';
+      srcCtx.fillStyle = '#e8f4ff';
+      parts.forEach((line, idx) => {
+        const y = h * 0.56 + idx * sz * 1.15;
+        srcCtx.strokeText(line, w * 0.10, y);
+        srcCtx.fillText(line, w * 0.10, y);
+      });
+    }
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+    if (motor.invalida) motor.invalida(srcTex);
+  }
+
+  const state = {
+    id: 'malla',
+    mandos: {},
+    pal: PRESETS.malla.pal.slice(),
+    seed: 42,
+    t: 0,
+    isStatic: true,
+    playing: false,
+    scene: 'numero',
+    text: '57',
+    showBg: true,
+  };
+
+  const selEfecto = document.getElementById('selEfecto');
+  catalog.forEach(c => {
+    const o = document.createElement('option');
+    o.value = c.id;
+    o.textContent = c.nombre + (c.anima ? ' · anima' : '');
+    selEfecto.appendChild(o);
+  });
+
+  const mandosList = document.getElementById('mandosList');
+  const palSwatches = document.getElementById('palSwatches');
+  const rngT = document.getElementById('rngT');
+  const outT = document.getElementById('outT');
+  const txtSample = document.getElementById('txtSample');
+  const selScene = document.getElementById('selScene');
+  const numSeed = document.getElementById('numSeed');
+  const chkBg = document.getElementById('chkBg');
+  const stats = document.getElementById('stats');
+
+  function rebuildUI() {
+    const def = byId[state.id];
+    mandosList.innerHTML = '';
+    def.mandos.forEach(m => {
+      if (state.mandos[m.id] == null) state.mandos[m.id] = m.def;
+      const div = document.createElement('div');
+      div.className = 'field';
+      const val = state.mandos[m.id];
+      div.innerHTML = `<label>${m.nombre}</label><input type="range" min="${m.min}" max="${m.max}" step="0.01" value="${val}"><output>${val.toFixed(2)}</output>`;
+      const inp = div.querySelector('input');
+      const out = div.querySelector('output');
+      inp.addEventListener('input', () => {
+        state.mandos[m.id] = +inp.value;
+        out.textContent = (+inp.value).toFixed(2);
+        render();
+      });
+      mandosList.appendChild(div);
+    });
+
+    palSwatches.innerHTML = '';
+    state.pal.forEach((hex, idx) => {
+      const sw = document.createElement('div');
+      sw.className = 'sw';
+      sw.innerHTML = `<input type="color" value="${hex}"><span>${ROLES[idx]}</span>`;
+      sw.querySelector('input').addEventListener('input', e => {
+        state.pal[idx] = e.target.value;
+        redrawSrc = true;
+        render();
+      });
+      palSwatches.appendChild(sw);
+    });
+  }
+
+  let redrawSrc = true;
+  function render() {
+    const w = 1080, h = 1350;
+    ensureSize(w, h);
+    if (redrawSrc) {
+      drawScene(state.scene, state.text, state.pal, w, h);
+      redrawSrc = false;
+    }
+    const ajustes = Object.assign({}, state.mandos, { paleta: state.pal, semilla: state.seed, quieto: state.isStatic });
+    const t0 = performance.now();
+    motor.aplica(srcTex, w, h, state.id, ajustes, state.isStatic ? null : state.t, outFbo);
+    // Presentar con fondo opcional
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(compProg);
+    gl.bindVertexArray(compVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, outTex);
+    gl.uniform1i(gl.getUniformLocation(compProg, 'uTex'), 0);
+    const bg = hexToRgb(state.pal[0]);
+    gl.uniform3f(gl.getUniformLocation(compProg, 'uBg'), bg[0], bg[1], bg[2]);
+    gl.uniform1f(gl.getUniformLocation(compProg, 'uUseBg'), state.showBg ? 1.0 : 0.0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindVertexArray(null);
+    const dt = performance.now() - t0;
+    stats.textContent = `${state.id} · ${w}×${h} · t=${state.isStatic ? 'quieta' : state.t.toFixed(3)} · ${dt.toFixed(2)} ms`;
+  }
+
+  function selectEffect(id) {
+    state.id = id;
+    state.mandos = {};
+    const pr = PRESETS[id];
+    if (pr) {
+      state.scene = pr.scene;
+      state.text = pr.text;
+      state.pal = pr.pal.slice();
+      state.showBg = pr.bg;
+      selScene.value = pr.scene;
+      txtSample.value = pr.text;
+      chkBg.checked = pr.bg;
+    }
+    redrawSrc = true;
+    rebuildUI();
+    render();
+  }
+
+  selEfecto.addEventListener('change', () => selectEffect(selEfecto.value));
+  selScene.addEventListener('change', () => { state.scene = selScene.value; redrawSrc = true; render(); });
+  txtSample.addEventListener('input', () => { state.text = txtSample.value; redrawSrc = true; render(); });
+  numSeed.addEventListener('input', () => { state.seed = +numSeed.value || 1; render(); });
+  chkBg.addEventListener('change', () => { state.showBg = chkBg.checked; render(); });
+  rngT.addEventListener('input', () => {
+    state.isStatic = false;
+    state.t = +rngT.value;
+    outT.textContent = state.t.toFixed(2);
+    render();
+  });
+
+  const btnPlay = document.getElementById('btnPlay');
+  const btnStatic = document.getElementById('btnStatic');
+  let rafId = 0, lastTs = 0;
+  function tick(ts) {
+    if (!state.playing) return;
+    if (!lastTs) lastTs = ts;
+    state.t = (state.t + (ts - lastTs) / 4000) % 1;
+    lastTs = ts;
+    rngT.value = state.t;
+    outT.textContent = state.t.toFixed(2);
+    render();
+    rafId = requestAnimationFrame(tick);
+  }
+  btnPlay.addEventListener('click', () => {
+    state.playing = !state.playing;
+    state.isStatic = false;
+    lastTs = 0;
+    btnPlay.classList.toggle('active', state.playing);
+    btnPlay.textContent = state.playing ? '❚❚ Pausar' : '▶ Animar';
+    if (state.playing) rafId = requestAnimationFrame(tick);
+    else cancelAnimationFrame(rafId);
+  });
+  btnStatic.addEventListener('click', () => {
+    state.playing = false;
+    state.isStatic = true;
+    state.t = 0;
+    rngT.value = 0;
+    outT.textContent = '0.00';
+    btnPlay.classList.remove('active');
+    btnPlay.textContent = '▶ Animar';
+    render();
+  });
+
+  document.getElementById('btnBench').addEventListener('click', () => {
+    const res = [];
+    for (const w of [1080, 2560]) {
+      const h = Math.round(w * 1.25);
+      ensureSize(w, h);
+      drawScene(state.scene, state.text, state.pal, w, h);
+      const ajustes = Object.assign({}, state.mandos, { paleta: state.pal, semilla: state.seed });
+      const syncPx = new Uint8Array(4);
+      // Calentamiento
+      motor.aplica(srcTex, w, h, state.id, ajustes, 0.25, outFbo);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const N = 12;
+      const t0 = performance.now();
+      for (let i = 0; i < N; i++) {
+        motor.aplica(srcTex, w, h, state.id, ajustes, i / N, outFbo);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+      res.push(`${w}px: ${((performance.now() - t0) / N).toFixed(2)} ms`);
+    }
+    redrawSrc = true;
+    render();
+    stats.textContent = `${state.id} · ${res.join(' · ')}`;
+  });
+
+  // Esperar tipografías locales y dibujar
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+    selectEffect('malla');
+  });
+})();
+</script>
+</body>
+</html>

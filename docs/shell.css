@@ -1964,6 +1964,7 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
 #splash #btnSplashOriginal .splash-hero { position: relative !important; box-sizing: border-box; inset: auto; width: 100%; height: min(38dvh, 272px); min-height: 0; pointer-events: none; }
 #splash .entrada-invitacion { font: 700 18px/1.25 var(--si-fuente,var(--font-ui,system-ui)); }
 #splash .splash-nota { position: absolute; bottom: max(12px,env(safe-area-inset-bottom)); margin: 0; width: calc(100% - 32px); }
+#splash .splash-version { display: block; margin-top: 3px; font-size: 10.5px; letter-spacing: .08em; opacity: .7; }
 #splash .splash-doors[hidden] { display: none !important; }
 #entradaEstado { position: relative; margin: 0; text-align: center; font: 600 14px/1.3 var(--font-ui,system-ui); }
 .guia-acciones { display: flex; gap: 8px; }

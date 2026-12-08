@@ -3420,7 +3420,7 @@
       <span class="splash-door-label">FLIP STAGE</span>
     </button>
   </div>
-  <p class="splash-nota">Todo se procesa en tu dispositivo. Nada se sube.</p>
+  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Nada se sube.</span><span class="splash-version" id="flipVersion">v156</span></p>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir" hidden>Respaldo</button>
 </div>
@@ -20044,15 +20044,30 @@ for (const set of Object.values(_camLayerSets)) _parkCamLayers(set);
 
 if (!window.__flipArchivoMotor && 'serviceWorker' in navigator) {
   const hadWorker = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
-  // Actualización desde una alfa anterior: en la portada se recarga sola; con la app en uso
-  // no se interrumpe una toma, solo se avisa.
-  let updated = false;
+  let registro = null, revisado = performance.now();
+  navigator.serviceWorker.register('./sw.js').then(r => { registro = r; }).catch(() => {});
+  // Una versión nueva entra sola. En la portada se recarga en el momento. Con la app en uso no se interrumpe
+  // nada: entra la próxima vez que se vuelve a FLIP (de otra app, de la pantalla apagada), y se cae donde se
+  // estaba (sesion.js). Fuera de la cámara, o grabando, se deja para la vuelta siguiente: ahí puede haber un
+  // archivo abierto que no se recupera.
+  // En un teléfono la app casi nunca se abre «de cero»: se vuelve a la misma página, y el navegador solo busca
+  // versión nueva al cargar una. Por eso se pregunta también al volver (como mucho una vez por minuto).
+  let updated = false, pendiente = false;
+  const libre = () => { try { return flipShell.module() === 'cam' && !document.querySelector('.recording'); } catch (_) { return false; } };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadWorker || updated) return;
     updated = true;
-    if (!IS_STAGE_OUT && !splash.classList.contains('hidden')) location.reload();
-    else flipToast('Hay una versión nueva de FLIP. Vuelve a abrirla para usarla.', 6000);
+    if (!IS_STAGE_OUT && !splash.classList.contains('hidden')) { location.reload(); return; }
+    pendiente = !IS_STAGE_OUT;
+    flipToast(pendiente ? 'Hay una versión nueva de FLIP. Entra sola la próxima vez que vuelvas.' : 'Hay una versión nueva de FLIP. Vuelve a abrirla para usarla.', 6000);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (pendiente) {
+      if (!splash.classList.contains('hidden') || libre()) { pendiente = false; try { flipSesion.guarda(); } catch (_) {} location.reload(); }
+      return;
+    }
+    if (registro && performance.now() - revisado > 60000) { revisado = performance.now(); registro.update().catch(() => {}); }
   });
 }
 window.__flipMainReady = true;                              // el guion llegó hasta el final (lo comprueba el vigía de arranque)
@@ -20108,7 +20123,7 @@ window.__flipMainReady = true;                              // el guion llegó h
   }
   var configurada = tele && tele.estado().configurada;
   $('teleOpcion').hidden = !configurada;
-  if (configurada) document.querySelector('.splash-nota').textContent = 'Tus fotos y videos se quedan en tu dispositivo.';
+  if (configurada) $('splashNota').textContent = 'Tus fotos y videos se quedan en tu dispositivo.';
   else $('teleAviso').textContent = 'Los errores se guardan en este aparato. Puedes revisar y copiar el reporte.';
   if (!tele) { tema.hidden = true; document.querySelector('label[for="teleTema"]').hidden = true; }
   abrir.hidden = false;

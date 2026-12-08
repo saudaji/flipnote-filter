@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#171b12"><link rel="preload" href="piel/chivo.woff2" as="font" type="font/woff2" crossorigin><title>ESTUDIO II · FLIP</title><link rel="stylesheet" href="estudio.css"></head>
+<body>
+<header><div class="brand"><img src="piel/logotipo.svg" alt="FLIP"><strong>ESTUDIO II</strong></div><small id="status" role="status">ARCHIVO LOCAL</small></header>
+<main id="home">
+  <div class="heading"><h1>Identidades</h1><span id="folio">01—04 / 08</span></div>
+  <div class="entry"><input id="seed" aria-label="Palabra de la identidad" placeholder="Título, fecha y lugar" value="UMBRAL" maxlength="180" autocomplete="off"><button id="pick">＋ FOTO</button></div>
+  <div id="gallery" aria-label="Ocho propuestas"></div>
+  <div class="foot"><span>PROPUESTAS</span><span id="pages">● ○</span></div>
+</main>
+<main id="editor" hidden>
+  <div class="bench">
+    <div class="heading"><h1 id="docTitle"></h1><span id="mobileFormatName" class="mobile-label"></span><button id="formatSheet" aria-label="Ver juego de formatos">▦ <span id="formatName"></span></button></div>
+    <div id="stage"><canvas id="art" tabindex="0" aria-label="Pieza editable"></canvas></div>
+    <div id="mobileFormats"></div>
+    <div class="caption"><span id="mobileSelection" class="mobile-label"></span><button id="selection" aria-label="Acciones de la pieza"></button><span id="measure"></span></div>
+    <div id="mobileTools"></div>
+    <div id="rail" aria-label="Tira contextual" hidden></div>
+    <nav aria-label="Barra de edición"><button id="back" aria-label="Volver a propuestas">‹ <span>Inicio</span></button><button id="undo" aria-label="Deshacer">↶</button><button id="other">⤨ Otra</button><button id="out">↓ Sacar</button></nav>
+  </div>
+  <aside id="desk"><div id="desktopStrips"></div><div id="deskFormats"></div><div class="keys"><kbd>⌘ Z</kbd> Deshacer <kbd>⌘ D</kbd> Duplicar <kbd>← ↑ ↓ →</kbd> Mover</div></aside>
+</main>
+<input type="file" accept="image/*" id="file" hidden>
+<script src="entrada.js"></script><script src="dibujo.js"></script><script src="carrete.js"></script><script src="imanes.js"></script><script src="tiras.js"></script><script src="estudio.js"></script></body></html>

@@ -7,7 +7,9 @@
 //   · entrecierra el ojo con poca luz y lo abre de más con mucha; la escena lo decide;
 //   · agitar el teléfono la marea (y el sensor reconoce una sacudida, no un giro cualquiera);
 //   · (v137: la placa del pie y su doble guiño se fueron: el modelo repetido junto a la mascota era relleno);
-//   · sale del disparador: su cara en los avisos del visor y, dormida, en la tecla TOMA vacía.
+//   · sale del disparador: su cara en los avisos del visor y, dormida, en la tecla TOMA vacía;
+//   · (v157) en INTERFAZ es el símbolo como es: tres capas de tres colores, y enfrente va el del cajón de la
+//     cámara puesta (FILM verde, DIGITAL rojo, CUSTOM azul); cambia solo al cambiar de cámara.
 // Y de la piel OBJETO: las piezas del render existen, el ojo cae donde debe, la pupila se pone roja
 // en video y grabando no hay cara. El verde es el mismo en las dos pieles.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/mascot.cjs
@@ -116,12 +118,97 @@ async function reacciones(page, piel) {
   step(piel + ': mira, guarda, reacciona a la luz, duerme y se marea; sin placa en el pie', { carrete: [derecha, izquierda], poca: luces.poca.ojoY, mucha: luces.mucha.ojoX });
 }
 
+// (v157) INTERFAZ: el símbolo como es, tres capas de tres colores; el cajón de la cámara PUESTA decide cuál va
+// enfrente (FILM verde, DIGITAL rojo, CUSTOM azul; los otros dos rotan detrás). Cambia solo al cambiar de
+// cámara, sin rehornear; fuera de CÁMARA, el de FILM. Grabando, el cuadrado de detener se lee sobre cualquiera.
+async function tresColores(page) {
+  await page.evaluate(() => flipPiel.set('interfaz'));
+  await page.waitForFunction(() => flipPiel.bordes().listo, null, { timeout: 20000 });
+  await page.waitForTimeout(300);
+  const C = { verde: [0, 128, 72], rojo: [226, 69, 47], azul: [61, 95, 230] };
+  const ORDEN = { film: ['verde', 'rojo', 'azul'], digital: ['rojo', 'azul', 'verde'], custom: ['azul', 'verde', 'rojo'] };
+  // Puntos de cada capa en el dibujo (coordenadas del SVG de 88 × 84): bajo la cara, la capa de enfrente; abajo,
+  // la franja que asoma de la de en medio y la de atrás.
+  const PUNTOS = { frente: [41.6, 58], medio: [41.6, 68.5], atras: [41.6, 75.2] };
+  const mira = async () => {
+    const box = await page.locator('#deckShutter .silueta').boundingBox();
+    const shot = (await page.screenshot({ clip: { x: box.x, y: box.y, width: 88, height: 84 } })).toString('base64');
+    return page.evaluate(async ([data, puntos]) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const k = img.width / 88, out = {};
+      for (const [zona, [x, y]] of Object.entries(puntos)) {
+        const d = g.getImageData(Math.round((x - 1.2) * k), Math.round((y - 1.2) * k), Math.round(2.4 * k), Math.round(2.4 * k)).data, m = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) m[j] += d[i + j] / (d.length / 4);
+        out[zona] = m.map(Math.round);
+      }
+      const sh = document.getElementById('deckShutter');
+      return { grupo: document.body.dataset.grupo, ...out, vistas: [...sh.querySelectorAll('.silueta .horneada')].filter(i => getComputedStyle(i).display !== 'none').map(i => i.dataset.grupo), hrefs: [...sh.querySelectorAll('.silueta :is(.horneada, .si-zona)')].map(i => i.getAttribute('href')).join(' '), granos: [...sh.querySelectorAll('.si-grano-cuerpo')].map(r => r.getAttribute('fill')) };
+    }, [shot, PUNTOS]);
+  };
+  // (cada punto se reconoce por el color de referencia más cercano, con el grano encima: a menos de 45 de él)
+  const es = (c, nombre) => { const [n, d] = Object.entries(C).map(([k, v]) => [k, Math.hypot(...v.map((x, i) => x - c[i]))]).sort((a, b) => a[1] - b[1])[0]; return n === nombre && d < 45; };
+  const vistos = {};
+  let hrefs = null;
+  for (const [familia, grupo] of [['FILM', 'film'], ['DSI', 'digital'], ['CLON', 'custom'], ['DSI', 'digital']]) {
+    await page.evaluate(f => _setCamFamily(f), familia);
+    await page.waitForTimeout(350);
+    const m = await mira();
+    assert.equal(m.grupo, grupo, familia + ': el cajón de la cámara puesta es ' + grupo + ': ' + JSON.stringify(m));
+    assert.deepEqual(m.vistas, [grupo], familia + ': se ve una sola composición, la del cajón');
+    const [fr, me, at] = ORDEN[grupo];
+    assert.ok(es(m.frente, fr) && es(m.medio, me) && es(m.atras, at), familia + ': enfrente ' + fr + ', en medio ' + me + ', atrás ' + at + ': ' + JSON.stringify(m));
+    assert.deepEqual(m.granos, [fr, me, at].map(c => 'url(#siPatron-' + c + ')'), familia + ': cada zona lleva el grano de su color');
+    if (hrefs) assert.equal(m.hrefs, hrefs, 'cambiar de cajón no rehornea nada');
+    hrefs = m.hrefs;
+    vistos[grupo] = { frente: m.frente, medio: m.medio, atras: m.atras };
+  }
+  assert.equal(new Set(Object.values(vistos).map(v => v.frente.join())).size, 3, 'tres colores distintos enfrente: ' + JSON.stringify(vistos));
+  // Hojear otra pestaña de cámaras no cambia nada: manda la cámara puesta.
+  await page.evaluate(() => document.querySelector('.deck-group[data-group="film"]').click());
+  await page.waitForTimeout(250);
+  const hojeando = await page.evaluate(() => document.body.dataset.grupo);
+  await page.evaluate(() => document.querySelector('.deck-group[data-group="digital"]').click());
+  assert.equal(hojeando, 'digital', 'hojear el cajón FILM no cambia la mascota mientras la cámara puesta es DIGITAL');
+  // Fuera de CÁMARA, la de FILM.
+  await page.evaluate(() => flipShell.goModule('ascii'));
+  await page.waitForTimeout(600);
+  const fuera = await page.evaluate(() => document.body.dataset.grupo);
+  await page.evaluate(() => flipShell.goModule('cam'));
+  await page.waitForTimeout(600);
+  assert.deepEqual([fuera, await page.evaluate(() => document.body.dataset.grupo)], ['film', 'digital'], 'fuera de CÁMARA va la de FILM; de vuelta, la de la cámara puesta');
+  // Con el rojo enfrente: la cara contra cada color (≥ 3:1), y grabando, el cuadrado de detener se lee.
+  const lectura = await page.evaluate(() => {
+    const cs = getComputedStyle(document.getElementById('deckShutter')), hex = h => { const n = parseInt(h.trim().slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+    const lum = c => { const l = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return +((x + 0.05) / (y + 0.05)).toFixed(2); };
+    const cara = hex(cs.getPropertyValue('--flip-tinta-acento')), noche = hex(getComputedStyle(document.body).getPropertyValue('--si-noche'));
+    const colores = ['verde', 'rojo', 'azul'].map(c => hex(getComputedStyle(document.body).getPropertyValue('--si-masc-' + c)));
+    document.body.classList.add('is-recording');
+    const parar = getComputedStyle(document.querySelector('#deckShutter .parar')), caraVis = getComputedStyle(document.querySelector('#deckShutter .cara')).opacity;
+    const out = { cara: colores.map(c => ratio(cara, c)), parar: colores.map(c => ratio(noche, c)), pararFill: parar.fill, caraVis };
+    document.body.classList.remove('is-recording');
+    return out;
+  });
+  await page.waitForTimeout(200);
+  const pararOn = await page.evaluate(() => { document.body.classList.add('is-recording'); return new Promise(r => setTimeout(() => { const o = +getComputedStyle(document.querySelector('#deckShutter .parar')).opacity; document.body.classList.remove('is-recording'); r(o); }, 260)); });
+  assert.ok(lectura.cara.every(r => r >= 3), 'la cara crema contra los tres colores ≥ 3:1: ' + JSON.stringify(lectura.cara));
+  assert.ok(lectura.parar.every(r => r >= 3) && pararOn === 1, 'grabando, el cuadrado de detener se lee sobre cualquiera de los tres (≥ 3:1): ' + JSON.stringify({ ...lectura, pararOn }));
+  // SIN GRANO: el cuerpo sin grano.
+  await page.evaluate(() => { document.body.dataset.grano = 'no'; });
+  const sinGrano = await page.evaluate(() => [...document.querySelectorAll('#deckShutter .si-grano-cuerpo')].map(r => getComputedStyle(r).display));
+  await page.evaluate(() => { document.body.dataset.grano = 'si'; });
+  assert.deepEqual(sinGrano, ['none', 'none', 'none'], 'SIN GRANO quita el grano del cuerpo');
+  step('interfaz: tres capas de tres colores; enfrente, el del cajón de la cámara puesta', { ...vistos, cara: lectura.cara, parar: lectura.parar });
+}
+
 (async () => {
   const browser = await launch();
   try {
     const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
     await page.waitForTimeout(900);
     await reacciones(page, 'interfaz');
+    await tresColores(page);
     await reacciones(page, 'objeto');
 
     // La medida de la luz sale de la escena: negro → poca; blanco → mucha.

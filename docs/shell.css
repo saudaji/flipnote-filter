@@ -1126,6 +1126,9 @@ body[data-grano="no"] .grano { display: none; }
 body[data-grano="no"] #camBody::before { background: linear-gradient(158deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 34%, rgba(74, 60, 30, 0) 58%, rgba(74, 60, 30, .1) 100%); }
 body[data-grano="no"] :is(#shellLauncher, #shellViewer, #splash)::before { background: none; }
 .grano-ancla { position: relative; }
+/* La capa de grano de ENCIMA (la que muerde la letra y los iconos) es solo de la piel INTERFAZ: la pinta
+   silueta.css. Aquí, en cualquier otra piel, no ocupa sitio. */
+.grano-sobre { display: none; }
 .grano.pelicula { background-image: url('./body/grano.webp'); }
 /* Piezas lustrosas o de cristal: salen por encima del grano de su superficie y llevan el suyo, leve. */
 :is(.hw-candy, #deckShutter, .hw-lcd, #deckGallery) { z-index: 2147483001; }

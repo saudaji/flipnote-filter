@@ -160,14 +160,23 @@
     }
     return layer;
   };
+  // El grano de ENCIMA (solo en la piel INTERFAZ, silueta.css): una hermana de la capa de grano que va
+  // por encima de la letra y los iconos de cada barra y hoja. Estática, sin modos de fusión ni
+  // máscaras; nunca en el visor (#lcd), y lo que es imagen sube por encima de ella (silueta.css).
+  const capaSobre = host => {
+    let layer = host.querySelector(':scope > .grano-sobre');
+    if (!layer) { layer = el('i', { class: 'grano-sobre', 'aria-hidden': 'true' }); host.appendChild(layer); }
+    return layer;
+  };
   function grano() {
     if (document.body.dataset.grano === 'no') return;
     document.querySelectorAll(GRANO_BARRAS + ', ' + GRANO_HOJAS).forEach(surface => {
       const layer = capaGrano(surface);
       if (surface.id === 'lcd') return;
+      const sobre = capaSobre(surface);
       // Una hoja con desplazamiento: el grano cubre todo su contenido, no solo lo que asoma.
-      if (layer.style.height) layer.style.height = '';
-      if (surface.scrollHeight > surface.clientHeight + 1) layer.style.height = surface.scrollHeight + 'px';
+      if (layer.style.height) layer.style.height = sobre.style.height = '';
+      if (surface.scrollHeight > surface.clientHeight + 1) layer.style.height = sobre.style.height = surface.scrollHeight + 'px';
     });
     // Las piezas están pintadas en su borde (border-image): su capa cubre la pieza entera.
     document.querySelectorAll(GRANO_PIEZAS).forEach(piece => {
@@ -339,9 +348,16 @@
     readoutTimer = setTimeout(() => box.classList.remove('is-readout'), 1600);
   }
   const lookLabel = { text: null };
+  // El cajón de la cámara PUESTA (no la pestaña que se hojea), para la mascota del disparador: en la
+  // piel INTERFAZ, el color de enfrente lo dice (silueta.css). Fuera de CÁMARA vale el de FILM.
+  function syncGrupo() {
+    const grupo = currentModule() === 'cam' ? groupOf(camFamily) : 'film';
+    if (document.body.dataset.grupo !== grupo) document.body.dataset.grupo = grupo;
+  }
   function syncCam() {
     const cfg = _getCamFamilyConfig();
     const custom = document.body.dataset.look || '', group = groupOf(camFamily);
+    syncGrupo();
     looks.querySelectorAll('.look').forEach(tile => {
       const on = custom ? tile.dataset.look === custom : tile.dataset.family === camFamily && (!tile.dataset.variant || tile.dataset.variant === camVariant);
       tile.classList.toggle('is-on', on);
@@ -1055,6 +1071,7 @@
     $('shellModule').querySelector('svg').outerHTML = icon(mode[3]);
     $('shellModule').setAttribute('aria-label', 'Abrir Modos · ' + moduleName);
     document.body.dataset.modo = mode[0];
+    syncGrupo();
     syncDeck(key);   // (modulos v137: el módulo que se ve, también si vive sobre CAM)
     if (tab === 'cam') { syncCam(); if (deckOf()) paintDeck(); else syncMode(); requestAnimationFrame(measureDeck); }
     else {

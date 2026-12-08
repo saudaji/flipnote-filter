@@ -20,22 +20,24 @@
   // pulsar, el ojo abierto se cierra un instante: la cámara guiña. Grabando, la cara deja paso
   // al cuadrado de detener.
   const CUERPO = 'M6 27Q7 18 17 17H19L23 11Q25 8 29 8H42Q47 8 49 13L51 17Q58 18 59 25L61 40Q63 53 51 55L18 59Q7 60 5 49L4 39Q3 32 6 27Z';
-  const capas = [[8.8, 9.6], [4.4, 4.8], [0, 0]].map(([x, y]) => `<path transform="translate(${x} ${y})" d="${CUERPO}"/>`).join('');
+  // Las tres capas del símbolo, de atrás hacia delante. En la piel INTERFAZ cada una lleva su color
+  // (verde, rojo, azul) y el cajón de la cámara puesta decide cuál va enfrente (silueta.css, data-grupo).
+  const CAPAS = [['atras', 8.8, 9.6], ['medio', 4.4, 4.8], ['frente', 0, 0]];
+  const ZONAS = ['frente', 'medio', 'atras'], GRUPOS = ['film', 'digital', 'custom'];
+  // enfrente / en medio / atrás, por cajón: rotación del mismo trío
+  const ORDEN = { film: ['verde', 'rojo', 'azul'], digital: ['rojo', 'azul', 'verde'], custom: ['azul', 'verde', 'rojo'] };
+  const capas = pinta => CAPAS.map(([n, x, y]) => `<path${pinta ? ` class="capa-${n}" fill="var(--si-masc-${n}, var(--flip-acento, #3D5FE6))"` : ''} transform="translate(${x} ${y})" d="${CUERPO}"/>`).join('');
   shutter.insertAdjacentHTML('beforeend', `
     <svg class="silueta" viewBox="0 0 88 84" aria-hidden="true">
       <defs>
-        <mask id="siCuerpoGrano" x="-4" y="-4" width="96" height="92" maskUnits="userSpaceOnUse" style="mask-type:alpha">
-          <use href="#siCuerpo"/>
-        </mask>
-        <pattern id="siPatronCuerpo" width="256" height="256" patternUnits="userSpaceOnUse">
-          <image id="si-grano-acento" width="256" height="256"/>
-        </pattern>
+        ${ZONAS.map(z => `<mask id="siZona-${z}" x="-4" y="-4" width="96" height="92" maskUnits="userSpaceOnUse" style="mask-type:alpha"><image class="si-zona" data-zona="${z}" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/></mask>`).join('')}
+        ${['verde', 'rojo', 'azul'].map(c => `<pattern id="siPatron-${c}" width="256" height="256" patternUnits="userSpaceOnUse"><image id="si-grano-masc-${c}" width="256" height="256"/></pattern>`).join('')}
       </defs>
-      <image id="siCuerpo" class="horneada" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/>
-      <rect class="si-grano-cuerpo" x="-4" y="-4" width="96" height="92" mask="url(#siCuerpoGrano)" fill="url(#siPatronCuerpo)"/>
+      ${GRUPOS.map((g, i) => `<image${i ? '' : ' id="siCuerpo"'} class="horneada" data-grupo="${g}" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/>`).join('')}
+      ${ZONAS.map(z => `<rect class="si-grano-cuerpo si-grano-${z}" x="-4" y="-4" width="96" height="92" mask="url(#siZona-${z})"/>`).join('')}
       <g transform="translate(-2.0139528 -5.7885711) scale(1.2463874)">
-        <g fill="none" stroke="var(--flip-borde-disparador, none)" stroke-width="1.043" stroke-linejoin="round">${capas}</g>
-        <g fill="var(--flip-acento, #3D5FE6)">${capas}</g>
+        <g fill="none" stroke="var(--flip-borde-disparador, none)" stroke-width="1.043" stroke-linejoin="round">${capas(false)}</g>
+        <g class="capas">${capas(true)}</g>
         <g class="cara">
           <path id="siGuino" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--flip-tinta-acento, #FFF3DF)"/>
           <path id="siCerrado" class="cerrado" transform="translate(65.5 -1) scale(-1 1)" d="M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z" fill="var(--flip-tinta-acento, #FFF3DF)"/>
@@ -49,6 +51,15 @@
       </g>
       <rect id="siParar" class="parar" x="37.64" y="35.64" width="12.72" height="12.72" rx="1.7" fill="var(--flip-tinta-acento, #FFF3DF)"/>
     </svg>`);
+  // El grano del cuerpo: cada zona (enfrente, en medio, atrás) lleva la tesela del color que le toca
+  // en el cajón puesto. Es un atributo (una url(#…) en la hoja de estilos apuntaría a la hoja): se pone
+  // aquí, sin rehornear nada, cuando cambia el cajón.
+  const pintarGrupo = () => {
+    const orden = ORDEN[body.dataset.grupo] || ORDEN.film;
+    ZONAS.forEach((z, i) => shutter.querySelector('.si-grano-' + z).setAttribute('fill', 'url(#siPatron-' + orden[i] + ')'));
+  };
+  new MutationObserver(pintarGrupo).observe(body, { attributes: true, attributeFilter: ['data-grupo'] });
+  pintarGrupo();
   // En la piel OBJETO la mascota es un render en volumen (shell.css): su ojo derecho va por capas
   // para moverse igual que este (mismas clases de estado en el disparador, mismas variables).
   shutter.insertAdjacentHTML('beforeend', '<span class="m3" aria-hidden="true"><span class="m3-ojo"><span class="m3-blanco"></span><span class="m3-mira"><span class="m3-pupila"></span></span></span><span class="m3-cerrado"></span></span>');
@@ -214,9 +225,16 @@
   // barras que la piel OBJETO no cuenta (allí el grano les llega de la carcasa de fondo).
   // La consola de perillas también: sin su capa quedaba lisa en medio de una pantalla con grano.
   for (const host of [cajon, $('modeDeck'), $('palettes')]) if (host && !host.querySelector(':scope > .grano')) host.appendChild(el('i', { class: 'grano', 'aria-hidden': 'true' }));
+  // …y su grano de encima, el que va sobre la letra y los iconos (el cajón, solo si no vive ya dentro de
+  // una hoja que lo lleva: dos capas juntas serían el doble de grano).
+  const sobre = host => { if (host && !host.querySelector(':scope > .grano-sobre')) host.appendChild(el('i', { class: 'grano-sobre', 'aria-hidden': 'true' })); };
+  for (const host of [picker ? null : cajon, $('modeDeck'), $('palettes')]) sobre(host);
   // La galería de looks de CLON (la hace clon.js al usarla por primera vez) también es una hoja con su
   // grano; y su capa de PASAR/RECIBIR, que la tapa, lleva el suyo (por debajo del QR: silueta.css).
   const granoColor = () => {
+    // (los dos rieles del marco llevan también el grano de encima, sobre sus iconos; las muestras de color
+    //  van por encima de él: silueta.css. Solo si el riel ancla su capa: nunca una capa suelta sobre el visor.)
+    for (const riel of [$('gesColor'), $('gesRiel')]) if (riel && getComputedStyle(riel).position !== 'static') sobre(riel);
     const gc = $('gesColor');
     if (!gc) return;
     let l = gc.querySelector(':scope > .grano');
@@ -225,7 +243,10 @@
   };
   const granoGaleria = () => {
     const g = body.dataset.piel === 'interfaz' && $('clonGaleria');
-    if (g) for (const host of [g, g.querySelector('#clonCapa')]) if (host && !host.querySelector(':scope > .grano')) host.appendChild(el('i', { class: 'grano', 'aria-hidden': 'true' }));
+    if (g) for (const host of [g, g.querySelector('#clonCapa')]) {
+      if (host && !host.querySelector(':scope > .grano')) host.appendChild(el('i', { class: 'grano', 'aria-hidden': 'true' }));
+      sobre(host);
+    }
     granoColor();
   };
   new MutationObserver(granoGaleria).observe(body, { attributes: true, attributeFilter: ['class', 'data-piel'] });
@@ -235,6 +256,44 @@
   // La tesela (208 × 208) se pinta a 256 px CSS con escalado suave: su FWHM (1.5–1.9 px CSS) no
   // cambia entre densidad 1, 2, 2.625 y 3.
   document.documentElement.style.setProperty('--si-grano-tam', '256px');
+
+  // ── El grano de encima: el que muerde la letra y los iconos ──────────────────
+  // La referencia lleva el grano también DENTRO de la tinta (~2 % de luminancia en la letra negra). La
+  // capa de grano de la tierra va por debajo de la letra; esta va por encima (shell.js monta una por
+  // barra y por hoja, .grano-sobre, y silueta.css la pinta). Una tesela neutra de 208 × 208, a 256 px
+  // CSS como todas, con motas gaussianas por texel y alfa proporcional a |z|: en claro, motas claras que
+  // muerden lo oscuro (la letra) y, muy leves, motas oscuras; en oscuro, solo motas oscuras, que muerden
+  // la letra clara y sobre la tierra oscura no se ven (ninguna la oscurece). Se hornean una vez: no
+  // dependen de la paleta. El alfa va dividido por la opacidad de MEDIO (.67): silueta.css la escala
+  // por nivel (SUAVE y MARCADO, en la misma proporción que el grano de abajo). Fuerza: ~2 % de luminancia
+  // dentro de la letra (medido a densidad 3). Sus motas, de un solo lado, corren un poco el tono medio de lo
+  // que tapan: las teselas de las piezas (granoPiezas) lo devuelven, y así las piezas no se velan.
+  const SOBRE = { claro: { claras: 0.068, oscuras: 0.013, escala: 1 }, oscuro: { claras: 0, oscuras: 0.062, escala: 0.67 / 0.405 } };
+  const MOTA_CLARA = [250, 244, 228], MOTA_OSCURA = [26, 28, 20];
+  (() => {
+    const N = 208, MEDIO = 0.67, CLARA = MOTA_CLARA, OSCURA = MOTA_OSCURA;
+    const tesela = (claras, oscuras, semilla) => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = N;
+      const g = cv.getContext('2d'), img = g.createImageData(N, N), d = img.data;
+      let s = semilla;
+      const u = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) + 0.5) / 4294967296; };
+      for (let i = 0; i < N * N; i++) {
+        const z = Math.sqrt(-2 * Math.log(u())) * Math.cos(2 * Math.PI * u()), c = z > 0 ? CLARA : OSCURA;
+        d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2];
+        d[i * 4 + 3] = Math.round(255 * Math.min(1, Math.abs(z) * (z > 0 ? claras : oscuras) / MEDIO));
+      }
+      g.putImageData(img, 0, 0);
+      return new Promise(res => cv.toBlob(res));
+    };
+    const hornear = async () => {
+      const [claro, oscuro] = await Promise.all([tesela(SOBRE.claro.claras, SOBRE.claro.oscuras, 90210), tesela(SOBRE.oscuro.claras, SOBRE.oscuro.oscuras, 90210)]);
+      const root = document.documentElement.style;
+      if (claro) root.setProperty('--si-g-sobre-claro', 'url("' + URL.createObjectURL(claro) + '")');
+      if (oscuro) root.setProperty('--si-g-sobre-oscuro', 'url("' + URL.createObjectURL(oscuro) + '")');
+      if (claro && oscuro) body.classList.add('si-grano-sobre');
+    };
+    if (window.requestIdleCallback) requestIdleCallback(hornear, { timeout: 300 }); else setTimeout(hornear, 30);
+  })();
 
   // ── El canto comido por el grano ─────────────────────────────────────────────
   // Ninguna forma de esta piel tiene filo: su canto es una franja de ~2 px donde el grano decide,
@@ -262,6 +321,7 @@
       ['hoja', '--si-banda', 26, 'h'], ['hoja-clara', '--si-fondo', 26, 'h'], ['marco-mini', '--si-banda', 12, 'm'],
       ['marco-mini-on', '--si-acento', 12, 'm'], ['marco-strip', '--si-banda-tecla', 6, 'm'], ['marco-strip-on', '--si-acento', 6, 'm'],
       ['marco-paleta', '--si-banda', 8, 'm'], ['marco-paleta-on', '--si-acento', 8, 'm'],
+      ['acento-hondo', '--si-acento-hondo', 22, 'r'],               // las variantes sobre la tarjeta verde del lanzador
       ['mascota', null, 0, 'mascota'],                              // el cuerpo del disparador, con el mismo canto limpio
     ];
     // El canto mide en px CSS: el corte de cada radio (R + 2 de margen para la caída que sale de la pieza).
@@ -328,20 +388,19 @@
       return cv;
     }
     // La mascota (el disparador): mismo lenguaje de canto limpio que todas las demás piezas, sin rocío
-    // de tinta ni aureola. El verde de flip no cambia.
+    // de tinta ni aureola. Tres capas de tres colores: cada capa tiene su propia distancia con signo y su
+    // canto blando punteado (otro reparto del ruido azul por capa), y se componen de atrás hacia delante,
+    // así que el canto ENTRE capas es el mismo que el del contorno, no un filo. Salen de una vez las tres
+    // composiciones (una por cajón: cambiar de cajón no rehornea nada) y las tres zonas que se ven de
+    // cada capa (blancas, con su alfa), que recortan el grano del cuerpo.
     const MARGEN = 4;                                               // px CSS de aire para el canto limpio
-    function hornearMascota(s, verde) {
+    const DESFASE = { atras: [37, 71], medio: [83, 19], frente: [0, 0] };
+    function hornearMascota(s, colores) {
       const W = Math.round((88 + 2 * MARGEN) * s), H = Math.round((84 + 2 * MARGEN) * s);
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const g = cv.getContext('2d', { willReadFrequently: true });
-      g.setTransform(s, 0, 0, s, MARGEN * s, MARGEN * s);
-      g.translate(-2.0139528, -5.7885711); g.scale(1.2463874, 1.2463874);
       const cuerpo = new Path2D(CUERPO);
-      g.fillStyle = '#000';
-      for (const [x, y] of [[8.8, 9.6], [4.4, 4.8], [0, 0]]) { g.save(); g.translate(x, y); g.fill(cuerpo); g.restore(); }
-      const img = g.getImageData(0, 0, W, H), d = img.data, dentro = new Uint8Array(W * H);
-      for (let i = 0; i < W * H; i++) dentro[i] = d[i * 4 + 3] >= 128 ? 1 : 0;
-      const R2 = Math.SQRT2, distancia = clase => {
+      const R2 = Math.SQRT2, distancia = (dentro, clase) => {
         const t = new Float32Array(W * H);
         for (let i = 0; i < t.length; i++) t[i] = dentro[i] === clase ? 0 : 1e9;
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -358,16 +417,51 @@
         }
         return t;
       };
-      const aDentro = distancia(1), aFuera = distancia(0);
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        const i = y * W + x, q = (dentro[i] ? -(aFuera[i] - 0.5) : aDentro[i] - 0.5) / s;
-        const a = punto(q, umbral(x, y));
-        if (a > 0.004) { d[i * 4] = verde[0]; d[i * 4 + 1] = verde[1]; d[i * 4 + 2] = verde[2]; d[i * 4 + 3] = Math.round(255 * a); } else d[i * 4 + 3] = 0;
+      // el alfa de cada capa sola, con su canto
+      const alfa = {};
+      for (const [nombre, cx, cy] of CAPAS) {
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+        g.setTransform(s, 0, 0, s, MARGEN * s, MARGEN * s);
+        g.translate(-2.0139528, -5.7885711); g.scale(1.2463874, 1.2463874); g.translate(cx, cy);
+        g.fillStyle = '#000'; g.fill(cuerpo);
+        const d = g.getImageData(0, 0, W, H).data, dentro = new Uint8Array(W * H);
+        for (let i = 0; i < W * H; i++) dentro[i] = d[i * 4 + 3] >= 128 ? 1 : 0;
+        const aDentro = distancia(dentro, 1), aFuera = distancia(dentro, 0), a = new Float32Array(W * H), [dx, dy] = DESFASE[nombre];
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const i = y * W + x, q = (dentro[i] ? -(aFuera[i] - 0.5) : aDentro[i] - 0.5) / s;
+          a[i] = punto(q, umbral(x, y, dx, dy));
+        }
+        alfa[nombre] = a;
       }
       g.setTransform(1, 0, 0, 1, 0, 0);
-      g.putImageData(img, 0, 0);
-      return cv;
+      const lienzo = pinta => {
+        const c = document.createElement('canvas'); c.width = W; c.height = H;
+        const cx = c.getContext('2d'), img = cx.createImageData(W, H);
+        pinta(img.data);
+        cx.putImageData(img, 0, 0);
+        return c;
+      };
+      const out = [];
+      // una composición por cajón: de atrás hacia delante, alfa premultiplicado
+      for (const grupo of GRUPOS) {
+        const [fr, me, at] = ORDEN[grupo].map(c => colores[c]), pila = [[at, alfa.atras], [me, alfa.medio], [fr, alfa.frente]];
+        out.push(['mascota-' + grupo, lienzo(d => {
+          for (let i = 0; i < W * H; i++) {
+            let r = 0, v = 0, b = 0, a = 0;
+            for (const [c, al] of pila) { const k = al[i]; if (!k) continue; r = c[0] * k + r * (1 - k); v = c[1] * k + v * (1 - k); b = c[2] * k + b * (1 - k); a = k + a * (1 - k); }
+            if (a > 0.004) { d[i * 4] = Math.round(r / a); d[i * 4 + 1] = Math.round(v / a); d[i * 4 + 2] = Math.round(b / a); d[i * 4 + 3] = Math.round(255 * a); }
+          }
+        })]);
+      }
+      // lo que se ve de cada capa (enfrente entera; en medio, lo que no tapa la de enfrente; atrás, el resto)
+      const tapa = { frente: () => 1, medio: i => 1 - alfa.frente[i], atras: i => (1 - alfa.frente[i]) * (1 - alfa.medio[i]) };
+      for (const zona of ZONAS) out.push(['mascota-' + zona, lienzo(d => {
+        const a = alfa[zona], t = tapa[zona];
+        for (let i = 0; i < W * H; i++) { const k = a[i] * t(i); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = Math.round(255 * k); }
+      })]);
+      return out;
     }
+    const NOMBRES_MASCOTA = [...GRUPOS, ...ZONAS].map(n => 'mascota-' + n);
     // Se espera a un rato libre del hilo principal (o, como mucho, 150 ms); si en ese rato queda tiempo, se
     // hornea más de una textura seguida.
     let libre = null;
@@ -386,28 +480,29 @@
         if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
         const t = performance.now();
         const color = (de, prop) => rgba(getComputedStyle(de).getPropertyValue(prop).trim() || '#000');
-        const cv = forma === 'mascota' ? hornearMascota(s, color(shutter, '--flip-acento')) : hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E, perfiles);
+        const lista = forma === 'mascota'
+          ? hornearMascota(s, Object.fromEntries(['verde', 'rojo', 'azul'].map(c => [c, color(body, '--si-masc-' + c)])))
+          : [[nombre, hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E, perfiles)]];
         trabajo += performance.now() - t;
         // La codificación del navegador puede esperar más que el dibujo. Ya puede ir horneándose la siguiente.
-        codificando.push(new Promise(resolve => cv.toBlob(blob => resolve({ nombre, forma, blob }), 'image/png')));
+        for (const [n, cv] of lista) codificando.push(new Promise(resolve => cv.toBlob(blob => resolve({ nombre: n, forma, blob }), 'image/png')));
       }
       const piezas = await Promise.all(codificando);
       if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
-      const nuevas = [], props = [];
-      let mascota = '';
+      const nuevas = [], props = [], mascota = {};
       for (const { nombre, forma, blob } of piezas) {
         if (!blob) continue;
         const url = URL.createObjectURL(blob);
         nuevas.push(url);
-        if (forma === 'mascota') mascota = url; else props.push(['--si-f-' + nombre, 'url("' + url + '")']);
+        if (forma === 'mascota') mascota[nombre] = url; else props.push(['--si-f-' + nombre, 'url("' + url + '")']);
       }
       // Todas a la vez: ninguna pieza se queda con la textura del tema de antes.
       const root = document.documentElement.style;
       for (const [k, v] of props) root.setProperty(k, v);
       for (const [r, c] of Object.entries(cortes)) root.setProperty('--si-sl-' + r, String(c));
-      const horneada = shutter.querySelector('.silueta .horneada');
-      if (horneada && mascota) horneada.setAttribute('href', mascota);
-      escala = s; horneadas = props.length + (mascota ? 1 : 0); ms = Math.round(trabajo);
+      for (const img of shutter.querySelectorAll('.silueta .horneada')) { const u = mascota['mascota-' + img.dataset.grupo]; if (u) img.setAttribute('href', u); }
+      for (const img of shutter.querySelectorAll('.silueta .si-zona')) { const u = mascota['mascota-' + img.dataset.zona]; if (u) img.setAttribute('href', u); }
+      escala = s; horneadas = props.length + Object.keys(mascota).length; ms = Math.round(trabajo);
       const viejas = urls;
       urls = nuevas;
       // (las de antes se sueltan cuando la página ya pinta con las nuevas: ninguna URL queda viva sin uso)
@@ -424,7 +519,7 @@
     };
     new MutationObserver(pedir).observe(body, { attributes: true, attributeFilter: ['data-tema', 'data-paleta'] });
     addEventListener('resize', () => { if (escala && densidad() !== escala) pedir(); });
-    return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.map(p => p[0]) }), cargaAzul, umbral, punto, rgba, densidad };
+    return { pedir, estado: () => ({ listo: body.classList.contains('si-bordes-listos'), escala, texturas: horneadas, vivas: urls.length, ms, azul: !!azul, piezas: PIEZAS.flatMap(p => (p[3] === 'mascota' ? NOMBRES_MASCOTA : [p[0]])) }), cargaAzul, umbral, punto, rgba, densidad };
   })();
 
   // Las piezas opacas reciben tinta calibrada para el valor que tienen debajo.
@@ -434,7 +529,11 @@
     const lado = 208, medio = 0.67, paso = 4, amplitud = 14, tinte = 2;
     const anchoLut = 2 * tinte + 1;
     const tintas = ['tinta', 'fondo', 'banda-ficha', 'banda-tecla', 'tecla',
-      'carta', 'acento', 'acento-pulsado', 'marfil', 'visor-pildora', 'peligro'];
+      'carta', 'acento', 'acento-pulsado', 'acento-hondo', 'marfil', 'visor-pildora', 'peligro',
+      'masc-verde', 'masc-rojo', 'masc-azul', 'tinta-sola'];
+    // Lo que va por encima del grano de encima (la mascota, la perilla de FOTO/VIDEO) lleva teselas que no
+    // compensan su velo: «-sola» es la misma tinta sin compensar.
+    const SOLAS = new Set(['masc-verde', 'masc-rojo', 'masc-azul', 'tinta-sola']), fuente = t => t.replace(/-sola$/, '');
     const cv = document.createElement('canvas');
     cv.width = cv.height = lado;
     const g = cv.getContext('2d');
@@ -476,13 +575,21 @@
         return ((l + amplitud) * anchoLut + a + tinte) * anchoLut + b + tinte;
       });
     }
-    function hornear(color, oscuro) {
+    function hornear(color, oscuro, compensa = true) {
       if (!campo) campo = prepararCampo();
       const [l, a, b] = lab(color);
       // Compensa la caída de amplitud del escalado bilineal a 256 px CSS.
       const sombra = l < 11;
       const tierraOscura = oscuro && l < 35;
-      const sigma = (l >= 75 ? 1.36 : l >= 34 ? 2.95 : sombra ? 4.91 : 4.55) * 1.5;
+      // (v157) El grano de encima vela un poco, en media, lo que tapa (motas de un solo lado): esta tesela
+      // corre su media lo mismo al revés y la pieza, con las dos capas, conserva su tono. En sRGB, donde se
+      // componen; en oscuro la de abajo va a .405 y la de encima a .67 (de ahí la escala). Y en las piezas
+      // oscuras de día, que el grano de encima ya muerde de lleno, la de abajo baja un poco: el total queda
+      // donde estaba.
+      const S = oscuro ? SOBRE.oscuro : SOBRE.claro;
+      const base = tierraOscura || !compensa ? color : color.map((c, k) => limita(c - 0.3989 * (S.claras * (MOTA_CLARA[k] - c) + S.oscuras * (MOTA_OSCURA[k] - c)) * S.escala, 0, 255));
+      const [lb, ab, bb] = lab(base);
+      const sigma = (l >= 75 ? 1.36 : l >= 34 ? 2.95 : sombra ? 4.91 : 4.55) * 1.5 * (!oscuro && l < 34 && compensa ? 0.83 : 1);
       const croma = sigma * (sombra ? 0.28 : 0.30);
       const lut = new Uint8ClampedArray((2 * amplitud + 1) * anchoLut ** 2 * 4);
       let i = 0;
@@ -496,7 +603,7 @@
             // Acota las motas claras para preservar el contraste de la tinta suave.
             const objetivo = tierraOscura
               ? deLab(l + limita(12.1 * z, 0, 17), a, b)
-              : deLab(limita(l + sigma * luz, 0, 100), a + da * croma, b + db * croma);
+              : deLab(limita(lb + sigma * luz, 0, 100), ab + da * croma, bb + db * croma);
             const delta = objetivo.map((v, k) => tierraOscura ? Math.max(0, v - color[k]) : v - color[k]);
             const alfa = Math.min(1, Math.ceil(255 * Math.max(...delta.map((d, k) => {
               const espacio = d < 0 ? color[k] : 255 - color[k];
@@ -520,7 +627,7 @@
     let actual = '', vuelta = 0, urls = [];
     function pedir() {
       const estilo = getComputedStyle(body);
-      const valores = tintas.map(tinta => estilo.getPropertyValue('--si-' + tinta).trim());
+      const valores = tintas.map(tinta => estilo.getPropertyValue('--si-' + fuente(tinta)).trim());
       const oscuro = body.dataset.tema === 'oscuro';
       const firma = [oscuro, ...valores].join('|');
       if (body.dataset.piel !== 'interfaz' || firma === actual) return;
@@ -532,11 +639,13 @@
         else setTimeout(resolve, 16);
       });
       (async () => {
+        const clave = i => valores[i] + (SOLAS.has(tintas[i]) ? '|sola' : '');
         const preparadas = new Map();
-        for (const valor of new Set(valores)) {
+        for (const k of new Set(tintas.map((t, i) => clave(i)))) {
+          const [valor, sola] = k.split('|');
           await pausa();
           if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
-          preparadas.set(valor, hornear(Array.from(horno.rgba(valor)).slice(0, 3), oscuro));
+          preparadas.set(k, hornear(Array.from(horno.rgba(valor)).slice(0, 3), oscuro, !sola));
         }
         await Promise.all([...preparadas].map(async ([valor, promesa]) => {
           preparadas.set(valor, await promesa);
@@ -544,7 +653,7 @@
         if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
         const nuevas = new Map([...preparadas].filter(([, blob]) => blob).map(([c, blob]) => [c, URL.createObjectURL(blob)]));
         tintas.forEach((tinta, i) => {
-          const url = nuevas.get(valores[i]);
+          const url = nuevas.get(clave(i));
           body.style.setProperty('--si-g-' + tinta, url ? 'url("' + url + '")' : 'none');
           const patron = $('si-grano-' + tinta);
           if (patron && url) patron.setAttribute('href', url);

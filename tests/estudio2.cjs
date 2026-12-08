@@ -186,6 +186,142 @@ async function main() {
     await context.setOffline(false);
     step('sin red abre desde la caché, en el borrador donde se quedó', vuelta);
 
+    // 6 · MIS PROYECTOS. Abrir la propuesta creó un proyecto, guardado en el aparato con su miniatura, y sobrevivió
+    //     a ir a FLIP y volver sin red (arriba). Desde la cabecera se ve la galería; se retoma, duplica, renombra y borra.
+    const guardados = () => page.evaluate(async () => (await flipProyectos.lista()).map(p => ({ id: p.id, nombre: p.nombre, mini: !!(p.mini && p.mini.size > 500), titulo: p.doc.objects.find(o => o.role === 'title').text })));
+    const primero = await guardados();
+    assert.equal(primero.length, 1, 'abrir una propuesta crea un proyecto: ' + JSON.stringify(primero));
+    assert.ok(primero[0].nombre === 'UMBRAL' && primero[0].mini, 'con el título por nombre y su miniatura: ' + JSON.stringify(primero));
+    assert.equal(await page.evaluate(() => state.id), primero[0].id, 'al recargar vuelve al proyecto abierto');
+    await page.tap('#verProyectos');
+    await until(page, () => !document.getElementById('proyectos').hidden && document.querySelectorAll('#lista .proyecto[data-id] img').length === 1 && document.querySelector('#lista .proyecto[data-id] img').naturalWidth > 0);
+    const tarjeta = await page.evaluate(() => { const c = document.querySelector('#lista .proyecto[data-id]'), r = c.getBoundingClientRect(), mas = c.querySelector('.mas').getBoundingClientRect(); return { nombre: c.querySelector('b').textContent, fecha: c.querySelector('small').textContent, cuenta: document.getElementById('tope').textContent, ancho: Math.round(r.width), mas: Math.round(Math.min(mas.width, mas.height)), dentro: r.right <= innerWidth }; });
+    assert.ok(tarjeta.nombre === 'UMBRAL' && /^HOY \d\d:\d\d$/.test(tarjeta.fecha) && tarjeta.cuenta === '1 / 50' && tarjeta.mas >= 44 && tarjeta.dentro, 'la galería muestra miniatura, nombre, fecha y la cuenta: ' + JSON.stringify(tarjeta));
+    await page.tap('#lista .proyecto[data-id] .abre');
+    await until(page, (id) => !document.getElementById('editor').hidden && state.id === id, primero[0].id);
+    await page.tap('#verProyectos');
+    await until(page, () => !document.getElementById('proyectos').hidden);
+    await page.tap('#lista .proyecto[data-id] .mas >> nth=0');
+    await page.getByRole('button', { name: /^Duplicar / }).tap();
+    await until(page, () => document.querySelectorAll('#lista .proyecto[data-id]').length === 2);
+    await page.tap('#lista .proyecto[data-id] .mas >> nth=0');   // (cierra las acciones de la copia)
+    let lista = await guardados();
+    assert.ok(lista.length === 2 && lista.some(p => p.nombre === 'UMBRAL · COPIA' && p.mini), 'duplicar deja una copia con su miniatura: ' + JSON.stringify(lista));
+    await page.locator('#lista .proyecto[data-id]', { hasText: 'UMBRAL · COPIA' }).locator('.mas').tap();
+    await page.getByRole('button', { name: /^Renombrar / }).tap();
+    await page.fill('#acciones input', 'MI CARTEL'); await page.press('#acciones input', 'Enter');
+    await until(page, () => [...document.querySelectorAll('#lista .proyecto[data-id] b')].some(b => b.textContent === 'MI CARTEL'));
+    await until(page, async () => (await flipProyectos.lista()).some(p => p.nombre === 'MI CARTEL' && p.nombrado));
+    await page.locator('#lista .proyecto[data-id]', { hasText: 'MI CARTEL' }).locator('.mas').tap();
+    await page.getByRole('button', { name: /^Borrar / }).tap();
+    await until(page, async () => document.querySelectorAll('#lista .proyecto[data-id]').length === 1 && (await flipProyectos.lista()).length === 1);
+    const sinDialogo = await page.evaluate(() => [...document.querySelectorAll('#acciones button')].map(b => b.textContent));
+    assert.ok(sinDialogo.includes('↶ DESHACER'), 'borrar no pregunta: ofrece deshacer: ' + sinDialogo);
+    await page.getByRole('button', { name: 'Deshacer el borrado' }).tap();
+    await until(page, async () => document.querySelectorAll('#lista .proyecto[data-id]').length === 2 && (await flipProyectos.lista()).some(p => p.nombre === 'MI CARTEL'));
+    step('mis proyectos: se guardan solos, se ven, se retoman, se duplican, se renombran y se borran con deshacer', { tarjeta, proyectos: (await guardados()).map(p => p.nombre) });
+
+    // 7 · El tope: con 50 no se crea otro ni se borra nada solo; se avisa y se pide borrar uno.
+    await page.evaluate(async () => { const base = (await flipProyectos.lista())[0]; for (let i = (await flipProyectos.cuenta()); i < flipProyectos.TOPE; i++) await flipProyectos.guarda({ ...base, id: 'relleno-' + i, nombre: 'RELLENO ' + i, nombrado: true, cambiado: base.cambiado - 1000 - i }); });
+    const sobra = await page.evaluate(async () => { try { const base = (await flipProyectos.lista())[0]; await flipProyectos.guarda({ ...base, id: 'uno-mas' }); return 'entró'; } catch (e) { return e.codigo; } });
+    assert.equal(sobra, 'TOPE', 'el almacén no acepta el 51');
+    await page.reload();
+    await until(page, () => !document.body.dataset.cargando && !document.getElementById('proyectos').hidden && document.querySelectorAll('#lista .proyecto[data-id]').length === 50);
+    const lleno = await page.evaluate(() => ({ cuenta: document.getElementById('tope').textContent, aviso: document.getElementById('tope').classList.contains('lleno'), cabecera: document.getElementById('cuenta').textContent }));
+    assert.ok(lleno.cuenta === '50 / 50' && lleno.aviso && lleno.cabecera === '50 / 50', 'la cuenta avisa: ' + JSON.stringify(lleno));
+    await page.tap('#lista .proyecto.nuevo');
+    assert.match(await page.evaluate(() => document.getElementById('status').textContent), /50 \/ 50 · BORRA UNO/, 'con el tope, NUEVA pide borrar uno');
+    await page.evaluate(() => { inicio.view = 'home'; inicio.word = 'OTRA COSA'; show(); });
+    await until(page, () => !document.getElementById('home').hidden);
+    await page.tap('#gallery .card >> nth=1');
+    await until(page, () => !document.getElementById('proyectos').hidden);
+    const tope = await page.evaluate(async () => ({ estado: document.getElementById('status').textContent, guardados: await flipProyectos.cuenta(), vista: state.view }));
+    assert.ok(/50 \/ 50 · BORRA UNO/.test(tope.estado) && tope.guardados === 50 && tope.vista === 'proyectos', 'una propuesta nueva no entra y nada se borra solo: ' + JSON.stringify(tope));
+    await page.evaluate(async () => { for (const p of await flipProyectos.lista()) if (p.id.startsWith('relleno-')) { await flipProyectos.borra(p.id); proyectos.delete(p.id); } inicio.word = 'UMBRAL'; show(); });
+    step('el tope de 50 avisa y no borra nada solo', { ...lleno, ...tope });
+
+    // 8 · Color libre: por HEX y con el selector a mano, al fondo y a una pieza suelta; el deshacer lo devuelve.
+    await page.tap('#lista .proyecto[data-id] .abre >> nth=0');
+    await until(page, () => !document.getElementById('editor').hidden && document.getElementById('art').width > 100);
+    await page.evaluate(() => { Object.assign(state.doc.style, { layout: 3, finish: 0, motion: 0, effect: 0 }); Dibujo.arrange(state.doc); selected = null; drawRail(); editorDirty = true; });
+    const pixel = (x = 4, y = 4) => page.evaluate(([x, y]) => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => { const d = document.getElementById('art').getContext('2d').getImageData(x, y, 1, 1).data; ok([d[0], d[1], d[2]]); }))), [x, y]);
+    const cerca = (a, hex, tol = 3) => { const b = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return a.every((v, i) => Math.abs(v - b[i]) <= tol); };
+    const antes = await pixel();
+    await page.tap('.color-tile');
+    await until(page, () => !!document.querySelector('#mobileTools .colores .sv') && document.querySelectorAll('#rail .muestra').length === 5);
+    await page.getByRole('button', { name: 'Fondo liso' }).tap();
+    await page.fill('.colores .campo-hex', '#12AB34');
+    await until(page, () => state.doc.paleta?.[0] === '#12ab34' && state.doc.fondo?.tipo === 'liso');
+    const porHex = await pixel();
+    assert.ok(cerca(porHex, '#12ab34'), 'el fondo toma el color escrito en HEX: ' + porHex);
+    const sv = await page.locator('.colores .sv').boundingBox();
+    await page.mouse.move(sv.x + sv.width / 2, sv.y + sv.height / 2); await page.mouse.down();
+    await page.mouse.move(sv.x - 30, sv.y - 30, { steps: 4 }); await page.mouse.up();
+    const porSelector = await pixel();
+    assert.ok(cerca(porSelector, '#ffffff') && (await page.evaluate(() => state.doc.paleta[0])) === '#ffffff', 'arrastrar el selector a la esquina deja el fondo blanco: ' + porSelector);
+    await page.tap('#undo');
+    await until(page, () => state.doc.paleta?.[0] === '#12ab34');
+    assert.ok(cerca(await pixel(), '#12ab34'), 'deshacer devuelve el color de antes');
+    await page.tap('#undo'); await page.tap('#undo');
+    await until(page, () => !state.doc.paleta && !state.doc.fondo);
+    assert.deepEqual(await pixel(), antes, 'y deshaciendo todo, la pieza vuelve a como estaba');
+    // (una pieza con color propio: el título en azul, sin tocar la paleta)
+    await page.evaluate(() => { selected = state.doc.objects.find(o => o.role === 'title').id; info(); });
+    await until(page, () => document.querySelector('#rail .muestra[data-objetivo="pieza"][aria-selected="true"]'));
+    await page.fill('.colores .campo-hex', '#0000FF');
+    await until(page, () => state.doc.objects.find(o => o.role === 'title').color === '#0000ff');
+    const azules = await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => { const c = document.getElementById('art'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] < 30 && d[i + 1] < 30 && d[i + 2] > 220) n++; ok(n); }))));
+    assert.ok(azules > 200 && !(await page.evaluate(() => state.doc.paleta)), 'la pieza elegida va en su color propio y la paleta no cambia: ' + azules);
+    step('color libre por HEX y por selector, por pieza, con deshacer', { antes, porHex, porSelector, azules });
+
+    // 9 · Fondo con una imagen propia, encuadrada con el dedo; sale igual en la imagen sacada; se puede quitar.
+    const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; const k = c.getContext('2d'); k.fillStyle = '#c81e64'; k.fillRect(0, 0, 160, 240); k.fillStyle = '#1e64c8'; k.fillRect(160, 0, 160, 240); return c.toDataURL('image/png').split(',')[1]; });
+    await page.evaluate(() => { selected = null; info(); drawRail(); });
+    const elige = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Fondo imagen' }).tap();
+    await (await elige).setFiles({ name: 'fondo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await until(page, () => state.doc.fondo?.tipo === 'imagen' && !!Dibujo.fotos.get(state.doc.fondo.fotoId) && !!document.querySelector('.colores .encuadre'));
+    const conImagen = await pixel();
+    assert.ok(cerca(conImagen, '#c81e64', 14), 'la imagen propia es el fondo (lado izquierdo): ' + conImagen);
+    const arte = await page.locator('#art').boundingBox();
+    await page.mouse.move(arte.x + arte.width * .2, arte.y + arte.height * .5); await page.mouse.down();
+    await page.mouse.move(arte.x + arte.width * .9, arte.y + arte.height * .5, { steps: 5 }); await page.mouse.up();
+    const movida = await page.evaluate(() => ({ x: state.doc.fondo.x, objetos: state.doc.objects.map(o => o.dx) }));
+    assert.ok(movida.x < .5, 'arrastrar sobre la pieza encuadra la imagen (no mueve las letras): ' + JSON.stringify(movida));
+    const sacada = await page.evaluate(async () => { const g = await Carrete.make(state.doc, photo, () => {}, false); const f = g.files.find(x => x.blob.type === 'image/png'); const b = await createImageBitmap(f.blob); const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const k = c.getContext('2d'); k.drawImage(b, 0, 0); return [...k.getImageData(6, 6, 1, 1).data.slice(0, 3)]; });
+    assert.ok(cerca(sacada, '#c81e64', 14), 'la imagen sacada lleva el mismo fondo: ' + sacada);
+    const guardado = await page.evaluate(async () => { await persiste(); const p = await flipProyectos.lee(state.id); return { tipo: p.doc.fondo?.tipo, foto: !!(await flipProyectos.foto(p.doc.fondo?.fotoId)) }; });
+    assert.deepEqual(guardado, { tipo: 'imagen', foto: true }, 'el fondo se guarda con el proyecto (la imagen como Blob)');
+    await page.getByRole('button', { name: 'Quitar la imagen de fondo' }).tap();
+    await until(page, () => !state.doc.fondo);
+    step('fondo con imagen propia, encuadre, salida y quitar', { conImagen, sacada, x: +movida.x.toFixed(3) });
+
+    // 10 · El borrador de antes (uno solo, fotos en texto) pasa a proyectos sin perder nada y se dibuja igual.
+    const viejo = await page.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 60; c.height = 40; const k = c.getContext('2d'); k.fillStyle = '#336699'; k.fillRect(0, 0, 60, 40); k.fillStyle = '#f0e0c0'; k.fillRect(30, 0, 30, 40);
+      const src = c.toDataURL('image/jpeg', .9), im = new Image(); im.src = src; await im.decode();
+      const meta = Entrada.photo(im), prev = state; state = { ...inicio, word: 'VIEJO · 12 DIC · FORO SOL', meta }; const d = create(4); d.sourceWord = state.word; state = prev;
+      return { v: 2, photos: [src], now: { word: 'VIEJO · 12 DIC · FORO SOL', photo: 0, meta, view: 'editor', doc: d, pick: 4, versions: [], pos: 0, library: {} }, past: [], future: [] };
+    });
+    const otro = await browser.newContext({ ...PIXEL, serviceWorkers: 'block' });
+    const nueva = await otro.newPage();
+    nueva.on('pageerror', error => errors.push('migración: ' + String(error)));
+    await nueva.goto(origin + '/manifest.json');
+    await nueva.evaluate(v => localStorage.setItem('flip.estudio2.borrador', JSON.stringify(v)), viejo);
+    await nueva.goto(origin + '/estudio2/');
+    await until(nueva, () => !document.body.dataset.cargando && !document.getElementById('editor').hidden && document.getElementById('art').width > 100);
+    const migrado = await nueva.evaluate(async (v) => {
+      const lista = await flipProyectos.lista(), p = lista[0];
+      const firma = d => { const c = document.createElement('canvas'); c.width = 216; c.height = 270; Dibujo.draw(c, d, null, 0); const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 7; for (let i = 0; i < px.length; i += 4 * 7) h = (Math.imul(h, 31) + px[i] * 3 + px[i + 1] * 5 + px[i + 2] * 7) >>> 0; return h; };
+      const sinCampos = v.now.doc, conCampos = { ...sinCampos, paleta: Dibujo.paletteOf(sinCampos).slice(1), fondo: null };
+      return { n: lista.length, nombre: p.nombre, foto: (await flipProyectos.foto(p.fotoId))?.type, borrador: localStorage.getItem('flip.estudio2.borrador'), abierto: state.id === p.id, titulo: document.getElementById('docTitle').textContent,
+        igual: firma(p.doc) === firma(sinCampos), propiaIgual: firma(conCampos) === firma(sinCampos), lugar: state.doc.objects.find(o => o.role === 'place').text };
+    }, viejo);
+    assert.ok(migrado.n === 1 && migrado.nombre === 'VIEJO' && migrado.foto === 'image/jpeg' && migrado.borrador === null && migrado.abierto && migrado.titulo === 'VIEJO' && migrado.lugar === 'FORO SOL', 'el borrador viejo es el primer proyecto, con su foto como Blob y abierto donde estaba: ' + JSON.stringify(migrado));
+    assert.ok(migrado.igual && migrado.propiaIgual, 'un proyecto sin los campos nuevos se dibuja igual que antes: ' + JSON.stringify(migrado));
+    await otro.close();
+    step('el borrador de antes pasa a proyectos y se dibuja igual', migrado);
+
     assert.deepEqual(errors, [], 'sin errores de página: ' + errors.join(' | '));
     console.log('PASS · ESTUDIO · IDENTIDAD dentro de la app');
   } finally {

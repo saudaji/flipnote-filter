@@ -14,12 +14,21 @@ const Tiras=(()=>{
   function category(k){
     if(!kinds.includes(k))return;mode=k;panel='';drawRail();saved();
   }
+  // (elegir una paleta de la tira vuelve a las predeterminadas: la propia queda en el deshacer)
   function change(k,i,take=true){
-    if(state.doc.style[k]===i)return;
-    if(take)checkpoint();state.doc.style[k]=i;state.uiCategory=k;editorDirty=true;refresh();saved();info();
+    const propia=k==='pal'&&!!state.doc.paleta;
+    if(state.doc.style[k]===i&&!propia)return;
+    if(take)checkpoint();state.doc.style[k]=i;if(propia)delete state.doc.paleta;state.uiCategory=k;editorDirty=true;refresh();saved();info();
+  }
+  // La tecla COLOR, primera de la tira de paletas: abre el color libre (sus franjas son la paleta de la pieza).
+  function colorTile(){
+    const tile=desktop.matches?btn('',()=>Colores.abre(),'Color libre'):make('span','');tile.className='style-tile color-tile';tile.dataset.color='1';
+    const franjas=make('i','franjas');for(let j=0;j<5;j++)franjas.append(make('b',''));
+    const name=make('span','');name.textContent='＋ COLOR';tile.append(franjas,name);return tile;
   }
   function track(k){
     const t=make('div','style-track');t.dataset.track=k;t.setAttribute('aria-label',names[k]);const nodes=[];
+    if(k==='pal')t.append(colorTile());
     for(let i=0;i<counts[k];i++){
       const tile=desktop.matches?btn('',()=>change(k,i),label(k,i,state.doc)):make('span','');tile.className='style-tile';tile.dataset.style=k;tile.dataset.value=i;
       const c=make('canvas','');c.width=180;c.height=100;
@@ -39,7 +48,7 @@ const Tiras=(()=>{
     };
     t.onpointerup=e=>{if(!drag)return;let dy=e.clientY-drag.y;
       if(!desktop.matches&&drag.axis==='y'&&Math.abs(dy)>26)category(kinds[D.wrap(kinds.indexOf(k)+(dy<0?1:-1),4)]);
-      else if(!desktop.matches&&!drag.axis){const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-style]');if(hit&&t.contains(hit))change(k,+hit.dataset.value);}
+      else if(!desktop.matches&&!drag.axis){const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-style],[data-color]');if(hit&&t.contains(hit)){if(hit.dataset.color)Colores.abre();else change(k,+hit.dataset.value);}}
       drag=null;
     };
     t.onpointercancel=()=>{drag=null;};t.addEventListener('click',e=>{if(suppress){e.preventDefault();e.stopImmediatePropagation();suppress=false;}},true);
@@ -131,7 +140,9 @@ const Tiras=(()=>{
     const d=state.doc;if(!d)return;
     for(const t of document.querySelectorAll('.style-track[role=slider]')){t.setAttribute('aria-valuenow',d.style[t.dataset.track]);t.setAttribute('aria-valuetext',label(t.dataset.track,d.style[t.dataset.track],d));}
     for(const f of document.querySelectorAll('.format-list[role=slider]'))f.setAttribute('aria-valuetext',D.formats[d.format][0]);
-    for(const b of document.querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',String(d.style[b.dataset.style]===+b.dataset.value));
+    for(const b of document.querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',String(d.style[b.dataset.style]===+b.dataset.value&&!(b.dataset.style==='pal'&&d.paleta)));
+    const p=D.paletteOf(d);
+    for(const b of document.querySelectorAll('[data-color]')){b.setAttribute('aria-pressed',String(!!d.paleta));b.querySelectorAll('.franjas b').forEach((f,j)=>{f.style.background=p[j+1];});}
     for(const b of document.querySelectorAll('[data-lock]')){
       const held=!!d.locks[b.dataset.lock];b.setAttribute('aria-pressed',String(held));b.innerHTML=lockIcon(held);b.title=(held?'Soltar ':'Fijar ')+names[b.dataset.lock];
     }
@@ -145,7 +156,7 @@ const Tiras=(()=>{
   let turno=0;
   function paint(t,ms=performance.now(),tope=6){
     const d=state.doc;if(!d||!samples.length)return 0;
-    const stamp=JSON.stringify([d.style,d.format,d.objects,d.photoMeta,photo?photo.src.length:0]);
+    const stamp=JSON.stringify([d.style,d.format,d.objects,d.photoMeta,d.paleta,d.fondo,photo?photo.src.length:0]);
     if(stamp!==cacheStamp){formats.clear();cacheStamp=stamp;}
     const inicio=performance.now();let hechas=0;
     for(let n=0;n<samples.length;n++){
@@ -158,7 +169,7 @@ const Tiras=(()=>{
       if(k==='format'){
         if(!formats.has(i)){let f=copy(d);f.format=i;D.arrange(f);formats.set(i,f);}D.draw(c,formats.get(i),photo,0);
       }else{
-        const variant={...d,style:{...d.style,[k]:i}};
+        const variant={...d,style:{...d.style,[k]:i}};if(k==='pal')delete variant.paleta;
         const ratio=D.formats[d.format][2];const res=k==='motion'&&d.photoMeta?420:272;
         if(temp.width!==res||temp.height!==Math.round(res/ratio)){temp.width=res;temp.height=Math.round(res/ratio);}
         temp.__capa='tira:'+k+':'+i;   // (cada miniatura guarda su propia capa de letra, aunque todas pasen por este lienzo)

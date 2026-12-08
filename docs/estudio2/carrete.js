@@ -3,13 +3,8 @@
 // cámara: a la carpeta elegida o a Descargas; en iPhone se queda en el carrete y a Fotos se lleva desde ahí. Aquí
 // solo se guarda la lista de cada salida (qué tomas la forman) para poder repasarla junta.
 const Carrete = (() => {
-  function db(){
-    return new Promise((resolve,reject)=>{
-      const req=indexedDB.open('flip-estudio2',1);
-      req.onupgradeneeded=()=>req.result.createObjectStore('juegos',{keyPath:'id'});
-      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
-    });
-  }
+  // (la base es la de los proyectos: flipProyectos la abre en su versión, con el almacén de juegos)
+  function db(){return flipProyectos.abreBase();}
   async function store(game){
     const conn=await db();
     try{await new Promise((ok,no)=>{const tx=conn.transaction('juegos','readwrite');tx.oncomplete=ok;tx.onabort=()=>no(tx.error);tx.objectStore('juegos').put(game);});}

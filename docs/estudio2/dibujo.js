@@ -43,7 +43,31 @@ const Dibujo = (() => {
     const input=Entrada.read(word);
     return [['graphic','GRÁFICO',''],['title','TÍTULO',input.title],['date','FECHA',input.date],['time','HORA',input.time],['place','LUGAR',input.place]].map(([id,label,text])=>({id,role:id,label,text,dx:0,dy:0,scale:1,angle:0}));
   }
-  const paletteOf=d=>d.photoMeta?Entrada.palette(d.photoMeta,d.style.pal):palettes[d.style.pal];
+  // La paleta de la pieza: la propia (doc.paleta, cinco colores elegidos a mano) o la predeterminada / la de su foto.
+  const paletteOf=d=>Array.isArray(d.paleta)&&d.paleta.length===5?['PROPIA',...d.paleta]:d.photoMeta?Entrada.palette(d.photoMeta,d.style.pal):palettes[d.style.pal];
+  // Imágenes de fondo (doc.fondo.fotoId → imagen dibujable). Las pone quien carga el proyecto (flipProyectos.prepara);
+  // si falta una, se avisa una vez a `falta` (si la página lo da) y mientras tanto el fondo va liso.
+  const fotos=new Map(),pedidas=new Set();
+  function imagenDe(id){
+    const im=fotos.get(id);if(im)return im;
+    if(id&&!pedidas.has(id)){pedidas.add(id);try{api.falta?.(id);}catch(_){}}
+    return null;
+  }
+  // La ventana de la imagen de fondo que se ve (en píxeles de la imagen), con su centro (x, y de 0 a 1) y su escala.
+  function encuadre(f,iw,ih,w,h){
+    const escala=clamp(f.escala||1,1,6),cubre=Math.max(w/iw,h/ih)*escala,sw=w/cubre,sh=h/cubre;
+    return {sx:clamp((f.x??.5)*iw-sw/2,0,iw-sw),sy:clamp((f.y??.5)*ih-sh/2,0,ih-sh),sw,sh,cubre};
+  }
+  const conFondo=d=>!!d.fondo&&['liso','degradado','imagen'].includes(d.fondo.tipo);
+  function fondoPropio(c,d,w,h,p){
+    const f=d.fondo;
+    if(f.tipo==='degradado'){
+      const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,p[1]);g.addColorStop(1,f.b||p[3]);rect(c,0,0,w,h,g);return;
+    }
+    rect(c,0,0,w,h,p[1]);
+    const im=f.tipo==='imagen'&&imagenDe(f.fotoId);
+    if(im){const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height,v=encuadre(f,iw,ih,w,h);c.drawImage(im,v.sx,v.sy,v.sw,v.sh,0,0,w,h);}
+  }
   const margin=.055;
   // Rectángulo de la fuente que realmente se ve después de llevarla a sangre.
   function crop(meta,aspect){
@@ -395,14 +419,17 @@ const Dibujo = (() => {
   function ellipse(c,x,y,rx,ry,color){c.fillStyle=color;c.beginPath();c.ellipse(x,y,rx,ry,0,0,2*Math.PI);c.fill();}
   function background(c,d,w,h,p,plan,im){
     const id=d.style.layout,ed=d.style.edition||0;
-    rect(c,0,0,w,h,p[1]);
-    if(im&&['sangre','duotono'].includes(plan.mode)){
-      printPhoto(c,plan.mode==='duotono'?duotone(im,p):im,plan.photoCrop,0,0,w,h);
-    }else if(id===0){
-      // Tinta arrastrada, con la luz fuera de registro respecto de la palabra.
-      const gx=[.11,.87,.58][ed]*w,gy=[.19,.65,.84][ed]*h;
-      const wash=c.createRadialGradient(gx,gy,0,gx,gy,Math.max(w,h)*.91);
-      wash.addColorStop(0,p[5]);wash.addColorStop(.41,p[3]);wash.addColorStop(1,p[1]);rect(c,0,0,w,h,wash);
+    if(conFondo(d))fondoPropio(c,d,w,h,p);   // (el fondo elegido a mano toma el lugar de la aguada y de la foto a sangre)
+    else{
+      rect(c,0,0,w,h,p[1]);
+      if(im&&['sangre','duotono'].includes(plan.mode)){
+        printPhoto(c,plan.mode==='duotono'?duotone(im,p):im,plan.photoCrop,0,0,w,h);
+      }else if(id===0){
+        // Tinta arrastrada, con la luz fuera de registro respecto de la palabra.
+        const gx=[.11,.87,.58][ed]*w,gy=[.19,.65,.84][ed]*h;
+        const wash=c.createRadialGradient(gx,gy,0,gx,gy,Math.max(w,h)*.91);
+        wash.addColorStop(0,p[5]);wash.addColorStop(.41,p[3]);wash.addColorStop(1,p[1]);rect(c,0,0,w,h,wash);
+      }
     }
     if(id===7&&!im&&ed===2){
       const x=plan.title[0]*w,y=(plan.title[1]-.16)*h;
@@ -410,7 +437,8 @@ const Dibujo = (() => {
     }
     if(id===2){
       const side=plan.title[0]<.5,x=side?0:plan.split*w,cw=(side?plan.split:1-plan.split)*w;
-      rect(c,x,0,cw,h,p[1]);const ix=x+plan.mx*w,iw=cw-2*plan.mx*w;
+      if(!conFondo(d))rect(c,x,0,cw,h,p[1]);   // (el lomo deja ver el fondo propio)
+      const ix=x+plan.mx*w,iw=cw-2*plan.mx*w;
       for(let i=0;i<18;i++){
         const pos=i/18,stroke=1+((i*7+d.style.kit)%4);
         rect(c,ix+pos*iw,h*(.84+.02*(i%3===0)),iw*stroke/120,h*.065,p[2]);
@@ -448,6 +476,8 @@ const Dibujo = (() => {
     }
     graficos(c,d.style.kit,g.width,g.height,p,fase,semilla);
   }
+  // Una pieza con color propio (o.color) va en ese color, salga de la paleta lo que salga.
+  const tinteDe=(o,p)=>o.color?[p[0],p[1],o.color,o.color,o.color,o.color]:p;
   function titleLayer(c,o,d,g,p,plan,im,cw,ch,capa=null,ejes=null){
     const id=d.style.layout,ed=d.style.edition||0,w=g.width,h=g.height;
     let ink=p[2],accent=p[3],shape=g,bg=id===0&&!im?[p[1],p[3],p[5]]:p[1];   // (el desborde va sobre una aguada de tres tonos)
@@ -459,10 +489,10 @@ const Dibujo = (() => {
         c.save();c.translate(x,-h/2+rh/2+i*(rh+gap));
         const solid=i===(ed+1)%count;
         lettering(c,o,d,{width:lineWidth*(solid?1:.98),height:rh},p,{poster:true,capa,ejes,
-          perfil:!solid&&i%2===0,ink:solid||i%2===0?p[2]:p[4],photo:plan.mode==='letras'&&im&&(solid||i%2!==0)?im:null});
+          perfil:!solid&&i%2===0,ink:o.color||(solid||i%2===0?p[2]:p[4]),photo:!o.color&&plan.mode==='letras'&&im&&(solid||i%2!==0)?im:null});
         c.restore();
       }
-      return {ink:p[2],bg:p[1]};
+      return {ink:o.color||p[2],bg:p[1]};
     }
     if(id===4){
       c.fillStyle=p[2];c.beginPath();
@@ -481,7 +511,8 @@ const Dibujo = (() => {
     }else if(id===6){
       ink=contrast(p[3],p[1],p[2],p[5]);bg=p[3];
     }
-    lettering(c,o,d,shape,p,{poster:id!==7,ink,accent,capa,ejes,photo:plan.mode==='letras'?im:null});
+    if(o.color)ink=o.color;
+    lettering(c,o,d,shape,p,{poster:id!==7,ink,accent,capa,ejes,photo:!o.color&&plan.mode==='letras'?im:null});
     return {ink,bg};
   }
   // La paleta que recibe el efecto: el fondo que la letra tiene detrás, su tinta y, de los colores de la identidad,
@@ -511,7 +542,7 @@ const Dibujo = (() => {
       const textWidth=Math.min(g.width,glyph.width*g.height/glyph.height);
       rect(c,-textWidth*.55,-g.height*.68,textWidth*1.1,g.height*1.36,p[1]);
     }
-    lettering(c,o,d,g,p,{ink});
+    lettering(c,o,d,g,p,{ink:o.color||ink});
   }
   // El título: se mueve con flipMovimiento y, si lleva efecto, su letra va a una capa que pasa por flipEfectos.
   function titulo(c,canvas,o,d,g,p,plan,im,w,h,t,indice){
@@ -520,7 +551,7 @@ const Dibujo = (() => {
     if(G){
       try{
         const x=capaDe(canvas,G,w,h);
-        const clave=JSON.stringify([w,h,d.format,d.style.layout,d.style.edition,d.style.font,d.style.pal,o,mv.ejes,plan.mode,d.photoMeta?.colors,im?im.src.length:0,d.objects.length]);
+        const clave=JSON.stringify([w,h,d.format,d.style.layout,d.style.edition,d.style.font,d.style.pal,p,o,mv.ejes,plan.mode,d.photoMeta?.colors,im?im.src.length:0,d.objects.length]);
         const nueva=x.clave!==clave;
         if(nueva){G.tinta.setTransform(1,0,0,1,0,0);G.tinta.clearRect(0,0,w,h);}
         const {ink,bg}=titleLayer(c,o,d,g,p,plan,im,w,h,nueva?G.tinta:SALTA,mv.ejes);
@@ -538,7 +569,9 @@ const Dibujo = (() => {
     const canvas=destino.canvas||destino,c=destino.canvas?destino:canvas.getContext('2d'),w=canvas.width,h=canvas.height,p=paletteOf(d);
     if(!MOVS[d.style.motion])t=null;
     let titulos=0;
-    const plan=composition(d),im=d.photoMeta&&photo?.naturalWidth?photo:null;
+    const plan=composition(d),foto=d.photoMeta&&photo?.naturalWidth?photo:null;
+    // Con un fondo propio, la foto que iba a sangre ya no está detrás: la pieza se lee como una sin foto.
+    const im=foto&&conFondo(d)&&['sangre','duotono'].includes(plan.mode)?null:foto;
     c.save();background(c,d,w,h,p,plan,im);
     const boxes=[];
     for(const o of d.objects){
@@ -549,7 +582,7 @@ const Dibujo = (() => {
         c.beginPath();c.rect(left?plan.split*w:0,0,(left?1-plan.split:plan.split)*w,h);c.clip();
       }
       c.translate(g.x,g.y);c.rotate(g.angle);
-      if(o.role==='graphic')graphicLayer(c,d,g,p,plan,im,t);
+      if(o.role==='graphic')graphicLayer(c,d,g,tinteDe(o,p),plan,im,t);
       else if(o.role==='title')titulo(c,canvas,o,d,g,p,plan,im,w,h,t,titulos++);
       else dataLayer(c,o,d,g,p,plan,im);
       c.restore();
@@ -568,5 +601,7 @@ const Dibujo = (() => {
     }
     c.restore();return boxes;
   }
-  return {palettes,fonts,effects,motion,kits,formats,identity,layers,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash,LAZO,seMueve:d=>!!MOVS[d.style.motion]};
+  const api={palettes,fonts,effects,motion,kits,formats,identity,layers,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash,LAZO,
+    seMueve:d=>!!MOVS[d.style.motion],fotos,encuadre,falta:null};
+  return api;
 })();

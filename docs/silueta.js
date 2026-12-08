@@ -392,10 +392,12 @@
     // canto blando punteado (otro reparto del ruido azul por capa), y se componen de atrás hacia delante,
     // así que el canto ENTRE capas es el mismo que el del contorno, no un filo. Salen de una vez las tres
     // composiciones (una por cajón: cambiar de cajón no rehornea nada) y las tres zonas que se ven de
-    // cada capa (blancas, con su alfa), que recortan el grano del cuerpo.
+    // cada capa (blancas, con su alfa), que recortan el grano del cuerpo. La horneada va en pasos (cada capa,
+    // cada composición y las zonas), cada uno en su rato libre: de un tirón eran ~80 ms seguidos con la CPU ×4.
+    // Lo horneado se aplica con todo lo demás, a la vez, al final (todas): nunca se ve a medias.
     const MARGEN = 4;                                               // px CSS de aire para el canto limpio
     const DESFASE = { atras: [37, 71], medio: [83, 19], frente: [0, 0] };
-    function hornearMascota(s, colores) {
+    function hornearMascota(s, colores, sale) {
       const W = Math.round((88 + 2 * MARGEN) * s), H = Math.round((84 + 2 * MARGEN) * s);
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const g = cv.getContext('2d', { willReadFrequently: true });
@@ -417,23 +419,7 @@
         }
         return t;
       };
-      // el alfa de cada capa sola, con su canto
       const alfa = {};
-      for (const [nombre, cx, cy] of CAPAS) {
-        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
-        g.setTransform(s, 0, 0, s, MARGEN * s, MARGEN * s);
-        g.translate(-2.0139528, -5.7885711); g.scale(1.2463874, 1.2463874); g.translate(cx, cy);
-        g.fillStyle = '#000'; g.fill(cuerpo);
-        const d = g.getImageData(0, 0, W, H).data, dentro = new Uint8Array(W * H);
-        for (let i = 0; i < W * H; i++) dentro[i] = d[i * 4 + 3] >= 128 ? 1 : 0;
-        const aDentro = distancia(dentro, 1), aFuera = distancia(dentro, 0), a = new Float32Array(W * H), [dx, dy] = DESFASE[nombre];
-        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-          const i = y * W + x, q = (dentro[i] ? -(aFuera[i] - 0.5) : aDentro[i] - 0.5) / s;
-          a[i] = punto(q, umbral(x, y, dx, dy));
-        }
-        alfa[nombre] = a;
-      }
-      g.setTransform(1, 0, 0, 1, 0, 0);
       const lienzo = pinta => {
         const c = document.createElement('canvas'); c.width = W; c.height = H;
         const cx = c.getContext('2d'), img = cx.createImageData(W, H);
@@ -441,31 +427,54 @@
         cx.putImageData(img, 0, 0);
         return c;
       };
-      const out = [];
-      // una composición por cajón: de atrás hacia delante, alfa premultiplicado
-      for (const grupo of GRUPOS) {
-        const [fr, me, at] = ORDEN[grupo].map(c => colores[c]), pila = [[at, alfa.atras], [me, alfa.medio], [fr, alfa.frente]];
-        out.push(['mascota-' + grupo, lienzo(d => {
-          for (let i = 0; i < W * H; i++) {
-            let r = 0, v = 0, b = 0, a = 0;
-            for (const [c, al] of pila) { const k = al[i]; if (!k) continue; r = c[0] * k + r * (1 - k); v = c[1] * k + v * (1 - k); b = c[2] * k + b * (1 - k); a = k + a * (1 - k); }
-            if (a > 0.004) { d[i * 4] = Math.round(r / a); d[i * 4 + 1] = Math.round(v / a); d[i * 4 + 2] = Math.round(b / a); d[i * 4 + 3] = Math.round(255 * a); }
-          }
-        })]);
-      }
       // lo que se ve de cada capa (enfrente entera; en medio, lo que no tapa la de enfrente; atrás, el resto)
       const tapa = { frente: () => 1, medio: i => 1 - alfa.frente[i], atras: i => (1 - alfa.frente[i]) * (1 - alfa.medio[i]) };
-      for (const zona of ZONAS) out.push(['mascota-' + zona, lienzo(d => {
-        const a = alfa[zona], t = tapa[zona];
-        for (let i = 0; i < W * H; i++) { const k = a[i] * t(i); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = Math.round(255 * k); }
-      })]);
-      return out;
+      // Los pasos, en orden; cada lienzo que sale va a sale(nombre, lienzo).
+      return [
+        // el alfa de cada capa sola, con su canto
+        ...CAPAS.map(([nombre, cx, cy]) => () => {
+          g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+          g.setTransform(s, 0, 0, s, MARGEN * s, MARGEN * s);
+          g.translate(-2.0139528, -5.7885711); g.scale(1.2463874, 1.2463874); g.translate(cx, cy);
+          g.fillStyle = '#000'; g.fill(cuerpo);
+          const d = g.getImageData(0, 0, W, H).data, dentro = new Uint8Array(W * H);
+          for (let i = 0; i < W * H; i++) dentro[i] = d[i * 4 + 3] >= 128 ? 1 : 0;
+          const aDentro = distancia(dentro, 1), aFuera = distancia(dentro, 0), a = new Float32Array(W * H), [dx, dy] = DESFASE[nombre];
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const i = y * W + x, q = (dentro[i] ? -(aFuera[i] - 0.5) : aDentro[i] - 0.5) / s;
+            a[i] = punto(q, umbral(x, y, dx, dy));
+          }
+          alfa[nombre] = a;
+        }),
+        // una composición por cajón: de atrás hacia delante, alfa premultiplicado
+        ...GRUPOS.map(grupo => () => {
+          const [fr, me, at] = ORDEN[grupo].map(c => colores[c]), pila = [[at, alfa.atras], [me, alfa.medio], [fr, alfa.frente]];
+          sale('mascota-' + grupo, lienzo(d => {
+            for (let i = 0; i < W * H; i++) {
+              let r = 0, v = 0, b = 0, a = 0;
+              for (const [c, al] of pila) { const k = al[i]; if (!k) continue; r = c[0] * k + r * (1 - k); v = c[1] * k + v * (1 - k); b = c[2] * k + b * (1 - k); a = k + a * (1 - k); }
+              if (a > 0.004) { d[i * 4] = Math.round(r / a); d[i * 4 + 1] = Math.round(v / a); d[i * 4 + 2] = Math.round(b / a); d[i * 4 + 3] = Math.round(255 * a); }
+            }
+          }));
+        }),
+        // y las tres zonas
+        () => {
+          for (const zona of ZONAS) sale('mascota-' + zona, lienzo(d => {
+            const a = alfa[zona], t = tapa[zona];
+            for (let i = 0; i < W * H; i++) { const k = a[i] * t(i); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = Math.round(255 * k); }
+          }));
+        },
+      ];
     }
     const NOMBRES_MASCOTA = [...GRUPOS, ...ZONAS].map(n => 'mascota-' + n);
     // Se espera a un rato libre del hilo principal (o, como mucho, 150 ms); si en ese rato queda tiempo, se
-    // hornea más de una textura seguida.
+    // hornea más de una textura seguida. Un paso que pesa más que una textura anuncia su peso (ms): solo sigue
+    // en el mismo rato si cabe entero en lo que queda de él.
     let libre = null;
-    const pausa = () => (libre && libre.timeRemaining() > 6 ? Promise.resolve() : new Promise(res => (window.requestIdleCallback ? requestIdleCallback(d => { libre = d; res(); }, { timeout: 150 }) : setTimeout(() => { libre = null; res(); }, 16))));
+    const pausa = (peso = 6) => (libre && libre.timeRemaining() > peso ? Promise.resolve() : new Promise(res => (window.requestIdleCallback ? requestIdleCallback(d => { libre = d; res(); }, { timeout: 150 }) : setTimeout(() => { libre = null; res(); }, 16))));
+    // (el de los pasos de la mascota: el del más lento la vez anterior; de entrada, algo más que lo medido con
+    //  la CPU ×4, ~21 ms el primero)
+    let pesoMascota = 24;
     const densidad = () => Math.min(4, Math.max(1, window.devicePixelRatio || 1));
     async function todas() {
       const mia = vuelta, t0 = performance.now();
@@ -474,18 +483,33 @@
       const s = densidad(), E = Math.round(E_CSS * s);
       const cortes = Object.fromEntries(Object.entries(CORTES).map(([r, c]) => [r, Math.round(c * s)]));
       const codificando = [], perfiles = new Map();
+      // La codificación del navegador puede esperar más que el dibujo. Ya puede ir horneándose la siguiente.
+      const codifica = (n, forma, cv) => codificando.push(new Promise(resolve => cv.toBlob(blob => resolve({ nombre: n, forma, blob }), 'image/png')));
       let trabajo = 0;
       for (const [nombre, variable, r, forma] of PIEZAS) {
-        await pausa();                                                // en ratos libres: ningún cuadro espera
+        await pausa(forma === 'mascota' ? pesoMascota : undefined);   // en ratos libres: ningún cuadro espera
         if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
-        const t = performance.now();
         const color = (de, prop) => rgba(getComputedStyle(de).getPropertyValue(prop).trim() || '#000');
-        const lista = forma === 'mascota'
-          ? hornearMascota(s, Object.fromEntries(['verde', 'rojo', 'azul'].map(c => [c, color(body, '--si-masc-' + c)])))
-          : [[nombre, hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E, perfiles)]];
+        if (forma === 'mascota') {
+          const pasos = hornearMascota(s, Object.fromEntries(['verde', 'rojo', 'azul'].map(c => [c, color(body, '--si-masc-' + c)])), (n, cv) => codifica(n, forma, cv));
+          let peso = 0;
+          for (const [k, paso] of pasos.entries()) {
+            if (k) {
+              await pausa(Math.max(6, peso));
+              if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
+            }
+            const t = performance.now();
+            paso();
+            peso = Math.max(peso, performance.now() - t);
+            trabajo += performance.now() - t;
+          }
+          pesoMascota = Math.max(6, peso);
+          continue;
+        }
+        const t = performance.now();
+        const cv = hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E, perfiles);
         trabajo += performance.now() - t;
-        // La codificación del navegador puede esperar más que el dibujo. Ya puede ir horneándose la siguiente.
-        for (const [n, cv] of lista) codificando.push(new Promise(resolve => cv.toBlob(blob => resolve({ nombre: n, forma, blob }), 'image/png')));
+        codifica(nombre, forma, cv);
       }
       const piezas = await Promise.all(codificando);
       if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;

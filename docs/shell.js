@@ -150,13 +150,13 @@
   const granoSoon = () => { clearTimeout(granoTimer); granoTimer = setTimeout(grano, 140); };
   // Si una pieza rehace su contenido (la pantallita al arrancar), su capa vuelve sola.
   const granoWatch = new MutationObserver(() => granoSoon());
-  const capaGrano = (host, kind) => {
+  // (pone la capa si falta y anota su superficie; anclarla y vigilarla va después, con todas puestas: grano())
+  const capaGrano = (host, kind, nuevas) => {
     let layer = host.querySelector(':scope > .grano');
     if (!layer) {
       layer = el('i', { class: 'grano' + (kind ? ' ' + kind : ''), 'aria-hidden': 'true' });
       host.appendChild(layer);
-      if (getComputedStyle(host).position === 'static') host.classList.add('grano-ancla');
-      granoWatch.observe(host, { childList: true });
+      nuevas.push(host);
     }
     return layer;
   };
@@ -168,40 +168,48 @@
     if (!layer) { layer = el('i', { class: 'grano-sobre', 'aria-hidden': 'true' }); host.appendChild(layer); }
     return layer;
   };
+  // Primero se ponen todas las capas que faltan y después se mide, todo junto: medir justo después de poner
+  // cada capa obligaba a recalcular los estilos de toda la página una vez por capa (~40 al arrancar, ~150 ms
+  // con la CPU ×4). Ninguna capa cambia lo que se mide (cada una queda dentro de su superficie o no se ve).
   function grano() {
     if (document.body.dataset.grano === 'no') return;
-    document.querySelectorAll(GRANO_BARRAS + ', ' + GRANO_HOJAS).forEach(surface => {
-      const layer = capaGrano(surface);
-      if (surface.id === 'lcd') return;
-      const sobre = capaSobre(surface);
-      // Una hoja con desplazamiento: el grano cubre todo su contenido, no solo lo que asoma.
+    const nuevas = [];
+    const superficies = [...document.querySelectorAll(GRANO_BARRAS + ', ' + GRANO_HOJAS)].map(surface =>
+      [surface, capaGrano(surface, '', nuevas), surface.id === 'lcd' ? null : capaSobre(surface)]);
+    const piezas = [...document.querySelectorAll(GRANO_PIEZAS)].map(piece => [piece, capaGrano(piece, 'leve', nuevas)]);
+    const hero = document.querySelector('.splash-hero');
+    if (hero) capaGrano(hero, 'pelicula', nuevas);
+    const body = $('camBody'), fondo = body && capaGrano(body, '', nuevas);
+    // Lo que acaba de llevar capa la ancla (si no la anclaba ya) y, si rehace su contenido, la capa vuelve sola.
+    const sueltas = nuevas.filter(host => getComputedStyle(host).position === 'static');
+    for (const host of sueltas) host.classList.add('grano-ancla');
+    for (const host of nuevas) granoWatch.observe(host, { childList: true });
+    // Una hoja con desplazamiento: el grano cubre todo su contenido, no solo lo que asoma (el visor no se mide).
+    for (const [surface, layer, sobre] of superficies) {
+      if (!sobre) continue;
       if (layer.style.height) layer.style.height = sobre.style.height = '';
       if (surface.scrollHeight > surface.clientHeight + 1) layer.style.height = sobre.style.height = surface.scrollHeight + 'px';
-    });
+    }
     // Las piezas están pintadas en su borde (border-image): su capa cubre la pieza entera.
-    document.querySelectorAll(GRANO_PIEZAS).forEach(piece => {
-      const layer = capaGrano(piece, 'leve'), style = getComputedStyle(piece);
-      const b = ['Left', 'Top', 'Right', 'Bottom'].map(side => parseFloat(style['border' + side + 'Width']) || 0);
-      const box = b.join(' ');
+    const bordes = piezas.map(([piece]) => { const style = getComputedStyle(piece); return ['Left', 'Top', 'Right', 'Bottom'].map(side => parseFloat(style['border' + side + 'Width']) || 0); });
+    piezas.forEach(([, layer], i) => {
+      const b = bordes[i], box = b.join(' ');
       if (layer.dataset.borde === box) return;
       layer.dataset.borde = box;
       layer.style.left = -b[0] + 'px'; layer.style.top = -b[1] + 'px';
       layer.style.width = 'calc(100% + ' + (b[0] + b[2]) + 'px)'; layer.style.height = 'calc(100% + ' + (b[1] + b[3]) + 'px)';
     });
-    const hero = document.querySelector('.splash-hero');
-    if (hero) capaGrano(hero, 'pelicula');
     // La carcasa de fondo lleva su grano en todo menos donde hay una barra, que trae el suyo:
     // así no hay franja sin grano entre piezas ni sitio donde se junten dos capas.
-    const body = $('camBody');
     if (body) {
-      const layer = capaGrano(body), base = layer.getBoundingClientRect();
+      const base = fondo.getBoundingClientRect();
       let path = 'M0 0H' + base.width.toFixed(1) + 'V' + base.height.toFixed(1) + 'H0Z';
       document.querySelectorAll(GRANO_BARRAS).forEach(bar => {
         const r = bar.getBoundingClientRect(), style = getComputedStyle(bar);
         if (r.width < 8 || r.height < 8 || style.display === 'none' || style.visibility === 'hidden') return;
         path += 'M' + (r.left - base.left).toFixed(1) + ' ' + (r.top - base.top).toFixed(1) + 'h' + r.width.toFixed(1) + 'v' + r.height.toFixed(1) + 'h' + (-r.width).toFixed(1) + 'Z';
       });
-      layer.style.clipPath = 'path(evenodd, "' + path + '")';
+      fondo.style.clipPath = 'path(evenodd, "' + path + '")';
     }
   }
   const setGrano = on => {

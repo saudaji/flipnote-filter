@@ -249,15 +249,10 @@ async function main() {
     await page.evaluate(c => { sessionStorage.setItem('flip.estudio2.abrir', c); }, C);
     await page.goto(URL + '/estudio2/');
     await page.waitForFunction(c => typeof state !== 'undefined' && state.view === 'editor' && state.id === c, C, { timeout: 15000 });
-    // (en el teléfono las acciones de la pieza se abren dejando el dedo en ‹ Inicio)
-    const atras = await page.locator('#back').boundingBox();
-    cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: atras.x + atras.width / 2, y: atras.y + atras.height / 2, id: 1 }] });
-    await page.waitForTimeout(650);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await page.waitForTimeout(300);
-    await page.locator('#rail .menu button', { hasText: 'ABRIR EN CAPAS' }).scrollIntoViewIfNeeded();
-    await Promise.all([page.waitForURL(u => !/estudio2/.test(String(u)), { timeout: 15000 }), toca('#rail .menu button:has-text("ABRIR EN CAPAS")', 'ABRIR EN CAPAS')]);
+    // (el paso a CAPAS está a la vista junto al título: una tecla de 44 px, sin dejar el dedo en nada)
+    const paso = await page.locator('#aCapas').boundingBox();
+    assert.ok(paso && paso.height >= 44 && paso.width >= 44, 'la tecla CAPAS › se ve y mide 44 px: ' + JSON.stringify(paso));
+    await Promise.all([page.waitForURL(u => !/estudio2/.test(String(u)), { timeout: 15000 }), toca('#aCapas', 'CAPAS ›')]);
     await page.waitForFunction(c => window.flipIdentidad && typeof activeTab !== 'undefined' && activeTab === 'edit' && editSteps.some(s => s.engine === 'identidad' && s.params.id === c), C, { timeout: 20000 });
     await page.waitForFunction(c => { const i = editSteps.findIndex(s => s.engine === 'identidad' && s.params.id === c); return flipEstudio.estado().sel === i && document.querySelector('.idn-panel'); }, C, { timeout: 8000 });
     const aterrizo = await page.evaluate(() => ({ pila: editSteps.map(s => s.engine + ':' + (s.params && s.params.id)), estado: flipEstudio.estado().hoja }));

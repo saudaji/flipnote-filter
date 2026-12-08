@@ -85,3 +85,7 @@ header{gap:10px}#status{min-width:0;overflow:hidden;text-overflow:ellipsis;white
 .color-tile .franjas{flex:1;display:flex;border-radius:5px;overflow:hidden;min-height:20px;font-style:normal}.color-tile .franjas b{flex:1}
 #deskColor:empty{display:none}#deskColor .selector{height:124px}
 @media(max-width:820px){#lista{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#proyectos{padding-top:8px}.brand strong{display:none}#verProyectos{border-left:1px solid var(--edge)}}
+/* La pieza también es una capa de CAPAS: el paso está a la vista, junto al título. */
+#aCapas{flex:none;margin-left:auto;margin-right:8px;min-height:44px;padding:0 12px;border:0;border-radius:999px;background:var(--key);color:var(--ink);font:700 11px/1 Chivo,system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap}
+.bench .heading h1{min-width:0}
+@media(max-height:500px) and (max-width:820px){#aCapas{min-height:26px}}

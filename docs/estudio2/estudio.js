@@ -452,6 +452,7 @@ function proposal(step,generate=false){
 }
 $('other').onclick=()=>proposal(1,true);
 $('formatSheet').onclick=Tiras.toggle;
+$('aCapas').onclick=abrirEnCapas;
 $('selection').onclick=()=>{panel=panel==='menu'?'':'menu';drawRail();};
 async function openReel(){try{reel=await Carrete.all();gameIndex=0;reelFile=0;panel='reel';drawRail();}catch{status('CARRETE NO DISPONIBLE');}}
 // Al carrete de FLIP, abierto en esta toma (sesion.js lo lee al volver). La sesión de la app se refresca para que

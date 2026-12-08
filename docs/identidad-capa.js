@@ -163,7 +163,16 @@ const flipIdentidad = (() => {
     try { if (ctx.canvas === _estudioA || ctx.canvas === _estudioB) return 'vista'; } catch (_) {}
     return 'foto';
   }
-  const faseDe = t => { const n = Dibujo.LAZO * CPS, k = Math.floor(((+t || 0) / 1000) * CPS); return ((k % n) + n) % n / n; };
+  const faseDe = (t, cps = CPS) => { const n = Dibujo.LAZO * cps, k = Math.floor(((+t || 0) / 1000) * cps); return ((k % n) + n) % n / n; };
+  // En la vista, la pieza no se lleva más de ~un cuarto del hilo: si dibujarla cuesta (un efecto pesado en un
+  // teléfono), su bucle baja de cadencia (24 → 12 → 8 → 6 cuadros por segundo) y la cámara y el dedo siguen
+  // sueltos. La foto y el video salen siempre a 24. Para volver a subir hace falta holgura: no va y viene.
+  const ritmo = ms => (ms <= 10.5 ? 24 : ms <= 21 ? 12 : ms <= 31 ? 8 : 6);
+  function mideRitmo(L, ms) {
+    L.ms = L.ms ? L.ms * 0.8 + ms * 0.2 : ms;
+    const r = ritmo(L.ms);
+    if (r < (L.cps || CPS)) L.cps = r; else if (r > (L.cps || CPS) && ritmo(L.ms * 1.25) > L.cps) L.cps = ritmo(L.ms * 1.25);
+  }
   // La caja de la pieza en el lienzo (px): su centro y su medida, con la proporción de su formato.
   function caja(st, W, H) {
     const p = limpia(st && st.params), e = p.id && cache.get(p.id);
@@ -184,13 +193,16 @@ const flipIdentidad = (() => {
     if (!c) return;
     const t0 = performance.now(), u = uso(ctx), doc = e.p.doc;
     const k = Math.min(1, LADO[u] / Math.max(c.w, c.h)), lw = Math.max(2, Math.round(c.w * k)), lh = Math.max(2, Math.round(c.h * k));
-    const fase = Dibujo.seMueve(doc) ? faseDe(t) : 0, L = lienzoDe(p.id + (p.fondo ? '' : '|sin'));
+    const L = lienzoDe(p.id + (p.fondo ? '' : '|sin'));
+    const fase = Dibujo.seMueve(doc) ? faseDe(t, u === 'vista' ? L.cps || CPS : CPS) : 0;
     const clave = e.rev + '|' + lw + 'x' + lh + '|' + fase;
     try {
       if (L.clave !== clave) {
         if (L.c.width !== lw || L.c.height !== lh) { L.c.width = lw; L.c.height = lh; }
+        const d0 = performance.now();
         Dibujo.draw(L.c, doc, e.foto, fase, null, null, p.fondo ? null : SIN);
         L.clave = clave; costo.dibujos++;
+        if (u === 'vista') mideRitmo(L, performance.now() - d0);
       }
       ctx.save();
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
@@ -548,7 +560,7 @@ const flipIdentidad = (() => {
     render, caja, muestra, decorate, etiqueta, ponProyecto, snap, firma, restore, cargaMotor,
     // (para las pruebas y las hojas de evidencia)
     estado: () => ({ motor: motorListo, lista: lista.map(p => p.id), proyectos: [...cache].map(([id, e]) => ({ id, estado: e.estado, ed: e.ed, rev: e.rev })), lienzos: [...lienzos].map(([k, L]) => ({ k, w: L.c.width, h: L.c.height })), pestana, nueva }),
-    costo: () => ({ veces: costo.n, msMedia: costo.n ? +(costo.sum / costo.n).toFixed(2) : 0, msMax: +costo.max.toFixed(2), dibujos: costo.dibujos }),
+    costo: () => ({ veces: costo.n, msMedia: costo.n ? +(costo.sum / costo.n).toFixed(2) : 0, msMax: +costo.max.toFixed(2), dibujos: costo.dibujos, ritmos: [...lienzos].map(([, L]) => L.cps || CPS) }),
     costoCero: () => Object.assign(costo, { n: 0, sum: 0, max: 0, dibujos: 0 }),
     doc: id => { const e = cache.get(id); return e && e.p ? e.p.doc : null; },
     guardaYa,

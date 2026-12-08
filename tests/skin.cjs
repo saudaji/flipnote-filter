@@ -191,10 +191,12 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     await page.locator('[data-nav-all]').click();
     cover.miniatura = await magenta('#navPicker[open] [data-nav-family="DSI"] i', 5);
     await page.keyboard.press('Escape');
-    for (const name of ['barra', 'disparador', 'teclas', 'banda', 'grupos']) {
+    // (v157: la tecla TOMA vacía es una mancha de tecla y lleva su grano; con una toma, la foto va limpia)
+    const tomaVacia = await page.evaluate(() => !document.getElementById('deckGallery').classList.contains('has-shot'));
+    for (const name of ['barra', 'disparador', 'teclas', 'banda', 'grupos', ...(tomaVacia ? ['toma'] : [])]) {
       assert.ok(cover[name] > 0.1 && cover[name] < 0.995, 'grano debajo de la tinta en ' + name + ': ' + JSON.stringify(cover));
     }
-    for (const name of ['ojos', 'imagen', 'miniatura', 'toma']) {
+    for (const name of ['ojos', 'imagen', 'miniatura', ...(tomaVacia ? [] : ['toma'])]) {
       assert.equal(cover[name], 0, 'ni una mota sobre ' + name + ': ' + JSON.stringify(cover));
     }
     await page.evaluate(() => flipGrano.set(false));

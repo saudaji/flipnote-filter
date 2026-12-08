@@ -21,7 +21,8 @@ const path = require('node:path');
 const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const CAM = { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } };
-const DYE = 'html body[data-piel] .grano.grano { background: #f0f !important; opacity: 1 !important; }';
+// (v157: también la capa de encima, la que va sobre la letra y los iconos, y la del rótulo de la tira de cámaras)
+const DYE = 'html body[data-piel] :is(.grano.grano, .grano-sobre.grano-sobre), html body[data-piel] #camDeck .nav-strip-tile > span::after, html body[data-piel] .clon-carta > b::after { background: #f0f !important; opacity: 1 !important; }';
 // Las 26 reglas de silueta.css que valen para las dos pieles (ver el punto 11). Iguales a las de antes
 // de la piel nueva, salvo una: el grano de la galería de CLON también se esconde en OBJETO.
 const HUELLA_COMUNES = { n: 26, huella: 'cb063272' };   // (textos v137: fuera la regla común del rótulo «APARIENCIA», .si-personal > small)
@@ -52,11 +53,12 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     // ── 1 · El canto comido: horneado al arrancar ──
     const horno = await page.evaluate(() => {
       const b = flipPiel.bordes(), cs = getComputedStyle(document.documentElement);
-      return { ...b, urls: b.piezas.filter(n => n !== 'mascota').map(n => cs.getPropertyValue('--si-f-' + n).trim()), mascota: document.querySelector('#deckShutter .silueta .horneada').getAttribute('href') || '', cortes: ['22', '16', '12', 'h26'].map(n => cs.getPropertyValue('--si-sl-' + n).trim()), dpr: devicePixelRatio };
+      return { ...b, urls: b.piezas.filter(n => !n.startsWith('mascota')).map(n => cs.getPropertyValue('--si-f-' + n).trim()), mascota: document.querySelector('#deckShutter .silueta .horneada').getAttribute('href') || '', mascotas: [...document.querySelectorAll('#deckShutter .silueta :is(.horneada, .si-zona)')].map(i => i.getAttribute('href') || ''), cortes: ['22', '16', '12', 'h26'].map(n => cs.getPropertyValue('--si-sl-' + n).trim()), dpr: devicePixelRatio };
     });
     assert.ok(horno.listo && horno.texturas === horno.piezas.length && horno.vivas === horno.texturas, 'todas las texturas horneadas y vivas: ' + JSON.stringify(horno));
     assert.ok(horno.urls.every(u => /^url\("blob:/.test(u)), 'cada textura es una URL blob: (nada nuevo en la red): ' + horno.urls.filter(u => !/^url\("blob:/.test(u)).join(', '));
     assert.ok(/^blob:/.test(horno.mascota) && horno.azul, 'el cuerpo de la mascota también sale del horno, y el horno usa el ruido azul: ' + JSON.stringify({ mascota: horno.mascota.slice(0, 12), azul: horno.azul }));
+    assert.ok(horno.mascotas.length === 6 && horno.mascotas.every(u => /^blob:/.test(u)), '(v157) sus tres composiciones (una por cajón) y sus tres zonas, horneadas de una vez: ' + horno.mascotas.map(u => u.slice(0, 5)).join(','));
     assert.equal(horno.escala, Math.min(4, Math.max(1, horno.dpr)), 'hornea a la densidad de la pantalla (un punto de la textura, un punto físico)');
     assert.deepEqual(horno.cortes, [24, 18, 14, 28].map(n => String(Math.round(n * horno.escala))), 'los cortes, a esa densidad');
     assert.ok(horno.ms < 1500, 'hornear todas cuesta poco: ' + horno.ms + ' ms de trabajo (en tareas sueltas)');

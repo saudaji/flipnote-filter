@@ -53,7 +53,15 @@ const Entrada=(()=>{
       const s=integral[(y+span)*65+x+span]-integral[y*65+x+span]-integral[(y+span)*65+x]+integral[y*65+x];
       if(s>top){top=s;bx=x;by=y;}
     }
-    return {colors:centers.map(hex),focus:{x:(bx+span/2)/64,y:(by+span/2)/64,w:span/64,h:span/64},aspect:img.naturalWidth/img.naturalHeight};
+    const energy=[],tone=[];
+    for(let y=0;y<64;y+=8)for(let x=0;x<64;x+=8){
+      const sum=integral[(y+8)*65+x+8]-integral[y*65+x+8]-integral[(y+8)*65+x]+integral[y*65+x];
+      let total=0;
+      for(let j=y;j<y+8;j++)for(let i=x;i<x+8;i++)total+=light[j*64+i];
+      tone.push(Math.round(total/64));
+      energy.push(Math.min(255,Math.round(sum/64)));
+    }
+    return {colors:centers.map(hex),energy,tone,focus:{x:(bx+span/2)/64,y:(by+span/2)/64,w:span/64,h:span/64},aspect:img.naturalWidth/img.naturalHeight};
   }
   function palette(meta,index){
     const c=meta.colors,order=[[0,4,2,1,3],[4,0,1,3,2],[1,4,3,2,0],[3,0,2,1,4],[0,3,1,4,2],[4,1,2,0,3],[1,4,2,0,3],[3,0,1,4,2]][index%8];

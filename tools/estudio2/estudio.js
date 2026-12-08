@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id), D=Dibujo;
 const key='flip-estudio-II-borrador-1', copy=v=>structuredClone(v);
 const names={pal:'PALETA',font:'LETRA',effect:'EFECTO',motion:'MOVIMIENTO',layout:'ACOMODO',format:'FORMATO',kit:'GRÁFICO'};
-const choices={pal:D.palettes.map(a=>a[0]),font:D.fonts.map(a=>a[0]),effect:D.effects,motion:D.motion,layout:['AL PIE','ALTO','AL PIE II','ALTO II'],format:D.formats.map(a=>a[0]+' '+a[1]),kit:D.kits};
+const choices={pal:D.palettes.map(a=>a[0]),font:D.fonts.map(a=>a[0]),effect:D.effects,motion:D.motion,layout:D.layoutNames,format:D.formats.map(a=>a[0]+' '+a[1]),kit:D.kits};
 let state={word:'UMBRAL',photo:'',view:'home',doc:null,pick:0}, photo=null,selected=null,mode='pal',panel='',zoom=1;
 let reelFile=0,reelURL=null;
 let previous=[],future=[],pictures=[],boxes=[],editorDirty=true,gesture=null,writing=false,exporting=false,game=null,gameIndex=0,reel=[],lastTap=null;
@@ -215,8 +215,16 @@ function proposal(step,generate=false){
   const dest=generate?versions.length:state.pos+step;
   if(versions[dest])state.doc=copy(versions[dest]);
   else{
-    const d=copy(state.doc),next=D.identity(seedOf(),state.pick,++d.round+dest);
-    for(const k of Object.keys(next))if(!d.locks[k])d.style[k]=next[k];
+    const d=copy(state.doc);
+    d.round=Math.max(d.round||0,versions.at(-1)?.round||0)+1;
+    let next=D.identity(seedOf(),d.round);
+    while(!d.locks.layout&&(next.layout===d.style.layout||next.layout===versions.at(-1)?.style.layout)){
+      next=D.identity(seedOf(),++d.round);
+    }
+    for(const [k,value] of Object.entries(next)){
+      const lock=k==='edition'?'layout':k;
+      if(!d.locks[lock])d.style[k]=value;
+    }
     D.arrange(d);state.doc=d;versions.push(copy(d));
   }
   state.pos=dest;selected=null;panel='';lastTap=null;editorDirty=true;drawRail();info();saved();
@@ -239,7 +247,7 @@ function hitList(p){
   const d=state.doc,sx=art.width/p.w,sy=art.height/p.h;
   return d.objects.slice().reverse().filter(o=>{
     if(o.role!=='graphic'&&!o.text)return false;
-    const g=D.geometry(o,d,art.width,art.height),x=p.x*sx-g.x,y=p.y*sy-g.y,co=Math.cos(o.angle),si=Math.sin(o.angle);
+    const g=D.geometry(o,d,art.width,art.height),x=p.x*sx-g.x,y=p.y*sy-g.y,co=Math.cos(g.angle),si=Math.sin(g.angle);
     return Math.abs(x*co+y*si)<=Math.max(g.width/2,22*sx)&&Math.abs(y*co-x*si)<=Math.max(g.height/2,22*sy);
   }).map(o=>o.id);
 }
@@ -253,7 +261,7 @@ art.onpointerdown=e=>{
   if(points.size!==1)return;
   const current=object(),box=current&&D.geometry(current,state.doc,p.w,p.h);
   if(box&&e.pointerType!=='touch'){
-    const co=Math.cos(current.angle),si=Math.sin(current.angle);
+    const co=Math.cos(box.angle),si=Math.sin(box.angle);
     const corner=[-1,1].some(x=>[-1,1].some(y=>Math.hypot(p.x-box.x-x*box.width/2*co+y*box.height/2*si,p.y-box.y-x*box.width/2*si-y*box.height/2*co)<10));
     if(corner){const center={x:box.x,y:box.y};gesture={p,id:selected,handle:true,center,dist:Math.max(1,gap(p,center)),angle:direction(center,p),scale:current.scale,rotation:current.angle};lastTap=null;return;}
   }

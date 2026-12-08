@@ -652,27 +652,34 @@ void main() {
   // En un teléfono, crear una tela del tamaño del visor cuesta de 15 a 30 ms, y un lienzo, de 7 a 17; cada horneado
   // pide seis y cinco. Lo que se suelta (solo medidas de visor) se guarda un rato y el siguiente horneado lo reusa:
   // toda pasada escribe la tela entera, así que lo que traía no cuenta.
-  const BANCO = { telas: [], lienzos: [] };
+  const BANCO = { telas: [], lienzos: [], buenas: { gl: null, medidas: new Set() } };
   let VEL = 1, VEL_MEDIDA = false;
   const PUNTOS_REF = 1860000;           // el visor de un teléfono (1024 × 1816): a esa medida van los pesos de los pasos
   const BANCO_PUNTOS = 2400000, BANCO_TELAS = 8, BANCO_LIENZOS = 6, BANCO_TELAS_MS = 20000, BANCO_LIENZOS_MS = 5000;
   const REINICIA = typeof CanvasRenderingContext2D !== 'undefined' && typeof CanvasRenderingContext2D.prototype.reset === 'function';
   const telasEnBanco = (w, h) => BANCO.telas.reduce((n, e) => n + (e.x.w === w && e.x.h === h ? 1 : 0), 0);
   const lienzosEnBanco = (w, h) => BANCO.lienzos.reduce((n, e) => n + (e.c.width === w && e.c.height === h ? 1 : 0), 0);
-  function nuevaTela(w, h, filter) {
+  // (sinEspera: a medio horneado del visor. Comprobar la tela espera a que la gráfica acabe todo lo que tiene
+  //  encolado —las máscaras recién dibujadas: 50 a 170 ms en un teléfono—, así que ahí no se comprueba si una tela
+  //  igual, de la misma medida, ya salió bien en esta gráfica.)
+  function nuevaTela(w, h, filter, sinEspera) {
     const t0 = now();
     const gl = G.gl, t = texture(filter, w, h), f = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    const medida = w + 'x' + h;
+    if (sinEspera && BANCO.buenas.gl === gl && BANCO.buenas.medidas.has(medida)) return { t, f, w, h };
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('PAPEL: sin tela de gráfica');
+    if (BANCO.buenas.gl !== gl) BANCO.buenas = { gl, medidas: new Set() };
+    BANCO.buenas.medidas.add(medida);
     // (comprobar la tela espera a la gráfica: lo que tarda dice qué tan rápida es en este aparato —1 = el teléfono
     //  de referencia—, y con eso se ajustan los pesos de los pasos: una computadora hornea en tres cuadros)
     if (w * h >= 500000) { const v = clamp((now() - t0) / (16 * w * h / PUNTOS_REF), 0.12, 1.5); VEL = VEL_MEDIDA ? VEL * 0.6 + v * 0.4 : v; VEL_MEDIDA = true; }
     return { t, f, w, h };
   }
-  function target(w, h, filter) {
+  function target(w, h, filter, sinEspera) {
     const i = BANCO.telas.findIndex(e => e.x.w === w && e.x.h === h);
-    if (i < 0) return nuevaTela(w, h, filter);
+    if (i < 0) return nuevaTela(w, h, filter, sinEspera);
     const gl = G.gl, x = BANCO.telas.splice(i, 1)[0].x;
     gl.bindTexture(gl.TEXTURE_2D, x.t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
@@ -993,7 +1000,7 @@ void main() {
     let ok = false, t0 = 0;
     try {
       function* corte(ms) { tm.gl += now() - t0; yield ms; t0 = now(); vivo(); }
-      const tela = function* (filter) { yield* corte(telasEnBanco(W, H) ? 1 : nueva); return target(W, H, filter); };
+      const tela = function* (filter) { yield* corte(telasEnBanco(W, H) ? 1 : nueva); return target(W, H, filter, !!(job.live || job.incremental)); };
       yield;
       t0 = now();
       vivo();

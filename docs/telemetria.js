@@ -3,7 +3,7 @@
   'use strict';
   const CONFIG = { errores: { destino: '' }, uso: { destino: '', llave: '' } };
   const POR_DEFECTO = 'no';
-  const VERSION = 'flipnote-filter-v157-beta'; // La prueba la coteja con CACHE del servicio.
+  const VERSION = 'flipnote-filter-v158-beta'; // La prueba la coteja con CACHE del servicio.
   const KEY = 'flip.telemetria', FIRST = KEY + '.inicio', LAST = KEY + '.ultimo', INSTALLED = KEY + '.instalada';
   const modules = ['cam','up','ascii','sono','wmp','scrash','fusion','sflow','edit','stage','portal','estampillas'];
   const origins = ['arranque','aplicación','promesa','cámara','sensor','grabación','carrete','gráficos'];

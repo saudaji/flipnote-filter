@@ -175,3 +175,6 @@ body.escribiendo .barra,body.escribiendo #mobileTools{display:none}
 .menu.opciones.sacar{display:grid;grid-template-columns:1fr 1fr;overflow:visible}.menu.opciones.sacar button{min-width:0;white-space:normal;line-height:1.1}
 .menu.opciones.sacar #sacarAhora{background:var(--ink);color:var(--bed)}
 @media(min-width:821px){.strip-row{max-height:210px}}
+/* Un módulo en la fila de abajo (la fila del pincel, el encuadre): ocupa la fila; ✓ LISTO a la izquierda. */
+#rail.con-modulo{gap:4px}#rail>.modulo-en-fila{flex:1 1 auto;min-width:0;max-width:100%}
+#rail.con-modulo>button[data-k=listo-modulo]{flex:none;background:var(--ink);color:var(--bed);min-height:48px}

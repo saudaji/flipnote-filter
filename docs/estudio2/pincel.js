@@ -212,6 +212,9 @@ Lienzo.registra('trazo', (() => {
     const { punta, color, grosor, relleno } = trazo;
     ctx.save();
     if (motor) {
+      // (integración IDENTIDAD LIBRE) La TRAMA viva se tantea en una rejilla de vista previa, la mitad de celdas
+      // por lado; al soltar, el trazo terminado ya no es vivo y va a su rejilla completa.
+      if (motor.vivo && motor.b === 'trama') g = { ...g, c: g.c * 2, clave: g.clave + ':vista' };
       let preparado = motores.get(g.clave);
       if (!preparado) {
         preparado = { ...motor };
@@ -353,8 +356,26 @@ Lienzo.registra('trazo', (() => {
     return { lienzo, ctx, x: ox / k, y: oy / k, w: ancho / k, h: alto / k, g };
   }
 
-  function pintaEntradas(ctx, entradas, marco, fase) {
-    for (const entrada of entradas) pintaTrazo(ctx, entrada, marco, fase);
+  // (integración IDENTIDAD LIBRE) En la vista del editor, preparar trazos de textura en frío (otra medida del lienzo)
+  // se reparte entre cuadros: a lo más ~8 ms por cuadro; los que faltan llegan en los siguientes (se pide otro cuadro).
+  // Fuera de la vista (salida, CAPAS) se pinta todo, como siempre.
+  function pintaEntradas(ctx, entradas, marco, fase, presupuesto = Infinity) {
+    const t0 = presupuesto < Infinity ? performance.now() : 0;
+    let faltan = false;
+    for (const entrada of entradas) {
+      if (presupuesto < Infinity && entrada.motor && !entrada.motores.has(marco.clave) && performance.now() - t0 > presupuesto) { faltan = true; continue; }
+      pintaTrazo(ctx, entrada, marco, fase);
+    }
+    if (faltan) Lienzo.api?.repinta?.();
+  }
+  // (integración IDENTIDAD LIBRE) La TRAMA viva se rehace a 30 por segundo: entre medio se pinta la de antes.
+  function entradaViva(vivo) {
+    if (vivo.entrada) return vivo.entrada;
+    const ahora = performance.now();
+    if (vivo.trazo.punta === 'trama' && vivo.previa && ahora - vivo.previaT < 33) { Lienzo.api?.repinta?.(); return vivo.previa; }
+    vivo.entrada = vivo.previa = entradaTrazo(vivo.trazo, vivo.puntos, true);
+    vivo.previaT = ahora;
+    return vivo.entrada;
   }
 
   function lamina(datos, entorno, escala, fase) {
@@ -391,7 +412,7 @@ Lienzo.registra('trazo', (() => {
     const escala = capa.escala || 1;
     const fase = faseDe(t);
     const [ox, oy] = capa.origen || [0, 0];
-    const entrada = vivo && (vivo.entrada || (vivo.entrada = entradaTrazo(vivo.trazo, vivo.puntos, true)));
+    const entrada = vivo && entradaViva(vivo);
     const borra = entrada?.trazo.punta === 'borrador';
 
     // El halo suma luz sobre la pieza, igual que en CAPAS. Borrador y opacidad requieren aislarla.
@@ -399,7 +420,7 @@ Lienzo.registra('trazo', (() => {
       const g = marcoEnCache(datos, entorno, escala);
       ctx.save();
       ctx.translate(-ox, -oy);
-      pintaEntradas(ctx, datos.entradas, g, fase);
+      pintaEntradas(ctx, datos.entradas, g, fase, entorno.vista ? 8 : Infinity);
       if (entrada) pintaTrazo(ctx, entrada, g, fase);
       ctx.restore();
       return;

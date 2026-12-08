@@ -1,7 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {launch,PIXEL}=require('./lib/harness.cjs');
-const url=new URL('tools/bandeja/',(process.env.FLIP_URL||'http://127.0.0.1:8822').replace(/\/?$/,'/')).href;
+const {sirveRaiz}=require('./lib/raiz.cjs');
+// FLIP_BANDEJA_URL: la raíz del repositorio ya servida; sin ella, la prueba levanta su propio servidor.
+let url=process.env.FLIP_BANDEJA_URL?new URL('tools/bandeja/',process.env.FLIP_BANDEJA_URL.replace(/\/?$/,'/')).href:null;
 const tecla=(page,nombre)=>page.getByRole('button',{name:nombre,exact:true});
 const elegida=page=>page.evaluate(()=>structuredClone(Banco.api.elegida()));
 async function agrega(page,riel,nombre){
@@ -41,7 +43,7 @@ async function importaFoto(page,w,h){
   await page.waitForFunction(()=>!document.querySelector('.bj-hoja'),null,{timeout:12000});
   return page.evaluate(()=>window.medicionFoto);
 }
-module.exports={url,agrega,importaFoto,tecla};
+module.exports={get url(){return url;},agrega,importaFoto,tecla};
 
 async function cambioDeshacible(page,act,prop){
   const antes=await elegida(page);await act();const despues=await elegida(page);
@@ -175,6 +177,8 @@ async function sinDependencias(browser){
   }finally{await page.close();}
 }
 async function prueba(){
+  const propio=url?null:await sirveRaiz();
+  if(propio)url=propio.url+'/tools/bandeja/';
   const browser=await launch();
   try{
     const page=await browser.newPage({...PIXEL,deviceScaleFactor:1});page.setDefaultTimeout(6000);
@@ -221,6 +225,6 @@ async function prueba(){
     assert.deepEqual(errores,[]);
     console.log('OK · Seis geometrías con holgura, clon idéntico, salidas 1080/2560, motores ausentes, DOM limpio.');
     console.log('PASS · BANDEJA');
-  }finally{await browser.close();}
+  }finally{await browser.close();if(propio)await propio.cierra();}
 }
 if(require.main===module)prueba().catch(e=>{console.error(e);process.exitCode=1;});

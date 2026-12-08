@@ -615,7 +615,7 @@ const Dibujo = (() => {
   // tramo de la pila) y opciones.acabado false (sin el acabado de la pieza entera; ver acaba).
   let parte=null;
   function draw(destino,d,photo,t=0,sel=null,gesture=null,opciones=null){
-    sinFondo=!!opciones?.sinFondo;parte=opciones&&(opciones.fondo===false||opciones.desde!=null||opciones.hasta!=null||opciones.acabado===false||opciones.adorno)?opciones:null;
+    sinFondo=!!opciones?.sinFondo;parte=opciones&&(opciones.fondo===false||opciones.desde!=null||opciones.hasta!=null||opciones.acabado===false||opciones.adorno||opciones.limpia===false)?opciones:null;
     try{return dibuja(destino,d,photo,t,sel,gesture);}finally{sinFondo=false;parte=null;}
   }
   // Una capa libre (con `tipo`) la dibuja quien registró su tipo (Lienzo, lienzo.js): aquí solo se le da su lugar.
@@ -628,7 +628,7 @@ const Dibujo = (() => {
     // Con un fondo propio, la foto que iba a sangre ya no está detrás: la pieza se lee como una sin foto.
     const im=foto&&(conFondo(d)||sinFondo)&&['sangre','duotono'].includes(plan.mode)?null:foto;
     const pa=parte?.adorno,sinBase=sinFondo||parte?.fondo===false||(!!pa&&pa.modo!=='abajo');
-    if(sinBase){c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);c.restore();}
+    if(sinBase&&parte?.limpia!==false){c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);c.restore();}   // (limpia false: encima de lo que ya hay)
     c.save();
     if(pa){   // (un gesto sobre un adorno: lo de abajo de él con el fondo, él solo, o lo de encima)
       const k=adornosDe(d,w,h,p,plan,im).findIndex(a=>a.tipo===pa.tipo);

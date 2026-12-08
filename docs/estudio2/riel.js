@@ -10,7 +10,7 @@
 const Riel=(()=>{
   const escritorio=matchMedia('(min-width:821px)');
   const host=()=>escritorio.matches?$('deskPanel'):$('mobileTools');
-  let moduloPanel=null,herramienta=null;
+  let moduloPanel=null,herramienta=null,bandejaQue='';
   const doc=()=>state.doc;
   function tecla(texto,fn,{desc=texto,dato=null,pulsada=null,id=null}={}){
     const b=btn(texto,fn,desc);if(dato)b.dataset.k=dato;if(id)b.id=id;if(pulsada!=null)b.setAttribute('aria-pressed',String(!!pulsada));
@@ -47,12 +47,18 @@ const Riel=(()=>{
   }
   // (otra tecla deja la herramienta que estuviera tomada, como el pincel)
   function agregaTexto(){sueltaHerramienta();const c=Lienzo.crea('texto',{},doc());agrega(c,{escribir:true,nueva:true});}
+  // (con bandeja: FORMA e IMAGEN la abren; otra vez la misma tecla, la cierra)
+  function abreBandeja(b,que){
+    const misma=panel==='modulo'&&bandejaQue===que;sueltaHerramienta();
+    if(misma){drawRail();return;}
+    bandejaQue=que;try{b.abre(que,Lienzo.api);}catch(err){console.error(err);bandejaQue='';}
+  }
   function agregaForma(){
-    sueltaHerramienta();const b=Lienzo.bandeja();if(b){try{b.abre('forma',Lienzo.api);}catch(err){console.error(err);}return;}
+    const b=Lienzo.bandeja();if(b){abreBandeja(b,'forma');return;}sueltaHerramienta();
     agrega(Lienzo.crea('forma',{figura:'rect'},doc()));
   }
   function agregaImagen(){
-    sueltaHerramienta();const b=Lienzo.bandeja();if(b){try{b.abre('imagen',Lienzo.api);}catch(err){console.error(err);}return;}
+    const b=Lienzo.bandeja();if(b){abreBandeja(b,'imagen');return;}sueltaHerramienta();
     destinoFoto='capa';$('file').click();
   }
   function abreFondo(){if(writing)Gestos.termina();sueltaHerramienta();selected=null;Colores.abre();}
@@ -74,11 +80,12 @@ const Riel=(()=>{
     panel=panel===p?(p.startsWith('pieza:')?'pieza':''):p;drawRail();info();
   }
   // El panel de un módulo (la bandeja, el pincel) se va: a la bandeja se le avisa.
-  function cierraModulo(){if(!moduloPanel)return;moduloPanel=null;try{Lienzo.bandeja()?.cierra?.();}catch(err){console.error(err);}}
+  function cierraModulo(){bandejaQue='';if(!moduloPanel)return;moduloPanel=null;try{Lienzo.bandeja()?.cierra?.();}catch(err){console.error(err);}}
   // ── LA FILA DE ABAJO ──────────────────────────────────────────────────────────────────────────────────────────
   function riel(rail){
-    const fondoAbierto=panel==='color'&&!selected,items=[['texto','TEXTO',agregaTexto,false,'Agregar un texto'],['forma','FORMA',agregaForma,false,'Agregar una forma'],
-      ['imagen','IMAGEN',agregaImagen,false,'Agregar una imagen']];
+    const fondoAbierto=panel==='color'&&!selected,abierta=q=>panel==='modulo'&&bandejaQue===q;
+    const items=[['texto','TEXTO',agregaTexto,false,'Agregar un texto'],['forma','FORMA',agregaForma,abierta('forma'),'Agregar una forma'],
+      ['imagen','IMAGEN',agregaImagen,abierta('imagen'),'Agregar una imagen']];
     for(const t of Lienzo.tipos()){
       const def=Lienzo.tipo(t);if(!def?.tecla||['texto','forma','imagen'].includes(t))continue;
       items.push(['tipo-'+t,def.tecla,()=>usaTecla(def,t),herramienta===def&&Gestos.tomado()]);
@@ -90,7 +97,11 @@ const Riel=(()=>{
   const ES_TEXTO=o=>o.tipo==='texto'||(!!o.role&&o.role!=='graphic');
   function tiraCapa(rail,o){
     const p=k=>panel==='capa:'+k,items=[['soltar','×',()=>elige(null),false,'Soltar la capa']],candado=Lienzo.conCandado(o);
-    if(!o.adorno||!D.adornos(doc(),10,10).find(a=>a.tipo===o.adorno)?.sinColor)items.push(['color','COLOR',()=>{Colores.abre();},false,'Color de la capa']);
+    // (COLOR, donde la capa tiene un color propio: no en un trazo, que lleva uno por trazo, ni en lo que no tiene color)
+    const conColor=o.adorno?!D.adornos(doc(),10,10).find(a=>a.tipo===o.adorno)?.sinColor:!o.tipo||['texto','forma'].includes(o.tipo)||('color' in o&&o.tipo!=='trazo');
+    if(conColor)items.push(['color','COLOR',()=>{Colores.abre();},false,'Color de la capa']);
+    const def=o.tipo&&Lienzo.tipo(o.tipo);
+    if(def?.tecla&&def.alTecla)items.push(['tipo-'+o.tipo,def.tecla,()=>usaTecla(def,o.tipo),false,'Seguir con '+def.tecla]);   // (seguir dibujando en esta capa)
     if(ES_TEXTO(o))items.push(['letra','LETRA',()=>abre('capa:letra'),p('letra')],['efecto','EFECTO',()=>abre('capa:efecto'),p('efecto')]);
     if(o.role==='graphic')items.push(['grafico','GRÁFICO',()=>abre('capa:grafico'),p('grafico')]);
     if(o.tipo==='forma')items.push(['figura','FIGURA',()=>abre('capa:figura'),p('figura')],['contorno','CONTORNO',()=>abre('capa:contorno'),p('contorno')]);
@@ -233,15 +244,30 @@ const Riel=(()=>{
     $('verCapas').setAttribute('aria-pressed',String(panel==='capas'));$('out').setAttribute('aria-pressed',String(panel==='sacar'));
     if(panel==='reel'){pintaCarrete(rail);return;}
     if(panel==='color'){Colores.pinta(rail,escritorio.matches?$('deskColor'):$('mobileTools'));return;}
-    if(writing)tiraEscribir(rail);
+    if(writing){tiraEscribir(rail);pintaPanel();return;}
+    // El panel de un módulo: si es una fila (el pincel, el encuadre, un campo) ES la fila de abajo, con ✓ LISTO si
+    // tiene tomados los gestos y no trae el suyo; si es una hoja (la bandeja), va encima de la fila, como un panel.
+    if(panel==='modulo'&&moduloPanel&&enFila(rail,moduloPanel)){
+      if(Gestos.tomado()&&![...moduloPanel.querySelectorAll('button')].some(b=>/LISTO/.test(b.textContent)))
+        rail.prepend(tecla('✓ LISTO',()=>{sueltaHerramienta();selected=null;info();drawRail();editorDirty=true;},{dato:'listo-modulo'}));
+      rail.classList.add('con-modulo');return;
+    }
+    rail.classList.remove('con-modulo');
+    if(panel==='modulo'&&moduloPanel){if(object())tiraCapa(rail,object());else riel(rail);host().append(moduloPanel);}
     else if(Gestos.tomado()||panel==='modulo')tiraModulo(rail);
     else if(object())tiraCapa(rail,object());
     else riel(rail);
-    pintaPanel();
+    if(panel!=='modulo')pintaPanel();
     // (la tecla abierta, a la vista en su fila: solo se corre la fila, nunca la página)
     for(const on of document.querySelectorAll('#rail .menu [aria-pressed=true], #mobileTools .menu [aria-pressed=true]')){
       const m=on.parentElement,a=on.offsetLeft-m.offsetLeft,b=a+on.offsetWidth;if(a<m.scrollLeft||b>m.scrollLeft+m.clientWidth)m.scrollLeft=Math.max(0,a-24);
     }
+  }
+  // ¿El panel del módulo cabe en la fila de abajo? Se mide una vez por panel (una fila mide 60 px o menos).
+  function enFila(rail,el){
+    if(el.__fila==null){rail.append(el);const h=el.getBoundingClientRect().height;if(h>0)el.__fila=h<=60;else{el.remove();return false;}el.remove();}
+    if(el.__fila){el.classList.add('modulo-en-fila');rail.append(el);}
+    return el.__fila;
   }
   // ── EL API para los módulos (CONTRATO-LIENZO.md) ─────────────────────────────────────────────────────────────
   Lienzo.api={
@@ -255,9 +281,11 @@ const Riel=(()=>{
       const b=Lienzo.caja(capa,doc(),art.width,art.height),k=Lienzo.u(art.width,art.height)*(capa.escala||1),x=p.px-b.x,y=p.py-b.y,co=Math.cos(b.angle),si=Math.sin(b.angle);
       return {x:(x*co+y*si)/k,y:(y*co-x*si)/k};
     },
-    panel:el=>{moduloPanel=el||null;if(el)panel='modulo';else if(panel==='modulo')panel='';drawRail();},
+    panel:el=>{moduloPanel=el||null;if(el)panel='modulo';else{bandejaQue='';if(panel==='modulo')panel='';}drawRail();},
     selectorColor:o=>Colores.suelto(o),guardaBlob:b=>P.guardaFoto(b),imagen:id=>D.imagen(id),estado:s=>status(s),
     entorno:()=>Lienzo.entorno(doc(),art.width,art.height,false,true),
   };
-  return {pinta,ajusta,agrega,quita,elige,ordena,abre,sueltaHerramienta,candado:ponCandado};
+  // (una hoja de módulo abierta encima de la fila: la bandeja)
+  const hojaAbierta=()=>panel==='modulo'&&!!moduloPanel&&moduloPanel.__fila===false;
+  return {pinta,ajusta,agrega,quita,elige,ordena,abre,sueltaHerramienta,candado:ponCandado,hojaAbierta};
 })();

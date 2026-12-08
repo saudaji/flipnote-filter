@@ -3,8 +3,10 @@
 const assert = require('node:assert/strict');
 const { launch } = require('./lib/harness.cjs');
 
-const origen = process.env.FLIP_PINCEL_URL || 'http://127.0.0.1:8821';
-const ruta = new URL('/tools/pincel/', origen).href;
+const { sirveRaiz } = require('./lib/raiz.cjs');
+
+// FLIP_PINCEL_URL: la raíz del repositorio ya servida; sin ella, la prueba levanta su propio servidor.
+let ruta = process.env.FLIP_PINCEL_URL ? new URL('/tools/pincel/', process.env.FLIP_PINCEL_URL).href : null;
 const texturas = ['NEÓN', 'PUNTOS', 'TRAMA', 'SECO', 'CUADROS'];
 const linea = [[.18, .25], [.28, .25], [.4, .25], [.48, .55]];
 const forma = [[.29, .25], [.67, .25], [.67, .62], [.29, .62], [.29, .25]];
@@ -67,6 +69,8 @@ async function vigilaCuadros(page, ms) {
 }
 
 (async () => {
+  const propio = ruta ? null : await sirveRaiz();
+  if (propio) ruta = propio.url + '/tools/pincel/';
   const browser = await launch();
   try {
     const context = await browser.newContext({ viewport: { width: 395, height: 741 }, hasTouch: true });
@@ -179,6 +183,7 @@ async function vigilaCuadros(page, ms) {
     console.log('✓ Los cinco pinceles de CAPAS, marcas al toque, RELLENO y cierre de fase 0/1');
   } finally {
     await browser.close();
+    if (propio) await propio.cierra();
   }
 })().catch((e) => {
   console.error(e);

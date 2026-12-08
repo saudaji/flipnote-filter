@@ -63,10 +63,30 @@ const Gestos=(()=>{
     if(doc().style.finish)D.acaba(art,doc(),P.t);
     return true;
   }
+  // Con una herramienta tomada (el pincel, el encuadre), solo cambia la capa elegida: lo de abajo y lo de encima se
+  // dibujan una vez y cada cuadro rehace únicamente esa capa (con su trazo vivo) y la compone entre las dos.
+  let viva=null;
+  function pintaViva(t){
+    const o=toma&&capaEn(selected),d=doc();if(!o||o.adorno)return false;
+    const i=d.objects.indexOf(o);if(i<0)return false;
+    const clave=o.id+'|'+i+'|'+d.objects.length+'|'+art.width+'x'+art.height+'|'+(photo?.src?.length||0);
+    if(viva?.clave!==clave){
+      const abajo=hoja('abajo'),encima=hoja('encima');listas=null;
+      D.draw(abajo,d,photo,t,null,null,{hasta:i,acabado:false});D.draw(encima,d,photo,t,null,null,{fondo:false,desde:i+1,acabado:false});
+      viva={clave,abajo,encima};
+    }
+    // (la capa se pinta directo sobre lo de abajo: su luz se suma a la pieza igual que en el dibujo entero)
+    const x=art.getContext('2d');
+    x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='copy';x.drawImage(viva.abajo,0,0);x.restore();
+    D.draw(art,d,photo,t,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false,limpia:false});
+    x.save();x.setTransform(1,0,0,1,0,0);x.drawImage(viva.encima,0,0);x.restore();
+    if(d.style.finish)D.acaba(art,d,t);
+    return true;
+  }
   let faseVista=0;
   function pinta(t){
     faseVista=t;
-    if(!(partes&&compone())){D.draw(art,doc(),photo,t);adelanta();}
+    if(!(partes&&compone())&&!pintaViva(t)){D.draw(art,doc(),photo,t);adelanta();}
     marco();
   }
   // ── EL MARCO, LAS ASAS, LAS GUÍAS Y EL CURSOR (en #capaUI, del tamaño del lienzo en pantalla) ───────────────────
@@ -78,7 +98,7 @@ const Gestos=(()=>{
     ui.setAttribute('viewBox','0 0 '+W+' '+H);
     const k=W/Math.max(1,r.width),partesSvg=[],o=object();
     const linea=(x1,y1,x2,y2,cls)=>partesSvg.push('<line class="'+cls+'" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>');
-    if(o&&!o.oculta&&!(g?.sobreBote)&&!((g?.encoge||1)<1)){
+    if(o&&!o.oculta&&!toma&&!(g?.sobreBote)&&!((g?.encoge||1)<1)){   // (con una herramienta tomada, ni marco ni asas)
       const b=Lienzo.caja(o,d,W,H),co=Math.cos(b.angle),si=Math.sin(b.angle),pad=4*k;
       const esq=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,c])=>[b.x+a*(b.width/2+pad)*co-c*(b.height/2+pad)*si,b.y+a*(b.width/2+pad)*si+c*(b.height/2+pad)*co]);
       if(!writing)partesSvg.push(poli(esq,'sombra'),poli(esq,'marco'));
@@ -268,7 +288,8 @@ const Gestos=(()=>{
   art.addEventListener('touchend',()=>{if(pideFoco){pideFoco=false;if(writing&&document.activeElement!==campo)campo.focus({preventScroll:true});}},{passive:true});
   // (un toque en el escenario, fuera de la pieza: cierra el panel, termina de escribir o suelta la selección)
   stage.addEventListener('pointerdown',e=>{
-    if(e.target!==stage||toma)return;
+    if(e.target!==stage)return;
+    if(toma){if(Riel.hojaAbierta()){Riel.sueltaHerramienta();drawRail();}return;}   // (fuera de la pieza, una hoja de módulo se cierra)
     if(writing){termina();return;}
     if(panelAbierto()){panel='';drawRail();info();return;}
     if(selected){selected=null;info();drawRail();editorDirty=true;}
@@ -361,8 +382,9 @@ const Gestos=(()=>{
     if(y>baja)nuevo=corrido+(y-baja);else if(corrido&&y<baja-24)nuevo=Math.max(0,corrido-(baja-24-y));
     if(Math.abs(nuevo-corrido)>.5){corrido=nuevo;stage.style.transform=corrido?'translateY('+(-corrido)+'px)':'';}
   }
-  window.visualViewport?.addEventListener('resize',()=>{if(writing)marco();});
-  window.visualViewport?.addEventListener('scroll',()=>{if(writing)marco();});
+  // (escrito es de este módulo: estos avisos pueden llegar al cargar, antes de que exista estudio.js)
+  window.visualViewport?.addEventListener('resize',()=>{if(escrito)marco();});
+  window.visualViewport?.addEventListener('scroll',()=>{if(escrito)marco();});
   function colocaCampo(){
     const o=capaEn(escrito?.id);if(!o)return;
     const r=art.getBoundingClientRect(),s=stage.getBoundingClientRect(),k=r.width/art.width,b=Lienzo.caja(o,doc(),art.width,art.height);
@@ -425,8 +447,8 @@ const Gestos=(()=>{
     if(e.key==='Escape'||(e.key==='Enter'&&(e.metaKey||e.ctrlKey))){e.preventDefault();termina();}
     e.stopPropagation();
   });
-  for(const ev of ['select','keyup'])campo.addEventListener(ev,()=>{if(writing)marco();});
-  document.addEventListener('selectionchange',()=>{if(writing&&document.activeElement===campo)marco();});
+  for(const ev of ['select','keyup'])campo.addEventListener(ev,()=>{if(escrito)marco();});
+  document.addEventListener('selectionchange',()=>{if(escrito&&document.activeElement===campo)marco();});
   campo.addEventListener('blur',()=>{setTimeout(()=>{if(writing&&document.activeElement!==campo&&!document.activeElement?.closest?.('#rail'))termina();},0);});
   // Terminar de escribir. Un texto libre que quedó vacío se va (y, si era nuevo, sin dejar paso en el deshacer).
   function termina(){
@@ -444,12 +466,12 @@ const Gestos=(()=>{
     info();drawRail();editorDirty=true;
   }
   // ── LA HERRAMIENTA DE UN MÓDULO (PINCEL…): mientras la tenga, los punteros del lienzo son suyos ───────────────
-  function tomaGestos(m){toma=m||null;g=null;partes=null;if(writing)termina();document.body.classList.toggle('herramienta',!!toma);editorDirty=true;}
-  function sueltaGestos(){toma=null;document.body.classList.remove('herramienta');editorDirty=true;}
+  function tomaGestos(m){toma=m||null;g=null;partes=null;viva=null;if(writing)termina();document.body.classList.toggle('herramienta',!!toma);editorDirty=true;}
+  function sueltaGestos(){toma=null;viva=null;document.body.classList.remove('herramienta');editorDirty=true;}
   // Todo a cero (deshacer, salir del editor): sin gesto, sin escribir, sin partes.
   function reinicia(){
     if(writing){writing=false;escrito=null;Lienzo.escribiendo=null;document.body.classList.remove('escribiendo');if(document.activeElement===campo)campo.blur();}
-    g=null;partes=null;listas=null;puntos.clear();bote.hidden=true;ultimoToque=null;corrido=0;stage.style.transform='';
+    g=null;partes=null;listas=null;viva=null;puntos.clear();bote.hidden=true;ultimoToque=null;corrido=0;stage.style.transform='';
   }
   return {pinta,marco,escribe,termina,textoNuevo,tomaGestos,sueltaGestos,tomado:()=>!!toma,reinicia,enGesto:()=>!!g&&!g.hecho,
     aPunto:aModulo,estado:()=>({gesto:g?{...g,hits:undefined}:null,partes:!!partes,escribiendo:escrito?.id||null,toma:!!toma,prep:+medida.prep.toFixed(1),alistar:+medida.alistar.toFixed(1),listas:!!listas,corrido})};

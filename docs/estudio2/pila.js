@@ -52,28 +52,46 @@ const Pila=(()=>{
     f.onclick=()=>{selected=null;Colores.abre();};
     return f;
   }
-  // Las miniaturas: cada capa sola (sobre el color del fondo de la pieza), recortada a su caja; el fondo, solo él.
-  const hoja=document.createElement('canvas');hoja.__capa='pila:miniatura';
+  // Las miniaturas: cada capa sola (sobre el color del fondo de la pieza), recortada a su caja; el fondo, solo él. Se
+  // hacen de a poco (≤ ~8 ms por cuadro): una capa pesada en frío (un trazo de 150 texturas) se termina en los
+  // cuadros siguientes en lugar de trabar uno.
+  const hoja=document.createElement('canvas');hoja.__capa='pila:miniatura';hoja.__vista=true;
   function minis(lista){
-    const d=doc();if(!d||!lista.isConnected)return;
-    const A=D.formats[d.format][2],W=240,H=Math.round(W/A);
+    const filas=[...lista.querySelectorAll('.capa-fila')];
+    const paso=()=>{
+      if(!lista.isConnected||!doc())return;
+      const t0=performance.now();
+      while(filas.length&&performance.now()-t0<8){if(mini(filas[0]))break;filas.shift();}
+      if(filas.length)requestAnimationFrame(paso);
+    };
+    requestAnimationFrame(paso);
+  }
+  // Una miniatura; true si le falta (una capa que pidió otro cuadro para terminar de prepararse).
+  function mini(f){
+    const d=doc(),A=D.formats[d.format][2],W=240,H=Math.round(W/A);
     if(hoja.width!==W||hoja.height!==H){hoja.width=W;hoja.height=H;}
-    for(const f of lista.querySelectorAll('.capa-fila')){
-      const c=f.querySelector('canvas'),k=c.getContext('2d');k.fillStyle=D.paletteOf(d)[1];k.fillRect(0,0,c.width,c.height);
-      try{
-        if(f.dataset.fija){
-          D.draw(hoja,{...d,adornos:false},photo,0,null,null,{hasta:0,acabado:false});
-          const s=Math.min(c.width/W,c.height/H);k.drawImage(hoja,(c.width-W*s)/2,(c.height-H*s)/2,W*s,H*s);continue;
+    const c=f.querySelector('canvas'),k=c.getContext('2d'),sucio=editorDirty;editorDirty=false;let falta=false;
+    k.fillStyle=D.paletteOf(d)[1];k.fillRect(0,0,c.width,c.height);   // (cada capa sobre el color del fondo de la pieza)
+    try{
+      if(f.dataset.fija){
+        D.draw(hoja,{...d,adornos:false},photo,0,null,null,{hasta:0,acabado:false});
+        const s=Math.min(c.width/W,c.height/H);k.drawImage(hoja,(c.width-W*s)/2,(c.height-H*s)/2,W*s,H*s);
+      }else{
+        const o=Lienzo.capaPorId(d,f.dataset.id);
+        if(o){
+          if(o.adorno)D.draw(hoja,d,photo,0,null,null,{adorno:{tipo:o.adorno,modo:'sola'},hasta:0,acabado:false});
+          else{const i=d.objects.indexOf(o);D.draw(hoja,d,photo,0,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false});}
+          falta=editorDirty;
+          const b=Lienzo.caja(o,d,W,H),x0=Math.max(0,b.x-b.rx),y0=Math.max(0,b.y-b.ry),x1=Math.min(W,b.x+b.rx),y1=Math.min(H,b.y+b.ry);
+          if(x1-x0>=1&&y1-y0>=1){
+            const s=Math.min(c.width*.9/(x1-x0),c.height*.9/(y1-y0),4);
+            k.drawImage(hoja,x0,y0,x1-x0,y1-y0,(c.width-(x1-x0)*s)/2,(c.height-(y1-y0)*s)/2,(x1-x0)*s,(y1-y0)*s);
+          }
         }
-        const o=Lienzo.capaPorId(d,f.dataset.id);if(!o)continue;
-        if(o.adorno)D.draw(hoja,d,photo,0,null,null,{adorno:{tipo:o.adorno,modo:'sola'},hasta:0,acabado:false});
-        else{const i=d.objects.indexOf(o);D.draw(hoja,d,photo,0,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false});}
-        const b=Lienzo.caja(o,d,W,H),x0=Math.max(0,b.x-b.rx),y0=Math.max(0,b.y-b.ry),x1=Math.min(W,b.x+b.rx),y1=Math.min(H,b.y+b.ry);
-        if(x1-x0<1||y1-y0<1)continue;
-        const s=Math.min(c.width*.9/(x1-x0),c.height*.9/(y1-y0),4);
-        k.drawImage(hoja,x0,y0,x1-x0,y1-y0,(c.width-(x1-x0)*s)/2,(c.height-(y1-y0)*s)/2,(x1-x0)*s,(y1-y0)*s);
-      }catch(err){console.error(err);}
-    }
+      }
+    }catch(err){console.error(err);}
+    editorDirty=sucio||falta;
+    return falta;
   }
   // Renombrar: doble toque en el nombre; Intro o fuera, listo; vacío, vuelve al de fábrica.
   function renombra(f,o){

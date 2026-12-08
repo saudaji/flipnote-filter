@@ -16,7 +16,7 @@
 const flipIdentidad = (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const MOTOR = ['tipos.js', 'efectos.js', 'graficos.js', 'movimiento.js', 'estudio2/entrada.js', 'estudio2/dibujo.js', 'estudio2/lienzo.js', 'estudio2/colores.js'];
+  const MOTOR = ['tipos.js', 'efectos.js', 'graficos.js', 'movimiento.js', 'estudio2/entrada.js', 'estudio2/dibujo.js', 'estudio2/lienzo.js', 'estudio2/bandeja.js', 'pinceles.js', 'estudio2/pincel.js', 'estudio2/colores.js'];
   const LADO = { vista: 900, video: 1080, foto: 2048 };   // el lado largo del lienzo propio, como mucho
   const CPS = 24;                                         // cuadros por segundo del bucle de la pieza
   const ESCALA = 0.7, SIN = { sinFondo: true };

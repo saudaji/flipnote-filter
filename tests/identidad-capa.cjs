@@ -278,6 +278,48 @@ async function main() {
     await page.waitForFunction(async id => { const p = await flipProyectos.lee(id), o = r => p.doc.objects.find(x => x.role === r); return p && o('title').text === 'FERIA' && o('date') && o('date').text === '12 DIC' && p.doc.style.font === 2 && p.doc.style.layout === 4; }, nueva.id, { timeout: 6000, polling: 300 });
     assert.deepEqual(errors.slice(errores0), [], 'sin errores de página al crear y editar');
     step('NUEVA desde una palabra; texto (con su fecha), letra y acomodo se editan en la capa y quedan en el proyecto', nueva);
+
+    // 10 · las capas de PINCEL y BANDEJA (un trazo de TRAMA, una figura, una pegatina con texto y un recorte de una foto)
+    //      se dibujan en CAPAS de la app igual que en la página de IDENTIDAD, punto por punto
+    const PIEZA_LIBRE = `async () => {
+      const empaca = puntos => { const bytes = []; let x = 0, y = 0; const delta = n => { let v = n < 0 ? -2 * n - 1 : 2 * n; while (v >= 128) { bytes.push((v % 128) + 128); v = Math.floor(v / 128); } bytes.push(v); };
+        for (const p of puntos) { const nx = Math.round(p[0] * 10), ny = Math.round(p[1] * 10); delta(nx - x); delta(ny - y); bytes.push(p[2]); x = nx; y = ny; } let b = ''; for (const c of bytes) b += String.fromCharCode(c); return btoa(b); };
+      const hash = c => { const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 2166136261 >>> 0; for (let i = 0; i < px.length; i++) h = Math.imul(h ^ px[i], 16777619) >>> 0; return h; };
+      const dibuja = (doc, foto, t) => { const c = document.createElement('canvas'); c.width = 432; c.height = 540; Dibujo.draw(c, doc, foto, t); const h = hash(c); c.width = 0; return h; };
+      return { empaca, dibuja };
+    }`;
+    const enApp = await page.evaluate(async F => {
+      await flipIdentidad.cargaMotor();
+      const { empaca, dibuja } = await (0, eval)(F)();
+      const tipos = ['trazo', 'figura', 'pegatina', 'recorte'].filter(t => Lienzo.tipo(t));
+      const c = document.createElement('canvas'); c.width = 320; c.height = 240; const k = c.getContext('2d');
+      k.fillStyle = '#1e64c8'; k.fillRect(0, 0, 320, 240); k.fillStyle = '#f0c020'; k.beginPath(); k.arc(160, 120, 70, 0, 7); k.fill();
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/png')), fotoId = await flipProyectos.guardaFoto(blob); await flipProyectos.imagen(fotoId);
+      const doc = { style: { ...Dibujo.identity('LIBRE', 0), layout: 7, edition: 0, effect: 0, motion: 0, finish: 0 }, format: 0, locks: {}, objects: [], round: 0, photoMeta: null,
+        paleta: ['#f3eedd', '#171b12', '#e7442c', '#263fb7', '#dbef81'], fondo: { tipo: 'liso' }, adornos: false };
+      const capa = (tipo, opts, extra) => Object.assign(Lienzo.crea(tipo, opts, doc), { id: 'c-' + tipo, x: .5, y: .5, escala: 1, giro: 0 }, extra);
+      const pts = []; for (let i = 0; i <= 24; i++) pts.push([-260 + i * 22, Math.sin(i / 3) * 90, 128]);
+      doc.objects.push(capa('trazo', {}, { trazos: [{ punta: 'trama', grosor: 30, color: '#e7442c', semilla: 12345, puntos: empaca(pts) }], x: .5, y: .28 }));
+      doc.objects.push(capa('figura', { figura: 'estrella5' }, { x: .25, y: .62, escala: .5 }));
+      doc.objects.push(capa('pegatina', { figura: 'sello', texto: 'HECHO EN CASA' }, { x: .72, y: .62, escala: .7 }));
+      doc.objects.push(capa('recorte', { figura: 'circulo', fotoId, w: 300, h: 300 }, { x: .5, y: .85, escala: .6 }));
+      const vacia = { ...doc, objects: [] };
+      const ahora = Date.now(), p = { id: 'libre-tipos', v: 1, nombre: 'LIBRE', nombrado: true, creado: ahora, cambiado: ahora, doc, fotoId: null, word: 'LIBRE', meta: null, pick: 0, versions: [], pos: 0, sheet: false, aux: null, uiCategory: null, ui: null, pasado: [], futuro: [], mini: null };
+      await flipProyectos.guarda(p);
+      return { tipos, h: dibuja(doc, null, .3), vacia: dibuja(vacia, null, .3) };
+    }, PIEZA_LIBRE);
+    assert.deepEqual(enApp.tipos, ['trazo', 'figura', 'pegatina', 'recorte'], 'el motor de IDENTIDAD en la app trae los tipos de PINCEL y BANDEJA');
+    assert.notEqual(enApp.h, enApp.vacia, 'la pieza con esas capas se dibuja (no queda vacía)');
+    await page.goto(URL + '/estudio2/');
+    await page.waitForFunction(() => typeof Dibujo === 'object' && typeof Lienzo === 'object' && !document.body.dataset.cargando, null, { timeout: 15000 });
+    const enIdentidad = await page.evaluate(async F => {
+      const { dibuja } = await (0, eval)(F)(), p = await flipProyectos.lee('libre-tipos');
+      await flipProyectos.prepara(p);
+      return { h: dibuja(p.doc, null, .3) };
+    }, PIEZA_LIBRE);
+    assert.equal(enIdentidad.h, enApp.h, 'en CAPAS de la app la pieza se dibuja igual que en IDENTIDAD, punto por punto');
+    assert.deepEqual(errors.slice(errores0), [], 'sin errores de página con las capas nuevas');
+    step('las capas de PINCEL y BANDEJA se dibujan en CAPAS de la app igual que en IDENTIDAD', { app: enApp.h, identidad: enIdentidad.h });
   } finally {
     await browser.close();
   }

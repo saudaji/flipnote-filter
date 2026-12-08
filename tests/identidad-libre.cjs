@@ -83,24 +83,6 @@ const MANDOS = `() => {
   return { filas, chicas, arte: { w: Math.round(a.width), h: Math.round(a.height), izq: Math.round(a.left), der: Math.round(innerWidth - a.right) }, libre: Math.round(st.height), alto: innerHeight };
 }`;
 const mandos = page => page.evaluate(F => (0, eval)(F)(), MANDOS);
-// El módulo de prueba del contrato: un trazo con tecla PINCEL (no va en el repositorio de la app: solo aquí).
-const MODULO = `() => {
-  if (Lienzo.tipo('trazo')) return;
-  Lienzo.registra('trazo', { nombre: 'TRAZO', tecla: 'PINCEL',
-    crea: () => ({ trazos: [], grosor: 16 }),
-    caja: c => { let m = 60; for (const t of c.trazos) for (const [x, y] of t) m = Math.max(m, Math.abs(x), Math.abs(y)); return { w: 2 * m, h: 2 * m }; },
-    dibuja(k, c, t, en) { k.strokeStyle = c.color || en.paleta[1]; k.lineWidth = c.grosor; k.lineCap = 'round'; for (const tr of c.trazos) { k.beginPath(); tr.forEach(([x, y], i) => (i ? k.lineTo(x, y) : k.moveTo(x, y))); k.stroke(); } },
-    toca(c, x, y, en, holgura) { window.__holgura = holgura; return c.trazos.some(tr => tr.some(([a, b]) => Math.hypot(a - x, b - y) <= c.grosor / 2 + holgura)); },
-    alTecla(api) {
-      const capa = api.agrega(Lienzo.crea('trazo'), { sinPaso: true }); let tr = null, primero = true;
-      api.tomaGestos({ abajo(p) { if (primero) { api.paso(); primero = false; } tr = []; capa.trazos.push(tr); const l = api.aLocal(capa, p); tr.push([l.x, l.y]); api.repinta(); },
-        mueve(p) { if (!tr) return; const l = api.aLocal(capa, p); tr.push([l.x, l.y]); api.repinta(); }, arriba() { tr = null; api.guarda(); } });
-      window.__trazo = capa.id;
-    },
-    alSalir() { const c = Lienzo.api.capa(window.__trazo); if (c && !c.trazos.length) Lienzo.api.quita(c.id, { sinPaso: true }); },
-  });
-  drawRail();
-}`;
 
 async function telefono(browser, origin, errors) {
   const context = await browser.newContext({ ...PIXEL, acceptDownloads: true });
@@ -136,7 +118,7 @@ async function telefono(browser, origin, errors) {
   assert.ok(nada.arte.h / nada.libre >= .70, 'la pieza ocupa ≥ 70 % del alto libre: ' + nada.arte.h + ' / ' + nada.libre);
   assert.deepEqual(nada.chicas, [], 'toda tecla visible mide 44 px o más: ' + JSON.stringify(nada.chicas));
   const riel = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(b => b.textContent));
-  assert.deepEqual(riel, ['TEXTO', 'FORMA', 'IMAGEN', 'FONDO', 'PIEZA'], 'el riel (sin módulo de trazo no hay PINCEL): ' + riel);
+  assert.deepEqual(riel, ['TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'el riel: TEXTO · FORMA · IMAGEN · PINCEL · FONDO · PIEZA: ' + riel);
   const barra = await page.evaluate(() => ({ teclas: [...document.querySelectorAll('.barra button')].map(b => b.id), logo: !!document.querySelector('header img')?.offsetParent, estado: !!document.getElementById('status').offsetParent, capas: [...document.querySelectorAll('#editor button')].filter(b => /CAPAS/.test(b.textContent) && b.offsetParent).length }));
   assert.ok(!barra.logo && !barra.estado && barra.capas === 1, 'en el editor: sin logotipo ni línea de estado, y una sola cosa se llama CAPAS: ' + JSON.stringify(barra));
   await captura(page, 'tel-01-en-blanco');
@@ -220,22 +202,28 @@ async function telefono(browser, origin, errors) {
   const tiraTexto = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(x => x.dataset.k));
   await captura(page, 'tel-06-tira-texto');
   await tecla('#rail [data-k=soltar]');
+  // (FORMA abre la bandeja: un toque en RECTÁNGULO la agrega al centro, elegida)
   await tecla('#rail [data-k=forma]');
-  await until(page, () => state.doc.objects.length === 2 && object()?.tipo === 'forma');
+  await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
+  await page.locator('#mobileTools .bj-hoja button[aria-label="RECTÁNGULO"]').first().tap();
+  await until(page, () => state.doc.objects.length === 2 && object()?.tipo === 'figura' && object().x === .5 && object().y === .5);
   const tiraForma = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(x => x.dataset.k));
   await page.waitForTimeout(150);
   await captura(page, 'tel-07-tira-forma');
   await tecla('#rail [data-k=soltar]');
   const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 200; const k = c.getContext('2d'); k.fillStyle = '#1e64c8'; k.fillRect(0, 0, 300, 200); k.fillStyle = '#f0c020'; k.beginPath(); k.arc(150, 100, 60, 0, 7); k.fill(); return c.toDataURL('image/png').split(',')[1]; });
-  const elige = page.waitForEvent('filechooser');
+  // (IMAGEN abre la bandeja: FOTO elige una del aparato y entra como recorte, al centro y elegida)
   await tecla('#rail [data-k=imagen]');
+  await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
+  const elige = page.waitForEvent('filechooser');
+  await page.locator('#mobileTools .bj-hoja button', { hasText: 'FOTO' }).first().tap();
   await (await elige).setFiles({ name: 'imagen.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-  await until(page, () => state.doc.objects.length === 3 && object()?.tipo === 'imagen' && !!Dibujo.imagen(object().fotoId));
+  await until(page, () => state.doc.objects.length === 3 && object()?.tipo === 'recorte' && !!Dibujo.imagen(object().fotoId), null, 20000);
   const tiraImagen = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(x => x.dataset.k));
   await page.waitForTimeout(250);
   await captura(page, 'tel-08-tira-imagen');
   assert.ok(tiraTexto[0] === 'soltar' && tiraTexto.includes('letra') && tiraTexto.includes('efecto') && !tiraTexto.includes('figura'), 'la tira del texto: ' + tiraTexto);
-  assert.ok(tiraForma.includes('figura') && tiraForma.includes('contorno') && !tiraForma.includes('letra'), 'la tira de la forma: ' + tiraForma);
+  assert.ok(tiraForma.includes('mando-relleno') && tiraForma.includes('mando-contorno') && !tiraForma.includes('letra'), 'la tira de la figura: ' + tiraForma);
   assert.ok(!tiraImagen.includes('letra') && !tiraImagen.includes('figura') && tiraImagen.includes('opacidad') && tiraImagen.includes('candado'), 'la tira de la imagen: ' + tiraImagen);
   // un panel (OPACIDAD) se abre encima de la fila, ≤ 38 % del alto; tocar la pieza lo cierra
   await tecla('#rail [data-k=opacidad]');
@@ -257,16 +245,16 @@ async function telefono(browser, origin, errors) {
   const abren = await dedos(bajar, { antes: () => page.evaluate(() => [...document.querySelectorAll('.pila .capa-fila')].map(f => f.style.transform || '').filter(Boolean).length) });
   const orden = await page.evaluate(() => state.doc.objects.map(o => o.tipo));
   assert.ok(abren >= 2, 'mientras se arrastra, la fila sigue al dedo y la de al lado le abre lugar: ' + abren);
-  assert.deepEqual(orden, ['texto', 'imagen', 'forma'], 'la asa baja la imagen un lugar: ' + orden);
+  assert.deepEqual(orden, ['texto', 'recorte', 'figura'], 'la asa baja el recorte un lugar: ' + orden);
   await page.locator('.pila .capa-fila .ojo').last().tap();
   await until(page, () => state.doc.objects[0].oculta === true);
   await page.locator('.pila .capa-fila .ojo').last().tap();
   await until(page, () => !state.doc.objects[0].oculta);
-  const nombre = await page.locator('.pila .capa-fila', { hasText: 'IMAGEN' }).locator('.nombre').boundingBox();
+  const nombre = await page.locator('.pila .capa-fila', { hasText: 'ENTERA' }).locator('.nombre').boundingBox();
   await toca(nombre.x + 20, nombre.y + nombre.height / 2, 60); await toca(nombre.x + 20, nombre.y + nombre.height / 2);
   await until(page, () => !!document.querySelector('.pila .nombre-campo'));
   await page.locator('.pila .nombre-campo').fill('MI FOTO'); await page.keyboard.press('Enter');
-  await until(page, () => state.doc.objects.some(o => o.tipo === 'imagen' && o.nombre === 'MI FOTO'));
+  await until(page, () => state.doc.objects.some(o => o.tipo === 'recorte' && o.nombre === 'MI FOTO'));
   step('FORMA e IMAGEN con su tira; un panel encima que se cierra al tocar la pieza; CAPAS reordena, oculta y renombra', { panel, abren, orden });
 
   // 6 · el proyecto: renombrar en la barra; cerrar y reabrir sale igual; uno de antes abre sin cambiar nada
@@ -281,7 +269,7 @@ async function telefono(browser, origin, errors) {
   await page.reload();
   await until(page, () => !document.body.dataset.cargando && state.view !== 'editor');
   await page.evaluate(i => abreProyecto(i), idProy);
-  await until(page, i => state.view === 'editor' && state.id === i && !!Dibujo.imagen(state.doc.objects.find(o => o.tipo === 'imagen').fotoId), idProy);
+  await until(page, i => state.view === 'editor' && state.id === i && !!Dibujo.imagen(state.doc.objects.find(o => o.tipo === 'recorte').fotoId), idProy);
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => JSON.stringify(state.doc)), docAntes, 'reabierto, el proyecto trae la pila entera tal cual');
   assert.equal(await page.evaluate(() => document.getElementById('docTitle').textContent), 'CARTEL LIBRE', 'con su nombre');
@@ -374,39 +362,142 @@ async function telefono(browser, origin, errors) {
   assert.ok(enCapas.forma[0] > 240 && enCapas.forma[3] === 255 && enCapas.fuera === 0, 'sin fondo (CAPAS de la app) la capa libre se dibuja y lo demás queda transparente: ' + JSON.stringify(enCapas));
   step('SACAR con ABRIR EN ESTUDIO; la salida y la capa de CAPAS llevan las capas libres; la 9:16 usa todo el alto', { historia: historia.arte, libre: historia.libre });
 
-  // 8 · el contrato, con un módulo de prueba (PINCEL)
+  // 8 · PINCEL (el módulo real): su tecla entre IMAGEN y FONDO, su fila ES la de abajo, TRAMA; un solo DESHACER tras el
+  //     primer trazo se lleva trazo y capa (REHACER los devuelve); cada trazo siguiente es un paso; ✓ LISTO al riel
   await page.evaluate(() => { panel = ''; selected = null; drawRail(); });
-  await page.evaluate((F) => (0, eval)(F)(), MODULO);
+  await page.waitForTimeout(200);
   const conPincel = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(b => b.textContent));
-  assert.deepEqual(conPincel, ['TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'con un tipo de trazo registrado aparece PINCEL en su lugar: ' + conPincel);
+  assert.deepEqual(conPincel, ['TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'PINCEL en el riel, entre IMAGEN y FONDO: ' + conPincel);
+  await captura(page, 'tel-13-riel-con-pincel');
   const antes = await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length }));
   await tecla('#rail [data-k=tipo-trazo]');
-  const tomado = await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length, tomado: Gestos.tomado() }));
-  assert.ok(tomado.pasos === antes.pasos && tomado.capas === antes.capas + 1 && tomado.tomado, 'agregar con sinPaso no deja paso de deshacer: ' + JSON.stringify({ antes, tomado }));
-  await tecla('#rail [data-k=listo-modulo]');
-  assert.deepEqual(await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length })), antes, 'al salir, el módulo quita su capa vacía sin dejar paso');
-  await tecla('#rail [data-k=tipo-trazo]');
-  const d0 = { x: r0.x + r0.w * .55, y: r0.y + r0.h * .45 }, d1 = { x: r0.x + r0.w * .85, y: r0.y + r0.h * .75 };
-  await dedos(ruta(d0, d1, 10));
-  const trazado = await page.evaluate(() => ({ pasos: previous.length, n: Lienzo.capaPorId(state.doc, window.__trazo)?.trazos.length }));
-  assert.ok(trazado.n === 1 && trazado.pasos === antes.pasos + 1, 'el primer trazo da su paso (el del módulo): ' + JSON.stringify(trazado));
-  // toca con holgura: sobre la tinta sí, en la esquina vacía de su caja no
+  const fila = await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length, tomado: Gestos.tomado(), filas: [...document.querySelectorAll('.barra, #mobileTools, #rail')].filter(e => getComputedStyle(e).display !== 'none' && e.childElementCount && e.getBoundingClientRect().height > 0).length, enFila: !!document.querySelector('#rail .pincel-fila') }));
+  assert.ok(fila.pasos === antes.pasos && fila.capas === antes.capas + 1 && fila.tomado && fila.filas === 2 && fila.enFila, 'PINCEL: su fila es la de abajo (dos filas de mandos) y agregar no deja paso: ' + JSON.stringify(fila));
+  assert.deepEqual((await mandos(page)).chicas, [], 'la fila del pincel: teclas de 44 px o más');
+  await page.locator('#rail .pincel-fila [data-punta=trama]').tap();
+  await until(page, () => document.querySelector('#rail .pincel-fila [data-punta=trama]').getAttribute('aria-pressed') === 'true');
+  await captura(page, 'tel-15-fila-del-pincel');
+  const d0 = { x: r0.x + r0.w * .2, y: r0.y + r0.h * .3 }, d1 = { x: r0.x + r0.w * .8, y: r0.y + r0.h * .5 };
+  await dedos(ruta(d0, d1, 14), { antes: () => captura(page, 'tel-14-dibujando-trama') });
+  const trazado = await page.evaluate(() => ({ pasos: previous.length, trazos: state.doc.objects.filter(o => o.tipo === 'trazo').map(o => o.trazos.map(t => t.punta)), elegida: selected }));
+  assert.ok(trazado.pasos === antes.pasos + 1 && JSON.stringify(trazado.trazos) === '[["trama"]]', 'el primer trazo (TRAMA) da un solo paso: ' + JSON.stringify(trazado));
+  // toca: sobre la tinta sí, en la esquina vacía de su caja no
   const toques = await page.evaluate(([a, b]) => {
-    const R = art.getBoundingClientRect(), k = art.width / R.width, aL = p => [(p.x - R.left) * k, (p.y - R.top) * k], o = Lienzo.capaPorId(state.doc, window.__trazo);
-    const en = p => Lienzo.toca(o, state.doc, art.width, art.height, ...aL(p), 22 * k), medio = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, esquina = { x: b.x, y: a.y };
-    return { tinta: en(medio), vacio: en(esquina), holgura: +window.__holgura.toFixed(1) };
+    const R = art.getBoundingClientRect(), k = art.width / R.width, aL = p => [(p.x - R.left) * k, (p.y - R.top) * k], o = state.doc.objects.find(x => x.tipo === 'trazo');
+    const en = p => Lienzo.toca(o, state.doc, art.width, art.height, ...aL(p), 22 * k);
+    return { tinta: en({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), vacio: en({ x: a.x, y: b.y + 30 }) };
   }, [d0, d1]);
-  assert.ok(toques.tinta && !toques.vacio && toques.holgura > 0, 'el toca del tipo decide (con la holgura del dedo): ' + JSON.stringify(toques));
-  // DESHACER con la herramienta tomada: el módulo quita su capa vacía sin dejar pasos de más
-  await tecla('#rail [data-k=listo-modulo]');
-  await tecla('#rail [data-k=tipo-trazo]');
-  const conVacia = await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length }));
+  assert.ok(toques.tinta && !toques.vacio, 'el toca del trazo decide con la holgura del dedo: ' + JSON.stringify(toques));
   await tecla('#undo');
-  const deshecho = await page.evaluate(() => ({ pasos: previous.length, futuro: future.length, trazos: state.doc.objects.filter(o => o.tipo === 'trazo').reduce((n, o) => n + o.trazos.length, 0), tomado: Gestos.tomado() }));
-  assert.ok(deshecho.futuro === 1 && deshecho.pasos === conVacia.pasos - 1 && !deshecho.tomado && deshecho.trazos === 0, 'DESHACER con la herramienta tomada: un solo paso atrás (el del trazo), sin pasos de más: ' + JSON.stringify({ conVacia, deshecho }));
+  const deshecho = await page.evaluate(() => ({ capas: state.doc.objects.map(o => o.tipo), futuro: future.length, tomado: Gestos.tomado(), pasos: previous.length }));
+  assert.ok(!deshecho.capas.includes('trazo') && deshecho.futuro === 1 && !deshecho.tomado && deshecho.pasos === antes.pasos, 'un solo DESHACER tras el primer trazo se lleva trazo y capa: ' + JSON.stringify(deshecho));
   await tecla('#redo');
-  assert.ok(await page.evaluate(() => state.doc.objects.filter(o => o.tipo === 'trazo').length === 1 && state.doc.objects.find(o => o.tipo === 'trazo').trazos.length === 1), 'REHACER devuelve el trazo');
-  step('el contrato: PINCEL aparece con su módulo, agrega y quita sin paso, su toca decide, DESHACER no deja pasos de más', { toques, deshecho });
+  assert.ok(await page.evaluate(() => state.doc.objects.filter(o => o.tipo === 'trazo').length === 1 && state.doc.objects.find(o => o.tipo === 'trazo').trazos.length === 1), 'REHACER los devuelve');
+  // seguir en la misma capa ya movida y girada: el trazo cae bajo el dedo; cada trazo siguiente es un paso
+  await page.evaluate(() => { const o = state.doc.objects.find(x => x.tipo === 'trazo'); o.x += .08; o.giro = .4; selected = o.id; info(); drawRail(); editorDirty = true; });
+  await page.waitForTimeout(200);
+  await tecla('#rail [data-k=tipo-trazo]');
+  const p2 = { x: r0.x + r0.w * .5, y: r0.y + r0.h * .75 }, pasos2 = await page.evaluate(() => previous.length);
+  await dedos(ruta(p2, { x: p2.x + 40, y: p2.y + 5 }, 6));
+  const segundo = await page.evaluate(([F, p]) => { const o = state.doc.objects.find(x => x.tipo === 'trazo'), R = art.getBoundingClientRect(), k = art.width / R.width; return { trazos: o.trazos.length, pasos: previous.length, bajo: Lienzo.toca(o, state.doc, art.width, art.height, (p.x - R.left) * k, (p.y - R.top) * k, 4 * k) }; }, [null, p2]);
+  assert.ok(segundo.trazos === 2 && segundo.pasos === pasos2 + 1 && segundo.bajo, 'en una capa movida y girada el trazo cae bajo el dedo y es un paso: ' + JSON.stringify(segundo));
+  await tecla('#rail [data-k=listo-modulo]');
+  assert.ok(await page.evaluate(() => !Gestos.tomado() && !selected && !!document.querySelector('#rail [data-k=tipo-trazo]')), '✓ LISTO regresa al riel');
+  step('PINCEL dentro de la página: su fila es la de abajo, TRAMA, DESHACER/REHACER del primer trazo, capa girada, ✓ LISTO', { toques, deshecho });
+
+  // 9 · BANDEJA (el módulo real): FORMA e IMAGEN como hoja sobre la fila; un toque agrega y cierra; tocar la pieza la
+  //     cierra; figura, gráfico, pegatina con texto; FOTO del aparato → recorte → FIGURA y ENCUADRE
+  await tecla('#rail [data-k=forma]');
+  await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
+  const hojaForma = await page.evaluate(() => { const h = document.getElementById('mobileTools').getBoundingClientRect(), r = document.getElementById('rail').getBoundingClientRect(); return { pct: +(h.height / innerHeight).toFixed(2), encima: h.bottom <= r.top + 1, pulsada: document.querySelector('#rail [data-k=forma]').getAttribute('aria-pressed') }; });
+  assert.ok(hojaForma.pct <= .38 && hojaForma.encima && hojaForma.pulsada === 'true', 'la bandeja FORMA es una hoja encima de la fila, ≤ 38 %: ' + JSON.stringify(hojaForma));
+  await page.waitForTimeout(400);
+  await captura(page, 'tel-16-bandeja-forma');
+  const enPieza = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 }; });
+  await toca(enPieza.x, enPieza.y);
+  assert.ok(await page.evaluate(() => !document.querySelector('.bj-hoja') && panel === '' && !Gestos.tomado()), 'tocar la pieza cierra la bandeja');
+  const agrega = async (fila, nombre) => {
+    if (await page.evaluate(() => !!selected)) await tecla('#rail [data-k=soltar]');   // (de vuelta al riel)
+    await tecla('#rail [data-k=forma]');
+    await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
+    const b = page.locator('#mobileTools .bj-hoja .bj-fila').nth(fila).locator('button[aria-label="' + nombre + '"]');
+    await b.scrollIntoViewIfNeeded(); const r = await b.boundingBox(); await toca(r.x + r.width / 2, r.y + r.height / 2);
+    await until(page, () => !document.querySelector('.bj-hoja'));
+    return page.evaluate(() => ({ tipo: object()?.tipo, tira: [...document.querySelectorAll('#rail button')].map(x => x.dataset.k) }));
+  };
+  const figura = await agrega(0, 'ESTRELLA 5');
+  const grafico = await page.evaluate(() => (globalThis.flipGraficos?.lista() || [])[0]?.nombre);
+  const gr = await agrega(1, grafico);
+  const peg = await agrega(2, 'SELLO');
+  assert.ok(figura.tipo === 'figura' && gr.tipo === 'grafico' && peg.tipo === 'pegatina', 'un toque agrega la capa y cierra: ' + JSON.stringify([figura.tipo, gr.tipo, peg.tipo]));
+  const sinRepetir = t => new Set(t).size === t.length;
+  assert.ok(figura.tira.includes('color') && figura.tira.includes('mando-relleno') && !gr.tira.includes('color') && gr.tira.includes('mando-otra') && sinRepetir(figura.tira) && sinRepetir(gr.tira) && ['opacidad', 'orden', 'duplicar', 'candado'].every(k => gr.tira.includes(k)), 'sus mandos van en la tira junto a los del núcleo, sin repetirse: ' + JSON.stringify([figura.tira, gr.tira]));
+  await tecla('#rail [data-k=mando-texto]');
+  await until(page, () => !!document.querySelector('#rail input[aria-label=TEXTO]'));
+  await page.locator('#rail input[aria-label=TEXTO]').fill('HECHO EN CASA');
+  await page.locator('#rail button', { hasText: '✓ LISTO' }).tap();
+  await until(page, () => object()?.texto === 'HECHO EN CASA' && !document.querySelector('#rail input'));
+  await page.evaluate(() => { const o = object(); o.x = .72; o.y = .3; o.escala = .7; editorDirty = true; });
+  // FOTO del aparato → recorte
+  const fotoPng = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const k = c.getContext('2d'); k.fillStyle = '#1e64c8'; k.fillRect(0, 0, 400, 300); k.fillStyle = '#f0c020'; k.beginPath(); k.arc(200, 150, 90, 0, 7); k.fill(); return c.toDataURL('image/png').split(',')[1]; });
+  await page.evaluate(() => { selected = null; drawRail(); });
+  await tecla('#rail [data-k=imagen]');
+  await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
+  await page.waitForTimeout(300);
+  await captura(page, 'tel-17-bandeja-imagen');
+  const elige2 = page.waitForEvent('filechooser');
+  await page.locator('#mobileTools .bj-hoja button', { hasText: 'FOTO' }).first().tap();
+  await (await elige2).setFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from(fotoPng, 'base64') });
+  await until(page, () => object()?.tipo === 'recorte' && !!Dibujo.imagen(object().fotoId), null, 20000);
+  const recorte = await page.evaluate(() => { const o = object(); return { w: o.w, h: o.h, fotoId: o.fotoId, aspecto: +(o.w / o.h).toFixed(3) }; });
+  assert.ok(Math.abs(recorte.aspecto - 4 / 3) < .02, 'la FOTO entra con su proporción: ' + JSON.stringify(recorte));
+  const enAlmacen = await page.evaluate(async id => !!(await flipProyectos.foto(id)), recorte.fotoId);
+  assert.ok(enAlmacen, 'y queda en el almacén «fotos»');
+  // FIGURA del recorte (CÍRCULO) y ENCUADRE: toma los gestos; ✓ LISTO los suelta
+  await tecla('#rail [data-k=mando-figura]');
+  await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
+  await page.locator('#mobileTools .bj-hoja button[aria-label="CÍRCULO"]').first().tap();
+  await until(page, () => object()?.figura === 'circulo' && !document.querySelector('.bj-hoja'));
+  await page.evaluate(() => { const o = object(); o.x = .3; o.y = .78; o.escala = .6; editorDirty = true; });
+  await page.waitForTimeout(200);
+  await tecla('#rail [data-k=mando-encuadre]');
+  await until(page, () => Gestos.tomado() && !!document.querySelector('#rail strong'));
+  const enc0 = await page.evaluate(() => JSON.stringify(object().encuadre));
+  b = await caja(page);
+  await dedos(ruta(b, { x: b.x + 30, y: b.y + 10 }, 6));
+  const enc1 = await page.evaluate(() => JSON.stringify(object().encuadre));
+  await page.locator('#rail button', { hasText: '✓ LISTO' }).tap();
+  assert.ok(enc0 !== enc1 && await page.evaluate(() => !Gestos.tomado()), 'ENCUADRE toma los gestos (mueve la foto en su figura) y ✓ LISTO los suelta: ' + enc0 + ' → ' + enc1);
+  // un texto encima: la pieza hecha desde EN BLANCO con texto + trazo + pegatina + recorte
+  await page.evaluate(() => { selected = null; drawRail(); });
+  await tecla('#rail [data-k=texto]');
+  await page.keyboard.type('LIBRE');
+  await tecla('#rail [data-k=listo]');
+  await page.evaluate(() => { selected = null; info(); drawRail(); editorDirty = true; });
+  await page.waitForTimeout(400);
+  await captura(page, 'tel-18-pieza-libre');
+  await tecla('#verCapas');
+  await page.waitForTimeout(500);
+  const pilaLibre = await page.evaluate(() => [...document.querySelectorAll('.pila .capa-fila .nombre')].map(n => n.textContent));
+  await captura(page, 'tel-19-pieza-libre-pila');
+  await tecla('#verCapas');
+  // reabrir el proyecto: igual (con su foto); DUPLICAR el proyecto: la copia trae su foto
+  const idLibre = await page.evaluate(() => state.id), docLibre = await page.evaluate(() => JSON.stringify(state.doc));
+  await tecla('#back');
+  await until(page, () => state.view === 'proyectos');
+  await page.reload();
+  await until(page, () => !document.body.dataset.cargando && state.view !== 'editor');
+  await page.evaluate(i => abreProyecto(i), idLibre);
+  await until(page, i => state.id === i && state.doc.objects.filter(o => o.fotoId).every(o => !!Dibujo.imagen(o.fotoId)), idLibre);
+  assert.equal(await page.evaluate(() => JSON.stringify(state.doc)), docLibre, 'reabierto, trae trazo, figura, gráfico, pegatina, recorte y texto tal cual');
+  const copia = await page.evaluate(async i => { const c = await flipProyectos.duplica(i); const p = await flipProyectos.lee(c.id); const r = p.doc.objects.find(o => o.tipo === 'recorte'); return !!(await flipProyectos.foto(r.fotoId)); }, idLibre);
+  assert.ok(copia, 'el proyecto duplicado conserva la foto del recorte');
+  // salida: imagen, GIF y video (la TRAMA se mueve)
+  await tecla('#out');
+  await tecla('#sacarAhora');
+  const dicho2 = await until(page, () => { const s = document.getElementById('status').textContent; return /EN EL CARRETE|NO SE GUARDÓ/.test(s) ? s : null; }, null, 120000);
+  assert.match(dicho2, /EN EL CARRETE · 3 ARCHIVOS/, 'con la TRAMA que se mueve salen imagen, GIF y video: ' + dicho2);
+  step('BANDEJA dentro de la página: hojas, figura, gráfico, pegatina con texto, FOTO → recorte → FIGURA y ENCUADRE; reabrir, duplicar y salida', { hojaForma, recorte: recorte.aspecto, pila: pilaLibre });
   await context.close();
 }
 
@@ -471,8 +562,10 @@ async function escritorio(browser, origin, errors) {
   step('con ratón: escribir con Mayús+flechas, Inicio, Supr y Fin; asas de escala y de giro, rueda, flechas, ⌘D, Supr y ⌘Z', { sel, escala: [+e0.toFixed(2), +e1.toFixed(2), +e2.toFixed(2)], giro: +(giro * 180 / Math.PI).toFixed(1) });
   if (await page.evaluate(() => !!selected)) await page.click('#rail [data-k=soltar]');
   await page.click('#rail [data-k=forma]');
-  await until(page, () => object()?.tipo === 'forma');
-  await page.click('#rail [data-k=figura]');
+  await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
+  await page.locator('#deskPanel .bj-hoja button[aria-label="RECTÁNGULO"]').first().click();
+  await until(page, () => object()?.tipo === 'figura');
+  await page.click('#rail [data-k=mando-grosor]');
   await page.waitForTimeout(200);
   await captura(page, 'compu-06-tira-forma');
   await page.click('#verCapas');
@@ -493,7 +586,36 @@ async function escritorio(browser, origin, errors) {
   await arrastra({ x: b.x, y: b.y }, { x: b.x + 40, y: b.y - 140 });
   await page.waitForTimeout(250);
   await captura(page, 'compu-08-plantilla-capa-movida');
-  step('con ratón: tira de la forma, CAPAS, SACAR y una plantilla con una capa movida');
+  // PINCEL y BANDEJA con ratón, en una pieza EN BLANCO
+  await page.click('#back');
+  await until(page, () => state.view === 'proyectos');
+  await page.click('#lista .proyecto.nuevo');
+  await until(page, () => state.view === 'home');
+  await page.click('#enBlanco');
+  await until(page, () => state.view === 'editor' && state.doc.objects.length === 0 && art.width > 100);
+  const r1 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  await page.click('#rail [data-k=tipo-trazo]');
+  await page.click('#rail .pincel-fila [data-punta=neon]');
+  await arrastra({ x: r1.x + r1.w * .2, y: r1.y + r1.h * .3 }, { x: r1.x + r1.w * .8, y: r1.y + r1.h * .45 }, 12, () => captura(page, 'compu-10-pincel'));
+  await page.click('#rail [data-k=listo-modulo]');
+  await page.click('#rail [data-k=forma]');
+  await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
+  await page.waitForTimeout(400);
+  await captura(page, 'compu-11-bandeja-forma');
+  await page.locator('#deskPanel .bj-hoja button[aria-label="SELLO"]').first().click();
+  await until(page, () => object()?.tipo === 'pegatina');
+  await page.evaluate(() => { selected = null; drawRail(); });
+  await page.click('#rail [data-k=imagen]');
+  await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
+  await page.waitForTimeout(300);
+  await captura(page, 'compu-12-bandeja-imagen');
+  await page.click('#rail [data-k=imagen]');
+  await until(page, () => !document.querySelector('.bj-hoja'));
+  await page.click('#verCapas');
+  await page.waitForTimeout(500);
+  await captura(page, 'compu-13-pieza-libre-pila');
+  assert.ok(await page.evaluate(() => state.doc.objects.map(o => o.tipo).join() === 'trazo,pegatina'), 'con ratón: un trazo y una pegatina');
+  step('con ratón: tira de la forma, CAPAS, SACAR, una plantilla con una capa movida, PINCEL y BANDEJA');
   await context.close();
 }
 

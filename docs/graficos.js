@@ -1869,6 +1869,163 @@
   define('motivo-pliegue', 'PLIEGUE', [M('cantidad', 'QUEBRADAS', 8, 48, 26, 1), M('tamano', 'TAMAÑO', 0, 1, 0.9), M('variacion', 'VARIACIÓN', 0, 1, 0.6)], G => pliegue(G, false));
   define('motivo-prisma', 'PRISMA', [M('cantidad', 'FRANJAS', 8, 48, 24, 1), M('tamano', 'TAMAÑO', 0, 1, 0.9), M('variacion', 'VARIACIÓN', 0, 1, 0.6)], G => pliegue(G, true));
 
+  // Acompañamientos para foto. Cada ruta queda recortada por el contrato de pinta.
+  const velos = new Memoria(12);
+  define('aura', 'AURA', [M('cantidad','MANCHAS',2,6,4,1),M('tamano','ALCANCE',0,1,.66),M('variacion','GRANO',0,1,.58)], G => {
+    const {ctx,x,y,w,h,A,P,t,tinta}=G, segunda=G.tinta2||P.apoyo;
+    const clave=G.clave+'|'+[tinta,segunda,P.tinta,P.fondo].join('|');
+    const velo=velos.da(clave,()=>{
+      const escala=Math.min(1,300/Math.max(w,h)), W=Math.max(1,Math.round(w*escala)),H=Math.max(1,Math.round(h*escala));
+      const c=lienzo(W,H), k=c.getContext('2d'),r=G.azar('velo');
+      for(let i=0;i<A.cantidad;i++){
+        const px=r.entre(.16,.84)*W,py=r.entre(.14,.86)*H,radio=lerp(.35,.77,A.tamano)*Math.max(W,H)*r.entre(.75,1.18);
+        const color=i%2?segunda:tinta, g=k.createRadialGradient(px,py,0,px,py,radio);
+        g.addColorStop(0,color);g.addColorStop(.42,color);g.addColorStop(1,'transparent');
+        k.globalAlpha=.47;k.fillStyle=g;k.fillRect(0,0,W,H);
+      }
+      const polvo=new Path2D();for(let i=0;i<2700;i++)polvo.rect(r()*W,r()*H,.75,.75);
+      k.globalCompositeOperation='source-atop';k.globalAlpha=.24*A.variacion;k.fillStyle=P.tinta;k.fill(polvo);
+      return c;
+    });
+    const dx=Math.sin(TAU*t)*w*.017, dy=(Math.cos(TAU*t)-1)*h*.012;
+    ctx.drawImage(velo,x-w*.025+dx,y-h*.025+dy,w*1.05,h*1.06);return {};
+  });
+
+  define('rayos','RAYOS',[M('cantidad','RAYOS',7,38,19,1),M('tamano','ABERTURA',0,1,.54),M('variacion','ONDA',0,1,.38)], G=>{
+    const {ctx,x,y,w,h,A,t}=G, q=G.memo(()=>{const r=G.azar('foco');return [r.entre(.27,.73),r.entre(.28,.72),r()*TAU,r.entre(.7,1.2)];});
+    const cx=x+w*q[0],cy=y+h*q[1],R=Math.hypot(w,h),p=new Path2D(),s=new Path2D();
+    for(let i=0;i<A.cantidad;i++){
+      const a=q[2]+i*TAU/A.cantidad+Math.sin(TAU*t)*.08, da=TAU/A.cantidad*lerp(.15,.74,A.tamano), b=G.dos&&i%4===0?s:p;
+      const curva=A.variacion*q[3]*Math.sin(i*1.7+TAU*t);
+      b.moveTo(cx,cy);b.quadraticCurveTo(cx+Math.cos(a+curva*.32)*R*.45,cy+Math.sin(a+curva*.32)*R*.45,cx+Math.cos(a)*R,cy+Math.sin(a)*R);
+      b.lineTo(cx+Math.cos(a+da)*R,cy+Math.sin(a+da)*R);
+      b.quadraticCurveTo(cx+Math.cos(a+da+curva*.32)*R*.45,cy+Math.sin(a+da+curva*.32)*R*.45,cx,cy);b.closePath();
+    }
+    ctx.globalAlpha*=.48;pintaDos(G,p,s,true);return {};
+  });
+
+  define('relieve','RELIEVE',[M('cantidad','CURVAS',6,32,16,1),M('tamano','ESCALA',0,1,.66),M('variacion','RELIEVE',0,1,.58)], G=>{
+    const {ctx,x,y,w,h,A,t,g}=G;
+    const q=G.memo(()=>{const r=G.azar('cerros');return [r.entre(.24,.76),r.entre(.33,.78),r()*TAU,r()*TAU];});
+    const p=new Path2D(),s=new Path2D();
+    for(let i=0;i<A.cantidad;i++){
+      const a=(i+1)/A.cantidad, r=lerp(.07,lerp(.66,1.07,A.tamano),a), ruta=G.dos&&i%4===0?s:p;
+      for(let j=0;j<62;j++){
+        const u=j*TAU/62, variación=A.variacion*(.16*Math.sin(3*u+q[2]+a)+.08*Math.cos(5*u+q[3]-a*2));
+        const px=x+w*(q[0]+Math.cos(u)*(r+variación*r)+a*.09*Math.sin(q[2])),py=y+h*(q[1]+.75*Math.sin(u)*(r+variación*r)+a*.03*Math.sin(TAU*t));
+        if(j)ruta.lineTo(px,py);else ruta.moveTo(px,py);
+      }
+      ruta.closePath();
+    }
+    ctx.globalAlpha*=.78;trazo(ctx,G.tinta,g*.86,'round','round');ctx.stroke(p);
+    if(G.dos){trazo(ctx,G.tinta2,g*1.35,'round','round');ctx.stroke(s);}return {};
+  });
+
+  define('damero','DAMERO',[M('cantidad','CUADROS',4,16,9,1),M('tamano','FUGA',0,1,.48),M('variacion','OLA',0,1,.63)], G=>{
+    const {x,y,w,h,A,t,ctx}=G, fase=G.memo(()=>G.azar('tablero')()*TAU), ruta=[new Path2D(),new Path2D()];
+    const cols=A.cantidad, rows=Math.max(4,Math.min(18,Math.round(cols*h/w)));
+    const v=(i,j)=>{const v=j/rows,u=i/cols;
+      const fuga=1+A.tamano*.67*(v-.6), ola=Math.sin(v*TAU+fase+TAU*t)*A.variacion*.18;
+      return [x+w*(.5+(u-.5)*fuga+ola),y+h*(v+Math.sin(TAU*u+fase+v*4)*A.variacion*.12)];};
+    for(let j=-1;j<=rows;j++)for(let i=-2;i<=cols+1;i++){
+      const p=ruta[(i+j+4)&1];p.moveTo(...v(i,j));p.lineTo(...v(i+1,j));p.lineTo(...v(i+1,j+1));p.lineTo(...v(i,j+1));p.closePath();
+    }
+    ctx.globalAlpha*=.80;ctx.fillStyle=G.tinta;ctx.fill(ruta[0]);
+    if(G.dos){ctx.globalAlpha*=.52;ctx.fillStyle=G.tinta2;ctx.fill(ruta[1]);}return {};
+  });
+
+  define('orla','ORLA',[M('cantidad','ROSETAS',2,6,4,1),M('tamano','ESCALA',0,1,.64),M('variacion','ENTRAMADO',0,1,.55)], G=>{
+    const {ctx,x,y,w,h,A,t,g}=G, p=new Path2D(), s=new Path2D();
+    const q=G.memo(()=>{const r=G.azar('registro-fino');return Array.from({length:6},()=>[r.entre(-.09,.09),r.entre(-.09,.09),r()*TAU,r.entero(5,12)]);});
+    for(let i=0;i<A.cantidad;i++){
+      const [dx,dy,phi,lóbulos]=q[i], cx=x+w*((i%2?.82:.18)+dx),cy=y+h*((i%4<2?.26:.75)+dy),R=Math.min(w,h)*lerp(.17,.37,A.tamano);
+      for(let j=0;j<7;j++){
+        const ruta=G.dos&&j%3===0?s:p;
+        for(let k=0;k<145;k++){
+          const a=k*TAU/145, r=R*(.44+j*.06+A.variacion*.24*Math.cos(lóbulos*a+phi+j*.32+Math.sin(t*TAU)*.46));
+          const px=cx+Math.cos(a)*r,py=cy+Math.sin(a)*r;
+          if(k)ruta.lineTo(px,py);else ruta.moveTo(px,py);
+        }ruta.closePath();
+      }
+    }
+    trazo(ctx,G.tinta,Math.max(g*.67,.6),'round','round');ctx.stroke(p);
+    if(G.dos){trazo(ctx,G.tinta2,Math.max(g*.67,.6),'round','round');ctx.stroke(s);}return {};
+  });
+
+  define('mancha','MANCHA',[M('cantidad','FORMAS',2,7,4,1),M('tamano','ESCALA',0,1,.65),M('variacion','MEZCLA',0,1,.67)], G=>{
+    const {ctx,x,y,w,h,A,t}=G, q=G.memo(()=>{const r=G.azar('tinta-fundida');return Array.from({length:7},()=>[r.entre(.19,.81),r.entre(.18,.82),r.entre(.6,1.2),r()*TAU]);});
+    const p=[new Path2D(),new Path2D()];
+    for(let i=0;i<A.cantidad;i++){
+      const [cx,cy,m,f]=q[i], ruta=p[G.dos?i%2:0], radio=lerp(.14,.38,A.tamano)*m;
+      for(let j=0;j<48;j++){
+        const a=j*TAU/48, r=radio*(1+A.variacion*(.27*Math.sin(2*a+f)+.17*Math.cos(3*a+f+TAU*t)));
+        const px=x+w*(cx+r*Math.cos(a)),py=y+h*(cy+.66*r*Math.sin(a));
+        if(j)ruta.lineTo(px,py);else ruta.moveTo(px,py);
+      }ruta.closePath();
+    }
+    ctx.globalAlpha*=.66;pintaDos(G,p[0],p[1],true);return {};
+  });
+
+  function brilloDe(p,x,y,r,alto){
+    p.moveTo(x,y-alto);p.quadraticCurveTo(x+r*.17,y-alto*.20,x+r,y);
+    p.quadraticCurveTo(x+r*.17,y+alto*.20,x,y+alto);p.quadraticCurveTo(x-r*.17,y+alto*.20,x-r,y);
+    p.quadraticCurveTo(x-r*.17,y-alto*.20,x,y-alto);p.closePath();
+  }
+  define('brillos','BRILLOS',[M('cantidad','DESTELLOS',6,46,19,1),M('tamano','ESCALA',0,1,.62),M('variacion','MEZCLA',0,1,.68)], G=>{
+    const {x,y,w,h,A,t}=G, p=new Path2D(),s=new Path2D(),U=Math.min(w,h);
+    const q=G.memo(()=>{const r=G.azar('destellos');return Array.from({length:A.cantidad},()=>[r(),r(),r(),r()*TAU]);});
+    for(const [i,[dx,dy,m,f]] of q.entries()){
+      const r=U*lerp(.022,.086,A.tamano)*lerp(.38,1.48,m*A.variacion+.15)*(1+.15*Math.sin(f+TAU*t));
+      brilloDe(G.dos&&i%3===0?s:p,x+w*(.06+.88*dx),y+h*(.06+.88*dy),r*.76,r*1.19);
+    }
+    pintaDos(G,p,s,true);return {};
+  });
+
+  define('perforado','PERFORADO',[M('cantidad','PERFORACIONES',6,40,21,1),M('tamano','BORDE',0,1,.39),M('variacion','FORMATO',0,2,1,1,['PELÍCULA','TIMBRE','BOLETO'])], G=>{
+    const {ctx,x,y,w,h,A}=G, r=G.azar('arrastre-de-papel'), p=new Path2D(),m=Math.min(w,h)*lerp(.051,.14,A.tamano),fase=r.entre(.12,.88);
+    p.rect(x,y,w,h);p.roundRect(x+m,y+m,w-2*m,h-2*m,m*.22);
+    const paso=(A.variacion===0?h:w)/A.cantidad;
+    for(let j=0;j<=A.cantidad;j++){
+      if(A.variacion===0){const v=y+(j+fase)*paso;for(const u of [x+m*.22,x+w-m*.61])p.roundRect(u,v,paso*.41,paso*.55,paso*.10);}
+      else {
+        const u=x+(j+fase)*paso;
+        for(const v of A.variacion===1?[y+m*.11,y+h-m*.11]:[y+m*.48,y+h-m*.48]){
+          const radio=paso*(A.variacion===1?.29:.19);
+          p.moveTo(u+radio,v);p.arc(u,v,radio,0,TAU);
+        }
+      }
+    }
+    ctx.fillStyle=G.tinta;ctx.fill(p,'evenodd');
+    if(G.dos){const f=new Path2D();f.rect(x+m*.77,y+m*.77,w-m*1.54,h-m*1.54);trazo(ctx,G.tinta2,Math.max(1,G.g));ctx.stroke(f);}
+    return {};
+  });
+
+  define('garabato','GARABATO',[M('cantidad','LAZOS',2,13,6,1),M('tamano','AMPLITUD',0,1,.62),M('variacion','PULSO',0,1,.55)], G=>{
+    const {ctx,x,y,w,h,A,t,g}=G,p=new Path2D(),q=G.memo(()=>{const r=G.azar('pulso');return [r()*TAU,r()*TAU,r.entre(.30,.70)];});
+    for(let j=0;j<180;j++){
+      const u=j/179,a=u*TAU*A.cantidad+q[0],am=lerp(.09,.28,A.tamano)*(.37+.63*Math.sin(Math.PI*u));
+      const px=x+w*(.07+.86*u+am*.60*Math.sin(a+q[1])),py=y+h*(q[2]+am*Math.cos(a)+A.variacion*.13*Math.sin(u*TAU+q[1])+Math.sin(TAU*t)*.025);
+      if(j)p.lineTo(px,py);else p.moveTo(px,py);
+    }
+    if(G.dos){trazo(ctx,G.tinta2,g*4.5,'round','round');ctx.stroke(p);}
+    trazo(ctx,G.tinta,g*2.15,'round','round');ctx.stroke(p);return {};
+  });
+
+  define('flores','FLORES',[M('cantidad','FLORES',4,35,15,1),M('tamano','ESCALA',0,1,.59),M('variacion','MEZCLA',0,1,.78)], G=>{
+    const {ctx,x,y,w,h,A,t}=G,p=new Path2D(),s=new Path2D(),u=Math.min(w,h);
+    const q=G.memo(()=>{const r=G.azar('papel-recorte');return Array.from({length:A.cantidad},()=>[r(),r(),r.entre(.5,1.25),r()*TAU,r.entero(4,7)]);});
+    for(const [dx,dy,am,f,n] of q){
+      const cx=x+w*(.05+dx*.9),cy=y+h*(.06+dy*.88),r=u*lerp(.035,.086,A.tamano)*am;
+      for(let i=0;i<n;i++){
+        const a=f+i*TAU/n+Math.sin(TAU*t+f)*.13, v=r*(.62+A.variacion*.12*Math.sin(i*2+f));
+        const px=cx+Math.cos(a)*v,py=cy+Math.sin(a)*v;
+        p.moveTo(px+Math.cos(a)*r*.47,py+Math.sin(a)*r*.47);p.ellipse(px,py,r*.47,r*.30,a,0,TAU);p.closePath();
+      }
+      s.moveTo(cx+r*.26,cy);s.arc(cx,cy,r*.26,0,TAU);s.closePath();
+    }
+    ctx.fillStyle=G.tinta;ctx.fill(p);ctx.fillStyle=G.tinta2||G.P.apoyo;ctx.fill(s);return {};
+  });
+
   // ── contrato ───────────────────────────────────────────────────────────────────────────────────────
   function lista() {
     return Object.keys(GEN).map(id => ({ id, nombre: GEN[id].nombre, mandos: GEN[id].mandos.map(m => Object.assign({}, m, m.opciones ? { opciones: m.opciones.slice() } : {})) }));

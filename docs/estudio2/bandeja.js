@@ -17,19 +17,21 @@
     ['rayo','RAYO',255,360], ['burbuja','BURBUJA',350,280], ['numero','NUMERAL'], ['barras','CÓDIGO',375,210],
     ['banderin','BANDERÍN',390,245]
   ];
+  // Retirar aquí solo quita la tecla. Las capas guardadas conservan su figura y su dibujante.
+  const fueraDeBandeja=new Set(['cinta','subraya','vuelta','tache','senal','sello','barras']);
   const troqueladas = [
-    ['vinil-orbita','ÓRBITA VINIL',345,269,'orbita'], ['vinil-flor','FLOR VINIL',280,280,'flor'],
+    ['vinil-orbita','ÓRBITA',345,269,'orbita'], ['vinil-flor','FLOR',280,280,'flor'],
     ['vinil-cometa','COMETA',330,245,'cometa'], ['vinil-lente','LENTE',345,215,'lente'],
-    ['vinil-espejo','ESPEJO',255,297,'espejo'], ['vinil-onda','ONDA VINIL',350,218,'onda'],
-    ['vinil-prisma','PRISMA VINIL',290,264,'prisma'], ['vinil-medallon','MEDALLÓN',265,265,'medallon'],
-    ['vinil-nudo','NUDO',310,257,'nudo'], ['vinil-destello','DESTELLO VINIL',300,290,'destello']
+    ['vinil-espejo','ESPEJO',255,297,'espejo'], ['vinil-onda','ONDA',350,218,'onda'],
+    ['vinil-prisma','PRISMA',290,264,'prisma'], ['vinil-medallon','MEDALLÓN',265,265,'medallon'],
+    ['vinil-nudo','NUDO',310,257,'nudo'], ['vinil-destello','DESTELLO',300,290,'destello']
   ];
   const rotuladas = [
-    ['precio','PRECIO',365,235,'precio','39.00','MAQUINA'], ['boleto','BOLETO',422,224,'boleto','ADMISIÓN','SENAL'],
-    ['fecha-hoy','FECHA',396,200,'fecha','', 'MAQUINA'], ['hora-hoy','HORA',300,200,'hora','', 'SENAL'],
+    ['precio','PRECIO',365,235,'precio','39.00','TITULAR'], ['boleto','BOLETO',422,224,'boleto','ADMISIÓN','VERTICAL'],
+    ['fecha-hoy','FECHA',396,200,'fecha','', 'VERTICAL'], ['hora-hoy','HORA',300,200,'hora','', 'SENAL'],
     ['cinta-rotulo','CINTA DE RÓTULO',420,150,'cinta','TOMA 01','CLARA'],
     ['matasellos','MATASELLOS',380,246,'matasellos','MÉXICO','GARGOLA'],
-    ['gafete','GAFETE',316,287,'gafete','INVITADA','MAQUINA'], ['vitrina','VITRINA',375,260,'vitrina','Abierto','MODA',1]
+    ['gafete','GAFETE',316,287,'gafete','INVITADA','CLARA'], ['vitrina','VITRINA',375,260,'vitrina','Abierto','MODA',1]
   ];
   const papeleria = [
     ['papel-cinta','CINTA RASGADA',430,130,'cinta'], ['papel-nota','NOTA RASGADA',380,282,'nota'],
@@ -40,9 +42,9 @@
     ['papel-entrada','MARGEN DE BOLETO',404,220,'margen'], ['papel-cuadricula','PAPEL CUADRICULADO',336,276,'cuadricula']
   ];
   const marcador = [
-    ['pulso-subraya','TRAZO SUBRAYADO',440,132,'subraya'], ['pulso-circulo','TRAZO CÍRCULO',350,300,'circulo'],
-    ['pulso-flecha','TRAZO FLECHA',410,235,'flecha'], ['pulso-estrella','TRAZO ESTRELLA',310,285,'estrella'],
-    ['pulso-tache','TRAZO TACHE',300,290,'tache'], ['pulso-garabato','GARABATO',370,280,'garabato']
+    ['pulso-subraya','SUBRAYADO',440,132,'subraya'], ['pulso-circulo','CÍRCULO A MANO',350,300,'circulo'],
+    ['pulso-flecha','FLECHA A MANO',410,235,'flecha'], ['pulso-estrella','ESTRELLA A MANO',310,285,'estrella'],
+    ['pulso-tache','TACHE',300,290,'tache'], ['pulso-garabato','GARABATO',370,280,'garabato']
   ];
   const nuevasPegatinas = Object.fromEntries([['vinil',troqueladas],['rotulo',rotuladas],['papel',papeleria],['trazo',marcador]].flatMap(([grupo,lista]) =>
     lista.map(([id,nombre,w,h,estilo,texto,letra,cursiva])=>[id,{grupo,nombre,w,h,estilo,texto,letra,cursiva}])));
@@ -183,22 +185,13 @@
   }
 
   const vinilos = {
-    orbita:'M-35 30C-59 16-43-15-16-32C12-50 44-47 48-27C54-10 36 12 16 27C-7 44-27 44-35 30Z M-21 18C-4 7 21-13 32-25C7-27-13-7-21 18Z',
     flor:'M0-37C10-56 34-46 31-27C53-34 57-7 39 2C57 13 42 37 23 30C20 55-5 52-11 33C-31 51-48 35-39 16C-59 5-53-16-32-19C-36-42-16-53 0-37Z',
     cometa:'M-46 30L-18 6-37-8-12-14 14-43 21-21 48-31 34-6 42 19 18 15-6 42-10 22Z',
-    lente:'M-47 5C-31-42 23-46 46-6C34 29-23 49-47 5Z',
-    espejo:'M-33-42C-20-54-7-34 1-30C8-44 33-52 42-27C50-10 26 0 29 12C46 22 42 43 20 44C8 44 1 33-5 30C-17 52-46 39-42 16C-40 4-26 0-25-3C-46-10-54-28-33-42Z',
-    onda:'M-45-10C-28-47-6-42 10-26C23-13 29-13 42-28L47-8C37 23 20 27 5 15C-10 3-21 6-33 33L-46 23Z',
-    prisma:'M-36-33L22-43 46-13 30 38-30 43-46 8Z',
-    nudo:'M-42-4C-47-28-18-47-4-29L9-12 17-24C33-46 51-16 45 4C42 28 12 44-4 25L-12 15C-25 39-49 23-42-4Z M-25-7C-29 3-21 10-15 0L-8-10C-16-25-24-19-25-7Z M10 7C17 19 27 13 29 4C31-7 23-7 16 0Z',
     destello:'M-8-44C0-18 11-9 44-11C15 2 7 6 12 37C-2 17-11 9-41 13C-17 2-15-12-8-44Z M34-42L37-34 46-31 37-26 34-17 30-26 21-30 29-35Z'
   };
   const adornosVinil={
-    orbita:'M-33 12C-17 14 15-7 36-25M-24 29C-6 31 19 12 30 0',
     flor:'M-18 0C-19-29 24-26 22 0C21 25-17 30-18 0Z', cometa:'M-11 14L14-18 19-7 33-13 20 3',
-    lente:'M-34 2C-13-28 19-30 33-7C11-7-7 20-34 2Z', espejo:'M-24-21C-7-41 14-12 20-14C35-14 31 12 18 17C3 23 2 38-16 24C-26 18-22 6-16 3C-27-3-31-11-24-21Z',
-    onda:'M-39 10C-21-30-7-27 9-12C23 3 33-2 41-15', prisma:'M-36-33L-2-14 22-43M-2-14L30 38M-46 8L-2-14 46-13',
-    medallon:'M-25-17L23-23 29 13-24 22Z', nudo:'M-35 8C-23 21-18 5-7-8C5-23 14-15 34 3', destello:'M-18 4L-3-2 0-18 5 0 20-2 7 5 9 17Z'
+    medallon:'M-25-17L23-23 29 13-24 22Z', destello:'M-18 4L-3-2 0-18 5 0 20-2 7 5 9 17Z'
   };
   const troqueles=new Map(), cintaRota='M-44-35L-38-48-29-42-24-49-15-43-7-47 3-43 10-46 23-42 31-48 39-43 46-49 44-34 49-24 43-13 48-3 44 8 49 20 43 32 48 43 37 47 27 42 19 48 10 43-2 47-14 43-23 48-31 43-45 48-40 35-46 26-41 14-48 4-41-8-49-20Z';
   const segmentosTrazo={
@@ -231,6 +224,105 @@
   const rellena=(ctx,p,tinta)=>{ctx.fillStyle=tinta;ctx.fill(p,'evenodd');};
   const recta=(x,y,w,h,r=0)=>{const p=new Path2D();p.roundRect(x,y,w,h,r);return p;};
   function trazoFino(ctx,p,tinta,w=1.5){ctx.strokeStyle=tinta;ctx.lineWidth=w;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke(p);}
+
+  function rgbPegatina(color){
+    const hex=/^#([\da-f]{3}|[\da-f]{6})$/i.exec(color)?.[1];
+    if(!hex)return [38,34,32];
+    const n=parseInt(hex.length===3?hex.replace(/./g,v=>v+v):hex,16);
+    return [n>>16,n>>8&255,n&255];
+  }
+  function mezclaPegatina(a,b,t){
+    const rgb=rgbPegatina(b);
+    return '#'+rgbPegatina(a).map((v,i)=>Math.round(v+(rgb[i]-v)*t).toString(16).padStart(2,'0')).join('');
+  }
+  function luzPegatina(color){
+    const [r,g,b]=rgbPegatina(color).map(v=>{const n=v/255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4;});
+    return .2126*r+.7152*g+.0722*b;
+  }
+  function tintaLegible(tinta,papel){
+    const fondo=luzPegatina(papel), contraste=color=>{const l=luzPegatina(color);return (Math.max(fondo,l)+.05)/(Math.min(fondo,l)+.05);};
+    if(contraste(tinta)>=4.5)return tinta;
+    const polo=fondo>.18?'#100e17':'#fffefa';
+    for(const t of [.35,.55,.75,.92]){const color=mezclaPegatina(tinta,polo,t);if(contraste(color)>=4.5)return color;}
+    return polo;
+  }
+  function papelConOrilla(ctx,p,papel){
+    const claro=luzPegatina(papel)>.35, perfil=mezclaPegatina(papel,claro?'#342d35':'#e9e2d9',claro?.39:.56);
+    ctx.save();ctx.translate(.8,2.4);ctx.globalAlpha*=claro?.27:.46;rellena(ctx,p,'#120e17');trazoFino(ctx,p,'#120e17',1.9);ctx.restore();
+    rellena(ctx,p,papel);trazoFino(ctx,p,perfil,1.15);
+  }
+
+  const siluetasVinil={
+    orbita:'M-43 12Q-36 4-27 0A29 29 0 0 1 25-25Q45-31 47-19Q49-8 29 4A29 29 0 0 1-21 26Q-44 35-46 25Q-48 19-43 12Z',
+    lente:'M-42-21H-25L-17-35H13L24-21H35Q43-21 43-12V25Q43 36 34 36H-35Q-44 36-44 26V-12Q-44-21-42-21Z',
+    espejo:'M-31-18C-31-35-18-44 0-44C18-44 31-35 31-18C31 1 20 11 10 14L9 35Q9 43 0 43Q-9 43-9 35L-10 14C-20 11-31 1-31-18Z',
+    onda:'M-44 32Q-33 12-20-13Q-3-44 24-41Q38-40 45-29Q48-20 40-19Q32-30 21-23Q12-16 18-5Q24 6 36 4L45 8V31Q20 40-4 32Q-26 40-44 32Z',
+    prisma:'M-43-16L-29-36H29L43-16L0 43Z',
+    nudo:'M-8-11C-26-19-45-37-45-19L-44 10C-44 18-32 17-20 14L-25 40-11 33 0 43 9 16 20 39 26 30 37 33 27 12C38 15 45 12 45 3V-20C45-37 25-23 8-11Q0-19-8-11Z'
+  };
+  function bandasVinil(ctx,c1,c2,c3){
+    const brillo=ctx.createLinearGradient(-31,-32,27,32);
+    for(const [t,c] of [[0,c1],[.25,c2],[.44,c3],[.57,c1],[.81,c2],[1,c3]])brillo.addColorStop(t,c);
+    return brillo;
+  }
+  function elipseVinil(x,y,rx,ry=rx){const p=new Path2D();p.ellipse(x,y,rx,ry,0,0,tau);return p;}
+  function tramaVinil(ctx,ruta,tinta){
+    ctx.save();ctx.clip(ruta);ctx.globalAlpha*=.39;
+    const p=new Path2D();
+    for(let y=-36;y<40;y+=4.8)for(let x=-45;x<46;x+=4.8)disco(p,x+(Math.round(y/4.8)&1)*2.4,y,1.1);
+    rellena(ctx,p,tinta);ctx.restore();
+  }
+  function vinilConSujeto(ctx,c,estilo,a,b,papel){
+    let p=troqueles.get(estilo);
+    if(!p){p=new Path2D(siluetasVinil[estilo]);troqueles.set(estilo,p);}
+    const forma=new Path2D(), mínimo=Math.min(c.w,c.h), borde='#fffaf1';
+    forma.addPath(p,{a:c.w/100,d:c.h/100});
+    ctx.save();
+    ctx.save();ctx.translate(mínimo*.007,mínimo*.029);ctx.globalAlpha*=.37;
+    rellena(ctx,forma,'#18131f');trazoFino(ctx,forma,'#18131f',mínimo*.086);ctx.restore();
+    trazoFino(ctx,forma,borde,mínimo*.089);rellena(ctx,forma,borde);
+    ctx.save();ctx.scale(c.w/100,c.h/100);ctx.clip(p);
+    const noche=mezclaPegatina(a,'#101522',.71), clara=mezclaPegatina(b,papel,.67), metal=mezclaPegatina(b,'#b8d2dd',.57);
+    if(estilo==='orbita'){
+      rellena(ctx,p,bandasVinil(ctx,metal,clara,b));
+      rellena(ctx,elipseVinil(0,-5,27,30),bandasVinil(ctx,mezclaPegatina(a,'#191529',.18),b,clara));
+      const anillo=new Path2D('M-42 23C-33 31 35 3 42-19C38-9 5 9-15 18C-29 24-39 27-42 23Z');
+      rellena(ctx,anillo,bandasVinil(ctx,clara,metal,borde));
+      trazoFino(ctx,new Path2D('M-39 18C-22 22 19 3 38-15'),noche,1.6);
+      const cráteres=new Path2D();for(const [x,y,r] of [[-10,-19,3],[8,4,4],[-16,1,1.5],[10,-24,1.8]])disco(cráteres,x,y,r);
+      ctx.globalAlpha*=.32;rellena(ctx,cráteres,noche);
+    }else if(estilo==='lente'){
+      rellena(ctx,p,bandasVinil(ctx,metal,clara,a));
+      rellena(ctx,recta(-42,-9,84,29),noche);
+      rellena(ctx,recta(-35,-18,13,7,1.7),clara);rellena(ctx,recta(19,-18,14,7,1.7),borde);
+      rellena(ctx,elipseVinil(0,5,23,25),bandasVinil(ctx,clara,metal,borde));
+      rellena(ctx,elipseVinil(0,5,17,19),noche);
+      rellena(ctx,elipseVinil(0,5,11,13),bandasVinil(ctx,a,metal,noche));
+      trazoFino(ctx,new Path2D('M-7-1Q-4-7 3-5'),borde,1.9);
+    }else if(estilo==='espejo'){
+      rellena(ctx,p,bandasVinil(ctx,noche,metal,clara));
+      rellena(ctx,elipseVinil(0,-17,25,23),bandasVinil(ctx,metal,'#fbfff8',mezclaPegatina(a,metal,.5)));
+      trazoFino(ctx,elipseVinil(0,-17,23,21),noche,1.5);
+      trazoFino(ctx,new Path2D('M-12-18L-1-27M0-15L10-22M0 23V35'),borde,2.5);
+    }else if(estilo==='onda'){
+      rellena(ctx,p,mezclaPegatina(a,metal,.32));
+      const agua=new Path2D('M-43 30Q-20 24-16 4Q-15 12 3 17Q17 22 28 16Q38 13 45 14V32Q22 39-3 32Q-25 39-43 30Z');
+      rellena(ctx,agua,noche);tramaVinil(ctx,agua,clara);
+      rellena(ctx,new Path2D('M-14-18Q4-45 25-40Q39-39 45-28Q46-19 39-19Q32-20 29-25Q23-30 15-25Q8-30-1-19Q-5-15-14-18Z'),borde);
+      trazoFino(ctx,new Path2D('M-29 22Q-20 11-16-3M-4 20Q11 31 29 22'),metal,2.5);
+    }else if(estilo==='prisma'){
+      rellena(ctx,p,bandasVinil(ctx,metal,clara,mezclaPegatina(a,b,.35)));
+      rellena(ctx,new Path2D('M-43-16H-18L0 43Z M18-16H43L0 43Z'),mezclaPegatina(a,noche,.24));
+      rellena(ctx,new Path2D('M-29-36H-12L-18-16Z M12-36H29L18-16Z'),borde);
+      trazoFino(ctx,new Path2D('M-43-16H43M-12-36L-18-16 0 43 18-16 12-36M-18-16L0-34 18-16'),clara,1.7);
+    }else{
+      rellena(ctx,p,b);tramaVinil(ctx,new Path2D('M-43-17Q-28-30-7-9Q-16 0-42 8Z M13 1Q29-25 45-20V9Q28 14 13 1Z'),clara);
+      rellena(ctx,new Path2D('M-17 8Q-33 14-44 10L-38 3Q-22-5-10-4Z M11 7Q24-1 43 7L38 13Q25 16 11 7Z M-16 17L-24 36-10 28Z M14 16L26 31 20 20Z'),noche);
+      rellena(ctx,recta(-12,-13,24,28,7),mezclaPegatina(a,papel,.35));
+      trazoFino(ctx,new Path2D('M-6-7Q1-11 7-7M-34-14Q-27-14-18-9M31-16L21-9'),clara,2.4);
+    }
+    ctx.restore();ctx.restore();
+  }
   function vinil(ctx,estilo,a,b,papel){
     if(!troqueles.has(estilo))troqueles.set(estilo,estilo==='medallon'?radio(21,38,43):new Path2D(vinilos[estilo]));
     const p=troqueles.get(estilo);
@@ -238,7 +330,7 @@
     trazoFino(ctx,p,papel,9);rellena(ctx,p,papel);rellena(ctx,p,a);
     ctx.save();ctx.clip(p,'evenodd');
     const marca=new Path2D(adornosVinil[estilo]);
-    if(['flor','lente','espejo','medallon','destello'].includes(estilo))rellena(ctx,marca,b);
+    if(['flor','medallon','destello'].includes(estilo))rellena(ctx,marca,b);
     else trazoFino(ctx,marca,b,3);
     ctx.globalAlpha*=.44;const brillo=ctx.createLinearGradient(-34,-32,35,17);
     brillo.addColorStop(.24,'transparent');brillo.addColorStop(.52,papel);brillo.addColorStop(.72,'transparent');
@@ -258,7 +350,8 @@
     const p=new Path2D(), líneas=new Path2D();
     if(estilo==='cinta'||estilo==='nota'){
       const recorte=new Path2D(cintaRota);ctx.save();if(estilo==='cinta')ctx.globalAlpha*=.58;
-      rellena(ctx,recorte,estilo==='cinta'?b:papel);ctx.clip(recorte);ctx.globalAlpha*=.37;
+      if(estilo==='cinta')rellena(ctx,recorte,b);else papelConOrilla(ctx,recorte,papel);
+      ctx.clip(recorte);ctx.globalAlpha*=.37;
       for(let i=-47;i<48;i+=estilo==='cinta'?9:13){líneas.moveTo(-49,i);líneas.lineTo(49,i-2);}
       trazoFino(ctx,líneas,a,1.1);ctx.restore();return;
     }
@@ -287,14 +380,18 @@
       if(estilo==='contactos')for(let i=0;i<3;i++)banda.rect(-39+i*27,-20,22,41);
       else {banda.rect(-29,-26,58,52);for(let i=-27;i<32;i+=9){disco(banda,-38,i,2.2);disco(banda,38,i,2.2);}}
       for(let i=-39;i<41;i+=6)for(const y of [-32,27])banda.roundRect(i,y,3,4,1);
-      rellena(ctx,banda,estilo==='contactos'?a:b);return;
+      if(estilo==='contactos')rellena(ctx,banda,a);
+      else{
+        papelConOrilla(ctx,banda,papel);
+        trazoFino(ctx,new Path2D('M-29-30H29M-29 30H29'),b,1.4);
+      }return;
     }
     if(estilo==='timbre'){
-      rellena(ctx,perfora(recta(-40,-42,80,84,3),-40,-42,80,84),papel);
+      papelConOrilla(ctx,perfora(recta(-40,-42,80,84,3),-40,-42,80,84),papel);
       trazoFino(ctx,recta(-30,-31,60,62,2),a,1.8);trazoFino(ctx,recta(-26,-27,52,54,2),b,1);return;
     }
-    rellena(ctx,recta(-46,-39,92,78,3),papel);
-    if(estilo==='barras'){barrasImpresas(ctx,a,-37,-27,44,semilla);trazoFino(ctx,new Path2D('M-35 28H-14M-9 28H9M14 28H35'),b,1.2);return;}
+    papelConOrilla(ctx,recta(-46,-39,92,78,3),papel);
+    if(estilo==='barras'){barrasImpresas(ctx,tintaLegible(a,papel),-37,-27,44,semilla);trazoFino(ctx,new Path2D('M-35 28H-14M-9 28H9M14 28H35'),b,1.2);return;}
     for(let i=-36;i<=36;i+=9){líneas.moveTo(i,-36);líneas.lineTo(i,35);líneas.moveTo(-42,i);líneas.lineTo(42,i);}
     trazoFino(ctx,líneas,b,.7);trazoFino(ctx,new Path2D('M-26-37V37'),a,1.6);
   }
@@ -318,33 +415,37 @@
   }
   function rotulo(ctx,f,c,a,b,papel){
     const estilo=f.estilo, texto=textoPegatina(c,c.texto);
-    let x=0,y=0,w=73,h=29,tinta=a;
+    let x=0,y=0,w=77,h=43,tinta=tintaLegible(a,papel);
     if(estilo==='precio'){
-      const q=new Path2D('M-47-1L-24-41H42Q47-41 47-35V35Q47 41 42 41H-24Z');disco(q,-30,0,6);rellena(ctx,q,papel);
-      trazoFino(ctx,new Path2D('M-19-26H35M-19 25H35'),b,1.4);x=8;w=60;
+      const q=new Path2D('M-47-1L-24-41H42Q47-41 47-35V35Q47 41 42 41H-24Z');disco(q,-33,0,5.3);papelConOrilla(ctx,q,papel);
+      trazoFino(ctx,new Path2D('M-20-30H37M-20 31H37'),b,1.25);x=9;w=67;h=51;
     }else if(estilo==='boleto'){
-      const q=recta(-47,-42,94,84,5);for(const d of [-1,1])disco(q,47*d,0,7);rellena(ctx,q,papel);
-      ctx.setLineDash([2,2]);trazoFino(ctx,new Path2D('M26-33V33'),b,1.5);ctx.setLineDash([]);
-      barrasImpresas(ctx,b,-42,27,7,3);x=-6;w=61;h=24;
+      const q=new Path2D('M-42-42H42Q47-42 47-37V-7A7 7 0 0 0 47 7V37Q47 42 42 42H-42Q-47 42-47 37V7A7 7 0 0 0-47-7V-37Q-47-42-42-42Z');
+      papelConOrilla(ctx,q,papel);
+      ctx.setLineDash([2,2]);trazoFino(ctx,new Path2D('M-37 19H37'),b,1.5);ctx.setLineDash([]);
+      barrasImpresas(ctx,b,-36,25,8,3);y=-8;w=77;h=39;
     }else if(estilo==='fecha'||estilo==='hora'){
-      rellena(ctx,recta(-45,-39,90,78,7),papel);trazoFino(ctx,recta(-40,-34,80,68,5),b,2);
-      letrasPegatina(ctx,f.nombre,'CLARA',0,0,-20,33,7,a);y=7;h=23;
+      papelConOrilla(ctx,recta(-46,-41,92,82,7),papel);trazoFino(ctx,new Path2D('M-40-11H40'),b,1.35);
+      letrasPegatina(ctx,f.nombre,'TITULAR',0,0,-25,40,11,tinta);y=12;h=40;w=80;
     }else if(estilo==='cinta'){
-      rellena(ctx,new Path2D(cintaRota),a);trazoFino(ctx,new Path2D('M-41-29H40M-40 31H43'),b,2);tinta=papel;
+      papelConOrilla(ctx,new Path2D(cintaRota),a);trazoFino(ctx,new Path2D('M-41-36H40M-40 37H43'),b,1.45);
+      tinta=tintaLegible(papel,a);w=81;h=56;
     }else if(estilo==='matasellos'){
       const aro=new Path2D();disco(aro,-13,0,35);disco(aro,-13,0,40);trazoFino(ctx,aro,b,1.5);
-      for(const n of [-14,-5,4,13])trazoFino(ctx,new Path2D(`M13 ${n}Q27 ${n-7} 44 ${n}`),b,1.7);x=-13;w=61;h=21;
+      for(const n of [-14,-5,4,13])trazoFino(ctx,new Path2D(`M23 ${n}Q34 ${n-6} 46 ${n}`),b,1.7);
+      x=-13;w=70;h=37;tinta=a;
     }else if(estilo==='gafete'){
-      const q=recta(-41,-45,82,90,5);q.roundRect(-10,-36,20,5,2);rellena(ctx,q,papel);
-      rellena(ctx,recta(-37,-22,74,13,2),b);trazoFino(ctx,new Path2D('M-30 26H30M-30 33H17'),b,1.4);y=8;h=20;
+      const q=recta(-44,-46,88,92,5);q.roundRect(-10,-39,20,5,2);papelConOrilla(ctx,q,papel);
+      rellena(ctx,recta(-39,-27,78,9,2),b);trazoFino(ctx,new Path2D('M-32 32H32M-32 37H18'),b,1.2);y=7;w=77;h=45;
     }else{
-      rellena(ctx,recta(-44,-39,88,78,13),papel);trazoFino(ctx,recta(-39,-34,78,68,10),b,1.5);
-      const p=radio(4,2.5,7);ctx.save();ctx.translate(0,-23);rellena(ctx,p,a);ctx.restore();y=6;
+      papelConOrilla(ctx,recta(-45,-41,90,82,13),papel);trazoFino(ctx,recta(-40,-36,80,72,10),b,1.4);
+      const p=radio(4,1.8,5.5);ctx.save();ctx.translate(0,-24);rellena(ctx,p,tinta);ctx.restore();y=8;w=73;h=46;
     }
     letrasPegatina(ctx,texto,f.letra,f.cursiva,x,y,w,h,tinta);
   }
   function nuevaTintaPegatina(ctx,c,f,e){
     const pal=e?.paleta||[], a=c.color||pal[1]||tinta, b=c.color2||pal[2]||'#9b522e', papel=c.borde||pal[0]||'#f5ede0';
+    if(f.grupo==='vinil'&&Object.hasOwn(siluetasVinil,f.estilo)){vinilConSujeto(ctx,c,f.estilo,a,b,papel);return;}
     ctx.save();ctx.scale(c.w/100,c.h/100);
     if(f.grupo==='vinil')vinil(ctx,f.estilo,a,b,papel);
     else if(f.grupo==='papel')papelPegatina(ctx,f.estilo,a,b,papel,c.semilla||0);
@@ -661,9 +762,9 @@
     }
     if(que==='forma'){
       for(const [tipo,titulo,lista] of [
-        ['figura','FORMAS',formas],['grafico','GRÁFICOS',(globalThis.flipGraficos?.lista()||[]).map(g=>[g.id,g.nombre])],['pegatina','PEGATINAS',adhesivos],
+        ['figura','FORMAS',formas],['grafico','GRÁFICOS',(globalThis.flipGraficos?.lista()||[]).map(g=>[g.id,g.nombre])],
         ['pegatina','VINIL',troqueladas],['pegatina','RÓTULOS',rotuladas],['pegatina','PAPEL',papeleria],
-        ['pegatina','MARCADOR',marcador]
+        ['pegatina','MARCADOR',marcador],['pegatina','SIGNOS',adhesivos.filter(([id])=>!fueraDeBandeja.has(id))]
       ]){
         const el=fila(titulo);
         for(const [id,nombre] of listaPrimero(tipo,lista)){

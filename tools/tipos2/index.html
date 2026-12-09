@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es-MX">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FLIP · Banco de letra</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f3f0e7; color: #201f1c; font: 15px system-ui, sans-serif }
+  header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; max-width: 1440px; margin: auto; padding: 16px }
+  h1 { font-size: 17px; margin: 0 16px 0 0 }
+  label { display: flex; align-items: center; gap: 8px }
+  label[hidden] { display: none }
+  button, select { min-height: 44px; padding: 8px 12px; background: transparent; color: inherit; border: 1px solid #77736b; font: inherit }
+  canvas { display: block; width: min(100%, 1440px); margin: auto }
+  output { padding-inline-start: 12px }
+</style>
+<script src="../../docs/tipos.js" defer></script>
+<script src="banco.js" defer></script>
+<header>
+  <h1>Banco de letra</h1>
+  <select id="familia" aria-label="Familia"></select>
+  <label id="control" hidden><span id="eje"></span><input id="valor" type="range" min="0" max="1" step=".02"></label>
+  <button id="todas" type="button">VER LAS DIEZ</button>
+  <button id="guarda" type="button" disabled>GUARDAR JPG</button>
+  <output id="estado" aria-live="polite"></output>
+</header>
+<canvas id="hoja" aria-label="Lámina con la fuente de origen y los contornos de FLIP"></canvas>
+</html>

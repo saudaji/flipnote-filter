@@ -16,9 +16,19 @@ const Dibujo = (() => {
   // Los efectos de letra son los de flipEfectos (el primero deja la letra lisa).
   const effects=['LISO','MALLA','LÍNEAS','DESFASE','ESTIRAR','ESCURRIR','ENGORDAR','FLUIR'];
   const EFECTOS=[null,'malla','lineas','desfase','estirar','escurrir','engordar','fluir'];
+  // Los de una capa: los de la pieza y, al final, los que solo se dan por capa (VHS: el casete con sus ráfagas; PÍXEL).
+  // Una capa guarda su índice en esta lista: los de la pieza conservan el suyo y una pieza de antes no cambia.
+  const efectosCapa=[...effects,'VHS','PÍXEL'];
+  const EFECTOS_CAPA=[...EFECTOS,'casete','pixel'];
+  // (estos se reparten dentro de la caja de la capa: hay que darles su caja y el alto de la letra)
+  const EN_CAJA=new Set(['casete','pixel']);
   // Los movimientos son los de flipMovimiento que se dicen con mover, girar, escalar y los ejes de la letra.
   const motion=['QUIETO','FLOTAR','LATIR','REBOTAR','TEMBLAR','RESPIRAR'];
   const MOVS=[null,'flotar','latir','rebotar','temblar','respirar'];
+  // MOVIMIENTO por capa (campo `mov`: el id de flipMovimiento; 'quieto' la deja quieta aunque la pieza se mueva). Los
+  // que se dicen sobre una palabra. OLA corre por las letras; RASTRO es flotar dejando estela (el rastro solo no mueve).
+  const movsCapa=[['quieto','QUIETO'],['flotar','FLOTAR'],['latir','LATIR'],['rebotar','REBOTAR'],['temblar','TEMBLAR'],['respirar','RESPIRAR'],
+    ['ola','OLA'],['deslizar','DESLIZAR'],['entrar','ENTRAR'],['crecer','CRECER'],['barrido','BARRIDO'],['rastro','RASTRO']];
   const kits=['ORBITAL','PLIEGUE','IRIS','ESTRATOS','ANILLOS','ABANICO','ONDA','PRISMA'];
   const MOTIVOS=['motivo-orbital','motivo-pliegue','motivo-iris','motivo-estratos','motivo-anillos','motivo-abanico','motivo-onda','motivo-prisma'];
   // El acabado de la pieza entera (flipEfectos «acabado»): limpio, papel o polvo.
@@ -232,8 +242,10 @@ const Dibujo = (() => {
   // LETRAS: las de título son contornos de flipTipos; los datos chicos van en la letra de la piel.
   const trazos=new Map();let ejesBase=null;
   function ejesDe(font,delta){
-    if(!ejesBase){ejesBase={};for(const f of flipTipos.familias())ejesBase[f.id]=Object.fromEntries(f.ejes.map(e=>[e.id,e.def]));}
-    const [,familia,fijos]=fonts[font],e={...ejesBase[familia],...fijos};
+    // (font: el índice de una letra de la casa o, en una capa, el id de una familia de flipTipos)
+    const [,familia,fijos]=typeof font==='string'?[0,font,{}]:fonts[font];
+    if(!ejesBase||!(familia in ejesBase)){ejesBase={};for(const f of flipTipos.familias())ejesBase[f.id]=Object.fromEntries((f.ejes||[]).map(e=>[e.id,e.def]));}
+    const e={...ejesBase[familia],...fijos};
     if(delta)for(const k in delta)if(k in e)e[k]=clamp(e[k]+delta[k],0,1);
     for(const k in e)e[k]=Math.round(e[k]*50)/50;
     return [familia,e];
@@ -283,6 +295,39 @@ const Dibujo = (() => {
     if(!id||t==null)return QUIETO;
     const e=flipMovimiento.estado(id,{},t,indice);
     return {dx:e.dx,dy:e.dy,escala:e.escala,giro:e.giro,opacidad:e.opacidad,ejes:e.ejes&&Object.keys(e.ejes).length?e.ejes:null};
+  }
+  // El movimiento propio de una capa (null: quieta). Una de plantilla sin el suyo sigue a la pieza (solo el título).
+  const movPropio=o=>!!o&&typeof o.mov==='string'&&o.mov!=='quieto'&&movsCapa.some(m=>m[0]===o.mov);
+  function estadoMov(id,t,indice=0){
+    if(!id||id==='quieto'||t==null||!globalThis.flipMovimiento||!movsCapa.some(m=>m[0]===id))return null;
+    return flipMovimiento.estado(id==='rastro'?['flotar','rastro']:id,{},t,indice);
+  }
+  // Pintar `pinta(c, estado)` con un estado de flipMovimiento, en la caja W × H centrada en el origen de c: estela
+  // (ecos), recorte de CRECER, máscaras de BARRIDO, la vuelta de DESLIZAR dentro de su caja y lugar, giro, escala y
+  // opacidad. Sin estado, pinta tal cual.
+  function conMov(c,e,W,H,pinta){
+    if(!e){pinta(c,null);return;}
+    const uno=s=>{
+      if(!(s.opacidad>.001)||!(s.recorte>.001))return;
+      const x0=-W/2,y0=-H/2,L=3;
+      c.save();
+      if(s.opacidad<1)c.globalAlpha*=s.opacidad;
+      if(s.recorte<1){c.beginPath();c.rect(x0-W*L,y0-H*L,W*L+W*s.recorte,H*(2*L+1));c.clip();}   // (CRECER: se descubre de izquierda a derecha)
+      for(const m of s.mascaras||[]){
+        if(!(m.hasta>m.desde)){c.restore();return;}
+        c.beginPath();
+        if(m.forma==='recta')c.rect(x0+m.desde*W,y0-H*L,(m.hasta-m.desde)*W,H*(2*L+1));
+        else if(m.forma==='circular'){const R=Math.hypot(W,H)/2;c.arc(0,0,Math.max(.01,m.hasta*R),0,2*Math.PI);if(m.desde>0){c.moveTo(m.desde*R,0);c.arc(0,0,m.desde*R,0,2*Math.PI);}}
+        else{const u=(a,b)=>[x0+a*W,y0+b*H],a=2*m.desde,b=2*m.hasta;c.moveTo(...u(a+L,-L));c.lineTo(...u(b+L,-L));c.lineTo(...u(b-L,L));c.lineTo(...u(a-L,L));c.closePath();}
+        c.clip('evenodd');
+      }
+      if(s.envolverX){c.beginPath();c.rect(x0,y0-H*L,W,H*(2*L+1));c.clip();}
+      const en=dx=>{c.save();c.translate(dx*W,s.dy*H);if(s.giro)c.rotate(s.giro);if(s.escala!==1)c.scale(s.escala,s.escala);pinta(c,s);c.restore();};
+      en(s.dx);if(s.envolverX)en(s.dx-1);
+      c.restore();
+    };
+    for(const x of e.ecos||[])uno(x);
+    uno(e);
   }
   // EFECTOS: dos gráficas, una para la pieza grande (el lienzo que se edita y lo que se saca) y otra para las
   // muestras chicas, para que al alternar tamaños el motor no rehaga sus telas. Cada lienzo de destino guarda la
@@ -574,6 +619,7 @@ const Dibujo = (() => {
   const LEGIBLES=new Set(['malla','lineas','desfase']);
   function dataLayer(c,o,d,g,p,plan,im,canvas=null,t=null){
     if(!o.text)return;
+    if(canvas&&(movPropio(o)||o.grano>0))return datoPropio(c,o,d,g,p,plan,im,canvas,t);   // (campos nuevos: su camino)
     let ink=p[2];
     if(d.style.layout===5)ink=contrast(p[4],p[5],p[2],p[1]);
     else if(!sinFondo&&((im&&['sangre','duotono'].includes(plan.mode)&&d.style.layout!==2)||[0,1,3,6].includes(d.style.layout))){
@@ -582,15 +628,35 @@ const Dibujo = (() => {
       rect(c,-textWidth*.55,-g.height*.68,textWidth*1.1,g.height*1.36,p[1]);
     }
     // (un dato con efecto propio: su letra pasa por flipEfectos; la cartela de atrás no)
-    const ef=canvas&&o.effect!=null?EFECTOS[o.effect]:null;
+    const ef=canvas&&o.effect!=null?EFECTOS_CAPA[o.effect]:null;
     if(ef){
       const tr=c.getTransform(),clave=JSON.stringify([o,d.style.font,ink,p,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100))]);
-      if(conEfecto(c,canvas,o.id,clave,ef,ajustesEfecto(ef,p,p[1],o.color||ink,g.height*Math.hypot(tr.c,tr.d),canvas.width,canvas.height,d),t,k=>lettering(k,o,d,g,p,{ink:o.color||ink})))return;
+      const aj=ajustesEfecto(ef,p,p[1],o.color||ink,g.height*Math.hypot(tr.c,tr.d),canvas.width,canvas.height,d);
+      if(EN_CAJA.has(ef))Object.assign(aj,{caja:cajaUV(c,g.width,g.height,canvas.width,canvas.height),alto:g.height*Math.hypot(tr.c,tr.d)});
+      if(conEfecto(c,canvas,o.id,clave,ef,aj,t,k=>lettering(k,o,d,g,p,{ink:o.color||ink})))return;
     }
     lettering(c,o,d,g,p,{ink:o.color||ink});
   }
+  // Un dato con movimiento o grano propios: la cartela y la letra se mueven juntas; la letra pasa una vez por la
+  // gráfica (efecto y grano) y lo hecho se mueve.
+  function datoPropio(c,o,d,g,p,plan,im,canvas,t){
+    let ink=p[2],cartela=null;
+    if(d.style.layout===5)ink=contrast(p[4],p[5],p[2],p[1]);
+    else if(!sinFondo&&((im&&['sangre','duotono'].includes(plan.mode)&&d.style.layout!==2)||[0,1,3,6].includes(d.style.layout))){
+      const glyph=tipos(c,o.text,d.style.font,false),textWidth=Math.min(g.width,glyph.width*g.height/glyph.height);
+      cartela=k=>rect(k,-textWidth*.55,-g.height*.68,textWidth*1.1,g.height*1.36,p[1]);
+    }
+    const tinta=o.color||ink,ef=o.effect!=null?EFECTOS_CAPA[o.effect]:null,pasadas=[],tr=c.getTransform(),alto=g.height*Math.hypot(tr.c,tr.d);
+    if(ef){const aj=ajustesEfecto(ef,p,p[1],tinta,alto,canvas.width,canvas.height,d);if(EN_CAJA.has(ef))Object.assign(aj,{caja:cajaUV(c,g.width,g.height,canvas.width,canvas.height),alto});pasadas.push({ef,ajustes:aj});}
+    if(o.grano>0)pasadas.push(pasoGrano(o,d,alto));
+    const clave=JSON.stringify([o,d.style.font,tinta,p,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100))]);
+    const G=porGrafica(c,canvas,o.id,clave,k=>lettering(k,o,d,g,p,{ink:tinta}),pasadas,t);
+    const w=canvas.width,h=canvas.height,e=movPropio(o)?estadoMov(o.mov,t,0):null;
+    conMov(c,e,g.width,g.height,k=>{cartela?.(k);if(G)ponGrafica(k,G,w,h,tr);else lettering(k,o,d,g,p,{ink:tinta});});
+  }
   // El título: se mueve con flipMovimiento y, si lleva efecto, su letra va a una capa que pasa por flipEfectos.
   function titulo(c,canvas,o,d,g,p,plan,im,w,h,t,indice){
+    if(o.mov!=null||o.grano>0||(o.effect!=null&&EN_CAJA.has(EFECTOS_CAPA[o.effect])))return tituloPropio(c,canvas,o,d,g,p,plan,im,w,h,t,indice);   // (campos nuevos: su camino)
     const mv=movimiento(d,t,indice),ef=EFECTOS[o.effect!=null?o.effect:d.style.effect],G=ef?grafica(w,h):null;   // (con efecto propio, el suyo)
     const mueve=()=>{c.translate(mv.dx*g.width,mv.dy*g.height);c.rotate(mv.giro);c.scale(mv.escala,mv.escala);c.globalAlpha*=mv.opacidad;};
     if(G){
@@ -609,6 +675,39 @@ const Dibujo = (() => {
     }
     mueve();titleLayer(c,o,d,g,p,plan,im,w,h,null,mv.ejes);
   }
+  // El título con movimiento propio (o el de la pieza, si no lo tiene), grano o un efecto de capa (VHS, PÍXEL): la letra
+  // pasa una vez por la gráfica (efecto y luego grano) y lo hecho se mueve con conMov (estela, barrido, vuelta…).
+  function tituloPropio(c,canvas,o,d,g,p,plan,im,w,h,t,indice){
+    const e=o.mov!=null?estadoMov(o.mov,t,indice):estadoMov(MOVS[d.style.motion],t,indice);
+    const ejesDe=s=>s?.ejes&&Object.keys(s.ejes).length?s.ejes:null;
+    const ef=EFECTOS_CAPA[o.effect!=null?o.effect:d.style.effect],G=ef||o.grano>0?grafica(w,h):null;
+    if(G){
+      try{
+        const x=capaDe(canvas,G,w,h),tr=c.getTransform(),ejes=ejesDe(e);
+        const clave=JSON.stringify([w,h,d.format,d.style.layout,d.style.edition,d.style.font,d.style.pal,p,o,ejes,plan.mode,d.photoMeta?.colors,im?im.src.length:0,d.objects.length]);
+        const nueva=x.clave!==clave;
+        if(nueva){G.tinta.setTransform(1,0,0,1,0,0);G.tinta.clearRect(0,0,w,h);}
+        const {ink,bg}=titleLayer(c,o,d,g,p,plan,im,w,h,nueva?G.tinta:SALTA,ejes);
+        if(nueva){sube(G,x.tex,G.hoja);x.clave=clave;}
+        const pasadas=[];
+        if(ef){
+          // (el alto de un renglón: el título reparte su caja entre sus renglones)
+          const paleta=LEGIBLES.has(ef)?paletaEfecto(p,bg,ink):[[].concat(bg)[0],ink,p[3],p[4],p[5]],alto=g.height*Math.hypot(tr.c,tr.d)/(renglonesDe(o,g.width,g.height).length*1.18);
+          pasadas.push({ef,ajustes:{...(MANDOS[ef]?MANDOS[ef](w,h,g,d):null),paleta,semilla:semillaDe(d),...(EN_CAJA.has(ef)?{caja:cajaUV(c,g.width,g.height,w,h),alto}:null)}});
+        }
+        if(o.grano>0)pasadas.push(pasoGrano(o,d,g.height*Math.hypot(tr.c,tr.d)/(renglonesDe(o,g.width,g.height).length*1.18)));
+        const gl=G.gl;let tex=x.tex;
+        pasadas.forEach((pa,i)=>{
+          if(i){if(!G.paso){G.paso=gl.createTexture();G.pasoW=0;G.pasoH=0;}gl.bindTexture(gl.TEXTURE_2D,G.paso);
+            if(G.pasoW!==w||G.pasoH!==h){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);G.pasoW=w;G.pasoH=h;for(const [a,b] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);}
+            gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,w,h);G.motor.invalida?.(G.paso);tex=G.paso;}
+          pasa(G,tex,w,h,pa.ef,{...pa.ajustes,capaId:canvas.__capa+(i?'|'+i:'')},t);
+        });
+        conMov(c,e,g.width,g.height,k=>ponGrafica(k,G,w,h,tr));return;
+      }catch(err){console.error(err);}
+    }
+    conMov(c,e,g.width,g.height,(k,s)=>titleLayer(k,o,d,g,p,plan,im,w,h,null,ejesDe(s)));
+  }
   // t: fase del bucle de 0 a 1 (null o pieza quieta: el cuadro de reposo). opciones.sinFondo: la pieza sin su fondo,
   // sobre un lienzo transparente (ver sinFondo). Para dibujar por partes (el editor, mientras se arrastra una capa):
   // opciones.fondo false (sin fondo, lienzo limpio y transparente), opciones.desde / hasta (solo las capas de ese
@@ -619,7 +718,9 @@ const Dibujo = (() => {
     try{return dibuja(destino,d,photo,t,sel,gesture);}finally{sinFondo=false;parte=null;}
   }
   // Una capa libre (con `tipo`) la dibuja quien registró su tipo (Lienzo, lienzo.js): aquí solo se le da su lugar.
-  const algunaMueve=d=>!!api.capaSeMueve&&d.objects.some(o=>o.tipo&&!o.oculta&&api.capaSeMueve(o));
+  // (una de plantilla se mueve con su movimiento propio o con un efecto vivo propio: el VHS y sus ráfagas)
+  const vivaPropia=o=>movPropio(o)||(o.effect!=null&&EFECTOS_CAPA[o.effect]==='casete');
+  const algunaMueve=d=>d.objects.some(o=>!o.oculta&&(o.tipo?!!api.capaSeMueve&&api.capaSeMueve(o):vivaPropia(o)));
   function dibuja(destino,d,photo,t,sel,gesture){
     const canvas=destino.canvas||destino,c=destino.canvas?destino:canvas.getContext('2d'),w=canvas.width,h=canvas.height,p=paletteOf(d);
     if(!MOVS[d.style.motion]&&!algunaMueve(d))t=null;
@@ -725,6 +826,49 @@ const Dibujo = (() => {
       return true;
     }catch(_){return false;}
   }
+  // UNA CAPA POR LA GRÁFICA, en pasadas: lo que pinta `pinta(k)` (con la transformación de c ya puesta en k) sube a su
+  // textura solo si cambió la clave; luego cada pasada en orden (un efecto, el grano), la siguiente sobre lo que dejó la
+  // anterior. Deja el resultado en el lienzo de la gráfica y lo devuelve (G), o null si no hay gráfica. Quien llama lo
+  // pone enseguida (la gráfica es de todas las capas): G.lienzo, de (0, G.lienzo.height − h) a w × h.
+  function porGrafica(c,canvas,id,clave,pinta,pasadas,t){
+    const w=canvas.width,h=canvas.height,G=grafica(w,h);if(!G||!pasadas.length)return null;
+    try{
+      const capa=(canvas.__capa||(canvas.__capa=++serie))+'|'+id,x=capaDe({__capa:capa},G,w,h),k=w+'x'+h+'|'+clave;
+      if(x.clave!==k){
+        G.tinta.setTransform(1,0,0,1,0,0);G.tinta.clearRect(0,0,w,h);
+        G.tinta.save();G.tinta.setTransform(c.getTransform());pinta(G.tinta);G.tinta.restore();
+        sube(G,x.tex,G.hoja);x.clave=k;
+      }
+      const gl=G.gl;let tex=x.tex;
+      pasadas.forEach((pa,i)=>{
+        if(i){   // (lo que dejó la pasada anterior, a una textura de paso: una copia dentro de la gráfica)
+          if(!G.paso){G.paso=gl.createTexture();G.pasoW=0;G.pasoH=0;}
+          gl.bindTexture(gl.TEXTURE_2D,G.paso);
+          if(G.pasoW!==w||G.pasoH!==h){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);G.pasoW=w;G.pasoH=h;
+            for(const [a,b] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);}
+          gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,w,h);
+          G.motor.invalida?.(G.paso);tex=G.paso;
+        }
+        pasa(G,tex,w,h,pa.ef,{...pa.ajustes,capaId:capa+(i?'|'+i:'')},t);
+      });
+      return G;
+    }catch(err){console.error(err);return null;}
+  }
+  // Lo que dejó porGrafica, puesto en c con la transformación de c relativa a `fija` (la de cuando se pintó): así se
+  // mueve, gira y escala lo ya hecho sin volver a pasarlo por la gráfica.
+  function ponGrafica(c,G,w,h,fija){
+    const T=c.getTransform().multiply(fija.inverse());
+    c.save();c.setTransform(T);c.drawImage(G.lienzo,0,G.lienzo.height-h,w,h,0,0,w,h);c.restore();
+  }
+  // La caja (−W/2…W/2 × −H/2…H/2 en las unidades de c) en uv de la gráfica (y hacia arriba), para los efectos que se
+  // reparten dentro de la capa.
+  function cajaUV(c,W,H,w,h){
+    const T=c.getTransform();let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+    for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1]]){const p=T.transformPoint({x:a*W/2,y:b*H/2});x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
+    return [x0/w,1-y1/h,x1/w,1-y0/h];
+  }
+  // El grano de una capa (campo `grano`, 0…1; `granoTam`, el tamaño medido de la foto de abajo): una pasada más.
+  const pasoGrano=(o,d,alto=0)=>({ef:'grano',ajustes:{cantidad:clamp(+o.grano||0,0,1),tam:clamp(Number.isFinite(o.granoTam)?o.granoTam:.3,0,1),orilla:.6,semilla:semillaDe(d),alto}});
   // Los mandos y la paleta que un efecto pide para una letra de alto `alto` px sobre el fondo `bg` con tinta `ink`.
   function ajustesEfecto(ef,p,bg,ink,alto,w,h,d){
     const paleta=LEGIBLES.has(ef)?paletaEfecto(p,bg,ink):[bg,ink,p[3],p[4],p[5]];
@@ -735,6 +879,8 @@ const Dibujo = (() => {
     // (para las capas libres de lienzo.js: la imagen de un fotoId, las letras de la casa, los efectos y el acabado)
     imagen:imagenDe,ejes:ejesDe,glifo:(texto,font,delta)=>tipos(null,texto,font,true,delta),EFECTOS,conEfecto,ajustesEfecto,acaba,
     capaLibre:null,capaSeMueve:null,filasDeLetra,SANGRE,
+    // (por capa: efectos, movimientos y la gráfica en pasadas)
+    efectosCapa,EFECTOS_CAPA,EN_CAJA,movsCapa,movPropio,estadoMov,conMov,porGrafica,ponGrafica,cajaUV,pasoGrano,semillaDe,
     // (los adornos del acomodo de una pieza, sin dibujar: tipo, nombre, caja y si son a sangre; hayFoto: la de la pieza)
     adornos:(d,w,h,hayFoto=!!d.photoMeta)=>{const plan=composition(d),im=hayFoto&&!conFondo(d)||hayFoto&&!['sangre','duotono'].includes(plan.mode)?{}:null;return adornosDe(d,w,h,paletteOf(d),plan,im).map(({pinta,...a})=>a);}};
   return api;

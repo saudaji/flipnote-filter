@@ -9,6 +9,9 @@
 // botón de aceptar; cada uno es un paso de DESHACER.
 const Riel=(()=>{
   const escritorio=matchMedia('(min-width:821px)');
+  // (a 520 px o menos la barra de arriba no tiene lugar para FORMATO sin cortar el nombre: va primera en el riel)
+  const angosta=matchMedia('(max-width:520px)');
+  angosta.addEventListener('change',()=>{if(state.view==='editor')drawRail();});
   const host=()=>escritorio.matches?$('deskPanel'):$('mobileTools');
   let moduloPanel=null,herramienta=null,bandejaQue='';
   const doc=()=>state.doc;
@@ -28,7 +31,10 @@ const Riel=(()=>{
   function agrega(capa,{escribir=false,nueva=false,elegir=true,sinPaso=false}={}){
     if(state.view!=='editor'||!doc())return null;
     if(doc().objects.length>=60){status('60 CAPAS · BORRA UNA');return null;}
-    Gestos.termina();Lienzo.normaliza(capa);if(!sinPaso)checkpoint();
+    Gestos.termina();Lienzo.normaliza(capa);
+    // Un texto que nace sobre una foto toma el grano de esa foto (medido bajo él); sobre un fondo liso, ninguno.
+    if(capa.tipo==='texto'&&capa.grano==null){try{const g=Lienzo.granoBajo(doc(),photo,capa.x,capa.y);if(g){capa.grano=g.grano;capa.granoTam=g.tam;}}catch(err){console.error(err);}}
+    if(!sinPaso)checkpoint();
     doc().objects.push(capa);if(elegir)selected=capa.id;
     if(panel!=='modulo')panel='';
     editorDirty=true;saved();info();drawRail();
@@ -84,8 +90,9 @@ const Riel=(()=>{
   // ── LA FILA DE ABAJO ──────────────────────────────────────────────────────────────────────────────────────────
   function riel(rail){
     const fondoAbierto=panel==='color'&&!selected,abierta=q=>panel==='modulo'&&bandejaQue===q;
-    const items=[['texto','TEXTO',agregaTexto,false,'Agregar un texto'],['forma','FORMA',agregaForma,abierta('forma'),'Agregar una forma'],
-      ['imagen','IMAGEN',agregaImagen,abierta('imagen'),'Agregar una imagen']];
+    const items=angosta.matches?[['formato',D.formats[doc().format][1],()=>abre('formato'),panel==='formato','Formato de la pieza · '+D.formats[doc().format][0]]]:[];
+    items.push(['texto','TEXTO',agregaTexto,false,'Agregar un texto'],['forma','FORMA',agregaForma,abierta('forma'),'Agregar una forma'],
+      ['imagen','IMAGEN',agregaImagen,abierta('imagen'),'Agregar una imagen']);
     for(const t of Lienzo.tipos()){
       const def=Lienzo.tipo(t);if(!def?.tecla||['texto','forma','imagen'].includes(t))continue;
       items.push(['tipo-'+t,def.tecla,()=>usaTecla(def,t),herramienta===def&&Gestos.tomado()]);
@@ -103,6 +110,11 @@ const Riel=(()=>{
     const def=o.tipo&&Lienzo.tipo(o.tipo);
     if(def?.tecla&&def.alTecla)items.push(['tipo-'+o.tipo,def.tecla,()=>usaTecla(def,o.tipo),false,'Seguir con '+def.tecla]);   // (seguir dibujando en esta capa)
     if(ES_TEXTO(o))items.push(['letra','LETRA',()=>abre('capa:letra'),p('letra')],['efecto','EFECTO',()=>abre('capa:efecto'),p('efecto')]);
+    // MOVIMIENTO: el de la capa (texto, de plantilla o libre, y toda capa libre); CURVA en el texto libre; GRANO en el
+    // texto y en las figuras y pegatinas.
+    if(!o.adorno&&(o.tipo||ES_TEXTO(o)))items.push(['mov','MOVIMIENTO',()=>abre('capa:mov'),p('mov')]);
+    if(o.tipo==='texto')items.push(['curva','CURVA',()=>abre('capa:curva'),p('curva')]);
+    if(ES_TEXTO(o)||Lienzo.CON_GRANO.has(o.tipo))items.push(['grano','GRANO',()=>abre('capa:grano'),p('grano')]);
     if(o.role==='graphic')items.push(['grafico','GRÁFICO',()=>abre('capa:grafico'),p('grafico')]);
     if(o.tipo==='forma')items.push(['figura','FIGURA',()=>abre('capa:figura'),p('figura')],['contorno','CONTORNO',()=>abre('capa:contorno'),p('contorno')]);
     let extra=[];try{extra=Lienzo.tipo(o.tipo)?.mandos?.(o,Lienzo.api)||[];}catch(err){console.error(err);}
@@ -136,8 +148,7 @@ const Riel=(()=>{
     if(tel)items.push(['pieza-pal','PALETA',()=>abre('pieza:pal'),p('pal')]);
     if(tel&&plantilla)items.push(['pieza-font','LETRA',()=>abre('pieza:font'),p('font')],['pieza-effect','EFECTO',()=>abre('pieza:effect'),p('effect')],['pieza-motion','MOVIMIENTO',()=>abre('pieza:motion'),p('motion')]);
     if(plantilla)items.push(['pieza-layout','ACOMODO',()=>abre('pieza:layout'),p('layout')],['pieza-kit','GRÁFICO',()=>abre('pieza:kit'),p('kit')]);
-    items.push(['pieza-finish','ACABADO',()=>abre('pieza:finish'),p('finish')]);
-    if(tel)items.push(['pieza-format','FORMATO',()=>abre('pieza:format'),p('format')]);
+    items.push(['pieza-finish','ACABADO',()=>abre('pieza:finish'),p('finish')]);   // (FORMATO está en la barra de arriba, a un toque)
     if(plantilla)items.push(['foto','FOTO',()=>{destinoFoto='foto';$('file').click();},false,'La foto de la plantilla'],['otra','⤨ OTRA',()=>proposal(1,true),false,'Otra propuesta de la plantilla']);
     items.push(['juego','JUEGO',()=>sacar(true),false,'Sacar la pieza en los cinco formatos']);
     h.prepend(fila(items,'menu opciones teclas-pieza'));
@@ -160,17 +171,57 @@ const Riel=(()=>{
     const actual=()=>o[campo]==null?0:o[campo]+1;
     return opciones(['DE LA PIEZA',...lista],actual,i=>{if(i===0)delete o[campo];else o[campo]=i-1;});
   }
+  // Las letras que se le dan a una capa: las de la casa (por su índice, como siempre) y, después, cada familia que
+  // flipTipos.familias() traiga y la casa no tenga (por su id). Una diferida se pide al elegirla (ver Lienzo).
+  function letrasCapa(){
+    const casa=new Set(D.fonts.map(f=>f[1])),out=D.fonts.map((f,i)=>({nombre:f[0],valor:i,familia:f[1]}));
+    let fams=[];try{fams=flipTipos.familias();}catch(_){}
+    for(const f of fams)if(!casa.has(f.id))out.push({nombre:String(f.nombre||f.id).toLocaleUpperCase('es'),valor:f.id,familia:f.id});
+    return out;
+  }
+  const familiaDe=v=>{try{return flipTipos.familias().find(f=>f.id===(typeof v==='string'?v:D.fonts[D.clamp(v|0,0,D.fonts.length-1)][1]))||null;}catch(_){return null;}};
+  // Un deslizador de la capa (CURVA, GRANO): en vivo; un paso de deshacer por arrastre.
+  function deslizador(h,{nombre,min,max,valor,texto,pon,iman=null}){
+    const caja=document.createElement('div');caja.className='opacidad deslizador';
+    const r=document.createElement('input');r.type='range';r.min=String(min);r.max=String(max);r.step='1';r.value=String(valor);r.setAttribute('aria-label',nombre);
+    const v=document.createElement('b');v.textContent=texto(valor);let tomado=false;
+    r.oninput=()=>{let x=+r.value;if(iman!=null&&Math.abs(x-iman)<=3)x=iman;if(!tomado){checkpoint();tomado=true;}pon(x);v.textContent=texto(x);editorDirty=true;};
+    r.onchange=()=>{tomado=false;saved();};
+    caja.append(r,v);h.append(caja);return r;
+  }
+  // FORMATO (la tecla de la barra): la fila de formatos. AVATAR es el 1:1 que acomoda la plantilla dentro del círculo
+  // de perfil: solo se ofrece si la pieza tiene capas de plantilla (sin ellas sería el mismo CUADRADO).
+  function panelFormato(h){
+    const d=doc(),lista=[0,1,2,3].concat(d.objects.some(o=>o.role)?[4]:[]);
+    const f=fila(lista.map(i=>['formato-'+i,D.formats[i][0]+' '+D.formats[i][1],()=>Tiras.selectFormat(i),d.format===i,'Formato '+D.formats[i][0]+' '+D.formats[i][1]]),'menu opciones formatos');
+    // (cada tecla en dos pisos: el nombre y, abajo, su proporción; así caben las cuatro a 395 px)
+    for(const b of f.querySelectorAll('button')){const [n,r]=b.textContent.split(' '),a=document.createElement('span'),c=document.createElement('small');a.textContent=n;c.textContent=r;b.replaceChildren(a,' ',c);}
+    h.append(f);
+  }
   function panelCapa(h,k,o){
     const d=doc();
     if(k==='letra'){
+      const letras=letrasCapa();
       if(o.tipo==='texto'){
-        h.append(opciones(D.fonts.map(f=>f[0]),()=>o.letra|0,i=>{o.letra=i;}));
-        const peso=Lienzo.PESOS.findIndex(x=>x[1]===(o.peso||0));
-        h.append(opciones(Lienzo.PESOS.map(x=>x[0]),()=>peso,i=>{o.peso=Lienzo.PESOS[i][1];}));
-      }else h.append(propio(o,'font',D.fonts.map(f=>f[0])));
+        h.append(opciones(letras.map(l=>l.nombre),()=>letras.findIndex(l=>l.valor===(typeof o.letra==='string'?o.letra:o.letra|0)),i=>{o.letra=letras[i].valor;if(!familiaDe(o.letra)?.ejes?.some(e=>e.id==='cursiva'))delete o.cursiva;}));
+        const peso=Lienzo.PESOS.findIndex(x=>x[1]===(o.peso||0)),cursiva=familiaDe(o.letra)?.ejes?.some(e=>e.id==='cursiva');
+        h.append(opciones(Lienzo.PESOS.map(x=>x[0]),()=>peso,i=>{o.peso=Lienzo.PESOS[i][1];},cursiva?[['cursiva','CURSIVA',()=>{checkpoint();if(o.cursiva)delete o.cursiva;else o.cursiva=true;editorDirty=true;saved();drawRail();},!!o.cursiva]]:null));
+      }else{
+        const actual=()=>o.font==null?0:1+letras.findIndex(l=>l.valor===o.font);
+        h.append(opciones(['DE LA PIEZA',...letras.map(l=>l.nombre)],actual,i=>{if(i===0)delete o.font;else o.font=letras[i-1].valor;}));
+      }
     }else if(k==='efecto'){
-      if(o.tipo==='texto')h.append(opciones(D.effects,()=>o.efecto|0,i=>{o.efecto=i;}));
-      else h.append(propio(o,'effect',D.effects));
+      if(o.tipo==='texto')h.append(opciones(D.efectosCapa,()=>o.efecto|0,i=>{o.efecto=i;}));
+      else h.append(propio(o,'effect',D.efectosCapa));
+    }else if(k==='mov'){
+      // (por id: `mov` guarda el de flipMovimiento; QUIETO en una libre es no tener campo)
+      const ids=D.movsCapa.map(m=>m[0]),nombres=D.movsCapa.map(m=>m[1]);
+      if(o.tipo)h.append(opciones(nombres,()=>Math.max(0,ids.indexOf(o.mov||'quieto')),i=>{if(i===0)delete o.mov;else o.mov=ids[i];}));
+      else h.append(opciones(['DE LA PIEZA',...nombres],()=>o.mov==null?0:1+Math.max(0,ids.indexOf(o.mov)),i=>{if(i===0)delete o.mov;else o.mov=ids[i-1];}));
+    }else if(k==='curva'){
+      deslizador(h,{nombre:'Curva del texto',min:-100,max:100,valor:Math.round(+o.curva||0),iman:0,texto:x=>(x>0?'+':x<0?'−':'')+Math.abs(x),pon:x=>{if(x)o.curva=x;else delete o.curva;}});
+    }else if(k==='grano'){
+      deslizador(h,{nombre:'Grano de la capa',min:0,max:100,valor:Math.round((+o.grano||0)*100),texto:x=>String(x),pon:x=>{if(x>0)o.grano=x/100;else delete o.grano;}});
     }else if(k==='grafico')h.append(opciones(D.kits,()=>d.style.kit,i=>{d.style.kit=i;}));
     else if(k==='figura'){const fs=['rect','elipse','linea'];h.append(opciones(['RECTÁNGULO','ELIPSE','LÍNEA'],()=>fs.indexOf(o.figura),i=>{
       o.figura=fs[i];if(!o.color)o.color=D.paletteOf(d)[fs[i]==='linea'?2:3];
@@ -221,6 +272,7 @@ const Riel=(()=>{
     const h=host(),o=object();
     if(panel==='capas'){Pila.pinta(h);return;}
     if(panel==='sacar'){panelSacar(h);return;}
+    if(panel==='formato'){panelFormato(h);return;}
     if(panel==='pieza'||panel.startsWith('pieza:'))panelPieza(h,panel.slice(6));
     else if(panel.startsWith('capa:')&&o)panelCapa(h,panel.slice(5),o);
     else if(panel.startsWith('mando:')&&o){
@@ -242,6 +294,7 @@ const Riel=(()=>{
     document.body.dataset.panel=panel.split(':')[0]||'';
     document.body.classList.toggle('con-panel',!!panel&&!['write','reel','color'].includes(panel));
     $('verCapas').setAttribute('aria-pressed',String(panel==='capas'));$('out').setAttribute('aria-pressed',String(panel==='sacar'));
+    $('formato')?.setAttribute('aria-pressed',String(panel==='formato'));
     if(panel==='reel'){pintaCarrete(rail);return;}
     if(panel==='color'){Colores.pinta(rail,escritorio.matches?$('deskColor'):$('mobileTools'));return;}
     if(writing){tiraEscribir(rail);pintaPanel();return;}

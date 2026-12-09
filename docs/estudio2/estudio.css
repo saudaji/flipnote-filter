@@ -152,6 +152,7 @@ body.en-editor #editor{padding-top:0;gap:0}
 .barra #docTitle{flex:1 1 auto;min-width:0;justify-content:flex-start;text-align:left;font-size:17px;font-weight:760;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px;display:block}
 .barra #nombreDoc{flex:1 1 auto;min-width:0;min-height:44px;border:1px solid var(--edge);background:var(--card);border-radius:12px;padding:0 10px;font-size:16px;font-weight:700}
 .barra #verCapas{border:1px solid var(--edge)}.barra #verCapas[aria-pressed=true]{background:var(--ink);color:var(--bed);border-color:var(--ink)}
+.barra #formato{flex:none;min-width:44px;padding:0 6px;font-variant-numeric:tabular-nums;letter-spacing:0;color:var(--muted)}.barra #formato[aria-pressed=true]{background:var(--ink);color:var(--bed)}
 .barra #out{background:var(--ink);color:var(--bed);font-weight:760}.barra #out[aria-pressed=true]{background:var(--key);color:var(--ink)}
 body.en-editor #stage{border-radius:0;background:transparent}
 #rail{min-height:52px;padding:2px 8px;flex:none;gap:4px}
@@ -178,3 +179,9 @@ body.escribiendo .barra,body.escribiendo #mobileTools{display:none}
 /* Un módulo en la fila de abajo (la fila del pincel, el encuadre): ocupa la fila; ✓ LISTO a la izquierda. */
 #rail.con-modulo{gap:4px}#rail>.modulo-en-fila{flex:1 1 auto;min-width:0;max-width:100%}
 #rail.con-modulo>button[data-k=listo-modulo]{flex:none;background:var(--ink);color:var(--bed);min-height:48px}
+/* (CURVA y GRANO: un deslizador con su valor, como OPACIDAD; la fila de formatos) */
+.deslizador b{flex:0 0 44px}.menu.opciones.formatos button{flex:1 1 0;min-width:44px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;padding:0 4px;line-height:1.05}
+.menu.opciones.formatos small{font-size:11px;font-variant-numeric:tabular-nums;opacity:.72}
+/* FORMATO: en la barra; a 520 px o menos, primera tecla del riel (la barra no le deja lugar al nombre) */
+#rail .menu.riel button[data-k=formato]{flex:0 0 44px;padding:0;font-variant-numeric:tabular-nums;letter-spacing:0}
+@media(max-width:520px){.barra #formato{display:none}#rail .menu.riel:has(button[data-k=formato]){gap:3px}#rail .menu.riel:has(button[data-k=formato]) button{padding:0 2px;letter-spacing:0}}

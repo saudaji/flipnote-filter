@@ -128,33 +128,72 @@ const Lienzo=(()=>{
     return true;
   }
   // Dibujar una capa libre (Dibujo la llama en su lugar de la pila): su lugar, su giro, su escala y su opacidad.
+  // Con movimiento propio (`mov`) o grano (`grano`, en las que lo admiten) se dibuja aquí con ellos; el texto los lleva
+  // él mismo. Sin esos campos, como siempre.
+  const CON_GRANO=new Set(['texto','forma','figura','pegatina']);
   function dibujaCapa(c,o,d,w,h,t,p,sinFondo){
     const def=tipos.get(o.tipo);if(!def)return;   // (un tipo que no cargó no se dibuja, pero se queda en la pieza)
     const k=uDe(w,h)*(o.escala||1);
     c.translate(o.x*w,o.y*h);c.rotate(o.giro||0);c.scale(k,k);
     if(o.opacidad!=null&&o.opacidad<1)c.globalAlpha*=Math.max(0,o.opacidad);
-    def.dibuja(c,o,t,entorno(d,w,h,sinFondo,c.canvas?.__vista===true));
+    const en=entorno(d,w,h,sinFondo,c.canvas?.__vista===true),mueve=D.movPropio(o),grano=o.grano>0&&CON_GRANO.has(o.tipo);
+    if(o.tipo==='texto'||!(mueve||grano)){def.dibuja(c,o,t,en);return;}
+    const e=mueve?D.estadoMov(o.mov,t,0):null;let m={w:120,h:120};try{m=def.caja(o,en)||m;}catch(_){}
+    if(grano&&c.canvas?.width){
+      const canvas=c.canvas,tr=c.getTransform(),vivo=(()=>{try{return !!def.seMueve?.(o);}catch(_){return false;}})();
+      const clave=JSON.stringify([o,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100)),vivo?t:null,en.paleta]);
+      const G=D.porGrafica(c,canvas,'g|'+o.id,clave,x=>def.dibuja(x,o,t,en),[D.pasoGrano(o,d)],t);
+      if(G){D.conMov(c,e,m.w,m.h,x=>D.ponGrafica(x,G,canvas.width,canvas.height,tr));return;}
+    }
+    D.conMov(c,e,m.w,m.h,x=>def.dibuja(x,o,t,en));
   }
   D.capaLibre=dibujaCapa;
-  D.capaSeMueve=o=>{const def=tipos.get(o.tipo);try{return !!def?.seMueve?.(o);}catch(_){return false;}};
+  D.capaSeMueve=o=>{if(D.movPropio(o))return true;const def=tipos.get(o.tipo);try{return !!def?.seMueve?.(o);}catch(_){return false;}};
 
   // ── TEXTO: las letras de la casa (flipTipos), en renglones, con color, letra, peso, alineación y efecto ──────────
+  // Campos nuevos (una capa sin ellos se dibuja como siempre, punto por punto): `letra` puede ser el id de una familia
+  // de flipTipos (las de la casa siguen siendo su índice), `cursiva` (si la familia tiene ese eje), `mov` (movimiento
+  // propio), `curva` (−100…100: arco hacia arriba o hacia abajo; ±100 = círculo; cada renglón en su arco, todos con
+  // el mismo centro), `grano` (0…1) y `granoTam` (0…1, el tamaño del grano de la foto de abajo al nacer). El efecto es
+  // un índice de Dibujo.efectosCapa (VHS y PÍXEL van después de los de la pieza).
   const medidas=new Map();
   const PESOS=[['FINA',-.3],['NORMAL',0],['GRUESA',.25]];
-  function mideTexto(o){
-    const letra=D.clamp(o.letra|0,0,D.fonts.length-1),peso=Number.isFinite(o.peso)?o.peso:0,texto=String(o.texto||'');
-    const clave=letra+'|'+peso+'|'+texto;let m=medidas.get(clave);if(m)return m;
+  const q50=v=>Math.round(v*50)/50;
+  // Una familia diferida (cuando existan: `lista` falso y `carga()` → promesa) se pide una vez y, mientras llega, la
+  // capa va en la primera de la casa.
+  const pedidas=new Set();
+  function familiaLista(id){
+    const f=flipTipos.familias().find(x=>x.id===id);if(!f)return false;
+    if(f.lista===false&&typeof f.carga==='function'){
+      if(!pedidas.has(id)){pedidas.add(id);Promise.resolve().then(()=>f.carga()).then(()=>{medidas.clear();Lienzo.api?.repinta?.();},()=>{}).finally(()=>pedidas.delete(id));}
+      return false;
+    }
+    return f.lista!==false;
+  }
+  // La familia y los ejes de una capa de texto: con su peso, su cursiva y lo que el movimiento le sume al peso.
+  function letraDe(o,masPeso=0){
+    const peso=Number.isFinite(o.peso)?o.peso:0,cual=typeof o.letra==='string'&&familiaLista(o.letra)?o.letra:D.clamp(typeof o.letra==='string'?0:o.letra|0,0,D.fonts.length-1);
+    const p=peso+masPeso,[familia,ejes]=D.ejes(cual,p?{peso:p}:null);
+    if(o.cursiva&&'cursiva' in ejes)ejes.cursiva=1;
+    return [familia,ejes,cual];
+  }
+  // mov: lo que el movimiento le cambia a la letra en este cuadro ({clave, peso} o {clave, ola: [por letra]}).
+  function mideTexto(o,mov=null){
+    const peso=Number.isFinite(o.peso)?o.peso:0,texto=String(o.texto||''),letra=typeof o.letra==='string'?o.letra:D.clamp(o.letra|0,0,D.fonts.length-1);
+    const clave=letra+'|'+peso+'|'+texto+(o.cursiva?'|c':'')+(mov?'|'+mov.clave:'');let m=medidas.get(clave);if(m)return m;
     if(medidas.size>300)medidas.clear();
-    const [familia,ejes]=D.ejes(letra,peso?{peso}:null);
+    const [familia,ejes]=letraDe(o),[,ejesMov]=mov?.peso?letraDe(o,mov.peso):[0,ejes];
+    const porLetra=mov?.ola?(i=>({...ejes,peso:D.clamp(q50((ejes.peso??.7)+(mov.ola[i]||0)),0,1)})):null;
     const H=flipTipos.mide('H',familia,ejes,100),capY=H.y,capH=Math.max(1,H.alto),paso=capH*1.5;
     const filas=texto.split('\n').map(l=>{const v=l.replace(/\s+$/,'');if(!v)return {vacia:true,x:0,ancho:0};
-      const mm=flipTipos.mide(v,familia,ejes,100),av=mm.avances||[],bordes=[];
+      const ej=porLetra?(i=>porLetra(i)):ejesMov,mm=flipTipos.mide(v,familia,ej,100),av=mm.avances||[],bordes=[];
       if(av.length===v.length){for(const a of av)bordes.push(a.x);const u=av[av.length-1];bordes.push(u?u.x+u.avance:0);}else for(let j=0;j<=v.length;j++)bordes.push(mm.x+mm.ancho*j/Math.max(1,v.length));
-      return {path:flipTipos.traza(v,familia,ejes,100),x:mm.x,ancho:mm.ancho,avance:mm.avance,bordes};});
+      return {path:flipTipos.traza(v,familia,ej,100),x:mm.x,ancho:mm.ancho,avance:mm.avance,bordes,v,av,ej};});
     const ancho=Math.max(capH*.6,...filas.map(f=>f.ancho)),alto=capH+(filas.length-1)*paso;
-    m={filas,capY,capH,paso,ancho,alto};medidas.set(clave,m);return m;
+    m={filas,capY,capH,paso,ancho,alto,familia};medidas.set(clave,m);return m;
   }
-  function pintaTexto(k,o,m,tinta){
+  function pintaTexto(k,o,m,tinta,curva=0){
+    if(curva){pintaArco(k,o,m,tinta,curva);return;}
     const al=o.alinea||'centro';
     k.fillStyle=tinta;
     m.filas.forEach((f,i)=>{
@@ -163,8 +202,89 @@ const Lienzo=(()=>{
       k.save();k.translate(x,yc-(m.capY+m.capH/2));k.fill(f.path);k.restore();
     });
   }
+  // CURVA: cada letra rígida, sobre su arco (la letra sigue siendo su contorno). Un renglón de largo L con curva c
+  // recorre 2π·|c|/100 de un círculo de radio R = L / ese ángulo (±100: el círculo entero); con varios renglones todos
+  // comparten el centro y cada uno va a su radio (los de afuera, más grandes): el que más vuelta da recorre ese ángulo y
+  // los demás menos, sin encimarse. Positivo: arco hacia arriba (el centro queda abajo). El dibujo se centra en su caja.
+  const curvaDe=o=>Lienzo.escribiendo===o.id?0:D.clamp(Math.round(+o.curva||0),-100,100);
+  function letrasDe(f,m){
+    if(f.letras)return f.letras;
+    const pz=flipTipos.piezas(f.v,m.familia,f.ej,100),porIndice=new Map();
+    for(const q of pz){let x=porIndice.get(q.indice);if(!x){x=new Path2D();porIndice.set(q.indice,x);}x.addPath(q.path);}
+    f.letras=f.av.map((a,i)=>({path:porIndice.get(i)||null,cx:a.x+a.avance/2,ancho:a.avance}));
+    return f.letras;
+  }
+  function arcoDe(o,m,curva){
+    const al=o.alinea||'centro',clave=curva+'|'+al;m.arcos||(m.arcos=new Map());
+    let a=m.arcos.get(clave);if(a)return a;
+    // (el radio de referencia: el que hace que el renglón que más vuelta da recorra justo ese ángulo; los demás, menos)
+    const s=Math.sign(curva),th=2*Math.PI*Math.abs(curva)/100,letras=[];
+    let R0=Math.max(m.ancho,1)/th;
+    m.filas.forEach((f,i)=>{if(!f.vacia)R0=Math.max(R0,Math.max(f.ancho,1)/th+s*(-m.alto/2+m.capH/2+i*m.paso));});
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+    m.filas.forEach((f,i)=>{
+      if(f.vacia)return;
+      const yc=-m.alto/2+m.capH/2+i*m.paso,x=al==='izq'?-m.ancho/2-f.x:al==='der'?m.ancho/2-f.x-f.ancho:-(f.x+f.ancho/2);
+      const R=Math.max(m.capH*.75,R0-s*yc);
+      for(const l of letrasDe(f,m)){
+        const fi=(x+l.cx)/R,px=R*Math.sin(fi),py=s*(R0-R*Math.cos(fi)),g=s*fi,co=Math.cos(g),si=Math.sin(g),hw=l.ancho/2,hh=m.capH/2;
+        for(const [u,v] of [[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh]]){const X=px+u*co-v*si,Y=py+u*si+v*co;x0=Math.min(x0,X);x1=Math.max(x1,X);y0=Math.min(y0,Y);y1=Math.max(y1,Y);}
+        if(l.path)letras.push({path:l.path,cx:l.cx,px,py,g});
+      }
+    });
+    if(x0===Infinity){x0=y0=-1;x1=y1=1;}
+    a={letras,cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0};
+    if(m.arcos.size>40)m.arcos.clear();m.arcos.set(clave,a);return a;
+  }
+  function pintaArco(k,o,m,tinta,curva){
+    const a=arcoDe(o,m,curva);k.fillStyle=tinta;
+    for(const l of a.letras){k.save();k.translate(l.px-a.cx,l.py-a.cy);k.rotate(l.g);k.translate(-l.cx,-(m.capY+m.capH/2));k.fill(l.path);k.restore();}
+  }
+  // La medida de la capa (sin escala): la recta o la del arco.
+  function cajaTexto(o,m=mideTexto(o)){
+    const c=curvaDe(o);
+    if(c){const a=arcoDe(o,m,c);return {w:a.w*1.08+16,h:a.h+m.capH*.5,arco:a};}
+    return {w:m.ancho*1.08+16,h:m.alto+m.capH*.5};
+  }
+  // ¿La capa trae algo de lo nuevo? Sin nada, se dibuja por el camino de siempre (idéntico a como estaba).
+  const textoNuevo=o=>o.mov!=null||!!(+o.curva)||o.grano>0||!!o.cursiva||typeof o.letra==='string'||(o.efecto|0)>=D.effects.length;
+  // Lo que el movimiento le cambia a la letra en un cuadro: RESPIRAR, el peso de todas; OLA, el de cada letra.
+  function movLetra(o,e,t){
+    if(!e)return null;
+    if(o.mov==='ola'){
+      const n=Math.min(80,String(o.texto||'').length),ola=[];
+      for(let i=0;i<n;i++)ola.push(Math.round((flipMovimiento.estado('ola',{},t,i).ejes.peso||0)*25)/25);
+      return {clave:'ola:'+ola.join(','),ola};
+    }
+    const p=e.ejes?.peso;return p?{clave:'p:'+q50(p),peso:q50(p)}:null;
+  }
+  function dibujaTexto(c,o,t,en){
+    const e=D.estadoMov(o.mov,t,0),mov=movLetra(o,e,t),m=mideTexto(o,mov),base=mov?mideTexto(o):m,tinta=o.color||en.paleta[1],curva=curvaDe(o);
+    const caja=cajaTexto(o,base),W=caja.arco?caja.arco.w:m.ancho,H=caja.arco?caja.arco.h:m.alto,pinta=k=>pintaTexto(k,o,m,tinta,curva);
+    const ef=D.EFECTOS_CAPA[o.efecto|0];
+    if((ef||o.grano>0)&&o.texto?.trim()&&c.canvas?.width){
+      const canvas=c.canvas,tr=c.getTransform(),alto=m.capH*Math.hypot(tr.c,tr.d),pasadas=[];
+      if(ef){const aj=D.ajustesEfecto(ef,['',...en.paleta],en.paleta[0],tinta,alto,canvas.width,canvas.height,en.doc);if(D.EN_CAJA.has(ef))Object.assign(aj,{caja:D.cajaUV(c,W,H,canvas.width,canvas.height),alto});pasadas.push({ef,ajustes:aj});}
+      if(o.grano>0)pasadas.push(D.pasoGrano(o,en.doc,alto));
+      const clave=JSON.stringify([o.texto,o.letra,o.peso,o.cursiva,o.alinea,curva,mov?.clave||'',tinta,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100)),en.paleta,o.efecto|0,o.grano,o.granoTam]);
+      const G=D.porGrafica(c,canvas,o.id,clave,pinta,pasadas,t);
+      if(G){
+        // (PÍXEL: lo hecho se mueve de bloque en bloque, sin girar ni escalar, y sin suavizar: sigue siendo píxel)
+        const bl=ef==='pixel'?Math.max(2,Math.floor(alto*(1/22+.45*(1/8-1/22))+.5))/Math.max(1e-6,Math.hypot(tr.c,tr.d)):0,rej=bl?enRejilla(e,W,H,bl):e;
+        D.conMov(c,rej,W,H,k=>{if(bl)k.imageSmoothingEnabled=false;D.ponGrafica(k,G,canvas.width,canvas.height,tr);});return;
+      }
+    }
+    D.conMov(c,e,W,H,pinta);
+  }
+  // Un estado de movimiento llevado a la rejilla de bloques (bl en unidades de la capa): sin giro ni escala.
+  function enRejilla(e,W,H,bl){
+    if(!e)return e;
+    const r=s=>({...s,giro:0,escala:1,dx:Math.round(s.dx*W/bl)*bl/W,dy:Math.round(s.dy*H/bl)*bl/H});
+    return {...r(e),ecos:(e.ecos||[]).map(r)};
+  }
   // ESCRIBIR: dónde cae cada borde de letra de un texto libre (para poner el cursor donde se toca y dibujarlo encima,
   // fuera de la pieza), en px del lienzo relativos al centro de la capa y sin girar. Igual que Dibujo.filasDeLetra.
+  // (escribiendo, el texto va recto: la curva vuelve al dar LISTO)
   function filasDeTexto(o,d,w,h){
     const m=mideTexto(o),al=o.alinea||'centro',k=uDe(w,h)*(o.escala||1),texto=String(o.texto||'');
     let desde=0;
@@ -180,8 +300,9 @@ const Lienzo=(()=>{
   registra('texto',{
     nombre:'TEXTO',
     crea:(o,en)=>({texto:o.texto??'',letra:o.letra??0,peso:o.peso??0,efecto:o.efecto??0,alinea:o.alinea||'centro',color:o.color||en.paleta[1]}),
-    caja(o){const m=mideTexto(o);return {w:m.ancho*1.08+16,h:m.alto+m.capH*.5};},
+    caja(o){const c=cajaTexto(o);return {w:c.w,h:c.h};},
     dibuja(c,o,t,en){
+      if(textoNuevo(o)){dibujaTexto(c,o,t,en);return;}
       const m=mideTexto(o),tinta=o.color||en.paleta[1];
       const ef=D.EFECTOS[o.efecto|0];
       if(ef&&o.texto?.trim()){
@@ -192,8 +313,66 @@ const Lienzo=(()=>{
       }
       pintaTexto(c,o,m,tinta);
     },
-    toca(o,x,y,en,holgura=0){const m=mideTexto(o),hx=Math.max(m.ancho/2+24,holgura),hy=Math.max(m.alto/2+m.capH*.4,holgura);return Math.abs(x)<=hx&&Math.abs(y)<=hy;},
+    toca(o,x,y,en,holgura=0){const m=mideTexto(o),c=cajaTexto(o,m),hx=Math.max((c.arco?c.arco.w:m.ancho)/2+24,holgura),hy=Math.max((c.arco?c.arco.h:m.alto)/2+m.capH*.4,holgura);return Math.abs(x)<=hx&&Math.abs(y)<=hy;},
+    seMueve:o=>D.movPropio(o)||D.EFECTOS_CAPA[o.efecto|0]==='casete',
   });
+  // ── GRANO AL NACER: el de la foto que queda bajo un texto nuevo (x, y: fracciones de la pieza) ──────────────────
+  // Solo si hay una foto debajo (la imagen de fondo, la foto a sangre de la plantilla o una capa con foto que lo
+  // cubra); si no, null (nace en 0). Cuánto: se dibuja lo de abajo a 1080 de ancho, sin el acabado de la pieza (ese
+  // también le cae a la letra), y en una franja de medio ancho se mide la luz en alta frecuencia por bloques de 16 px
+  // (lo que queda al quitar el promedio de 7 × 7); el grano es el piso: el 40 % de bloques más lisos, donde la foto no
+  // tiene dibujo, solo grano (ahí el grano se ve menos que en los medios tonos: se le da 1,6 veces). De qué tamaño: el de un punto de la foto como se ve en la pieza (el grano de una foto
+  // vive en sus puntos; agrandada, se agranda con ella). La tabla dice cuánto da el grano de capa a cantidad 1 en cada
+  // tamaño (medido con este mismo medidor sobre un gris medio).
+  const TAM_SIGMA=[[0,.0428],[.1,.0525],[.2,.0635],[.3,.074],[.4,.0842],[.5,.0892],[.6,.0902],[.7,.0841],[.8,.0761],[.9,.0631],[1,.0454]];
+  const interpola=(tabla,x)=>{if(x<=tabla[0][0])return tabla[0][1];for(let i=1;i<tabla.length;i++)if(x<=tabla[i][0]){const u=(x-tabla[i-1][0])/(tabla[i][0]-tabla[i-1][0]);return tabla[i-1][1]+u*(tabla[i][1]-tabla[i-1][1]);}return tabla[tabla.length-1][1];};
+  // La foto bajo el punto y cuántos px de la pieza a 1080 mide uno de sus puntos (null: no hay foto).
+  function fotoBajo(d,foto,x,y,hasta){
+    const W=1080,H=W/D.formats[d.format][2],natural=im=>Math.max(1,im.naturalWidth||im.width||1);
+    const fondo=d.fondo?.tipo==='imagen'&&d.fondo.fotoId&&D.fotos.get(d.fondo.fotoId);
+    let s=null;
+    if(fondo)s=D.encuadre(d.fondo,natural(fondo),fondo.naturalHeight||fondo.height||1,W,H).cubre;
+    const propio=['liso','degradado','imagen'].includes(d.fondo?.tipo);
+    if(!propio&&d.photoMeta&&foto?.naturalWidth){const plan=D.composition(d);if(['sangre','duotono'].includes(plan.mode))s=W/(plan.photoCrop.width*natural(foto));}
+    for(let i=0;i<Math.min(hasta,d.objects.length);i++){
+      const o=d.objects[i];if(!o.tipo||o.oculta||!JSON.stringify(o).includes('"fotoId":"'))continue;
+      const b=caja(o,d,W,H),dx=x*W-b.x,dy=y*H-b.y,co=Math.cos(b.angle),si=Math.sin(b.angle);
+      if(Math.abs(dx*co+dy*si)>b.width/2||Math.abs(dy*co-dx*si)>b.height/2)continue;
+      const im=o.fotoId&&D.imagen(o.fotoId);s=im?b.width/natural(im)*(o.encuadre?.zoom||1):1;
+    }
+    return s;
+  }
+  // El medidor (también lo usa la prueba con el grano propio): σ del residuo en el piso de la imagen.
+  function mideGrano(Y,rw,rh){
+    const r=3,I=new Float64Array((rw+1)*(rh+1));
+    for(let y=0;y<rh;y++){let f=0;for(let x=0;x<rw;x++){f+=Y[y*rw+x];I[(y+1)*(rw+1)+x+1]=I[y*(rw+1)+x+1]+f;}}
+    const B=16,bloques=[];
+    for(let by=r;by+B<=rh-r;by+=B)for(let bx=r;bx+B<=rw-r;bx+=B){
+      let s=0,s2=0,n=0;
+      for(let y=by;y<by+B;y++)for(let x=bx;x<bx+B;x++){
+        const a=(y-r)*(rw+1)+(x-r),b=(y-r)*(rw+1)+(x+r+1),c=(y+r+1)*(rw+1)+(x-r),e=(y+r+1)*(rw+1)+(x+r+1);
+        const v=Y[y*rw+x]-(I[e]-I[b]-I[c]+I[a])/49;s+=v;s2+=v*v;n++;
+      }
+      bloques.push(Math.sqrt(Math.max(0,s2/n-(s/n)**2)));
+    }
+    if(!bloques.length)return null;
+    bloques.sort((p,q)=>p-q);const piso=bloques.slice(0,Math.max(1,Math.round(bloques.length*.4)));
+    return {s3:piso.reduce((t,v)=>t+v,0)/piso.length};
+  }
+  function granoBajo(d,foto,x,y,hasta=d.objects.length){
+    const s=d&&fotoBajo(d,foto,x,y,hasta);if(!s)return null;
+    const W=1080,H=Math.round(W/D.formats[d.format][2]),cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.__capa='grano:medida';
+    D.draw(cv,d,foto,0,null,null,{hasta,acabado:false});
+    const rw=Math.round(W*.5),rh=Math.max(48,Math.round(Math.min(H*.12,W*.16)));
+    const x0=D.clamp(Math.round(x*W-rw/2),0,W-rw),y0=D.clamp(Math.round(y*H-rh/2),0,H-rh);
+    const px=cv.getContext('2d',{willReadFrequently:true}).getImageData(x0,y0,rw,rh).data;cv.width=0;cv.height=0;
+    const Y=new Float32Array(rw*rh);for(let i=0;i<Y.length;i++)Y[i]=(.2126*px[4*i]+.7152*px[4*i+1]+.0722*px[4*i+2])/255;
+    const m=mideGrano(Y,rw,rh);if(!m||m.s3<.004)return null;
+    // (el tamaño: el mando de flipEfectos es 0,85 · 14^tam px a 1080; su octava más fina mide 0,46 de eso: se le
+    // pide que mida un punto y fracción de la foto, como se ve el grano de una foto)
+    const tam=D.clamp(Math.log(Math.max(.85,2.6*s)/.85)/Math.log(14),0,1),grano=D.clamp(1.6*m.s3/interpola(TAM_SIGMA,tam),0,1);
+    return grano<.02?null:{grano:Math.round(grano*100)/100,tam:Math.round(tam*100)/100,medida:{s3:m.s3,punto:s}};
+  }
   // ── FORMA: rectángulo, elipse o línea, con relleno y contorno ─────────────────────────────────────────────────
   registra('forma',{
     nombre:'FORMA',
@@ -232,7 +411,7 @@ const Lienzo=(()=>{
   });
 
   return {registra,registraBandeja,bandeja:()=>bandeja,tipos:()=>[...tipos.keys()],tipo:t=>tipos.get(t)||null,crea,normaliza,esLibre,nombreDe,
-    caja,toca,bajo,centro,ponCentro,escalaDe,giroDe,ponEscala,ponGiro,suelta,entorno,u:uDe,mideTexto,filasDeTexto,PESOS,nuevoId,
+    caja,toca,bajo,centro,ponCentro,escalaDe,giroDe,ponEscala,ponGiro,suelta,entorno,u:uDe,mideTexto,filasDeTexto,PESOS,nuevoId,CON_GRANO,familiaLista,granoBajo,mideGrano,
     adorno,adornos,capaPorId,conCandado,ponCandado,quitaDe,fotoEs:f=>{hayFoto=f;},
     escribiendo:null,api:null};
 })();

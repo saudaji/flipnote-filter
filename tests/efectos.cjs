@@ -1,4 +1,6 @@
-// Pruebas dirigidas del motor de efectos de ESTUDIO II (docs/efectos.js).
+// Pruebas dirigidas del motor de efectos de ESTUDIO II (docs/efectos.js). Incluye los de capa sola: PÍXEL (bloques de
+// borde limpio, tramado, centelleo discreto), GRANO (quieto, se come la orilla) y CASETE con caja (las ráfagas se ven
+// fuera de la letra, dentro de su caja, y solo en su momento).
 // Uso: FLIP_URL=http://127.0.0.1:8811 node tests/efectos.cjs
 'use strict';
 const assert = require('node:assert/strict');
@@ -31,7 +33,7 @@ async function run() {
       const list = api.lista();
       const expectedIds = [
         'malla', 'lineas', 'desfase', 'estirar', 'escurrir',
-        'engordar', 'fluir', 'tritono', 'casete', 'acabado',
+        'engordar', 'fluir', 'tritono', 'casete', 'acabado', 'pixel', 'grano',
       ];
       const ids = list.map(e => e.id);
       const mandosOk = list.every(e =>
@@ -323,6 +325,28 @@ async function run() {
         };
       }
 
+      // PÍXEL: alfa limpia (0 o 255), bloques parejos (B = 6 px con alto 70), y el centelleo cambia pocos bloques
+      const B = 6, pA = renderPixels('pixel', { paleta: palDark, semilla: 42, alto: 70 }, 0.0), pB = renderPixels('pixel', { paleta: palDark, semilla: 42, alto: 70 }, 0.25);
+      let pixelAlfaSucia = 0, pixelBloquesDisparejos = 0, pixelDentro = 0, pixelCambian = 0;
+      for (let i = 0; i < TW * TH; i++) { const a = pA.px[i * 4 + 3]; if (a !== 0 && a !== 255) pixelAlfaSucia++; if (a) pixelDentro++; if (pA.px[i * 4] !== pB.px[i * 4] || pA.px[i * 4 + 1] !== pB.px[i * 4 + 1] || pA.px[i * 4 + 2] !== pB.px[i * 4 + 2]) pixelCambian++; }
+      for (let by = 0; by + B <= TH; by += B) for (let bx = 0; bx + B <= TW; bx += B) {
+        const a0 = pA.px[(by * TW + bx) * 4 + 3];
+        for (let y = by; y < by + B; y++) for (let x = bx; x < bx + B; x++) if (pA.px[(y * TW + x) * 4 + 3] !== a0) { pixelBloquesDisparejos++; y = by + B; break; }
+      }
+      // GRANO: quieto (igual en todo el bucle y sin tiempo), se come la orilla y mueve la luz de dentro
+      const aj = { semilla: 42, cantidad: 0.6, tam: 0.5 }, g0 = renderPixels('grano', aj, 0.0), g1 = renderPixels('grano', aj, 0.5), gq = renderPixels('grano', { ...aj, quieto: true }, null);
+      const granoQuieto = Math.max(maxDiff(g0.px, g1.px), maxDiff(g0.px, gq.px));
+      let granoOrilla = 0, lum = [];
+      for (let i = 0; i < TW * TH; i++) {
+        if (Math.abs(g0.px[i * 4 + 3] - inAlphaGl[i]) > 40) granoOrilla++;
+        if (inAlphaGl[i] === 255 && g0.px[i * 4 + 3] === 255) lum.push(g0.px[i * 4] * .3 + g0.px[i * 4 + 1] * .59 + g0.px[i * 4 + 2] * .11);
+      }
+      const media = lum.reduce((a, b) => a + b, 0) / lum.length, granoLuz = Math.sqrt(lum.reduce((a, b) => a + (b - media) ** 2, 0) / lum.length);
+      // CASETE con caja (la de la palabra, en uv): en la ráfaga hay franjas fuera de la letra, dentro de la caja; fuera
+      // de la ráfaga solo el corrimiento de color de siempre (el mismo que sin caja)
+      const caja = [0.05, 0.42, 0.95, 0.74], fuera = r => { let n = 0; for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) { const i = y * TW + x, u = x / TW, v = y / TH; if (inAlphaGl[i] === 0 && r.px[i * 4 + 3] > 0 && u > caja[0] + .08 && u < caja[2] - .08 && v > caja[1] + .02 && v < caja[3] - .02) n++; } return n; };
+      const caseteCaja = { rafaga: fuera(renderPixels('casete', { paleta: palDark, semilla: 42, caja }, 0.16)), calma: fuera(renderPixels('casete', { paleta: palDark, semilla: 42, caja }, 0.5)), sinCaja: fuera(renderPixels('casete', { paleta: palDark, semilla: 42 }, 0.5)) };
+
       // Verificar casete quieto vs t=0 (sin ráfagas) y ráfaga activa en t=0.16
       const casQuiet = renderPixels('casete', { paleta: palDark, semilla: 42, quieto: true }, null);
       const casT0 = renderPixels('casete', { paleta: palDark, semilla: 42 }, 0.0);
@@ -427,6 +451,9 @@ async function run() {
         creaStateOk,
         perEffect,
         caseteQuietMatch,
+        pixel: { pixelAlfaSucia, pixelBloquesDisparejos, pixelDentro, pixelCambian },
+        grano: { granoQuieto, granoOrilla, granoLuz: +granoLuz.toFixed(2) },
+        caseteCaja,
         unknownThrew,
         afterDisposeThrew,
         bench1080,
@@ -438,7 +465,7 @@ async function run() {
     });
 
     assert.deepEqual(errors, [], 'Errores en página: ' + errors.join('; '));
-    assert.deepEqual(res.ids, res.expectedIds, 'Catálogo de 10 efectos');
+    assert.deepEqual(res.ids, res.expectedIds, 'Catálogo de 12 efectos');
     assert.equal(res.mandosOk, true, 'Mandos válidos (1..3 por efecto)');
     assert.equal(res.immutableOk, true, 'lista() devuelve copias frescas');
     assert.equal(res.creaStateOk, true, 'crea(gl) preserva estado WebGL 2');
@@ -459,6 +486,8 @@ async function run() {
       assert.ok(e.nonZeroAlpha > 200, `${id}: produce píxeles visibles`);
       if (id === 'acabado') {
         assert.ok(e.palMaxDiff >= 2, `${id}: polvo/papel responde a cambio de paleta (maxDiff=${e.palMaxDiff})`);
+      } else if (id === 'grano') {
+        assert.equal(e.palMaxDiff, 0, `${id}: el grano no tiñe (es de la capa, no de la paleta)`);
       } else {
         assert.ok(e.palDiff > 0.1, `${id}: responde a cambio de paleta (diff=${e.palDiff})`);
       }
@@ -467,6 +496,14 @@ async function run() {
     for (const id of ['malla', 'escurrir', 'engordar', 'fluir']) {
       assert.ok(res.perEffect[id].animDiff > 0.05, `${id}: cambia con t (diff=${res.perEffect[id].animDiff})`);
     }
+
+    // PÍXEL, GRANO y CASETE con caja
+    assert.equal(res.pixel.pixelAlfaSucia, 0, 'pixel: borde limpio, sin alfa a medias');
+    assert.equal(res.pixel.pixelBloquesDisparejos, 0, 'pixel: cada bloque es parejo');
+    assert.ok(res.pixel.pixelCambian > 0 && res.pixel.pixelCambian < res.pixel.pixelDentro * 0.08, 'pixel: el centelleo cambia pocos bloques: ' + JSON.stringify(res.pixel));
+    assert.equal(res.grano.granoQuieto, 0, 'grano: quieto (misma semilla en todos los cuadros)');
+    assert.ok(res.grano.granoOrilla > 150 && res.grano.granoLuz > 2, 'grano: se come la orilla y mueve la luz: ' + JSON.stringify(res.grano));
+    assert.ok(res.caseteCaja.rafaga > res.caseteCaja.calma + 50 && res.caseteCaja.calma <= res.caseteCaja.sinCaja * 1.2 + 20, 'casete con caja: ráfagas fuera de la letra solo en su momento: ' + JSON.stringify(res.caseteCaja));
 
     // Cero fugas tras suelta()
     assert.ok(res.liveBeforeDispose.prog >= 10, 'Se compilaron programas GPU');
@@ -485,7 +522,8 @@ async function run() {
     }
 
     console.log('OK · tests/efectos.cjs (' + res.renderer + ')');
-    console.log('  10 efectos · contrato, estado GL, determinismo, bucle (0/255), transparencia, paletas, suelta() 0 fugas');
+    console.log('  12 efectos · contrato, estado GL, determinismo, bucle (0/255), transparencia, paletas, suelta() 0 fugas');
+    console.log('  píxel:', JSON.stringify(res.pixel), '· grano:', JSON.stringify(res.grano), '· casete con caja:', JSON.stringify(res.caseteCaja));
     console.log('  Costo mediana @ 1080×1350:', res.bench1080);
   } finally {
     await browser.close();

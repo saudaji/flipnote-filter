@@ -346,6 +346,7 @@ const nombreDoc=()=>{const p=proyectos.get(state.id),d=state.doc;return p?.nombr
 function info(){
   const d=state.doc;if(!d)return;
   if(!$('nombreDoc'))$('docTitle').textContent=nombreDoc();
+  $('formato').textContent=D.formats[d.format][1];$('formato').setAttribute('aria-label','Formato de la pieza · '+D.formats[d.format][0]+' '+D.formats[d.format][1]);
   Colores.alElegir();
 }
 // Tocar el nombre lo renombra ahí mismo (Intro o fuera: listo; Esc: como estaba). Vacío: vuelve al de su título.
@@ -434,6 +435,7 @@ function pintaCarrete(rail){
 function write(){const o=object();if(o&&(o.tipo==='texto'||(o.role&&o.role!=='graphic')))Gestos.escribe(o.id);}
 $('back').onclick=()=>sale(proyectos.size?'proyectos':'home');   // (‹: a los proyectos; sin ninguno, al inicio)
 $('verCapas').onclick=()=>Riel.abre('capas');
+$('formato').onclick=()=>Riel.abre('formato');   // (FORMATO a un toque: la fila de formatos)
 $('out').onclick=()=>Riel.abre('sacar');
 $('undo').onclick=()=>undo();
 $('redo').onclick=()=>undo(true);

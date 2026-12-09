@@ -10,9 +10,12 @@
 //       · textura : WebGLTexture RGBA de entrada (convención WebGL: y=0 abajo, y=1 arriba)
 //       · ancho, alto : dimensiones en píxeles de la salida
 //       · id : 'malla' | 'lineas' | 'desfase' | 'estirar' | 'escurrir' |
-//              'engordar' | 'fluir' | 'tritono' | 'casete' | 'acabado'
+//              'engordar' | 'fluir' | 'tritono' | 'casete' | 'acabado' | 'pixel' | 'grano'
 //       · ajustes : mandos del efecto + paleta (5 colores: fondo, tinta, acento, apoyo, luz)
 //                   + semilla (+ capaId opcional para compartir caché de SDF entre efectos)
+//                   + caja opcional [x0, y0, x1, y1] en uv de la textura (la de una capa sola: casete y
+//                     pixel reparten ráfagas, franjas y degradado dentro de ella; sin caja, el lienzo entero)
+//                   + alto opcional (px de la letra: de ahí sale el bloque de pixel)
 //       · t : fase de animación en [0, 1] (cierra en bucle exacto: t=0 y t=1 son idénticos)
 //       · destino : WebGLFramebuffer o null (canvas principal)
 //     motor.invalida(textura) → invalida cachés de SDF/perfil si la textura se sobreescribió
@@ -143,6 +146,28 @@
         { id: 'grano', nombre: 'Grano', min: 0, max: 1, def: 0.55 },
         { id: 'polvo', nombre: 'Polvo y rayones', min: 0, max: 1, def: 0.55 },
         { id: 'papel', nombre: 'Papel arrugado', min: 0, max: 1, def: 0.58 },
+      ],
+    },
+    {
+      id: 'pixel',
+      nombre: 'Píxel',
+      anima: true,
+      alcance: 'capa',
+      mandos: [
+        { id: 'bloque', nombre: 'Bloque', min: 0, max: 1, def: 0.45 },
+        { id: 'tramado', nombre: 'Tramado', min: 0, max: 1, def: 0.70 },
+        { id: 'centelleo', nombre: 'Centelleo', min: 0, max: 1, def: 0.50 },
+      ],
+    },
+    {
+      id: 'grano',
+      nombre: 'Grano',
+      anima: false,
+      alcance: 'capa',
+      mandos: [
+        { id: 'cantidad', nombre: 'Cantidad', min: 0, max: 1, def: 0.40 },
+        { id: 'tam', nombre: 'Tamaño', min: 0, max: 1, def: 0.30 },
+        { id: 'orilla', nombre: 'Orilla', min: 0, max: 1, def: 0.60 },
       ],
     },
   ];
@@ -1867,6 +1892,7 @@ uniform vec3 uMandos; // x=corrimiento, y=rafagas, z=desgaste
 uniform float uSeed;
 uniform float uT;
 uniform float uStatic;
+uniform vec4 uCaja;   // caja de una capa sola (uv); vacía = la pieza entera, como siempre
 
 vec3 rgb2yiq(vec3 c) {
   return vec3(
@@ -1898,44 +1924,54 @@ void main() {
 
   float burst = (uStatic > 0.5 || uT <= 0.0001 || uT >= 0.9999) ? 0.0 : burstEnvelope(uT) * rafagas;
   float frameStep = mod(floor(uT * 24.0 + 1e-4), 24.0);
-  float rowIdx = floor(vUv.y * 240.0);
+  // Con caja (una palabra sola), las franjas, las ráfagas y el filo se reparten dentro de su caja: q es la posición
+  // en ella. Sin caja q = vUv y todo sale como siempre.
+  bool capa = uCaja.z > uCaja.x + 1e-5 && uCaja.w > uCaja.y + 1e-5;
+  vec2 q = capa ? (vUv - uCaja.xy) / (uCaja.zw - uCaja.xy) : vUv;
+  float rowIdx = floor(q.y * 240.0);
 
   // Pequeño temblor en el filo inferior (head-switching)
-  float headBand = smoothstep(0.05, 0.0, vUv.y);
+  float headBand = smoothstep(0.05, 0.0, q.y);
   float headRand = gnSorteo(vec2(rowIdx, frameStep * 7.0 + uSeed), uSeed * 0.013 + 9.1).x - 0.5;
   float headShift = headBand * headRand * (0.010 * desgaste + 0.020 * burst);
 
   // FRANJA DE RÁFAGA (ocupa ~media pantalla con bordes rotos en tiras horizontales, NO toda la pieza)
   float tearX = 0.0;
   float streakNoise = 0.0;
+  float streakOut = 0.0;
   if (burst > 0.02) {
     // La franja principal vive en la mitad superior (y ∈ [0.46..0.98]) con borde roto por tiras HORIZONTALES (no bloques verticales)
     vec2 fRng = gnSorteo(vec2(frameStep, uSeed), uSeed * 0.017 + 1.1);
     float bandLow = 0.46 + 0.08 * fRng.x;
-    float stripIdx = floor(vUv.y * 85.0);
+    float stripIdx = floor(q.y * 85.0);
     vec2 stripRng = gnSorteo(vec2(stripIdx, frameStep * 17.0 + uSeed), uSeed * 0.023 + 2.3);
     // Cerca del borde inferior de la franja, las tiras horizontales se acortan y se rompen irregularmente
-    float bandT = clamp((vUv.y - (bandLow - 0.14)) / 0.24, 0.0, 1.0);
-    float tearKeep = smoothstep(1.0 - bandT, 1.0, stripRng.x * 0.85 + 0.15 * sin(vUv.x * 7.0 + stripRng.y * TAU));
-    float inMainBand = smoothstep(bandLow - 0.14, bandLow + 0.10, vUv.y) * max(smoothstep(0.65, 1.0, bandT), tearKeep);
+    float bandT = clamp((q.y - (bandLow - 0.14)) / 0.24, 0.0, 1.0);
+    float tearKeep = smoothstep(1.0 - bandT, 1.0, stripRng.x * 0.85 + 0.15 * sin(q.x * 7.0 + stripRng.y * TAU));
+    float inMainBand = smoothstep(bandLow - 0.14, bandLow + 0.10, q.y) * max(smoothstep(0.65, 1.0, bandT), tearKeep);
     // Franja angosta rota muy abajo (como las motas de arrastre al pie de gif-c)
-    float inFootBand = smoothstep(0.18, 0.03, vUv.y) * smoothstep(0.45, 0.92, stripRng.y) * 0.48;
+    float inFootBand = smoothstep(0.18, 0.03, q.y) * smoothstep(0.45, 0.92, stripRng.y) * 0.48;
     float zoneMask = clamp(max(inMainBand, inFootBand), 0.0, 1.0);
 
-    vec2 rowRng = gnSorteo(vec2(floor(vUv.y * 120.0), frameStep * 13.0 + uSeed), uSeed * 0.031 + 1.7);
+    vec2 rowRng = gnSorteo(vec2(floor(q.y * 120.0), frameStep * 13.0 + uSeed), uSeed * 0.031 + 1.7);
     float rowOn = smoothstep(1.0 - burst * 0.88, 1.0, rowRng.x);
 
-    float cellX1 = floor(vUv.x * 12.0 + rowRng.y * 4.0);
-    float cellX2 = floor(vUv.x * 34.0 + rowRng.x * 9.0);
-    float h1 = gnSorteo(vec2(cellX1, floor(vUv.y * 110.0) + frameStep * 31.0), uSeed * 0.023 + 3.3).x;
-    float h2 = gnSorteo(vec2(cellX2, floor(vUv.y * 200.0) + frameStep * 53.0), uSeed * 0.029 + 7.1).x;
+    float cellX1 = floor(q.x * 12.0 + rowRng.y * 4.0);
+    float cellX2 = floor(q.x * 34.0 + rowRng.x * 9.0);
+    float h1 = gnSorteo(vec2(cellX1, floor(q.y * 110.0) + frameStep * 31.0), uSeed * 0.023 + 3.3).x;
+    float h2 = gnSorteo(vec2(cellX2, floor(q.y * 200.0) + frameStep * 53.0), uSeed * 0.029 + 7.1).x;
 
     float longBar = smoothstep(0.46 - burst * 0.30, 0.86 - burst * 0.18, h1) * rowOn;
     float shortBar = smoothstep(0.56 - burst * 0.28, 0.92 - burst * 0.14, h2) * burst;
     streakNoise = clamp((longBar * 0.92 + shortBar * 0.58) * zoneMask, 0.0, 1.0);
 
     // Temblor horizontal sutil (en el rótulo solo tiembla un poco, sin destrozarlo)
-    tearX = (rowRng.y - 0.5) * (0.012 + 0.022 * zoneMask) * burst * rowOn;
+    tearX = (rowRng.y - 0.5) * (0.012 + 0.022 * zoneMask) * burst * rowOn * (capa ? uCaja.z - uCaja.x : 1.0);
+    // (una palabra sola: las franjas de la ráfaga también se ven fuera de la letra, dentro de su caja)
+    if (capa) {
+      vec2 dentro = smoothstep(vec2(-0.06), vec2(0.02), q) * smoothstep(vec2(1.06), vec2(0.98), q);
+      streakOut = clamp(streakNoise * dentro.x * dentro.y, 0.0, 1.0);
+    }
   }
 
   vec2 uvLuma = vec2(clamp(vUv.x + headShift + tearX, 0.0, 1.0), vUv.y);
@@ -1952,7 +1988,7 @@ void main() {
   vec4 c3 = texture(uSrc, vec2(clamp(uvLuma.x + cShift * 0.55, 0.0, 1.0), uvLuma.y));
 
   float outA = max(srcL.a, max(c0.a * 0.85, c3.a * 0.55));
-  if (outA <= 0.002) {
+  if (outA <= 0.002 && streakOut <= 0.005) {
     outColor = vec4(0.0);
     return;
   }
@@ -1977,7 +2013,7 @@ void main() {
 
   if (desgaste > 0.001) {
     float scan = 0.5 + 0.5 * sin(vUv.y * 240.0 * TAU);
-    rgb *= 1.0 - desgaste * 0.08 * (1.0 - scan);
+    rgb *= 1.0 - desgaste * (capa ? 0.30 : 0.08) * (1.0 - scan);   // (en una palabra las líneas se ven, como en la cinta)
     float gn = gnFilm(gl_FragCoord.xy, uRes.x, 1.5, uSeed + frameStep * 3.0 + 19.0, 0.48, 0.0);
     rgb = clamp(rgb + gn * (0.020 * desgaste), 0.0, 1.0);
   }
@@ -1992,6 +2028,13 @@ void main() {
     vec3 phaseShift = mixOklch(shiftHueOklch(rgb, -0.55, -0.08, 1.12), uPal[2], 0.58);
     vec3 tapeTear = mix(phaseShift, mixOklab(uPal[2], uPal[4], 0.32), smoothstep(0.86, 0.99, sRng.x));
     float applyNoise = streakNoise * (1.0 - protectLabel * 0.84);
+    if (capa && srcL.a < 0.5) {
+      // (fuera de la letra no hay imagen que correr: la franja nace de la tinta de la palabra)
+      vec3 fase = mixOklch(shiftHueOklch(uPal[1], -0.55, -0.08, 1.12), uPal[2], 0.58);
+      tapeTear = mix(fase, mixOklab(uPal[2], uPal[4], 0.32), smoothstep(0.86, 0.99, sRng.x));
+      rgb = mix(rgb, tapeTear, clamp(1.0 - srcL.a * 2.0, 0.0, 1.0));
+      outA = max(outA, streakOut * 0.82);
+    }
     rgb = mix(rgb, tapeTear, clamp(applyNoise * 0.90, 0.0, 0.92));
   }
 
@@ -2177,6 +2220,158 @@ void main() {
   outColor = vec4(clamp(rgb, 0.0, 1.0), src.a);
 }`;
 
+  // ── 11 · PÍXEL (video del dueño: escena de píxel gordo con tramado ordenado de pocos tonos y destellos que
+  // centellean). La capa se vuelve bloques: cada bloque está o no está (borde limpio, sin suavizado), su tono sale de
+  // la tinta de la capa y de los tonos de la paleta más claro y más oscuro que ella, repartidos con una matriz
+  // ordenada de 4 × 4 a lo alto de la caja (puntos que se espesan hacia arriba y hacia abajo, banda lisa al centro), y
+  // con una sombra de un bloque abajo a la derecha. En movimiento unos pocos bloques destellan un instante (dos veces
+  // por bucle cada uno, a su hora). Sin colores fijos. ──
+  const FRAG_PIXEL = GLSL_COMMON + GLSL_GRAIN + `
+uniform sampler2D uSrc;
+uniform vec2 uRes;
+uniform vec3 uPal[5];
+uniform vec3 uMandos; // x=bloque, y=tramado, z=centelleo
+uniform float uSeed;
+uniform float uT;
+uniform float uStatic;
+uniform vec4 uCaja;   // caja de la capa en uv (vacía: el lienzo entero)
+uniform float uAlto;  // alto de la letra en px (0: se deduce del lienzo)
+
+float orden4(vec2 c) {
+  vec2 a = mod(floor(c), 4.0);
+  int i = int(a.x) + 4 * int(a.y);
+  float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+  return (m[i] + 0.5) / 16.0;
+}
+// Cobertura y color medio de un bloque (4 × 4 tomas): la letra está en el bloque si cubre la mitad.
+vec4 bloqueEn(vec2 cel, float B) {
+  vec4 acc = vec4(0.0);
+  for (int j = 0; j < 4; j++) {
+    for (int i = 0; i < 4; i++) {
+      vec2 p = (cel + (vec2(float(i), float(j)) + 0.5) / 4.0) * B;
+      vec4 s = texture(uSrc, p / uRes);
+      acc += vec4(s.rgb * s.a, s.a);
+    }
+  }
+  acc /= 16.0;
+  return vec4(acc.a > 0.001 ? acc.rgb / acc.a : vec3(0.0), acc.a);
+}
+
+void main() {
+  float bloque = uMandos.x;
+  float tramado = uMandos.y;
+  float centelleo = uMandos.z;
+  float alto = uAlto > 0.5 ? uAlto : min(uRes.x, uRes.y) * 0.12;
+  float B = max(2.0, floor(alto * mix(1.0 / 22.0, 1.0 / 8.0, bloque) + 0.5));
+
+  bool capa = uCaja.z > uCaja.x + 1e-5 && uCaja.w > uCaja.y + 1e-5;
+  vec4 caja = capa ? uCaja : vec4(0.0, 0.0, 1.0, 1.0);
+  // (la rejilla nace en la esquina de la caja: la palabra cae siempre igual en sus bloques)
+  vec2 origen = floor(caja.xy * uRes);
+  vec2 cel = floor((gl_FragCoord.xy - origen) / B);
+  vec2 base = origen / B;
+  vec4 aqui = bloqueEn(cel + base, B);
+  bool dentro = aqui.a >= 0.5;
+  // La sombra: el bloque de arriba a la izquierda tiene letra y este no.
+  bool sombra = false;
+  if (!dentro) {
+    vec4 vecino = bloqueEn(cel + base + vec2(-1.0, 1.0), B);
+    sombra = vecino.a >= 0.5;
+    if (!sombra) { outColor = vec4(0.0); return; }
+  }
+
+  // Los tonos, como en una rampa de píxel: la tinta de la capa y, de la paleta (sin el fondo, uPal[0]), el tono vecino
+  // más claro y el vecino más oscuro: el que se distingue en luz y queda más cerca en color (mismo matiz); si ninguno
+  // queda cerca, se deriva de la tinta. La sombra va en el más oscuro de la paleta.
+  vec3 tinta = dentro ? aqui.rgb : uPal[1];
+  vec3 lt = rgbToOklab(tinta);
+  vec3 claro = shiftHueOklch(tinta, 0.0, 0.16, 0.85), oscuro = shiftHueOklch(tinta, 0.0, -0.2, 1.05), negro = oscuro;
+  float pc = 0.34, po = 0.34, Ln = rgbToOklab(oscuro).x;
+  for (int k = 1; k < 5; k++) {
+    vec3 l = rgbToOklab(uPal[k]);
+    float dL = l.x - lt.x, dab = length(l.yz - lt.yz) * 2.2;
+    if (dL > 0.1 && abs(dL - 0.22) + dab < pc) { pc = abs(dL - 0.22) + dab; claro = uPal[k]; }
+    if (dL < -0.1 && abs(-dL - 0.22) + dab < po) { po = abs(-dL - 0.22) + dab; oscuro = uPal[k]; }
+    if (l.x < Ln) { Ln = l.x; negro = uPal[k]; }
+  }
+  bool hayClaro = lt.x < 0.9;
+  if (Ln > lt.x - 0.12) negro = shiftHueOklch(tinta, 0.0, -0.42, 1.0);
+  if (sombra) { outColor = vec4(negro, 1.0); return; }
+
+  // El degradado tramado a lo alto de la caja: v = 0 abajo, 1 arriba (convención WebGL).
+  float v = clamp(((cel.y + 0.5) * B + origen.y - caja.y * uRes.y) / max(1.0, (caja.w - caja.y) * uRes.y), 0.0, 1.0);
+  // Nivel: positivo pide puntos claros (arriba), negativo puntos oscuros (abajo), en escalones de 1/8 y a lo más uno
+  // de cada dos (bandas limpias, la de en medio lisa). Una tinta casi blanca solo lleva puntos oscuros, de abajo.
+  float nivel = hayClaro ? (v - 0.5) * 2.0 : -(1.0 - v);
+  nivel = sign(nivel) * floor(max(0.0, abs(nivel) - 0.2) / 0.8 * 4.0 * tramado + 0.35) / 8.0;
+  float umbral = orden4(cel);
+  vec3 col = tinta;
+  if (nivel > 0.0 && nivel > umbral) col = claro;
+  else if (nivel < 0.0 && -nivel > umbral) col = oscuro;
+
+  // Destellos: pocos bloques, dos veces por bucle cada uno, a su hora (cierra exacto en t = 0 y t = 1).
+  if (uStatic < 0.5 && centelleo > 0.001) {
+    vec2 h = gnSorteo(cel + base, uSeed * 0.013 + 4.7);
+    if (h.x < 0.07 * centelleo) {
+      float f = fract(uT * 2.0 + h.y);
+      if (f < 0.09) col = hayClaro ? claro : mixOklab(tinta, uPal[4], 0.7);
+    }
+  }
+  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+  // ── 12 · GRANO de capa: la letra impresa junto con la foto. El mismo grano de FLIP (película) modula la luz de la
+  // capa y se come su orilla: la orilla se vuelve a trazar sobre la capa suavizada con un umbral que mueve el grano
+  // (alfa con ruido en el borde), con una suavidad mínima de ~0,6 px a 1080. Quieto: no depende de t. ──
+  const FRAG_GRANO = GLSL_COMMON + GLSL_GRAIN + `
+uniform sampler2D uSrc;
+uniform vec2 uRes;
+uniform vec3 uMandos; // x=cantidad, y=tamaño, z=orilla
+uniform float uSeed;
+uniform float uAlto;  // alto de la letra en px (0: no se sabe); una letra chica pierde menos orilla
+
+void main() {
+  float cantidad = uMandos.x;
+  float k = uRes.x / 1080.0;
+  float tam = 0.85 * pow(14.0, uMandos.y);                 // de 0,85 a 12 (el de película de FLIP, a 1080)
+  float rb = max(0.75, (0.55 + 0.6 * min(tam, 5.0)) * k);  // radio de la orilla que el grano puede comer
+  vec2 px = 1.0 / uRes;
+  vec4 c = texture(uSrc, vUv);
+  // Alfa suavizada (disco de 12 tomas) y el color de la tinta cercana (para la orilla que crece).
+  float aSum = c.a * 2.0, wSum = 2.0;
+  vec3 rgbSum = c.rgb * c.a * 2.0;
+  for (int i = 0; i < 12; i++) {
+    float fi = float(i);
+    float r = rb * sqrt((fi + 0.5) / 12.0);
+    float an = fi * 2.39996323;
+    vec4 s = texture(uSrc, vUv + vec2(cos(an), sin(an)) * r * px);
+    aSum += s.a; wSum += 1.0; rgbSum += s.rgb * s.a;
+  }
+  float aB = aSum / wSum;
+  if (aB <= 0.001 && c.a <= 0.001) { outColor = vec4(0.0); return; }
+  vec3 tinta = c.a > 0.02 ? c.rgb : rgbSum / max(1e-4, aSum);
+
+  // El grano (película de FLIP, quieto): uno solo para la luz y para la orilla, como la tinta que no agarró.
+  float g = gnFilm(gl_FragCoord.xy, uRes.x, tam, uSeed + 7.0, 0.25, 0.10);
+  // La orilla: la capa suavizada con un umbral que el grano mueve, y un ancho mínimo de ~0,6 px a 1080.
+  float hondo = (0.45 + 0.90 * uMandos.z) * cantidad * (uAlto > 0.5 ? clamp(uAlto / (70.0 * k), 0.35, 1.0) : 1.0);
+  float w = clamp((0.6 * k + 0.6) / (4.0 * rb), 0.03, 0.5);
+  float a = smoothstep(0.5 - w, 0.5 + w, aB + g * hondo);
+  // Lejos de la orilla la capa conserva su alfa (una capa con transparencia propia no se vuelve opaca).
+  float interior = smoothstep(0.92, 1.0, aB);
+  a = mix(a, min(a, c.a), interior);
+  a = min(a, max(c.a, aB) * 1.25);
+  // La luz: se suma en L de OKLab (parejo en claros y oscuros); en una tinta casi blanca o casi negra el grano solo
+  // puede ir hacia un lado, y se le da más para que se vea igual que en un gris. Un poco de color, como la película.
+  vec3 lab = rgbToOklab(tinta);
+  float extremo = smoothstep(0.55, 1.0, abs(2.0 * lab.x - 1.0));
+  lab.x = clamp(lab.x + g * cantidad * 0.16 * (1.0 + 1.2 * extremo), 0.0, 1.0);
+  vec3 col = oklabToRgb(lab);
+  vec3 gc = gnFilmColor(gl_FragCoord.xy, uRes.x, tam * 1.1, uSeed + 61.0, 0.3);
+  col += gc * cantidad * 0.018;
+  outColor = vec4(clamp(col, 0.0, 1.0), clamp(a, 0.0, 1.0));
+}`;
+
   // ── Compilación y gestión de recursos WebGL 2 ──
   function compileShader(gl, type, src, label) {
     const sh = gl.createShader(type);
@@ -2297,6 +2492,8 @@ void main() {
       tritono: FRAG_TRITONO,
       casete: FRAG_CASETE,
       acabado: FRAG_ACABADO,
+      pixel: FRAG_PIXEL,
+      grano: FRAG_GRANO,
     };
 
     function getProg(name) {
@@ -2555,12 +2752,16 @@ void main() {
           gl.uniform3fv(p.u.uHueCols, sortHueFoci(pal));
           setCommonUniforms(p, W, H, pal, mandos, seed, tf, isStatic);
           drawQuad(destino, W, H);
-        } else if (id === 'tritono' || id === 'casete' || id === 'acabado') {
+        } else if (id === 'tritono' || id === 'casete' || id === 'acabado' || id === 'pixel' || id === 'grano') {
           const p = getProg(id);
           gl.useProgram(p.prog);
           bindTex(0, textura);
           gl.uniform1i(p.u.uSrc, 0);
           setCommonUniforms(p, W, H, pal, mandos, seed, tf, isStatic);
+          // (la caja y el alto de una capa sola: siempre se ponen, para que no quede la de la llamada anterior)
+          const caja = ajustes && Array.isArray(ajustes.caja) && ajustes.caja.length === 4 && ajustes.caja.every(Number.isFinite) ? ajustes.caja : [0, 0, 0, 0];
+          if (p.u.uCaja) gl.uniform4f(p.u.uCaja, caja[0], caja[1], caja[2], caja[3]);
+          if (p.u.uAlto) gl.uniform1f(p.u.uAlto, ajustes && Number.isFinite(ajustes.alto) ? Math.max(0, ajustes.alto) : 0);
           drawQuad(destino, W, H);
         } else if (id === 'lineas' || id === 'engordar') {
           const sdf = getSDF(textura, W, H, capaKey);

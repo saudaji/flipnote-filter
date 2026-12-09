@@ -18,7 +18,10 @@
 //   8 · el contrato: un módulo de prueba (PINCEL) agrega sin paso, su toca decide con holgura, DESHACER con la
 //       herramienta tomada no deja pasos de más
 //   9 · con ratón: asas de escala y de giro, rueda, flechas, Mayús+flechas al escribir, ⌘D, Supr y ⌘Z; el costo de
-//       arrastrar una capa con efecto (CPU 4×)
+//       arrastrar una capa con efecto (CPU 4×); FORMATO en la barra
+//  10 · el texto (teléfono): FORMATO a un toque (primera del riel a 395 px) y con un paso de deshacer; MOVIMIENTO por
+//       capa (la pieza se mueve); CURVA (la caja cambia y deshacer la regresa); VHS y PÍXEL pintan distinto de LISO;
+//       GRANO al nacer (sobre una foto > 0, sobre liso 0) que se come la orilla
 //   node tests/identidad-libre.cjs [carpeta-de-capturas]
 'use strict';
 const assert = require('node:assert/strict');
@@ -100,7 +103,8 @@ async function telefono(browser, origin, errors) {
     return dicho;
   };
   const toca = async (x, y, espera = 250) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(espera); };
-  const tecla = async sel => { const b = await page.locator(sel).first().boundingBox(); assert.ok(b, 'a la vista: ' + sel); await toca(b.x + b.width / 2, b.y + b.height / 2); };
+  // (la tira de una capa desliza: la tecla se trae a la vista antes de tocarla, como haría el dedo)
+  const tecla = async sel => { await page.locator(sel).first().scrollIntoViewIfNeeded(); const b = await page.locator(sel).first().boundingBox(); assert.ok(b, 'a la vista: ' + sel); await toca(b.x + b.width / 2, b.y + b.height / 2); };
   const ruta = (de, a, n = 10) => { const r = [[[de.x, de.y]]]; for (let s = 1; s <= n; s++) r.push([[de.x + (a.x - de.x) * s / n, de.y + (a.y - de.y) * s / n]]); return r; };
 
   await page.goto(origin + '/estudio2/');
@@ -118,7 +122,7 @@ async function telefono(browser, origin, errors) {
   assert.ok(nada.arte.h / nada.libre >= .70, 'la pieza ocupa ≥ 70 % del alto libre: ' + nada.arte.h + ' / ' + nada.libre);
   assert.deepEqual(nada.chicas, [], 'toda tecla visible mide 44 px o más: ' + JSON.stringify(nada.chicas));
   const riel = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(b => b.textContent));
-  assert.deepEqual(riel, ['TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'el riel: TEXTO · FORMA · IMAGEN · PINCEL · FONDO · PIEZA: ' + riel);
+  assert.deepEqual(riel, ['4:5', 'TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'el riel (a 395 px FORMATO va primero): 4:5 · TEXTO · FORMA · IMAGEN · PINCEL · FONDO · PIEZA: ' + riel);
   const barra = await page.evaluate(() => ({ teclas: [...document.querySelectorAll('.barra button')].map(b => b.id), logo: !!document.querySelector('header img')?.offsetParent, estado: !!document.getElementById('status').offsetParent, capas: [...document.querySelectorAll('#editor button')].filter(b => /CAPAS/.test(b.textContent) && b.offsetParent).length }));
   assert.ok(!barra.logo && !barra.estado && barra.capas === 1, 'en el editor: sin logotipo ni línea de estado, y una sola cosa se llama CAPAS: ' + JSON.stringify(barra));
   await captura(page, 'tel-01-en-blanco');
@@ -367,7 +371,7 @@ async function telefono(browser, origin, errors) {
   await page.evaluate(() => { panel = ''; selected = null; drawRail(); });
   await page.waitForTimeout(200);
   const conPincel = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(b => b.textContent));
-  assert.deepEqual(conPincel, ['TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'PINCEL en el riel, entre IMAGEN y FONDO: ' + conPincel);
+  assert.deepEqual(conPincel, ['4:5', 'TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'PINCEL en el riel, entre IMAGEN y FONDO: ' + conPincel);
   await captura(page, 'tel-13-riel-con-pincel');
   const antes = await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length }));
   await tecla('#rail [data-k=tipo-trazo]');
@@ -514,6 +518,12 @@ async function escritorio(browser, origin, errors) {
   await until(page, () => state.view === 'editor' && art.width > 100);
   await page.waitForTimeout(200);
   await captura(page, 'compu-01-en-blanco');
+  // FORMATO en la barra (en la compu cabe junto al nombre): abre la fila de formatos en la columna
+  const fmt = await page.evaluate(() => { const b = document.getElementById('formato').getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), texto: document.getElementById('formato').textContent, enRiel: !!document.querySelector('#rail [data-k=formato]') }; });
+  assert.ok(fmt.w >= 44 && fmt.h >= 44 && fmt.texto === '4:5' && !fmt.enRiel, 'FORMATO en la barra de la compu: ' + JSON.stringify(fmt));
+  await page.click('#formato');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#deskPanel button')].map(b => b.textContent)), ['CARTEL 4:5', 'HISTORIA 9:16', 'CUADRADO 1:1', 'PORTADA 16:9'], 'la fila de formatos (sin AVATAR en una pieza sin plantilla)');
+  await page.click('#formato');
   const r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   await page.mouse.click(r0.x + r0.w * .5, r0.y + r0.h * .5);
   await until(page, () => writing && state.doc.objects.length === 1);
@@ -619,6 +629,101 @@ async function escritorio(browser, origin, errors) {
   await context.close();
 }
 
+// 10 · El texto en el teléfono: FORMATO, MOVIMIENTO, CURVA, VHS y PÍXEL, GRANO.
+async function texto(browser, origin, errors) {
+  const context = await browser.newContext({ ...PIXEL });
+  const page = await context.newPage();
+  page.on('pageerror', e => errors.push('texto: ' + String(e)));
+  const toca = async (x, y, espera = 250) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(espera); };
+  const tecla = async sel => { const l = page.locator(sel).first(); await l.scrollIntoViewIfNeeded(); const b = await l.boundingBox(); assert.ok(b, 'a la vista: ' + sel); await toca(b.x + b.width / 2, b.y + b.height / 2); };
+  const MANDOS = () => page.evaluate(() => [...document.querySelectorAll('#editor button, #editor input[type=range]')].filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && b.offsetParent && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }).map(b => { const r = b.getBoundingClientRect(); return { k: b.dataset.k || b.id || b.textContent, w: Math.round(r.width), h: Math.round(r.height) }; }).filter(x => x.w < 44 || x.h < 44));
+  // (lo que dibuja una capa sola a 540 × 675, en un instante del bucle: su firma)
+  const FIRMA = `(o, t) => { const d = { ...state.doc, objects: [o], fondo: { tipo: 'liso' } }, c = document.createElement('canvas'); c.width = 540; c.height = 675; c.__capa = 'firma'; Dibujo.draw(c, d, null, t); const px = c.getContext('2d').getImageData(0, 0, 540, 675).data; let h = 2166136261 >>> 0; for (let i = 0; i < px.length; i++) h = Math.imul(h ^ px[i], 16777619) >>> 0; return h; }`;
+  await page.goto(origin + '/estudio2/');
+  await until(page, () => !document.body.dataset.cargando && !document.getElementById('home').hidden);
+  await tecla('#enBlanco');
+  await until(page, () => state.view === 'editor' && art.width > 100);
+  const r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  // GRANO al nacer sobre liso: nada
+  await toca(r0.x + r0.w * .5, r0.y + r0.h * .25, 0);
+  await page.keyboard.type('LISO');
+  await tecla('#rail [data-k=listo]');
+  const liso = await page.evaluate(() => state.doc.objects[0]);
+  assert.ok(liso.texto === 'LISO' && liso.grano == null, 'sobre un fondo liso el texto nace sin grano: ' + JSON.stringify(liso));
+  // FORMATO a un toque: la primera tecla del riel abre la fila; cambiar conserva el lugar relativo y es un paso
+  await tecla('#rail [data-k=soltar]');
+  await tecla('#rail [data-k=formato]');
+  const fila = await page.evaluate(() => [...document.querySelectorAll('#mobileTools button')].map(b => b.textContent));
+  assert.deepEqual(fila, ['CARTEL 4:5', 'HISTORIA 9:16', 'CUADRADO 1:1', 'PORTADA 16:9'], 'la tecla de formato abre directo la fila de formatos: ' + fila);
+  assert.deepEqual(await MANDOS(), [], 'la fila de formatos: teclas de 44 px o más');
+  const pasos = await page.evaluate(() => previous.length), lugar = await page.evaluate(() => [state.doc.objects[0].x, state.doc.objects[0].y]);
+  await tecla('#mobileTools [data-k=formato-1]');
+  const nueve = await page.evaluate(() => ({ f: state.doc.format, tecla: document.querySelector('#rail [data-k=formato]').textContent, pasos: previous.length, lugar: [state.doc.objects[0].x, state.doc.objects[0].y] }));
+  assert.ok(nueve.f === 1 && nueve.tecla === '9:16' && nueve.pasos === pasos + 1 && JSON.stringify(nueve.lugar) === JSON.stringify(lugar), 'HISTORIA 9:16 a un toque, un paso de deshacer, la capa en su lugar relativo: ' + JSON.stringify(nueve));
+  await tecla('#undo');
+  assert.equal(await page.evaluate(() => state.doc.format), 0, 'DESHACER regresa el formato');
+  await page.evaluate(() => { panel = ''; drawRail(); });
+  // una foto con grano de fondo (hecha aquí: degradado con ruido)
+  await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 900; c.height = 1125; const k = c.getContext('2d'), g = k.createLinearGradient(0, 0, 0, 1125); g.addColorStop(0, '#3f7fb8'); g.addColorStop(1, '#c0784a'); k.fillStyle = g; k.fillRect(0, 0, 900, 1125);
+    const im = k.getImageData(0, 0, 900, 1125), d = im.data; let s = 7; const r = () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; };
+    for (let i = 0; i < d.length; i += 4) { const n = (r() + r() + r() - 1.5) * 34; d[i] += n; d[i + 1] += n; d[i + 2] += n; } k.putImageData(im, 0, 0);
+    const b = await new Promise(ok => c.toBlob(ok, 'image/png')), id = await flipProyectos.guardaFoto(b); await flipProyectos.imagen(id);
+    checkpoint(); state.doc.fondo = { tipo: 'imagen', fotoId: id, x: .5, y: .5, escala: 1 }; selected = null; editorDirty = true; saved(); drawRail();
+  });
+  await page.waitForTimeout(300);
+  await toca(r0.x + r0.w * .5, r0.y + r0.h * .6, 0);
+  await page.keyboard.type('FOTO');
+  await tecla('#rail [data-k=listo]');
+  const foto = await page.evaluate(() => { const o = object(); return { texto: o.texto, grano: o.grano, tam: o.granoTam }; });
+  assert.ok(foto.texto === 'FOTO' && foto.grano > 0 && foto.tam >= 0, 'sobre una foto el texto nace con su grano: ' + JSON.stringify(foto));
+  const tira = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(b => b.dataset.k));
+  assert.ok(['efecto', 'mov', 'curva', 'grano'].every(k => tira.includes(k)), 'la tira del texto trae EFECTO, MOVIMIENTO, CURVA y GRANO: ' + tira);
+  // el grano se come la orilla: el alfa del borde cambia (y la luz de dentro)
+  const orilla = await page.evaluate(() => {
+    const o = object(), pinta = g => { const x = { ...structuredClone(o) }; if (g) x.grano = g; else delete x.grano; const d = { ...state.doc, objects: [x], fondo: { tipo: 'liso' } }, c = document.createElement('canvas'); c.width = 540; c.height = 675; c.__capa = 'orilla'; Dibujo.draw(c, d, null, 0, null, null, { sinFondo: true }); return c.getContext('2d').getImageData(0, 0, 540, 675).data; };
+    const a = pinta(0), b = pinta(.6); let borde = 0, luz = 0; for (let i = 3; i < a.length; i += 4) { if (a[i] > 0 && a[i] < 255 && Math.abs(a[i] - b[i]) > 30) borde++; if (a[i] === 255 && b[i] === 255 && Math.abs(a[i - 3] - b[i - 3]) > 6) luz++; } return { borde, luz };
+  });
+  assert.ok(orilla.borde > 20 && orilla.luz > 200, 'el grano se come la orilla y mueve la luz de la letra: ' + JSON.stringify(orilla));
+  // MOVIMIENTO por capa: FLOTAR (por id); la pieza se mueve
+  await tecla('#rail [data-k=mov]');
+  assert.deepEqual(await MANDOS(), [], 'la fila de MOVIMIENTO: teclas de 44 px o más');
+  await tecla('#mobileTools [data-k=op-1]');
+  const mov = await page.evaluate(F => { const o = object(), f = (0, eval)(F); return { mov: o.mov, mueve: Dibujo.seMueve(state.doc), cambia: f(o, .1) !== f(o, .35) }; }, FIRMA);
+  assert.ok(mov.mov === 'flotar' && mov.mueve && mov.cambia, 'MOVIMIENTO por capa: FLOTAR (por id), la pieza se mueve y cambia con el bucle: ' + JSON.stringify(mov));
+  // CURVA: la caja cambia en vivo; deshacer la regresa
+  await tecla('#rail [data-k=curva]');
+  const caja0 = await page.evaluate(() => { const b = Lienzo.caja(object(), state.doc, 1000, 1250); return [Math.round(b.width), Math.round(b.height)]; });
+  await page.locator('.deslizador input').evaluate(e => { e.value = '60'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+  const caja1 = await page.evaluate(() => { const b = Lienzo.caja(object(), state.doc, 1000, 1250); return { curva: object().curva, caja: [Math.round(b.width), Math.round(b.height)] }; });
+  assert.ok(caja1.curva === 60 && caja1.caja[1] > caja0[1] * 1.2, 'CURVA +60: la caja se vuelve la del arco: ' + JSON.stringify({ caja0, caja1 }));
+  await page.waitForTimeout(150);
+  await captura(page, 'tel-20-curva');
+  await tecla('#undo');
+  const caja2 = await page.evaluate(() => { const o = state.doc.objects.find(x => x.texto === 'FOTO'), b = Lienzo.caja(o, state.doc, 1000, 1250); return { curva: o.curva, caja: [Math.round(b.width), Math.round(b.height)] }; });
+  assert.ok(caja2.curva == null && JSON.stringify(caja2.caja) === JSON.stringify(caja0), 'DESHACER regresa la curva y su caja: ' + JSON.stringify(caja2));
+  // VHS y PÍXEL pintan distinto de LISO
+  await page.evaluate(() => { selected = state.doc.objects.find(x => x.texto === 'FOTO').id; info(); drawRail(); });
+  await tecla('#rail [data-k=efecto]');
+  const efectos = await page.evaluate(() => [...document.querySelectorAll('#mobileTools button')].map(b => b.textContent));
+  assert.ok(efectos.includes('VHS') && efectos.includes('PÍXEL'), 'la tira EFECTO ofrece VHS y PÍXEL: ' + efectos);
+  const firmas = await page.evaluate(F => { const f = (0, eval)(F), o = structuredClone(object()); delete o.mov; delete o.grano; const r = {}; for (const [n, e] of [['liso', 0], ['vhs', 8], ['pixel', 9]]) { o.efecto = e; r[n] = [f(o, .16), f(o, .5)]; } return r; }, FIRMA);
+  assert.ok(firmas.vhs[0] !== firmas.liso[0] && firmas.pixel[0] !== firmas.liso[0] && firmas.vhs[0] !== firmas.vhs[1], 'VHS y PÍXEL pintan distinto de LISO, y el VHS cambia con sus ráfagas: ' + JSON.stringify(firmas));
+  await tecla('#mobileTools [data-k=op-8]');
+  assert.ok(await page.evaluate(() => object().efecto === 8 && Dibujo.seMueve(state.doc)), 'VHS elegido: la pieza se mueve (sus ráfagas)');
+  await tecla('#rail [data-k=efecto]'); await tecla('#rail [data-k=efecto]');
+  const activa = await page.evaluate(() => { const b = document.querySelector('#mobileTools [aria-pressed=true]'), m = b.parentElement.getBoundingClientRect(), r = b.getBoundingClientRect(); return r.left >= m.left - 1 && r.right <= m.right + 1; });
+  assert.ok(activa, 'al abrir EFECTO, la tecla activa (VHS) queda a la vista');
+  // GRANO: su deslizador; en 0 la capa se queda sin el campo
+  await tecla('#rail [data-k=grano]');
+  await page.locator('.deslizador input').evaluate(e => { e.value = '0'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+  assert.ok(await page.evaluate(() => object().grano == null), 'GRANO en 0: sin campo (como una capa de antes)');
+  assert.deepEqual(await MANDOS(), [], 'la tira y el deslizador de GRANO: 44 px o más');
+  await captura(page, 'tel-21-grano');
+  step('el texto: FORMATO a un toque, MOVIMIENTO, CURVA con deshacer, VHS y PÍXEL, GRANO al nacer que se come la orilla', { foto, orilla, caja0, caja1: caja1.caja });
+  await context.close();
+}
+
 // La hoja de contacto de las capturas (si se pidieron).
 async function hoja(browser) {
   if (!capturas || !hechas.length) return;
@@ -647,6 +752,7 @@ async function main() {
   const errors = [];
   try {
     await telefono(browser, origin, errors);
+    await texto(browser, origin, errors);
     await escritorio(browser, origin, errors);
     await hoja(browser);
     assert.deepEqual(errors, [], 'sin errores de página: ' + errors.join(' | '));

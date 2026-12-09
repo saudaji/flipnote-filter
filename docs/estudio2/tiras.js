@@ -124,7 +124,7 @@ const Tiras=(()=>{
       const row=make('section','strip-row'),head=make('div','strip-head'),h=make('strong','');h.textContent=names[k];head.append(h);
       if(k!=='motion')head.append(lock(k));row.append(head,track(k));desk.append(row);
     }
-    if(wide)$('deskFormats').append(formatList());
+    // (los formatos ya no van aquí: la tecla de la barra los abre, en el teléfono y en la compu)
     if(expanded&&!panel){
       const sheet=make('div','');sheet.id='bigFormats';sheet.append(formatList(true));$('stage').append(sheet);
     }

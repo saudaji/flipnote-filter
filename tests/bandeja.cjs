@@ -58,8 +58,10 @@ async function regla(page,nombre,valor){
     r.value=v;r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}));
   },valor);
 }
-async function ejercitaTexto(page,nombre,nuevo,limite){
-  const original=await agrega(page,'FORMA',nombre);
+async function ejercitaTexto(page,nombre,nuevo,limite,figuraGuardada){
+  const original=figuraGuardada
+    ?await page.evaluate(figura=>Banco.api.agrega(Banco.crea('pegatina',{figura})),figuraGuardada)
+    :await agrega(page,'FORMA',nombre);
   const cuadro=()=>page.locator('#pieza').evaluate(c=>c.toDataURL());
   const antes=await cuadro();await tecla(page,'TEXTO').tap();
   const campo=page.getByRole('textbox',{name:'TEXTO'});
@@ -183,23 +185,27 @@ const deSiempre=['asterisco','chispas','sello','cinta','etiqueta','subraya','vue
 const deOficio=['vinil-orbita','vinil-flor','vinil-cometa','vinil-lente','vinil-espejo','vinil-onda','vinil-prisma','vinil-medallon','vinil-nudo','vinil-destello',
   'precio','boleto','fecha-hoy','hora-hoy','cinta-rotulo','matasellos','gafete','vitrina','papel-cinta','papel-nota','papel-clip','papel-tachuela','papel-corte','papel-registro',
   'papel-esquinas','papel-contactos','papel-timbre','papel-barras','papel-entrada','papel-cuadricula','pulso-subraya','pulso-circulo','pulso-flecha','pulso-estrella','pulso-tache','pulso-garabato'];
+const conOrilla=['precio','boleto','fecha-hoy','hora-hoy','cinta-rotulo','gafete','vitrina',
+  'papel-nota','papel-timbre','papel-barras','papel-entrada','papel-cuadricula'];
+const redibujadas=new Set([...conOrilla,'matasellos','vinil-orbita','vinil-lente','vinil-espejo','vinil-onda','vinil-prisma','vinil-nudo']);
+const conservadas=[...deSiempre,...deOficio.filter(id=>!redibujadas.has(id))];
 
 async function apertura(p){
   return p.evaluate(async()=>{
     const botón=[...document.querySelectorAll('#riel button')].find(b=>b.textContent==='FORMA');
     const medidas=[];
-    for(let i=0;i<9;i++){
+    for(let i=0;i<25;i++){
       const t=performance.now();botón.click();
       if(!document.querySelector('.bj-hoja'))throw new Error('La bandeja no abrió');
       medidas.push(performance.now()-t);
       await new Promise(requestAnimationFrame);Banco.api.panel(null);
     }
-    medidas.sort((a,b)=>a-b);return {mediana:medidas[4],p95:medidas[8]};
+    medidas.sort((a,b)=>a-b);return {mediana:medidas[12],p95:medidas[23]};
   });
 }
 
 async function pruebaOficio(browser){
-  const vieja=execFileSync('git',['show','c518e6b:docs/estudio2/bandeja.js'],{encoding:'utf8'});
+  const vieja=execFileSync('git',['show','6a1f569:docs/estudio2/bandeja.js'],{encoding:'utf8'});
   const base=await browser.newPage({...PIXEL,deviceScaleFactor:1});
   let antes;
   try{
@@ -211,6 +217,13 @@ async function pruebaOficio(browser){
     await p.goto(url);const después=await apertura(p);
     const trabajador=p.waitForEvent('worker');
     await tecla(p,'FORMA').tap();await trabajador;
+    const filas=await p.locator('.bj-hoja h3').evaluateAll(titulos=>titulos.map(t=>({
+      nombre:t.textContent,teclas:[...t.nextElementSibling.children].map(b=>b.getAttribute('aria-label'))
+    })));
+    assert.deepEqual(filas.map(f=>f.nombre),['FORMAS','GRÁFICOS','VINIL','RÓTULOS','PAPEL','MARCADOR','SIGNOS']);
+    assert.deepEqual(filas[2].teclas,['ÓRBITA','FLOR','COMETA','LENTE','ESPEJO','ONDA','PRISMA','MEDALLÓN','NUDO','DESTELLO']);
+    assert.deepEqual(filas[5].teclas,['SUBRAYADO','CÍRCULO A MANO','FLECHA A MANO','ESTRELLA A MANO','TACHE','GARABATO']);
+    assert.deepEqual(filas[6].teclas,['ASTERISCO','DESTELLOS','ETIQUETA','PALOMITA','¡','!','ESTRELLA RAYADA','SOL','OJO','RAYO','BURBUJA','NUMERAL','BANDERÍN']);
     const fecha=p.locator('.bj-hoja').getByRole('button',{name:'FECHA',exact:true});
     await fecha.scrollIntoViewIfNeeded();
     await p.waitForFunction(()=>{
@@ -223,23 +236,38 @@ async function pruebaOficio(browser){
     await cambioDeshacible(p,async()=>{
       await tecla(p,'TINTA 2').tap();await p.locator('input[type=color]').evaluate(el=>{el.value='#517b95';el.dispatchEvent(new Event('input'));el.dispatchEvent(new Event('change'));});
     },'color2');
+    await cambioDeshacible(p,async()=>{
+      await tecla(p,'PAPEL').tap();await p.locator('input[type=color]').evaluate(el=>{el.value='#2f2738';el.dispatchEvent(new Event('input'));el.dispatchEvent(new Event('change'));});
+    },'borde');
     const hora=await agrega(p,'FORMA','HORA');assert.match(hora.texto,/^(?:[01]\d|2[0-3]):[0-5]\d$/);
-    await agrega(p,'FORMA','TRAZO CÍRCULO');await cambioDeshacible(p,()=>tecla(p,'OTRA').tap(),'semilla');
-    const datos=await p.evaluate(async({deSiempre,deOficio,vieja})=>{
+    await agrega(p,'FORMA','CÍRCULO A MANO');await cambioDeshacible(p,()=>tecla(p,'OTRA').tap(),'semilla');
+    const datos=await p.evaluate(async({conservadas,conOrilla,deOficio,vieja})=>{
       const definiciones=new Map(), actual=Banco.tipos.get('pegatina'), e=Banco.api.entorno();
       new Function('Lienzo',vieja)({registra:(tipo,def)=>definiciones.set(tipo,def),registraBandeja(){}});
       const anterior=definiciones.get('pegatina');
       const canvas=document.createElement('canvas');canvas.width=520;canvas.height=480;
       const k=canvas.getContext('2d',{willReadFrequently:true});
-      function muestra(def,c){
+      function muestra(def,c,fondo){
         k.setTransform(1,0,0,1,0,0);k.clearRect(0,0,520,480);
+        if(fondo){k.fillStyle=fondo;k.fillRect(0,0,520,480);}
         k.setTransform(1,0,0,1,260,240);def.dibuja(k,c,null,{...e,vista:false});
         return new Uint32Array(k.getImageData(0,0,520,480).data.buffer);
       }
       let diferencias=0,comparaciones=0;
-      for(const figura of deSiempre)for(const color of ['#b04263','#c3bd52']){
-        const c=anterior.crea({figura,color},e),a=muestra(anterior,c),b=muestra(actual,c);
+      for(const figura of conservadas)for(const [semilla,color] of ['#b04263','#c3bd52','#382d40'].entries()){
+        const c=anterior.crea({figura,color,semilla},e),a=muestra(anterior,c),b=muestra(actual,c);
         for(let j=0;j<a.length;j++)diferencias+=Number(a[j]!==b[j]);comparaciones++;
+      }
+      const orillas=[];
+      for(const figura of conOrilla)for(const fondo of ['#f1ecd5','#232027']){
+        const c=actual.crea({figura,borde:fondo,color:fondo,color2:fondo},e);await actual.prepara(c);
+        const píxeles=muestra(actual,c,fondo),base=píxeles[0];
+        // La franja de abajo corta el borde y la sombra, lejos del texto principal.
+        let visibles=0;
+        for(let y=Math.ceil(240+c.h*.36);y<240+c.h*.54;y++){
+          for(let x=Math.ceil(260-c.w*.32);x<260+c.w*.32;x++)visibles+=Number(píxeles[y*520+x]!==base);
+        }
+        orillas.push({figura,fondo,visibles});
       }
       const grande=document.createElement('canvas');grande.width=1080;grande.height=1350;
       const g=grande.getContext('2d',{willReadFrequently:true});
@@ -257,9 +285,10 @@ async function pruebaOficio(browser){
         ms.sort((a,b)=>a-b);
         resultados.push({figura,p95:ms[28],máximo:ms.at(-1),clon:a.some(Boolean)&&a.every((v,j)=>v===b[j]),variantes});
       }
-      return {diferencias,comparaciones,resultados};
-    },{deSiempre,deOficio,vieja});
+      return {diferencias,comparaciones,orillas,resultados};
+    },{conservadas,conOrilla,deOficio,vieja});
     assert.equal(datos.diferencias,0);
+    assert(datos.orillas.every(x=>x.visibles>30),JSON.stringify(datos.orillas.filter(x=>x.visibles<=30)));
     assert(datos.resultados.every(x=>x.clon&&x.variantes), 'dibujo vacío, clon desigual o variante idéntica');
     assert(datos.resultados.every(x=>x.p95<=2), JSON.stringify(datos.resultados.filter(x=>x.p95>2)));
     await agrega(p,'FORMA','VITRINA');
@@ -299,7 +328,7 @@ async function prueba(){
     const grafico=await agrega(page,'FORMA','IRIS');
     await cambioDeshacible(page,()=>tecla(page,'OTRA').tap(),'semilla');
     await cambioDeshacible(page,()=>tecla(page,'COLORES').tap(),'colores');
-    const sello=await ejercitaTexto(page,'SELLO','FLOR DE MAYO',24);
+    const sello=await ejercitaTexto(page,'SELLO','FLOR DE MAYO',24,'sello');
     await ejercitaTexto(page,'NUMERAL','123',3);
     await cambioDeshacible(page,async()=>{await tecla(page,'COLOR').tap();
       await page.locator('input[type=color]').evaluate(el=>{el.value='#bb2050';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});},'color');

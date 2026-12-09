@@ -437,7 +437,7 @@ async function telefono(browser, origin, errors) {
   const figura = await agrega(0, 'ESTRELLA 5');
   const grafico = await page.evaluate(() => (globalThis.flipGraficos?.lista() || [])[0]?.nombre);
   const gr = await agrega(1, grafico);
-  const peg = await agrega(2, 'SELLO');
+  const peg = await agrega(2, 'FLOR');
   assert.ok(figura.tipo === 'figura' && gr.tipo === 'grafico' && peg.tipo === 'pegatina', 'un toque agrega la capa y cierra: ' + JSON.stringify([figura.tipo, gr.tipo, peg.tipo]));
   const sinRepetir = t => new Set(t).size === t.length;
   assert.ok(figura.tira.includes('color') && figura.tira.includes('mando-relleno') && !gr.tira.includes('color') && gr.tira.includes('mando-otra') && sinRepetir(figura.tira) && sinRepetir(gr.tira) && ['opacidad', 'orden', 'duplicar', 'candado'].every(k => gr.tira.includes(k)), 'sus mandos van en la tira junto a los del núcleo, sin repetirse: ' + JSON.stringify([figura.tira, gr.tira]));
@@ -617,7 +617,7 @@ async function escritorio(browser, origin, errors) {
   await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
   await page.waitForTimeout(400);
   await captura(page, 'compu-11-bandeja-forma');
-  await page.locator('#deskPanel .bj-hoja button[aria-label="SELLO"]').first().click();
+  await page.locator('#deskPanel .bj-hoja button[aria-label="FLOR"]').first().click();
   await until(page, () => object()?.tipo === 'pegatina');
   await page.evaluate(() => { selected = null; drawRail(); });
   await page.click('#rail [data-k=imagen]');
@@ -700,7 +700,7 @@ async function texto(browser, origin, errors) {
   const letraNueva = await page.evaluate(F => { const o = object(), f = (0, eval)(F), redonda = f(o, .1); o.cursiva = true; const cursiva = f(o, .1); delete o.cursiva; return { letra: o.letra, redonda, cursiva, tecla: !!document.querySelector('#mobileTools [data-k=cursiva]'), faltan: flipTipos.familias().filter(f => f.lista === false).length }; }, FIRMA);
   assert.ok(sinPedir === 14 && letraNueva.faltan === 13, 'ninguna letra nueva se pide hasta usarla, y solo la elegida: ' + JSON.stringify({ sinPedir, faltan: letraNueva.faltan }));
   assert.ok(typeof letraNueva.letra === 'string' && letraNueva.redonda !== conGorda && letraNueva.cursiva !== letraNueva.redonda && letraNueva.tecla, 'la letra nueva llega, se dibuja y tiene CURSIVA: ' + JSON.stringify({ ...letraNueva, conGorda }));
-  const alAbrir = await page.evaluate(async () => { await flipProyectos.prepara({ doc: { objects: [{ tipo: 'texto', letra: 'LAVA' }, { tipo: 'pegatina', figura: 'precio' }] } }); const f = flipTipos.familias(); return { lava: f.find(v => v.id === 'LAVA').lista, rotulo: f.find(v => v.id === 'MAQUINA').lista, faltan: f.filter(v => v.lista === false).length }; });
+  const alAbrir = await page.evaluate(async () => { await flipProyectos.prepara({ doc: { objects: [{ tipo: 'texto', letra: 'LAVA' }, { tipo: 'pegatina', figura: 'gafete' }] } }); const f = flipTipos.familias(); return { lava: f.find(v => v.id === 'LAVA').lista, rotulo: f.find(v => v.id === 'CLARA').lista, faltan: f.filter(v => v.lista === false).length }; });
   assert.ok(alAbrir.lava === true && alAbrir.rotulo === true && alAbrir.faltan === 11, 'al preparar un proyecto llegan las letras que usa: ' + JSON.stringify(alAbrir));
   await page.evaluate(() => { checkpoint(); object().letra = 0; delete object().cursiva; editorDirty = true; saved(); panel = ''; drawRail(); });
   // MOVIMIENTO por capa: FLOTAR (por id); la pieza se mueve

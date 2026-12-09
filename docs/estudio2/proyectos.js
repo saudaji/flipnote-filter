@@ -167,8 +167,24 @@ const flipProyectos = (() => {
     JSON.stringify(doc || null, (k, x) => { if (k === 'fotoId' && typeof x === 'string' && x) ids.add(x); return x; });
     return [...ids];
   }
+  // Las letras diferidas que usa la pieza (capas de texto y pegatinas de rótulo): se piden aquí para que la pieza no
+  // se dibuje ni se saque primero con la de reserva. Cada una falla callada y a los 4 s se sigue sin ellas.
+  function letrasDe(doc) {
+    const T = globalThis.flipTipos, pide = [];
+    if (!T || !doc) return pide;
+    const familias = T.familias();
+    for (const o of doc.objects || []) {
+      const f = typeof o.letra === 'string' && familias.find(v => v.id === o.letra);
+      if (f && f.lista === false && f.carga) pide.push(f.carga());
+      let mas = null;
+      try { mas = typeof Lienzo === 'object' ? Lienzo.prepara?.(o) : null; } catch {}   // (Lienzo es un `const` de su guion: no cuelga de globalThis)
+      if (mas) pide.push(mas);
+    }
+    return pide;
+  }
   async function prepara(p) {
-    const [im] = await Promise.all([imagen(p.fotoId), ...fotosDe(p.doc).map(imagen)]);
+    const letras = Promise.race([Promise.allSettled(letrasDe(p.doc)), new Promise(listo => setTimeout(listo, 4000))]);
+    const [im] = await Promise.all([imagen(p.fotoId), ...fotosDe(p.doc).map(imagen), letras]);
     return { foto: im };
   }
   // Borra las fotos que ningún proyecto (ni su deshacer) usa; `usadas` agrega las de fuera (la del inicio).

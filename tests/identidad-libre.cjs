@@ -698,8 +698,10 @@ async function texto(browser, origin, errors) {
   await page.waitForFunction(() => flipTipos.familias().find(f => f.nombre === 'MODA').lista === true, null, { timeout: 10000 });
   await page.waitForTimeout(250);
   const letraNueva = await page.evaluate(F => { const o = object(), f = (0, eval)(F), redonda = f(o, .1); o.cursiva = true; const cursiva = f(o, .1); delete o.cursiva; return { letra: o.letra, redonda, cursiva, tecla: !!document.querySelector('#mobileTools [data-k=cursiva]'), faltan: flipTipos.familias().filter(f => f.lista === false).length }; }, FIRMA);
-  assert.ok(sinPedir === 10 && letraNueva.faltan === 9, 'ninguna letra nueva se pide hasta usarla, y solo la elegida: ' + JSON.stringify({ sinPedir, faltan: letraNueva.faltan }));
+  assert.ok(sinPedir === 14 && letraNueva.faltan === 13, 'ninguna letra nueva se pide hasta usarla, y solo la elegida: ' + JSON.stringify({ sinPedir, faltan: letraNueva.faltan }));
   assert.ok(typeof letraNueva.letra === 'string' && letraNueva.redonda !== conGorda && letraNueva.cursiva !== letraNueva.redonda && letraNueva.tecla, 'la letra nueva llega, se dibuja y tiene CURSIVA: ' + JSON.stringify({ ...letraNueva, conGorda }));
+  const alAbrir = await page.evaluate(async () => { await flipProyectos.prepara({ doc: { objects: [{ tipo: 'texto', letra: 'LAVA' }, { tipo: 'pegatina', figura: 'precio' }] } }); const f = flipTipos.familias(); return { lava: f.find(v => v.id === 'LAVA').lista, rotulo: f.find(v => v.id === 'MAQUINA').lista, faltan: f.filter(v => v.lista === false).length }; });
+  assert.ok(alAbrir.lava === true && alAbrir.rotulo === true && alAbrir.faltan === 11, 'al preparar un proyecto llegan las letras que usa: ' + JSON.stringify(alAbrir));
   await page.evaluate(() => { checkpoint(); object().letra = 0; delete object().cursiva; editorDirty = true; saved(); panel = ''; drawRail(); });
   // MOVIMIENTO por capa: FLOTAR (por id); la pieza se mueve
   await tecla('#rail [data-k=mov]');

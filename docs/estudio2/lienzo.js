@@ -432,7 +432,7 @@ const Lienzo=(()=>{
   });
 
   return {registra,registraBandeja,bandeja:()=>bandeja,tipos:()=>[...tipos.keys()],tipo:t=>tipos.get(t)||null,crea,normaliza,esLibre,nombreDe,
-    caja,toca,bajo,centro,ponCentro,escalaDe,giroDe,ponEscala,ponGiro,suelta,entorno,u:uDe,mideTexto,filasDeTexto,PESOS,nuevoId,CON_GRANO,familiaLista,granoBajo,mideGrano,
+    caja,toca,bajo,centro,ponCentro,escalaDe,giroDe,ponEscala,ponGiro,suelta,entorno,u:uDe,mideTexto,filasDeTexto,PESOS,nuevoId,CON_GRANO,familiaLista,granoBajo,mideGrano,prepara:o=>tipos.get(o?.tipo)?.prepara?.(o),
     adorno,adornos,capaPorId,conCandado,ponCandado,quitaDe,fotoEs:f=>{hayFoto=f;},
     escribiendo:null,api:null,
     // (DETRÁS: detras.js pone mascara(capa, doc, w, h, foto) → lienzo w × h con alfa = lo tapado; sinMascara: el id de

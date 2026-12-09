@@ -1,5 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {execFileSync}=require('node:child_process');
 const {launch,PIXEL}=require('./lib/harness.cjs');
 const {sirveRaiz}=require('./lib/raiz.cjs');
 // FLIP_BANDEJA_URL: la raíz del repositorio ya servida; sin ella, la prueba levanta su propio servidor.
@@ -176,6 +178,105 @@ async function sinDependencias(browser){
     assert.deepEqual(datos,['undefined','undefined',false]);
   }finally{await page.close();}
 }
+
+const deSiempre=['asterisco','chispas','sello','cinta','etiqueta','subraya','vuelta','tache','paloma','senal','abre','cierra','rayada','sol','ojo','rayo','burbuja','numero','barras','banderin'];
+const deOficio=['vinil-orbita','vinil-flor','vinil-cometa','vinil-lente','vinil-espejo','vinil-onda','vinil-prisma','vinil-medallon','vinil-nudo','vinil-destello',
+  'precio','boleto','fecha-hoy','hora-hoy','cinta-rotulo','matasellos','gafete','vitrina','papel-cinta','papel-nota','papel-clip','papel-tachuela','papel-corte','papel-registro',
+  'papel-esquinas','papel-contactos','papel-timbre','papel-barras','papel-entrada','papel-cuadricula','pulso-subraya','pulso-circulo','pulso-flecha','pulso-estrella','pulso-tache','pulso-garabato'];
+
+async function apertura(p){
+  return p.evaluate(async()=>{
+    const botón=[...document.querySelectorAll('#riel button')].find(b=>b.textContent==='FORMA');
+    const medidas=[];
+    for(let i=0;i<9;i++){
+      const t=performance.now();botón.click();
+      if(!document.querySelector('.bj-hoja'))throw new Error('La bandeja no abrió');
+      medidas.push(performance.now()-t);
+      await new Promise(requestAnimationFrame);Banco.api.panel(null);
+    }
+    medidas.sort((a,b)=>a-b);return {mediana:medidas[4],p95:medidas[8]};
+  });
+}
+
+async function pruebaOficio(browser){
+  const vieja=execFileSync('git',['show','c518e6b:docs/estudio2/bandeja.js'],{encoding:'utf8'});
+  const base=await browser.newPage({...PIXEL,deviceScaleFactor:1});
+  let antes;
+  try{
+    await base.route(/\/docs\/estudio2\/bandeja\.js$/,r=>r.fulfill({contentType:'application/javascript',body:vieja}));
+    await base.goto(url);antes=await apertura(base);
+  }finally{await base.close();}
+  const p=await browser.newPage({...PIXEL,deviceScaleFactor:1});
+  try{
+    await p.goto(url);const después=await apertura(p);
+    const trabajador=p.waitForEvent('worker');
+    await tecla(p,'FORMA').tap();await trabajador;
+    const fecha=p.locator('.bj-hoja').getByRole('button',{name:'FECHA',exact:true});
+    await fecha.scrollIntoViewIfNeeded();
+    await p.waitForFunction(()=>{
+      const cv=document.querySelector('.bj-hoja [aria-label="FECHA"] canvas');
+      return cv?.getContext('2d').getImageData(60,56,1,1).data[3]>0;
+    });
+    await fecha.tap();assert.match((await elegida(p)).texto,/^\d{1,2} [A-Z]{3} \d{4}$/);
+    await tecla(p,'TEXTO').tap();await p.getByRole('textbox',{name:'TEXTO'}).fill('21 ENE 2031');
+    assert.equal((await elegida(p)).texto,'21 ENE 2031');await tecla(p,'✓ LISTO').tap();
+    await cambioDeshacible(p,async()=>{
+      await tecla(p,'TINTA 2').tap();await p.locator('input[type=color]').evaluate(el=>{el.value='#517b95';el.dispatchEvent(new Event('input'));el.dispatchEvent(new Event('change'));});
+    },'color2');
+    const hora=await agrega(p,'FORMA','HORA');assert.match(hora.texto,/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+    await agrega(p,'FORMA','TRAZO CÍRCULO');await cambioDeshacible(p,()=>tecla(p,'OTRA').tap(),'semilla');
+    const datos=await p.evaluate(async({deSiempre,deOficio,vieja})=>{
+      const definiciones=new Map(), actual=Banco.tipos.get('pegatina'), e=Banco.api.entorno();
+      new Function('Lienzo',vieja)({registra:(tipo,def)=>definiciones.set(tipo,def),registraBandeja(){}});
+      const anterior=definiciones.get('pegatina');
+      const canvas=document.createElement('canvas');canvas.width=520;canvas.height=480;
+      const k=canvas.getContext('2d',{willReadFrequently:true});
+      function muestra(def,c){
+        k.setTransform(1,0,0,1,0,0);k.clearRect(0,0,520,480);
+        k.setTransform(1,0,0,1,260,240);def.dibuja(k,c,null,{...e,vista:false});
+        return new Uint32Array(k.getImageData(0,0,520,480).data.buffer);
+      }
+      let diferencias=0,comparaciones=0;
+      for(const figura of deSiempre)for(const color of ['#b04263','#c3bd52']){
+        const c=anterior.crea({figura,color},e),a=muestra(anterior,c),b=muestra(actual,c);
+        for(let j=0;j<a.length;j++)diferencias+=Number(a[j]!==b[j]);comparaciones++;
+      }
+      const grande=document.createElement('canvas');grande.width=1080;grande.height=1350;
+      const g=grande.getContext('2d',{willReadFrequently:true});
+      const resultados=[];
+      for(const figura of deOficio){
+        const c=actual.crea({figura},e);await actual.prepara(c);
+        const a=muestra(actual,c),b=muestra(actual,JSON.parse(JSON.stringify(c)));
+        const semilla=figura.startsWith('pulso-')?[0,1,2].map(semilla=>muestra(actual,{...c,semilla})):[];
+        const variantes=semilla.every((s,i)=>semilla.slice(i+1).every(t=>s.some((v,j)=>v!==t[j])));
+        const ms=[];
+        for(let i=0;i<30;i++){
+          g.setTransform(1,0,0,1,0,0);g.clearRect(355,490,450,380);g.setTransform(1.08,0,0,1.08,540,675);
+          const t=performance.now();actual.dibuja(g,c,null,{...e,w:1080,h:1350,vista:false});g.getImageData(540,675,1,1);ms.push(performance.now()-t);
+        }
+        ms.sort((a,b)=>a-b);
+        resultados.push({figura,p95:ms[28],máximo:ms.at(-1),clon:a.some(Boolean)&&a.every((v,j)=>v===b[j]),variantes});
+      }
+      return {diferencias,comparaciones,resultados};
+    },{deSiempre,deOficio,vieja});
+    assert.equal(datos.diferencias,0);
+    assert(datos.resultados.every(x=>x.clon&&x.variantes), 'dibujo vacío, clon desigual o variante idéntica');
+    assert(datos.resultados.every(x=>x.p95<=2), JSON.stringify(datos.resultados.filter(x=>x.p95>2)));
+    await agrega(p,'FORMA','VITRINA');
+    await p.evaluate(async()=>await Banco.tipos.get('pegatina').prepara(Banco.api.elegida()));
+    const cdp=await p.context().newCDPSession(p);await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
+    const rect=await p.locator('#pieza').boundingBox(), x=rect.x+rect.width/2, y=rect.y+rect.height/2;
+    await p.evaluate(()=>{globalThis.tiempos67=[];let último;function f(t){if(último)tiempos67.push(t-último);último=t;if(tiempos67.length<140)requestAnimationFrame(f);}requestAnimationFrame(f);});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
+    for(let i=1;i<=36;i++) await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+i*1.1,y:y+i*.65,id:1}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    const arrastre=await p.evaluate(()=>({cuadros:tiempos67.length,intervalos:tiempos67.slice(1),posición:[Banco.api.elegida().x,Banco.api.elegida().y]}));
+    assert(arrastre.posición[0]>.53 && arrastre.cuadros>15,'el arrastre no dibujó suficientes cuadros');
+    const salida={antes,después,arrastre,...datos};
+    if(process.env.FLIP_PEGATINAS_METRICAS)fs.writeFileSync(process.env.FLIP_PEGATINAS_METRICAS,JSON.stringify(salida));
+    console.log('TICKET 67 · PEGATINAS · '+JSON.stringify({antes,después,comparaciones:datos.comparaciones,arrastre:arrastre.cuadros}));
+  }finally{await p.close();}
+}
 async function prueba(){
   const propio=url?null:await sirveRaiz();
   if(propio)url=propio.url+'/tools/bandeja/';
@@ -223,6 +324,7 @@ async function prueba(){
     await tecla(page,'FORMA').tap();await page.locator('#pieza').tap();
     assert.equal(await page.locator('.bj-hoja,.bj-fila').count(),0);
     assert.deepEqual(errores,[]);
+    await pruebaOficio(browser);
     console.log('OK · Seis geometrías con holgura, clon idéntico, salidas 1080/2560, motores ausentes, DOM limpio.');
     console.log('PASS · BANDEJA');
   }finally{await browser.close();if(propio)await propio.cierra();}

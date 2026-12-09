@@ -17,6 +17,35 @@
     ['rayo','RAYO',255,360], ['burbuja','BURBUJA',350,280], ['numero','NUMERAL'], ['barras','CÓDIGO',375,210],
     ['banderin','BANDERÍN',390,245]
   ];
+  const troqueladas = [
+    ['vinil-orbita','ÓRBITA VINIL',345,269,'orbita'], ['vinil-flor','FLOR VINIL',280,280,'flor'],
+    ['vinil-cometa','COMETA',330,245,'cometa'], ['vinil-lente','LENTE',345,215,'lente'],
+    ['vinil-espejo','ESPEJO',255,297,'espejo'], ['vinil-onda','ONDA VINIL',350,218,'onda'],
+    ['vinil-prisma','PRISMA VINIL',290,264,'prisma'], ['vinil-medallon','MEDALLÓN',265,265,'medallon'],
+    ['vinil-nudo','NUDO',310,257,'nudo'], ['vinil-destello','DESTELLO VINIL',300,290,'destello']
+  ];
+  const rotuladas = [
+    ['precio','PRECIO',365,235,'precio','39.00','MAQUINA'], ['boleto','BOLETO',422,224,'boleto','ADMISIÓN','SENAL'],
+    ['fecha-hoy','FECHA',396,200,'fecha','', 'MAQUINA'], ['hora-hoy','HORA',300,200,'hora','', 'SENAL'],
+    ['cinta-rotulo','CINTA DE RÓTULO',420,150,'cinta','TOMA 01','CLARA'],
+    ['matasellos','MATASELLOS',380,246,'matasellos','MÉXICO','GARGOLA'],
+    ['gafete','GAFETE',316,287,'gafete','INVITADA','MAQUINA'], ['vitrina','VITRINA',375,260,'vitrina','Abierto','MODA',1]
+  ];
+  const papeleria = [
+    ['papel-cinta','CINTA RASGADA',430,130,'cinta'], ['papel-nota','NOTA RASGADA',380,282,'nota'],
+    ['papel-clip','CLIP',190,280,'clip'], ['papel-tachuela','TACHUELA',195,220,'tachuela'],
+    ['papel-corte','MARCAS DE CORTE',365,284,'corte'], ['papel-registro','REGISTRO',283,283,'registro'],
+    ['papel-esquinas','ESQUINAS DE FOTO',370,292,'esquinas'], ['papel-contactos','TIRA DE CONTACTOS',450,208,'contactos'],
+    ['papel-timbre','PERFORADO DE TIMBRE',290,326,'timbre'], ['papel-barras','CÓDIGO DE BARRAS',390,197,'barras'],
+    ['papel-entrada','MARGEN DE BOLETO',404,220,'margen'], ['papel-cuadricula','PAPEL CUADRICULADO',336,276,'cuadricula']
+  ];
+  const marcador = [
+    ['pulso-subraya','TRAZO SUBRAYADO',440,132,'subraya'], ['pulso-circulo','TRAZO CÍRCULO',350,300,'circulo'],
+    ['pulso-flecha','TRAZO FLECHA',410,235,'flecha'], ['pulso-estrella','TRAZO ESTRELLA',310,285,'estrella'],
+    ['pulso-tache','TRAZO TACHE',300,290,'tache'], ['pulso-garabato','GARABATO',370,280,'garabato']
+  ];
+  const nuevasPegatinas = Object.fromEntries([['vinil',troqueladas],['rotulo',rotuladas],['papel',papeleria],['trazo',marcador]].flatMap(([grupo,lista]) =>
+    lista.map(([id,nombre,w,h,estilo,texto,letra,cursiva])=>[id,{grupo,nombre,w,h,estilo,texto,letra,cursiva}])));
   const recortes = [['entera','ENTERA'],['circulo','CÍRCULO'],['pildora','PÍLDORA'],['arco','ARCO'],
     ['estrella5','ESTRELLA'],['diagonal','DIAGONAL'],['paspartu','PASPARTÚ'],['instantanea','INSTANTÁNEA'],['rasgada','RASGADA']];
   const tau = Math.PI * 2;
@@ -150,17 +179,205 @@
   const textosFabrica={sello:'HECHO A MANO · ',numero:'07'};
   function textoPegatina(c,valor){
     const texto=String(valor??'').replace(/[\r\n]+/g,' ');
-    return texto.trim()?Array.from(texto).slice(0,c.figura==='numero'?3:24).join(''):textosFabrica[c.figura];
+    return texto.trim()?Array.from(texto).slice(0,c.figura==='numero'?3:24).join(''):(c.textoInicial??textosFabrica[c.figura]);
+  }
+
+  const vinilos = {
+    orbita:'M-35 30C-59 16-43-15-16-32C12-50 44-47 48-27C54-10 36 12 16 27C-7 44-27 44-35 30Z M-21 18C-4 7 21-13 32-25C7-27-13-7-21 18Z',
+    flor:'M0-37C10-56 34-46 31-27C53-34 57-7 39 2C57 13 42 37 23 30C20 55-5 52-11 33C-31 51-48 35-39 16C-59 5-53-16-32-19C-36-42-16-53 0-37Z',
+    cometa:'M-46 30L-18 6-37-8-12-14 14-43 21-21 48-31 34-6 42 19 18 15-6 42-10 22Z',
+    lente:'M-47 5C-31-42 23-46 46-6C34 29-23 49-47 5Z',
+    espejo:'M-33-42C-20-54-7-34 1-30C8-44 33-52 42-27C50-10 26 0 29 12C46 22 42 43 20 44C8 44 1 33-5 30C-17 52-46 39-42 16C-40 4-26 0-25-3C-46-10-54-28-33-42Z',
+    onda:'M-45-10C-28-47-6-42 10-26C23-13 29-13 42-28L47-8C37 23 20 27 5 15C-10 3-21 6-33 33L-46 23Z',
+    prisma:'M-36-33L22-43 46-13 30 38-30 43-46 8Z',
+    nudo:'M-42-4C-47-28-18-47-4-29L9-12 17-24C33-46 51-16 45 4C42 28 12 44-4 25L-12 15C-25 39-49 23-42-4Z M-25-7C-29 3-21 10-15 0L-8-10C-16-25-24-19-25-7Z M10 7C17 19 27 13 29 4C31-7 23-7 16 0Z',
+    destello:'M-8-44C0-18 11-9 44-11C15 2 7 6 12 37C-2 17-11 9-41 13C-17 2-15-12-8-44Z M34-42L37-34 46-31 37-26 34-17 30-26 21-30 29-35Z'
+  };
+  const adornosVinil={
+    orbita:'M-33 12C-17 14 15-7 36-25M-24 29C-6 31 19 12 30 0',
+    flor:'M-18 0C-19-29 24-26 22 0C21 25-17 30-18 0Z', cometa:'M-11 14L14-18 19-7 33-13 20 3',
+    lente:'M-34 2C-13-28 19-30 33-7C11-7-7 20-34 2Z', espejo:'M-24-21C-7-41 14-12 20-14C35-14 31 12 18 17C3 23 2 38-16 24C-26 18-22 6-16 3C-27-3-31-11-24-21Z',
+    onda:'M-39 10C-21-30-7-27 9-12C23 3 33-2 41-15', prisma:'M-36-33L-2-14 22-43M-2-14L30 38M-46 8L-2-14 46-13',
+    medallon:'M-25-17L23-23 29 13-24 22Z', nudo:'M-35 8C-23 21-18 5-7-8C5-23 14-15 34 3', destello:'M-18 4L-3-2 0-18 5 0 20-2 7 5 9 17Z'
+  };
+  const troqueles=new Map(), cintaRota='M-44-35L-38-48-29-42-24-49-15-43-7-47 3-43 10-46 23-42 31-48 39-43 46-49 44-34 49-24 43-13 48-3 44 8 49 20 43 32 48 43 37 47 27 42 19 48 10 43-2 47-14 43-23 48-31 43-45 48-40 35-46 26-41 14-48 4-41-8-49-20Z';
+  const segmentosTrazo={
+    subraya:[[[-44,18],[-10,-12],[25,-22],[44,-15]],[[-27,35],[5,13],[29,11]]],
+    circulo:[[[19,-36],[-8,-42],[-38,-19],[-41,11],[-20,33],[11,40],[37,25],[42,-4],[27,-29],[3,-32]]],
+    flecha:[[[-42,32],[-25,1],[5,-18],[37,-11]],[[21,-34],[43,-12],[22,13]]],
+    estrella:[[[4,-41],[14,-12],[42,-15],[24,6],[31,34],[5,18],[-17,40],[-14,12],[-43,-2],[-14,-11],[4,-41]]],
+    tache:[[[-34,-35],[-17,-19],[9,11],[38,35]],[[34,-41],[13,-20],[-11,11],[-40,34]]],
+    garabato:[[[-43,17],[-20,-28],[2,-24],[-19,23],[-4,28],[31,-19],[44,-15],[26,29],[43,31]]]
+  };
+  function azarPegatina(n){return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296;};}
+  function pluma(estilo,semilla){
+    const clave=`${estilo}:${semilla}`, existente=troqueles.get(clave);if(existente)return existente;
+    const p=new Path2D(),r=azarPegatina((semilla+117)*3701);
+    for(const original of segmentosTrazo[estilo]){
+      const puntos=original.map(([x,y])=>[x+(r()-.5)*5,y+(r()-.5)*6]), a=[],b=[];
+      const presión=.9+r()*.26, fase=r()*tau, n=(puntos.length-1)*7;
+      for(let i=0;i<=n;i++){
+        const j=Math.min(puntos.length-2,Math.floor(i/7)), t=i/7-j;
+        const [p0,p1,p2,p3]=[puntos[Math.max(0,j-1)],puntos[j],puntos[j+1],puntos[Math.min(puntos.length-1,j+2)]];
+        const pos=d=>.5*(2*p1[d]+(p2[d]-p0[d])*t+(2*p0[d]-5*p1[d]+4*p2[d]-p3[d])*t*t+(-p0[d]+3*p1[d]-3*p2[d]+p3[d])*t*t*t);
+        const dx=p2[0]-p1[0],dy=p2[1]-p1[1], k=1/(Math.hypot(dx,dy)||1);
+        const w=(1.4+Math.sin(Math.PI*i/n)**.6*(4+2*Math.sin(fase+i*.23)))*presión;
+        const x=pos(0),y=pos(1);a.push([x-dy*k*w,y+dx*k*w]);b.push([x+dy*k*w,y-dx*k*w]);
+      }
+      p.moveTo(...a[0]);for(const [x,y] of [...a.slice(1),...b.reverse()])p.lineTo(x,y);p.closePath();
+    }
+    troqueles.set(clave,p);return p;
+  }
+  const rellena=(ctx,p,tinta)=>{ctx.fillStyle=tinta;ctx.fill(p,'evenodd');};
+  const recta=(x,y,w,h,r=0)=>{const p=new Path2D();p.roundRect(x,y,w,h,r);return p;};
+  function trazoFino(ctx,p,tinta,w=1.5){ctx.strokeStyle=tinta;ctx.lineWidth=w;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke(p);}
+  function vinil(ctx,estilo,a,b,papel){
+    if(!troqueles.has(estilo))troqueles.set(estilo,estilo==='medallon'?radio(21,38,43):new Path2D(vinilos[estilo]));
+    const p=troqueles.get(estilo);
+    ctx.save();ctx.translate(1.8,3.1);ctx.globalAlpha*=.24;trazoFino(ctx,p,a,10);rellena(ctx,p,a);ctx.restore();
+    trazoFino(ctx,p,papel,9);rellena(ctx,p,papel);rellena(ctx,p,a);
+    ctx.save();ctx.clip(p,'evenodd');
+    const marca=new Path2D(adornosVinil[estilo]);
+    if(['flor','lente','espejo','medallon','destello'].includes(estilo))rellena(ctx,marca,b);
+    else trazoFino(ctx,marca,b,3);
+    ctx.globalAlpha*=.44;const brillo=ctx.createLinearGradient(-34,-32,35,17);
+    brillo.addColorStop(.24,'transparent');brillo.addColorStop(.52,papel);brillo.addColorStop(.72,'transparent');
+    ctx.fillStyle=brillo;ctx.fillRect(-49,-49,98,98);ctx.restore();
+  }
+  function perfora(p,x,y,w,h,paso=9,r=2){
+    for(let u=x;u<=x+w;u+=paso){disco(p,u,y,r);disco(p,u,y+h,r);}
+    for(let v=y+paso;v<y+h;v+=paso){disco(p,x,v,r);disco(p,x+w,v,r);}
+    return p;
+  }
+  function barrasImpresas(ctx,a,x,y,h,semilla){
+    const p=new Path2D(),rand=azarPegatina(semilla+642);
+    for(let v=0;v<74;){const w=1+Math.floor(rand()*3);p.rect(x+v,y,w,h-(v%11===0?0:4));v+=w+(rand()<.7?1:2);}
+    rellena(ctx,p,a);
+  }
+  function papelPegatina(ctx,estilo,a,b,papel,semilla){
+    const p=new Path2D(), líneas=new Path2D();
+    if(estilo==='cinta'||estilo==='nota'){
+      const recorte=new Path2D(cintaRota);ctx.save();if(estilo==='cinta')ctx.globalAlpha*=.58;
+      rellena(ctx,recorte,estilo==='cinta'?b:papel);ctx.clip(recorte);ctx.globalAlpha*=.37;
+      for(let i=-47;i<48;i+=estilo==='cinta'?9:13){líneas.moveTo(-49,i);líneas.lineTo(49,i-2);}
+      trazoFino(ctx,líneas,a,1.1);ctx.restore();return;
+    }
+    if(estilo==='clip'){
+      const clip=new Path2D('M10 29L10-23C10-44-24-47-28-22L-28 29C-28 54 25 56 25 22L25-13C25-29-4-31-4-9L-4 27');
+      trazoFino(ctx,clip,a,9);ctx.translate(-.7,-1);trazoFino(ctx,clip,b,5);trazoFino(ctx,clip,papel,1);return;
+    }
+    if(estilo==='tachuela'){
+      trazoFino(ctx,new Path2D('M-2-9L-23 41 0 18'),a,5);p.ellipse(-23,34,17,3,-.3,0,tau);rellena(ctx,p,b);
+      rellena(ctx,new Path2D('M-22-13C-31-40 21-52 30-28L30-15C29 10-23 10-22-13Z'),a);
+      rellena(ctx,new Path2D('M-24-19C-28-43 18-49 27-29C26-10-13-5-24-19Z'),b);
+      trazoFino(ctx,new Path2D('M-16-24Q-9-36 10-34'),papel,3);return;
+    }
+    if(estilo==='corte'||estilo==='esquinas'){
+      for(const x of [-1,1])for(const y of [-1,1]){
+        const q=new Path2D();q.moveTo(x*42,y*19);q.lineTo(x*42,y*40);q.lineTo(x*18,y*40);
+        if(estilo==='esquinas'){q.lineTo(x*41,y*18);q.closePath();rellena(ctx,q,b);trazoFino(ctx,q,a,1.8);}else trazoFino(ctx,q,a,2.7);
+      }return;
+    }
+    if(estilo==='registro'){
+      for(const r of [28,17,7])disco(p,0,0,r);trazoFino(ctx,p,a,1.8);
+      líneas.moveTo(-43,0);líneas.lineTo(43,0);líneas.moveTo(0,-43);líneas.lineTo(0,43);trazoFino(ctx,líneas,b,2);return;
+    }
+    if(estilo==='contactos'||estilo==='margen'){
+      const banda=recta(-47,-37,94,74,3);
+      if(estilo==='contactos')for(let i=0;i<3;i++)banda.rect(-39+i*27,-20,22,41);
+      else {banda.rect(-29,-26,58,52);for(let i=-27;i<32;i+=9){disco(banda,-38,i,2.2);disco(banda,38,i,2.2);}}
+      for(let i=-39;i<41;i+=6)for(const y of [-32,27])banda.roundRect(i,y,3,4,1);
+      rellena(ctx,banda,estilo==='contactos'?a:b);return;
+    }
+    if(estilo==='timbre'){
+      rellena(ctx,perfora(recta(-40,-42,80,84,3),-40,-42,80,84),papel);
+      trazoFino(ctx,recta(-30,-31,60,62,2),a,1.8);trazoFino(ctx,recta(-26,-27,52,54,2),b,1);return;
+    }
+    rellena(ctx,recta(-46,-39,92,78,3),papel);
+    if(estilo==='barras'){barrasImpresas(ctx,a,-37,-27,44,semilla);trazoFino(ctx,new Path2D('M-35 28H-14M-9 28H9M14 28H35'),b,1.2);return;}
+    for(let i=-36;i<=36;i+=9){líneas.moveTo(i,-36);líneas.lineTo(i,35);líneas.moveTo(-42,i);líneas.lineTo(42,i);}
+    trazoFino(ctx,líneas,b,.7);trazoFino(ctx,new Path2D('M-26-37V37'),a,1.6);
+  }
+  const promesasTipografía=new Map(),rótulos=new Map();
+  function preparaPegatina(c){
+    const id=nuevasPegatinas[c.figura]?.letra;
+    if(!id)return;
+    const f=globalThis.flipTipos?.familias().find(v=>v.id===id);
+    if(!f||f.lista)return;
+    if(!promesasTipografía.has(id))promesasTipografía.set(id,f.carga().finally(()=>promesasTipografía.delete(id)));
+    return promesasTipografía.get(id);
+  }
+  function letrasPegatina(ctx,texto,id,cursiva,x,y,w,h,tinta){
+    const tipos=globalThis.flipTipos;if(!tipos||!texto)return;
+    const f=tipos.familias().find(v=>v.id===id), familia=f?.lista?id:'TITULAR', llave=[familia,cursiva,texto].join('/');
+    let dato=rótulos.get(llave);
+    if(!dato){const ejes={cursiva:cursiva||0},m=tipos.mide(texto,familia,ejes,100);
+      dato={m,path:tipos.traza(texto,familia,ejes,100)};if(rótulos.size>=128)rótulos.delete(rótulos.keys().next().value);rótulos.set(llave,dato);}
+    const {m,path}=dato,k=Math.min(w/Math.max(1,m.ancho),h/Math.max(1,m.alto));
+    ctx.save();ctx.translate(x-(m.x+m.ancho/2)*k,y-(m.y+m.alto/2)*k);ctx.scale(k,k);ctx.fillStyle=tinta;ctx.fill(path);ctx.restore();
+  }
+  function rotulo(ctx,f,c,a,b,papel){
+    const estilo=f.estilo, texto=textoPegatina(c,c.texto);
+    let x=0,y=0,w=73,h=29,tinta=a;
+    if(estilo==='precio'){
+      const q=new Path2D('M-47-1L-24-41H42Q47-41 47-35V35Q47 41 42 41H-24Z');disco(q,-30,0,6);rellena(ctx,q,papel);
+      trazoFino(ctx,new Path2D('M-19-26H35M-19 25H35'),b,1.4);x=8;w=60;
+    }else if(estilo==='boleto'){
+      const q=recta(-47,-42,94,84,5);for(const d of [-1,1])disco(q,47*d,0,7);rellena(ctx,q,papel);
+      ctx.setLineDash([2,2]);trazoFino(ctx,new Path2D('M26-33V33'),b,1.5);ctx.setLineDash([]);
+      barrasImpresas(ctx,b,-42,27,7,3);x=-6;w=61;h=24;
+    }else if(estilo==='fecha'||estilo==='hora'){
+      rellena(ctx,recta(-45,-39,90,78,7),papel);trazoFino(ctx,recta(-40,-34,80,68,5),b,2);
+      letrasPegatina(ctx,f.nombre,'CLARA',0,0,-20,33,7,a);y=7;h=23;
+    }else if(estilo==='cinta'){
+      rellena(ctx,new Path2D(cintaRota),a);trazoFino(ctx,new Path2D('M-41-29H40M-40 31H43'),b,2);tinta=papel;
+    }else if(estilo==='matasellos'){
+      const aro=new Path2D();disco(aro,-13,0,35);disco(aro,-13,0,40);trazoFino(ctx,aro,b,1.5);
+      for(const n of [-14,-5,4,13])trazoFino(ctx,new Path2D(`M13 ${n}Q27 ${n-7} 44 ${n}`),b,1.7);x=-13;w=61;h=21;
+    }else if(estilo==='gafete'){
+      const q=recta(-41,-45,82,90,5);q.roundRect(-10,-36,20,5,2);rellena(ctx,q,papel);
+      rellena(ctx,recta(-37,-22,74,13,2),b);trazoFino(ctx,new Path2D('M-30 26H30M-30 33H17'),b,1.4);y=8;h=20;
+    }else{
+      rellena(ctx,recta(-44,-39,88,78,13),papel);trazoFino(ctx,recta(-39,-34,78,68,10),b,1.5);
+      const p=radio(4,2.5,7);ctx.save();ctx.translate(0,-23);rellena(ctx,p,a);ctx.restore();y=6;
+    }
+    letrasPegatina(ctx,texto,f.letra,f.cursiva,x,y,w,h,tinta);
+  }
+  function nuevaTintaPegatina(ctx,c,f,e){
+    const pal=e?.paleta||[], a=c.color||pal[1]||tinta, b=c.color2||pal[2]||'#9b522e', papel=c.borde||pal[0]||'#f5ede0';
+    ctx.save();ctx.scale(c.w/100,c.h/100);
+    if(f.grupo==='vinil')vinil(ctx,f.estilo,a,b,papel);
+    else if(f.grupo==='papel')papelPegatina(ctx,f.estilo,a,b,papel,c.semilla||0);
+    else if(f.grupo==='trazo')rellena(ctx,pluma(f.estilo,((c.semilla||0)%3+3)%3),a);
+    else rotulo(ctx,f,c,a,b,papel);
+    ctx.restore();
+  }
+  function fechaPegatina(estilo){
+    const ahora=new Date();
+    if(estilo==='hora')return new Intl.DateTimeFormat('es-MX',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ahora);
+    const meses=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
+    return `${ahora.getDate()} ${meses[ahora.getMonth()]} ${ahora.getFullYear()}`;
   }
   function tocaPegatina(c,x,y,entorno,holgura=0){
     if(!globalThis.flipTipos)return false;
+    const f=nuevasPegatinas[c.figura];
+    if(f?.grupo==='trazo'){
+      const path=new Path2D();path.addPath(pluma(f.estilo,((c.semilla||0)%3+3)%3),{a:c.w/100,d:c.h/100});
+      contextoDeToque().setLineDash([]);
+      return cercaDeTinta(path,x,y,true,0,holgura);
+    }
     if(c.figura!=='vuelta'&&c.figura!=='subraya')return Math.abs(x)<=c.w/2+holgura&&Math.abs(y)<=c.h/2+holgura;
     const path=new Path2D();path.addPath(pegatinaBase(c.figura),{a:c.w/100,d:c.h/100});
     contextoDeToque().setLineDash([]);
     return cercaDeTinta(path,x,y,true,0,holgura);
   }
-  function pintaPegatina(ctx,c){
+  function pintaPegatina(ctx,c,t,e){
     if(!globalThis.flipTipos)return;
+    const f=nuevasPegatinas[c.figura];
+    if(f){
+      if(f.letra && e?.vista && Lienzo.api){const pendiente=preparaPegatina(c);if(pendiente&&!pendiente.repinta){pendiente.repinta=true;pendiente.then(()=>Lienzo.api?.repinta?.(),()=>{});}}
+      nuevaTintaPegatina(ctx,c,f,e);return;
+    }
     const id=c.figura;ctx.save();ctx.scale(c.w/100,c.h/100);ctx.fillStyle=c.color||tinta;
     const p=pegatinaBase(id);
     if(id==='rayada'){ctx.clip(p);ctx.fill(sellos.get('bandas'));ctx.lineWidth=7;ctx.strokeStyle=ctx.fillStyle;ctx.stroke(p);}
@@ -172,6 +389,16 @@
     }ctx.restore();
   }
   function creaPegatina(o={},e){
+    const f=nuevasPegatinas[o.figura];
+    if(f){
+      const pal=e?.paleta||[], capa={figura:o.figura,nombre:f.nombre,w:f.w,h:f.h,color:colorDe(e),semilla:0,...o};
+      if(f.grupo!=='trazo'){capa.color2=o.color2??pal[2]??'#9b522e';capa.borde=o.borde??pal[0]??'#f5ede0';}
+      if(f.grupo==='rotulo'){
+        capa.textoInicial=o.textoInicial??(f.texto||fechaPegatina(f.estilo));
+        capa.texto=textoPegatina(capa,o.texto);
+      }
+      return capa;
+    }
     const c=base(adhesivos,o.figura);
     const capa={...c,color:colorDe(e),...o};
     if(textosFabrica[c.figura])capa.texto=textoPegatina(c,o.texto);
@@ -246,8 +473,18 @@
     if(c.figura.startsWith('estrella'))m.push(regla('puntas','PUNTAS','puntas',3,18,1));return m;
   }
   function mandosPegatina(c){
-    if(!textosFabrica[c.figura])return [];
-    return [{id:'texto',nombre:'TEXTO',hace(api){
+    const f=nuevasPegatinas[c.figura], mandos=[];
+    if(f?.grupo==='trazo')mandos.push(accion('otra','OTRA',c=>{c.semilla=((c.semilla||0)+1)%3;}));
+    if(f&&f.grupo!=='trazo')for(const [id,nombre] of [['color2','TINTA 2'],['borde','PAPEL']]){
+      mandos.push({id,nombre,abre(host,api){
+        let paso=false;
+        const sel=api.selectorColor({nombre,color:c[id],alCambiar(hex){if(!paso){api.paso();paso=true;}c[id]=hex;api.repinta();},
+          alSoltar(){paso=false;api.guarda();}});
+        host.append(sel.caja);
+      }});
+    }
+    if(!textosFabrica[c.figura]&&f?.grupo!=='rotulo')return mandos;
+    mandos.unshift({id:'texto',nombre:'TEXTO',hace(api){
       const s=nueva(api),fila=document.createElement('div'),input=document.createElement('input');
       fila.style.cssText='display:flex;align-items:center;gap:6px;min-width:0;height:48px';
       input.type='text';input.maxLength=c.figura==='numero'?3:24;
@@ -262,7 +499,8 @@
       };
       input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();sale(s);}};
       fila.append(input,boton('✓ LISTO',()=>sale(s)));api.panel(fila);input.focus();input.select();
-    }}];
+    }});
+    return mandos;
   }
   function fotos(doc){
     const ids=new Set();
@@ -334,6 +572,7 @@
     const api=s.api,id=opts.generador||opts.figura;
     recientes.set(tipo,id);if(tipo==='recorte')ultimaFoto.set(api.doc(),opts.fotoId);
     const c=Lienzo.crea(tipo,opts);sale(s);api.agrega(c);
+    if(tipo==='pegatina')preparaPegatina(c)?.then(()=>api.repinta(),()=>{});
   }
   function listaPrimero(tipo,lista){
     const id=recientes.get(tipo);return [...lista.filter(f=>f[0]===id),...lista.filter(f=>f[0]!==id)];
@@ -343,12 +582,21 @@
   // El obrero usa los mismos dibujantes registrados y únicamente los guiones ya presentes.
   function tallerMiniaturas(){
     const tipos=new Map();self.Lienzo={registra:(id,def)=>tipos.set(id,def),registraBandeja(){}};
-    self.onmessage=({data:m})=>{
-      if(m.scripts){importScripts(...m.scripts);return;}
+    self.onmessage=async({data:m})=>{
+      if(m.scripts){
+        const tiposJS=m.scripts.find(src=>new URL(src).pathname.endsWith('/tipos.js'));
+        if(tiposJS){
+          const pide=self.fetch.bind(self);
+          self.fetch=(ruta,opts)=>pide(typeof ruta==='string'&&ruta.startsWith('tipos/')?new URL(ruta,tiposJS):ruta,opts);
+        }
+        importScripts(...m.scripts);return;
+      }
       const cv=new OffscreenCanvas(120,112),ctx=cv.getContext('2d'),c=m.capa;
       try{
         const env={w:120,h:112,u:1,doc:null,paleta:m.paleta,imagen:()=>m.foto||null,sinFondo:false,vista:false};
-        pinta(ctx,c,env,tipos.get(m.tipo));const bmp=cv.transferToImageBitmap();self.postMessage({id:m.id,bmp},[bmp]);
+        const def=tipos.get(m.tipo);
+        try{await def.prepara?.(c);}catch{} // Aun sin red queda la versión de sistema del rótulo.
+        pinta(ctx,c,env,def);const bmp=cv.transferToImageBitmap();self.postMessage({id:m.id,bmp},[bmp]);
       }finally{m.foto?.close();}
     };
   }
@@ -394,9 +642,10 @@
     function fila(nombre){const h=document.createElement('h3');h.textContent=nombre;const el=document.createElement('div');el.className='bj-fila';root.append(h,el);return el;}
     function mini(el,tipo,opts,nombre,act){
       const b=boton('',()=>act?act():insertar(s,tipo,opts));b.title=nombre;b.setAttribute('aria-label',nombre);
-      const cv=document.createElement('canvas');cv.width=120;cv.height=112;b.append(cv);el.append(b);
+      let cv;el.append(b);
       const id=++numero;
       trabajo.set(b,()=>{
+        if(!cv){cv=document.createElement('canvas');cv.width=120;cv.height=112;b.append(cv);}
         const bmp=listas.get(b),ctx=cv.getContext('2d');
         if(bmp){ctx.drawImage(bmp,0,0);bmp.close();listas.delete(b);}
         else{
@@ -411,7 +660,11 @@
       });s.obs.observe(b);return b;
     }
     if(que==='forma'){
-      for(const [tipo,titulo,lista] of [['figura','FORMAS',formas],['grafico','GRÁFICOS',(globalThis.flipGraficos?.lista()||[]).map(g=>[g.id,g.nombre])],['pegatina','PEGATINAS',adhesivos]]){
+      for(const [tipo,titulo,lista] of [
+        ['figura','FORMAS',formas],['grafico','GRÁFICOS',(globalThis.flipGraficos?.lista()||[]).map(g=>[g.id,g.nombre])],['pegatina','PEGATINAS',adhesivos],
+        ['pegatina','VINIL',troqueladas],['pegatina','RÓTULOS',rotuladas],['pegatina','PAPEL',papeleria],
+        ['pegatina','MARCADOR',marcador]
+      ]){
         const el=fila(titulo);
         for(const [id,nombre] of listaPrimero(tipo,lista)){
           const opts=tipo==='grafico'?{generador:id,nombre,...(id==='umbral'&&foto?{fotoId:foto}:{})}:{figura:id};
@@ -441,7 +694,7 @@
     grafico:{nombre:'GRÁFICO',crea:creaGrafico,dibuja:pintaGrafico,caja,mandos:()=>[
       accion('otra','OTRA',c=>{c.semilla=(c.semilla+1)>>>0;}),
       accion('colores','COLORES',c=>{const [f,...tintas]=c.colores;tintas.push(tintas.shift());c.colores=[f,...tintas];})]},
-    pegatina:{nombre:'PEGATINA',crea:creaPegatina,dibuja:pintaPegatina,caja,toca:tocaPegatina,mandos:mandosPegatina},
+    pegatina:{nombre:'PEGATINA',crea:creaPegatina,dibuja:pintaPegatina,caja,toca:tocaPegatina,mandos:mandosPegatina,prepara:preparaPegatina},
     recorte:{nombre:'RECORTE',crea:creaRecorte,dibuja:pintaRecorte,caja,mandos:()=>[
       {id:'encuadre',nombre:'ENCUADRE',hace:encuadra},
       {id:'figura',nombre:'FIGURA',hace:api=>abre('imagen',api,api.elegida())},

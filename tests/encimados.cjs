@@ -1,7 +1,7 @@
 // ENCIMADOS de la pantalla de CÁMARA (v137): lo que se pidió («nada debe estorbar sobre la imagen», «que no se
 // esté encimando información entre botones y pills que afecte legibilidad o acceso a función»).
 //   1 · los dos rieles del marco (gestos.js, colores.js): ninguna caja de sus teclas cruza la imagen, cada tecla
-//       mide al menos 44 × 44, dentro del cristal o del margen de COLOR en OBJETO ancho. El de COLOR solo en
+//       mide al menos 44 × 44. En cámara, CUADRO está debajo del visor y COLOR encima. COLOR solo en
 //       las cámaras con colores. En las dos
 //       pieles, en 395 × 821 (el teléfono de verdad) y 395 × 741 (la batería), de pie y apaisado, y en 1280 × 800;
 //       en los cuatro cuadros (de pie, 821) o en 4:3 y 9:16;
@@ -200,9 +200,8 @@ async function censaCamara(browser) {
   }
 }
 
-// Los rieles: fuera de la imagen, teclas de 44 × 44 o más, acotados por el cristal y el margen de COLOR. Y la imagen no se
-// encoge por ellos si alguna disposición (al lado o tendidos en la franja de arriba y de abajo) le deja su tamaño
-// sin rieles (el de la v136); si ninguna puede, la que deja más imagen.
+// Si los rieles viven en el cristal, comprueba que se use el mayor
+// espacio posible. En la banda fija se aprovecha todo el cristal.
 function tamanos(G, a, colores) {
   const R = 44, L = colores ? R : 0;
   const F = 44, T = colores ? F : 0;   // (de lado, 44 de ancho; tendidos, 44 de alto)
@@ -214,16 +213,22 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
   const I = r.imagen, G = r.cristal;
   // En el teléfono vertical la franja es fija y la imagen aprovecha todo el
   // cristal entre los rieles. El resto de las superficies elige la mejor disposición.
-  const t = r.vertical ? { mejor: Math.min(G.w, (G.h - r.reserva.t - r.reserva.b) * r.a) } : tamanos(G, r.a, conColor);
+  const t = r.bandaFija || r.vertical ? { mejor: Math.min(G.w, (G.h - r.reserva.t - r.reserva.b) * r.a) } : tamanos(G, r.a, conColor);
   assert.ok(I.w >= t.mejor - 1.5 && (!t.cabe || I.w >= t.v136 - 1.5), donde + ': la imagen no se encoge por los rieles (' + r.modo + '): ' + JSON.stringify({ imagen: I, ...t }));
   assert.ok(I && G && r.der, donde + ': imagen, cristal y riel derecho: ' + JSON.stringify(r));
   assert.equal(!!r.izq, conColor, donde + ': el riel de COLOR sale ' + (conColor ? 'con' : 'sin') + ' colores: ' + JSON.stringify(r.izq));
   for (const riel of [r.der, r.izq]) {
     if (!riel) continue;
     assert.ok(!cruza(riel, I), donde + ': un riel cruza la imagen: ' + JSON.stringify({ riel, I }));
-    const margenColor = objetoAncho && r.modo !== 'franja' && riel === r.izq;
-    const limite = margenColor ? Math.max(G.y + G.h, r.consola) : G.y + G.h;
-    assert.ok(riel.x >= G.x - 0.5 && riel.x + riel.w <= G.x + G.w + 0.5 && riel.y >= G.y - 0.5 && riel.y + riel.h <= limite + 0.5, donde + ': un riel sale de su sitio: ' + JSON.stringify({ riel, G, limite }));
+    if (r.bandaFija) {
+      const fuera = riel === r.izq ? riel.y + riel.h <= G.y + 0.5 : riel.y >= G.y + G.h - 0.5;
+      assert.ok(fuera && riel.x >= 0 && riel.x + riel.w <= r.ancho + 0.5 && riel.y >= 0 && riel.y + riel.h <= r.alto + 0.5,
+        donde + ': el riel sale de su banda: ' + JSON.stringify({ riel, G }));
+    } else {
+      const margenColor = objetoAncho && r.modo !== 'franja' && riel === r.izq;
+      const limite = margenColor ? Math.max(G.y + G.h, r.consola) : G.y + G.h;
+      assert.ok(riel.x >= G.x - 0.5 && riel.x + riel.w <= G.x + G.w + 0.5 && riel.y >= G.y - 0.5 && riel.y + riel.h <= limite + 0.5, donde + ': un riel sale de su sitio: ' + JSON.stringify({ riel, G, limite }));
+    }
   }
   const vistas = r.teclas.filter(t => cruza(t.caja, t.riel === 'der' ? r.der : r.izq));   // (las que se deslizaron fuera de su riel no se ven)
   assert.ok(vistas.length >= 2, donde + ': teclas en los rieles: ' + JSON.stringify(r.teclas));
@@ -262,6 +267,7 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
           const donde = k + ' · ' + a + ' · ' + f + ':' + v;
           const [d, r] = await page.evaluate(o => [__encimados(o), {
             vertical: matchMedia('(max-width: 1023px) and (orientation: portrait)').matches, a: OUT_W / OUT_H, consola: document.getElementById('camDeck').getBoundingClientRect().top, ...flipGestos.rieles(),
+            bandaFija: document.body.classList.contains('camara-un-nivel'), ancho: innerWidth, alto: innerHeight,
           }], { ignorar: IGNORAR });
           revisaRieles(r, donde, CON_COLOR.has(f + ':' + v), objetoAncho);
           if (d.cruces.length || d.cortes.length || d.sobreImagen.length) problemas.push({ donde, cruces: d.cruces.slice(0, 4), cortes: d.cortes.slice(0, 4), sobreImagen: d.sobreImagen.slice(0, 4) });

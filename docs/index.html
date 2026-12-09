@@ -3281,22 +3281,36 @@ body.camara-un-nivel[data-piel="objeto"] #camDeck #deckShutter .m3 {
   inset: 0 auto auto calc(50% - var(--cam-captura) / 2);
   width: var(--cam-captura); height: var(--cam-captura);
 }
-#deckModeSwitch .cam-mode-icon { display: none; }
+#deckModeSwitch :is(.cam-mode-labels, .cam-mode-track) { display: none; }
 html body.camara-un-nivel #camDeck #deckModeSwitch {
-  place-items: center; display: grid; background: none !important;
+  display: grid; place-content: center; justify-items: center; gap: 4px;
+  background: none !important;
 }
-body.camara-un-nivel #camDeck #deckModeSwitch i { display: none; }
-body.camara-un-nivel #camDeck #deckModeSwitch .cam-mode-icon {
-  width: 22px; height: 22px; color: var(--nav-ink); position: relative;
+html body.camara-un-nivel #camDeck #deckModeSwitch :is(i, .grano),
+html body.camara-un-nivel #camDeck #deckModeSwitch::before,
+html body.camara-un-nivel #camDeck #deckModeSwitch::after { display: none !important; }
+html body.camara-un-nivel #camDeck #deckModeSwitch .cam-mode-labels {
+  display: flex; gap: 5px; color: var(--nav-muted);
+  font: 700 10.5px/1.15 var(--si-fuente, var(--font-ui));
 }
-body.camara-un-nivel #deckModeSwitch[aria-checked="false"] .cam-mode-photo,
-body.camara-un-nivel #deckModeSwitch[aria-checked="true"] .cam-mode-video { display: block; }
-body.camara-un-nivel[data-piel="objeto"] #deckModeSwitch::before {
-  content: ''; position: absolute; inset: 9px max(4px, calc((100% - 48px) / 2)); border-radius: 12px;
-  background: var(--nav-key);
+body.camara-un-nivel #deckModeSwitch[aria-checked="false"] .cam-mode-labels > :first-child,
+body.camara-un-nivel #deckModeSwitch[aria-checked="true"] .cam-mode-labels > :last-child {
+  color: var(--nav-ink); font-weight: 850;
+}
+html body.camara-un-nivel #camDeck #deckModeSwitch .cam-mode-track {
+  position: relative; display: block; width: 44px; height: 22px; box-sizing: border-box;
+  border: 1px solid var(--nav-edge); border-radius: 999px; background: var(--nav-key);
+}
+body.camara-un-nivel .cam-mode-track::before {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--nav-ink); transition: transform .14s ease-out;
+}
+body.camara-un-nivel #deckModeSwitch[aria-checked="true"] .cam-mode-track::before { transform: translateX(22px); }
+@media (prefers-reduced-motion: reduce) {
+  body.camara-un-nivel .cam-mode-track::before { transition: none; }
 }
 body.camara-un-nivel[data-piel="objeto"] #camDeck #deckGallery b { inset: 9px max(4px, (100% - 42px) / 2); }
-body.camara-un-nivel #camDeck :is(#deckModeSwitch, #deckAdjust, #deckFlip) { --si-ix: max(2px, (100% - 48px) / 2); --si-iy: 9px; }
+body.camara-un-nivel #camDeck :is(#deckAdjust, #deckFlip) { --si-ix: max(2px, (100% - 48px) / 2); --si-iy: 9px; }
 body.camara-un-nivel #camDeck #deckShutter::before { background-size: contain; }
 
 /* Parámetros reutiliza mandos, secciones y rueda. Cada panel es una tira,

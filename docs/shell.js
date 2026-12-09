@@ -108,7 +108,11 @@
         <button class="hw" id="deckGallery" type="button" aria-label="Abrir el carrete"><b>${icon('image')}</b></button>
         <div class="deck-mode">
           <span class="hw-print"><b data-mode-label="foto">FOTO</b><b data-mode-label="video">VIDEO</b></span>
-          <button class="hw hw-switch" id="deckModeSwitch" type="button" role="switch" aria-checked="false" aria-label="Foto o video"><i></i>${icon('cam', 'class="cam-mode-icon cam-mode-photo"')}${icon('video', 'class="cam-mode-icon cam-mode-video"')}</button>
+          <button class="hw hw-switch" id="deckModeSwitch" type="button" role="switch" aria-checked="false" aria-label="Foto o video">
+            <i aria-hidden="true"></i>
+            <span class="cam-mode-labels" aria-hidden="true"><span>Foto</span><span>Video</span></span>
+            <span class="cam-mode-track" aria-hidden="true"></span>
+          </button>
         </div>
       </div>
       <button class="hw" id="deckShutter" type="button" aria-label="Disparar"><i></i></button>

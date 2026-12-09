@@ -12,6 +12,156 @@
 // sobreImagen: unidades visibles cuya caja cruza la imagen del visor (#display), salvo #osdFrame y lo que
 // se pasa en opts.permitidos (selectores).
 (() => {
+  // La auditoría usa los rectángulos sin redondear. Cuenta bandas por la
+  // posición de las teclas, aunque estén repartidas entre distintos padres.
+  function mideCamara({ img, unidades, visible, R, cs, nombre, referencia, minimo }) {
+    const rect = el => R(el.getBoundingClientRect());
+    const centro = box => (box.t + box.b) / 2;
+    const ancho = box => box.r - box.l;
+    const alto = box => box.b - box.t;
+    const n = value => Number(value.toFixed(2));
+    const caja = box => [box.l, box.t, ancho(box), alto(box)];
+    const limites = boxes => ({
+      l: Math.min(...boxes.map(b => b.l)), t: Math.min(...boxes.map(b => b.t)),
+      r: Math.max(...boxes.map(b => b.r)), b: Math.max(...boxes.map(b => b.b)),
+    });
+    const sombra = (box, css) => {
+      const capas = css.boxShadow.match(/(?:[^,(]|\([^)]*\))+/g) || [];
+      return limites([box, ...capas.filter(s => !s.includes('inset')).map(s => {
+        const [x = 0, y = 0, blur = 0, spread = 0] = [...s.matchAll(/(-?[\d.]+)px/g)].map(m => Number(m[1]));
+        const extension = blur * 1.5 + spread;
+        return { l: box.l + x - extension, r: box.r + x + extension,
+          t: box.t + y - extension, b: box.b + y + extension };
+      })]);
+    };
+    const selectorTiras = '.ges-favs, .ges-muestras, .ges-propios, .nav-strip-items, .cs-strip, #csSections, [data-cam-tira]';
+    const tiras = [...document.querySelectorAll(selectorTiras)]
+      .filter(el => visible(el) && el.clientWidth && /auto|scroll/.test(cs(el).overflowX));
+    const zona = '#camDeck, #navCameraToggle, #gesRiel, #gesColor, #palettes, #osdRec, #navPicker';
+    const teclas = unidades.filter(u => u.tipo === 'tecla' && u.el.closest(zona)
+      && !u.el.parentElement.closest('button, .cs-wheel, .cs-toggle'));
+    const captura = teclas.filter(u => u.el.closest('.deck-main'));
+    const contexto = teclas.filter(u => !captura.includes(u) && centro(u.box) >= img.b - 1);
+    const bandas = [];
+    for (const u of contexto.sort((a, b) => centro(a.box) - centro(b.box))) {
+      const fila = bandas.find(b => Math.abs(b.eje - centro(u.box)) < 20);
+      if (fila) fila.teclas.push(u);
+      else bandas.push({ eje: centro(u.box), teclas: [u] });
+    }
+    if (captura.length) bandas.push({ teclas: captura });
+    const obj = document.getElementById('lcd'), aro = document.getElementById('siMarcoVisor');
+    // El lienzo del aro incluye dos píxeles transparentes de margen. Se cuenta
+    // el exterior antialias (1.6 px) y la sombra de la caja si la piel la pinta.
+    const frame = aro?.offsetWidth && visible(aro)
+      ? sombra({ l: rect(aro).l + .4, r: rect(aro).r - .4, t: rect(aro).t + .4, b: rect(aro).b - .4 }, cs(aro))
+      : visible(obj) ? sombra(rect(obj), cs(obj)) : sombra(img, cs(document.getElementById('display')));
+    const fallas = [];
+    const anota = (regla, medida, meta, delta) => fallas.push({ regla, medida, meta, falta: n(delta) });
+    const alMenos = (regla, medida, meta, tolerancia = .01) => {
+      if (medida < meta - tolerancia) anota(regla, n(medida), meta, meta - medida);
+    };
+    const aLoMas = (regla, medida, meta) => {
+      if (medida > meta + .01) anota(regla, n(medida), meta, medida - meta);
+    };
+    const imagen = caja(img);
+    const porcentaje = 100 * alto(img) / innerHeight;
+    alMenos('alto del visor (%)', porcentaje, minimo || 0);
+    if (referencia) {
+      const cambio = Math.max(...imagen.map((v, i) => Math.abs(v - referencia[i])));
+      aLoMas('cambio máximo del rectángulo del visor', cambio, 0);
+    }
+    if (bandas.length !== 2) anota('bandas bajo el visor', bandas.length, 2, Math.abs(bandas.length - 2));
+    const barra = document.getElementById('shellTop');
+    const bordeBarra = rect(barra), barraCSS = cs(barra);
+    const reticula = [bordeBarra.l + parseFloat(barraCSS.paddingLeft), bordeBarra.r - parseFloat(barraCSS.paddingRight)];
+    const filas = bandas.map(({ teclas: keys }, i) => {
+      const cajaFila = limites(keys.map(u => u.box));
+      const centros = keys.map(u => centro(rect(u.el)));
+      const descentrado = Math.max(...centros) - Math.min(...centros);
+      aLoMas('centros de la banda ' + (i + 1), descentrado, 1);
+      const bordes = keys.map(u => {
+        const tira = u.el.parentElement.closest(selectorTiras);
+        return tira && tiras.includes(tira) ? rect(tira) : u.box;
+      });
+      const extremos = limites(bordes);
+      aLoMas('retícula izquierda de la banda ' + (i + 1), Math.abs(extremos.l - reticula[0]), 1);
+      aLoMas('retícula derecha de la banda ' + (i + 1), Math.abs(extremos.r - reticula[1]), 1);
+      const vecinos = keys.slice().sort((a, b) => a.box.l - b.box.l);
+      for (let j = 1; j < vecinos.length; j++) {
+        const a = vecinos[j - 1], b = vecinos[j];
+        const grupo = a.el.closest('#deckGroups, [role="tablist"]');
+        alMenos('vecinos: ' + a.nombre + ' → ' + b.nombre, b.box.l - a.box.r, grupo?.contains(b.el) ? 6 : 8);
+      }
+      return { caja: caja(cajaFila).map(n), centros: n(descentrado), extremos: [n(extremos.l), n(extremos.r)],
+        mandos: vecinos.map(u => u.nombre), box: cajaFila };
+    });
+    const huecos = filas.map((f, i) => f.box.t - (i ? filas[i - 1].box.b : frame.b));
+    huecos.forEach((gap, i) => {
+      const diferencia = Math.min(...[8, 12, 16].map(v => Math.abs(v - gap)));
+      if (diferencia > 1) anota('aire antes de banda ' + (i + 1), n(gap), '8, 12 o 16 ±1', diferencia - 1);
+    });
+    if (huecos.length === 2) aLoMas('diferencia entre separaciones', Math.abs(huecos[0] - huecos[1]), 1);
+    for (const u of teclas) {
+      const box = rect(u.el), tinta = sombra(box, cs(u.el));
+      alMenos('ancho táctil: ' + u.nombre, ancho(box), 44);
+      alMenos('alto táctil: ' + u.nombre, alto(box), 44);
+      // Distancia entre las cajas pintadas, también a las esquinas del visor.
+      const dx = Math.max(frame.l - tinta.r, tinta.l - frame.r);
+      const dy = Math.max(frame.t - tinta.b, tinta.t - frame.b);
+      const distancia = dx <= 0 && dy <= 0 ? Math.max(dx, dy) : Math.hypot(Math.max(0, dx), Math.max(0, dy));
+      alMenos('distancia al marco: ' + u.nombre, distancia, 8);
+    }
+    const cortesTiras = tiras.map(tira => {
+      const box = rect(tira);
+      if (!tira.closest(zona)) return null;
+      const fichas = [...tira.querySelectorAll('button, label, .cs-wheel, .pcs-slot, input')]
+        .filter(el => visible(el) && el.parentElement.closest(selectorTiras) === tira
+          && !el.parentElement.closest('button, label, .cs-wheel'))
+        .map(el => ({ el, caja: rect(el) })).filter(f => ancho(f.caja) >= 12 && alto(f.caja) >= 12);
+      if (!fichas.length) return null;
+      const [left, right] = [box.l, box.r];
+      const desborda = tira.scrollWidth > tira.clientWidth + 1;
+      const enteras = fichas.filter(f => f.caja.l >= left - .5 && f.caja.r <= right + .5).length;
+      const extremos = [['izquierda', left], ['derecha', right]];
+      const peek = extremos.map(([lado, x]) => {
+        const f = fichas.find(f => f.caja.l + .5 < x && f.caja.r - .5 > x);
+        if (!f) return 0;
+        const visible = lado === 'izquierda' ? f.caja.r - x : x - f.caja.l;
+        return n(visible);
+      });
+      const etiqueta = nombre(tira);
+      const gap = Math.min(...teclas.filter(u => !tira.contains(u.el) && Math.abs(centro(u.box) - centro(box)) < 12)
+        .map(u => Math.max(box.l - u.box.r, u.box.l - box.r)));
+      alMenos('distancia de la tira al mando: ' + etiqueta, gap, 8);
+      const mask = cs(tira).maskImage || cs(tira).webkitMaskImage;
+      if (desborda) {
+        const asomo = peek.filter(Boolean);
+        alMenos('fichas enteras: ' + etiqueta, enteras, 1);
+        if (!asomo.length) anota('asomo de tira: ' + etiqueta, 0, '12 a 20 px', 12);
+        for (const p of asomo) {
+          alMenos('asomo de tira: ' + etiqueta, p, 12);
+          aLoMas('asomo de tira: ' + etiqueta, p, 20);
+        }
+        if (!mask || mask === 'none') anota('corte sin degradado: ' + etiqueta, peek, 'borde atenuado', 1);
+      }
+      return { tira: etiqueta, enteras, asomo: peek, desborda, degradado: !!mask && mask !== 'none', aire: Number.isFinite(gap) ? n(gap) : null };
+    }).filter(Boolean);
+    const obturador = captura.find(u => u.el.id === 'deckShutter');
+    if (obturador) {
+      const ejes = captura.map(u => (u.box.l + u.box.r) / 2).sort((a, b) => a - b);
+      const salto = ejes.slice(1).map((x, i) => x - ejes[i]);
+      aLoMas('obturador fuera del centro', Math.abs((obturador.box.l + obturador.box.r) / 2 - (reticula[0] + reticula[1]) / 2), 0);
+      if (salto.length === 4) aLoMas('paso desigual de captura', Math.max(...salto) - Math.min(...salto), 1);
+      const rotulos = captura.filter(u => {
+        const label = u.el.parentElement.querySelector('.hw-print');
+        return label?.textContent.trim() && label.offsetWidth && visible(label);
+      }).length;
+      if (rotulos && rotulos !== captura.length) anota('rótulos visibles de captura', rotulos, 'todos o ninguno', Math.min(rotulos, captura.length - rotulos));
+    }
+    return { imagen, porcentaje: n(porcentaje), marco: caja(frame).map(n), huecos: huecos.map(n), reticula: reticula.map(n),
+      bandas: filas.map(({ box, ...fila }) => fila), tiras: cortesTiras, fallas };
+  }
+
   window.__encimados = function (opts = {}) {
     const permitidos = opts.permitidos || [], ignorar = opts.ignorar || [];
     const fuera = el => ignorar.some(s => el.closest(s));
@@ -100,6 +250,7 @@
     const sobreImagen = [];
     const libre = el => el.closest('#osdFrame') || permitidos.some(s => el.closest(s));
     for (const u of unidades) { if (libre(u.el)) continue; const hit = cruza(u.box, img, 0.5); if (hit) sobreImagen.push({ que: u.nombre, w: Math.round(hit.r - hit.l), h: Math.round(hit.b - hit.t) }); }
-    return { imagen: [img.l, img.t, img.r - img.l, img.b - img.t].map(Math.round), cruces, cortes, sobreImagen, unidades: unidades.length };
+    const camara = opts.camara && mideCamara({ img, unidades, visible, R, cs, nombre, ...opts.camara });
+    return { imagen: [img.l, img.t, img.r - img.l, img.b - img.t].map(Math.round), cruces, cortes, sobreImagen, unidades: unidades.length, camara };
   };
 })();

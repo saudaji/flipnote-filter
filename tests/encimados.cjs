@@ -15,14 +15,17 @@
 //   4 · la imagen no se encoge por los rieles (si hace falta, se tienden en horizontal debajo y encima de ella) y
 //       cuánto mide en cada cuadro (para la hoja antes / ahora).
 //   FLIP_URL=http://127.0.0.1:8760 node tests/encimados.cjs [--shots carpeta]
+//   --auditoria archivo.json [--shots carpeta]: censo de cámara y evidencia visual, sin aserciones.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
+const auditAt = process.argv.indexOf('--auditoria');
+const auditoria = auditAt >= 0 ? path.resolve(process.argv[auditAt + 1]) : '';
 if (shots) fs.mkdirSync(shots, { recursive: true });
 const DET = path.join(__dirname, 'lib', 'encimados.js');
 const REFS = path.join(__dirname, 'lib', 'clon-refs.js');
@@ -39,13 +42,30 @@ const CONFIGS = [
   { n: '1280×800', vp: [1280, 800], touch: false, aspectos: ['4:3', '9:16'] },
 ];
 const CON_COLOR = new Set(['DSI:STD', 'DSI:LGCY', 'VFD:STD', 'TESELA:TEJIDO']);
+const MARCOS = [[360, 740], [395, 741], [395, 821], [395, 880], [1280, 800]];
+const FILAS_PROPIAS = [
+  ['CLON', null, 'clon'], ['VFD', 'REAC', 'reaccion'], ['CONSOLA', 'PIXEL', 'pixel-fino'],
+  ['CONSOLA', 'DORMITORIO', 'paseo'], ['ESCANER', 'CONTINUA', 'escaner'],
+  ['TESELA', 'TEJIDO', 'tejido'], ['PRENSA', 'ENGR', 'sello'], ['FILM', 'BNNOCHE3200', 'pelicula-larga'],
+];
 const cruza = (a, b) => !!a && !!b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
 
-async function abre(browser, cfg, piel) {
+async function abre(browser, cfg, piel, medir = false) {
   const context = { viewport: { width: cfg.vp[0], height: cfg.vp[1] } };
   if (!cfg.touch && !WEBKIT) Object.assign(context, { isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
   // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
-  const r = await openFlip(browser, { todoCargado: true, piel, desktop: !cfg.touch, sceneCamera: SCENE, context });
+  const setupContext = medir ? context => context.addInitScript(() => {
+    addEventListener('click', event => {
+      if (!event.target.closest('#btnSplashOriginal')) return;
+      const inicio = performance.now();
+      const cuadro = () => {
+        if (document.getElementById('vid').videoWidth) window.__primerCuadroCamara = performance.now() - inicio;
+        else requestAnimationFrame(cuadro);
+      };
+      requestAnimationFrame(cuadro);
+    }, true);
+  }) : undefined;
+  const r = await openFlip(browser, { todoCargado: true, piel, desktop: !cfg.touch, sceneCamera: SCENE, context, setupContext });
   await r.page.addScriptTag({ path: DET });
   await r.page.addScriptTag({ path: REFS });
   await r.page.waitForFunction(() => window.flipGestos && window.flipColores && window.flipFavoritos, null, { timeout: 10000 });
@@ -61,6 +81,119 @@ async function abre(browser, cfg, piel) {
 }
 const pon = async (page, f, v) => { await page.evaluate(([f, v]) => { if (f === 'CLON') { _setCamFamily('CLON'); flipClon.use(v); } else { _setCamFamily(f); camVariant = v; _applyCamState(); } }, [f, v]); await page.waitForTimeout(WEBKIT ? 320 : 230); };
 const aspecto = async (page, a) => { await page.evaluate(a => { const [w, h] = a.split(':').map(Number); applyCamAspect(w, h); }, a); await page.waitForTimeout(WEBKIT ? 380 : 280); };
+
+async function esperaBanda(page) {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+async function costoEnReposo(context, page) {
+  const costo = await page.evaluate(() => ({
+    cargaMs: performance.getEntriesByType('navigation')[0]?.domComplete,
+    primerCuadroMs: window.__primerCuadroCamara,
+  }));
+  if (WEBKIT) return costo;
+  const sesion = await context.newCDPSession(page);
+  await sesion.send('Performance.enable');
+  const lee = async () => Object.fromEntries((await sesion.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
+  const antes = await lee();
+  await page.waitForTimeout(900);
+  const despues = await lee();
+  await sesion.detach();
+  return { ...costo, ventanaMs: 1000 * (despues.Timestamp - antes.Timestamp),
+    acomodos: despues.LayoutCount - antes.LayoutCount, acomodoMs: 1000 * (despues.LayoutDuration - antes.LayoutDuration) };
+}
+
+async function censaCamara(browser) {
+  const pantallas = [];
+  for (const [w, h] of MARCOS) for (const piel of ['interfaz', 'objeto']) {
+    const tamano = w + 'x' + h;
+    const { context, page, errors } = await abre(browser, { vp: [w, h], touch: w < 768 }, piel, true);
+    try {
+      await cierraPrimera(page);
+      await page.evaluate(() => {
+        for (const [family, variant] of [['FILM', 'CALIDO200'], ['FILM', 'CINE500T'], ['VFD', 'STD']]) {
+          if (!CAM_FAMILIES[family].variants.some(v => v.id === variant)) continue;
+          _setCamFamily(family, variant);
+          flipFavoritos.marcar(true);
+        }
+      });
+      const estado = async (id, referencia, imagen = false, extra = {}) => {
+        await esperaBanda(page);
+        const dato = await page.evaluate(opts => __encimados(opts), {
+          ignorar: IGNORAR, camara: { referencia, minimo: h === 741 ? 64 : h === 880 ? 68 : 0 },
+        });
+        pantallas.push({ tamano, piel, estado: id, ...dato, ...extra });
+        if (imagen && shots) await page.screenshot({ path: path.join(shots, [tamano, piel, id].join('-') + '.jpg'),
+          type: 'jpeg', quality: 83, scale: 'css', animations: 'disabled' });
+        return dato.camara.imagen;
+      };
+      const clickVisible = async selector => {
+        const key = page.locator(selector).first();
+        if (!await key.isVisible()) return false;
+        await key.click();
+        return true;
+      };
+      const ajustes = async (id, referencia, imagen = false) => {
+        await clickVisible('#deckAdjust');
+        await page.waitForFunction(() => document.body.classList.contains('cam-edit-open'));
+        await page.locator('#palettes').evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+        await estado(id, referencia, imagen);
+        await page.evaluate(() => _toggleCamEdit(false));
+      };
+      await pon(page, 'FILM', 'RETRATO400');
+      await aspecto(page, '9:16');
+      await page.waitForFunction(() => !document.querySelector('#osdHint.is-on'), null, { timeout: 4000 }).catch(() => {});
+      const costo = await costoEnReposo(context, page);
+      const base = await estado('reposo', undefined, true, { costo });
+      await clickVisible('#navCameraToggle[aria-expanded="false"]');
+      for (const grupo of ['film', 'digital', 'custom']) {
+        await clickVisible('#deckGroups [data-group="' + grupo + '"]');
+        await estado('camaras-' + grupo, base, true);
+      }
+      await clickVisible('#deckGroups [data-group="film"]');
+      await clickVisible('#camDeck [data-nav-all]');
+      await estado('todas', base, true);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => document.querySelector('#navPicker[open]')?.close());
+      await clickVisible('#navCameraToggle[aria-expanded="true"]');
+      await ajustes('parametros', base, true);
+      await pon(page, 'DSI', 'STD');
+      const dsi = await estado('digital-reposo');
+      // El acceso directo, si existe, conserva su número de toques. En la
+      // versión plegada antigua hay que abrir la tira para que aparezca.
+      const varianteKey = '#camDeck [data-nav-open="variants"]';
+      if (!await page.locator(varianteKey).first().isVisible()) await clickVisible('#navCameraToggle[aria-expanded="false"]');
+      await clickVisible(varianteKey);
+      await estado('variantes', dsi, true);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => document.querySelector('#navPicker[open]')?.close());
+      await clickVisible('#navCameraToggle[aria-expanded="true"]');
+      const clon = await page.evaluate(() => flipClon.looks()[0]?.id);
+      for (const [f, v, nombre] of FILAS_PROPIAS) {
+        const variante = f === 'CLON' ? clon : v;
+        if (!variante) throw new Error('Falta la referencia de ' + nombre);
+        await pon(page, f, variante);
+        const caja = await estado(nombre, undefined, true);
+        await ajustes(nombre + '-parametros', caja);
+      }
+      const families = await page.evaluate(() => Object.entries(CAM_FAMILIES)
+        .filter(([id]) => id !== 'CLON').map(([id, { variants }]) => [id, variants[0].id]));
+      for (const [family, variant] of families) {
+        await pon(page, family, variant);
+        const id = family + ':' + variant;
+        const caja = await estado(id);
+        await ajustes(id + '-parametros', caja);
+      }
+      console.log(tamano + ' ' + piel + ' · ' + pantallas.filter(p => p.tamano === tamano && p.piel === piel).length + ' estados medidos');
+      if (errors.length) {
+        const mensajes = [...new Set(errors)];
+        pantallas.find(p => p.tamano === tamano && p.piel === piel).errores = mensajes;
+        console.error(tamano + ' ' + piel, mensajes);
+      }
+      fs.writeFileSync(auditoria, JSON.stringify(pantallas, null, 2) + '\n');
+    } finally { await context.close(); }
+  }
+}
 
 // Los rieles: fuera de la imagen, teclas de 44 × 44 o más, acotados por el cristal y el margen de COLOR. Y la imagen no se
 // encoge por ellos si alguna disposición (al lado o tendidos en la franja de arriba y de abajo) le deja su tamaño
@@ -102,6 +235,7 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
   const medidas = {};
   let revisadas = 0;
   try {
+    if (auditoria) { await censaCamara(browser); return; }
     for (const cfg of CONFIGS) for (const piel of ['interfaz', 'objeto']) {
       const k = cfg.n + ' ' + piel;
       const { context, page, errors } = await abre(browser, cfg, piel);

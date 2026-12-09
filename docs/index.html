@@ -3056,6 +3056,332 @@
 <link rel="stylesheet" href="./brand/rollo-en-anil/tema.css">
 <link rel="stylesheet" href="./brand/rollo-en-anil/app.css">
 <link rel="stylesheet" href="./silueta.css">
+<style>
+/* Una retícula para la cabecera y las dos bandas de cámara. */
+body.camara-un-nivel {
+  --cam-eje: max(8px, calc((100% - 704px) / 2));
+  --cam-izq: max(var(--cam-eje), env(safe-area-inset-left, 0px));
+  --cam-der: max(var(--cam-eje), env(safe-area-inset-right, 0px));
+  --cam-aire: 12px;
+  --cam-contexto: 44px;
+  --cam-captura: 56px;
+  --cam-pie: max(8px, env(safe-area-inset-bottom, 0px));
+  --cam-alto-banda: calc(var(--cam-contexto) + var(--cam-aire) + var(--cam-captura) + var(--cam-pie));
+  --cam-cabecera: calc(48px + env(safe-area-inset-top, 0px));
+  --cam-color-y: calc(var(--cam-cabecera) + 8px);
+  --cam-marco: 10px;
+  --cam-riel-color: 0px;
+  --glass-top: calc(var(--cam-cabecera) + var(--cam-riel-color) + var(--cam-aire) + var(--cam-marco));
+  --glass-bottom: calc(var(--cam-alto-banda) + var(--cam-aire) + var(--cam-marco));
+  --glass-x: calc(var(--cam-izq) + var(--cam-marco));
+}
+body.camara-un-nivel.camara-con-color { --cam-riel-color: 52px; }
+body[data-piel="interfaz"].camara-un-nivel { --cam-marco: 9px; }
+html body.camara-un-nivel #shellTop {
+  left: 0; right: 0; width: auto; height: var(--cam-cabecera);
+  padding: env(safe-area-inset-top, 0px) var(--cam-der) 0 var(--cam-izq) !important;
+  gap: 8px !important; box-sizing: border-box;
+}
+html body.camara-un-nivel #shellTop #shellModule { display: flex !important; visibility: visible; min-height: 44px; }
+html body.camara-un-nivel #shellTop #btnCamEditClose { display: none !important; }
+html body.camara-un-nivel #lcd {
+  top: var(--cam-foto-y, var(--glass-top)); bottom: auto; left: var(--cam-foto-x, var(--glass-x)); right: auto;
+  width: var(--cam-foto-ancho, 0px); height: var(--cam-foto-alto, 0px);
+  border-width: var(--cam-marco); border-image-width: var(--cam-marco); box-sizing: border-box;
+}
+body.camara-un-nivel #lcd::before { inset: -5px; }
+body.camara-un-nivel #lcd::after { inset: -4px; }
+html body.camara-un-nivel :is(#display, #osd, #flash, #cameraGate) {
+  top: var(--glass-top) !important; bottom: var(--glass-bottom) !important;
+  left: var(--glass-x) !important; right: calc(var(--cam-der) + var(--cam-marco)) !important;
+}
+body.camara-un-nivel #display { margin: auto auto 0 !important; }
+html body.camara-un-nivel #camDeck.nav-camera {
+  inset: auto 0 0; width: auto; height: var(--cam-alto-banda); box-sizing: border-box;
+  padding: 0 var(--cam-der) var(--cam-pie) var(--cam-izq) !important;
+  gap: var(--cam-aire) !important; justify-content: flex-start; pointer-events: auto;
+}
+html body.camara-un-nivel.cam-edit-open #camDeck > :is(#cameraContext, .deck-main) { visibility: visible; }
+body.camara-un-nivel #camDeck > :is(.si-banda-cabeza, .reaccion-teclas) { display: none !important; }
+#cameraContext, #cameraHome, #cameraChoose {
+  min-width: 0; display: flex; align-items: center; gap: 8px; box-sizing: border-box;
+}
+#cameraContext { position: relative; flex: 0 0 var(--cam-contexto); }
+#cameraContext [hidden], #cameraContext[hidden] { display: none !important; }
+#cameraHome, #cameraChoose { flex: 1 1 0; height: 100%; }
+#cameraChoose { display: grid; grid-template-columns: 144px minmax(0, 1fr) 44px; }
+body.camara-un-nivel #camDeck #cameraContext :is(#navCameraToggle, #btnCamEditClose, [data-nav-open="variants"], [data-nav-all]) {
+  display: grid; place-items: center; position: relative; inset: auto; flex: 0 0 44px;
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 2px;
+  border: 1px solid transparent; border-radius: 10px; color: var(--nav-ink); background: var(--nav-key);
+  font: 750 10px/1.05 var(--si-fuente, var(--font-ui)); text-align: center; text-decoration: none;
+  touch-action: manipulation;
+}
+body.camara-un-nivel #camDeck #cameraContext #navCameraToggle { display: flex; justify-content: center; gap: 1px; }
+body.camara-un-nivel #camDeck #cameraContext #btnCamEditClose { font-size: 0; }
+body.camara-un-nivel #cameraContext #btnCamEditClose::before {
+  content: ''; width: 8px; height: 8px; transform: rotate(45deg);
+  border-left: 2px solid currentColor; border-bottom: 2px solid currentColor;
+}
+#cameraContext :is(#navCameraToggle, [data-nav-open="variants"]) svg { width: 19px; height: 19px; flex: 0 0 auto; transform: none; }
+#cameraContext #navCameraToggle svg.cam-chevron { width: 10px; height: 10px; }
+body.camara-un-nivel #camDeck #cameraContext [data-nav-all] { touch-action: none; }
+#cameraContext #navRail { display: contents; }
+html body.camara-un-nivel #camDeck #deckGroups {
+  display: flex; align-items: center; width: 144px !important; min-width: 0; flex-wrap: nowrap;
+  gap: 6px !important; padding: 0 !important; margin: 0 !important;
+}
+html body.camara-un-nivel #camDeck #deckGroups .deck-group {
+  flex: 0 0 44px; width: 44px; height: 44px; padding: 0 2px !important;
+  font-size: 10px !important; line-height: 1; white-space: nowrap;
+}
+html body.camara-un-nivel #camDeck #navStrip {
+  flex: 1 1 0; min-width: 0; height: 44px; padding: 0; background: transparent;
+}
+body.camara-un-nivel :is([data-cam-tira], #cameraContext .nav-strip-items) {
+  min-width: 0; overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+  touch-action: pan-x; scroll-snap-type: x mandatory;
+}
+body.camara-un-nivel [data-cam-tira]::-webkit-scrollbar { display: none; }
+body.camara-un-nivel [data-cam-tira][data-borde="derecho"] {
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 16px);
+  mask-image: linear-gradient(to left, transparent, #000 16px);
+}
+body.camara-un-nivel [data-cam-tira][data-borde="izquierdo"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 16px);
+  mask-image: linear-gradient(to right, transparent, #000 16px);
+}
+body.camara-un-nivel [data-cam-tira][data-borde="ambos"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 16px), transparent);
+}
+body.camara-un-nivel #camDeck :is(.nav-strip-items, .nav-content) { gap: 8px; }
+html body.camara-un-nivel #camDeck :is(.nav-strip-tile, .nav-strip-action, #navPicker .nav-option) {
+  display: flex; flex: 0 0 var(--cam-ficha, 66px); align-items: center; justify-content: center; flex-direction: column;
+  width: var(--cam-ficha, 66px); min-width: 44px; height: 44px; min-height: 44px;
+  box-sizing: border-box; padding: 2px 3px !important; margin: 0; gap: 2px; border: 1px solid transparent;
+  border-radius: 8px; background: var(--nav-key); color: var(--nav-ink);
+  font: 700 10px/1.07 var(--si-fuente, var(--font-ui)); cursor: pointer; white-space: normal;
+  scroll-snap-align: start; touch-action: pan-x;
+}
+html body.camara-un-nivel #camDeck :is(.nav-strip-tile, #navPicker .nav-option) > i {
+  width: 100%; height: 18px; min-height: 0; border-radius: 4px; background-position: center; background-size: cover;
+}
+html body.camara-un-nivel #camDeck :is(.nav-strip-tile, #navPicker .nav-option) > span {
+  display: block; position: static; padding: 0 !important; background: none !important;
+  font: inherit !important; color: inherit !important; text-align: center; white-space: normal; visibility: visible;
+}
+body.camara-un-nivel #camDeck .nav-strip-tile > span::after { content: none !important; }
+body.camara-un-nivel .nav-strip-tile > i { position: relative; overflow: hidden; }
+body.camara-un-nivel .nav-strip-tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+body.camara-un-nivel #camDeck :is(.nav-strip-tile, #navPicker .nav-option):is([aria-pressed="true"], [aria-current="true"]) {
+  box-shadow: inset 0 0 0 1px var(--nav-ink);
+}
+body.camara-un-nivel :is(.nav-strip-tile, .nav-content > button, .ges-favs > button, .ges-muestras > button, .ges-propios > *, #cameraQuick button):last-child {
+  scroll-snap-align: end;
+}
+
+/* El catálogo y las variantes conservan su diálogo y su foco dentro de la fila. */
+html body.camara-un-nivel #navPicker[open] {
+  display: block; position: absolute; inset: 0 0 0 52px; width: auto; height: 100%;
+  z-index: 2; overflow: visible; border: 0; background: transparent;
+}
+html body.camara-un-nivel #navPicker .nav-panel {
+  display: flex; width: 100%; height: 100%; min-height: 0 !important; max-height: none;
+  justify-content: center; border: 0; border-radius: 0; padding: 0; overflow: visible; background: transparent;
+}
+body.camara-un-nivel #navPicker h2 {
+  display: none !important;
+}
+html body.camara-un-nivel #navPicker .nav-content { display: flex; align-items: center; padding: 0; min-height: 0; }
+body.camara-un-nivel #navPicker .nav-panel > :is(.grano, .grano-sobre) { display: none !important; }
+html body.camara-un-nivel #cameraContext :is(.nav-strip-items, .nav-content) .si-cajon-fila:not([hidden]),
+html body.camara-un-nivel #cameraContext :is(.nav-strip-items, .nav-content) .si-filtros { display: contents !important; }
+body.camara-un-nivel #cameraContext .si-cajon-fila > small { display: none; }
+html body.camara-un-nivel #cameraContext :is(.nav-strip-items, .nav-content) .si-filtros :is(button, label) {
+  flex: 0 0 var(--cam-ficha, 56px); width: var(--cam-ficha, 56px); min-width: 44px;
+  height: 44px !important; min-height: 44px; margin: 0 !important; padding: 2px !important;
+  font-size: 9.5px !important; white-space: normal; overflow-wrap: anywhere; scroll-snap-align: start;
+}
+
+/* Mandos rápidos, favoritos y cuadro comparten la misma fila. */
+body.camara-un-nivel #cameraQuick { display: flex; flex: 0 1 145px; align-items: center; gap: 8px; height: 44px; }
+html body.camara-un-nivel #camDeck #cameraQuick :is(.si-banda-cabeza, .si-rapidas, .reaccion-teclas):not([hidden]) { display: contents !important; }
+html body.camara-un-nivel[data-piel="objeto"] #camDeck #cameraQuick .si-banda-cabeza,
+html body.camara-un-nivel[data-piel="interfaz"] #camDeck #cameraQuick .reaccion-teclas { display: none !important; }
+body.camara-un-nivel #cameraQuick :is(.tex-tira, .tex-modo-seg):not([hidden]) { display: contents; }
+html body.camara-un-nivel #camDeck #cameraQuick .si-banda-cabeza > :is(.si-variante, .si-abrir, i) { display: none !important; }
+html body.camara-un-nivel #camDeck #cameraQuick button {
+  flex: 0 0 var(--cam-ficha, 44px) !important; width: var(--cam-ficha, 44px); min-width: 44px; min-height: 44px; height: 44px !important;
+  margin: 0 !important; padding: 0 2px !important; scroll-snap-align: start;
+  font-size: 10px !important; white-space: normal; overflow-wrap: anywhere; touch-action: pan-x;
+}
+body.camara-un-nivel[data-piel="objeto"] #cameraQuick :is(.tex-abre, .clon-abre-galeria) span {
+  flex: 0 0 11px; width: 11px; height: 11px; overflow: hidden; font-size: 0;
+  background: linear-gradient(currentColor, currentColor) 0 0 / 5px 5px no-repeat,
+    linear-gradient(currentColor, currentColor) 100% 0 / 5px 5px no-repeat,
+    linear-gradient(currentColor, currentColor) 0 100% / 5px 5px no-repeat,
+    linear-gradient(currentColor, currentColor) 100% 100% / 5px 5px no-repeat;
+}
+body.camara-un-nivel #cameraQuick .clon-abre-galeria em { margin-left: 2px; padding-inline: 3px; }
+html body.camara-un-nivel #cameraHome #gesRiel {
+  --ges-tinta: var(--nav-ink); --ges-suave: var(--nav-muted); --ges-acento: var(--nav-active);
+  --ges-sobre-acento: var(--nav-on-active); --ges-sombra: none;
+  position: static; display: flex; flex: 1 1 0; flex-direction: row; gap: 8px;
+  min-width: 0; width: auto; height: 44px;
+}
+html body.camara-un-nivel #gesRiel #gesTira {
+  display: flex; flex: 1 1 0; flex-direction: row; min-width: 0; gap: 8px; align-items: center;
+}
+html body.camara-un-nivel #gesRiel .ges-tira > .ges-varios { order: -1; }
+html body.camara-un-nivel #gesRiel .ges-tira > .ges-estrella { order: 1; }
+html body.camara-un-nivel #gesRiel .ges-favs {
+  display: flex; flex: 1 1 0; flex-direction: row; gap: 8px; align-items: center; position: relative;
+}
+html body.camara-un-nivel #gesRiel .ges-favs[hidden] { display: block !important; visibility: hidden; }
+html body.camara-un-nivel #gesRiel .ges-fav {
+  flex: 0 0 var(--cam-ficha, 44px); width: var(--cam-ficha, 44px); scroll-snap-align: start; touch-action: pan-x;
+}
+html body.camara-un-nivel #gesRiel .ges-fav i { width: 32px; left: calc(50% - 16px); }
+html body.camara-un-nivel #gesRiel .ges-fav span { left: calc(50% - 15px); right: calc(50% - 15px); }
+html body.camara-un-nivel #gesRiel #gesCuadro { order: 1; height: 44px; }
+body.camara-un-nivel #gesColor {
+  inset: var(--cam-color-y) var(--cam-der) auto var(--cam-izq);
+  width: auto; height: 44px; justify-content: center; gap: 8px; max-width: none;
+}
+body.camara-un-nivel #gesColor :is(.ges-muestras, .ges-propios, .ges-ranuras) { gap: 8px; }
+body.camara-un-nivel #gesColor :is(.ges-muestras, .ges-propios) { flex: 0 1 auto; }
+body.camara-un-nivel #gesColor .ges-muestra { flex: 0 0 var(--cam-ficha, 44px); width: var(--cam-ficha, 44px); }
+body.camara-un-nivel #gesColor .ges-muestra i { left: calc(50% - 14px); right: calc(50% - 14px); }
+
+/* Cinco posiciones de igual paso. Las superficies de toque llegan a los ejes exteriores. */
+html body.camara-un-nivel #camDeck.nav-camera .deck-main {
+  display: grid; width: 100%; height: var(--cam-captura) !important; flex: 0 0 var(--cam-captura);
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important; align-items: center;
+  box-sizing: border-box; gap: 8px !important; margin: 0 !important; padding: 0 !important;
+}
+html body.camara-un-nivel #camDeck .deck-main :is(.deck-left, .deck-right, .deck-mode, .si-toma, .hw-labeled) { display: contents !important; }
+html body.camara-un-nivel #camDeck .deck-main .hw-print { display: none !important; }
+html body.camara-un-nivel #camDeck.nav-camera :is(#deckGallery, #deckModeSwitch, #deckShutter, #deckAdjust, #deckFlip) {
+  position: relative; inset: auto; align-self: center; width: 100% !important; min-width: 44px;
+  height: var(--cam-captura) !important; min-height: 44px; grid-row: 1;
+  box-sizing: border-box; margin: 0 !important; padding: 0; box-shadow: none;
+}
+#cameraContext + .deck-main #deckGallery { grid-column: 1; }
+#cameraContext + .deck-main #deckModeSwitch { grid-column: 2; }
+#cameraContext + .deck-main #deckShutter { grid-column: 3; }
+#cameraContext + .deck-main #deckAdjust { grid-column: 4; }
+#cameraContext + .deck-main #deckFlip { grid-column: 5; }
+html body.camara-un-nivel #camDeck :is(#deckGallery, #deckAdjust, #deckFlip) { background-size: 42px 42px; }
+html body.camara-un-nivel #camDeck #deckShutter { display: grid; place-items: center; background-size: contain; background-position: center; }
+html body.camara-un-nivel[data-piel="interfaz"] #camDeck #deckShutter .silueta {
+  width: min(100%, var(--cam-captura)); height: var(--cam-captura);
+}
+body.camara-un-nivel[data-piel="objeto"] #camDeck #deckShutter .m3 {
+  inset: 0 auto auto calc(50% - var(--cam-captura) / 2);
+  width: var(--cam-captura); height: var(--cam-captura);
+}
+#deckModeSwitch .cam-mode-icon { display: none; }
+html body.camara-un-nivel #camDeck #deckModeSwitch {
+  place-items: center; display: grid; background: none !important;
+}
+body.camara-un-nivel #camDeck #deckModeSwitch i { display: none; }
+body.camara-un-nivel #camDeck #deckModeSwitch .cam-mode-icon {
+  width: 22px; height: 22px; color: var(--nav-ink); position: relative;
+}
+body.camara-un-nivel #deckModeSwitch[aria-checked="false"] .cam-mode-photo,
+body.camara-un-nivel #deckModeSwitch[aria-checked="true"] .cam-mode-video { display: block; }
+body.camara-un-nivel[data-piel="objeto"] #deckModeSwitch::before {
+  content: ''; position: absolute; inset: 9px max(4px, calc((100% - 48px) / 2)); border-radius: 12px;
+  background: var(--nav-key);
+}
+body.camara-un-nivel[data-piel="objeto"] #camDeck #deckGallery b { inset: 9px max(4px, (100% - 42px) / 2); }
+body.camara-un-nivel #camDeck :is(#deckModeSwitch, #deckAdjust, #deckFlip) { --si-ix: max(2px, (100% - 48px) / 2); --si-iy: 9px; }
+body.camara-un-nivel #camDeck #deckShutter::before { background-size: contain; }
+
+/* Parámetros reutiliza mandos, secciones y rueda. Cada panel es una tira,
+   dentro del mismo espacio que ocupaba el selector de cámara. */
+html body.camara-un-nivel #cameraContext #palettes {
+  position: static !important; inset: auto !important; flex: 1 1 0; min-width: 0;
+  width: auto !important; height: 100% !important; margin: 0 !important; padding: 0 !important;
+  gap: 8px !important; flex-direction: row; align-items: center; animation: none !important; color: var(--nav-ink) !important;
+}
+html body.camara-un-nivel.cam-edit-open #cameraContext #palettes { display: flex !important; }
+body.camara-un-nivel #cameraContext #palettes::before { display: none !important; }
+html body.camara-un-nivel #cameraContext #palettes > :is(.grano, .grano-sobre) { display: none !important; }
+html body.camara-un-nivel #cameraContext #palettes > :is(.cs-pane, #csSections) {
+  position: relative !important; inset: auto !important; align-items: center; align-content: center;
+  height: 44px !important; flex-flow: row nowrap !important; justify-content: flex-start !important;
+  min-width: 0; margin: 0 !important; padding: 0 !important; gap: 8px !important;
+}
+html body.camara-un-nivel #cameraContext #palettes > .cs-pane { flex: 1 1 0; }
+html body.camara-un-nivel #cameraContext #palettes > #csSections { flex: 0 0 clamp(86px, 27%, 154px); }
+html body.camara-un-nivel #cameraContext #palettes #csSections .cs-key { flex: 0 0 var(--cam-ficha, 53px) !important; min-width: 44px !important; }
+html body.camara-un-nivel #cameraContext #palettes #csSections .cs-key {
+  overflow: hidden; overflow-wrap: anywhere; padding-inline: 2px !important;
+}
+body.camara-un-nivel #palettes :is(#csSections, .cs-keys)::before, body.camara-un-nivel #palettes .cs-keys::after { display: none !important; }
+html body.camara-un-nivel #cameraContext #palettes .cs-bank:not([hidden]) { display: contents !important; }
+html body.camara-un-nivel #cameraContext #palettes :is(.cs-strip, .cs-segments, .cs-keys) {
+  position: static !important; display: contents !important;
+}
+html body.camara-un-nivel #cameraContext #palettes:not([data-sec="film-out"]) #filmOutputKeys,
+html body.camara-un-nivel #cameraContext #palettes #filmEditPanel[data-dream] #filmCapturaKeys > :is(#btnFilmProteger, #btnFilmDoble, #btnFilmFlash),
+html body.camara-un-nivel #cameraContext #palettes .cs-keys :is(button, input)[hidden] { display: none !important; }
+html body.camara-un-nivel #cameraContext #palettes .cs-line {
+  display: contents !important;
+}
+body.camara-un-nivel #cameraContext #palettes :is(.cs-output, .cs-neighbors, .cs-keys > [class$="-lbl"]) { display: none !important; }
+html body.camara-un-nivel #cameraContext #palettes :is(.cs-key, .cs-keys button, .cs-chip, .cs-segment) {
+  flex: 0 0 var(--cam-ficha, 67px) !important; width: auto; min-width: 44px !important;
+  height: 44px !important; min-height: 44px !important; margin: 0 !important; padding: 0 4px !important;
+  border: 1px solid transparent !important; border-radius: 8px !important; border-image: none !important;
+  color: var(--nav-ink) !important; background: var(--nav-key) !important; font: 700 10px/1.1 var(--si-fuente, var(--font-ui)) !important;
+  white-space: normal; scroll-snap-align: start; touch-action: pan-x;
+}
+html body.camara-un-nivel #cameraContext #palettes :is(.cs-key, .cs-keys button, .cs-chip, .cs-segment):is([aria-pressed="true"], [aria-selected="true"], .active) {
+  border-color: var(--nav-ink) !important;
+}
+html body.camara-un-nivel #cameraContext #palettes :is(.cs-key, .cs-keys button)::before,
+html body.camara-un-nivel #cameraContext #palettes :is(.cs-key, .cs-keys button)::after { content: none !important; }
+html body.camara-un-nivel #cameraContext #palettes .cs-wheel {
+  order: -1; flex: 0 0 calc(2 * var(--cam-ficha, 67px) + 8px); height: 44px; width: auto;
+  margin: 0; color: var(--nav-ink); background: var(--nav-key); box-shadow: none;
+  border: 1px solid var(--nav-edge); scroll-snap-align: start;
+}
+body.camara-un-nivel #palettes .cs-wheel::before {
+  content: attr(aria-label); inset: 3px auto auto 5px; z-index: 1; transform: none; background: var(--nav-key);
+  padding: 1px 4px; border-radius: 4px; font: 750 10px/1.2 var(--si-fuente, var(--font-ui));
+}
+body.camara-un-nivel #palettes .cs-track { opacity: .4; }
+body.camara-un-nivel #palettes .cs-wheel-value {
+  inset: 3px 4px auto auto !important; color: var(--nav-ink); background: var(--nav-key);
+  font-size: 11px !important; z-index: 1;
+}
+html body.camara-un-nivel #cameraContext #palettes :is(.pal-tab-row, #palFreeBox, .pal-free-grid, #palCustomSlots, #palSlotActions, #palSwatches) {
+  flex: 0 0 auto; align-items: center; flex-flow: row nowrap; gap: 8px !important; margin: 0 !important; padding: 0 !important;
+}
+html body.camara-un-nivel #cameraContext #palettes #palSwatches { display: flex !important; }
+html body.camara-un-nivel #cameraContext #palettes #palSwatches[style*="none"] { display: none !important; }
+html body.camara-un-nivel #cameraContext #palettes :is(.pal-swatch, .pcs-slot, input[type="color"]) {
+  width: 44px !important; min-width: 44px !important; height: 44px !important;
+  flex: 0 0 44px !important; scroll-snap-align: start;
+}
+html body.camara-un-nivel #cameraContext #palettes :is(#stampName, #camStickerSize) {
+  width: 112px !important; min-width: 112px; height: 44px !important; min-height: 44px; margin: 0; flex: 0 0 auto;
+}
+html body.camara-un-nivel #cameraContext #palettes #camStickerSelRow[style*="none"] { display: none !important; }
+@media (max-width: 420px) {
+  body.camara-un-nivel #cameraQuick { flex-basis: 68px; }
+  body.camara-un-nivel #cameraHome[data-atajos] #navRail { display: none; }
+}
+@media (max-width: 375px) {
+  body.camara-un-nivel #cameraQuick { flex-basis: 64px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  body.camara-un-nivel { --cam-captura: 52px; }
+}
+</style>
 </head>
 <body data-flip="rollo-en-anil">
 <script>/* La piel se decide antes de pintar: INTERFAZ de fábrica, OBJETO si se eligió (silueta.js). */try{document.body.dataset.piel=localStorage.getItem('flip.piel')==='objeto'?'objeto':'interfaz'}catch(_){document.body.dataset.piel='interfaz'}</script>

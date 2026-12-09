@@ -172,7 +172,12 @@ async function censaCamara(browser) {
       for (const [f, v, nombre] of FILAS_PROPIAS) {
         const variante = f === 'CLON' ? clon : v;
         if (!variante) throw new Error('Falta la referencia de ' + nombre);
+        const sello = nombre === 'sello' && await page.evaluate(() => ({
+          papel: flipPapel.state().frames, plano: flipEstampilla.state().frames,
+        }));
         await pon(page, f, variante);
+        if (sello) await page.waitForFunction(antes => flipPapel.state().frames > antes.papel ||
+          (flipEstampilla.state().frames > antes.plano && flipEstampilla.state().papel === 'plano'), sello, { timeout: 15000 });
         const caja = await estado(nombre, undefined, true);
         await ajustes(nombre + '-parametros', caja);
       }

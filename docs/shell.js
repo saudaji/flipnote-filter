@@ -33,6 +33,8 @@
     pause: '<rect x="6.5" y="5.5" width="4" height="13" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="5.5" width="4" height="13" rx="1" fill="currentColor" stroke="none"/>',
     full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    back: '<path d="m14 6-6 6 6 6"/>',
+    layers: '<rect x="3.5" y="8" width="12" height="12" rx="2.5"/><path d="M8 4h9.5A2.5 2.5 0 0 1 20 6.5V16"/>',
     chev: '<path d="m6 9 6 6 6-6"/>',
     bolt: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
     ascii: '<path d="M4 18 8 6l4 12M5.5 14h5"/><path d="M15 9.5h5.5M14.5 13.5H20M17 6.5l-1 10M20 6.5l-1 10"/>',
@@ -106,7 +108,7 @@
         <button class="hw" id="deckGallery" type="button" aria-label="Abrir el carrete"><b>${icon('image')}</b></button>
         <div class="deck-mode">
           <span class="hw-print"><b data-mode-label="foto">FOTO</b><b data-mode-label="video">VIDEO</b></span>
-          <button class="hw hw-switch" id="deckModeSwitch" type="button" role="switch" aria-checked="false" aria-label="Foto o video"><i></i></button>
+          <button class="hw hw-switch" id="deckModeSwitch" type="button" role="switch" aria-checked="false" aria-label="Foto o video"><i></i>${icon('cam', 'class="cam-mode-icon cam-mode-photo"')}${icon('video', 'class="cam-mode-icon cam-mode-video"')}</button>
         </div>
       </div>
       <button class="hw" id="deckShutter" type="button" aria-label="Disparar"><i></i></button>
@@ -240,11 +242,10 @@
     const rect = osd.getBoundingClientRect();
     return rect.width > 40 && rect.height > 40 ? { w: rect.width, h: rect.height } : null;
   };
-  let deckHeight = -1, layoutCameraStrip = () => {};
+  let deckHeight = -1;
   function measureDeck() {
     if (document.body.dataset.tab !== 'cam') return;
-    const landscape = matchMedia('(orientation: landscape) and (max-height: 540px)').matches;
-    layoutCameraStrip(landscape);
+    const landscape = !deck.classList.contains('nav-camera') && LANDSCAPE.matches;
     const height = landscape ? 0 : Math.round(deck.getBoundingClientRect().height);
     const resized = height !== deckHeight;
     if (resized) {
@@ -260,6 +261,15 @@
   function frameMarks() {
     const glass = osd.getBoundingClientRect(), image = display.getBoundingClientRect();
     if (!glass.width || !image.width) return;
+    if (deck.classList.contains('nav-camera') && document.body.dataset.piel === 'objeto') {
+      const marco = parseFloat(getComputedStyle(document.body).getPropertyValue('--cam-marco')) || 10;
+      const style = document.body.style;
+      for (const [key, value] of Object.entries({ x: image.left - marco, y: image.top - marco,
+        ancho: image.width + 2 * marco, alto: image.height + 2 * marco })) {
+        const px = value + 'px';
+        if (style.getPropertyValue('--cam-foto-' + key) !== px) style.setProperty('--cam-foto-' + key, px);
+      }
+    }
     const width = image.width + 'px';
     if (deck.style.getPropertyValue('--nav-width') !== width) deck.style.setProperty('--nav-width', width);
     osd.style.setProperty('--frame-x', ((glass.width - image.width) / 2 + image.width * 0.07).toFixed(1) + 'px');
@@ -1102,23 +1112,87 @@
     // Registra un módulo que vive sobre una pestaña del motor: { tab, enter(), exit() }.
     overlay(key, spec) { overlays[key] = spec; },
     onLook(handler) { lookHandlers.push(handler); },
-    looks, lookLabel, readout,
+    looks, lookLabel, readout, cameraStrip,
   };
 
-  // Los cajones comparten la fila de filtros y dejan libre el marco de la cámara.
+  // Al encajar una tira, deja 16 px de la ficha que sigue. Se mide cuando
+  // cambia el ancho o la lista, nunca al pintar un cuadro de la cámara.
+  function cameraStrip(row, { ficha = 0, items = () => [...row.children], llenar = false, tramo = null } = {}) {
+    row.dataset.camTira = '';
+    let muestraBordes = true;
+    const bordes = () => {
+      const max = row.scrollWidth - row.clientWidth;
+      const izq = muestraBordes && row.scrollLeft > 1, der = muestraBordes && row.scrollLeft < max - 1;
+      const borde = izq && der ? 'ambos' : izq ? 'izquierdo' : der ? 'derecho' : '';
+      if (row.dataset.borde !== borde) row.dataset.borde = borde;
+    };
+    function encaja() {
+      const w = row.clientWidth;
+      if (!w) return;
+      if (ficha) {
+        const teclas = items().filter(key => key.getBoundingClientRect().width);
+        const caben = teclas.length * (ficha + 8) - 8 <= w;
+        muestraBordes = !llenar || !caben;
+        const enteras = Math.max(1, Math.floor((w - 16) / (ficha + 8)));
+        const ancho = Math.max(44, caben ? (llenar && teclas.length ? (w + 8) / teclas.length - 8 : ficha)
+          : (w - 16) / enteras - 8);
+        const fija = ancho => {
+          const valor = ancho + 'px';
+          if (row.style.getPropertyValue('--cam-ficha') !== valor) row.style.setProperty('--cam-ficha', valor);
+        };
+        fija(ancho);
+        // La rueda ocupa dos fichas y algunos controles tienen un ancho
+        // propio. Ajusta el borde de reposo con las cajas que sí se pintaron.
+        if (tramo && row.scrollLeft < 1 && row.scrollWidth > w + 1) {
+          const borde = row.getBoundingClientRect().right;
+          const visuales = teclas.map(key => ({ key, box: key.getBoundingClientRect() })).sort((a, b) => a.box.left - b.box.left);
+          const siguiente = visuales.findIndex(({ box }) => box.right > borde + .5);
+          if (siguiente > 0) {
+            const avance = visuales.slice(0, siguiente).reduce((total, { key }) => total + tramo(key), 0);
+            if (avance) fija(Math.max(44, ancho + (borde - 16 - visuales[siguiente].box.left) / avance));
+          }
+        }
+      }
+      bordes();
+    }
+    const observer = new ResizeObserver(encaja);
+    observer.observe(row);
+    new MutationObserver(records => {
+      if (records.some(r => r.type === 'attributes' || [...r.addedNodes, ...r.removedNodes].some(n => n.nodeType === 1))) encaja();
+    }).observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    row.addEventListener('scroll', bordes, { passive: true });
+    return encaja;
+  }
+
   function mountCameraNav() {
     const body = document.body;
+    const context = el('section', { id: 'cameraContext', 'aria-label': 'Contexto de cámara', hidden: '' });
+    const home = el('div', { id: 'cameraHome' });
+    const picker = el('div', { id: 'cameraChoose', hidden: '' });
+    const quick = el('div', { id: 'cameraQuick', hidden: '' });
     const rail = el('div', { class: 'nav-rail', id: 'navRail' });
+    const selector = el('button', { id: 'navCameraToggle', type: 'button', 'aria-controls': 'cameraHome cameraChoose navPicker palettes',
+      'aria-expanded': 'false', 'aria-label': 'Cámaras' }, icon('cam') + icon('chev', 'class="cam-chevron"'));
     const dialog = el('dialog', { class: 'nav-dialog', id: 'navPicker', 'aria-labelledby': 'navTitle' });
-    const currentKey = el('button', { type: 'button', 'data-nav-open': 'variants', 'data-feel': 'key', 'aria-haspopup': 'dialog', 'aria-controls': dialog.id, 'aria-expanded': 'false' }, '<span></span>' + icon('chev'));
-    const allKey = el('button', { type: 'button', 'data-nav-all': '', 'aria-haspopup': 'dialog', 'aria-controls': dialog.id, 'aria-expanded': 'false' }, 'Ver todas');
-    const backKey = el('button', { type: 'button', class: 'camera-back', 'data-nav-back': '', 'aria-label': 'Volver a cámaras' }, '‹ Cámaras');
-    const previousKey = el('button', { type: 'button', 'data-nav-previous': '', 'data-feel': 'key', hidden: '' });
-    const panel = el('section', { class: 'nav-panel' }, '<h2 id="navTitle" tabindex="-1"></h2><div class="nav-content"></div>');
-    dialog.append(backKey, panel);
-    body.append(dialog);
-    rail.append(currentKey, allKey);
-    groups.after(rail);
+    const currentKey = el('button', { type: 'button', 'data-nav-open': 'variants', 'data-feel': 'key', 'aria-haspopup': 'dialog',
+      'aria-controls': dialog.id, 'aria-expanded': 'false' }, icon('layers'));
+    const allKey = el('button', { type: 'button', class: 'nav-strip-action', 'data-nav-all': '', 'aria-haspopup': 'dialog',
+      'aria-controls': dialog.id, 'aria-expanded': 'false' }, 'Ver todas');
+    const previousKey = el('button', { type: 'button', class: 'nav-strip-action', 'data-nav-previous': '', 'data-feel': 'key', hidden: '' }, 'Anterior');
+    const panel = el('section', { class: 'nav-panel' }, '<h2 id="navTitle" tabindex="-1"></h2><div class="nav-content" tabindex="0"></div>');
+    dialog.append(panel);
+    const strip = el('div', { class: 'nav-strip', id: 'navStrip' });
+    const stripItems = el('div', { class: 'nav-strip-items', role: 'group', tabindex: '0' });
+    strip.append(stripItems);
+    const params = $('palettes');
+    const closeParams = $('btnCamEditClose');
+    deck.insertBefore(context, deckMain);
+    picker.append(groups, strip, allKey);
+    rail.append(currentKey);
+    home.append(rail, quick);
+    const paramAnchor = document.createComment('parámetros fuera de cámara');
+    params.before(paramAnchor);
+    context.append(selector, home, picker, dialog, params);
     for (const key of groups.querySelectorAll('[data-group]')) {
       key.dataset.navOpen = key.dataset.group;
       key.setAttribute('aria-controls', 'navStrip');
@@ -1126,186 +1200,192 @@
 
     const title = panel.firstElementChild, content = title.nextElementSibling;
     const labels = new Map(GROUPS);
+    const variantsOf = family => CAM_FAMILIES[family].variants.filter(v => !v.oculta);
+    const isFilm = family => !!CAM_FAMILIES[family].porVariante;
+    const variantName = (family, variant) => variantsOf(family).find(v => v.id === variant)?.label;
+    const cameraId = ({ family, variant }) => isFilm(family) ? family + ':' + variant : family;
+    const cameraName = ({ family, variant }) => {
+      const name = CAM_FAMILIES[family].displayLabel || CAM_FAMILIES[family].label;
+      const look = variantName(family, variant);
+      return isFilm(family) && look ? look : name;
+    };
+    const sameLook = (family, variant) => family === camFamily && (!variant || variant === camVariant);
     const catalog = [...looks.querySelectorAll('.look[data-family]')].map(tile => ({
       family: tile.dataset.family, variant: tile.dataset.variant, group: tile.dataset.group,
       label: tile.querySelector('span').textContent, photo: tile.firstElementChild.style.backgroundImage,
     }));
-    const missingPhotos = new Set();
-    const variantsOf = family => CAM_FAMILIES[family].variants.filter(v => !v.oculta);
-    const isFilm = family => !!CAM_FAMILIES[family].porVariante;
-    const nameOf = family => CAM_FAMILIES[family].displayLabel || CAM_FAMILIES[family].label;
-    const variantName = (family, variant) => CAM_FAMILIES[family].variants.find(v => v.id === variant)?.label;
-    const cameraId = ({ family, variant }) => isFilm(family) ? family + ':' + variant : family;
-    const cameraName = ({ family, variant }) => (isFilm(family) && variantName(family, variant)) || nameOf(family);
-    const sameLook = (family, variant) => family === camFamily && (!variant || variant === camVariant);
-    let current, previous, opener, browsing = groupOf(camFamily);
-    const strip = el('div', { class: 'nav-strip', id: 'navStrip', hidden: '' });
-    const stripItems = el('div', { class: 'nav-strip-items', role: 'group', tabindex: '0' });
-    strip.append(stripItems);
-    groups.after(strip);
-    const selector = el('button', { id: 'navCameraToggle', type: 'button', hidden: '',
-      'aria-controls': 'deckGroups navStrip navRail', 'aria-expanded': 'false' }, 'Cámaras' + icon('chev'));
-    // Va junto a #osd y no dentro: la piel INTERFAZ recorta #osd con la curva de la imagen.
-    osd.after(selector);
-    const filas = [groups, strip, rail];
-    function setSelector(state) {
-      if ((deck.dataset.visor || '') === state) return;
-      if (state) deck.dataset.visor = state;
-      else delete deck.dataset.visor;
-      selector.hidden = state !== 'plegado' && state !== 'abierto';
-      selector.setAttribute('aria-expanded', String(state === 'abierto'));
-      for (const row of filas) row.inert = state === 'plegado';
+    let current, previous, opener, browsing = groupOf(camFamily), view = 'reposo', from = 'reposo';
+    let stripCatalog;
+    const livePhotos = new Map(), fichasBase = new Map(), extras = new Set();
+    const fichas = row => [...row.querySelectorAll('button, label.pixel-tinta')];
+    const encajaCamaras = cameraStrip(stripItems, { ficha: 52, llenar: true, items: () => fichas(stripItems) });
+    const encajaFicha = cameraStrip(content, { ficha: 82, llenar: true, items: () => fichas(content) });
+    const quickItems = () => [...quick.querySelectorAll('button')].filter(key => !key.closest('[hidden]'));
+    cameraStrip(quick, { ficha: 44, items: quickItems, llenar: true });
+
+    function setView(next) {
+      if (next !== view) {
+        view = next;
+        selector.innerHTML = view === 'reposo' ? icon('cam') + icon('chev', 'class="cam-chevron"') : icon('back');
+      }
+      home.hidden = view !== 'reposo';
+      picker.hidden = view !== 'camaras';
+      const adjusting = view === 'parametros';
+      if (adjusting && closeParams.parentElement !== context) selector.before(closeParams);
+      else if (!adjusting && closeParams.parentElement === context) top.prepend(closeParams);
+      selector.hidden = adjusting;
+      selector.toggleAttribute('data-nav-back', dialog.open);
+      deckAdjust.setAttribute('aria-pressed', String(view === 'parametros'));
+      selector.setAttribute('aria-expanded', String(view !== 'reposo'));
+      selector.setAttribute('aria-label', view === 'reposo' ? 'Cámaras · ' + cameraName(current) : 'Volver');
+      if (view === 'camaras') { paintStrip(); encajaCamaras(); }
     }
+    const deckAdjust = $('deckAdjust');
     selector.addEventListener('click', () => {
-      setSelector(deck.dataset.visor === 'plegado' ? 'abierto' : 'plegado');
-      measureDeck();
-      if (deck.dataset.visor === 'abierto') centerStripTile();
+      if (dialog.open) return close();
+      if (view === 'reposo') recuerda();
+      setView(view === 'reposo' ? 'camaras' : 'reposo');
     });
 
-    function fitPortraitControls(mobile) {
-      if (!mobile) { setSelector(''); return; }
-      // Reconstruye el cristal con grupos y variantes presentes y sin la tira.
-      // Sirve igual al cambiar de formato, al girar o al abrir el selector.
-      const gap = parseFloat(getComputedStyle(deck).rowGap) || 0;
-      const folded = deck.dataset.visor === 'plegado';
-      const missing = folded ? filas.reduce((sum, row) => sum + row.offsetHeight + gap, 0) : 0;
-      const glassWithoutStrip = osd.clientHeight + Math.max(0, deckHeight)
-        - deck.offsetHeight - missing + strip.offsetHeight;
-      const imageHeight = osd.clientWidth * OUT_H / OUT_W;
-      const fullStrip = parseFloat(getComputedStyle(deck).getPropertyValue('--nav-strip-height'));
-      const fullGlass = { w: osd.clientWidth, h: glassWithoutStrip - fullStrip };
-      const bands = window.flipGestos?.bandasNormales(fullGlass);
-      if (bands && imageHeight <= fullGlass.h - bands.t - bands.b) {
-        setSelector('');
-        return;
-      }
-      // En compacto, cuadro y color comparten una sola fila táctil de 44 px.
-      const stripSpace = Math.floor(glassWithoutStrip - imageHeight - 44);
-      if (stripSpace >= 56) {
-        deck.style.setProperty('--visor-strip-height', stripSpace + 'px');
-        setSelector('franja');
+    // Las teclas nativas de cada variante siguen siendo las mismas. Las
+    // añaden sus módulos, a veces al cargar el motor diferido.
+    function attachQuick() {
+      const head = deck.querySelector(':scope > .si-banda-cabeza');
+      if (head) quick.append(head);
+      for (const row of picker.querySelectorAll(':scope > .reaccion-teclas')) quick.append(row);
+      actualizaAtajos();
+    }
+    function actualizaAtajos() {
+      const fila = body.dataset.piel === 'objeto' ? '.reaccion-teclas' : '.si-rapidas';
+      const on = !!quick.querySelector(fila + ':not([hidden])');
+      if (quick.hidden === on) quick.hidden = !on;
+      home.toggleAttribute('data-atajos', on);
+    }
+    new MutationObserver(attachQuick).observe(deck, { childList: true });
+    new MutationObserver(attachQuick).observe(picker, { childList: true });
+    new MutationObserver(actualizaAtajos).observe(quick, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+
+    function tile(camera, inline = false) {
+      const { family, variant, label, photo } = camera;
+      const key = el('button', { class: inline ? 'nav-option' : 'nav-strip-tile', type: 'button',
+        'aria-label': label, title: label, 'data-feel': 'slide' });
+      if (inline) {
+        key.dataset.navFamily = family;
+        if (variant) key.dataset.navVariant = variant;
       } else {
-        setSelector(deck.dataset.visor === 'abierto' ? 'abierto' : 'plegado');
+        key.dataset.stripFamily = family;
+        if (variant) key.dataset.stripVariant = variant;
       }
+      if (photo) {
+        const thumb = el('i', { 'aria-hidden': 'true' });
+        thumb.style.backgroundImage = photo;
+        const live = livePhotos.get(cameraId(camera));
+        if (live && !inline) thumb.append(live);
+        key.append(thumb);
+      }
+      const text = el('span');
+      text.textContent = label;
+      key.append(text);
+      key.addEventListener('click', () => {
+        if (dialog.open) close(false);
+        setView('reposo');
+        pickCam(family, variant);
+        selector.focus({ preventScroll: true });
+      });
+      return key;
     }
-    let stripCatalog, selectedStripTile;
-    const thumbPath = (family, variant) => './body/look-' + encodeURIComponent(family) + '-' + encodeURIComponent(variant) + '.webp';
 
-    // Las fichas visitadas recuerdan el último cuadro de esta sesión en memoria.
-    // Sólo se copia el visor ya pintado; no se invoca otro motor ni se pide otra cámara.
-    const livePhotos = new Map();
-    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    let lastPhotoVariant;
-    $('vid').addEventListener('timeupdate', () => {
-      if (!selectedStripTile || strip.hidden || document.hidden || dialog.open || !stripItems.clientWidth
-          || !vid.videoWidth || !display.width || !display.height || window.flipRest?.holding()) return;
-      const key = cameraId(current);
-      const variant = current.family + ':' + current.variant;
-      if (lastPhotoVariant === variant && reduceMotion.matches) return;
-      let canvas = livePhotos.get(key);
-      if (!canvas) {
-        canvas = el('canvas', { 'aria-hidden': 'true' });
-        livePhotos.set(key, canvas);
-      }
-      const scale = 96 / Math.max(display.width, display.height);
-      const w = Math.max(1, Math.round(display.width * scale));
-      const h = Math.max(1, Math.round(display.height * scale));
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      canvas.getContext('2d').drawImage(display, 0, 0, w, h);
-      if (!canvas.isConnected) selectedStripTile.firstElementChild.append(canvas);
-      lastPhotoVariant = variant;
-    });
-
-    function labelWholeTiles() {
-      const row = stripItems.getBoundingClientRect();
-      for (const tile of stripItems.children) {
-        const box = tile.getBoundingClientRect();
-        tile.classList.toggle('strip-caption', box.width > 0 && box.left >= row.left - .25 && box.right <= row.right + .25);
-      }
-    }
-    function centerStripTile() {
-      if (!stripItems.clientWidth) return;
-      if (selectedStripTile) {
-        const row = stripItems.getBoundingClientRect(), tile = selectedStripTile.getBoundingClientRect();
-        stripItems.scrollLeft += tile.left + (tile.width - row.width) / 2 - row.left;
-      }
-      labelWholeTiles();
-    }
-    stripItems.addEventListener('scroll', labelWholeTiles, { passive: true });
-    new ResizeObserver(centerStripTile).observe(stripItems);
-
-    function paintStrip(group) {
-      if (stripCatalog !== group) {
-        stripCatalog = group;
-        stripItems.setAttribute('aria-label', 'Cámaras de ' + labels.get(group));
-        const cards = catalog.filter(item => item.group === group);
+    function paintStrip() {
+      // El recorrido lee las fichas iniciales aun cuando están plegadas.
+      // Los otros cajones y variantes se construyen al abrir la tira.
+      const shelf = view === 'camaras' ? [browsing, ...GROUPS.map(([id]) => id).filter(id => id !== browsing)] : [browsing];
+      const firma = shelf.join('/');
+      reconoceExtras();
+      if (stripCatalog !== firma) {
+        stripCatalog = firma;
+        const keys = [];
+        // Los segmentos son atajos. Deslizar hasta otro grupo o a una
+        // variante permite elegirla con los mismos dos toques.
+        for (const group of shelf) {
+          const cards = catalog.filter(c => c.group === group);
+          for (const card of cards) {
+            if (!fichasBase.has(card)) fichasBase.set(card, tile(card));
+            keys.push(fichasBase.get(card));
+          }
+          if (group === browsing) {
+            if (!dialog.open) keys.push(...extras);
+            keys.push(previousKey);
+          }
+          if (view === 'camaras') {
+            for (const cam of cards.filter(c => !isFilm(c.family))) for (const v of variantsOf(cam.family)) {
+              if (v.id === CAM_FAMILIES[cam.family].variants[0].id) continue;
+              keys.push(tile({ ...cam, variant: v.id, label: cam.label + ' · ' + v.label, photo: '' }));
+            }
+          }
+        }
+        stripItems.replaceChildren(...keys);
         stripItems.scrollLeft = 0;
-        stripItems.replaceChildren(...cards.map(({ family, variant, label, photo }) => {
-          const tile = el('button', { class: 'nav-strip-tile', type: 'button', 'data-strip-family': family, 'aria-label': label, title: label, 'data-feel': 'slide' });
-          if (variant) tile.dataset.stripVariant = variant;
-          const thumb = el('i', { 'aria-hidden': 'true' }), text = el('span');
-          thumb.style.backgroundImage = photo;
-          const visited = livePhotos.get(cameraId({ family, variant }));
-          if (visited) thumb.append(visited);
-          text.textContent = label;
-          tile.append(thumb, text);
-          tile.addEventListener('click', () => pickCam(family, variant));
-          return tile;
-        }));
-        labelWholeTiles();
+        stripItems.setAttribute('aria-label', labels.get(browsing) + ' y más cámaras');
+        encajaCamaras();
       }
-      let selected;
-      for (const tile of stripItems.children) {
-        const on = sameLook(tile.dataset.stripFamily, tile.dataset.stripVariant);
-        if (tile.getAttribute('aria-pressed') !== String(on)) tile.setAttribute('aria-pressed', String(on));
-        if (on) selected = tile;
+      if (!dialog.open) {
+        for (const row of extras) if (row.parentElement !== stripItems) previousKey.before(row);
       }
-      if (selected !== selectedStripTile) {
-        selectedStripTile = selected;
-        centerStripTile();
+      for (const key of stripItems.querySelectorAll('[data-strip-family]')) {
+        const { stripFamily, stripVariant } = key.dataset;
+        const on = String(sameLook(stripFamily, stripVariant));
+        if (key.getAttribute('aria-pressed') !== on) key.setAttribute('aria-pressed', on);
       }
     }
-    // Un arrastre con ratón o dedo nunca confirma la tarjeta sobre la que termina.
-    let origin, dragged;
-    stripItems.addEventListener('pointerdown', event => {
-      origin = { x: event.clientX, y: event.clientY };
-      dragged = false;
+    // Solo se toma una muestra de la cámara elegida cuando alguien abre
+    // la tira. Los demás recuerdos son del último cuadro visto.
+    function recuerda() {
+      if (!current || !display.width || !display.height || !vid.videoWidth) return;
+      const id = cameraId(current);
+      const canvas = livePhotos.get(id) || el('canvas', { 'aria-hidden': 'true' });
+      const scale = 96 / Math.max(display.width, display.height);
+      canvas.width = Math.max(1, Math.round(display.width * scale));
+      canvas.height = Math.max(1, Math.round(display.height * scale));
+      canvas.getContext('2d').drawImage(display, 0, 0, canvas.width, canvas.height);
+      livePhotos.set(id, canvas);
+      const datos = catalog.find(c => cameraId(c) === id);
+      const thumb = fichasBase.get(datos)?.querySelector('i');
+      if (thumb && canvas.parentElement !== thumb) thumb.append(canvas);
+    }
+    params.addEventListener('click', event => {
+      const chip = event.target.closest('.cs-chip');
+      if (chip && chip.getAttribute('role') !== 'switch') chip.closest('.cs-pane').scrollLeft = 0;
     });
-    stripItems.addEventListener('pointermove', event => {
-      if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 8) dragged = true;
-    });
-    stripItems.addEventListener('pointerup', () => { origin = null; });
-    stripItems.addEventListener('pointercancel', () => { origin = null; dragged = true; });
-    stripItems.addEventListener('click', event => {
-      if (dragged && event.detail) event.stopImmediatePropagation();
-    }, true);
-
-    layoutCameraStrip = landscape => {
-      if (strip.hidden) { setSelector(''); return; }
-      const mobile = matchMedia('(max-width: 1023px) and (orientation: portrait)').matches;
-      const quick = landscape && [...deck.querySelectorAll('.nav-quick, .reaccion-teclas')]
-        .some(n => n.getBoundingClientRect().height > 1);
-      const shortLandscape = landscape && (innerHeight < 350 || quick);
-      const inline = landscape ? shortLandscape : !mobile;
-      if (inline && strip.parentElement !== rail) rail.append(strip);
-      else if (!inline && groups.nextElementSibling !== strip) groups.after(strip);
-      rail.classList.toggle('nav-with-strip', inline);
-      deck.classList.toggle('nav-strip-compact', inline);
-      const h = landscape && !inline ? Math.max(56, innerHeight - 284) + 'px' : '';
-      if (deck.style.getPropertyValue('--nav-strip-height') !== h) deck.style.setProperty('--nav-strip-height', h);
-      fitPortraitControls(mobile);
+    for (const pane of params.querySelectorAll(':scope > [id$="EditPanel"], :scope > #camMobileUtilityDock, :scope > #palColorTabs, :scope > #camStickerPanel')) {
+      const items = () => [...pane.querySelectorAll('button, .pal-swatch, .pcs-slot, .cs-wheel, input:not([type="hidden"])')]
+        .filter(key => !key.closest('[hidden], .cs-slot'));
+      const tramo = key => key.matches('.cs-wheel') ? 2 : Number(!key.matches('.pal-swatch, .pcs-slot, input'));
+      cameraStrip(pane, { ficha: 67, items, tramo });
+    }
+    const bindSections = () => {
+      const sections = $('csSections');
+      if (!sections) return;
+      sectionsObserver.disconnect();
+      cameraStrip(sections, { ficha: 53 });
     };
-
+    const sectionsObserver = new MutationObserver(bindSections);
+    sectionsObserver.observe(params, { childList: true });
+    bindSections();
     function paintNav() {
       const inCamera = flipShell.module() === 'cam' && !body.dataset.look;
+      const changedLayout = inCamera !== deck.classList.contains('nav-camera');
       deck.classList.toggle('nav-camera', inCamera);
-      rail.hidden = !inCamera;
-      strip.hidden = !inCamera;
+      body.classList.toggle('camara-un-nivel', inCamera);
+      context.hidden = !inCamera;
       if (!inCamera) {
-        setSelector('');
         if (dialog.open) close(false);
+        if (params.parentElement === context) paramAnchor.after(params);
+        if (current) setView('reposo');
+        if (changedLayout) measureSoon();
         return;
       }
+      if (params.parentElement !== context) context.append(params);
+      actualizaAtajos();
       const active = { family: camFamily, variant: camVariant };
       if (!current || cameraId(current) !== cameraId(active) || current.variant !== active.variant) {
         if (current && cameraId(current) !== cameraId(active)) previous = current;
@@ -1319,197 +1399,151 @@
         key.tabIndex = on ? 0 : -1;
         key.removeAttribute('aria-pressed');
       }
-      const siblings = !isFilm(camFamily) && variantsOf(camFamily).length > 1;
-      currentKey.hidden = !siblings || browsing !== groupOf(camFamily);
-      currentKey.firstElementChild.textContent = 'Variantes';
+      currentKey.hidden = isFilm(camFamily) || variantsOf(camFamily).length < 2;
       currentKey.setAttribute('aria-label', 'Variantes de ' + cameraName(active));
       allKey.setAttribute('aria-label', 'Ver todas las cámaras de ' + labels.get(browsing));
       previousKey.hidden = !previous;
-      previousKey.textContent = previous ? 'La anterior · ' + cameraName(previous) : '';
-      paintStrip(browsing);
+      if (previous) previousKey.setAttribute('aria-label', 'La anterior · ' + cameraName(previous));
+      const adjusting = body.classList.contains('cam-edit-open');
+      if (adjusting && dialog.open) close(false);
+      setView(adjusting ? 'parametros' : view === 'parametros' ? 'reposo' : view);
+      paintStrip();
+      if (changedLayout) measureSoon();
     }
 
-    function alignPanel() {
-      panel.style.removeProperty('min-height');
-      if (!dialog.open || !matchMedia('(max-width: 600px) and (orientation: portrait)').matches) return;
-      // La hoja ocupa la botonera de cámara y deja el visor a la vista.
-      const top = deck.getBoundingClientRect().top;
-      panel.style.minHeight = Math.max(0, panel.getBoundingClientRect().bottom - top) + 'px';
-    }
-    window.addEventListener('resize', alignPanel);
-    new ResizeObserver(alignPanel).observe(deck);
-    // En horizontal la botonera mide lo mismo aunque se encienda otra fila de mandos.
-    const quickResize = new ResizeObserver(measureSoon);
-    const observedQuick = new WeakSet();
-    const watchQuick = () => {
-      for (const node of deck.querySelectorAll(':scope > .si-banda-cabeza, :scope > .reaccion-teclas')) {
-        if (observedQuick.has(node)) continue;
-        observedQuick.add(node);
-        quickResize.observe(node);
-      }
-    };
-    new MutationObserver(watchQuick).observe(deck, { childList: true });
-    watchQuick();
-
-    function open(label, trigger) {
+    function open(label, trigger, keys) {
+      from = view;
+      opener = trigger;
+      opener.setAttribute('aria-expanded', 'true');
       title.textContent = label;
-      dialog.dataset.current = String(trigger === currentKey || (trigger === allKey && browsing === groupOf(camFamily) && currentKey.hidden));
-      if (!dialog.open) {
-        opener = trigger;
-        opener.setAttribute('aria-expanded', 'true');
-        dialog.showModal();
-      }
-      content.scrollTop = 0;
-      alignPanel();
-      title.focus({ preventScroll: true });
+      dialog.setAttribute('aria-label', label);
+      reconoceExtras();
+      content.replaceChildren(...keys, ...extras);
+      dialog.show();
+      setView('catalogo');
+      content.scrollLeft = 0;
+      encajaFicha();
+      content.focus({ preventScroll: true });
+    }
+    function reconoceExtras() {
+      // Estos mandos llegan de los motores. Se trasladan sus nodos para
+      // conservar sus estados, selectores de tinta y manejadores.
+      for (const row of panel.querySelectorAll('#siCajon > .si-cajon-fila:not(.si-cajon-variantes)')) extras.add(row);
     }
     function close(restore = true) {
       dialog.close();
       opener?.setAttribute('aria-expanded', 'false');
-      if (restore) opener?.focus({ preventScroll: true });
+      setView(from);
+      if (restore) selector.focus({ preventScroll: true });
     }
-    function option(family, variant, label, photo) {
-      const key = el('button', { type: 'button', class: 'nav-option', 'data-nav-family': family, 'data-feel': 'slide' });
-      if (variant) key.dataset.navVariant = variant;
-      if (photo) {
-        const thumb = el('i', { 'aria-hidden': 'true' });
-        thumb.style.backgroundImage = photo;
-        key.append(thumb);
-      }
-      const text = el('span');
-      text.textContent = label;
-      key.append(text);
-      if (sameLook(family, variant)) key.setAttribute('aria-current', 'true');
-      key.addEventListener('click', () => {
-        close();
-        pickCam(family, variant);
+    function showCameras() {
+      const keys = catalog.filter(c => c.group === browsing).map(camera => {
+        const key = tile(camera, true);
+        if (camOfGroup[browsing] === cameraId(camera)) key.classList.add('nav-last');
+        return key;
       });
-      return key;
-    }
-    function showCameras(group, trigger) {
-      const grid = el('div', { class: 'nav-grid' });
-      const label = labels.get(group);
-      for (const camera of catalog.filter(item => item.group === group)) {
-        const { family, variant, photo } = camera;
-        const card = el('div', { class: 'nav-card' });
-        const key = option(family, variant, camera.label, photo);
-        if (camOfGroup[group] === cameraId(camera)) {
-          key.classList.add('nav-last');
-          key.setAttribute('aria-label', camera.label + ', última de ' + label);
-        }
-        card.append(key);
-        grid.append(card);
+      if (previous) {
+        const anterior = el('button', { type: 'button', class: 'nav-option', 'data-nav-previous': '',
+          'aria-label': 'La anterior · ' + cameraName(previous) }, 'Anterior');
+        anterior.addEventListener('click', () => previousKey.click());
+        keys.unshift(anterior);
       }
-      content.dataset.view = group === 'film' ? 'film' : 'cameras';
-      content.replaceChildren(previousKey, grid);
-      open(label, trigger);
+      open(labels.get(browsing), allKey, keys);
     }
-    function showVariants(family, trigger) {
-      const grid = el('div', { class: 'nav-grid' });
-      for (const variant of variantsOf(family)) {
-        const key = option(family, variant.id, variant.label);
-        const src = thumbPath(family, variant.id);
-        if (!missingPhotos.has(src)) {
-          const thumb = el('img', { alt: '', decoding: 'async', hidden: '' });
-          thumb.addEventListener('load', () => { thumb.hidden = false; }, { once: true });
-          thumb.addEventListener('error', () => { missingPhotos.add(src); thumb.remove(); }, { once: true });
-          key.prepend(thumb);
-          thumb.src = src;
-        }
-        grid.append(key);
-      }
-      content.dataset.view = 'variants';
-      content.replaceChildren(grid);
-      open('Variantes · ' + nameOf(family), trigger);
-    }
-
+    currentKey.addEventListener('click', () => {
+      open('Variantes · ' + cameraName(current), currentKey,
+        variantsOf(camFamily).map(v => tile({ family: camFamily, variant: v.id, label: v.label }, true)));
+    });
+    allKey.addEventListener('click', showCameras);
+    previousKey.addEventListener('click', () => {
+      if (!previous) return;
+      if (dialog.open) close(false);
+      setView('reposo');
+      pickCam(previous.family, previous.variant);
+      selector.focus({ preventScroll: true });
+    });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+    dialog.addEventListener('close', () => { if (!dialog.open && view === 'catalogo') close(false); });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || view === 'reposo' || view === 'parametros') return;
+      if (dialog.open) close();
+      else setView('reposo');
+    });
     groups.addEventListener('click', event => {
       const key = event.target.closest('[data-group]');
-      if (key && !rail.hidden) {
-        browsing = key.dataset.group;
-        paintNav();
-      }
+      if (!key || context.hidden) return;
+      browsing = key.dataset.group;
+      if (!dialog.open) setView('camaras');
+      paintNav();
     });
     groups.addEventListener('keydown', event => {
-      const keys = [...groups.querySelectorAll('[data-group]')];
-      const index = keys.indexOf(event.target);
+      const keys = [...groups.querySelectorAll('[data-group]')], index = keys.indexOf(event.target);
       if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1
         : (index + (event.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length;
-      keys[next].focus();
       keys[next].click();
+      keys[next].focus();
     });
-    // Como un menú de arrastre: también se puede subir desde Ver todas y soltar
-    // sobre una foto. Fuera de una foto el cajón queda abierto, sin elegir nada.
-    let gridDrag;
+
+    // «Ver todas» conserva la entrada directa del recorrido. Si la guía
+    // señala una ficha de la tira, se muestra esa misma tira en su banda.
+    new MutationObserver(records => {
+      if (records.some(r => r.target.getAttribute('aria-describedby') === 'recorridoFrase')) setView('camaras');
+    }).observe(stripItems, { subtree: true, attributes: true, attributeFilter: ['aria-describedby'] });
+
+    let inicio;
+    currentKey.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      inicio = { x: event.clientX, y: event.clientY };
+      if (event.pointerType === 'mouse') currentKey.setPointerCapture(event.pointerId);
+    });
+    currentKey.addEventListener('pointercancel', () => { inicio = undefined; });
+    currentKey.addEventListener('pointerup', event => {
+      if (!inicio) return;
+      const dx = event.clientX - inicio.x, dy = event.clientY - inicio.y;
+      inicio = undefined;
+      if (Math.abs(dx) < 35 || Math.abs(dx) <= Math.abs(dy)) return;
+      const list = variantsOf(camFamily), direction = dx < 0 ? 1 : -1;
+      const index = list.findIndex(v => v.id === camVariant);
+      pickCam(camFamily, list[(index + direction + list.length) % list.length].id);
+      dispatchEvent(new CustomEvent('flip:paso-variante', { detail: direction }));
+      const swallow = click => { click.stopImmediatePropagation(); };
+      currentKey.addEventListener('click', swallow, { once: true, capture: true });
+      setTimeout(() => currentKey.removeEventListener('click', swallow, true), 0);
+    });
+    let origin;
     allKey.addEventListener('pointerdown', event => {
-      if (event.isPrimary && event.button === 0) gridDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, open: false };
+      if (event.isPrimary && event.button === 0) origin = { id: event.pointerId, x: event.clientX, y: event.clientY };
     });
     document.addEventListener('pointermove', event => {
-      if (!gridDrag || event.pointerId !== gridDrag.id || gridDrag.open) return;
-      const dy = gridDrag.y - event.clientY;
-      if (dy < 24 || dy < Math.abs(event.clientX - gridDrag.x)) return;
-      gridDrag.open = true;
-      start = null;
-      showCameras(browsing, allKey);
+      if (origin?.id !== event.pointerId || origin.abierto || origin.y - event.clientY < 24
+          || origin.y - event.clientY < Math.abs(event.clientX - origin.x)) return;
+      origin.abierto = true;
+      showCameras();
     }, true);
     document.addEventListener('pointerup', event => {
-      if (!gridDrag || event.pointerId !== gridDrag.id) return;
-      const dragged = gridDrag.open;
-      gridDrag = null;
-      if (!dragged) return;
-      const tile = document.elementFromPoint(event.clientX, event.clientY)?.closest('.nav-option');
-      // El clic de compatibilidad pertenece a este mismo arrastre.
-      const swallow = click => { click.preventDefault(); click.stopImmediatePropagation(); };
-      document.addEventListener('click', swallow, { capture: true, once: true });
-      setTimeout(() => document.removeEventListener('click', swallow, true), 0);
-      if (tile && content.contains(tile)) { close(); pickCam(tile.dataset.navFamily, tile.dataset.navVariant); }
+      if (origin?.id !== event.pointerId) return;
+      const { abierto } = origin;
+      origin = null;
+      if (!abierto) return;
+      const key = document.elementFromPoint(event.clientX, event.clientY)?.closest('.nav-option');
+      if (key && content.contains(key)) key.click();
     }, true);
-    document.addEventListener('pointercancel', () => { gridDrag = null; }, true);
-    allKey.addEventListener('click', () => showCameras(browsing, allKey));
-    currentKey.addEventListener('click', () => showVariants(camFamily, currentKey));
-    backKey.addEventListener('click', () => close());
-    previousKey.addEventListener('click', () => {
-      if (previous) { close(); pickCam(previous.family, previous.variant); }
-    });
-    dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-    dialog.addEventListener('keydown', event => event.stopPropagation());
-
-    let start, swiped = false;
-    rail.addEventListener('pointerdown', event => {
-      swiped = false;
-      if (!event.target.closest('[data-nav-open], [data-nav-all]') || !event.isPrimary || event.button !== 0) return;
-      start = { x: event.clientX, y: event.clientY, id: event.pointerId };
-      if (event.pointerType === 'mouse') event.target.setPointerCapture(event.pointerId);
-    });
-    rail.addEventListener('pointerup', event => {
-      if (!start || event.pointerId !== start.id) return;
-      const dx = event.clientX - start.x, dy = event.clientY - start.y;
-      start = null;
-      if (Math.abs(dx) < 35 || Math.abs(dx) <= Math.abs(dy)) return;
-      swiped = true;
-      const list = variantsOf(camFamily);
-      const index = list.findIndex(variant => variant.id === camVariant);
-      if (list.length > 1) {
-        const direction = dx < 0 ? 1 : -1;
-        pickCam(camFamily, list[(index + direction + list.length) % list.length].id);
-        dispatchEvent(new CustomEvent('flip:paso-variante', { detail: direction }));
-      }
-    });
-    rail.addEventListener('pointercancel', () => { start = null; });
-    rail.addEventListener('click', event => {
-      if (!swiped || !event.detail) return;
-      event.stopImmediatePropagation();
-      swiped = false;
-    }, true);
+    document.addEventListener('pointercancel', () => { origin = null; }, true);
 
     const changes = new MutationObserver(paintNav);
     changes.observe(looks, { subtree: true, attributes: true, attributeFilter: ['class'] });
     changes.observe(variants, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     changes.observe(groups, { attributes: true, attributeFilter: ['data-en'] });
-    changes.observe(body, { attributes: true, attributeFilter: ['data-tab', 'data-modo', 'data-look'] });
+    changes.observe(body, { attributes: true, attributeFilter: ['data-tab', 'data-modo', 'data-look', 'data-piel'] });
+    let editing = body.classList.contains('cam-edit-open');
+    new MutationObserver(() => {
+      const active = body.classList.contains('cam-edit-open');
+      if (active === editing) return;
+      editing = active;
+      paintNav();
+    }).observe(body, { attributes: true, attributeFilter: ['class'] });
     paintNav();
   }
   mountCameraNav();

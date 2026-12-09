@@ -33,6 +33,8 @@
   el.hidden = true;
   const libre = el.querySelector('.ges-libre'), muestras = el.querySelector('.ges-muestras'), propios = el.querySelector('.ges-propios'), ranuras = el.querySelector('.ges-ranuras');
   const campos = [...el.querySelectorAll('.ges-campo')];
+  shell.cameraStrip?.(muestras, { ficha: 44 });
+  shell.cameraStrip?.(propios);
 
   const contexto = () => { try { return typeof _getVisiblePaletteContext === 'function' ? _getVisiblePaletteContext() : null; } catch (_) { return null; } };
   // (con contexto de paleta Y mandos propios: VFD da su contexto a todas sus variantes, pero solo VFD STD lee la
@@ -41,8 +43,12 @@
   let dsiEnVisor = false;
   // (al salir de DSi la marca se suelta aquí mismo: si se vuelve antes de que la otra cámara pinte un cuadro,
   //  la paleta no debe entrar con una marca vieja)
-  const quiere = () => (camFamily === 'DSI' || (dsiEnVisor = false), true) && body.dataset.tab === 'cam' && !body.classList.contains('portal-mode') && !(window.flipLab && flipLab.active) && !body.dataset.look && !!contexto() && editable() && !tabs.classList.contains('cam-color-hidden')
-    && (camFamily !== 'DSI' || dsiEnVisor);
+  const habilita = () => body.dataset.tab === 'cam' && !body.classList.contains('portal-mode')
+    && !(window.flipLab && flipLab.active) && !body.dataset.look && !!contexto() && editable() && !tabs.classList.contains('cam-color-hidden');
+  const quiere = () => {
+    if (camFamily !== 'DSI') dsiEnVisor = false;
+    return habilita() && (camFamily !== 'DSI' || dsiEnVisor);
+  };
   function cuadroPintado(family) {
     const esDsi = family === 'DSI';
     if (dsiEnVisor === esDsi) return;
@@ -158,7 +164,7 @@ body[data-piel="interfaz"] .ges-color { --ges-fondo: var(--si-banda, #EEE8D8); }
   document.head.appendChild(css);
 
   window.flipColores = {
-    el, quiere, paint, cuadroPintado,
+    el, habilita, quiere, paint, cuadroPintado,
     estado: () => ({ visible: !el.hidden, contexto: contexto(), libre: libreOn(), muestras: muestras.children.length, puesta: [...muestras.children].findIndex(b => b.classList.contains('is-on')), ranuras: [...ranuras.children].filter(b => b.classList.contains('llena')).length }),
   };
 })();

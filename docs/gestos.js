@@ -158,6 +158,8 @@
   document.body.appendChild(capa);
   const ficha = $('gesCuadro'), zoomPill = $('gesZoom'), nombrePill = $('gesNombre'), riel = $('gesRiel');
   if (window.flipFavoritos) riel.appendChild(flipFavoritos.el);
+  const favoritos = riel.querySelector('.ges-favs');
+  if (favoritos) shell.cameraStrip?.(favoritos, { ficha: 44 });
   const rielColor = window.flipColores ? flipColores.el : null;
   if (rielColor) capa.appendChild(rielColor);
 
@@ -203,6 +205,14 @@
   let reserva = { modo: 'lateral', l: 0, r: 0, t: 0, b: 0, firma: '' };
   const telefonoVertical = matchMedia('(max-width: 1023px) and (orientation: portrait)');
   const pocoAlto = matchMedia('(max-height: 760px)');
+  const bandaFija = () => body.classList.contains('camara-un-nivel');
+  // Se reserva el riel al elegir la cámara, sin esperar su primer cuadro.
+  function reservaColor() {
+    const color = !!window.flipColores?.habilita?.();
+    if (color === body.classList.contains('camara-con-color')) return false;
+    body.classList.toggle('camara-con-color', color);
+    return true;
+  }
   const consolaVertical = () => telefonoVertical.matches && $('camDeck').classList.contains('nav-camera');
   function bandasNormales(g, colores) {
     const juntas = pocoAlto.matches;
@@ -244,10 +254,16 @@
   const vidrioOriginal = window.flipShellGlass;
   if (typeof vidrioOriginal === 'function') {
     window.flipShellGlass = function () {
+      const fija = bandaFija();
+      if (fija) reservaColor();
       const g = vidrioOriginal.apply(this, arguments);
       const root = document.documentElement.style;
       const q = quiere();
       const pon = (o, firma) => { reserva = { ...o, firma }; for (const k of ['l', 'r', 't', 'b']) root.setProperty('--ges-' + k, (o[k] || 0) + 'px'); formas(); };
+      if (fija) {
+        pon({ modo: 'franja', l: 0, r: 0, t: 0, b: 0 }, q.izq + ',' + q.der);
+        return g;
+      }
       if (!g || !(q.der || q.izq)) { pon({ modo: 'lateral', l: 0, r: 0, t: 0, b: 0 }, ''); return g; }
       const a = typeof OUT_W !== 'undefined' && OUT_H ? OUT_W / OUT_H : (display.width || 4) / (display.height || 3);
       const p = plan(g, q, a), o = { modo: p.modo };
@@ -323,7 +339,20 @@
     const on = enCam();
     capa.hidden = !on;
     const q = quiere(), firma = q.izq + ',' + q.der;
-    if (firma !== reserva.firma && (on || reserva.firma)) { reserva.firma = firma; remide(); }
+    const fija = bandaFija();
+    if (fija && reservaColor()) remide();
+    const destino = fija ? $('cameraHome') : capa;
+    if (riel.parentElement !== destino) {
+      for (const node of [riel, rielColor].filter(Boolean)) {
+        for (const prop of ['left', 'right', 'top', 'bottom', 'max-width', 'max-height']) node.style.removeProperty(prop);
+        for (const list of node.querySelectorAll('[aria-orientation]')) list.setAttribute('aria-orientation', fija ? 'horizontal' : 'vertical');
+      }
+      destino.append(riel);
+    }
+    if (firma !== reserva.firma && (on || reserva.firma)) {
+      reserva.firma = firma;
+      if (!fija) remide();
+    }
     if (!on) {
       // (PORTAL y los demás módulos: los avisos y las esquinas vuelven a lo suyo, centrados en el cristal)
       for (const [id, props] of [['osdHint', ['left', 'max-width', 'bottom']], ['osdRec', ['left', 'top']], ['osdFrame', ['left', 'right', 'top', 'bottom']]]) { const n = $(id); if (n) for (const p of props) n.style.removeProperty(p); }
@@ -340,8 +369,18 @@
     Object.assign(vidrio.style, { left: Math.round(g.left) + 'px', top: Math.round(g.top) + 'px', width: gw + 'px', height: gh + 'px' });
     const hx = Math.round(left - g.left), hy = Math.round(top - g.top), hw = Math.round(right - left), hh = Math.round(bottom - top);
     vidrio.style.clipPath = 'path(evenodd, "M0 0H' + gw + 'V' + gh + 'H0Z M' + hx + ' ' + hy + 'h' + hw + 'v' + hh + 'h' + (-hw) + 'Z")';
-    if (derF) colocaFranja(riel, 'abajo', g, r); else colocaRiel(riel, 'der', g, r);
-    if (rielColor) { rielColor.hidden = !q.izq; if (q.izq) { if (izqF) colocaFranja(rielColor, 'arriba', g, r); else colocaRiel(rielColor, 'izq', g, r); flipColores.paint(); } }
+    if (!fija) {
+      if (derF) colocaFranja(riel, 'abajo', g, r); else colocaRiel(riel, 'der', g, r);
+    }
+    if (rielColor) {
+      rielColor.hidden = !q.izq;
+      if (q.izq) {
+        if (!fija) {
+          if (izqF) colocaFranja(rielColor, 'arriba', g, r); else colocaRiel(rielColor, 'izq', g, r);
+        }
+        flipColores.paint();
+      }
+    }
     // el factor (sin pantallita) y el nombre: en lo que queda libre de las franjas de arriba o de abajo; si no, sobre la imagen un instante
     const cx = Math.round((left + right) / 2);
     const enFranja = h => bandTop >= h + 6 ? g.top + bandTop / 2 : bandBot >= h + 6 ? g.bottom - bandBot / 2 : null;
@@ -660,6 +699,7 @@ body[data-tab="cam"] #palettes #palFreeBox input[type="color"] { height: calc(42
   // ── La banda (INTERFAZ): ¿caben las teclas rápidas junto a la variante? ────────
   const visto = n => !!n && !n.hidden && getComputedStyle(n).display !== 'none';
   function banda() {
+    if (bandaFija()) return;
     const head = document.querySelector('#camDeck .si-banda-cabeza');
     if (!head) return;
     let dos = false;
@@ -713,7 +753,7 @@ body[data-tab="cam"] #palettes #palFreeBox input[type="color"] { height: calc(42
     ajusta($('lcdParam'), hueco, 9.5, enHueco);
     ajusta($('shellModuleName'), propio, 8.5, enSuCaja);
     // (OBJETO: las teclas del aparato con su palabra; la letra encoge un poco antes que cortarla)
-    if (body.dataset.piel !== 'interfaz') for (const k of document.querySelectorAll('#camDeck .deck-variants .hw-keycap')) {
+    if (!bandaFija() && body.dataset.piel !== 'interfaz') for (const k of document.querySelectorAll('#camDeck .deck-variants .hw-keycap')) {
       const t = [...k.children].find(c => c.tagName === 'SPAN' && c.textContent.trim()) || k;
       // (una tecla sin caja —escondida ella o su fila— no se mide: se le quita la letra encogida que traiga, o al
       //  mostrarse se quedaría chica aunque ya quepa; y la que sí se ve se vuelve a medir desde su tamaño entero)
@@ -738,7 +778,7 @@ body[data-tab="cam"] #palettes #palFreeBox input[type="color"] { height: calc(42
   if (cabeza) { new MutationObserver(luego).observe(cabeza, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] }); new ResizeObserver(luego).observe(cabeza); }
   // (el riel de colores: cambia la cámara —con o sin colores— o el modo de color)
   { const tabs = $('palColorTabs'); if (tabs) new MutationObserver(luego).observe(tabs, { attributes: true, attributeFilter: ['class'] }); }
-  setInterval(() => { if (!capa.hidden || body.dataset.tab === 'cam') coloca(); }, 700);
+  setInterval(() => { if (!bandaFija() && (!capa.hidden || body.dataset.tab === 'cam')) coloca(); }, 700);
   banda(); coloca(); pantallitaAjusta();
 
   const caja = el => { if (!el || el.hidden) return null; const b = el.getBoundingClientRect(); if (b.width < 1 && b.height < 1) return null; return { x: +b.left.toFixed(1), y: +b.top.toFixed(1), w: +b.width.toFixed(1), h: +b.height.toFixed(1) }; };
@@ -749,6 +789,6 @@ body[data-tab="cam"] #palettes #palFreeBox input[type="color"] { height: calc(42
     zoom(z, u) { if (z != null) { const L = limites(); pon(clamp(z, L.min, L.max), u || { x: 0.5, y: 0.5 }, fuenteBajo(u || { x: 0.5, y: 0.5 }, Z.z, Z.cx, Z.cy)); } return { z: Z.z, sensor: sensorDe(Z.z), digital: digitalDe(Z.z), c: [Z.cx, Z.cy] }; },
     estado: () => ({ z: +Z.z.toFixed(4), sensor: +sensorDe(Z.z).toFixed(4), digital: +digitalDe(Z.z).toFixed(4), c: [+Z.cx.toFixed(4), +Z.cy.toFixed(4)], limites: limites(), hw: hw(), dedos: P.size, pinza: !!pinza, indicador, recorteMs: +Z.ms.toFixed(3), recortes: Z.frames, sonido: sonando() }),
     // (pruebas) las cajas de la imagen, de los dos rieles y de cada tecla de los rieles, y el sitio reservado
-    rieles: () => ({ imagen: caja(display), cristal: caja($('osd')), der: caja(riel), izq: rielColor ? caja(rielColor) : null, reserva: { l: reserva.l, r: reserva.r, t: reserva.t, b: reserva.b }, modo: reserva.modo, teclas: [...capa.querySelectorAll('.ges-riel button, .ges-riel label')].filter(b => !b.closest('[hidden]') && getComputedStyle(b).display !== 'none' && getComputedStyle(b).visibility !== 'hidden').map(b => ({ que: b.id || b.className, riel: b.closest('.ges-riel').id === 'gesRiel' ? 'der' : 'izq', caja: caja(b) })).filter(t => t.caja), dosFilas: !!(cabeza && cabeza.classList.contains('ges-dos-filas')) }),
+    rieles: () => ({ imagen: caja(display), cristal: caja($('osd')), der: caja(riel), izq: rielColor ? caja(rielColor) : null, reserva: { l: reserva.l, r: reserva.r, t: reserva.t, b: reserva.b }, modo: reserva.modo, teclas: [riel, rielColor].filter(Boolean).flatMap(riel => [...riel.querySelectorAll('button, label')]).filter(b => !b.closest('[hidden]') && getComputedStyle(b).display !== 'none' && getComputedStyle(b).visibility !== 'hidden').map(b => ({ que: b.id || b.className, riel: b.closest('.ges-riel').id === 'gesRiel' ? 'der' : 'izq', caja: caja(b) })).filter(t => t.caja), dosFilas: !bandaFija() && !!(cabeza && cabeza.classList.contains('ges-dos-filas')) }),
   };
 })();

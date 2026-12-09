@@ -37,6 +37,12 @@
     const selectorTiras = '.ges-favs, .ges-muestras, .ges-propios, .nav-strip-items, .cs-strip, #csSections, [data-cam-tira]';
     const tiras = [...document.querySelectorAll(selectorTiras)]
       .filter(el => visible(el) && el.clientWidth && /auto|scroll/.test(cs(el).overflowX));
+    const tiraDe = el => {
+      for (let padre = el.parentElement; padre; padre = padre.parentElement) {
+        if (tiras.includes(padre)) return padre;
+      }
+      return null;
+    };
     const zona = '#camDeck, #navCameraToggle, #gesRiel, #gesColor, #palettes, #osdRec, #navPicker';
     const teclas = unidades.filter(u => u.tipo === 'tecla' && u.el.closest(zona)
       && !u.el.parentElement.closest('button, .cs-wheel, .cs-toggle'));
@@ -80,8 +86,8 @@
       const descentrado = Math.max(...centros) - Math.min(...centros);
       aLoMas('centros de la banda ' + (i + 1), descentrado, 1);
       const bordes = keys.map(u => {
-        const tira = u.el.parentElement.closest(selectorTiras);
-        return tira && tiras.includes(tira) ? rect(tira) : u.box;
+        const tira = tiraDe(u.el);
+        return tira ? rect(tira) : u.box;
       });
       const extremos = limites(bordes);
       aLoMas('retícula izquierda de la banda ' + (i + 1), Math.abs(extremos.l - reticula[0]), 1);
@@ -114,13 +120,13 @@
     const cortesTiras = tiras.map(tira => {
       const box = rect(tira);
       if (!tira.closest(zona)) return null;
-      const fichas = [...tira.querySelectorAll('button, label, .cs-wheel, .pcs-slot, input')]
-        .filter(el => visible(el) && el.parentElement.closest(selectorTiras) === tira
+      const fichas = [...tira.querySelectorAll('button, label, .cs-wheel, .pal-swatch, .pcs-slot, input')]
+        .filter(el => visible(el) && tiraDe(el) === tira
           && !el.parentElement.closest('button, label, .cs-wheel'))
         .map(el => ({ el, caja: rect(el) })).filter(f => ancho(f.caja) >= 12 && alto(f.caja) >= 12);
       if (!fichas.length) return null;
       const [left, right] = [box.l, box.r];
-      const desborda = tira.scrollWidth > tira.clientWidth + 1;
+      const desborda = fichas.some(f => f.caja.l < left - .5 || f.caja.r > right + .5);
       const enteras = fichas.filter(f => f.caja.l >= left - .5 && f.caja.r <= right + .5).length;
       const extremos = [['izquierda', left], ['derecha', right]];
       const peek = extremos.map(([lado, x]) => {
@@ -188,7 +194,7 @@
       let c = { l: 0, t: 0, r: W, b: H }, desliza = false, fixed = cs(el).position === 'fixed';
       for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
         const s = cs(n);
-        if (!fixed && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) {
+        if (!fixed && s.display !== 'contents' && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) {
           c = inter(c, R(n.getBoundingClientRect()));
           if ((/(auto|scroll)/.test(s.overflowX) && n.scrollWidth > n.clientWidth + 1) || (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1)) desliza = true;
         }

@@ -30,6 +30,10 @@ FUENTES = {
     'maquina': (('Compagnon-Roman.otf','Compagnon-LightItalic.otf'), None, (), {}),
     'shantell-sans': ('ShantellSans{estilo}[BNCE,INFM,SPAC,wght].ttf', 'wght', (400,750), {'BNCE':0,'INFM':25,'SPAC':0}),
     'sixtyfour': (('Sixtyfour[BLED,SCAN].ttf',), 'SCAN', (85,-42), {'BLED':12}),
+    'rubik-spray-paint': (('RubikSprayPaint-Regular.ttf',), None, (), {}),
+    'grenze-gotisch': (('GrenzeGotisch[wght].ttf',), 'wght', (400,900), {}),
+    'pilowlava': (('Pilowlava-Regular.otf',), None, (), {}),
+    'trickster': (('Trickster-Reg.ttf',), None, (), {}),
 }
 CARACTERES = ''.join(map(chr, [*range(32,127),*range(160,256)])) + '‘’‚“”„–—…←↑→↓↔'
 PARES = string.ascii_letters+string.digits+'.,:;!?«»¿¡‘’“”ÁÉÍÓÚÜÑáéíóúüñ'
@@ -62,13 +66,17 @@ def cadena(data):
     return base64.b64encode(data).decode('ascii')
 
 
-def codifica_tramos(primero, ultimo, delta):
+def codifica_tramos(primero, ultimo, delta, líneas):
     data=bytearray()
     previo=(0,0)
     for (codigo,puntos),(otro_code,otros) in zip(primero,ultimo,strict=True):
         if (codigo,len(puntos))!=(otro_code,len(otros)):
             raise ValueError('Másteres sin correspondencia de tramos')
-        data.append(codigo)
+        if líneas:
+            if codigo!=CODIGOS['lineTo']:
+                raise ValueError('El formato poligonal solo admite líneas')
+        else:
+            data.append(codigo)
         for (x,y),(u,v) in zip(puntos,otros,strict=True):
             varint(data,x-previo[0]); varint(data,y-previo[1]); previo=(x,y)
             if delta:
@@ -87,18 +95,56 @@ def contornos(tramos):
             forma.append((codigo,[(a-x,b-y) for a,b in coords]))
 
 
-def codifica_glifo(primero, ultimo, delta, formas):
+def codifica_glifo(primero, ultimo, delta, formas, líneas):
     datos=bytearray()
     varint(datos,primero[0])
     if delta:
         varint(datos,ultimo[0]-primero[0])
     for (x,y,a),(u,v,b) in zip(contornos(primero[1]),contornos(ultimo[1]),strict=True):
-        clave=codifica_tramos(a,b,delta)
+        clave=codifica_tramos(a,b,delta,líneas)
         varint(datos,formas.setdefault(clave,len(formas)))
         varint(datos,x); varint(datos,y)
         if delta:
             varint(datos,u-x); varint(datos,v-y)
     return cadena(datos)
+
+
+def reduce_trayecto(puntos, tolerancia):
+    if len(puntos)<=2:
+        return puntos
+    x,y=puntos[0]
+    a,b=puntos[-1][0]-x,puntos[-1][1]-y
+    largo=a*a+b*b
+    máximo=0
+    corte=0
+    for i,(u,v) in enumerate(puntos[1:-1],1):
+        u,v=u-x,v-y
+        t=max(0,min(1,(a*u+b*v)/largo)) if largo else 0
+        d=(u-t*a)**2+(v-t*b)**2
+        if d>máximo:
+            corte,máximo=i,d
+    if máximo<=tolerancia**2:
+        return [puntos[0],puntos[-1]]
+    return reduce_trayecto(puntos[:corte+1],tolerancia)[:-1]+reduce_trayecto(puntos[corte:],tolerancia)
+
+
+def aligera_aerosol(dibujo, tolerancia=1.15):
+    """El aerosol es poligonal. Reduce aristas sin tirar islotes ni perforaciones."""
+    salida=[]
+    for x,y,forma in contornos(dibujo):
+        puntos=[(0,0)]+[p for _,pts in forma for p in pts]
+        if len(puntos)<5 or any(op!=CODIGOS['lineTo'] for op,_ in forma):
+            breve=forma
+        else:
+            mitad=max(range(1,len(puntos)),key=lambda i: puntos[i][0]**2+puntos[i][1]**2)
+            ida=reduce_trayecto(puntos[:mitad+1],tolerancia)
+            vuelta=reduce_trayecto(puntos[mitad:]+[(0,0)],tolerancia)
+            reducida=ida+vuelta[1:-1]
+            breve=[(CODIGOS['lineTo'],[p]) for p in reducida[1:]] if len(reducida)>=3 else forma
+        salida.append((CODIGOS['moveTo'],[(x,y)]))
+        salida.extend((op,[(a+x,b+y) for a,b in pts]) for op,pts in breve)
+        salida.append((CODIGOS['closePath'],[]))
+    return salida
 
 
 def formas(archivo, ejes, lineas):
@@ -113,6 +159,7 @@ def formas(archivo, ejes, lineas):
 
 def recolecta(archivo, eje, extremos, fijos, nombre):
     variable = bool(eje)
+    líneas=nombre=='rubik-spray-paint'
     monoespaciada=nombre in {'maquina','sixtyfour'}
     with TTFont(archivo) as fuente:
         mapa=fuente.getBestCmap()
@@ -140,6 +187,8 @@ def recolecta(archivo, eje, extremos, fijos, nombre):
                 avance=shape[0]['ax']
                 centrado=(celda-avance)/2 if monoespaciada else 0
                 dibujo=[(CODIGOS[op],[(round(x*factor+centrado),round(y*factor)) for x,y in puntos]) for op,puntos in dibujo]
+                if líneas:
+                    dibujo=aligera_aerosol(dibujo)
                 trazos[letra]=(celda if monoespaciada else avance,dibujo)
             ajustes={}
             for par, shape in zip(parejas,resultado[len(letras):],strict=True):
@@ -157,10 +206,10 @@ def recolecta(archivo, eje, extremos, fijos, nombre):
     diccionario={}
     for letra in letras:
         try:
-            codigos.append(codifica_glifo(galeria[0][0][letra],galeria[-1][0][letra],variable,diccionario))
+            codigos.append(codifica_glifo(galeria[0][0][letra],galeria[-1][0][letra],variable,diccionario,líneas))
         except ValueError as error:
             raise ValueError(f'{nombre} {archivo.name} {letra!r}: {error}') from error
-    return {'c':''.join(letras), 'g':codigos, 'p':list(diccionario), 'k':pares}
+    return {'c':''.join(letras), 'g':codigos, 'p':list(diccionario), 'k':pares, **({'l':True} if líneas else {})}
 
 
 def exporta(origen, destino, familia):

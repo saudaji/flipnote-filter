@@ -12,6 +12,7 @@ const archivo = path.join(__dirname, '..', 'docs', 'tipos.js');
 const repertorio = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ÁÉÍÓÚÜÑáéíóúüñ¡!¿?.,:;-–()«»"\'#@&%+/*';
 const IDs = ['GORDA', 'MODULO', 'TITULAR'];
 const nuevas = ['MODA','FILO','OLEAJE','CRONICA','CLARA','VERTICAL','ANCHA','MAQUINA','MARCADOR','SENAL'];
+const tanda = {AEROSOL:'rubik-spray-paint',GARGOLA:'grenze-gotisch',LAVA:'pilowlava',TRUCO:'trickster'};
 const acentuadas = 'ÁÉÍÓÚÜÑáéíóúüñ¿¡«»';
 
 // Registra los contornos que el módulo entrega a Path2D, incluidos sus traslados.
@@ -106,7 +107,7 @@ function verificaContratoYVectores() {
   vm.runInNewContext(fs.readFileSync(archivo, 'utf8'), ctx, {filename: archivo});
   const api = ctx.flipTipos;
   for (const nombre of ['familias', 'mide', 'traza', 'piezas', 'contornos', 'enForma']) assert.equal(typeof api[nombre], 'function');
-  assert.deepEqual(Array.from(api.familias(), f => f.id), [...IDs,...nuevas]);
+  assert.deepEqual(Array.from(api.familias(), f => f.id), [...IDs,...nuevas,...Object.keys(tanda)]);
   const cruces = [];
   const esperados = {GORDA:['ancho','peso'],MODULO:['peso','redondez'],TITULAR:['peso','ancho']};
   for (const familia of api.familias().filter(f=>IDs.includes(f.id))) {
@@ -235,8 +236,106 @@ async function verificaEnChrome(soloNuevas = false) {
     for (const q of resultado.rendimiento) console.log(`${q.familia} · ${q.ejes} · 200 letras · p95 ${q.p95} ms · máx ${q.máximo} ms`);
     assert.equal(resultado.fallos.length,0,resultado.fallos.slice(0,20).join('\n'));
     await verificaAñadidas(navegador);
+    await verificaTanda(navegador);
   } finally {
     await navegador.close();
+  }
+}
+
+async function verificaTanda(browser) {
+  const propio=process.env.FLIP_TIPOS_URL ? null : await sirveRaiz();
+  const url=process.env.FLIP_TIPOS_URL || propio.url;
+  const contexto=await browser.newContext();
+  try {
+    const p=await contexto.newPage(), solicitudes=[];
+    p.on('request',r=>{const ruta=new URL(r.url()).pathname;if(ruta.startsWith('/docs/tipos/')) solicitudes.push(ruta);});
+    const v160=execFileSync('git',['show','c518e6b:docs/tipos.js'],{cwd:path.dirname(archivo),encoding:'utf8'});
+    await p.route(`${url}/docs/tipos-v160.js`,r=>r.fulfill({contentType:'application/javascript',body:v160}));
+    await p.goto(`${url}/tools/tipos2/?quieto`);
+    assert.equal(solicitudes.length,0);
+    const muestra=await p.evaluate(async ({tanda,acentuadas})=>{
+      const api=flipTipos, canvas=document.createElement('canvas');
+      canvas.width=720; canvas.height=180;
+      const k=canvas.getContext('2d',{willReadFrequently:true});
+      k.translate(14,130);
+      function pixels(p) {
+        k.clearRect(-14,-130,canvas.width,canvas.height);
+        k.fill(p);
+        return new Uint32Array(k.getImageData(0,0,canvas.width,canvas.height).data.buffer);
+      }
+      const salida=[], fallos=[], pide=(sí,mensaje)=>{if(!sí)fallos.push(mensaje);};
+      for (const id of Object.keys(tanda)) {
+        const f=api.familias().find(x=>x.id===id);
+        pide(!f.lista,`${id} llegó antes de usarla`);
+        pide(f.ejes.some(e=>e.id==='cursiva') && f.ejes.some(e=>e.id==='peso')===(id==='GARGOLA'),`${id} ejes`);
+        pide(f.caja===(id==='LAVA'?'unicase':'mixta'),`${id} caja`);
+        const inicial=pixels(api.traza('UN',id,{},72)), gorda=pixels(api.traza('UN','GORDA',{},72));
+        pide(inicial.every((v,i)=>v===gorda[i]),`${id} repuesto de espera`);
+        const promesa=f.carga();
+        pide(promesa===f.carga(),`${id} promesa duplicada`);
+        await promesa;
+        pide(api.familias().find(x=>x.id===id).lista,`${id} no lista`);
+        for (const letra of acentuadas+'0123456789') for (const cursiva of [0,1]) {
+          const caja=api.mide(letra,id,{cursiva},28).avances[0]?.caja;
+          pide(caja?.alto>0 && caja.ancho>0,`${id} sin tinta para ${letra}`);
+          pide(JSON.stringify(api.contornos(letra,id,{cursiva},28))===JSON.stringify(api.contornos(letra.normalize('NFD'),id,{cursiva},28)),`${id} NFC/NFD ${letra}`);
+        }
+        const izq=api.mide('Coyoacán',id,{},80), der=api.mide('Coyoacán',id,{cursiva:1},80);
+        pide(izq.avance===der.avance && JSON.stringify(izq.caja)!==JSON.stringify(der.caja),`${id} cursiva o avance`);
+        if (id==='GARGOLA') pide(api.mide('A',id,{peso:0},80).ancho!==api.mide('A',id,{peso:1},80).ancho,`${id} peso`);
+        const texto='UN MARTES Coyoacán «Ñú» 28 ÁÉÓÜÑ'.repeat(8).slice(0,200);
+        for (const cursiva of [0,1]) {
+          const ejes={cursiva};
+          for(let i=0;i<28;i++) api.traza(texto,id,ejes,1000);
+          const tiempos=[];
+          for(let i=0;i<80;i++) {
+            const t=performance.now(); api.traza(texto,id,ejes,1000); tiempos.push(performance.now()-t);
+          }
+          tiempos.sort((a,b)=>a-b);
+          salida.push({id,cursiva,p95:tiempos[75]});
+        }
+      }
+      return {fallos,salida};
+    },{tanda,acentuadas});
+    assert.deepEqual(solicitudes,Object.values(tanda).map(x=>`/docs/tipos/${x}.json`));
+    assert.deepEqual(muestra.fallos,[]);
+    for (const x of muestra.salida) console.log('TANDA67 '+JSON.stringify(x));
+    for (const x of muestra.salida) if (x.id!=='AEROSOL') assert(x.p95<4,`${x.id} supera 4 ms`);
+    const pesos=Object.values(tanda).map(nombre=>fs.statSync(path.join(path.dirname(archivo),'tipos',nombre+'.json')).size);
+    assert(pesos[0]<=350000 && pesos.reduce((a,b)=>a+b,0)<=700000);
+    const fotos=await p.evaluate(()=>{globalThis.actual67=flipTipos; return actual67.familias().length;});
+    assert.equal(fotos,17);
+    await p.addScriptTag({url:`${url}/docs/tipos-v160.js`});
+    const pixel=await p.evaluate(async()=>{
+      const base=flipTipos, actual=actual67;
+      const canvas=document.createElement('canvas');canvas.width=850;canvas.height=210;
+      const k=canvas.getContext('2d',{willReadFrequently:true});k.translate(15,154);
+      function foto(api,f,e,texto,cuerpo) {
+        k.clearRect(-15,-154,850,210);k.fill(api.traza(texto,f,e,cuerpo));
+        return new Uint32Array(k.getImageData(0,0,850,210).data.buffer);
+      }
+      const familias=base.familias().concat({id:'GORDA',nombre:'ESTRECHA',ejes:[],carga:()=>Promise.resolve()});
+      let distintos=0, comparaciones=0;
+      for(const f of familias) {
+        await Promise.all([f.carga(),actual.familias().find(a=>a.id===f.id).carga()]);
+        for (const cursiva of [0,1]) for(const valor of [0,.5,1]) for (const cuerpo of [28,75]) {
+          const e=Object.fromEntries(f.ejes.map(e=>[e.id,valor]));
+          Object.assign(e,f.nombre==='ESTRECHA'?{ancho:.1,peso:.82,cursiva}:{cursiva});
+          for(const texto of ['UN MARTES','Coyoacán','«Ñú» 28','AV LT Yo ¡DIÁLOGO!']) {
+            const a=foto(base,f.id,e,texto,cuerpo),b=foto(actual,f.id,e,texto,cuerpo);
+            for(let i=0;i<a.length;i++) distintos+=Number(a[i]!==b[i]);
+            comparaciones++;
+          }
+        }
+      }
+      return {familias:familias.length,distintos,comparaciones};
+    });
+    assert.equal(pixel.distintos,0);
+    console.log('PIX67 '+JSON.stringify(pixel));
+    if (process.env.FLIP_TANDA_METRICAS) fs.writeFileSync(process.env.FLIP_TANDA_METRICAS,JSON.stringify({velocidad:muestra.salida,pixel}));
+  } finally {
+    await contexto.close();
+    if (propio) await propio.cierra();
   }
 }
 
@@ -390,6 +489,11 @@ async function verificaAñadidas(browser, repaso = false) {
 }
 
 (async () => {
+  if (process.argv.includes('--tanda')) {
+    const navegador=await launch();
+    try {await verificaTanda(navegador);} finally {await navegador.close();}
+    return;
+  }
   if (process.argv.includes('--nuevas')) {
     await verificaEnChrome(true);
     console.log('TIPOS · ampliación verificada');

@@ -558,8 +558,12 @@
     ['ANCHA', 'ANCHA', 'anybody', eje('peso', 'Peso', .59)],
     ['MAQUINA', 'MÁQUINA', 'maquina'],
     ['MARCADOR', 'MARCADOR', 'shantell-sans', eje('peso', 'Peso', .47)],
-    ['SENAL', 'SEÑAL', 'sixtyfour', eje('barrido', 'Barrido', .46)]
-  ].map(([id, nombre, archivo, variable]) => [id, {nombre, archivo, variable, caja:'mixta',
+    ['SENAL', 'SEÑAL', 'sixtyfour', eje('barrido', 'Barrido', .46)],
+    ['AEROSOL', 'AEROSOL', 'rubik-spray-paint'],
+    ['GARGOLA', 'GÁRGOLA', 'grenze-gotisch', eje('peso', 'Peso', .50)],
+    ['LAVA', 'LAVA', 'pilowlava', null, 'unicase'],
+    ['TRUCO', 'TRUCO', 'trickster']
+  ].map(([id, nombre, archivo, variable, caja='mixta']) => [id, {nombre, archivo, variable, caja,
     ejes:variable ? [variable, ejeCursiva] : [ejeCursiva]}]));
   const rutaTipos = typeof document === 'undefined' ? '' : document.currentScript?.src;
   const familias = () => Object.entries({...datos,...externas}).map(([id, f]) => ({
@@ -633,7 +637,7 @@
     }
     return {byte, número, queda:() => i < bytes.length};
   }
-  function leeContorno(cadena, variable, t, ox, oy) {
+  function leeContorno(cadena, variable, t, ox, oy, líneas) {
     const {byte, número, queda} = lector(cadena), tramos = [m(ox, BASE-oy)];
     let x = 0, y = 0;
     function punto() {
@@ -641,7 +645,7 @@
       return variable ? [ox+x+número()*t, BASE-oy-y-número()*t] : [ox+x, BASE-oy-y];
     }
     while (queda()) {
-      const op = byte(), a = punto();
+      const op = líneas ? 2 : byte(), a = punto();
       if (op === 2) tramos.push(l(...a));
       else if (op === 4) tramos.push(c(...a, ...punto(), ...punto()));
       else {
@@ -665,7 +669,7 @@
       const forma = postura.p[número()];
       let x = número(), y = número();
       if (variable) {x += número()*t; y += número()*t;}
-      tramos.push(...leeContorno(forma,variable,t,x,y));
+      tramos.push(...leeContorno(forma,variable,t,x,y,postura.l));
     }
     let contornos = tramos.length ? [tramos] : [];
     if (inclinada) contornos = oblicua(contornos,avance,8);

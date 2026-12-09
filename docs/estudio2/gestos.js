@@ -11,6 +11,7 @@
 const Gestos=(()=>{
   const art=document.getElementById('art'),stage=document.getElementById('stage'),NS='http://www.w3.org/2000/svg';   // (estudio.js, con $, carga después)
   art.__vista=true;   // (lo que solo se ve en el editor se dibuja en este lienzo)
+  art.__fantasmas=true;   // (DETRÁS: mientras se pinta, lo tapado se asoma tenue solo aquí)
   const ui=document.createElementNS(NS,'svg');ui.id='capaUI';ui.setAttribute('aria-hidden','true');stage.append(ui);
   const bote=document.createElement('div');bote.id='bote';bote.hidden=true;bote.setAttribute('aria-hidden','true');
   bote.innerHTML='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 7V4.5h4V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg>';
@@ -47,20 +48,33 @@ const Gestos=(()=>{
     }else{
       const i=d.objects.indexOf(o);if(i<0)return null;
       D.draw(abajo,d,photo,t,null,null,{hasta:i,acabado:false});
-      D.draw(sola,d,photo,t,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false});
+      // (con DETRÁS la capa se guarda sin su máscara: la máscara se queda quieta en la pieza mientras la capa se mueve)
+      Lienzo.sinMascara=o.detras?o.id:null;
+      try{D.draw(sola,d,photo,t,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false});}finally{Lienzo.sinMascara=null;}
       D.draw(encima,d,photo,t,null,null,{fondo:false,desde:i+1,acabado:false});
+      // (REVELAR, LO PUESTO: lo puesto entre la foto y la capa, para saber dónde cae la película)
+      if(d.style.revelado&&typeof Revelado!=='undefined'){const k=Revelado.base(d,photo).k;if(k<=i){const L=hoja('abajoPuesto');D.draw(L,d,photo,t,null,null,{base:false,desde:k,hasta:i,acabado:false});return {id,t,c0:Lienzo.caja(o,d,art.width,art.height),abajo,sola,encima,abajoPuesto:L};}}
     }
     return {id,t,c0:Lienzo.caja(o,d,art.width,art.height),abajo,sola,encima};
   }
   function compone(){
-    const P=partes,o=capaEn(P.id),x=art.getContext('2d');
+    const P=partes,o=capaEn(P.id),x=art.getContext('2d'),d=doc();
     if(!o){partes=null;return false;}
-    const c1=Lienzo.caja(o,doc(),art.width,art.height),k=c1.width/Math.max(1e-6,P.c0.width)*(g?.encoge||1);
+    const c1=Lienzo.caja(o,d,art.width,art.height),k=c1.width/Math.max(1e-6,P.c0.width)*(g?.encoge||1);
+    // la capa ya dibujada, movida, girada y escalada (con DETRÁS, su máscara quieta en la pieza encima)
+    const M=o.detras&&Lienzo.mascara?Lienzo.mascara(o,d,art.width,art.height,photo):null;
+    const movida=(y,alfa)=>{
+      const q=M?hoja('movida'):null,z=q?q.getContext('2d'):y;
+      if(q){z.setTransform(1,0,0,1,0,0);z.globalCompositeOperation='copy';z.globalAlpha=1;z.clearRect(0,0,q.width,q.height);z.globalCompositeOperation='source-over';}
+      z.save();z.globalAlpha=q?1:alfa;z.translate(c1.x,c1.y);z.rotate(c1.angle-P.c0.angle);z.scale(k,k);z.translate(-P.c0.x,-P.c0.y);z.drawImage(P.sola,0,0);z.restore();
+      if(q){z.globalCompositeOperation='destination-out';z.drawImage(M,0,0);z.globalCompositeOperation='source-over';y.save();y.setTransform(1,0,0,1,0,0);y.globalAlpha=alfa;y.drawImage(q,0,0);y.restore();}
+    };
     x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='copy';x.drawImage(P.abajo,0,0);x.globalCompositeOperation='source-over';
-    if(g?.sobreBote)x.globalAlpha=.6;
-    x.translate(c1.x,c1.y);x.rotate(c1.angle-P.c0.angle);x.scale(k,k);x.translate(-P.c0.x,-P.c0.y);x.drawImage(P.sola,0,0);
+    movida(x,g?.sobreBote?.6:1);
     x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.drawImage(P.encima,0,0);x.restore();
-    if(doc().style.finish)D.acaba(art,doc(),P.t);
+    // (REVELAR: la película sobre lo ya compuesto; lo puesto, de las partes: lo de en medio, la capa movida y lo de encima)
+    const puesto=P.abajoPuesto?()=>{const L=hoja('puesto'),y=L.getContext('2d');y.setTransform(1,0,0,1,0,0);y.globalCompositeOperation='copy';y.drawImage(P.abajoPuesto,0,0);y.globalCompositeOperation='source-over';movida(y,1);y.drawImage(P.encima,0,0);return L;}:null;
+    if(d.style.finish||d.style.revelado)D.acaba(art,d,P.t,puesto,photo);
     return true;
   }
   // Con una herramienta tomada (el pincel, el encuadre), solo cambia la capa elegida: lo de abajo y lo de encima se
@@ -70,17 +84,22 @@ const Gestos=(()=>{
     const o=toma&&capaEn(selected),d=doc();if(!o||o.adorno)return false;
     const i=d.objects.indexOf(o);if(i<0)return false;
     const clave=o.id+'|'+i+'|'+d.objects.length+'|'+art.width+'x'+art.height+'|'+(photo?.src?.length||0);
-    if(viva?.clave!==clave){
+    const rev=!!d.style.revelado&&typeof Revelado!=='undefined',kb=rev?Revelado.base(d,photo).k:0;
+    if(viva?.clave!==clave+'|'+rev+kb){
       const abajo=hoja('abajo'),encima=hoja('encima');listas=null;
       D.draw(abajo,d,photo,t,null,null,{hasta:i,acabado:false});D.draw(encima,d,photo,t,null,null,{fondo:false,desde:i+1,acabado:false});
-      viva={clave,abajo,encima};
+      let abajoPuesto=null;if(rev&&kb<=i){abajoPuesto=hoja('abajoPuesto');D.draw(abajoPuesto,d,photo,t,null,null,{base:false,desde:kb,hasta:i,acabado:false});}
+      viva={clave:clave+'|'+rev+kb,abajo,encima,abajoPuesto};
     }
     // (la capa se pinta directo sobre lo de abajo: su luz se suma a la pieza igual que en el dibujo entero)
     const x=art.getContext('2d');
     x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='copy';x.drawImage(viva.abajo,0,0);x.restore();
     D.draw(art,d,photo,t,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false,limpia:false});
     x.save();x.setTransform(1,0,0,1,0,0);x.drawImage(viva.encima,0,0);x.restore();
-    if(d.style.finish)D.acaba(art,d,t);
+    // (REVELAR: lo puesto de las partes; la capa viva, sola, en su hoja)
+    const puesto=viva.abajoPuesto?()=>{const L=hoja('puesto'),y=L.getContext('2d');y.setTransform(1,0,0,1,0,0);y.globalCompositeOperation='copy';y.drawImage(viva.abajoPuesto,0,0);y.globalCompositeOperation='source-over';
+      D.draw(L,d,photo,t,null,null,{fondo:false,desde:i,hasta:i+1,acabado:false,limpia:false});y.drawImage(viva.encima,0,0);return L;}:null;
+    if(d.style.finish||d.style.revelado)D.acaba(art,d,t,puesto,photo);
     return true;
   }
   let faseVista=0;

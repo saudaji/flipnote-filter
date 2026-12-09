@@ -16,7 +16,7 @@
 const flipIdentidad = (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const MOTOR = ['tipos.js', 'efectos.js', 'graficos.js', 'movimiento.js', 'estudio2/entrada.js', 'estudio2/dibujo.js', 'estudio2/lienzo.js', 'estudio2/bandeja.js', 'pinceles.js', 'estudio2/pincel.js', 'estudio2/colores.js'];
+  const MOTOR = ['tipos.js', 'efectos.js', 'graficos.js', 'movimiento.js', 'estudio2/entrada.js', 'estudio2/dibujo.js', 'estudio2/lienzo.js', 'estudio2/bandeja.js', 'pinceles.js', 'estudio2/pincel.js', 'estudio2/revelado.js', 'estudio2/detras.js', 'estudio2/colores.js'];
   const LADO = { vista: 900, video: 1080, foto: 2048 };   // el lado largo del lienzo propio, como mucho
   const CPS = 24;                                         // cuadros por segundo del bucle de la pieza
   const ESCALA = 0.7, SIN = { sinFondo: true };
@@ -39,6 +39,8 @@ const flipIdentidad = (() => {
       motorListo = true;
       // (una imagen de fondo que la pieza pide y aún no está: se carga y la capa se vuelve a pintar)
       Dibujo.falta = id => { P().imagen(id).then(im => { if (im) sucio(); }); };
+      // (REVELAR: la película llega a demanda; al llegar, la capa se vuelve a pintar)
+      if (typeof Revelado !== 'undefined') Revelado.alLlegar(sucio);
       try { document.fonts.load('600 100px Chivo').then(sucio, () => {}); } catch (_) {}
       sucio();
     }).catch(error => { motor = null; console.error('IDENTIDAD: ' + (error && error.message || error)); });

@@ -131,7 +131,28 @@ const Lienzo=(()=>{
   // Con movimiento propio (`mov`) o grano (`grano`, en las que lo admiten) se dibuja aquí con ellos; el texto los lleva
   // él mismo. Sin esos campos, como siempre.
   const CON_GRANO=new Set(['texto','forma','figura','pegatina']);
+  // DETRÁS (detras.js): una capa con `detras` se dibuja aparte, en un lienzo del tamaño del destino, y se le quita lo
+  // tapado (la máscara vive en la pieza, no en la capa: no se mueve con ella). Mientras se pinta su DETRÁS, lo tapado
+  // se asoma tenue en el editor (Lienzo.fantasma). Sin ese campo o sin el módulo, como siempre.
+  const apartes=new Map();let serieAparte=0;
+  function aparte(c){
+    const W=c.canvas.width,H=c.canvas.height,clave=W+'x'+H;let k=apartes.get(clave);
+    if(!k){if(apartes.size>3)apartes.clear();k=document.createElement('canvas');k.width=W;k.height=H;apartes.set(clave,k);}
+    if(!c.canvas.__capa)c.canvas.__capa='aparte:'+(++serieAparte);
+    k.__capa=c.canvas.__capa;k.__vista=c.canvas.__vista===true;return k;
+  }
   function dibujaCapa(c,o,d,w,h,t,p,sinFondo){
+    const M=(o.detras||Lienzo.fantasma===o.id)&&Lienzo.mascara&&Lienzo.sinMascara!==o.id&&c.canvas?.width?Lienzo.mascara(o,d,c.canvas.width,c.canvas.height,D.fotoEnCurso()):null;
+    if(!M){dibujaCruda(c,o,d,w,h,t,p,sinFondo);return;}
+    const k=aparte(c),x=k.getContext('2d');
+    x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.clearRect(0,0,k.width,k.height);
+    x.save();x.setTransform(c.getTransform());x.globalAlpha=c.globalAlpha;dibujaCruda(x,o,d,w,h,t,p,sinFondo);x.restore();
+    c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;
+    if(Lienzo.fantasma===o.id&&c.canvas.__fantasmas===true){c.globalAlpha=.28;c.drawImage(k,0,0);c.globalAlpha=1;}
+    x.globalCompositeOperation='destination-out';x.drawImage(M,0,0,k.width,k.height);x.globalCompositeOperation='source-over';
+    c.drawImage(k,0,0);c.restore();
+  }
+  function dibujaCruda(c,o,d,w,h,t,p,sinFondo){
     const def=tipos.get(o.tipo);if(!def)return;   // (un tipo que no cargó no se dibuja, pero se queda en la pieza)
     const k=uDe(w,h)*(o.escala||1);
     c.translate(o.x*w,o.y*h);c.rotate(o.giro||0);c.scale(k,k);
@@ -413,5 +434,8 @@ const Lienzo=(()=>{
   return {registra,registraBandeja,bandeja:()=>bandeja,tipos:()=>[...tipos.keys()],tipo:t=>tipos.get(t)||null,crea,normaliza,esLibre,nombreDe,
     caja,toca,bajo,centro,ponCentro,escalaDe,giroDe,ponEscala,ponGiro,suelta,entorno,u:uDe,mideTexto,filasDeTexto,PESOS,nuevoId,CON_GRANO,familiaLista,granoBajo,mideGrano,
     adorno,adornos,capaPorId,conCandado,ponCandado,quitaDe,fotoEs:f=>{hayFoto=f;},
-    escribiendo:null,api:null};
+    escribiendo:null,api:null,
+    // (DETRÁS: detras.js pone mascara(capa, doc, w, h, foto) → lienzo w × h con alfa = lo tapado; sinMascara: el id de
+    // la capa que se dibuja sin ella —el editor la pone después, quieta en la pieza—; fantasma: la que se está pintando)
+    mascara:null,sinMascara:null,fantasma:null};
 })();

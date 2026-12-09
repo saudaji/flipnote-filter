@@ -110,6 +110,8 @@ const Riel=(()=>{
     const def=o.tipo&&Lienzo.tipo(o.tipo);
     if(def?.tecla&&def.alTecla)items.push(['tipo-'+o.tipo,def.tecla,()=>usaTecla(def,o.tipo),false,'Seguir con '+def.tecla]);   // (seguir dibujando en esta capa)
     if(ES_TEXTO(o))items.push(['letra','LETRA',()=>abre('capa:letra'),p('letra')],['efecto','EFECTO',()=>abre('capa:efecto'),p('efecto')]);
+    // DETRÁS (detras.js): por dónde la foto pasa por delante de la capa; en toda capa libre
+    if(o.tipo&&typeof Detras!=='undefined')items.push(['detras','DETRÁS',()=>usaTecla(Detras.def),false,'Detrás: la foto pasa por delante de la capa']);
     // MOVIMIENTO: el de la capa (texto, de plantilla o libre, y toda capa libre); CURVA en el texto libre; GRANO en el
     // texto y en las figuras y pegatinas.
     if(!o.adorno&&(o.tipo||ES_TEXTO(o)))items.push(['mov','MOVIMIENTO',()=>abre('capa:mov'),p('mov')]);
@@ -148,6 +150,7 @@ const Riel=(()=>{
     if(tel)items.push(['pieza-pal','PALETA',()=>abre('pieza:pal'),p('pal')]);
     if(tel&&plantilla)items.push(['pieza-font','LETRA',()=>abre('pieza:font'),p('font')],['pieza-effect','EFECTO',()=>abre('pieza:effect'),p('effect')],['pieza-motion','MOVIMIENTO',()=>abre('pieza:motion'),p('motion')]);
     if(plantilla)items.push(['pieza-layout','ACOMODO',()=>abre('pieza:layout'),p('layout')],['pieza-kit','GRÁFICO',()=>abre('pieza:kit'),p('kit')]);
+    if(typeof Revelado!=='undefined')items.push(['pieza-revelar','REVELAR',()=>abre('pieza:revelar'),p('revelar'),'Revelar la pieza entera con una película']);
     items.push(['pieza-finish','ACABADO',()=>abre('pieza:finish'),p('finish')]);   // (FORMATO está en la barra de arriba, a un toque)
     if(plantilla)items.push(['foto','FOTO',()=>{destinoFoto='foto';$('file').click();},false,'La foto de la plantilla'],['otra','⤨ OTRA',()=>proposal(1,true),false,'Otra propuesta de la plantilla']);
     items.push(['juego','JUEGO',()=>sacar(true),false,'Sacar la pieza en los cinco formatos']);
@@ -156,6 +159,24 @@ const Riel=(()=>{
       [['fijar',d.locks.layout?'FIJO':'FIJAR',()=>{checkpoint();d.locks.layout=!d.locks.layout;saved();drawRail();},!!d.locks.layout,'Fijar el acomodo (OTRA no lo cambia)']]));
     else if(k==='kit')h.append(opciones(D.kits,()=>d.style.kit,i=>{d.style.kit=i;}));
     else if(k==='finish')h.append(opciones(['LIMPIO','PAPEL','POLVO'],()=>d.style.finish||0,i=>{d.style.finish=i;}));
+    else if(k==='revelar')h.append(filaRevelar(d));
+  }
+  // REVELAR (revelado.js): SIN, las películas de FILM con sus nombres de la cámara y DSI; un toque y la pieza queda
+  // revelada (un paso de deshacer; se guarda por id). Con una foto debajo se revela LO PUESTO; FOTO TAMBIÉN, al final,
+  // la pasa también a ella. Sin foto debajo se revela todo y esa tecla no hace falta.
+  function filaRevelar(d){
+    const R=Revelado,act=d.style.revelado?.id||'';R.cargaFilm().catch(()=>{});
+    const items=[['rev-SIN','SIN',()=>ponRevelado(null),!act]];
+    for(const [id,n] of R.PELICULAS)items.push(['rev-'+id,n,()=>ponRevelado(id),act===id]);
+    items.push(['rev-DSI','DSI',()=>ponRevelado(R.DSI),act===R.DSI]);
+    if(act&&R.base(d,photo).hay)items.push(['rev-foto','FOTO TAMBIÉN',()=>{checkpoint();const r={...d.style.revelado};if(r.foto)delete r.foto;else r.foto=true;d.style.revelado=r;editorDirty=true;saved();drawRail();},!!d.style.revelado?.foto,'La foto también pasa por la película']);
+    return fila(items,'menu opciones revelar');
+  }
+  function ponRevelado(id){
+    const d=doc(),act=d.style.revelado?.id||null;if(act===id)return;
+    checkpoint();
+    if(id){d.style.revelado={...(d.style.revelado||{}),id};if(id!==Revelado.DSI)Revelado.pideTablas(id);}else delete d.style.revelado;
+    editorDirty=true;saved();drawRail();
   }
   // SACAR: la pieza al carrete (imagen y, si se mueve, GIF y video), el juego en todos los formatos, lo ya sacado, y
   // llevar la pieza al estudio de la app como una capa más.

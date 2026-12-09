@@ -22,6 +22,11 @@
 //  10 · el texto (teléfono): FORMATO a un toque (primera del riel a 395 px) y con un paso de deshacer; MOVIMIENTO por
 //       capa (la pieza se mueve); CURVA (la caja cambia y deshacer la regresa); VHS y PÍXEL pintan distinto de LISO;
 //       GRANO al nacer (sobre una foto > 0, sobre liso 0) que se come la orilla
+//  11 · REVELAR y DETRÁS (teléfono): PIEZA › REVELAR da SIN, las 16 películas de la cámara y DSI; un toque revela (un
+//       paso de deshacer, se guarda por id); con foto debajo se revela LO PUESTO (la foto lejos del título no cambia) y
+//       FOTO TAMBIÉN la pasa también a ella; DESHACER regresa la pieza de antes. DETRÁS en la tira del texto: su fila
+//       es la de abajo (teclas ≥ 44 px); el dedo borra la capa donde pinta; la máscara no se mueve al arrastrar la capa;
+//       DEVOLVER la restaura; ↶ quita el último trazo; lo que se saca lleva lo tapado
 //   node tests/identidad-libre.cjs [carpeta-de-capturas]
 'use strict';
 const assert = require('node:assert/strict');
@@ -724,6 +729,127 @@ async function texto(browser, origin, errors) {
   await context.close();
 }
 
+async function revelarDetras(browser, origin, errors) {
+  const context = await browser.newContext({ ...PIXEL });
+  const page = await context.newPage();
+  page.on('pageerror', e => errors.push('revelar: ' + String(e)));
+  const cdp = await context.newCDPSession(page);
+  const toca = async (x, y, espera = 250) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(espera); };
+  const tecla = async sel => { const l = page.locator(sel).first(); await l.scrollIntoViewIfNeeded(); const b = await l.boundingBox(); assert.ok(b, 'a la vista: ' + sel); await toca(b.x + b.width / 2, b.y + b.height / 2); };
+  const MANDOS = () => page.evaluate(() => [...document.querySelectorAll('#editor button, #editor input[type=range]')].filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && b.offsetParent && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }).map(b => { const r = b.getBoundingClientRect(); return { k: b.dataset.k || b.id || b.textContent, w: Math.round(r.width), h: Math.round(r.height) }; }).filter(x => x.w < 44 || x.h < 44));
+  const trazo = async pts => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pts[0][0], y: pts[0][1], id: 1 }] });
+    for (const p of pts.slice(1)) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p[0], y: p[1], id: 1 }] }); await page.waitForTimeout(16); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(350);
+  };
+  // (la pieza a 540 × 675 por el camino de la salida: sus bytes, la esquina de abajo a la izquierda —lejos del título— y la media)
+  const PIEZA = `(cambia) => { const d = structuredClone(state.doc); if (cambia) cambia(d); const c = document.createElement('canvas'); c.width = 540; c.height = 675; c.__capa = 'prueba:revelar'; Dibujo.draw(c, d, null, 0);
+    const px = c.getContext('2d').getImageData(0, 0, 540, 675).data; let h = 2166136261 >>> 0; for (let i = 0; i < px.length; i++) h = Math.imul(h ^ px[i], 16777619) >>> 0;
+    let e = 0, n = 0; for (let y = 600; y < 670; y++) for (let x = 5; x < 120; x++) { const i = (y * 540 + x) * 4; e += px[i] + px[i + 1] + px[i + 2]; n += 3; } return { h, esquina: +(e / n).toFixed(2), px: Array.from(px.subarray(((640 * 540) + 60) * 4, ((640 * 540) + 60) * 4 + 3)) }; }`;
+  const pieza = (cambia = null) => page.evaluate(([F, c]) => (0, eval)(F)(c ? (0, eval)(c) : null), [PIEZA, cambia]);
+  await page.goto(origin + '/estudio2/');
+  await until(page, () => !document.body.dataset.cargando && !document.getElementById('home').hidden);
+  await tecla('#enBlanco');
+  await until(page, () => state.view === 'editor' && art.width > 100);
+  // una foto con grano de fondo y un título blanco encima
+  await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 900; c.height = 1125; const k = c.getContext('2d'), g = k.createLinearGradient(0, 0, 0, 1125); g.addColorStop(0, '#2d5f93'); g.addColorStop(1, '#8a5a3a'); k.fillStyle = g; k.fillRect(0, 0, 900, 1125);
+    const im = k.getImageData(0, 0, 900, 1125), d = im.data; let s = 11; const r = () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; };
+    for (let i = 0; i < d.length; i += 4) { const n = (r() + r() + r() - 1.5) * 30; d[i] += n; d[i + 1] += n; d[i + 2] += n; } k.putImageData(im, 0, 0);
+    const b = await new Promise(ok => c.toBlob(ok, 'image/png')), id = await flipProyectos.guardaFoto(b); await flipProyectos.imagen(id);
+    checkpoint(); state.doc.fondo = { tipo: 'imagen', fotoId: id, x: .5, y: .5, escala: 1 };
+    const t = Lienzo.normaliza(Lienzo.crea('texto', { texto: 'UN MARTES', color: '#ffffff' }, state.doc)); t.y = .3; t.escala = 1.3; state.doc.objects.push(t);
+    selected = null; editorDirty = true; saved(); drawRail();
+  });
+  await page.waitForTimeout(300);
+  const sin = await pieza();
+  // REVELAR: la fila
+  await tecla('#rail [data-k=pieza]');
+  await tecla('#mobileTools [data-k=pieza-revelar]');
+  const fila = await page.evaluate(() => [...document.querySelectorAll('#mobileTools .revelar button')].map(b => b.textContent));
+  assert.equal(fila.length, 18, 'REVELAR: SIN, las 16 películas y DSI: ' + fila);
+  assert.ok(fila[0] === 'SIN' && fila.includes('RETRATO 400') && fila.includes('B/N CLÁSICO 400') && fila.includes('CINE 500T') && fila.at(-1) === 'DSI', 'con los nombres de la cámara: ' + fila);
+  assert.deepEqual(await MANDOS(), [], 'la fila de REVELAR: teclas de 44 px o más');
+  const pasos = await page.evaluate(() => previous.length);
+  await tecla('#mobileTools [data-k=rev-RETRATO400]');
+  await until(page, () => state.doc.style.revelado?.id === 'RETRATO400' && Revelado.listas.has('RETRATO400'), null, 20000);
+  const uno = await page.evaluate(() => ({ rev: state.doc.style.revelado, pasos: previous.length, reparto: Revelado.reparto(state.doc, photo) }));
+  assert.ok(uno.pasos === pasos + 1 && uno.reparto === 'puesto' && JSON.stringify(uno.rev) === '{"id":"RETRATO400"}', 'un toque revela, por id y con un paso de deshacer; con foto debajo, LO PUESTO: ' + JSON.stringify(uno));
+  const puesto = await pieza();
+  assert.ok(puesto.h !== sin.h && Math.abs(puesto.esquina - sin.esquina) < .2, 'LO PUESTO cambia la pieza y deja la foto como está lejos del título: ' + JSON.stringify({ sin: sin.esquina, puesto: puesto.esquina }));
+  // FOTO TAMBIÉN: también la foto pasa por la película
+  await tecla('#mobileTools [data-k=rev-foto]');
+  const todo = await pieza();
+  assert.ok(await page.evaluate(() => state.doc.style.revelado.foto === true && Revelado.reparto(state.doc, photo) === 'todo'), 'FOTO TAMBIÉN: se revela todo');
+  assert.ok(todo.h !== puesto.h && Math.abs(todo.esquina - sin.esquina) > 1, 'con FOTO TAMBIÉN la foto también cambia: ' + JSON.stringify({ sin: sin.esquina, todo: todo.esquina }));
+  // DSI también revela; B/N deja la letra blanca sin color
+  const dsi = await pieza('d => { d.style.revelado = { id: "DSI" }; }');
+  assert.ok(dsi.h !== sin.h && Math.abs(dsi.esquina - sin.esquina) < .2, 'DSI revela lo puesto y deja la foto: ' + JSON.stringify(dsi.esquina));
+  // DESHACER regresa a la pieza de antes, punto por punto
+  await tecla('#undo'); await tecla('#undo');
+  assert.ok(await page.evaluate(() => state.doc.style.revelado == null), 'DESHACER quita el revelado');
+  assert.equal((await pieza()).h, sin.h, 'sin revelado la pieza es la de antes, punto por punto');
+  // se guarda en el proyecto
+  await page.evaluate(() => { if (panel !== 'pieza:revelar') { panel = 'pieza:revelar'; drawRail(); } });
+  await tecla('#mobileTools [data-k=rev-BNCLASICO400]');
+  const guardado = await page.evaluate(async () => { sucio = true; await persiste(); const r = await flipProyectos.lee(state.id); return r.doc.style.revelado; });
+  assert.deepEqual(guardado, { id: 'BNCLASICO400' }, 'el revelado se guarda en el proyecto por id');
+  await captura(page, 'tel-30-revelar');
+  await page.evaluate(() => { delete state.doc.style.revelado; panel = ''; editorDirty = true; drawRail(); });
+  // DETRÁS: en la tira del texto; su fila es la de abajo
+  const r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  const t0 = await caja(page, await page.evaluate(() => state.doc.objects[0].id));
+  await toca(t0.x, t0.y);
+  await until(page, () => selected === state.doc.objects[0].id);
+  await tecla('#rail [data-k=detras]');
+  await until(page, () => Detras.activa() && document.querySelector('#rail .detras-fila'));
+  const filaD = await page.evaluate(() => [...document.querySelectorAll('#rail .detras-fila button, #rail .detras-fila input')].map(b => b.dataset.k || b.type));
+  assert.deepEqual(filaD, ['detras-listo', 'detras-modo', 'range', 'detras-deshacer', 'detras-iman'], 'DETRÁS: ✓ LISTO · BORRAR/DEVOLVER · TAMAÑO · ↶ · IMÁN en la fila de abajo: ' + filaD);
+  assert.deepEqual(await MANDOS(), [], 'la fila de DETRÁS: teclas de 44 px o más');
+  const pasosD = await page.evaluate(() => previous.length);
+  const X = t0.x, pts = []; for (let i = 0; i <= 10; i++) pts.push([X + Math.sin(i) * 3, t0.y - t0.h * .45 + t0.h * .9 * i / 10]);
+  await trazo(pts);
+  // (la máscara en el centro del trazo y lo que queda de la capa junto a él, sola sobre transparente)
+  const MIRA = `() => { const o = state.doc.objects[0], W = 540, H = 675, f = [${(X - r0.x) / r0.w}, ${(t0.y - r0.y) / r0.h}];
+    const m = Lienzo.mascara(o, state.doc, W, H, null), a = m ? m.getContext('2d').getImageData(Math.round(f[0] * W), Math.round(f[1] * H), 1, 1).data[3] : 0;
+    const alfa = det => { const x = structuredClone(o); if (det) x.detras = o.detras; else delete x.detras; const d = { ...structuredClone(state.doc), objects: [x], fondo: { tipo: 'liso' } }; delete d.style.revelado; const c = document.createElement('canvas'); c.width = W; c.height = H; c.__capa = 'prueba:alfa'; Dibujo.draw(c, d, null, 0, null, null, { sinFondo: true });
+      const px = c.getContext('2d').getImageData(Math.round(f[0] * W) - 12, Math.round(f[1] * H) - 12, 24, 24).data; let s = 0; for (let i = 3; i < px.length; i += 4) s += px[i]; return s; };
+    const con = alfa(true), sin = alfa(false); return { mascara: a, trazos: o.detras?.trazos?.length || 0, x: o.x, queda: sin ? +(con / sin).toFixed(3) : null }; }`;
+  const mira = () => page.evaluate(F => (0, eval)(F)(), MIRA);
+  const d1 = await mira();
+  assert.ok(d1.trazos === 1 && d1.mascara > 200 && d1.queda < .2 && await page.evaluate(n => previous.length === n + 1, pasosD), 'el dedo borra la capa donde pinta (un paso de deshacer por trazo): ' + JSON.stringify(d1));
+  await captura(page, 'tel-31-detras');
+  // ✓ LISTO y se arrastra la capa: la máscara se queda en la pieza
+  await tecla('#rail [data-k=detras-listo]');
+  assert.ok(await page.evaluate(() => !Detras.activa() && selected === state.doc.objects[0].id && !art.style.transform), '✓ LISTO: de vuelta a la tira de la capa');
+  const de = await caja(page, await page.evaluate(() => state.doc.objects[0].id));
+  const cuadros = [[[de.x + de.w * .3, de.y]]]; for (let s2 = 1; s2 <= 8; s2++) cuadros.push([[de.x + de.w * .3 + 3 * s2, de.y + 2 * s2]]);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cuadros[0][0][0], y: cuadros[0][0][1], id: 1 }] });
+  for (const p of cuadros.slice(1)) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p[0][0], y: p[0][1], id: 1 }] }); await page.waitForTimeout(20); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(300);
+  const d2 = await mira();
+  assert.ok(Math.abs(d2.x - d1.x) > .02 && d2.mascara > 200 && d2.queda < .25, 'la capa se mueve y lo tapado se queda en su lugar de la pieza: ' + JSON.stringify({ d1, d2 }));
+  // lo que se saca: a 1080 el sitio tapado es la foto (como sin el título)
+  const salida = await page.evaluate(f => { const W = 1080, H = 1350, pinta = d => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.__capa = 'prueba:salida'; Dibujo.draw(c, d, null, 0); return c.getContext('2d').getImageData(Math.round(f[0] * W) - 6, Math.round(f[1] * H) - 6, 12, 12).data; };
+    const a = pinta(state.doc), b = pinta({ ...state.doc, objects: [] }); let s = 0; for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return +(s / (a.length * .75)).toFixed(2); }, [(X - r0.x) / r0.w, (t0.y - r0.y) / r0.h]);
+  assert.ok(salida < 6, 'en lo que se saca, lo tapado deja ver la foto: ' + salida);
+  // DEVOLVER: el mismo trazo despintando restaura la capa; ↶ de la fila quita el último trazo
+  await page.evaluate(() => { state.doc.objects[0].x = state.doc.objects[0].x; });
+  await tecla('#rail [data-k=detras]');
+  await until(page, () => Detras.activa());
+  await tecla('#rail [data-k=detras-modo]');
+  assert.equal(await page.evaluate(() => document.querySelector('#rail [data-k=detras-modo]').textContent), 'DEVOLVER', 'un toque cambia BORRAR por DEVOLVER');
+  await trazo(pts);
+  const d3 = await mira();
+  assert.ok(d3.trazos === 2 && d3.mascara < 40, 'DEVOLVER despinta: la máscara se va de ese sitio: ' + JSON.stringify(d3));
+  await tecla('#rail [data-k=detras-deshacer]');
+  const d4 = await mira();
+  assert.ok(d4.trazos === 1 && d4.mascara > 200, '↶ quita el último trazo (y lo tapado vuelve): ' + JSON.stringify(d4));
+  await tecla('#rail [data-k=detras-listo]');
+  step('REVELAR y DETRÁS: la fila de películas, LO PUESTO deja la foto, FOTO TAMBIÉN, deshacer y guardar; DETRÁS borra, no se mueve con la capa, DEVOLVER, ↶ y la salida', { esquina: { sin: sin.esquina, puesto: puesto.esquina, todo: todo.esquina }, d1, d2, salida });
+  await context.close();
+}
+
 // La hoja de contacto de las capturas (si se pidieron).
 async function hoja(browser) {
   if (!capturas || !hechas.length) return;
@@ -753,6 +879,7 @@ async function main() {
   try {
     await telefono(browser, origin, errors);
     await texto(browser, origin, errors);
+    await revelarDetras(browser, origin, errors);
     await escritorio(browser, origin, errors);
     await hoja(browser);
     assert.deepEqual(errors, [], 'sin errores de página: ' + errors.join(' | '));

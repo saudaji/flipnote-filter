@@ -985,6 +985,8 @@
   // de copia en 3D. En el visor son 786 000 puntos, 24 granos distintos por segundo.
   // Si el teléfono no da destinos flotantes, queda el paso 5 solo, sin halación ni difusión.
   const $ = id => document.getElementById(id);
+  // (el hilo de las tablas es este mismo archivo, pedido desde donde se cargó: la página de la cámara o la de ESTUDIO)
+  const SELF = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || './film.js';
   const KEY = 'flip.film', NFMT = physics.FORMATS.length - 1;
   const VERT = `#version 300 es
     in vec2 aPos; out vec2 vUv;
@@ -1542,7 +1544,7 @@
     if (urgent) view = id; else queue.push(id);
     try {
       if (!worker && !workerDead) {
-        worker = new Worker('./film.js');
+        worker = new Worker(SELF);
         worker.onmessage = event => { busy = ''; finish(event.data.id, event.data.data); pump(); };
         worker.onerror = workerFailed;
       }

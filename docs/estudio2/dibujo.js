@@ -376,7 +376,8 @@ const Dibujo = (() => {
   }
   // El acabado de la pieza entera: se sube lo pintado y vuelve con grano, polvo y papel.
   function acabado(c,canvas,d,p,t){
-    const mandos=ACABADOS[d.style.finish||0],w=canvas.width,h=canvas.height;
+    let mandos=ACABADOS[d.style.finish||0];const w=canvas.width,h=canvas.height;
+    if(mandos&&d.style.revelado)mandos={...mandos,grano:0};   // (revelada, el grano es el de la película: quedan el papel y el polvo)
     if(!mandos||sinFondo)return;
     const G=grafica(w,h);if(!G)return;
     try{
@@ -712,10 +713,14 @@ const Dibujo = (() => {
   // sobre un lienzo transparente (ver sinFondo). Para dibujar por partes (el editor, mientras se arrastra una capa):
   // opciones.fondo false (sin fondo, lienzo limpio y transparente), opciones.desde / hasta (solo las capas de ese
   // tramo de la pila) y opciones.acabado false (sin el acabado de la pieza entera; ver acaba).
-  let parte=null;
+  // (REVELAR, revelado.js, dibuja por partes: opciones.base false = sin el fondo pero con los adornos del acomodo;
+  // opciones.adornos false = el fondo sin sus adornos. Un dibujo puede pedir otro dentro: se guarda y se repone)
+  let parte=null,fotoEnCurso=null;
   function draw(destino,d,photo,t=0,sel=null,gesture=null,opciones=null){
-    sinFondo=!!opciones?.sinFondo;parte=opciones&&(opciones.fondo===false||opciones.desde!=null||opciones.hasta!=null||opciones.acabado===false||opciones.adorno||opciones.limpia===false)?opciones:null;
-    try{return dibuja(destino,d,photo,t,sel,gesture);}finally{sinFondo=false;parte=null;}
+    const antes=[sinFondo,parte,fotoEnCurso];
+    sinFondo=!!opciones?.sinFondo;parte=opciones&&(opciones.fondo===false||opciones.desde!=null||opciones.hasta!=null||opciones.acabado===false||opciones.adorno||opciones.limpia===false||opciones.base===false||opciones.adornos===false)?opciones:null;
+    fotoEnCurso=photo||null;
+    try{return dibuja(destino,d,photo,t,sel,gesture);}finally{[sinFondo,parte,fotoEnCurso]=antes;}
   }
   // Una capa libre (con `tipo`) la dibuja quien registró su tipo (Lienzo, lienzo.js): aquí solo se le da su lugar.
   // (una de plantilla se mueve con su movimiento propio o con un efecto vivo propio: el VHS y sus ráfagas)
@@ -728,13 +733,13 @@ const Dibujo = (() => {
     const plan=composition(d),foto=d.photoMeta&&photo?.naturalWidth?photo:null;
     // Con un fondo propio, la foto que iba a sangre ya no está detrás: la pieza se lee como una sin foto.
     const im=foto&&(conFondo(d)||sinFondo)&&['sangre','duotono'].includes(plan.mode)?null:foto;
-    const pa=parte?.adorno,sinBase=sinFondo||parte?.fondo===false||(!!pa&&pa.modo!=='abajo');
+    const pa=parte?.adorno,sinBase=sinFondo||parte?.fondo===false||parte?.base===false||(!!pa&&pa.modo!=='abajo');
     if(sinBase&&parte?.limpia!==false){c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);c.restore();}   // (limpia false: encima de lo que ya hay)
     c.save();
     if(pa){   // (un gesto sobre un adorno: lo de abajo de él con el fondo, él solo, o lo de encima)
       const k=adornosDe(d,w,h,p,plan,im).findIndex(a=>a.tipo===pa.tipo);
       background(c,d,w,h,p,plan,im,(a,i)=>pa.modo==='abajo'?i<k:pa.modo==='sola'?i===k:i>k,pa.modo==='abajo');
-    }else if(parte?.fondo!==false)background(c,d,w,h,p,plan,im);
+    }else if(parte?.fondo!==false)background(c,d,w,h,p,plan,im,parte?.adornos===false?()=>false:null,parte?.base!==false);
     const boxes=[],desde=parte?.desde??0,hasta=parte?.hasta??d.objects.length;
     for(let n=0;n<d.objects.length;n++){
       const o=d.objects[n];
@@ -757,6 +762,8 @@ const Dibujo = (() => {
       else dataLayer(c,o,d,g,p,plan,im,canvas,t);
       c.restore();
     }
+    // REVELAR (revelado.js): la pieza entera por la película o por DSI, antes del acabado (el papel va encima)
+    if(!parte&&d.style.revelado&&api.revela){try{api.revela(c,canvas,d,photo,t,null,sinFondo);}catch(err){console.error(err);}}
     if(parte?.acabado!==false)acabado(c,canvas,d,p,t);
     const g=boxes.find(b=>b.id===sel);
     if(g){c.save();c.translate(g.x,g.y);c.rotate(g.angle);c.strokeStyle=p[2];c.lineWidth=Math.max(1,w*.003);c.setLineDash([w*.012,w*.008]);c.strokeRect(-g.width/2,-g.height/2,g.width,g.height);c.setLineDash([]);for(const x of [-1,1])for(const y of [-1,1]){c.fillStyle=p[5];c.fillRect(x*g.width/2-w*.007,y*g.height/2-w*.007,w*.014,w*.014);}c.restore();}
@@ -804,9 +811,11 @@ const Dibujo = (() => {
     return {x:g.x,y:g.y,angle:g.angle,filas};
   }
   // El acabado de la pieza sobre un lienzo ya compuesto (el editor lo pone encima de las partes mientras se arrastra).
-  function acaba(destino,d,t=0){
+  // Con REVELAR también la revela: capas = lo puesto (o una función que lo da), ya compuesto por el editor.
+  function acaba(destino,d,t=0,capas=null,photo=null){
     const canvas=destino.canvas||destino,c=destino.canvas?destino:canvas.getContext('2d');
     if(!MOVS[d.style.motion]&&!algunaMueve(d))t=null;
+    if(d.style.revelado&&api.revela){try{api.revela(c,canvas,d,photo,t,capas,false);}catch(err){console.error(err);}}
     acabado(c,canvas,d,paletteOf(d),t);
   }
   // Un efecto de flipEfectos sobre lo que pinta `pinta(k)` (con la transformación de c ya puesta en k), para las capas
@@ -879,6 +888,8 @@ const Dibujo = (() => {
     // (para las capas libres de lienzo.js: la imagen de un fotoId, las letras de la casa, los efectos y el acabado)
     imagen:imagenDe,ejes:ejesDe,glifo:(texto,font,delta)=>tipos(null,texto,font,true,delta),EFECTOS,conEfecto,ajustesEfecto,acaba,
     capaLibre:null,capaSeMueve:null,filasDeLetra,SANGRE,
+    // (REVELAR: revelado.js pone revela; la foto del dibujo en curso y si la pieza lleva fondo propio)
+    revela:null,fotoEnCurso:()=>fotoEnCurso,conFondo,
     // (por capa: efectos, movimientos y la gráfica en pasadas)
     efectosCapa,EFECTOS_CAPA,EN_CAJA,movsCapa,movPropio,estadoMov,conMov,porGrafica,ponGrafica,cajaUV,pasoGrano,semillaDe,
     // (los adornos del acomodo de una pieza, sin dibujar: tipo, nombre, caja y si son a sangre; hayFoto: la de la pieza)

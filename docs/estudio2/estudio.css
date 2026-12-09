@@ -185,3 +185,12 @@ body.escribiendo .barra,body.escribiendo #mobileTools{display:none}
 /* FORMATO: en la barra; a 520 px o menos, primera tecla del riel (la barra no le deja lugar al nombre) */
 #rail .menu.riel button[data-k=formato]{flex:0 0 44px;padding:0;font-variant-numeric:tabular-nums;letter-spacing:0}
 @media(max-width:520px){.barra #formato{display:none}#rail .menu.riel:has(button[data-k=formato]){gap:3px}#rail .menu.riel:has(button[data-k=formato]) button{padding:0 2px;letter-spacing:0}}
+
+/* DETRÁS (detras.js): su fila es la de abajo. ✓ LISTO · BORRAR/DEVOLVER (un toque lo cambia) · TAMAÑO · ↶ · IMÁN */
+#rail .detras-fila{gap:4px}#rail .detras-fila button{padding:0 8px}
+#rail .detras-fila button[data-k=detras-listo]{background:var(--ink);color:var(--bed)}
+#rail .detras-fila button[data-k=detras-modo]{min-width:84px}
+#rail .detras-fila button[data-k=detras-deshacer]{width:44px;flex:0 0 44px;padding:0;font-size:18px}
+#rail .detras-fila button:disabled{opacity:.35}
+#rail .detras-fila .detras-tam{flex:1 1 96px;min-width:84px;gap:0;min-height:48px;position:relative}
+#rail .detras-fila .detras-tam b{position:absolute;left:0;right:0;bottom:1px;text-align:center;font-size:9.5px;letter-spacing:.06em;opacity:.7;pointer-events:none}

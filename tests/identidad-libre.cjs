@@ -437,7 +437,7 @@ async function telefono(browser, origin, errors) {
   const figura = await agrega(0, 'ESTRELLA 5');
   const grafico = await page.evaluate(() => (globalThis.flipGraficos?.lista() || [])[0]?.nombre);
   const gr = await agrega(1, grafico);
-  const peg = await agrega(2, 'FLOR');
+  const peg = await agrega(3, 'PRECIO')   // (un rótulo: lleva TEXTO y su letra es de casa, no pide ninguna diferida);
   assert.ok(figura.tipo === 'figura' && gr.tipo === 'grafico' && peg.tipo === 'pegatina', 'un toque agrega la capa y cierra: ' + JSON.stringify([figura.tipo, gr.tipo, peg.tipo]));
   const sinRepetir = t => new Set(t).size === t.length;
   assert.ok(figura.tira.includes('color') && figura.tira.includes('mando-relleno') && !gr.tira.includes('color') && gr.tira.includes('mando-otra') && sinRepetir(figura.tira) && sinRepetir(gr.tira) && ['opacidad', 'orden', 'duplicar', 'candado'].every(k => gr.tira.includes(k)), 'sus mandos van en la tira junto a los del núcleo, sin repetirse: ' + JSON.stringify([figura.tira, gr.tira]));

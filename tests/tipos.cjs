@@ -4,11 +4,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {execFileSync} = require('node:child_process');
 const {launch} = require('./lib/harness.cjs');
+const {sirveRaiz} = require('./lib/raiz.cjs');
 
 const archivo = path.join(__dirname, '..', 'docs', 'tipos.js');
 const repertorio = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ÁÉÍÓÚÜÑáéíóúüñ¡!¿?.,:;-–()«»"\'#@&%+/*';
 const IDs = ['GORDA', 'MODULO', 'TITULAR'];
+const nuevas = ['MODA','FILO','OLEAJE','CRONICA','CLARA','VERTICAL','ANCHA','MAQUINA','MARCADOR','SENAL'];
+const acentuadas = 'ÁÉÍÓÚÜÑáéíóúüñ¿¡«»';
 
 // Registra los contornos que el módulo entrega a Path2D, incluidos sus traslados.
 class Registro {
@@ -29,7 +33,7 @@ class Registro {
 }
 
 function variaciones(familia) {
-  const extremos = familia.ejes.reduce((estilos, eje) => estilos.flatMap(e =>
+  const extremos = familia.ejes.filter(e=>e.id!=='cursiva').reduce((estilos, eje) => estilos.flatMap(e =>
     [eje.min, eje.max].map(v => ({...e, [eje.id]: v}))), [{}]);
   return [{}, ...extremos];
 }
@@ -101,16 +105,16 @@ function verificaContratoYVectores() {
   const ctx = {Path2D: Registro};
   vm.runInNewContext(fs.readFileSync(archivo, 'utf8'), ctx, {filename: archivo});
   const api = ctx.flipTipos;
-  for (const nombre of ['familias', 'mide', 'traza', 'piezas', 'enForma']) assert.equal(typeof api[nombre], 'function');
-  assert.deepEqual(Array.from(api.familias(), f => f.id), IDs);
+  for (const nombre of ['familias', 'mide', 'traza', 'piezas', 'contornos', 'enForma']) assert.equal(typeof api[nombre], 'function');
+  assert.deepEqual(Array.from(api.familias(), f => f.id), [...IDs,...nuevas]);
   const cruces = [];
   const esperados = {GORDA:['ancho','peso'],MODULO:['peso','redondez'],TITULAR:['peso','ancho']};
-  for (const familia of api.familias()) {
+  for (const familia of api.familias().filter(f=>IDs.includes(f.id))) {
     const {id} = familia;
     const estilos = variaciones(familia);
     assert(familia.nombre);
-    assert.deepEqual(Array.from(familia.ejes, e => e.id), esperados[id]);
-    for (const {min, max, def} of familia.ejes) assert(min === 0 && max === 1 && def > min && def < max);
+    assert.deepEqual(Array.from(familia.ejes, e => e.id), [...esperados[id],'cursiva']);
+    for (const {min, max, def, id:eje} of familia.ejes) assert(min === 0 && max === 1 && (eje==='cursiva' ? def===0 : def>min && def<max));
     for (const e of estilos) {
       for (const letra of repertorio) {
         const info = `${id} «${letra}» ${JSON.stringify(e)}`;
@@ -161,15 +165,16 @@ function verificaContratoYVectores() {
   return cruces;
 }
 
-async function verificaEnChrome() {
+async function verificaEnChrome(soloNuevas = false) {
   // El módulo solo, en una página en blanco: no necesita servidor (el banco de láminas vive en tools/tipos).
   const navegador = await launch();
   try {
+    if (soloNuevas) return await verificaAñadidas(navegador, true);
     const pagina = await navegador.newPage();
     await pagina.setContent('<!doctype html><meta charset="utf-8"><body>');
     await pagina.addScriptTag({path: archivo});
     await pagina.waitForFunction(() => typeof flipTipos === 'object');
-    const resultado = await pagina.evaluate(({repertorio}) => {
+    const resultado = await pagina.evaluate(({repertorio, IDs}) => {
       const api = flipTipos, fallos = [], rendimiento = [];
       const pide = (condición, mensaje) => {if (!condición) fallos.push(mensaje);};
       const canvas = document.createElement('canvas');
@@ -196,10 +201,10 @@ async function verificaEnChrome() {
         const esperada=[m.x,m.y,m.x+m.ancho,m.y+m.alto];
         pide(real.área>0 && esperada.every((n,i)=>Math.abs(n-real.caja[i])<=1), `${id} ${texto} ${JSON.stringify(ejes)} mide ${esperada} y traza ${real.caja}`);
       }
-      for (const f of api.familias()) {
+      for (const f of api.familias().filter(f=>IDs.includes(f.id))) {
         const {id}=f;
         for (const letra of repertorio) comparaCaja(letra,id,{},167);
-        const esquinas=f.ejes.reduce((p,e)=>p.flatMap(q=>[e.min,e.max].map(v=>({...q,[e.id]:v}))),[{}]);
+        const esquinas=f.ejes.filter(e=>e.id!=='cursiva').reduce((p,e)=>p.flatMap(q=>[e.min,e.max].map(v=>({...q,[e.id]:v}))),[{}]);
         for (const ejes of esquinas) for (const texto of ['AÑO','noHO','abdg','S2@','17']) comparaCaja(texto,id,ejes,65);
         const mezcla=(i)=>({...esquinas[i%esquinas.length]});
         comparaCaja('SS 17',id,mezcla,100);
@@ -226,15 +231,170 @@ async function verificaEnChrome() {
         }
       }
       return {fallos,rendimiento};
-    }, {repertorio});
+    }, {repertorio, IDs});
     for (const q of resultado.rendimiento) console.log(`${q.familia} · ${q.ejes} · 200 letras · p95 ${q.p95} ms · máx ${q.máximo} ms`);
     assert.equal(resultado.fallos.length,0,resultado.fallos.slice(0,20).join('\n'));
+    await verificaAñadidas(navegador);
   } finally {
     await navegador.close();
   }
 }
 
+async function verificaAñadidas(browser, repaso = false) {
+  // (el banco vive en tools/ y los datos en docs/tipos/: servidor propio de la raíz, salvo que se dé uno)
+  const propio=process.env.FLIP_TIPOS_URL ? null : await sirveRaiz();
+  const url=process.env.FLIP_TIPOS_URL || propio.url;
+  const contexto=await browser.newContext();
+  try {
+    const p=await contexto.newPage(), solicitudes=[];
+    p.on('request',r=>{if (new URL(r.url()).pathname.startsWith('/docs/tipos/')) solicitudes.push(r.url());});
+    await p.goto(`${url}/tools/tipos2/?quieto`);
+    assert.equal(solicitudes.length,0,'El arranque pidió archivos de familias');
+    if (!repaso) {
+      const vieja=execFileSync('git',['show','c2e285d:docs/tipos.js'],{cwd:path.dirname(archivo),encoding:'utf8'});
+      await p.evaluate(()=>{globalThis.tiposNuevos=flipTipos;});
+      await p.addScriptTag({content:vieja});
+      await p.evaluate(()=>{globalThis.tiposBase=flipTipos;globalThis.flipTipos=tiposNuevos;});
+      const pixels=await p.evaluate(({IDs, repertorio})=>{
+        const escenarios=IDs.map(id=>[id,id,{}]);
+        escenarios.push(['ESTRECHA','GORDA',{ancho:.1,peso:.82}]);
+        const canvas=document.createElement('canvas'); canvas.width=950; canvas.height=260;
+        const ctx=canvas.getContext('2d',{willReadFrequently:true});
+        function datos(path) {
+          ctx.clearRect(-15,-173,canvas.width,canvas.height);ctx.fill(path);
+          return new Uint32Array(ctx.getImageData(0,0,canvas.width,canvas.height).data.buffer);
+        }
+        ctx.translate(15,173);
+        const resumen={};
+        for (const [nombre,id,base] of escenarios) {
+          let distintos=0, escenas=0;
+          for (const ej of [base,{...base,peso:.2},{...base,peso:.92}]) {
+            const textos=[...repertorio,'UN MARTES','Coyoacán','AÑO ÑANDÚ 2027','año áéíóúüñ'];
+            for (const texto of textos) {
+              const a=datos(tiposBase.traza(texto,id,ej,112)), b=datos(flipTipos.traza(texto,id,{...ej,cursiva:0},112));
+              for (let i=0;i<a.length;i++) distintos+=Number(a[i]!==b[i]);
+              escenas++;
+            }
+          }
+          resumen[nombre]={distintos,escenas};
+        }
+        return resumen;
+      }, {IDs,repertorio});
+      for (const [id,r] of Object.entries(pixels)) assert.equal(r.distintos,0,`${id} cambió con cursiva 0`);
+      console.log('PÍXELES '+JSON.stringify(pixels));
+    }
+
+    const cdp=await contexto.newCDPSession(p);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
+    await cdp.send('Network.emulateNetworkConditions',{offline:false, latency:150, downloadThroughput:62500, uploadThroughput:31250});
+    const resultado=await p.evaluate(async ({nuevas,acentuadas})=>{
+      const api=flipTipos, fallos=[], resultado=[];
+      const pide=(condición,mensaje)=>{if(!condición)fallos.push(mensaje);};
+      const glifo='CONTRAPULSOS';
+      const canvas=document.createElement('canvas');canvas.width=250;canvas.height=210;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.translate(10,140);
+      const pinta=path=>{ctx.clearRect(-10,-140,250,210);ctx.fill(path);return ctx.getImageData(0,0,250,210).data;};
+      const forma=(letra,id,eje)=>api.contornos(letra,id,eje,1000)[0]?.tramos;
+      function desdeTramos(grupos) {
+        const p=new Path2D();
+        for (const g of grupos) for (const [op,...v] of g.tramos) {
+          if(op==='M')p.moveTo(...v); else if(op==='L')p.lineTo(...v); else if(op==='C')p.bezierCurveTo(...v); else p.closePath();
+        }
+        return p;
+      }
+      for (const id of nuevas) {
+        const f=api.familias().find(f=>f.id===id), ejes=f.ejes.map(e=>e.id);
+        pide(!f.lista && ejes.includes('cursiva'),`${id} ya cargó o carece de cursiva al inicio`);
+        pide(ejes.includes('peso')===!['SENAL','MAQUINA'].includes(id),`${id} contrato del peso`);
+        pide(ejes.includes('barrido')===(id==='SENAL'),`${id} contrato de barrido`);
+        const inicio=performance.now();
+        const mientras=api.traza('A',id,{},90), gorda=api.traza('A','GORDA',{},90);
+        const carga=f.carga();
+        pide(carga===f.carga(),`${id} duplica la promesa`);
+        const gordaBytes=pinta(gorda);
+        pide(pinta(mientras).every((b,i)=>b===gordaBytes[i]),`${id} no cae a GORDA mientras carga`);
+        pide(api.mide('A',id,{},90).avance===api.mide('A','GORDA',{},90).avance,`${id} mide otra cosa mientras carga`);
+        await carga;
+        const red=performance.now()-inicio;
+        pide(api.familias().find(familia=>familia.id===id).lista,`${id} no se declaró lista`);
+        let t=performance.now(); api.traza(glifo,id,{},300); const frío=performance.now()-t;
+        const caliente=[];
+        for (let i=0;i<16;i++) {
+          t=performance.now();
+          for (let j=0;j<80;j++) api.traza(glifo,id,{},300);
+          caliente.push((performance.now()-t)/80);
+        }
+        caliente.sort((a,b)=>a-b);
+        for (const cursiva of [0,1]) {
+          const eje={cursiva};
+          for (const letra of acentuadas) {
+            const m=api.mide(letra,id,eje,28),c=m.avances[0]?.caja;
+            pide(c?.ancho>0&&c.alto>0&&m.avance>0,`${id} ${letra} sin tinta/avance (${cursiva})`);
+            pide(JSON.stringify(forma(letra,id,eje))===JSON.stringify(forma(letra.normalize('NFD'),id,eje)),`${id} ${letra} NFC/NFD`);
+          }
+          const texto='Coyoacán', path=api.traza(texto,id,eje,30), compuesto=desdeTramos(api.contornos(texto,id,eje,30));
+          const a=pinta(path), b=pinta(compuesto);
+          pide(a.every((v,i)=>Math.abs(v-b[i])<=12),`${id} difiere al reconstruir tramos`);
+          const espacio=api.mide(' ',id,eje,30).avances[0];
+          pide(espacio?.avance>0 && espacio.caja===null,`${id} pinta un espacio`);
+        }
+        pide(JSON.stringify(forma('g',id,{}))!==JSON.stringify(forma('g',id,{cursiva:1})),`${id} cursiva sin cambio`);
+        if (ejes.includes('peso')) {
+          pide(JSON.stringify(forma('A',id,{peso:0}))!==JSON.stringify(forma('A',id,{peso:1})),`${id} peso sin cambio`);
+          const texto='AV To LT Yo r. ¡Año!';
+          pide(api.mide(texto,id,{},300).avance!==api.mide(texto,id,{acomodo:false},300).avance,`${id} sin kerning`);
+        } else {
+          for (const cursiva of [0,1]) {
+            const m=api.mide('AV To LT Yo r. ñó @|¦¶',id,{cursiva},300);
+            pide(m.avances.every((v,i)=>Math.abs(v.x-i*m.avances[0].avance)<1e-7),`${id} perdió la celda fija (${cursiva})`);
+          }
+        }
+        if (id==='SENAL') pide(JSON.stringify(forma('N',id,{barrido:0}))!==JSON.stringify(forma('N',id,{barrido:1})), 'Sin barrido');
+        if (id==='MAQUINA') for (const cursiva of [0,1]) {
+          const tramos=forma('Á',id,{cursiva}), marca=tramos.slice(0,tramos.findIndex(t=>t[0]==='Z'));
+          const pendientes=marca.slice(1).map((b,i)=>Math.abs(Math.atan2(b[2]-marca[i][2],Math.abs(b[1]-marca[i][1]))));
+          pide(pendientes.some(a=>a>.54 && a<.65),`MÁQUINA conserva un agudo demasiado tendido (${cursiva})`);
+        }
+        pide(api.mide('↕←→…',id,{},28).avances.every(v=>v.caja?.ancho>0),`${id} sin repuesto de signos`);
+        for (const letra of ['µ','¤']) pide(JSON.stringify(forma(letra,id,{}))!==JSON.stringify(forma('?',id,{})),`${id} no conserva ${letra}`);
+        resultado.push({id,red,frío,mediana:caliente[7],p95:caliente[14]});
+      }
+      return {fallos,resultado};
+    }, {nuevas,acentuadas});
+    for (const r of resultado.resultado) console.log('DATOS '+JSON.stringify(r));
+    assert.equal(solicitudes.length,nuevas.length,'No hubo exactamente una petición por familia');
+    assert.deepEqual(resultado.fallos,[]);
+    await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
+    const costos=await p.evaluate(nuevas=>{
+      const canvas=document.createElement('canvas'), k=canvas.getContext('2d');
+      return nuevas.map(id=>({id,costos:[1080,2560].map(w=>{
+        canvas.width=w; canvas.height=Math.round(w*1.25);
+        k.setTransform(1,0,0,1,20,w*.50);
+        const t=[];
+        for(let i=0;i<20;i++) {
+          const inicio=performance.now();
+          k.clearRect(-20,-w*.50,canvas.width,canvas.height);
+          k.fill(flipTipos.traza('CONTRAPULSOS',id,{},w/12));
+          t.push(performance.now()-inicio);
+        }
+        return Math.max(...t);
+      })}));
+    },nuevas);
+    for (const r of costos) console.log('CUADRO '+JSON.stringify(r));
+    assert(costos.every(r=>r.costos.every(ms=>ms<=50)),'Trazar 12 letras con CPU ×4 excedió 50 ms');
+  } finally {
+    await contexto.close();
+    if (propio) await propio.cierra();
+  }
+}
+
 (async () => {
+  if (process.argv.includes('--nuevas')) {
+    await verificaEnChrome(true);
+    console.log('TIPOS · ampliación verificada');
+    return;
+  }
   const cruces = verificaContratoYVectores();
   if (cruces.length) console.error(`Cruces propios (${cruces.length}): ${cruces.join(' · ')}`);
   await verificaEnChrome();

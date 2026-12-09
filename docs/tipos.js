@@ -542,12 +542,50 @@
   }
 
   const eje = (id, nombre, def) => ({id, nombre, min: 0, max: 1, def});
+  const ejeCursiva = eje('cursiva', 'Cursiva', 0);
   const datos = {
-    GORDA: {nombre: 'Gorda', caja: 'unicase', ejes: [eje('ancho', 'Ancho', .55), eje('peso', 'Peso', .72)]},
-    MODULO: {nombre: 'Módulo', caja: 'mixta', ejes: [eje('peso', 'Peso', .67), eje('redondez', 'Redondez', .86)]},
-    TITULAR: {nombre: 'Titular', caja: 'mixta', ejes: [eje('peso', 'Peso', .67), eje('ancho', 'Ancho', .37)]}
+    GORDA: {nombre: 'Gorda', caja: 'unicase', ejes: [eje('ancho', 'Ancho', .55), eje('peso', 'Peso', .72), ejeCursiva]},
+    MODULO: {nombre: 'Módulo', caja: 'mixta', ejes: [eje('peso', 'Peso', .67), eje('redondez', 'Redondez', .86), ejeCursiva]},
+    TITULAR: {nombre: 'Titular', caja: 'mixta', ejes: [eje('peso', 'Peso', .67), eje('ancho', 'Ancho', .37), ejeCursiva]}
   };
-  const familias = () => Object.entries(datos).map(([id, {nombre, caja, ejes}]) => ({id, nombre, caja, ejes: ejes.map(e => ({...e}))}));
+  const externas = Object.fromEntries([
+    ['MODA', 'MODA', 'bodoni-moda', eje('peso', 'Peso', .50)],
+    ['FILO', 'FILO', 'cormorant-garamond', eje('peso', 'Peso', .50)],
+    ['OLEAJE', 'OLEAJE', 'fraunces', eje('peso', 'Peso', .65)],
+    ['CRONICA', 'CRÓNICA', 'newsreader', eje('peso', 'Peso', .45)],
+    ['CLARA', 'CLARA', 'hanken-grotesk', eje('peso', 'Peso', .55)],
+    ['VERTICAL', 'VERTICAL', 'saira', eje('peso', 'Peso', .58)],
+    ['ANCHA', 'ANCHA', 'anybody', eje('peso', 'Peso', .59)],
+    ['MAQUINA', 'MÁQUINA', 'maquina'],
+    ['MARCADOR', 'MARCADOR', 'shantell-sans', eje('peso', 'Peso', .47)],
+    ['SENAL', 'SEÑAL', 'sixtyfour', eje('barrido', 'Barrido', .46)]
+  ].map(([id, nombre, archivo, variable]) => [id, {nombre, archivo, variable, caja:'mixta',
+    ejes:variable ? [variable, ejeCursiva] : [ejeCursiva]}]));
+  const rutaTipos = typeof document === 'undefined' ? '' : document.currentScript?.src;
+  const familias = () => Object.entries({...datos,...externas}).map(([id, f]) => ({
+    id, nombre:f.nombre, caja:f.caja, ejes:f.ejes.map(e => ({...e})), lista:!f.archivo || !!f.fuente,
+    carga:() => f.archivo ? cargaFuente(f) : Promise.resolve()
+  }));
+
+  function cargaFuente(familia) {
+    if (familia.carga) return familia.carga;
+    const ruta = `tipos/${familia.archivo}.json`;
+    familia.carga = Promise.resolve().then(() => fetch(rutaTipos ? new URL(ruta, rutaTipos) : ruta)).then(respuesta => {
+      if (!respuesta.ok) throw new Error(`No llegó ${familia.nombre} (${respuesta.status})`);
+      return respuesta.json();
+    }).then(fuente => {
+      if (fuente.v !== 1 || fuente.e !== !!familia.variable || !fuente.r) throw new Error('Datos de letra incompatibles');
+      for (const postura of [fuente.r, fuente.i].filter(Boolean)) {
+        postura.indice = new Map(Array.from(postura.c, (letra, i) => [letra, i]));
+        postura.glifos = new Map();
+      }
+      familia.fuente = fuente;
+    }).catch(error => {
+      familia.carga = null;
+      throw error;
+    });
+    return familia.carga;
+  }
   function estilo(id, ejes, familia) {
     if (!familia) throw new RangeError('Familia de FLIP desconocida');
     const s = {id, escalaX: 1};
@@ -574,6 +612,69 @@
       }
     }
     return path;
+  }
+
+  function oblicua(contornos, avance, grados) {
+    const ángulo = grados * Math.PI/180, cizalla = Math.tan(ángulo), ancho = 1/Math.cos(ángulo);
+    // La corrección de ancho conserva el grosor perpendicular del asta. El avance sigue fijo.
+    return contornos.map(tramos => mueve(tramos, (x,y) => avance/2+(x-avance/2)*ancho+(BASE-320-y)*cizalla, (_,y) => y));
+  }
+
+  // El diccionario guarda contornos relativos y diferencias entre dos másteres.
+  // Un glifo referencia cada contorno con su punto de partida en ambos másteres.
+  function lector(cadena) {
+    const bytes = atob(cadena);
+    let i = 0;
+    const byte = () => bytes.charCodeAt(i++);
+    function número() {
+      let v = 0, bits = 0, b;
+      do {b = byte(); v |= (b & 127) << bits; bits += 7;} while (b & 128);
+      return (v >>> 1) ^ -(v & 1);
+    }
+    return {byte, número, queda:() => i < bytes.length};
+  }
+  function leeContorno(cadena, variable, t, ox, oy) {
+    const {byte, número, queda} = lector(cadena), tramos = [m(ox, BASE-oy)];
+    let x = 0, y = 0;
+    function punto() {
+      x += número(); y += número();
+      return variable ? [ox+x+número()*t, BASE-oy-y-número()*t] : [ox+x, BASE-oy-y];
+    }
+    while (queda()) {
+      const op = byte(), a = punto();
+      if (op === 2) tramos.push(l(...a));
+      else if (op === 4) tramos.push(c(...a, ...punto(), ...punto()));
+      else {
+        const b = punto(), último = tramos.at(-1), px = último.at(-2), py = último.at(-1);
+        tramos.push(c(mezcla(px,a[0],2/3),mezcla(py,a[1],2/3),mezcla(b[0],a[0],2/3),mezcla(b[1],a[1],2/3),...b));
+      }
+    }
+    tramos.push(z);
+    return tramos;
+  }
+  function preparaExterno(postura, letra, variable, t, inclinada) {
+    const índice = postura.indice.get(letra);
+    if (índice === undefined) return null;
+    const llave = (índice*51 + Math.round(t*50))*2 + Number(inclinada);
+    const guardado = postura.glifos.get(llave);
+    if (guardado) return guardado;
+    const {número, queda} = lector(postura.g[índice]);
+    const avance = número() + (variable ? número()*t : 0);
+    const tramos = [];
+    while (queda()) {
+      const forma = postura.p[número()];
+      let x = número(), y = número();
+      if (variable) {x += número()*t; y += número()*t;}
+      tramos.push(...leeContorno(forma,variable,t,x,y));
+    }
+    let contornos = tramos.length ? [tramos] : [];
+    if (inclinada) contornos = oblicua(contornos,avance,8);
+    const path = new Path2D();
+    for (const contorno of contornos) agregaContorno(path,contorno);
+    const dato = {avance, contornos, path};
+    if (postura.glifos.size >= 512) postura.glifos.delete(postura.glifos.keys().next().value);
+    postura.glifos.set(llave,dato);
+    return dato;
   }
 
   function signo(letra, {id, peso, redondez}) {
@@ -734,7 +835,7 @@
   }
   const bancos = new Map();
   function banco(s) {
-    const clave = `${s.id}/${s.peso ?? ''}/${s.redondez ?? ''}`;
+    const clave = `${s.id}/${s.peso ?? ''}/${s.redondez ?? ''}/${s.cursiva >= .5}`;
     let mapa = bancos.get(clave);
     if (!mapa) {
       if (bancos.size === 96) bancos.delete(bancos.keys().next().value);
@@ -754,13 +855,14 @@
       const caja = cajaTinta(piezas);
       contornos = [...piezas, ...marca(acentos[acento], (caja.x0 + caja.x1) / 2, caja.y0, sistema)];
     }
+    if (sistema.cursiva >= .5) contornos = oblicua(contornos,avance,sistema.id === 'MODULO' ? 9 : 10);
     const path = new Path2D();
     for (const contorno of contornos) agregaContorno(path, contorno);
     const dato = {avance, base: base === 'ı' ? 'i' : base, contornos, path};
     mapa.set(letra, dato);
     return dato;
   }
-  function acomodo(texto, familia, ejes, cuerpo, visita) {
+  function acomodoCasa(texto, familia, ejes, cuerpo, visita) {
     const opciones = Object.hasOwn(datos, familia) ? datos[familia] : undefined;
     if (!opciones) throw new RangeError('Familia de FLIP desconocida');
     const variable = typeof ejes === 'function';
@@ -786,6 +888,93 @@
     }
     return x;
   }
+  const leyenda = {'‘':"'",'’':"'",'‚':',','“':'"','”':'"','„':'"','—':'–'};
+  const ángulosFlecha = {'→':0,'↑':-Math.PI/2,'←':Math.PI,'↓':Math.PI/2,'↔':0,'↕':-Math.PI/2};
+  const alternos = new Map(), blando = {avance:0, contornos:[]};
+  function repuesto(letra, celda) {
+    const key = `${celda}/${letra}`;
+    if (alternos.has(key)) return alternos.get(key);
+    const s = estilo('GORDA', {}, datos.GORDA), mapa = banco(s);
+    const anterior = obtiene(mapa, leyenda[letra] || letra, s);
+    let {avance, contornos} = anterior;
+    if (Object.hasOwn(ángulosFlecha,letra)) {
+      const a = ángulosFlecha[letra], ca = Math.cos(a), sa = Math.sin(a);
+      const doble = letra === '↔' || letra === '↕';
+      const silueta = doble
+        ? pol([420,0],[155,-248],[155,-92],[-155,-92],[-155,-248],[-420,0],[-155,248],[-155,92],[155,92],[155,248])
+        : pol([360,0],[55,-285],[55,-98],[-300,-98],[-300,98],[55,98],[55,285]);
+      avance = 920;
+      contornos = [mueve(silueta,(x,y)=>460+x*ca-y*sa,(x,y)=>397+x*sa+y*ca)];
+    } else if (letra === '…') {
+      const punto = obtiene(mapa,'.',s);
+      avance = punto.avance*3;
+      contornos = [0,1,2].flatMap(i=>punto.contornos.map(t=>mueve(t,x=>x+i*punto.avance,(_,y)=>y)));
+    } else if (letra === 'µ') {
+      avance = 675;
+      contornos = [dibujo('M58 315 L228 315 L228 590 C228 637 244 659 276 659 C313 659 337 630 337 584 L337 315 L514 315 L514 608 C514 639 522 650 547 650 L580 650 L580 760 L482 760 C414 760 389 737 372 697 C344 745 304 765 247 765 L228 765 L228 931 L58 931 Z')];
+    } else if (letra === '¤') {
+      avance = 760;
+      const aros = [...ovalo(380,452,215,215),...ovalo(380,452,98,98,.55,true)];
+      const radios = [0,1,2,3].map(i=>{
+        const u = Math.PI/4 + i*Math.PI/2, ca = Math.cos(u), sa = Math.sin(u);
+        return mueve(caja(159,-45,133,90),(x,y)=>380+x*ca-y*sa,(x,y)=>452+x*sa+y*ca);
+      });
+      contornos = [aros,...radios];
+    } else if (!contornos.length) {
+      ({avance,contornos} = obtiene(mapa,'?',s));
+    }
+    const a = celda ? Math.min(1,celda/avance) : 1;
+    if (celda) {
+      contornos = contornos.map(t=>mueve(t,x => x*a+(celda-avance*a)/2,(_,y)=>y));
+      avance = celda;
+    }
+    const path = new Path2D();
+    for (const contorno of contornos) agregaContorno(path,contorno);
+    const salida = {avance,contornos,path};
+    if (alternos.size >= 256) alternos.delete(alternos.keys().next().value);
+    alternos.set(key,salida);
+    return salida;
+  }
+  const sinMarca = letra => letra.normalize('NFD').replace(/\p{Mark}/gu,'');
+  function acomodoExterno(texto, familia, ejes, cuerpo, visita) {
+    const letras = Array.from(String(texto ?? '').normalize('NFC')).filter(letra=>!/^\p{Mark}$/u.test(letra));
+    if (!letras.length) return 0;
+    if (!familia.fuente) {
+      cargaFuente(familia).catch(() => {}); // El consumidor puede esperar la misma promesa o reintentar.
+      return acomodoCasa(texto,'GORDA',{},cuerpo,visita);
+    }
+    const {fuente, variable} = familia;
+    const escala = Math.max(0,Number.isFinite(cuerpo) ? cuerpo : 1000)/1000;
+    const porLetra = typeof ejes === 'function';
+    let x = 0, anterior = '';
+    for (const [i,letra] of letras.entries()) {
+      const ajuste = porLetra ? ejes(i,letras.length) : ejes;
+      const cursiva = ajuste?.cursiva >= .5;
+      const postura = cursiva && fuente.i || fuente.r;
+      const valor = ajuste?.[variable?.id];
+      const t = variable ? Math.round(limita(Number.isFinite(valor) ? valor : variable.def,0,1)*50)/50 : 0;
+      const inclinada = cursiva && !fuente.i;
+      const signo = letra === '\u00a0' && !postura.indice.has(letra) ? ' ' : letra;
+      if (anterior && ajuste?.acomodo !== false) {
+        const par = postura.k[anterior+signo] ?? postura.k[sinMarca(anterior)+sinMarca(signo)];
+        if (par) x += (Array.isArray(par) ? mezcla(par[0],par[1],t) : par)*escala;
+      }
+      let dato = signo === '\u00ad' ? blando : preparaExterno(postura,signo,fuente.e,t,inclinada);
+      if (!dato) {
+        const mono = familia.archivo === 'maquina' || familia.archivo === 'sixtyfour';
+        const celda = mono ? preparaExterno(postura,' ',fuente.e,t,inclinada).avance : 0;
+        dato = repuesto(signo,celda);
+      }
+      visita(dato,letra,x,escala,escala,i);
+      x += dato.avance*escala;
+      if (signo !== '\u00ad') anterior = signo;
+    }
+    return x;
+  }
+  function acomodo(texto, familia, ejes, cuerpo, visita) {
+    const externa = Object.hasOwn(externas,familia) && externas[familia];
+    return externa ? acomodoExterno(texto,externa,ejes,cuerpo,visita) : acomodoCasa(texto,familia,ejes,cuerpo,visita);
+  }
   function traza(texto, familia, ejes, cuerpo) {
     const path = new Path2D();
     acomodo(texto, familia, ejes, cuerpo, (dato, _, x, a, d) => {
@@ -797,11 +986,13 @@
     const avances = [];
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     const avance = acomodo(texto, familia, ejes, cuerpo, (dato, letra, x, a, d) => {
-      const caja = dato.caja ??= cajaTinta(dato.contornos);
-      avances.push({letra, x, avance: dato.avance * a});
-      if (!caja) return;
-      x0 = Math.min(x0, x + a * caja.x0); x1 = Math.max(x1, x + a * caja.x1);
-      y0 = Math.min(y0, (caja.y0 - BASE) * d); y1 = Math.max(y1, (caja.y1 - BASE) * d);
+      if (dato.caja === undefined) dato.caja = cajaTinta(dato.contornos);
+      const p = dato.caja;
+      const caja = p && {x:x+a*p.x0, y:(p.y0-BASE)*d, ancho:(p.x1-p.x0)*a, alto:(p.y1-p.y0)*d};
+      avances.push({letra, x, avance:dato.avance*a, caja});
+      if (!p) return;
+      x0 = Math.min(x0, x + a * p.x0); x1 = Math.max(x1, x + a * p.x1);
+      y0 = Math.min(y0, (p.y0 - BASE) * d); y1 = Math.max(y1, (p.y1 - BASE) * d);
     });
     const caja = x0 === Infinity ? {x: 0, y: 0, ancho: 0, alto: 0}
       : {x: x0, y: y0, ancho: x1 - x0, alto: y1 - y0};
@@ -817,6 +1008,16 @@
         path.addPath(agregaContorno(new Path2D(), contorno), {a, d, e: x, f: -BASE * d});
         resultado.push({letra, indice, pieza, path});
       });
+    });
+    return resultado;
+  }
+
+  // Tramos M/L/C/Z en px del renglón, con el origen en su línea base.
+  function contornos(texto, familia, ejes, cuerpo) {
+    const resultado = [];
+    acomodo(texto, familia, ejes, cuerpo, (dato, letra, x, a, d, indice) => {
+      const tramos = dato.contornos.flatMap(pieza=>mueve(pieza,px=>x+a*px,(_,py)=>d*(py-BASE)));
+      resultado.push({letra,indice,tramos});
     });
     return resultado;
   }
@@ -888,5 +1089,5 @@
     });
     return path;
   }
-  globalThis.flipTipos = {familias, mide, traza, piezas, enForma};
+  globalThis.flipTipos = {familias, mide, traza, piezas, contornos, enForma};
 })();

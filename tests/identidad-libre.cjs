@@ -690,6 +690,17 @@ async function texto(browser, origin, errors) {
     const a = pinta(0), b = pinta(.6); let borde = 0, luz = 0; for (let i = 3; i < a.length; i += 4) { if (a[i] > 0 && a[i] < 255 && Math.abs(a[i] - b[i]) > 30) borde++; if (a[i] === 255 && b[i] === 255 && Math.abs(a[i - 3] - b[i - 3]) > 6) luz++; } return { borde, luz };
   });
   assert.ok(orilla.borde > 20 && orilla.luz > 200, 'el grano se come la orilla y mueve la luz de la letra: ' + JSON.stringify(orilla));
+  // LETRA diferida: se pide al elegirla, llega sola y el dibujo cambia (aun con grano, que va por la gráfica); CURSIVA lo cambia otra vez
+  await tecla('#rail [data-k=letra]');
+  const conGorda = await page.evaluate(F => (0, eval)(F)(object(), .1), FIRMA);
+  const sinPedir = await page.evaluate(() => flipTipos.familias().filter(f => f.lista === false).length);
+  await page.evaluate(() => { const b = [...document.querySelectorAll('#mobileTools button')].find(b => b.textContent.trim() === 'MODA'); b.scrollIntoView({ inline: 'center' }); b.click(); });
+  await page.waitForFunction(() => flipTipos.familias().find(f => f.nombre === 'MODA').lista === true, null, { timeout: 10000 });
+  await page.waitForTimeout(250);
+  const letraNueva = await page.evaluate(F => { const o = object(), f = (0, eval)(F), redonda = f(o, .1); o.cursiva = true; const cursiva = f(o, .1); delete o.cursiva; return { letra: o.letra, redonda, cursiva, tecla: !!document.querySelector('#mobileTools [data-k=cursiva]'), faltan: flipTipos.familias().filter(f => f.lista === false).length }; }, FIRMA);
+  assert.ok(sinPedir === 10 && letraNueva.faltan === 9, 'ninguna letra nueva se pide hasta usarla, y solo la elegida: ' + JSON.stringify({ sinPedir, faltan: letraNueva.faltan }));
+  assert.ok(typeof letraNueva.letra === 'string' && letraNueva.redonda !== conGorda && letraNueva.cursiva !== letraNueva.redonda && letraNueva.tecla, 'la letra nueva llega, se dibuja y tiene CURSIVA: ' + JSON.stringify({ ...letraNueva, conGorda }));
+  await page.evaluate(() => { checkpoint(); object().letra = 0; delete object().cursiva; editorDirty = true; saved(); panel = ''; drawRail(); });
   // MOVIMIENTO por capa: FLOTAR (por id); la pieza se mueve
   await tecla('#rail [data-k=mov]');
   assert.deepEqual(await MANDOS(), [], 'la fila de MOVIMIENTO: teclas de 44 px o más');

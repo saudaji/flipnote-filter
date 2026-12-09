@@ -287,7 +287,7 @@ const Lienzo=(()=>{
       const canvas=c.canvas,tr=c.getTransform(),alto=m.capH*Math.hypot(tr.c,tr.d),pasadas=[];
       if(ef){const aj=D.ajustesEfecto(ef,['',...en.paleta],en.paleta[0],tinta,alto,canvas.width,canvas.height,en.doc);if(D.EN_CAJA.has(ef))Object.assign(aj,{caja:D.cajaUV(c,W,H,canvas.width,canvas.height),alto});pasadas.push({ef,ajustes:aj});}
       if(o.grano>0)pasadas.push(D.pasoGrano(o,en.doc,alto));
-      const clave=JSON.stringify([o.texto,o.letra,o.peso,o.cursiva,o.alinea,curva,mov?.clave||'',tinta,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100)),en.paleta,o.efecto|0,o.grano,o.granoTam]);
+      const clave=JSON.stringify([o.texto,letraDe(o)[2],o.peso,o.cursiva,o.alinea,curva,mov?.clave||'',tinta,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100)),en.paleta,o.efecto|0,o.grano,o.granoTam]);
       const G=D.porGrafica(c,canvas,o.id,clave,pinta,pasadas,t);
       if(G){
         // (PÍXEL: lo hecho se mueve de bloque en bloque, sin girar ni escalar, y sin suavizar: sigue siendo píxel)
@@ -328,7 +328,7 @@ const Lienzo=(()=>{
       const ef=D.EFECTOS[o.efecto|0];
       if(ef&&o.texto?.trim()){
         const canvas=c.canvas,tr=c.getTransform(),alto=m.capH*Math.hypot(tr.c,tr.d);
-        const clave=JSON.stringify([o.texto,o.letra,o.peso,o.alinea,tinta,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100)),en.paleta]);
+        const clave=JSON.stringify([o.texto,letraDe(o)[2],o.peso,o.alinea,tinta,[tr.a,tr.b,tr.c,tr.d,tr.e,tr.f].map(v=>Math.round(v*100)),en.paleta]);
         const hecho=D.conEfecto(c,canvas,o.id,clave,ef,D.ajustesEfecto(ef,['',...en.paleta],en.paleta[0],tinta,alto,canvas.width,canvas.height,en.doc),t,k=>pintaTexto(k,o,m,tinta));
         if(hecho)return;
       }

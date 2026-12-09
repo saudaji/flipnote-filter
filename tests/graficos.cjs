@@ -9,11 +9,73 @@
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const {execFileSync}=require('node:child_process');
 const { launch } = require('./lib/harness.cjs');
 
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
-const IDS = ['reticula', 'reticula-curva', 'puntos', 'barras', 'capsula', 'sellos', 'visor', 'marco', 'umbral', 'ventana', 'burbujas', 'ramas', 'texto-reparto',
+const previos = ['reticula', 'reticula-curva', 'puntos', 'barras', 'capsula', 'sellos', 'visor', 'marco', 'umbral', 'ventana', 'burbujas', 'ramas', 'texto-reparto',
   'motivo-iris', 'motivo-abanico', 'motivo-anillos', 'motivo-orbital', 'motivo-estratos', 'motivo-onda', 'motivo-pliegue', 'motivo-prisma'];
+const nuevos=['aura','rayos','relieve','damero','orla','mancha','brillos','perforado','garabato','flores'];
+const IDS=[...previos,...nuevos];
+const archivo=path.join(__dirname,'..','docs','graficos.js');
+
+async function pruebaAcompañamientos(page){
+  const versión=execFileSync('git',['show','c518e6b:docs/graficos.js'],{encoding:'utf8'});
+  const fuente=fs.readFileSync(archivo,'utf8');
+  const resultados=await page.evaluate(async({versión,fuente,previos,nuevos})=>{
+    const anterior={}, actual={};
+    new Function('window',versión)(anterior);
+    new Function('window',fuente)(actual);
+    const pal=['#1f1820','#fff1e4','#e17b51','#8bbcbd','#fcdb9e'], alterna=['#eee3d3','#26202b','#b8475b','#65aaa9','#f0b87c'];
+    const lienzoDePrueba=()=>{const cv=document.createElement('canvas');cv.width=360;cv.height=320;return cv.getContext('2d',{willReadFrequently:true});};
+    const aCtx=lienzoDePrueba(), bCtx=lienzoDePrueba(), caja={x:8,y:12,w:344,h:296};
+    const src=document.createElement('canvas');src.width=360;src.height=320;
+    const srcK=src.getContext('2d');const gd=srcK.createLinearGradient(0,0,360,320);gd.addColorStop(0,'#ddc5a7');gd.addColorStop(1,'#262832');srcK.fillStyle=gd;srcK.fillRect(0,0,360,320);
+    const pincel={tinta2:'apoyo',texto:'SOMBRAS 02',fuente:src};
+    function toma(g,api,id,p,s,t){g.reset();api.pinta(g,id,pincel,caja,p,s,t);return new Uint32Array(g.getImageData(0,0,360,320).data.buffer);}
+    let píxeles=0,comparaciones=0;const distintos={};
+    for(const id of previos)for(const p of [pal,alterna])for(const s of [7,57,194])for(const t of [0,.25,.79]){
+      const a=toma(aCtx,anterior.flipGraficos,id,p,s,t),b=toma(bCtx,actual.flipGraficos,id,p,s,t);
+      let diferencia=0;for(let i=0;i<a.length;i++)diferencia+=Number(a[i]!==b[i]);
+      píxeles+=diferencia;comparaciones++;
+      if(diferencia)distintos[id]=(distintos[id]||0)+diferencia;
+    }
+    const lienzo=document.createElement('canvas');lienzo.width=1080;lienzo.height=1350;
+    const k=lienzo.getContext('2d',{willReadFrequently:true}), área={x:0,y:0,w:1080,h:1350}, costos=[];
+    for(const id of nuevos){
+      const medidas=[];
+      for(let i=0;i<42;i++){
+        k.clearRect(0,0,1080,1350);
+        const t=performance.now();flipGraficos.pinta(k,id,{tinta2:'apoyo'},área,pal,83,i/42);
+        k.getImageData(540,675,1,1);medidas.push(performance.now()-t);
+      }
+      const frío=medidas.shift();medidas.sort((a,b)=>a-b);
+      costos.push({id,frío,p95:medidas[38],máximo:medidas.at(-1)});
+    }
+    const worker=(catálogo,palette)=>{
+      const cv=new OffscreenCanvas(240,224),k=cv.getContext('2d',{willReadFrequently:true});
+      const firma=(id,semilla,t)=>{
+        k.clearRect(0,0,240,224);flipGraficos.pinta(k,id,{tinta2:'apoyo'},null,palette,semilla,t);
+        const pixels=k.getImageData(0,0,240,224).data;
+        let n=0;for(let i=0;i<pixels.length;i+=4)n=(Math.imul(n,37)+(pixels[i+3]<<16)+(pixels[i]<<8)+pixels[i+1]+pixels[i+2])|0;
+        return n;
+      };
+      self.postMessage(catálogo.map(id=>{const f=firma(id,7,0);return f!==0&&f===firma(id,7,1)&&f!==firma(id,48,0);}));
+    };
+    const workerURL=URL.createObjectURL(new Blob([fuente,`;(${worker})(${JSON.stringify(nuevos)},${JSON.stringify(alterna)})`],{type:'application/javascript'}));
+    const proceso=new Worker(workerURL);
+    let miniaturas;
+    try{miniaturas=await new Promise((res,rej)=>{proceso.onmessage=e=>res(e.data);proceso.onerror=e=>rej(e.message);});}
+    finally{proceso.terminate();URL.revokeObjectURL(workerURL);}
+    return {píxeles,comparaciones,distintos,costos,miniaturas};
+  },{versión,fuente,previos,nuevos});
+  if(process.env.FLIP_GRAFICOS_METRICAS)fs.writeFileSync(process.env.FLIP_GRAFICOS_METRICAS,JSON.stringify(resultados));
+  assert.equal(resultados.píxeles,0,'los gráficos de v160 cambiaron de píxel '+JSON.stringify(resultados.distintos));
+  assert(resultados.miniaturas.every(Boolean),'un generador no funciona en el hilo de miniaturas');
+  for(const r of resultados.costos)if(r.id!=='aura')assert(r.p95<=6,`${r.id} excede 6 ms: ${r.p95}`);
+  step('igualdad con v160, miniaturas y costo de los diez',resultados);
+}
 
 (async () => {
   const browser = await launch();
@@ -22,7 +84,7 @@ const IDS = ['reticula', 'reticula-curva', 'puntos', 'barras', 'capsula', 'sello
     const errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     await page.setContent('<!doctype html><meta charset="utf-8"><body style="margin:0;background:#888">');
-    await page.addScriptTag({ path: path.join(__dirname, '..', 'docs', 'graficos.js') });
+    await page.addScriptTag({path:archivo});
 
     const lista = await page.evaluate(() => flipGraficos.lista());
     assert.deepEqual(lista.map(g => g.id), IDS, 'los generadores y su orden');
@@ -102,6 +164,7 @@ const IDS = ['reticula', 'reticula-curva', 'puntos', 'barras', 'capsula', 'sello
     step('el kit arma una identidad gráfica de una llamada', kit.acomodos);
 
     assert.deepEqual(errors, [], 'sin errores de página: ' + errors.join(' | '));
+    await pruebaAcompañamientos(page);
     console.log('PASS · GRÁFICOS');
   } finally {
     await browser.close();

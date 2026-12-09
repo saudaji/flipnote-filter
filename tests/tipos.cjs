@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {execFileSync} = require('node:child_process');
 const {launch} = require('./lib/harness.cjs');
+const {sirveRaiz} = require('./lib/raiz.cjs');
 
 const archivo = path.join(__dirname, '..', 'docs', 'tipos.js');
 const repertorio = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ÁÉÍÓÚÜÑáéíóúüñ¡!¿?.,:;-–()«»"\'#@&%+/*';
@@ -240,7 +241,9 @@ async function verificaEnChrome(soloNuevas = false) {
 }
 
 async function verificaAñadidas(browser, repaso = false) {
-  const url=process.env.FLIP_URL || 'http://127.0.0.1:8816';
+  // (el banco vive en tools/ y los datos en docs/tipos/: servidor propio de la raíz, salvo que se dé uno)
+  const propio=process.env.FLIP_TIPOS_URL ? null : await sirveRaiz();
+  const url=process.env.FLIP_TIPOS_URL || propio.url;
   const contexto=await browser.newContext();
   try {
     const p=await contexto.newPage(), solicitudes=[];
@@ -382,6 +385,7 @@ async function verificaAñadidas(browser, repaso = false) {
     assert(costos.every(r=>r.costos.every(ms=>ms<=50)),'Trazar 12 letras con CPU ×4 excedió 50 ms');
   } finally {
     await contexto.close();
+    if (propio) await propio.cierra();
   }
 }
 

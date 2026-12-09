@@ -11,7 +11,7 @@
 const Gestos=(()=>{
   const art=document.getElementById('art'),stage=document.getElementById('stage'),NS='http://www.w3.org/2000/svg';   // (estudio.js, con $, carga después)
   art.__vista=true;   // (lo que solo se ve en el editor se dibuja en este lienzo)
-  art.__fantasmas=true;   // (DETRÁS: mientras se pinta, lo tapado se asoma tenue solo aquí)
+  art.__fantasmas=true;   // (DETRÁS: con VER, lo tapado se tiñe solo aquí)
   const ui=document.createElementNS(NS,'svg');ui.id='capaUI';ui.setAttribute('aria-hidden','true');stage.append(ui);
   const bote=document.createElement('div');bote.id='bote';bote.hidden=true;bote.setAttribute('aria-hidden','true');
   bote.innerHTML='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 7V4.5h4V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg>';
@@ -193,7 +193,8 @@ const Gestos=(()=>{
   // ── LOS PUNTEROS ──────────────────────────────────────────────────────────────────────────────────────────────
   function aModulo(e,p){return {x:p.x/art.width,y:p.y/art.height,px:p.x,py:p.y,presion:e.pressure||.5,tipo:e.pointerType,id:e.pointerId};}
   art.addEventListener('pointerdown',e=>{
-    if(e.button!==0)return;e.preventDefault();raton=e.pointerType==='mouse'||(e.pointerType==='pen'&&fino.matches);
+    if(e.button!==0&&!(e.button===1&&toma?.botonMedio))return;   // (el botón de en medio, solo a la herramienta que lo pida)
+    e.preventDefault();raton=e.pointerType==='mouse'||(e.pointerType==='pen'&&fino.matches);
     if(!writing)art.focus({preventScroll:true});   // (escribiendo, el foco se queda en el campo: el teclado no se cierra)
     art.setPointerCapture(e.pointerId);
     const p=at(e);puntos.set(e.pointerId,p);
@@ -227,7 +228,7 @@ const Gestos=(()=>{
     editorDirty=true;
   });
   art.addEventListener('pointermove',e=>{
-    if(!puntos.has(e.pointerId)){if(!g&&e.pointerType==='mouse'&&!writing)cursor(at(e));return;}
+    if(!puntos.has(e.pointerId)){if(toma){toma.flota?.(e);return;}if(!g&&e.pointerType==='mouse'&&!writing)cursor(at(e));return;}   // (sin botón, a la herramienta: su aro)
     const p=at(e);puntos.set(e.pointerId,p);
     if(toma){if(puntos.size===1||toma.dosDedos)try{toma.mueve?.(aModulo(e,p),e);}catch(err){console.error(err);}return;}
     if(!g||g.hecho)return;
@@ -303,6 +304,7 @@ const Gestos=(()=>{
   art.addEventListener('pointerup',e=>fin(e,false));
   art.addEventListener('pointercancel',e=>fin(e,true));
   art.addEventListener('contextmenu',e=>e.preventDefault());
+  art.addEventListener('pointerleave',e=>{if(toma&&!puntos.has(e.pointerId))toma.fuera?.(e);});
   // (en el teléfono, el foco también se pide al terminar el toque mismo: así abre el teclado en todos)
   art.addEventListener('touchend',()=>{if(pideFoco){pideFoco=false;if(writing&&document.activeElement!==campo)campo.focus({preventScroll:true});}},{passive:true});
   // (un toque en el escenario, fuera de la pieza: cierra el panel, termina de escribir o suelta la selección)
@@ -321,10 +323,12 @@ const Gestos=(()=>{
     else if(!o)c='text';
     if(art.style.cursor!==c)art.style.cursor=c;
   }
-  // La rueda sobre la elegida la escala (con Mayús la gira); en otro lado acerca o aleja la vista.
+  // La rueda sobre la elegida la escala (con Mayús la gira); en otro lado acerca o aleja la vista. Con una herramienta
+  // que la pida (DETRÁS), es suya.
   let rueda=0;
   art.addEventListener('wheel',e=>{
-    e.preventDefault();const p=at(e),o=object();
+    e.preventDefault();if(toma?.rueda){try{toma.rueda(e);}catch(err){console.error(err);}return;}
+    const p=at(e),o=object();
     if(Colores.encuadrando()){
       if(!rueda)checkpoint();clearTimeout(rueda);rueda=setTimeout(()=>{rueda=0;saved();},250);
       state.doc.fondo.escala=D.clamp((state.doc.fondo.escala||1)*(e.deltaY<0?1.06:1/1.06),1,4);editorDirty=true;return;

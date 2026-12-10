@@ -304,6 +304,21 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     // ── 3 · el cuadro, con un toque ──
     let n = 0;
     const toca = async sel => { await page.locator(sel).first().click(); n++; await page.waitForTimeout(160); };
+    // Banda única bajo la imagen: las miniaturas y VARIOS viven en reposo si caben; si no, en Cámaras → Favoritos.
+    const aLaVista = async sel => {
+      const visible = () => page.evaluate(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(e).visibility !== 'hidden'; }, sel);
+      await page.waitForTimeout(300);     // la banda se reparte un instante después de cambiar de cámara
+      if (await visible()) return;
+      const camaras = page.locator('#navCameraToggle[aria-expanded="false"]');
+      if (await camaras.count()) await camaras.click();
+      await page.locator('[aria-controls="cameraFavorites"]').first().click();
+      await page.waitForTimeout(250);
+      assert.ok(await visible(), sel + ' queda a la vista en Favoritos');
+    };
+    const aReposo = async () => {
+      for (let i = 0; i < 3 && await page.evaluate(() => document.getElementById('cameraHome').hidden); i++) { await page.locator('#navCameraToggle').click(); await page.waitForTimeout(200); }
+    };
+    const cierraFavoritos = aReposo;
     await toca('#gesCuadro');
     await page.waitForTimeout(400);
     const c916 = await page.evaluate(() => ({ id: _getCurrentAspectId(), ficha: document.querySelector('#gesCuadro span').textContent, ajustes: flipAudioSettings.aspectRatio, boton: document.querySelector('#camAspect .asp-btn.active') && document.querySelector('#camAspect .asp-btn.active').textContent, lienzo: display.width / display.height, css: display.getBoundingClientRect().width / display.getBoundingClientRect().height }));
@@ -339,7 +354,7 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     await page.evaluate(id => flipClon.use(id), looks[0]);
     await page.waitForTimeout(250);
     await toca('#gesTira .ges-estrella');
-    const favs1 = await page.evaluate(() => ({ lista: flipFavoritos.visibles().map(f => f.family + ':' + f.variant), clonFav: flipClon.looks().filter(l => l.fav).map(l => l.id), tira: document.querySelectorAll('#gesTira .ges-fav').length, estrella: document.querySelector('#gesTira .ges-estrella').getAttribute('aria-pressed') }));
+    const favs1 = await page.evaluate(() => ({ lista: flipFavoritos.visibles().map(f => f.family + ':' + f.variant), clonFav: flipClon.looks().filter(l => l.fav).map(l => l.id), tira: document.querySelectorAll('#camDeck .ges-fav').length, estrella: document.querySelector('#gesTira .ges-estrella').getAttribute('aria-pressed') }));
     assert.deepEqual([favs1.lista, favs1.clonFav, favs1.tira, favs1.estrella], [['DSI:STD', 'AUTO03:DAY', 'FILM:RETRATO400', 'CLON:' + looks[0]], [looks[0]], 4, 'true'], 'la estrella marca lo puesto; en CLON es la estrella del look: ' + JSON.stringify(favs1));
     // la estrella de la galería de CLON es la misma: marcar otro allí lo pone en la tira; quitarla, lo quita
     await page.evaluate(id => { flipClon.gallery(true); }, null);
@@ -368,19 +383,22 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     const tras2 = await page.evaluate(() => camFamily + ':' + camVariant);
     assert.ok(tras1.cam === 'DSI:STD' && tras1.visible && /DSi/i.test(tras1.nombre) && tras2 === 'CLON:' + looks[0], 'deslizar pasa al favorito siguiente (y vuelve), con su nombre un instante: ' + JSON.stringify({ tras1, tras2 }));
     // tocar una miniatura salta directo
-    await page.locator('#gesTira .ges-fav').nth(2).click();
+    await aLaVista('.ges-fav');
+    await page.locator('#camDeck .ges-fav').nth(2).click();
     await page.waitForTimeout(250);
     assert.equal(await page.evaluate(() => camFamily + ':' + camVariant), 'FILM:RETRATO400', 'tocar una miniatura salta a ella');
     // sus ajustes: dos favoritos de la misma cámara, cada uno con lo suyo
     await page.evaluate(() => { const s = document.getElementById('filmEv'); s.value = s.max; s.dispatchEvent(new Event('input', { bubbles: true })); flipFavoritos.marcar(true); });
     const evAlto = await page.evaluate(() => document.getElementById('filmEv').value);
-    await pickCamera(page, 'FILM', 'CALIDO200');
+    await cierraFavoritos(); await pickCamera(page, 'FILM', 'CALIDO200');
     await page.evaluate(() => { const s = document.getElementById('filmEv'); s.value = s.min; s.dispatchEvent(new Event('input', { bubbles: true })); flipFavoritos.marcar(true); });
     const evBajo = await page.evaluate(() => document.getElementById('filmEv').value);
     const fi = await page.evaluate(() => flipFavoritos.visibles().map(f => f.family + ':' + f.variant));
-    await page.locator('#gesTira .ges-fav').nth(fi.indexOf('FILM:RETRATO400')).click(); await page.waitForTimeout(200);
+    await aLaVista('.ges-fav');
+    await page.locator('#camDeck .ges-fav').nth(fi.indexOf('FILM:RETRATO400')).click(); await page.waitForTimeout(200);
     const evA = await page.evaluate(() => document.getElementById('filmEv').value);
-    await page.locator('#gesTira .ges-fav').nth(fi.indexOf('FILM:CALIDO200')).click(); await page.waitForTimeout(200);
+    await aLaVista('.ges-fav');
+    await page.locator('#camDeck .ges-fav').nth(fi.indexOf('FILM:CALIDO200')).click(); await page.waitForTimeout(200);
     const evB = await page.evaluate(() => document.getElementById('filmEv').value);
     assert.ok(evA === evAlto && evB === evBajo && evAlto !== evBajo, 'cada favorito vuelve con sus ajustes: ' + JSON.stringify({ evAlto, evBajo, evA, evB }));
     await page.evaluate(() => { const s = document.getElementById('filmEv'); s.value = '0'; s.dispatchEvent(new Event('input', { bubbles: true })); flipFavoritos.marcar(false); });
@@ -388,18 +406,22 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     step('favoritos: estrella (la de CLON es la misma), tira, deslizar con nombre, saltar, y cada uno con sus ajustes', { lista: favs1.lista, tras1, ev: [evA, evB], riel: conTira });
 
     // ── 5 · VARIOS: N fotos del mismo cuadro ──
-    await pickCamera(page, 'ESCANER'); await page.waitForTimeout(200);
+    await cierraFavoritos(); await pickCamera(page, 'ESCANER'); await page.waitForTimeout(200);
     await page.evaluate(() => flipFavoritos.marcar(true));
-    await pickCamera(page, 'DSI');
+    await cierraFavoritos(); await pickCamera(page, 'DSI');
     n = 0;
-    await toca('#gesTira .ges-varios');
+    await aLaVista('.ges-varios');
+    await toca('#camDeck .ges-varios');
     const lista5 = await page.evaluate(() => flipFavoritos.visibles().map(f => ({ id: f.id, k: f.family + ':' + f.variant })));
     const idx = k => lista5.findIndex(f => f.k === k);
     // DSI (el puesto) ya va; se eligen AUTO 03 y FILM con un toque, y CLON con un toque largo
-    await toca('#gesTira .ges-fav:nth-child(' + (idx('AUTO03:DAY') + 1) + ')');
-    await toca('#gesTira .ges-fav:nth-child(' + (idx('FILM:RETRATO400') + 1) + ')');
+    await aLaVista('.ges-fav');
+    await toca('#camDeck .ges-fav:nth-child(' + (idx('AUTO03:DAY') + 1) + ')');
+    await aLaVista('.ges-fav');
+    await toca('#camDeck .ges-fav:nth-child(' + (idx('FILM:RETRATO400') + 1) + ')');
     {
-      const b = page.locator('#gesTira .ges-fav').nth(idx('CLON:' + looks[0]));
+      await aLaVista('.ges-fav');
+      const b = page.locator('#camDeck .ges-fav').nth(idx('CLON:' + looks[0]));
       await b.scrollIntoViewIfNeeded();
       const r = await b.boundingBox();
       const p = { x: r.x + r.width / 2, y: r.y + r.height / 2, id: 0 };
@@ -407,8 +429,9 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       await page.waitForTimeout(200);
     }
     // ESCÁNER no se deja elegir
-    await page.locator('#gesTira .ges-fav').nth(idx('ESCANER:' + (await page.evaluate(() => CAM_FAMILIES.ESCANER.variants[0].id)))).click();
-    const sel = await page.evaluate(() => ({ e: flipFavoritos.estado(), badge: document.querySelector('#deckShutter .ges-rafaga').textContent, noRafaga: document.querySelectorAll('#gesTira .ges-fav.no-rafaga').length }));
+    await aLaVista('.ges-fav');
+    await page.locator('#camDeck .ges-fav').nth(idx('ESCANER:' + (await page.evaluate(() => CAM_FAMILIES.ESCANER.variants[0].id)))).click();
+    const sel = await page.evaluate(() => ({ e: flipFavoritos.estado(), badge: document.querySelector('#deckShutter .ges-rafaga').textContent, noRafaga: document.querySelectorAll('#camDeck .ges-fav.no-rafaga').length }));
     assert.ok(sel.e.elegidos.length === 4 && sel.badge === '×4' && sel.noRafaga === 1, 'cuatro elegidos (toque y toque largo), ESCÁNER no se deja, y el disparador dice ×4: ' + JSON.stringify(sel));
     await hoja(page, 'gestos-5-varios');
     // la pulsación: cuántas fuentes distintas recibe el motor durante la ráfaga (debe ser UNA)
@@ -427,7 +450,9 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     assert.ok(fotos.length === 4 && sello === 1 && r5.fuentes === 1 && r5.pares.every(d => d > 6), 'una pulsación: 4 fotos, mismo instante (un solo cuadro para todas), cada una con su look: ' + JSON.stringify({ nombres: fotos.map(f => f.name), ...r5 }));
     ahora.varios = { primeraVez: n, siguientes: 1 };
     step('VARIOS: una pulsación guarda N fotos del mismo cuadro, cada una con su favorito', { nombres: fotos.map(f => f.name), fuentes: r5.fuentes, difs: r5.pares, ms: rafagaMs, info: r5.info, toques: ahora.varios });
-    await toca('#gesTira .ges-varios');
+    await aLaVista('.ges-varios');
+    await toca('#camDeck .ges-varios');
+    await aReposo();
     assert.equal(await page.evaluate(() => document.querySelector('#deckShutter .ges-rafaga').hidden), true, 'sin VARIOS el disparador vuelve a ser de una foto');
 
     // revelar en frío con otra cámara puesta sale igual que la foto de siempre (el DSi tomaba la paleta del VFD)

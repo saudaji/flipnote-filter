@@ -139,7 +139,9 @@ async function shortcuts(page) {
   await (await aLaVista(page, '#navStrip [data-strip-family="AUTO03"]:not([data-strip-variant])')).tap();
   assert.equal(await page.evaluate(() => camFamily), 'AUTO03', 'una ficha cambia de cámara con un toque');
   await abreCamaras(page);
-  assert.equal(await tira.locator('[aria-pressed="true"]').getAttribute('data-strip-family'), 'AUTO03');
+  const activa = tira.locator('[data-strip-family][aria-pressed="true"]');
+  assert.equal(await activa.count(), 1, 'solo se enciende una ficha de cámara');
+  assert.equal(await activa.getAttribute('data-strip-family'), 'AUTO03');
   await abreVariantes(page, sel => page.locator(sel).first().tap());
   const flash = page.locator('#navPicker [data-nav-variant="FLASH"]');
   assert.match(await flash.locator('i').evaluate(n => getComputedStyle(n).backgroundImage), /look-AUTO03-FLASH\.webp/);

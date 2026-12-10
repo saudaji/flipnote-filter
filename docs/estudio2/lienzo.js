@@ -132,8 +132,10 @@ const Lienzo=(()=>{
   // él mismo. Sin esos campos, como siempre.
   const CON_GRANO=new Set(['texto','forma','figura','pegatina']);
   // DETRÁS (detras.js): una capa con `detras` se dibuja aparte, en un lienzo del tamaño del destino, y se le quita lo
-  // tapado (la máscara vive en la pieza, no en la capa: no se mueve con ella). Mientras se pinta su DETRÁS, lo tapado
-  // se asoma tenue en el editor (Lienzo.fantasma). Sin ese campo o sin el módulo, como siempre.
+  // tapado (la máscara vive en la pieza, no en la capa: no se mueve con ella). Mientras se pinta su DETRÁS
+  // (Lienzo.fantasma) el editor muestra la pieza como va a salir; con VER (Lienzo.ver), la capa entera y lo tapado
+  // teñido de rojo encima, como la máscara rápida de siempre. Sin ese campo o sin el módulo, como siempre.
+  const TINTE='#ff1f3d';
   const apartes=new Map();let serieAparte=0;
   function aparte(c){
     const W=c.canvas.width,H=c.canvas.height,clave=W+'x'+H;let k=apartes.get(clave);
@@ -148,7 +150,11 @@ const Lienzo=(()=>{
     x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.clearRect(0,0,k.width,k.height);
     x.save();x.setTransform(c.getTransform());x.globalAlpha=c.globalAlpha;dibujaCruda(x,o,d,w,h,t,p,sinFondo);x.restore();
     c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;
-    if(Lienzo.fantasma===o.id&&c.canvas.__fantasmas===true){c.globalAlpha=.28;c.drawImage(k,0,0);c.globalAlpha=1;}
+    if(Lienzo.ver===o.id&&c.canvas.__fantasmas===true){   // (VER: la capa entera y lo tapado teñido, a la mitad)
+      c.drawImage(k,0,0);x.globalCompositeOperation='copy';x.drawImage(M,0,0,k.width,k.height);
+      x.globalCompositeOperation='source-in';x.fillStyle=TINTE;x.fillRect(0,0,k.width,k.height);x.globalCompositeOperation='source-over';
+      c.globalAlpha=.5;c.drawImage(k,0,0);c.restore();return;
+    }
     x.globalCompositeOperation='destination-out';x.drawImage(M,0,0,k.width,k.height);x.globalCompositeOperation='source-over';
     c.drawImage(k,0,0);c.restore();
   }
@@ -436,6 +442,7 @@ const Lienzo=(()=>{
     adorno,adornos,capaPorId,conCandado,ponCandado,quitaDe,fotoEs:f=>{hayFoto=f;},
     escribiendo:null,api:null,
     // (DETRÁS: detras.js pone mascara(capa, doc, w, h, foto) → lienzo w × h con alfa = lo tapado; sinMascara: el id de
-    // la capa que se dibuja sin ella —el editor la pone después, quieta en la pieza—; fantasma: la que se está pintando)
-    mascara:null,sinMascara:null,fantasma:null};
+    // la capa que se dibuja sin ella —el editor la pone después, quieta en la pieza—; fantasma: la que se está pintando;
+    // ver: la que se ve entera con lo tapado teñido)
+    mascara:null,sinMascara:null,fantasma:null,ver:null};
 })();

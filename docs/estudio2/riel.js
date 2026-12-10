@@ -320,9 +320,9 @@ const Riel=(()=>{
     if(panel==='color'){Colores.pinta(rail,escritorio.matches?$('deskColor'):$('mobileTools'));return;}
     if(writing){tiraEscribir(rail);pintaPanel();return;}
     // El panel de un módulo: si es una fila (el pincel, el encuadre, un campo) ES la fila de abajo, con ✓ LISTO si
-    // tiene tomados los gestos y no trae el suyo; si es una hoja (la bandeja), va encima de la fila, como un panel.
+    // tiene tomados los gestos y no trae el suyo (por su letrero o por su dato «…listo»); si es una hoja (la bandeja), va encima de la fila, como un panel.
     if(panel==='modulo'&&moduloPanel&&enFila(rail,moduloPanel)){
-      if(Gestos.tomado()&&![...moduloPanel.querySelectorAll('button')].some(b=>/LISTO/.test(b.textContent)))
+      if(Gestos.tomado()&&![...moduloPanel.querySelectorAll('button')].some(b=>/LISTO/.test(b.textContent)||/listo$/.test(b.dataset.k||'')))
         rail.prepend(tecla('✓ LISTO',()=>{sueltaHerramienta();selected=null;info();drawRail();editorDirty=true;},{dato:'listo-modulo'}));
       rail.classList.add('con-modulo');return;
     }

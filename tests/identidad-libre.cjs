@@ -25,8 +25,13 @@
 //  11 · REVELAR y DETRÁS (teléfono): PIEZA › REVELAR da SIN, las 16 películas de la cámara y DSI; un toque revela (un
 //       paso de deshacer, se guarda por id); con foto debajo se revela LO PUESTO (la foto lejos del título no cambia) y
 //       FOTO TAMBIÉN la pasa también a ella; DESHACER regresa la pieza de antes. DETRÁS en la tira del texto: su fila
-//       es la de abajo (teclas ≥ 44 px); el dedo borra la capa donde pinta; la máscara no se mueve al arrastrar la capa;
-//       DEVOLVER la restaura; ↶ quita el último trazo; lo que se saca lleva lo tapado
+//       es la de abajo (✓ LISTO · BORRAR/DEVOLVER · TAMAÑO · ↶ · IMÁN · VER · PUNTA; teclas ≥ 44 px, sin encimados, se
+//       desliza si no cabe); el dedo borra la capa donde pinta, al 100 % en el núcleo del trazo aun con IMÁN sobre un
+//       fondo sin orilla, y el editor muestra el resultado; la máscara no se mueve al arrastrar la capa; DEVOLVER la
+//       restaura; ↶ quita el último trazo; lo que se saca lleva lo tapado; VER tiñe lo tapado y no cambia la salida;
+//       dos dedos acercan a 8× (la vista se queda, el lienzo se dibuja a 1080) y un tajo fino (literal, r < 2 u) sale en
+//       la salida a 1080 × 1350 y 1080 × 1920; PUNTA sube el pincel 64 px; doble toque con dos dedos regresa; los
+//       trazos valen en su orden; una pieza de antes con iman:false sale literal
 //   node tests/identidad-libre.cjs [carpeta-de-capturas]
 'use strict';
 const assert = require('node:assert/strict');
@@ -817,8 +822,12 @@ async function revelarDetras(browser, origin, errors) {
   await tecla('#rail [data-k=detras]');
   await until(page, () => Detras.activa() && document.querySelector('#rail .detras-fila'));
   const filaD = await page.evaluate(() => [...document.querySelectorAll('#rail .detras-fila button, #rail .detras-fila input')].map(b => b.dataset.k || b.type));
-  assert.deepEqual(filaD, ['detras-listo', 'detras-modo', 'range', 'detras-deshacer', 'detras-iman'], 'DETRÁS: ✓ LISTO · BORRAR/DEVOLVER · TAMAÑO · ↶ · IMÁN en la fila de abajo: ' + filaD);
+  assert.deepEqual(filaD, ['detras-listo', 'detras-modo', 'range', 'detras-deshacer', 'detras-iman', 'detras-ver', 'detras-punta'], 'DETRÁS: ✓ LISTO · BORRAR/DEVOLVER · TAMAÑO · ↶ · IMÁN · VER · PUNTA en la fila de abajo: ' + filaD);
   assert.deepEqual(await MANDOS(), [], 'la fila de DETRÁS: teclas de 44 px o más');
+  const cabeD = await page.evaluate(() => { const f = document.querySelector('#rail .detras-fila'); return { ancho: f.clientWidth, largo: f.scrollWidth, listos: document.querySelectorAll('#rail [data-k$=listo], #rail [data-k=listo-modulo]').length, deslizador: Math.round(f.querySelector('.detras-tam').getBoundingClientRect().width) }; });
+  assert.ok(cabeD.largo <= cabeD.ancho + 1 && cabeD.listos === 1 && cabeD.deslizador >= 60, 'la fila de DETRÁS cabe entera en el teléfono, sin deslizarla, con un solo ✓ y su deslizador: ' + JSON.stringify(cabeD));
+  const filaMide = await page.evaluate(() => { const h = [...document.querySelectorAll('#rail .detras-fila > *')].map(e => e.getBoundingClientRect()); let encima = 0; for (let i = 1; i < h.length; i++) if (h[i].left < h[i - 1].right - .5) encima++; const f = document.querySelector('#rail .detras-fila'); return { encima, alto: Math.max(...h.map(r => r.height)), desliza: getComputedStyle(f).overflowX }; });
+  assert.ok(filaMide.encima === 0 && filaMide.alto <= 52 && /auto|scroll/.test(filaMide.desliza), 'la fila de DETRÁS: una sola fila, sin encimados, y se desliza si no cabe: ' + JSON.stringify(filaMide));
   const pasosD = await page.evaluate(() => previous.length);
   const X = t0.x, pts = []; for (let i = 0; i <= 10; i++) pts.push([X + Math.sin(i) * 3, t0.y - t0.h * .45 + t0.h * .9 * i / 10]);
   await trazo(pts);
@@ -831,6 +840,15 @@ async function revelarDetras(browser, origin, errors) {
   const mira = () => page.evaluate(F => (0, eval)(F)(), MIRA);
   const d1 = await mira();
   assert.ok(d1.trazos === 1 && d1.mascara > 200 && d1.queda < .2 && await page.evaluate(n => previous.length === n + 1, pasosD), 'el dedo borra la capa donde pinta (un paso de deshacer por trazo): ' + JSON.stringify(d1));
+  // el núcleo del trazo, al 100 %: con IMÁN (de fábrica a vista completa) sobre una foto de grano sin orilla
+  const nucleo = await page.evaluate(([pts, r0]) => { const o = state.doc.objects[0], t = o.detras.trazos[0], W = 540, H = 675, m = Lienzo.mascara(o, state.doc, W, H, photo).getContext('2d').getImageData(0, 0, W, H).data, v = [];
+    for (const [x, y] of pts) { const X = Math.round((x - r0.x) / r0.w * W), Y = Math.round((y - r0.y) / r0.h * H); for (const dx of [-2, 0, 2]) v.push(m[4 * (Y * W + X + dx) + 3]); }
+    return { i: t.i, min: Math.min(...v), n: v.length }; }, [pts.slice(1, -1), r0]);
+  assert.ok(nucleo.i === 1 && nucleo.min === 255, 'con IMÁN sobre un fondo sin orilla, donde pasó el dedo la capa se va al 100 % (alfa 255 en el núcleo): ' + JSON.stringify(nucleo));
+  // en el editor se ve el resultado (sin fantasma): donde se borró, la vista es la foto como sin el título
+  const vista = await page.evaluate(([f]) => { const x = art.getContext('2d').getImageData(Math.round(f[0] * art.width) - 3, Math.round(f[1] * art.height) - 3, 6, 6).data, c = document.createElement('canvas'); c.width = art.width; c.height = art.height; c.__capa = 'prueba:vista';
+    Dibujo.draw(c, { ...state.doc, objects: [] }, photo, 0); const y = c.getContext('2d').getImageData(Math.round(f[0] * art.width) - 3, Math.round(f[1] * art.height) - 3, 6, 6).data; let s = 0; for (let i = 0; i < x.length; i += 4) s += Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]); return +(s / (x.length * .75)).toFixed(2); }, [[(X - r0.x) / r0.w, (t0.y - r0.y) / r0.h]]);
+  assert.ok(vista < 6, 'el editor muestra la pieza como va a salir (lo borrado no se asoma): ' + vista);
   await captura(page, 'tel-31-detras');
   // ✓ LISTO y se arrastra la capa: la máscara se queda en la pieza
   await tecla('#rail [data-k=detras-listo]');
@@ -858,8 +876,80 @@ async function revelarDetras(browser, origin, errors) {
   await tecla('#rail [data-k=detras-deshacer]');
   const d4 = await mira();
   assert.ok(d4.trazos === 1 && d4.mascara > 200, '↶ quita el último trazo (y lo tapado vuelve): ' + JSON.stringify(d4));
+  // VER: en el editor, la capa entera con lo tapado teñido; la salida no cambia
+  const F0 = [(X - r0.x) / r0.w, (t0.y - r0.y) / r0.h];
+  const firmaSalida = () => page.evaluate(() => { const c = document.createElement('canvas'); c.width = 540; c.height = 675; c.__capa = 'prueba:ver'; Dibujo.draw(c, state.doc, photo, 0); const px = c.getContext('2d').getImageData(0, 0, 540, 675).data; let h = 2166136261 >>> 0; for (let i = 0; i < px.length; i++) h = Math.imul(h ^ px[i], 16777619) >>> 0; return h; });
+  const artEn = () => page.evaluate(f => Array.from(art.getContext('2d').getImageData(Math.round(f[0] * art.width), Math.round(f[1] * art.height), 1, 1).data), F0);
+  const sinVer = { h: await firmaSalida(), px: await artEn() };
+  await tecla('#rail [data-k=detras-ver]'); await page.waitForTimeout(300);
+  const conVer = { h: await firmaSalida(), px: await artEn(), ver: await page.evaluate(() => Lienzo.ver === state.doc.objects[0].id) };
+  await tecla('#rail [data-k=detras-ver]'); await page.waitForTimeout(300);
+  assert.ok(conVer.ver && conVer.h === sinVer.h && conVer.px[0] - conVer.px[1] > 25 && sinVer.px[0] - sinVer.px[1] < 25 && (await artEn()).reduce((s, v, i) => s + Math.abs(v - sinVer.px[i]), 0) < 12, 'VER tiñe lo tapado en el editor y no cambia la salida: ' + JSON.stringify({ sinVer, conVer }));
+  // ACERCAR: dos dedos a 8× sobre un palo de una letra (la vista se queda al soltar y se dibuja más fina); TAMAÑO chico;
+  // un dedo pinta un tajo fino (literal: acercado de más, aunque IMÁN siga prendida) que sale en la exportación
+  await tecla('#rail [data-k=detras-modo]');
+  assert.equal(await page.evaluate(() => document.querySelector('#rail [data-k=detras-modo]').textContent), 'BORRAR', 'de vuelta a BORRAR');
+  const palo = await page.evaluate(() => {
+    // (el palo más lleno de la parte izquierda del texto, como se ve ahora: con lo ya tapado)
+    const o = state.doc.objects[0], W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; c.__capa = 'prueba:palo';
+    Dibujo.draw(c, { ...structuredClone(state.doc), objects: [structuredClone(o)] }, null, 0, null, null, { sinFondo: true }); const px = c.getContext('2d').getImageData(0, 0, W, H).data, b = Lienzo.caja(o, state.doc, W, H);
+    let m = null; for (let X = Math.round(b.x - b.width * .4); X < b.x - b.width * .15; X++) { let n = 0, y0 = null, y1 = null; for (let Y = Math.round(b.y - b.height / 2); Y < b.y + b.height / 2; Y++) if (px[4 * (Y * W + X) + 3] > 200) { n++; y0 ??= Y; y1 = Y; } if (!m || n > m.n) m = { n, X, y0, y1 }; }
+    const Y = Math.round((m.y0 + m.y1) / 2); let a = m.X, z = m.X; while (px[4 * (Y * W + a - 1) + 3] > 200) a--; while (px[4 * (Y * W + z + 1) + 3] > 200) z++;
+    return { fx: (a + z) / 2 / W, fy: Y / H, ancho: (z - a + 1) / W };
+  });
+  const dosDedos = async (cx, cy, d0, d1) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - d0 / 2, y: cy, id: 1 }, { x: cx + d0 / 2, y: cy, id: 2 }] });
+    for (let i = 1; i <= 10; i++) { const d = d0 + (d1 - d0) * i / 10; await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - d / 2, y: cy, id: 1 }, { x: cx + d / 2, y: cy, id: 2 }] }); await page.waitForTimeout(20); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(450);
+  };
+  const enPantalla = (fx, fy) => page.evaluate(([fx, fy]) => { const r = art.getBoundingClientRect(); return [r.left + fx * r.width, r.top + fy * r.height, r.width]; }, [fx, fy]);
+  let [px0, py0] = await enPantalla(palo.fx, palo.fy);
+  await dosDedos(px0, py0, 40, 320);
+  const z8 = await page.evaluate(() => ({ z: Detras.zoom().s, art: [art.width, art.height] }));
+  assert.ok(Math.abs(z8.z - 8) < .05 && z8.art[0] === 1080 && z8.art[1] === 1350, 'dos dedos acercan a 8× y la vista se queda; acercada, el lienzo se dibuja a 1080: ' + JSON.stringify(z8));
+  await page.evaluate(() => { const r = document.querySelector('#rail .detras-tam input'); r.value = String(Math.round(1000 * Math.log(3 / 2) / Math.log(40))); r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); });
+  let [cx, cy, anchoPx] = await enPantalla(palo.fx, palo.fy);
+  const medio = Math.min(30, palo.ancho * anchoPx * 1.1), tajo = []; for (let i = 0; i <= 12; i++) tajo.push([cx - medio + 2 * medio * i / 12, cy]);
+  await trazo(tajo);
+  const fino = await page.evaluate(() => ({ t: state.doc.objects[0].detras.trazos.at(-1), z: Detras.zoom().s }));
+  assert.ok(fino.t.i === 0 && fino.t.b === 1 && fino.t.r < 2 && Math.abs(fino.z - 8) < .05, 'acercado, el pincel se mide en pantalla (r < 2 u), el trazo es literal y un dedo no mueve la vista: ' + JSON.stringify(fino));
+  const CORTE = `([fx, fy, W, H, formato]) => { const o = state.doc.objects[0], d = { ...structuredClone(state.doc), format: formato, objects: [structuredClone(o)] }, c = document.createElement('canvas'); c.width = W; c.height = H; c.__capa = 'prueba:corte';
+    Dibujo.draw(c, d, null, 0, null, null, { sinFondo: true }); const X = Math.round(fx * W), Y = Math.round(fy * H), px = c.getContext('2d').getImageData(X, Y - 10, 1, 21).data, m = Lienzo.mascara(o, d, W, H, null).getContext('2d').getImageData(X, Y - 10, 1, 21).data;
+    const a = [], k = []; for (let i = 3; i < px.length; i += 4) { a.push(px[i]); k.push(m[i]); } return { capa: a, mascara: k }; }`;
+  const corte = (W, H, f) => page.evaluate(([F, a]) => (0, eval)(F)(a), [CORTE, [palo.fx, palo.fy, W, H, f]]);
+  const c1350 = await corte(1080, 1350, 0), c1920 = await corte(1080, 1920, 1);
+  const angosto = k => k.filter(v => v > 128).length;
+  assert.ok(c1350.capa[10] === 0 && c1350.capa[0] > 200 && c1350.capa[20] > 200 && c1350.mascara[10] === 255 && angosto(c1350.mascara) <= 5, 'el tajo fino sale en la salida a 1080 × 1350: corta la letra solo ahí: ' + JSON.stringify(c1350));
+  assert.ok(c1920.mascara[10] === 255 && angosto(c1920.mascara) <= 5 && c1920.mascara[0] === 0 && c1920.mascara[20] === 0, 'y a 1080 × 1920, igual de fino: ' + JSON.stringify(c1920.mascara));
+  // PUNTA: el pincel cae 64 px arriba del dedo
+  await tecla('#rail [data-k=detras-punta]');
+  [cx, cy] = await enPantalla(palo.fx, palo.fy - .01);
+  await trazo([[cx, cy + 64], [cx + 6, cy + 64], [cx + 12, cy + 64]]);
+  const punta = await page.evaluate(() => { const t = state.doc.objects[0].detras.trazos.at(-1); return Detras.desempaca(t.p)[0][1] / 1e4; });
+  assert.ok(Math.abs(punta - (palo.fy - .01)) < .0015, 'con PUNTA el pincel va 64 px arriba del dedo: ' + JSON.stringify({ punta, buscado: palo.fy - .01 }));
+  await tecla('#rail [data-k=detras-punta]');
+  // doble toque con dos dedos: de vuelta a la pieza entera (y al lienzo de siempre)
+  for (let k = 0; k < 2; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 170, y: 360, id: 1 }, { x: 230, y: 360, id: 2 }] }); await page.waitForTimeout(60); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(150); }
+  await page.waitForTimeout(300);
+  const z1 = await page.evaluate(() => ({ z: Detras.zoom().s, t: art.style.transform, w: art.width }));
+  assert.ok(z1.z === 1 && !z1.t && z1.w < 1080, 'doble toque con dos dedos: la pieza entera otra vez: ' + JSON.stringify(z1));
+  // el orden de los trazos (borrar, devolver encima, borrar otra vez) y una pieza de antes con iman:false (literal, igual
+  // que con i:0: el núcleo al 100 %, la orilla suave en el radio)
+  const datos = await page.evaluate(() => {
+    const linea = (x0, y0, x1, y1) => { const p = []; for (let i = 0; i <= 20; i++) p.push([Math.round((x0 + (x1 - x0) * i / 20) * 1e4), Math.round((y0 + (y1 - y0) * i / 20) * 1e4)]); return Detras.empaca(p); };
+    const W = 540, H = 675, o = structuredClone(state.doc.objects[0]), d = { ...structuredClone(state.doc), objects: [o] }, a = (m, x, y) => m[4 * (Math.round(y * H) * W + Math.round(x * W)) + 3];
+    const mide = (id, det) => { o.id = id; o.detras = det; return Lienzo.mascara(o, d, W, H, photo).getContext('2d').getImageData(0, 0, W, H).data; };
+    const m = mide('prueba-orden', { trazos: [{ r: 40, b: 1, i: 1, p: linea(.2, .5, .8, .5) }, { r: 40, b: 0, i: 0, p: linea(.5, .4, .5, .6) }, { r: 20, b: 1, i: 1, p: linea(.46, .5, .54, .5) }] });
+    const vieja = mide('prueba-vieja', { iman: false, trazos: [{ r: 60, b: 1, p: linea(.2, .7, .8, .7) }] }), nueva = mide('prueba-nueva', { trazos: [{ r: 60, b: 1, i: 0, p: linea(.2, .7, .8, .7) }] });
+    let dif = 0; for (let i = 3; i < vieja.length; i += 4) dif = Math.max(dif, Math.abs(vieja[i] - nueva[i]));
+    const rp = 60 * Math.min(W, H) / 1000 / H;
+    return { orden: [a(m, .3, .5), a(m, .5, .44), a(m, .5, .5)], dif, perfil: [0, .5, .7, 1, 1.25].map(f => a(vieja, .5, .7 + f * rp)) };
+  });
+  assert.deepEqual(datos.orden, [255, 0, 255], 'los trazos valen en su orden: borrar, devolver encima, borrar otra vez: ' + JSON.stringify(datos.orden));
+  assert.ok(datos.dif === 0 && datos.perfil[0] === 255 && datos.perfil[1] === 255 && datos.perfil[2] === 255 && datos.perfil[3] > 40 && datos.perfil[3] < 215 && datos.perfil[4] === 0, 'una pieza de antes con iman:false: literal (igual que i:0), núcleo al 100 % y orilla suave en el radio: ' + JSON.stringify(datos));
   await tecla('#rail [data-k=detras-listo]');
-  step('REVELAR y DETRÁS: la fila de películas, LO PUESTO deja la foto, FOTO TAMBIÉN, deshacer y guardar; DETRÁS borra, no se mueve con la capa, DEVOLVER, ↶ y la salida', { esquina: { sin: sin.esquina, puesto: puesto.esquina, todo: todo.esquina }, d1, d2, salida });
+  assert.ok(await page.evaluate(() => !Detras.activa() && !art.style.transform && Lienzo.ver == null), '✓ LISTO: la vista de siempre');
+  step('REVELAR y DETRÁS: la fila de películas, LO PUESTO deja la foto, FOTO TAMBIÉN, deshacer y guardar; DETRÁS borra al 100 % (núcleo 255 con IMÁN), el editor muestra el resultado, no se mueve con la capa, DEVOLVER, ↶, VER, 8× con tajo fino en la salida (1350 y 1920), PUNTA, doble toque, el orden y las piezas de antes', { esquina: { sin: sin.esquina, puesto: puesto.esquina, todo: todo.esquina }, d1, d2, salida, nucleo, vista, z8, fino: fino.t.r, c1350: c1350.capa.join(','), datos });
   await context.close();
 }
 

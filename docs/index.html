@@ -3184,6 +3184,14 @@ body.camara-un-nivel [data-cam-tira][data-borde="ambos"] {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 16px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 16px), transparent);
 }
+@media (min-width: 1024px) {
+  body.camara-un-nivel #navStrip [data-cam-tira][data-borde="derecho"] {
+    mask-image: linear-gradient(to left, transparent, #000 20px);
+  }
+  body.camara-un-nivel #navStrip [data-cam-tira][data-borde="ambos"] {
+    mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 20px), transparent);
+  }
+}
 body.camara-un-nivel #camDeck :is(.nav-strip-items, .nav-content) { gap: 8px; }
 html body.camara-un-nivel #camDeck :is(.nav-strip-tile, .nav-strip-action, #navPicker .nav-option) {
   display: flex; flex: 0 0 var(--cam-ficha, 66px); align-items: center; justify-content: center; flex-direction: column;

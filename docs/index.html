@@ -3446,7 +3446,7 @@ body.camara-un-nivel #gesColor .ges-propios :is(.ges-campo, .ges-ranura, .ges-gu
 }
 
 html body.camara-un-nivel #camDeck #cameraContext #cameraFamily [aria-selected="true"] {
-  background: color-mix(in srgb, var(--cam-family-key) 76%, black);
+  background: color-mix(in srgb, var(--cam-family-key) 76%, black) !important;
   color: #fff; border-radius: 999px;
 
 }
@@ -3603,7 +3603,7 @@ html body.camara-un-nivel #camDeck #navPicker .nav-option { font-weight: 800; }
 /* Grano bajo la tinta, sobre las caras compactas y la cápsula del interruptor. */
 html body[data-piel="interfaz"].camara-un-nivel #camDeck .deck-main .cam-capture-face { position: relative; }
 body[data-piel="interfaz"].camara-un-nivel #cameraFamily [aria-selected="true"] {
-  position: relative; isolation: isolate; --si-g-pieza: var(--si-g-tinta-sola);
+  position: relative; isolation: isolate; --si-g-pieza: var(--si-g-banda-ficha);
 }
 body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) #cameraFamily [aria-selected="true"]::after {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;

@@ -3071,8 +3071,8 @@ body.camara-un-nivel {
   --cam-marco: 10px;
   --glass-right: calc(var(--cam-der) + var(--cam-marco));
   --glass-min-top: calc(var(--cam-cabecera) + var(--cam-aire) + var(--cam-marco));
-  --glass-top: max(var(--glass-min-top), calc(100dvh - var(--glass-bottom) - (100vw - var(--glass-x) - var(--glass-right)) * 16 / 9 + 2px));
-  --glass-bottom: calc(var(--cam-alto-banda) + var(--cam-aire) + var(--cam-marco));
+  --glass-top: max(var(--glass-min-top), calc(100dvh - var(--glass-bottom) - (100vw - var(--glass-x) - var(--glass-right)) * 16 / 9));
+  --glass-bottom: calc(var(--cam-alto-banda) + var(--cam-aire) + var(--cam-marco) - .5px);
   --glass-x: calc(var(--cam-izq) + var(--cam-marco));
 }
 @media (max-width: 360px) {
@@ -3084,7 +3084,7 @@ body[data-piel="interfaz"].camara-un-nivel {
   --glass-x: var(--cam-izq);
   --glass-right: var(--cam-der);
   --glass-min-top: calc(var(--cam-cabecera) + 7px);
-  --glass-bottom: calc(var(--cam-alto-banda) + var(--cam-aire) + 9px);
+  --glass-bottom: calc(var(--cam-alto-banda) + var(--cam-aire) + 8px);
 }
 /* El borde del aro de INTERFAZ acaba 0.4 px antes del lienzo que lo pinta. */
 body[data-piel="interfaz"].camara-un-nivel #siMarcoVisor { transform: translateY(.4px); }

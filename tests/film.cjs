@@ -37,7 +37,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/film.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, pickCamera, abreCatalogo, abreCamaras } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, pickCamera, abreCatalogo } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 
 (async () => {

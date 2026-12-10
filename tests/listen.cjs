@@ -11,7 +11,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/listen.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, abreVariantes, abreCatalogo, aLaVista } = require('./lib/harness.cjs');
+const { launch, openFlip, abreVariantes, abreCatalogo } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 // Huella del visor: suma de diferencias entre vecinos (cuánto «bloque» tiene la imagen).
 const print = page => page.evaluate(() => {

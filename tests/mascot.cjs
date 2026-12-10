@@ -132,13 +132,15 @@ async function tresColores(page) {
   const PUNTOS = { frente: [41.6, 58], medio: [41.6, 68.5], atras: [41.6, 75.2] };
   const mira = async () => {
     const box = await page.locator('#deckShutter .silueta').boundingBox();
-    const shot = (await page.screenshot({ clip: { x: box.x, y: box.y, width: 88, height: 84 } })).toString('base64');
+    const shot = (await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: box.height } })).toString('base64');
     return page.evaluate(async ([data, puntos]) => {
       const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-      const k = img.width / 88, out = {};
+      const scale = Math.min(img.width / 88, img.height / 84);
+      const dx = (img.width - 88 * scale) / 2, dy = (img.height - 84 * scale) / 2, out = {};
       for (const [zona, [x, y]] of Object.entries(puntos)) {
-        const d = g.getImageData(Math.round((x - 1.2) * k), Math.round((y - 1.2) * k), Math.round(2.4 * k), Math.round(2.4 * k)).data, m = [0, 0, 0];
+        const d = g.getImageData(Math.round(dx + (x - 1.2) * scale), Math.round(dy + (y - 1.2) * scale),
+          Math.max(1, Math.round(2.4 * scale)), Math.max(1, Math.round(2.4 * scale))).data, m = [0, 0, 0];
         for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) m[j] += d[i + j] / (d.length / 4);
         out[zona] = m.map(Math.round);
       }

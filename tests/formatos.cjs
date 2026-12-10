@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {launch, openFlip, cierraPrimera, abreCamaras, abreVariantes, aReposo, esperaBanda } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, abreCamaras, abreVariantes, esperaBanda } = require('./lib/harness.cjs');
 
 const pantallas = [[360,640],[360,800],[393,852],[395,741],[412,915],[430,932]];
 const formatos = ['9:16','4:5','1:1','4:3','3:2','16:9'];

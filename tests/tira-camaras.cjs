@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ENGINE, launch, openFlip, pickCamera } = require('./lib/harness.cjs');
+const { ENGINE, launch, openFlip, pickCamera, abreCamaras, abreVariantes, aReposo, aLaVista, esperaBanda } = require('./lib/harness.cjs');
 
 const reference = process.env.FLIP_TIRA_BASE_URL;
 const shots = process.env.FLIP_TIRA_CAPTURAS;
@@ -14,13 +14,20 @@ const aspects = [[4, 3], [9, 16], [1, 1], [16, 9]];
 const cameras = [['VFD', 'NEON'], ['CONSOLA', 'PIXEL'], ['DSI', 'STD']];
 
 async function measure(page, family, variant, [aw, ah]) {
+  const twoBands = await page.locator('#cameraContext').count();
+  if (twoBands) await aReposo(page);
   await page.evaluate(([f, v, w, h]) => {
     _setCamFamily(f, v);
     if (_getCurrentAspectId() !== w + ':' + h) applyCamAspect(w, h);
   }, [family, variant, aw, ah]);
   await page.waitForFunction(() => !cameraRequest);
+  if (twoBands) {
+    await esperaBanda(page);
+    await abreCamaras(page);
+    await aLaVista(page, '#navStrip [data-strip-family="' + family + '"][aria-pressed="true"]');
+  }
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
-  return page.evaluate(() => {
+  return page.evaluate(twoBands => {
     const rect = n => n?.getBoundingClientRect();
     const nodes = [
       '#shellTop', '#navRail', '#deckGroups', '#navStrip', '#deckShutter', '#deckGallery', '#deckModeSwitch', '#deckAdjust', '#deckFlip',
@@ -44,29 +51,36 @@ async function measure(page, family, variant, [aw, ah]) {
     const items = document.querySelector('#navStrip .nav-strip-items');
     if (!items) return { size: [image.width, image.height], gaps };
     const viewport = rect(items);
-    const active = items.querySelector('[aria-pressed="true"]');
+    const active = [...items.querySelectorAll('[data-strip-family][aria-pressed="true"]')].find(n => {
+      const r = rect(n);
+      return r.left >= viewport.left - .5 && r.right <= viewport.right + .5;
+    }) || items.querySelector('[data-strip-family][aria-pressed="true"]');
     const activeBox = rect(active);
-    const buttons = [...document.querySelectorAll('#navStrip button')].filter(n => !n.hidden);
+    const buttons = [...document.querySelectorAll('#navStrip button')].filter(n => !n.hidden && rect(n).width);
     const visible = buttons.reduce((n, button) => {
       const b = rect(button);
       return n + Number(button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)));
     }, 0);
     return {
-      size: [image.width, image.height], gaps, visible,
+      size: [image.width, image.height], visible,
+      gaps: twoBands ? [{after: 'contexto', before: 'captura',
+        px: rect(document.querySelector('.deck-main')).top - rect(document.getElementById('cameraContext')).bottom}] : gaps,
+      capacidad: twoBands ? Math.ceil(viewport.width / 52) + 1 : 7,
       active: active?.dataset.stripFamily,
       activeVisible: !!activeBox && activeBox.left >= viewport.left - 0.5 && activeBox.right <= viewport.right + 0.5,
       activePhoto: active && getComputedStyle(active.querySelector('i')).backgroundImage,
-      clippedCaptions: [...items.children].filter(tile => {
-        const b = rect(tile), css = getComputedStyle(tile.querySelector('span'));
-        return css.visibility === 'visible' && css.display !== 'none'
-          && (b.left < viewport.left - 0.5 || b.right > viewport.right + 0.5);
+      clippedCaptions: [...items.querySelectorAll('.nav-strip-tile > span')].filter(label => {
+        const r = rect(label), css = getComputedStyle(label);
+        if (!r.width || !r.height || css.visibility !== 'visible') return false;
+        const intersects = r.left < viewport.right - .5 && r.right > viewport.left + .5;
+        return intersects && (r.left < viewport.left - .5 || r.right > viewport.right + .5);
       }).length,
       minTouch: Math.min(...buttons.map(n => { const b = rect(n); return Math.min(b.width, b.height); })),
       deslizante: items.scrollWidth > items.clientWidth,
       compact: items.closest('#navRail') !== null,
       separateFromImage: viewport.left >= image.right - 0.5 || viewport.top >= image.bottom - 0.5,
     };
-  });
+  }, twoBands);
 }
 
 async function open(browser, url, [width, height], piel, tema) {
@@ -87,14 +101,18 @@ async function photo(page, folder, name) {
 }
 
 async function shortcuts(page) {
+  await aReposo(page);
   await page.evaluate(() => _setCamFamily('DSI', 'STD'));
+  await esperaBanda(page);
+  await abreCamaras(page, 'digital');
   const tira = page.locator('#navStrip');
   const photo = tira.locator('[data-strip-family="DSI"] canvas');
   await photo.waitFor();
   // El mismo sensor virtual cambia de luz. La miniatura debe seguir al visor.
   await page.evaluate(() => { window.__flipSceneCamera.scene = 'flat'; window.__flipSceneCamera.options = { value: 12 }; });
-  const matchesVisor = ({ light }) => {
+  const matchesVisor = ({ light, sourceOnly }) => {
     const thumb = document.querySelector('[data-strip-family="DSI"] canvas');
+    if (!thumb) return false;
     const sample = document.createElement('canvas');
     sample.width = sample.height = 8;
     const ctx = sample.getContext('2d', { willReadFrequently: true });
@@ -112,27 +130,35 @@ async function shortcuts(page) {
     scaled.height = thumb.height;
     scaled.getContext('2d').drawImage(document.getElementById('display'), 0, 0, scaled.width, scaled.height);
     const onScreen = red(scaled);
-    return (light ? onScreen > 60 : onScreen < 25) && Math.abs(red(thumb) - onScreen) < 5;
+    return (light ? onScreen > 60 : onScreen < 25) && (sourceOnly || Math.abs(red(thumb) - onScreen) < 5);
   };
+  await page.waitForFunction(matchesVisor, { light: false, sourceOnly: true });
+  await aReposo(page);
+  await abreCamaras(page, 'digital');
   await page.waitForFunction(matchesVisor, { light: false });
   await page.evaluate(() => { window.__flipSceneCamera.options = { value: 245 }; });
+  await page.waitForFunction(matchesVisor, { light: true, sourceOnly: true });
+  await aReposo(page);
+  await abreCamaras(page, 'digital');
   await page.waitForFunction(matchesVisor, { light: true });
   await page.evaluate(() => { window.__flipSceneCamera.scene = 'roomLit'; window.__flipSceneCamera.options = {}; });
-  await tira.locator('[data-strip-family="AUTO03"]').tap();
+  await tira.locator('[data-strip-family="AUTO03"]:not([data-strip-variant])').tap();
   assert.equal(await page.evaluate(() => camFamily), 'AUTO03', 'una ficha cambia de cámara con un toque');
-  assert.equal(await tira.locator('[data-strip-family="AUTO03"]').getAttribute('aria-pressed'), 'true');
-  await page.locator('[data-nav-open="variants"]').tap();
+  assert.equal(await tira.locator('[data-strip-family="AUTO03"]:not([data-strip-variant])').getAttribute('aria-pressed'), 'true');
+  await abreVariantes(page, sel => page.locator(sel).first().tap());
   const flash = page.locator('#navPicker [data-nav-variant="FLASH"]');
-  assert.match(await flash.locator('img').getAttribute('src'), /look-AUTO03-FLASH\.webp/);
+  assert.match(await flash.locator('i').evaluate(n => getComputedStyle(n).backgroundImage), /look-AUTO03-FLASH\.webp/);
   await flash.tap();
   assert.equal(await page.evaluate(() => camVariant), 'FLASH');
-  assert.equal(await tira.locator('[aria-pressed="true"]').getAttribute('data-strip-family'), 'AUTO03');
+  assert.equal(await tira.locator('[data-strip-family="AUTO03"][data-strip-variant="FLASH"]').getAttribute('aria-pressed'), 'true');
   await pickCamera(page, 'FILM', 'VIVA50');
   const film = tira.locator('[data-strip-family="FILM"][data-strip-variant="VIVA50"]');
   assert.equal(await film.getAttribute('aria-pressed'), 'true');
+  await abreCamaras(page);
   assert.ok(await tira.locator('.nav-strip-items').evaluate(n => n.scrollWidth > n.clientWidth), 'la tira se puede deslizar');
   await pickCamera(page, 'CLON');
-  assert.equal(await tira.locator('[aria-pressed="true"]').getAttribute('data-strip-family'), 'CLON');
+  const clon = tira.locator('[data-strip-family="CLON"]:not([data-strip-variant])');
+  assert.equal(await clon.getAttribute('aria-pressed'), 'true', 'CLON queda marcado en la tira tras elegirlo');
 }
 
 async function railsFollowDeck(page) {
@@ -150,7 +176,7 @@ async function railsFollowDeck(page) {
         await frames();
         const { der, imagen, cristal } = flipGestos.rieles();
         const cruza = der.y < imagen.y + imagen.h - 0.5 && der.y + der.h > imagen.y + 0.5;
-        if (cruza || der.y < cristal.y - 0.5 || der.y + der.h > cristal.y + cristal.h + 0.5) {
+        if (cruza || der.y < cristal.y + cristal.h - 0.5 || der.y + der.h > innerHeight + 0.5) {
           problems.push({ cuadro: w + ':' + h, cuadroDeTransicion: i, der, imagen, cristal });
         }
       }
@@ -175,7 +201,7 @@ async function railsFollowDeck(page) {
           const max = Math.max(0, ...actual.gaps.map(g => g.px));
           if (max > 24) problems.push({ donde, franja: actual.gaps.filter(g => g.px > 24) });
           if (!actual.activeVisible || actual.active !== f || !actual.activePhoto?.includes('.webp') || !actual.separateFromImage
-            || actual.minTouch < 44 || actual.visible > 7 || actual.clippedCaptions) problems.push({ donde, tira: actual });
+            || actual.minTouch < 44 || actual.visible > actual.capacidad || actual.clippedCaptions) problems.push({ donde, tira: actual });
           maxGap = Math.max(maxGap, max);
           maxVisible = Math.max(maxVisible, actual.visible);
           if (base) {
@@ -197,9 +223,14 @@ async function railsFollowDeck(page) {
         }
         if (viewport[0] > viewport[1] && tema === 'principal') {
           await final.page.evaluate(() => _setCamFamily('VFD', 'NEON'));
-          await final.page.waitForFunction(() => document.getElementById('navStrip').parentElement.id === 'camDeck');
+          await aReposo(final.page);
+          await abreCamaras(final.page);
+          assert.equal(await final.page.locator('#cameraChoose #navStrip').isVisible(), true);
+          await aReposo(final.page);
           await final.page.evaluate(() => _setCamFamily('CONSOLA', 'PIXEL'));
-          await final.page.waitForFunction(() => document.getElementById('navStrip').parentElement.id === 'navRail');
+          await esperaBanda(final.page);
+          await abreCamaras(final.page);
+          assert.equal(await final.page.locator('#cameraChoose #navStrip').isVisible(), true);
         }
         assert.deepEqual(final.errors, [], 'errores de la app');
       } finally {

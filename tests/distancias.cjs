@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { URL, ENGINE, launch, openFlip } = require('./lib/harness.cjs');
+const { URL, ENGINE, launch, openFlip, abreCamaras, abreCatalogo, abreVariantes, aReposo, aLaVista, esperaBanda } = require('./lib/harness.cjs');
 
 const sizes = [[360, 640], [395, 741]].filter(([w]) => !process.env.FLIP_SIZE || w === +process.env.FLIP_SIZE);
 const skins = ['interfaz', 'objeto'].filter(s => !process.env.FLIP_PIEL || s === process.env.FLIP_PIEL);
@@ -17,24 +17,17 @@ const captures = process.env.FLIP_CAPTURAS;
 const repeats = Number(process.env.FLIP_REPETICIONES || 0);
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
 const formats = [[4, 3], [9, 16], [1, 1], [16, 9]];
-// Referencia v144 medida con la misma escena en Chromium y WebKit. Permite comprobar C4
-// aunque el integrador no levante el segundo servidor. El orden es 4:3, 9:16, 1:1, 16:9.
-const reference = {
-  '360-interfaz': { mandos: 29, cuadro: [[316,237], [169,300], [272,272], [360,202]] },
-  '360-objeto':   { mandos: 32, cuadro: [[276,207], [149,266], [232,232], [320,180]] },
-  '395-interfaz': { mandos: 31, cuadro: [[395,296], [226,401], [351,351], [395,222]] },
-  '395-objeto':   { mandos: 34, cuadro: [[355,266], [206,367], [311,311], [355,199]] },
-};
+// Mandos visibles de la referencia v144 con la misma escena en Chromium y WebKit.
+const reference = { '360-interfaz': 29, '360-objeto': 32, '395-interfaz': 31, '395-objeto': 34 };
 const sheet = '#navPicker[open]';
-const current = '#navRail [data-nav-open="variants"]';
+const current = '[data-nav-open="variants"]';
 const foldedCameras = '#navCameraToggle[aria-expanded="false"]:not([hidden])';
-const previous = '#navPicker [data-nav-previous]';
+const previous = '#navPicker[open] [data-nav-previous]';
 const all = '[data-nav-all]';
-const groupKey = id => '#deckGroups [data-nav-open="' + id + '"]';
 const filterKey = id => '#shellLauncher [data-module="' + id + '"]';
-const stripTile = ({family,variant}) => '[data-strip-family="' + family + '"]' + (variant ? '[data-strip-variant="'+variant+'"]' : '');
+const stripTile = ({family,variant}) => '[data-strip-family="' + family + '"]' + (variant ? '[data-strip-variant="'+variant+'"]' : ':not([data-strip-variant])');
 const option = ({ family, variant }) => sheet + ' [data-nav-family="' + family + '"]' +
-  (variant ? '[data-nav-variant="' + variant + '"]' : '');
+  (variant ? '[data-nav-variant="' + variant + '"]' : ':not([data-nav-variant])');
 const idOf = ({ family, variant }) => family + (variant ? ':' + variant : '');
 const route = (desde, hacia) => ({ desde, hacia, toques: 0, deslizamientos: 0, pasos: [] });
 
@@ -55,14 +48,14 @@ function geometry() {
     if (r) return [r.x, r.y, r.width, r.height].map(n => +n.toFixed(1));
     return null;
   };
-  const visor = rect('#display'), banda = rect('#navRail') || rect(document.body.dataset.piel === 'objeto' ? '#deckVariants' : '.si-banda-cabeza');
+  const visor = rect('#display'), banda = rect('#cameraContext') || rect('#navRail') || rect(document.body.dataset.piel === 'objeto' ? '#deckVariants' : '.si-banda-cabeza');
   const hoja = rect('#navPicker[open] .nav-panel');
   const counts = [...document.querySelectorAll('button,[role="button"],input,select,a[href]')].filter(n => {
     const r = n.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return r.width > 0 && r.height > 0 && top && (top === n || n.contains(top) || top.contains(n));
   });
   const aro = parseFloat(getComputedStyle(document.body).getPropertyValue('--si-aro')) || 0;
-  return { visor, banda, aro, mandos: counts.length,
+  return { visor, banda, aro, recuadro: rect('#osd'), mandos: counts.length,
     mandosTira: counts.filter(n => n.closest('#navStrip')).length,
     hueco: banda ? +(banda[1] - visor[1] - visor[3]).toFixed(1) : null, hoja,
     fondo: hoja ? getComputedStyle(document.querySelector('#navPicker'), '::backdrop').backgroundColor : null };
@@ -98,12 +91,21 @@ function paint(page) {
   return page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
 }
 async function tap(page, selector, result) {
-  if (selector.startsWith('[data-strip-family') && !await page.locator(selector).evaluate(n => {
-    const box=n.getBoundingClientRect(), row=n.parentElement.getBoundingClientRect();
+  const key = page.locator(selector).first();
+  const actual = '[data-strip-family], .nav-option, [data-nav-open="variants"], .ges-fav';
+  if (await key.evaluate((n, sel) => n.matches(sel) && !!n.closest('[data-cam-tira]'), actual) && !await key.evaluate(n => {
+    const box=n.getBoundingClientRect(), row=n.closest('[data-cam-tira]').getBoundingClientRect();
     return box.left>=row.left-.5 && box.right<=row.right+.5;
   })) {
-    await page.locator(selector).scrollIntoViewIfNeeded();
-    if (result) result.deslizamientos++;
+    await key.evaluate(n => {
+      const row = n.closest('[data-cam-tira]');
+      row.scrollLeft += n.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    });
+    await paint(page);
+    if (result) {
+      result.deslizamientos++;
+      result.pasos.push({ desplazarHasta: selector });
+    }
   }
   const element = await page.waitForFunction(hit, selector, { timeout: 4500 }).catch(async error => {
     const state = await page.evaluate(() => [camFamily, camVariant, document.querySelector('#navPicker[open] .nav-content')?.dataset.view, document.querySelector('#navPicker[open] h2')?.textContent]);
@@ -120,7 +122,7 @@ async function tap(page, selector, result) {
     // El hit-test confirma que el mando está alcanzable. El localizador espera su caja estable.
     const scroll = () => page.evaluate(() => [scrollX, scrollY, document.querySelector('#navPicker .nav-content')?.scrollTop || 0]);
     const before = await scroll();
-    await page.locator(selector).tap();
+    await key.tap();
     assert.deepEqual(await scroll(), before, 'un toque no desliza: ' + selector);
   } else await page.touchscreen.tap(...point);
   if (result) {
@@ -129,18 +131,32 @@ async function tap(page, selector, result) {
   }
 }
 async function prepare(page, look) {
-  await page.evaluate(({ family, variant }) => {
-    if (camFamily !== family) _setCamFamily(family, variant);
-    else if (camVariant !== variant) { camVariant = variant; _applyCamState(); }
+  await aReposo(page);
+  const changed = await page.evaluate(({ family, variant }) => {
+    if (camFamily !== family) {
+      _setCamFamily(family, variant);
+      return 'familia';
+    }
+    if (camVariant !== variant) {
+      camVariant = variant;
+      _applyCamState();
+      return 'variante';
+    }
+    return null;
   }, look);
+  if (changed === 'familia') await esperaBanda(page);
+  else if (changed === 'variante') await paint(page);
 }
-async function openCamerasForVariants(page, result) {
-  // En la pantalla corta, VIRTUAL puede plegar la tira en el siguiente cuadro.
-  if (page.viewportSize().height === 640) await paint(page);
-  if (await page.locator('#camDeck').getAttribute('data-visor') !== 'plegado') return 0;
-  await tap(page, foldedCameras, result);
-  await page.locator('#navCameraToggle[aria-expanded="true"]').waitFor();
-  return 1;
+const conToques = (page, result) => selector => tap(page, selector, result);
+async function variantes(page, result) {
+  const start = result?.toques || 0;
+  await abreVariantes(page, conToques(page, result));
+  return result ? result.toques - start - 1 : 0;
+}
+async function camaras(page, group, result) {
+  const start = result?.toques || 0;
+  await abreCamaras(page, group, conToques(page, result));
+  return result ? result.toques - start : 0;
 }
 async function assertLook(page, look) {
   await page.waitForFunction(({ family, variant }) => camFamily === family && (!variant || camVariant === variant), look, { timeout: 1800 });
@@ -153,14 +169,18 @@ async function targetsFit(page, selectors) {
     .filter(n => n.getClientRects().length && !n.disabled)
     .filter(n => {
       const r = n.getBoundingClientRect();
-      return r.width < 44 || r.height < 44 || r.x < -1 || r.right > innerWidth + 1 ||
+      const strip = n.closest('[data-cam-tira]');
+      return r.width < 44 || r.height < 44 || (strip ? r.width > strip.clientWidth + 1 : r.x < -1 || r.right > innerWidth + 1) ||
         !(n.getAttribute('aria-label') || n.textContent).trim();
     }).map(n => ({ texto: n.textContent.trim(), w: n.offsetWidth, h: n.offsetHeight })), selectors);
   assert.deepEqual(missing, [], 'nombre accesible y blanco de al menos 44 px');
 }
 async function adjacent(page, cdp, direction) {
   await paint(page);
-  const target = await page.locator(current).isVisible() ? current : all;
+  const film = await page.evaluate(() => CAM_FAMILIES[camFamily].porVariante);
+  if (!film && !await page.locator('#navRail ' + current).isVisible()) await camaras(page);
+  const target = film ? '#display' : current;
+  if (!film) await aLaVista(page, target);
   const b = await page.locator(target).boundingBox();
   const x = b.x + b.width * (direction > 0 ? .72 : .28), y = b.y + b.height / 2, dx = -direction * 56;
   if (cdp) {
@@ -195,7 +215,7 @@ async function measure(browser, piel, width, height) {
   const out = { motor: ENGINE, piel, pantalla: [width, height], antes: before, cuadros: {}, coberturas: {},
     camaras: [], looks: [], variantes: [], adyacentes: [], filtros: [], atajos: [], mandos: [] };
   try {
-    assert.equal(await page.locator('#navRail').isVisible(), true, 'la navegación abre de fábrica');
+    assert.equal(await page.locator('#cameraHome').isVisible(), true, 'la navegación abre de fábrica');
     const inventory = await page.evaluate(() => {
       const cameras = [...document.querySelectorAll('#deckLooks [data-family]')].map(n => ({
         family: n.dataset.family, group: n.dataset.group, variant: n.dataset.variant, nombre: n.querySelector('span').textContent,
@@ -221,15 +241,13 @@ async function measure(browser, piel, width, height) {
       assert.ok(dims.mandosTira <= 7 && dims.mandos <= 38, 'C4 · hasta seis fichas más el conmutador de la tira');
       const saved = reference[width + '-' + piel];
       const base = before?.[format];
-      if (format === '4:3') assert.ok(sinTira <= (base ? base.mandos - base.mandosTira : saved.mandos), 'C4 · subieron los mandos fuera de la tira');
-      const minimum = before?.[format].visor.slice(2) || saved.cuadro[formats.findIndex(([w, h]) => w + ':' + h === format)];
-      const introdujoAro = dims.aro === 7 && !base?.aro;
-      const reserva = introdujoAro ? 14 : 0;
+      if (format === '4:3') assert.ok(sinTira <= (base ? base.mandos - base.mandosTira : saved), 'C4 · subieron los mandos fuera de la tira');
       const [ancho, alto] = format.split(':').map(Number);
-      const cambioAncho = reserva * Math.max(1, ancho / alto);
-      const cambioAlto = reserva * Math.max(1, alto / ancho);
-      assert.ok(dims.visor[2] >= minimum[0] - cambioAncho - 1 && dims.visor[3] >= minimum[1] - cambioAlto - 1,
-        'C4 · encogió el visor más allá del espacio del aro ' + format);
+      const cuadro = dims.recuadro;
+      const availableWidth = Math.min(cuadro[2], cuadro[3] * ancho / alto);
+      const availableHeight = Math.min(cuadro[3], cuadro[2] * alto / ancho);
+      assert.ok(dims.visor[2] >= availableWidth - 1 && dims.visor[3] >= availableHeight - 1,
+        'C4 · la foto aprovecha toda la retícula dentro del aro: ' + format + ' ' + JSON.stringify(dims));
       if (dims.aro) assert.equal(dims.aro, 7, 'C4 · el aro de INTERFAZ mide 7 px');
     }
     if (soloGeometria) {
@@ -241,8 +259,8 @@ async function measure(browser, piel, width, height) {
       assert.deepEqual(errors, []);
       return { motor: ENGINE, piel, pantalla: [width,height], cuadros: out.cuadros };
     }
-    await targetsFit(page, '#navRail > button, #deckGroups [data-group]');
-    const initialBand = await page.locator('#navRail').boundingBox();
+    await targetsFit(page, '#cameraHome button, #navCameraToggle');
+    const initialBand = await page.locator('#cameraContext').boundingBox();
     assert.equal(await page.locator(previous).isVisible(), false, 'sin cámara anterior');
     await snapshot(page, piel, width, 'inicio');
     await page.evaluate(() => pauseFrames(true));
@@ -252,9 +270,8 @@ async function measure(browser, piel, width, height) {
     }
     for (const group of ['film', 'digital', 'custom']) {
       const dims = await page.evaluate(geometry);
-      await tap(page, groupKey(group));
-      await tap(page, all);
-      await targetsFit(page, sheet + ' .nav-grid button');
+      await abreCatalogo(page, group, conToques(page));
+      await targetsFit(page, sheet + ' .nav-content button');
       const opened = await page.evaluate(geometry);
       assert.deepEqual(opened.visor, dims.visor, 'C4 · cambiar la hoja no cambia el visor');
       assert.equal(opened.fondo, 'rgba(0, 0, 0, 0)');
@@ -263,25 +280,24 @@ async function measure(browser, piel, width, height) {
       await closeOutside();
     }
     async function chooseCamera(camera, result) {
-      // Con la tira plegada (pantalla corta), «Cámaras» la despliega: un toque más, como en Variantes.
-      const extra = await openCamerasForVariants(page, result);
-      if (await page.locator(groupKey(camera.group)).getAttribute('aria-selected') !== 'true') await tap(page, groupKey(camera.group), result);
+      const navigation = await camaras(page, camera.group, result);
       await tap(page, stripTile(camera), result);
       await assertLook(page, camera);
-      return extra;
+      return navigation;
     }
     async function chooseVariant(target, result) {
-      const extra = await openCamerasForVariants(page, result);
-      await tap(page, target.group === 'film' ? all : current, result);
+      if (target.group === 'film') return chooseCamera(target, result);
+      const navigation = await variantes(page, result);
       await tap(page, option(target), result);
       await assertLook(page, target);
-      return extra;
+      return navigation;
     }
     for (const camera of inventory.cameras) {
       await prepare(page, boot);
       const r = route(idOf(boot), idOf(camera));
       const extra = await chooseCamera(camera, r);
-      assert.ok(r.toques <= 2 + extra && r.deslizamientos <= 1, 'C2 · ' + r.hacia);
+      assert.equal(r.toques, extra + 1, 'C2 · un toque en la ficha de ' + r.hacia);
+      assert.ok(extra <= 3 && r.deslizamientos <= 1, 'C2 · abrir Cámaras, hasta dos cambios de familia y alcanzar la ficha ' + r.hacia);
       out.camaras.push(r);
     }
     for (const source of sources) for (const target of inventory.looks) {
@@ -296,8 +312,7 @@ async function measure(browser, piel, width, height) {
           await assertLook(page, target);
         }
         else {
-          extra = await openCamerasForVariants(page, r);
-          await tap(page, groupKey(target.group), r);
+          extra = await camaras(page, target.group, r);
           const key = page.locator(all);
           const box = await key.boundingBox(), x = box.x + box.width/2, y = box.y + box.height/2;
           if (cdp) {
@@ -306,6 +321,11 @@ async function measure(browser, piel, width, height) {
           } else { await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x,y-32,{steps:4}); }
           const card = page.locator(option({family:target.family}));
           await card.waitFor();
+          await card.evaluate(el => {
+            const row = el.closest('.nav-content');
+            row.scrollLeft += el.getBoundingClientRect().left - row.getBoundingClientRect().left;
+          });
+          await paint(page);
           const dest = await card.boundingBox();
           const endpoint = {x:dest.x+dest.width/2,y:dest.y+dest.height/2};
           if (cdp) {
@@ -313,21 +333,23 @@ async function measure(browser, piel, width, height) {
             await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
           } else { await page.mouse.move(endpoint.x,endpoint.y,{steps:4}); await page.mouse.up(); }
           r.deslizamientos++;
-          await assertLook(page,{family:target.family});
-          extra = Math.max(extra, await openCamerasForVariants(page, r));
-          await tap(page, current, r);
+          await assertLook(page,{family:target.family}).catch(async error => {
+            const actual = await page.evaluate(() => [camFamily, camVariant, document.querySelector('#navPicker[open]')?.getAttribute('aria-label')]);
+            throw new Error(r.desde + ' → ' + r.hacia + ' · gesto de abrir y elegir · ' + JSON.stringify({ endpoint, actual }), { cause: error });
+          });
+          extra += await variantes(page, r);
           await tap(page, option(target), r);
           await assertLook(page, target);
         }
       }
-      assert.ok(r.toques <= 3 + extra && r.deslizamientos <= 1, 'C3 · ' + r.desde + ' a ' + r.hacia);
+      assert.ok(r.toques <= 3 + extra && r.deslizamientos <= 2,
+        'C3 · abrir y elegir, más un desplazamiento si la variante no cabe: ' + r.desde + ' a ' + r.hacia);
       out.looks.push(r);
     }
     await prepare(page, pixel);
-    await openCamerasForVariants(page);
     const dims = await page.evaluate(geometry);
-    await tap(page, current);
-    await targetsFit(page, sheet + ' .nav-grid button');
+    await variantes(page);
+    await targetsFit(page, sheet + ' .nav-content button');
     const variantsOpen = await page.evaluate(geometry);
     assert.deepEqual(dims.visor, variantsOpen.visor, 'C4 · hoja de variantes');
     assert.equal(variantsOpen.fondo, 'rgba(0, 0, 0, 0)');
@@ -346,14 +368,15 @@ async function measure(browser, piel, width, height) {
         await prepare(page, source);
         const r = route(idOf(source), idOf(target));
         const extra = await chooseVariant(target, r);
-        assert.ok(r.toques <= 2 + extra && r.deslizamientos === 0, 'C1 · ' + r.desde + ' a ' + r.hacia);
+        const film = target.group === 'film';
+        assert.equal(r.toques, extra + (film ? 1 : 2), 'C1 · elegir ' + r.hacia + ' desde ' + r.desde);
+        assert.ok(r.deslizamientos <= (film ? 1 : 1 + extra), 'C1 · como máximo un deslizamiento por tira recorrida para ' + r.hacia);
         out.variantes.push(r);
       }
       if (others.length < 2) {
         await prepare(page, source);
         assert.equal(await page.locator(current).isVisible(), false);
-        await openCamerasForVariants(page);
-        await tap(page, all);
+        await abreCatalogo(page, source.group, conToques(page));
         assert.ok(await page.locator(sheet + ' .nav-option').count() > 1, 'C5 · ' + source.nombre);
         await closeOutside();
         continue;
@@ -362,9 +385,11 @@ async function measure(browser, piel, width, height) {
         await prepare(page, source);
         const target = others[(others.indexOf(source) + others.length + d) % others.length];
         const r = route(idOf(source), idOf(target));
-        await openCamerasForVariants(page, r);
         await adjacent(page, cdp, d);
-        await assertLook(page, target);
+        await assertLook(page, target).catch(async error => {
+          const actual = await page.evaluate(() => camFamily + ':' + camVariant);
+          throw new Error(r.desde + ' → ' + r.hacia + ' · deslizamiento · quedó ' + actual, { cause: error });
+        });
         assert.equal(await page.locator(sheet).count(), 0);
         out.adyacentes.push({ ...r, deslizamientos: 1 });
       }
@@ -380,26 +405,34 @@ async function measure(browser, piel, width, height) {
     await chooseCamera({ family: boot.family, group: boot.group }, route(idOf(pixel), idOf(boot)));
     await chooseCamera({ family: pixel.family, group: pixel.group }, route(idOf(boot), pixel.family));
     await assertLook(page, pixel);
-    await openCamerasForVariants(page);
-    await tap(page, current);
+    await variantes(page);
     assert.equal(await page.locator(sheet+' [data-nav-variant]').count(), 12);
     await closeOutside();
-    assert.equal((await page.locator('#navRail').boundingBox()).height, initialBand.height);
+    assert.equal((await page.locator('#cameraContext').boundingBox()).height, initialBand.height);
     const prev = route(idOf(pixel), idOf(boot));
-    await tap(page, all, prev);
-    assert.match(await page.locator(previous).innerText(), /La anterior.*DSi/i);
+    await aReposo(page);
+    await abreCatalogo(page, 'digital', conToques(page, prev));
+    assert.match(await page.locator(previous).getAttribute('aria-label'), /La anterior.*DSi/i);
     await tap(page, previous, prev);
     await assertLook(page, boot);
-    assert.equal(prev.toques, 2);
+    assert.equal(prev.toques, 3, 'Cámaras, Ver todas, Anterior');
     out.atajos.push(prev);
 
     const saved = await page.evaluate(() => { flipFavoritos.marcar(true); return flipFavoritos.actual()?.id; });
     assert.ok(saved);
     await prepare(page, pixel);
     const fav = route(idOf(pixel), idOf(boot));
-    await tap(page, '#gesTira [data-fav=' + JSON.stringify(saved) + ']', fav);
+    const mini = '.ges-fav[data-fav=' + JSON.stringify(saved) + ']';
+    const faltan = !await page.locator(mini).isVisible();
+    if (faltan) {
+      await abreCatalogo(page, undefined, conToques(page, fav));
+      const link = sheet + ' .nav-content > .nav-option:first-child';
+      assert.equal(await page.locator(link).innerText(), 'Favoritos');
+      await tap(page, link, fav);
+    }
+    await tap(page, mini, fav);
     await assertLook(page, boot);
-    assert.equal(fav.toques, 1);
+    assert.equal(fav.toques, faltan ? 4 : 1, 'un toque en reposo o Cámaras, Ver todas, Favoritos y la miniatura');
     out.atajos.push(fav);
     await page.evaluate(() => { flipFavoritos.marcar(false); pauseFrames(false); });
     for (const [filter, label] of inventory.filters) {
@@ -472,7 +505,7 @@ async function repeatCases(browser) {
       await tap(page, '.ges-estrella');
       const fav = await page.evaluate(() => flipFavoritos.actual()?.id);
       assert.ok(fav, 'la estrella guardó DSi');
-      await tap(page, groupKey('custom'));
+      await camaras(page, 'custom');
       await tap(page, stripTile({ family: 'CLON' }));
       await assertLook(page, { family: 'CLON', variant: 'NUEVO' });
       await paint(page);
@@ -488,13 +521,13 @@ async function repeatCases(browser) {
 
 async function verifyMemory(browser) {
   const { page, context } = await open(browser, URL, 'interfaz', 395, 741);
-  const digital = () => page.locator(groupKey('digital')).tap();
-  const select = family => page.locator(stripTile({ family })).tap();
+  const digital = () => camaras(page, 'digital');
+  const select = family => tap(page, stripTile({ family }));
   try {
     await digital();
     await select('CONSOLA');
     await assertLook(page, { family: 'CONSOLA', variant: 'B128' });
-    await page.locator(current).tap();
+    await variantes(page);
     await page.locator(option({ family: 'CONSOLA', variant: 'PIXEL' })).tap();
     await digital();
     await select('DSI');

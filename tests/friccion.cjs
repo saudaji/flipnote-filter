@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, abreCatalogo, aReposo, esperaBanda } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, abreCatalogo, esperaBanda } = require('./lib/harness.cjs');
 
 // Cuenta blancos de acción que pueden recibir un toque. La ventana desplazable de
 // la tira es un contenedor. El selector de color libre sí cuenta como mando fijo.

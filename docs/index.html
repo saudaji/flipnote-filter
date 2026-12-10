@@ -3281,6 +3281,12 @@ html body.camara-un-nivel #gesRiel .ges-fav {
 html body.camara-un-nivel #gesRiel .ges-fav i { width: 32px; left: calc(50% - 16px); }
 html body.camara-un-nivel #gesRiel .ges-fav span { left: calc(50% - 15px); right: calc(50% - 15px); }
 html body.camara-un-nivel #gesRiel #gesCuadro { order: 1; height: 44px; }
+/* Piel objeto en tema oscuro: el riel en reposo no lleva tecla clara debajo, va impreso sobre el cuerpo
+   azul. Con la tinta de las teclas (oscura) el cuadro, la estrella y VARIOS no se veían: aquí llevan la
+   tinta clara que el riel tenía sobre el marco. */
+html body[data-piel="objeto"][data-tema="oscuro"].camara-un-nivel #cameraHome #gesRiel {
+  --ges-tinta: #F4F1EA; --ges-suave: rgba(244, 241, 234, .66); --ges-acento: #F2C14E; --ges-sobre-acento: #15160F;
+}
 body.camara-un-nivel #gesColor { gap: 8px; }
 body.camara-un-nivel #gesColor :is(.ges-muestras, .ges-propios, .ges-ranuras) { gap: 8px; }
 body.camara-un-nivel #gesColor .ges-muestra { flex: 0 0 var(--cam-ficha, 44px); width: var(--cam-ficha, 44px); }
@@ -4044,7 +4050,7 @@ body[data-piel="interfaz"].camara-un-nivel #deckGallery:not(.has-shot) .cam-capt
       <span class="splash-door-label">FLIP STAGE</span>
     </button>
   </div>
-  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Nada se sube.</span><span class="splash-version" id="flipVersion">v164</span></p>
+  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Nada se sube.</span><span class="splash-version" id="flipVersion">v165</span></p>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir" hidden>Respaldo</button>
 </div>

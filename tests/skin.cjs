@@ -226,6 +226,19 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
       bandaNueva: document.querySelector('#cameraContext').getBoundingClientRect().height >= 44, key: document.getElementById('flipPiel').textContent.trim(),
       banda: getComputedStyle(document.querySelector('.si-banda-cabeza')).display }));
     assert.deepEqual(objeto, { piel: 'objeto', marco: true, silueta: 'none', bandaNueva: true, key: 'PIEL OBJETO', banda: 'none' }, 'la piel OBJETO conserva la nueva banda y su carcasa');
+    // En OBJETO el riel de reposo (cuadro, estrella, VARIOS) no lleva tecla clara debajo: va impreso sobre el
+    // cuerpo. Con el tema oscuro el cuerpo es azul marino y su tinta tiene que ser clara; con el claro, oscura.
+    // (luz de 0 a 100, ya contada la transparencia de la tinta)
+    const tintaRiel = tema => page.evaluate(tema => {
+      const antes = document.body.dataset.tema; document.body.dataset.tema = tema;
+      const luz = sel => { const m = getComputedStyle(document.querySelector(sel)).color.match(/[\d.]+/g).map(Number); return Math.round((0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 2.55 * (m[3] ?? 1)); };
+      const r = { enReposo: !!document.querySelector('#cameraHome #gesRiel #gesCuadro'), cuadro: luz('#gesCuadro'), estrella: luz('#gesRiel .ges-estrella') };
+      if (antes === undefined) delete document.body.dataset.tema; else document.body.dataset.tema = antes;
+      return r;
+    }, tema);
+    const rielOscuro = await tintaRiel('oscuro'), rielClaro = await tintaRiel('principal');
+    assert.ok(rielOscuro.enReposo && rielOscuro.cuadro >= 85 && rielOscuro.estrella >= 55, 'OBJETO oscuro: el cuadro y la estrella se leen sobre el cuerpo azul: ' + JSON.stringify(rielOscuro));
+    assert.ok(rielClaro.cuadro <= 20 && rielClaro.estrella <= 45, 'OBJETO claro: tinta oscura sobre el cuerpo crema: ' + JSON.stringify(rielClaro));
     await page.reload();
     await page.waitForTimeout(700);
     assert.equal(await page.evaluate(() => document.body.dataset.piel), 'objeto', 'la piel elegida se recuerda');

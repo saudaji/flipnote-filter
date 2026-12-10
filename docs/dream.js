@@ -3,7 +3,7 @@
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const panel = $('filmEditPanel'), toggle = $('btnFilmDream');
+  const panel = $('filmEditPanel'), toggle = $('btnFilmDream'), off = $('btnDreamOff');
   const focus = $('dreamFocus'), sweep = $('dreamSweep'), flare = $('dreamFlare');
   const times = Object.freeze([
     { id: '1/4', label: '1/4 S', ms: 250 },
@@ -19,23 +19,40 @@
   const active = () => enabled && available() && !blocked();
   const settings = () => ({ focus: +focus.value / 10, sweep: times[+sweep.value], flare: +flare.value / 10 });
 
+  // Sus mandos (ENFOQUE, BARRIDO, DESTELLO y APAGAR): la sección CUERPO, con la tira desde el principio.
+  function mandos() {
+    window.flipConsole?.section('film-body');
+    panel.scrollLeft = 0;
+  }
   function sync() {
     const on = active(), wasOn = panel.hasAttribute('data-dream');
     toggle.hidden = !available();
     toggle.disabled = blocked();
     toggle.setAttribute('aria-pressed', String(on));
+    const label = on ? 'DREAMCAM encendido · Abrir sus mandos' : 'DREAMCAM · Encender y abrir sus mandos';
+    if (toggle.getAttribute('aria-label') !== label) toggle.setAttribute('aria-label', label);
+    if (off && off.hidden === on) off.hidden = !on;
     if (on === wasOn) return;
     if (on) previousSection = $('palettes').dataset.sec;
     panel.toggleAttribute('data-dream', on);
     for (const row of panel.querySelectorAll('[data-dream-control]')) row.hidden = !on;
     window.flipFilmCuerpo?.dreamFocus(on);
-    window.flipConsole?.section(on ? 'film-body' : previousSection || 'cam');
+    if (on) mandos();
+    else window.flipConsole?.section(previousSection || 'cam');
   }
 
+  // DREAMCAM no es un interruptor: tocarlo apagado lo enciende y abre sus mandos; encendido, solo lleva a sus
+  // mandos (volver a tocarlo para seguir ajustando ya no lo apaga). Apagarlo es APAGAR, junto a sus mandos.
   toggle.addEventListener('click', () => {
     if (!available() || blocked() || window.flipObturador?.ocupado()) return;
-    if (!enabled && !window.flipFilm?.gl()) return;
-    enabled = !enabled;
+    if (enabled) { mandos(); return; }
+    if (!window.flipFilm?.gl()) return;
+    enabled = true;
+    window.flipObturador?.syncDream();
+  });
+  off?.addEventListener('click', () => {
+    if (!enabled || !available() || blocked() || window.flipObturador?.ocupado()) return;
+    enabled = false;
     window.flipObturador?.syncDream();
   });
 

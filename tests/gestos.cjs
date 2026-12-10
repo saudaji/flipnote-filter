@@ -8,9 +8,12 @@
 //       imagen es la de siempre punto por punto;
 //   3 · el cuadro cambia con un toque en su ficha (y con F), al instante y sincronizado con AJUSTES y el engrane;
 //   4 · favoritos: la estrella marca la cámara puesta con sus ajustes; la de CLON es la de su galería;
-//       deslizar el visor y las flechas pasan de uno a otro; sin favoritos, de variante;
+//       deslizar el visor y las flechas recorren lo que la banda enseña (v166): en reposo, solo los looks del
+//       cajón de la cámara puesta (FILM, DIGITAL o CUSTOM), con vuelta y aunque haya favoritos de otros cajones
+//       (la tira de Cámaras enseña los mismos); con Favoritos abierto, los favoritos; sin favoritos, de variante;
+//       deslizar seguido mientras una cámara carga no se atora ni se salta ninguna;
 //   5 · VARIOS: elegir en la tira (toque y toque largo) y UNA pulsación guarda N fotos del mismo cuadro;
-//       ESCÁNER no se deja elegir; en video, deslizar cambia de favorito sin cortar la toma;
+//       ESCÁNER no se deja elegir; en video, deslizar cambia de look sin cortar la toma;
 //   6 · el sonido de las teclas: su tecla en la barra (y M) lo apaga y lo enciende, con las pastillas al día;
 //   7 · las dos pieles y las dos medidas; cuenta de toques antes / ahora; sin errores; lo que cuesta el recorte;
 //   8 · (v137) CUADRO, la estrella, los favoritos y VARIOS van en un riel del marco (al lado o, si la imagen llena el
@@ -21,7 +24,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, pickCamera, abreFavoritos, ENGINE, probe } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera, abreFavoritos, abreCamaras, abreCatalogo, aReposo: aReposoEn, ENGINE, probe } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -122,6 +125,28 @@ async function desliza(touch, page, dx) {
   if (touch.sequence) await touch.sequence(events);
   else for (const [type, points] of events) await touch(type, points);
   await page.waitForTimeout(260);
+}
+// Los looks de un cajón por la regla, sin pasar por la tira (v166): cada película de FILM y cada variante a la vista de
+// las demás cámaras, en el orden de CAM_FAMILIES; CLON · NUEVO es «crear uno», no un look. Con el rótulo de su ficha.
+const anillo = (page, grupo) => page.evaluate(g => Object.entries(CAM_FAMILIES).filter(([, c]) => (c.grupo || 'digital') === g)
+  .flatMap(([f, c]) => (c.porVariante ? c.variants : c.variants.filter(v => !v.oculta)).map(v => ({ k: f + ':' + v.id, nombre: c.porVariante ? v.label : (c.displayLabel || c.label) + ' · ' + v.label })))
+  .filter(l => l.k !== 'CLON:NUEVO'), grupo);
+const puesta = page => page.evaluate(() => { const nombre = document.getElementById('gesNombre'); return { k: camFamily + ':' + camVariant, grupo: CAM_FAMILIES[camFamily].grupo || 'digital', nombre: nombre.textContent, visible: nombre.classList.contains('is-on'), reposo: !document.getElementById('cameraHome').hidden && document.getElementById('cameraFavorites').hidden }; });
+// Recorre un cajón con el dedo, la banda en reposo: tantos deslizamientos como looks tiene más uno (todos, en orden, sin
+// repetir, y de vuelta al inicio) y dos hacia atrás. Nunca sale del cajón; cada paso dice el nombre de su ficha.
+async function recorre(touch, page, grupo) {
+  const ring = await anillo(page, grupo), n = ring.length, desde = (await puesta(page)).k, i0 = ring.findIndex(l => l.k === desde);
+  assert.ok(n >= 2 && i0 >= 0, grupo + ': la cámara puesta es un look de su cajón: ' + JSON.stringify({ desde, ring: ring.map(l => l.k) }));
+  const ida = [], vuelta = [];
+  for (let i = 1; i <= n + 1; i++) { await desliza(touch, page, -140); ida.push(await puesta(page)); }
+  for (let i = 1; i <= 2; i++) { await desliza(touch, page, 140); vuelta.push(await puesta(page)); }
+  const tras = d => ring[((i0 + d) % n + n) % n];
+  assert.deepEqual([...ida, ...vuelta].filter(s => s.grupo !== grupo || !s.reposo), [], grupo + ': deslizar nunca sale del cajón (y la banda sigue en reposo)');
+  assert.deepEqual(ida.map(s => s.k), Array.from({ length: n + 1 }, (_, i) => tras(i + 1).k), grupo + ': ' + (n + 1) + ' deslizamientos pasan por sus ' + n + ' looks en orden y vuelven al inicio');
+  assert.ok(new Set(ida.slice(0, n).map(s => s.k)).size === n && ida[n - 1].k === desde, grupo + ': sin repetir ninguno, y el ' + n + '.º es el de partida: ' + JSON.stringify(ida.map(s => s.k)));
+  assert.deepEqual(ida.map(s => [s.nombre, s.visible]), Array.from({ length: n + 1 }, (_, i) => [tras(i + 1).nombre, true]), grupo + ': cada paso dice el nombre de su ficha un instante');
+  assert.deepEqual(vuelta.map(s => s.k), [tras(n).k, tras(n - 1).k], grupo + ': hacia atrás, el anterior y el de antes');
+  return { looks: n, desde, ida: ida.map(s => s.k), vuelta: vuelta.map(s => s.k) };
 }
 async function dosToques(touch, page, u) {
   const r = await rectOf(page, '#display'), p = { x: r.x + r.w * u.x, y: r.y + r.h * u.y, id: 0 };
@@ -372,15 +397,37 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     assert.ok(!(await page.evaluate(() => flipFavoritos.visibles().map(f => f.variant))).includes(looks[1]), 'y quitarle la estrella allí lo quita de aquí');
     await hoja(page, 'gestos-4-tira');
     const conTira = await rielesFuera(page, 'teléfono INTERFAZ con 4 favoritos');
-    // deslizar el visor: siguiente / anterior, con su nombre un instante
+    // ── 4b · (v166) deslizar recorre lo que la banda enseña: en reposo, solo los looks del cajón de la cámara puesta ──
+    // (la queja: parado en FILM · CINE 500T, deslizar llevaba a DSi · STD, un favorito de otro cajón)
+    const otros = await page.evaluate(() => flipFavoritos.visibles().map(f => CAM_FAMILIES[f.family].grupo || 'digital'));
+    assert.ok(otros.includes('digital') && otros.includes('custom'), 'hay favoritos de otros cajones a la mano: ' + JSON.stringify(otros));
+    const cajones = {};
+    for (const [grupo, pon] of [['film', () => pickCamera(page, 'FILM', 'CINE500T')], ['digital', () => pickCamera(page, 'DSI', 'STD')],
+      ['custom', async () => { await pickCamera(page, 'CLON'); await page.evaluate(id => flipClon.use(id), looks[0]); }]]) {
+      await pon();
+      await aReposo();
+      await page.waitForTimeout(250);
+      await page.evaluate(() => pauseFrames(true));
+      cajones[grupo] = await recorre(touch, page, grupo);
+      await page.evaluate(() => pauseFrames(false));
+    }
+    // la tira de Cámaras (entera) enseña los mismos looks que recorre el dedo: salen de la misma lista
+    await abreCamaras(page);
+    const enTira = await page.evaluate(() => [...document.querySelectorAll('#navStrip [data-strip-family][data-strip-variant]')].map(t => ({ k: t.dataset.stripFamily + ':' + t.dataset.stripVariant, g: CAM_FAMILIES[t.dataset.stripFamily].grupo || 'digital' })));
+    await aReposo();
+    for (const g of ['film', 'digital', 'custom']) assert.deepEqual(enTira.filter(t => t.g === g && t.k !== 'CLON:NUEVO').map(t => t.k).sort(), (await anillo(page, g)).map(l => l.k).sort(), g + ': la tira enseña los mismos looks que recorre el deslizamiento');
+    step('en reposo, deslizar recorre solo el cajón de la cámara puesta, con vuelta y con el nombre de su ficha (con favoritos de otros cajones a la mano); la tira enseña los mismos', Object.fromEntries(Object.entries(cajones).map(([g, c]) => [g, { looks: c.looks, desde: c.desde, primeros: c.ida.slice(0, 3), vuelta: c.vuelta }])));
+    // con la vista de Favoritos abierta, deslizar recorre los favoritos (de cualquier cajón): siguiente / anterior,
+    // con su nombre un instante
     await page.evaluate(id => flipClon.use(id), looks[0]);
     await page.waitForTimeout(200);
+    await abreFavoritos(page);
     n = 0;
     await desliza(touch, page, -140); n++;
-    const tras1 = await page.evaluate(() => ({ cam: camFamily + ':' + camVariant, nombre: document.getElementById('gesNombre').textContent, visible: document.getElementById('gesNombre').classList.contains('is-on') }));
+    const tras1 = await page.evaluate(() => ({ cam: camFamily + ':' + camVariant, nombre: document.getElementById('gesNombre').textContent, visible: document.getElementById('gesNombre').classList.contains('is-on'), favoritos: !document.getElementById('cameraFavorites').hidden }));
     await desliza(touch, page, 140); n++;
     const tras2 = await page.evaluate(() => camFamily + ':' + camVariant);
-    assert.ok(tras1.cam === 'DSI:STD' && tras1.visible && /DSi/i.test(tras1.nombre) && tras2 === 'CLON:' + looks[0], 'deslizar pasa al favorito siguiente (y vuelve), con su nombre un instante: ' + JSON.stringify({ tras1, tras2 }));
+    assert.ok(tras1.cam === 'DSI:STD' && tras1.visible && /DSi/i.test(tras1.nombre) && tras1.favoritos && tras2 === 'CLON:' + looks[0], 'con Favoritos abierto, deslizar pasa al favorito siguiente (y vuelve), con su nombre un instante: ' + JSON.stringify({ tras1, tras2 }));
     // tocar una miniatura salta directo
     await aLaVista('.ges-fav');
     await page.locator('#camDeck .ges-fav').nth(2).click();
@@ -489,12 +536,14 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     step('la ráfaga revela cada favorito como si estuviera puesto (misma foto que la de siempre)', frio);
     await page.evaluate(() => _setCamFamily('DSI'));
 
-    // ── 5b · video: deslizar cambia de favorito sin cortar la toma ──
+    // ── 5b · video: deslizar cambia de look sin cortar la toma (v166: en reposo, dos looks más allá dentro de DIGITAL) ──
     if (!WEBKIT) {
       await page.evaluate(() => flipFavoritos.ir(flipFavoritos.visibles()[0].id));
+      await aReposo();
+      const digital = (await anillo(page, 'digital')).map(l => l.k);
       await page.locator('#deckModeSwitch').click();
       await page.waitForTimeout(300);
-      const camAntes = await page.evaluate(() => camFamily);
+      const camAntes = await page.evaluate(() => camFamily + ':' + camVariant);
       const vids = await descarga(page, async () => {
         await page.locator('#deckShutter').click();
         await page.waitForTimeout(1300);
@@ -504,12 +553,13 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
         await page.waitForTimeout(900);
         await page.locator('#deckShutter').click();
       }, 1, 20000);
-      const camDespues = await page.evaluate(() => camFamily);
+      const camDespues = await page.evaluate(() => camFamily + ':' + camVariant);
       fs.renameSync(vids[0].file, vids[0].file + '.mp4');
       const info = probe(vids[0].file + '.mp4'), vs = info.streams.find(s => s.codec_type === 'video');
-      assert.ok(vids.length === 1 && camAntes !== camDespues && +info.format.duration > 2.8 && +vs.nb_read_frames >= 20, 'una sola toma, entera, aunque se pasó de favorito dos veces: ' + JSON.stringify({ camAntes, camDespues, dur: info.format.duration, cuadros: vs.nb_read_frames }));
+      const esperada = digital[(digital.indexOf(camAntes) + 2) % digital.length];
+      assert.ok(vids.length === 1 && camAntes === 'DSI:STD' && camDespues === esperada && camAntes.split(':')[0] !== camDespues.split(':')[0] && +info.format.duration > 2.8 && +vs.nb_read_frames >= 20, 'una sola toma, entera, aunque se pasó dos veces de look (de cámara, dentro de DIGITAL): ' + JSON.stringify({ camAntes, camDespues, esperada, dur: info.format.duration, cuadros: vs.nb_read_frames }));
       await page.locator('#deckModeSwitch').click();
-      step('video: deslizar a otro favorito mientras se graba no corta la toma', { de: camAntes, a: camDespues, s: +(+info.format.duration).toFixed(2), cuadros: +vs.nb_read_frames });
+      step('video: deslizar a otro look mientras se graba no corta la toma', { de: camAntes, a: camDespues, s: +(+info.format.duration).toFixed(2), cuadros: +vs.nb_read_frames });
     }
 
     // ── 6 · el sonido de las teclas ──
@@ -586,20 +636,64 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       }
       await page.evaluate(() => { flipFavoritos.marcar(true); _setCamFamily('AUTO03'); flipFavoritos.marcar(true); _setCamFamily('VFD'); flipFavoritos.marcar(true); });
       await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
+      // (v166) en reposo, ← → recorren el cajón de la cámara puesta, como deslizar: VFD · STD → VFD · THRML; ← ← → CASKIA · CUARZO
       await page.keyboard.press('ArrowRight');
-      const k1 = await page.evaluate(() => camFamily);
+      const k1 = await page.evaluate(() => camFamily + ':' + camVariant);
       await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
-      const k2 = await page.evaluate(() => camFamily);
+      const k2 = await page.evaluate(() => camFamily + ':' + camVariant);
+      // con Favoritos abierto (por «Ver todas» › Favoritos), ← → pasan de favorito, de cualquier cajón: VFD → DSI; ← ← → AUTO 03
+      await page.evaluate(() => _setCamFamily('VFD', 'STD'));
+      await abreCatalogo(page);
+      await page.locator('#navPicker[open] .nav-option', { hasText: 'Favoritos' }).first().click();
+      await page.locator('#cameraFavorites').waitFor();
+      await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+      await page.keyboard.press('ArrowRight');
+      const f1 = await page.evaluate(() => camFamily);
+      await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
+      const f2 = await page.evaluate(() => camFamily);
+      await aReposoEn(page);
       await page.keyboard.press('f'); await page.waitForTimeout(300);
       const kf = await page.evaluate(() => _getCurrentAspectId());
       await page.keyboard.press('m');
       const km = await page.evaluate(() => flipFeel.prefs().sound);
       await page.keyboard.press('m');
-      assert.ok(k1 === 'DSI' && k2 === 'AUTO03' && kf === '9:16' && km === false, piel + ' · teclas: → ← favorito, F cuadro, M sonido: ' + JSON.stringify({ k1, k2, kf, km }));
+      assert.ok(k1 === 'VFD:THRML' && k2 === 'CASKIA:SEIKO' && f1 === 'DSI' && f2 === 'AUTO03' && kf === '9:16' && km === false, piel + ' · teclas: → ← look del cajón (con Favoritos abierto, favorito), F cuadro, M sonido: ' + JSON.stringify({ k1, k2, f1, f2, kf, km }));
       const rielPc = await rielesFuera(page, 'computadora ' + piel);
       await page.keyboard.press('f'); await page.keyboard.press('f'); await page.keyboard.press('f');
       await hoja(page, 'gestos-pc-' + piel);
-      step('computadora · ' + piel + ': rueda hacia el cursor, flechas entre favoritos, F cuadro, M sonido; riel fuera de la imagen', { rueda: +zW.toFixed(2), k1, k2, kf, km, riel: rielPc });
+      step('computadora · ' + piel + ': rueda hacia el cursor, flechas por el cajón (y entre favoritos con Favoritos abierto), F cuadro, M sonido; riel fuera de la imagen', { rueda: +zW.toFixed(2), k1, k2, f1, f2, kf, km, riel: rielPc });
+      await context.close();
+    }
+
+    // ════ (v166) Deslizar seguido mientras una cámara carga: el siguiente sale del destino, sin atorarse ════
+    // (los motores de CHISPA y BRASA se retienen hasta el final: esos pasos se dan con su cámara aún cargando)
+    {
+      let suelta;
+      const retenidos = new Promise(resolve => { suelta = resolve; });
+      const { context, page, errors } = await openFlip(browser, { piel: 'interfaz', sceneCamera: SCENE, context: { serviceWorkers: 'block' },
+        setupContext: ctx => ctx.route(/\/(chispa|brasa)\.js(\?|$)/, async route => { await retenidos; await route.continue(); }) });
+      allErrors.push(errors);
+      await page.waitForFunction(() => window.flipGestos && !document.getElementById('gesCapa').hidden, null, { timeout: 10000 });
+      await page.waitForTimeout(400);
+      const touch = await dedos(page, context);
+      await page.evaluate(() => _setCamFamily('TESELA', 'TEJIDO'));
+      await page.waitForFunction(() => !_flipPendingCamera('TESELA'), null, { timeout: 15000 });
+      await page.waitForTimeout(250);
+      const digital = await anillo(page, 'digital'), i0 = digital.findIndex(l => l.k === 'TESELA:TEJIDO');
+      const pasos = [];
+      for (let i = 0; i < 4; i++) {
+        await desliza(touch, page, -140);
+        pasos.push(await page.evaluate(() => ({ k: camFamily + ':' + camVariant, cargando: _flipPendingCamera(camFamily), nombre: document.getElementById('gesNombre').textContent })));
+      }
+      suelta();
+      await page.waitForFunction(() => !_flipPendingCamera('CHISPA') && !_flipPendingCamera('BRASA') && !_flipPendingCamera(camFamily), null, { timeout: 15000 });
+      await page.waitForTimeout(300);
+      const fin = await page.evaluate(() => camFamily + ':' + camVariant);
+      const esperados = digital.slice(i0 + 1, i0 + 5);
+      assert.deepEqual(pasos.map(p => [p.k, p.nombre]), esperados.map(l => [l.k, l.nombre]), 'deslizar seguido mientras su motor carga: cada paso sale del destino, sin atorarse ni saltarse uno: ' + JSON.stringify(pasos));
+      assert.deepEqual(pasos.slice(0, 3).map(p => p.cargando), [true, true, true], 'esos pasos se dieron con la cámara aún cargando: ' + JSON.stringify(pasos));
+      assert.equal(fin, esperados[3].k, 'al llegar los motores, la cámara se queda donde iba');
+      step('deslizar seguido mientras una cámara carga: no se atora ni se salta ninguna', { pasos: pasos.map(p => p.k + (p.cargando ? ' (cargando)' : '')), fin });
       await context.close();
     }
 

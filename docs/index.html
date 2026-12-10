@@ -3444,7 +3444,7 @@ html body.camara-un-nivel #cameraContext #palettes #stampName {
 html body.camara-un-nivel #cameraContext #palettes #stampEditPanel #stampLab:not(#si-z):not(#si-w) {
   flex: 0 0 var(--cam-ficha, 75px) !important; width: var(--cam-ficha, 75px) !important; min-width: 44px !important; height: 44px !important;
 }
-/* Las teclas de captura de FILM (DREAMCAM, PROTEGER, DOBLE, FALSO COLOR, FLASH) también van en la
+/* Las teclas de captura de FILM (DREAMCAM y su APAGAR, PROTEGER, DOBLE, FALSO COLOR, FLASH) también van en la
    retícula: console.css las deja a su ancho de letra cuando la consola es baja (DOBLE quedaba en 36 px). */
 html body.camara-un-nivel #cameraContext #palettes #filmEditPanel #filmCapturaKeys button {
   flex: 0 0 var(--cam-ficha, 75px) !important; min-width: 44px !important; max-width: none;
@@ -4410,6 +4410,7 @@ body[data-piel="interfaz"].camara-un-nivel #deckGallery:not(.has-shot) .cam-capt
     <input id="filmFilePicker" type="file" accept="image/*" multiple hidden>
     <div id="filmCapturaKeys" class="cs-keys">
       <button type="button" id="btnFilmDream" aria-pressed="false" hidden>DREAMCAM</button>
+      <button type="button" id="btnDreamOff" aria-label="Apagar DREAMCAM" hidden>APAGAR</button>
       <button type="button" id="btnFilmProteger" aria-pressed="false" hidden>PROTEGER</button>
       <button type="button" id="btnFilmDoble" aria-pressed="false" hidden>DOBLE</button>
       <button type="button" id="btnFilmFalso" aria-pressed="false">FALSO COLOR</button>

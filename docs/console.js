@@ -327,6 +327,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     body[data-tab="cam"] #palettes #filmCapturaKeys #btnFilmDream { text-transform: uppercase !important; }
     body[data-tab="cam"] #palettes #filmCapturaKeys #btnFilmDream[hidden] { display: none !important; }
     body[data-tab="cam"] #palettes #filmEditPanel[data-dream] #btnFilmDream { max-width: 148px; }
+    body[data-tab="cam"] #palettes:not([data-sec="film-body"]) #btnDreamOff { display: none !important; }
   `;
   document.head.appendChild(dreamStyle);
   function available(sec) {
@@ -535,7 +536,9 @@ function commit(e) {
     wasOpen = open;
     if (open) {
       layout();
-      host.dataset.sec = available('cam') ? 'cam' : available('color') ? 'color' : 'frame';
+      // (con DREAMCAM encendido, Parámetros vuelve a abrir en sus mandos: CUERPO)
+      const dream = !!filmPane?.hasAttribute('data-dream') && !!window.flipDream?.active();
+      host.dataset.sec = dream && available('film-body') ? 'film-body' : available('cam') ? 'cam' : available('color') ? 'color' : 'frame';
       sync();
       vigilaMandos.observe(host, { subtree: true, childList: true, characterData: true, attributes: true,
         attributeFilter: ['hidden', 'max', 'min', 'step', 'class', 'style'] });

@@ -7,8 +7,8 @@
 //     cámara y no van en esta tira: un look de CLON que lleva textura sí, con ella.)
 //   · La TIRA, de pie en el riel derecho del marco (v137: nada encima de la imagen; gestos.js la coloca): la
 //     estrella, una miniatura por favorito (tocarla salta directo; si son muchas se desliza en vertical) y VARIOS.
-//     Deslizar el visor (gestos.js) pasa al siguiente / anterior; sin favoritos, recorre las variantes de la
-//     cámara puesta.
+//     Deslizar el visor (gestos.js) recorre lo que la banda enseña (flipShell.pasoLook): con la vista de
+//     Favoritos abierta, pasa al siguiente / anterior favorito; si no, a los looks del cajón puesto.
 //   · VARIOS (la tecla de dos cuadros, con dos o más favoritos): se eligen varios en la tira (o se mantiene
 //     pulsada una miniatura) y el disparador toma UN cuadro y lo guarda revelado con cada elegido: N fotos del
 //     mismo instante, sin pasos en medio. Sale la toma del sensor si alguna lo pide (FILM, CLON…) y si no, el
@@ -161,7 +161,8 @@
     return true;
   }
   function ir(id) { return poner(S.favs.find(f => f.id === id)); }
-  // Paso: siguiente / anterior favorito; sin favoritos, la variante siguiente de la cámara puesta.
+  // Paso: siguiente / anterior favorito (deslizar con la vista de Favoritos abierta: flipShell.pasoLook);
+  // sin favoritos, el look siguiente del cajón de la cámara puesta, como deslizar fuera de Favoritos.
   function paso(dir) {
     const list = visibles();
     if (list.length) {
@@ -173,15 +174,7 @@
       poner(next);
       return nombre(next);
     }
-    if (typeof camFamily === 'undefined' || document.body.dataset.look) return '';
-    const c = _getCamFamilyConfig(), vs = c.porVariante ? c.variants : (c.variants || []).filter(v => !v.oculta);
-    if (vs.length < 2) return '';
-    const i = vs.findIndex(v => v.id === camVariant), next = vs[((i + dir) % vs.length + vs.length) % vs.length];
-    if (camFamily === 'CLON' && window.flipClon) flipClon.use(next.id);
-    else { camVariant = next.id; _applyCamState(); saveSettings(); }
-    paint();
-    globalThis.flipTelemetria?.elegida();
-    return nombre({ family: camFamily, variant: next.id });
+    return shell.pasoGrupo ? shell.pasoGrupo(dir) : '';
   }
 
   // ── CLON: su estrella y la de aquí son la misma ──────────────────────────────

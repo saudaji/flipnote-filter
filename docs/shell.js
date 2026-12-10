@@ -1248,6 +1248,13 @@
       family: tile.dataset.family, variant: tile.dataset.variant, group: tile.dataset.group,
       label: tile.querySelector('span').textContent, photo: lookPhoto(tile.dataset.family, tile.dataset.variant),
     }));
+    // Los looks de un cajón, en el orden del catálogo: cada película de FILM y cada variante a la vista de las
+    // demás cámaras (en CLON, los looks a la mano), con el rótulo de su ficha. La tira de Cámaras entera y el
+    // deslizamiento del visor salen de aquí: lo que una enseña es lo que el otro recorre.
+    const looksDe = group => catalog.filter(c => c.group === group).flatMap(cam => isFilm(cam.family) ? [cam]
+      : variantsOf(cam.family).map(v => ({ ...cam, variant: v.id, label: cam.label + ' · ' + v.label })));
+    // (CLON · NUEVO es «crear uno», no un look: va en la tira, no en el recorrido)
+    const esLook = look => !(look.family === 'CLON' && look.variant === 'NUEVO');
     let current, previous, opener, browsing = groupOf(camFamily), view = 'reposo', from = 'reposo', favoritesFrom = 'reposo';
     let stripCatalog, sectionList = false;
     const familyRows = new Map();
@@ -1661,12 +1668,12 @@
             return fichasBase.get(card);
           });
           if (firma === 'completo') {
-            for (const cam of cards.filter(c => !isFilm(c.family))) for (const v of variantsOf(cam.family)) {
-              const thumb = cam.family === 'CLON' ? clonThumbs.get(v.id) : '';
-              let photo = cam.photo;
+            for (const look of looksDe(group).filter(l => !isFilm(l.family))) {
+              const thumb = look.family === 'CLON' ? clonThumbs.get(look.variant) : '';
+              let photo = look.photo;
               if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(thumb)) photo = `url('${thumb}')`;
-              else photo = variantPhoto(cam.family, v.id) || photo;
-              base.push(tile({ ...cam, variant: v.id, label: cam.label + ' · ' + v.label, photo }));
+              else photo = variantPhoto(look.family, look.variant) || photo;
+              base.push(tile({ ...look, photo }));
             }
           }
           familyRows.set(group, base);
@@ -1706,6 +1713,24 @@
       const thumb = activeTile()?.querySelector('i');
       if (thumb && canvas.parentElement !== thumb) thumb.append(canvas);
     }
+    // Deslizar el visor (y ← → en el teclado) recorre lo que la banda enseña: con Favoritos abierto, los
+    // favoritos (favoritos.js); si no, los looks del cajón de la cámara puesta, con vuelta y sin salir de él.
+    // Pasa por el mismo camino que tocar su ficha (pickCam, con la carga del motor a demanda). pickCam deja la
+    // cámara puesta al instante aunque su motor siga cargando: el siguiente se cuenta desde ese destino, y los
+    // deslizamientos seguidos no se atoran ni se saltan ninguno. Devuelve el rótulo de la ficha ('' si no pasó).
+    function pasoGrupo(dir) {
+      if (typeof camFamily === 'undefined' || body.dataset.look || body.classList.contains('portal-mode')) return '';
+      const ring = looksDe(groupOf(camFamily)).filter(esLook);
+      if (!ring.length) return '';
+      const at = ring.findIndex(look => look.family === camFamily && look.variant === camVariant);
+      const next = ring[((at < 0 ? (dir > 0 ? -1 : 0) : at) + dir + ring.length) % ring.length];
+      if (next.family === camFamily && next.variant === camVariant) return '';
+      pickCam(next.family, next.variant);
+      return next.label;
+    }
+    flipShell.pasoGrupo = pasoGrupo;
+    flipShell.pasoLook = dir => view === 'favoritos' && window.flipFavoritos?.visibles().length
+      ? flipFavoritos.paso(dir) : pasoGrupo(dir);
     params.addEventListener('click', event => {
       // Una muestra puede volver a pintar su lista en el mismo clic. El
       // cierre al tocar fuera no debe ver el nodo que acaba de salir del DOM.

@@ -53,7 +53,7 @@ globalThis.flipInventario = (() => {
     ['rafaga',6,'VARIOS','Haz varias versiones de una toma con tus favoritos.','Cámara › ★ › VARIOS','DSI:STD'],
     ['cuadro',6,'Cuadro','Cambia la proporción de la foto desde el marco.','Cámara › Cuadro','DSI:STD'],
     ['pellizco',6,'Zoom con dos dedos','Acerca un detalle con dos dedos.','Cámara › Pellizca el visor','DSI:STD',true],
-    ['deslizar',6,'Deslizar entre favoritos','Recorre tus looks guardados con el dedo.','Cámara › Guarda favoritos › Desliza en el visor','DSI:STD',true],
+    ['deslizar',6,'Deslizar entre looks','Recorre los looks de la misma familia con el dedo.','Cámara › Desliza en el visor','DSI:STD',true],
     ['escucha',5,'SIGUE EL SONIDO','Mueve el look al ritmo del lugar.','DIGITAL › DSi › Variantes › SIGUE EL SONIDO','DSI:STD'],
     ['golpe',5,'DISPARA AL GOLPE','Dispara cuando el micrófono detecte un golpe.','DIGITAL › VFD › Variantes › DISPARA AL GOLPE','VFD:STD'],
     ['pasar',7,'PASAR','Pasa un look guardado por enlace o código QR.','CLON › LOOKS › Elige un look › PASAR','CLON:NUEVO'],

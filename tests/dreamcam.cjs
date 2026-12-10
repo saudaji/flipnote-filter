@@ -1,7 +1,18 @@
 // DREAMCAM por las rutas reales de FILM · FOTO y del carrete, con una cámara de lienzo.
+// (v166) DREAMCAM no es un interruptor: tocarlo encendido lleva a sus mandos (y Parámetros vuelve a abrir en ellos);
+// se apaga con APAGAR, junto a sus mandos, que se lee entero y es un blanco de toque en las dos pieles y los dos temas.
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip, cierraPrimera, pickCamera, abreSeccion } = require('./lib/harness.cjs');
+
+// DREAMCAM y sus mandos, como se ven: encendido, la sección, sus perillas en la tira y si ENFOQUE se ve sin deslizarla.
+const estadoDream = page => page.evaluate(() => {
+  const st = flipConsole.state(), chip = flipConsole.knob('dreamFocus'), row = chip && chip.closest('[data-cam-tira]');
+  const a = chip && chip.getBoundingClientRect(), r = row && row.getBoundingClientRect();
+  return { activo: flipDream.active(), pulsada: document.getElementById('btnFilmDream').getAttribute('aria-pressed'), seccion: st.section,
+    mandos: st.knobs.map(knob => knob.label), enfoqueALaVista: !!a && a.width > 0 && a.left >= r.left - 1 && a.right <= r.right + 1 };
+});
+const conMandos = { activo: true, pulsada: 'true', seccion: 'film-body', mandos: ['ENFOQUE', 'BARRIDO', 'DESTELLO'], enfoqueALaVista: true };
 
 const width = 320, height = 240;
 
@@ -125,13 +136,35 @@ async function main() {
     assert.equal(dream.section, 'film-body');
     assert.deepEqual(dream.knobs.map(knob => knob.label), ['ENFOQUE', 'BARRIDO', 'DESTELLO']);
     assert.deepEqual(dream.sections, ordinary.sections);
+    // Un segundo toque, encendido, no lo apaga: lo deja en sus mandos.
+    await page.locator('#btnFilmDream').click();
+    assert.deepEqual(await estadoDream(page), conMandos, 'un segundo toque a DREAMCAM encendido lo deja activo y con sus tres mandos a la vista');
+    // La queja: encender, cerrar Parámetros para disparar, volver a abrirlos y tocar DREAMCAM para seguir ajustando.
+    await page.locator('#btnCamEditClose').click();
+    await page.waitForFunction(() => !document.body.classList.contains('cam-edit-open'));
+    await page.locator('#deckAdjust').click();
+    await page.waitForFunction(() => document.body.classList.contains('cam-edit-open'));
+    await page.waitForTimeout(200);
+    const reabierto = await estadoDream(page);
+    await page.locator('#btnFilmDream').click();
+    const tocado = await estadoDream(page);
+    assert.deepEqual({ reabierto, tocado }, { reabierto: conMandos, tocado: conMandos }, 'al reabrir Parámetros con DREAMCAM encendido caen sus mandos, y tocarlo para seguir ajustando no lo apaga');
     await abreSeccion(page, 'cam');
     assert.deepEqual((await panel()).knobs.map(knob => knob.id), ordinary.knobs.map(knob => knob.id));
+    const fueraDeSusMandos = await page.evaluate(() => document.getElementById('btnDreamOff').getBoundingClientRect().width);
+    assert.equal(fueraDeSusMandos, 0, 'APAGAR vive junto a sus mandos: no sale en la sección CÁMARA');
+    // Desde otra sección, tocarlo encendido también lleva a sus mandos.
     await page.locator('#btnFilmDream').click();
+    assert.deepEqual(await estadoDream(page), conMandos, 'desde CÁMARA, DREAMCAM encendido lleva a sus mandos');
+    // APAGAR lo apaga, vuelve a la sección de antes y la foto vuelve a ser la de siempre.
+    await page.locator('#btnDreamOff').click();
+    const apagado = await page.evaluate(() => ({ activo: flipDream.active(), pulsada: document.getElementById('btnFilmDream').getAttribute('aria-pressed'), apagar: document.getElementById('btnDreamOff').hidden, seccion: flipConsole.state().section }));
+    assert.deepEqual(apagado, { activo: false, pulsada: 'false', apagar: true, seccion: ordinary.section }, 'APAGAR lo apaga, se esconde y vuelve a la sección de antes');
+    assert.deepEqual((await panel()).knobs.map(knob => knob.id), ordinary.knobs.map(knob => knob.id));
     const after = await page.evaluate(async () => ({ velocidad: flipFilm.settings().velocidad, hash: (await dreamBench.photo()).hash }));
     assert.equal(after.velocidad, 2);
     assert.equal(after.hash, before);
-    console.log('✓ Consola, pestañas y foto restaurada SHA-256', after.hash);
+    console.log('✓ Consola, pestañas, segundo toque, reabrir y APAGAR; foto restaurada SHA-256', after.hash);
 
     const optical = await page.evaluate(async () => {
       const { set, photo, mean, colorAt, peak, sharpness, width: w, height: h } = dreamBench;
@@ -192,6 +225,51 @@ async function main() {
     assert.ok(optical.far < .02, 'el negro lejano conserva su nivel');
     assert.equal(optical.route, 'dreamcam-2s');
     assert.ok(Math.abs(optical.one.segundos - 1) <= .05 && optical.one.cuadros >= 10, 'acumulación de 1 s');
+
+    // APAGAR, junto a los mandos de DREAMCAM: un blanco de toque de 44 × 44 o más, su rótulo entero en un renglón a
+    // 360 px de ancho, con la misma ficha que DREAMCAM y letra legible sobre su tecla en las dos pieles y los dos temas.
+    {
+      const vista = page.viewportSize();
+      const antes = await page.evaluate(() => ({ piel: flipPiel.get(), tema: document.body.dataset.tema }));
+      await page.setViewportSize({ width: 360, height: 740 });
+      const medidas = [];
+      for (const piel of ['interfaz', 'objeto']) for (const tema of ['principal', 'oscuro']) {
+        await page.evaluate(([p, t]) => { flipPiel.set(p); flipRollo.setTheme(t); }, [piel, tema]);
+        await page.waitForTimeout(350);
+        // (con DREAMCAM encendido, Parámetros abre en sus mandos)
+        if (!await page.evaluate(() => document.body.classList.contains('cam-edit-open'))) await page.locator('#deckAdjust').click();
+        if ((await panel()).section !== 'film-body') await abreSeccion(page, 'film-body');
+        await page.locator('#btnDreamOff').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(150);
+        medidas.push(await page.evaluate(donde => {
+          const b = document.getElementById('btnDreamOff'), d = document.getElementById('btnFilmDream');
+          const r = b.getBoundingClientRect(), row = b.closest('[data-cam-tira]').getBoundingClientRect();
+          const rango = document.createRange(); rango.selectNodeContents(b);
+          const t = rango.getBoundingClientRect(), cs = getComputedStyle(b), ds = getComputedStyle(d);
+          const rgb = text => (text.match(/[\d.]+/g) || []).map(Number);
+          let fondo = null;
+          for (let n = b; n && !fondo; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c.length >= 3 && (c.length < 4 || c[3] > .5)) fondo = c; }
+          const lum = c => { const [x, y, z] = c.slice(0, 3).map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * x + .7152 * y + .0722 * z; };
+          const l1 = lum(rgb(cs.color)), l2 = lum(fondo || [255, 255, 255]), l3 = lum(rgb(ds.color)), dr = d.getBoundingClientRect();
+          // (la misma ficha que DREAMCAM: su tecla, su letra y su tamaño; el color de la letra no, que DREAMCAM va pulsada)
+          return { donde, texto: b.textContent.trim(), w: +r.width.toFixed(1), h: +r.height.toFixed(1), renglones: rango.getClientRects().length,
+            cabe: t.left >= r.left - 1 && t.right <= r.right + 1 && t.top >= r.top - 1 && t.bottom <= r.bottom + 1,
+            aLaVista: r.left >= row.left - 1 && r.right <= row.right + 1,
+            comoDream: cs.backgroundColor === ds.backgroundColor && cs.fontSize === ds.fontSize && cs.fontWeight === ds.fontWeight && Math.abs(r.height - dr.height) < .5 && Math.abs(r.width - dr.width) < .5,
+            contraste: +((Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05)).toFixed(2),
+            contrasteDream: +((Math.max(l3, l2) + .05) / (Math.min(l3, l2) + .05)).toFixed(2) };
+        }, piel + '/' + tema));
+      }
+      console.log('APAGAR a 360 px', JSON.stringify(medidas));
+      for (const m of medidas) {
+        assert.ok(m.texto === 'APAGAR' && m.w >= 44 && m.h >= 44 && m.renglones === 1 && m.cabe && m.aLaVista && m.comoDream && m.contraste >= 4.5,
+          'APAGAR en ' + m.donde + ': 44 × 44 o más, rótulo entero, como DREAMCAM y legible: ' + JSON.stringify(m));
+      }
+      await page.evaluate(([p, t]) => { flipPiel.set(p); if (t) flipRollo.setTheme(t); }, [antes.piel, antes.tema]);
+      await page.setViewportSize(vista);
+      await page.waitForTimeout(300);
+      console.log('✓ APAGAR medido en las dos pieles y los dos temas');
+    }
 
     await page.locator('#btnCamEditClose').click();
     const count = await page.evaluate(async () => {

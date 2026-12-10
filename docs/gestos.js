@@ -1,4 +1,4 @@
-// FLIP · GESTOS del visor de CÁMARA (v136): zoom con dos dedos, cuadro a un toque, deslizar entre favoritos
+// FLIP · GESTOS del visor de CÁMARA (v136): zoom con dos dedos, cuadro a un toque, deslizar entre looks
 // y el sonido de las teclas a la vista.
 //
 //   · ZOOM: dos dedos sobre el visor acercan y alejan, sin saltos; el punto entre los dedos se queda bajo
@@ -10,7 +10,8 @@
 //     visor, la foto (también la toma del sensor, que ya viene al encuadre del vídeo) y el video salen
 //     igual. A 1× no se toca nada: la imagen es la de siempre punto por punto.
 //   · Un dedo hace lo de siempre en cada cámara (pegatinas, la lámina de PÍXEL FINO…): lo que otro toma
-//     no llega aquí. Un dedo libre que se desliza de lado pasa de favorito (favoritos.js); dos dedos son
+//     no llega aquí. Un dedo libre que se desliza de lado pasa al look siguiente de lo que enseña la banda
+//     (flipShell.pasoLook: con Favoritos abierto, los favoritos; si no, los looks del cajón puesto); dos dedos son
 //     del zoom (si había un trazo de PÍXEL FINO a medias, se deshace: `flipPixel.cancelaMano`).
 //   · CUADRO: una ficha arriba en el RIEL DERECHO dice la proporción puesta y un toque pasa a la
 //     siguiente (4:3 → 9:16 → 1:1 → 16:9). Va por `applyCamAspect`, como el mando de AJUSTES y el del engrane,
@@ -29,7 +30,7 @@
 //   · SONIDO de las teclas: una tecla con su altavoz en la barra de arriba (junto al engrane) lo apaga y lo
 //     enciende; es la misma preferencia de feel.js (`flipFeel.set({sound})`) y las pastillas del panel siguen
 //     al día. No es el AUDIO de la grabación (el micrófono de la barra).
-//   · Teclado (computadora): ← → favorito anterior / siguiente, F cuadro siguiente, M sonido de las teclas.
+//   · Teclado (computadora): ← → look anterior / siguiente (como deslizar), F cuadro siguiente, M sonido de las teclas.
 //
 //   flipGestos.zoom(z?, {x,y}?) · estado() · cuadro() · sonido(on?) · coloca() · dice(texto) · rieles()
 (() => {
@@ -511,10 +512,10 @@
     }
     if (e.type !== 'pointerup' || !p.libre) return;
     const dx = e.clientX - p.x0, dy = e.clientY - p.y0, dt = performance.now() - p.t0;
-    // deslizar de lado: favorito siguiente (el dedo va a la izquierda) o anterior
+    // deslizar de lado: el look siguiente (el dedo va a la izquierda) o el anterior
     if (Math.abs(dx) >= 48 && Math.abs(dx) > 1.6 * Math.abs(dy) && dt < 900) {
       lastTap = null;
-      const dir = dx < 0 ? 1 : -1, name = window.flipFavoritos ? flipFavoritos.paso(dir) : '';
+      const dir = dx < 0 ? 1 : -1, name = shell.pasoLook ? shell.pasoLook(dir) : '';
       if (name) { dice(name, dir); tap('slide', e.clientX); }
       return;
     }
@@ -553,7 +554,7 @@
     if (t && t.closest && t.closest('.cs-bank, .cs-toggle')) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
-      const dir = e.key === 'ArrowRight' ? 1 : -1, name = window.flipFavoritos ? flipFavoritos.paso(dir) : '';
+      const dir = e.key === 'ArrowRight' ? 1 : -1, name = shell.pasoLook ? shell.pasoLook(dir) : '';
       if (name) dice(name, dir);
     } else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); ficha.click(); }
   });

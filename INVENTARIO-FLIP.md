@@ -8,7 +8,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 
 - **UPLOAD**. Guía › UPLOAD. Aplica una cámara a un archivo local.
 - **Zoom con dos dedos**. Cámara › Pellizca el visor. Acerca un detalle con dos dedos.
-- **Deslizar entre favoritos**. Cámara › Guarda favoritos › Desliza en el visor. Recorre tus looks guardados con el dedo.
+- **Deslizar entre looks**. Cámara › Desliza en el visor. Recorre los looks de la misma familia con el dedo.
 - **Sin conexión**. Guía › Sin conexión. Usa la cámara después de guardar la app sin conexión.
 - **Barrido**. ESCÁNER › Mantén el disparador y recorre la superficie. Escanea una superficie más grande que el cuadro.
 - **Zoom con dos toques**. Cámara › Dos toques en el visor. Alterna entre el encuadre completo y el doble de aumento.
@@ -186,7 +186,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | VARIOS | Haz varias versiones de una toma con tus favoritos. | Cámara › ★ › VARIOS | [Ver](docs/guia/rafaga.webp) |
 | Cuadro | Cambia la proporción de la foto desde el marco. | Cámara › Cuadro | [Ver](docs/guia/cuadro.webp) |
 | Zoom con dos dedos | Acerca un detalle con dos dedos. | Cámara › Pellizca el visor | [Ver](docs/guia/pellizco.webp) |
-| Deslizar entre favoritos | Recorre tus looks guardados con el dedo. | Cámara › Guarda favoritos › Desliza en el visor | [Ver](docs/guia/deslizar.webp) |
+| Deslizar entre looks | Recorre los looks de la misma familia con el dedo. | Cámara › Desliza en el visor | [Ver](docs/guia/deslizar.webp) |
 | Plantillas | Elige el resultado por su foto. | Modos › Plantillas | [Ver](docs/guia/plantillas.webp) |
 | EXPOSICIÓN | Desliza la rueda para aclarar u oscurecer la película. | FILM › Parámetros › CÁMARA › EXPOSICIÓN | [Ver](docs/guia/cam-ajustes.webp) |
 | ISO | Fija la sensibilidad en celulares compatibles con control manual. | FILM › Parámetros › CUERPO › ISO | [Ver](docs/guia/film-body-ajustes.webp) |

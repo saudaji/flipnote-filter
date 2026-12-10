@@ -1252,14 +1252,18 @@
     const encajaFicha = cameraStrip(content, { ficha: 82, llenar: true, items: () => fichas(content) });
     // La barra permite recorrer también una familia larga en un solo contacto.
     // El deslizamiento sobre las miniaturas sigue funcionando de forma nativa.
-    function barraDeTira(row, host) {
-      const bar = el('span', { class: 'cam-strip-range', 'aria-hidden': 'true', hidden: '' });
+    function barraDeTira(row, host, nombre) {
+      const bar = el('span', { class: 'cam-strip-range', role: 'scrollbar', 'aria-orientation': 'horizontal',
+        'aria-controls': row.id, 'aria-label': nombre, 'aria-valuemin': '0', 'aria-valuemax': '100',
+        'aria-valuenow': '0', hidden: '' });
       host.append(bar);
       const sync = () => {
         const max = row.scrollWidth - row.clientWidth;
         bar.hidden = max < 2 || !row.clientWidth;
         if (!bar.hidden) {
-          bar.style.setProperty('--avance', (row.scrollLeft / max * 100) + '%');
+          const percent = row.scrollLeft / max * 100;
+          bar.style.setProperty('--avance', percent + '%');
+          bar.setAttribute('aria-valuenow', Math.round(percent));
         }
       };
       new ResizeObserver(sync).observe(row);
@@ -1271,6 +1275,9 @@
         const fraction = Math.min(1, Math.max(0, (x - box.left - 4) / (box.width - 8)));
         row.scrollLeft = fraction * (row.scrollWidth - row.clientWidth);
       };
+      bar.addEventListener('click', event => {
+        if (event.detail) pointToScroll(event.clientX);
+      });
       bar.addEventListener('pointerdown', event => {
         if (!event.isPrimary || event.button !== 0) return;
         event.preventDefault();
@@ -1290,8 +1297,10 @@
         sync();
       });
     }
-    barraDeTira(stripItems, strip);
-    barraDeTira(content, panel);
+    stripItems.id = 'cameraTiles';
+    content.id = 'cameraOptions';
+    barraDeTira(stripItems, strip, 'Recorrer cámaras');
+    barraDeTira(content, panel, 'Recorrer fichas');
     const quickItems = () => fichas(quick).filter(key => !key.closest('[hidden]'));
     const encajaRapidas = cameraStrip(quick, { items: quickItems });
     const homeObserver = new ResizeObserver(encajaReposo);
@@ -1333,11 +1342,16 @@
       const rowHome = n > 0 && needed + (fast ? Math.min(allFast, 112) + 8 : 0) <= budget
         && (!fast || n >= 2);
       const favMore = n > 0 && !rowHome;
-      if (favHome.hidden === favMore) favHome.hidden = !favMore;
-      const extra = (rowHome ? needed + 8 : 0) + (favMore ? 52 : 0);
+      const quickReserve = fast ? Math.min(allFast, 112) + 8 : 0;
+      const favButton = favMore && budget >= 52 + quickReserve;
+      if (favHome.hidden === favButton) favHome.hidden = !favButton;
+      selector.toggleAttribute('data-fav-swipe', favMore && !favButton);
+      if (favMore && !favButton) selector.title = 'Desliza hacia arriba para abrir Favoritos';
+      else selector.removeAttribute('title');
+      const extra = (rowHome ? needed + 8 : 0) + (favButton ? 52 : 0);
       const multiHome = !multi.hidden && budget - extra >= 44 + (fast ? Math.min(allFast, 112) + 8 : 0);
       const room = Math.max(0, budget - extra - (multiHome ? 52 : 0));
-      const fastWidth = allFast <= room ? allFast : Math.max(44, Math.floor((room - 8) / 52) * 52 + 16);
+      const fastWidth = allFast <= room ? allFast : Math.max(44, Math.floor((room - 16) / 52) * 52 + 16);
       const star = tray.querySelector('.ges-estrella') || favorites.querySelector('.ges-estrella');
       if (star.parentElement !== tray) tray.append(star);
       const rowParent = rowHome ? tray : favorites;
@@ -1441,9 +1455,13 @@
         selector.removeAttribute('data-group');
         selector.removeAttribute('role');
         selector.removeAttribute('aria-selected');
+        selector.removeAttribute('data-nav-open');
         for (const [tab, group] of tabGroup) {
           tab.hidden = false;
+          tab.setAttribute('role', 'tab');
           tab.dataset.group = group;
+          tab.dataset.navOpen = group;
+          tab.setAttribute('aria-selected', String(group === browsing));
         }
       }
       const adjusting = view === 'parametros';
@@ -1463,7 +1481,31 @@
       if (view === 'reposo') encajaReposo();
     }
     const deckAdjust = $('deckAdjust');
+    let favorGesture, preventSelectorClick = false;
+    selector.addEventListener('pointerdown', event => {
+      if (view === 'reposo' && selector.hasAttribute('data-fav-swipe') && event.isPrimary && event.button === 0) {
+        favorGesture = { x: event.clientX, y: event.clientY };
+      }
+    });
+    selector.addEventListener('pointercancel', () => { favorGesture = null; });
+    selector.addEventListener('pointerup', event => {
+      if (!favorGesture) return;
+      const { x, y } = favorGesture;
+      favorGesture = null;
+      const dy = y - event.clientY;
+      if (dy < 26 || Math.abs(event.clientX - x) > dy) return;
+      preventSelectorClick = true;
+      showFavorites();
+      setTimeout(() => { preventSelectorClick = false; }, 0);
+    });
+    selector.addEventListener('keydown', event => {
+      if (event.key === 'ArrowUp' && view === 'reposo' && selector.hasAttribute('data-fav-swipe')) {
+        event.preventDefault();
+        showFavorites();
+      }
+    });
     selector.addEventListener('click', event => {
+      if (preventSelectorClick) return;
       if (view === 'camaras') event.stopPropagation();
       if (dialog.open) return close();
       if (view === 'reposo') {
@@ -1536,13 +1578,22 @@
         tab.classList.toggle('is-on', on);
         tab.setAttribute('aria-selected', String(on));
         tab.hidden = on && view === 'camaras';
-        if (tab.hidden) tab.removeAttribute('data-group');
-        else tab.dataset.group = id;
+        if (tab.hidden) {
+          tab.removeAttribute('role');
+          tab.removeAttribute('data-group');
+          tab.removeAttribute('aria-selected');
+          tab.removeAttribute('data-nav-open');
+        } else {
+          tab.setAttribute('role', 'tab');
+          tab.dataset.group = id;
+          tab.dataset.navOpen = id;
+        }
         if (!tab.hidden) continue;
         tab.before(selector);
         selector.classList.add('deck-group', 'is-on');
         selector.setAttribute('role', 'tab');
         selector.dataset.group = id;
+        selector.dataset.navOpen = id;
         selector.setAttribute('aria-selected', 'true');
         selector.setAttribute('aria-label', label + ' · Volver');
         if (selector.dataset.label !== label || !selector.querySelector('span')) {
@@ -1577,7 +1628,7 @@
       const active = order[0] === groupOf(camFamily) ? activeTile() : undefined;
       if (active) rows.splice(rows.indexOf(active), 1);
       const leading = [...(previous ? [previousKey] : []), ...(active ? [active] : []), ...rows];
-      leading.splice(4, 0, allKey);
+      leading.splice(5, 0, allKey);
       groups.replaceChildren(...leading, ...extras, favKey);
     }
 

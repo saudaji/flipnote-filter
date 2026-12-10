@@ -3574,7 +3574,7 @@ body[data-piel="interfaz"].camara-un-nivel .cam-mode-thumb {
   --grano-posicion: -77.5px -25.5px;
 }
 body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) :is(
-  #cameraFamily, #deckGallery:not(.has-shot) .cam-capture-face, #deckAdjust .cam-capture-face,
+  #cameraFamily, #deckAdjust .cam-capture-face,
   #deckFlip .cam-capture-face, .cam-mode-track, .cam-mode-thumb
 )::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
@@ -3584,6 +3584,15 @@ body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]
 body[data-piel="interfaz"].camara-un-nivel #cameraFamily::after { z-index: -1; filter: brightness(.86); }
 body.camara-un-nivel[data-paleta="barro"] .cam-mode-thumb { --grano-posicion: -45.5px -29.5px; }
 body[data-piel="interfaz"].camara-un-nivel :is(#deckGallery .cam-capture-face > svg, .cam-mode-thumb) { z-index: 1; }
+/* La galería sin tomas dibuja su cara dormida en ::after: su grano va en ::before, bajo la tinta. */
+html body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) #camDeck #deckGallery:not(.has-shot) .cam-capture-face::before {
+  content: '' !important; display: block !important; position: absolute !important; inset: 0 !important; z-index: 0 !important;
+  width: auto !important; height: auto !important; border: 0 !important; border-image: none !important;
+  border-radius: inherit !important; pointer-events: none;
+  background: var(--si-g-pieza) var(--grano-posicion, 0 0) / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
+  opacity: var(--si-grano-intensidad);
+}
+body[data-piel="interfaz"].camara-un-nivel #deckGallery:not(.has-shot) .cam-capture-face::after { position: relative; z-index: 1; }
 
 
 @media (orientation: landscape) and (max-height: 540px) {

@@ -72,16 +72,19 @@ async function checkLayout(page) {
     const chips = [...bank.querySelectorAll('.cs-chip')];
     pane.scrollLeft = 0;
     const bounds = pane.getBoundingClientRect(), r = wheel.getBoundingClientRect();
+    const sizes = chips.filter(el => el.offsetWidth).map(el => el.getBoundingClientRect());
+    const margins = sizes.slice(1).map((box, i) => box.left - sizes[i].right);
+    const trackWidth = parseFloat(getComputedStyle(pane).getPropertyValue('--cam-ficha'));
     const bad = chips.filter(el => el.offsetWidth).flatMap(el => {
       const box = el.getBoundingClientRect();
-      if (box.width >= 44 && box.height >= 44 && el.scrollWidth <= el.clientWidth + 1 &&
+      if (Math.abs(box.width - trackWidth) <= 1 && Math.abs(box.height - 44) <= 1 && el.scrollWidth <= el.clientWidth + 1 &&
         box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1) return [];
       return [{ name: el.getAttribute('aria-label') || el.textContent.trim(), width: box.width, height: box.height,
         client: el.clientWidth, scroll: el.scrollWidth, offset: box.top - bounds.top }];
     });
     const next = [...pane.querySelectorAll('button')].filter(e => e.offsetWidth)
       .map(e => e.getBoundingClientRect()).filter(b => b.left > r.left).sort((a,b) => a.left-b.left)[0];
-    return {clean:bad.length === 0,bad,width:r.width,height:r.height,leading:Math.abs(r.left-bounds.left),gap:next ? next.left-r.right : 8,
+    return {clean:bad.length === 0,bad,margins,trackWidth,width:r.width,height:r.height,leading:Math.abs(r.left-bounds.left),gap:next ? next.left-r.right : 8,
       sliders:bank.querySelectorAll('[role="slider"]:not([hidden])').length,
       count:chips.filter(c=>c.getAttribute('role')!=='switch').length,old:document.querySelectorAll('#palettes .cs-knob').length};
   });
@@ -115,10 +118,9 @@ async function checkCameraStrip(page, wheel, context, measureFilm) {
   },measureFilm);
   assert.ok(dial && Math.abs(result.left-dial.x)<1 && dial.x+dial.width<=result.right+1, context+' · rueda entera dentro de la tira');
   assert.deepEqual(result.errors,[],context+' · todos los mandos se alcanzan enteros');
-  if (result.overflow) assert.ok(result.whole >= 2 && result.peek > 0 && result.masked, context+' · asomo y dos mandos: '+JSON.stringify(result));
+  if (result.overflow) assert.ok(result.whole >= 2 && Math.abs(result.peek - 16) <= 1 && result.masked, context+' · asomo y dos mandos: '+JSON.stringify(result));
   if (measureFilm) {
-    console.log('FICHAS FILM',context,JSON.stringify(result));
-    assert.ok(result.whole>=2,context+' · rueda y al menos una ficha entera al entrar');
+    assert.equal(result.whole,3,context+' · tres mandos enteros al entrar en FILM');
     if (process.env.FLIP_RUEDA_CAPTURAS) {
       const [piel,width] = context.split(' / ');
       await page.screenshot({path:require('node:path').join(process.env.FLIP_RUEDA_CAPTURAS,'FILM-'+width+'-'+piel+'.png'),scale:'css'});
@@ -257,7 +259,7 @@ async function run() {
           overflowing += Number(await checkCameraStrip(page,wheel,[piel,width,family,variant,sec].join(' / '),filmStart));
           if (!layout.count) continue;
           pages++;
-          assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && layout.width>=44 && layout.height>=44 && layout.leading<1 && layout.gap>=7.99, family+'/'+sec+' '+JSON.stringify(layout));
+          assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && Math.abs(layout.width-layout.trackWidth)<=1 && Math.abs(layout.height-44)<=1 && layout.margins.every(gap=>gap>=7.99) && layout.leading<1 && layout.gap>=7.99, family+'/'+sec+' '+JSON.stringify(layout));
           const chips = bank.locator('.cs-chip:not([role="switch"])');
           if (filmStart) {
             const strip = page.locator('#palettes .cs-pane:visible');
@@ -285,6 +287,7 @@ async function run() {
               const finger = (type,x,y) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:[{x,y}]});
               await finger('touchStart',target.x,target.y);
               await finger('touchMove',target.x,target.y+12);
+              await finger('touchMove',target.x,y);
               await finger('touchMove',target.x+target.dir*34,y);
               await touch('touchEnd');
               assert.notEqual(await page.locator('#'+target.id).inputValue(),target.old,'buscar, luego elegir y ajustar sin levantar el dedo');

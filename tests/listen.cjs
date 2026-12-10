@@ -11,7 +11,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/listen.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, abreVariantes, abreCatalogo } = require('./lib/harness.cjs');
+const { launch, openFlip, abreVariantes, aLaVista } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 // Huella del visor: suma de diferencias entre vecinos (cuánto «bloque» tiene la imagen).
 const print = page => page.evaluate(() => {
@@ -25,30 +25,27 @@ const print = page => page.evaluate(() => {
 });
 
 async function abrirEscucha(page, piel) {
-  if (await page.locator('#navRail [data-nav-open="variants"]').isVisible()) await abreVariantes(page);
-  else await abreCatalogo(page);
-  const selector = '#navPicker[open] .si-escucha';
+  await abreVariantes(page);
+  const selector = '#navPicker[open][data-current="true"] .si-escucha';
+  for (const chip of await page.locator(selector + ' .si-chip').all()) {
+    await aLaVista(page, chip);
+    assert.ok(await chip.evaluate(button => {
+      const r = button.getBoundingClientRect(), clip = button.closest('[data-cam-tira]').getBoundingClientRect();
+      return r.height >= 44 && r.left >= clip.left - 1 && r.right <= clip.right + 1 && r.top >= 0 && r.bottom <= innerHeight
+        && button.scrollWidth <= button.clientWidth + 1
+        && [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y => button.contains(document.elementFromPoint(x, y))));
+    }), 'ESCUCHA · ficha entera y alcanzable');
+  }
   const row = await page.locator(selector).evaluate(async fila => {
     const botones = [...fila.querySelectorAll('.si-chip')];
-    const enteras = [];
-    for (const button of botones) {
-      const strip = button.closest('[data-cam-tira]');
-      strip.scrollLeft += button.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-      await new Promise(requestAnimationFrame);
-      const r = button.getBoundingClientRect(), clip = strip.getBoundingClientRect();
-      enteras.push(r.height >= 44 && r.left >= clip.left - 1 && r.right <= clip.right + 1 && r.top >= 0 && r.bottom <= innerHeight
-        && button.scrollWidth <= button.clientWidth + 1
-        && [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y => button.contains(document.elementFromPoint(x, y)))));
-    }
     return {
       teclas: botones.map(b => b.innerText.trim()),
       frase: !!document.querySelector('.si-escucha-dice'),
       rotulo: !!fila.querySelector(':scope > small')?.getClientRects().length,
-      enteras: enteras.every(Boolean),
     };
   });
   const teclas = ['sigue el sonido', 'dispara al golpe'];
-  assert.deepEqual(row, { teclas: piel === 'interfaz' ? teclas : teclas.map(t => t.toUpperCase()), frase: false, rotulo: false, enteras: true },
+  assert.deepEqual(row, { teclas: piel === 'interfaz' ? teclas : teclas.map(t => t.toUpperCase()), frase: false, rotulo: false },
     piel + ' · los dos mandos de ESCUCHA están enteros y alcanzables al abrir la cámara puesta');
 }
 

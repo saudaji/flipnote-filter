@@ -4,7 +4,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/feel.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, abreCatalogo, aLaVista } = require('./lib/harness.cjs');
+const { launch, openFlip, abreCatalogo, abreCamaras, aLaVista } = require('./lib/harness.cjs');
 
 async function main() {
   const browser = await launch();
@@ -113,9 +113,9 @@ async function main() {
     got = await take();
     assert.deepEqual(got.log.map(e => [e.kind, e.sound]), [['slide', 'slide']]);
     assert.deepEqual(got.vib, [[5, 14, 7]]);
-    await abreCatalogo(page, 'digital');
-    assert.equal(await page.locator('#navPicker [data-nav-previous]').evaluate(n => flipFeel.kindOf(n)), 'key');
-    await page.locator('[data-nav-back]').click();
+    await abreCamaras(page, 'digital');
+    assert.equal(await page.locator('#navStrip [data-nav-previous]').evaluate(n => flipFeel.kindOf(n)), 'key');
+    await page.locator('#navCameraToggle').click();
     await take();
 
     // 5 · Un cambio automático (clic por código) no suena ni vibra.

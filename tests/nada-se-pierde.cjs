@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, abreCatalogo, abreVariantes, abreSeccion, esperaBanda } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, abreVariantes, abreSeccion, esperaBanda } = require('./lib/harness.cjs');
 
 async function recorrer(browser, piel) {
   const {
@@ -65,8 +65,8 @@ async function recorrer(browser, piel) {
     await tap('[data-strip-family="DSI"]');
     await abreCamaras(p, 'digital', tap);
     await tap('[data-strip-family="AUTO03"]');
-    await abreCatalogo(p, 'digital', tap);
-    await tap('#navPicker [data-nav-previous]');
+    await abreCamaras(p, 'digital', tap);
+    await tap('#navStrip [data-nav-previous]');
     assert.equal(await p.evaluate(() => camFamily), 'DSI');
     await tap('.ges-estrella');
     assert.equal(await p.locator('.ges-estrella').getAttribute('aria-pressed'), 'true');

@@ -129,7 +129,7 @@
       const [left, right] = [box.l, box.r];
       const desborda = tira.scrollWidth > tira.clientWidth + 1;
       const camaras = tira.classList.contains('nav-strip-items');
-      const cards = fichas.filter(({ el }) => el.hasAttribute('data-strip-family'));
+      const cards = fichas.filter(({ el }) => el.matches('[data-strip-family], [data-nav-previous]'));
       const completa = f => f.caja.l >= left - .5 && f.caja.r <= right + .5;
       const camarasEnteras = cards.filter(completa).length;
       if (camaras) {

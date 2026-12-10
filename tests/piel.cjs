@@ -81,7 +81,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       }
       const r = (sel, p) => { const e = document.querySelector(sel); return e ? cs(e, p).borderTopLeftRadius : null; };
       out.radios = {
-        tecla: r('#navPicker [data-nav-variant]'), modo: r('#shellModule', '::before'), ficha: r('#cameraFamily'),
+        tecla: r('#navPicker [data-nav-variant]'), modo: r('#shellModule', '::before'), ficha: r('#cameraFamily [data-group="digital"]'),
         hoja: r('#navPicker .nav-panel'), toma: r('#deckGallery b'),
       };
       // el color de la mancha (núcleo) es el de la tecla, no un contorno
@@ -92,7 +92,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.deepEqual(forma.cortadas, [], 'ninguna esquina cortada');
     assert.deepEqual(forma.conContorno, [], 'ningún contorno de línea');
     assert.deepEqual(forma.sinCanto, [], 'cada mancha lleva su canto comido: ' + forma.sinCanto.join(', '));
-    assert.deepEqual(forma.radios, { tecla: '8px', modo: '999px', ficha: '10px', hoja: '0px', toma: '12px' }, 'los radios: ' + JSON.stringify(forma.radios));
+    assert.deepEqual(forma.radios, { tecla: '8px', modo: '999px', ficha: '999px', hoja: '0px', toma: '12px' }, 'los radios: ' + JSON.stringify(forma.radios));
     const hex = c => '#' + c.match(/\d+/g).slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('').toUpperCase();
     assert.equal(hex(forma.mancha[0]), forma.mancha[1].toUpperCase(), 'la tecla apagada es una mancha del color de la tecla de la banda');
     step('formas: manchas curvas, sin esquina cortada ni contorno', forma.radios);
@@ -223,7 +223,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       medidas.tierra = await medirGrano();
       medidas.camara = await medirGrano('#shellModule', [17, 11, -17, -11]);
       await abreCamaras(page, 'digital');
-      medidas.digital = await medirGrano('#cameraFamily', [5, 8, -5, -8]);
+      medidas.digital = await medirGrano('#cameraFamily [data-group="digital"]', [5, 8, -5, -8]);
       await aReposo(page);
       medidas.variantes = await medirGrano('#navRail [data-nav-open="variants"]', [10, 8, -10, -8]);
       medidas.mascota = await medirGrano('#deckShutter .silueta', [8, 32, 40, 39]);
@@ -253,7 +253,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && flipPiel.bordes().listo);
     const rangos = { clara: [1.1, 1.6], media: [2.4, 3.5], oscura: [3.8, 5.4] };
     const tonos = {
-      claro: { tierra: 'clara', camara: 'oscura', digital: 'media', variantes: 'clara', mascota: 'media', pista: 'clara', punto: 'oscura' },
+      claro: { tierra: 'clara', camara: 'oscura', digital: 'oscura', variantes: 'clara', mascota: 'media', pista: 'clara', punto: 'oscura' },
       oscuro: { tierra: 'oscura', camara: 'clara', digital: 'clara', variantes: 'oscura', mascota: 'media', pista: 'oscura', punto: 'clara' },
     };
     const entre = (n, min, max) => n >= min && n <= max;

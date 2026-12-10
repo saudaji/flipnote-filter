@@ -175,10 +175,13 @@ async function censaCamara(browser) {
       await estado('reposo', true, { costo });
       await page.locator('#navCameraToggle').click();
       for (const grupo of ['film', 'digital', 'custom']) {
+        if (await page.locator('#cameraFamily').getAttribute('data-family') !== grupo) {
+          await page.locator('#cameraFamily [data-group="' + grupo + '"]').click();
+        }
         await page.waitForFunction(grupo => document.querySelector('#cameraFamily').dataset.family === grupo, grupo);
         await estado('camaras-' + grupo, true);
-        await page.locator('#cameraFamily').click();
       }
+      await page.locator('#cameraFamily [data-group="film"]').click();
       await page.locator('[data-nav-all]').click();
       await estado('todas', true);
       await page.keyboard.press('Escape');

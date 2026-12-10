@@ -25,11 +25,9 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     assert.equal(base.marco, 'none', 'sin marco de aparato alrededor del visor');
     assert.equal(base.key, 'PIEL INTERFAZ', 'la ficha dice la piel puesta (textos v137: antes decía a cuál se cambiaba)');
     const top = await box(page, '#shellTop'), deck = await box(page, '#camDeck'), glass = await box(page, '#osd');
-    const reticula = await page.locator('#cameraContext').boundingBox();
-    const grosor = await page.evaluate(() => parseFloat(getComputedStyle(document.body).getPropertyValue('--si-aro')));
-    assert.equal(grosor, 7, 'el aro visible conserva sus 7 px');
-    assert.ok(2 * grosor / reticula.width <= 0.04, 'el aro ocupa hasta 4 % del ancho útil');
-    assert.deepEqual([glass.x, glass.r], [reticula.x + grosor + 2, reticula.x + reticula.width - grosor - 2]);
+    assert.deepEqual([glass.x, glass.r], [7, base.vw - 7], 'el aro reserva 7 px a cada lado');
+    assert.ok((base.vw - glass.w) / base.vw <= .04, 'el ancho real se reduce hasta 4 %');
+
     const aro = await page.evaluate(() => {
       const canvas = document.getElementById('siMarcoVisor');
       const marco = canvas.getBoundingClientRect();
@@ -83,7 +81,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     });
     const shutter = await box(page, '#deckShutter');
     const silhouette = await box(page, '#deckShutter .silueta');
-    assert.ok(shutter.w >= 44 && shutter.h >= 44 && silhouette.h === shutter.h, 'el disparador conserva su zona de toque y la mascota usa la altura de la banda');
+    assert.ok(Math.abs(shutter.w - 69.8) <= 1 && Math.abs(shutter.h - 56) <= 1 && Math.abs(silhouette.h - 56) <= 1, 'el disparador conserva su zona de toque y la mascota usa la altura de la banda');
     assert.ok(Math.abs(silhouette.x + silhouette.w / 2 - shutter.x - shutter.w / 2) <= 1, 'mascota centrada en el disparador');
     assert.deepEqual(await eye(), { guino: false, abierto: 1, cerrado: 0, visible: true }, 'en reposo, un ojo abierto');
     const shots = await page.evaluate(() => document.getElementById('deckGallery').classList.contains('has-shot'));
@@ -136,15 +134,15 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     assert.deepEqual(await box(page, '#display'), before, 'abrir el cajón conserva el visor');
     await drawer.locator('[data-nav-variant="LGCY"]').click();
     assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · LGCY');
-    const fila = { teclas: [] };
-    await abreCamaras(page, 'film');
-    for (const expected of ['film', 'digital', 'custom']) {
-      const key = page.locator('#cameraFamily');
-      fila.teclas.push(await key.getAttribute('data-family'));
-      assert.equal(await key.getAttribute('data-family'), expected);
-      assert.ok((await key.boundingBox()).height >= 44, 'tecla de grupo de 44 px');
-      await key.click();
-    }
+    await abreCamaras(page, 'digital');
+    const fila = await page.locator('#cameraFamily [role="tab"]').evaluateAll(keys => ({
+      teclas: keys.map(key => key.dataset.group),
+      activas: keys.filter(key => key.getAttribute('aria-selected') === 'true').map(key => key.dataset.group),
+      medidas: keys.map(key => [key.offsetWidth, key.offsetHeight]),
+    }));
+    assert.deepEqual(fila.teclas, ['film', 'digital', 'custom']);
+    assert.deepEqual(fila.activas, ['digital'], 'una sola familia encendida');
+    assert.deepEqual(fila.medidas, [[44,44], [44,44], [44,44]]);
     await aReposo(page);
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="ascii"]').click();
@@ -171,9 +169,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         --si-g-masc-azul: linear-gradient(#f0f, #f0f) !important;
         --si-g-banda-tecla: linear-gradient(#f0f, #f0f) !important;
         --si-grano-op: 1 !important;
-        --si-grano-intensidad: 1 !important;
       }
-      body[data-piel] #cameraFamily::after { filter: none !important; }
       body[data-piel] .si-grano-cuerpo { fill: #f0f; }
     ` });
     await page.waitForTimeout(250);
@@ -187,7 +183,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         const g = c.getContext('2d'); g.drawImage(img, 0, 0);
         const d = g.getImageData(0, 0, c.width, c.height).data;
         let hit = 0;
-        for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] < 20 && d[i + 2] > 235) hit++;
+        for (let i = 0; i < d.length; i += 4) if (d[i] - d[i + 1] > 60 && d[i + 2] - d[i + 1] > 60) hit++;
         return +(hit / (d.length / 4)).toFixed(3);
       }, shot);
     };
@@ -201,7 +197,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
       toma: await magenta('#deckGallery b', 6),
     };
     await abreCamaras(page, 'digital');
-    cover.grupos = await magenta('#cameraFamily', 3);
+    cover.grupos = await magenta('#cameraFamily [aria-selected="true"]', 3);
     await abreCatalogo(page, 'digital');
     await aLaVista(page, '#navPicker[open] [data-nav-family="DSI"]');
     cover.miniatura = await magenta('#navPicker[open] [data-nav-family="DSI"] i', 5);

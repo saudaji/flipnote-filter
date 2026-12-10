@@ -8,7 +8,7 @@ const { URL, ENGINE, launch, openFlip, pickCamera, abreCamaras, abreCatalogo, ab
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
 const oldNames = /\b(?:flip(?:note)|game\s*boy|w[m]p(?:\s+blue)?|b&w|amber(?:\s+crt)?|lo-fi|sono\s+red|ascii\s+blue|tel[eé]fonos?)\b|flip camera/iu;
 const oldAscii = /\b(?:classic|typo|density|font|set|ink|tint|blocks|min|paper|default|reset|clean|sketch|cyber|ghost)\b|\p{Extended_Pictographic}/iu;
-const band = '#shellModuleName,#cameraFamily,#navCameraToggle svg,#navRail button svg,#navPicker .nav-option > span,#navPicker .nav-option:not(:has(span)),.nav-strip-tile > span,.cam-mode-labels > span,#deckAdjust svg,#deckFlip svg';
+const band = '#shellModuleName,#cameraFamily [data-group] span,#navCameraToggle svg,#navRail button svg,#navPicker .nav-option > span,#navPicker .nav-option:not(:has(span)),.nav-strip-tile > span,.cam-mode-labels > span,#deckAdjust svg,#deckFlip svg';
 const launcher = '#shellLauncher .launcher-card strong,#shellLauncher .launcher-sub,#shellLauncher .si-personal button,#launcherClose svg';
 const paint = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 
@@ -66,12 +66,12 @@ async function contrast(page, selectors = band) {
     const text = range.getBoundingClientRect();
     const rect = node.textContent.trim() && text.width ? text : r;
     const button = node.closest('button');
-    if (button && !button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) return [];
+    const visible = !button || button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
     return [{
       label: node.textContent.trim() || node.closest('button')?.getAttribute('aria-label'),
       x: Math.round((rect.left + rect.right) / 2),
       y: Math.round((rect.top + rect.bottom) / 2),
-      color: getComputedStyle(node).color,
+      color: getComputedStyle(node).color, visible,
     }];
   }));
   // La captura deja visibles fondo, degradados y texturas de nueve cortes y esconde solo tinta e iconos.
@@ -91,7 +91,8 @@ async function contrast(page, selectors = band) {
       v /= 255;
       return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
     }).reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i], 0);
-    return labels.map(({ label, x, y, color }) => {
+    return labels.map(({ label, x, y, color, visible }) => {
+      if (!visible) return { label, ratio: 0 };
       const pixels = ctx.getImageData(x - 2, y - 2, 5, 5).data;
       const bg = [0, 1, 2].map(i => pixels.filter((_, p) => p % 4 === i).sort()[12]);
       const rgba = color.match(/[\d.]+/g).map(Number);
@@ -335,14 +336,27 @@ async function checkCierre26D(browser) {
   const shots = process.env.FLIP_REMATES_CAPTURAS;
   const problems = [];
   const viewports = [[360, 640], [395, 741], [395, 821], [1280, 800]];
-  const clippedItems = row => {
-    const clip = row.getBoundingClientRect();
-    return [...row.children].filter(node => {
-      const rect = node.getBoundingClientRect();
-      return rect.right > clip.left + .5 && rect.left < clip.right - .5
-        && (rect.left < clip.left - .5 || rect.right > clip.right + .5);
-    }).map(node => node.getAttribute('aria-label'));
-  };
+function clippedItems(row) {
+  const clip = row.getBoundingClientRect();
+  const mask = getComputedStyle(row).maskImage;
+  const stops = [...mask.matchAll(/(?:rgb\([^)]*\)|#000)\s+(?:calc\(100% - )?([\d.]+)px/g)]
+    .map(match => Number(match[1]));
+  const left = mask.startsWith('linear-gradient(to right') ? stops[0] || 0 : 0;
+  const right = mask.startsWith('linear-gradient(to left') ? stops[0] || 0 :
+    mask.includes('calc(100% -') ? stops.at(-1) || 0 : 0;
+  const bad = [];
+  for (const node of row.querySelectorAll('button')) {
+    const r = node.getBoundingClientRect();
+    const start = Math.max(r.left, clip.left), end = Math.min(r.right, clip.right);
+    if (end <= start || r.height === 0) continue;
+    if (r.left < clip.left - .5 && end - start > left + 1 ||
+        r.right > clip.right + .5 && end - start > right + 1 ||
+        r.top < clip.top - .5 || r.bottom > clip.bottom + .5) {
+      bad.push({ text: node.innerText.trim(), visible: end - start, left, right });
+    }
+  }
+  return bad;
+}
   for (const [width, height] of viewports) for (const piel of ['interfaz', 'objeto']) for (const theme of ['principal', 'oscuro']) {
     const label = `${width}x${height}-${piel}-${theme}`;
     const { page, context, errors } = await openFlip(browser, {
@@ -366,11 +380,10 @@ async function checkCierre26D(browser) {
       }, theme);
       await page.locator('#cameraColorOpen').waitFor();
       await paint(page);
-      const previous = page.locator('#navPicker [data-nav-previous]');
-      await abreCatalogo(page, 'digital');
-      const form = await previous.count() ? await previous.evaluate(n => ({ text: n.textContent, boxes: n.getClientRects().length })) : { text: '', boxes: 0 };
-      if (piel === 'objeto') check(!form.text && !form.boxes, '3 · volver sin cámara anterior', form);
-      await page.locator('[data-nav-back]').click();
+      const previous = page.locator('#navStrip [data-nav-previous]');
+      await abreCamaras(page, 'digital');
+      check(!await previous.isVisible(), '3 · la ficha Anterior se oculta mientras no haya cámara anterior');
+      await aReposo(page);
       await shot('01-dsi-inicial');
 
       await pickCamera(page, 'VFD', 'NEON');
@@ -384,19 +397,18 @@ async function checkCierre26D(browser) {
         const r = marco.getBoundingClientRect(), s = marco.width / r.width;
         const marcoPintado = !marco.hidden && marco.getContext('2d').getImageData(
           Math.round(marco.width / 2), Math.floor((foto.top - r.top - aro / 2) * s), 1, 1).data[3] > 0;
-        const contexto = document.querySelector('#cameraContext').getBoundingClientRect();
-        const captura = document.querySelector('#camDeck .deck-main').getBoundingClientRect();
-        const arriba = contexto.top - foto.bottom - aro;
-        const abajo = captura.top - contexto.bottom;
+        const style = getComputedStyle(display);
+        const arriba = foto.top - parseFloat(style.top);
+        const abajo = innerHeight - parseFloat(style.bottom) - foto.bottom;
         return { gap, aro, marcoPintado, aireDesigual: Math.abs(arriba-abajo) };
       });
       if (piel === 'interfaz') check(aro === 7 && marcoPintado && gap >= aro - 1 && aireDesigual <= 8, '2 · aro pintado sobre el visor y aire repartido', { gap, aro, marcoPintado, aireDesigual });
-      check(!await previous.isVisible(), '3 · la anterior está en Ver todas');
-      await abreCatalogo(page, 'digital');
+      check(!await previous.isVisible(), '3 · la anterior está en Cámaras');
+      await abreCamaras(page, 'digital');
       check(await previous.isVisible() && await previous.getAttribute('aria-label') === 'La anterior · DSi', '3 · volver con cámara anterior');
-      await page.locator('[data-nav-back]').click();
+      await aReposo(page);
       await shot('02-vfd-neon');
-      await abreCatalogo(page, 'digital');
+      await abreCamaras(page, 'digital');
 
       // Se retrasa un cuadro del visor para poder observar la selección antes del primer dibujo real de DSi.
       const transition = await page.evaluate(async () => {
@@ -415,7 +427,7 @@ async function checkCierre26D(browser) {
         };
         camLastFrameMs = performance.now() + 5000;
         try {
-          document.querySelector('#navPicker [data-nav-previous]').click();
+          document.querySelector('#navStrip [data-nav-previous]').click();
           const before = [];
           for (let i = 0; i < 3; i++) {
             await new Promise(requestAnimationFrame);
@@ -444,7 +456,7 @@ async function checkCierre26D(browser) {
           await paint(page);
           const cuts = await samples.evaluate(clippedItems);
           const mask = await samples.evaluate(row => getComputedStyle(row).maskImage);
-          check(!cuts.length || mask.includes('linear-gradient'), '5 · muestras horizontales completas o con asomo en degradado', { offset, cuts });
+          check(!cuts.length, '5 · muestras horizontales completas o con asomo en degradado', { offset, cuts });
         }
       }
 
@@ -460,7 +472,7 @@ async function checkCierre26D(browser) {
           await paint(page);
           const cuts = await items.evaluate(clippedItems);
           const mask = await items.evaluate(row => getComputedStyle(row).maskImage);
-          check(!cuts.length || mask.includes('linear-gradient'), '1 · fichas de escritorio completas o con asomo en degradado', { offset, cuts });
+          check(!cuts.length, '1 · fichas de escritorio completas o con asomo en degradado', { offset, cuts });
         }
       }
       assert.deepEqual(errors, [], label);

@@ -100,7 +100,15 @@ async function navegador() {
       const text = slots.flatMap(s => [...s.querySelectorAll('.cs-name, .cs-number')].map(el => el.getBoundingClientRect()));
       const inside = r => r.top >= plate.top - 1 && r.bottom <= plate.bottom + 1;
       const disjoint = rects => rects.every((a, i) => rects.slice(i + 1).every(b => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
-      return { viewport: [innerWidth, innerHeight], labels, knobSize: knobs[0].width, clear: [...controls, ...text].every(inside) && controls.every(r => r.width >= 44 && r.height >= 44) && slots.every(s => s.scrollWidth <= s.clientWidth + 1) && disjoint(controls) && plate.top >= view.bottom - 1 };
+      const wheel = knobs[0];
+      const width = parseFloat(getComputedStyle(panel).getPropertyValue('--cam-ficha'));
+      const encloses = (a, b) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+      return { viewport: [innerWidth, innerHeight], labels, knobSize: wheel.width,
+        clear: [...controls, ...text].every(inside) && Math.abs(wheel.height - 44) <= 1 &&
+          Math.abs(wheel.width - width) <= 1 && slots.every((slot, i) => slot.scrollWidth <= slot.clientWidth + 1 &&
+            [...slot.querySelectorAll('.cs-name, .cs-number')].every(label => encloses(label.getBoundingClientRect(), controls[i + 1]))) &&
+          disjoint(controls) && disjoint([wheel, ...text]) && plate.top >= view.bottom - 1 };
+
     });
     for (const height of [821, 741]) {
       await page.setViewportSize({ width: 395, height });

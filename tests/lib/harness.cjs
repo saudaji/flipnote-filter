@@ -89,53 +89,62 @@ async function openModule(page, key) {
   await page.waitForFunction(k => window.flipShell && flipShell.module() === k, key, { timeout: 8000 }).catch(() => {});
 }
 
-// La banda se recompone después de aplicar el motor y sus mandos diferidos.
-const esperaBanda = page => page.waitForTimeout(300);
-const familias = ['film', 'digital', 'custom'];
+// Espera a que el motor termine de aplicar la cámara y a que la banda
+// conserve las mismas cajas en tres pinturas consecutivas.
+async function esperaBanda(page) {
+  await page.waitForFunction(() => {
+    const band = document.querySelector('#cameraContext');
+    if (!band || band.hidden) return true;
+    if (typeof _flipPendingCamera === 'function' && _flipPendingCamera(camFamily)) return false;
+    const boxes = [...band.querySelectorAll('button, [data-cam-tira]')].map(n => [n.offsetLeft, n.offsetWidth]);
+    const key = JSON.stringify([camFamily, camVariant, boxes]);
+    if (band.__pruebaBanda?.key !== key) band.__pruebaBanda = { key, frames: 0 };
+    return ++band.__pruebaBanda.frames >= 3;
+  }, null, { timeout: 4500 });
+}
 
-async function aReposo(page) {
-  if (await page.evaluate(() => flipShell.module() !== 'cam')) await page.locator('#shellBack').click();
+const pulsa = (page, how) => how || (async sel => {
+  const key = await aLaVista(page, sel);
+  await key.click();
+});
+
+async function aReposo(page, how) {
+  const tap = pulsa(page, how);
+  if (await page.evaluate(() => flipShell.module() !== 'cam')) await tap('#shellBack');
   if (!await page.locator('#cameraContext').count()) return;
-  const close = page.locator('#cameraContext #btnCamEditClose');
-  if (await close.isVisible()) await close.click();
+  const close = '#cameraContext #btnCamEditClose';
+  if (await page.locator(close).isVisible()) await tap(close);
   const home = page.locator('#cameraHome');
-  for (let i = 0; i < 3 && !await home.isVisible(); i++) await page.locator('#navCameraToggle').click();
+  for (let i = 0; i < 3 && !await home.isVisible(); i++) await tap('#navCameraToggle');
   await home.waitFor();
 }
 
-// Los ayudantes de navegación aceptan el toque de la prueba si cuenta contactos.
-const pulsa = (page, how) => how || (sel => page.locator(sel).first().click());
 async function abreCamaras(page, group, how) {
   const tap = pulsa(page, how);
-  const choose = page.locator('#cameraChoose');
-  if (!await choose.isVisible()) {
-    await aReposo(page);
+  if (!await page.locator('#cameraChoose').isVisible()) {
+    await aReposo(page, how);
     await tap('#navCameraToggle');
   }
-  if (group) {
-    const key = page.locator('#cameraFamily');
-    const current = familias.indexOf(await key.getAttribute('data-family'));
-    const pasos = (familias.indexOf(group) - current + familias.length) % familias.length;
-    for (let i = 0; i < pasos; i++) await tap('#cameraFamily');
+  if (group && await page.locator('#cameraFamily').getAttribute('data-family') !== group) {
+    await tap('#cameraFamily [data-group="' + group + '"]');
     await page.locator('#cameraFamily[data-family="' + group + '"]').waitFor();
   }
 }
 async function abreCatalogo(page, group, how) {
   await abreCamaras(page, group, how);
-  await pulsa(page, how)('[data-nav-all]');
+  await pulsa(page, how)('#navStrip [data-nav-all]');
 }
 async function abreVariantes(page, how) {
-  const sheet = page.locator('#navPicker[open][aria-label^="Variantes"]');
+  const sheet = page.locator('#navPicker[open][data-current="true"]');
   if (await sheet.isVisible()) return;
-  await aReposo(page);
-  if (!await page.locator('#navRail [data-nav-open="variants"]').isVisible()) await abreCamaras(page, undefined, how);
-  await pulsa(page, how)('[data-nav-open="variants"]');
+  await aReposo(page, how);
+  await pulsa(page, how)('#navRail [data-nav-open="variants"]');
   await sheet.waitFor();
 }
 async function abreSeccion(page, sec, how) {
   const tap = pulsa(page, how);
   if (!await page.locator('#palettes').isVisible()) {
-    await aReposo(page);
+    await aReposo(page, how);
     await tap('#deckAdjust');
   }
   const section = '#csSections [data-sec="' + sec + '"]';
@@ -144,34 +153,89 @@ async function abreSeccion(page, sec, how) {
   await tap(section);
   await page.waitForFunction(s => document.getElementById('palettes').dataset.sec === s, sec);
 }
-async function aLaVista(page, sel) {
-  await esperaBanda(page);
+const touchSessions = new WeakMap();
+async function touch(page, type, point) {
+  if (ENGINE === 'webkit') {
+    const session = page._connection.toImpl(page).delegate._pageProxySession;
+    return session.send('Input.dispatchTouchEvent', { type,
+      touchPoints: [{ id: 1, x: Math.round(point.x), y: Math.round(point.y) }] });
+  }
+  if (!touchSessions.has(page)) touchSessions.set(page, page.context().newCDPSession(page));
+  const session = await touchSessions.get(page);
+  return session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [point],
+  });
+}
+async function desliza(page, from, to, onSwipe) {
+  await touch(page, 'touchStart', from);
+  try {
+    for (const part of [.25, .5, .75, 1]) {
+      await touch(page, 'touchMove', {
+        x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part,
+      });
+    }
+  } finally {
+    await touch(page, 'touchEnd', to);
+  }
+  onSwipe?.({ desde: from, hasta: to });
+}
+
+async function aLaVista(page, sel, { onSwipe, how } = {}) {
   const visible = (typeof sel === 'string' ? page.locator(sel) : sel).filter({ visible: true }).first();
   if (!await visible.count() && typeof sel === 'string' && /^\.ges-(fav|varios)/.test(sel)) {
-    await abreCamaras(page);
-    await page.locator('[aria-controls="cameraFavorites"]:visible').first().click();
+    await aReposo(page, how);
+    await pulsa(page, how)('#cameraFavOpen');
   }
-  await visible.waitFor();
-  await visible.evaluate(el => {
-    const strip = el.closest('[data-cam-tira]');
-    if (!strip || strip.scrollWidth <= strip.clientWidth + 1) return;
-    const key = el.getBoundingClientRect(), box = strip.getBoundingClientRect();
-    if (key.left < box.left || key.right > box.right) strip.scrollLeft += key.left - box.left;
-  });
-  return visible;
+  await visible.waitFor({ timeout: 4500 });
+  for (let move = 0; move < 18; move++) {
+    const step = await visible.evaluate(n => {
+      const row = n.closest('[data-cam-tira]');
+      if (!row) return null;
+      const box = n.getBoundingClientRect(), clip = row.getBoundingClientRect();
+      if (box.left >= clip.left - .6 && box.right <= clip.right + .6) return null;
+      const bar = row.parentElement.querySelector(':scope > .cam-strip-range:not([hidden])');
+      if (bar && box.width < clip.width) {
+        const scrollMax = row.scrollWidth - row.clientWidth;
+        const desired = row.scrollLeft + (box.left + box.right - clip.left - clip.right) / 2;
+        const b = bar.getBoundingClientRect();
+        const x = value => b.left + 4 + (b.width - 8) * Math.min(1, Math.max(0, value / scrollMax));
+        const y = b.top + b.height / 2;
+        return { from: { x: x(row.scrollLeft), y }, to: { x: x(desired), y }, left: row.scrollLeft };
+      }
+      const right = box.right > clip.right;
+      const y = clip.top + clip.height / 2;
+      const a = clip.left + Math.min(18, clip.width / 4), b = clip.right - Math.min(18, clip.width / 4);
+      return { from: { x: right ? b : a, y }, to: { x: right ? a : b, y }, left: row.scrollLeft };
+    });
+    if (!step) return visible;
+    await desliza(page, step.from, step.to, onSwipe);
+    await page.waitForFunction(({ sel, left }) => {
+      const n = sel && [...document.querySelectorAll(sel)].find(e => e.getClientRects().length);
+      const row = n?.closest('[data-cam-tira]');
+      return !row || Math.abs(row.scrollLeft - left) > .5;
+    }, { sel: typeof sel === 'string' ? sel : null, left: step.left }, { timeout: 1500 });
+    await page.evaluate(() => new Promise(done => {
+      const rows = [...document.querySelectorAll('[data-cam-tira]')].filter(row => row.clientWidth);
+      let previous, frames = 0;
+      function paint() {
+        const offsets = rows.map(row => row.scrollLeft).join(',');
+        frames = previous === offsets ? frames + 1 : 0;
+        previous = offsets;
+        if (frames === 2) done();
+        else requestAnimationFrame(paint);
+      }
+      requestAnimationFrame(paint);
+    }));
+  }
+  throw new Error('No llegó a la vista: ' + sel);
 }
 
 async function pickVariant(page, id) {
   if (!await page.locator('#cameraContext').count()) return pickVariantBeforeStrip(page, id);
   await aReposo(page);
   if (await page.evaluate(v => camVariant === v, id)) return;
-  if (await page.evaluate(() => !!CAM_FAMILIES[camFamily].porVariante)) {
-    await abreCamaras(page, 'film');
-    await page.locator('#navStrip [data-strip-variant="' + id + '"]').click();
-  } else {
-    await abreVariantes(page);
-    await page.locator('#navPicker[open] [data-nav-variant="' + id + '"]').click();
-  }
+  await abreVariantes(page);
+  await (await aLaVista(page, '#navPicker[open] [data-nav-variant="' + id + '"]')).click();
   await page.waitForFunction(v => camVariant === v, id);
   await esperaBanda(page);
 }
@@ -184,7 +248,7 @@ async function pickCamera(page, family, variant) {
   }), family);
   await abreCamaras(page, group);
   const tile = '[data-strip-family="' + family + '"]' + (film && variant ? '[data-strip-variant="' + variant + '"]' : '');
-  await page.locator('#navStrip ' + tile).first().click();
+  await (await aLaVista(page, '#navStrip ' + tile)).click();
   await Promise.all([
     page.waitForFunction(f => camFamily === f &&
       (typeof _flipPendingCamera !== 'function' || !_flipPendingCamera(f)), family),
@@ -262,4 +326,4 @@ async function cierraPrimera(page) {
     await page.locator('#recorrido').getByRole('button', {name: 'Saltar'}).click();
   }
 }
-module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreSeccion, stageTab, saveDataUrl, encodeClip, probe };
+module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };

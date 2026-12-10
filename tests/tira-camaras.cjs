@@ -24,7 +24,6 @@ async function measure(page, family, variant, [aw, ah]) {
   if (twoBands) {
     await esperaBanda(page);
     await abreCamaras(page);
-    await aLaVista(page, '#navStrip [data-strip-family="' + family + '"][aria-pressed="true"]');
   }
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
   return page.evaluate(twoBands => {
@@ -65,7 +64,8 @@ async function measure(page, family, variant, [aw, ah]) {
       size: [image.width, image.height], visible,
       gaps: twoBands ? [{after: 'contexto', before: 'captura',
         px: rect(document.querySelector('.deck-main')).top - rect(document.getElementById('cameraContext')).bottom}] : gaps,
-      capacidad: twoBands ? Math.ceil(viewport.width / 52) + 1 : 7,
+      capacidad: twoBands && innerWidth > innerHeight ? 11 : twoBands ? 5 : 7,
+      activas: items.querySelectorAll('[data-strip-family][aria-pressed="true"]').length,
       active: active?.dataset.stripFamily,
       activeVisible: !!activeBox && activeBox.left >= viewport.left - 0.5 && activeBox.right <= viewport.right + 0.5,
       activePhoto: active && getComputedStyle(active.querySelector('i')).backgroundImage,
@@ -110,7 +110,7 @@ async function shortcuts(page) {
   await photo.waitFor();
   // El mismo sensor virtual cambia de luz. La miniatura debe seguir al visor.
   await page.evaluate(() => { window.__flipSceneCamera.scene = 'flat'; window.__flipSceneCamera.options = { value: 12 }; });
-  const matchesVisor = ({ light, sourceOnly }) => {
+  const matchesVisor = ({ light }) => {
     const thumb = document.querySelector('[data-strip-family="DSI"] canvas');
     if (!thumb) return false;
     const sample = document.createElement('canvas');
@@ -130,21 +130,16 @@ async function shortcuts(page) {
     scaled.height = thumb.height;
     scaled.getContext('2d').drawImage(document.getElementById('display'), 0, 0, scaled.width, scaled.height);
     const onScreen = red(scaled);
-    return (light ? onScreen > 60 : onScreen < 25) && (sourceOnly || Math.abs(red(thumb) - onScreen) < 5);
+    return (light ? onScreen > 60 : onScreen < 25) && Math.abs(red(thumb) - onScreen) < 5;
   };
-  await page.waitForFunction(matchesVisor, { light: false, sourceOnly: true });
-  await aReposo(page);
-  await abreCamaras(page, 'digital');
   await page.waitForFunction(matchesVisor, { light: false });
   await page.evaluate(() => { window.__flipSceneCamera.options = { value: 245 }; });
-  await page.waitForFunction(matchesVisor, { light: true, sourceOnly: true });
-  await aReposo(page);
-  await abreCamaras(page, 'digital');
   await page.waitForFunction(matchesVisor, { light: true });
   await page.evaluate(() => { window.__flipSceneCamera.scene = 'roomLit'; window.__flipSceneCamera.options = {}; });
-  await tira.locator('[data-strip-family="AUTO03"]:not([data-strip-variant])').tap();
+  await (await aLaVista(page, '#navStrip [data-strip-family="AUTO03"]:not([data-strip-variant])')).tap();
   assert.equal(await page.evaluate(() => camFamily), 'AUTO03', 'una ficha cambia de cámara con un toque');
-  assert.equal(await tira.locator('[data-strip-family="AUTO03"]:not([data-strip-variant])').getAttribute('aria-pressed'), 'true');
+  await abreCamaras(page);
+  assert.equal(await tira.locator('[aria-pressed="true"]').getAttribute('data-strip-family'), 'AUTO03');
   await abreVariantes(page, sel => page.locator(sel).first().tap());
   const flash = page.locator('#navPicker [data-nav-variant="FLASH"]');
   assert.match(await flash.locator('i').evaluate(n => getComputedStyle(n).backgroundImage), /look-AUTO03-FLASH\.webp/);
@@ -157,7 +152,7 @@ async function shortcuts(page) {
   await abreCamaras(page);
   assert.ok(await tira.locator('.nav-strip-items').evaluate(n => n.scrollWidth > n.clientWidth), 'la tira se puede deslizar');
   await pickCamera(page, 'CLON');
-  const clon = tira.locator('[data-strip-family="CLON"]:not([data-strip-variant])');
+  const clon = tira.locator('[data-strip-family="CLON"][aria-pressed="true"]');
   assert.equal(await clon.getAttribute('aria-pressed'), 'true', 'CLON queda marcado en la tira tras elegirlo');
 }
 
@@ -200,7 +195,7 @@ async function railsFollowDeck(page) {
           const donde = [viewport.join('×'), piel, tema, f + ':' + v, aspecto.join(':')].join(' · ');
           const max = Math.max(0, ...actual.gaps.map(g => g.px));
           if (max > 24) problems.push({ donde, franja: actual.gaps.filter(g => g.px > 24) });
-          if (!actual.activeVisible || actual.active !== f || !actual.activePhoto?.includes('.webp') || !actual.separateFromImage
+          if (!actual.activeVisible || actual.activas !== 1 || actual.active !== f || !actual.activePhoto?.includes('.webp') || !actual.separateFromImage
             || actual.minTouch < 44 || actual.visible > actual.capacidad || actual.clippedCaptions) problems.push({ donde, tira: actual });
           maxGap = Math.max(maxGap, max);
           maxVisible = Math.max(maxVisible, actual.visible);

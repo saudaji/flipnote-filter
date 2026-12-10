@@ -44,7 +44,7 @@ function inventario() {
     closest: distances.sort((a, b) => a.px - b.px)[0],
     variants: deck.filter((n) => /variant/i.test(n.getAttribute('aria-label') || n.textContent)).length,
     names: document
-      .querySelector('#lcdLook')
+      .querySelector('#camDeck')
       .innerText.split(/\s+/)
       .filter((n) => n.toLowerCase() === 'dsi').length,
   };
@@ -67,8 +67,8 @@ async function comprobar(browser, piel, width, height) {
     assert.ok(result.fixed.length <= 14, result.fixed.join(', '));
     assert.ok(result.closest.px >= 7.99, JSON.stringify(result.closest));
     assert.equal(result.variants, 1);
-    assert.equal(result.names, 1);
-    assert.deepEqual(await p.locator('#deckGroups [data-group]').evaluateAll((ns) => ns.map((n) => n.dataset.group)), [
+    assert.equal(result.names, 0, 'el rótulo DSi no se repite en mandos en reposo');
+    assert.deepEqual(await p.locator('#cameraFamily [data-group]').evaluateAll((ns) => ns.map((n) => n.dataset.group)), [
       'film',
       'digital',
       'custom',
@@ -94,25 +94,25 @@ async function comprobar(browser, piel, width, height) {
       assert.ok(taps <= limit, selectors.join(' → '));
       routes.push(taps);
     };
-    await route(['#navCameraToggle', '[data-strip-family="AUTO03"]'], () => camFamily === 'AUTO03', 2);
+    await route(['#navCameraToggle', '[data-strip-family="AUTO03"]:not([data-strip-variant])'], () => camFamily === 'AUTO03', 2);
     await abreCamaras(p, 'digital', tap);
-    await tap('[data-strip-family="DSI"]');
+    await tap('[data-strip-family="DSI"]:not([data-strip-variant])');
     await esperaBanda(p);
     await p.locator('#cameraColorOpen').waitFor();
     const withPrevious = await p.evaluate(inventario);
     assert.ok(withPrevious.fixed.length <= 14, withPrevious.fixed.join(', '));
-    assert.equal(withPrevious.names, 1);
-    await abreCatalogo(p, 'digital', tap);
-    assert.match(await p.locator('#navPicker [data-nav-previous]').getAttribute('aria-label'), /La anterior/);
+    assert.equal(withPrevious.names, 0);
+    await abreCamaras(p, 'digital', tap);
+    assert.match(await p.locator('#navStrip [data-nav-previous]').getAttribute('aria-label'), /La anterior/);
     assert.equal(await p.locator('#navPicker [data-nav-variants],#navPicker [data-nav-variant]').count(), 0);
-    await tap('#navPicker [data-nav-previous]');
+    await tap('#navStrip [data-nav-previous]');
     assert.equal(await p.evaluate(() => camFamily), 'AUTO03');
     await route(['[data-nav-open="variants"]', '[data-nav-variant="FLASH"]'], () => camVariant === 'FLASH', 2);
     await tap('[data-nav-open="variants"]');
     await route(['[data-nav-back]'], () => !document.querySelector('#navPicker').open, 1);
     await tap('#deckAdjust');
     await route(['#btnCamEditClose'], () => !document.body.classList.contains('cam-edit-open'), 1);
-    await route(['#navCameraToggle', '#cameraFamily', '[data-strip-family="CLON"]'], () => camFamily === 'CLON', 3);
+    await route(['#navCameraToggle', '#cameraFamily [data-group="custom"]', '[data-strip-family="CLON"]:not([data-strip-variant])'], () => camFamily === 'CLON', 3);
     assert.equal(await p.locator('[data-nav-open="variants"]').isVisible(), false);
     for (const [id, label] of [
       ['portal', 'PORTAL'],

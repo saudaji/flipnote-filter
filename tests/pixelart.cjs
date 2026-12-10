@@ -31,7 +31,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, pickCamera, pickVariant, ENGINE, saveDataUrl, aLaVista } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera, pickVariant, ENGINE, saveDataUrl, aLaVista, touch } = require('./lib/harness.cjs');
 const flipGif = require('../docs/gif.js');
 
 const at = process.argv.indexOf('--shots');
@@ -247,11 +247,20 @@ const KIT = () => {
 function persona(page, tel) {
   let cdp = null;
   const K = { n: 0 };
-  K.tapAt = async (x, y) => { K.n++; if (tel && ENGINE === 'chromium') await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); await page.waitForTimeout(220); };
+  K.deslizamientos = 0;
+  K.tapAt = async (x, y) => {
+    K.n++;
+    if (tel && ENGINE === 'webkit') {
+      await touch(page, 'touchStart', { x, y });
+      await touch(page, 'touchEnd', { x, y });
+    } else if (tel) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await page.waitForTimeout(220);
+  };
   K.tap = async sel => {
     const l = page.locator(sel).filter({ visible: true }).first();
     assert.ok(await l.count(), 'a la vista para tocarla: ' + sel);
-    await aLaVista(page, l);
+    await aLaVista(page, l, { onSwipe: () => K.deslizamientos++ });
     const b = await l.boundingBox();
     // (lo que se ve es lo que se toca: nada encima de la tecla)
     assert.ok(await page.evaluate(([x, y, s]) => { const e = document.elementFromPoint(x, y); return !!e && !!e.closest(s); }, [b.x + b.width / 2, b.y + b.height / 2, sel]), 'nada tapa ' + sel);
@@ -289,7 +298,7 @@ function persona(page, tel) {
 const ENCIMADOS = () => {
   // Una ficha desplazada sólo ocupa la porción que se ve dentro de su tira.
   const expuesto = el => {
-    const r = el.getBoundingClientRect(), tira = el.closest('.nav-strip-items');
+    const r = el.getBoundingClientRect(), tira = el.closest('[data-cam-tira]');
     if (!tira) return r;
     const t = tira.getBoundingClientRect(), left = Math.max(r.left,t.left), right = Math.min(r.right,t.right);
     return { left, right, width: Math.max(0,right-left), top: r.top, bottom: r.bottom, height: r.height };
@@ -306,11 +315,6 @@ const ENCIMADOS = () => {
     if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) cruces.push(R[i].n + '×' + R[j].n);
   }
   for (const { e, n, r } of R) {
-    const strip = e.closest('[data-cam-tira]');
-    if (strip) {
-      const clip = strip.getBoundingClientRect();
-      if (r.left < clip.left || r.right > clip.right) continue;
-    }
     for (const t of e.querySelectorAll('span, b, small')) if (vis(t) && t.scrollWidth > t.clientWidth + 1) cortes.push(n + ': ' + t.textContent);
     if (r.left < -1 || r.right > innerWidth + 1) cortes.push(n + ' se sale de la pantalla');
   }

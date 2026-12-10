@@ -37,7 +37,8 @@ async function reacciones(page, piel) {
     return { vacia: !gallery.classList.contains('has-shot'), toma: /data:image\/svg/.test(after.maskImage || after.webkitMaskImage || ''), ancho: parseFloat(after.width), icono: getComputedStyle(b.querySelector('svg')).display, aviso: /data:image\/svg/.test(hint.backgroundImage), avisoAncho: parseFloat(hint.width) };
   });
   assert.deepEqual([fuera.aviso, fuera.avisoAncho], [true, 17], piel + ': su cara en los avisos');
-  if (fuera.vacia) assert.deepEqual([fuera.toma, fuera.ancho, fuera.icono], [true, part.toma, 'none'], piel + ': dormida en la tecla TOMA vacía');
+  assert.equal(fuera.vacia, true, piel + ': el carrete arranca sin tomas');
+  assert.deepEqual([fuera.toma, fuera.ancho, fuera.icono], [true, part.toma, 'none'], piel + ': dormida en la tecla TOMA vacía');
 
   // Inclinación: la pupila gira con --lt.
   await page.evaluate(() => document.getElementById('deckShutter').style.setProperty('--lt', '20deg'));
@@ -207,10 +208,16 @@ async function tresColores(page) {
 (async () => {
   const browser = await launch();
   try {
-    const { page, errors } = await openFlip(browser, { sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 } });
-    await page.waitForTimeout(900);
-    await reacciones(page, 'interfaz');
-    await tresColores(page);
+    const sceneCamera = { scene: 'roomLit', w: 720, h: 1280, fps: 30 };
+    // Un contexto nuevo por piel abre con su propio carrete vacío de verdad.
+    const clara = await openFlip(browser, { sceneCamera, piel: 'interfaz' });
+    try {
+      await clara.page.waitForTimeout(900);
+      await reacciones(clara.page, 'interfaz');
+      await tresColores(clara.page);
+      assert.deepEqual(clara.errors, []);
+    } finally { await clara.context.close(); }
+    const { page, errors } = await openFlip(browser, { sceneCamera, piel: 'objeto' });
     await reacciones(page, 'objeto');
 
     // La medida de la luz sale de la escena: negro → poca; blanco → mucha.

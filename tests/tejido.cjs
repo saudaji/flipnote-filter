@@ -338,6 +338,14 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
     await abreSeccion(page, 'color');
     await page.waitForTimeout(250);
     // (como en tests/console.cjs: lo de la página cabe en la placa y nada se desplaza)
+    const fijas = () => page.evaluate(() => {
+      const nodes = document.querySelectorAll('#display, #deckShutter, #deckModeSwitch, #deckAdjust, #deckFlip, #deckGallery');
+      return Array.from(nodes, node => {
+        const b = node.getBoundingClientRect();
+        return [b.x, b.y, b.width, b.height];
+      });
+    });
+    const antesColor = await fijas();
     const swatches = page.locator('#palSwatches .pal-swatch');
     assert.equal(await swatches.count(), 6, 'las seis muestras de TEJIDO');
     for (let i = 0; i < await swatches.count(); i++) {
@@ -377,9 +385,10 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
     assert.ok(kept.escucha.mandos === 0 && /halo/.test(kept.escucha.dice), 'con ESCUCHA, TEJIDO lo hace en el motor (el bajo, el halo; el golpe, los sueltos): ' + JSON.stringify(kept.escucha));
     assert.deepEqual(free.etiquetas, ['HILO 1', 'HILO 2']);
     assert.deepEqual([free.colores.libre, free.colores.ink, free.colores.paper, free.colores.fondo], [true, '#33cc66', '#ffcc22', '#101828'], 'el color libre fija los tres: ' + JSON.stringify(free.colores));
-    for (const id of ['palFreeInk', 'palFreePaper', 'palFreeFondo', 'btnSlotSave']) {
+    for (const id of ['palFreeInk', 'palFreePaper', 'palFreeFondo', 'btnSlotSave',
+      ...await page.locator('#palCustomSlots .pcs-slot:visible').evaluateAll(nodes => nodes.map(n => n.id).filter(Boolean))]) {
       const input = page.locator('#' + id);
-      await aLaVista(page, id === 'btnSlotSave' ? input : input.locator('..'));
+      await aLaVista(page, id.startsWith('palFree') ? input.locator('..') : input);
       const control = input;
       const layout = await control.evaluate(el => {
         const r = el.getBoundingClientRect(), pane = el.closest('.cs-pane').getBoundingClientRect();
@@ -391,6 +400,7 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
       });
       assert.ok(layout.reaches, 'COLOR · libre con FONDO: ' + id + ' cabe entero en su tira ' + JSON.stringify(layout));
     }
+    assert.deepEqual(await fijas(), antesColor, 'COLOR · recorrer las muestras y abrir FONDO no desplaza visor ni captura');
     saveDataUrl(path.join(EVIDENCE, 'tejido-consola-color.jpg'), 'data:image/jpeg;base64,' + (await page.screenshot({ scale: 'css', type: 'jpeg', quality: 70 })).toString('base64'));
     step('TESELA · TEJIDO como cámara: mandos, consola y página COLOR con tres colores', { visor: cam.st.size, ms: cam.st.msAvg, consola: consola.secciones, libre: free.colores });
 

@@ -152,6 +152,7 @@ const where = page => page.evaluate(() => flipReaccion.probe());
       return text.width <= key.clientWidth - 2 && text.left >= tile.left && text.right <= tile.right &&
         text.top >= tile.top && text.bottom <= tile.bottom && key.contains(document.elementFromPoint(text.x + text.width / 2, text.y + text.height / 2));
     });
+    assert.ok(await page.locator('#navPicker[open][data-current="true"]').isVisible());
     await aReposo(page);
     const objeto = await page.evaluate(() => {
       const [inv, pal] = document.querySelectorAll('.reaccion-teclas[aria-label="Opciones de REACCIÓN"] button');

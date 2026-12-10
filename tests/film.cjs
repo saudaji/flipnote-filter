@@ -608,7 +608,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
 
     // ── 7 · La cámara ──
     // Los cajones abren por nombre. El borde marca su última cámara, sin cambiarla al abrir.
-    const keys = '#deckGroups [data-nav-open]';
+    const keys = '#cameraFamily [data-nav-open]';
     assert.deepEqual(await page.locator(keys).allTextContents(), ['FILM', 'DIGITAL', 'CUSTOM']);
     assert.equal(await page.locator(keys + '.is-on').getAttribute('data-nav-open'), 'digital');
     const openDrawer = group => abreCatalogo(page, group);
@@ -864,7 +864,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.deepEqual([kept.variante, kept.s.push, kept.s.format, kept.s.paper, kept.s.luces, kept.s.grain], ['CINE500T', 1, 0, 2, 4, false], 'al volver, la película y sus ajustes siguen puestos (LUCES también): ' + JSON.stringify(kept));
     assert.equal(kept.s.velocidad, 3);
     assert.equal(kept.film, 'CINE500T:1:2:0:0', '(el filtro y el virado no le tocan a un negativo de color)');
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#deckGroups [data-group].is-on')].map(k => k.dataset.group)), ['film'], 'y la tira abre en su cajón');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#cameraFamily [data-group].is-on')].map(k => k.dataset.group)), ['film'], 'y la tira abre en su cajón');
     step('la película y sus ajustes se guardan', kept);
 
     // al cambiar de cámara, suelta la gráfica (pasados unos segundos sin usarse)

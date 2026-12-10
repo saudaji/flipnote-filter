@@ -4,7 +4,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/feel.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip } = require('./lib/harness.cjs');
+const { launch, openFlip, abreCatalogo, aLaVista } = require('./lib/harness.cjs');
 
 async function main() {
   const browser = await launch();
@@ -102,10 +102,10 @@ async function main() {
     assert.ok(got.log[1].gain > kinds.key.down.gain && got.log[1].gain > got.log[0].gain, 'el disparo es lo que más suena, más que hundir el botón');
 
     // 4 · La ficha del cajón suena al elegirla.
-    await page.locator('#deckGroups [data-nav-open="digital"]').click();
-    await page.locator('[data-nav-all]').click();
+    await abreCatalogo(page, 'digital');
     await page.waitForTimeout(350);
     await take();
+    await aLaVista(page, '#navPicker[open] [data-nav-family="DLPHN"]');
     const [lx, ly] = await center('#navPicker[open] [data-nav-family="DLPHN"]');
     await page.mouse.move(lx, ly); await page.mouse.down(); await page.waitForTimeout(60);
     assert.equal((await take()).log.length, 0, 'tocar una diapositiva no suena');
@@ -113,7 +113,7 @@ async function main() {
     got = await take();
     assert.deepEqual(got.log.map(e => [e.kind, e.sound]), [['slide', 'slide']]);
     assert.deepEqual(got.vib, [[5, 14, 7]]);
-    await page.locator('[data-nav-all]').click();
+    await abreCatalogo(page, 'digital');
     assert.equal(await page.locator('#navPicker [data-nav-previous]').evaluate(n => flipFeel.kindOf(n)), 'key');
     await page.locator('[data-nav-back]').click();
     await take();
@@ -141,7 +141,10 @@ async function main() {
     assert.ok(ticks.length >= 4 && ticks.length <= 22, 'muescas de la perilla: ' + ticks.length);
     assert.equal(got.log.some(e => e.kind === 'key' || e.kind === 'soft'), false, 'girar una perilla no suena a tecla');
     for (let i = 1; i < ticks.length; i++) assert.ok(ticks[i].at - ticks[i - 1].at >= 29, 'muescas espaciadas');
-    assert.ok(ticks.every(e => e.gain <= kinds.tick.down.gain + 0.001), 'una muesca es lo más discreto');
+    const factoryTicks = ticks.filter(e => e.vib === 9);
+    assert.equal(factoryTicks.length, 1, 'al cruzar la cadencia de fábrica hay una sola muesca acentuada');
+    assert.equal(factoryTicks[0].gain, +(kinds.tick.down.gain * 1.2).toFixed(3));
+    assert.ok(ticks.filter(e => e.vib !== 9).every(e => e.gain <= kinds.tick.down.gain + 0.001), 'una muesca normal es lo más discreto');
     // Ningún pulso por debajo de 5 ms (el motor no arranca) ni por encima de 13 (deja de ser un clic).
     for (const kind of Object.values(kinds)) for (const step of Object.values(kind)) if (step && step.vib) for (const [i, ms] of [].concat(step.vib).entries()) if (i % 2 === 0) assert.ok(ms >= 5 && ms <= 13, 'pulso fuera de rango: ' + ms);
     // …y al llegar al tope, la perilla topa: una vez, no una por cada intento de seguir girando.

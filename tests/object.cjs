@@ -12,7 +12,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip } = require('./lib/harness.cjs');
+const { launch, openFlip, abreSeccion } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -124,7 +124,7 @@ const dark = c => c[0] + c[1] + c[2] < 60, cream = c => c[0] > 200 && c[1] > 195
     // ── 3 · Perillas de la consola ──
     await page.locator('#deckAdjust').click();
     await page.waitForFunction(() => flipConsole.state().open);
-    await page.locator('#csSections [data-sec="frame"]').click();
+    await abreSeccion(page, 'frame');
     await page.waitForTimeout(300);
     await tilt(50, 0, 250);
     const knob = await (async () => { await tilt(50, 20, 500); return page.evaluate(() => {

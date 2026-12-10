@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {launch, openFlip, cierraPrimera, openModule, ENGINE} = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, openModule, ENGINE, abreSeccion } = require('./lib/harness.cjs');
 
 // Valores esperados del mando original. El arrastre nunca escribe en ese mando desde la prueba.
 function readSource(chip) {
@@ -64,21 +64,67 @@ async function reach(page,chip,box,goal) {
 }
 
 async function checkLayout(page) {
-  return page.evaluate(()=>{
-    const pane = [...document.querySelectorAll('#palettes .cs-pane')].find(e=>e.offsetParent);
+  return page.evaluate(() => {
+    const pane = [...document.querySelectorAll('#palettes .cs-pane')].find(e => e.offsetParent);
     const bank = pane?.querySelector('.cs-bank:not([hidden])');
     if (!bank) return null;
-    const wheel = bank.querySelector('.cs-wheel'), strip = bank.querySelector('.cs-strip');
-    const r = wheel.getBoundingClientRect(), t = strip.getBoundingClientRect();
-    const chips = [...strip.children];
-    const clean = chips.every((el,i)=>{
+    const wheel = bank.querySelector('.cs-wheel');
+    const chips = [...bank.querySelectorAll('.cs-chip')];
+    pane.scrollLeft = 0;
+    const bounds = pane.getBoundingClientRect(), r = wheel.getBoundingClientRect();
+    const bad = chips.filter(el => el.offsetWidth).flatMap(el => {
       const box = el.getBoundingClientRect();
-      return box.width>=64 && box.height>=44 && el.scrollWidth<=el.clientWidth+1 &&
-        (!i || box.left-chips[i-1].getBoundingClientRect().right>=7.99);
+      if (box.width >= 44 && box.height >= 44 && el.scrollWidth <= el.clientWidth + 1 &&
+        box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1) return [];
+      return [{ name: el.getAttribute('aria-label') || el.textContent.trim(), width: box.width, height: box.height,
+        client: el.clientWidth, scroll: el.scrollWidth, offset: box.top - bounds.top }];
     });
-    return {clean,width:r.width,height:r.height,strip:t.width,gap:r.top-t.bottom,sliders:bank.querySelectorAll('[role="slider"]:not([hidden])').length,
+    const next = [...pane.querySelectorAll('button')].filter(e => e.offsetWidth)
+      .map(e => e.getBoundingClientRect()).filter(b => b.left > r.left).sort((a,b) => a.left-b.left)[0];
+    return {clean:bad.length === 0,bad,width:r.width,height:r.height,leading:Math.abs(r.left-bounds.left),gap:next ? next.left-r.right : 8,
+      sliders:bank.querySelectorAll('[role="slider"]:not([hidden])').length,
       count:chips.filter(c=>c.getAttribute('role')!=='switch').length,old:document.querySelectorAll('#palettes .cs-knob').length};
   });
+}
+
+async function checkCameraStrip(page, wheel, context, measureFilm) {
+  const pane = page.locator('#palettes .cs-pane:visible');
+  await pane.evaluate(async el => {
+    el.scrollLeft = 0;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  const dial = await wheel.boundingBox();
+  const result = await pane.evaluate((el,measure) => {
+    const clip = el.getBoundingClientRect(), start = el.scrollLeft;
+    el.scrollLeft = 0;
+    const controls = [...el.querySelectorAll('.cs-wheel, button')].filter(k => k.offsetWidth);
+    const full = r => r.left >= clip.left-.5 && r.right <= clip.right+.5;
+    const boxes = controls.map(k => k.getBoundingClientRect());
+    const overflow = el.scrollWidth > el.clientWidth + 1;
+    const peek = boxes.find(r => r.left < clip.right-.5 && r.right > clip.right+.5);
+    const masked = getComputedStyle(el).maskImage !== 'none';
+    const errors = [];
+    for (const k of controls) {
+      el.scrollLeft += k.getBoundingClientRect().left-clip.left;
+      if (!full(k.getBoundingClientRect())) errors.push(k.getAttribute('aria-label') || k.innerText);
+    }
+    el.scrollLeft = start;
+    return {left:clip.left,right:clip.right,overflow,errors,whole:boxes.filter(full).length,
+      peek:peek ? clip.right-peek.left : 0,masked,measure};
+  },measureFilm);
+  assert.ok(dial && Math.abs(result.left-dial.x)<1 && dial.x+dial.width<=result.right+1, context+' · rueda entera dentro de la tira');
+  assert.deepEqual(result.errors,[],context+' · todos los mandos se alcanzan enteros');
+  if (result.overflow) assert.ok(result.whole >= 2 && result.peek > 0 && result.masked, context+' · asomo y dos mandos: '+JSON.stringify(result));
+  if (measureFilm) {
+    console.log('FICHAS FILM',context,JSON.stringify(result));
+    assert.ok(result.whole>=2,context+' · rueda y al menos una ficha entera al entrar');
+    if (process.env.FLIP_RUEDA_CAPTURAS) {
+      const [piel,width] = context.split(' / ');
+      await page.screenshot({path:require('node:path').join(process.env.FLIP_RUEDA_CAPTURAS,'FILM-'+width+'-'+piel+'.png'),scale:'css'});
+    }
+  }
+  return result.overflow;
 }
 
 let shortStrips = 0, maxEndGap = 0;
@@ -203,18 +249,18 @@ async function run() {
         await page.evaluate(([f,v])=>flipShell.pickCam(f,v),[family,variant]);
         await page.locator('#deckAdjust').click();
         for (const sec of await page.evaluate(()=>flipConsole.state().sections)) {
-          await page.evaluate(s=>flipConsole.section(s),sec);
+          await abreSeccion(page, sec);
           const layout = await checkLayout(page);
           if (!layout) continue;
           const bank = page.locator('#palettes .cs-bank:visible'), wheel = bank.getByRole('slider');
           const filmStart = family==='FILM' && sec==='cam' && !checked.has('scroll');
-          overflowing += Number(await checkStrip(bank.locator('.cs-strip'),wheel,[piel,width,family,variant,sec].join(' / '),filmStart));
+          overflowing += Number(await checkCameraStrip(page,wheel,[piel,width,family,variant,sec].join(' / '),filmStart));
           if (!layout.count) continue;
           pages++;
-          assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && layout.width>=layout.strip-1 && layout.height>=56 && layout.gap>=8, family+'/'+sec+' '+JSON.stringify(layout));
+          assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && layout.width>=44 && layout.height>=44 && layout.leading<1 && layout.gap>=7.99, family+'/'+sec+' '+JSON.stringify(layout));
           const chips = bank.locator('.cs-chip:not([role="switch"])');
           if (filmStart) {
-            const strip = bank.locator('.cs-strip');
+            const strip = page.locator('#palettes .cs-pane:visible');
             const values = () => page.locator('#filmEditPanel input').evaluateAll(ns=>ns.map(n=>n.value));
             const before = await values();
             if (ENGINE==='chromium') {
@@ -227,25 +273,25 @@ async function run() {
               assert.deepEqual(await values(),before);
               const target = await strip.evaluate(el => {
                 const r = el.getBoundingClientRect();
-                const chip = [...el.children].find(c => {
+                const chip = [...el.querySelectorAll('.cs-chip')].find(c => {
                   const b = c.getBoundingClientRect();
                   return c.dataset.input && c.getAttribute('aria-pressed') === 'false' && b.left >= r.left && b.right <= r.right;
                 });
                 const b = chip.getBoundingClientRect(), input = document.getElementById(chip.dataset.input);
                 return {id:input.id,x:b.x+b.width/2,y:b.y+b.height/2,dir:Number(input.value) === Number(input.max) ? -1 : 1,old:input.value};
               });
-              const dial = await wheel.boundingBox(), y = dial.y+dial.height/2;
+              assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza con el dedo');
+              const y = target.y + 12;
               const finger = (type,x,y) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:[{x,y}]});
               await finger('touchStart',target.x,target.y);
               await finger('touchMove',target.x,target.y+12);
-              await finger('touchMove',target.x,y);
               await finger('touchMove',target.x+target.dir*34,y);
               await touch('touchEnd');
               assert.notEqual(await page.locator('#'+target.id).inputValue(),target.old,'buscar, luego elegir y ajustar sin levantar el dedo');
               await resetWheel(page,wheel);
               await cdp.detach();
             } else await strip.evaluate(el=>el.scrollBy(220,0));
-            assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza');
+            if (ENGINE!=='chromium') assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza');
             assert.deepEqual(await values(),before);
             checked.add('scroll');
           }

@@ -8,7 +8,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/skin.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip } = require('./lib/harness.cjs');
+const { launch, openFlip, abreCatalogo, aReposo, abreCamaras, aLaVista } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const box = (page, selector) => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }; }, selector);
 
@@ -25,8 +25,11 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     assert.equal(base.marco, 'none', 'sin marco de aparato alrededor del visor');
     assert.equal(base.key, 'PIEL INTERFAZ', 'la ficha dice la piel puesta (textos v137: antes decía a cuál se cambiaba)');
     const top = await box(page, '#shellTop'), deck = await box(page, '#camDeck'), glass = await box(page, '#osd');
-    assert.deepEqual([glass.x, glass.r], [7, base.vw - 7], 'el aro reserva 7 px a cada lado');
-    assert.ok((base.vw - glass.w) / base.vw <= 0.04, 'el ancho se reduce hasta 4 %');
+    const reticula = await page.locator('#cameraContext').boundingBox();
+    const grosor = await page.evaluate(() => parseFloat(getComputedStyle(document.body).getPropertyValue('--si-aro')));
+    assert.equal(grosor, 7, 'el aro visible conserva sus 7 px');
+    assert.ok(2 * grosor / reticula.width <= 0.04, 'el aro ocupa hasta 4 % del ancho útil');
+    assert.deepEqual([glass.x, glass.r], [reticula.x + grosor + 2, reticula.x + reticula.width - grosor - 2]);
     const aro = await page.evaluate(() => {
       const canvas = document.getElementById('siMarcoVisor');
       const marco = canvas.getBoundingClientRect();
@@ -67,11 +70,10 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
       return { out, small, scroll };
     });
     assert.deepEqual(fit, { out: [], small: [], scroll: false }, 'todo dentro de la pantalla y tocable');
-    await page.locator('#deckGroups [data-nav-open="digital"]').click();
-    await page.locator('[data-nav-all]').click();
+    await abreCatalogo(page, 'digital');
     assert.equal(await page.locator('#navPicker[open] [data-nav-family]').count(), 15);
     assert.equal(await page.locator('#navPicker[open] .portal-look').count(), 0);
-    await page.keyboard.press('Escape');
+    await aReposo(page);
     step('nada cuelga fuera de la pantalla');
 
     // ── El disparador: la cámara guiña ──
@@ -80,7 +82,9 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
       return { guino: shutter.classList.contains('guino'), abierto: +getComputedStyle(open).opacity, cerrado: +getComputedStyle(closed).opacity, visible: getComputedStyle(shutter.querySelector('.silueta')).display !== 'none' };
     });
     const shutter = await box(page, '#deckShutter');
-    assert.deepEqual([shutter.w, shutter.h], [88, 84], 'el disparador mide lo que la maqueta');
+    const silhouette = await box(page, '#deckShutter .silueta');
+    assert.ok(shutter.w >= 44 && shutter.h >= 44 && silhouette.h === shutter.h, 'el disparador conserva su zona de toque y la mascota usa la altura de la banda');
+    assert.ok(Math.abs(silhouette.x + silhouette.w / 2 - shutter.x - shutter.w / 2) <= 1, 'mascota centrada en el disparador');
     assert.deepEqual(await eye(), { guino: false, abierto: 1, cerrado: 0, visible: true }, 'en reposo, un ojo abierto');
     const shots = await page.evaluate(() => document.getElementById('deckGallery').classList.contains('has-shot'));
     assert.equal(shots, false);
@@ -116,7 +120,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
 
     // ── La banda y su cajón ──
     const bandKey = page.locator('#navRail [data-nav-open="variants"]');
-    const band = { variante: await bandKey.innerText() };
+    const band = { variante: await bandKey.getAttribute('aria-label') };
     assert.equal(await page.locator('#navPicker').isVisible(), false, 'el cajón empieza cerrado');
     const before = await box(page, '#display');
     await bandKey.click();
@@ -126,18 +130,22 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     const variants = drawer.locator('[data-nav-variant]');
     assert.equal(await variants.count(), 2);
     for (const k of await variants.all()) assert.ok((await k.boundingBox()).height >= 44);
-    assert.equal(band.variante, 'Variantes');
+    assert.equal(band.variante, 'Variantes de DSi');
     assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · STD');
     assert.equal(await drawer.locator('[aria-current="true"]').innerText(), 'STD');
     assert.deepEqual(await box(page, '#display'), before, 'abrir el cajón conserva el visor');
     await drawer.locator('[data-nav-variant="LGCY"]').click();
     assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · LGCY');
-    const fila = await page.evaluate(() => { const vis = el => el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
-      return { teclas: [...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => k.dataset.group || k.dataset.filtro), on: [...document.querySelectorAll('#deckGroups .deck-group.is-on')].filter(vis).map(k => k.dataset.group || k.dataset.filtro),
-        alto: Math.min(...[...document.querySelectorAll('#deckGroups .deck-group')].filter(vis).map(k => Math.round(k.getBoundingClientRect().height))) }; });
-    assert.deepEqual(fila.teclas, ['film', 'digital', 'custom'], 'la fila contiene sólo las tres pestañas de cámara');
-    assert.deepEqual(fila.on, ['digital'], 'encendido el cajón puesto');
-    assert.ok(fila.alto >= 44, 'teclas de la fila de 44 px: ' + fila.alto);
+    const fila = { teclas: [] };
+    await abreCamaras(page, 'film');
+    for (const expected of ['film', 'digital', 'custom']) {
+      const key = page.locator('#cameraFamily');
+      fila.teclas.push(await key.getAttribute('data-family'));
+      assert.equal(await key.getAttribute('data-family'), expected);
+      assert.ok((await key.boundingBox()).height >= 44, 'tecla de grupo de 44 px');
+      await key.click();
+    }
+    await aReposo(page);
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="ascii"]').click();
     await page.waitForTimeout(700);
@@ -160,6 +168,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         --si-g-banda-ficha: linear-gradient(#f0f, #f0f) !important;
         --si-g-banda-tecla: linear-gradient(#f0f, #f0f) !important;
         --si-grano-op: 1 !important;
+        --si-grano-intensidad: 1 !important;
       }
       body[data-piel] .si-grano-cuerpo { fill: #f0f; }
     ` });
@@ -180,15 +189,17 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     };
     const cover = {
       barra: await magenta('#shellLcd', 8),
-      disparador: await magenta('#deckShutter', 24),
+      disparador: await magenta('#deckShutter .silueta', 11),
       teclas: await magenta('#deckAdjust'),
-      banda: await magenta('#navRail'),
-      grupos: await magenta('.deck-group.is-on', 12),
+      banda: await magenta('#cameraContext'),
       ojos: await magenta('#deckShutter .silueta .ojo circle', 5),
       imagen: await magenta('#display', 6),
       toma: await magenta('#deckGallery b', 6),
     };
-    await page.locator('[data-nav-all]').click();
+    await abreCamaras(page, 'digital');
+    cover.grupos = await magenta('#cameraFamily', 3);
+    await abreCatalogo(page, 'digital');
+    await aLaVista(page, '#navPicker[open] [data-nav-family="DSI"]');
     cover.miniatura = await magenta('#navPicker[open] [data-nav-family="DSI"] i', 5);
     await page.keyboard.press('Escape');
     // (v157: la tecla TOMA vacía es una mancha de tecla y lleva su grano; con una toma, la foto va limpia)
@@ -210,7 +221,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     await page.locator('#flipPiel').click();
     await page.waitForTimeout(500);
     const objeto = await page.evaluate(() => ({ piel: document.body.dataset.piel, marco: getComputedStyle(document.getElementById('lcd')).display !== 'none', silueta: getComputedStyle(document.querySelector('#deckShutter .silueta')).display,
-      bandaNueva: document.querySelector('#navRail').getBoundingClientRect().height >= 44, key: document.getElementById('flipPiel').textContent.trim(),
+      bandaNueva: document.querySelector('#cameraContext').getBoundingClientRect().height >= 44, key: document.getElementById('flipPiel').textContent.trim(),
       banda: getComputedStyle(document.querySelector('.si-banda-cabeza')).display }));
     assert.deepEqual(objeto, { piel: 'objeto', marco: true, silueta: 'none', bandaNueva: true, key: 'PIEL OBJETO', banda: 'none' }, 'la piel OBJETO conserva la nueva banda y su carcasa');
     await page.reload();

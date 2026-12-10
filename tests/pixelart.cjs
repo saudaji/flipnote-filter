@@ -31,7 +31,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, pickCamera, pickVariant, ENGINE, saveDataUrl } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera, pickVariant, ENGINE, saveDataUrl, aLaVista } = require('./lib/harness.cjs');
 const flipGif = require('../docs/gif.js');
 
 const at = process.argv.indexOf('--shots');
@@ -251,6 +251,7 @@ function persona(page, tel) {
   K.tap = async sel => {
     const l = page.locator(sel).filter({ visible: true }).first();
     assert.ok(await l.count(), 'a la vista para tocarla: ' + sel);
+    await aLaVista(page, l);
     const b = await l.boundingBox();
     // (lo que se ve es lo que se toca: nada encima de la tecla)
     assert.ok(await page.evaluate(([x, y, s]) => { const e = document.elementFromPoint(x, y); return !!e && !!e.closest(s); }, [b.x + b.width / 2, b.y + b.height / 2, sel]), 'nada tapa ' + sel);
@@ -305,6 +306,11 @@ const ENCIMADOS = () => {
     if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) cruces.push(R[i].n + '×' + R[j].n);
   }
   for (const { e, n, r } of R) {
+    const strip = e.closest('[data-cam-tira]');
+    if (strip) {
+      const clip = strip.getBoundingClientRect();
+      if (r.left < clip.left || r.right > clip.right) continue;
+    }
     for (const t of e.querySelectorAll('span, b, small')) if (vis(t) && t.scrollWidth > t.clientWidth + 1) cortes.push(n + ': ' + t.textContent);
     if (r.left < -1 || r.right > innerWidth + 1) cortes.push(n + ' se sale de la pantalla');
   }
@@ -356,6 +362,7 @@ async function tareas(page, { tel, piel, donde }) {
   assert.ok(!(await L()).textoPuesto, 'Esc lo deja como estaba (quitado)');
   // firmar: FIRMA pasa a LISTO (encendida, en el mismo sitio) y salen BORRAR y ↶; dos trazos son una firma
   const sitio = () => page.locator('[data-pixel="firma"]').filter({ visible: true }).first().boundingBox();
+  await aLaVista(page, '[data-pixel="firma"]');
   const fb = await sitio(), dedo = [fb.x + fb.width / 2, fb.y + fb.height / 2];
   toques.firmar = await K.cuenta(() => K.tap('[data-pixel="firma"]'));
   l = await L();
@@ -409,7 +416,17 @@ async function tareas(page, { tel, piel, donde }) {
   // la pluma que gotea (en el cajón en INTERFAZ, en la fila mientras se firma en OBJETO): se recuerda
   if (piel === 'objeto') { await K.tap('[data-pixel="firma"]'); await K.tap('[data-pixel="goteo"]'); assert.equal((await L()).modo, 'goteo', 'GOTEO: se firma goteando'); await K.tap('[data-pixel="goteo"]'); await K.tap('[data-pixel="firma"]'); }
   else if (await page.locator('#navRail [data-nav-open="variants"]').isVisible()) {
-    await K.tap('#navRail [data-nav-open="variants"]'); await mide('cajón abierto'); await K.tap('.si-pixel [data-pixel="goteo"]');
+    await K.tap('#navRail [data-nav-open="variants"]');
+    await mide('cajón abierto');
+    for (const key of await page.locator('#navPicker[open] .si-pixel :is(button, label):visible').all()) {
+      const name = await key.getAttribute('data-pixel');
+      if (name) {
+        await aLaVista(page, '#navPicker[open] .si-pixel [data-pixel="' + name + '"]');
+        await mide('cajón abierto · ' + name);
+      }
+    }
+    await aLaVista(page, '.si-pixel [data-pixel="goteo"]');
+    await K.tap('.si-pixel [data-pixel="goteo"]');
     assert.equal((await L()).pluma, 'goteo', 'GOTEO en el cajón: la próxima firma gotea');
     await K.tap('.si-pixel [data-pixel="goteo"]'); await page.keyboard.press('Escape');
   }

@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const perfilesArchivados = require('./lib/clon-v149-pases.js');
 const path = require('node:path');
-const { launch, pickCamera, openFlip } = require('./lib/harness.cjs');
+const { launch, pickCamera, openFlip, aLaVista } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const REFS = path.join(__dirname, 'lib', 'clon-refs.js');
 // Las tintas de las referencias, en RGB.
@@ -657,7 +657,14 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     await pickCamera(objeto.page, 'CLON');
     await objeto.page.waitForFunction(() => camFamily === 'CLON');
     await objeto.page.waitForTimeout(600);
-    const fila = await objeto.page.evaluate(() => { const row = document.querySelector('.clon-teclas'), r = row.getBoundingClientRect(); return { visible: !row.hidden && r.height > 20, teclas: [...row.querySelectorAll('button:not([hidden])')].filter(k => !k.closest('[hidden]')).map(k => k.textContent.trim()), cabe: r.right <= innerWidth + 1, banda: getComputedStyle(document.querySelector('.clon-rapidas')).display }; });
+    const fila = await objeto.page.evaluate(() => {
+      const row = document.querySelector('.clon-teclas');
+      const keys = [...row.querySelectorAll('button')].filter(k => k.getBoundingClientRect().width);
+      const boxes = keys.map(k => k.getBoundingClientRect());
+      return { visible: boxes.length > 0 && boxes.every(r => r.height > 20 && Math.abs(r.top - boxes[0].top) <= 1),
+        teclas: keys.map(k => k.textContent.trim()), cabe: boxes.every(r => r.right <= innerWidth + 1),
+        banda: [...document.querySelectorAll('.clon-rapidas button')].some(k => k.getBoundingClientRect().width) ? 'visible' : 'none'  };
+    });
     // (BUSCAR la pone referencias.js junto a ABRIR: buscar una referencia fuera de FLIP; la prueba en referencias.cjs)
     assert.deepEqual(fila, { visible: true, teclas: ['CAPTURAR', 'ABRIR', 'BUSCAR', 'LOOKS0'], cabe: true, banda: 'none' }, 'en OBJETO, sus teclas en una fila del aparato');
     await objeto.page.locator('.clon-teclas [data-clon="copiar"]').click();
@@ -680,7 +687,8 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
       flipSilhouette.use(input => { const w = 64, h = Math.max(8, Math.round(64 * input.height / input.width)), data = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (((x / w - 0.5) / 0.22) ** 2 + ((y / h - 0.5) / 0.34) ** 2 < 1) data[y * w + x] = 1; return { data, width: w, height: h, faces: window.__cara ? [[0.42, 0.3, 0.58, 0.46, 0.9]] : [] }; });
     });
     await objeto.page.waitForTimeout(500);
-    const antes = await objeto.page.evaluate(() => { const row = document.querySelector('.clon-teclas'), key = row.querySelector('[data-clon="figura"]'), r = row.getBoundingClientRect(), kr = key.getBoundingClientRect(); return { visible: !key.hidden && kr.width > 20 && kr.height > 20, cabe: r.right <= innerWidth + 1 && kr.right <= innerWidth + 1, puesta: key.getAttribute('aria-pressed'), figura: (({ on, cut, share }) => ({ on, cut, share }))(flipClon.state().figure) }; });
+    await aLaVista(objeto.page, '.clon-teclas [data-clon="figura"]');
+    const antes = await objeto.page.evaluate(() => { const row = document.querySelector('.clon-teclas'), key = row.querySelector('[data-clon="figura"]'), r = row.closest('#cameraQuick').getBoundingClientRect(), kr = key.getBoundingClientRect(); return { visible: !key.hidden && kr.width > 20 && kr.height > 20, cabe: r.right <= innerWidth + 1 && kr.right <= innerWidth + 1, puesta: key.getAttribute('aria-pressed'), figura: (({ on, cut, share }) => ({ on, cut, share }))(flipClon.state().figure) }; });
     assert.deepEqual(antes, { visible: true, cabe: true, puesta: 'false', figura: { on: false, cut: false, share: 0 } }, 'en un look de fondo liso, la tecla FIGURA aparece (apagada) y cabe: ' + JSON.stringify(antes));
     await objeto.page.locator('.clon-teclas [data-clon="figura"]').click();
     await objeto.page.waitForFunction(() => { const f = flipClon.state().figure; return f && f.on && f.cut; }, null, { timeout: 8000 });

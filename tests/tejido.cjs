@@ -26,7 +26,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, openFlip, pickCamera, pickVariant, saveDataUrl, probe, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera, pickVariant, saveDataUrl, probe, ENGINE, abreSeccion, aLaVista } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', 'alpha2-evidence', 'v135', 'tejido');
 
@@ -335,19 +335,19 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
     const consola = await page.evaluate(() => { const s = flipConsole.state(); return { secciones: s.sections, perillas: s.knobs.map(k => k.id) }; });
     assert.ok(consola.secciones.includes('color'), 'la consola tiene página COLOR: ' + JSON.stringify(consola));
     assert.ok(['puntadas', 'punto', 'reparto', 'negro', 'sueltos'].every(id => consola.perillas.includes('fxTESELATEJIDO' + id)), 'una perilla por mando: ' + JSON.stringify(consola));
-    await page.locator('#csSections [data-sec="color"]').click();
+    await abreSeccion(page, 'color');
     await page.waitForTimeout(250);
     // (como en tests/console.cjs: lo de la página cabe en la placa y nada se desplaza)
-    const fits = () => page.evaluate(() => {
-      const host = document.getElementById('palettes'), plate = host.getBoundingClientRect(), out = [];
-      for (const el of host.querySelectorAll('.cs-key, .pal-swatch, .pcs-slot, .pal-free-field, input[type="color"]')) {
-        if (!el.offsetParent) continue;
-        const b = el.getBoundingClientRect();
-        if (b.left < plate.left - 1 || b.right > plate.right + 1 || b.top < plate.top - 1 || b.bottom > plate.bottom + 1) out.push(el.id || el.className);
-      }
-      return out;
-    });
-    assert.deepEqual(await fits(), [], 'COLOR · muestras: todo cabe en la placa');
+    const swatches = page.locator('#palSwatches .pal-swatch');
+    assert.equal(await swatches.count(), 6, 'las seis muestras de TEJIDO');
+    for (let i = 0; i < await swatches.count(); i++) {
+      const sample = await aLaVista(page, '#palSwatches .pal-swatch:nth-child(' + (i + 1) + ')');
+      assert.ok(await sample.evaluate(el => {
+        const r = el.getBoundingClientRect(), p = el.closest('.cs-pane').getBoundingClientRect();
+        return r.left >= p.left - 1 && r.right <= p.right + 1 && r.top >= p.top - 1 && r.bottom <= p.bottom + 1
+          && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), 'COLOR · muestra ' + (i + 1) + ' entera y alcanzable en su tira');
+    }
     await page.locator('#palSwatches .pal-swatch').nth(3).click();
     const preset = await page.evaluate(() => { const st0 = flipTejido.colores(); return new Promise(done => setTimeout(() => done({ elegida: st0, pintada: flipTejido.state().hilos, muestra: flipTejido.presets[3] }), 300)); });
     assert.equal(preset.elegida.index, 3);
@@ -356,7 +356,7 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
     if (!(await page.evaluate(() => document.body.classList.contains('cam-edit-open')))) {
       await page.locator('#deckAdjust').click();
       await page.waitForFunction(() => document.body.classList.contains('cam-edit-open'));
-      await page.locator('#csSections [data-sec="color"]').click();
+      await abreSeccion(page, 'color');
       await page.waitForTimeout(250);
     }
     await page.locator('#btnPalFree').click();
@@ -377,7 +377,20 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
     assert.ok(kept.escucha.mandos === 0 && /halo/.test(kept.escucha.dice), 'con ESCUCHA, TEJIDO lo hace en el motor (el bajo, el halo; el golpe, los sueltos): ' + JSON.stringify(kept.escucha));
     assert.deepEqual(free.etiquetas, ['HILO 1', 'HILO 2']);
     assert.deepEqual([free.colores.libre, free.colores.ink, free.colores.paper, free.colores.fondo], [true, '#33cc66', '#ffcc22', '#101828'], 'el color libre fija los tres: ' + JSON.stringify(free.colores));
-    assert.deepEqual(await fits(), [], 'COLOR · libre con FONDO: todo cabe en la placa');
+    for (const id of ['palFreeInk', 'palFreePaper', 'palFreeFondo', 'btnSlotSave']) {
+      const input = page.locator('#' + id);
+      await aLaVista(page, id === 'btnSlotSave' ? input : input.locator('..'));
+      const control = input;
+      const layout = await control.evaluate(el => {
+        const r = el.getBoundingClientRect(), pane = el.closest('.cs-pane').getBoundingClientRect();
+        const field = (el.closest('.pal-free-field') || el).getBoundingClientRect();
+        const reaches = field.left >= pane.left - 1 && field.right <= pane.right + 1
+          && field.top >= pane.top - 1 && field.bottom <= pane.bottom + 1
+          && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        return { reaches, control: r.toJSON(), field: field.toJSON(), pane: pane.toJSON() };
+      });
+      assert.ok(layout.reaches, 'COLOR · libre con FONDO: ' + id + ' cabe entero en su tira ' + JSON.stringify(layout));
+    }
     saveDataUrl(path.join(EVIDENCE, 'tejido-consola-color.jpg'), 'data:image/jpeg;base64,' + (await page.screenshot({ scale: 'css', type: 'jpeg', quality: 70 })).toString('base64'));
     step('TESELA · TEJIDO como cámara: mandos, consola y página COLOR con tres colores', { visor: cam.st.size, ms: cam.st.msAvg, consola: consola.secciones, libre: free.colores });
 

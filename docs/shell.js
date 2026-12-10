@@ -111,7 +111,7 @@
           <button class="hw hw-switch" id="deckModeSwitch" type="button" role="switch" aria-checked="false" aria-label="Foto o video">
             <i aria-hidden="true"></i>
             <span class="cam-capture-face" aria-hidden="true"><span class="cam-mode-labels" aria-hidden="true"><span>Foto</span><span>Video</span></span>
-            <span class="cam-mode-track" aria-hidden="true"></span></span>
+            <span class="cam-mode-track" aria-hidden="true"><span class="cam-mode-thumb"></span></span></span>
           </button>
         </div>
       </div>
@@ -265,7 +265,12 @@
   function frameMarks() {
     const glass = osd.getBoundingClientRect(), image = display.getBoundingClientRect();
     if (!glass.width || !image.width) return;
-    if (deck.classList.contains('nav-camera') && document.body.dataset.piel === 'objeto') {
+    const body = document.body;
+    if (deck.classList.contains('nav-camera')) {
+      const y = image.top + 'px';
+      if (body.style.getPropertyValue('--cam-visor-y') !== y) body.style.setProperty('--cam-visor-y', y);
+    }
+    if (deck.classList.contains('nav-camera') && body.dataset.piel === 'objeto') {
       const marco = parseFloat(getComputedStyle(document.body).getPropertyValue('--cam-marco')) || 10;
       const style = document.body.style;
       for (const [key, value] of Object.entries({ x: image.left - marco, y: image.top - marco,
@@ -1225,7 +1230,9 @@
       return isFilm(family) && look ? look : name;
     };
     const sameLook = (family, variant) => family === camFamily && (!variant || variant === camVariant);
-    const variantArt = { ESCANER: ['PLANA', 'CONTINUA'] };
+    const variantArt = { AUTO03: ['DAY', 'FLASH', 'NIGHT'], ESCANER: ['PLANA', 'CONTINUA'] };
+    const variantPhoto = (family, id) => variantArt[family]?.includes(id)
+      ? `url('./body/look-${family}-${id}.webp')` : '';
     const catalog = [...looks.querySelectorAll('.look[data-family]')].map(tile => ({
       family: tile.dataset.family, variant: tile.dataset.variant, group: tile.dataset.group,
       label: tile.querySelector('span').textContent, photo: tile.firstElementChild.style.backgroundImage,
@@ -1237,8 +1244,8 @@
     const fichas = row => [...row.querySelectorAll('button, label.pixel-tinta')];
     const encajaCamaras = cameraStrip(stripItems, { ficha: 49, llenar: true, items: () => fichas(stripItems) });
     const encajaFicha = cameraStrip(content, { ficha: 82, llenar: true, items: () => fichas(content) });
-    const quickItems = () => [...quick.querySelectorAll('button')].filter(key => !key.closest('[hidden]'));
-    const encajaRapidas = cameraStrip(quick);
+    const quickItems = () => fichas(quick).filter(key => !key.closest('[hidden]'));
+    const encajaRapidas = cameraStrip(quick, { items: quickItems });
     const homeObserver = new ResizeObserver(encajaReposo);
     homeObserver.observe(home);
     const homeChanges = new MutationObserver(encajaReposo);
@@ -1309,6 +1316,34 @@
       syncSection();
       params.querySelector('#csSections [aria-selected="true"]')?.focus({ preventScroll: true });
     });
+    // El movimiento vertical sobre una ficha conserva el gesto de elegir y girar
+    // con el mismo dedo. La rueda y la ficha ahora comparten renglón.
+    let contacto;
+    params.addEventListener('pointerdown', event => {
+      const chip = event.target.closest('.cs-chip:not([role="switch"])');
+      if (chip && event.isPrimary && event.button === 0) {
+        contacto = { chip, id: event.pointerId, x: event.clientX, y: event.clientY };
+      }
+    });
+    document.addEventListener('pointermove', event => {
+      if (contacto?.id !== event.pointerId) return;
+      const { chip, x, y } = contacto;
+      const dx = Math.abs(event.clientX - x), dy = Math.abs(event.clientY - y);
+      if (dx >= 6 && dx >= dy) { contacto = null; return; }
+      if (dy < 8 || !params.contains(chip)) return;
+      contacto = null;
+      const wheel = chip.closest('.cs-bank')?.querySelector('.cs-wheel');
+      if (!wheel) return;
+      const init = { bubbles: true, cancelable: true, pointerId: event.pointerId,
+        pointerType: event.pointerType, isPrimary: event.isPrimary, button: 0,
+        buttons: event.buttons, clientX: event.clientX, clientY: event.clientY };
+      chip.dispatchEvent(new PointerEvent('pointercancel', init));
+      chip.click();
+      wheel.dispatchEvent(new PointerEvent('pointerdown', init));
+    }, true);
+    for (const type of ['pointercancel', 'pointerup']) document.addEventListener(type, event => {
+      if (contacto?.id === event.pointerId) contacto = null;
+    }, true);
     params.addEventListener('click', event => {
       if (!sectionList || !event.target.closest('#csSections [data-sec]')) return;
       sectionList = false;
@@ -1493,7 +1528,7 @@
               const thumb = cam.family === 'CLON' ? clonThumbs.get(v.id) : '';
               let photo = cam.photo;
               if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(thumb)) photo = `url('${thumb}')`;
-              else if (variantArt[cam.family]?.includes(v.id)) photo = `url('./body/look-${cam.family}-${v.id}.webp')`;
+              else photo = variantPhoto(cam.family, v.id) || photo;
               base.push(tile({ ...cam, variant: v.id, label: cam.label + ' · ' + v.label, photo }));
             }
           }
@@ -1609,7 +1644,7 @@
         return key;
       });
       if (previous) {
-        const anterior = el('button', { type: 'button', class: 'nav-option', 'data-nav-previous': '',
+        const anterior = el('button', { type: 'button', class: 'nav-option', 'data-nav-previous': '', 'data-feel': 'key',
           'aria-label': 'La anterior · ' + cameraName(previous) }, 'Anterior');
         anterior.addEventListener('click', () => previousKey.click());
         keys.unshift(anterior);
@@ -1626,7 +1661,11 @@
     }
     currentKey.addEventListener('click', () => {
       open('Variantes · ' + cameraName(current), currentKey,
-        variantsOf(camFamily).map(v => tile({ family: camFamily, variant: v.id, label: v.label }, true)));
+        variantsOf(camFamily).map(v => {
+          const key = tile({ family: camFamily, variant: v.id, label: v.label, photo: variantPhoto(camFamily, v.id) }, true);
+          if (v.id === camVariant) key.setAttribute('aria-current', 'true');
+          return key;
+        }));
     });
     allKey.addEventListener('click', showCameras);
     previousKey.addEventListener('click', () => {
@@ -1636,6 +1675,9 @@
       pickCam(previous.family, previous.variant);
       selector.focus({ preventScroll: true });
     });
+    document.addEventListener('pointerdown', event => {
+      if (dialog.open && !context.contains(event.target)) close(false);
+    }, true);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('close', () => { if (!dialog.open && view === 'catalogo') close(false); });
     document.addEventListener('keydown', event => {
@@ -1701,6 +1743,9 @@
       if (origin?.id !== event.pointerId || origin.abierto || origin.y - event.clientY < 24
           || origin.y - event.clientY < Math.abs(event.clientX - origin.x)) return;
       origin.abierto = true;
+      // El catálogo sustituye la tecla que inició el contacto. La banda
+      // continúa recibiendo el puntero hasta que se elige la ficha.
+      context.setPointerCapture(event.pointerId);
       showCameras();
     }, true);
     document.addEventListener('pointerup', event => {

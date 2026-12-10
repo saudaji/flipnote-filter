@@ -17,7 +17,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera, abreCatalogo } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -236,8 +236,7 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
 
     // ── 5 · En la app: bandeja, consola y pantallita ──
     await page.evaluate(values => PressKit.set(values), DEFAULTS);
-    await page.locator('#deckGroups [data-nav-open="digital"]').click();
-    await page.locator('[data-nav-all]').click();
+    await abreCatalogo(page, 'digital');
     const tile = page.locator('#navPicker[open] [data-nav-family="PRENSA"]');
     const thumb = await tile.locator('i').evaluate(n => getComputedStyle(n).backgroundImage);
     await tile.click();

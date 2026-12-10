@@ -66,7 +66,7 @@ function fisica() {
 }
 
 async function navegador() {
-  const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
+  const { launch, openFlip, pickCamera, abreSeccion } = require('./lib/harness.cjs');
   const browser = await launch();
   try {
     const { page, errors } = await openFlip(browser, {
@@ -75,16 +75,13 @@ async function navegador() {
     });
     const stock = 'RETRATO400', clave = stock + ':0:1:0:0:v138';
     const ajustes = (keys = Object.keys(cero)) => page.evaluate(keys => Object.fromEntries(keys.map(k => [k, flipFilm.settings()[k]])), keys);
-    const head = page.locator('#csSections [data-sec="head"]');
-    const camera = page.locator('#csSections [data-sec="cam"]');
-    const output = page.locator('#csSections [data-sec="film-out"]');
     const edit = page.locator('#deckAdjust');
     await pickCamera(page, 'FILM', stock);
     await page.waitForFunction(id => flipFilm.state().film === id && flipFilm.state().waiting === 0, clave, { timeout: 20000 });
     assert.deepEqual(await ajustes(), cero);
 
     await edit.click();
-    await head.waitFor({ state: 'visible' });
+    await abreSeccion(page, 'head');
     await page.addScriptTag({ path: path.join(__dirname, 'lib/encimados.js') });
     const checkLayout = async tab => {
       const { unidades, cruces, cortes, sobreImagen } = await page.evaluate(() => __encimados({
@@ -99,35 +96,34 @@ async function navegador() {
       const slots = [...panel.querySelectorAll('.cs-chip')];
       const labels = slots.map(s => s.querySelector('.cs-name').textContent);
       const knobs = [panel.querySelector('.cs-wheel').getBoundingClientRect()];
-      const tabs = [...host.querySelectorAll('#csSections .cs-key')].filter(el => el.offsetParent);
-      const boxes = tabs.map(tab => tab.getBoundingClientRect());
+      const controls = [knobs[0], ...slots.map(slot => slot.getBoundingClientRect())];
       const text = slots.flatMap(s => [...s.querySelectorAll('.cs-name, .cs-number')].map(el => el.getBoundingClientRect()));
       const inside = r => r.top >= plate.top - 1 && r.bottom <= plate.bottom + 1;
       const disjoint = rects => rects.every((a, i) => rects.slice(i + 1).every(b => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
-      return { viewport: [innerWidth, innerHeight], labels, knobSize: knobs[0].width, clear: knobs.concat(text).every(r => inside(r) && r.bottom <= boxes[0].top + 1) && knobs[0].width >= panel.clientWidth-1 && knobs[0].height >= 56 && slots.every(s => s.scrollWidth <= s.clientWidth + 1) && boxes.every(inside) && disjoint(knobs.concat(text, boxes)) && plate.top >= view.bottom - 1 };
+      return { viewport: [innerWidth, innerHeight], labels, knobSize: knobs[0].width, clear: [...controls, ...text].every(inside) && controls.every(r => r.width >= 44 && r.height >= 44) && slots.every(s => s.scrollWidth <= s.clientWidth + 1) && disjoint(controls) && plate.top >= view.bottom - 1 };
     });
     for (const height of [821, 741]) {
       await page.setViewportSize({ width: 395, height });
-      await camera.click();
+      await abreSeccion(page, 'cam');
       await page.waitForFunction(h => innerHeight === h, height);
       const before = await measure();
       assert.deepEqual(before.labels, ['EXPOSICIÓN', 'LUCES', 'RESPLANDOR', 'DIFUSIÓN', 'EMPUJE', 'FORMATO', 'PAPEL', 'LUZ', 'GRANO']);
       assert.ok(before.clear, 'CÁMARA cabe · ' + JSON.stringify(before));
       await checkLayout('CÁMARA');
-      await head.click();
+      await abreSeccion(page, 'head');
       const copyPage = await measure();
       assert.deepEqual(copyPage.viewport, [395, height]);
       assert.deepEqual(copyPage.labels, ['CIAN', 'MAGENTA', 'AMARILLO', 'COPIA']);
       assert.ok(copyPage.clear, 'CABEZAL cabe · ' + JSON.stringify(copyPage));
       await checkLayout('CABEZAL');
-      await output.click();
+      await abreSeccion(page, 'film-out');
       await checkLayout('SALIDA');
-      await camera.click();
+      await abreSeccion(page, 'cam');
       assert.equal((await measure()).knobSize, before.knobSize, 'CÁMARA conserva el tamaño');
       console.log('✓ consola sin encimados · 395 × ' + height);
     }
 
-    await head.click();
+    await abreSeccion(page, 'head');
     const cyanKnob = page.getByRole('slider', { name: 'CIAN', exact: true });
     await cyanKnob.press('Home');
     assert.equal((await ajustes()).cyan, -50);
@@ -258,7 +254,7 @@ async function navegador() {
     for (const key of ['VIVA50', 'BNCLASICO400']) {
       await pickCamera(page, 'FILM', key);
       await edit.click();
-      assert.equal(await head.isVisible(), false, key + ': sin pestaña de cabezal');
+      assert.equal(await page.evaluate(() => flipConsole.state().sections.includes('head')), false, key + ': sin pestaña de cabezal');
       assert.equal(await page.locator('#filmEditPanel [data-film-copy]:visible').count(), 0);
       await page.keyboard.press('Escape');
     }

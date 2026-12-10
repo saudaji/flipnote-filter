@@ -11,7 +11,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/listen.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip } = require('./lib/harness.cjs');
+const { launch, openFlip, abreVariantes, abreCatalogo, aLaVista } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 // Huella del visor: suma de diferencias entre vecinos (cuánto «bloque» tiene la imagen).
 const print = page => page.evaluate(() => {
@@ -25,21 +25,26 @@ const print = page => page.evaluate(() => {
 });
 
 async function abrirEscucha(page, piel) {
-  const variants = page.locator('#navRail [data-nav-open="variants"]');
-  const opener = (await variants.isVisible()) ? variants : page.locator('[data-nav-all]');
-  await opener.tap();
-  const row = await page.locator('#navPicker[open][data-current="true"] .si-escucha').evaluate(fila => {
+  if (await page.locator('#navRail [data-nav-open="variants"]').isVisible()) await abreVariantes(page);
+  else await abreCatalogo(page);
+  const selector = '#navPicker[open] .si-escucha';
+  const row = await page.locator(selector).evaluate(async fila => {
     const botones = [...fila.querySelectorAll('.si-chip')];
+    const enteras = [];
+    for (const button of botones) {
+      const strip = button.closest('[data-cam-tira]');
+      strip.scrollLeft += button.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+      await new Promise(requestAnimationFrame);
+      const r = button.getBoundingClientRect(), clip = strip.getBoundingClientRect();
+      enteras.push(r.height >= 44 && r.left >= clip.left - 1 && r.right <= clip.right + 1 && r.top >= 0 && r.bottom <= innerHeight
+        && button.scrollWidth <= button.clientWidth + 1
+        && [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y => button.contains(document.elementFromPoint(x, y)))));
+    }
     return {
       teclas: botones.map(b => b.innerText.trim()),
       frase: !!document.querySelector('.si-escucha-dice'),
-      rotulo: !!fila.querySelector(':scope > small'),
-      enteras: botones.every(b => {
-        const r = b.getBoundingClientRect();
-        return r.height >= 44 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight
-          && b.scrollWidth <= b.clientWidth + 1
-          && [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y => b.contains(document.elementFromPoint(x, y))));
-      }),
+      rotulo: !!fila.querySelector(':scope > small')?.getClientRects().length,
+      enteras: enteras.every(Boolean),
     };
   });
   const teclas = ['sigue el sonido', 'dispara al golpe'];

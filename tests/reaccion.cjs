@@ -10,7 +10,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/reaccion.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, pickVariant, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, pickVariant, pickCamera, abreVariantes, aLaVista, aReposo } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 // Cuánto del cuadro está apagado y de qué color es lo encendido (verde/cian, cálido, rosa).
 const census = page => page.evaluate(() => {
@@ -99,9 +99,10 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await page.locator('#reaccionInvertir').click();
     assert.deepEqual(await page.evaluate(() => flipReaccion.options()), { invert: false, palette: 'fosforo' }, 'la paleta da la vuelta a las tres');
     // Las seis variantes de VFD caben en la rejilla.
-    await page.locator('#navRail [data-nav-open="variants"]').click();
+    await abreVariantes(page);
+    await aLaVista(page, '#navPicker[open] [data-nav-variant="REAC"]');
     await page.waitForTimeout(350);
-    const fila = await page.evaluate(() => { const on = document.querySelector('#navPicker[open] [aria-current="true"]').getBoundingClientRect(); return { izquierda: on.left >= 0, derecha: on.right <= innerWidth + 1, texto: document.querySelector('#navPicker[open] [aria-current="true"]').scrollWidth <= document.querySelector('#navPicker[open] [aria-current="true"]').clientWidth + 1 }; });
+    const fila = await page.evaluate(() => { const on = document.querySelector('#navPicker[open] [data-nav-variant="REAC"]').getBoundingClientRect(); return { izquierda: on.left >= 0, derecha: on.right <= innerWidth + 1, texto: document.querySelector('#navPicker[open] [data-nav-variant="REAC"]').scrollWidth <= document.querySelector('#navPicker[open] [data-nav-variant="REAC"]').clientWidth + 1 }; });
     assert.deepEqual(fila, { izquierda: true, derecha: true, texto: true }, 'la variante elegida se ve entera');
     await page.keyboard.press('Escape');
     step('teclas en la banda', keys);
@@ -141,18 +142,24 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await teclas.locator('[data-reaccion="paleta"]').click();
     await teclas.locator('[data-reaccion="paleta"]').click();
     await teclas.locator('[data-reaccion="invertir"]').click();
-    await page.locator('#navRail [data-nav-open="variants"]').click();
-    const objeto = await page.evaluate(() => {
-      const [inv, pal] = document.querySelectorAll('.reaccion-teclas[aria-label="Opciones de REACCIÓN"] button'), box = pal.getBoundingClientRect(), last = document.querySelector('#navPicker[open] [data-nav-variant="REAC"]');
-      const rango = document.createRange();
-      rango.selectNodeContents(last.querySelector('span'));
-      const texto = rango.getBoundingClientRect(), tecla = last.getBoundingClientRect();
-      const visible = document.elementFromPoint(texto.x + texto.width / 2, texto.y + texto.height / 2);
-      const entera = texto.width <= last.clientWidth - 2 && texto.left >= tecla.left && texto.right <= tecla.right
-        && texto.top >= tecla.top && texto.bottom <= tecla.bottom && last.contains(visible);
-      return { ...flipReaccion.options(), dice: pal.textContent.trim(), pressed: inv.getAttribute('aria-pressed'), cabe: box.right <= innerWidth && box.height >= 28, entera, visor: document.getElementById('display').getBoundingClientRect().height > 150 };
+    await abreVariantes(page);
+    await aLaVista(page, '#navPicker[open] [data-nav-variant="REAC"]');
+    const entera = await page.evaluate(() => {
+      const key = document.querySelector('#navPicker[open] [data-nav-variant="REAC"]');
+      const range = document.createRange();
+      range.selectNodeContents(key.querySelector('span'));
+      const text = range.getBoundingClientRect(), tile = key.getBoundingClientRect();
+      return text.width <= key.clientWidth - 2 && text.left >= tile.left && text.right <= tile.right &&
+        text.top >= tile.top && text.bottom <= tile.bottom && key.contains(document.elementFromPoint(text.x + text.width / 2, text.y + text.height / 2));
     });
-    assert.deepEqual(objeto, { invert: true, palette: 'orquidea', dice: 'COLOR: ORQUÍDEA', pressed: 'true', cabe: true, entera: true, visor: true });
+    await aReposo(page);
+    const objeto = await page.evaluate(() => {
+      const [inv, pal] = document.querySelectorAll('.reaccion-teclas[aria-label="Opciones de REACCIÓN"] button');
+      const box = pal.getBoundingClientRect();
+      return { ...flipReaccion.options(), dice: pal.textContent.trim(), pressed: inv.getAttribute('aria-pressed'),
+        cabe: box.right <= innerWidth && box.height >= 28, visor: display.getBoundingClientRect().height > 150 };
+    });
+    assert.deepEqual({ ...objeto, entera }, { invert: true, palette: 'orquidea', dice: 'COLOR: ORQUÍDEA', pressed: 'true', cabe: true, entera: true, visor: true });
     await page.keyboard.press('Escape');
     await pickCamera(page, 'DSI');
     await page.waitForTimeout(300);

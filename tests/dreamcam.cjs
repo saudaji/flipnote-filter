@@ -1,7 +1,7 @@
 // DREAMCAM por las rutas reales de FILM · FOTO y del carrete, con una cámara de lienzo.
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, pickCamera, abreSeccion } = require('./lib/harness.cjs');
 
 const width = 320, height = 240;
 
@@ -125,7 +125,7 @@ async function main() {
     assert.equal(dream.section, 'film-body');
     assert.deepEqual(dream.knobs.map(knob => knob.label), ['ENFOQUE', 'BARRIDO', 'DESTELLO']);
     assert.deepEqual(dream.sections, ordinary.sections);
-    await page.locator('#csSections [data-sec="cam"]').click();
+    await abreSeccion(page, 'cam');
     assert.deepEqual((await panel()).knobs.map(knob => knob.id), ordinary.knobs.map(knob => knob.id));
     await page.locator('#btnFilmDream').click();
     const after = await page.evaluate(async () => ({ velocidad: flipFilm.settings().velocidad, hash: (await dreamBench.photo()).hash }));

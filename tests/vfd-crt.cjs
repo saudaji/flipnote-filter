@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, openFlip, probe, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, probe, pickCamera, abreSeccion, abreVariantes } = require('./lib/harness.cjs');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-crt-')));
 fs.mkdirSync(out, { recursive: true });
@@ -45,7 +45,7 @@ async function main() {
 
     // ── 1 · Se elige desde la bandeja, como cualquier otra variante ──
     await pickCamera(page, 'VFD');
-    await page.locator('#navRail [data-nav-open="variants"]').click();
+    await abreVariantes(page);
     const keys = await page.evaluate(() => [...document.querySelectorAll('#navPicker[open] [data-nav-variant]')].map(b => ({ id: b.dataset.navVariant, w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height) })));
     assert.deepEqual(keys.map(k => k.id), ['STD', 'THRML', 'CRT', 'NEON', 'DUST', 'REAC']);
     assert.ok(keys.every(k => k.w >= 44 && k.h >= 44), 'las teclas de variante caben y se pueden pulsar: ' + JSON.stringify(keys));
@@ -160,7 +160,7 @@ async function main() {
     await page.evaluate(() => { cameraRunning = true; requestAnimationFrame(cameraLoop); });
     await page.locator('#deckAdjust').click();
     await page.waitForFunction(() => camEditOpen);
-    await page.locator('#csSections [data-sec="frame"]').click();
+    await abreSeccion(page, 'frame');
     const formats = {};
     for (const [aw, ah] of [[9, 16], [3, 4], [16, 9], [4, 3]]) {
       await page.locator(`#palettes #camAspect .asp-btn[data-aw="${aw}"][data-ah="${ah}"]`).click();

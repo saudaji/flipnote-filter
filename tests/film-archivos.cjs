@@ -3,7 +3,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
-const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera, abreSeccion } = require('./lib/harness.cjs');
 const { cube } = require('../docs/film-lut.js');
 const { parse, trilinear } = require('./film-lut.cjs');
 
@@ -40,10 +40,10 @@ async function fixture(page, name, w, h, exif = false) {
       flipAudioSettings.saveMode = 'roll';
       flipFilm.set(values);
     }, look);
-    const edit = page.locator('#deckAdjust'), output = page.locator('#csSections [data-sec="film-out"]');
+    const edit = page.locator('#deckAdjust');
     const fileKey = page.locator('#filmFiles'), lutKey = page.locator('#filmLut');
     await edit.click();
-    await output.click();
+    await abreSeccion(page, 'film-out');
     for (const height of [821, 741]) {
       await page.setViewportSize({ width: 395, height });
       await page.waitForFunction(h => innerHeight === h, height);
@@ -52,9 +52,15 @@ async function fixture(page, name, w, h, exif = false) {
         const view = display.getBoundingClientRect();
         const keys = [...host.querySelectorAll('.cs-key')].filter(button => button.offsetParent);
         const rects = keys.map(button => button.getBoundingClientRect());
-        const inside = r => r.left >= plate.left - 1 && r.right <= plate.right + 1 && r.top >= plate.top - 1 && r.bottom <= plate.bottom + 1;
+        const pane = document.getElementById('filmEditPanel'), rail = pane.getBoundingClientRect(), start = pane.scrollLeft;
+        const inside = keys.every(key => {
+          pane.scrollLeft += key.getBoundingClientRect().left - rail.left;
+          const r = key.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return r.left >= rail.left - 1 && r.right <= rail.right + 1 && r.top >= plate.top - 1 && r.bottom <= plate.bottom + 1 && key.contains(hit);
+        });
+        pane.scrollLeft = start;
         const disjoint = rects.every((a, i) => rects.slice(i + 1).every(b => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
-        return { screen: [innerWidth, innerHeight], captions: keys.map(k => k.textContent), inside: rects.every(inside), disjoint, below: plate.top >= view.bottom - 1 };
+        return { screen: [innerWidth, innerHeight], captions: keys.map(k => k.textContent), inside, disjoint, below: plate.top >= view.bottom - 1 };
       });
       assert.deepEqual(measured.screen, [395, height]);
       assert.ok(measured.captions.includes('ARCHIVOS') && measured.captions.includes('LUT'));
@@ -185,7 +191,7 @@ async function fixture(page, name, w, h, exif = false) {
     await page.keyboard.press('Escape');
     await pickCamera(page, 'FILM', 'BNCLASICO400');
     await edit.click();
-    await output.click();
+    await abreSeccion(page, 'film-out');
     assert.equal(await lutKey.isVisible(), false, 'el negativo de plata oculta la LUT');
     assert.equal(await fileKey.isVisible(), true, 'el negativo de plata puede revelar archivos');
     assert.deepEqual(errors, []);

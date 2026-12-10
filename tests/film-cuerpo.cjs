@@ -113,10 +113,10 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
         return range.getClientRects().length === 1 && text.left >= box.left - 1 && text.right <= box.right + 1
           && text.top >= box.top - 1 && text.bottom <= box.bottom + 1;
       });
-      const strip = bank.querySelector('.cs-strip').getBoundingClientRect();
       const wheel = bank.querySelector('[role="slider"]').getBoundingClientRect();
+      const rects = [wheel, ...chips.concat(buttons).map(el => el.getBoundingClientRect())].sort((a,b) => a.left - b.left);
       return {textFits, controls:chips.slice(-2).map(chip => chip.dataset.input),
-        noOverlap:wheel.top >= strip.bottom + 7.99 && keys.getBoundingClientRect().top >= wheel.bottom};
+        noOverlap:rects.every((r,i) => !i || r.left >= rects[i - 1].right + 7.99)};
     });
     assert.deepEqual(layout, {textFits:true,controls:['filmFocus','filmAcutancia'],noOverlap:true});
     await page.evaluate(() => { flipConsole.section('cam'); _toggleCamEdit(false); });

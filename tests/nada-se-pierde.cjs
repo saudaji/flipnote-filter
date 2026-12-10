@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, abreCatalogo, abreVariantes, abreSeccion, esperaBanda } = require('./lib/harness.cjs');
 
 async function recorrer(browser, piel) {
   const {
@@ -42,13 +42,18 @@ async function recorrer(browser, piel) {
     );
     const visited = new Set();
     for (const c of cameras) {
-      await tap('#deckGroups [data-group="' + c.group + '"]');
       const tile = '[data-strip-family="' + c.family + '"]';
-      if (!c.film) await tap(tile);
+      if (!c.film) {
+        await abreCamaras(p, c.group, tap);
+        await tap(tile);
+        await esperaBanda(p);
+      }
       for (const id of c.variants) {
-        if (c.film) await tap(tile + '[data-strip-variant="' + id + '"]');
-        else if (c.variants.length > 1) {
-          await tap('[data-nav-open="variants"]');
+        if (c.film) {
+          await abreCamaras(p, c.group, tap);
+          await tap(tile + '[data-strip-variant="' + id + '"]');
+        } else if (c.variants.length > 1) {
+          await abreVariantes(p, tap);
           await tap('#navPicker [data-nav-variant="' + id + '"]');
         }
         assert.deepEqual(await p.evaluate(() => [camFamily, camVariant]), [c.family, id]);
@@ -56,11 +61,12 @@ async function recorrer(browser, piel) {
       }
     }
     assert.equal(visited.size, 71);
-    await tap('#deckGroups [data-group="digital"]');
+    await abreCamaras(p, 'digital', tap);
     await tap('[data-strip-family="DSI"]');
+    await abreCamaras(p, 'digital', tap);
     await tap('[data-strip-family="AUTO03"]');
-    await tap('[data-nav-all]');
-    await tap('[data-nav-previous]');
+    await abreCatalogo(p, 'digital', tap);
+    await tap('#navPicker [data-nav-previous]');
     assert.equal(await p.evaluate(() => camFamily), 'DSI');
     await tap('.ges-estrella');
     assert.equal(await p.locator('.ges-estrella').getAttribute('aria-pressed'), 'true');
@@ -72,7 +78,7 @@ async function recorrer(browser, piel) {
     await tap('#deckModeSwitch');
     await tap('#deckFlip');
     await tap('#deckAdjust');
-    await expectVisible('#csSections');
+    await abreSeccion(p, 'frame', tap);
     await tap('#btnCamEditClose');
     await tap('#deckShutter');
     await p.locator('#deckGallery.has-shot').waitFor();
@@ -123,10 +129,9 @@ async function recorrer(browser, piel) {
       await tap('#flipPiel');
       await tap('#launcherClose');
     }
-    const selector = p.locator('#navCameraToggle[aria-expanded="false"]:visible');
-    if (await selector.count()) await selector.tap();
-    await tap('#deckGroups [data-group="custom"]');
+    await abreCamaras(p, 'custom', tap);
     await tap('[data-strip-family="CLON"]');
+    await esperaBanda(p);
     assert.equal(await p.locator('[data-clon="textura"]:visible').count(), 0, 'sin textura aplicada no se ofrece quitarla');
     await tap('.ref-tecla');
     await expectVisible('#refBuscador');
@@ -146,7 +151,9 @@ async function recorrer(browser, piel) {
     await expectVisible('[data-clon="deshacer"]');
     await tap('[data-clon="deshacer"]');
     await tap('[data-clon="cerrar"]');
+    await abreCamaras(p, 'custom', tap);
     await tap('[data-strip-family="ESCANER"]');
+    await esperaBanda(p);
     assert.equal(await p.evaluate(() => camFamily), 'ESCANER');
     await tap('[data-tex="galeria"]');
     await expectVisible('#texGaleria');

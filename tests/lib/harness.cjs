@@ -89,39 +89,105 @@ async function openModule(page, key) {
   await page.waitForFunction(k => window.flipShell && flipShell.module() === k, key, { timeout: 8000 }).catch(() => {});
 }
 
-// Cuando la tira de cámaras no cabe (pantalla corta, 9:16) se pliega tras «Cámaras»: se despliega como lo haría una persona.
-async function unfoldCameras(page) {
-  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const folded = page.locator('#navCameraToggle[aria-expanded="false"]:not([hidden])');
-  if (await folded.count() && await folded.isVisible()) await folded.click();
+// La banda se recompone después de aplicar el motor y sus mandos diferidos.
+const esperaBanda = page => page.waitForTimeout(300);
+const familias = ['film', 'digital', 'custom'];
+
+async function aReposo(page) {
+  if (await page.evaluate(() => flipShell.module() !== 'cam')) await page.locator('#shellBack').click();
+  if (!await page.locator('#cameraContext').count()) return;
+  const close = page.locator('#cameraContext #btnCamEditClose');
+  if (await close.isVisible()) await close.click();
+  const home = page.locator('#cameraHome');
+  for (let i = 0; i < 3 && !await home.isVisible(); i++) await page.locator('#navCameraToggle').click();
+  await home.waitFor();
 }
 
-// Las películas son fichas de la tira. Las variantes digitales viven en su hoja.
-async function pickVariant(page, id) {
-  if (!await page.locator('[data-nav-all]').count()) return pickVariantBeforeStrip(page, id);
-  const sheet = page.locator('#navPicker');
-  if (!await sheet.isVisible() && await page.evaluate(v => camVariant === v, id)) return;
-  if (!await sheet.isVisible()) await unfoldCameras(page);
-  if (await page.evaluate(() => !!CAM_FAMILIES[camFamily].porVariante)) {
-    await page.locator('#navStrip [data-strip-variant="' + id + '"]').click();
-    return;
+// Los ayudantes de navegación aceptan el toque de la prueba si cuenta contactos.
+const pulsa = (page, how) => how || (sel => page.locator(sel).first().click());
+async function abreCamaras(page, group, how) {
+  const tap = pulsa(page, how);
+  const choose = page.locator('#cameraChoose');
+  if (!await choose.isVisible()) {
+    await aReposo(page);
+    await tap('#navCameraToggle');
   }
-  if (!(await sheet.isVisible())) await page.locator('[data-nav-open="variants"]').click();
-  await sheet.locator('[data-nav-variant="' + id + '"]').click();
+  if (group) {
+    const key = page.locator('#cameraFamily');
+    const current = familias.indexOf(await key.getAttribute('data-family'));
+    const pasos = (familias.indexOf(group) - current + familias.length) % familias.length;
+    for (let i = 0; i < pasos; i++) await tap('#cameraFamily');
+    await page.locator('#cameraFamily[data-family="' + group + '"]').waitFor();
+  }
+}
+async function abreCatalogo(page, group, how) {
+  await abreCamaras(page, group, how);
+  await pulsa(page, how)('[data-nav-all]');
+}
+async function abreVariantes(page, how) {
+  const sheet = page.locator('#navPicker[open][aria-label^="Variantes"]');
+  if (await sheet.isVisible()) return;
+  await aReposo(page);
+  if (!await page.locator('#navRail [data-nav-open="variants"]').isVisible()) await abreCamaras(page, undefined, how);
+  await pulsa(page, how)('[data-nav-open="variants"]');
+  await sheet.waitFor();
+}
+async function abreSeccion(page, sec, how) {
+  const tap = pulsa(page, how);
+  if (!await page.locator('#palettes').isVisible()) {
+    await aReposo(page);
+    await tap('#deckAdjust');
+  }
+  const section = '#csSections [data-sec="' + sec + '"]';
+  const list = page.locator('#cameraSection');
+  if (await list.isVisible()) await tap('#cameraSection');
+  await tap(section);
+  await page.waitForFunction(s => document.getElementById('palettes').dataset.sec === s, sec);
+}
+async function aLaVista(page, sel) {
+  await esperaBanda(page);
+  const visible = (typeof sel === 'string' ? page.locator(sel) : sel).filter({ visible: true }).first();
+  if (!await visible.count() && typeof sel === 'string' && /^\.ges-(fav|varios)/.test(sel)) {
+    await abreCamaras(page);
+    await page.locator('[aria-controls="cameraFavorites"]:visible').first().click();
+  }
+  await visible.waitFor();
+  await visible.evaluate(el => {
+    const strip = el.closest('[data-cam-tira]');
+    if (!strip || strip.scrollWidth <= strip.clientWidth + 1) return;
+    const key = el.getBoundingClientRect(), box = strip.getBoundingClientRect();
+    if (key.left < box.left || key.right > box.right) strip.scrollLeft += key.left - box.left;
+  });
+  return visible;
+}
+
+async function pickVariant(page, id) {
+  if (!await page.locator('#cameraContext').count()) return pickVariantBeforeStrip(page, id);
+  await aReposo(page);
+  if (await page.evaluate(v => camVariant === v, id)) return;
+  if (await page.evaluate(() => !!CAM_FAMILIES[camFamily].porVariante)) {
+    await abreCamaras(page, 'film');
+    await page.locator('#navStrip [data-strip-variant="' + id + '"]').click();
+  } else {
+    await abreVariantes(page);
+    await page.locator('#navPicker[open] [data-nav-variant="' + id + '"]').click();
+  }
+  await page.waitForFunction(v => camVariant === v, id);
+  await esperaBanda(page);
 }
 
 async function pickCamera(page, family, variant) {
-  if (!await page.locator('[data-nav-all]').count()) return pickCameraBeforeStrip(page, family, variant);
-  if (await page.evaluate(() => flipShell.module() !== 'cam')) await page.locator('#shellBack').click();
+  if (!await page.locator('#cameraContext').count()) return pickCameraBeforeStrip(page, family, variant);
+  await aReposo(page);
   const { group, film } = await page.evaluate(f => ({
     group: CAM_FAMILIES[f].grupo || 'digital', film: !!CAM_FAMILIES[f].porVariante
   }), family);
-  await unfoldCameras(page);
-  await page.locator('#deckGroups [data-group="' + group + '"]').click();
+  await abreCamaras(page, group);
   const tile = '[data-strip-family="' + family + '"]' + (film && variant ? '[data-strip-variant="' + variant + '"]' : '');
   await page.locator('#navStrip ' + tile).first().click();
   await page.waitForFunction(f => camFamily === f &&
     (typeof _flipPendingCamera !== 'function' || !_flipPendingCamera(f)), family);
+  await esperaBanda(page);
   if (!film && variant) await pickVariant(page, variant);
 }
 // Se conserva la ruta original para las comparaciones con una URL de referencia.
@@ -194,4 +260,4 @@ async function cierraPrimera(page) {
     await page.locator('#recorrido').getByRole('button', {name: 'Saltar'}).click();
   }
 }
-module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, stageTab, saveDataUrl, encodeClip, probe };
+module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreSeccion, stageTab, saveDataUrl, encodeClip, probe };

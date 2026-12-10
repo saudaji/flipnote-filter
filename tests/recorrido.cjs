@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {launch,openFlip,URL:base}=require('./lib/harness.cjs');
+const {launch,openFlip,URL:base, aReposo, esperaBanda }=require('./lib/harness.cjs');
 async function repetir(p){
   if(!await p.locator('#guiaPanel').isVisible()){
     if(!await p.locator('#shellLauncher').isVisible())await p.locator('#shellModule').tap();
@@ -49,6 +49,8 @@ async function sesion(browser,piel,width,height){
     for(let i=0;i<2;i++)await nota.getByRole('button',{name:'Siguiente'}).tap();
     await nota.getByRole('button',{name:'Probar ahora'}).tap();
     await p.waitForFunction(()=>camFamily==='CLON' && CAM_FAMILIES.CLON.grupo==='custom');
+    await aReposo(p);
+    await esperaBanda(p);
     for(const selector of ['[data-clon="copiar"]','[data-clon="abrir"]','.ref-tecla','[data-clon="galeria"]']){
       assert.ok(await p.locator(selector+':visible').count(),selector);
     }

@@ -37,7 +37,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/film.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, pickCamera, abreCatalogo, abreCamaras } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 
 (async () => {
@@ -611,7 +611,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     const keys = '#deckGroups [data-nav-open]';
     assert.deepEqual(await page.locator(keys).allTextContents(), ['FILM', 'DIGITAL', 'CUSTOM']);
     assert.equal(await page.locator(keys + '.is-on').getAttribute('data-nav-open'), 'digital');
-    const openDrawer = async group => { await page.locator('#deckGroups [data-nav-open="' + group + '"]').click(); await page.locator('[data-nav-all]').click(); };
+    const openDrawer = group => abreCatalogo(page, group);
     const tileIds = () => page.locator('#navPicker[open] [data-nav-family]').evaluateAll(cards => cards.map(card => card.dataset.navFamily + (card.dataset.navVariant ? ':' + card.dataset.navVariant : '')));
     await openDrawer('digital');
     const digital = await tileIds();
@@ -754,7 +754,19 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     const shown = () => page.evaluate(() => ({
       knobs: [...document.querySelectorAll('#filmEditPanel .cs-chip')].map(el => el.firstChild.textContent + ' ' + el.lastChild.textContent),
       // (ningún rótulo queda tapado por las teclas de abajo)
-      clear: (() => { const key = document.querySelector('.cs-key[data-sec="cam"]'), top = key && key.offsetParent ? key.getBoundingClientRect().top : NaN; return [...document.querySelectorAll('#filmEditPanel .cs-chip')].every(el => el.lastChild.getBoundingClientRect().bottom <= top + 1); })(),
+      clear: (() => {
+        const pane = document.getElementById('filmEditPanel'), clip = pane.getBoundingClientRect();
+        const buttons = [...pane.querySelectorAll('.cs-chip')];
+        const start = pane.scrollLeft;
+        const clear = buttons.every(el => {
+          pane.scrollLeft += el.getBoundingClientRect().left - clip.left;
+          const b = el.getBoundingClientRect(), r = el.lastChild.getBoundingClientRect();
+          return b.left >= clip.left - 1 && b.right <= clip.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1 &&
+            el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+        });
+        pane.scrollLeft = start;
+        return clear;
+      })(),
     }));
     await pickCamera(page, 'FILM', 'BNCLASICO400');
     await page.waitForFunction(() => String(flipFilm.state().film).startsWith('BNCLASICO400'), null, { timeout: 8000 });

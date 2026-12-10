@@ -168,13 +168,16 @@ async function fabrica(page) {
     // Con los rótulos más largos (1/2000 y 3200), todo cabe en su perilla y nada pisa la fila de teclas.
     m.knob('filmVelocidad', -2000); m.knob('filmIso', 3200); await m.wait(150);
     const slots = [...document.querySelectorAll('#filmEditPanel .cs-chip')];
-    const keys = document.getElementById('filmCapturaKeys').getBoundingClientRect();
+    const keys = [...document.querySelectorAll('#filmCapturaKeys button:not([hidden])')].map(b => b.getBoundingClientRect());
     const cabe = slots.flatMap(slot => [...slot.querySelectorAll('.cs-name,.cs-number')]).every(el => {
       const rg = document.createRange(); rg.selectNodeContents(el);
       const t = rg.getBoundingClientRect(), box = el.closest('.cs-chip').getBoundingClientRect();
       return rg.getClientRects().length === 1 && t.left >= box.left - 1 && t.right <= box.right + 1 && t.bottom <= box.bottom + 1;
     });
-    const encima = slots.some(slot => slot.getBoundingClientRect().bottom > keys.top + 1);
+    const encima = slots.some(slot => {
+      const r = slot.getBoundingClientRect();
+      return keys.some(k => r.left < k.right - 1 && r.right > k.left + 1 && r.top < k.bottom - 1 && r.bottom > k.top + 1);
+    });
     const rotulos = [document.getElementById('vFilmIso').textContent, document.getElementById('vFilmVelocidad').textContent];
     m.knob('filmVelocidad', 0); m.knob('filmIso', 0);
     _toggleCamEdit(false);

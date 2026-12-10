@@ -24,30 +24,54 @@ const print = page => page.evaluate(() => {
   return { sum, edges };
 });
 
-async function abrirEscucha(page, piel) {
-  await abreVariantes(page);
+// Deslizamientos para tener a la vista los dos mandos de ESCUCHA al abrir la hoja de la cámara puesta,
+// medidos por caso (395 × 741 con DSi; 821 × 395 con FILM en cada piel).
+// (al abrir, con la hoja en 395 × 741 solo SIGUE EL SONIDO está entera; en 821 × 395 con FILM, ninguna:
+//  la tira pone antes las variantes y el diseño obliga a deslizar)
+const TOPE_DESLIZAR = { 'DSI interfaz': 0, 'FILM interfaz': 1, 'FILM objeto': 1 };
+const deslizamientos = {}, enterosAlAbrir = {};
+// Una tecla entera: dentro de la pantalla y de su tira, sin texto cortado y alcanzable en sus cuatro esquinas.
+const entera = button => {
+  const r = button.getBoundingClientRect();
+  const clip = button.closest('[data-cam-tira]')?.getBoundingClientRect() || { left: 0, right: innerWidth };
+  return r.height >= 44 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight
+    && r.left >= clip.left - 1 && r.right <= clip.right + 1
+    && button.scrollWidth <= button.clientWidth + 1
+    && [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y => button.contains(document.elementFromPoint(x, y))));
+};
+
+// Abre la hoja de la cámara puesta y toca un mando de ESCUCHA, como una persona: los deslizamientos
+// que haga falta para alcanzarlo desde como abre la hoja se cuentan contra el tope medido.
+async function abrirEscucha(page, piel, mando) {
+  const caso = (await page.evaluate(() => camFamily)) + ' ' + piel;
+  deslizamientos[caso] = 0;
+  const onSwipe = () => deslizamientos[caso]++;
+  await abreVariantes(page, async sel => (await aLaVista(page, sel, { onSwipe })).tap());
   const selector = '#navPicker[open][data-current="true"] .si-escucha';
-  for (const chip of await page.locator(selector + ' .si-chip').all()) {
-    await aLaVista(page, chip);
-    assert.ok(await chip.evaluate(button => {
-      const r = button.getBoundingClientRect(), clip = button.closest('[data-cam-tira]').getBoundingClientRect();
-      return r.height >= 44 && r.left >= clip.left - 1 && r.right <= clip.right + 1 && r.top >= 0 && r.bottom <= innerHeight
-        && button.scrollWidth <= button.clientWidth + 1
-        && [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y => button.contains(document.elementFromPoint(x, y))));
-    }), 'ESCUCHA · ficha entera y alcanzable');
-  }
-  const row = await page.locator(selector).evaluate(async fila => {
-    const botones = [...fila.querySelectorAll('.si-chip')];
-    return {
-      teclas: botones.map(b => b.innerText.trim()),
-      frase: !!document.querySelector('.si-escucha-dice'),
-      rotulo: !!fila.querySelector(':scope > small')?.getClientRects().length,
-    };
-  });
+  const chips = await page.locator(selector + ' .si-chip').all();
+  // Al abrir, sin traer nada a la vista.
+  const row = await page.locator(selector).evaluate(fila => ({
+    teclas: [...fila.querySelectorAll('.si-chip')].map(b => b.innerText.trim()),
+    frase: !!document.querySelector('.si-escucha-dice'),
+    rotulo: !!fila.querySelector(':scope > small'),
+  }));
+  const alAbrir = enterosAlAbrir[caso] = [];
+  for (const chip of chips) alAbrir.push(await chip.evaluate(entera));
   const teclas = ['sigue el sonido', 'dispara al golpe'];
   assert.deepEqual(row, { teclas: piel === 'interfaz' ? teclas : teclas.map(t => t.toUpperCase()), frase: false, rotulo: false },
-    piel + ' · los dos mandos de ESCUCHA están enteros y alcanzables al abrir la cámara puesta');
+    piel + ' · los dos mandos de ESCUCHA, sin rótulo ni frase, al abrir la cámara puesta');
+  // Cada mando, entero y alcanzable cuando está en su sitio de la tira. Es un barrido de medida:
+  // al acabar, la tira vuelve a como abrió.
+  const abrio = await chips[0].evaluate(b => b.closest('[data-cam-tira]').scrollLeft);
+  for (const [i, chip] of chips.entries()) {
+    await aLaVista(page, chip);
+    assert.ok(await chip.evaluate(entera), piel + ' · ESCUCHA · ' + row.teclas[i] + ' entera y alcanzable');
+  }
+  await chips[0].evaluate((b, left) => { b.closest('[data-cam-tira]').scrollLeft = left; }, abrio);
+  await tocaEscucha(page, caso, mando);
+  assert.ok(deslizamientos[caso] <= TOPE_DESLIZAR[caso], caso + ' · ESCUCHA a dos toques: ' + JSON.stringify({ alAbrir, deslizamientos: deslizamientos[caso] }));
 }
+const tocaEscucha = async (page, caso, mando) => (await aLaVista(page, mando, { onSwipe: () => deslizamientos[caso]++ })).tap();
 
 (async () => {
   const browser = await launch();
@@ -130,8 +154,7 @@ async function abrirEscucha(page, piel) {
     // ── Con el micrófono de verdad ──
     await page.evaluate(() => { flipEscucha.inject(null); return flipEscucha.set(false); });
     assert.equal(await page.evaluate(() => document.body.dataset.escucha), 'no');
-    await abrirEscucha(page, 'interfaz');
-    await page.locator('#escuchaOn').tap();
+    await abrirEscucha(page, 'interfaz', '#escuchaOn');
     await page.waitForFunction(() => flipEscucha.on && flipEscucha.state().mic, null, { timeout: 12000 });
     await page.waitForTimeout(3500);
     const real = await page.evaluate(() => ({ ...flipEscucha.state(), oye: document.getElementById('shellMic').dataset.oye, dice: document.getElementById('shellMic').getAttribute('aria-label'), chip: document.getElementById('escuchaOn').classList.contains('is-on'), descansa: document.body.classList.contains('is-resting') }));
@@ -146,14 +169,15 @@ async function abrirEscucha(page, piel) {
     await page.evaluate(() => _setCamFamily('FILM', 'BNNOCHE3200'));
     for (const piel of ['interfaz', 'objeto']) {
       await page.evaluate(piel => flipPiel.set(piel), piel);
-      await abrirEscucha(page, piel);
-      await page.locator('#escuchaGolpe').tap();
+      await abrirEscucha(page, piel, '#escuchaGolpe');
       assert.equal(await page.locator('#escuchaGolpe').getAttribute('aria-pressed'), 'true');
-      await page.locator('#escuchaGolpe').tap();
+      await tocaEscucha(page, 'FILM ' + piel, '#escuchaGolpe');
+      assert.equal(await page.locator('#escuchaGolpe').getAttribute('aria-pressed'), 'false');
+      assert.ok(deslizamientos['FILM ' + piel] <= TOPE_DESLIZAR['FILM ' + piel], 'FILM ' + piel + ' · ' + JSON.stringify(deslizamientos));
       await page.keyboard.press('Escape');
     }
     assert.deepEqual(errors, [], 'sin errores');
-    step('FILM en horizontal: ESCUCHA queda a dos toques en ambas pieles');
+    step('FILM en horizontal: ESCUCHA queda a dos toques en ambas pieles', { deslizamientos, enterosAlAbrir });
     console.log('LISTEN PASS');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

@@ -63,34 +63,54 @@ async function reach(page,chip,box,goal) {
   assert.equal((await chip.evaluate(readSource)).index,goal,(await chip.innerText())+' · arrastre');
 }
 
+// Parámetros en la banda de contexto (px CSS, ±1), por piel y ancho de pantalla. «tira»: el panel a la
+// derecha de «‹ Cámaras» y de la tecla de sección. Si todos los mandos caben a 75 px, la ficha (y la
+// rueda) mide 75; si no, la tira entra con «enteras» mandos enteros, rueda incluida, y 16 px de asomo:
+// ficha = (tira − 16) / enteras − 8. A 395 px son cuatro (la rueda y tres fichas); a 360 px, tres: cuatro
+// dejarían la ficha en (242 − 16) / 4 − 8 = 48,5 px, donde rótulos como LIMITAR CUADROS · SÍ, NITIDEZ ·
+// CLASSIC o FORMATO · 35 MM ya no caben en la ficha (piso de 56 px en shell.js).
+const PARAMETROS = {
+  interfaz: { 395: { tira: 277, enteras: 4, ficha: 57.25 }, 360: { tira: 242, enteras: 3, ficha: 67.34 } },
+  objeto: { 395: { tira: 275, enteras: 4, ficha: 56.75 }, 360: { tira: 242, enteras: 3, ficha: 67.34 } },
+};
+const FICHA_CABE = 75, HUECO = 8, ASOMO = 16, ALTO = 44;
+// Lo que la tira acomoda como mando (el mismo censo que la app: teclas, rueda, muestras, campos).
+const MANDOS = 'button, .pal-swatch, .pcs-slot, .cs-wheel, input:not([type="hidden"])';
+
 async function checkLayout(page) {
-  return page.evaluate(() => {
+  return page.evaluate(MANDOS => {
     const pane = [...document.querySelectorAll('#palettes .cs-pane')].find(e => e.offsetParent);
     const bank = pane?.querySelector('.cs-bank:not([hidden])');
     if (!bank) return null;
     const wheel = bank.querySelector('.cs-wheel');
-    const chips = [...bank.querySelectorAll('.cs-chip')];
+    const chips = [...bank.querySelectorAll('.cs-chip')].filter(el => el.offsetWidth);
     pane.scrollLeft = 0;
     const bounds = pane.getBoundingClientRect(), r = wheel.getBoundingClientRect();
-    const sizes = chips.filter(el => el.offsetWidth).map(el => el.getBoundingClientRect());
+    const mandos = [...pane.querySelectorAll(MANDOS)].filter(k => !k.closest('[hidden], .cs-slot') && k.getBoundingClientRect().width);
+    // (el hueco entre mandos vecinos, a lo largo de toda la tira)
+    const sizes = mandos.map(el => el.getBoundingClientRect()).sort((a, b) => a.left - b.left);
     const margins = sizes.slice(1).map((box, i) => box.left - sizes[i].right);
-    const trackWidth = parseFloat(getComputedStyle(pane).getPropertyValue('--cam-ficha'));
-    const bad = chips.filter(el => el.offsetWidth).flatMap(el => {
+    const fichas = chips.map(el => {
       const box = el.getBoundingClientRect();
-      if (Math.abs(box.width - trackWidth) <= 1 && Math.abs(box.height - 44) <= 1 && el.scrollWidth <= el.clientWidth + 1 &&
-        box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1) return [];
-      return [{ name: el.getAttribute('aria-label') || el.textContent.trim(), width: box.width, height: box.height,
-        client: el.clientWidth, scroll: el.scrollWidth, offset: box.top - bounds.top }];
+      return { name: el.getAttribute('aria-label') || el.textContent.trim(), width: box.width, height: box.height,
+        client: el.clientWidth, scroll: el.scrollWidth, top: box.top - bounds.top, bottom: bounds.bottom - box.bottom };
     });
-    const next = [...pane.querySelectorAll('button')].filter(e => e.offsetWidth)
-      .map(e => e.getBoundingClientRect()).filter(b => b.left > r.left).sort((a,b) => a.left-b.left)[0];
-    return {clean:bad.length === 0,bad,margins,trackWidth,width:r.width,height:r.height,leading:Math.abs(r.left-bounds.left),gap:next ? next.left-r.right : 8,
-      sliders:bank.querySelectorAll('[role="slider"]:not([hidden])').length,
-      count:chips.filter(c=>c.getAttribute('role')!=='switch').length,old:document.querySelectorAll('#palettes .cs-knob').length};
-  });
+    const next = mandos.filter(e => e !== wheel).map(e => e.getBoundingClientRect()).filter(b => b.left > r.left).sort((a, b) => a.left - b.left)[0];
+    return { tira: bounds.width, mandos: mandos.length, fichas, margins, width: r.width, height: r.height,
+      leading: r.left - bounds.left, gap: next ? next.left - r.right : null,
+      sliders: bank.querySelectorAll('[role="slider"]:not([hidden])').length,
+      count: chips.filter(c => c.getAttribute('role') !== 'switch').length, old: document.querySelectorAll('#palettes .cs-knob').length };
+  }, MANDOS);
 }
 
-async function checkCameraStrip(page, wheel, context, measureFilm) {
+// La ficha que toca a una página: 75 si todos sus mandos caben a 75; si no, la de la tabla.
+function fichaDe(layout, piel, width) {
+  const P = PARAMETROS[piel][width];
+  const cabe = layout.mandos * (FICHA_CABE + HUECO) - HUECO <= P.tira;
+  return { cabe, ficha: cabe ? FICHA_CABE : P.ficha, desliza: !cabe && layout.mandos > P.enteras, enteras: P.enteras };
+}
+
+async function checkCameraStrip(page, wheel, context, measureFilm, esperado) {
   const pane = page.locator('#palettes .cs-pane:visible');
   await pane.evaluate(async el => {
     el.scrollLeft = 0;
@@ -98,29 +118,76 @@ async function checkCameraStrip(page, wheel, context, measureFilm) {
     await new Promise(requestAnimationFrame);
   });
   const dial = await wheel.boundingBox();
-  const result = await pane.evaluate((el,measure) => {
+  const result = await pane.evaluate((el, [MANDOS, paso]) => {
     const clip = el.getBoundingClientRect(), start = el.scrollLeft;
     el.scrollLeft = 0;
+    const mandos = [...el.querySelectorAll(MANDOS)].filter(k => !k.closest('[hidden], .cs-slot') && k.getBoundingClientRect().width);
     const controls = [...el.querySelectorAll('.cs-wheel, button')].filter(k => k.offsetWidth);
-    const full = r => r.left >= clip.left-.5 && r.right <= clip.right+.5;
-    const boxes = controls.map(k => k.getBoundingClientRect());
-    const overflow = el.scrollWidth > el.clientWidth + 1;
-    const peek = boxes.find(r => r.left < clip.right-.5 && r.right > clip.right+.5);
+    const chips = [...el.querySelectorAll('.cs-chip')].filter(k => k.offsetWidth);
+    const full = r => r.left >= clip.left - .5 && r.right <= clip.right + .5;
+    const max = el.scrollWidth - el.clientWidth;
+    const rects = () => mandos.map(k => k.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+    const at0 = rects();
+    const peek = at0.find(r => r.left < clip.right - .5 && r.right > clip.right + .5);
     const masked = getComputedStyle(el).maskImage !== 'none';
     const errors = [];
-    for (const k of controls) {
-      el.scrollLeft += k.getBoundingClientRect().left-clip.left;
-      if (!full(k.getBoundingClientRect())) errors.push(k.getAttribute('aria-label') || k.innerText);
+    // Cada rótulo de ficha, entero dentro de su ficha (sin recorte ni desborde, a lo ancho ni a lo alto).
+    for (const chip of chips) {
+      const r = chip.getBoundingClientRect();
+      const clipped = [...chip.children].some(label => {
+        const t = label.getBoundingClientRect();
+        return t.width && (t.left < r.left - .1 || t.right > r.right + .1 || t.top < r.top - .1 || t.bottom > r.bottom + .1);
+      });
+      if (clipped || chip.scrollWidth > chip.clientWidth + 1 || chip.scrollHeight > chip.clientHeight + 1) errors.push({rotulo: chip.textContent.trim()});
     }
+    // En cada parada: 16 px de la ficha que sigue del lado que falta por ver y, del otro, el mando al
+    // ras. Al final, la última ficha al ras del borde derecho y 16 px de la anterior a la izquierda.
+    // Sobre la retícula de fichas (paso = ficha + 8): un campo de dos fichas asoma 16 px más un paso.
+    const asomo = cut => { const m = ((cut - 16) % paso + paso) % paso; return cut > 0 && Math.min(m, paso - m) <= 1; };
+    const reachable = new Set(), seen = new Set();
+    let endGap = null;
+    if (max > 1) {
+      const step = Math.max(1, at0[0].width / 2);
+      const stops = [0, ...Array.from({length: Math.ceil(max / step)}, (_, i) => (i + 1) * step), max];
+      for (const at of stops) {
+        el.scrollLeft = Math.max(0, Math.min(max, at));
+        const pos = el.scrollLeft;
+        if (seen.has(pos)) continue;
+        seen.add(pos);
+        const final = pos >= max - 1, rs = rects();
+        for (const side of ['left', 'right']) {
+          const edge = clip[side];
+          const r = rs.find(r => r.left < edge - 1 && r.right > edge + 1);
+          const cut = r ? (side === 'left' ? r.right - edge : edge - r.left) : 0;
+          const wants = side === 'left' ? final && pos > 1 : !final;
+          if (wants ? !asomo(cut) : cut !== 0) errors.push({side, pos, cut});
+        }
+        controls.forEach((k, i) => { if (full(k.getBoundingClientRect())) reachable.add(i); });
+      }
+      el.scrollLeft = max;
+      endGap = clip.right - rects().at(-1).right;
+    } else controls.forEach((k, i) => { if (full(k.getBoundingClientRect())) reachable.add(i); });
+    if (reachable.size !== controls.length) errors.push({fullyReachable: reachable.size, total: controls.length});
+    // (si algo falla, el censo de la tira: qué mando, dónde y de qué ancho)
+    el.scrollLeft = 0;
+    if (errors.length) errors.push({censo: mandos.map(k => { const r = k.getBoundingClientRect(); return (k.id || k.className.split(' ')[0] || k.tagName) + '@' + (r.left - clip.left).toFixed(1) + '/' + r.width.toFixed(1); }).join(' ')});
     el.scrollLeft = start;
-    return {left:clip.left,right:clip.right,overflow,errors,whole:boxes.filter(full).length,
-      peek:peek ? clip.right-peek.left : 0,masked,measure};
-  },measureFilm);
-  assert.ok(dial && Math.abs(result.left-dial.x)<1 && dial.x+dial.width<=result.right+1, context+' · rueda entera dentro de la tira');
-  assert.deepEqual(result.errors,[],context+' · todos los mandos se alcanzan enteros');
-  if (result.overflow) assert.ok(result.whole >= 2 && Math.abs(result.peek - 16) <= 1 && result.masked, context+' · asomo y dos mandos: '+JSON.stringify(result));
+    return {left: clip.left, right: clip.right, overflow: max > 1, errors, endGap, stops: seen.size,
+      whole: chips.filter(k => full(k.getBoundingClientRect())).length,
+      peek: peek ? clip.right - peek.left : 0, masked};
+  }, [MANDOS, esperado.ficha + HUECO]);
+  assert.ok(dial && Math.abs(result.left - dial.x) <= 1 && dial.x + dial.width <= result.right + 1, context + ' · rueda entera al inicio de la tira');
+  assert.equal(result.overflow, esperado.desliza, context + ' · la tira se desliza solo si sus mandos no caben: ' + JSON.stringify(esperado));
+  assert.deepEqual(result.errors, [], context + ' · asomo de 16 px en cada parada, rótulos enteros y todos los mandos alcanzables');
+  if (result.overflow) {
+    assert.ok(Math.abs(result.peek - ASOMO) <= 1 && result.masked && Math.abs(result.endGap) <= 1,
+      context + ' · asomo de 16 px al entrar, degradado y última ficha al ras: ' + JSON.stringify(result));
+  } else {
+    assert.ok(result.peek === 0 && !result.masked && result.endGap === null, context + ' · todo a la vista, sin asomo ni degradado: ' + JSON.stringify(result));
+  }
   if (measureFilm) {
-    assert.equal(result.whole,3,context+' · tres mandos enteros al entrar en FILM');
+    // Al entrar en FILM: la rueda y las fichas que caben enteras (tres a 395 px, dos a 360 px).
+    assert.equal(result.whole, esperado.enteras - 1, context + ' · fichas enteras al entrar en FILM');
     if (process.env.FLIP_RUEDA_CAPTURAS) {
       const [piel,width] = context.split(' / ');
       await page.screenshot({path:require('node:path').join(process.env.FLIP_RUEDA_CAPTURAS,'FILM-'+width+'-'+piel+'.png'),scale:'css'});
@@ -256,10 +323,16 @@ async function run() {
           if (!layout) continue;
           const bank = page.locator('#palettes .cs-bank:visible'), wheel = bank.getByRole('slider');
           const filmStart = family==='FILM' && sec==='cam' && !checked.has('scroll');
-          overflowing += Number(await checkCameraStrip(page,wheel,[piel,width,family,variant,sec].join(' / '),filmStart));
+          const esperado = fichaDe(layout, piel, width);
+          overflowing += Number(await checkCameraStrip(page,wheel,[piel,width,family,variant,sec].join(' / '),filmStart,esperado));
           if (!layout.count) continue;
           pages++;
-          assert.ok(layout.clean && layout.old===0 && layout.sliders===1 && Math.abs(layout.width-layout.trackWidth)<=1 && Math.abs(layout.height-44)<=1 && layout.margins.every(gap=>gap>=7.99) && layout.leading<1 && layout.gap>=7.99, family+'/'+sec+' '+JSON.stringify(layout));
+          const {ficha} = esperado;
+          const malas = layout.fichas.filter(f => Math.abs(f.width - ficha) > 1 || Math.abs(f.height - ALTO) > 1 || f.scroll > f.client + 1 || f.top < -1 || f.bottom < -1);
+          assert.ok(Math.abs(layout.tira - PARAMETROS[piel][width].tira) <= 1 && malas.length === 0 && layout.old === 0 && layout.sliders === 1 &&
+            Math.abs(layout.width - ficha) <= 1 && Math.abs(layout.height - ALTO) <= 1 && layout.margins.every(gap => Math.abs(gap - HUECO) <= 1) &&
+            Math.abs(layout.leading) <= 1 && layout.gap !== null && Math.abs(layout.gap - HUECO) <= 1,
+          family+'/'+sec+' · ficha y rueda de '+ficha+' × 44 px, 8 px entre mandos · '+JSON.stringify({...layout, malas, fichas: layout.fichas.length}));
           const chips = bank.locator('.cs-chip:not([role="switch"])');
           if (filmStart) {
             const strip = page.locator('#palettes .cs-pane:visible');

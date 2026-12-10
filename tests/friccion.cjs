@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, abreCatalogo, esperaBanda } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, aLaVista, esperaBanda } = require('./lib/harness.cjs');
 
 // Cuenta blancos de acción que pueden recibir un toque. La ventana desplazable de
 // la tira es un contenedor. El selector de color libre sí cuenta como mando fijo.
@@ -43,9 +43,11 @@ function inventario() {
     fixed: controls.filter((n) => !n.matches('.nav-strip-tile,.ges-muestra')).map(name),
     closest: distances.sort((a, b) => a.px - b.px)[0],
     variants: deck.filter((n) => /variant/i.test(n.getAttribute('aria-label') || n.textContent)).length,
-    names: document
-      .querySelector('#camDeck')
-      .innerText.split(/\s+/)
+    // El nombre de la cámara puesta, a la vista una sola vez entre la cabecera y la botonera.
+    names: ['#shellTop', '#camDeck']
+      .map((sel) => document.querySelector(sel).innerText)
+      .join(' ')
+      .split(/\s+/)
       .filter((n) => n.toLowerCase() === 'dsi').length,
   };
 }
@@ -61,13 +63,18 @@ async function comprobar(browser, piel, width, height) {
   });
   try {
     await cierraPrimera(p);
-    const tap = (selector) => p.locator(selector).first().tap();
+    // Lo que queda fuera de su tira llega deslizando, como lo haría una persona, y se cuenta.
+    let swipes = 0;
+    const tap = async (selector) => {
+      const key = await aLaVista(p, selector, { onSwipe: () => swipes++ });
+      await key.tap();
+    };
     await p.locator('#lcdLook').waitFor();
     const result = await p.evaluate(inventario);
     assert.ok(result.fixed.length <= 14, result.fixed.join(', '));
     assert.ok(result.closest.px >= 7.99, JSON.stringify(result.closest));
     assert.equal(result.variants, 1);
-    assert.equal(result.names, 0, 'el rótulo DSi no se repite en mandos en reposo');
+    assert.equal(result.names, 1, 'en reposo el nombre DSi se ve una vez');
     assert.deepEqual(await p.locator('#cameraFamily [data-group]').evaluateAll((ns) => ns.map((n) => n.dataset.group)), [
       'film',
       'digital',
@@ -85,14 +92,17 @@ async function comprobar(browser, piel, width, height) {
       );
     });
     const routes = [];
+    // Cada contacto cuenta para el tope: los toques y los deslizamientos que traen una ficha a la vista.
     const route = async (selectors, check, limit) => {
       const before = await p.evaluate(() => window.toquesDePrueba);
+      const swipesBefore = swipes;
       for (const selector of selectors) await tap(selector);
       await p.waitForFunction(check);
-      const taps = (await p.evaluate(() => window.toquesDePrueba)) - before;
-      assert.equal(taps, selectors.length, 'cada acción debe llegar con un toque físico');
-      assert.ok(taps <= limit, selectors.join(' → '));
-      routes.push(taps);
+      const contacts = (await p.evaluate(() => window.toquesDePrueba)) - before;
+      const routeSwipes = swipes - swipesBefore;
+      assert.equal(contacts, selectors.length + routeSwipes, 'cada acción debe llegar con un toque físico');
+      assert.ok(contacts <= limit, selectors.join(' → ') + ' · ' + routeSwipes + ' deslizamientos');
+      routes.push(contacts);
     };
     await route(['#navCameraToggle', '[data-strip-family="AUTO03"]:not([data-strip-variant])'], () => camFamily === 'AUTO03', 2);
     await abreCamaras(p, 'digital', tap);
@@ -101,8 +111,9 @@ async function comprobar(browser, piel, width, height) {
     await p.locator('#cameraColorOpen').waitFor();
     const withPrevious = await p.evaluate(inventario);
     assert.ok(withPrevious.fixed.length <= 14, withPrevious.fixed.join(', '));
-    assert.equal(withPrevious.names, 0);
+    assert.equal(withPrevious.names, 1, 'con cámara anterior el nombre DSi se ve una vez');
     await abreCamaras(p, 'digital', tap);
+    assert.equal(await p.locator('#navStrip [data-nav-previous]').innerText(), 'Anterior');
     assert.match(await p.locator('#navStrip [data-nav-previous]').getAttribute('aria-label'), /La anterior/);
     assert.equal(await p.locator('#navPicker [data-nav-variants],#navPicker [data-nav-variant]').count(), 0);
     await tap('#navStrip [data-nav-previous]');
@@ -163,8 +174,9 @@ async function comprobar(browser, piel, width, height) {
       result.fixed.length + ' mandos',
       withPrevious.fixed.length + ' con anterior',
       result.closest.px.toFixed(2) + ' px',
-      'toques (misma, variante, volver, parámetros, otro grupo, cuatro módulos ida/vuelta)',
-      routes.join('/')
+      'contactos (misma, variante, volver, parámetros, otro grupo, cuatro módulos ida/vuelta)',
+      routes.join('/'),
+      swipes + ' deslizamientos en total'
     );
   } finally {
     await context.close();

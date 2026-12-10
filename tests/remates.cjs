@@ -11,6 +11,17 @@ const oldAscii = /\b(?:classic|typo|density|font|set|ink|tint|blocks|min|paper|d
 const band = '#shellModuleName,#cameraFamily [data-group] span,#navCameraToggle svg,#navRail button svg,#navPicker .nav-option > span,#navPicker .nav-option:not(:has(span)),.nav-strip-tile > span,.cam-mode-labels > span,#deckAdjust svg,#deckFlip svg';
 const launcher = '#shellLauncher .launcher-card strong,#shellLauncher .launcher-sub,#shellLauncher .si-personal button,#launcherClose svg';
 const paint = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+// Deslizamientos medidos en 395 × 741 para llegar desde el reposo a DSi y a OSCAM por «Ver todas».
+const TOPE_DESLIZAR_DSI = 1, TOPE_DESLIZAR_OSCAM = 2;
+// El rótulo a la vista de la tecla de variantes en cada pantalla. Se afirma al final de la prueba
+// para que su falta no oculte las demás comprobaciones.
+const rotulosVariantes = {};
+// Toca como una persona: lo que queda fuera de su tira llega deslizando, y cada deslizamiento se cuenta.
+const tocaContando = (page, gestos) => async sel => {
+  const key = await aLaVista(page, sel, { onSwipe: () => { gestos.deslizamientos = (gestos.deslizamientos || 0) + 1; } });
+  await key.tap();
+  gestos.toques = (gestos.toques || 0) + 1;
+};
 
 async function checkNames(page) {
   const [labels, ascii] = await page.evaluate(() => {
@@ -188,7 +199,7 @@ async function checkFilmingLayout(page) {
   const { espacios } = antes;
   assert.ok(espacios.every(n => n >= 0) && Math.max(...espacios) <= 24,
     'la tira ocupa el espacio entre el visor y el disparador en 4:3: ' + espacios);
-  await abreCatalogo(page, 'digital', sel => page.locator(sel).first().tap());
+  await abreCatalogo(page, 'digital', tocaContando(page, {}));
   const abierto = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const row = document.querySelector('#navPicker .nav-content');
@@ -217,23 +228,27 @@ async function checkFilmingLayout(page) {
       return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }), 'la ficha completa tiene una zona de toque de 44 px en la tira');
   }
-  await page.locator('#navPicker [data-nav-family="DSI"]').tap();
-  await abreVariantes(page, sel => page.locator(sel).first().tap());
+  await tocaContando(page, {})('#navPicker [data-nav-family="DSI"]');
+  await abreVariantes(page, tocaContando(page, {}));
   assert.equal(await page.locator('#navPicker [data-nav-family="DSI"][data-nav-variant]').count(), 2);
   await page.keyboard.press('Escape');
   assert.ok(await page.locator('#navRail [data-nav-open="variants"]').isVisible());
-  for (const familia of ['DSI', 'OSCAM']) {
-    await abreCatalogo(page, 'digital', sel => page.locator(sel).first().tap());
-    const ficha = await aLaVista(page, '#navPicker [data-nav-family="' + familia + '"]');
-    await ficha.tap();
+  // Desde el reposo: Cámaras, «Ver todas» y la ficha. Los deslizamientos para alcanzarlas se cuentan.
+  const recorridos = {};
+  for (const [familia, toques, deslizamientos] of [['DSI', 3, TOPE_DESLIZAR_DSI], ['OSCAM', 3, TOPE_DESLIZAR_OSCAM]]) {
+    const gestos = recorridos[familia] = { toques: 0, deslizamientos: 0 };
+    const toca = tocaContando(page, gestos);
+    await abreCatalogo(page, 'digital', toca);
+    await toca('#navPicker [data-nav-family="' + familia + '"]');
     assert.equal(await page.evaluate(() => camFamily), familia, 'la ficha abre la cámara de un toque');
+    assert.ok(gestos.toques <= toques && gestos.deslizamientos <= deslizamientos, familia + ' desde el reposo: ' + JSON.stringify(gestos));
   }
-  console.log('INTERFAZ · DIGITAL uniforme, ' + abierto.fichas.length + ' fichas · huecos ' + espacios.map(n => n.toFixed(1)).join('/'));
+  console.log('INTERFAZ · DIGITAL uniforme, ' + abierto.fichas.length + ' fichas · huecos ' + espacios.map(n => n.toFixed(1)).join('/') + ' · ' + JSON.stringify(recorridos));
 }
 
 async function checkPixelAndAccents(page) {
   await pickCamera(page, 'CONSOLA', 'PIXEL');
-  await abreVariantes(page, sel => page.locator(sel).first().tap());
+  await abreVariantes(page, tocaContando(page, {}));
   const row = page.locator('#navPicker .si-pixel');
   const chips = row.locator('.si-chip');
   const pixel = [];
@@ -301,6 +316,12 @@ async function camera(browser, piel, width, height) {
     assert.deepEqual(await page.evaluate(() => [activePal, asciiActivePal, uploadActivePal, vfdActivePal, typoPaletteKey]), [8, 1, 5, 3, 'blocks']);
     assert.equal(await page.locator('.ges-muestra.is-on').getAttribute('aria-label'), 'Color Azul reproductor');
     const title = page.locator('#navRail [data-nav-open="variants"]');
+    // En dos bandas la tecla de variantes es un icono: se afirma entero, dentro de una tecla de 44 × 44, y sin texto suelto.
+    rotulosVariantes[piel + ' ' + width + '×' + height] = await title.evaluate(n => {
+      const i = n.querySelector('svg')?.getBoundingClientRect(), b = n.getBoundingClientRect();
+      const entero = !!i && i.width >= 16 && i.height >= 16 && i.left >= b.left && i.right <= b.right && i.top >= b.top && i.bottom <= b.bottom;
+      return (entero ? 'icono' : 'sin icono') + ' ' + Math.round(b.width) + '×' + Math.round(b.height) + ' «' + n.innerText.trim() + '»';
+    });
     assert.equal(await title.getAttribute('aria-label'), 'Variantes de DSi');
     const shape = await hitAreas(page);
     for (const open of [() => abreCamaras(page, 'digital'), () => abreVariantes(page),
@@ -355,11 +376,15 @@ async function checkCierre26D(browser) {
 function clippedItems(row) {
   const clip = row.getBoundingClientRect();
   const mask = getComputedStyle(row).maskImage;
-  const stops = [...mask.matchAll(/(?:rgb\([^)]*\)|#000)\s+(?:calc\(100% - )?([\d.]+)px/g)]
-    .map(match => Number(match[1]));
-  const left = mask.startsWith('linear-gradient(to right') ? stops[0] || 0 : 0;
-  const right = mask.startsWith('linear-gradient(to left') ? stops[0] || 0 :
-    mask.includes('calc(100% -') ? stops.at(-1) || 0 : 0;
+  // Un borde se desvanece solo si la máscara arranca (o acaba) transparente de ese lado.
+  const transparent = '(?:transparent|rgba\\(0, 0, 0, 0\\))';
+  const opaque = [...mask.matchAll(/(?:rgb\(0, 0, 0\)|#000)\s+(calc\(100% - )?([\d.]+)px/g)]
+    .map(match => ({ fromEnd: !!match[1], px: Number(match[2]) }));
+  const starts = side => new RegExp('^linear-gradient\\(to ' + side + ', ' + transparent).test(mask);
+  const ends = new RegExp(transparent + '\\)$').test(mask);
+  const left = starts('right') ? opaque.find(stop => !stop.fromEnd)?.px ?? 0 : 0;
+  const right = starts('left') ? opaque.find(stop => !stop.fromEnd)?.px ?? 0
+    : mask.startsWith('linear-gradient(to right') && ends ? opaque.find(stop => stop.fromEnd)?.px ?? 0 : 0;
   const bad = [];
   for (const node of row.querySelectorAll('button')) {
     const r = node.getBoundingClientRect();
@@ -413,15 +438,17 @@ function clippedItems(row) {
         const r = marco.getBoundingClientRect(), s = marco.width / r.width;
         const marcoPintado = !marco.hidden && marco.getContext('2d').getImageData(
           Math.round(marco.width / 2), Math.floor((foto.top - r.top - aro / 2) * s), 1, 1).data[3] > 0;
-        const style = getComputedStyle(display);
-        const arriba = foto.top - parseFloat(style.top);
-        const abajo = innerHeight - parseFloat(style.bottom) - foto.bottom;
+        const { cristal, reserva } = flipGestos.rieles();
+        const arriba = foto.top - cristal.y - reserva.t;
+        const abajo = cristal.y + cristal.h - reserva.b - foto.bottom;
         return { gap, aro, marcoPintado, aireDesigual: Math.abs(arriba-abajo) };
       });
       if (piel === 'interfaz') check(aro === 7 && marcoPintado && gap >= aro - 1 && aireDesigual <= 8, '2 · aro pintado sobre el visor y aire repartido', { gap, aro, marcoPintado, aireDesigual });
       check(!await previous.isVisible(), '3 · la anterior está en Cámaras');
       await abreCamaras(page, 'digital');
-      check(await previous.isVisible() && await previous.getAttribute('aria-label') === 'La anterior · DSi', '3 · volver con cámara anterior');
+      check(await previous.isVisible() && await previous.innerText() === 'Anterior'
+        && await previous.getAttribute('aria-label') === 'La anterior · DSi', '3 · volver con cámara anterior',
+        { texto: await previous.innerText(), nombre: await previous.getAttribute('aria-label') });
       await aReposo(page);
       await shot('02-vfd-neon');
       await abreCamaras(page, 'digital');
@@ -512,7 +539,12 @@ function clippedItems(row) {
     assert.doesNotMatch(await page.locator('body').ariaSnapshot(), oldNames);
     assert.equal(await page.locator('.camaras figure').first().locator('figcaption').textContent(), 'FILM · CINE 500T');
     await page.close();
-    await checkCierre26D(browser);
+    // (el cierre 26D corre siempre; su error se imprime y se lanza después del rótulo de variantes)
+    const cierre = await checkCierre26D(browser).then(() => null, error => error);
+    if (cierre) console.error(cierre);
+    assert.deepEqual(rotulosVariantes, { 'interfaz 395×741': 'icono 44×44 «»', 'interfaz 1280×800': 'icono 44×44 «»',
+      'objeto 395×741': 'icono 44×44 «»', 'objeto 1280×800': 'icono 44×44 «»' }, 'la tecla de variantes es un icono entero de 44 × 44 (su nombre va en aria-label)');
+    if (cierre) throw cierre;
     console.log('REMATES PASS · ' + ENGINE);
   } finally {
     await browser.close();

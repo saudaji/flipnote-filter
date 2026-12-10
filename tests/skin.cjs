@@ -26,7 +26,8 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     assert.equal(base.key, 'PIEL INTERFAZ', 'la ficha dice la piel puesta (textos v137: antes decía a cuál se cambiaba)');
     const top = await box(page, '#shellTop'), deck = await box(page, '#camDeck'), glass = await box(page, '#osd');
     assert.deepEqual([glass.x, glass.r], [7, base.vw - 7], 'el aro reserva 7 px a cada lado');
-    assert.ok((base.vw - glass.w) / base.vw <= .04, 'el ancho real se reduce hasta 4 %');
+    const image = await page.evaluate(() => display.getBoundingClientRect().width);
+    assert.ok((base.vw - image) / base.vw <= .04, 'el ancho real de la imagen se reduce hasta 4 %: ' + image + ' de ' + base.vw);
 
     const aro = await page.evaluate(() => {
       const canvas = document.getElementById('siMarcoVisor');
@@ -167,6 +168,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         --si-g-masc-verde: linear-gradient(#f0f, #f0f) !important;
         --si-g-masc-rojo: linear-gradient(#f0f, #f0f) !important;
         --si-g-masc-azul: linear-gradient(#f0f, #f0f) !important;
+        --si-g-tinta-sola: linear-gradient(#f0f, #f0f) !important;
         --si-g-banda-tecla: linear-gradient(#f0f, #f0f) !important;
         --si-grano-op: 1 !important;
       }
@@ -183,7 +185,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         const g = c.getContext('2d'); g.drawImage(img, 0, 0);
         const d = g.getImageData(0, 0, c.width, c.height).data;
         let hit = 0;
-        for (let i = 0; i < d.length; i += 4) if (d[i] - d[i + 1] > 60 && d[i + 2] - d[i + 1] > 60) hit++;
+        for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] < 20 && d[i + 2] > 235) hit++;
         return +(hit / (d.length / 4)).toFixed(3);
       }, shot);
     };

@@ -1126,7 +1126,7 @@
 
   // Al encajar una tira, deja 16 px de la ficha que sigue. Se mide cuando
   // cambia el ancho o la lista, nunca al pintar un cuadro de la cámara.
-  function cameraStrip(row, { ficha = 0, items = () => [...row.children], llenar = false, tramo = null } = {}) {
+  function cameraStrip(row, { ficha = 0, items = () => [...row.children], llenar = false, tramo = null, minimo = () => 1, piso = 44 } = {}) {
     row.dataset.camTira = '';
     let muestraBordes = true;
     const bordes = () => {
@@ -1144,7 +1144,10 @@
         const asomo = 16;
         const caben = teclas.length * (ficha + gap) - gap <= w;
         muestraBordes = !llenar || !caben;
-        const enteras = Math.max(1, Math.floor((w - asomo) / (ficha + gap)));
+        // Algunas tiras piden más mandos enteros que los que deja su ficha de diseño:
+        // la ficha se angosta para darlos, nunca por debajo de su piso.
+        let enteras = Math.max(1, Math.floor((w - asomo) / (ficha + gap)), minimo(teclas));
+        while (enteras > 1 && (w - asomo) / enteras - gap < piso) enteras--;
         const ancho = Math.max(44, caben ? (llenar && teclas.length ? (w + gap) / teclas.length - gap : ficha)
           : (w - asomo) / enteras - gap);
         const fija = ancho => {
@@ -1715,7 +1718,10 @@
       const items = () => [...pane.querySelectorAll('button, .pal-swatch, .pcs-slot, .cs-wheel, input:not([type="hidden"])')]
         .filter(key => !key.closest('[hidden], .cs-slot'));
       const tramo = key => key.matches('.cs-wheel, .cs-key, .cs-chip, .cs-segment') ? 1 : 0;
-      cameraStrip(pane, { ficha: 75, items, tramo });
+      // Con rueda, la tira entra con la rueda y tres fichas enteras, más el asomo, mientras la
+      // ficha no baje de 56 px: lo que pide el rótulo más largo en dos renglones con su valor.
+      const minimo = teclas => teclas.some(key => key.matches('.cs-wheel')) ? 4 : 1;
+      cameraStrip(pane, { ficha: 75, items, tramo, minimo, piso: 56 });
     }
     function paintNav() {
       const inCamera = flipShell.module() === 'cam' && !body.dataset.look;

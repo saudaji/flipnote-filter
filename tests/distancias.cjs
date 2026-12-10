@@ -25,7 +25,13 @@ const topes = {
   variante: [2, 1],
   anterior: [2, 0],
   favoritoVisible: [1, 0],
-  favoritoEnBanda: [2, 1],
+  // (el tercer número es el tope de gestos sumados: tocar y deslizar)
+  favoritoEnBanda: [2, 1, 2],
+  // En dos bandas «Ver todas» es la sexta ficha de la tira: hay que deslizar para alcanzarla y el
+  // arrastre es el segundo deslizamiento (en la v163 era una tecla fija: 1). Regresión declarada.
+  arrastreVerTodas: [1, 2],
+  filtroIda: [2, 0],
+  filtroRegreso: [1, 0],
 };
 // El visor de la v163 c2c7d3e, en orden 4:3, 9:16, 1:1 y 16:9.
 const reference = {
@@ -42,8 +48,9 @@ const reference = {
   },
 };
 function dentroDelTope(tipo, r) {
-  const [toques, deslizamientos] = topes[tipo];
-  assert.ok(r.toques <= toques && r.deslizamientos <= deslizamientos, tipo + ' · ' + JSON.stringify(r));
+  const [toques, deslizamientos, gestos = toques + deslizamientos] = topes[tipo];
+  assert.ok(r.toques <= toques && r.deslizamientos <= deslizamientos && r.toques + r.deslizamientos <= gestos,
+    tipo + ' · ' + JSON.stringify(r));
 }
 const sheet = '#navPicker[open]';
 const current = '[data-nav-open="variants"]';
@@ -140,7 +147,27 @@ async function tap(page, selector, result) {
   });
   const landing = await receive.jsonValue();
   await receive.dispose();
+  // El desplazamiento de la página y de cada tira a la vista, antes y después del toque. Una tira
+  // que el toque oculta ya no se compara: lo que se mide es que el toque no desliza lo que se ve.
+  // Tampoco la tira que el mando tocado gobierna (su aria-controls): una pestaña de familia lleva
+  // su tira al principio de esa familia, y eso es su función, no un deslizamiento.
+  const scroll = () => page.evaluate(selector => {
+    const key = document.querySelector(selector);
+    const governed = (key?.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean)
+      .map(id => document.getElementById(id)).filter(Boolean);
+    return {
+      pagina: [scrollX, scrollY],
+      tiras: Object.fromEntries([...document.querySelectorAll('[data-cam-tira]')]
+        .filter(row => row.getClientRects().length && !governed.some(node => node.contains(row)))
+        .map(row => [row.__pruebaTira ??= (window.__pruebaTiras = (window.__pruebaTiras || 0) + 1), row.scrollLeft])),
+    };
+  }, selector);
+  const before = await scroll();
   await page.touchscreen.tap(...landing.point);
+  const after = await scroll();
+  const shared = Object.keys(before.tiras).filter(id => id in after.tiras);
+  assert.deepEqual({ pagina: after.pagina, tiras: shared.map(id => after.tiras[id]) },
+    { pagina: before.pagina, tiras: shared.map(id => before.tiras[id]) }, 'un toque no desliza: ' + selector);
   if (result) {
     result.toques++;
     result.pasos.push({ toque: selector, rotulo: landing.rotulo });
@@ -171,6 +198,9 @@ async function assertLook(page, look) {
 async function targetsFit(page, selectors) {
   const controls = await page.locator(selectors).filter({ visible: true }).all();
   const outside = [];
+  // El barrido de medida recorre cada tira; al acabar, cada tira vuelve a donde estaba para
+  // que los recorridos que siguen empiecen donde los dejaría una persona.
+  const rows = await page.evaluate(() => [...document.querySelectorAll('[data-cam-tira]')].map(row => row.scrollLeft));
   for (const key of controls) {
     await aLaVista(page, key);
     const failure = await key.evaluate(n => {
@@ -184,6 +214,7 @@ async function targetsFit(page, selectors) {
     });
     if (failure) outside.push(failure);
   }
+  await page.evaluate(rows => [...document.querySelectorAll('[data-cam-tira]')].forEach((row, i) => { row.scrollLeft = rows[i]; }), rows);
   assert.deepEqual(outside, [], 'nombre accesible y blanco completo de al menos 44 px');
 }
 async function adjacent(page, direction) {
@@ -322,10 +353,18 @@ async function measure(browser, piel, width, height) {
       dentroDelTope('cualquierLook', r);
       out.looks.push(r);
     }
-    // Abrir «Ver todas» con un contacto y levantarlo sobre una ficha.
+    // Abrir «Ver todas» con un contacto y levantarlo sobre una ficha: de PÍXEL FINO a DSi.
+    // (DSi pasa antes por STD y la guarda, para que esa sea la variante que recuerda al volver)
     await prepare(page, boot);
-    await camaras(page, 'digital');
-    await aLaVista(page, all);
+    await page.evaluate(() => saveSettings());
+    await prepare(page, pixel);
+    assert.equal(await page.evaluate(() => camFamily + ':' + camVariant), idOf(pixel), 'el arrastre sale de PÍXEL FINO');
+    const arrastre = route(idOf(pixel), idOf(boot));
+    await camaras(page, 'digital', arrastre);
+    await aLaVista(page, all, { onSwipe: paso => {
+      arrastre.deslizamientos++;
+      arrastre.pasos.push({ deslizamiento: paso });
+    } });
     const trigger = await page.locator(all).boundingBox();
     const from = { x: trigger.x + trigger.width / 2, y: trigger.y + trigger.height / 2 };
     const openPoint = { x: from.x, y: from.y - 32 };
@@ -340,8 +379,12 @@ async function measure(browser, piel, width, height) {
       assert.ok(await key.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), dest));
       await touch(page, 'touchMove', dest);
     } finally { await touch(page, 'touchEnd', dest); }
+    arrastre.deslizamientos++;
+    arrastre.pasos.push({ deslizamiento: { desde: from, hasta: dest, abre: all } });
     await assertLook(page, boot);
+    assert.equal(await page.evaluate(() => camFamily + ':' + camVariant), idOf(boot), 'el arrastre cambió de PÍXEL FINO a DSi');
     assert.equal(await page.locator(sheet).count(), 0, 'el arrastre elige y cierra al levantar el dedo');
+    out.atajos.push({ ...arrastre, tipo: 'arrastreVerTodas' });
     await prepare(page, pixel);
     const dims = await page.evaluate(geometry);
     await variantes(page);
@@ -407,6 +450,7 @@ async function measure(browser, piel, width, height) {
     await aReposo(page, conToques(page, prev));
     await camaras(page, undefined, prev);
     assert.match(await page.locator(previous).getAttribute('aria-label'), /La anterior.*DSi/i);
+    assert.equal(await page.locator(previous).innerText(), 'Anterior');
     await tap(page, previous, prev);
     await assertLook(page, boot);
     dentroDelTope('anterior', prev);
@@ -440,7 +484,8 @@ async function measure(browser, piel, width, height) {
       await tap(page, filterKey(filter), ida);
       await page.waitForFunction(f => flipShell.module() === f, filter);
       await tap(page, '#shellBack', regreso);
-      assert.equal(ida.toques,2);assert.equal(regreso.toques,1);
+      dentroDelTope('filtroIda', ida);
+      dentroDelTope('filtroRegreso', regreso);
       await page.waitForFunction(() => flipShell.module() === 'cam');
       await assertLook(page, boot);
       out.filtros.push({ ida, regreso });
@@ -478,6 +523,8 @@ async function measure(browser, piel, width, height) {
         if (label === 'FAVORITOS') await page.evaluate(() => flipFavoritos.marcar(false));
       }
     }
+    // El arrastre de «Ver todas» tiene su propio tope en la tabla. Se afirma al final para no ocultar lo que sigue.
+    dentroDelTope('arrastreVerTodas', arrastre);
     assert.deepEqual(errors, []);
     return out;
   } finally { await context.close(); }

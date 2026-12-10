@@ -29,6 +29,12 @@ const path = require('node:path');
 const { launch, openFlip, pickCamera, pickVariant, saveDataUrl, probe, ENGINE, abreSeccion, aLaVista } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', 'alpha2-evidence', 'v135', 'tejido');
+// Las teclas (.cs-key) a la vista en la página COLOR de TEJIDO: con las muestras y con el color libre.
+// (las pestañas de sección viven en su lista plegada y no están a la vista en la página)
+const TECLAS_COLOR = {
+  muestras: ['btnPalClassic', 'btnPalFree'],
+  libre: ['btnPalClassic', 'btnPalFree', 'btnSlotSave', 'btnSlotReplace', 'btnSlotDelete'],
+};
 
 (async () => {
   const browser = await launch();
@@ -346,6 +352,26 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
       });
     });
     const antesColor = await fijas();
+    // Las teclas de la página (.cs-key): cada una entera en su tira y alcanzable.
+    const teclasEnteras = async etiqueta => {
+      const keys = await page.locator('#palettes .cs-key:visible').all();
+      const names = [];
+      for (const key of keys) {
+        await aLaVista(page, key);
+        const layout = await key.evaluate(el => {
+          const r = el.getBoundingClientRect(), plate = document.getElementById('palettes').getBoundingClientRect();
+          const pane = (el.closest('[data-cam-tira]') || el.closest('.cs-pane') || document.getElementById('palettes')).getBoundingClientRect();
+          return { tecla: el.id || el.dataset.sec || el.textContent.trim(),
+            entera: r.left >= pane.left - 1 && r.right <= pane.right + 1 && r.top >= pane.top - 1 && r.bottom <= pane.bottom + 1
+              && r.left >= plate.left - 1 && r.right <= plate.right + 1 && r.top >= plate.top - 1 && r.bottom <= plate.bottom + 1
+              && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) };
+        });
+        assert.ok(layout.entera, 'COLOR · ' + etiqueta + ' · tecla ' + layout.tecla + ' entera en su tira y en la placa');
+        names.push(layout.tecla);
+      }
+      return names;
+    };
+    const teclas = { muestras: await teclasEnteras('muestras') };
     const swatches = page.locator('#palSwatches .pal-swatch');
     assert.equal(await swatches.count(), 6, 'las seis muestras de TEJIDO');
     for (let i = 0; i < await swatches.count(); i++) {
@@ -400,6 +426,8 @@ const EVIDENCE = process.env.FLIP_EVIDENCE || path.join(__dirname, '..', '..', '
       });
       assert.ok(layout.reaches, 'COLOR · libre con FONDO: ' + id + ' cabe entero en su tira ' + JSON.stringify(layout));
     }
+    teclas.libre = await teclasEnteras('libre con FONDO');
+    assert.deepEqual(teclas, TECLAS_COLOR, 'COLOR · las teclas de la página, enteras en su tira');
     assert.deepEqual(await fijas(), antesColor, 'COLOR · recorrer las muestras y abrir FONDO no desplaza visor ni captura');
     saveDataUrl(path.join(EVIDENCE, 'tejido-consola-color.jpg'), 'data:image/jpeg;base64,' + (await page.screenshot({ scale: 'css', type: 'jpeg', quality: 70 })).toString('base64'));
     step('TESELA · TEJIDO como cámara: mandos, consola y página COLOR con tres colores', { visor: cam.st.size, ms: cam.st.msAvg, consola: consola.secciones, libre: free.colores });

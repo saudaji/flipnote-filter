@@ -231,7 +231,19 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       medidas.variantes = await medirGrano('#navRail [data-nav-open="variants"]', [10, 8, -10, -8]);
       medidas.mascota = await medirGrano('#deckShutter .silueta', [8, 32, 40, 39]);
       medidas.pista = await medirGrano('.cam-mode-track', [18, 5, 28, 12]);
-      medidas.punto = await medirGrano('.cam-mode-thumb', [2.5, 2.5, -2.5, -2.5]);
+      // La perilla mide 13 px: no da muestra para estadística. Se afirma su material: grano propio,
+      // con la tesela, el tamaño y la opacidad de la pista que sí se mide.
+      const perilla = await page.evaluate(() => {
+        const de = sel => { const e = document.querySelector(sel), g = getComputedStyle(e, '::after'), c = getComputedStyle(e);
+          return { imagen: g.backgroundImage !== 'none', tam: g.backgroundSize, opacidad: +g.opacity, lado: Math.round(e.getBoundingClientRect().width), tesela: c.getPropertyValue('--si-g-pieza').trim() }; };
+        return { punto: de('.cam-mode-thumb'), pista: de('.cam-mode-track') };
+      });
+      assert.equal(perilla.punto.lado, 13, 'la perilla mide 13 px');
+      assert.ok(perilla.punto.imagen && perilla.pista.imagen, 'perilla y pista llevan grano · ' + JSON.stringify(perilla));
+      assert.equal(perilla.punto.tam, perilla.pista.tam, 'la perilla usa el mismo tamaño de grano que la pista');
+      assert.ok(perilla.punto.opacidad > 0.3 && perilla.punto.opacidad === perilla.pista.opacidad,
+        'la perilla lleva el grano a la misma intensidad que la pista · ' + JSON.stringify(perilla));
+      assert.ok(perilla.punto.tesela && perilla.punto.tesela !== perilla.pista.tesela, 'la perilla lleva la tesela de tinta, no la de la pista · ' + JSON.stringify(perilla));
       await page.locator('#cameraColorOpen').click();
       const tinte = await page.addStyleTag({ content: DYE });
       const selected = await aLaVista(page, '#gesColor .ges-muestra.is-on');
@@ -256,8 +268,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && flipPiel.bordes().listo);
     const rangos = { clara: [1.1, 1.6], media: [2.4, 3.5], oscura: [3.8, 5.4] };
     const tonos = {
-      claro: { tierra: 'clara', camara: 'oscura', digital: 'oscura', variantes: 'clara', mascota: 'media', pista: 'clara', punto: 'oscura' },
-      oscuro: { tierra: 'oscura', camara: 'clara', digital: 'clara', variantes: 'oscura', mascota: 'media', pista: 'oscura', punto: 'clara' },
+      claro: { tierra: 'clara', camara: 'oscura', digital: 'oscura', variantes: 'clara', mascota: 'media', pista: 'clara' },
+      oscuro: { tierra: 'oscura', camara: 'clara', digital: 'clara', variantes: 'oscura', mascota: 'media', pista: 'oscura' },
     };
     const entre = (n, min, max) => n >= min && n <= max;
     for (const [tema, medidas] of Object.entries({ claro: granoClaro, oscuro: granoOscuro })) {
@@ -373,10 +385,10 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await page.waitForTimeout(400);
     await page.keyboard.press('Escape');
     const rayas = {};
-    for (const sel of ['#shellModule', '#navPicker [aria-current="true"]', '#navPicker [data-nav-variant]:not([aria-current])', '#cameraFamily']) {   // (modulos v137: los filtros salieron del cajón)
+    for (const sel of ['#shellModule', '#navPicker [aria-current="true"]', '#navPicker [data-nav-variant]:not([aria-current])', '#cameraFamily [aria-selected="true"]']) {   // (modulos v137: los filtros salieron del cajón)
       if (sel.startsWith('#navPicker')) await abreVariantes(page);
       if (!sel.startsWith('#navPicker') && await page.locator('#navPicker').isVisible()) await page.keyboard.press('Escape');
-      if (sel === '#cameraFamily') await abreCamaras(page, 'digital');
+      if (sel === '#cameraFamily [aria-selected="true"]') await abreCamaras(page, 'digital');
       await aLaVista(page, sel);
       const r = await page.evaluate(sel => { const e = document.querySelector(sel), b = e.getBoundingClientRect(), s = getComputedStyle(e); const iy = parseFloat(s.getPropertyValue('--si-iy')) || 0, ix = parseFloat(s.getPropertyValue('--si-ix')) || 0; const h = b.height - 2 * iy, w = b.width - 2 * ix, margin = Math.min(h / 2 + 2, w / 4); return { x: b.x + ix + margin, y: b.y + iy + 5, width: w - 2 * margin, height: h - 10 }; }, sel);   // (lejos del canto moteado: ahí el ruido es a propósito)
       const shot = (await page.screenshot({ clip: r })).toString('base64');

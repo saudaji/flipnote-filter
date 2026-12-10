@@ -3385,6 +3385,8 @@ html body.camara-un-nivel #cameraContext #palettes :is(.cs-key, .cs-keys button,
   color: var(--nav-ink) !important; background: var(--nav-key) !important; font: 700 10px/1.1 var(--si-fuente, var(--font-ui)) !important;
   white-space: normal; overflow-wrap: anywhere; scroll-snap-align: start; touch-action: pan-x;
 }
+/* (las fichas de Parámetros bajan a 56 px: el rótulo usa todo su ancho) */
+html body.camara-un-nivel #cameraContext #palettes .cs-bank .cs-chip { padding: 0 2px !important; }
 body.camara-un-nivel #cameraContext #palettes .cs-chip .cs-number {
   max-width: 100%; font-size: 12px; line-height: 1.05; overflow-wrap: anywhere;
 }
@@ -3427,6 +3429,22 @@ html body.camara-un-nivel #cameraContext #palettes :is(#stampName, #camStickerSi
   width: 112px !important; min-width: 112px; height: 44px !important; min-height: 44px; margin: 0; flex: 0 0 auto;
 }
 html body.camara-un-nivel #cameraContext #palettes #camStickerSelRow[style*="none"] { display: none !important; }
+/* En la retícula de la tira de Parámetros: el NOMBRE de la estampilla ocupa dos fichas y DISEÑAR una
+   (estampilla.js la deja en 34 unidades de la placa, 24 px: menos que un blanco de toque). */
+html body.camara-un-nivel #cameraContext #palettes #stampName {
+  flex: 0 0 calc(2 * var(--cam-ficha, 75px) + 8px) !important; width: calc(2 * var(--cam-ficha, 75px) + 8px) !important;
+  min-width: 0; scroll-snap-align: start;
+}
+html body.camara-un-nivel #cameraContext #palettes #stampEditPanel #stampLab:not(#si-z):not(#si-w) {
+  flex: 0 0 var(--cam-ficha, 75px) !important; width: var(--cam-ficha, 75px) !important; min-width: 44px !important; height: 44px !important;
+}
+/* Las teclas de captura de FILM (DREAMCAM, PROTEGER, DOBLE, FALSO COLOR, FLASH) también van en la
+   retícula: console.css las deja a su ancho de letra cuando la consola es baja (DOBLE quedaba en 36 px). */
+html body.camara-un-nivel #cameraContext #palettes #filmEditPanel #filmCapturaKeys button {
+  flex: 0 0 var(--cam-ficha, 75px) !important; min-width: 44px !important; max-width: none;
+}
+/* La frase de la variante de AUTO 03 tampoco va en la banda (v137: fuera los textos de relleno). */
+html body.camara-un-nivel #cameraContext #palettes #auto03ModeNote { display: none !important; }
 /* Los contenidos de contexto se sustituyen dentro de la misma banda. */
 #cameraContext :is(#cameraColor, #cameraFavorites) {
   display: flex; align-items: center; flex: 1 1 0; min-width: 0; gap: 8px; height: 44px;
@@ -3615,8 +3633,12 @@ html body.camara-un-nivel #camDeck #cameraContext #cameraFamily,
 html body.camara-un-nivel #camDeck #navPicker .nav-option { font-weight: 800; }
 /* Grano bajo la tinta, sobre las caras compactas y la cápsula del interruptor. */
 html body[data-piel="interfaz"].camara-un-nivel #camDeck .deck-main .cam-capture-face { position: relative; }
-body[data-piel="interfaz"].camara-un-nivel #cameraFamily [aria-selected="true"] {
-  position: relative; isolation: isolate; --si-g-pieza: var(--si-g-banda-ficha);
+/* La familia activa va por encima del grano de encima (z 7): su tesela es la de su tinta sin
+   compensar (tinta = ficha de banda en todas las paletas) y cubre la cápsula entera, no la franja
+   de 26 px que dejaba el --si-iy de las pestañas de antes. (Con más peso que la regla común de
+   .deck-group.is-on de silueta.css, que pide la tesela compensada de la ficha de banda.) */
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraFamily [aria-selected="true"] {
+  position: relative; isolation: isolate; --si-g-pieza: var(--si-g-tinta-sola); --si-iy: 0px; --si-ix: 0px;
 }
 body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) #cameraFamily [aria-selected="true"]::after {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
@@ -3627,6 +3649,9 @@ body[data-piel="interfaz"].camara-un-nivel :is(.cam-mode-track, #deckGallery) { 
 body[data-piel="interfaz"].camara-un-nivel .cam-mode-thumb {
   background-color: var(--si-tinta); --si-g-pieza: var(--si-g-tinta-sola);
 }
+/* El cuerpo horneado del disparador se dibuja aquí a menor escala que su horneado: sin esto el canto
+   baja de 1.5 px CSS y se ve recortado a tijera. */
+body[data-piel="interfaz"].camara-un-nivel #deckShutter .silueta .horneada { filter: blur(.65px); }
 body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) :is(
   #deckAdjust .cam-capture-face,
   #deckFlip .cam-capture-face, .cam-mode-track, .cam-mode-thumb

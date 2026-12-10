@@ -241,6 +241,15 @@ const KIT = () => {
   window.PK = { scene, run, px, art, parejos, tramado, manchas, ramas, efectivos, luzMedia, cromaVerde, mismaParticion, rectos, hex };
 };
 
+// Deslizamientos que cada tarea necesita para traer sus teclas a la vista, medidos en cada pantalla con
+// Chromium. (El iPhone del motor de Safari todavía no tiene su medida: sin ella la prueba lo dice.)
+const SIN_DESLIZAR = { cambiarTexto: 0, quitarTexto: 0, ponerTexto: 0, vaciarTexto: 0, firmar: 0, deshacerTrazo: 0,
+  terminar: 0, quitarFirma: 0, devolverFirma: 0, quitarTodas: 0, deshacerTodas: 0 };
+const TOPE_DESLIZAMIENTOS = {
+  '395 × 741': { ...SIN_DESLIZAR, goteo: 1 },
+  '395 × 821 · OBJETO': { ...SIN_DESLIZAR, cambiarTexto: 2, firmar: 1, quitarTodas: 2, deshacerTodas: 2 },
+  '1280 × 800 · INTERFAZ': { ...SIN_DESLIZAR, goteo: 1 },
+};
 // ── Las tareas de la lámina como una persona ──
 // Toques de verdad en el teléfono con Chromium (por el protocolo del navegador: pasan por touch-action y
 // captura); ratón en la computadora y con el motor de Safari. Cada tarea cuenta sus toques.
@@ -323,7 +332,9 @@ const ENCIMADOS = () => {
   return cruces.concat(cortes);
 };
 async function tareas(page, { tel, piel, donde }) {
-  const K = persona(page, tel), toques = {}, encimados = {};
+  const K = persona(page, tel), toques = {}, deslizamientos = {}, encimados = {};
+  // Cada tarea cuenta sus toques y los deslizamientos con que trae sus teclas a la vista.
+  const tarea = async (k, fn) => { const d0 = K.deslizamientos; toques[k] = await K.cuenta(fn); deslizamientos[k] = K.deslizamientos - d0; };
   const L = () => page.evaluate(() => flipPixel.state().lamina);
   const caja = () => page.evaluate(() => { const r = display.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
   const fino = (R, fx, fy) => page.evaluate(([R, fx, fy]) => { const r = display.getBoundingClientRect(), F = flipPixel.state().fina; return [r.left + (R[0] + R[2] * fx) / F[0] * r.width, r.top + (R[1] + R[3] * fy) / F[1] * r.height]; }, [R, fx, fy]);
@@ -332,7 +343,7 @@ async function tareas(page, { tel, piel, donde }) {
   await page.waitForTimeout(300);
   await mide('en reposo');
   // cambiar el texto de fábrica: TEXTO abre el teclado sobre él, todo elegido; lo escrito lo sustituye
-  toques.cambiarTexto = await K.cuenta(() => K.tap('[data-pixel="texto"]'));
+  await tarea('cambiarTexto', () => K.tap('[data-pixel="texto"]'));
   const abierto = await page.evaluate(() => { const t = document.activeElement; return { cual: flipPixel.state().lamina.escribiendo, foco: t && t.classList.contains('pixel-editor'), todo: t && t.selectionStart === 0 && t.selectionEnd === t.value.length }; });
   assert.deepEqual(abierto, { cual: 'texto', foco: true, todo: true }, 'TEXTO abre el teclado sobre el texto, con todo elegido');
   await mide('escribiendo');
@@ -342,14 +353,14 @@ async function tareas(page, { tel, piel, donde }) {
   assert.equal((await L()).texto, 'hola desde el túnel', 'lo escrito sustituye al de fábrica');
   // quitar el texto: tocarlo en la imagen lo edita y enseña su ✕; la ✕ lo quita y en su sitio queda ↶
   let [x, y] = await fino((await L()).rects.texto, 0.2, 0.5);
-  toques.quitarTexto = await K.cuenta(async () => { await K.tapAt(x, y); assert.equal((await L()).escribiendo, 'texto', 'tocar el texto lo edita'); await K.tap('.pixel-barra [data-pixel="quita"]'); });
+  await tarea('quitarTexto', async () => { await K.tapAt(x, y); assert.equal((await L()).escribiendo, 'texto', 'tocar el texto lo edita'); await K.tap('.pixel-barra [data-pixel="quita"]'); });
   let l = await L();
   assert.ok(!l.textoPuesto && l.vuelve && !l.escribiendo, 'la ✕ quita el texto y deja ↶: ' + JSON.stringify(l));
   // (y se recuerda)
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('flip.pixel.lamina')).texto.oculto), true, 'quitar el texto se recuerda');
   // poner el texto: la misma tecla TEXTO lo devuelve (el suyo, caret al final) y abre el teclado
-  toques.ponerTexto = await K.cuenta(() => K.tap('[data-pixel="texto"]'));
+  await tarea('ponerTexto', () => K.tap('[data-pixel="texto"]'));
   l = await L();
   assert.ok(l.textoPuesto && l.escribiendo === 'texto' && l.texto === 'hola desde el túnel', 'TEXTO lo vuelve a poner: ' + JSON.stringify(l));
   await page.keyboard.press('End'); await page.keyboard.type('!'); await page.keyboard.press('Enter');
@@ -357,7 +368,7 @@ async function tareas(page, { tel, piel, donde }) {
   assert.equal((await L()).texto, 'hola desde el túnel!', 'y se sigue escribiendo donde estaba');
   // quitarlo vaciándolo; TEXTO devuelve el de fábrica
   [x, y] = await fino((await L()).rects.texto, 0.2, 0.5);
-  toques.vaciarTexto = await K.cuenta(() => K.tapAt(x, y));
+  await tarea('vaciarTexto', () => K.tapAt(x, y));
   await page.evaluate(() => { const t = document.activeElement; t.select(); });
   await page.keyboard.press('Backspace'); await page.keyboard.press('Enter');
   await page.waitForTimeout(150);
@@ -366,9 +377,13 @@ async function tareas(page, { tel, piel, donde }) {
   assert.ok(!(await L()).textoPuesto, 'Esc lo deja como estaba (quitado)');
   // firmar: FIRMA pasa a LISTO (encendida, en el mismo sitio) y salen BORRAR y ↶; dos trazos son una firma
   const sitio = () => page.locator('[data-pixel="firma"]').filter({ visible: true }).first().boundingBox();
-  await aLaVista(page, '[data-pixel="firma"]');
-  const fb = await sitio(), dedo = [fb.x + fb.width / 2, fb.y + fb.height / 2];
-  toques.firmar = await K.cuenta(() => K.tap('[data-pixel="firma"]'));
+  let dedo;
+  await tarea('firmar', async () => {
+    await aLaVista(page, '[data-pixel="firma"]', { onSwipe: () => K.deslizamientos++ });
+    const fb = await sitio();
+    dedo = [fb.x + fb.width / 2, fb.y + fb.height / 2];
+    await K.tap('[data-pixel="firma"]');
+  });
   l = await L();
   const fir = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-pixel="firma"]')].find(e => e.offsetParent); return { txt: b.textContent.trim(), on: b.classList.contains('is-on'), ver: [...document.querySelectorAll('[data-pixel]')].filter(e => e.offsetParent && e.closest('.pixel-rapidas, .pixel-teclas')).map(e => e.dataset.pixel) }; });
   assert.ok(l.modo === 'firma' && fir.on && fir.txt === 'LISTO' && fir.ver.includes('deshacer') && fir.ver.includes('borrar') && !fir.ver.includes('texto'), 'firmando se ve: LISTO encendida, BORRAR y ↶: ' + JSON.stringify(fir));
@@ -385,13 +400,13 @@ async function tareas(page, { tel, piel, donde }) {
     await K.pellizcoAMedias([b[0] + b[2] * 0.3, b[1] + b[3] * 0.3], [b[0] + b[2] * 0.7, b[1] + b[3] * 0.35]);
     assert.deepEqual([await page.evaluate(() => flipPixel._lamina().grupos.map(g => g.trazos.length)), (await L()).deshacer], [[2], h0], 'el pellizco deshace el trazo a medias, sin dejar rastro en ↶');
   }
-  toques.deshacerTrazo = await K.cuenta(() => K.tap('[data-pixel="deshacer"]'));
+  await tarea('deshacerTrazo', () => K.tap('[data-pixel="deshacer"]'));
   assert.deepEqual(await page.evaluate(() => flipPixel._lamina().grupos.map(g => g.trazos.length)), [1], '↶ quita solo el último trazo');
-  toques.terminar = await K.cuenta(() => K.tap('[data-pixel="firma"]'));
+  await tarea('terminar', () => K.tap('[data-pixel="firma"]'));
   assert.equal((await L()).modo, null, 'LISTO deja de firmar');
   // quitar una firma: tocarla la elige (contorno y ✕); la ✕ la quita; ↶, en su sitio, la devuelve
   [x, y] = await fino((await L()).rects.grupos[0], 0.5, 0.5);
-  toques.quitarFirma = await K.cuenta(async () => {
+  await tarea('quitarFirma', async () => {
     await K.tapAt(x, y);
     const e = await page.evaluate(() => ({ elegida: flipPixel.state().lamina.elegida, contorno: !document.querySelector('.pixel-contorno').hidden }));
     assert.deepEqual(e, { elegida: 0, contorno: true }, 'tocar la firma la elige');
@@ -400,7 +415,7 @@ async function tareas(page, { tel, piel, donde }) {
   });
   l = await L();
   assert.ok(l.grupos === 0 && l.vuelve, 'la ✕ quita la firma y deja ↶: ' + JSON.stringify(l));
-  toques.devolverFirma = await K.cuenta(() => K.tap('.pixel-barra [data-pixel="vuelve"]'));
+  await tarea('devolverFirma', () => K.tap('.pixel-barra [data-pixel="vuelve"]'));
   assert.equal((await L()).grupos, 1, '↶ la devuelve');
   // lo elegido no se pinta en la imagen (la lámina no cambia al elegir ni al soltar); tocar fuera la suelta
   const v0 = (await L()).version;
@@ -411,35 +426,40 @@ async function tareas(page, { tel, piel, donde }) {
   // quitar todas: FIRMA → BORRAR, sin preguntar; ↶ las devuelve
   await page.evaluate(() => flipPixel._trazo('goteo', [0.6, 0.3, 0.75, 0.35, 0.8, 0.28]));
   await page.waitForTimeout(150);
-  toques.quitarTodas = await K.cuenta(async () => { await K.tap('[data-pixel="firma"]'); await K.tap('[data-pixel="borrar"]'); });
+  await tarea('quitarTodas', async () => { await K.tap('[data-pixel="firma"]'); await K.tap('[data-pixel="borrar"]'); });
   assert.equal((await L()).grupos, 0, 'BORRAR las quita todas');
   assert.ok(await page.locator('[data-pixel="borrar"]').filter({ visible: true }).first().isDisabled(), 'sin firmas, BORRAR se apaga');
-  toques.deshacerTodas = await K.cuenta(() => K.tap('[data-pixel="deshacer"]'));
+  await tarea('deshacerTodas', () => K.tap('[data-pixel="deshacer"]'));
   assert.equal((await L()).grupos, 2, '↶ las devuelve');
   await K.tap('[data-pixel="firma"]');
   // la pluma que gotea (en el cajón en INTERFAZ, en la fila mientras se firma en OBJETO): se recuerda
   if (piel === 'objeto') { await K.tap('[data-pixel="firma"]'); await K.tap('[data-pixel="goteo"]'); assert.equal((await L()).modo, 'goteo', 'GOTEO: se firma goteando'); await K.tap('[data-pixel="goteo"]'); await K.tap('[data-pixel="firma"]'); }
   else if (await page.locator('#navRail [data-nav-open="variants"]').isVisible()) {
-    await K.tap('#navRail [data-nav-open="variants"]');
-    await mide('cajón abierto');
-    for (const key of await page.locator('#navPicker[open] .si-pixel :is(button, label):visible').all()) {
-      const name = await key.getAttribute('data-pixel');
-      if (name) {
-        await aLaVista(page, '#navPicker[open] .si-pixel [data-pixel="' + name + '"]');
-        await mide('cajón abierto · ' + name);
-      }
-    }
-    await aLaVista(page, '.si-pixel [data-pixel="goteo"]');
-    await K.tap('.si-pixel [data-pixel="goteo"]');
+    await tarea('goteo', async () => {
+      await K.tap('#navRail [data-nav-open="variants"]');
+      await mide('cajón abierto');
+      await K.tap('.si-pixel [data-pixel="goteo"]');
+    });
     assert.equal((await L()).pluma, 'goteo', 'GOTEO en el cajón: la próxima firma gotea');
-    await K.tap('.si-pixel [data-pixel="goteo"]'); await page.keyboard.press('Escape');
+    await K.tap('.si-pixel [data-pixel="goteo"]');
+    // (barrido de medida, después de la tarea: cada tecla del cajón, entera en su sitio de la tira)
+    for (const key of await page.locator('#navPicker[open] .si-pixel [data-pixel]:visible').all()) {
+      const name = await key.getAttribute('data-pixel');
+      await aLaVista(page, '#navPicker[open] .si-pixel [data-pixel="' + name + '"]');
+      await mide('cajón abierto · ' + name);
+    }
+    await page.keyboard.press('Escape');
   }
   for (const [k, v] of Object.entries(toques)) assert.ok(v <= 2, donde + ' · ' + k + ': dos toques o menos (' + v + ')');
+  // Deslizamientos por tarea, con el tope medido en cada pantalla.
+  assert.ok(TOPE_DESLIZAMIENTOS[donde], donde + ' · sin tope de deslizamientos medido');
+  assert.deepEqual(Object.keys(deslizamientos), Object.keys(TOPE_DESLIZAMIENTOS[donde]), donde + ' · tareas medidas');
+  for (const [k, v] of Object.entries(deslizamientos)) assert.ok(v <= TOPE_DESLIZAMIENTOS[donde][k], donde + ' · ' + k + ': ' + v + ' deslizamientos (tope ' + TOPE_DESLIZAMIENTOS[donde][k] + ')');
   await page.waitForTimeout(400);      // (que el toque libre de antes no se junte con otro en un doble toque del visor)
   // (lo que la prueba deja como estaba: sin firmas y el visor a 1×, por si un toque libre cayó en él)
   const z = await page.evaluate(() => { flipPixel._borraTrazos(); const z = window.flipGestos && flipGestos.estado ? flipGestos.estado().z : 1; if (window.flipGestos && flipGestos.zoom) flipGestos.zoom(1); return z; });
   toques.zoomAlFinal = +Number(z).toFixed(2);
-  return { ...toques, deslizamientos: K.deslizamientos };
+  return { ...toques, deslizamientos };
 }
 
 async function shot(page, canvasExpr, name) {

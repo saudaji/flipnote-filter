@@ -12,6 +12,8 @@ const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
 const viewports = [[360, 640], [395, 741], [640, 360], [741, 395]];
 const aspects = [[4, 3], [9, 16], [1, 1], [16, 9]];
 const cameras = [['VFD', 'NEON'], ['CONSOLA', 'PIXEL'], ['DSI', 'STD']];
+// Deslizamientos medidos en 395 × 741 para llegar a AUTO03 desde DSi en Cámaras y a FLASH en sus variantes.
+const TOPE_DESLIZAR = { auto03: 0, flash: 0 };
 
 async function measure(page, family, variant, [aw, ah]) {
   const twoBands = await page.locator('#cameraContext').count();
@@ -60,11 +62,23 @@ async function measure(page, family, variant, [aw, ah]) {
       const b = rect(button);
       return n + Number(button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)));
     }, 0);
+    // Dos bandas: los huecos verticales de arriba abajo, cabecera → imagen → contexto → captura, en
+    // vertical y en horizontal (las dos bandas van bajo la imagen también con el teléfono tumbado).
+    // En los formatos cortos la imagen se centra en el cristal: ese aire de centrado no es franja
+    // muerta y se descuenta igual arriba y abajo (si la imagen no está centrada, el hueco de un lado crece).
+    const twoBandGaps = () => {
+      const header = rect(document.getElementById('shellTop')), context = rect(document.getElementById('cameraContext'));
+      const capture = rect(document.querySelector('#camDeck .deck-main')), glass = rect(document.getElementById('osd'));
+      const air = Math.max(0, (glass.height - image.height) / 2);
+      const pieces = [['borde superior', 0, 0], ['cabecera', header.top, header.bottom], ['imagen', image.top - air, image.bottom + air],
+        ['contexto', context.top, context.bottom], ['captura', capture.top, capture.bottom], ['borde inferior', innerHeight, innerHeight]];
+      return pieces.slice(1).map(([before, top], i) => ({ after: pieces[i][0], before, px: +(top - pieces[i][2]).toFixed(2) }));
+    };
     return {
       size: [image.width, image.height], visible,
-      gaps: twoBands ? [{after: 'contexto', before: 'captura',
-        px: rect(document.querySelector('.deck-main')).top - rect(document.getElementById('cameraContext')).bottom}] : gaps,
-      capacidad: twoBands && innerWidth > innerHeight ? 11 : twoBands ? 5 : 7,
+      gaps: twoBands ? twoBandGaps() : gaps,
+      // Fichas a la vista en la tira de dos bandas, medidas: 10 con el teléfono tumbado y 4 en vertical.
+      capacidad: twoBands && innerWidth > innerHeight ? 10 : twoBands ? 4 : 7,
       activas: items.querySelectorAll('[data-strip-family][aria-pressed="true"]').length,
       active: active?.dataset.stripFamily,
       activeVisible: !!activeBox && activeBox.left >= viewport.left - 0.5 && activeBox.right <= viewport.right + 0.5,
@@ -136,17 +150,22 @@ async function shortcuts(page) {
   await page.evaluate(() => { window.__flipSceneCamera.options = { value: 245 }; });
   await page.waitForFunction(matchesVisor, { light: true });
   await page.evaluate(() => { window.__flipSceneCamera.scene = 'roomLit'; window.__flipSceneCamera.options = {}; });
-  await (await aLaVista(page, '#navStrip [data-strip-family="AUTO03"]:not([data-strip-variant])')).tap();
+  // Lo que la tira deja fuera llega deslizando; cada deslizamiento se cuenta contra el tope medido.
+  const deslizamientos = { auto03: 0, flash: 0 };
+  const toca = clave => async sel => (await aLaVista(page, sel, { onSwipe: () => deslizamientos[clave]++ })).tap();
+  await toca('auto03')('#navStrip [data-strip-family="AUTO03"]:not([data-strip-variant])');
   assert.equal(await page.evaluate(() => camFamily), 'AUTO03', 'una ficha cambia de cámara con un toque');
   await abreCamaras(page);
   const activa = tira.locator('[data-strip-family][aria-pressed="true"]');
   assert.equal(await activa.count(), 1, 'solo se enciende una ficha de cámara');
   assert.equal(await activa.getAttribute('data-strip-family'), 'AUTO03');
-  await abreVariantes(page, sel => page.locator(sel).first().tap());
+  await abreVariantes(page, toca('flash'));
   const flash = page.locator('#navPicker [data-nav-variant="FLASH"]');
   assert.match(await flash.locator('i').evaluate(n => getComputedStyle(n).backgroundImage), /look-AUTO03-FLASH\.webp/);
-  await flash.tap();
+  await toca('flash')('#navPicker [data-nav-variant="FLASH"]');
   assert.equal(await page.evaluate(() => camVariant), 'FLASH');
+  assert.ok(deslizamientos.auto03 <= TOPE_DESLIZAR.auto03 && deslizamientos.flash <= TOPE_DESLIZAR.flash,
+    'AUTO03 y FLASH al alcance: ' + JSON.stringify(deslizamientos));
   assert.equal(await tira.locator('[data-strip-family="AUTO03"][data-strip-variant="FLASH"]').getAttribute('aria-pressed'), 'true');
   await pickCamera(page, 'FILM', 'VIVA50');
   const film = tira.locator('[data-strip-family="FILM"][data-strip-variant="VIVA50"]');
@@ -156,6 +175,7 @@ async function shortcuts(page) {
   await pickCamera(page, 'CLON');
   const clon = tira.locator('[data-strip-family="CLON"][aria-pressed="true"]');
   assert.equal(await clon.getAttribute('aria-pressed'), 'true', 'CLON queda marcado en la tira tras elegirlo');
+  return deslizamientos;
 }
 
 async function railsFollowDeck(page) {
@@ -186,6 +206,7 @@ async function railsFollowDeck(page) {
 (async()=>{
   const browser = await launch();
   let n = 0, maxGap = 0, maxVisible = 0, maxDelta = 0;
+  const visibleBy = { vertical: 0, horizontal: 0 }, atajos = {};
   const problems = [];
   try {
     for (const viewport of viewports) for (const piel of ['interfaz', 'objeto']) for (const tema of ['principal', 'oscuro']) {
@@ -201,6 +222,8 @@ async function railsFollowDeck(page) {
             || actual.minTouch < 44 || actual.visible > actual.capacidad || actual.clippedCaptions) problems.push({ donde, tira: actual });
           maxGap = Math.max(maxGap, max);
           maxVisible = Math.max(maxVisible, actual.visible);
+          const orientation = viewport[0] > viewport[1] ? 'horizontal' : 'vertical';
+          visibleBy[orientation] = Math.max(visibleBy[orientation], actual.visible);
           if (base) {
             const antes = await measure(base.page, f, v, aspecto);
             const delta = Math.max(...antes.size.map((x, i) => x - actual.size[i]));
@@ -215,7 +238,7 @@ async function railsFollowDeck(page) {
           n++;
         }
         if (viewport[0] === 395 && tema === 'principal') {
-          await shortcuts(final.page);
+          atajos[piel] = await shortcuts(final.page);
           if (piel === 'objeto') await railsFollowDeck(final.page);
         }
         if (viewport[0] > viewport[1] && tema === 'principal') {
@@ -235,8 +258,8 @@ async function railsFollowDeck(page) {
         if (base) await base.context.close();
       }
     }
-    assert.deepEqual(problems, [], 'tira completa o compacta, sin franjas de más de 24 px ni pérdida de visor');
+    assert.deepEqual(problems, [], 'tira completa o compacta, sin franjas de más de 24 px ni pérdida de visor · fichas a la vista ' + JSON.stringify(visibleBy));
     console.log('PASS · tira de cámaras · ' + ENGINE + ' · ' + n + ' pantallas · franja máxima ' + maxGap
-      + ' px · hasta ' + maxVisible + ' mandos de la tira · reducción máxima ' + maxDelta + ' px');
+      + ' px · hasta ' + maxVisible + ' mandos de la tira ' + JSON.stringify(visibleBy) + ' · reducción máxima ' + maxDelta + ' px · deslizamientos ' + JSON.stringify(atajos));
   } finally { await browser.close(); }
 })().catch(err=>{ console.error(err); process.exitCode = 1; });

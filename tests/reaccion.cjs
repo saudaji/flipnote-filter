@@ -12,6 +12,9 @@
 const assert = require('node:assert/strict');
 const { launch, openFlip, pickVariant, pickCamera, abreVariantes, aLaVista, aReposo } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
+// Deslizamientos para ver entera la variante puesta al abrir su hoja, medidos en 395 × 741: la hoja
+// abre por el principio y REACCIÓN, la sexta, asoma cortada; el diseño obliga a un deslizamiento.
+const TOPE_DESLIZAR = { interfaz: 1, objeto: 1 };
 // Cuánto del cuadro está apagado y de qué color es lo encendido (verde/cian, cálido, rosa).
 const census = page => page.evaluate(() => {
   const g = document.createElement('canvas'); g.width = 160; g.height = 120;
@@ -98,14 +101,26 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await page.locator('#reaccionPaleta').click();
     await page.locator('#reaccionInvertir').click();
     assert.deepEqual(await page.evaluate(() => flipReaccion.options()), { invert: false, palette: 'fosforo' }, 'la paleta da la vuelta a las tres');
-    // Las seis variantes de VFD caben en la rejilla.
-    await abreVariantes(page);
-    await aLaVista(page, '#navPicker[open] [data-nav-variant="REAC"]');
+    // Las seis variantes de VFD: la elegida se mide al abrir la hoja. Si su tira obliga a deslizar
+    // para verla entera, cada deslizamiento se cuenta contra el tope medido.
+    const elegida = '#navPicker[open] [aria-current="true"]';
+    const deslizamientos = { interfaz: 0, objeto: 0 };
+    const tocaContando = piel => async sel => (await aLaVista(page, sel, { onSwipe: () => deslizamientos[piel]++ })).click();
+    await abreVariantes(page, tocaContando('interfaz'));
     await page.waitForTimeout(350);
-    const fila = await page.evaluate(() => { const on = document.querySelector('#navPicker[open] [data-nav-variant="REAC"]').getBoundingClientRect(); return { izquierda: on.left >= 0, derecha: on.right <= innerWidth + 1, texto: document.querySelector('#navPicker[open] [data-nav-variant="REAC"]').scrollWidth <= document.querySelector('#navPicker[open] [data-nav-variant="REAC"]').clientWidth + 1 }; });
-    assert.deepEqual(fila, { izquierda: true, derecha: true, texto: true }, 'la variante elegida se ve entera');
+    const enteraEnSuTira = sel => page.evaluate(sel => {
+      const key = document.querySelector(sel), on = key.getBoundingClientRect();
+      const clip = key.closest('[data-cam-tira]')?.getBoundingClientRect() || { left: 0, right: innerWidth };
+      return { variante: key.dataset.navVariant, izquierda: on.left >= 0 && on.left >= clip.left - .5,
+        derecha: on.right <= innerWidth + 1 && on.right <= clip.right + .5, texto: key.scrollWidth <= key.clientWidth + 1 };
+    }, sel);
+    const alAbrir = await enteraEnSuTira(elegida);
+    await aLaVista(page, elegida, { onSwipe: () => deslizamientos.interfaz++ });
+    const fila = await enteraEnSuTira(elegida);
+    assert.deepEqual(fila, { variante: 'REAC', izquierda: true, derecha: true, texto: true }, 'la variante elegida se ve entera');
+    assert.ok(deslizamientos.interfaz <= TOPE_DESLIZAR.interfaz, 'la variante elegida, a la vista: ' + JSON.stringify({ alAbrir, deslizamientos }));
     await page.keyboard.press('Escape');
-    step('teclas en la banda', keys);
+    step('teclas en la banda', { ...keys, elegidaAlAbrir: alAbrir, deslizamientos: deslizamientos.interfaz });
 
     // El golpe la hace florecer (solo con ESCUCHAR encendido).
     await page.evaluate(() => { flipEscucha.inject({ bass: 1, mid: .5, high: .5 }); return flipEscucha.set(true); });
@@ -142,9 +157,8 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await teclas.locator('[data-reaccion="paleta"]').click();
     await teclas.locator('[data-reaccion="paleta"]').click();
     await teclas.locator('[data-reaccion="invertir"]').click();
-    await abreVariantes(page);
-    await aLaVista(page, '#navPicker[open] [data-nav-variant="REAC"]');
-    const entera = await page.evaluate(() => {
+    await abreVariantes(page, tocaContando('objeto'));
+    const textoEntero = () => page.evaluate(() => {
       const key = document.querySelector('#navPicker[open] [data-nav-variant="REAC"]');
       const range = document.createRange();
       range.selectNodeContents(key.querySelector('span'));
@@ -152,6 +166,10 @@ const where = page => page.evaluate(() => flipReaccion.probe());
       return text.width <= key.clientWidth - 2 && text.left >= tile.left && text.right <= tile.right &&
         text.top >= tile.top && text.bottom <= tile.bottom && key.contains(document.elementFromPoint(text.x + text.width / 2, text.y + text.height / 2));
     });
+    const enteraAlAbrir = await textoEntero();
+    await aLaVista(page, '#navPicker[open] [data-nav-variant="REAC"]', { onSwipe: () => deslizamientos.objeto++ });
+    const entera = await textoEntero();
+    assert.ok(deslizamientos.objeto <= TOPE_DESLIZAR.objeto, 'OBJETO · REACCIÓN a la vista: ' + JSON.stringify({ enteraAlAbrir, deslizamientos }));
     assert.ok(await page.locator('#navPicker[open][data-current="true"]').isVisible());
     await aReposo(page);
     const objeto = await page.evaluate(() => {
@@ -166,7 +184,7 @@ const where = page => page.evaluate(() => flipReaccion.probe());
     await page.waitForTimeout(300);
     assert.equal(await teclas.isVisible(), false, 'y se van al cambiar de cámara');
     await page.evaluate(() => { flipReaccion.set({ palette: 'fosforo', invert: false }); flipPiel.set('interfaz'); });
-    step('en la piel OBJETO: dos teclas del aparato', objeto);
+    step('en la piel OBJETO: dos teclas del aparato', { ...objeto, enteraAlAbrir, deslizamientos: deslizamientos.objeto });
 
     assert.deepEqual(errors, []);
     console.log('REACCION PASS');

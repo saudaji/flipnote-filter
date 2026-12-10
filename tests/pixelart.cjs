@@ -439,7 +439,7 @@ async function tareas(page, { tel, piel, donde }) {
   // (lo que la prueba deja como estaba: sin firmas y el visor a 1×, por si un toque libre cayó en él)
   const z = await page.evaluate(() => { flipPixel._borraTrazos(); const z = window.flipGestos && flipGestos.estado ? flipGestos.estado().z : 1; if (window.flipGestos && flipGestos.zoom) flipGestos.zoom(1); return z; });
   toques.zoomAlFinal = +Number(z).toFixed(2);
-  return toques;
+  return { ...toques, deslizamientos: K.deslizamientos };
 }
 
 async function shot(page, canvasExpr, name) {

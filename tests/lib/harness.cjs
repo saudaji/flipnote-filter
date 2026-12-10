@@ -180,11 +180,24 @@ async function desliza(page, from, to, onSwipe) {
   onSwipe?.({ desde: from, hasta: to });
 }
 
+async function abreFavoritos(page, { how, onSwipe } = {}) {
+  const view = page.locator('#cameraFavorites');
+  if (await view.isVisible()) return;
+  await aReposo(page, how);
+  if (await page.locator('#cameraFavOpen').isVisible()) await pulsa(page, how)('#cameraFavOpen');
+  else {
+    const toggle = await page.locator('#navCameraToggle[data-fav-swipe]').boundingBox();
+    if (!toggle) throw new Error('No hay tecla ni gesto disponible para abrir Favoritos');
+    const from = { x: toggle.x + toggle.width / 2, y: toggle.y + toggle.height / 2 };
+    await desliza(page, from, { x: from.x, y: from.y - 36 }, onSwipe);
+  }
+  await view.waitFor();
+}
+
 async function aLaVista(page, sel, { onSwipe, how } = {}) {
   const visible = (typeof sel === 'string' ? page.locator(sel) : sel).filter({ visible: true }).first();
   if (!await visible.count() && typeof sel === 'string' && /^\.ges-(fav|varios)/.test(sel)) {
-    await aReposo(page, how);
-    await pulsa(page, how)('#cameraFavOpen');
+    await abreFavoritos(page, { how, onSwipe });
   }
   await visible.waitFor({ timeout: 4500 });
   for (let move = 0; move < 18; move++) {
@@ -326,4 +339,4 @@ async function cierraPrimera(page) {
     await page.locator('#recorrido').getByRole('button', {name: 'Saltar'}).click();
   }
 }
-module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };
+module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreFavoritos, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };

@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { URL, ENGINE, launch, openFlip, abreCamaras, abreCatalogo, abreVariantes, aReposo, aLaVista, esperaBanda, touch, desliza } = require('./lib/harness.cjs');
+const { URL, ENGINE, launch, openFlip, abreCamaras, abreCatalogo, abreVariantes, abreFavoritos, aReposo, aLaVista, esperaBanda, touch, desliza } = require('./lib/harness.cjs');
 
 const screen = Number(process.env.FLIP_SIZE || 360);
 const sizes = [[360, 640], [395, 741]].filter(([w]) => w === screen);
@@ -130,8 +130,16 @@ async function tap(page, selector, result) {
   if (await page.locator(selector).first().evaluate(n => !!n.closest('[data-cam-tira]'))) {
     await aLaVista(page, selector, { onSwipe, how: conToques(page, result) });
   }
-  const landing = await page.evaluate(hit, selector);
-  assert.ok(landing, 'el toque llega a ' + selector + ' · ' + JSON.stringify(result));
+  const receive = await page.waitForFunction(hit, selector, { timeout: 1800 }).catch(async error => {
+    const geometry = await page.locator(selector).first().evaluate(n => {
+      const r = n.getBoundingClientRect(), clip = n.closest('[data-cam-tira]')?.getBoundingClientRect();
+      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return { caja: r.toJSON(), recorte: clip?.toJSON(), encima: top?.outerHTML.slice(0, 140) };
+    });
+    throw new Error('El toque no llega a ' + selector + ' · ' + JSON.stringify(geometry), { cause: error });
+  });
+  const landing = await receive.jsonValue();
+  await receive.dispose();
   await page.touchscreen.tap(...landing.point);
   if (result) {
     result.toques++;
@@ -412,7 +420,13 @@ async function measure(browser, piel, width, height) {
       await prepare(page, source);
       const r = route(idOf(source), idOf(boot));
       assert.equal(await page.locator('#cameraHome ' + mini).isVisible(), visible, 'miniatura en reposo');
-      if (!visible) await tap(page, '#cameraFavOpen', r);
+      if (!visible) await abreFavoritos(page, {
+        how: conToques(page, r),
+        onSwipe: paso => {
+          r.deslizamientos++;
+          r.pasos.push({ deslizamiento: paso });
+        },
+      });
       await tap(page, mini, r);
       await assertLook(page, boot);
       const type = visible ? 'favoritoVisible' : 'favoritoEnBanda';

@@ -65,6 +65,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     step('el canto comido se hornea al arrancar', { texturas: horno.texturas, escala: horno.escala, ms: horno.ms });
 
     // ── 2 · Forma: manchas sin esquina cortada ni contorno, con su radio ──
+    await abreCamaras(page, 'digital');
+    const radioFamilia = await page.locator('#cameraFamily [aria-selected="true"]').evaluate(el => getComputedStyle(el).borderTopLeftRadius);
     await abreVariantes(page);
     await page.waitForTimeout(350);
     const forma = await page.evaluate(() => {
@@ -81,7 +83,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       }
       const r = (sel, p) => { const e = document.querySelector(sel); return e ? cs(e, p).borderTopLeftRadius : null; };
       out.radios = {
-        tecla: r('#navPicker [data-nav-variant]'), modo: r('#shellModule', '::before'), ficha: r('#cameraFamily [data-group="digital"]'),
+        tecla: r('#navPicker [data-nav-variant]'), modo: r('#shellModule', '::before'), ficha: null,
         hoja: r('#navPicker .nav-panel'), toma: r('#deckGallery b'),
       };
       // el color de la mancha (núcleo) es el de la tecla, no un contorno
@@ -92,6 +94,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.deepEqual(forma.cortadas, [], 'ninguna esquina cortada');
     assert.deepEqual(forma.conContorno, [], 'ningún contorno de línea');
     assert.deepEqual(forma.sinCanto, [], 'cada mancha lleva su canto comido: ' + forma.sinCanto.join(', '));
+    forma.radios.ficha = radioFamilia;
     assert.deepEqual(forma.radios, { tecla: '8px', modo: '999px', ficha: '999px', hoja: '0px', toma: '12px' }, 'los radios: ' + JSON.stringify(forma.radios));
     const hex = c => '#' + c.match(/\d+/g).slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('').toUpperCase();
     assert.equal(hex(forma.mancha[0]), forma.mancha[1].toUpperCase(), 'la tecla apagada es una mancha del color de la tecla de la banda');

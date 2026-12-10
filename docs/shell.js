@@ -309,13 +309,15 @@
   groups.innerHTML = GROUPS.map(([id, label]) => `<button class="deck-group" type="button" role="tab" data-group="${id}"><span>${label}</span></button>`).join('');
   let camOfGroup = {};
   try { camOfGroup = JSON.parse(localStorage.getItem('flip.grupos') || '{}') || {}; } catch (_) {}
+  // (la foto de cada ficha se pone después de montar la banda, junto a mountCameraNav: en CÁMARA esta
+  //  fila va oculta, y con la foto puesta desde aquí la primera medida del arranque las pedía todas)
+  const lookPhoto = (family, variant) => `url('./body/look-${family}${variant ? '-' + variant : ''}.webp')`;
   Object.entries(CAM_FAMILIES).forEach(([key, cfg]) => {
     // (una familia «por variante» pone una diapositiva por cada una: las películas de FILM)
     for (const variant of cfg.porVariante ? cfg.variants : [null]) {
       const attrs = { class: 'hw look', type: 'button', role: 'option', 'data-family': key, 'data-group': groupOf(key), title: variant ? variant.hint || '' : describe[key] || '' };
       if (variant) attrs['data-variant'] = variant.id;
       const tile = el('button', attrs, `<i></i><span>${variant ? variant.label : cfg.displayLabel || cfg.label}</span>`);
-      tile.firstChild.style.backgroundImage = `url('./body/look-${key}${variant ? '-' + variant.id : ''}.webp')`;
       looks.appendChild(tile);
     }
   });
@@ -1244,7 +1246,7 @@
       ? `url('./body/look-${family}-${id}.webp')` : '';
     const catalog = [...looks.querySelectorAll('.look[data-family]')].map(tile => ({
       family: tile.dataset.family, variant: tile.dataset.variant, group: tile.dataset.group,
-      label: tile.querySelector('span').textContent, photo: tile.firstElementChild.style.backgroundImage,
+      label: tile.querySelector('span').textContent, photo: lookPhoto(tile.dataset.family, tile.dataset.variant),
     }));
     let current, previous, opener, browsing = groupOf(camFamily), view = 'reposo', from = 'reposo', favoritesFrom = 'reposo';
     let stripCatalog, sectionList = false;
@@ -1919,6 +1921,11 @@
     paintNav();
   }
   mountCameraNav();
+  // Ya con la banda puesta: en CÁMARA la fila clásica va oculta y su foto no se pide hasta que la fila
+  // se ve (PORTAL, o un look puesto); fuera de CÁMARA se ve desde ya y la pide como siempre.
+  looks.querySelectorAll('.look[data-family]').forEach(tile => {
+    tile.firstChild.style.backgroundImage = lookPhoto(tile.dataset.family, tile.dataset.variant);
+  });
 
   document.addEventListener('DOMContentLoaded', () => {
     const mascota = $('deckShutter').querySelector('.silueta');

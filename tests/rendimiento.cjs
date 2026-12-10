@@ -128,9 +128,34 @@ async function measureShutter(browser, w, h) {
     await page.addScriptTag({ path: path.join(__dirname, 'lib/clon-refs.js') });
     const byFam = {};
     for (const [fam, vari] of shots) {
+      // Poner la cámara es preparación: el reloj corre del toque al disparador a la toma en el carrete. Se
+      // pone con la función de la app que usa la ficha de la tira (flipShell.pickCam), sin recorrer la banda
+      // con la CPU frenada, y se comprueba que el disparo sale en las mismas condiciones: esa cámara y esa
+      // variante, el motor ya cargado y la banda quieta en reposo.
       if (!await page.evaluate(([family, variant]) => camFamily === family && (!variant || camVariant === variant), [fam, vari])) {
-        await H.pickCamera(page, fam, vari || undefined);
+        await page.evaluate(([family, variant]) => flipShell.pickCam(family, variant || undefined), [fam, vari]);
       }
+      await Promise.all([
+        page.waitForFunction(f => camFamily === f &&
+          (typeof _flipPendingCamera !== 'function' || !_flipPendingCamera(f)), fam),
+        H.esperaBanda(page),
+      ]);
+      const puesta = await page.evaluate(() => {
+        const shown = id => { const node = document.getElementById(id); return !!node && !node.hidden && node.getClientRects().length > 0; };
+        return {
+          family: camFamily, variant: camVariant,
+          banda: {
+            reposo: shown('cameraHome'), camaras: shown('cameraChoose'), color: shown('cameraColor'),
+            favoritos: shown('cameraFavorites'), catalogo: !!document.getElementById('navPicker')?.open,
+            parametros: document.body.classList.contains('cam-edit-open'),
+            selector: document.getElementById('navCameraToggle')?.getAttribute('aria-expanded'),
+          },
+        };
+      });
+      assert.equal(puesta.family, fam, 'la cámara puesta para disparar');
+      if (vari) assert.equal(puesta.variant, vari, fam + ' · la variante puesta para disparar');
+      assert.deepEqual(puesta.banda, { reposo: true, camaras: false, color: false, favoritos: false,
+        catalogo: false, parametros: false, selector: 'false' }, fam + ' · la banda en reposo al disparar');
       if (fam === 'CLON') {
         const active = await page.evaluate(async () => {
           const look = await flipClon.adopt(clonRefs.duotone(400));

@@ -1339,17 +1339,17 @@
       const allFast = fast ? fast * 52 - 8 : 0;
       const fixed = 2 + Number(!colorKey.hidden) + Number(!currentKey.hidden);
       const budget = home.clientWidth - fixed * 52;
-      const rowHome = n > 0 && needed + (fast ? Math.min(allFast, 112) + 8 : 0) <= budget
+      const rowHome = n > 0 && needed + (fast ? Math.min(allFast, 120) + 8 : 0) <= budget
         && (!fast || n >= 2);
       const favMore = n > 0 && !rowHome;
-      const quickReserve = fast ? Math.min(allFast, 112) + 8 : 0;
+      const quickReserve = fast ? Math.min(allFast, 120) + 8 : 0;
       const favButton = favMore && budget >= 52 + quickReserve;
       if (favHome.hidden === favButton) favHome.hidden = !favButton;
       selector.toggleAttribute('data-fav-swipe', favMore && !favButton);
       if (favMore && !favButton) selector.title = 'Desliza hacia arriba para abrir Favoritos';
       else selector.removeAttribute('title');
       const extra = (rowHome ? needed + 8 : 0) + (favButton ? 52 : 0);
-      const multiHome = !multi.hidden && budget - extra >= 44 + (fast ? Math.min(allFast, 112) + 8 : 0);
+      const multiHome = !multi.hidden && budget - extra >= 52 + (fast ? Math.min(allFast, 120) + 8 : 0);
       const room = Math.max(0, budget - extra - (multiHome ? 52 : 0));
       const fastWidth = allFast <= room ? allFast : Math.max(44, Math.floor((room - 16) / 52) * 52 + 16);
       const star = tray.querySelector('.ges-estrella') || favorites.querySelector('.ges-estrella');

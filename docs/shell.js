@@ -1483,8 +1483,10 @@
     const deckAdjust = $('deckAdjust');
     let favorGesture, preventSelectorClick = false;
     selector.addEventListener('pointerdown', event => {
+      preventSelectorClick = false;
       if (view === 'reposo' && selector.hasAttribute('data-fav-swipe') && event.isPrimary && event.button === 0) {
         favorGesture = { x: event.clientX, y: event.clientY };
+        selector.setPointerCapture(event.pointerId);
       }
     });
     selector.addEventListener('pointercancel', () => { favorGesture = null; });
@@ -1496,7 +1498,6 @@
       if (dy < 26 || Math.abs(event.clientX - x) > dy) return;
       preventSelectorClick = true;
       showFavorites();
-      setTimeout(() => { preventSelectorClick = false; }, 0);
     });
     selector.addEventListener('keydown', event => {
       if (event.key === 'ArrowUp' && view === 'reposo' && selector.hasAttribute('data-fav-swipe')) {
@@ -1505,7 +1506,10 @@
       }
     });
     selector.addEventListener('click', event => {
-      if (preventSelectorClick) return;
+      if (preventSelectorClick) {
+        preventSelectorClick = false;
+        return;
+      }
       if (view === 'camaras') event.stopPropagation();
       if (dialog.open) return close();
       if (view === 'reposo') {

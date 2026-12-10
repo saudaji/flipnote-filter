@@ -34,7 +34,7 @@
   const libre = el.querySelector('.ges-libre'), muestras = el.querySelector('.ges-muestras'), propios = el.querySelector('.ges-propios'), ranuras = el.querySelector('.ges-ranuras');
   const campos = [...el.querySelectorAll('.ges-campo')];
   shell.cameraStrip?.(muestras, { ficha: 44 });
-  shell.cameraStrip?.(propios);
+  shell.cameraStrip?.(propios, { ficha: 44, items: () => [...propios.querySelectorAll("label, button")] });
 
   const contexto = () => { try { return typeof _getVisiblePaletteContext === 'function' ? _getVisiblePaletteContext() : null; } catch (_) { return null; } };
   // (con contexto de paleta Y mandos propios: VFD da su contexto a todas sus variantes, pero solo VFD STD lee la
@@ -65,12 +65,16 @@
   function paint() {
     const on = quiere();
     if (el.hidden !== !on) el.hidden = !on;
-    if (!on) return;
+    if (!on) { shell.cameraColor?.paint(false); return; }
     const src = [...document.querySelectorAll('#palSwatches .pal-swatch')];
     // (si la página de COLOR aún no pintó sus muestras para esta cámara, se le pide)
     if (!src.length && typeof _syncPaletteModeUI === 'function') { try { _syncPaletteModeUI(); } catch (_) {} }
     const lista = [...document.querySelectorAll('#palSwatches .pal-swatch')];
     const free = libreOn();
+    const sample = free
+      ? 'linear-gradient(135deg, ' + $('palFreeInk').value + ' 50%, ' + $('palFreePaper').value + ' 50%)'
+      : (lista.find(s => s.classList.contains('active')) || lista[0])?.style.background;
+    shell.cameraColor?.paint(true, sample);
     libre.classList.toggle('is-on', free);
     libre.setAttribute('aria-pressed', String(free));
     libre.setAttribute('aria-label', free ? 'Color libre: puesto. Toca para volver a los colores de fábrica' : 'Color libre');

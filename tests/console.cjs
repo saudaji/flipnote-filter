@@ -1,6 +1,6 @@
 // Las consolas de ajustes: nada se desplaza, nada tapa la imagen y cada mando gobierna el de siempre.
-//   · CAM: en cada cámara y en cada sección, todo cabe en la placa (ningún mando se sale, no hay
-//     scroll ni queda a la vista un deslizador nativo) y la placa no pisa el visor;
+//   · CAM: cada sección cabe en la placa con una tira horizontal. Sus muestras deben poder
+//     verse y pulsarse enteras. No hay desplazamiento vertical, ni deslizadores nativos, ni cruces con el visor.
 //   · gestos: girar una perilla mueve su valor y la pantallita lo dice; dos toques la devuelven al
 //     valor de fábrica; el interruptor y el selector cambian de opción; las teclas eligen; LISTO y
 //     Escape cierran;
@@ -34,7 +34,7 @@ async function main() {
     };
     await settle(700);
 
-    // 1 · CAM: cámara por cámara y sección por sección, todo cabe y nada se desplaza.
+    // 1 · CAM: cámara por cámara y sección por sección, verifica la placa y el acceso a los mandos.
     const families = await page.evaluate(() => Object.keys(CAM_FAMILIES));
     const seen = {};
     for (const family of families) {
@@ -54,7 +54,11 @@ async function main() {
           for (const el of host.querySelectorAll('.cs-wheel, .cs-toggle, .cs-key, .cs-keys button, .pal-swatch, .pcs-slot, [class$="-lbl"], [class$="-val"]')) {
             if (!shown(el)) continue;
             const box = el.getBoundingClientRect();
-            if ((!el.closest('#csSections') && (box.left < plate.left - 1 || box.right > plate.right + 1)) || box.top < plate.top - 1 || box.bottom > plate.bottom + 1) out.push((el.id || el.className || el.textContent).toString().slice(0, 28));
+            const pane = el.closest('.cs-pane[data-cam-tira]');
+            const strip = pane && pane.getBoundingClientRect();
+            const horizontal = strip && /auto|scroll/.test(getComputedStyle(pane).overflowX);
+            const inStrip = horizontal && box.width <= strip.width + 1 && strip.left >= plate.left - 1 && strip.right <= plate.right + 1;
+            if ((!inStrip && (box.left < plate.left - 1 || box.right > plate.right + 1)) || box.top < plate.top - 1 || box.bottom > plate.bottom + 1) out.push((el.id || el.className || el.textContent).toString().slice(0, 28));
           }
           const scrolls = [host, ...host.querySelectorAll('.cs-pane')].filter(el => shown(el) && el.scrollHeight > el.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)).map(el => el.id);
           const ranges = [...host.querySelectorAll('input[type="range"]')].filter(el => shown(el) && el.getBoundingClientRect().width > 4 && getComputedStyle(el).opacity !== '0').map(el => el.id);
@@ -65,6 +69,24 @@ async function main() {
         assert.deepEqual(report.ranges.filter(id => id !== 'camStickerSize'), [], family + ' · ' + section + ': queda un deslizador a la vista');
         assert.equal(report.overGlass, false, family + ' · ' + section + ': la placa pisa el visor');
         assert.ok(report.plate[0] <= report.view[0] && report.plate[1] <= report.view[1] * 0.42, family + ': la placa cabe · ' + JSON.stringify(report));
+        if (section === 'color') {
+          const samples = page.locator('#palSwatches .pal-swatch:visible');
+          if (family === 'DSI') assert.equal(await samples.count(), 10, 'DSi conserva sus diez muestras');
+          for (const [index, sample] of (await samples.all()).entries()) {
+            await sample.evaluate(el => {
+              const pane = el.closest('.cs-pane');
+              pane.scrollLeft += el.getBoundingClientRect().left - pane.getBoundingClientRect().left;
+            });
+            const reachable = await sample.evaluate(el => {
+              const box = el.getBoundingClientRect(), strip = el.closest('.cs-pane').getBoundingClientRect();
+              const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+              return box.left >= strip.left - 1 && box.right <= strip.right + 1 && el.contains(hit);
+            });
+            assert.ok(reachable, family + ' · muestra ' + (index + 1) + ' alcanzable entera dentro de la tira');
+            await sample.click();
+            assert.ok(await sample.evaluate(el => el.classList.contains('active')), family + ': la muestra se aplica sin cerrar Parámetros');
+          }
+        }
         if (section === 'cam') { seen[family] = report.knobs; assert.ok(report.knobs <= 10, family + ': como mucho diez perillas a la vista'); }
       }
       await shot('cam-' + family);
@@ -72,7 +94,7 @@ async function main() {
       await settle(250);
       assert.equal(await page.evaluate(() => document.body.classList.contains('cam-edit-open')), false, family + ': Escape cierra la consola');
     }
-    step('CAM: cada sección de cada cámara cabe en la placa, sin scroll', seen);
+    step('CAM: secciones dentro de la banda y muestras alcanzables', seen);
 
     // 2 · Gestos.
     await page.evaluate(() => { _setCamFamily('PRENSA'); camVariant = 'ENGR'; _applyCamState(); });       // el sello postal de PRINT
@@ -105,6 +127,7 @@ async function main() {
     await page.locator('#stampEditPanel [data-stamppal]').nth(2).click();
     await settle(150);
     assert.equal(await page.evaluate(() => document.querySelectorAll('#stampEditPanel [data-stamppal].active').length), 1, 'una tecla de paleta con piloto');
+    await page.locator('#cameraSection').click();
     await page.locator('#csSections [data-sec="frame"]').click();
     await settle(200);
     assert.equal(await page.evaluate(() => flipConsole.state().section), 'frame');

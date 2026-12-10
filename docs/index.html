@@ -3068,15 +3068,17 @@ body.camara-un-nivel {
   --cam-pie: max(8px, env(safe-area-inset-bottom, 0px));
   --cam-alto-banda: calc(var(--cam-contexto) + var(--cam-aire) + var(--cam-captura) + var(--cam-pie));
   --cam-cabecera: calc(48px + env(safe-area-inset-top, 0px));
-  --cam-color-y: calc(var(--cam-cabecera) + 8px);
   --cam-marco: 10px;
-  --cam-riel-color: 0px;
-  --glass-top: calc(var(--cam-cabecera) + var(--cam-riel-color) + var(--cam-aire) + var(--cam-marco));
+  --glass-top: calc(var(--cam-cabecera) + var(--cam-aire) + var(--cam-marco));
   --glass-bottom: calc(var(--cam-alto-banda) + var(--cam-aire) + var(--cam-marco));
   --glass-x: calc(var(--cam-izq) + var(--cam-marco));
 }
-body.camara-un-nivel.camara-con-color { --cam-riel-color: 52px; }
+@media (max-width: 360px) {
+  body.camara-un-nivel { --cam-eje: 7px; }
+}
 body[data-piel="interfaz"].camara-un-nivel { --cam-marco: 9px; }
+/* El borde del aro de INTERFAZ acaba 0.4 px antes del lienzo que lo pinta. */
+body[data-piel="interfaz"].camara-un-nivel #siMarcoVisor { transform: translateY(.4px); }
 html body.camara-un-nivel #shellTop {
   left: 0; right: 0; width: auto; height: var(--cam-cabecera);
   padding: env(safe-area-inset-top, 0px) var(--cam-der) 0 var(--cam-izq) !important;
@@ -3101,7 +3103,7 @@ html body.camara-un-nivel #camDeck.nav-camera {
   padding: 0 var(--cam-der) var(--cam-pie) var(--cam-izq) !important;
   gap: var(--cam-aire) !important; justify-content: flex-start; pointer-events: auto;
 }
-html body.camara-un-nivel.cam-edit-open #camDeck > :is(#cameraContext, .deck-main) { visibility: visible; }
+html body.camara-un-nivel.cam-edit-open #camDeck > :is(#cameraContext, .deck-main, .grano, .grano-sobre) { visibility: visible; }
 body.camara-un-nivel #camDeck > :is(.si-banda-cabeza, .reaccion-teclas) { display: none !important; }
 #cameraContext, #cameraHome, #cameraChoose {
   min-width: 0; display: flex; align-items: center; gap: 8px; box-sizing: border-box;
@@ -3164,7 +3166,7 @@ html body.camara-un-nivel #camDeck :is(.nav-strip-tile, .nav-strip-action, #navP
   font: 700 10px/1.07 var(--si-fuente, var(--font-ui)); cursor: pointer; white-space: normal;
   scroll-snap-align: start; touch-action: pan-x;
 }
-html body.camara-un-nivel #camDeck :is(.nav-strip-tile, #navPicker .nav-option) > i {
+html body.camara-un-nivel #camDeck #navPicker .nav-option > i {
   width: 100%; height: 18px; min-height: 0; border-radius: 4px; background-position: center; background-size: cover;
 }
 html body.camara-un-nivel #camDeck :is(.nav-strip-tile, #navPicker .nav-option) > span {
@@ -3172,7 +3174,6 @@ html body.camara-un-nivel #camDeck :is(.nav-strip-tile, #navPicker .nav-option) 
   font: inherit !important; color: inherit !important; text-align: center; white-space: normal; visibility: visible;
 }
 body.camara-un-nivel #camDeck .nav-strip-tile > span::after { content: none !important; }
-body.camara-un-nivel .nav-strip-tile > i { position: relative; overflow: hidden; }
 body.camara-un-nivel .nav-strip-tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 body.camara-un-nivel #camDeck :is(.nav-strip-tile, #navPicker .nav-option):is([aria-pressed="true"], [aria-current="true"]) {
   box-shadow: inset 0 0 0 1px var(--nav-ink);
@@ -3246,7 +3247,6 @@ html body.camara-un-nivel #gesRiel .ges-fav i { width: 32px; left: calc(50% - 16
 html body.camara-un-nivel #gesRiel .ges-fav span { left: calc(50% - 15px); right: calc(50% - 15px); }
 html body.camara-un-nivel #gesRiel #gesCuadro { order: 1; height: 44px; }
 body.camara-un-nivel #gesColor {
-  inset: var(--cam-color-y) var(--cam-der) auto var(--cam-izq);
   width: auto; height: 44px; justify-content: center; gap: 8px; max-width: none;
 }
 body.camara-un-nivel #gesColor :is(.ges-muestras, .ges-propios, .ges-ranuras) { gap: 8px; }
@@ -3257,6 +3257,7 @@ body.camara-un-nivel #gesColor .ges-muestra i { left: calc(50% - 14px); right: c
 /* Cinco posiciones de igual paso. Las superficies de toque llegan a los ejes exteriores. */
 html body.camara-un-nivel #camDeck.nav-camera .deck-main {
   display: grid; width: 100%; height: var(--cam-captura) !important; flex: 0 0 var(--cam-captura);
+  position: relative; z-index: 4; isolation: isolate;
   grid-template-columns: repeat(5, minmax(0, 1fr)) !important; align-items: center;
   box-sizing: border-box; gap: 8px !important; margin: 0 !important; padding: 0 !important;
 }
@@ -3385,13 +3386,148 @@ html body.camara-un-nivel #cameraContext #palettes :is(#stampName, #camStickerSi
   width: 112px !important; min-width: 112px; height: 44px !important; min-height: 44px; margin: 0; flex: 0 0 auto;
 }
 html body.camara-un-nivel #cameraContext #palettes #camStickerSelRow[style*="none"] { display: none !important; }
-@media (max-width: 420px) {
-  body.camara-un-nivel #cameraQuick { flex-basis: 68px; }
-  body.camara-un-nivel #cameraHome[data-atajos] #navRail { display: none; }
+/* Los contenidos de contexto se sustituyen dentro de la misma banda. */
+#cameraContext :is(#cameraColor, #cameraFavorites) {
+  display: flex; align-items: center; flex: 1 1 0; min-width: 0; gap: 8px; height: 44px;
 }
-@media (max-width: 375px) {
-  body.camara-un-nivel #cameraQuick { flex-basis: 64px; }
+html body.camara-un-nivel #camDeck #cameraContext :is(#cameraColorOpen, #cameraFamily, #cameraSection) {
+  display: grid; place-items: center; align-self: center; box-sizing: border-box;
+  width: 44px; height: 44px; flex: 0 0 44px; padding: 2px;
+  border: 1px solid transparent; border-radius: 10px; color: var(--cam-family-ink, var(--nav-ink)); background: var(--cam-family-key, var(--nav-key));
+  font: 750 9px/1 var(--si-fuente, var(--font-ui)); cursor: pointer;
 }
+html body.camara-un-nivel #camDeck #cameraContext #cameraSection {
+  width: 68px; flex-basis: 68px;
+}
+html body.camara-un-nivel #cameraContext #palettes > #cameraSection:not([hidden]) { display: grid !important; }
+#cameraColorOpen i { width: 28px; height: 28px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--nav-edge); }
+html body.camara-un-nivel #cameraContext #gesColor {
+  position: static; width: 100%; height: 44px; max-width: none; justify-content: flex-start;
+}
+body.camara-un-nivel #gesColor .ges-ranuras:not([hidden]) { display: contents !important; }
+body.camara-un-nivel #gesColor :is(.ges-muestras, .ges-propios) { flex: 1 1 0; justify-content: flex-start; }
+body.camara-un-nivel #gesColor .ges-libre { order: 1; }
+body.camara-un-nivel #gesColor .ges-propios :is(.ges-campo, .ges-ranura, .ges-guarda) {
+  flex: 0 0 var(--cam-ficha, 44px); width: var(--cam-ficha, 44px) !important; scroll-snap-align: start;
+}
+
+#cameraChoose { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+#cameraFamily[data-family="film"] { --cam-family-key: var(--si-masc-verde, #509130); --cam-family-ink: #fff; }
+#cameraFamily[data-family="digital"] { --cam-family-key: var(--si-masc-rojo, #b63830); --cam-family-ink: #fff; }
+#cameraFamily[data-family="custom"] { --cam-family-key: var(--si-masc-azul, #2b58a2); --cam-family-ink: #fff; }
+#cameraContext [data-nav-all] > svg { width: 16px; height: 16px; }
+#navStrip [data-nav-open="variants"] { scroll-snap-align: start; }
+html body.camara-un-nivel #camDeck #deckGroups { display: contents !important; }
+html body.camara-un-nivel #camDeck #deckGroups .deck-group {
+  margin: 0; border-radius: 8px; scroll-snap-align: start; touch-action: pan-x;
+}
+html body.camara-un-nivel #camDeck.nav-camera .nav-strip-tile {
+  position: relative; padding: 0 !important; border: 0 !important; overflow: hidden !important;
+}
+html body.camara-un-nivel #camDeck.nav-camera .nav-strip-tile > i {
+  position: absolute !important; inset: 0; width: 100%; height: 100%; border-radius: inherit !important;
+  background-position: center; background-size: cover;
+}
+html body.camara-un-nivel #camDeck.nav-camera .nav-strip-tile::before,
+html body.camara-un-nivel #camDeck.nav-camera .nav-strip-tile > i::before { content: none !important; }
+html body.camara-un-nivel #camDeck .nav-strip-tile[aria-pressed="true"]::after {
+  content: ''; position: absolute; inset: 2px; z-index: 1; border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--nav-active); pointer-events: none;
+}
+
+html body.camara-un-nivel #camDeck #cameraQuick { flex: 0 0 auto; min-width: 0; }
+html body.camara-un-nivel #camDeck #cameraQuick button { flex-basis: 44px !important; width: 44px; }
+html body.camara-un-nivel #camDeck #cameraQuick[data-fijas] {
+  overflow: visible; mask-image: none !important; touch-action: manipulation;
+}
+html body.camara-un-nivel #camDeck #cameraQuick[data-fijas] button { touch-action: manipulation; }
+body.camara-un-nivel #cameraQuick [data-reaccion="paleta"] {
+  flex-direction: column; gap: 3px; line-height: 1;
+}
+body.camara-un-nivel #cameraQuick [data-reaccion="paleta"] span {
+  max-width: 100%; font-size: 8px; line-height: 1.15; letter-spacing: 0;
+}
+html body.camara-un-nivel #camDeck #cameraQuick button {
+  letter-spacing: 0; font-size: 9px !important; line-height: 1.05;
+}
+html body.camara-un-nivel #camDeck #cameraQuick button:has(> svg):not(.tex-abre, .clon-abre-galeria) {
+  flex-direction: column; gap: 2px !important;
+}
+body.camara-un-nivel #cameraQuick [data-consola="paseo"] { line-height: 1; }
+body.camara-un-nivel #cameraHome[data-variantes-en-camaras] #navRail { display: none; }
+html body.camara-un-nivel #cameraContext .ges-favs {
+  display: flex; flex: 0 1 auto; flex-direction: row; gap: 8px; align-items: center; position: relative;
+}
+html body.camara-un-nivel #cameraContext .ges-favs[hidden] { display: none !important; }
+html body.camara-un-nivel #cameraContext .ges-fav {
+  flex: 0 0 44px; width: 44px; scroll-snap-align: start; touch-action: pan-x;
+}
+html body.camara-un-nivel #cameraContext .ges-favs .ges-fav i { width: 32px; left: calc(50% - 16px); }
+html body.camara-un-nivel #cameraContext .ges-favs .ges-fav span { left: calc(50% - 15px); right: calc(50% - 15px); }
+html body.camara-un-nivel #cameraContext #gesTira > .ges-varios { order: 2; }
+html body.camara-un-nivel #cameraContext #gesTira > .ges-estrella { order: 1; margin-left: auto; }
+html body.camara-un-nivel #cameraContext #gesCuadro { order: 2; }
+body.camara-un-nivel #cameraFavorites { --ges-tinta: var(--nav-ink); --ges-suave: var(--nav-muted); --ges-acento: var(--nav-active); --ges-sombra: none; }
+body.camara-un-nivel #cameraFavorites .ges-varios { flex: 0 0 44px; }
+body.camara-un-nivel #cameraFavorites .ges-favs { min-width: 0; }
+html body.camara-un-nivel #cameraFavorites .ges-favs { flex: 0 1 auto; }
+html body.camara-un-nivel #cameraFavorites :is(.ges-varios, .ges-estrella) {
+  display: grid; place-items: center; box-sizing: border-box; flex: 0 0 44px;
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px;
+  background: var(--nav-key); color: var(--nav-ink); cursor: pointer;
+}
+html body.camara-un-nivel #cameraFavorites :is(.ges-varios, .ges-estrella).is-on { color: var(--nav-active); }
+html body.camara-un-nivel #cameraFavorites .ges-varios { order: -1; }
+#cameraFavorites .ges-varios svg { width: 18px; height: 18px; }
+#cameraFavorites .ges-varios em:empty { display: none; }
+html body.camara-un-nivel #cameraFavorites .ges-estrella { margin-left: auto; font-size: 22px; }
+
+
+html body.camara-un-nivel #cameraContext #palettes:not([data-camera-sections]) > #csSections,
+html body.camara-un-nivel #cameraContext #palettes[data-camera-sections] > .cs-pane { display: none !important; }
+html body.camara-un-nivel #cameraContext #palettes[data-camera-sections] > #csSections {
+  display: flex !important; flex: 1 1 auto; gap: 6px !important; overflow: visible;
+}
+html body.camara-un-nivel #cameraContext #palettes #csSections .cs-key {
+  flex: 1 1 44px !important; font-size: 8px !important; letter-spacing: -.025em;
+  padding-inline: 1px !important; white-space: nowrap; text-transform: lowercase !important;
+}
+@media (max-width: 360px) {
+  html body.camara-un-nivel #cameraContext #palettes #csSections [data-sec="stickers"] { font-size: 7.25px !important; }
+}
+html body.camara-un-nivel #cameraContext #palettes .cs-wheel {
+  box-sizing: border-box; flex-basis: var(--cam-ficha, 75px);
+}
+body.camara-un-nivel #palettes .cs-wheel::before {
+  inset: auto 4px 3px; width: max-content; max-width: calc(100% - 8px);
+  white-space: normal; font-size: 8px;
+}
+
+/* Cuatro caras del mismo tamaño, con la superficie de toque centrada. */
+html body.camara-un-nivel #camDeck :is(#deckGallery, #deckAdjust, #deckFlip) {
+  display: grid !important; place-items: center; background: none !important; padding: 0 !important;
+  border: 0 !important; border-image: none !important; filter: none;
+}
+html body.camara-un-nivel #camDeck :is(#deckGallery, #deckAdjust, #deckFlip)::before,
+html body.camara-un-nivel #camDeck :is(#deckGallery, #deckAdjust, #deckFlip)::after,
+html body.camara-un-nivel #camDeck #deckGallery b::before { content: none !important; }
+html body.camara-un-nivel #camDeck :is(#deckGallery, #deckAdjust, #deckFlip) > :is(.grano, .grano-sobre) { display: none !important; }
+html body.camara-un-nivel #camDeck .deck-main .cam-capture-face {
+  position: static; inset: auto !important; width: 48px !important; height: 40px !important; display: grid; place-items: center;
+  box-sizing: border-box; border: 1px solid var(--nav-edge); border-radius: 10px !important;
+  background-color: var(--nav-key) !important; background-position: center; background-size: cover;
+  color: var(--nav-ink); box-shadow: none !important;
+}
+html body.camara-un-nivel #camDeck :is(#deckAdjust, #deckFlip) > * { grid-area: 1 / 1; }
+html body.camara-un-nivel #camDeck :is(#deckAdjust, #deckFlip) > svg { position: relative; inset: auto; transform: none; }
+html body.camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] .cam-capture-face { background-color: var(--nav-active) !important; }
+html body.camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] svg { color: var(--nav-on-active) !important; }
+html body.camara-un-nivel #camDeck #deckModeSwitch .cam-capture-face { gap: 1px; align-content: center; }
+html body.camara-un-nivel #camDeck #deckModeSwitch .cam-mode-labels { gap: 3px; font-size: 8.5px; }
+html body.camara-un-nivel #camDeck #deckModeSwitch .cam-mode-track { width: 34px; height: 17px; }
+body.camara-un-nivel .cam-mode-track::before { width: 11px; height: 11px; }
+body.camara-un-nivel #deckModeSwitch[aria-checked="true"] .cam-mode-track::before { transform: translateX(17px); }
+
 @media (orientation: landscape) and (max-height: 540px) {
   body.camara-un-nivel { --cam-captura: 52px; }
 }

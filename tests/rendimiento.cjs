@@ -70,8 +70,6 @@ async function measureBoot(browser) {
     const frame = await page.evaluate(t0 => window.__firstFrame - t0, touch);
     await page.waitForTimeout(1500);
     await H.cierraPrimera(page);
-    const folded = page.locator('#navCameraToggle[aria-expanded="false"]:not([hidden])');
-    if (await folded.isVisible()) await folded.click();
     const tap = async (selector, ready) => {
       const t0 = await page.evaluate(() => performance.now());
       await page.locator(selector).first().tap();
@@ -83,6 +81,7 @@ async function measureBoot(browser) {
     const variants = await tap('#navRail [data-nav-open="variants"]', () => !!document.querySelector('#navPicker[open]'));
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
+    await page.locator('#navCameraToggle[aria-expanded="false"]').tap();
     const camera = await tap('#navStrip [data-strip-family="OSCAM"]', () => camFamily === 'OSCAM');
     await page.evaluate(() => {
       window.__vectorFrames = [];

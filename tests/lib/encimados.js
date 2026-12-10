@@ -14,7 +14,7 @@
 (() => {
   // La auditoría usa los rectángulos sin redondear. Cuenta bandas por la
   // posición de las teclas, aunque estén repartidas entre distintos padres.
-  function mideCamara({ img, unidades, visible, R, cs, nombre, referencia, minimo }) {
+  function mideCamara({ img, unidades, visible, R, cs, nombre, referencia, minimo, capturaBase }) {
     const rect = el => R(el.getBoundingClientRect());
     const centro = box => (box.t + box.b) / 2;
     const ancho = box => box.r - box.l;
@@ -96,7 +96,8 @@
       for (let j = 1; j < vecinos.length; j++) {
         const a = vecinos[j - 1], b = vecinos[j];
         const grupo = a.el.closest('#deckGroups, [role="tablist"]');
-        alMenos('vecinos: ' + a.nombre + ' → ' + b.nombre, b.box.l - a.box.r, grupo?.contains(b.el) ? 6 : 8);
+        const separacion = grupo?.contains(b.el) ? 6 : 8;
+        alMenos('vecinos: ' + a.nombre + ' → ' + b.nombre, b.box.l - a.box.r, separacion);
       }
       return { caja: caja(cajaFila).map(n), centros: n(descentrado), extremos: [n(extremos.l), n(extremos.r)],
         mandos: vecinos.map(u => u.nombre), box: cajaFila };
@@ -120,14 +121,28 @@
     const cortesTiras = tiras.map(tira => {
       const box = rect(tira);
       if (!tira.closest(zona)) return null;
-      const fichas = [...tira.querySelectorAll('button, label, .cs-wheel, .pal-swatch, .pcs-slot, input')]
+      const fichas = [...tira.querySelectorAll('button, label, .cs-wheel, .pal-swatch, .pcs-slot, input:not([type=hidden])')]
         .filter(el => visible(el) && tiraDe(el) === tira
           && !el.parentElement.closest('button, label, .cs-wheel'))
         .map(el => ({ el, caja: rect(el) })).filter(f => ancho(f.caja) >= 12 && alto(f.caja) >= 12);
       if (!fichas.length) return null;
       const [left, right] = [box.l, box.r];
-      const desborda = fichas.some(f => f.caja.l < left - .5 || f.caja.r > right + .5);
-      const enteras = fichas.filter(f => f.caja.l >= left - .5 && f.caja.r <= right + .5).length;
+      const desborda = tira.scrollWidth > tira.clientWidth + 1;
+      const camaras = tira.classList.contains('nav-strip-items');
+      const cards = fichas.filter(({ el }) => el.hasAttribute('data-strip-family'));
+      const completa = f => f.caja.l >= left - .5 && f.caja.r <= right + .5;
+      const camarasEnteras = cards.filter(completa).length;
+      if (camaras) {
+        alMenos('cámaras enteras', camarasEnteras, innerWidth >= 1280 ? 6 : 3);
+        for (const { el } of cards) {
+          const foto = el.querySelector('i');
+          const { width = 0, height = 0 } = foto?.getBoundingClientRect() || {};
+          const minimoFoto = foto && (cs(foto).backgroundImage !== 'none' || foto.querySelector('canvas'))
+            ? Math.min(width, height) : 0;
+          alMenos('miniatura de cámara: ' + nombre(el), minimoFoto, 44);
+        }
+      }
+      const enteras = fichas.filter(completa).length;
       const extremos = [['izquierda', left], ['derecha', right]];
       const peek = extremos.map(([lado, x]) => {
         const f = fichas.find(f => f.caja.l + .5 < x && f.caja.r - .5 > x);
@@ -142,7 +157,7 @@
       const mask = cs(tira).maskImage || cs(tira).webkitMaskImage;
       if (desborda) {
         const asomo = peek.filter(Boolean);
-        alMenos('fichas enteras: ' + etiqueta, enteras, 1);
+        alMenos('fichas enteras: ' + etiqueta, enteras, 2);
         if (!asomo.length) anota('asomo de tira: ' + etiqueta, 0, '12 a 20 px', 12);
         for (const p of asomo) {
           alMenos('asomo de tira: ' + etiqueta, p, 12);
@@ -150,8 +165,35 @@
         }
         if (!mask || mask === 'none') anota('corte sin degradado: ' + etiqueta, peek, 'borde atenuado', 1);
       }
-      return { tira: etiqueta, enteras, asomo: peek, desborda, degradado: !!mask && mask !== 'none', aire: Number.isFinite(gap) ? n(gap) : null };
+      return { tira: etiqueta, enteras, ...(camaras ? { camarasEnteras } : {}), banda: bandas.findIndex(({ teclas: keys }) => keys.some(u => Math.abs(centro(u.box) - centro(box)) < 20)) + 1, asomo: peek, desborda, degradado: !!mask && mask !== 'none', aire: Number.isFinite(gap) ? n(gap) : null };
     }).filter(Boolean);
+    for (const [i] of bandas.entries()) {
+      aLoMas('tiras deslizables en banda ' + (i + 1), cortesTiras.filter(t => t.banda === i + 1 && t.desborda).length, 1);
+    }
+    const variantes = document.querySelector('#cameraHome [data-nav-open="variants"]');
+    const primeraFav = document.querySelector('#cameraHome .ges-fav');
+    if (!document.querySelector('#cameraHome[data-atajos]') && variantes?.offsetWidth && primeraFav?.offsetWidth && visible(variantes) && visible(primeraFav)) {
+      const hueco = rect(primeraFav.closest('.ges-favs')).l - rect(variantes).r;
+      aLoMas('variantes a favoritos', Math.abs(hueco - 8), .1);
+    }
+    const caras = captura.filter(u => u.el.id !== 'deckShutter').map(({ el }) => {
+      const face = el.querySelector('.cam-capture-face');
+      if (!face) { anota('cara visible: ' + el.id, 0, '48 × 40', 1); return null; }
+      const b = rect(face);
+      aLoMas('ancho de cara: ' + el.id, Math.abs(ancho(b) - 48), .1);
+      aLoMas('alto de cara: ' + el.id, Math.abs(alto(b) - 40), .1);
+      const target = rect(el);
+      aLoMas('centrado de cara: ' + el.id, Math.max(Math.abs(b.l + b.r - target.l - target.r), Math.abs(b.t + b.b - target.t - target.b)) / 2, 1);
+      return { id: el.id, caja: caja(b).map(n), fondo: cs(face).backgroundColor };
+    }).filter(Boolean);
+    if (capturaBase) for (const cara of caras) {
+      const base = capturaBase.find(b => b.id === cara.id);
+      if (!base) continue;
+      aLoMas('cambio en cara: ' + cara.id, Math.max(...cara.caja.map((v, i) => Math.abs(v - base.caja[i]))), .1);
+      if (cara.fondo !== base.fondo && !(cara.id === 'deckAdjust' && document.body.classList.contains('cam-edit-open'))) {
+        anota('cambio de color en cara: ' + cara.id, cara.fondo, base.fondo, 1);
+      }
+    }
     const obturador = captura.find(u => u.el.id === 'deckShutter');
     if (obturador) {
       const ejes = captura.map(u => (u.box.l + u.box.r) / 2).sort((a, b) => a - b);
@@ -165,7 +207,7 @@
       if (rotulos && rotulos !== captura.length) anota('rótulos visibles de captura', rotulos, 'todos o ninguno', Math.min(rotulos, captura.length - rotulos));
     }
     return { imagen, porcentaje: n(porcentaje), marco: caja(frame).map(n), huecos: huecos.map(n), reticula: reticula.map(n),
-      bandas: filas.map(({ box, ...fila }) => fila), tiras: cortesTiras, fallas };
+      bandas: filas.map(({ box, ...fila }) => fila), tiras: cortesTiras, caras, fallas };
   }
 
   window.__encimados = function (opts = {}) {

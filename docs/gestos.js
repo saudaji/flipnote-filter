@@ -206,13 +206,6 @@
   const telefonoVertical = matchMedia('(max-width: 1023px) and (orientation: portrait)');
   const pocoAlto = matchMedia('(max-height: 760px)');
   const bandaFija = () => body.classList.contains('camara-un-nivel');
-  // Se reserva el riel al elegir la cámara, sin esperar su primer cuadro.
-  function reservaColor() {
-    const color = !!window.flipColores?.habilita?.();
-    if (color === body.classList.contains('camara-con-color')) return false;
-    body.classList.toggle('camara-con-color', color);
-    return true;
-  }
   const consolaVertical = () => telefonoVertical.matches && $('camDeck').classList.contains('nav-camera');
   function bandasNormales(g, colores) {
     const juntas = pocoAlto.matches;
@@ -255,7 +248,6 @@
   if (typeof vidrioOriginal === 'function') {
     window.flipShellGlass = function () {
       const fija = bandaFija();
-      if (fija) reservaColor();
       const g = vidrioOriginal.apply(this, arguments);
       const root = document.documentElement.style;
       const q = quiere();
@@ -340,7 +332,6 @@
     capa.hidden = !on;
     const q = quiere(), firma = q.izq + ',' + q.der;
     const fija = bandaFija();
-    if (fija && reservaColor()) remide();
     const destino = fija ? $('cameraHome') : capa;
     if (riel.parentElement !== destino) {
       for (const node of [riel, rielColor].filter(Boolean)) {
@@ -348,7 +339,12 @@
         for (const list of node.querySelectorAll('[aria-orientation]')) list.setAttribute('aria-orientation', fija ? 'horizontal' : 'vertical');
       }
       destino.append(riel);
+      if (rielColor) {
+        if (fija) shell.cameraColor?.mount(rielColor);
+        else capa.append(rielColor);
+      }
     }
+    shell.cameraColor?.paint(q.izq);
     if (firma !== reserva.firma && (on || reserva.firma)) {
       reserva.firma = firma;
       if (!fija) remide();

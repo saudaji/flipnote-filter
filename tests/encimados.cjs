@@ -1,8 +1,7 @@
 // ENCIMADOS de la pantalla de CÁMARA (v137): lo que se pidió («nada debe estorbar sobre la imagen», «que no se
 // esté encimando información entre botones y pills que afecte legibilidad o acceso a función»).
 //   1 · los dos rieles del marco (gestos.js, colores.js): ninguna caja de sus teclas cruza la imagen, cada tecla
-//       mide al menos 44 × 44. En cámara, CUADRO está debajo del visor y COLOR encima. COLOR solo en
-//       las cámaras con colores. En las dos
+//       mide al menos 44 × 44. COLOR se abre en la banda inferior solo en cámaras con muestras. En las dos
 //       pieles, en 395 × 821 (el teléfono de verdad) y 395 × 741 (la batería), de pie y apaisado, y en 1280 × 800;
 //       en los cuatro cuadros (de pie, 821) o en 4:3 y 9:16;
 //   2 · el detector (tests/lib/encimados.js) recorre todas las cámaras —una variante de cada una— y las variantes
@@ -12,10 +11,9 @@
 //   3 · el riel de COLOR hace lo de AJUSTES › COLOR (los mismos mandos): una muestra de fábrica, el color libre,
 //       guardar en una ranura y volver; VFD con las suyas; TEJIDO con tres tintas; sin colores no sale y la imagen
 //       recupera su sitio;
-//   4 · la imagen no se encoge por los rieles (si hace falta, se tienden en horizontal debajo y encima de ella) y
-//       cuánto mide en cada cuadro (para la hoja antes / ahora).
+//   4 · el visor y la captura conservan sus cajas, y cada banda admite como máximo una tira con fichas enteras.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/encimados.cjs [--shots carpeta]
-//   --auditoria archivo.json [--shots carpeta]: censo de cámara y evidencia visual, sin aserciones.
+//   --auditoria archivo.json [--shots carpeta] [--bandas carpeta]: censo de cámara y evidencia visual, sin aserciones.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -26,7 +24,13 @@ const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
 const auditAt = process.argv.indexOf('--auditoria');
 const auditoria = auditAt >= 0 ? path.resolve(process.argv[auditAt + 1]) : '';
+const bandsAt = process.argv.indexOf('--bandas');
+const bandas = bandsAt >= 0 ? path.resolve(process.argv[bandsAt + 1]) : process.env.FLIP_BANDAS;
+const rutaMedidas = auditoria || process.env.FLIP_MEDIDAS_CAMARA;
 if (shots) fs.mkdirSync(shots, { recursive: true });
+if (bandas) fs.mkdirSync(bandas, { recursive: true });
+const RECORTES = new Set(['reposo', 'digital-reposo', 'color', 'camaras-film', 'camaras-digital', 'camaras-custom',
+  'variantes', 'parametros-frame', 'secciones', 'clon', 'reaccion', 'pixel-fino', 'paseo', 'escaner']);
 const DET = path.join(__dirname, 'lib', 'encimados.js');
 const REFS = path.join(__dirname, 'lib', 'clon-refs.js');
 const SCENE = { scene: 'roomLit', w: 1280, h: 720, fps: 30 };
@@ -53,6 +57,7 @@ const cruza = (a, b) => !!a && !!b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w -
 async function abre(browser, cfg, piel, medir = false) {
   const context = { viewport: { width: cfg.vp[0], height: cfg.vp[1] } };
   if (!cfg.touch && !WEBKIT) Object.assign(context, { isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+  if (bandas && medir) context.deviceScaleFactor = 2;
   // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
   const setupContext = medir ? context => context.addInitScript(() => {
     addEventListener('click', event => {
@@ -117,15 +122,28 @@ async function censaCamara(browser) {
           flipFavoritos.marcar(true);
         }
       });
-      const estado = async (id, referencia, imagen = false, extra = {}) => {
+      let referencia, capturaBase;
+      const estado = async (id, imagen = false, extra = {}) => {
         await esperaBanda(page);
         const dato = await page.evaluate(opts => __encimados(opts), {
-          ignorar: IGNORAR, camara: { referencia, minimo: h === 741 ? 64 : h === 880 ? 68 : 0 },
+          ignorar: IGNORAR, camara: { referencia, capturaBase, minimo: h === 741 ? 71 : h === 880 ? 68 : 0 },
         });
         pantallas.push({ tamano, piel, estado: id, ...dato, ...extra });
         if (imagen && shots) await page.screenshot({ path: path.join(shots, [tamano, piel, id].join('-') + '.jpg'),
           type: 'jpeg', quality: 83, scale: 'css', animations: 'disabled' });
-        return dato.camara.imagen;
+        referencia ||= dato.camara.imagen;
+        capturaBase ||= dato.camara.caras;
+        const movil = tamano === '360x740' || tamano === '395x821';
+        if (bandas && ((movil && RECORTES.has(id)) || (w === 1280 && piel === 'interfaz' && id === 'camaras-digital'))) {
+          if (piel === 'interfaz') await page.waitForFunction(() => document.body.classList.contains('si-bordes-listos'));
+          await page.evaluate(() => document.activeElement?.blur());
+          const hi = await page.locator('#cameraContext').boundingBox();
+          const lo = await page.locator('.deck-main').boundingBox();
+          const y = Math.floor(hi.y);
+          await page.screenshot({ path: path.join(bandas, [tamano, piel, id].join('-') + '.jpg'),
+            type: 'jpeg', quality: 94, scale: 'device', animations: 'disabled',
+            clip: { x: 0, y, width: w, height: Math.ceil(lo.y + lo.height) - y } });
+        }
       };
       const clickVisible = async selector => {
         const key = page.locator(selector).first();
@@ -133,41 +151,50 @@ async function censaCamara(browser) {
         await key.click();
         return true;
       };
-      const ajustes = async (id, referencia, imagen = false) => {
+      const ajustes = async (id, imagen = false, secciones = false) => {
         await clickVisible('#deckAdjust');
         await page.waitForFunction(() => document.body.classList.contains('cam-edit-open'));
         await page.locator('#palettes').evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
-        await estado(id, referencia, imagen);
+        await estado(id, imagen);
+        if (secciones) {
+          await page.locator('#cameraSection').click();
+          await estado('secciones');
+          const sections = await page.evaluate(() => flipConsole.state().sections);
+          for (const sec of sections) {
+            await page.locator('#csSections [data-sec="' + sec + '"]').click();
+            await estado('parametros-' + sec);
+            await page.locator('#cameraSection').click();
+          }
+        }
         await page.evaluate(() => _toggleCamEdit(false));
       };
       await pon(page, 'FILM', 'RETRATO400');
       await aspecto(page, '9:16');
       await page.waitForFunction(() => !document.querySelector('#osdHint.is-on'), null, { timeout: 4000 }).catch(() => {});
       const costo = await costoEnReposo(context, page);
-      const base = await estado('reposo', undefined, true, { costo });
-      await clickVisible('#navCameraToggle[aria-expanded="false"]');
+      await estado('reposo', true, { costo });
+      await page.locator('#navCameraToggle').click();
       for (const grupo of ['film', 'digital', 'custom']) {
-        await clickVisible('#deckGroups [data-group="' + grupo + '"]');
-        await estado('camaras-' + grupo, base, true);
+        await page.waitForFunction(grupo => document.querySelector('#cameraFamily').dataset.family === grupo, grupo);
+        await estado('camaras-' + grupo, true);
+        await page.locator('#cameraFamily').click();
       }
-      await clickVisible('#deckGroups [data-group="film"]');
-      await clickVisible('#camDeck [data-nav-all]');
-      await estado('todas', base, true);
+      await page.locator('[data-nav-all]').click();
+      await estado('todas', true);
       await page.keyboard.press('Escape');
-      await page.evaluate(() => document.querySelector('#navPicker[open]')?.close());
-      await clickVisible('#navCameraToggle[aria-expanded="true"]');
-      await ajustes('parametros', base, true);
+      await page.locator('#navCameraToggle').click();
+      await ajustes('parametros', true, true);
       await pon(page, 'DSI', 'STD');
-      const dsi = await estado('digital-reposo');
-      // El acceso directo, si existe, conserva su número de toques. En la
-      // versión plegada antigua hay que abrir la tira para que aparezca.
-      const varianteKey = '#camDeck [data-nav-open="variants"]';
-      if (!await page.locator(varianteKey).first().isVisible()) await clickVisible('#navCameraToggle[aria-expanded="false"]');
-      await clickVisible(varianteKey);
-      await estado('variantes', dsi, true);
+      await estado('digital-reposo');
+      await page.locator('#cameraColorOpen').click();
+      await estado('color');
+      await page.locator('#gesColor .ges-libre').click();
+      await estado('color-libre');
+      await page.locator('#gesColor .ges-libre').click();
+      await page.locator('#navCameraToggle').click();
+      await page.locator('#navRail [data-nav-open="variants"]').click();
+      await estado('variantes', true);
       await page.keyboard.press('Escape');
-      await page.evaluate(() => document.querySelector('#navPicker[open]')?.close());
-      await clickVisible('#navCameraToggle[aria-expanded="true"]');
       const clon = await page.evaluate(() => flipClon.looks()[0]?.id);
       for (const [f, v, nombre] of FILAS_PROPIAS) {
         const variante = f === 'CLON' ? clon : v;
@@ -178,16 +205,24 @@ async function censaCamara(browser) {
         await pon(page, f, variante);
         if (sello) await page.waitForFunction(antes => flipPapel.state().frames > antes.papel ||
           (flipEstampilla.state().frames > antes.plano && flipEstampilla.state().papel === 'plano'), sello, { timeout: 15000 });
-        const caja = await estado(nombre, undefined, true);
-        await ajustes(nombre + '-parametros', caja);
+        await estado(nombre, true);
+        await ajustes(nombre + '-parametros');
+        if (nombre === 'clon') {
+          await page.locator('#navCameraToggle').click();
+          await page.locator('[data-nav-all]').click();
+          await page.locator('#navPicker .nav-option', { hasText: 'Favoritos' }).click();
+          await estado('favoritos-en-camaras');
+          await page.locator('#navCameraToggle').click();
+          await page.locator('#navCameraToggle').click();
+        }
       }
       const families = await page.evaluate(() => Object.entries(CAM_FAMILIES)
         .filter(([id]) => id !== 'CLON').map(([id, { variants }]) => [id, variants[0].id]));
       for (const [family, variant] of families) {
         await pon(page, family, variant);
         const id = family + ':' + variant;
-        const caja = await estado(id);
-        await ajustes(id + '-parametros', caja);
+        await estado(id);
+        await ajustes(id + '-parametros');
       }
       console.log(tamano + ' ' + piel + ' · ' + pantallas.filter(p => p.tamano === tamano && p.piel === piel).length + ' estados medidos');
       if (errors.length) {
@@ -195,9 +230,10 @@ async function censaCamara(browser) {
         pantallas.find(p => p.tamano === tamano && p.piel === piel).errores = mensajes;
         console.error(tamano + ' ' + piel, mensajes);
       }
-      fs.writeFileSync(auditoria, JSON.stringify(pantallas, null, 2) + '\n');
+      if (rutaMedidas) fs.writeFileSync(rutaMedidas, JSON.stringify(pantallas, null, 2) + '\n');
     } finally { await context.close(); }
   }
+  return pantallas;
 }
 
 // Si los rieles viven en el cristal, comprueba que se use el mayor
@@ -216,12 +252,12 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
   const t = r.bandaFija || r.vertical ? { mejor: Math.min(G.w, (G.h - r.reserva.t - r.reserva.b) * r.a) } : tamanos(G, r.a, conColor);
   assert.ok(I.w >= t.mejor - 1.5 && (!t.cabe || I.w >= t.v136 - 1.5), donde + ': la imagen no se encoge por los rieles (' + r.modo + '): ' + JSON.stringify({ imagen: I, ...t }));
   assert.ok(I && G && r.der, donde + ': imagen, cristal y riel derecho: ' + JSON.stringify(r));
-  assert.equal(!!r.izq, conColor, donde + ': el riel de COLOR sale ' + (conColor ? 'con' : 'sin') + ' colores: ' + JSON.stringify(r.izq));
+  assert.equal(r.bandaFija ? r.color : !!r.izq, conColor, donde + ': el riel de COLOR sale ' + (conColor ? 'con' : 'sin') + ' colores: ' + JSON.stringify(r.izq));
   for (const riel of [r.der, r.izq]) {
     if (!riel) continue;
     assert.ok(!cruza(riel, I), donde + ': un riel cruza la imagen: ' + JSON.stringify({ riel, I }));
     if (r.bandaFija) {
-      const fuera = riel === r.izq ? riel.y + riel.h <= G.y + 0.5 : riel.y >= G.y + G.h - 0.5;
+      const fuera = riel.y >= G.y + G.h - 0.5;
       assert.ok(fuera && riel.x >= 0 && riel.x + riel.w <= r.ancho + 0.5 && riel.y >= 0 && riel.y + riel.h <= r.alto + 0.5,
         donde + ': el riel sale de su banda: ' + JSON.stringify({ riel, G }));
     } else {
@@ -245,7 +281,11 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
   const medidas = {};
   let revisadas = 0;
   try {
-    if (auditoria) { await censaCamara(browser); return; }
+    const censo = await censaCamara(browser);
+    if (auditoria) return;
+    const fallas = censo.filter(p => p.camara.fallas.length || p.cruces.length || p.cortes.length || p.sobreImagen.length || p.errores);
+    assert.equal(fallas.length, 0, 'geometría de las dos bandas · ' + JSON.stringify(fallas.slice(0, 6)));
+    step('Censo de las dos bandas', { pantallas: censo.length });
     for (const cfg of CONFIGS) for (const piel of ['interfaz', 'objeto']) {
       const k = cfg.n + ' ' + piel;
       const { context, page, errors } = await abre(browser, cfg, piel);
@@ -262,13 +302,17 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
       medidas[k] = {};
       for (const a of cfg.aspectos) {
         await aspecto(page, a);
+        let referencia;
         for (const [f, v] of lista) {
           await pon(page, f, v);
           const donde = k + ' · ' + a + ' · ' + f + ':' + v;
           const [d, r] = await page.evaluate(o => [__encimados(o), {
             vertical: matchMedia('(max-width: 1023px) and (orientation: portrait)').matches, a: OUT_W / OUT_H, consola: document.getElementById('camDeck').getBoundingClientRect().top, ...flipGestos.rieles(),
+            color: !document.getElementById('cameraColorOpen').hidden,
             bandaFija: document.body.classList.contains('camara-un-nivel'), ancho: innerWidth, alto: innerHeight,
           }], { ignorar: IGNORAR });
+          referencia ||= d.imagen;
+          assert.deepEqual(d.imagen, referencia, donde + ': el cuadro no cambia entre cámaras');
           revisaRieles(r, donde, CON_COLOR.has(f + ':' + v), objetoAncho);
           if (d.cruces.length || d.cortes.length || d.sobreImagen.length) problemas.push({ donde, cruces: d.cruces.slice(0, 4), cortes: d.cortes.slice(0, 4), sobreImagen: d.sobreImagen.slice(0, 4) });
           // (antes —v136, sin rieles— la imagen llenaba el cristal: es la cuenta de relayout sobre el mismo cristal)
@@ -280,28 +324,27 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
         }
       }
       assert.deepEqual(problemas, [], k + ': nada encimado, cortado ni sobre la imagen');
-      if (cfg.vp[0] > cfg.vp[1] && cfg.touch) {
-        const fila = await page.locator('#deckGroups').evaluate(n => ({ ancho: n.clientWidth, contenido: n.scrollWidth }));
-        assert.ok(fila.contenido <= fila.ancho, k + ': todos los cajones caben en horizontal: ' + JSON.stringify(fila));
-      }
       step(k + ': rieles fuera de la imagen y nada encimado, cortado ni sobre la imagen', { cuadros: cfg.aspectos, camaras: lista.length, imagen: medidas[k] });
       if (objetoAncho) {
         await aspecto(page, '4:3');
         await pon(page, 'DSI', 'STD');
+        await page.locator('#cameraColorOpen').click();
         const color = await page.locator('#gesColor .ges-muestras').evaluate(fila => {
           const riel = fila.getBoundingClientRect();
           return [...fila.querySelectorAll('.ges-muestra')].filter(b => {
             const tecla = b.getBoundingClientRect();
-            return tecla.height >= 44 && tecla.top >= riel.top - 0.5 && tecla.bottom <= riel.bottom + 0.5;
+            return tecla.width >= 44 && tecla.left >= riel.left - 0.5 && tecla.right <= riel.right + 0.5;
           }).length;
         });
-        assert.equal(color, 10, k + ': las diez muestras de DSi se ven enteras de pie');
+        assert.equal(color, 10, k + ': las diez muestras de DSi se ven enteras en computadora');
+        await page.locator('#navCameraToggle').click();
       }
 
       // ── 3 · el riel de COLOR (una vez por piel, en el teléfono de verdad) ──
       if (cfg.n === '395×821') {
         await aspecto(page, '9:16');
         await pon(page, 'DSI', 'STD');
+        await page.locator('#cameraColorOpen').click();
         const c0 = await page.evaluate(() => flipColores.estado());
         assert.ok(c0.visible && c0.muestras === 10 && !c0.libre, piel + ' · DSi: sus diez colores de fábrica en el riel: ' + JSON.stringify(c0));
         await page.locator('#gesColor .ges-muestra').nth(3).click();
@@ -325,13 +368,18 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
         await page.waitForTimeout(150);
         const c5 = await page.evaluate(() => ({ e: flipColores.estado(), custom: camCustomPal, activePal }));
         assert.ok(!c5.e.libre && c5.custom === null && c5.activePal === 3 && c5.e.puesta === 3, piel + ' · otro toque al aro vuelve a los de fábrica: ' + JSON.stringify(c5));
+        await page.locator('#navCameraToggle').click();
         await pon(page, 'VFD', 'STD');
+        await page.locator('#cameraColorOpen').click();
         const vfd = await page.evaluate(() => flipColores.estado());
+        await page.locator('#navCameraToggle').click();
         await pon(page, 'TESELA', 'TEJIDO');
+        await page.locator('#cameraColorOpen').click();
         await page.locator('#gesColor .ges-libre').click();
         await page.waitForTimeout(150);
         const tej = await page.evaluate(() => ({ e: flipColores.estado(), campos: [...document.querySelectorAll('#gesColor .ges-campo')].filter(c => !c.hidden).map(c => c.querySelector('small').textContent) }));
         await page.locator('#gesColor .ges-libre').click();
+        await page.locator('#navCameraToggle').click();
         await aspecto(page, '4:3');
         await pon(page, 'AUTO03', 'DAY');
         const sin = await page.evaluate(() => ({ e: flipColores.estado(), r: flipGestos.rieles() }));

@@ -166,10 +166,14 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
         --si-g-tinta: linear-gradient(#f0f, #f0f) !important;
         --si-g-tecla: linear-gradient(#f0f, #f0f) !important;
         --si-g-banda-ficha: linear-gradient(#f0f, #f0f) !important;
+        --si-g-masc-verde: linear-gradient(#f0f, #f0f) !important;
+        --si-g-masc-rojo: linear-gradient(#f0f, #f0f) !important;
+        --si-g-masc-azul: linear-gradient(#f0f, #f0f) !important;
         --si-g-banda-tecla: linear-gradient(#f0f, #f0f) !important;
         --si-grano-op: 1 !important;
         --si-grano-intensidad: 1 !important;
       }
+      body[data-piel] #cameraFamily::after { filter: none !important; }
       body[data-piel] .si-grano-cuerpo { fill: #f0f; }
     ` });
     await page.waitForTimeout(250);

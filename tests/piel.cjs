@@ -18,7 +18,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, abreVariantes, abreCamaras, aReposo, aLaVista } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const CAM = { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } };
 // (v157: también la capa de encima, la que va sobre la letra y los iconos, y la del rótulo de la tira de cámaras)
@@ -65,7 +65,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     step('el canto comido se hornea al arrancar', { texturas: horno.texturas, escala: horno.escala, ms: horno.ms });
 
     // ── 2 · Forma: manchas sin esquina cortada ni contorno, con su radio ──
-    await page.locator('#navRail [data-nav-open="variants"]').click();
+    await abreVariantes(page);
     await page.waitForTimeout(350);
     const forma = await page.evaluate(() => {
       const cs = (e, p) => getComputedStyle(e, p || null);
@@ -81,7 +81,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       }
       const r = (sel, p) => { const e = document.querySelector(sel); return e ? cs(e, p).borderTopLeftRadius : null; };
       out.radios = {
-        tecla: r('#navPicker [data-nav-variant]'), modo: r('#shellModule', '::before'), ficha: r('.deck-group.is-on', '::before'),
+        tecla: r('#navPicker [data-nav-variant]'), modo: r('#shellModule', '::before'), ficha: r('#cameraFamily'),
         hoja: r('#navPicker .nav-panel'), toma: r('#deckGallery b'),
       };
       // el color de la mancha (núcleo) es el de la tecla, no un contorno
@@ -92,7 +92,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.deepEqual(forma.cortadas, [], 'ninguna esquina cortada');
     assert.deepEqual(forma.conContorno, [], 'ningún contorno de línea');
     assert.deepEqual(forma.sinCanto, [], 'cada mancha lleva su canto comido: ' + forma.sinCanto.join(', '));
-    assert.deepEqual(forma.radios, { tecla: '8px', modo: '999px', ficha: '999px', hoja: '14px', toma: '12px' }, 'los radios: ' + JSON.stringify(forma.radios));
+    assert.deepEqual(forma.radios, { tecla: '8px', modo: '999px', ficha: '10px', hoja: '0px', toma: '12px' }, 'los radios: ' + JSON.stringify(forma.radios));
     const hex = c => '#' + c.match(/\d+/g).slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('').toUpperCase();
     assert.equal(hex(forma.mancha[0]), forma.mancha[1].toUpperCase(), 'la tecla apagada es una mancha del color de la tecla de la banda');
     step('formas: manchas curvas, sin esquina cortada ni contorno', forma.radios);
@@ -110,7 +110,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
         const s = getComputedStyle(e);
         if (/Doto/.test(s.fontFamily) && parseFloat(s.fontSize) <= 12.5 && s.visibility !== 'hidden') puntos.push(e.id || e.className || e.tagName);
       }
-      const pesos = Object.fromEntries(['#shellModuleName', '#shellLauncher [data-module="portal"]', '.deck-group', '#navRail [data-nav-open="variants"] span', '#navRail [data-nav-open="variants"]'].map(sel => [sel, +getComputedStyle(document.querySelector(sel)).fontWeight]));
+      const pesos = Object.fromEntries(['#shellModuleName', '#shellLauncher [data-module="portal"]', '#cameraFamily', '#navPicker [data-nav-variant] span', '#lcdLook'].map(sel => [sel, +getComputedStyle(document.querySelector(sel)).fontWeight]));
       return { pesos, chivo: document.fonts.check('800 12px Chivo') && /^"?Chivo/.test(getComputedStyle(document.querySelector('#shellLauncher [data-module="portal"]')).fontFamily), modo: t('#shellModuleName'), filtro: t('#shellLauncher [data-module="portal"]'), ascii: t('#shellLauncher [data-module="ascii"]'), variante: t('#navPicker [data-nav-variant]'), lectura: t('#lcdLook'), toma: !!document.querySelector('.si-toma .hw-print'), placa: !!document.querySelector('.si-placa, #camDeck .rollo-pie'), seccion: (sel => document.querySelector(sel) ? t(sel) : null)('.si-cajon-fila:not([hidden]) > small'),   // (modulos v137: la fila FILTROS, con su rótulo, salió del cajón; si queda un rótulo a la vista, en minúsculas)
         familia: cs('#lcdFps').fontFamily, puntos };
     });
@@ -142,7 +142,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const sinLetra = `
       body * { -webkit-text-fill-color: transparent !important; }
       body svg:not(#deckShutter .silueta) { visibility: hidden !important; }
-      #shellModuleName, #lcdLook, .deck-group > span, #navRail [data-nav-open="variants"] > span { background: none !important; }
+      #shellModuleName, #lcdLook { background: none !important; }
     `;
     const medirGrano = async (selector = '#shellLcd', recorte = [6, 4, -6, -4]) => {
       const liso = await page.addStyleTag({ content: sinLetra });
@@ -222,15 +222,24 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       const medidas = {};
       medidas.tierra = await medirGrano();
       medidas.camara = await medirGrano('#shellModule', [17, 11, -17, -11]);
-      medidas.digital = await medirGrano('.deck-group.is-on', [20, 13, -20, -13]);
+      await abreCamaras(page, 'digital');
+      medidas.digital = await medirGrano('#cameraFamily', [5, 8, -5, -8]);
+      await aReposo(page);
       medidas.variantes = await medirGrano('#navRail [data-nav-open="variants"]', [10, 8, -10, -8]);
-      medidas.mascota = await medirGrano('#deckShutter .silueta', [13, 46, 37, 64]);
-      medidas.pista = await medirGrano('#deckModeSwitch', [26, 15, -10, -15]);
-      medidas.punto = await medirGrano('#deckModeSwitch > i', [4, 4, -4, -4]);
+      medidas.mascota = await medirGrano('#deckShutter .silueta', [8, 32, 40, 39]);
+      medidas.pista = await medirGrano('.cam-mode-track', [18, 5, 28, 12]);
+      medidas.punto = await medirGrano('.cam-mode-thumb', [2.5, 2.5, -2.5, -2.5]);
+      await page.locator('#cameraColorOpen').click();
       const tinte = await page.addStyleTag({ content: DYE });
-      const muestra = await caja(page, '#gesColor .ges-muestra.is-on i');
+      const selected = await aLaVista(page, '#gesColor .ges-muestra.is-on');
+      const muestra = await selected.locator('i').boundingBox();
+      assert.ok(await selected.evaluate(el => {
+        const { x, y, width, height } = el.querySelector('i').getBoundingClientRect();
+        return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }), 'se fotografía la muestra activa entera y a la vista');
       const pixeles = await magenta(page, { x: muestra.x + 4, y: muestra.y + 4, width: muestra.width - 8, height: muestra.height - 8 });
       await tinte.evaluate(node => node.remove());
+      await aReposo(page);
       assert.equal(pixeles, 0, 'ni una mota de grano sobre la muestra de color');
       return medidas;
     };
@@ -244,7 +253,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && flipPiel.bordes().listo);
     const rangos = { clara: [1.1, 1.6], media: [2.4, 3.5], oscura: [3.8, 5.4] };
     const tonos = {
-      claro: { tierra: 'clara', camara: 'oscura', digital: 'oscura', variantes: 'clara', mascota: 'media', pista: 'clara', punto: 'oscura' },
+      claro: { tierra: 'clara', camara: 'oscura', digital: 'media', variantes: 'clara', mascota: 'media', pista: 'clara', punto: 'oscura' },
       oscuro: { tierra: 'oscura', camara: 'clara', digital: 'clara', variantes: 'oscura', mascota: 'media', pista: 'oscura', punto: 'clara' },
     };
     const entre = (n, min, max) => n >= min && n <= max;
@@ -290,7 +299,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.ok(cantoPildora.ancho1090 >= 1.5 && cantoPildora.ancho1090 <= 2.2, 'canto de píldora limpio y angosto (10–90 % en 1.5–2.2 px CSS): ' + JSON.stringify(cantoPildora));
     assert.equal(cantoPildora.halo, 0, 'sin aureola fuera de la píldora: ' + JSON.stringify(cantoPildora));
     // El disparador (la mascota): cuerpo horneado con el mismo canto limpio, sin rocío de tinta ni aureola.
-    const mascota = await page.evaluate(() => { const b = document.getElementById('deckShutter').getBoundingClientRect(), i = document.querySelector('#deckShutter .silueta .horneada'); return { horno: /^blob:/.test(i.getAttribute('href') || ''), trazo: getComputedStyle(document.querySelector('#deckShutter .silueta > g > g')).display, clip: { x: b.x + 37, y: b.y - 6, width: 12, height: 16 } }; });
+    const mascota = await page.evaluate(() => { const b = document.querySelector('#deckShutter .silueta').getBoundingClientRect(), i = document.querySelector('#deckShutter .silueta .horneada'); return { horno: /^blob:/.test(i.getAttribute('href') || ''), trazo: getComputedStyle(document.querySelector('#deckShutter .silueta > g > g')).display, clip: { x: b.x + b.width / 2 - 4, y: b.y - 5, width: 8, height: 13 } }; });
     const lineaMascota = await page.evaluate(async data => {
       const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
@@ -318,7 +327,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.ok(mascota.horno && mascota.trazo === 'none', 'el disparador lleva su cuerpo horneado y ya no pinta el trazo vectorial: ' + JSON.stringify(mascota));
     assert.ok(lineaMascota.tintaOsc === 0 && lineaMascota.ancho1090 >= 1.5 && lineaMascota.ancho1090 <= 2.2, 'el disparador pierde rocío y aureola: canto limpio 1.5–2.2 px CSS: ' + JSON.stringify(lineaMascota));
     // Nunca grano sobre el visor ni sobre el interior del marco del visor.
-    await page.locator('#navRail [data-nav-open="variants"]').click();
+    await abreVariantes(page);
     const dye = await page.addStyleTag({ content: DYE });
     await page.waitForTimeout(200);
     const cajon = await caja(page, '#navPicker .nav-panel'), visor = await caja(page, '#display');
@@ -327,7 +336,11 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const sobreImagen = e => e.x >= visor.x - 0.5 && e.x + e.width <= visor.x + visor.width + 0.5 && e.y >= visor.y - 0.5 && e.y + e.height <= visor.y + visor.height + 0.5;
     const esquinas = [];
     for (const e of [{ x: cajon.x, y: cajon.y, width: 5, height: 5 }, { x: cajon.x + cajon.width - 5, y: cajon.y, width: 5, height: 5 }]) if (sobreImagen(e)) esquinas.push(await magenta(page, e));
-    const enHoja = await magenta(page, { x: cajon.x + 140, y: cajon.y + 13, width: cajon.width - 180, height: 4 });
+    const juntas = await page.evaluate(() => {
+      const [a, b] = [...document.querySelectorAll('#navPicker .nav-content [data-nav-variant]')].map(el => el.getBoundingClientRect());
+      return { x: a.right + 2, y: a.top + 7, width: b.left - a.right - 4, height: a.height - 14 };
+    });
+    const enHoja = await magenta(page, juntas);
     const marcoCheck = await page.evaluate(() => {
       const cv = document.getElementById('siMarcoVisor'), ds = getComputedStyle(document.getElementById('display'));
       const g = cv && cv.getContext('2d');
@@ -340,8 +353,9 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     });
     assert.equal(enVisor, 0, 'ni una mota de grano sobre el visor');
     assert.ok(marcoCheck.maxA === 0 && marcoCheck.filter === 'none' && marcoCheck.mask === 'none' && marcoCheck.clip === 'none', 'el marco del visor deja limpia la foto y sin filter/mask/clip-path en #display: ' + JSON.stringify(marcoCheck));
-    assert.ok(esquinas.every(v => v === 0), 'ni en las esquinas redondas de la hoja que sube sobre el visor: ' + JSON.stringify(esquinas));
-    assert.ok(enHoja > 0.98, 'y la hoja sí lleva grano: ' + enHoja);
+    assert.ok(cajon.y >= visor.y + visor.height - .5 && esquinas.every(v => v === 0),
+      'la banda de variantes y sus bordes quedan fuera de la foto: ' + JSON.stringify(esquinas));
+    assert.ok(enHoja > 0.98, 'y la tierra visible entre fichas sí lleva grano: ' + enHoja);
     await dye.evaluate(node => node.remove());
     await page.evaluate(() => _setCamFamily('DSI'));
     await page.waitForTimeout(250);
@@ -352,14 +366,16 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     // ── 5 · Sin rayas entre cortes (densidad de la pantalla: ' + dpr + ') ──
     await page.evaluate(() => { document.body.dataset.grano = 'no'; });
     const limpio = await page.addStyleTag({ content: 'body .grano { display: none !important; } body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #navPicker .nav-option img { display: none !important; } #navPicker .nav-option img + span { background: none !important; }' });   // (la muestra de cada variante es una foto: aquí se mira la mancha de la tecla, no la foto)
-    await page.locator('#navRail [data-nav-open="variants"]').click();
+    await abreVariantes(page);
     await page.waitForTimeout(400);
     await page.keyboard.press('Escape');
     const rayas = {};
-    for (const sel of ['#shellModule', '#navPicker [aria-current="true"]', '#navPicker [data-nav-variant]:not([aria-current])', '.deck-group.is-on']) {   // (modulos v137: los filtros salieron del cajón)
-      if (sel.startsWith('#navPicker') && !await page.locator('#navPicker').isVisible()) await page.locator('[data-nav-open="variants"]').click();
+    for (const sel of ['#shellModule', '#navPicker [aria-current="true"]', '#navPicker [data-nav-variant]:not([aria-current])', '#cameraFamily']) {   // (modulos v137: los filtros salieron del cajón)
+      if (sel.startsWith('#navPicker')) await abreVariantes(page);
       if (!sel.startsWith('#navPicker') && await page.locator('#navPicker').isVisible()) await page.keyboard.press('Escape');
-      const r = await page.evaluate(sel => { const e = document.querySelector(sel), b = e.getBoundingClientRect(), s = getComputedStyle(e); const iy = parseFloat(s.getPropertyValue('--si-iy')) || 0, ix = parseFloat(s.getPropertyValue('--si-ix')) || 0; const h = b.height - 2 * iy; return { x: b.x + ix + h / 2 + 2, y: b.y + iy + 5, width: b.width - 2 * ix - h - 4, height: h - 10 }; }, sel);   // (lejos del canto moteado: ahí el ruido es a propósito)
+      if (sel === '#cameraFamily') await abreCamaras(page, 'digital');
+      await aLaVista(page, sel);
+      const r = await page.evaluate(sel => { const e = document.querySelector(sel), b = e.getBoundingClientRect(), s = getComputedStyle(e); const iy = parseFloat(s.getPropertyValue('--si-iy')) || 0, ix = parseFloat(s.getPropertyValue('--si-ix')) || 0; const h = b.height - 2 * iy, w = b.width - 2 * ix, margin = Math.min(h / 2 + 2, w / 4); return { x: b.x + ix + margin, y: b.y + iy + 5, width: w - 2 * margin, height: h - 10 }; }, sel);   // (lejos del canto moteado: ahí el ruido es a propósito)
       const shot = (await page.screenshot({ clip: r })).toString('base64');
       rayas[sel] = await page.evaluate(async data => {
         const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
@@ -380,9 +396,10 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     step('sin rayas entre cortes', rayas);
 
     // ── 6 · Blancos de toque de 44 px ──
+    await aReposo(page);
     const toques = await page.evaluate(() => {
       const chicos = [];
-      for (const e of document.querySelectorAll('#shellTop .hw, .si-banda-cabeza button, .deck-group, #camDeck .deck-main .hw, .si-placa')) {
+      for (const e of document.querySelectorAll('#shellTop .hw, #cameraContext button, #camDeck .deck-main .hw, .si-placa')) {
         const r = e.getBoundingClientRect();
         if (!r.width || getComputedStyle(e).visibility === 'hidden') continue;
         if (e.classList.contains('si-placa')) continue;
@@ -397,7 +414,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const tierra = async () => page.evaluate(() => {
       const cs = sel => getComputedStyle(document.querySelector(sel)), raiz = getComputedStyle(document.body);
       const zonas = {};
-      for (const sel of ['#camBody', '#shellTop', '#camDeck', '.si-banda-cabeza', '.deck-groups', '.deck-looks', '.deck-main']) { const e = cs(sel); zonas[sel] = e.backgroundImage !== 'none' ? e.backgroundImage.slice(0, 48) : e.backgroundColor; }
+      for (const sel of ['#camBody', '#shellTop', '#camDeck', '#cameraContext', '#cameraChoose', '#cameraHome', '.deck-main']) { const e = cs(sel); zonas[sel] = e.backgroundImage !== 'none' ? e.backgroundImage.slice(0, 48) : e.backgroundColor; }
       const portada = cs('#splash'), aparte = getComputedStyle(document.querySelector('.splash-hero'), '::before'), letra = document.querySelector('.splash-hero .rv-letra path');
       // (el matiz de cada color del campo, en grados; morado y violeta caen entre 235 y 335)
       const matices = (raiz.getPropertyValue('--si-campo').match(/rgba?\(([^)]+)\)/g) || []).map(c => { const [r, g, b] = c.match(/[\d.]+/g).map(Number), M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m; if (!d) return -1; const h = M === r ? ((g - b) / d) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return Math.round((h * 60 + 360) % 360); });
@@ -419,8 +436,10 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     // ── 7b · Tema claro: claro entero alrededor de la imagen (la imagen, el único rectángulo oscuro) ──
     const luz = async () => {
       const zonas = await page.evaluate(() => {
-        const r = sel => document.querySelector(sel).getBoundingClientRect(), osd = r('#osd'), img = r('#display'), cab = r('#navRail'), grupos = r('#deckGroups');
-        const out = { cabeza: { x: cab.x + 2, y: cab.y + 6, width: 4, height: cab.height - 12 }, grupos: { x: grupos.x, y: grupos.bottom - 4, width: 3, height: 3 } };
+        const r = sel => document.querySelector(sel).getBoundingClientRect(), osd = r('#osd'), img = r('#display'), context = r('#cameraContext'), capture = r('#camDeck .deck-main');
+        const regreso = r('#navCameraToggle');
+        const out = { contexto: { x: regreso.right + 2, y: context.y + 8, width: 4, height: context.height - 16 },
+          entreBandas: { x: context.x + 2, y: context.bottom + 2, width: capture.width - 4, height: capture.top - context.bottom - 4 } };
         if (img.top - osd.top > 6) out.visor = { x: osd.x + 4, y: osd.y + 2, width: osd.width - 8, height: img.top - osd.top - 4 };
         else if (osd.bottom - img.bottom > 6) out.visor = { x: osd.x + 4, y: img.bottom + 2, width: osd.width - 8, height: osd.bottom - img.bottom - 4 };
         out.fondo = getComputedStyle(document.getElementById('camBody')).backgroundColor;
@@ -436,8 +455,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     // (v137: los rieles de cuadro, favoritos y color viven en el marco, junto a la imagen: son teclas, no fondo; aquí se mide el fondo)
     const limpio2 = await page.addStyleTag({ content: 'body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #gesRiel, #gesColor, #gesTira { visibility: hidden !important; }' });
     const luzClaro = await luz();
-    await page.locator('#navRail [data-nav-open="variants"]').click(); await page.waitForTimeout(400);
-    const cajonClaro = await page.evaluate(async () => getComputedStyle(document.querySelector('#navPicker .nav-panel')).backgroundColor);
+    await abreVariantes(page); await page.waitForTimeout(400);
+    const cajonClaro = (await luz()).contexto;
     await page.keyboard.press('Escape'); await page.waitForTimeout(250);
     await page.evaluate(() => document.getElementById('rolloTema').click());
     await page.waitForTimeout(600);
@@ -446,7 +465,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await page.waitForTimeout(400);
     await limpio2.evaluate(node => node.remove());
     const lum255 = c => { const [r, g, b] = c.match(/\d+/g).map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
-    assert.ok(Object.entries(luzClaro).filter(([k]) => k !== 'fondoVisor').every(([, v]) => v > 0.7) && lum255(luzClaro.fondoVisor) > 0.7 && lum255(cajonClaro) > 0.7, 'en tema claro, alrededor de la imagen (fondo del visor, banda, grupos y cajón) todo es claro: ' + JSON.stringify({ luzClaro, cajonClaro }));
+    assert.ok(Object.entries(luzClaro).filter(([k]) => k !== 'fondoVisor').every(([, v]) => v > 0.7) && lum255(luzClaro.fondoVisor) > 0.7 && cajonClaro > 0.7, 'en tema claro, alrededor de la imagen (fondo del visor, banda, grupos y cajón) todo es claro: ' + JSON.stringify({ luzClaro, cajonClaro }));
     assert.ok(Object.entries(luzOscuro).filter(([k]) => k !== 'fondoVisor').every(([, v]) => v < 0.2), 'y en tema oscuro sigue oscuro: ' + JSON.stringify(luzOscuro));
     step('tema claro: claro entero alrededor de la imagen; el oscuro, como estaba', { claro: luzClaro, oscuro: luzOscuro });
 

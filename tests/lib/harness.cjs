@@ -185,9 +185,11 @@ async function pickCamera(page, family, variant) {
   await abreCamaras(page, group);
   const tile = '[data-strip-family="' + family + '"]' + (film && variant ? '[data-strip-variant="' + variant + '"]' : '');
   await page.locator('#navStrip ' + tile).first().click();
-  await page.waitForFunction(f => camFamily === f &&
-    (typeof _flipPendingCamera !== 'function' || !_flipPendingCamera(f)), family);
-  await esperaBanda(page);
+  await Promise.all([
+    page.waitForFunction(f => camFamily === f &&
+      (typeof _flipPendingCamera !== 'function' || !_flipPendingCamera(f)), family),
+    esperaBanda(page),
+  ]);
   if (!film && variant) await pickVariant(page, variant);
 }
 // Se conserva la ruta original para las comparaciones con una URL de referencia.

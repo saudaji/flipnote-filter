@@ -1774,6 +1774,21 @@
   }
   mountCameraNav();
 
+  document.addEventListener('DOMContentLoaded', () => {
+    const mascota = $('deckShutter').querySelector('.silueta');
+    if (!mascota) return;
+    // La textura conserva su tamaño en píxeles CSS al reducir la silueta.
+    const { width, height } = mascota.viewBox.baseVal;
+    const patterns = [...mascota.querySelectorAll('pattern')];
+    new ResizeObserver(() => {
+      const box = getComputedStyle(mascota);
+      const escala = Math.min(parseFloat(box.width) / width, parseFloat(box.height) / height);
+      if (!(escala > 0)) return;
+      const transform = 'scale(' + 1 / escala + ')';
+      for (const pattern of patterns) pattern.setAttribute('patternTransform', transform);
+    }).observe(mascota);
+  }, { once: true });
+
   // Prueba con personas: el cronómetro y el recuento viven en esta página.
   if (new URLSearchParams(location.search).get('medir') === '1') {
     const tasks = [

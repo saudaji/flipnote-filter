@@ -66,12 +66,12 @@ async function reach(page,chip,box,goal) {
 // Parámetros en la banda de contexto (px CSS, ±1), por piel y ancho de pantalla. «tira»: el panel a la
 // derecha de «‹ Cámaras» y de la tecla de sección. Si todos los mandos caben a 75 px, la ficha (y la
 // rueda) mide 75; si no, la tira entra con «enteras» mandos enteros, rueda incluida, y 16 px de asomo:
-// ficha = (tira − 16) / enteras − 8. A 395 px son cuatro (la rueda y tres fichas); a 360 px, tres: cuatro
-// dejarían la ficha en (242 − 16) / 4 − 8 = 48,5 px, donde rótulos como LIMITAR CUADROS · SÍ, NITIDEZ ·
-// CLASSIC o FORMATO · 35 MM ya no caben en la ficha (piso de 56 px en shell.js).
+// ficha = (tira − 16) / enteras − 8. A 395 px y a 360 px son tres (la rueda y dos fichas). Cuatro a 395 px
+// dejarían la ficha en (277 − 16) / 4 − 8 = 57,25 px, donde VELOCIDAD, ACUTANCIA (CUERPO) o DREAMCAM ya
+// no caben en un renglón (10 px); a 360 px, en (242 − 16) / 4 − 8 = 48,5 px (piso de 56 px en shell.js).
 const PARAMETROS = {
-  interfaz: { 395: { tira: 277, enteras: 4, ficha: 57.25 }, 360: { tira: 242, enteras: 3, ficha: 67.34 } },
-  objeto: { 395: { tira: 275, enteras: 4, ficha: 56.75 }, 360: { tira: 242, enteras: 3, ficha: 67.34 } },
+  interfaz: { 395: { tira: 277, enteras: 3, ficha: 79 }, 360: { tira: 242, enteras: 3, ficha: 67.34 } },
+  objeto: { 395: { tira: 275, enteras: 3, ficha: 78.33 }, 360: { tira: 242, enteras: 3, ficha: 67.34 } },
 };
 const FICHA_CABE = 75, HUECO = 8, ASOMO = 16, ALTO = 44;
 // Lo que la tira acomoda como mando (el mismo censo que la app: teclas, rueda, muestras, campos).
@@ -186,7 +186,7 @@ async function checkCameraStrip(page, wheel, context, measureFilm, esperado) {
     assert.ok(result.peek === 0 && !result.masked && result.endGap === null, context + ' · todo a la vista, sin asomo ni degradado: ' + JSON.stringify(result));
   }
   if (measureFilm) {
-    // Al entrar en FILM: la rueda y las fichas que caben enteras (tres a 395 px, dos a 360 px).
+    // Al entrar en FILM: la rueda y las fichas que caben enteras (dos a 395 px y a 360 px).
     assert.equal(result.whole, esperado.enteras - 1, context + ' · fichas enteras al entrar en FILM');
     if (process.env.FLIP_RUEDA_CAPTURAS) {
       const [piel,width] = context.split(' / ');

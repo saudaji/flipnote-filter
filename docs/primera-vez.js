@@ -248,8 +248,10 @@
     desmarcar(); paso=indice;
     if(indice!==2)cerrarCajon();
     if(indice===2){
-      document.querySelector('#deckGroups [data-group="custom"]').click();
-      document.querySelector('[data-nav-all]').click();
+      // (la pestaña CUSTOM vive en la fila de familias de Cámaras; si ya es la abierta, la tecla de Cámaras
+      // ocupa su lugar con su data-group y no se toca)
+      document.querySelector('#cameraFamily [data-group="custom"]:not(#navCameraToggle)')?.click();
+      document.querySelector('#navStrip [data-nav-all]').click();
     }
     if(indice===4)flipShell.openLauncher(true);
     const mandos=[()=>$('deckShutter'),muestraDeCamara,selectorClon,()=>$('shellModule'),()=>entrada];

@@ -21,7 +21,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, pickCamera, ENGINE, probe } = require('./lib/harness.cjs');
+const { launch, openFlip, pickCamera, abreFavoritos, ENGINE, probe } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -304,14 +304,13 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
     // ── 3 · el cuadro, con un toque ──
     let n = 0;
     const toca = async sel => { await page.locator(sel).first().click(); n++; await page.waitForTimeout(160); };
-    // Banda única bajo la imagen: las miniaturas y VARIOS viven en reposo si caben; si no, en Cámaras → Favoritos.
+    // Banda única bajo la imagen: las miniaturas y VARIOS viven en reposo si caben; si no, en Favoritos (su tecla ★
+    // en reposo o, si no cabe, deslizar hacia arriba la tecla de Cámaras: el camino del arnés).
     const aLaVista = async sel => {
       const visible = () => page.evaluate(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(e).visibility !== 'hidden'; }, sel);
       await page.waitForTimeout(300);     // la banda se reparte un instante después de cambiar de cámara
       if (await visible()) return;
-      const camaras = page.locator('#navCameraToggle[aria-expanded="false"]');
-      if (await camaras.count()) await camaras.click();
-      await page.locator('[aria-controls="cameraFavorites"]').first().click();
+      await abreFavoritos(page);
       await page.waitForTimeout(250);
       assert.ok(await visible(), sel + ' queda a la vista en Favoritos');
     };

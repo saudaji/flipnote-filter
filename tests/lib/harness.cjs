@@ -196,10 +196,11 @@ async function abreFavoritos(page, { how, onSwipe } = {}) {
 
 async function aLaVista(page, sel, { onSwipe, how } = {}) {
   const visible = (typeof sel === 'string' ? page.locator(sel) : sel).filter({ visible: true }).first();
-  if (!await visible.count() && typeof sel === 'string' && /^\.ges-(fav|varios)/.test(sel)) {
+  // (cada consulta al navegador espera un cuadro de la página: con la CPU frenada, sin consultas de más.
+  // La medición de cada vuelta espera, como waitFor, a que el mando esté a la vista.)
+  if (typeof sel === 'string' && /^\.ges-(fav|varios)/.test(sel) && !await visible.count()) {
     await abreFavoritos(page, { how, onSwipe });
   }
-  await visible.waitFor({ timeout: 4500 });
   for (let move = 0; move < 18; move++) {
     const step = await visible.evaluate(n => {
       const row = n.closest('[data-cam-tira]');
@@ -221,7 +222,7 @@ async function aLaVista(page, sel, { onSwipe, how } = {}) {
       const missing = right ? box.right - clip.right : clip.left - box.left;
       const distance = Math.min(b - a, Math.max(44, missing + 30));
       return { from: { x: right ? b : a, y }, to: { x: right ? b - distance : a + distance, y }, left: row.scrollLeft };
-    });
+    }, undefined, { timeout: 4500 });
     if (!step) return visible;
     await desliza(page, step.from, step.to, onSwipe);
     await page.waitForFunction(({ sel, left }) => {
@@ -257,7 +258,7 @@ async function pickVariant(page, id) {
 
 async function pickCamera(page, family, variant) {
   if (!await page.locator('#cameraContext').count()) return pickCameraBeforeStrip(page, family, variant);
-  await aReposo(page);
+  // (abreCamaras vuelve al reposo si la tira de Cámaras no está a la vista; si ya lo está, se usa tal cual)
   const { group, film } = await page.evaluate(f => ({
     group: CAM_FAMILIES[f].grupo || 'digital', film: !!CAM_FAMILIES[f].porVariante
   }), family);

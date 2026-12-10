@@ -1718,9 +1718,10 @@
       const items = () => [...pane.querySelectorAll('button, .pal-swatch, .pcs-slot, .cs-wheel, input:not([type="hidden"])')]
         .filter(key => !key.closest('[hidden], .cs-slot'));
       const tramo = key => key.matches('.cs-wheel, .cs-key, .cs-chip, .cs-segment') ? 1 : 0;
-      // Con rueda, la tira entra con la rueda y tres fichas enteras, más el asomo, mientras la
-      // ficha no baje de 56 px: lo que pide el rótulo más largo en dos renglones con su valor.
-      const minimo = teclas => teclas.some(key => key.matches('.cs-wheel')) ? 4 : 1;
+      // Con rueda, la tira entra con la rueda y dos fichas enteras, más el asomo (a 360 px también),
+      // mientras la ficha no baje de 56 px. Tres fichas a 395 px la dejarían en 57,25 px: VELOCIDAD,
+      // ACUTANCIA o DREAMCAM (10 px) ya no caben en un renglón, y en CUERPO el rótulo va en uno.
+      const minimo = teclas => teclas.some(key => key.matches('.cs-wheel')) ? 3 : 1;
       cameraStrip(pane, { ficha: 75, items, tramo, minimo, piso: 56 });
     }
     function paintNav() {

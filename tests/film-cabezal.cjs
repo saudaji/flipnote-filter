@@ -90,9 +90,9 @@ async function navegador() {
       assert.ok(unidades >= 5, 'el detector mide la consola');
       assert.deepEqual({ cruces, cortes, sobreImagen }, { cruces: [], cortes: [], sobreImagen: [] }, tab);
     };
-    // Rueda de Parámetros a 395 px en INTERFAZ: la tira (277 px) deja la rueda y tres fichas enteras
-    // más 16 px de asomo, (277 − 16) / 4 − 8 = 57,25 px, en CÁMARA y en CABEZAL.
-    const RUEDA = 57.25;
+    // Rueda de Parámetros a 395 px en INTERFAZ: la tira (277 px) deja la rueda y dos fichas enteras
+    // más 16 px de asomo, (277 − 16) / 3 − 8 = 79 px, en CÁMARA y en CABEZAL.
+    const RUEDA = 79;
     const measure = () => page.evaluate(RUEDA => {
       const panel = document.getElementById('filmEditPanel'), host = document.getElementById('palettes');
       panel.scrollLeft = 0;   // (la tira en reposo: lo que quedó a la izquierda no se cruza con la tecla de sección)

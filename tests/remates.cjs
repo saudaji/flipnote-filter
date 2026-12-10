@@ -58,22 +58,38 @@ async function hitAreas(page) {
 }
 
 async function contrast(page, selectors = band) {
-  const labels = await page.locator(selectors).evaluateAll(nodes => nodes.flatMap(node => {
+  const targets = page.locator(selectors);
+  const labels = async () => targets.evaluateAll(nodes => nodes.flatMap((node, index) => {
     const r = node.getBoundingClientRect();
     if (!r.width || !r.height || getComputedStyle(node).visibility === 'hidden') return [];
     const range = document.createRange();
     range.selectNodeContents(node);
     const text = range.getBoundingClientRect();
-    const rect = node.textContent.trim() && text.width ? text : r;
+    const rect = text.width ? text : r;
     const button = node.closest('button');
-    const visible = !button || button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    const box = node.closest('[data-cam-tira]')?.getBoundingClientRect();
+    const x = (rect.left + rect.right) / 2, y = (rect.top + rect.bottom) / 2;
     return [{
-      label: node.textContent.trim() || node.closest('button')?.getAttribute('aria-label'),
-      x: Math.round((rect.left + rect.right) / 2),
-      y: Math.round((rect.top + rect.bottom) / 2),
-      color: getComputedStyle(node).color, visible,
+      index, label: node.textContent.trim() || node.id || button?.id,
+      x: Math.round(x), y: Math.round(y),
+      color: getComputedStyle(node).color,
+      outOfStrip: !!box && (rect.left < box.left || rect.right > box.right),
+      visible: !button || button.contains(document.elementFromPoint(x, y)),
     }];
   }));
+  const missing = new Set((await labels()).map(n => n.index));
+  const results = [];
+  while (missing.size) {
+    const current = (await labels()).filter(n => missing.has(n.index) && !n.outOfStrip);
+    if (!current.length) throw new Error('No hay rótulos alcanzables para medir contraste');
+    results.push(...await contrastPoints(page, selectors, current));
+    for (const { index } of current) missing.delete(index);
+    if (missing.size) await aLaVista(page, targets.nth(missing.values().next().value));
+  }
+  return results;
+}
+
+async function contrastPoints(page, selectors, labels) {
   // La captura deja visibles fondo, degradados y texturas de nueve cortes y esconde solo tinta e iconos.
   const css = selectors.split(',').map(selector => selector + ':not(svg)').join(',');
   const icons = selectors.split(',').filter(selector => selector.endsWith(' svg')).join(',');
@@ -141,9 +157,9 @@ async function checkTheme(page, piel) {
     const state = await page.evaluate(() => [document.body.dataset.tema, document.body.classList.contains('si-bordes-listos')]);
     const first = await contrast(page);
     await abreCamaras(page, 'digital');
-    first.push(...(await contrast(page)).filter(item => !first.some(seen => seen.label === item.label)));
+    first.push(...await contrast(page));
     await abreCatalogo(page, 'digital');
-    first.push(...(await contrast(page)).filter(item => !first.some(seen => seen.label === item.label)));
+    first.push(...await contrast(page));
     await aReposo(page);
     assert.ok(first.length >= 12, 'muestra de contraste incompleta');
     assert.deepEqual(first.filter(item => item.ratio < 4.5), [], piel + ' · primer pintado en ' + theme);

@@ -218,7 +218,9 @@ async function aLaVista(page, sel, { onSwipe, how } = {}) {
       const right = box.right > clip.right;
       const y = clip.top + clip.height / 2;
       const a = clip.left + Math.min(18, clip.width / 4), b = clip.right - Math.min(18, clip.width / 4);
-      return { from: { x: right ? b : a, y }, to: { x: right ? a : b, y }, left: row.scrollLeft };
+      const missing = right ? box.right - clip.right : clip.left - box.left;
+      const distance = Math.min(b - a, Math.max(44, missing + 30));
+      return { from: { x: right ? b : a, y }, to: { x: right ? b - distance : a + distance, y }, left: row.scrollLeft };
     });
     if (!step) return visible;
     await desliza(page, step.from, step.to, onSwipe);

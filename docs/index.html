@@ -3377,6 +3377,9 @@ html body.camara-un-nivel #cameraContext #palettes :is(.cs-key, .cs-keys button,
   color: var(--nav-ink) !important; background: var(--nav-key) !important; font: 700 10px/1.1 var(--si-fuente, var(--font-ui)) !important;
   white-space: normal; overflow-wrap: anywhere; scroll-snap-align: start; touch-action: pan-x;
 }
+body.camara-un-nivel #cameraContext #palettes .cs-chip .cs-number {
+  max-width: 100%; font-size: 12px; line-height: 1.05; overflow-wrap: anywhere;
+}
 html body.camara-un-nivel #cameraContext #palettes :is(.cs-key, .cs-keys button, .cs-chip, .cs-segment):is([aria-pressed="true"], [aria-selected="true"], .active) {
   border-color: var(--nav-ink) !important;
 }

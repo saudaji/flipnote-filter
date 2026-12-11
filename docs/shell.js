@@ -1126,25 +1126,30 @@
     looks, lookLabel, readout, cameraStrip,
   };
 
-  // Nombres largos de las fichas grandes (v166): el nombre va entero en UN renglón. La ficha se ensancha lo
-  // justo (la foto con ella) hasta 1.5 veces la de la tira; si aun así no cabe, la letra baja a 9 px; y solo
-  // si tampoco, dos renglones (data-nombre-dos). Cada nombre se mide una vez por texto y letra.
+  // Nombres de las fichas grandes (v166), en este orden: el nombre entero en UN renglón a 10 px; si no cabe, a 9 px;
+  // si tampoco, la ficha se ensancha lo justo (la foto con ella) hasta 1.5 veces la base; y solo como último
+  // recurso, dos renglones (data-nombre-dos). La ficha nunca baja de la base. Cada nombre se mide una vez por texto
+  // y letra (y la medida se guarda por texto: una ficha nueva con el mismo nombre no se vuelve a medir).
+  const medidasNombre = new Map();
   function ajustaNombres(teclas, base) {
     // (primero se lee todo, luego se mide de una vez lo que falta y al final se escribe: una maquetación por paso,
     //  no una por ficha; la tira de Cámaras lleva casi cien)
-    const vistas = [], nuevas = [];
+    const vistas = [], nuevas = [], piel = document.body.dataset.piel;
     for (const key of teclas) {
       // (el nombre: el <span> de las fichas de cámara; en las de favorito, su <strong>)
       const name = key.querySelector(':scope > strong') || key.querySelector(':scope > span');
       if (!name || !name.getClientRects().length) continue;
-      const font = getComputedStyle(name);
-      const firma = name.textContent + '|' + font.fontFamily + '|' + font.fontWeight;
       vistas.push(key);
-      if (key.__nombre?.firma === firma) continue;
+      // (la letra solo cambia con la piel: sin estilos calculados para lo ya medido)
+      if (key.__nombre?.texto === name.textContent && key.__nombre.piel === piel) continue;
+      const font = getComputedStyle(name);
+      const firma = name.textContent + '|' + font.fontFamily + '|' + font.fontWeight + '|' + font.letterSpacing;
       // (lo que la ficha pone alrededor del nombre: su relleno y el del rótulo)
       const resto = parseFloat(getComputedStyle(key).paddingLeft) + parseFloat(getComputedStyle(key).paddingRight)
-        + parseFloat(font.paddingLeft) + parseFloat(font.paddingRight) + 2;
-      nuevas.push({ key, name, firma, resto });
+        + parseFloat(font.paddingLeft) + parseFloat(font.paddingRight) + 1;
+      const guardada = medidasNombre.get(firma);
+      if (guardada) key.__nombre = { texto: name.textContent, piel, n10: Math.ceil(guardada[0] + resto), n9: Math.ceil(guardada[1] + resto) };
+      else nuevas.push({ key, name, firma, resto, piel });
     }
     if (nuevas.length) {
       for (const { name } of nuevas) name.style.setProperty('width', 'max-content', 'important');
@@ -1153,14 +1158,16 @@
         for (const n of nuevas) n[size] = n.name.getBoundingClientRect().width;
       }
       for (const { name } of nuevas) { name.style.removeProperty('font-size'); name.style.removeProperty('width'); }
-      for (const n of nuevas) n.key.__nombre = { firma: n.firma, n10: Math.ceil(n['10px'] + n.resto), n9: Math.ceil(n['9px'] + n.resto) };
+      for (const n of nuevas) {
+        medidasNombre.set(n.firma, [n['10px'], n['9px']]);
+        n.key.__nombre = { texto: n.name.textContent, piel, n10: Math.ceil(n['10px'] + n.resto), n9: Math.ceil(n['9px'] + n.resto) };
+      }
     }
     for (const key of vistas) {
       const { n10, n9 } = key.__nombre, tope = base * 1.5;
-      const ancho = n10 <= base ? 0 : n10 <= tope ? n10 : n9 <= tope ? Math.max(base, n9) : tope;
-      const chico = n10 > tope, dos = n9 > tope;
-      if (ancho) key.style.setProperty('--ficha-nombre', ancho + 'px');
-      else key.style.removeProperty('--ficha-nombre');
+      const chico = n10 > base, ancho = n9 > base ? Math.min(n9, tope) : 0, dos = n9 > tope;
+      const valor = ancho ? ancho + 'px' : '';
+      if (key.style.getPropertyValue('--ficha-nombre') !== valor) valor ? key.style.setProperty('--ficha-nombre', valor) : key.style.removeProperty('--ficha-nombre');
       key.toggleAttribute('data-nombre-ancho', !!ancho);
       key.toggleAttribute('data-nombre-chico', chico);
       key.toggleAttribute('data-nombre-dos', dos);
@@ -1169,82 +1176,176 @@
 
   // Al encajar una tira, deja 16 px de la ficha que sigue. Se mide cuando
   // cambia el ancho o la lista, nunca al pintar un cuadro de la cámara.
+  // (v166) Opciones: `ficha` puede ser una función del ancho; `nombres`, las tiras de fichas grandes (la base no
+  // baja nunca, los nombres según ajustaNombres y la primera pantalla según encuadra); `piezas`, las piezas de
+  // ancho propio que pueden ir de 44 a 56 px (las pegatinas) para dejar el asomo en 12–20.
   function cameraStrip(row, opciones = {}) {
-    // (v166: la ficha puede ser una función, para las tiras de fichas grandes, que dependen del ancho; con
-    //  `nombres`, cada ficha se ensancha lo justo para su nombre en un renglón)
-    const { items = () => [...row.children], llenar = false, tramo = null, minimo = () => 1, piso = 44, nombres = false } = opciones;
+    const { items = () => [...row.children], llenar = false, tramo = null, minimo = () => 1, piso = 44, nombres = false, piezas = '' } = opciones;
     opciones.ficha = opciones.ficha || 0;
     row.dataset.camTira = '';
-    let muestraBordes = true;
-    const bordes = () => {
+    let muestraBordes = true, reposo = 0;
+    // Lo que asoma de la pieza cortada en una orilla (0 si ninguna queda cortada).
+    const asoman = () => {
+      const caja = row.getBoundingClientRect(), v = { izq: 0, der: 0 };
+      for (const key of items()) {
+        const r = key.getBoundingClientRect();
+        if (!r.width || (r.right <= caja.left + .5 && r.left >= caja.right - .5)) continue;
+        if (r.left < caja.left - .5 && r.right > caja.left + .5) v.izq = Math.max(v.izq, r.right - caja.left);
+        if (r.left < caja.right - .5 && r.right > caja.right + .5) v.der = Math.max(v.der, caja.right - r.left);
+      }
+      return v;
+    };
+    // El degradado de cada orilla cubre siempre lo que asoma de la pieza cortada: 16 px de ordinario (8 a la
+    // izquierda a medio recorrer) y, si asoma más —una ficha ancha a la vista, el final de una tira—, lo que asome.
+    // Nunca un corte en seco.
+    const degradados = () => {
+      const corte = muestraBordes && row.dataset.borde ? asoman() : { izq: 0, der: 0 };
+      for (const [lado, prop, propio] of [['izq', '--borde-izq', row.dataset.borde === 'ambos' ? 8 : 16], ['der', '--borde-der', 16]]) {
+        const v = corte[lado];
+        const valor = v > propio + .5 ? Math.ceil(v) + 'px' : '';
+        if (row.style.getPropertyValue(prop) !== valor) valor ? row.style.setProperty(prop, valor) : row.style.removeProperty(prop);
+      }
+    };
+    const bordes = event => {
       const max = row.scrollWidth - row.clientWidth;
       const izq = muestraBordes && row.scrollLeft > 1, der = muestraBordes && row.scrollLeft < max - 1;
       const borde = izq && der ? 'ambos' : izq ? 'izquierdo' : der ? 'derecho' : '';
       if (row.dataset.borde !== borde) row.dataset.borde = borde;
+      clearTimeout(reposo);
+      // (en las orillas de la tira y en su parada de apertura, en el acto; a medio deslizar, cuando se detiene)
+      if (!event || row.scrollLeft < 1 || row.scrollLeft > max - 1 || Math.abs(row.scrollLeft - (row.__abre ?? -9)) < 1) degradados();
+      else {
+        row.style.removeProperty('--borde-izq');
+        row.style.removeProperty('--borde-der');
+        reposo = setTimeout(degradados, 140);
+      }
     };
+    // R3 · La primera pantalla de una tira de fichas grandes (la que se ve al abrir: desde la ficha entera de la orilla
+    // izquierda). Con fichas de base: tres enteras y 16 px de la cuarta, por construcción. Si cae una ficha ensanchada
+    // a la vista, las enteras se ensanchan hasta un 15 % para dejar el asomo en 12–20 px; si ni así, el asomo queda
+    // como caiga, de 12 px o más y bajo el degradado (si asomaba menos de 12, la que asoma sale de la vista y asoma la
+    // anterior, con 16 px bajo la orilla).
+    function encuadra() {
+      if (!nombres || !row.clientWidth) return;
+      const teclas = items().filter(key => key.getClientRects().length);
+      for (const key of teclas) if (key.style.getPropertyValue('--ficha-extra')) key.style.removeProperty('--ficha-extra');
+      const caja = row.getBoundingClientRect(), w = row.clientWidth, max = row.scrollWidth - w;
+      const pos = teclas.map(key => { const r = key.getBoundingClientRect(); return { key, l: r.left - caja.left, r: r.right - caja.left }; });
+      const tope = (parseFloat(row.style.getPropertyValue('--cam-ficha')) || 0) * .15;
+      // (cuánto ensanchar cada entera: si asoma más de 20, lo justo para dejarlo en 16; si menos de 12, la que asoma
+      //  sale de la vista y queda cortada la entera de al lado, con 16 px bajo la orilla)
+      const ensancha = (asomo, n) => asomo > 20 ? Math.min(tope, (asomo - 16) / n)
+        : asomo < 12 && n * tope > asomo + 8 + 12 ? Math.min(tope, (asomo + 8 + 16) / n) : 0;
+      if (max > 1 && row.scrollLeft > 1 && row.scrollLeft > max - 1) {
+        // Al final de la tira (la ventana que abre con la puesta al final): lo mismo, del lado izquierdo.
+        const c = pos.findIndex(p => p.l < -.5 && p.r > .5), enteras = pos.filter(p => p.l >= -.5 && p.r <= w + .5);
+        const delta = c >= 0 && enteras.length ? ensancha(pos[c].r, enteras.length) : 0;
+        if (delta > .05) {
+          for (const p of enteras) p.key.style.setProperty('--ficha-extra', delta.toFixed(2) + 'px');
+          row.scrollLeft = row.scrollWidth;
+        }
+      } else {
+        const i0 = pos.findIndex(p => p.l >= -.5), c = pos.findIndex((p, i) => i0 >= 0 && i >= i0 && p.r > w + .5);
+        if (i0 >= 0 && c > i0) {
+          const enteras = pos.slice(i0, c);
+          const anchas = pos.slice(i0, c + 1).some(p => p.key.hasAttribute('data-nombre-ancho'));
+          const delta = anchas ? ensancha(w - pos[c].l, enteras.length) : 0;
+          if (delta > .05) for (const p of enteras) p.key.style.setProperty('--ficha-extra', delta.toFixed(2) + 'px');
+        }
+      }
+      row.__abre = row.scrollLeft;
+      bordes();
+    }
+    // Las piezas de ancho propio (pegatinas) se ajustan entre 44 y 56 px para que, al abrir, lo que asoma de la
+    // siguiente quede en 12–20 px (16 si se puede): la que asoma puede ser cualquiera de las que siguen. Si con 8 px
+    // entre piezas no hay ancho que cuadre, las piezas van a 56 y el hueco crece lo justo (nunca menos de 8).
+    function ajustaPiezas(teclas, w) {
+      if (!piezas || row.scrollLeft > 1 || row.scrollWidth <= w + 1) return;
+      const caja = row.getBoundingClientRect(), g0 = parseFloat(getComputedStyle(row).columnGap) || 8;
+      const vis = teclas.map(key => ({ key, box: key.getBoundingClientRect() })).sort((a, b) => a.box.left - b.box.left);
+      const s = vis.findIndex(({ box }) => box.right > caja.right + .5);
+      if (s < 0) return;
+      const v = caja.right - vis[s].box.left;
+      if (v >= 12 && v <= 20) return;
+      const flexibles = vis.filter(({ key }) => key.matches(piezas));
+      if (!flexibles.length) return;
+      const actual = flexibles[0].box.width;
+      let mejor = null;
+      for (let t = 1; t < vis.length; t++) {
+        const antes = vis.slice(0, t).filter(({ key }) => key.matches(piezas)).length;
+        if (!antes) continue;
+        const falta = caja.right - 16 - vis[t].box.left;
+        const ancho = actual + falta / antes;
+        if (ancho >= 44 && ancho <= 56 && (!mejor || mejor.hueco > g0 || Math.abs(ancho - 52) < Math.abs(mejor.ancho - 52))) mejor = { ancho, hueco: g0 };
+        const hueco = g0 + (falta - antes * (56 - actual)) / t;
+        if (!mejor && hueco >= 8 && hueco <= 16) mejor = { ancho: 56, hueco };
+      }
+      if (!mejor) return;
+      row.style.setProperty('--cam-pieza', mejor.ancho.toFixed(2) + 'px');
+      if (mejor.hueco !== g0) row.style.setProperty('--cam-hueco', mejor.hueco.toFixed(2) + 'px');
+    }
     function encaja() {
       const w = row.clientWidth;
       if (!w) return;
       const ficha = typeof opciones.ficha === 'function' ? opciones.ficha(w) : opciones.ficha;
+      const fija = ancho => {
+        const valor = ancho + 'px';
+        if (row.style.getPropertyValue('--cam-ficha') !== valor) row.style.setProperty('--cam-ficha', valor);
+        return ancho;
+      };
+      if (ficha && nombres) {
+        // R1 · la ficha de la tira es la base (tres enteras y 16 px de la cuarta) y nunca baja de ella; R2 · los
+        // nombres; R3 · la primera pantalla.
+        const teclas = items().filter(key => key.getBoundingClientRect().width);
+        fija(ficha);
+        ajustaNombres(teclas, ficha);
+        muestraBordes = true;
+        encuadra();
+        return;
+      }
       if (ficha) {
+        if (piezas) { row.style.removeProperty('--cam-pieza'); row.style.removeProperty('--cam-hueco'); }
         const teclas = items().filter(key => key.getBoundingClientRect().width);
         const gap = parseFloat(getComputedStyle(row).columnGap) || 8;
         const asomo = 16;
-        const fija = ancho => {
-          const valor = ancho + 'px';
-          if (row.style.getPropertyValue('--cam-ficha') !== valor) row.style.setProperty('--cam-ficha', valor);
-          return ancho;
-        };
-        // (con nombres, la ficha de la tira y las que se ensanchan por su nombre se buscan juntas: dos vueltas)
-        let base = ficha;
-        for (let vuelta = 0; vuelta < (nombres ? 3 : 1); vuelta++) {
-          if (nombres) ajustaNombres(teclas, base);
-          // (lo que lleva su ancho propio —muestras, pegatinas, ranuras, un nombre largo— cuenta con su caja)
-          const propias = tramo ? teclas.filter(key => !tramo(key)) : [];
-          const propio = propias.reduce((total, key) => total + key.getBoundingClientRect().width + gap, 0);
-          const caben = (teclas.length - propias.length) * (ficha + gap) - gap + propio <= w;
-          muestraBordes = !llenar || !caben;
-          // Algunas tiras piden más mandos enteros que los que deja su ficha de diseño:
-          // la ficha se angosta para darlos, nunca por debajo de su piso.
-          let enteras = Math.max(1, Math.floor((w - asomo) / (ficha + gap) + 1e-6), minimo(teclas));
-          while (enteras > 1 && (w - asomo) / enteras - gap < piso) enteras--;
-          const ancho = Math.max(44, caben ? (llenar && teclas.length ? (w + gap) / teclas.length - gap : ficha)
-            : (w - asomo) / enteras - gap);
-          let hecho = fija(ancho);
-          // La rueda ocupa dos fichas y algunos controles tienen un ancho
-          // propio. Ajusta el borde de reposo con las cajas que sí se pintaron.
-          if (tramo && row.scrollLeft < 1 && row.scrollWidth > w + 1) {
-            const borde = row.getBoundingClientRect().right;
-            const visuales = teclas.map(key => ({ key, box: key.getBoundingClientRect() })).sort((a, b) => a.box.left - b.box.left);
-            const siguiente = visuales.findIndex(({ box }) => box.right > borde + .5);
-            if (siguiente > 0) {
-              const avance = visuales.slice(0, siguiente).reduce((total, { key }) => total + tramo(key), 0);
-              // (sin pasar de vez y media la ficha: un ancho propio grande no estira las demás. En las tiras de
-              //  nombres la ficha solo se angosta, hasta su piso: una ficha ancha que asoma, asoma de más)
-              let objetivo = ancho + (borde - 16 - visuales[siguiente].box.left) / avance;
-              // (si la que asoma casi cabe —una ficha ancha—, se prueba a dejarla entera y que asome la de después)
-              if (nombres && objetivo > ancho && visuales[siguiente + 1]) {
-                const mas = avance + tramo(visuales[siguiente].key);
-                const otro = ancho + (borde - 16 - visuales[siguiente + 1].box.left) / mas;
-                if (otro >= piso) objetivo = otro;
-              }
-              if (avance) hecho = fija(nombres ? Math.max(Math.min(piso, ancho), Math.min(ancho, objetivo))
-                : Math.min(ancho * 1.5, Math.max(44, objetivo)));
-            }
+        // (lo que lleva su ancho propio —muestras, pegatinas, ranuras— cuenta con su caja)
+        const propias = tramo ? teclas.filter(key => !tramo(key)) : [];
+        const propio = propias.reduce((total, key) => total + key.getBoundingClientRect().width + gap, 0);
+        const caben = (teclas.length - propias.length) * (ficha + gap) - gap + propio <= w;
+        muestraBordes = !llenar || !caben;
+        // Algunas tiras piden más mandos enteros que los que deja su ficha de diseño:
+        // la ficha se angosta para darlos, nunca por debajo de su piso.
+        let enteras = Math.max(1, Math.floor((w - asomo) / (ficha + gap) + 1e-6), minimo(teclas));
+        while (enteras > 1 && (w - asomo) / enteras - gap < piso) enteras--;
+        const ancho = Math.max(44, caben ? (llenar && teclas.length ? (w + gap) / teclas.length - gap : ficha)
+          : (w - asomo) / enteras - gap);
+        fija(ancho);
+        // La rueda ocupa dos fichas y algunos controles tienen un ancho
+        // propio. Ajusta el borde de reposo con las cajas que sí se pintaron.
+        if (tramo && row.scrollLeft < 1 && row.scrollWidth > w + 1) {
+          const borde = row.getBoundingClientRect().right;
+          const visuales = teclas.map(key => ({ key, box: key.getBoundingClientRect() })).sort((a, b) => a.box.left - b.box.left);
+          const siguiente = visuales.findIndex(({ box }) => box.right > borde + .5);
+          if (siguiente > 0) {
+            const avance = visuales.slice(0, siguiente).reduce((total, { key }) => total + tramo(key), 0);
+            // (sin pasar de vez y media la ficha: un ancho propio grande no estira las demás)
+            if (avance) fija(Math.min(ancho * 1.5, Math.max(44, ancho + (borde - 16 - visuales[siguiente].box.left) / avance)));
           }
-          if (Math.abs(hecho - base) < .5) break;
-          base = hecho;
         }
-        // (con la ficha ya fija, cada nombre se vuelve a medir contra ella: ningún nombre queda cortado aunque el
-        //  asomo quede unos px más corto)
-        if (nombres) ajustaNombres(teclas, parseFloat(row.style.getPropertyValue('--cam-ficha')) || base);
+        ajustaPiezas(teclas, w);
       }
       bordes();
     }
-    const observer = new ResizeObserver(encaja);
+    encaja.encuadra = encuadra;
+    encaja.pide = () => pide();
+    row.__encaja = encaja;
+    // (lo que cambie solo —el ancho, la lista— se encaja una vez por cuadro, antes de pintar)
+    let pendiente = 0;
+    const pide = () => { if (!pendiente) pendiente = requestAnimationFrame(() => { pendiente = 0; encaja(); }); };
+    const observer = new ResizeObserver(pide);
     observer.observe(row);
     new MutationObserver(records => {
-      if (records.some(r => r.type === 'attributes' || [...r.addedNodes, ...r.removedNodes].some(n => n.nodeType === 1))) encaja();
+      if (records.some(r => r.type === 'attributes' || [...r.addedNodes, ...r.removedNodes].some(n => n.nodeType === 1))) pide();
     }).observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     row.addEventListener('scroll', bordes, { passive: true });
     return encaja;
@@ -1345,15 +1446,26 @@
       return Math.max(diseno, (w - 16) / enteras - 8);
     };
     const tramoNombre = key => key.hasAttribute('data-nombre-ancho') ? 0 : 1;
-    const tiraGrande = (row, items) => cameraStrip(row, { ficha: fichaGrande, items, tramo: tramoNombre, nombres: true,
-      piso: (innerWidth >= 380 ? 106 : 96) * .85 });
+    const tiraGrande = (row, items) => cameraStrip(row, { ficha: fichaGrande, items, tramo: tramoNombre, nombres: true });
     // Una tira abre en su principio; si la ficha puesta quedaría fuera, la trae de golpe al borde izquierdo
     // (sin animación). Se llama al abrir, nunca al pintar un cuadro.
     function aLaVistaEn(row, key) {
       if (!key || !row.clientWidth || !key.getClientRects().length) return;
       const a = key.getBoundingClientRect(), b = row.getBoundingClientRect();
-      if (a.left >= b.left - .5 && a.right <= b.right - 16 + .5) return;
-      row.scrollLeft = Math.max(0, row.scrollLeft + a.left - b.left);
+      if (a.left < b.left - .5 || a.right > b.right - 16 + .5) {
+        // (la puesta a la orilla izquierda; si entre las últimas no puede llegar ahí, la ventana que empieza en la
+        //  primera ficha desde la que la puesta queda entera y con sitio para el asomo de la siguiente)
+        const desde = x => x - b.left + row.scrollLeft, derecha = desde(a.right), max = row.scrollWidth - row.clientWidth;
+        let x = desde(a.left);
+        if (x > max + .5) {
+          const inicios = [...row.querySelectorAll('button')].filter(n => n.getClientRects().length)
+            .map(n => desde(n.getBoundingClientRect().left)).sort((p, q) => p - q);
+          x = inicios.find(i => derecha - i <= row.clientWidth - 12) ?? x;
+        }
+        row.scrollLeft = Math.max(0, x);
+      }
+      // (la primera pantalla, donde haya quedado: R3 de cameraStrip)
+      row.__encaja?.encuadra?.();
     }
     const encajaCamaras = tiraGrande(stripItems, () => fichas(stripItems));
     const encajaFicha = tiraGrande(content, () => fichas(content));
@@ -1377,9 +1489,13 @@
           bar.setAttribute('aria-valuenow', Math.round(percent));
         }
       };
+      // (v166: una lista nueva se cuenta en el acto; lo que cambia de estilo dentro de la tira —anchos de ficha,
+      //  nombres—, una vez por cuadro)
+      let pendiente = 0;
+      const pide = () => { if (!pendiente) pendiente = requestAnimationFrame(() => { pendiente = 0; sync(); }); };
       new ResizeObserver(sync).observe(row);
-      new MutationObserver(sync).observe(row, { childList: true, subtree: true, attributes: true,
-        attributeFilter: ['style', 'hidden'] });
+      new MutationObserver(records => records.some(r => r.type === 'childList' || r.attributeName === 'hidden') ? sync() : pide())
+        .observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden'] });
       row.addEventListener('scroll', sync, { passive: true });
       const pointToScroll = x => {
         const box = bar.getBoundingClientRect();
@@ -1432,7 +1548,7 @@
       if (!row) return;
       row.style.removeProperty('width');
       encajaFavs ||= cameraStrip(row, { ficha: w => view === 'favoritos' ? fichaGrande(w) : 0,
-        items: () => [...row.querySelectorAll('.ges-fav')], tramo: tramoNombre, nombres: true, piso: (innerWidth >= 380 ? 106 : 96) * .85 });
+        items: () => [...row.querySelectorAll('.ges-fav')], tramo: tramoNombre, nombres: true });
       encajaFavs();
     }
 
@@ -1492,6 +1608,7 @@
     sectionKey.addEventListener('click', () => {
       sectionList = true;
       syncSection();
+      pideBandeja(true);   // (la lista abre con la sección elegida a la vista)
       params.querySelector('#csSections [aria-selected="true"]')?.focus({ preventScroll: true });
     });
     // El movimiento vertical sobre una ficha conserva el gesto de elegir y girar
@@ -1510,7 +1627,7 @@
       if (dx >= 6 && dx >= dy) { contacto = null; return; }
       if (dy < 8 || !params.contains(chip)) return;
       contacto = null;
-      const wheel = chip.closest('.cs-bank')?.querySelector('.cs-wheel');
+      const wheel = chip.parameter?.bank?.wheel || chip.closest('.cs-bank')?.querySelector('.cs-wheel');
       if (!wheel) return;
       const init = { bubbles: true, cancelable: true, pointerId: event.pointerId,
         pointerType: event.pointerType, isPrimary: event.isPrimary, button: 0,
@@ -1556,7 +1673,7 @@
       context.dataset.vista = view;
       if (view === 'parametros') {
         const bar = $('csSections');
-        if (bar && !bar.hasAttribute('data-cam-tira')) cameraStrip(bar);
+        if (bar && !bar.hasAttribute('data-cam-tira')) bar.__encaja = cameraStrip(bar);
       }
       home.hidden = view !== 'reposo';
       picker.hidden = view !== 'camaras';
@@ -1599,7 +1716,7 @@
       deckAdjust.setAttribute('aria-pressed', String(view === 'parametros'));
       selector.setAttribute('aria-expanded', String(view !== 'reposo'));
       selector.setAttribute('aria-label', view === 'reposo' ? 'Cámaras · ' + cameraName(current) : 'Volver');
-      if (view === 'camaras') { syncFamily(browsing); paintStrip(); encajaCamaras(); }
+      if (view === 'camaras') { syncFamily(browsing); paintStrip(); encajaCamaras.pide(); }
       else {
         if (currentKey.parentElement !== rail) rail.append(currentKey);
       }
@@ -1784,7 +1901,7 @@
         }
         arrangeFamilies(GROUPS.map(([group]) => group));
         stripItems.setAttribute('aria-label', 'Cámaras de película, digitales y custom');
-        encajaCamaras();
+        encajaCamaras.pide();
       }
       if (!dialog.open) for (const row of extras) {
         if (row.parentElement !== groups) favKey.before(row);
@@ -1852,10 +1969,87 @@
       .filter(key => !key.closest('[hidden], .cs-slot'));
     const tramoParametros = key => key.matches('.cs-key, .cs-chip, .cs-segment, .cs-keys button:not(.cam-stk-btn, .cam-stk-del)') ? 1 : 0;
     for (const pane of params.querySelectorAll(':scope > [id$="EditPanel"], :scope > #camMobileUtilityDock, :scope > #palColorTabs, :scope > #camStickerPanel')) {
-      cameraStrip(pane, { ficha: 88, items: () => itemsDeTira(pane), tramo: tramoParametros, minimo: () => 3, piso: 88 });
+      cameraStrip(pane, { ficha: 88, items: () => itemsDeTira(pane), tramo: tramoParametros, minimo: () => 3, piso: 88,
+        piezas: '.cam-stk-btn, .cam-stk-del' });
     }
     function paneVisible() {
       return [...params.querySelectorAll(':scope > .cs-pane')].find(pane => pane.getClientRects().length);
+    }
+    // Las ruedas de un panel (las de sus bancos, estén dentro de él o, sin «mask-clip: no-clip», fuera).
+    const ruedasDe = pane => [...params.querySelectorAll('.cs-wheel')].filter(w => pane.contains(w) || (w.bank && pane.contains(w.bank.root)));
+    // La tira de Parámetros lleva su degradado en las orillas (mask) y la rueda, hija del panel, va en su fila de
+    // abajo, fuera de la caja de la tira: «mask-clip: no-clip» deja la rueda sin enmascarar. Donde no se admite (lo
+    // dice CSS.supports), la rueda sale del panel mientras la bandeja de Parámetros está abierta —a #palettes, junto a
+    // su panel— y vuelve a su banco al cerrarla: la tira lleva su degradado igual y la rueda no se borra.
+    const ruedaAparte = !(window.CSS && CSS.supports('mask-clip', 'no-clip'));
+    body.toggleAttribute('data-rueda-aparte', ruedaAparte);
+    function colocaRuedas(visible) {
+      if (!ruedaAparte) return;
+      for (const w of [...document.querySelectorAll('#palettes .cs-wheel')]) {
+        if (!w.bank) continue;
+        if (view === 'parametros') {
+          const pane = w.bank.root.closest('.cs-pane');
+          if (w.parentElement !== params && pane) pane.after(w);
+          w.toggleAttribute('data-otra', pane !== visible);
+        } else if (w.parentElement !== w.bank.root) {
+          w.removeAttribute('data-otra');
+          w.bank.root.append(w);
+        }
+      }
+    }
+    // Las pestañas de sección (v166 · la bandeja): una tira como las demás. Si no caben todas: k enteras y 16 px de
+    // la siguiente, con su degradado, al principio; y lo mismo del otro lado al final (las k primeras y las k últimas
+    // suman lo mismo: se ensanchan para cuadrar, nunca por debajo de su rótulo ni de 44 px). La tira para solo al
+    // principio y al final, así que toda sección queda a un deslizamiento y un toque, y la elegida abre a la vista.
+    function encajaSecciones(abre) {
+      const bar = $('csSections');
+      if (!bar || view !== 'parametros' || !bar.clientWidth) return;
+      const tabs = [...bar.querySelectorAll('.cs-key')].filter(t => t.getClientRects().length);
+      bar.removeAttribute('data-ajustada');
+      bar.setAttribute('data-midiendo', '');
+      const n = tabs.map(t => Math.max(44, t.getBoundingClientRect().width));
+      bar.removeAttribute('data-midiendo');
+      const C = bar.clientWidth, g = 8, m = tabs.length;
+      let plan = null;
+      const suma = lista => lista.reduce((a, b) => a + b, 0);
+      if (suma(n) + (m - 1) * g > C + .5) {
+        // Dos paradas: al principio, las k primeras enteras y 16 px (12–20) de la siguiente; al final, la última al
+        // ras, las que van de j + 1 en adelante enteras y 16 px de la j. Entre las dos se ven todas (j < k). Cada
+        // pestaña se ensancha lo mismo mientras sirva a las dos paradas; lo que falte a una, en las que solo se ven en
+        // ella. Enteras en cada parada: seis de siete en INTERFAZ desde 380 px, cinco en lo demás; de los repartos que
+        // cumplen, el que menos ensancha una pestaña.
+        const meta = cuantas => C - 16 - cuantas * g;
+        const reparte = minimo => {
+          const planes = [];
+          for (let k = m - 1; k >= Math.max(minimo, Math.ceil(m / 2)); k--) {
+            const Ss = suma(n.slice(0, k));
+            if (Ss > meta(k) + 4) continue;
+            for (let j = 0; j < k && m - 1 - j >= minimo; j++) {
+              const fin = m - 1 - j, Se = suma(n.slice(j + 1));
+              if (Se > meta(fin) + 4) continue;
+              const xs = Math.max(0, (meta(k) - Ss) / k), xe = Math.max(0, (meta(fin) - Se) / fin), e = Math.min(xs, xe);
+              const w = n.map(x => x + e);
+              for (let i = 0; i <= j; i++) w[i] += k * (xs - e) / (j + 1);
+              for (let i = k; i < m; i++) w[i] += fin * (xe - e) / (m - k);
+              planes.push({ k, j, w, estira: Math.max(...w.map((x, i) => x / n[i])) });
+              break;
+            }
+          }
+          return planes.sort((a, b) => a.estira - b.estira || b.k - a.k)[0] || null;
+        };
+        plan = reparte(Math.min(m - 1, body.dataset.piel === 'interfaz' && innerWidth >= 380 ? 6 : 5)) || reparte(Math.ceil(m / 2));
+      }
+      tabs.forEach((t, i) => {
+        const valor = plan ? plan.w[i].toFixed(2) + 'px' : '';
+        if (t.style.getPropertyValue('--tab-ancho') !== valor) valor ? t.style.setProperty('--tab-ancho', valor) : t.style.removeProperty('--tab-ancho');
+      });
+      bar.toggleAttribute('data-ajustada', !!plan);
+      if (abre || bar.__elegida !== params.dataset.sec) {
+        bar.__elegida = params.dataset.sec;
+        const sel = tabs.findIndex(t => t.getAttribute('aria-selected') === 'true');
+        bar.scrollLeft = plan && sel >= plan.k ? bar.scrollWidth : 0;
+      }
+      bar.__encaja?.();
     }
     // Filas de la bandeja y lo que tapa de la imagen. Se mide al abrir, al cambiar de sección, cuando
     // algo de la sección aparece o se va y cuando cambia la caja de la imagen; nunca al pintar un cuadro.
@@ -1888,7 +2082,8 @@
       } else if (!context.hidden && view === 'parametros') {
         pane = paneVisible();
         const arriba = !!pane && itemsDeTira(pane).some(key => key.getClientRects().length);
-        const rueda = !!pane && [...pane.querySelectorAll('.cs-wheel')].some(w => w.getClientRects().length);
+        colocaRuedas(pane);
+        const rueda = !!pane && ruedasDe(pane).some(w => !w.hidden && !w.hasAttribute('data-otra') && w.getClientRects().length);
         if (compacta) {
           // (con la lista de secciones abierta la tira se esconde: el alto se queda como estaba)
           if (!sectionList) filasCompacta = rueda ? [44, 56] : [44];
@@ -1905,6 +2100,8 @@
       context.style.setProperty('--bandeja-alto', alto + 'px');
       context.dataset.filas = String(filas.length);
       body.classList.toggle('bandeja-abierta', abierta);
+      if (view === 'parametros') encajaSecciones(abre);
+      else colocaRuedas(null);
       // Al abrir (o cambiar de sección) la tira empieza en su primera ficha o en la elegida.
       if (abre && pane && !sectionList) {
         pane.scrollLeft = 0;
@@ -1923,8 +2120,11 @@
     addEventListener('resize', () => pideBandeja());
     new ResizeObserver(() => pideBandeja()).observe(display);   // (otro formato: otra caja de imagen)
     // (la rueda reescribe estilos en cada muesca: solo cuentan lo que se esconde y el panel que se ve)
+    const panelVisto = new WeakMap();
+    const cambiaPanel = pane => { const d = pane.style.display; if (panelVisto.get(pane) === d) return false; panelVisto.set(pane, d); return true; };
     new MutationObserver(records => {
-      if (view === 'parametros' && records.some(r => r.attributeName === 'hidden' || r.target.matches?.('.cs-pane'))) pideBandeja();
+      // (de un panel solo cuenta que se muestre o se esconda: su degradado también va en su estilo y cambia al deslizar)
+      if (view === 'parametros' && records.some(r => r.attributeName === 'hidden' || (r.target.matches?.('.cs-pane') && cambiaPanel(r.target)))) pideBandeja();
     }).observe(params, { subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
     function paintNav() {
       const inCamera = flipShell.module() === 'cam' && !body.dataset.look;

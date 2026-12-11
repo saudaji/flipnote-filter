@@ -510,8 +510,9 @@ function clippedItems(row) {
       if (width > 600) {
         await abreCamaras(page, 'digital');
         const items = page.locator('#navStrip .nav-strip-items');
-        for (const offset of [0, 53, 10000]) {
-          await items.evaluate((row, offset) => { row.scrollLeft = offset; }, offset);
+        // (10000 era el final de la tira; con las fichas grandes de la v166 la tira mide más: el final es su scrollWidth)
+        for (const offset of [0, 53, 'final']) {
+          await items.evaluate((row, offset) => { row.scrollLeft = offset === 'final' ? row.scrollWidth : offset; }, offset);
           await paint(page);
           const cuts = await items.evaluate(clippedItems);
           const mask = await items.evaluate(row => getComputedStyle(row).maskImage);

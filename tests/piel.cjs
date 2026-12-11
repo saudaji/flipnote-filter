@@ -67,6 +67,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     // ── 2 · Forma: manchas sin esquina cortada ni contorno, con su radio ──
     await abreCamaras(page, 'digital');
     const radioFamilia = await page.locator('#cameraFamily [aria-selected="true"]').evaluate(el => getComputedStyle(el).borderTopLeftRadius);
+    // (el peso del nombre de las fichas grandes de Cámaras, para cotejar el de las de Variantes en el punto 3)
+    const pesoFichaCamaras = await page.evaluate(() => +getComputedStyle([...document.querySelectorAll('#navStrip .nav-strip-tile > span')].find(n => n.getClientRects().length)).fontWeight);
     await abreVariantes(page);
     await page.waitForTimeout(350);
     const forma = await page.evaluate(() => {
@@ -88,7 +90,12 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       };
       // el color de la mancha (núcleo) es el de la tecla, no un contorno
       const tecla = document.querySelector('#navPicker [data-nav-variant]:not([aria-current])'), body = cs(document.body);
-      out.mancha = [cs(tecla).backgroundColor, body.getPropertyValue('--si-banda-tecla').trim()];
+      // (v166 · la bandeja: en la ficha grande la mancha la pinta su ::before, a toda la caja y con el canto horneado;
+      //  el fondo del elemento queda transparente)
+      const propio = cs(tecla).backgroundColor, antes = cs(tecla, '::before');
+      const pintaAntes = propio === 'rgba(0, 0, 0, 0)' && antes.content !== 'none' && antes.position === 'absolute'
+        && ['top', 'right', 'bottom', 'left'].every(lado => parseFloat(antes[lado]) === 0);
+      out.mancha = [pintaAntes ? antes.backgroundColor : propio, body.getPropertyValue('--si-banda-tecla').trim()];
       return out;
     });
     assert.deepEqual(forma.cortadas, [], 'ninguna esquina cortada');
@@ -128,6 +135,10 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.ok(!letra.toma && !letra.placa && (!letra.seccion || letra.seccion.visto === letra.seccion.texto.toLowerCase()), 'rótulos en minúsculas; sin rótulo TOMA ni placa del modelo: ' + JSON.stringify({ toma: letra.toma, placa: letra.placa, seccion: letra.seccion }));
     assert.ok(!/Doto/.test(letra.familia), 'la segunda línea de la lectura ya no es de puntos');
     assert.ok(letra.chivo && Object.values(letra.pesos).every(w => w >= 800), 'las teclas y rótulos chicos van gordos (800, en Chivo cargada): ' + JSON.stringify(letra.pesos));
+    // (v166 · la bandeja: la variante es una ficha grande —foto y nombre entero en un renglón—; su nombre lleva el mismo
+    //  peso que el de las fichas de Cámaras)
+    const nombreFicha = letra.pesos['#navPicker [data-nav-variant] span'];
+    assert.ok(nombreFicha === pesoFichaCamaras, 'el nombre de la ficha de variante, con el peso de las fichas de Cámaras: ' + JSON.stringify({ nombreFicha, camaras: pesoFichaCamaras }));
     assert.deepEqual(letra.puntos, [], 'nada de letra de puntos a 12 px o menos');
     step('letra: minúsculas con CSS, siglas como están, gorda y apretada', { modo: letra.modo.visto, filtro: letra.filtro.visto, ascii: letra.ascii.visto, lectura: letra.lectura.visto });
 
@@ -380,7 +391,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
 
     // ── 5 · Sin rayas entre cortes (densidad de la pantalla: ' + dpr + ') ──
     await page.evaluate(() => { document.body.dataset.grano = 'no'; });
-    const limpio = await page.addStyleTag({ content: 'body .grano { display: none !important; } body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #navPicker .nav-option img { display: none !important; } #navPicker .nav-option img + span { background: none !important; }' });   // (la muestra de cada variante es una foto: aquí se mira la mancha de la tecla, no la foto)
+    const limpio = await page.addStyleTag({ content: 'body .grano { display: none !important; } body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #navPicker .nav-option img, #navPicker .nav-option > i { display: none !important; } #navPicker .nav-option img + span, #navPicker .nav-option > span:not(#si-z):not(#si-w):not(#si-x) { background: none !important; }' });   // (la muestra de cada variante es una foto —desde la v166, el <i> de la ficha grande, y su nombre va en una cápsula—: aquí se mira la mancha de la tecla, no la foto ni la cápsula del nombre)
     await abreVariantes(page);
     await page.waitForTimeout(400);
     await page.keyboard.press('Escape');
@@ -410,9 +421,9 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.ok(Object.values(rayas).every(v => v <= 3), 'ninguna raya dentro de las manchas (desvío máximo de una fila o columna, sobre 255): ' + JSON.stringify(rayas));
     step('sin rayas entre cortes', rayas);
 
-    // ── 6 · Blancos de toque de 44 px ──
+    // ── 6 · Blancos de toque de 44 px (en reposo y, desde la v166, con cada bandeja abierta) ──
     await aReposo(page);
-    const toques = await page.evaluate(() => {
+    const toquesEn = () => page.evaluate(() => {
       const chicos = [];
       for (const e of document.querySelectorAll('#shellTop .hw, #cameraContext button, #camDeck .deck-main .hw, .si-placa')) {
         const r = e.getBoundingClientRect();
@@ -422,8 +433,20 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       }
       return chicos;
     });
+    const toques = await toquesEn();
     assert.deepEqual(toques, [], 'todo lo que se toca mide 44 × 44 px o más');
-    step('blancos de toque de 44 px');
+    const toquesBandeja = {};
+    await abreCamaras(page, 'digital');
+    toquesBandeja.camaras = await toquesEn();
+    await abreVariantes(page);
+    toquesBandeja.variantes = await toquesEn();
+    await aReposo(page);
+    await page.locator('#deckAdjust').click();
+    await page.waitForFunction(() => document.body.classList.contains('cam-edit-open'));
+    toquesBandeja.parametros = await toquesEn();
+    await aReposo(page);
+    assert.deepEqual(toquesBandeja, { camaras: [], variantes: [], parametros: [] }, 'con la bandeja abierta, todo lo que se toca mide 44 × 44 px o más');
+    step('blancos de toque de 44 px, en reposo y con la bandeja abierta');
 
     // ── 7 · Una sola tierra por tema: ninguna zona cambia de tono, y el campo no lleva morados ──
     const tierra = async () => page.evaluate(() => {
@@ -453,7 +476,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       const zonas = await page.evaluate(() => {
         const r = sel => document.querySelector(sel).getBoundingClientRect(), osd = r('#osd'), img = r('#display'), context = r('#cameraContext'), capture = r('#camDeck .deck-main');
         const regreso = r('#navCameraToggle');
-        const out = { contexto: { x: regreso.right + 2, y: context.y + 8, width: 4, height: context.height - 16 },
+        // (el hueco junto a ‹, a su altura: en reposo es la banda entera; con la bandeja abierta, su fila de abajo)
+        const out = { contexto: { x: regreso.right + 2, y: regreso.y + 8, width: 4, height: regreso.height - 16 },
           entreBandas: { x: context.x + 2, y: context.bottom + 2, width: capture.width - 4, height: capture.top - context.bottom - 4 } };
         if (img.top - osd.top > 6) out.visor = { x: osd.x + 4, y: osd.y + 2, width: osd.width - 8, height: img.top - osd.top - 4 };
         else if (osd.bottom - img.bottom > 6) out.visor = { x: osd.x + 4, y: img.bottom + 2, width: osd.width - 8, height: osd.bottom - img.bottom - 4 };
@@ -492,7 +516,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       return { 'tinta/fondo': ratio('--si-tinta', '--si-fondo'), 'tinta/tecla': ratio('--si-tinta', '--si-tecla'), 'suave/fondo': ratio('--si-suave', '--si-fondo'), 'suave/tecla': ratio('--si-suave', '--si-tecla'), 'sobre-tinta/tinta': ratio('--si-sobre-tinta', '--si-tinta'),
         'banda-tinta/banda': ratio('--si-banda-tinta', '--si-banda'), 'banda-tinta/banda-tecla': ratio('--si-banda-tinta', '--si-banda-tecla'), 'banda-tinta/banda-carta': ratio('--si-banda-tinta', '--si-banda-carta'),
         'banda-suave/banda': ratio('--si-banda-suave', '--si-banda'), 'banda-suave/banda-tecla': ratio('--si-banda-suave', '--si-banda-tecla'), 'banda-ficha-tinta/banda-ficha': ratio('--si-banda-ficha-tinta', '--si-banda-ficha'),
-        'sobre-acento/acento': ratio('--si-sobre-acento', '--si-acento'), 'marfil/pantalla': ratio('--si-marfil', '--si-pantalla'), 'pantalla-suave/pantalla': ratio('--si-pantalla-suave', '--si-pantalla'), 'marfil/pildora': ratio('--si-marfil', '--si-visor-pildora'), 'tinta/carta': ratio('--si-tinta', '--si-carta') };
+        'sobre-acento/acento': ratio('--si-sobre-acento', '--si-acento'), 'sobre-acento/acento-pulsado': ratio('--si-sobre-acento', '--si-acento-pulsado') /* (v166: lo elegido en la bandeja) */, 'marfil/pantalla': ratio('--si-marfil', '--si-pantalla'), 'pantalla-suave/pantalla': ratio('--si-pantalla-suave', '--si-pantalla'), 'marfil/pildora': ratio('--si-marfil', '--si-visor-pildora'), 'tinta/carta': ratio('--si-tinta', '--si-carta') };
     });
     const claro = await contrastes();
     await page.evaluate(() => document.getElementById('rolloTema').click());

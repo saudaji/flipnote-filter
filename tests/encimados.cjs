@@ -53,6 +53,19 @@ const FILAS_PROPIAS = [
   ['TESELA', 'TEJIDO', 'tejido'], ['PRENSA', 'ENGR', 'sello'], ['FILM', 'BNNOCHE3200', 'pelicula-larga'],
 ];
 const cruza = (a, b) => !!a && !!b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+// (v166 · la bandeja) Abierta, la bandeja crece hacia arriba y, si no cabe en el hueco, va ENCIMA de la imagen. Solo ella
+// puede pisarla, y con este tope exacto (±2 px): lo que tapa de la imagen (flipShell.bandejaMedida.tapa, con el suelo de
+// 8 px sobre la bandeja) en 9:16, el cuadro del censo, por pantalla y piel: [fichas grandes —Cámaras, «Ver todas»,
+// Variantes, Favoritos—, Parámetros con rueda (la compacta)]. Medido el 10-dic sobre e099269. En reposo, y al cerrarla,
+// nada sobre la imagen (0).
+const TOPES_BANDEJA = {
+  '360x740': { interfaz: [65, 51], objeto: [64, 50] },
+  '395x741': { interfaz: [81, 51], objeto: [80, 50] },
+  '395x821': { interfaz: [81, 51], objeto: [80, 50] },
+  '395x880': { interfaz: [81, 51], objeto: [79, 49] },
+  '1280x800': { interfaz: [81, 51], objeto: [80, 50] },
+};
+const claseBandeja = estado => /^camaras-|^todas$|^variantes$|^favoritos/.test(estado) ? 0 : /parametros|^secciones$/.test(estado) ? 1 : null;
 
 async function abre(browser, cfg, piel, medir = false) {
   const context = { viewport: { width: cfg.vp[0], height: cfg.vp[1] } };
@@ -125,10 +138,18 @@ async function censaCamara(browser) {
       let referencia, capturaBase;
       const estado = async (id, imagen = false, extra = {}) => {
         await esperaBanda(page);
-        const dato = await page.evaluate(opts => __encimados(opts), {
-          ignorar: IGNORAR, camara: { referencia, capturaBase, minimo: h === 741 ? 71 : h === 880 ? 68 : 0 },
+        // (con la bandeja abierta encima de la imagen, solo ella puede pisarla: lo suyo no cuenta como «sobre la imagen»
+        //  y su tope se afirma aparte, exacto)
+        const bandeja = await page.evaluate(() => {
+          const x = flipShell.bandejaMedida, ctx = document.getElementById('cameraContext');
+          const img = document.getElementById('display').getBoundingClientRect(), c = ctx.getBoundingClientRect();
+          return { vista: x.vista, tapa: x.tapa, compacta: !!x.compacta, tapaSi: ctx.dataset.tapa === 'si', geometria: Math.max(0, Math.round(img.bottom - (c.top - 8))) };
         });
-        pantallas.push({ tamano, piel, estado: id, ...dato, ...extra });
+        const dato = await page.evaluate(opts => __encimados(opts), {
+          ignorar: IGNORAR, permitidos: bandeja.tapaSi ? ['#cameraContext'] : [],
+          camara: { referencia, capturaBase, minimo: h === 741 ? 71 : h === 880 ? 68 : 0, bandejaEncima: bandeja.tapaSi },
+        });
+        pantallas.push({ tamano, piel, estado: id, ...dato, bandeja, ...extra });
         if (imagen && shots) await page.screenshot({ path: path.join(shots, [tamano, piel, id].join('-') + '.jpg'),
           type: 'jpeg', quality: 83, scale: 'css', animations: 'disabled' });
         referencia ||= dato.camara.imagen;
@@ -157,13 +178,16 @@ async function censaCamara(browser) {
         await page.locator('#palettes').evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
         await estado(id, imagen);
         if (secciones) {
-          await page.locator('#cameraSection').click();
+          // (v166: en la bandeja compacta la lista de secciones se abre con su tecla, como en la v165; en la completa
+          //  las pestañas ya están a la vista en la fila de abajo)
+          const lista = await page.locator('#cameraSection').isVisible();
+          if (lista) await page.locator('#cameraSection').click();
           await estado('secciones');
           const sections = await page.evaluate(() => flipConsole.state().sections);
           for (const sec of sections) {
             await page.locator('#csSections [data-sec="' + sec + '"]').click();
             await estado('parametros-' + sec);
-            await page.locator('#cameraSection').click();
+            if (lista) await page.locator('#cameraSection').click();
           }
         }
         await page.evaluate(() => _toggleCamEdit(false));
@@ -288,6 +312,14 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
     if (auditoria) return;
     const fallas = censo.filter(p => p.camara.fallas.length || p.cruces.length || p.cortes.length || p.sobreImagen.length || p.errores);
     assert.equal(fallas.length, 0, 'geometría de las dos bandas · ' + JSON.stringify(fallas.slice(0, 6)));
+    // (v166 · la bandeja) Lo que tapa: solo con la bandeja abierta y con su tope exacto; en reposo y al cerrarla, nada.
+    const tapados = censo.filter(p => {
+      const { tapa, tapaSi, geometria, vista } = p.bandeja, clase = claseBandeja(p.estado), tope = TOPES_BANDEJA[p.tamano]?.[p.piel];
+      if (!tapaSi) return tapa !== 0;
+      if (vista === 'reposo' || clase === null || Math.abs(geometria - tapa) > 1) return true;
+      return !tope || Math.abs(tapa - tope[clase]) > 2;
+    }).map(p => ({ tamano: p.tamano, piel: p.piel, estado: p.estado, bandeja: p.bandeja, tope: TOPES_BANDEJA[p.tamano]?.[p.piel] }));
+    assert.deepEqual(tapados.slice(0, 8), [], 'solo la bandeja abierta pisa la imagen, y con su tope exacto (±2 px) · ' + tapados.length);
     step('Censo de las dos bandas', { pantallas: censo.length });
     for (const cfg of CONFIGS) for (const piel of ['interfaz', 'objeto']) {
       const k = cfg.n + ' ' + piel;

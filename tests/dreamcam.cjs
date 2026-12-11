@@ -1,6 +1,8 @@
 // DREAMCAM por las rutas reales de FILM · FOTO y del carrete, con una cámara de lienzo.
 // (v166) DREAMCAM no es un interruptor: tocarlo encendido lleva a sus mandos (y Parámetros vuelve a abrir en ellos);
 // se apaga con APAGAR, junto a sus mandos, que se lee entero y es un blanco de toque en las dos pieles y los dos temas.
+// (v166 · la bandeja) DREAMCAM, con las demás teclas de captura de FILM, vive solo en la pestaña TOMA de Parámetros;
+// APAGAR, solo en CUERPO, la primera de la tira de sus mandos.
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip, cierraPrimera, pickCamera, abreSeccion } = require('./lib/harness.cjs');
@@ -131,12 +133,18 @@ async function main() {
       flipFilm.set({ velocidad: 2 });
       return (await dreamBench.photo()).hash;
     });
+    // (v166: fuera de TOMA no sale ninguna tecla de captura; se llega a DREAMCAM por su pestaña)
+    assert.equal(await page.locator('#btnFilmDream').isVisible(), false, 'DREAMCAM no sale en CÁMARA: vive en TOMA');
+    await abreSeccion(page, 'toma');
+    const toma = await panel();
+    assert.equal(toma.section, 'toma');
     await page.locator('#btnFilmDream').click();
     const dream = await panel();
     assert.equal(dream.section, 'film-body');
     assert.deepEqual(dream.knobs.map(knob => knob.label), ['ENFOQUE', 'BARRIDO', 'DESTELLO']);
     assert.deepEqual(dream.sections, ordinary.sections);
-    // Un segundo toque, encendido, no lo apaga: lo deja en sus mandos.
+    // Un segundo toque, encendido (en TOMA, donde vive), no lo apaga: lo deja en sus mandos.
+    await abreSeccion(page, 'toma');
     await page.locator('#btnFilmDream').click();
     assert.deepEqual(await estadoDream(page), conMandos, 'un segundo toque a DREAMCAM encendido lo deja activo y con sus tres mandos a la vista');
     // La queja: encender, cerrar Parámetros para disparar, volver a abrirlos y tocar DREAMCAM para seguir ajustando.
@@ -146,6 +154,7 @@ async function main() {
     await page.waitForFunction(() => document.body.classList.contains('cam-edit-open'));
     await page.waitForTimeout(200);
     const reabierto = await estadoDream(page);
+    await abreSeccion(page, 'toma');
     await page.locator('#btnFilmDream').click();
     const tocado = await estadoDream(page);
     assert.deepEqual({ reabierto, tocado }, { reabierto: conMandos, tocado: conMandos }, 'al reabrir Parámetros con DREAMCAM encendido caen sus mandos, y tocarlo para seguir ajustando no lo apaga');
@@ -153,14 +162,17 @@ async function main() {
     assert.deepEqual((await panel()).knobs.map(knob => knob.id), ordinary.knobs.map(knob => knob.id));
     const fueraDeSusMandos = await page.evaluate(() => document.getElementById('btnDreamOff').getBoundingClientRect().width);
     assert.equal(fueraDeSusMandos, 0, 'APAGAR vive junto a sus mandos: no sale en la sección CÁMARA');
-    // Desde otra sección, tocarlo encendido también lleva a sus mandos.
+    // Desde otra sección (CÁMARA → TOMA), tocarlo encendido también lleva a sus mandos; en TOMA tampoco sale APAGAR.
+    await abreSeccion(page, 'toma');
+    assert.equal(await page.evaluate(() => document.getElementById('btnDreamOff').getBoundingClientRect().width), 0,
+      'APAGAR vive junto a sus mandos: no sale en la pestaña TOMA');
     await page.locator('#btnFilmDream').click();
-    assert.deepEqual(await estadoDream(page), conMandos, 'desde CÁMARA, DREAMCAM encendido lleva a sus mandos');
+    assert.deepEqual(await estadoDream(page), conMandos, 'desde CÁMARA, por TOMA, DREAMCAM encendido lleva a sus mandos');
     // APAGAR lo apaga, vuelve a la sección de antes y la foto vuelve a ser la de siempre.
     await page.locator('#btnDreamOff').click();
     const apagado = await page.evaluate(() => ({ activo: flipDream.active(), pulsada: document.getElementById('btnFilmDream').getAttribute('aria-pressed'), apagar: document.getElementById('btnDreamOff').hidden, seccion: flipConsole.state().section }));
-    assert.deepEqual(apagado, { activo: false, pulsada: 'false', apagar: true, seccion: ordinary.section }, 'APAGAR lo apaga, se esconde y vuelve a la sección de antes');
-    assert.deepEqual((await panel()).knobs.map(knob => knob.id), ordinary.knobs.map(knob => knob.id));
+    assert.deepEqual(apagado, { activo: false, pulsada: 'false', apagar: true, seccion: toma.section }, 'APAGAR lo apaga, se esconde y vuelve a la sección de antes (TOMA, desde donde se encendió)');
+    assert.deepEqual((await panel()).knobs.map(knob => knob.id), toma.knobs.map(knob => knob.id));
     const after = await page.evaluate(async () => ({ velocidad: flipFilm.settings().velocidad, hash: (await dreamBench.photo()).hash }));
     assert.equal(after.velocidad, 2);
     assert.equal(after.hash, before);
@@ -243,19 +255,27 @@ async function main() {
         await page.waitForTimeout(150);
         medidas.push(await page.evaluate(donde => {
           const b = document.getElementById('btnDreamOff'), d = document.getElementById('btnFilmDream');
+          // (v166: DREAMCAM no sale en CUERPO; APAGAR se mide contra la tecla de captura apagada —FALSO COLOR, su misma
+          //  tecla sin pulsar— y contra la ficha de sus mandos —ENFOQUE—, que es la de la tira)
+          const f = document.getElementById('btnFilmFalso'), enfoque = flipConsole.knob('dreamFocus');
           const r = b.getBoundingClientRect(), row = b.closest('[data-cam-tira]').getBoundingClientRect();
           const rango = document.createRange(); rango.selectNodeContents(b);
-          const t = rango.getBoundingClientRect(), cs = getComputedStyle(b), ds = getComputedStyle(d);
+          const t = rango.getBoundingClientRect(), cs = getComputedStyle(b), ds = getComputedStyle(d), fs = getComputedStyle(f);
           const rgb = text => (text.match(/[\d.]+/g) || []).map(Number);
-          let fondo = null;
-          for (let n = b; n && !fondo; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c.length >= 3 && (c.length < 4 || c[3] > .5)) fondo = c; }
+          const opaco = c => c.length >= 3 && (c.length < 4 || c[3] > .5);
+          // (el fondo de la letra: la mancha de la tecla —su ::before en INTERFAZ— o el primer fondo opaco de la cadena)
+          let fondo = getComputedStyle(b, '::before').content !== 'none' && opaco(rgb(getComputedStyle(b, '::before').backgroundColor))
+            ? rgb(getComputedStyle(b, '::before').backgroundColor) : null;
+          for (let n = b; n && !fondo; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (opaco(c)) fondo = c; }
           const lum = c => { const [x, y, z] = c.slice(0, 3).map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * x + .7152 * y + .0722 * z; };
-          const l1 = lum(rgb(cs.color)), l2 = lum(fondo || [255, 255, 255]), l3 = lum(rgb(ds.color)), dr = d.getBoundingClientRect();
-          // (la misma ficha que DREAMCAM: su tecla, su letra y su tamaño; el color de la letra no, que DREAMCAM va pulsada)
+          const l1 = lum(rgb(cs.color)), l2 = lum(fondo || [255, 255, 255]), l3 = lum(rgb(ds.color)), er = enfoque.getBoundingClientRect();
+          // (la misma tecla y letra que DREAMCAM —su fondo, el de la tecla de captura sin pulsar— y la ficha de la tira)
           return { donde, texto: b.textContent.trim(), w: +r.width.toFixed(1), h: +r.height.toFixed(1), renglones: rango.getClientRects().length,
             cabe: t.left >= r.left - 1 && t.right <= r.right + 1 && t.top >= r.top - 1 && t.bottom <= r.bottom + 1,
             aLaVista: r.left >= row.left - 1 && r.right <= row.right + 1,
-            comoDream: cs.backgroundColor === ds.backgroundColor && cs.fontSize === ds.fontSize && cs.fontWeight === ds.fontWeight && Math.abs(r.height - dr.height) < .5 && Math.abs(r.width - dr.width) < .5,
+            comoDream: cs.backgroundColor === fs.backgroundColor && getComputedStyle(b, '::before').backgroundColor === getComputedStyle(f, '::before').backgroundColor
+              && cs.fontSize === ds.fontSize && cs.fontWeight === ds.fontWeight && cs.fontSize === fs.fontSize && cs.fontWeight === fs.fontWeight
+              && er.width > 0 && Math.abs(r.height - er.height) < .5 && Math.abs(r.width - er.width) < .5,
             contraste: +((Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05)).toFixed(2),
             contrasteDream: +((Math.max(l3, l2) + .05) / (Math.min(l3, l2) + .05)).toFixed(2) };
         }, piel + '/' + tema));

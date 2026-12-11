@@ -11,7 +11,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, openModule } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, abreSeccion } = require('./lib/harness.cjs');
 const args = process.argv.slice(2);
 const shots = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : '';
 if (shots) fs.mkdirSync(shots, { recursive: true });
@@ -48,13 +48,16 @@ async function main() {
         await page.evaluate(sec => flipConsole.section(sec), section);
         await settle(200);
         const report = await page.evaluate(() => {
-          const host = document.getElementById('palettes'), plate = host.getBoundingClientRect(), glass = display.getBoundingClientRect();
+          // (v166 · la bandeja: #palettes va con display:contents —su caja mide 0 × 0— y la placa es #cameraContext)
+          const host = document.getElementById('palettes'), glass = display.getBoundingClientRect();
+          const plate = (getComputedStyle(host).display === 'contents' ? document.getElementById('cameraContext') : host).getBoundingClientRect();
           const shown = el => !!el.offsetParent && getComputedStyle(el).visibility !== 'hidden';
           const out = [];
           for (const el of host.querySelectorAll('.cs-wheel, .cs-toggle, .cs-key, .cs-keys button, .pal-swatch, .pcs-slot, [class$="-lbl"], [class$="-val"]')) {
             if (!shown(el)) continue;
             const box = el.getBoundingClientRect();
-            const pane = el.closest('.cs-pane[data-cam-tira]');
+            // (v166: las pestañas de sección, a la vista en la fila de abajo, son también una tira horizontal: #csSections)
+            const pane = el.closest('.cs-pane[data-cam-tira], #csSections[data-cam-tira]');
             const strip = pane && pane.getBoundingClientRect();
             const horizontal = strip && /auto|scroll/.test(getComputedStyle(pane).overflowX);
             const inStrip = horizontal && box.width <= strip.width + 1 && strip.left >= plate.left - 1 && strip.right <= plate.right + 1;
@@ -127,8 +130,8 @@ async function main() {
     await page.locator('#stampEditPanel [data-stamppal]').nth(2).click();
     await settle(150);
     assert.equal(await page.evaluate(() => document.querySelectorAll('#stampEditPanel [data-stamppal].active').length), 1, 'una tecla de paleta con piloto');
-    await page.locator('#cameraSection').click();
-    await page.locator('#csSections [data-sec="frame"]').click();
+    // (v166: en la bandeja completa las secciones van a la vista en la fila de abajo; en la compacta, tras su tecla)
+    await abreSeccion(page, 'frame');
     await settle(200);
     assert.equal(await page.evaluate(() => flipConsole.state().section), 'frame');
     const fps = await value('camFpsSlider');

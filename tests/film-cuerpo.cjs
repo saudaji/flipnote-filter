@@ -94,17 +94,17 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
     await page.evaluate(() => { _setCamFamily('FILM'); _applyCamState(); });
     await page.waitForFunction(() => flipFilmCuerpo.state().destello && flipFilm.state().gl);
     await page.evaluate(() => _toggleCamEdit(true));
+    // (v166: FLASH y las demás teclas de captura viven en la pestaña TOMA de Parámetros; ACUTANCIA y ENFOQUE,
+    //  en CUERPO. La rueda va en su propia fila, bajo la tira: las cajas se separan 8 px a lo ancho o a lo alto)
+    await page.evaluate(() => flipConsole.section('toma'));
     await page.waitForFunction(() => document.getElementById('btnFilmFlash').offsetWidth > 0);
     await page.waitForTimeout(380);
-    // (v140: ACUTANCIA y ENFOQUE viven en la página CUERPO de la consola)
-    await page.evaluate(() => flipConsole.section('film-body'));
-    await page.locator('#filmEditPanel .cs-chip[data-input="filmAcutancia"]').waitFor();
-    await page.waitForTimeout(200);
-    const layout = await page.evaluate(() => {
+    const mideSeccion = () => page.evaluate(() => {
+      const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
       const bank = document.querySelector('#filmEditPanel .cs-bank');
-      const chips = [...bank.querySelectorAll('.cs-chip[data-input]')];
+      const chips = [...bank.querySelectorAll('.cs-chip[data-input]')].filter(shown);
       const keys = document.getElementById('filmCapturaKeys');
-      const buttons = [...keys.querySelectorAll('button:not([hidden])')];
+      const buttons = [...keys.querySelectorAll('button:not([hidden])')].filter(shown);
       const labels = chips.flatMap(chip => [...chip.querySelectorAll('.cs-name,.cs-number')]);
       const textFits = [...buttons,...labels].every(el => {
         const range = document.createRange();
@@ -113,12 +113,21 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
         return range.getClientRects().length === 1 && text.left >= box.left - 1 && text.right <= box.right + 1
           && text.top >= box.top - 1 && text.bottom <= box.bottom + 1;
       });
-      const wheel = bank.querySelector('[role="slider"]').getBoundingClientRect();
-      const rects = [wheel, ...chips.concat(buttons).map(el => el.getBoundingClientRect())].sort((a,b) => a.left - b.left);
-      return {textFits, controls:chips.slice(-2).map(chip => chip.dataset.input),
-        noOverlap:rects.every((r,i) => !i || r.left >= rects[i - 1].right + 7.99)};
+      const wheel = [...bank.querySelectorAll('[role="slider"]')].find(shown);
+      const rects = [...(wheel ? [wheel] : []), ...chips, ...buttons].map(el => el.getBoundingClientRect());
+      const apart = (a, b) => b.left >= a.right + 7.99 || a.left >= b.right + 7.99 || b.top >= a.bottom + 7.99 || a.top >= b.bottom + 7.99;
+      return {textFits, controls:chips.slice(-2).map(chip => chip.dataset.input), botones: buttons.map(b => b.id), rueda: !!wheel,
+        noOverlap:rects.every((a, i) => rects.slice(i + 1).every(b => apart(a, b)))};
     });
-    assert.deepEqual(layout, {textFits:true,controls:['filmFocus','filmAcutancia'],noOverlap:true});
+    const toma = await mideSeccion();
+    assert.ok(toma.botones.includes('btnFilmFlash') && toma.textFits && toma.noOverlap && !toma.controls.length,
+      'TOMA: FLASH y las teclas de captura enteras en un renglón y sin cruzarse: ' + JSON.stringify(toma));
+    // (v140: ACUTANCIA y ENFOQUE viven en la página CUERPO de la consola)
+    await page.evaluate(() => flipConsole.section('film-body'));
+    await page.locator('#filmEditPanel .cs-chip[data-input="filmAcutancia"]').waitFor();
+    await page.waitForTimeout(200);
+    const layout = await mideSeccion();
+    assert.deepEqual(layout, {textFits:true,controls:['filmFocus','filmAcutancia'],botones:[],rueda:true,noOverlap:true});
     await page.evaluate(() => { flipConsole.section('cam'); _toggleCamEdit(false); });
     const shot = (measure = false) => page.evaluate(async measure => {
       const takePhoto = flipFilmCuerpo.takePhoto, samples = {};

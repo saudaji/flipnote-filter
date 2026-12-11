@@ -14,7 +14,7 @@
 (() => {
   // La auditoría usa los rectángulos sin redondear. Cuenta bandas por la
   // posición de las teclas, aunque estén repartidas entre distintos padres.
-  function mideCamara({ img, unidades, visible, R, cs, nombre, referencia, minimo, capturaBase }) {
+  function mideCamara({ img, unidades, visible, R, cs, nombre, recortadores, referencia, minimo, capturaBase, bandejaEncima }) {
     const rect = el => R(el.getBoundingClientRect());
     const centro = box => (box.t + box.b) / 2;
     const ancho = box => box.r - box.l;
@@ -37,12 +37,9 @@
     const selectorTiras = '.ges-favs, .ges-muestras, .ges-propios, .nav-strip-items, .cs-strip, #csSections, [data-cam-tira]';
     const tiras = [...document.querySelectorAll(selectorTiras)]
       .filter(el => visible(el) && el.clientWidth && /auto|scroll/.test(cs(el).overflowX));
-    const tiraDe = el => {
-      for (let padre = el.parentElement; padre; padre = padre.parentElement) {
-        if (tiras.includes(padre)) return padre;
-      }
-      return null;
-    };
+    // (la tira de un mando es la que de verdad lo recorta: una pieza absoluta cuya caja está fuera de la tira —la rueda
+    //  de la bandeja de la v166, en su fila— no se desliza con ella aunque cuelgue de ella)
+    const tiraDe = el => recortadores(el).find(padre => tiras.includes(padre)) || null;
     const zona = '#camDeck, #navCameraToggle, #gesRiel, #gesColor, #palettes, #osdRec, #navPicker';
     const teclas = unidades.filter(u => u.tipo === 'tecla' && u.el.closest(zona)
       && !u.el.parentElement.closest('button, .cs-wheel, .cs-toggle'));
@@ -84,7 +81,12 @@
       const cajaFila = limites(keys.map(u => u.box));
       const centros = keys.map(u => centro(rect(u.el)));
       const descentrado = Math.max(...centros) - Math.min(...centros);
-      aLoMas('centros de la banda ' + (i + 1), descentrado, 1);
+      // (v166 · la bandeja compacta: su fila de abajo es [‹ · rueda]; la rueda mide 56 y ‹ se queda donde está en
+      //  reposo, abajo a la izquierda: van alineadas por abajo, al píxel, no por el centro)
+      const fondos = keys.map(u => rect(u.el).b);
+      const filaRueda = keys.some(u => u.el.matches('.cs-wheel')) && keys.some(u => u.el.id === 'btnCamEditClose')
+        && Math.max(...fondos) - Math.min(...fondos) <= 1;
+      if (!filaRueda) aLoMas('centros de la banda ' + (i + 1), descentrado, 1);
       const bordes = keys.map(u => {
         const tira = tiraDe(u.el);
         return tira ? rect(tira) : u.box;
@@ -104,10 +106,13 @@
     });
     const huecos = filas.map((f, i) => f.box.t - (i ? filas[i - 1].box.b : frame.b));
     huecos.forEach((gap, i) => {
+      // (v166 · la bandeja abierta encima de la imagen: su fila de abajo va sobre el marco, no a su aire; lo que tapa se
+      //  afirma con su tope exacto en tests/encimados.cjs. La separación entre las bandas de abajo sigue igual)
+      if (bandejaEncima && i === 0) return;
       const diferencia = Math.min(...[8, 12, 16].map(v => Math.abs(v - gap)));
       if (diferencia > 1) anota('aire antes de banda ' + (i + 1), n(gap), '8, 12 o 16 ±1', diferencia - 1);
     });
-    if (huecos.length === 2) aLoMas('diferencia entre separaciones', Math.abs(huecos[0] - huecos[1]), 1);
+    if (huecos.length === 2 && !bandejaEncima) aLoMas('diferencia entre separaciones', Math.abs(huecos[0] - huecos[1]), 1);
     for (const u of teclas) {
       const box = rect(u.el), tinta = sombra(box, cs(u.el));
       alMenos('ancho táctil: ' + u.nombre, ancho(box), 44);
@@ -116,7 +121,9 @@
       const dx = Math.max(frame.l - tinta.r, tinta.l - frame.r);
       const dy = Math.max(frame.t - tinta.b, tinta.t - frame.b);
       const distancia = dx <= 0 && dy <= 0 ? Math.max(dx, dy) : Math.hypot(Math.max(0, dx), Math.max(0, dy));
-      alMenos('distancia al marco: ' + u.nombre, distancia, 8);
+      // (v166 · la bandeja: abierta encima de la imagen, sus mandos van sobre el marco a propósito; lo que tapa se mide
+      //  aparte con su tope exacto —tests/encimados.cjs—. Lo de fuera de la bandeja guarda sus 8 px)
+      if (!(bandejaEncima && u.el.closest('#cameraContext'))) alMenos('distancia al marco: ' + u.nombre, distancia, 8);
     }
     const cortesTiras = tiras.map(tira => {
       const box = rect(tira);
@@ -132,8 +139,19 @@
       const cards = fichas.filter(({ el }) => el.matches('[data-strip-family], [data-nav-previous]'));
       const completa = f => f.caja.l >= left - .5 && f.caja.r <= right + .5;
       const camarasEnteras = cards.filter(completa).length;
+      // (v166 · la bandeja, R3) Una ficha grande ensanchada por su nombre (data-nombre-ancho) a la vista: las enteras
+      // pueden ser una menos y el asomo, de 12 px o más, va bajo su degradado (no por fuerza de 20 o menos)
+      const grandes = /nav-strip-items|nav-content|ges-favs/.test(tira.className);
+      const anchaALaVista = grandes && fichas.some(f => f.el.hasAttribute('data-nombre-ancho') && f.caja.r > left + .5 && f.caja.l < right - .5);
       if (camaras) {
-        alMenos('cámaras enteras', camarasEnteras, innerWidth >= 1280 ? 6 : 3);
+        // (R3 cuenta las fichas enteras de la tira: las de cámara y las de su mismo tamaño —Anterior, Ver todas—)
+        const fichasEnteras = fichas.filter(({ el }) => el.matches('.nav-strip-tile, .nav-strip-action')).filter(completa).length;
+        alMenos('fichas enteras de Cámaras', fichasEnteras, (innerWidth >= 1280 ? 6 : 3) - (anchaALaVista ? 1 : 0));
+        // (v166 · R1) Ninguna ficha de cámara por debajo de la base: la que deja tres enteras y 16 px de la cuarta (seis en
+        // computadora), de 106 px de diseño desde 380 px de ancho y 96 debajo.
+        const diseno = innerWidth >= 380 ? 106 : 96, cuantas = Math.max(1, Math.floor((right - left - 16) / (diseno + 8)));
+        const base = Math.max(diseno, (right - left - 16) / cuantas - 8);
+        for (const { el, caja } of cards) alMenos('ficha de cámara (base ' + n(base) + '): ' + nombre(el), ancho(caja), base - .5);
         for (const { el } of cards) {
           const foto = el.querySelector('i');
           const { width = 0, height = 0 } = foto?.getBoundingClientRect() || {};
@@ -159,10 +177,19 @@
         const asomo = peek.filter(Boolean);
         alMenos('fichas enteras: ' + etiqueta, enteras, 2);
         if (!asomo.length) anota('asomo de tira: ' + etiqueta, 0, '12 a 20 px', 12);
-        for (const p of asomo) {
+        // (lo que cubre el degradado de cada orilla, en px: el primer alto de la máscara de ese lado)
+        const fundido = lado => {
+          const m = mask || '', px = re => Number((m.match(re) || [])[1] || 0);
+          if (/^linear-gradient\(to left/.test(m)) return lado === 'derecha' ? px(/(?:rgb\(0, 0, 0\)|#000)\s+([\d.]+)px/) : 0;
+          if (/^linear-gradient\(to right/.test(m)) return lado === 'izquierda' ? px(/(?:rgb\(0, 0, 0\)|#000)\s+([\d.]+)px/) : px(/calc\(100% - ([\d.]+)px\)/);
+          return 0;
+        };
+        peek.forEach((p, i) => {
+          if (!p) return;
           alMenos('asomo de tira: ' + etiqueta, p, 12);
-          aLoMas('asomo de tira: ' + etiqueta, p, 20);
-        }
+          if (anchaALaVista) aLoMas('asomo bajo el degradado: ' + etiqueta, p, fundido(i ? 'derecha' : 'izquierda') + 1);
+          else aLoMas('asomo de tira: ' + etiqueta, p, 20);
+        });
         if (!mask || mask === 'none') anota('corte sin degradado: ' + etiqueta, peek, 'borde atenuado', 1);
       }
       return { tira: etiqueta, enteras, ...(camaras ? { camarasEnteras } : {}), banda: bandas.findIndex(({ teclas: keys }) => keys.some(u => Math.abs(centro(u.box) - centro(box)) < 20)) + 1, asomo: peek, desborda, degradado: !!mask && mask !== 'none', aire: Number.isFinite(gap) ? n(gap) : null };
@@ -231,16 +258,28 @@
       }
       return true;
     }
-    // lo que recorta a un elemento (padres con overflow y la pantalla), y si alguno es una tira que se desliza
-    function recorte(el) {
-      let c = { l: 0, t: 0, r: W, b: H }, desliza = false, fixed = cs(el).position === 'fixed';
+    // los padres que de verdad recortan a un elemento: con overflow, y en su cadena de cajas contenedoras (a una pieza
+    // absoluta solo la recortan los padres posicionados de su cadena, no los que quedan entre ella y su caja: la rueda de
+    // la bandeja de la v166 cuelga de su tira, pero va en su propia fila y la tira no la recorta)
+    function recortadores(el) {
+      const out = [];
+      let fixed = cs(el).position === 'fixed', absoluta = cs(el).position === 'absolute';
       for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
         const s = cs(n);
-        if (!fixed && s.display !== 'contents' && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) {
-          c = inter(c, R(n.getBoundingClientRect()));
-          if ((/(auto|scroll)/.test(s.overflowX) && n.scrollWidth > n.clientWidth + 1) || (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1)) desliza = true;
-        }
+        const salta = absoluta && s.position === 'static' && s.transform === 'none' && s.filter === 'none' && s.contain === 'none';
+        if (!fixed && !salta && s.display !== 'contents' && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) out.push(n);
+        if (!salta) absoluta = s.position === 'absolute';
         if (s.position === 'fixed') fixed = true;
+      }
+      return out;
+    }
+    // lo que recorta a un elemento (padres con overflow y la pantalla), y si alguno es una tira que se desliza
+    function recorte(el) {
+      let c = { l: 0, t: 0, r: W, b: H }, desliza = false;
+      for (const n of recortadores(el)) {
+        const s = cs(n);
+        c = inter(c, R(n.getBoundingClientRect()));
+        if ((/(auto|scroll)/.test(s.overflowX) && n.scrollWidth > n.clientWidth + 1) || (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1)) desliza = true;
       }
       return { c, desliza };
     }
@@ -298,7 +337,7 @@
     const sobreImagen = [];
     const libre = el => el.closest('#osdFrame') || permitidos.some(s => el.closest(s));
     for (const u of unidades) { if (libre(u.el)) continue; const hit = cruza(u.box, img, 0.5); if (hit) sobreImagen.push({ que: u.nombre, w: Math.round(hit.r - hit.l), h: Math.round(hit.b - hit.t) }); }
-    const camara = opts.camara && mideCamara({ img, unidades, visible, R, cs, nombre, ...opts.camara });
+    const camara = opts.camara && mideCamara({ img, unidades, visible, R, cs, nombre, recortadores, ...opts.camara });
     return { imagen: [img.l, img.t, img.r - img.l, img.b - img.t].map(Math.round), cruces, cortes, sobreImagen, unidades: unidades.length, camara };
   };
 })();

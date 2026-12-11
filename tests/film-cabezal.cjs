@@ -90,33 +90,40 @@ async function navegador() {
       assert.ok(unidades >= 5, 'el detector mide la consola');
       assert.deepEqual({ cruces, cortes, sobreImagen }, { cruces: [], cortes: [], sobreImagen: [] }, tab);
     };
-    // Rueda de Parámetros a 395 px en INTERFAZ: la tira (277 px) deja la rueda y dos fichas enteras
-    // más 16 px de asomo, (277 − 16) / 3 − 8 = 79 px, en CÁMARA y en CABEZAL.
-    const RUEDA = 79;
+    // (v166 · la bandeja) Parámetros completa a 395 px en INTERFAZ (821 y 741 de alto, 4:3): arriba la tira de fichas
+    // —tres enteras y el asomo de la cuarta, o todas si caben—, en medio UNA rueda a todo el ancho de la banda
+    // (381 × 56) y abajo ‹ con las pestañas de sección a la vista. La tecla de sección (#cameraSection) es de la
+    // compacta: aquí no sale. #palettes va con display:contents: la placa es #cameraContext.
+    const RUEDA = { ancho: 381, alto: 56 };
     const measure = () => page.evaluate(RUEDA => {
       const panel = document.getElementById('filmEditPanel'), host = document.getElementById('palettes');
       panel.scrollLeft = 0;   // (la tira en reposo: lo que quedó a la izquierda no se cruza con la tecla de sección)
-      const plate = host.getBoundingClientRect(), view = display.getBoundingClientRect();
+      const plate = (getComputedStyle(host).display === 'contents' ? document.getElementById('cameraContext') : host).getBoundingClientRect();
+      const view = display.getBoundingClientRect(), strip = panel.getBoundingClientRect();
       const slots = [...panel.querySelectorAll('.cs-chip')];
       const labels = slots.map(s => s.querySelector('.cs-name').textContent);
       const knobs = [panel.querySelector('.cs-wheel').getBoundingClientRect()];
       const controls = [knobs[0], ...slots.map(slot => slot.getBoundingClientRect())];
       const text = slots.flatMap(s => [...s.querySelectorAll('.cs-name, .cs-number')].map(el => el.getBoundingClientRect()));
-      // Las teclas de sección (#csSections) ya no ocupan la banda: las sustituye la tecla de
-      // sección #cameraSection, a la izquierda de la tira, que abre la lista solo al tocarla.
+      // Las pestañas de sección (#csSections) van a la vista en la fila de abajo, junto a ‹ (#btnCamEditClose).
       const tabs = [...host.querySelectorAll('#csSections .cs-key')].filter(el => el.offsetParent);
-      const sectionKey = document.getElementById('cameraSection'), boxes = [sectionKey.getBoundingClientRect()];
+      const sectionKey = document.getElementById('cameraSection'), close = document.getElementById('btnCamEditClose');
+      const boxes = [close.getBoundingClientRect(), ...tabs.map(el => el.getBoundingClientRect()),
+        ...(sectionKey.offsetParent ? [sectionKey.getBoundingClientRect()] : [])];
       const inside = r => r.top >= plate.top - 1 && r.bottom <= plate.bottom + 1;
       const disjoint = rects => rects.every((a, i) => rects.slice(i + 1).every(b => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
       const wheel = knobs[0];
       const encloses = (a, b) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
       const detalle = { dentro: [...controls, ...text, ...boxes].every(inside),
-        rueda: Math.abs(wheel.height - 44) <= 1 && Math.abs(wheel.width - RUEDA) <= 1,
+        rueda: Math.abs(wheel.height - RUEDA.alto) <= 1 && Math.abs(wheel.width - RUEDA.ancho) <= 1 && Math.abs(wheel.left - plate.left) <= 1
+          && wheel.top >= strip.bottom + 7 && wheel.bottom <= Math.min(...tabs.map(t => t.getBoundingClientRect().top)) - 7,
         rotulos: slots.every((slot, i) => slot.scrollWidth <= slot.clientWidth + 1 &&
           [...slot.querySelectorAll('.cs-name, .cs-number')].every(label => encloses(label.getBoundingClientRect(), controls[i + 1]))),
         mandos: disjoint([...controls, ...boxes]), letra: disjoint([wheel, ...text, ...boxes]), bajoImagen: plate.top >= view.bottom - 1 };
       return { viewport: [innerWidth, innerHeight], labels, knobSize: wheel.width,
-        secciones: tabs.length, teclaSeccion: sectionKey.offsetParent ? [boxes[0].width, boxes[0].height] : null,
+        secciones: tabs.length, numSecciones: flipConsole.state().sections.length,
+        enteras: slots.filter(s => { const r = s.getBoundingClientRect(); return r.left >= strip.left - .5 && r.right <= strip.right + .5; }).length,
+        teclaSeccion: sectionKey.offsetParent ? [sectionKey.getBoundingClientRect().width, sectionKey.getBoundingClientRect().height] : null,
         detalle, clear: Object.values(detalle).every(Boolean) };
     }, RUEDA);
     for (const height of [821, 741]) {
@@ -126,16 +133,18 @@ async function navegador() {
       const before = await measure();
       assert.deepEqual(before.labels, ['EXPOSICIÓN', 'LUCES', 'RESPLANDOR', 'DIFUSIÓN', 'EMPUJE', 'FORMATO', 'PAPEL', 'LUZ', 'GRANO']);
       assert.ok(before.clear, 'CÁMARA cabe · ' + JSON.stringify(before));
-      assert.equal(before.secciones, 0, 'las teclas de sección no ocupan la banda');
-      assert.ok(before.teclaSeccion && before.teclaSeccion.every(n => Math.abs(n - 44) <= 1), 'la tecla de sección, 44 × 44, a la vista: ' + JSON.stringify(before.teclaSeccion));
+      assert.ok(before.enteras >= 3, 'CÁMARA abre con tres fichas enteras o más: ' + JSON.stringify(before));
+      assert.ok(before.numSecciones >= 2 && before.secciones === before.numSecciones, 'las pestañas de sección van en la fila de abajo de la bandeja: ' + JSON.stringify(before));
+      assert.equal(before.teclaSeccion, null, 'en la bandeja completa no sale la tecla de sección (es de la compacta)');
       await checkLayout('CÁMARA');
       await abreSeccion(page, 'head');
       const copyPage = await measure();
       assert.deepEqual(copyPage.viewport, [395, height]);
       assert.deepEqual(copyPage.labels, ['CIAN', 'MAGENTA', 'AMARILLO', 'COPIA']);
       assert.ok(copyPage.clear, 'CABEZAL cabe · ' + JSON.stringify(copyPage));
-      assert.equal(copyPage.secciones, 0, 'las teclas de sección no ocupan la banda');
-      assert.ok(copyPage.teclaSeccion && copyPage.teclaSeccion.every(n => Math.abs(n - 44) <= 1), 'la tecla de sección, 44 × 44, a la vista: ' + JSON.stringify(copyPage.teclaSeccion));
+      assert.ok(copyPage.enteras >= 3, 'CABEZAL abre con tres fichas enteras o más: ' + JSON.stringify(copyPage));
+      assert.ok(copyPage.secciones === copyPage.numSecciones, 'las pestañas de sección van en la fila de abajo de la bandeja: ' + JSON.stringify(copyPage));
+      assert.equal(copyPage.teclaSeccion, null, 'en la bandeja completa no sale la tecla de sección (es de la compacta)');
       await checkLayout('CABEZAL');
       await abreSeccion(page, 'film-out');
       await checkLayout('SALIDA');

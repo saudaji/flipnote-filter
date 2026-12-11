@@ -354,12 +354,15 @@ const TECLAS_COLOR = {
     const antesColor = await fijas();
     // Las teclas de la página (.cs-key): cada una entera en su tira y alcanzable.
     const teclasEnteras = async etiqueta => {
-      const keys = await page.locator('#palettes .cs-key:visible').all();
+      // (las de la página: v166 deja las pestañas de sección a la vista en la fila de abajo, y no son de la página)
+      const keys = await page.locator('#palettes .cs-pane .cs-key:visible').all();
       const names = [];
       for (const key of keys) {
         await aLaVista(page, key);
         const layout = await key.evaluate(el => {
-          const r = el.getBoundingClientRect(), plate = document.getElementById('palettes').getBoundingClientRect();
+          // (v166 · la bandeja: #palettes va con display:contents —su caja mide 0 × 0— y la placa es #cameraContext)
+          const host = document.getElementById('palettes');
+          const r = el.getBoundingClientRect(), plate = (getComputedStyle(host).display === 'contents' ? document.getElementById('cameraContext') : host).getBoundingClientRect();
           const pane = (el.closest('[data-cam-tira]') || el.closest('.cs-pane') || document.getElementById('palettes')).getBoundingClientRect();
           return { tecla: el.id || el.dataset.sec || el.textContent.trim(),
             entera: r.left >= pane.left - 1 && r.right <= pane.right + 1 && r.top >= pane.top - 1 && r.bottom <= pane.bottom + 1

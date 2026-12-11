@@ -140,10 +140,14 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
       teclas: keys.map(key => key.dataset.group),
       activas: keys.filter(key => key.getAttribute('aria-selected') === 'true').map(key => key.dataset.group),
       medidas: keys.map(key => [key.offsetWidth, key.offsetHeight]),
+      // (v166 · la bandeja: abajo van ‹ (44) y las tres pestañas a partes iguales, a 8 px: (banda − 44 − 8 − 16) / 3)
+      ancho: (document.getElementById('cameraContext').getBoundingClientRect().width - 44 - 8 - 16) / 3,
+      enteras: keys.every(key => key.scrollWidth <= key.clientWidth && key.getBoundingClientRect().width > 0),
     }));
     assert.deepEqual(fila.teclas, ['film', 'digital', 'custom']);
     assert.deepEqual(fila.activas, ['digital'], 'una sola familia encendida');
-    assert.deepEqual(fila.medidas, [[44,44], [44,44], [44,44]]);
+    assert.ok(fila.enteras && fila.medidas.every(([w, h]) => Math.abs(w - fila.ancho) <= 1 && h === 44),
+      'FILM · DIGITAL · CUSTOM a la vista, a partes iguales y 44 de alto, con su rótulo entero: ' + JSON.stringify(fila));
     await aReposo(page);
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="ascii"]').click();

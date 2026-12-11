@@ -133,8 +133,12 @@ async function main() {
     await take();
     const box = await page.locator('#camMobileUtilityDock .cs-wheel').boundingBox();
     const kx = box.x + box.width * .65, ky = box.y + box.height / 2;
+    // (el paso de una muesca es el de la rueda —console.js: el ancho entre las muescas, de 6 a 24 px—; la rueda de la
+    //  v166 va a todo el ancho y su muesca es más larga: el mismo giro, en muescas, pide la misma proporción de paso)
+    const muesca = await page.evaluate(w => { const fps = document.getElementById('camFpsSlider'); return Math.max(6, Math.min(24, w / Math.max(1, (fps.max - fps.min) / (fps.step || 1)))); }, box.width);
+    const paso = 8 * muesca / 6;
     await page.mouse.move(kx, ky); await page.mouse.down();
-    for (let step = 1; step <= 14; step++) { await page.mouse.move(kx - 8 * step, ky); await page.waitForTimeout(45); }
+    for (let step = 1; step <= 14; step++) { await page.mouse.move(kx - paso * step, ky); await page.waitForTimeout(45); }
     await page.mouse.up(); await page.waitForTimeout(120);
     got = await take();
     const ticks = got.log.filter(e => e.kind === 'tick');

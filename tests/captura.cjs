@@ -1,7 +1,7 @@
 // Cámara de rango amplio con respuesta óptica retardada. Se prueba la copia final del disparador.
 'use strict';
 const assert = require('node:assert/strict');
-const {launch,openFlip,ENGINE} = require('./lib/harness.cjs');
+const {launch,openFlip,ENGINE,abreSeccion} = require('./lib/harness.cjs');
 const cam = {rango:true,w:320,h:320,fps:30};
 async function preparar(browser, controlEv, extra={}) {
   // (lee motores por su global, sin pasar por la interfaz: los pide ya cargados)
@@ -283,6 +283,8 @@ async function interior(browser) {
     const {page,context,errors}=await preparar(browser,true);
     assert.deepEqual(await page.evaluate(()=>[flipCaptura.state().proteger,flipCaptura.state().falsoColor,document.querySelector('#btnFilmProteger').hidden]),[false,false,false]);
     await page.locator('#deckAdjust').click();
+    // (v166: las teclas de captura de FILM viven en la pestaña TOMA de Parámetros)
+    await abreSeccion(page,'toma');
     const tecla=page.locator('#btnFilmProteger');
     await tecla.click({trial:true});
     await page.locator('#btnFilmFalso').click({trial:true});

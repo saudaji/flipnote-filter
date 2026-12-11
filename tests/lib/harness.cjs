@@ -152,6 +152,9 @@ async function abreSeccion(page, sec, how) {
   if (await list.isVisible()) await tap('#cameraSection');
   await tap(section);
   await page.waitForFunction(s => document.getElementById('palettes').dataset.sec === s, sec);
+  // (v166 · la bandeja: sus filas se vuelven a medir en el cuadro siguiente al cambio de sección, antes de pintar;
+  //  lo que se mida o se toque después del cambio la encuentra ya en su sitio)
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 const touchSessions = new WeakMap();
 async function touch(page, type, point) {
@@ -207,7 +210,10 @@ async function aLaVista(page, sel, { onSwipe, how } = {}) {
       if (!row) return null;
       const box = n.getBoundingClientRect(), clip = row.getBoundingClientRect();
       if (box.left >= clip.left - .6 && box.right <= clip.right + .6) return null;
-      const bar = row.parentElement.querySelector(':scope > .cam-strip-range:not([hidden])');
+      // (la barra de una tira es la que la gobierna —su aria-controls—: desde la v166 la fila de teclas
+      //  propias de Variantes comparte padre con la tira de fichas y no tiene barra)
+      const bar = [...row.parentElement.querySelectorAll(':scope > .cam-strip-range:not([hidden])')]
+        .find(b => !b.getAttribute('aria-controls') || b.getAttribute('aria-controls') === row.id);
       if (bar && box.width < clip.width) {
         const scrollMax = row.scrollWidth - row.clientWidth;
         const desired = row.scrollLeft + (box.left + box.right - clip.left - clip.right) / 2;

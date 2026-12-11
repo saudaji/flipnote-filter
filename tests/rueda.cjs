@@ -63,19 +63,18 @@ async function reach(page,chip,box,goal) {
   assert.equal((await chip.evaluate(readSource)).index,goal,(await chip.innerText())+' · arrastre');
 }
 
-// Parámetros en la banda de contexto (px CSS, ±1), por piel y ancho de pantalla. «tira»: el panel a la
-// derecha de «‹ Cámaras» y de la tecla de sección. Si todos los mandos caben a 75 px, la ficha (y la
-// rueda) mide 75; si no, la tira entra con «enteras» mandos enteros, rueda incluida, y 16 px de asomo:
-// ficha = (tira − 16) / enteras − 8. A 395 px y a 360 px son tres (la rueda y dos fichas). Cuatro a 395 px
-// dejarían la ficha en (277 − 16) / 4 − 8 = 57,25 px, donde VELOCIDAD, ACUTANCIA (CUERPO) o DREAMCAM ya
-// no caben en un renglón (10 px); a 360 px, en (242 − 16) / 4 − 8 = 48,5 px (piso de 56 px en shell.js).
+// (v166 · la bandeja) Parámetros en la bandeja completa (px CSS, ±1), por piel y ancho de pantalla, con la
+// imagen en 4:3 (a 395 × 741 y a 360 × 640 no tapa más de 12 px: va la completa). «tira»: la fila de arriba, a todo
+// el ancho de la banda. Si todos sus mandos caben a 88 px, la ficha mide 88; si no, la tira entra con tres fichas
+// enteras y 16 px de asomo: ficha = (tira − 16) / 3 − 8. La rueda ya no va en la tira: va sola en su fila, debajo,
+// a todo el ancho de la banda (la tira) y 56 de alto, a 8 px de la tira y de la fila de ‹ y las pestañas.
 const PARAMETROS = {
-  interfaz: { 395: { tira: 277, enteras: 3, ficha: 79 }, 360: { tira: 242, enteras: 3, ficha: 67.34 } },
-  objeto: { 395: { tira: 275, enteras: 3, ficha: 78.33 }, 360: { tira: 242, enteras: 3, ficha: 67.34 } },
+  interfaz: { 395: { tira: 381, enteras: 3, ficha: 113.67 }, 360: { tira: 346, enteras: 3, ficha: 102 } },
+  objeto: { 395: { tira: 379, enteras: 3, ficha: 113 }, 360: { tira: 346, enteras: 3, ficha: 102 } },
 };
-const FICHA_CABE = 75, HUECO = 8, ASOMO = 16, ALTO = 44;
-// Lo que la tira acomoda como mando (el mismo censo que la app: teclas, rueda, muestras, campos).
-const MANDOS = 'button, .pal-swatch, .pcs-slot, .cs-wheel, input:not([type="hidden"])';
+const FICHA_CABE = 88, HUECO = 8, ASOMO = 16, ALTO = 44, RUEDA_ALTO = 56;
+// Lo que la tira acomoda como mando (el mismo censo que la app: teclas, muestras, campos). La rueda, aparte.
+const MANDOS = 'button, .pal-swatch, .pcs-slot, input:not([type="hidden"])';
 
 async function checkLayout(page) {
   return page.evaluate(MANDOS => {
@@ -86,7 +85,10 @@ async function checkLayout(page) {
     const chips = [...bank.querySelectorAll('.cs-chip')].filter(el => el.offsetWidth);
     pane.scrollLeft = 0;
     const bounds = pane.getBoundingClientRect(), r = wheel.getBoundingClientRect();
-    const mandos = [...pane.querySelectorAll(MANDOS)].filter(k => !k.closest('[hidden], .cs-slot') && k.getBoundingClientRect().width);
+    const banda = document.getElementById('cameraContext').getBoundingClientRect();
+    const abajo = [...document.querySelectorAll('#btnCamEditClose, #csSections .cs-key')].filter(k => k.getClientRects().length)
+      .map(k => k.getBoundingClientRect().top);
+    const mandos = [...pane.querySelectorAll(MANDOS)].filter(k => !k.closest('[hidden], .cs-slot, .cs-wheel') && k.getBoundingClientRect().width);
     // (el hueco entre mandos vecinos, a lo largo de toda la tira)
     const sizes = mandos.map(el => el.getBoundingClientRect()).sort((a, b) => a.left - b.left);
     const margins = sizes.slice(1).map((box, i) => box.left - sizes[i].right);
@@ -95,15 +97,16 @@ async function checkLayout(page) {
       return { name: el.getAttribute('aria-label') || el.textContent.trim(), width: box.width, height: box.height,
         client: el.clientWidth, scroll: el.scrollWidth, top: box.top - bounds.top, bottom: bounds.bottom - box.bottom };
     });
-    const next = mandos.filter(e => e !== wheel).map(e => e.getBoundingClientRect()).filter(b => b.left > r.left).sort((a, b) => a.left - b.left)[0];
-    return { tira: bounds.width, mandos: mandos.length, fichas, margins, width: r.width, height: r.height,
-      leading: r.left - bounds.left, gap: next ? next.left - r.right : null,
+    // (la rueda, en su fila: a todo el ancho de la banda, 8 px bajo la tira y 8 px sobre ‹ y las pestañas)
+    return { tira: bounds.width, banda: banda.width, mandos: mandos.length, fichas, margins, width: r.width, height: r.height,
+      leading: r.left - banda.left, trailing: banda.right - r.right, gap: r.top - bounds.bottom,
+      bajo: abajo.length ? Math.min(...abajo) - r.bottom : null,
       sliders: bank.querySelectorAll('[role="slider"]:not([hidden])').length,
       count: chips.filter(c => c.getAttribute('role') !== 'switch').length, old: document.querySelectorAll('#palettes .cs-knob').length };
   }, MANDOS);
 }
 
-// La ficha que toca a una página: 75 si todos sus mandos caben a 75; si no, la de la tabla.
+// La ficha que toca a una página: 88 si todos sus mandos caben a 88; si no, la de la tabla.
 function fichaDe(layout, piel, width) {
   const P = PARAMETROS[piel][width];
   const cabe = layout.mandos * (FICHA_CABE + HUECO) - HUECO <= P.tira;
@@ -121,8 +124,8 @@ async function checkCameraStrip(page, wheel, context, measureFilm, esperado) {
   const result = await pane.evaluate((el, [MANDOS, paso]) => {
     const clip = el.getBoundingClientRect(), start = el.scrollLeft;
     el.scrollLeft = 0;
-    const mandos = [...el.querySelectorAll(MANDOS)].filter(k => !k.closest('[hidden], .cs-slot') && k.getBoundingClientRect().width);
-    const controls = [...el.querySelectorAll('.cs-wheel, button')].filter(k => k.offsetWidth);
+    const mandos = [...el.querySelectorAll(MANDOS)].filter(k => !k.closest('[hidden], .cs-slot, .cs-wheel') && k.getBoundingClientRect().width);
+    const controls = [...el.querySelectorAll('button')].filter(k => k.offsetWidth && !k.closest('.cs-wheel'));
     const chips = [...el.querySelectorAll('.cs-chip')].filter(k => k.offsetWidth);
     const full = r => r.left >= clip.left - .5 && r.right <= clip.right + .5;
     const max = el.scrollWidth - el.clientWidth;
@@ -172,11 +175,13 @@ async function checkCameraStrip(page, wheel, context, measureFilm, esperado) {
     el.scrollLeft = 0;
     if (errors.length) errors.push({censo: mandos.map(k => { const r = k.getBoundingClientRect(); return (k.id || k.className.split(' ')[0] || k.tagName) + '@' + (r.left - clip.left).toFixed(1) + '/' + r.width.toFixed(1); }).join(' ')});
     el.scrollLeft = start;
-    return {left: clip.left, right: clip.right, overflow: max > 1, errors, endGap, stops: seen.size,
+    return {left: clip.left, right: clip.right, bottom: clip.bottom, overflow: max > 1, errors, endGap, stops: seen.size,
       whole: chips.filter(k => full(k.getBoundingClientRect())).length,
       peek: peek ? clip.right - peek.left : 0, masked};
   }, [MANDOS, esperado.ficha + HUECO]);
-  assert.ok(dial && Math.abs(result.left - dial.x) <= 1 && dial.x + dial.width <= result.right + 1, context + ' · rueda entera al inicio de la tira');
+  // (v166: la rueda va sola en su fila, bajo la tira y a todo su ancho)
+  assert.ok(dial && Math.abs(result.left - dial.x) <= 1 && Math.abs(dial.x + dial.width - result.right) <= 1 && dial.y >= result.bottom + HUECO - 1,
+    context + ' · la rueda entera, a todo el ancho de la tira y en su fila, debajo');
   assert.equal(result.overflow, esperado.desliza, context + ' · la tira se desliza solo si sus mandos no caben: ' + JSON.stringify(esperado));
   assert.deepEqual(result.errors, [], context + ' · asomo de 16 px en cada parada, rótulos enteros y todos los mandos alcanzables');
   if (result.overflow) {
@@ -186,8 +191,8 @@ async function checkCameraStrip(page, wheel, context, measureFilm, esperado) {
     assert.ok(result.peek === 0 && !result.masked && result.endGap === null, context + ' · todo a la vista, sin asomo ni degradado: ' + JSON.stringify(result));
   }
   if (measureFilm) {
-    // Al entrar en FILM: la rueda y las fichas que caben enteras (dos a 395 px y a 360 px).
-    assert.equal(result.whole, esperado.enteras - 1, context + ' · fichas enteras al entrar en FILM');
+    // Al entrar en FILM: tres fichas enteras (la rueda ya no ocupa la tira), a 395 px y a 360 px.
+    assert.equal(result.whole, esperado.enteras, context + ' · fichas enteras al entrar en FILM');
     if (process.env.FLIP_RUEDA_CAPTURAS) {
       const [piel,width] = context.split(' / ');
       await page.screenshot({path:require('node:path').join(process.env.FLIP_RUEDA_CAPTURAS,'FILM-'+width+'-'+piel+'.png'),scale:'css'});
@@ -311,12 +316,50 @@ async function run() {
     for (const [width,height] of [[395,741],[360,640]]) for (const piel of ['interfaz','objeto']) {
       const {page,context,errors} = await openFlip(browser,{piel,sceneCamera:{scene:'roomLit',w:640,h:480},context:{viewport:{width,height},serviceWorkers:'block'}});
       await cierraPrimera(page);
-      const checked = new Set();
+      const checked = new Set(), pestanas = [];
       let pages = 0, overflowing = 0, seed = 34;
       const families = await page.evaluate(()=>Object.entries(CAM_FAMILIES).flatMap(([f,c])=>c.variants.filter(v=>!v.oculta).map(v=>[f,v.id])));
       for (const [family,variant] of families) {
         await page.evaluate(([f,v])=>flipShell.pickCam(f,v),[family,variant]);
         await page.locator('#deckAdjust').click();
+        // (v166 · la bandeja completa: las pestañas de sección, en la fila de abajo, son una tira como las demás: enteras
+        //  —44 × 44 o más, rótulo entero— y, si no caben todas, el asomo de 12 a 20 px de la siguiente bajo su degradado;
+        //  a la vista al menos seis de siete en INTERFAZ desde 380 px y cinco en lo demás; la elegida, entera a la vista al
+        //  abrir; y toda sección a un deslizamiento y un toque como mucho: la tira para al principio y al final, y entre las
+        //  dos paradas se ven todas enteras. Se apunta y se afirma al final, para no esconder lo demás)
+        const faltan = await page.evaluate(async () => {
+          const bar = document.getElementById('csSections');
+          const tabs = [...bar.querySelectorAll('.cs-key')].filter(k => k.getClientRects().length);
+          const minimo = Math.min(tabs.length - 1, document.body.dataset.piel === 'interfaz' && innerWidth >= 380 ? 6 : 5);
+          const pinta = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          await pinta();   // (la bandeja se acomoda en el cuadro que sigue a abrirla: se mide ya acomodada)
+          const b = bar.getBoundingClientRect(), max = bar.scrollWidth - bar.clientWidth;
+          const parada = () => {
+            const cajas = tabs.map(k => k.getBoundingClientRect());
+            const enteras = tabs.filter((k, i) => cajas[i].left >= b.left - .5 && cajas[i].right <= b.right + .5);
+            const corte = lado => { const i = cajas.findIndex(r => lado === 'izq' ? r.left < b.left - .5 && r.right > b.left + .5 : r.left < b.right - .5 && r.right > b.right + .5);
+              return i < 0 ? 0 : +(lado === 'izq' ? cajas[i].right - b.left : b.right - cajas[i].left).toFixed(1); };
+            return { enteras: enteras.map(k => k.dataset.sec), asomo: [corte('izq'), corte('der')], degradado: getComputedStyle(bar).maskImage !== 'none',
+              mal: enteras.filter(k => { const r = k.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return r.width < 44 || r.height < 44 || !k.contains(hit) || k.scrollWidth > k.clientWidth; }).map(k => k.dataset.sec) };
+          };
+          const abre = parada(), elegida = tabs.find(k => k.getAttribute('aria-selected') === 'true')?.dataset.sec, inicio = bar.scrollLeft;
+          const paradas = [abre];
+          if (max > 1) {
+            bar.scrollLeft = inicio < 1 ? max : 0;
+            await pinta();
+            paradas.push(parada());
+            bar.scrollLeft = inicio;
+            await pinta();
+          }
+          const vistas = new Set(paradas.flatMap(p => p.enteras));
+          const mal = paradas.filter(p => p.mal.length || (max > 1 && (p.enteras.length < minimo || !p.degradado || !p.asomo.some(Boolean)
+            || p.asomo.some(a => a && (a < 12 || a > 20)))));
+          return { secciones: flipConsole.state().sections.length, tabs: tabs.length, minimo, elegida, paradas,
+            fallas: [...mal.length ? ['parada'] : [], ...abre.enteras.includes(elegida) ? [] : ['elegida fuera'], ...vistas.size === tabs.length ? [] : ['inalcanzables'],
+              ...max > 1 && inicio > 1 && inicio < max - 1 ? ['abre a medio recorrer'] : []] };
+        });
+        if (faltan.tabs !== faltan.secciones || faltan.fallas.length) pestanas.push(family + ' · ' + JSON.stringify(faltan));
         for (const sec of await page.evaluate(()=>flipConsole.state().sections)) {
           await abreSeccion(page, sec);
           const layout = await checkLayout(page);
@@ -330,9 +373,10 @@ async function run() {
           const {ficha} = esperado;
           const malas = layout.fichas.filter(f => Math.abs(f.width - ficha) > 1 || Math.abs(f.height - ALTO) > 1 || f.scroll > f.client + 1 || f.top < -1 || f.bottom < -1);
           assert.ok(Math.abs(layout.tira - PARAMETROS[piel][width].tira) <= 1 && malas.length === 0 && layout.old === 0 && layout.sliders === 1 &&
-            Math.abs(layout.width - ficha) <= 1 && Math.abs(layout.height - ALTO) <= 1 && layout.margins.every(gap => Math.abs(gap - HUECO) <= 1) &&
-            Math.abs(layout.leading) <= 1 && layout.gap !== null && Math.abs(layout.gap - HUECO) <= 1,
-          family+'/'+sec+' · ficha y rueda de '+ficha+' × 44 px, 8 px entre mandos · '+JSON.stringify({...layout, malas, fichas: layout.fichas.length}));
+            Math.abs(layout.width - layout.banda) <= 1 && Math.abs(layout.width - PARAMETROS[piel][width].tira) <= 1 && Math.abs(layout.height - RUEDA_ALTO) <= 1 &&
+            layout.margins.every(gap => Math.abs(gap - HUECO) <= 1) && Math.abs(layout.leading) <= 1 && Math.abs(layout.trailing) <= 1 &&
+            Math.abs(layout.gap - HUECO) <= 1 && layout.bajo !== null && Math.abs(layout.bajo - HUECO) <= 1,
+          family+'/'+sec+' · fichas de '+ficha+' × 44 px a 8 px, y la rueda a todo el ancho ('+PARAMETROS[piel][width].tira+' × 56) en su fila · '+JSON.stringify({...layout, malas, fichas: layout.fichas.length}));
           const chips = bank.locator('.cs-chip:not([role="switch"])');
           if (filmStart) {
             const strip = page.locator('#palettes .cs-pane:visible');
@@ -356,7 +400,8 @@ async function run() {
                 return {id:input.id,x:b.x+b.width/2,y:b.y+b.height/2,dir:Number(input.value) === Number(input.max) ? -1 : 1,old:input.value};
               });
               assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza con el dedo');
-              const y = target.y + 12;
+              // (v166: la rueda va en su fila, debajo de la tira: el dedo baja de la ficha hasta ella)
+              const dialBox = await wheel.boundingBox(), y = dialBox.y + dialBox.height / 2;
               const finger = (type,x,y) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:[{x,y}]});
               await finger('touchStart',target.x,target.y);
               await finger('touchMove',target.x,target.y+12);
@@ -402,6 +447,7 @@ async function run() {
         await page.locator('.camera-back:visible').first().click();
       }
       console.log(piel,width,pages+' páginas con rueda',checked.size-1+' parámetros/rangos');
+      assert.deepEqual(pestanas, [], piel + ' ' + width + ' · las pestañas de sección: enteras, con el asomo de 12–20 px bajo el degradado, al menos seis (INTERFAZ desde 380 px) o cinco a la vista, la elegida a la vista y toda sección a un deslizamiento y un toque');
       assert.deepEqual(errors,[]);
       await context.close();
       const racks = await checkModules(browser,width,height,piel);

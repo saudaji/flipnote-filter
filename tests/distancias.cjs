@@ -1,6 +1,8 @@
 // Navegación de fábrica, con pulsaciones de pantalla. Comparación geométrica opcional con v144:
 // FLIP_URL=http://127.0.0.1:8793 FLIP_BASE_URL=http://127.0.0.1:8794 node tests/distancias.cjs
-// FLIP_ENGINE=webkit, FLIP_SIZE=360|395, FLIP_PIEL=interfaz|objeto, FLIP_CAPTURAS=<carpeta>
+// FLIP_ENGINE=webkit, FLIP_SIZE=360|395, FLIP_PIEL=interfaz|objeto, FLIP_TEMA=principal|oscuro, FLIP_CAPTURAS=<carpeta>
+// (la batería corre 360 en tema principal; tests/distancias-395.cjs es FLIP_SIZE=395. Las cuatro combinaciones de piel ×
+//  tema a 360 y a 395: FLIP_SIZE=360|395 con FLIP_TEMA=principal y oscuro; cada corrida recorre las dos pieles)
 // FLIP_REPETICIONES=10 repite los tres recorridos que fallaron en la medición anterior.
 'use strict';
 const assert = require('node:assert/strict');
@@ -11,6 +13,7 @@ const { URL, ENGINE, launch, openFlip, abreCamaras, abreCatalogo, abreVariantes,
 const screen = Number(process.env.FLIP_SIZE || 360);
 const sizes = [[360, 640], [395, 741]].filter(([w]) => w === screen);
 const skins = ['interfaz', 'objeto'].filter(s => !process.env.FLIP_PIEL || s === process.env.FLIP_PIEL);
+const tema = process.env.FLIP_TEMA || 'principal';
 const baseURL = process.env.FLIP_BASE_URL;
 const soloGeometria = process.argv.includes('--geometria');
 if (soloGeometria) assert.ok(baseURL, 'Para comparar mandos y visor, define FLIP_BASE_URL');
@@ -107,6 +110,7 @@ async function open(browser, url, piel, width, height) {
     url, piel, context: { viewport: { width, height }, serviceWorkers: 'block' }, sceneCamera, carrete: true,
   });
   await require('./lib/harness.cjs').cierraPrimera(result.page);
+  if (tema !== 'principal') await result.page.evaluate(t => flipRollo.setTheme(t), tema);
   result.page.setDefaultTimeout(7500);
   await result.page.evaluate(() => document.fonts.ready);
   return result;
@@ -353,7 +357,10 @@ async function measure(browser, piel, width, height) {
       dentroDelTope('cualquierLook', r);
       out.looks.push(r);
     }
-    // Abrir «Ver todas» con un contacto y levantarlo sobre una ficha: de PÍXEL FINO a DSi.
+    // Abrir «Ver todas» con un contacto y levantarlo sobre una ficha: de PÍXEL FINO a otra cámara del cajón.
+    // (v166 · la bandeja: «Ver todas» abre con la ficha de la cámara puesta del cajón —CONSOLA, .nav-last— a la vista, a
+    //  la izquierda; el dedo cae en la primera ficha entera que no es ella. Antes era DSi, la primera del cajón, que ahora
+    //  queda fuera)
     // (DSi pasa antes por STD y la guarda, para que esa sea la variante que recuerda al volver)
     await prepare(page, boot);
     await page.evaluate(() => saveSettings());
@@ -369,11 +376,25 @@ async function measure(browser, piel, width, height) {
     const from = { x: trigger.x + trigger.width / 2, y: trigger.y + trigger.height / 2 };
     const openPoint = { x: from.x, y: from.y - 32 };
     await touch(page, 'touchStart', from);
-    let dest = openPoint;
+    let dest = openPoint, elegida = null;
     try {
       await touch(page, 'touchMove', openPoint);
-      const key = page.locator(sheet + ' .nav-option[data-nav-family="DSI"]');
-      await key.waitFor({ timeout: 1800 });
+      await page.locator(sheet + ' .nav-option.nav-last').waitFor({ timeout: 1800 });
+      elegida = await page.evaluate(sheet => {
+        const row = document.querySelector(sheet + ' .nav-content'), b = row.getBoundingClientRect();
+        const puesta = row.querySelector('.nav-option.nav-last'), p = puesta.getBoundingClientRect();
+        const entera = n => { const r = n.getBoundingClientRect(); return r.left >= b.left - .5 && r.right <= b.right + .5; };
+        const otra = [...row.querySelectorAll('.nav-option[data-nav-family]:not([data-nav-variant])')].find(n => n !== puesta && entera(n));
+        return { puesta: puesta.dataset.navFamily, puestaALaVista: entera(puesta) && p.left <= b.left + .5, family: otra?.dataset.navFamily };
+      }, sheet);
+      assert.ok(elegida.puesta === 'CONSOLA' && elegida.puestaALaVista && elegida.family, '«Ver todas» abre con la ficha puesta a la vista: ' + JSON.stringify(elegida));
+      // (la variante que la app pondrá al elegir esa cámara: la que recuerda —camLastVariants, como _setCamFamily— o, si
+      //  no recuerda ninguna, la primera; se lee antes de soltar el dedo)
+      elegida.variant = await page.evaluate(f => {
+        const list = _getCamFamilyConfig(f).variants;
+        return list.find(v => v.id === camLastVariants[f])?.id || list[0]?.id || 'STD';
+      }, elegida.family);
+      const key = page.locator(sheet + ' .nav-option[data-nav-family="' + elegida.family + '"]:not([data-nav-variant])');
       const box = await key.boundingBox();
       dest = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       assert.ok(await key.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), dest));
@@ -381,8 +402,9 @@ async function measure(browser, piel, width, height) {
     } finally { await touch(page, 'touchEnd', dest); }
     arrastre.deslizamientos++;
     arrastre.pasos.push({ deslizamiento: { desde: from, hasta: dest, abre: all } });
-    await assertLook(page, boot);
-    assert.equal(await page.evaluate(() => camFamily + ':' + camVariant), idOf(boot), 'el arrastre cambió de PÍXEL FINO a DSi');
+    arrastre.hacia = elegida.family;
+    await assertLook(page, { family: elegida.family, variant: elegida.variant });
+    assert.equal(await page.evaluate(() => camFamily + ':' + camVariant), elegida.family + ':' + elegida.variant, 'el arrastre cambió de PÍXEL FINO a ' + elegida.family + ' con la variante que recuerda');
     assert.equal(await page.locator(sheet).count(), 0, 'el arrastre elige y cierra al levantar el dedo');
     out.atajos.push({ ...arrastre, tipo: 'arrastreVerTodas' });
     await prepare(page, pixel);
@@ -605,7 +627,8 @@ async function verifyMemory(browser) {
 }
 
 (async () => {
-  assert.ok(sizes.length && skins.length);
+  assert.ok(sizes.length && skins.length && ['principal', 'oscuro'].includes(tema));
+  console.error('distancias · ' + ENGINE + ' · ' + screen + ' · tema ' + tema);
   const browser = await launch();
   let failures = 0;
   try {

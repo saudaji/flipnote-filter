@@ -48,9 +48,12 @@ async function fixture(page, name, w, h, exif = false) {
       await page.setViewportSize({ width: 395, height });
       await page.waitForFunction(h => innerHeight === h, height);
       const measured = await page.evaluate(() => {
-        const host = document.getElementById('palettes'), plate = host.getBoundingClientRect();
+        // (v166 · la bandeja: #palettes va con display:contents —su caja mide 0 × 0— y la placa es #cameraContext)
+        const host = document.getElementById('palettes');
+        const plate = (getComputedStyle(host).display === 'contents' ? document.getElementById('cameraContext') : host).getBoundingClientRect();
         const view = display.getBoundingClientRect();
-        const keys = [...host.querySelectorAll('.cs-key')].filter(button => button.offsetParent);
+        // (las teclas de la página SALIDA: desde la v166 las pestañas de sección van a la vista en la fila de abajo)
+        const keys = [...host.querySelectorAll('.cs-pane .cs-key')].filter(button => button.offsetParent);
         const rects = keys.map(button => button.getBoundingClientRect());
         const pane = document.getElementById('filmEditPanel'), rail = pane.getBoundingClientRect(), start = pane.scrollLeft;
         const inside = keys.every(key => {

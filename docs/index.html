@@ -3172,24 +3172,26 @@ body.camara-un-nivel :is([data-cam-tira], #cameraContext .nav-strip-items) {
 }
 body.camara-un-nivel [data-cam-arrastre] { scroll-snap-type: none !important; }
 body.camara-un-nivel [data-cam-tira]::-webkit-scrollbar { display: none; }
+/* (v166: el degradado de cada orilla cubre lo que asoma de la pieza cortada: shell.js pone --borde-izq / --borde-der
+   cuando asoma más de lo de siempre —una ficha ancha a la vista, el final de una tira—; nunca un corte en seco) */
 body.camara-un-nivel [data-cam-tira][data-borde="derecho"] {
-  -webkit-mask-image: linear-gradient(to left, transparent, #000 16px);
-  mask-image: linear-gradient(to left, transparent, #000 16px);
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--borde-der, 16px));
+  mask-image: linear-gradient(to left, transparent, #000 var(--borde-der, 16px));
 }
 body.camara-un-nivel [data-cam-tira][data-borde="izquierdo"] {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 16px);
-  mask-image: linear-gradient(to right, transparent, #000 16px);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--borde-izq, 16px));
+  mask-image: linear-gradient(to right, transparent, #000 var(--borde-izq, 16px));
 }
 body.camara-un-nivel [data-cam-tira][data-borde="ambos"] {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 16px), transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--borde-izq, 8px), #000 calc(100% - var(--borde-der, 16px)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--borde-izq, 8px), #000 calc(100% - var(--borde-der, 16px)), transparent);
 }
 @media (min-width: 1024px) {
   body.camara-un-nivel #navStrip [data-cam-tira][data-borde="derecho"] {
-    mask-image: linear-gradient(to left, transparent, #000 20px);
+    mask-image: linear-gradient(to left, transparent, #000 var(--borde-der, 20px));
   }
   body.camara-un-nivel #navStrip [data-cam-tira][data-borde="ambos"] {
-    mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--borde-izq, 8px), #000 calc(100% - var(--borde-der, 20px)), transparent);
   }
 }
 body.camara-un-nivel #camDeck :is(.nav-strip-items, .nav-content) { gap: 8px; }
@@ -3364,7 +3366,7 @@ html body.camara-un-nivel #cameraContext #palettes > :is(.grano, .grano-sobre) {
 html body.camara-un-nivel #cameraContext #palettes > :is(.cs-pane, #csSections) {
   position: relative !important; inset: auto !important; align-items: center; align-content: center;
   height: 44px !important; flex-flow: row nowrap !important; justify-content: flex-start !important;
-  min-width: 0; margin: 0 !important; padding: 0 !important; gap: 8px !important;
+  min-width: 0; margin: 0 !important; padding: 0 !important; gap: var(--cam-hueco, 8px) !important;
 }
 html body.camara-un-nivel #cameraContext #palettes > .cs-pane { flex: 1 1 0; }
 html body.camara-un-nivel #cameraContext #palettes > #csSections { flex: 0 0 clamp(86px, 27%, 154px); }
@@ -3647,7 +3649,7 @@ html body[data-piel="interfaz"].camara-un-nivel #camDeck .deck-main .cam-capture
    de 26 px que dejaba el --si-iy de las pestañas de antes. (Con más peso que la regla común de
    .deck-group.is-on de silueta.css, que pide la tesela compensada de la ficha de banda.) */
 html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraFamily [aria-selected="true"] {
-  position: relative; isolation: isolate; --si-g-pieza: var(--si-g-tinta-sola); --si-iy: 0px; --si-ix: 0px;
+  position: relative; isolation: isolate; z-index: 7; --si-g-pieza: var(--si-g-tinta-sola); --si-iy: 0px; --si-ix: 0px;
 }
 body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) #cameraFamily [aria-selected="true"]::after {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
@@ -3700,8 +3702,10 @@ html body.camara-un-nivel #camDeck.nav-camera #cameraContext:is([data-vista="cam
   flex: 0 0 var(--bandeja-alto, 44px); height: var(--bandeja-alto, 44px);
   margin-top: calc(var(--cam-contexto) - var(--bandeja-alto, 44px));
   display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: var(--bandeja-filas, 44px);
-  gap: 8px; align-items: stretch; isolation: isolate;
+  gap: 8px; align-items: stretch;
 }
+/* (sin apilamiento propio: lo que en la v165 subía sobre el grano de encima —#camDeck > .grano-sobre, z 3—, la familia
+   elegida y ‹ en z 7, las fotos en z 4, sigue subiendo con la bandeja abierta) */
 /* El suelo de la bandeja, solo cuando pisa la imagen: el mismo de la piel, casi opaco, con su grano
    y un filo arriba por valor. Al cerrarse no queda nada sobre la imagen. */
 html body.camara-un-nivel #camDeck #cameraContext[data-tapa="si"]::before,
@@ -3723,14 +3727,15 @@ html body[data-piel="interfaz"][data-tema="oscuro"]:not([data-grano="no"]).camar
 }
 /* La ‹ de las bandejas de fichas grandes: abajo a la izquierda, sobre lo que la cubra. */
 html body.camara-un-nivel #camDeck #cameraContext:is([data-vista="camaras"], [data-vista="favoritos"], [data-vista="catalogo"]) #navCameraToggle {
-  grid-area: -2 / 1 / -1 / 2; z-index: 3;
+  grid-area: -2 / 1 / -1 / 2;
 }
 
 /* ── La ficha grande: foto y nombre entero debajo, en Cámaras, Favoritos, Variantes y «Ver todas» ── */
 html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip :is(.nav-strip-tile, .nav-strip-action), #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav) {
   display: grid !important; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
   gap: 2px; align-items: stretch; justify-items: stretch; place-content: stretch; position: relative;
-  flex: 0 0 var(--cam-ficha, 106px); width: var(--cam-ficha, 106px); min-width: 44px;
+  --ficha-ancho: var(--cam-ficha, 106px);
+  flex: 0 0 calc(var(--ficha-ancho) + var(--ficha-extra, 0px)); width: calc(var(--ficha-ancho) + var(--ficha-extra, 0px)); min-width: 44px;
   height: var(--bandeja-ficha) !important; min-height: 0; padding: 2px 2px 1px !important; margin: 0;
   border: 0; border-radius: 8px; overflow: hidden !important; background: var(--nav-key); color: var(--nav-ink);
   scroll-snap-align: start; touch-action: pan-x;
@@ -3746,7 +3751,7 @@ html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="cam
 html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip :is(.nav-strip-tile, .nav-strip-action) > :is(span, b), #cameraContext[data-vista="catalogo"] #navPicker .nav-option > span, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav > strong) {
   display: block; position: relative; inset: auto; align-self: end; padding: 0 2px !important; margin: 0;
   background: none !important; color: inherit !important; text-shadow: none !important; border-radius: 0;
-  font: 750 10px/1.1 var(--si-fuente, var(--font-ui)) !important; letter-spacing: -.01em; text-transform: none;
+  font: 800 10px/1.1 var(--si-fuente, var(--font-ui)) !important; letter-spacing: -.01em; text-transform: none;
   text-align: center; white-space: nowrap; overflow: hidden; text-overflow: clip; visibility: visible;
 }
 html body.camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="camaras"] #navStrip .nav-strip-action > svg {
@@ -3800,11 +3805,11 @@ html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck.nav-ca
   border-image: var(--si-f) var(--si-sl-8) fill / 10px / var(--si-borde-outset) repeat;
 }
 
-/* Nombres largos (shell.js · ajustaNombres): la ficha se ensancha lo justo, hasta vez y media la de la tira; si no
-   basta, la letra baja a 9 px; y solo si tampoco, dos renglones (la foto no baja de 70 px de alto, 54 a <380). */
-html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] .nav-strip-tile, #cameraContext[data-vista="catalogo"] .nav-option, #cameraContext[data-vista="favoritos"] .ges-fav)[data-nombre-ancho] {
-  flex-basis: clamp(var(--cam-ficha), var(--ficha-nombre), calc(1.5 * var(--cam-ficha))) !important;
-  width: clamp(var(--cam-ficha), var(--ficha-nombre), calc(1.5 * var(--cam-ficha))) !important;
+/* Nombres largos (shell.js · ajustaNombres): a 10 px; si no cabe, a 9 px; si tampoco, la ficha se ensancha lo justo,
+   hasta vez y media la de la tira; y solo si tampoco, dos renglones. La ficha nunca baja de la base (--cam-ficha) y en
+   la primera pantalla puede ensancharse un poco (--ficha-extra, hasta un 15 %) para cuadrar el asomo. */
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-tile, #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav)[data-nombre-ancho] {
+  --ficha-ancho: clamp(var(--cam-ficha), var(--ficha-nombre), calc(1.5 * var(--cam-ficha)));
 }
 html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-tile[data-nombre-chico] > span, #cameraContext[data-vista="catalogo"] #navPicker .nav-option[data-nombre-chico] > span, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav[data-nombre-chico] > strong) {
   font-size: 9px !important;
@@ -3895,18 +3900,22 @@ html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"]:not([
   display: flex !important; grid-area: -2 / 2 / -1 / -1; position: relative !important; flex: none;
   height: 44px !important; min-width: 0; gap: 8px !important; overflow: auto hidden;
 }
+/* Las pestañas: rótulo chico gordo (800) a 8.5 px (8 en mayúsculas, OBJETO: la v165 las llevaba a 8), entero; si no caben todas, shell.js (encajaSecciones) les da su
+   ancho (--tab-ancho) para dejar enteras las que quepan y 16 px de la siguiente en cada punta; la tira para solo al
+   principio y al final. */
 html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key {
   flex: 1 0 auto !important; width: auto !important; min-width: 44px !important; height: 44px !important;
-  padding: 0 5px !important; overflow: visible; white-space: nowrap; letter-spacing: 0;
-  font: 750 10.5px/1 var(--si-fuente, var(--font-ui)) !important; scroll-snap-align: start;
+  padding: 0 2px !important; overflow: visible; white-space: nowrap; letter-spacing: 0;
+  font: 800 8.5px/1 var(--si-fuente, var(--font-ui)) !important; scroll-snap-align: none;
 }
-@media (max-width: 379px) {
-  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key {
-    padding: 0 4px !important; font-size: 9.5px !important;
-  }
+html body[data-piel="objeto"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key { font-size: 8px !important; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key[data-sec="cam"] { scroll-snap-align: start; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key[data-sec="stickers"] { scroll-snap-align: end; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections[data-ajustada] .cs-key {
+  flex: 0 0 var(--tab-ancho, auto) !important; width: var(--tab-ancho, auto) !important;
 }
-html body[data-piel="objeto"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key {
-  font-size: 9.5px !important; letter-spacing: 0 !important;
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections[data-midiendo] .cs-key {
+  flex: none !important; width: max-content !important; min-width: 0 !important;
 }
 html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key { text-transform: lowercase !important; }
 html body[data-piel="objeto"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key { text-transform: uppercase !important; }
@@ -3914,10 +3923,14 @@ html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #pale
   grid-area: 1 / 1 / 2 / -1; position: static !important; height: 44px !important; min-width: 0;
 }
 html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-filas="1"]:not([data-compacta]) #palettes > .cs-pane { visibility: hidden; pointer-events: none; }
-/* (la rueda vive dentro de la tira; la máscara de los bordes la borraría: aquí basta el asomo) */
+/* La tira lleva su degradado como las demás. La rueda es hija del panel pero va en su fila, fuera de la caja de la
+   tira: con «mask-clip: no-clip» lo de fuera de la caja no se enmascara. Donde no se admite, shell.js la saca del
+   panel mientras la bandeja está abierta (body[data-rueda-aparte]): solo se ve la del panel a la vista. */
 html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane[data-cam-tira] {
-  -webkit-mask-image: none !important; mask-image: none !important;
+  mask-clip: no-clip; mask-repeat: no-repeat;
 }
+html body[data-rueda-aparte].camara-un-nivel #camDeck #cameraContext #palettes > .cs-wheel[data-otra] { display: none !important; }
+html body[data-rueda-aparte].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-wheel:not([data-otra]):not([hidden]) { display: block !important; }
 html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-chip {
   justify-content: center; gap: 2px; font: 750 10px/1.1 var(--si-fuente, var(--font-ui)) !important;
 }
@@ -3925,7 +3938,7 @@ html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #pale
 /* Muestras, pegatinas y ranuras conservan su tamaño propio: solo las fichas y las teclas de texto miden
    lo de la tira (88 px o más). */
 html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-keys :is(.cam-stk-btn, .cam-stk-del) {
-  flex: 0 0 52px !important; width: 52px !important; min-width: 44px !important; padding: 0 !important; font-size: 18px !important;
+  flex: 0 0 var(--cam-pieza, 52px) !important; width: var(--cam-pieza, 52px) !important; min-width: 44px !important; padding: 0 !important; font-size: 18px !important;
 }
 /* Lo elegido (ficha, tecla, pestaña): en INTERFAZ, el verde hondo de las teclas activas (--si-acento-pulsado, con su
    canto horneado de 8 px y su núcleo liso del mismo verde: la tinta clara nunca queda sobre la tecla clara, ni con

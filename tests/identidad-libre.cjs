@@ -9,12 +9,12 @@
 //   3 · un dedo mueve (imanes y guías solo durante el gesto, sin rehacer la pieza); dos dedos en cualquier parte
 //       escalan y giran; el bote aparece en la mitad de abajo, la capa se encoge al acercarse, borra y DESHACER la
 //       devuelve
-//   4 · FORMA e IMAGEN al centro con su tira; CAPAS: la asa reordena (las demás abren lugar), el ojo oculta, doble toque
-//       renombra; tocar la pieza cierra el panel
+//   4 · PEGATINA y FOTO al centro con sus pestañas; CAPAS: la asa reordena (las demás abren lugar), el ojo oculta, doble
+//       toque renombra; una hoja deja la pieza ≥ 47 % del alto y tocar la pieza la cierra
 //   5 · plantilla: un adorno es su propia capa (se elige en CAPAS, se mueve, se oculta) y una letra propia vale solo
 //       para su capa; las demás no se mueven solas
 //   6 · proyecto: renombrar en la barra; cerrar y reabrir sale igual; uno de antes abre sin cambiar nada
-//   7 · SACAR: su hoja con ABRIR EN ESTUDIO; la imagen lleva las capas libres (y la capa de CAPAS de la app también)
+//   7 · SACAR de un toque; la imagen lleva las capas libres (y el dibujo sin fondo también)
 //   8 · el contrato: un módulo de prueba (PINCEL) agrega sin paso, su toca decide con holgura, DESHACER con la
 //       herramienta tomada no deja pasos de más
 //   9 · con ratón: asas de escala y de giro, rueda, flechas, Mayús+flechas al escribir, ⌘D, Supr y ⌘Z; el costo de
@@ -96,6 +96,10 @@ const MANDOS = `() => {
   return { filas, chicas, arte: { w: Math.round(a.width), h: Math.round(a.height), izq: Math.round(a.left), der: Math.round(innerWidth - a.right) }, libre: Math.round(st.height), alto: innerHeight };
 }`;
 const mandos = page => page.evaluate(F => (0, eval)(F)(), MANDOS);
+// (ESTUDIO único) lo que la banda de abajo trae a la vista: sus pestañas y sus teclas
+const teclasRail = page => page.evaluate(() => [...document.querySelectorAll('#rail button')].filter(b => b.getClientRects().length).map(b => b.dataset.k));
+// (un deslizador ancho de la banda: un toque en el punto de ese valor)
+const PUNTO_DESL = `([sel, min, max, v]) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + 22 + (r.width - 44) * (v - min) / (max - min), y: r.top + r.height / 2 }; }`;
 
 async function telefono(browser, origin, errors) {
   const context = await browser.newContext({ ...PIXEL, acceptDownloads: true });
@@ -132,9 +136,9 @@ async function telefono(browser, origin, errors) {
   assert.ok(nada.arte.h / nada.libre >= .70, 'la pieza ocupa ≥ 70 % del alto libre: ' + nada.arte.h + ' / ' + nada.libre);
   assert.deepEqual(nada.chicas, [], 'toda tecla visible mide 44 px o más: ' + JSON.stringify(nada.chicas));
   const riel = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(b => b.textContent));
-  assert.deepEqual(riel, ['4:5', 'TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'el riel (a 395 px FORMATO va primero): 4:5 · TEXTO · FORMA · IMAGEN · PINCEL · FONDO · PIEZA: ' + riel);
-  const barra = await page.evaluate(() => ({ teclas: [...document.querySelectorAll('.barra button')].map(b => b.id), logo: !!document.querySelector('header img')?.offsetParent, estado: !!document.getElementById('status').offsetParent, capas: [...document.querySelectorAll('#editor button')].filter(b => /CAPAS/.test(b.textContent) && b.offsetParent).length }));
-  assert.ok(!barra.logo && !barra.estado && barra.capas === 1, 'en el editor: sin logotipo ni línea de estado, y una sola cosa se llama CAPAS: ' + JSON.stringify(barra));
+  assert.deepEqual(riel, ['TEXTO', 'PEGATINA', 'FOTO', 'PINCEL', 'FONDO', 'PIEZA'], 'AÑADIR: TEXTO · PEGATINA · FOTO · PINCEL · FONDO · PIEZA: ' + riel);
+  const barra = await page.evaluate(() => ({ teclas: [...document.querySelectorAll('.barra button')].map(b => b.id), formato: (() => { const b = document.getElementById('formato'), r = b.getBoundingClientRect(); return b.offsetParent && r.width >= 44 && r.height >= 44 ? b.textContent : null; })(), logo: !!document.querySelector('header img')?.offsetParent, estado: !!document.getElementById('status').offsetParent, capas: [...document.querySelectorAll('#editor button')].filter(b => /CAPAS/.test(b.textContent + ' ' + (b.getAttribute('aria-label') || '')) && b.offsetParent).length }));
+  assert.ok(!barra.logo && !barra.estado && barra.capas === 1 && barra.formato === '4:5', 'en el editor: sin logotipo ni línea de estado, FORMATO a un toque en la barra y una sola cosa se llama CAPAS: ' + JSON.stringify(barra));
   await captura(page, 'tel-01-en-blanco');
   const r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   // (un toque en vacío y LISTO sin escribir: el texto vacío se va sin dejar paso)
@@ -154,7 +158,8 @@ async function telefono(browser, origin, errors) {
   await until(page, () => state.doc.objects[0]?.texto === 'PRIMERO\nDOS');
   const id = await page.evaluate(() => state.doc.objects[0].id);
   const escribiendo = await page.evaluate(() => ({ visibles: [...document.querySelectorAll('#editor button')].filter(b => b.offsetParent && b.getBoundingClientRect().height > 0).map(b => b.dataset.k || b.id), cursor: document.querySelectorAll('#capaUI .cursor').length }));
-  assert.deepEqual(escribiendo.visibles, ['listo', 'alinea'], 'escribiendo solo quedan ✓ LISTO y la alineación: ' + escribiendo.visibles);
+  // (ESTUDIO único: escribiendo, arriba del teclado la fila de LETRA o de COLOR y abajo LETRA · COLOR · alineación · ✓)
+  assert.ok(escribiendo.visibles.includes('listo') && escribiendo.visibles.includes('alinea') && escribiendo.visibles.every(k => /^(listo|alinea|tab-letra|tab-color|op-.+)$/.test(k)), 'escribiendo: la barra se va; quedan la letra, el color, la alineación y ✓ LISTO: ' + escribiendo.visibles);
   // tocar en medio del primer renglón: el cursor va ahí
   const medio = await borde(page, id, 0, 3);
   await toca(medio.x, medio.y);
@@ -213,46 +218,56 @@ async function telefono(browser, origin, errors) {
   // 4 · FORMA e IMAGEN, con su tira; CAPAS
   await page.evaluate(() => { selected = state.doc.objects[0].id; info(); drawRail(); editorDirty = true; });
   await page.waitForTimeout(250);
-  const tiraTexto = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(x => x.dataset.k));
+  const tiraTexto = await teclasRail(page);
+  const soltarVisible = await page.evaluate(() => !!document.getElementById('soltarCapa').offsetParent);
   await captura(page, 'tel-06-tira-texto');
-  await tecla('#rail [data-k=soltar]');
-  // (FORMA abre la bandeja: un toque en RECTÁNGULO la agrega al centro, elegida)
-  await tecla('#rail [data-k=forma]');
+  await tecla('#soltarCapa');
+  // (PEGATINA abre su hoja: un toque en RECTÁNGULO la agrega al centro, elegida)
+  await tecla('#rail [data-k=pegatina]');
   await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
   await page.locator('#mobileTools .bj-hoja button[aria-label="RECTÁNGULO"]').first().tap();
   await until(page, () => state.doc.objects.length === 2 && object()?.tipo === 'figura' && object().x === .5 && object().y === .5);
-  const tiraForma = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(x => x.dataset.k));
+  await tecla('#rail [data-k=tab-mandos]');
+  const tiraForma = await teclasRail(page);
   await page.waitForTimeout(150);
   await captura(page, 'tel-07-tira-forma');
-  await tecla('#rail [data-k=soltar]');
+  await tecla('#soltarCapa');
   const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 200; const k = c.getContext('2d'); k.fillStyle = '#1e64c8'; k.fillRect(0, 0, 300, 200); k.fillStyle = '#f0c020'; k.beginPath(); k.arc(150, 100, 60, 0, 7); k.fill(); return c.toDataURL('image/png').split(',')[1]; });
-  // (IMAGEN abre la bandeja: FOTO elige una del aparato y entra como recorte, al centro y elegida)
-  await tecla('#rail [data-k=imagen]');
+  // (FOTO abre su hoja: ELEGIR FOTO toma una del aparato y entra como recorte, al centro y elegida)
+  await tecla('#rail [data-k=foto]');
   await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
   const elige = page.waitForEvent('filechooser');
-  await page.locator('#mobileTools .bj-hoja button', { hasText: 'FOTO' }).first().tap();
+  await page.locator('#mobileTools .bj-hoja [data-k=elegir-foto]').first().tap();
   await (await elige).setFiles({ name: 'imagen.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await until(page, () => state.doc.objects.length === 3 && object()?.tipo === 'recorte' && !!Dibujo.imagen(object().fotoId), null, 20000);
-  const tiraImagen = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(x => x.dataset.k));
+  const tabsImagen = await teclasRail(page);
+  await tecla('#rail [data-k=tab-mas]');
+  const tiraImagen = tabsImagen.concat(await teclasRail(page));
   await page.waitForTimeout(250);
   await captura(page, 'tel-08-tira-imagen');
-  assert.ok(tiraTexto[0] === 'soltar' && tiraTexto.includes('letra') && tiraTexto.includes('efecto') && !tiraTexto.includes('figura'), 'la tira del texto: ' + tiraTexto);
-  assert.ok(tiraForma.includes('mando-relleno') && tiraForma.includes('mando-contorno') && !tiraForma.includes('letra'), 'la tira de la figura: ' + tiraForma);
-  assert.ok(!tiraImagen.includes('letra') && !tiraImagen.includes('figura') && tiraImagen.includes('opacidad') && tiraImagen.includes('candado'), 'la tira de la imagen: ' + tiraImagen);
-  // un panel (OPACIDAD) se abre encima de la fila, ≤ 38 % del alto; tocar la pieza lo cierra
+  assert.ok(soltarVisible && tiraTexto.includes('tab-letra') && tiraTexto.includes('tab-efecto') && !tiraTexto.includes('tab-figura'), 'las pestañas del texto (✓ soltar arriba): ' + tiraTexto);
+  assert.ok(tiraForma.includes('mando-relleno') && tiraForma.includes('mando-contorno') && !tiraForma.includes('tab-letra'), 'las pestañas y los mandos de la figura: ' + tiraForma);
+  assert.ok(!tiraImagen.includes('tab-letra') && tiraImagen.includes('tab-encuadre') && tiraImagen.includes('opacidad'), 'las pestañas de la imagen (OPACIDAD en MÁS; el CANDADO, en la pila): ' + tiraImagen);
+  // OPACIDAD: un deslizador ancho en la fila (un toque en su punto: un paso)
   await tecla('#rail [data-k=opacidad]');
-  const panel = await page.evaluate(() => { const r = document.getElementById('mobileTools').getBoundingClientRect(), rail = document.getElementById('rail').getBoundingClientRect(); return { alto: Math.round(r.height), encima: r.bottom <= rail.top + 1, pct: +(r.height / innerHeight).toFixed(2) }; });
-  assert.ok(panel.encima && panel.pct <= .38, 'el panel va encima de la fila y no pasa del 38 %: ' + JSON.stringify(panel));
-  await page.locator('.opacidad input').evaluate(e => { e.value = '50'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+  const pOp = await page.evaluate(([F, a]) => (0, eval)(F)(a), [PUNTO_DESL, ['#rail .deslizador2', 0, 100, 50]]);
+  await toca(pOp.x, pOp.y);
   await until(page, () => object().opacidad === .5);
+  // una hoja (TODAS las figuras de la foto) deja la pieza ≥ 47 % del alto; tocar la pieza la cierra
+  await tecla('#rail [data-k=volver]');
+  await tecla('#rail [data-k=tab-figura]');
+  await tecla('#rail [data-k=todas]');
+  const panel = await page.evaluate(() => { const r = document.getElementById('mobileTools').getBoundingClientRect(), a = art.getBoundingClientRect(); return { alto: Math.round(r.height), abajo: r.bottom <= innerHeight + 1, pieza: +(a.height / innerHeight).toFixed(3) }; });
+  assert.ok(panel.abajo && panel.pieza >= .47, 'la hoja va abajo y la pieza sigue ≥ 47 % del alto: ' + JSON.stringify(panel));
   await toca(r0.x + 20, r0.y + 20);
-  assert.equal(await page.evaluate(() => panel), '', 'tocar la pieza cierra el panel');
+  assert.equal(await page.evaluate(() => panel), '', 'tocar la pieza cierra la hoja');
   // CAPAS: reordenar con la asa (las demás abren lugar), ocultar, renombrar con doble toque
   await tecla('#verCapas');
   await until(page, () => document.querySelectorAll('.pila .capa-fila').length === 4);
   await page.waitForTimeout(300);
   const pila = await mandos(page);
   assert.deepEqual(pila.chicas, [], 'las filas de la pila: ojo, candado y asa de 44 px o más: ' + JSON.stringify(pila.chicas));
+  assert.ok(await page.evaluate(() => document.querySelectorAll('.pila .capa-fila .cand').length >= 3), 'cada capa trae su candado en la pila');
   await captura(page, 'tel-09-pila');
   const asa = await page.locator('.pila .capa-fila .asa').first().boundingBox(), alto = (await page.locator('.pila .capa-fila').first().boundingBox()).height + 4;
   const bajar = [[[asa.x + asa.width / 2, asa.y + asa.height / 2]]]; for (let s = 1; s <= 6; s++) bajar.push([[asa.x + asa.width / 2, asa.y + asa.height / 2 + alto * 1.1 * s / 6]]);
@@ -274,12 +289,13 @@ async function telefono(browser, origin, errors) {
   // 6 · el proyecto: renombrar en la barra; cerrar y reabrir sale igual; uno de antes abre sin cambiar nada
   await tecla('#verCapas');
   await page.evaluate(() => { selected = null; info(); drawRail(); });
+  await page.waitForTimeout(150);
   await tecla('#docTitle');
   await page.locator('#nombreDoc').fill('CARTEL LIBRE'); await page.keyboard.press('Enter');
   await until(page, () => proyectos.get(state.id)?.nombre === 'CARTEL LIBRE' && document.getElementById('docTitle').textContent === 'CARTEL LIBRE');
   const idProy = await page.evaluate(() => state.id), docAntes = await page.evaluate(() => JSON.stringify(state.doc));
   await tecla('#back');
-  await until(page, () => state.view === 'proyectos');
+  await until(page, () => state.view === 'home');
   await page.reload();
   await until(page, () => !document.body.dataset.cargando && state.view !== 'editor');
   await page.evaluate(i => abreProyecto(i), idProy);
@@ -324,11 +340,11 @@ async function telefono(browser, origin, errors) {
   // letra propia: el título toma la suya; la pieza no cambia
   const tituloId = await page.evaluate(() => state.doc.objects.find(o => o.role === 'title').id);
   const piezaAntes = await page.evaluate(t => { selected = t; info(); drawRail(); return state.doc.style.font; }, tituloId);
-  await tecla('#rail [data-k=letra]');
-  await tecla('#mobileTools [data-k=op-3]');
+  await tecla('#rail [data-k=tab-letra]');
+  await tecla('#rail [data-k=op-2]');
   const letra = await page.evaluate(() => ({ propia: state.doc.objects.find(o => o.role === 'title').font, pieza: state.doc.style.font }));
   assert.ok(letra.propia === 2 && letra.pieza === piezaAntes, 'la letra elegida vale para esa capa y la de la pieza no cambia: ' + JSON.stringify({ ...letra, piezaAntes }));
-  await tecla('#rail [data-k=soltar]');
+  await tecla('#soltarCapa');
   // mover el título con el procesador frenado 4×: lo que cuesta cada cuadro
   b = await caja(page, tituloId);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -343,27 +359,21 @@ async function telefono(browser, origin, errors) {
   await captura(page, 'tel-10-plantilla-capa-movida');
   step('plantilla: el adorno es su propia capa; la letra propia vale para su capa; nada se mueve solo', { filasAdorno, letra, nueve });
 
-  // 7 · SACAR: su hoja (con ABRIR EN ESTUDIO); la imagen lleva las capas libres
+  // 7 · SACAR de un toque; la imagen lleva las capas libres
+  if (await page.evaluate(() => !!selected)) await tecla('#soltarCapa');   // (con una capa elegida la cabecera es la suya)
   await tecla('#back');
-  await until(page, () => state.view === 'proyectos');
-  await tecla('#lista .proyecto.nuevo');
   await until(page, () => state.view === 'home');
   await tecla('#enBlanco');
   await until(page, () => state.view === 'editor' && state.doc.objects.length === 0);
   await page.evaluate(() => { Riel.agrega(Object.assign(Lienzo.crea('forma', { figura: 'rect', color: '#ff0000' }, state.doc), { x: .25, y: .25, escala: .5 })); selected = null; drawRail(); });
   // (formato 9:16: la pieza usa todo el alto libre)
-  await page.evaluate(() => { Tiras.selectFormat(1); });
+  await page.evaluate(() => { Riel.formato(1); });
   await page.waitForTimeout(300);
   const historia = await mandos(page);
   assert.ok(Math.abs(historia.arte.h - (historia.libre - 8)) <= 1, 'la pieza 9:16 usa todo el alto libre: ' + JSON.stringify(historia));
-  await page.evaluate(() => { Tiras.selectFormat(0); });
+  await page.evaluate(() => { Riel.formato(0); });
   await tecla('#out');
-  const hoja = await page.evaluate(() => [...document.querySelectorAll('#mobileTools button')].map(b => b.textContent));
-  assert.ok(hoja.includes('ABRIR EN ESTUDIO') && hoja.includes('↓ AL CARRETE'), 'la hoja de SACAR: ' + hoja);
-  const estudio = await page.locator('#aCapas').boundingBox();
-  assert.ok(estudio.height >= 44 && estudio.width >= 44, 'ABRIR EN ESTUDIO mide 44 px');
   await captura(page, 'tel-12-sacar');
-  await tecla('#sacarAhora');
   const dicho = await until(page, () => { const s = document.getElementById('status').textContent; return /EN EL CARRETE|NO SE GUARDÓ/.test(s) ? s : null; }, null, 60000);
   assert.match(dicho, /EN EL CARRETE · 1 ARCHIVO/, 'sale la imagen: ' + dicho);
   const salida = await page.evaluate(async () => {
@@ -373,23 +383,23 @@ async function telefono(browser, origin, errors) {
   });
   assert.ok(salida.w === 1080 && salida.forma[0] > 240 && salida.forma[1] < 20 && salida.papel[0] > 230, 'la imagen sacada lleva la capa libre en su lugar: ' + JSON.stringify(salida));
   const enCapas = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 500; Dibujo.draw(c, state.doc, null, 0, null, null, { sinFondo: true }); const k = c.getContext('2d'); return { forma: [...k.getImageData(100, 125, 1, 1).data], fuera: k.getImageData(300, 375, 1, 1).data[3] }; });
-  assert.ok(enCapas.forma[0] > 240 && enCapas.forma[3] === 255 && enCapas.fuera === 0, 'sin fondo (CAPAS de la app) la capa libre se dibuja y lo demás queda transparente: ' + JSON.stringify(enCapas));
-  step('SACAR con ABRIR EN ESTUDIO; la salida y la capa de CAPAS llevan las capas libres; la 9:16 usa todo el alto', { historia: historia.arte, libre: historia.libre });
+  assert.ok(enCapas.forma[0] > 240 && enCapas.forma[3] === 255 && enCapas.fuera === 0, 'sin fondo la capa libre se dibuja y lo demás queda transparente: ' + JSON.stringify(enCapas));
+  step('SACAR de un toque; la salida y el dibujo sin fondo llevan las capas libres; la 9:16 usa todo el alto', { historia: historia.arte, libre: historia.libre });
 
   // 8 · PINCEL (el módulo real): su tecla entre IMAGEN y FONDO, su fila ES la de abajo, TRAMA; un solo DESHACER tras el
   //     primer trazo se lleva trazo y capa (REHACER los devuelve); cada trazo siguiente es un paso; ✓ LISTO al riel
   await page.evaluate(() => { panel = ''; selected = null; drawRail(); });
   await page.waitForTimeout(200);
   const conPincel = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(b => b.textContent));
-  assert.deepEqual(conPincel, ['4:5', 'TEXTO', 'FORMA', 'IMAGEN', 'PINCEL', 'FONDO', 'PIEZA'], 'PINCEL en el riel, entre IMAGEN y FONDO: ' + conPincel);
+  assert.deepEqual(conPincel, ['TEXTO', 'PEGATINA', 'FOTO', 'PINCEL', 'FONDO', 'PIEZA'], 'PINCEL en AÑADIR, entre FOTO y FONDO: ' + conPincel);
   await captura(page, 'tel-13-riel-con-pincel');
   const antes = await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length }));
-  await tecla('#rail [data-k=tipo-trazo]');
-  const fila = await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length, tomado: Gestos.tomado(), filas: [...document.querySelectorAll('.barra, #mobileTools, #rail')].filter(e => getComputedStyle(e).display !== 'none' && e.childElementCount && e.getBoundingClientRect().height > 0).length, enFila: !!document.querySelector('#rail .pincel-fila') }));
-  assert.ok(fila.pasos === antes.pasos && fila.capas === antes.capas + 1 && fila.tomado && fila.filas === 2 && fila.enFila, 'PINCEL: su fila es la de abajo (dos filas de mandos) y agregar no deja paso: ' + JSON.stringify(fila));
-  assert.deepEqual((await mandos(page)).chicas, [], 'la fila del pincel: teclas de 44 px o más');
-  await page.locator('#rail .pincel-fila [data-punta=trama]').tap();
-  await until(page, () => document.querySelector('#rail .pincel-fila [data-punta=trama]').getAttribute('aria-pressed') === 'true');
+  await tecla('#rail [data-k=pincel]');
+  const fila = await page.evaluate(() => ({ pasos: previous.length, capas: state.doc.objects.length, tomado: Gestos.tomado(), filas: [...document.querySelectorAll('.barra, #mobileTools, #rail')].filter(e => getComputedStyle(e).display !== 'none' && e.childElementCount && e.getBoundingClientRect().height > 0).length, enFila: !!document.querySelector('#rail .pestanas [data-k=tab-punta]') }));
+  assert.ok(fila.pasos === antes.pasos && fila.capas === antes.capas + 1 && fila.tomado && fila.filas === 2 && fila.enFila, 'PINCEL: su banda es la de abajo (la cabecera y la banda) y agregar no deja paso: ' + JSON.stringify(fila));
+  assert.deepEqual((await mandos(page)).chicas, [], 'la banda del pincel: teclas de 44 px o más');
+  await page.locator('#rail [data-k=op-trama]').tap();
+  await until(page, () => document.querySelector('#rail [data-k=op-trama]')?.getAttribute('aria-pressed') === 'true');
   await captura(page, 'tel-15-fila-del-pincel');
   const d0 = { x: r0.x + r0.w * .2, y: r0.y + r0.h * .3 }, d1 = { x: r0.x + r0.w * .8, y: r0.y + r0.h * .5 };
   await dedos(ruta(d0, d1, 14), { antes: () => captura(page, 'tel-14-dibujando-trama') });
@@ -410,42 +420,49 @@ async function telefono(browser, origin, errors) {
   // seguir en la misma capa ya movida y girada: el trazo cae bajo el dedo; cada trazo siguiente es un paso
   await page.evaluate(() => { const o = state.doc.objects.find(x => x.tipo === 'trazo'); o.x += .08; o.giro = .4; selected = o.id; info(); drawRail(); editorDirty = true; });
   await page.waitForTimeout(200);
-  await tecla('#rail [data-k=tipo-trazo]');
+  await tecla('#rail [data-k=seguir]');   // (la capa de trazo elegida: PINCEL › SEGUIR DIBUJANDO)
   const p2 = { x: r0.x + r0.w * .5, y: r0.y + r0.h * .75 }, pasos2 = await page.evaluate(() => previous.length);
   await dedos(ruta(p2, { x: p2.x + 40, y: p2.y + 5 }, 6));
   const segundo = await page.evaluate(([F, p]) => { const o = state.doc.objects.find(x => x.tipo === 'trazo'), R = art.getBoundingClientRect(), k = art.width / R.width; return { trazos: o.trazos.length, pasos: previous.length, bajo: Lienzo.toca(o, state.doc, art.width, art.height, (p.x - R.left) * k, (p.y - R.top) * k, 4 * k) }; }, [null, p2]);
   assert.ok(segundo.trazos === 2 && segundo.pasos === pasos2 + 1 && segundo.bajo, 'en una capa movida y girada el trazo cae bajo el dedo y es un paso: ' + JSON.stringify(segundo));
-  await tecla('#rail [data-k=listo-modulo]');
-  assert.ok(await page.evaluate(() => !Gestos.tomado() && !selected && !!document.querySelector('#rail [data-k=tipo-trazo]')), '✓ LISTO regresa al riel');
-  step('PINCEL dentro de la página: su fila es la de abajo, TRAMA, DESHACER/REHACER del primer trazo, capa girada, ✓ LISTO', { toques, deshecho });
+  await tecla('#rail [data-k=listo]');
+  assert.ok(await page.evaluate(() => !Gestos.tomado() && !selected && !!document.querySelector('#rail [data-k=pincel]')), '✓ LISTO regresa a AÑADIR');
+  step('PINCEL dentro de la página: su banda es la de abajo, TRAMA, DESHACER/REHACER del primer trazo, capa girada, ✓ LISTO', { toques, deshecho });
 
   // 9 · BANDEJA (el módulo real): FORMA e IMAGEN como hoja sobre la fila; un toque agrega y cierra; tocar la pieza la
   //     cierra; figura, gráfico, pegatina con texto; FOTO del aparato → recorte → FIGURA y ENCUADRE
-  await tecla('#rail [data-k=forma]');
+  await tecla('#rail [data-k=pegatina]');
   await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
-  const hojaForma = await page.evaluate(() => { const h = document.getElementById('mobileTools').getBoundingClientRect(), r = document.getElementById('rail').getBoundingClientRect(); return { pct: +(h.height / innerHeight).toFixed(2), encima: h.bottom <= r.top + 1, pulsada: document.querySelector('#rail [data-k=forma]').getAttribute('aria-pressed') }; });
-  assert.ok(hojaForma.pct <= .38 && hojaForma.encima && hojaForma.pulsada === 'true', 'la bandeja FORMA es una hoja encima de la fila, ≤ 38 %: ' + JSON.stringify(hojaForma));
+  const hojaForma = await page.evaluate(() => { const h = document.getElementById('mobileTools').getBoundingClientRect(), a = art.getBoundingClientRect(); return { pct: +(h.height / innerHeight).toFixed(2), pieza: +(a.height / innerHeight).toFixed(3), abajo: h.bottom <= innerHeight + 1 && h.top >= a.bottom - 1 }; });
+  assert.ok(hojaForma.pieza >= .47 && hojaForma.abajo, 'la hoja PEGATINA va abajo de la pieza y la pieza sigue ≥ 47 % del alto: ' + JSON.stringify(hojaForma));
   await page.waitForTimeout(400);
   await captura(page, 'tel-16-bandeja-forma');
   const enPieza = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 }; });
   await toca(enPieza.x, enPieza.y);
   assert.ok(await page.evaluate(() => !document.querySelector('.bj-hoja') && panel === '' && !Gestos.tomado()), 'tocar la pieza cierra la bandeja');
-  const agrega = async (fila, nombre) => {
-    if (await page.evaluate(() => !!selected)) await tecla('#rail [data-k=soltar]');   // (de vuelta al riel)
-    await tecla('#rail [data-k=forma]');
+  // (una categoría a la vez: su pestaña y la tecla; lo de la capa son sus pestañas, sus mandos, MÁS y la cabecera)
+  const agrega = async (cat, nombre) => {
+    if (await page.evaluate(() => !!selected)) await tecla('#soltarCapa');   // (de vuelta a AÑADIR)
+    await tecla('#rail [data-k=pegatina]');
     await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
-    const b = page.locator('#mobileTools .bj-hoja .bj-fila').nth(fila).locator('button[aria-label="' + nombre + '"]');
+    await page.locator('#mobileTools .bj-cat[data-cat=' + cat + ']').tap(); await page.waitForTimeout(200);
+    const b = page.locator('#mobileTools .bj-hoja .bj-fila:not(.recientes)').locator('button[aria-label="' + nombre + '"]').first();
     await b.scrollIntoViewIfNeeded(); const r = await b.boundingBox(); await toca(r.x + r.width / 2, r.y + r.height / 2);
     await until(page, () => !document.querySelector('.bj-hoja'));
-    return page.evaluate(() => ({ tipo: object()?.tipo, tira: [...document.querySelectorAll('#rail button')].map(x => x.dataset.k) }));
+    const tira = await teclasRail(page), mas = [];
+    if (tira.includes('tab-mandos')) { await tecla('#rail [data-k=tab-mandos]'); mas.push(...(await teclasRail(page)).filter(k => /^mando-/.test(k))); }
+    await tecla('#rail [data-k=tab-mas]'); mas.push(...(await teclasRail(page)).filter(k => !/^tab-/.test(k)));
+    const cabecera = await page.evaluate(() => [...document.querySelectorAll('.barra button')].filter(b => b.offsetParent).map(b => b.id));
+    return { tipo: await page.evaluate(() => object()?.tipo), tira: tira.concat(mas), cabecera };
   };
-  const figura = await agrega(0, 'ESTRELLA 5');
+  const figura = await agrega('formas', 'ESTRELLA 5');
   const grafico = await page.evaluate(() => (globalThis.flipGraficos?.lista() || [])[0]?.nombre);
-  const gr = await agrega(1, grafico);
-  const peg = await agrega(3, 'PRECIO')   // (un rótulo: lleva TEXTO y su letra es de casa, no pide ninguna diferida);
+  const gr = await agrega('graficos', grafico);
+  const peg = await agrega('rotulos', 'PRECIO')   // (un rótulo: lleva TEXTO y su letra es de casa, no pide ninguna diferida);
   assert.ok(figura.tipo === 'figura' && gr.tipo === 'grafico' && peg.tipo === 'pegatina', 'un toque agrega la capa y cierra: ' + JSON.stringify([figura.tipo, gr.tipo, peg.tipo]));
   const sinRepetir = t => new Set(t).size === t.length;
-  assert.ok(figura.tira.includes('color') && figura.tira.includes('mando-relleno') && !gr.tira.includes('color') && gr.tira.includes('mando-otra') && sinRepetir(figura.tira) && sinRepetir(gr.tira) && ['opacidad', 'orden', 'duplicar', 'candado'].every(k => gr.tira.includes(k)), 'sus mandos van en la tira junto a los del núcleo, sin repetirse: ' + JSON.stringify([figura.tira, gr.tira]));
+  assert.ok(figura.tira.includes('tab-color-color') && figura.tira.includes('mando-relleno') && !gr.tira.includes('tab-color-color') && gr.tira.includes('tab-variante') && sinRepetir(figura.tira) && sinRepetir(gr.tira) && gr.tira.includes('opacidad') && ['adelanteCapa', 'atrasCapa', 'duplicarCapa'].every(k => gr.cabecera.includes(k)), 'sus mandos van en sus pestañas junto a los del núcleo (MÁS y la cabecera: orden, duplicar), sin repetirse: ' + JSON.stringify([figura.tira, gr.tira, gr.cabecera]));
+  await tecla('#rail [data-k=tab-mandos]');
   await tecla('#rail [data-k=mando-texto]');
   await until(page, () => !!document.querySelector('#rail input[aria-label=TEXTO]'));
   await page.locator('#rail input[aria-label=TEXTO]').fill('HECHO EN CASA');
@@ -455,26 +472,26 @@ async function telefono(browser, origin, errors) {
   // FOTO del aparato → recorte
   const fotoPng = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const k = c.getContext('2d'); k.fillStyle = '#1e64c8'; k.fillRect(0, 0, 400, 300); k.fillStyle = '#f0c020'; k.beginPath(); k.arc(200, 150, 90, 0, 7); k.fill(); return c.toDataURL('image/png').split(',')[1]; });
   await page.evaluate(() => { selected = null; drawRail(); });
-  await tecla('#rail [data-k=imagen]');
+  await tecla('#rail [data-k=foto]');
   await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
   await page.waitForTimeout(300);
   await captura(page, 'tel-17-bandeja-imagen');
   const elige2 = page.waitForEvent('filechooser');
-  await page.locator('#mobileTools .bj-hoja button', { hasText: 'FOTO' }).first().tap();
+  await page.locator('#mobileTools .bj-hoja [data-k=elegir-foto]').first().tap();
   await (await elige2).setFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from(fotoPng, 'base64') });
   await until(page, () => object()?.tipo === 'recorte' && !!Dibujo.imagen(object().fotoId), null, 20000);
   const recorte = await page.evaluate(() => { const o = object(); return { w: o.w, h: o.h, fotoId: o.fotoId, aspecto: +(o.w / o.h).toFixed(3) }; });
   assert.ok(Math.abs(recorte.aspecto - 4 / 3) < .02, 'la FOTO entra con su proporción: ' + JSON.stringify(recorte));
   const enAlmacen = await page.evaluate(async id => !!(await flipProyectos.foto(id)), recorte.fotoId);
   assert.ok(enAlmacen, 'y queda en el almacén «fotos»');
-  // FIGURA del recorte (CÍRCULO) y ENCUADRE: toma los gestos; ✓ LISTO los suelta
-  await tecla('#rail [data-k=mando-figura]');
-  await until(page, () => !!document.querySelector('#mobileTools .bj-hoja'));
-  await page.locator('#mobileTools .bj-hoja button[aria-label="CÍRCULO"]').first().tap();
-  await until(page, () => object()?.figura === 'circulo' && !document.querySelector('.bj-hoja'));
+  // FIGURA del recorte (CÍRCULO, en la fila viva con su dibujo) y ENCUADRE: toma los gestos; ✓ LISTO los suelta
+  await tecla('#rail [data-k=tab-figura]');
+  await tecla('#rail [data-k=op-circulo]');
+  await until(page, () => object()?.figura === 'circulo');
   await page.evaluate(() => { const o = object(); o.x = .3; o.y = .78; o.escala = .6; editorDirty = true; });
   await page.waitForTimeout(200);
-  await tecla('#rail [data-k=mando-encuadre]');
+  await tecla('#rail [data-k=tab-encuadre]');
+  await tecla('#rail [data-k=ajustar]');
   await until(page, () => Gestos.tomado() && !!document.querySelector('#rail strong'));
   const enc0 = await page.evaluate(() => JSON.stringify(object().encuadre));
   b = await caja(page);
@@ -497,8 +514,9 @@ async function telefono(browser, origin, errors) {
   await tecla('#verCapas');
   // reabrir el proyecto: igual (con su foto); DUPLICAR el proyecto: la copia trae su foto
   const idLibre = await page.evaluate(() => state.id), docLibre = await page.evaluate(() => JSON.stringify(state.doc));
+  if (await page.evaluate(() => !!selected)) await tecla('#soltarCapa');
   await tecla('#back');
-  await until(page, () => state.view === 'proyectos');
+  await until(page, () => state.view === 'home');
   await page.reload();
   await until(page, () => !document.body.dataset.cargando && state.view !== 'editor');
   await page.evaluate(i => abreProyecto(i), idLibre);
@@ -507,11 +525,11 @@ async function telefono(browser, origin, errors) {
   const copia = await page.evaluate(async i => { const c = await flipProyectos.duplica(i); const p = await flipProyectos.lee(c.id); const r = p.doc.objects.find(o => o.tipo === 'recorte'); return !!(await flipProyectos.foto(r.fotoId)); }, idLibre);
   assert.ok(copia, 'el proyecto duplicado conserva la foto del recorte');
   // salida: imagen, GIF y video (la TRAMA se mueve)
+  if (await page.evaluate(() => !!selected)) await tecla('#soltarCapa');
   await tecla('#out');
-  await tecla('#sacarAhora');
   const dicho2 = await until(page, () => { const s = document.getElementById('status').textContent; return /EN EL CARRETE|NO SE GUARDÓ/.test(s) ? s : null; }, null, 120000);
   assert.match(dicho2, /EN EL CARRETE · 3 ARCHIVOS/, 'con la TRAMA que se mueve salen imagen, GIF y video: ' + dicho2);
-  step('BANDEJA dentro de la página: hojas, figura, gráfico, pegatina con texto, FOTO → recorte → FIGURA y ENCUADRE; reabrir, duplicar y salida', { hojaForma, recorte: recorte.aspecto, pila: pilaLibre });
+  step('PEGATINA y FOTO dentro de la página: hojas, figura, gráfico, pegatina con texto, FOTO → recorte → FIGURA y ENCUADRE; reabrir, duplicar y salida', { hojaForma, recorte: recorte.aspecto, pila: pilaLibre });
   await context.close();
 }
 
@@ -532,7 +550,7 @@ async function escritorio(browser, origin, errors) {
   const fmt = await page.evaluate(() => { const b = document.getElementById('formato').getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), texto: document.getElementById('formato').textContent, enRiel: !!document.querySelector('#rail [data-k=formato]') }; });
   assert.ok(fmt.w >= 44 && fmt.h >= 44 && fmt.texto === '4:5' && !fmt.enRiel, 'FORMATO en la barra de la compu: ' + JSON.stringify(fmt));
   await page.click('#formato');
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#deskPanel button')].map(b => b.textContent)), ['CARTEL 4:5', 'HISTORIA 9:16', 'CUADRADO 1:1', 'PORTADA 16:9'], 'la fila de formatos (sin AVATAR en una pieza sin plantilla)');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#deskPanel .rejilla.formatos button')].map(b => b.textContent)), ['CARTEL 4:5', 'HISTORIA 9:16', 'CUADRADO 1:1', 'PORTADA 16:9'], 'los formatos, dibujados (sin AVATAR en una pieza sin plantilla)');
   await page.click('#formato');
   const r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   await page.mouse.click(r0.x + r0.w * .5, r0.y + r0.h * .5);
@@ -580,11 +598,12 @@ async function escritorio(browser, origin, errors) {
   await page.keyboard.press(cmd + '+z');
   await until(page, () => state.doc.objects.length === 2);
   step('con ratón: escribir con Mayús+flechas, Inicio, Supr y Fin; asas de escala y de giro, rueda, flechas, ⌘D, Supr y ⌘Z', { sel, escala: [+e0.toFixed(2), +e1.toFixed(2), +e2.toFixed(2)], giro: +(giro * 180 / Math.PI).toFixed(1) });
-  if (await page.evaluate(() => !!selected)) await page.click('#rail [data-k=soltar]');
-  await page.click('#rail [data-k=forma]');
+  if (await page.evaluate(() => !!selected)) await page.click('#soltarCapa');
+  await page.click('#rail [data-k=pegatina]');
   await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
   await page.locator('#deskPanel .bj-hoja button[aria-label="RECTÁNGULO"]').first().click();
   await until(page, () => object()?.tipo === 'figura');
+  await page.click('#rail [data-k=tab-mandos]');
   await page.click('#rail [data-k=mando-grosor]');
   await page.waitForTimeout(200);
   await captura(page, 'compu-06-tira-forma');
@@ -592,12 +611,11 @@ async function escritorio(browser, origin, errors) {
   await until(page, () => document.querySelectorAll('#deskPanel .pila .capa-fila').length >= 4);
   await page.waitForTimeout(300);
   await captura(page, 'compu-07-pila');
+  if (await page.evaluate(() => !!selected)) await page.click('#soltarCapa');   // (SACAR y ‹ van en la cabecera sin capa elegida)
   await page.click('#out');
-  await page.waitForTimeout(150);
+  await until(page, () => /EN EL CARRETE/.test(document.getElementById('aviso').textContent), null, 60000);
   await captura(page, 'compu-09-sacar');
   await page.click('#back');
-  await until(page, () => state.view === 'proyectos');
-  await page.click('#lista .proyecto.nuevo');
   await until(page, () => state.view === 'home' && document.querySelectorAll('#gallery .card').length === 8);
   await page.locator('#gallery .card').nth(2).click();
   await until(page, () => state.view === 'editor' && state.doc.objects.some(o => o.role === 'title') && art.width > 100);
@@ -607,35 +625,35 @@ async function escritorio(browser, origin, errors) {
   await page.waitForTimeout(250);
   await captura(page, 'compu-08-plantilla-capa-movida');
   // PINCEL y BANDEJA con ratón, en una pieza EN BLANCO
+  if (await page.evaluate(() => !!selected)) await page.click('#soltarCapa');
   await page.click('#back');
-  await until(page, () => state.view === 'proyectos');
-  await page.click('#lista .proyecto.nuevo');
   await until(page, () => state.view === 'home');
   await page.click('#enBlanco');
   await until(page, () => state.view === 'editor' && state.doc.objects.length === 0 && art.width > 100);
   const r1 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
-  await page.click('#rail [data-k=tipo-trazo]');
-  await page.click('#rail .pincel-fila [data-punta=neon]');
+  await page.click('#rail [data-k=pincel]');
+  await page.click('#deskPanel [data-k=op-neon]');   // (en la compu, las puntas van en la rejilla de la columna)
   await arrastra({ x: r1.x + r1.w * .2, y: r1.y + r1.h * .3 }, { x: r1.x + r1.w * .8, y: r1.y + r1.h * .45 }, 12, () => captura(page, 'compu-10-pincel'));
-  await page.click('#rail [data-k=listo-modulo]');
-  await page.click('#rail [data-k=forma]');
+  await page.click('#rail [data-k=listo]');
+  await page.click('#rail [data-k=pegatina]');
   await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
   await page.waitForTimeout(400);
   await captura(page, 'compu-11-bandeja-forma');
-  await page.locator('#deskPanel .bj-hoja button[aria-label="FLOR"]').first().click();
+  await page.click('#deskPanel .bj-cat[data-cat=vinil]');
+  await page.locator('#deskPanel .bj-hoja .bj-fila:not(.recientes) button[aria-label="FLOR"]').first().click();
   await until(page, () => object()?.tipo === 'pegatina');
   await page.evaluate(() => { selected = null; drawRail(); });
-  await page.click('#rail [data-k=imagen]');
+  await page.click('#rail [data-k=foto]');
   await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
   await page.waitForTimeout(300);
   await captura(page, 'compu-12-bandeja-imagen');
-  await page.click('#rail [data-k=imagen]');
+  await page.click('#rail [data-k=foto]');
   await until(page, () => !document.querySelector('.bj-hoja'));
   await page.click('#verCapas');
   await page.waitForTimeout(500);
   await captura(page, 'compu-13-pieza-libre-pila');
   assert.ok(await page.evaluate(() => state.doc.objects.map(o => o.tipo).join() === 'trazo,pegatina'), 'con ratón: un trazo y una pegatina');
-  step('con ratón: tira de la forma, CAPAS, SACAR, una plantilla con una capa movida, PINCEL y BANDEJA');
+  step('con ratón: mandos de la figura, CAPAS, SACAR, una plantilla con una capa movida, PINCEL, PEGATINA y FOTO');
   await context.close();
 }
 
@@ -651,6 +669,8 @@ async function texto(browser, origin, errors) {
   const FIRMA = `(o, t) => { const d = { ...state.doc, objects: [o], fondo: { tipo: 'liso' } }, c = document.createElement('canvas'); c.width = 540; c.height = 675; c.__capa = 'firma'; Dibujo.draw(c, d, null, t); const px = c.getContext('2d').getImageData(0, 0, 540, 675).data; let h = 2166136261 >>> 0; for (let i = 0; i < px.length; i++) h = Math.imul(h ^ px[i], 16777619) >>> 0; return h; }`;
   await page.goto(origin + '/estudio2/');
   await until(page, () => !document.body.dataset.cargando && !document.getElementById('home').hidden);
+  // (ninguna letra nueva se pide al abrir la página)
+  const diferidas = await page.evaluate(() => flipTipos.familias().filter(f => f.lista === false).map(f => f.id)), alCargar = diferidas.length;
   await tecla('#enBlanco');
   await until(page, () => state.view === 'editor' && art.width > 100);
   const r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
@@ -660,15 +680,15 @@ async function texto(browser, origin, errors) {
   await tecla('#rail [data-k=listo]');
   const liso = await page.evaluate(() => state.doc.objects[0]);
   assert.ok(liso.texto === 'LISO' && liso.grano == null, 'sobre un fondo liso el texto nace sin grano: ' + JSON.stringify(liso));
-  // FORMATO a un toque: la primera tecla del riel abre la fila; cambiar conserva el lugar relativo y es un paso
-  await tecla('#rail [data-k=soltar]');
-  await tecla('#rail [data-k=formato]');
-  const fila = await page.evaluate(() => [...document.querySelectorAll('#mobileTools button')].map(b => b.textContent));
-  assert.deepEqual(fila, ['CARTEL 4:5', 'HISTORIA 9:16', 'CUADRADO 1:1', 'PORTADA 16:9'], 'la tecla de formato abre directo la fila de formatos: ' + fila);
+  // FORMATO a un toque: la tecla de la barra abre los formatos dibujados; cambiar conserva el lugar relativo y es un paso
+  await tecla('#soltarCapa');
+  await tecla('#formato');
+  const fila = await page.evaluate(() => [...document.querySelectorAll('#mobileTools .rejilla.formatos button')].map(b => b.textContent));
+  assert.deepEqual(fila, ['CARTEL 4:5', 'HISTORIA 9:16', 'CUADRADO 1:1', 'PORTADA 16:9'], 'la tecla de formato abre directo los formatos: ' + fila);
   assert.deepEqual(await MANDOS(), [], 'la fila de formatos: teclas de 44 px o más');
   const pasos = await page.evaluate(() => previous.length), lugar = await page.evaluate(() => [state.doc.objects[0].x, state.doc.objects[0].y]);
   await tecla('#mobileTools [data-k=formato-1]');
-  const nueve = await page.evaluate(() => ({ f: state.doc.format, tecla: document.querySelector('#rail [data-k=formato]').textContent, pasos: previous.length, lugar: [state.doc.objects[0].x, state.doc.objects[0].y] }));
+  const nueve = await page.evaluate(() => ({ f: state.doc.format, tecla: document.getElementById('formato').textContent, pasos: previous.length, lugar: [state.doc.objects[0].x, state.doc.objects[0].y] }));
   assert.ok(nueve.f === 1 && nueve.tecla === '9:16' && nueve.pasos === pasos + 1 && JSON.stringify(nueve.lugar) === JSON.stringify(lugar), 'HISTORIA 9:16 a un toque, un paso de deshacer, la capa en su lugar relativo: ' + JSON.stringify(nueve));
   await tecla('#undo');
   assert.equal(await page.evaluate(() => state.doc.format), 0, 'DESHACER regresa el formato');
@@ -687,37 +707,54 @@ async function texto(browser, origin, errors) {
   await tecla('#rail [data-k=listo]');
   const foto = await page.evaluate(() => { const o = object(); return { texto: o.texto, grano: o.grano, tam: o.granoTam }; });
   assert.ok(foto.texto === 'FOTO' && foto.grano > 0 && foto.tam >= 0, 'sobre una foto el texto nace con su grano: ' + JSON.stringify(foto));
-  const tira = await page.evaluate(() => [...document.querySelectorAll('#rail button')].map(b => b.dataset.k));
-  assert.ok(['efecto', 'mov', 'curva', 'grano'].every(k => tira.includes(k)), 'la tira del texto trae EFECTO, MOVIMIENTO, CURVA y GRANO: ' + tira);
+  const tira = await teclasRail(page);
+  await tecla('#rail [data-k=tab-forma]'); tira.push(...await teclasRail(page));
+  await tecla('#rail [data-k=tab-mas]'); tira.push(...await teclasRail(page));
+  assert.ok(['tab-efecto', 'tab-mover', 'curva', 'grano'].every(k => tira.includes(k)), 'el texto trae EFECTO, MOVIMIENTO, CURVA (en FORMA) y GRANO (en MÁS): ' + tira);
   // el grano se come la orilla: el alfa del borde cambia (y la luz de dentro)
   const orilla = await page.evaluate(() => {
     const o = object(), pinta = g => { const x = { ...structuredClone(o) }; if (g) x.grano = g; else delete x.grano; const d = { ...state.doc, objects: [x], fondo: { tipo: 'liso' } }, c = document.createElement('canvas'); c.width = 540; c.height = 675; c.__capa = 'orilla'; Dibujo.draw(c, d, null, 0, null, null, { sinFondo: true }); return c.getContext('2d').getImageData(0, 0, 540, 675).data; };
     const a = pinta(0), b = pinta(.6); let borde = 0, luz = 0; for (let i = 3; i < a.length; i += 4) { if (a[i] > 0 && a[i] < 255 && Math.abs(a[i] - b[i]) > 30) borde++; if (a[i] === 255 && b[i] === 255 && Math.abs(a[i - 3] - b[i - 3]) > 6) luz++; } return { borde, luz };
   });
   assert.ok(orilla.borde > 20 && orilla.luz > 200, 'el grano se come la orilla y mueve la luz de la letra: ' + JSON.stringify(orilla));
-  // LETRA diferida: se pide al elegirla, llega sola y el dibujo cambia (aun con grano, que va por la gráfica); CURSIVA lo cambia otra vez
-  await tecla('#rail [data-k=letra]');
+  // LETRA diferida: se pide cuando su ficha llega a la vista (la ficha se pinta con su familia) o al elegirla, llega sola
+  // y el dibujo cambia (aun con grano, que va por la gráfica); CURSIVA lo cambia otra vez
+  await tecla('#rail [data-k=tab-letra]');
   const conGorda = await page.evaluate(F => (0, eval)(F)(object(), .1), FIRMA);
-  const sinPedir = await page.evaluate(() => flipTipos.familias().filter(f => f.lista === false).length);
-  await page.evaluate(() => { const b = [...document.querySelectorAll('#mobileTools button')].find(b => b.textContent.trim() === 'MODA'); b.scrollIntoView({ inline: 'center' }); b.click(); });
+  // (las diferidas cuyas fichas se han visto: solo esas pueden haberse pedido)
+  const vistas = new Set();
+  const mira = () => page.evaluate(d => [...document.querySelectorAll('.ficha[data-k^="op-"]')].filter(b => { const r = b.getBoundingClientRect(); return b.getClientRects().length && r.bottom > 0 && r.top < innerHeight; }).map(b => b.dataset.k.slice(3)).filter(id => d.includes(id)), diferidas);
+  for (const id of await mira()) vistas.add(id);
+  await tecla('#rail [data-k=todas]');
+  await page.waitForTimeout(300);
+  for (const id of await mira()) vistas.add(id);
+  const moda = await page.evaluate(() => flipTipos.familias().find(f => f.nombre === 'MODA').id);
+  await page.locator('#mobileTools .rejilla:not(.recientes) [data-k="op-' + moda + '"]').scrollIntoViewIfNeeded();
+  for (const id of await mira()) vistas.add(id);
+  await page.locator('#mobileTools .rejilla:not(.recientes) [data-k="op-' + moda + '"]').tap();
   await page.waitForFunction(() => flipTipos.familias().find(f => f.nombre === 'MODA').lista === true, null, { timeout: 10000 });
   await page.waitForTimeout(250);
-  const letraNueva = await page.evaluate(F => { const o = object(), f = (0, eval)(F), redonda = f(o, .1); o.cursiva = true; const cursiva = f(o, .1); delete o.cursiva; return { letra: o.letra, redonda, cursiva, tecla: !!document.querySelector('#mobileTools [data-k=cursiva]'), faltan: flipTipos.familias().filter(f => f.lista === false).length }; }, FIRMA);
-  assert.ok(sinPedir === 14 && letraNueva.faltan === 13, 'ninguna letra nueva se pide hasta usarla, y solo la elegida: ' + JSON.stringify({ sinPedir, faltan: letraNueva.faltan }));
+  for (const id of await mira()) vistas.add(id);
+  const letraNueva = await page.evaluate(([F, d]) => { const o = object(), f = (0, eval)(F), redonda = f(o, .1); o.cursiva = true; const cursiva = f(o, .1); delete o.cursiva; return { letra: o.letra, redonda, cursiva, tecla: !!document.querySelector('#mobileTools [data-k=cursiva]'), pedidas: flipTipos.familias().filter(f => d.includes(f.id) && f.lista !== false).map(f => f.id) }; }, [FIRMA, diferidas]);
+  const deMas = letraNueva.pedidas.filter(id => !vistas.has(id));
+  assert.ok(alCargar === 14 && deMas.length === 0 && letraNueva.pedidas.length >= 1, 'ninguna letra nueva se pide al cargar, y luego solo las que se ven o se eligen: ' + JSON.stringify({ alCargar, pedidas: letraNueva.pedidas, vistas: [...vistas], deMas }));
   assert.ok(typeof letraNueva.letra === 'string' && letraNueva.redonda !== conGorda && letraNueva.cursiva !== letraNueva.redonda && letraNueva.tecla, 'la letra nueva llega, se dibuja y tiene CURSIVA: ' + JSON.stringify({ ...letraNueva, conGorda }));
-  const alAbrir = await page.evaluate(async () => { await flipProyectos.prepara({ doc: { objects: [{ tipo: 'texto', letra: 'LAVA' }, { tipo: 'pegatina', figura: 'gafete' }] } }); const f = flipTipos.familias(); return { lava: f.find(v => v.id === 'LAVA').lista, rotulo: f.find(v => v.id === 'CLARA').lista, faltan: f.filter(v => v.lista === false).length }; });
-  assert.ok(alAbrir.lava === true && alAbrir.rotulo === true && alAbrir.faltan === 11, 'al preparar un proyecto llegan las letras que usa: ' + JSON.stringify(alAbrir));
+  const alAbrir = await page.evaluate(async () => { const antes = flipTipos.familias().filter(v => v.lista === false).map(v => v.id); await flipProyectos.prepara({ doc: { objects: [{ tipo: 'texto', letra: 'LAVA' }, { tipo: 'pegatina', figura: 'gafete' }] } }); const f = flipTipos.familias(); return { lava: f.find(v => v.id === 'LAVA').lista, rotulo: f.find(v => v.id === 'CLARA').lista, faltan: f.filter(v => v.lista === false).length, esperadas: antes.filter(id => id !== 'LAVA' && id !== 'CLARA').length }; });
+  assert.ok(alAbrir.lava === true && alAbrir.rotulo === true && alAbrir.faltan === alAbrir.esperadas, 'al preparar un proyecto llegan las letras que usa (y solo esas): ' + JSON.stringify(alAbrir));
+  await tecla('#mobileTools [data-k=cerrar]');
   await page.evaluate(() => { checkpoint(); object().letra = 0; delete object().cursiva; editorDirty = true; saved(); panel = ''; drawRail(); });
   // MOVIMIENTO por capa: FLOTAR (por id); la pieza se mueve
-  await tecla('#rail [data-k=mov]');
+  await tecla('#rail [data-k=tab-mover]');
   assert.deepEqual(await MANDOS(), [], 'la fila de MOVIMIENTO: teclas de 44 px o más');
-  await tecla('#mobileTools [data-k=op-1]');
+  await tecla('#rail [data-k=op-flotar]');
   const mov = await page.evaluate(F => { const o = object(), f = (0, eval)(F); return { mov: o.mov, mueve: Dibujo.seMueve(state.doc), cambia: f(o, .1) !== f(o, .35) }; }, FIRMA);
   assert.ok(mov.mov === 'flotar' && mov.mueve && mov.cambia, 'MOVIMIENTO por capa: FLOTAR (por id), la pieza se mueve y cambia con el bucle: ' + JSON.stringify(mov));
   // CURVA: la caja cambia en vivo; deshacer la regresa
+  await tecla('#rail [data-k=tab-forma]');
   await tecla('#rail [data-k=curva]');
   const caja0 = await page.evaluate(() => { const b = Lienzo.caja(object(), state.doc, 1000, 1250); return [Math.round(b.width), Math.round(b.height)]; });
-  await page.locator('.deslizador input').evaluate(e => { e.value = '60'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+  const p60 = await page.evaluate(([F, a]) => (0, eval)(F)(a), [PUNTO_DESL, ['#rail .deslizador2', -100, 100, 60]]);
+  await toca(p60.x, p60.y);
   const caja1 = await page.evaluate(() => { const b = Lienzo.caja(object(), state.doc, 1000, 1250); return { curva: object().curva, caja: [Math.round(b.width), Math.round(b.height)] }; });
   assert.ok(caja1.curva === 60 && caja1.caja[1] > caja0[1] * 1.2, 'CURVA +60: la caja se vuelve la del arco: ' + JSON.stringify({ caja0, caja1 }));
   await page.waitForTimeout(150);
@@ -727,19 +764,23 @@ async function texto(browser, origin, errors) {
   assert.ok(caja2.curva == null && JSON.stringify(caja2.caja) === JSON.stringify(caja0), 'DESHACER regresa la curva y su caja: ' + JSON.stringify(caja2));
   // VHS y PÍXEL pintan distinto de LISO
   await page.evaluate(() => { selected = state.doc.objects.find(x => x.texto === 'FOTO').id; info(); drawRail(); });
-  await tecla('#rail [data-k=efecto]');
-  const efectos = await page.evaluate(() => [...document.querySelectorAll('#mobileTools button')].map(b => b.textContent));
-  assert.ok(efectos.includes('VHS') && efectos.includes('PÍXEL'), 'la tira EFECTO ofrece VHS y PÍXEL: ' + efectos);
+  await tecla('#rail [data-k=tab-efecto]');
+  await tecla('#rail [data-k=todas]');
+  const efectos = await page.evaluate(() => [...document.querySelectorAll('#mobileTools .rejilla:not(.recientes) .ficha span')].map(b => b.textContent));
+  assert.ok(efectos.includes('VHS') && efectos.includes('PÍXEL'), 'EFECTO ofrece VHS y PÍXEL, dibujados: ' + efectos);
   const firmas = await page.evaluate(F => { const f = (0, eval)(F), o = structuredClone(object()); delete o.mov; delete o.grano; const r = {}; for (const [n, e] of [['liso', 0], ['vhs', 8], ['pixel', 9]]) { o.efecto = e; r[n] = [f(o, .16), f(o, .5)]; } return r; }, FIRMA);
   assert.ok(firmas.vhs[0] !== firmas.liso[0] && firmas.pixel[0] !== firmas.liso[0] && firmas.vhs[0] !== firmas.vhs[1], 'VHS y PÍXEL pintan distinto de LISO, y el VHS cambia con sus ráfagas: ' + JSON.stringify(firmas));
-  await tecla('#mobileTools [data-k=op-8]');
+  await tecla('#mobileTools .rejilla:not(.recientes) [data-k=op-8]');
   assert.ok(await page.evaluate(() => object().efecto === 8 && Dibujo.seMueve(state.doc)), 'VHS elegido: la pieza se mueve (sus ráfagas)');
-  await tecla('#rail [data-k=efecto]'); await tecla('#rail [data-k=efecto]');
-  const activa = await page.evaluate(() => { const b = document.querySelector('#mobileTools [aria-pressed=true]'), m = b.parentElement.getBoundingClientRect(), r = b.getBoundingClientRect(); return r.left >= m.left - 1 && r.right <= m.right + 1; });
+  await tecla('#mobileTools [data-k=cerrar]');
+  await tecla('#rail [data-k=tab-color-color]'); await tecla('#rail [data-k=tab-efecto]');
+  const activa = await page.evaluate(() => { const b = document.querySelector('#rail .viva [aria-pressed=true]'), m = b.parentElement.getBoundingClientRect(), r = b.getBoundingClientRect(); return b.dataset.k === 'op-8' && r.left >= m.left - 1 && r.right <= m.right + 1; });
   assert.ok(activa, 'al abrir EFECTO, la tecla activa (VHS) queda a la vista');
   // GRANO: su deslizador; en 0 la capa se queda sin el campo
+  await tecla('#rail [data-k=tab-mas]');
   await tecla('#rail [data-k=grano]');
-  await page.locator('.deslizador input').evaluate(e => { e.value = '0'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+  const p0 = await page.evaluate(([F, a]) => (0, eval)(F)(a), [PUNTO_DESL, ['#rail .deslizador2', 0, 100, 0]]);
+  await toca(p0.x, p0.y);
   assert.ok(await page.evaluate(() => object().grano == null), 'GRANO en 0: sin campo (como una capa de antes)');
   assert.deepEqual(await MANDOS(), [], 'la tira y el deslizador de GRANO: 44 px o más');
   await captura(page, 'tel-21-grano');
@@ -783,20 +824,23 @@ async function revelarDetras(browser, origin, errors) {
   const sin = await pieza();
   // REVELAR: la fila
   await tecla('#rail [data-k=pieza]');
-  await tecla('#mobileTools [data-k=pieza-revelar]');
-  const fila = await page.evaluate(() => [...document.querySelectorAll('#mobileTools .revelar button')].map(b => b.textContent));
-  assert.equal(fila.length, 18, 'REVELAR: SIN, las 16 películas y DSI: ' + fila);
-  assert.ok(fila[0] === 'SIN' && fila.includes('RETRATO 400') && fila.includes('B/N CLÁSICO 400') && fila.includes('CINE 500T') && fila.at(-1) === 'DSI', 'con los nombres de la cámara: ' + fila);
+  await tecla('#rail [data-k=tab-revelar]');
   assert.deepEqual(await MANDOS(), [], 'la fila de REVELAR: teclas de 44 px o más');
+  await tecla('#rail [data-k=todas]');
+  const fila = await page.evaluate(() => [...document.querySelectorAll('#mobileTools .rejilla:not(.recientes) .ficha span')].map(b => b.textContent));
+  assert.equal(fila.length, 18, 'REVELAR: SIN, las 16 películas y DSI, dibujadas: ' + fila);
+  assert.ok(fila[0] === 'SIN' && fila.includes('RETRATO 400') && fila.includes('B/N CLÁSICO 400') && fila.includes('CINE 500T') && fila.at(-1) === 'DSI', 'con los nombres de la cámara: ' + fila);
+  assert.deepEqual(await MANDOS(), [], 'la hoja de REVELAR: teclas de 44 px o más');
   const pasos = await page.evaluate(() => previous.length);
-  await tecla('#mobileTools [data-k=rev-RETRATO400]');
+  await tecla('#mobileTools .rejilla:not(.recientes) [data-k=op-RETRATO400]');
   await until(page, () => state.doc.style.revelado?.id === 'RETRATO400' && Revelado.listas.has('RETRATO400'), null, 20000);
   const uno = await page.evaluate(() => ({ rev: state.doc.style.revelado, pasos: previous.length, reparto: Revelado.reparto(state.doc, photo) }));
   assert.ok(uno.pasos === pasos + 1 && uno.reparto === 'puesto' && JSON.stringify(uno.rev) === '{"id":"RETRATO400"}', 'un toque revela, por id y con un paso de deshacer; con foto debajo, LO PUESTO: ' + JSON.stringify(uno));
   const puesto = await pieza();
   assert.ok(puesto.h !== sin.h && Math.abs(puesto.esquina - sin.esquina) < .2, 'LO PUESTO cambia la pieza y deja la foto como está lejos del título: ' + JSON.stringify({ sin: sin.esquina, puesto: puesto.esquina }));
   // FOTO TAMBIÉN: también la foto pasa por la película
-  await tecla('#mobileTools [data-k=rev-foto]');
+  await tecla('#mobileTools [data-k=cerrar]');
+  await tecla('#rail [data-k=rev-foto]');
   const todo = await pieza();
   assert.ok(await page.evaluate(() => state.doc.style.revelado.foto === true && Revelado.reparto(state.doc, photo) === 'todo'), 'FOTO TAMBIÉN: se revela todo');
   assert.ok(todo.h !== puesto.h && Math.abs(todo.esquina - sin.esquina) > 1, 'con FOTO TAMBIÉN la foto también cambia: ' + JSON.stringify({ sin: sin.esquina, todo: todo.esquina }));
@@ -808,17 +852,18 @@ async function revelarDetras(browser, origin, errors) {
   assert.ok(await page.evaluate(() => state.doc.style.revelado == null), 'DESHACER quita el revelado');
   assert.equal((await pieza()).h, sin.h, 'sin revelado la pieza es la de antes, punto por punto');
   // se guarda en el proyecto
-  await page.evaluate(() => { if (panel !== 'pieza:revelar') { panel = 'pieza:revelar'; drawRail(); } });
-  await tecla('#mobileTools [data-k=rev-BNCLASICO400]');
+  await tecla('#rail [data-k=todas]');
+  await tecla('#mobileTools .rejilla:not(.recientes) [data-k=op-BNCLASICO400]');
   const guardado = await page.evaluate(async () => { sucio = true; await persiste(); const r = await flipProyectos.lee(state.id); return r.doc.style.revelado; });
   assert.deepEqual(guardado, { id: 'BNCLASICO400' }, 'el revelado se guarda en el proyecto por id');
   await captura(page, 'tel-30-revelar');
-  await page.evaluate(() => { delete state.doc.style.revelado; panel = ''; editorDirty = true; drawRail(); });
+  await page.evaluate(() => { delete state.doc.style.revelado; panel = ''; Banda.sueltaModo(); editorDirty = true; drawRail(); });
   // DETRÁS: en la tira del texto; su fila es la de abajo
   const r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   const t0 = await caja(page, await page.evaluate(() => state.doc.objects[0].id));
   await toca(t0.x, t0.y);
   await until(page, () => selected === state.doc.objects[0].id);
+  await tecla('#rail [data-k=tab-mas]');
   await tecla('#rail [data-k=detras]');
   await until(page, () => Detras.activa() && document.querySelector('#rail .detras-fila'));
   const filaD = await page.evaluate(() => [...document.querySelectorAll('#rail .detras-fila button, #rail .detras-fila input')].map(b => b.dataset.k || b.type));

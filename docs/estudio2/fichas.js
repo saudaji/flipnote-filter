@@ -1,5 +1,5 @@
 'use strict';
-// FICHAS (prototipo ESTUDIO único): las opciones se eligen VIENDO. Cada ficha es un lienzo chico con el resultado
+// FICHAS (ESTUDIO único): las opciones se eligen VIENDO. Cada ficha es un lienzo chico con el resultado
 // dibujado: la letra con las primeras letras de tu texto, la capa con ese efecto o ese movimiento, la pieza con esa
 // paleta o esa película, la estampilla con esa plantilla…
 //   · Cada ficha tiene su lienzo y su llave de caché de la gráfica (lienzo.__capa = 'ficha:' + su llave): las
@@ -10,8 +10,14 @@
 const Fichas=(()=>{
   const lienzos=new Map(),pendientes=[];
   const MAX=360;
-  // El lienzo de una llave (se crea una vez). w × h en px del lienzo (ya con la densidad de la pantalla).
+  // El lienzo de una llave (se crea una vez). w × h en px del lienzo (ya con la densidad de la pantalla). Si la misma
+  // llave se pide dos veces al armar una misma vista (una opción en RECIENTES y en su lista), la segunda lleva su propio
+  // lienzo: un lienzo no puede estar en dos teclas.
+  const dadas=new Map();let porLimpiar=false;
   function lienzo(llave,w,h){
+    const n=dadas.get(llave)||0;dadas.set(llave,n+1);
+    if(!porLimpiar){porLimpiar=true;queueMicrotask(()=>{dadas.clear();porLimpiar=false;});}
+    if(n)llave+='·'+n;
     let c=lienzos.get(llave);
     if(!c){
       c=document.createElement('canvas');c.__capa='ficha:'+llave;c.__llave=llave;lienzos.set(llave,c);
@@ -49,6 +55,10 @@ const Fichas=(()=>{
     return hechas;
   }
   // ── PINTORES ────────────────────────────────────────────────────────────────────────────────────────────────────
+  // El fondo de una ficha que dibuja una tinta: el de la pieza, salvo que la tinta casi no se distinga de él (letra
+  // azul sobre fondo azul): entonces un papel claro u oscuro, el que más se separe de la tinta.
+  const lum=h=>{const m=/^#?([0-9a-f]{6})$/i.exec(String(h||''));if(!m)return .5;const n=parseInt(m[1],16),f=c=>{c/=255;return c<=.03928?c/12.92:((c+.055)/1.055)**2.4;};return .2126*f(n>>16&255)+.7152*f(n>>8&255)+.0722*f(n&255);};
+  function fondoPara(tinta,fondo){const a=lum(tinta),b=lum(fondo),k=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);return k>=1.8?fondo:a>.18?'#171b12':'#f3eedd';}
   const fondoDe=(c,color)=>{const g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.fillStyle=color;g.fillRect(0,0,c.width,c.height);return g;};
   // LETRA: las primeras letras del texto (o «Aa») en esa familia. Una familia diferida se pide al pintar la ficha;
   // mientras llega, se ve su nombre.
@@ -76,6 +86,7 @@ const Fichas=(()=>{
   // corto: solo las primeras letras de un texto, más grandes (el efecto se ve en la letra, no en la frase).
   function capa(c,o,cambio,t=.3,{estela=null,corto=false}={}){
     const d=state.doc,w=c.width,h=c.height,pal=Dibujo.paletteOf(d).slice(1);
+    pal[0]=fondoPara(o.color||cambio?.color||pal[1],pal[0]);   // (la capa se ve aunque su color sea el del fondo)
     const q={...structuredClone(o),...cambio,id:'ficha',x:.5,y:.5,giro:0,escala:1};
     delete q.candado;delete q.oculta;delete q.detras;delete q.opacidad;
     if(corto&&typeof q.texto==='string'){const a=Array.from(q.texto.trim().split('\n')[0]).slice(0,3).join('').trim();if(a)q.texto=a;q.curva=0;}
@@ -106,5 +117,5 @@ const Fichas=(()=>{
     const v=structuredClone(state.doc);cambia(v);
     Dibujo.draw(c,v,photo,t);
   }
-  return {lienzo,pide,paint,letra,capa,pieza,signoMov,pendientes:()=>pendientes.length,vuelta:()=>({...ultimaVuelta})};
+  return {lienzo,pide,paint,letra,capa,pieza,signoMov,fondoPara,pendientes:()=>pendientes.length,vuelta:()=>({...ultimaVuelta})};
 })();

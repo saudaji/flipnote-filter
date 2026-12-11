@@ -554,13 +554,12 @@
     if(c.borde){ctx.clip(p);ctx.strokeStyle=c.borde;ctx.lineWidth=c.grosor*2;ctx.stroke(p);}ctx.restore();
   }
   const boton=(nombre,fn)=>{
-    const b=document.createElement('button');b.type='button';b.textContent=nombre;b.addEventListener('click',fn);
-    Object.assign(b.style,{minWidth:'44px',minHeight:'44px',touchAction:'manipulation'});return b;
+    const b=document.createElement('button');b.type='button';b.className='bj-boton';b.textContent=nombre;b.addEventListener('click',fn);return b;
   };
   function regla(id,nombre,prop,min,max,step){
     return {id,nombre,regla:{prop,min:+min,max:+max,step:+step},abre(host,api){
       const c=api.elegida(),r=document.createElement('input');r.type='range';r.min=min;r.max=max;r.step=step;r.value=c[prop];r.setAttribute('aria-label',nombre);
-      r.style.cssText='min-height:44px;min-width:120px;max-width:100%;accent-color:currentColor';let paso=false;
+      r.className='bj-regla';let paso=false;
       r.oninput=()=>{if(!paso){api.paso();paso=true;}c[prop]=Number(r.value);api.repinta();};
       r.onchange=()=>{paso=false;api.guarda();};host.append(r);
     }};
@@ -587,10 +586,10 @@
     if(!textosFabrica[c.figura]&&f?.grupo!=='rotulo')return mandos;
     mandos.unshift({id:'texto',nombre:'TEXTO',hace(api){
       const s=nueva(api),fila=document.createElement('div'),input=document.createElement('input');
-      fila.style.cssText='display:flex;align-items:center;gap:6px;min-width:0;height:48px';
+      fila.className='bj-texto';
       input.type='text';input.maxLength=c.figura==='numero'?3:24;
       input.value=textoPegatina(c,c.texto);input.setAttribute('aria-label','TEXTO');
-      input.enterKeyHint='done';input.style.cssText='min-width:0;flex:1;height:44px';
+      input.enterKeyHint='done';input.className='bj-campo';
       let paso=false;
       input.oninput=()=>{
         const valor=textoPegatina(c,input.value);
@@ -636,7 +635,7 @@
       }else anterior=null;
       toque=null;puntos.delete(p.id);if(puntos.size)fija();else s.termina();
     }
-    const caja=document.createElement('div');caja.style.cssText='display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 8px;gap:12px';
+    const caja=document.createElement('div');caja.className='bj-encuadre';
     const tag=document.createElement('strong');tag.textContent='ENCUADRE';caja.append(tag,boton('✓ LISTO',()=>sale(s)));
     api.panel(caja);s.gestos=true;api.repinta();
     api.tomaGestos({dosDedos:true,abajo(p,e){
@@ -679,7 +678,6 @@
   function listaPrimero(tipo,lista){
     const id=recientes.get(tipo);return [...lista.filter(f=>f[0]===id),...lista.filter(f=>f[0]!==id)];
   }
-  const css='.bj-hoja{box-sizing:border-box;max-height:38vh;max-height:38dvh;overflow-y:auto;overscroll-behavior:contain;background:#202020;color:#f6f6f6;padding:4px 8px 6px;font:600 11px/1.1 system-ui;min-width:0}.bj-hoja h3{font:700 10px/12px system-ui;letter-spacing:.12em;margin:4px 2px 3px;color:#ccc}.bj-fila{display:flex;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:0 0 2px}.bj-fila button{background:#303030;color:#fff;border:1px solid #525252;border-radius:4px;flex:0 0 calc((100% - 20px)/5.5);height:64px;display:grid;place-items:center;padding:2px;font:700 10px system-ui}.bj-fila button:disabled{opacity:.45}.bj-fila canvas{display:block;width:min(58px,100%);height:auto;aspect-ratio:15/14}.bj-fila button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}@media(min-width:800px){.bj-hoja{max-height:68vh;padding:8px 10px}.bj-hoja h3{margin:10px 2px 5px}.bj-fila button{height:60px;flex-basis:64px}.bj-fila canvas{width:54px;height:50px}}';
   // El kit vectorial y los glifos del sello pueden tardar un cuadro en su primera llamada.
   // El obrero usa los mismos dibujantes registrados y únicamente los guiones ya presentes.
   function tallerMiniaturas(){
@@ -716,12 +714,13 @@
     try{const worker=new Worker(url);worker.onmessage=e=>recibe(e.data);worker.onerror=falla;worker.postMessage({scripts});return worker;}
     catch{return null;}finally{URL.revokeObjectURL(url);}
   }
-  // ── LA HOJA (prototipo ESTUDIO único) ───────────────────────────────────────────────────────────────────────────
-  // PEGATINA: a media altura, rejilla de 4 con miniatura real, RECIENTES arriba y las categorías como pestañas que se
+  // ── LA HOJA ───────────────────────────────────────────────────────────────────────────────────────────────────
+  // PEGATINA: con tope de alto, rejilla de 4 con miniatura real, RECIENTES arriba y las categorías como pestañas que se
   // enseñan con una pieza suya y su rótulo (FORMAS, GRÁFICOS, VINIL, RÓTULOS, PAPEL, MARCADOR, SIGNOS y las que se
   // registren desde afuera: ESTAMPILLAS). Tocar una la pone al centro de la pieza, elegida, y la hoja se cierra.
-  // Solo se desplaza hacia abajo. FOTO: la misma rejilla (elegir una foto, sus recortes y las fotos del proyecto).
-  const LLAVE_RECIENTES='flip.estudio2.recientes.pegatinas',extras=[];
+  // Solo se desplaza hacia abajo. FOTO: la misma rejilla (elegir una foto, sus recortes, las fotos del proyecto y las
+  // de cada FUENTE registrada desde afuera: el carrete, el escáner…). Sus estilos: bandeja.css.
+  const LLAVE_RECIENTES='flip.estudio2.recientes.pegatinas',extras=[],fuentesReg=[];
   let catAbierta='formas';
   const leeRecientes=()=>{try{const v=JSON.parse(localStorage.getItem(LLAVE_RECIENTES)||'[]');return Array.isArray(v)?v:[];}catch(_){return [];}};
   function ponReciente(r){
@@ -737,7 +736,6 @@
     const s=nueva(api),env=api.entorno(),doc=api.doc(),ids=fotos(doc);
     const ultima=ultimaFoto.get(doc),foto=ids.includes(ultima)?ultima:ids.at(-1);
     const root=document.createElement('section');root.className='bj-hoja bj-rejilla hoja2';root.setAttribute('aria-label',que==='forma'?'PEGATINA':'FOTO');
-    const estilo=document.createElement('style');estilo.textContent=css;root.append(estilo);
     const pendientes=new Set(),trabajo=new WeakMap(),visibles=new Set(),vuelos=new Map(),listas=new Map();
     let numero=0;
     function agenda(){if(s.viva&&pendientes.size&&!s.raf)s.raf=requestAnimationFrame(pinta);}
@@ -801,12 +799,13 @@
       const cats=CATS.map(([id,nombre,tipo,lista])=>({id,nombre,tipo,lista})).concat(extras);
       if(!cats.some(c=>c.id===catAbierta))catAbierta='formas';
       const pestanas=document.createElement('div');pestanas.className='bj-cats';pestanas.setAttribute('role','tablist');pestanas.setAttribute('aria-label','Categorías');
-      const llena=()=>{
+      // (RECIENTES va arriba al abrir la hoja; al elegir una categoría, la hoja enseña esa categoría desde arriba)
+      const llena=(conRecientes=true)=>{
         for(const b of cuerpo.querySelectorAll('button')){s.obs.unobserve(b);pendientes.delete(b);visibles.delete(b);}
         cuerpo.replaceChildren();cuerpo.scrollTop=0;
         const cat=cats.find(c=>c.id===catAbierta);titulo.textContent='PEGATINA · '+cat.nombre;
         for(const b of pestanas.children){const on=b.dataset.cat===catAbierta;b.setAttribute('aria-selected',String(on));}
-        const rec=leeRecientes().slice(0,4);
+        const rec=conRecientes?leeRecientes().slice(0,5):[];
         if(rec.length){
           const el=fila('RECIENTES','recientes');
           for(const r of rec){
@@ -819,7 +818,7 @@
         for(const [id,nombre] of cat.lista())mini(el,cat.tipo,optsDe(cat.tipo,id,nombre),nombre);
       };
       for(const c of cats){
-        const b=boton('',()=>{if(catAbierta===c.id)return;catAbierta=c.id;llena();});b.className='bj-cat';b.dataset.cat=c.id;b.setAttribute('role','tab');
+        const b=boton('',()=>{if(catAbierta===c.id)return;catAbierta=c.id;llena(false);});b.className='bj-cat';b.dataset.cat=c.id;b.setAttribute('role','tab');
         b.setAttribute('aria-label',c.nombre);b.title=c.nombre;
         const n=document.createElement('span');n.textContent=c.nombre;b.append(n);
         if(c.icono){const cv=document.createElement('canvas');cv.width=72;cv.height=60;b.prepend(cv);try{c.icono(cv);}catch(err){console.error(err);}}
@@ -844,6 +843,16 @@
       }
       if(!cambio&&ids.length){const f=fila('FOTOS DEL PROYECTO');for(const id of [foto,...ids.filter(k=>k!==foto)])
         mini(f,'recorte',{figura:'entera',fotoId:id,...medidasFoto(api.imagen(id),'entera')},'FOTO DEL PROYECTO');}
+      // (las fuentes de afuera: cada una su fila; tocar una la trae como foto nueva, igual que elegirla del aparato)
+      if(!cambio)for(const fu of fuentesReg){
+        const f=fila(fu.nombre);
+        Promise.resolve().then(()=>fu.lista()).then(items=>{if(!s.viva)return;for(const it of items||[]){
+          const b=boton('',async()=>{try{const blob=await it.blob();if(blob&&s.viva)await importar(blob,api,s);}catch{if(s.viva)api.estado('NO SE PUDO ABRIR LA FOTO');}});
+          b.className='bj-mini';b.setAttribute('aria-label',it.nombre||fu.nombre);b.title=it.nombre||fu.nombre;
+          const cv=document.createElement('canvas');cv.width=120;cv.height=112;const n=document.createElement('span');n.textContent=it.nombre||'';b.append(cv,n);f.append(b);
+          try{it.pinta?.(cv);}catch(err){console.error(err);}
+        }},err=>console.error(err));
+      }
       root.append(cuerpo);
     }
     api.panel(root);s.gestos=true;
@@ -851,6 +860,9 @@
   }
   // (una categoría de afuera: {id, nombre, icono(lienzo), llena(cuerpo, {fila, cierra, reciente}), reciente(el, r, s, cierra)})
   function registraCategoria(c){if(!extras.some(x=>x.id===c.id))extras.push(c);}
+  // (una FUENTE de fotos de afuera: {id, nombre, lista() → [{id, nombre, pinta(lienzo), blob() → Blob, medio?}]}; la leen la
+  //  hoja de FOTO y FONDO › FOTO. ENGANCHES.md)
+  function registraFuente(f){if(!f||typeof f.lista!=='function')throw new Error('registraFuente pide lista');const i=fuentesReg.findIndex(x=>x.id===f.id);if(i>=0)fuentesReg.splice(i,1);fuentesReg.push(f);}
   const tipos={
     figura:{nombre:'FIGURA',crea:creaFigura,dibuja:pintaFigura,caja,toca:tocaFigura,mandos:mandosFigura},
     grafico:{nombre:'GRÁFICO',crea:creaGrafico,dibuja:pintaGrafico,caja,mandos:()=>[
@@ -863,6 +875,6 @@
       accion('borde','BORDE',(c,e)=>{c.borde=c.borde?null:colorDe(e);})]}
   };
   for(const [tipo,def] of Object.entries(tipos))Lienzo.registra(tipo,def);
-  // (prototipo ESTUDIO único: la banda dibuja FIGURA del recorte con este catálogo)
-  Lienzo.registraBandeja({abre,cierra,registraCategoria,catalogo:{recortes,medidasFoto,formas,troqueladas,rotuladas,papeleria,marcador}});
+  // (la banda dibuja FIGURA del recorte con este catálogo)
+  Lienzo.registraBandeja({abre,cierra,registraCategoria,registraFuente,fuentes:()=>fuentesReg.slice(),catalogo:{recortes,medidasFoto,formas,troqueladas,rotuladas,papeleria,marcador}});
 })();

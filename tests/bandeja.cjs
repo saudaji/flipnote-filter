@@ -8,11 +8,20 @@ const {sirveRaiz}=require('./lib/raiz.cjs');
 let url=process.env.FLIP_BANDEJA_URL?new URL('tools/bandeja/',process.env.FLIP_BANDEJA_URL.replace(/\/?$/,'/')).href:null;
 const tecla=(page,nombre)=>page.getByRole('button',{name:nombre,exact:true});
 const elegida=page=>page.evaluate(()=>structuredClone(Banco.api.elegida()));
+// (la hoja de PEGATINA enseña una categoría a la vez: la tecla se busca en la abierta y, si no está, en las demás)
+async function busca(page,nombre){
+  const en=()=>page.locator('.bj-hoja .bj-cuerpo .bj-fila:not(.recientes)').getByRole('button',{name:nombre,exact:true});
+  if(await en().count())return en().first();
+  for(const c of await page.locator('.bj-hoja .bj-cat').all()){await c.tap();if(await en().count())return en().first();}
+  throw new Error('no está en la hoja: '+nombre);
+}
 async function agrega(page,riel,nombre){
   await tecla(page,riel).tap();
-  await page.locator('.bj-hoja').getByRole('button',{name:nombre,exact:true}).tap();
+  await (await busca(page,nombre)).tap();
   return elegida(page);
 }
+// Sus estilos van en una hoja aparte (docs/estudio2/bandeja.css): el banco la pone como la página.
+const estilo=page=>page.addStyleTag({url:new URL('../../docs/estudio2/bandeja.css',page.url()).href});
 async function importaFoto(page,w,h){
   const base64=await page.evaluate(({w,h})=>{
     const lienzo=document.createElement('canvas');lienzo.width=w;lienzo.height=h;
@@ -21,7 +30,7 @@ async function importaFoto(page,w,h){
     return lienzo.toDataURL('image/jpeg',.91).split(',')[1];
   },{w,h});
   await tecla(page,'IMAGEN').tap();
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),tecla(page,'FOTO').tap()]);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('.bj-hoja [data-k=elegir-foto]').tap()]);
   await page.evaluate(()=>{
     const api=Banco.api,antes=api.elegida()?.id,guardar=api.guardaBlob;
     const datos={};api.guardaBlob=async blob=>{
@@ -210,21 +219,26 @@ async function pruebaOficio(browser){
   let antes;
   try{
     await base.route(/\/docs\/estudio2\/bandeja\.js$/,r=>r.fulfill({contentType:'application/javascript',body:vieja}));
-    await base.goto(url);antes=await apertura(base);
+    await base.goto(url);await estilo(base);antes=await apertura(base);
   }finally{await base.close();}
   const p=await browser.newPage({...PIXEL,deviceScaleFactor:1});
   try{
-    await p.goto(url);const después=await apertura(p);
+    await p.goto(url);await estilo(p);const después=await apertura(p);
     const trabajador=p.waitForEvent('worker');
     await tecla(p,'FORMA').tap();await trabajador;
-    const filas=await p.locator('.bj-hoja h3').evaluateAll(titulos=>titulos.map(t=>({
-      nombre:t.textContent,teclas:[...t.nextElementSibling.children].map(b=>b.getAttribute('aria-label'))
-    })));
+    // (cada categoría, una a la vez: su rótulo y sus teclas, sin RECIENTES)
+    const filas=[];
+    for(const c of await p.locator('.bj-hoja .bj-cat').all()){
+      await c.tap();
+      filas.push(...await p.locator('.bj-hoja .bj-cuerpo h3').evaluateAll(titulos=>titulos.filter(t=>t.textContent!=='RECIENTES').map(t=>({
+        nombre:t.textContent,teclas:[...t.nextElementSibling.children].map(b=>b.getAttribute('aria-label'))
+      }))));
+    }
     assert.deepEqual(filas.map(f=>f.nombre),['FORMAS','GRÁFICOS','VINIL','RÓTULOS','PAPEL','MARCADOR','SIGNOS']);
     assert.deepEqual(filas[2].teclas,['ÓRBITA','FLOR','COMETA','LENTE','ESPEJO','ONDA','PRISMA','MEDALLÓN','NUDO','DESTELLO']);
     assert.deepEqual(filas[5].teclas,['SUBRAYADO','CÍRCULO A MANO','FLECHA A MANO','ESTRELLA A MANO','TACHE','GARABATO']);
     assert.deepEqual(filas[6].teclas,['ASTERISCO','DESTELLOS','ETIQUETA','PALOMITA','¡','!','ESTRELLA RAYADA','SOL','OJO','RAYO','BURBUJA','NUMERAL','BANDERÍN']);
-    const fecha=p.locator('.bj-hoja').getByRole('button',{name:'FECHA',exact:true});
+    const fecha=await busca(p,'FECHA');
     await fecha.scrollIntoViewIfNeeded();
     await p.waitForFunction(()=>{
       const cv=document.querySelector('.bj-hoja [aria-label="FECHA"] canvas');
@@ -313,7 +327,7 @@ async function prueba(){
   try{
     const page=await browser.newPage({...PIXEL,deviceScaleFactor:1});page.setDefaultTimeout(6000);
     const errores=[];page.on('pageerror',err=>errores.push(err.message));
-    await page.goto(url);const cdp=await page.context().newCDPSession(page);
+    await page.goto(url);await estilo(page);const cdp=await page.context().newCDPSession(page);
     const figura=await agrega(page,'FORMA','REDONDEADO');
     assert.equal(figura.tipo,'figura');assert.deepEqual([figura.x,figura.y],[.5,.5]);
     assert.equal(await page.locator('.bj-hoja,.bj-fila').count(),0);

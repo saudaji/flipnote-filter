@@ -233,8 +233,9 @@
   // grano; y su capa de PASAR/RECIBIR, que la tapa, lleva el suyo (por debajo del QR: silueta.css).
   const granoColor = () => {
     // (los dos rieles del marco llevan también el grano de encima, sobre sus iconos; las muestras de color
-    //  van por encima de él: silueta.css. Solo si el riel ancla su capa: nunca una capa suelta sobre el visor.)
-    for (const riel of [$('gesColor'), $('gesRiel')]) if (riel && getComputedStyle(riel).position !== 'static') sobre(riel);
+    //  van por encima de él: silueta.css. Solo si el riel ancla su capa: nunca una capa suelta sobre el visor.
+    //  El que ya la lleva no se vuelve a medir: esto corre con cada cambio de clase de la página.)
+    for (const riel of [$('gesColor'), $('gesRiel')]) if (riel && !riel.querySelector(':scope > .grano-sobre') && getComputedStyle(riel).position !== 'static') sobre(riel);
     const gc = $('gesColor');
     if (!gc) return;
     let l = gc.querySelector(':scope > .grano');

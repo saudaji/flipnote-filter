@@ -1720,10 +1720,12 @@
       else {
         if (currentKey.parentElement !== rail) rail.append(currentKey);
       }
+      // (al volver al reposo la bandeja se cierra en el acto y sin medir —una fila, nada tapa—, antes de encajar el
+      //  reposo: elegir cámara cuesta una sola pasada de estilos y de caja; la medida de antes de pintar lo confirma)
+      if (cambia && view === 'reposo') cierraBandeja();
       if (view === 'reposo') encajaReposo();
       // (al abrir una vista la bandeja toma sus filas en el acto —lo que se mida o se toque justo después ya la
-      //  encuentra en su sitio— y se vuelve a medir antes de pintar, cuando el resto de la vista se acomodó; al
-      //  volver al reposo basta la medida de antes de pintar: el reposo no usa las filas de la bandeja)
+      //  encuentra en su sitio— y se vuelve a medir antes de pintar, cuando el resto de la vista se acomodó)
       if (cambia && view !== 'reposo') mideBandeja();
       pideBandeja(cambia);
     }
@@ -2063,6 +2065,14 @@
     function pideBandeja(abre = false) {
       bandejaAbre = bandejaAbre || abre;
       if (!bandejaPendiente) bandejaPendiente = requestAnimationFrame(() => { bandejaPendiente = 0; mideBandeja(); });
+    }
+    // El reposo, escrito sin leer la página: lo mismo que mideBandeja deja al medirlo (una fila de 44, nada abierto).
+    function cierraBandeja() {
+      context.style.setProperty('--bandeja-filas', '44px');
+      context.style.setProperty('--bandeja-alto', '44px');
+      context.dataset.filas = '1';
+      body.classList.remove('bandeja-abierta');
+      context.dataset.tapa = 'no';
     }
     function mideBandeja() {
       const abre = bandejaAbre;

@@ -6803,12 +6803,22 @@ function _flipWarmAfterFrame() {
   });
 }
 
-// (estudio-uno) CAPAS se muda a ESTUDIO una vez, en reposo: aquí solo la marca (capas-mudanza.js)
-addEventListener('load', () => setTimeout(() => {
-  try { if (localStorage.getItem('flip.capas.migrado') || window.flipMudanzaManual || (typeof IS_STAGE_OUT !== 'undefined' && IS_STAGE_OUT)) return; } catch (_) { return; }
-  const muda = () => _flipEnsure(['capas-mudanza.js']).then(() => window.flipCapasMudanza && flipCapasMudanza.muda()).catch(() => {});
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(muda, { timeout: 4000 }); else muda();
-}, 3000), { once: true });
+// (estudio-uno) CAPAS se muda a ESTUDIO una vez, en reposo: aquí solo la marca (capas-mudanza.js). En reposo de verdad:
+// si alguien está tocando la cámara, espera a que pasen 3 s sin toques (no le quita cuadros a un cambio de cámara).
+addEventListener('load', () => {
+  let toque = -1e9;
+  const nota = () => { toque = performance.now(); };
+  addEventListener('pointerdown', nota, { capture: true, passive: true });
+  const suelta = () => removeEventListener('pointerdown', nota, { capture: true });
+  const intenta = () => {
+    try { if (localStorage.getItem('flip.capas.migrado') || window.flipMudanzaManual || (typeof IS_STAGE_OUT !== 'undefined' && IS_STAGE_OUT)) { suelta(); return; } } catch (_) { suelta(); return; }
+    if (performance.now() - toque < 3000) { setTimeout(intenta, 1500); return; }
+    suelta();
+    const muda = () => _flipEnsure(['capas-mudanza.js']).then(() => window.flipCapasMudanza && flipCapasMudanza.muda()).catch(() => {});
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(muda, { timeout: 4000 }); else muda();
+  };
+  setTimeout(intenta, 3000);
+}, { once: true });
 
 const _flipCamPending = new Map();
 function _flipPrepareCamera(family) {

@@ -73,11 +73,12 @@
   const MODES = [
     ['camara', 'CÁMARA', null, 'cam', [['cam', 'CÁMARAS'], ['portal', 'PORTAL'], ['ascii', 'ASCII'], ['sflow', 'FLOW'], ['scrash', 'GLITCH']]],
     ['sono', 'SONO', null, 'sono', [['sono', 'ONDAS'], ['wmp', 'ESCENAS']]],
-    ['estudio', 'ESTUDIO', null, 'edit', [['edit', 'CAPAS'], ['fusion', 'FUSIÓN']]],   // (prototipo ESTUDIO único: la tarjeta es una puerta de un toque; CAPAS/FUSIÓN ya no se ofrecen)
+    ['estudio', 'ESTUDIO', null, 'edit', [['edit', 'CAPAS'], ['fusion', 'FUSIÓN']]],
+    ['estampillas', 'ESTAMPILLAS', null, 'stamp', [['estampillas', 'LABORATORIO']]],   // estampillas (laboratorio.js)
     ['stage', 'STAGE', null, 'stage', [['stage', 'STAGE']]],
   ];
   // Puertas: lo que vive en su propia página y se abre desde la tarjeta de su modo ([dirección, rótulo]).
-  const PUERTAS = { estudio: './estudio2/' };   // (una dirección sola: la tarjeta entera abre ESTUDIO de un toque)
+  const PUERTAS = { estudio: [['./estudio2/', 'IDENTIDAD']] };
   const modeOf = key => MODES.find(mode => mode[4].some(sub => sub[0] === key)) || MODES[0];
   const lastOf = mode => { try { const key = localStorage.getItem('flip.modo.' + mode[0]); if (mode[4].some(sub => sub[0] === key)) return key; } catch (_) {} return mode[4][0][0]; };
 
@@ -122,7 +123,7 @@
     </div>`);
   const launcher = el('div', { id: 'shellLauncher', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modos de FLIP' }, `
     <div class="launcher-head"><button class="camera-back" id="launcherClose" type="button" aria-label="Volver a cámara">‹</button><h2>MODOS</h2><button id="shellSettings" class="camera-back" type="button" title="Formato y audio" aria-label="Formato, resolución y audio">${icon('gear')}</button></div>
-    <div class="launcher-grid">${MODES.map(([id, title, , ico, subs]) => typeof PUERTAS[id] === 'string' ? `<a class="hw launcher-card" data-mode="${id}" href="${PUERTAS[id]}" style="display:grid;grid-template-columns:38px 1fr;column-gap:12px;align-items:center;text-align:left;width:100%;text-decoration:none;color:inherit"><em style="width:38px;height:38px">${icon(ico)}</em><strong style="font:800 16px/1 var(--font-ui);font-stretch:108%;letter-spacing:.08em">${title}</strong></a>` : subs.length === 1
+    <div class="launcher-grid">${MODES.map(([id, title, , ico, subs]) => subs.length === 1
       ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-module="${subs[0][0]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
       : `<div class="launcher-card" data-mode="${id}"><div class="launcher-modo"><em>${icon(ico)}</em><strong>${title}</strong></div>` +
         `<div class="launcher-subs" role="group" aria-label="Variantes de ${title}">${subs.map(([key, label]) => `<button class="hw launcher-sub" type="button" data-module="${key}">${label}</button>`).join('')}${(PUERTAS[id] || []).map(([href, label]) => `<a class="hw launcher-sub" href="${href}">${label}</a>`).join('')}</div></div>`).join('')}</div>`);
@@ -737,7 +738,7 @@
     const sub = event.target.closest('button[data-module]');
     if (sub) { openLauncher(false); goModule(sub.dataset.module); }
     // Una puerta lleva a otra página: se guarda dónde se estaba, para volver ahí al regresar.
-    else if (event.target.closest('a.launcher-sub, a.launcher-card')) { try { flipSesion.guarda(); } catch (_) {} }
+    else if (event.target.closest('a.launcher-sub')) { try { flipSesion.guarda(); } catch (_) {} }
   });
 
   // ── Botoneras de los demás módulos: mismos mandos, iconos propios ───────────

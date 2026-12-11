@@ -284,6 +284,7 @@ const Gestos=(()=>{
       if(Math.abs(dx)>lado&&Math.abs(dx)>3*Math.abs(dy)&&doc().objects.some(o=>o.role)){proposal(dx<0?1:-1);return;}
       if(Math.hypot(dx,dy)>10*p.k)return;
       if(gs.conSel){selected=null;info();drawRail();editorDirty=true;return;}
+      if(Banda.sueltaModo())return;   // (prototipo: con FONDO o PIEZA abiertos, tocar vacío vuelve a AÑADIR)
       textoNuevo(p.x/art.width,p.y/art.height);return;
     }
     if(gs.movida){
@@ -313,7 +314,7 @@ const Gestos=(()=>{
     if(toma){if(Riel.hojaAbierta()){Riel.sueltaHerramienta();drawRail();}return;}   // (fuera de la pieza, una hoja de módulo se cierra)
     if(writing){termina();return;}
     if(panelAbierto()){panel='';drawRail();info();return;}
-    if(selected){selected=null;info();drawRail();editorDirty=true;}
+    if(selected){selected=null;info();drawRail();editorDirty=true;}else Banda.sueltaModo();
   });
   function cursor(p){
     const o=object();let c='default';

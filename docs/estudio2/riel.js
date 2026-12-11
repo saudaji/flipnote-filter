@@ -308,34 +308,31 @@ const Riel=(()=>{
     const o=object();
     if(o&&(panel==='pieza'||panel.startsWith('pieza:')))panel='';
     if(!o&&(panel.startsWith('capa:')||panel.startsWith('mando:')))panel='';
+    if(!o&&!Banda.modo()&&(panel==='todas'||panel==='fino'))panel='';
   }
   function pinta(){
-    const rail=$('rail');rail.replaceChildren();rail.hidden=false;
+    const rail=$('rail');rail.replaceChildren();rail.hidden=false;rail.className='';
     $('deskPanel').replaceChildren();
+    if(object())Banda.limpiaModo();   // (una capa elegida manda sobre FONDO y PIEZA)
     document.body.dataset.panel=panel.split(':')[0]||'';
     document.body.classList.toggle('con-panel',!!panel&&!['write','reel','color'].includes(panel));
-    $('verCapas').setAttribute('aria-pressed',String(panel==='capas'));$('out').setAttribute('aria-pressed',String(panel==='sacar'));
+    $('verCapas').setAttribute('aria-pressed',String(panel==='capas'));$('out').setAttribute('aria-pressed','false');
     $('formato')?.setAttribute('aria-pressed',String(panel==='formato'));
+    Banda.cabecera();
     if(panel==='reel'){pintaCarrete(rail);return;}
     if(panel==='color'){Colores.pinta(rail,escritorio.matches?$('deskColor'):$('mobileTools'));return;}
-    if(writing){tiraEscribir(rail);pintaPanel();return;}
     // El panel de un módulo: si es una fila (el pincel, el encuadre, un campo) ES la fila de abajo, con ✓ LISTO si
-    // tiene tomados los gestos y no trae el suyo (por su letrero o por su dato «…listo»); si es una hoja (la bandeja), va encima de la fila, como un panel.
+    // tiene tomados los gestos y no trae el suyo (por su letrero o por su dato «…listo»); si es una hoja (la bandeja
+    // de PEGATINA o de FOTO), ocupa la banda, como las hojas de la banda.
     if(panel==='modulo'&&moduloPanel&&enFila(rail,moduloPanel)){
       if(Gestos.tomado()&&![...moduloPanel.querySelectorAll('button')].some(b=>/LISTO/.test(b.textContent)||/listo$/.test(b.dataset.k||'')))
         rail.prepend(tecla('✓ LISTO',()=>{sueltaHerramienta();selected=null;info();drawRail();editorDirty=true;},{dato:'listo-modulo'}));
       rail.classList.add('con-modulo');return;
     }
-    rail.classList.remove('con-modulo');
-    if(panel==='modulo'&&moduloPanel){if(object())tiraCapa(rail,object());else riel(rail);host().append(moduloPanel);}
-    else if(Gestos.tomado()||panel==='modulo')tiraModulo(rail);
-    else if(object())tiraCapa(rail,object());
-    else riel(rail);
-    if(panel!=='modulo')pintaPanel();
-    // (la tecla abierta, a la vista en su fila: solo se corre la fila, nunca la página)
-    for(const on of document.querySelectorAll('#rail .menu [aria-pressed=true], #mobileTools .menu [aria-pressed=true]')){
-      const m=on.parentElement,a=on.offsetLeft-m.offsetLeft,b=a+on.offsetWidth;if(a<m.scrollLeft||b>m.scrollLeft+m.clientWidth)m.scrollLeft=Math.max(0,a-24);
-    }
+    if(panel==='modulo'&&moduloPanel){rail.hidden=!escritorio.matches;host().append(moduloPanel);return;}
+    if(Gestos.tomado()||panel==='modulo'){tiraModulo(rail);return;}
+    // (prototipo ESTUDIO único: la banda de dos estados, la fila viva y sus hojas: banda.js)
+    Banda.pinta(rail,host());
   }
   // ¿El panel del módulo cabe en la fila de abajo? Se mide una vez por panel (una fila mide 60 px o menos).
   function enFila(rail,el){
@@ -361,5 +358,7 @@ const Riel=(()=>{
   };
   // (una hoja de módulo abierta encima de la fila: la bandeja)
   const hojaAbierta=()=>panel==='modulo'&&!!moduloPanel&&moduloPanel.__fila===false;
-  return {pinta,ajusta,agrega,quita,elige,ordena,abre,sueltaHerramienta,candado:ponCandado,hojaAbierta};
+  // (lo que la banda de abajo usa de aquí: banda.js)
+  const interno={agregaTexto,agregaForma,agregaImagen,usaTecla,alinea,ordena,quita,elige,agrega,candado:ponCandado,letrasCapa,familiaDe,sueltaHerramienta};
+  return {pinta,ajusta,agrega,quita,elige,ordena,abre,sueltaHerramienta,candado:ponCandado,hojaAbierta,interno};
 })();

@@ -8,7 +8,9 @@
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const FAMILY_PANES = ['dsiEditPanel', 'dlpEditPanel', 'oscamEditPanel', 'caskiaEditPanel', 'auto03EditPanel', 'stampEditPanel', 'pressEditPanel', 'filmEditPanel', 'fxEditPanel'];
   const PANES = FAMILY_PANES.concat(['camMobileUtilityDock', 'camStickerPanel', 'palColorTabs']);
-  const SECTIONS = [['cam', 'CÁMARA'], ['head', 'CABEZAL'], ['film-body', 'CUERPO'], ['film-out', 'SALIDA'], ['color', 'COLOR'], ['frame', 'CUADRO'], ['stickers', 'PEGATINAS']];
+  // (v166 bandeja: TOMA junta las teclas de captura de FILM —DREAMCAM, PROTEGER, DOBLE, FALSO COLOR,
+  //  FLASH— en una pestaña propia, solo con la banda de cámara de un nivel)
+  const SECTIONS = [['cam', 'CÁMARA'], ['toma', 'TOMA'], ['head', 'CABEZAL'], ['film-body', 'CUERPO'], ['film-out', 'SALIDA'], ['color', 'COLOR'], ['frame', 'CUADRO'], ['stickers', 'PEGATINAS']];
   // ── Construcción (una vez) ─────────────────────────────────────────────────
   host.classList.add('cs');
   for (const id of PANES) { const pane = $(id); if (pane) pane.classList.add('cs-pane'); }
@@ -132,11 +134,13 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     wheel.setAttribute('role','slider');
     wheel.setAttribute('aria-orientation','horizontal');
     const wheelValue = make('strong','cs-wheel-value');
-    wheel.append(track, mark, wheelValue);
+    // (v166 bandeja: el nombre del parámetro también va sobre la rueda; fuera de la bandeja, oculto)
+    const wheelName = make('strong','cs-wheel-name');
+    wheel.append(track, mark, wheelName, wheelValue);
     line.append(output, names, segments);
     root.append(strip,line,wheel);
     parent.prepend(root);
-    const bank = {root,strip,wheel,track,mark,output,wheelValue,names,segments,items:[],saved:new Map()};
+    const bank = {root,strip,wheel,track,mark,output,wheelValue,wheelName,names,segments,items:[],saved:new Map()};
     wheel.bank = bank;
     stripObserver.observe(strip);
     return bank;
@@ -223,6 +227,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     const unit = e.input?.id === 'camFpsSlider' ? ' fps' : ['filmEv','filmCopy'].includes(e.input?.id) ? ' EV' : '';
     setText(b.output,text + unit);
     setText(b.wheelValue,text + unit);
+    setText(b.wheelName,name);
     const names = b.labels;
     setText(b.names,names && names.length > 3 ? [names[index-1] && ('‹ ' + names[index-1]),names[index+1] && (names[index+1] + ' ›')].filter(Boolean).join('   ') : '');
     b.wheel.setAttribute('aria-label',name);
@@ -336,6 +341,8 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     // CUERPO: lo que es de la cámara y no de la película (velocidad, enfoque, acutancia).
     if (sec === 'film-body') return filmPane && filmPane.style.display === 'block' && !!filmPane.querySelector('[data-film-body]:not([hidden])');
     if (sec === 'film-out') return filmPane && filmPane.style.display === 'block';
+    if (sec === 'toma') return document.body.classList.contains('camara-un-nivel') && filmPane && filmPane.style.display === 'block'
+      && !!filmPane.querySelector('#filmCapturaKeys > button:not([hidden])');
     if (sec === 'color') return visible($('palColorTabs'));
     return true;
   }

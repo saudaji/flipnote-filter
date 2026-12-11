@@ -318,6 +318,7 @@
       ['banda-tecla', '--si-banda-tecla', 22, 'r'], ['banda-ficha', '--si-banda-ficha', 22, 'r'], ['banda', '--si-banda', 22, 'r'], ['carta', '--si-carta', 22, 'r'], ['banda-carta-22', '--si-banda-carta', 22, 'r'],
       ['banda-carta', '--si-banda-carta', 16, 'r'], ['acento-16', '--si-acento', 16, 'r'], ['tecla-12', '--si-tecla', 12, 'r'], ['acento-12', '--si-acento', 12, 'r'],
       ['banda-tecla-8', '--si-banda-tecla', 8, 'r'], ['acento-8', '--si-acento', 8, 'r'],
+      ['acento-osc-8', '--si-acento-pulsado', 8, 'r'],                 // (v166: lo elegido en la bandeja de cámara, 6:1 con su tinta)
       ['hoja', '--si-banda', 26, 'h'], ['hoja-clara', '--si-fondo', 26, 'h'], ['marco-mini', '--si-banda', 12, 'm'],
       ['marco-mini-on', '--si-acento', 12, 'm'], ['marco-strip', '--si-banda-tecla', 6, 'm'], ['marco-strip-on', '--si-acento', 6, 'm'],
       ['marco-paleta', '--si-banda', 8, 'm'], ['marco-paleta-on', '--si-acento', 8, 'm'],

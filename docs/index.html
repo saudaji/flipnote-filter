@@ -3574,8 +3574,11 @@ html body.camara-un-nivel #cameraFavorites .ges-varios { order: -1; }
 html body.camara-un-nivel #cameraFavorites .ges-estrella { margin-left: auto; font-size: 22px; }
 
 
-html body.camara-un-nivel #cameraContext #palettes:not([data-camera-sections]) > #csSections,
-html body.camara-un-nivel #cameraContext #palettes[data-camera-sections] > .cs-pane { display: none !important; }
+html body.camara-un-nivel #cameraContext #palettes:not([data-camera-sections]) > #csSections { display: none !important; }
+/* (v166: con la lista de secciones abierta —solo en la bandeja compacta— las fichas se esconden sin dejar su
+   sitio y la rueda sigue en su fila: la bandeja no cambia de alto mientras se elige) */
+html body.camara-un-nivel #cameraContext #palettes[data-camera-sections] > .cs-pane { visibility: hidden; pointer-events: none; }
+html body.camara-un-nivel #cameraContext #palettes[data-camera-sections] > .cs-pane .cs-wheel { visibility: visible; pointer-events: auto; }
 html body.camara-un-nivel #cameraContext #palettes[data-camera-sections] > #csSections {
   display: flex !important; flex: 1 1 auto; gap: 6px !important; overflow: visible;
 }
@@ -3680,6 +3683,344 @@ body[data-piel="interfaz"].camara-un-nivel #deckGallery:not(.has-shot) .cam-capt
 
 @media (orientation: landscape) and (max-height: 540px) {
   body.camara-un-nivel { --cam-captura: 52px; }
+}
+
+/* ══ v166 · «LA BANDEJA» ══
+   En reposo la banda es la de la v165 (44 px). Al abrir Cámaras, Favoritos, Variantes (o el catálogo de «Ver
+   todas») o Parámetros crece hacia ARRIBA (shell.js pone --bandeja-filas y --bandeja-alto en #cameraContext): el
+   borde de abajo no se mueve, la fila de captura tampoco y la imagen no cambia de caja. Si la bandeja pisa la
+   imagen (#cameraContext[data-tapa="si"]) va encima de ella mientras está abierta, con el suelo de la piel y su
+   grano; al cerrarse no queda nada encima. La ‹ va siempre abajo a la izquierda, donde está en reposo. */
+body.camara-un-nivel { --bandeja-ficha: 86px; --bandeja-suelo: var(--flip-carcasa, #EDE5D8); }
+body[data-piel="interfaz"].camara-un-nivel { --bandeja-suelo: var(--si-fondo); }
+@media (max-width: 379px) {
+  body.camara-un-nivel { --bandeja-ficha: 70px; }
+}
+html body.camara-un-nivel #camDeck.nav-camera #cameraContext:is([data-vista="camaras"], [data-vista="favoritos"], [data-vista="catalogo"], [data-vista="parametros"]) {
+  flex: 0 0 var(--bandeja-alto, 44px); height: var(--bandeja-alto, 44px);
+  margin-top: calc(var(--cam-contexto) - var(--bandeja-alto, 44px));
+  display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: var(--bandeja-filas, 44px);
+  gap: 8px; align-items: stretch; isolation: isolate;
+}
+/* El suelo de la bandeja, solo cuando pisa la imagen: el mismo de la piel, casi opaco, con su grano
+   y un filo arriba por valor. Al cerrarse no queda nada sobre la imagen. */
+html body.camara-un-nivel #camDeck #cameraContext[data-tapa="si"]::before,
+html body.camara-un-nivel #camDeck #cameraContext[data-tapa="si"]::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  left: calc(-1 * var(--cam-izq)); right: calc(-1 * var(--cam-der)); top: -8px; bottom: 0;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-tapa="si"]::before {
+  background: color-mix(in srgb, var(--bandeja-suelo) 90%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nav-ink) 24%, transparent);
+}
+html body[data-piel="interfaz"]:not([data-grano="no"]).camara-un-nivel #camDeck #cameraContext[data-tapa="si"]::after {
+  background: url('./brand/silueta/grano.webp') 0 0 / var(--si-grano-tam, 256px) var(--si-grano-tam, 256px) repeat;
+  opacity: var(--si-grano-intensidad);
+}
+html body[data-piel="interfaz"][data-tema="oscuro"]:not([data-grano="no"]).camara-un-nivel #camDeck #cameraContext[data-tapa="si"]::after {
+  background-image: var(--si-g-fondo, none);
+}
+/* La ‹ de las bandejas de fichas grandes: abajo a la izquierda, sobre lo que la cubra. */
+html body.camara-un-nivel #camDeck #cameraContext:is([data-vista="camaras"], [data-vista="favoritos"], [data-vista="catalogo"]) #navCameraToggle {
+  grid-area: -2 / 1 / -1 / 2; z-index: 3;
+}
+
+/* ── La ficha grande: foto y nombre entero debajo, en Cámaras, Favoritos, Variantes y «Ver todas» ── */
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip :is(.nav-strip-tile, .nav-strip-action), #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav) {
+  display: grid !important; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+  gap: 2px; align-items: stretch; justify-items: stretch; place-content: stretch; position: relative;
+  flex: 0 0 var(--cam-ficha, 106px); width: var(--cam-ficha, 106px); min-width: 44px;
+  height: var(--bandeja-ficha) !important; min-height: 0; padding: 2px 2px 1px !important; margin: 0;
+  border: 0; border-radius: 8px; overflow: hidden !important; background: var(--nav-key); color: var(--nav-ink);
+  scroll-snap-align: start; touch-action: pan-x;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #navStrip [data-nav-all] {
+  flex: 0 0 var(--cam-ficha) !important; width: var(--cam-ficha) !important;
+}
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-tile, #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav) > i {
+  position: relative !important; inset: auto !important; left: auto; top: auto; width: auto !important; height: auto !important;
+  min-height: 0; border-radius: 6px !important; background-position: center; background-size: cover; box-shadow: none;
+}
+/* El nombre: un renglón (shell.js ensancha la ficha lo justo; ver «Nombres largos» abajo). */
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip :is(.nav-strip-tile, .nav-strip-action) > :is(span, b), #cameraContext[data-vista="catalogo"] #navPicker .nav-option > span, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav > strong) {
+  display: block; position: relative; inset: auto; align-self: end; padding: 0 2px !important; margin: 0;
+  background: none !important; color: inherit !important; text-shadow: none !important; border-radius: 0;
+  font: 750 10px/1.1 var(--si-fuente, var(--font-ui)) !important; letter-spacing: -.01em; text-transform: none;
+  text-align: center; white-space: nowrap; overflow: hidden; text-overflow: clip; visibility: visible;
+}
+html body.camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="camaras"] #navStrip .nav-strip-action > svg {
+  align-self: center; justify-self: center; width: 20px; height: 20px;
+}
+/* (lo que no lleva foto —la tecla «Ver todas» sin icono, «Favoritos» y «Anterior» del catálogo— centra su nombre) */
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-action:not(:has(> svg)), #cameraContext[data-vista="catalogo"] #navPicker .nav-option:not(:has(> i))) {
+  grid-template-rows: minmax(0, 1fr); place-items: center; font: 750 10px/1.2 var(--si-fuente, var(--font-ui));
+}
+html body.camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="catalogo"] #navPicker .nav-option:not(:has(> i)) > span { align-self: center; }
+/* «Anterior»: su nombre va abajo como las demás, en tinta de la tecla. */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #navStrip [data-nav-previous] { color: var(--nav-ink); text-shadow: none; }
+/* Las fichas de los motores (escucha y demás) toman la altura de ficha. */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] .nav-strip-items .si-filtros :is(button, label) {
+  height: var(--bandeja-ficha) !important; min-height: 0;
+}
+/* La ficha puesta: el aro de siempre y su nombre en la cápsula elegida. */
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-tile[aria-pressed="true"] > span, #cameraContext[data-vista="catalogo"] #navPicker .nav-option[aria-current="true"] > span, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav.is-on > strong) {
+  background: var(--nav-active) !important; color: var(--nav-on-active) !important; border-radius: 4px;
+}
+html body.camara-un-nivel #camDeck :is(#cameraContext[data-vista="camaras"] .nav-strip-tile[aria-pressed="true"], #cameraContext[data-vista="catalogo"] #navPicker .nav-option[aria-current="true"], #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav.is-on)::after {
+  content: ''; position: absolute; inset: 0; z-index: 1; border-radius: 8px;
+  box-shadow: inset 0 0 0 2px var(--nav-active); pointer-events: none; background: none;
+}
+html body.camara-un-nivel #camDeck :is(#cameraContext[data-vista="catalogo"] #navPicker .nav-option[aria-current="true"], #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav.is-on) {
+  box-shadow: none;
+}
+/* (en Favoritos la etiqueta corta de la variante sobra: el nombre entero ya la dice) */
+.ges-fav > strong { display: none; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav > span { display: none; }
+/* INTERFAZ: la mancha de tecla de la tira vuelve (la v165 la quitaba porque la foto llenaba la ficha), con el
+   mismo canto horneado de 8 px en las tres bandejas de fichas grandes. */
+html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="camaras"] .nav-strip-tile::before {
+  content: '' !important;
+}
+html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip :is(.nav-strip-tile, .nav-strip-action), #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav) {
+  background: none !important;
+}
+html body[data-piel="interfaz"].camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-action, #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav) {
+  --si-m: var(--si-banda-tecla); --si-f: var(--si-f-banda-tecla-8); isolation: isolate;
+}
+html body[data-piel="interfaz"].camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="catalogo"] #navPicker .nav-option[aria-current="true"], #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav.is-on) {
+  --si-m: var(--si-acento); --si-f: var(--si-f-acento-8);
+}
+html body[data-piel="interfaz"].camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-action, #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav)::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; box-sizing: border-box;
+  border-radius: 8px; background: var(--si-m);
+}
+html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-action, #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav)::before {
+  border: 1.6px solid transparent; background: var(--si-m) padding-box;
+  border-image: var(--si-f) var(--si-sl-8) fill / 10px / var(--si-borde-outset) repeat;
+}
+
+/* Nombres largos (shell.js · ajustaNombres): la ficha se ensancha lo justo, hasta vez y media la de la tira; si no
+   basta, la letra baja a 9 px; y solo si tampoco, dos renglones (la foto no baja de 70 px de alto, 54 a <380). */
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] .nav-strip-tile, #cameraContext[data-vista="catalogo"] .nav-option, #cameraContext[data-vista="favoritos"] .ges-fav)[data-nombre-ancho] {
+  flex-basis: clamp(var(--cam-ficha), var(--ficha-nombre), calc(1.5 * var(--cam-ficha))) !important;
+  width: clamp(var(--cam-ficha), var(--ficha-nombre), calc(1.5 * var(--cam-ficha))) !important;
+}
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-tile[data-nombre-chico] > span, #cameraContext[data-vista="catalogo"] #navPicker .nav-option[data-nombre-chico] > span, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav[data-nombre-chico] > strong) {
+  font-size: 9px !important;
+}
+html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-tile[data-nombre-dos] > span, #cameraContext[data-vista="catalogo"] #navPicker .nav-option[data-nombre-dos] > span, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav[data-nombre-dos] > strong) {
+  white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+
+/* ── Bandeja de CÁMARAS: fichas grandes arriba; ‹ volver y FILM · DIGITAL · CUSTOM abajo ── */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #cameraChoose:not([hidden]) { display: contents; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #navStrip {
+  grid-area: 1 / 1 / 2 / -1; display: flex; height: var(--bandeja-ficha); min-width: 0;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #navStrip .nav-strip-items {
+  flex: 1 1 0; height: 100%; align-items: stretch;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #cameraFamily {
+  grid-area: -2 / 2 / -1 / -1; display: flex; gap: 8px; min-width: 0; height: 44px;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #cameraFamily [data-group] {
+  flex: 1 1 0; width: auto; min-width: 0; height: 44px; padding: 0 4px !important;
+  font-size: 12px !important; letter-spacing: 0;
+}
+/* INTERFAZ: «Ver todas» lleva la mancha de tecla. */
+html body[data-piel="interfaz"].camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="camaras"] #navStrip .nav-strip-action {
+  position: relative;
+}
+
+/* ── Bandeja de FAVORITOS: sus fichas grandes arriba; ‹, VARIOS y la estrella abajo (donde estaban en la v165) ── */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites:not([hidden]) {
+  grid-area: 1 / 1 / -1 / -1; display: grid; grid-template-columns: 44px auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--bandeja-filas, 44px); gap: 8px; align-items: stretch; height: auto; min-width: 0;
+  pointer-events: none; --ges-sobre-acento: var(--nav-on-active);
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites > * { pointer-events: auto; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-favs {
+  grid-area: 1 / 1 / 2 / -1; display: flex; gap: 8px; width: auto; height: var(--bandeja-ficha); align-items: stretch; min-width: 0;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-varios { grid-area: 2 / 2 / 3 / 3; align-self: center; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-estrella { grid-area: 2 / 4 / 3 / 5; align-self: center; margin: 0; }
+/* (el número de VARIOS sobre la ficha grande, arriba a la derecha de la foto) */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav > b { top: 4px; right: 4px; z-index: 2; }
+/* Encendidas, VARIOS y la estrella son teclas pulsadas: acento con su tinta encima. */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites :is(.ges-varios, .ges-estrella).is-on {
+  background: var(--nav-active) !important; color: var(--nav-on-active) !important;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-estrella.is-on::before { color: var(--nav-on-active); }
+/* INTERFAZ: lo elegido de las bandejas de fichas grandes (el nombre de la ficha puesta, VARIOS y la estrella
+   encendidos) lleva el verde hondo de las teclas activas, como en Parámetros. */
+html body[data-piel="interfaz"].camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-tile[aria-pressed="true"] > span, #cameraContext[data-vista="catalogo"] #navPicker .nav-option[aria-current="true"] > span, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav.is-on > strong, #cameraContext[data-vista="favoritos"] #cameraFavorites :is(.ges-varios, .ges-estrella).is-on) {
+  background: var(--si-acento-pulsado) !important; color: var(--si-sobre-acento) !important;
+}
+
+/* ── Bandeja de VARIANTES (y el catálogo de «Ver todas»): las fichas grandes arriba; ‹ y las teclas propias
+   de la cámara (los filtros del cajón) abajo, como en la hoja de la v163. ── */
+html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker[open] {
+  inset: 0; z-index: 2; pointer-events: none;
+}
+/* (la hoja cubre la bandeja entera para su retícula, pero deja pasar el toque a ‹; lo que lleva dentro —sus
+   filas, la barra de la tira y la nota del recorrido, que se cuelga de la hoja— sí se toca) */
+html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker[open] > :not(.nav-panel),
+html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker .nav-panel > * { pointer-events: auto; }
+html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker .nav-panel {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: var(--bandeja-filas, 44px);
+  gap: 8px; align-items: stretch; justify-content: stretch;
+}
+html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker .nav-content {
+  grid-area: 1 / 1 / 2 / -1; height: var(--bandeja-ficha); align-items: stretch; pointer-events: auto;
+}
+html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker .nav-panel > .cam-strip-range { grid-area: 1 / 1 / 2 / -1; }
+.nav-extras[hidden] { display: none !important; }
+html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker .nav-extras {
+  grid-area: 2 / 2 / 3 / -1; display: flex; gap: 8px; height: 44px; min-width: 0; align-items: center; pointer-events: auto;
+}
+html body.camara-un-nivel #cameraContext .nav-extras .si-cajon-fila:not([hidden]),
+html body.camara-un-nivel #cameraContext .nav-extras .si-filtros { display: contents !important; }
+html body.camara-un-nivel #cameraContext .nav-extras .si-filtros :is(button, label) {
+  flex: 0 0 var(--cam-ficha, 96px); width: var(--cam-ficha, 96px); min-width: 44px;
+  height: 44px !important; min-height: 44px; margin: 0 !important; padding: 2px 4px !important;
+  font-size: 10px !important; white-space: normal; overflow-wrap: normal; scroll-snap-align: start;
+}
+
+/* ── Bandeja de PARÁMETROS, completa: fichas arriba, UNA rueda en medio, ‹ y las secciones abajo ── */
+html body.camara-un-nivel.cam-edit-open #camDeck #cameraContext[data-vista="parametros"] #palettes { display: contents !important; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #btnCamEditClose { grid-area: -2 / 1 / -1 / 2; align-self: end; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"]:not([data-compacta]) #palettes > #cameraSection { display: none !important; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"]:not([data-compacta]) #palettes > #csSections {
+  display: flex !important; grid-area: -2 / 2 / -1 / -1; position: relative !important; flex: none;
+  height: 44px !important; min-width: 0; gap: 8px !important; overflow: auto hidden;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key {
+  flex: 1 0 auto !important; width: auto !important; min-width: 44px !important; height: 44px !important;
+  padding: 0 5px !important; overflow: visible; white-space: nowrap; letter-spacing: 0;
+  font: 750 10.5px/1 var(--si-fuente, var(--font-ui)) !important; scroll-snap-align: start;
+}
+@media (max-width: 379px) {
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key {
+    padding: 0 4px !important; font-size: 9.5px !important;
+  }
+}
+html body[data-piel="objeto"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key {
+  font-size: 9.5px !important; letter-spacing: 0 !important;
+}
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key { text-transform: lowercase !important; }
+html body[data-piel="objeto"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key { text-transform: uppercase !important; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane {
+  grid-area: 1 / 1 / 2 / -1; position: static !important; height: 44px !important; min-width: 0;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-filas="1"]:not([data-compacta]) #palettes > .cs-pane { visibility: hidden; pointer-events: none; }
+/* (la rueda vive dentro de la tira; la máscara de los bordes la borraría: aquí basta el asomo) */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane[data-cam-tira] {
+  -webkit-mask-image: none !important; mask-image: none !important;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-chip {
+  justify-content: center; gap: 2px; font: 750 10px/1.1 var(--si-fuente, var(--font-ui)) !important;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-chip .cs-number { font-size: 13px; }
+/* Muestras, pegatinas y ranuras conservan su tamaño propio: solo las fichas y las teclas de texto miden
+   lo de la tira (88 px o más). */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-keys :is(.cam-stk-btn, .cam-stk-del) {
+  flex: 0 0 52px !important; width: 52px !important; min-width: 44px !important; padding: 0 !important; font-size: 18px !important;
+}
+/* Lo elegido (ficha, tecla, pestaña): en INTERFAZ, el verde hondo de las teclas activas (--si-acento-pulsado, con su
+   canto horneado de 8 px y su núcleo liso del mismo verde: la tinta clara nunca queda sobre la tecla clara, ni con
+   el grano; 6:1); en OBJETO, el acento de la marca (--flip-acento, el verde de la tecla CÁMARA), no un filo de 1 px:
+   el añil de sus hojas (--nav-active) se pierde sobre el cuerpo azul del tema oscuro. */
+html body[data-piel="objeto"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-chip, .cs-key, .cs-keys button, .cs-segment):is(.is-on, .active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
+  background: var(--flip-acento, #008048) !important; color: var(--flip-tinta-acento, #FFF3DC) !important; border-color: var(--flip-acento, #008048) !important;
+}
+/* La rueda: una sola, a todo el ancho, en la fila de en medio (fuera de la tira, que no la arrastra). */
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel {
+  position: absolute !important; grid-area: 2 / 1 / 3 / -1; inset: 0; width: auto !important; height: auto !important;
+  flex: none !important; order: 0; margin: 0; border-radius: 10px;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-track { top: 24px; bottom: 6px; }
+/* INTERFAZ: el ::before de la rueda es su lecho horneado (la v165 lo encogía a rótulo y lo perdía). */
+html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel::before {
+  inset: 0; width: auto; max-width: none; padding: 0; transform: none; font-size: 0; background-color: var(--wheel-bed);
+  border-radius: 10px; z-index: -1;
+}
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-bank :is(.cs-chip, .cs-segment):is([aria-pressed="true"], [aria-checked="true"]) {
+  color: var(--si-sobre-acento) !important;
+}
+/* El nombre entero del parámetro a la izquierda de la rueda y su valor a la derecha. */
+.cs-wheel-name { display: none; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-wheel-name, .cs-wheel-value) {
+  display: block !important; position: absolute; top: 3px; z-index: 1; padding: 1px 5px; border-radius: 4px;
+  color: var(--nav-ink); background: var(--nav-key); pointer-events: none; white-space: nowrap;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel-name {
+  left: 8px; max-width: 58%; overflow: hidden; font: 750 11px/1.25 var(--si-fuente, var(--font-ui)); text-transform: uppercase;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel-value {
+  inset: 3px 8px auto auto !important; font: 800 13px/1.1 var(--si-fuente, var(--font-ui)) !important;
+}
+/* INTERFAZ: teclas y pestañas de la bandeja con la misma mancha de 8 px que las fichas (sin la píldora
+   dentro del rectángulo ni el filo de 1 px de la v165). */
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button, .cs-chip) {
+  border-color: transparent !important;
+}
+html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button):not(#si-z) {
+  --si-f: var(--si-f-banda-tecla-8); --si-sl: var(--si-sl-8); --si-bw: 10px; --si-r: 8px; background: none !important;
+}
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button):not(#si-z):is(.is-on, .active, [aria-pressed="true"], [aria-selected="true"]),
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-bank :is(.cs-chip, .cs-segment):is([aria-pressed="true"], [aria-checked="true"]) {
+  --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc-8); color: var(--si-sobre-acento) !important;
+}
+html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button):not(#si-z)::before {
+  border-radius: 8px !important;
+}
+
+/* ── Bandeja COMPACTA de Parámetros (#cameraContext[data-compacta]: la completa taparía más de 12 px de imagen,
+   en 9:16 y en pantallas bajas). Dos filas: [sección · fichas] y [‹ · rueda a todo el ancho que queda]; sin rueda,
+   una sola fila [‹ · sección · fichas], la de la v165. La tecla de sección (#cameraSection, la de la v165) se
+   cambia por la lista de secciones al tocarla: cambiar de parámetro cuesta 1 toque; de sección, 2. ── */
+html body.camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="parametros"][data-compacta] {
+  grid-template-columns: 44px 16px minmax(0, 1fr);
+}
+html body.camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="parametros"][data-compacta][data-filas="1"] {
+  grid-template-columns: 44px 68px minmax(0, 1fr);
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-compacta] #palettes > #cameraSection:not([hidden]) {
+  display: grid !important; grid-area: 1 / 1 / 2 / 3; width: auto; align-self: start;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-compacta][data-filas="1"] #palettes > #cameraSection:not([hidden]) {
+  grid-area: 1 / 2 / 2 / 3;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-compacta] #palettes > .cs-pane { grid-area: 1 / 3 / 2 / -1; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-compacta] #palettes .cs-wheel { grid-area: 2 / 2 / 3 / -1; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-compacta] #palettes:not([data-camera-sections]) > #csSections { display: none !important; }
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-compacta] #palettes[data-camera-sections] > #csSections {
+  display: flex !important; grid-area: 1 / 1 / 2 / -1; position: relative !important; flex: none;
+  height: 44px !important; min-width: 0; gap: 8px !important; overflow: auto hidden;
+}
+html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-compacta][data-filas="1"] #palettes[data-camera-sections] > #csSections {
+  grid-area: 1 / 2 / 2 / -1;
+}
+
+/* ── TOMA: las teclas de captura de FILM (DREAMCAM, PROTEGER, DOBLE, FALSO COLOR, FLASH) ── */
+body[data-tab="cam"].camara-un-nivel #palettes[data-sec="toma"] > #filmEditPanel[style*="block"] { display: flex !important; }
+body[data-tab="cam"].camara-un-nivel #palettes[data-sec="toma"] #filmEditPanel > .cs-slot { display: none !important; }
+/* (fuera de TOMA no va ninguna; APAGAR es de los mandos de DREAMCAM: solo en CUERPO, y console.js la esconde en
+   las demás secciones) */
+body[data-tab="cam"].camara-un-nivel #palettes:not([data-sec="toma"]) #filmCapturaKeys > :not(#btnDreamOff) { display: none !important; }
+body[data-tab="cam"].camara-un-nivel #palettes[data-sec="toma"] #btnDreamOff { display: none !important; }
+/* APAGAR, la primera de los mandos de DREAMCAM: a la vista al abrirlos en toda pantalla, también en la compacta. */
+html body.camara-un-nivel #camDeck #cameraContext #palettes[data-sec="film-body"] #filmEditPanel #btnDreamOff { order: -1; }
+/* En la completa las cinco caben a la vez, sin desplazar; en la compacta van en la tira, con su asomo. */
+html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes[data-sec="toma"] #filmEditPanel #filmCapturaKeys button:not([hidden]) {
+  flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; max-width: none !important;
+  padding: 0 3px !important; white-space: normal; overflow-wrap: normal; line-height: 1.1 !important; scroll-snap-align: none;
+}
+@media (max-width: 379px) {
+  html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes[data-sec="toma"] #filmEditPanel #filmCapturaKeys button:not([hidden]) {
+    font-size: 9px !important; padding: 0 2px !important;
+  }
 }
 </style>
 </head>
@@ -4050,7 +4391,7 @@ body[data-piel="interfaz"].camara-un-nivel #deckGallery:not(.has-shot) .cam-capt
       <span class="splash-door-label">FLIP STAGE</span>
     </button>
   </div>
-  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Nada se sube.</span><span class="splash-version" id="flipVersion">v165</span></p>
+  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Nada se sube.</span><span class="splash-version" id="flipVersion">v166</span></p>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir" hidden>Respaldo</button>
 </div>

@@ -316,7 +316,9 @@
     const sig = list.map(f => f.id + (f.family === 'CLON' ? ':' + ((clonLook(f.variant) || {}).thumb || '').length : '')).join(',');
     if (sig !== firma) {
       firma = sig;
-      row.innerHTML = list.map(f => `<button class="ges-fav" type="button" role="option" data-fav="${esc(f.id)}" data-feel="slide" aria-label="${esc(nombre(f))}" title="${esc(nombre(f))}"><i style="${esc(miniatura(f))}"></i>${etiqueta(f) ? `<span>${esc(etiqueta(f))}</span>` : ''}<b></b></button>`).join('');
+      // (v166: el <strong> lleva el nombre entero, para la ficha grande de la bandeja de Favoritos; en la
+      //  fila de 44 px se esconde y queda la etiqueta corta sobre la miniatura)
+      row.innerHTML = list.map(f => `<button class="ges-fav" type="button" role="option" data-fav="${esc(f.id)}" data-feel="slide" aria-label="${esc(nombre(f))}" title="${esc(nombre(f))}"><i style="${esc(miniatura(f))}"></i>${etiqueta(f) ? `<span>${esc(etiqueta(f))}</span>` : ''}<strong aria-hidden="true">${esc(nombre(f))}</strong><b></b></button>`).join('');
     }
     const sel = S.sel;
     row.querySelectorAll('.ges-fav').forEach(b => {

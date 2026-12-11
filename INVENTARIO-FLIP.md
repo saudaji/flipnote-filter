@@ -210,10 +210,10 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | Barrido | Escanea una superficie más grande que el cuadro. | ESCÁNER › Mantén el disparador y recorre la superficie | [Ver](docs/body/look-ESCANER-PLANA.webp) |
 | Zoom con dos toques | Alterna entre el encuadre completo y el doble de aumento. | Cámara › Dos toques en el visor | [Ver](docs/body/look-DSI-STD.webp) |
 | INVERTIR | Haz crecer el coral en las sombras. | VFD › REACCIÓN › INVERTIR | [Ver](docs/body/look-VFD-REAC.webp) |
-| FALSO COLOR | Encuentra zonas demasiado claras u oscuras antes de disparar. | FILM › Parámetros › CÁMARA › FALSO COLOR | [Ver](docs/body/look-FILM-RETRATO400.webp) |
-| PROTEGER | Conserva detalle en luces altas con un sensor compatible. | FILM › Parámetros › CÁMARA › PROTEGER | [Ver](docs/body/look-FILM-RETRATO400.webp) |
-| DOBLE | Superpón dos tomas en una sola foto. | FILM › Parámetros › CÁMARA › DOBLE | [Ver](docs/body/look-FILM-RETRATO400.webp) |
-| FLASH | Ilumina el primer plano cuando el sensor admite linterna. | FILM › Parámetros › CUERPO › FLASH | [Ver](docs/body/look-FILM-RETRATO400.webp) |
+| FALSO COLOR | Encuentra zonas demasiado claras u oscuras antes de disparar. | FILM › Parámetros › TOMA › FALSO COLOR | [Ver](docs/body/look-FILM-RETRATO400.webp) |
+| PROTEGER | Conserva detalle en luces altas con un sensor compatible. | FILM › Parámetros › TOMA › PROTEGER | [Ver](docs/body/look-FILM-RETRATO400.webp) |
+| DOBLE | Superpón dos tomas en una sola foto. | FILM › Parámetros › TOMA › DOBLE | [Ver](docs/body/look-FILM-RETRATO400.webp) |
+| FLASH | Ilumina el primer plano cuando el sensor admite linterna. | FILM › Parámetros › TOMA › FLASH | [Ver](docs/body/look-FILM-RETRATO400.webp) |
 | LUT | Lleva el color de la película a otro editor. | FILM › Parámetros › SALIDA › LUT | [Ver](docs/body/look-FILM-RETRATO400.webp) |
 | ARCHIVOS | Revela un lote de fotos con la misma película. | FILM › Parámetros › SALIDA › ARCHIVOS | [Ver](docs/body/look-FILM-RETRATO400.webp) |
 

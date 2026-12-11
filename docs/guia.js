@@ -109,10 +109,10 @@ globalThis.flipInventario = (() => {
     ['texturas','TEXTURAS','Vuelve a usar una superficie escaneada.','ESCÁNER › TEXTURAS','ESCANER:PLANA'],
     ['doble-toque','Zoom con dos toques','Alterna entre el encuadre completo y el doble de aumento.','Cámara › Dos toques en el visor','DSI:STD',true],
     ['invertir','INVERTIR','Haz crecer el coral en las sombras.','VFD › REACCIÓN › INVERTIR','VFD:REAC'],
-    ['falso','FALSO COLOR','Encuentra zonas demasiado claras u oscuras antes de disparar.','FILM › Parámetros › CÁMARA › FALSO COLOR','FILM:RETRATO400'],
-    ['proteger','PROTEGER','Conserva detalle en luces altas con un sensor compatible.','FILM › Parámetros › CÁMARA › PROTEGER','FILM:RETRATO400'],
-    ['doble','DOBLE','Superpón dos tomas en una sola foto.','FILM › Parámetros › CÁMARA › DOBLE','FILM:RETRATO400'],
-    ['flash','FLASH','Ilumina el primer plano cuando el sensor admite linterna.','FILM › Parámetros › CUERPO › FLASH','FILM:RETRATO400'],
+    ['falso','FALSO COLOR','Encuentra zonas demasiado claras u oscuras antes de disparar.','FILM › Parámetros › TOMA › FALSO COLOR','FILM:RETRATO400'],
+    ['proteger','PROTEGER','Conserva detalle en luces altas con un sensor compatible.','FILM › Parámetros › TOMA › PROTEGER','FILM:RETRATO400'],
+    ['doble','DOBLE','Superpón dos tomas en una sola foto.','FILM › Parámetros › TOMA › DOBLE','FILM:RETRATO400'],
+    ['flash','FLASH','Ilumina el primer plano cuando el sensor admite linterna.','FILM › Parámetros › TOMA › FLASH','FILM:RETRATO400'],
     ['lut','LUT','Lleva el color de la película a otro editor.','FILM › Parámetros › SALIDA › LUT','FILM:RETRATO400'],
     ['archivos','ARCHIVOS','Revela un lote de fotos con la misma película.','FILM › Parámetros › SALIDA › ARCHIVOS','FILM:RETRATO400']
   ];

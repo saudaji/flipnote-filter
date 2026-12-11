@@ -358,7 +358,8 @@
     const botonesFilm={lut:'filmLut',archivos:'filmFiles',falso:'btnFilmFalso',proteger:'btnFilmProteger',doble:'btnFilmDoble',flash:'btnFilmFlash'};
     if(botonesFilm[a]){
       _toggleCamEdit(true);await new Promise(requestAnimationFrame);
-      flipConsole.section(['lut','archivos'].includes(a)?'film-out':a==='flash'?'film-body':'cam');
+      // (v166: las teclas de captura de FILM viven en la pestaña TOMA de Parámetros)
+      flipConsole.section(['lut','archivos'].includes(a)?'film-out':'toma');
       const key=$(botonesFilm[a]);
       if(key.hidden){info(key.textContent,'Este mando necesita un sensor compatible.');return false;}
       if(key.hasAttribute('aria-pressed') && key.getAttribute('aria-pressed')!=='true')key.click();

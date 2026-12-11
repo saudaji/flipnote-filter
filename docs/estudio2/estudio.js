@@ -21,7 +21,10 @@ function status(s){
   if(!borrado&&!/NO SE|SIN ESPACIO|SIN ARCHIVO|BORRA UNA|BORRA UNO|LLENO|SACANDO|EN EL CARRETE|ELIGE UNA/.test(s))return;
   const a=$('aviso');a.replaceChildren();const t=document.createElement('span');t.textContent=borrado?'BORRADO':s;a.append(t);
   if(borrado){const b=btn('↶ DESHACER',()=>{a.hidden=true;undo();},'Deshacer el borrado');b.id='avisoDeshacer';a.append(b);}
-  a.hidden=false;clearTimeout(relojAviso);relojAviso=setTimeout(()=>{a.hidden=true;},borrado?6000:/SACANDO/.test(s)?20000:2800);
+  // (prototipo: SACAR es un toque; el aviso dice dónde quedó y VER abre lo sacado)
+  const enCarrete=/^EN EL CARRETE/.test(s);
+  if(enCarrete){t.textContent='EN EL CARRETE';const v=btn('VER ›',()=>{a.hidden=true;openReel();},'Ver lo sacado');v.id='avisoVer';a.append(v);}
+  a.hidden=false;clearTimeout(relojAviso);relojAviso=setTimeout(()=>{a.hidden=true;},borrado?6000:/SACANDO/.test(s)?20000:enCarrete?4500:2800);
 }
 const lugar=()=>P.modo()==='memoria'?'SIN ARCHIVO · SOLO QUEDA EL ÚLTIMO':null;
 const tituloDe=(doc,word)=>(doc?.objects?.find(o=>o.role==='title'&&!o.oculta)?.text||doc?.objects?.find(o=>o.tipo==='texto'&&o.texto?.trim())?.texto.trim().split('\n')[0]||word||'PIEZA').trim()||'PIEZA';
@@ -38,7 +41,7 @@ function registroDe(s){
 }
 function guardaInicio(){
   const v={v:3,word:inicio.word,fotoId:inicio.fotoId||null,meta:inicio.meta||null,library:inicio.library||{},galleryX:inicio.galleryX||0,
-    vista:state.view,abierto:state.view==='editor'?state.id:null};
+    vista:state.view,abierto:state.view==='editor'?state.id:null,t:Date.now()};
   try{localStorage.setItem(llaveInicio,JSON.stringify(v));}catch(_){}
 }
 function persiste(){
@@ -51,7 +54,7 @@ function persiste(){
     cola=cola.then(async()=>{
       if(mini)rec.mini=await mini.catch(()=>rec.mini);
       await P.guarda(rec);
-      if(state.view==='proyectos')pintaMini(rec);
+      if(state.view!=='editor')pintaMini(rec);
     }).catch(err=>{
       console.error(err);
       if(err?.codigo==='TOPE'){proyectos.delete(rec.id);cabecera();status(P.TOPE+' / '+P.TOPE+' · BORRA UNO');}
@@ -178,7 +181,7 @@ function sale(vista){
 }
 const irA=vista=>{if(state.view===vista)return;sale(vista);};
 function avisaTope(){
-  const n=P.TOPE;if(state.view!=='proyectos')sale('proyectos');
+  const n=P.TOPE;if(state.view==='editor')sale('home');
   status(n+' / '+n+' · BORRA UNO');   // (corto: en el teléfono cabe entero junto al botón)
 }
 // EN BLANCO: un lienzo vacío con su fondo (papel), sin plantilla ni adornos; el primer toque escribe.
@@ -245,13 +248,12 @@ function fechaCorta(ms){
 }
 function cabecera(){
   const n=proyectos.size,b=$('verProyectos'),casi=n>=P.TOPE-5;
-  b.hidden=!n&&state.view!=='proyectos';$('cuenta').textContent=casi?n+' / '+P.TOPE:String(n);b.classList.toggle('casi',casi);
+  b.hidden=true;   // (prototipo: los proyectos están en la portada misma)$('cuenta').textContent=casi?n+' / '+P.TOPE:String(n);b.classList.toggle('casi',casi);
   b.setAttribute('aria-current',state.view==='proyectos'?'page':'false');
 }
 function pintaProyectos(){
   const host=$('lista'),lista=ordenados(),n=lista.length;host.replaceChildren();
-  const nuevo=btn('',()=>{if(proyectos.size>=P.TOPE){avisaTope();return;}irA('home');},'Nueva identidad');
-  nuevo.className='proyecto nuevo';nuevo.classList.toggle('lleno',n>=P.TOPE);nuevo.innerHTML='<span class="cruz" aria-hidden="true">＋</span><span class="pie"><b>NUEVA</b></span>';host.append(nuevo);
+  $('tituloProyectos').hidden=!n;
   for(const p of lista){
     const card=document.createElement('div');card.className='proyecto';card.dataset.id=p.id;card.classList.toggle('elegido',p.id===elegido);
     const abre=btn('',()=>abreProyecto(p.id),'Abrir '+p.nombre);abre.className='abre';
@@ -335,7 +337,7 @@ function show(){
   const v=state.view;$('home').hidden=v!=='home';$('proyectos').hidden=v!=='proyectos';$('editor').hidden=v!=='editor';
   document.body.classList.toggle('en-editor',v==='editor');   // (antes de medir: dentro del editor no hay cabecera ni márgenes)
   $('seed').value=inicio.word;updateUndo();cabecera();
-  if(v==='home'){buildGallery();$('gallery').onscroll();status(lugar()||'ARCHIVO LOCAL');}
+  if(v==='home'){buildGallery();$('gallery').onscroll();pintaProyectos();status(lugar()||'ARCHIVO LOCAL');}
   else if(v==='proyectos'){pintaProyectos();status(lugar()||'ARCHIVO LOCAL');}
   else{$('status').textContent=lugar()||'GUARDADO EN EL APARATO';drawRail();resizeArt();info();}
   if(v!=='editor')$('aviso').hidden=true;
@@ -390,10 +392,10 @@ function animate(ms){
         const t0=performance.now();
         Gestos.pinta(t);
         paso=D.clamp(paso*.8+.2*2.4*(performance.now()-t0),85,400);lastFrame=ms;editorDirty=false;
-      }else Tiras.paint(t,ms);
+      }else{Tiras.paint(t,ms);Fichas.paint(t,ms);}   // (las fichas de la banda, de a pocas: fichas.js)
     }else if(state.view==='home'){
       const host=$('gallery'),page=Math.floor(host.scrollLeft/Math.max(1,host.clientWidth));
-      const todas=matchMedia('(min-width:821px)').matches||host.scrollLeft%host.clientWidth>1,t0=performance.now();
+      const todas=matchMedia('(min-width:821px)').matches||host.scrollWidth<=host.clientWidth+2||host.scrollLeft%host.clientWidth>1,t0=performance.now();
       for(let n=0;n<pictures.length;n++){
         const k=(ronda+n)%pictures.length,q=pictures[k];
         if(q.ms!=null&&(!(todas||Math.floor(k/4)===page)||ms-q.ms<85))continue;   // (las que no se ven se pintan una vez, para que al deslizar ya estén)
@@ -433,10 +435,10 @@ function pintaCarrete(rail){
   status('CARRETE · '+g.title);
 }
 function write(){const o=object();if(o&&(o.tipo==='texto'||(o.role&&o.role!=='graphic')))Gestos.escribe(o.id);}
-$('back').onclick=()=>sale(proyectos.size?'proyectos':'home');   // (‹: a los proyectos; sin ninguno, al inicio)
+$('back').onclick=()=>sale('home');   // (‹: a la portada: NUEVO, MIS PROYECTOS y PLANTILLAS)
 $('verCapas').onclick=()=>Riel.abre('capas');
 $('formato').onclick=()=>Riel.abre('formato');   // (FORMATO a un toque: la fila de formatos)
-$('out').onclick=()=>Riel.abre('sacar');
+Banda.arma();   // (prototipo: cabecera contextual con iconos; SACAR es un toque)
 $('undo').onclick=()=>undo();
 $('redo').onclick=()=>undo(true);
 function proposal(step,generate=false){
@@ -482,7 +484,7 @@ async function abrirEnCapas(){
 async function sacar(juego=false){
   if(exporting)return;exporting=true;$('out').setAttribute('aria-busy','true');
   const snapshot=copy(state.doc),im=photo;
-  try{game=await Carrete.make(snapshot,im,status,juego);if(state.view==='editor'){writing=false;await openReel();}status('EN EL CARRETE · '+game.files.length+(game.files.length===1?' ARCHIVO':' ARCHIVOS'));}
+  try{if(writing)Gestos.termina();game=await Carrete.make(snapshot,im,status,juego);status('EN EL CARRETE · '+game.files.length+(game.files.length===1?' ARCHIVO':' ARCHIVOS'));}
   catch(err){console.error(err);status('NO SE GUARDÓ · REINTENTA');}finally{exporting=false;$('out').removeAttribute('aria-busy');editorDirty=true;}
 }
 const art=$('art');
@@ -504,7 +506,7 @@ window.addEventListener('keydown',e=>{
   if(cmd&&e.key.toLowerCase()==='y'&&state.view==='editor'){e.preventDefault();undo(true);return;}
   if(state.view!=='editor')return;const o=object();
   if(cmd&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();return;}
-  if(e.key==='Escape'){if(Gestos.tomado()){Riel.sueltaHerramienta();drawRail();}else if(panel)closePanel();else if(o){selected=null;info();drawRail();editorDirty=true;}else $('back').click();return;}
+  if(e.key==='Escape'){if(Gestos.tomado()){Riel.sueltaHerramienta();drawRail();}else if(panel)closePanel();else if(o){selected=null;info();drawRail();editorDirty=true;}else if(!Banda.sueltaModo())$('back').click();return;}
   if(!o||e.target.closest?.('#rail,#riel,#desk,#mobileTools'))return;
   if(e.key==='Enter'){e.preventDefault();write();return;}
   if(['Delete','Backspace'].includes(e.key)){e.preventDefault();if(!Lienzo.conCandado(o))Riel.quita(o.id);return;}
@@ -572,9 +574,9 @@ async function arranca(){
   listo=true;
   // (EDITAR A FONDO desde una capa de CAPAS: se abre ese proyecto)
   let pedido=null;try{pedido=sessionStorage.getItem('flip.estudio2.abrir');sessionStorage.removeItem('flip.estudio2.abrir');}catch(_){}
-  const abierto=proyectos.get(pedido)||g.vista==='editor'&&proyectos.get(g.abierto);
+  const abierto=proyectos.get(pedido)||g.vista==='editor'&&Date.now()-(g.t||Date.now())<30*60e3&&proyectos.get(g.abierto);   // (la última vez, hace menos de 30 min: directo a él)
   if(abierto)await abreProyecto(abierto.id);
-  else{inicio.view=g.vista==='proyectos'&&proyectos.size?'proyectos':'home';show();loadPhoto();}
+  else{inicio.view='home';show();loadPhoto();}
   delete document.body.dataset.cargando;
   requestAnimationFrame(animate);
   if(P.modo()==='idb')P.limpia([inicio.fotoId]).catch(()=>{});

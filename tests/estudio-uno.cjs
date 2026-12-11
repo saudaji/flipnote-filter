@@ -454,10 +454,11 @@ async function entrada(browser, url, errores) {
   await page.waitForFunction(() => state.view === 'editor' && object()?.tipo === 'estampilla', null, { timeout: 10000 });
   const est = await ev(() => ({ plantilla: object().e.plantilla, capas: state.doc.objects.length, pasos: previous.length }));
   assert.ok(est.plantilla === 'SOL' && est.capas === 1 && est.pasos <= 1, 'una estampilla de la app entra (Estampilla.entra) como capa elegida, una sola: ' + JSON.stringify(est));
-  // textura: aún sin su enganche (Fondo.textura de prueba no la tiene), no truena: pieza en blanco y un aviso
+  // textura: con su enganche (Fondo.textura de texturas-estudio.js, pieza C) y un id que el ESCÁNER no tiene, no truena:
+  // pieza en blanco y un aviso (la textura de verdad, por contrato y por la interfaz: tests/estudio-capas.cjs)
   await ev(() => sessionStorage.setItem('flip.estudio2.entra', JSON.stringify({ que: 'textura', id: 'tx-1' })));
   await page.reload(); await listo();
-  await page.waitForFunction(() => state.view === 'editor' && state.doc.objects.length === 0 && /TEXTURA TODAVÍA NO/.test(document.getElementById('aviso').textContent), null, { timeout: 10000 });
+  await page.waitForFunction(() => state.view === 'editor' && state.doc.objects.length === 0 && /NO SE ENCONTRÓ LA TEXTURA/.test(document.getElementById('aviso').textContent), null, { timeout: 10000 });
   step('la entrada por contrato: foto (formato, nombre, la foto sigue en la base, un solo uso), proyecto, la llave vieja, video sin y con su enganche (el blob no se borra), estampilla, textura', { foto: f, video: vid.aviso, estampilla: est });
   await context.close();
 }

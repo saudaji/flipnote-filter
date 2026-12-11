@@ -125,7 +125,8 @@ async function ingest(file,destino='foto'){
     const c=document.createElement('canvas'),r=Math.min(1,(fondo||capa?1600:900)/Math.max(im.width,im.height));
     c.width=Math.max(1,Math.round(im.width*r));c.height=Math.max(1,Math.round(im.height*r));c.getContext('2d').drawImage(im,0,0,c.width,c.height);
     const png=capa&&/png|webp|gif/.test(file.type);   // (una imagen con transparencia la conserva como capa)
-    const blob=await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('foto')),png?'image/png':'image/jpeg',fondo||capa?.85:.76));c.width=0;c.height=0;
+    const tal=fondo&&/^image\/(jpeg|png|webp)$/.test(file.type)&&Math.max(im.width,im.height)<=4096;   // (FONDO: la foto tal cual hasta 4096, sin lienzo de por medio: SACAR › MÁXIMO la saca a su medida. salida-grande.js)
+    const blob=tal?file:await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('foto')),png?'image/png':'image/jpeg',fondo||capa?.85:.76));c.width=0;c.height=0;
     const id=await P.guardaFoto(blob),img=await P.imagen(id);
     if(!img)throw new Error('foto');if(rev!==ingestRevision)return;
     if(capa){   // IMAGEN: la foto como una capa más, al centro y elegida

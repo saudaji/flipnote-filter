@@ -84,6 +84,7 @@ const Dibujo = (() => {
     }
     rect(c,0,0,w,h,p[1]);
     const im=f.tipo==='imagen'&&imagenDe(f.fotoId);
+    if(im&&f.mosaico&&api.mosaico?.(c,f,im,w,h))return;   // (una textura repetida, en mosaico: texturas-estudio.js)
     if(im){const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height,v=encuadre(f,iw,ih,w,h);c.drawImage(im,v.sx,v.sy,v.sw,v.sh,0,0,w,h);}
   }
   const margin=.055;

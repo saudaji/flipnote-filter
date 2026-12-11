@@ -11,6 +11,9 @@ Lienzo.registra('trazo', (() => {
     ['cuadros', 'CUADROS', 'CUADROS'],
     ['borrador', 'BORRA', 'BORRADOR'],
   ];
+  // (la punta TEXTURA, la textura del ESCÁNER como tinta: la da texturas-estudio.js en `textura` {hay, patron, dato})
+  const textura = {};
+  const puntas = () => (textura.hay?.() ? [...PUNTAS, ['textura', 'TEXTURA', 'TEXTURA']] : PUNTAS);
   const cache = new Map();
   const porLista = new WeakMap();
   const porTrazo = new WeakMap();
@@ -229,7 +232,7 @@ Lienzo.registra('trazo', (() => {
       ctx.transform(1 / g.k, 0, 0, 1 / g.k, -g.cx / g.k, -g.cy / g.k);
       pintor.pintores[punta](ctx, preparado, pintor.toPx(preparado, g), preparado.geometria || g, fase);
     } else {
-      ctx.fillStyle = ctx.strokeStyle = color;
+      ctx.fillStyle = ctx.strokeStyle = (punta === 'textura' && textura.patron?.(ctx, trazo)) || color;
       if (punta === 'borrador') {
         ctx.globalCompositeOperation = 'destination-out';
         ctx.fillStyle = ctx.strokeStyle = '#000';
@@ -568,7 +571,7 @@ Lienzo.registra('trazo', (() => {
         const relleno = punta !== 'borrador' && rellenos[punta];
         sesion.vivo = {
           id: p.id, puntos: [],
-          trazo: { punta, grosor, color, semilla, ...(relleno ? { relleno: true } : {}) },
+          trazo: { punta, grosor, color, semilla, ...(relleno ? { relleno: true } : {}), ...(punta === 'textura' ? textura.dato?.() : null) },
         };
         const rect = e.target?.getBoundingClientRect?.();
         agregaPunto(sesion, p, e.timeStamp, rect);
@@ -648,7 +651,7 @@ Lienzo.registra('trazo', (() => {
       pestanas: [
         { id: 'punta', nombre: 'PUNTA', icono: 'pincel', spec: () => ({
           clave: 'pincel-punta', prop: 'pincel-punta', titulo: 'PUNTA', sinPaso: true,
-          opciones: PUNTAS.map(([id, , nombre]) => ({ id, nombre })), actual: sesion.punta,
+          opciones: puntas().map(([id, , nombre]) => ({ id, nombre })), actual: sesion.punta,
           aplica: (id) => pone('punta', id),
           vivo: (id) => id === sesion.punta && esTextura(id),
           sello: (id) => 'PU|' + id + '|' + firma(),
@@ -682,7 +685,7 @@ Lienzo.registra('trazo', (() => {
     const capa = editable ? elegida : api.agrega(Lienzo.crea('trazo'), { sinPaso: true });
     if (!capa) return;
     herramienta = {
-      api, capa, punta: PUNTAS.some(([punta]) => punta === capa.punta) ? capa.punta : 'pluma',
+      api, capa, punta: puntas().some(([punta]) => punta === capa.punta) ? capa.punta : 'pluma',
       color: capa.color || tinta(api.entorno()), grosor: capa.grosor ?? 18,
       rellenos: { trama: true, ...capa.rellenos },
     };
@@ -698,5 +701,5 @@ Lienzo.registra('trazo', (() => {
     if (!sesion.capa.trazos.length) sesion.api.quita(sesion.capa.id, { sinPaso: true });
   }
 
-  return { nombre: 'TRAZO', tecla: 'PINCEL', crea, dibuja, caja, toca, seMueve, alTecla, alSalir };
+  return { nombre: 'TRAZO', tecla: 'PINCEL', crea, dibuja, caja, toca, seMueve, alTecla, alSalir, textura, sesion: () => herramienta };
 })());

@@ -57,6 +57,8 @@ const Carrete = (() => {
     for(const i of formatos){
       const copia=structuredClone(d);copia.format=i;if(i!==d.format)Dibujo.arrange(copia);
       progress('SACANDO '+(++n)+' / '+total);
+      const grande=!juego&&Carrete.grande?await Carrete.grande(copia,photo,progress,base).catch(()=>null):null;   // (PIEZA › TAMAÑO › MÁXIMO: salida-grande.js; null: la de siempre)
+      if(grande){salidas.push(grande);continue;}
       const c=frame(copia,photo,i===3?1920:1080,0);
       salidas.push({name:base+'-'+Dibujo.formats[i][0].toLowerCase()+'.png',blob:await blobPNG(c)});
       c.width=0;c.height=0;

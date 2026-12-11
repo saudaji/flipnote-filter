@@ -1879,18 +1879,21 @@
     }
 
     function paintStrip() {
-      const firma = view === 'camaras' || stripCatalog === 'completo' ? 'completo' : 'inicio';
+      const entera = view === 'camaras' || (stripCatalog && stripCatalog !== 'inicio');
+      // (v167: la firma de la tira entera lleva los looks de CLON a la mano —cambian al aprender uno, al borrarlo
+      //  o al ponerle estrella—: la tira se vuelve a armar y enseña siempre lo que recorre el deslizamiento)
+      const firma = entera ? 'completo|' + variantsOf('CLON').map(v => v.id + ' ' + v.label).join('|') : 'inicio';
       reconoceExtras();
       if (stripCatalog !== firma) {
         stripCatalog = firma;
-        const clonThumbs = firma === 'completo' ? new Map((window.flipClon?.looks() || []).map(look => [look.id, look.thumb])) : null;
+        const clonThumbs = entera ? new Map((window.flipClon?.looks() || []).map(look => [look.id, look.thumb])) : null;
         for (const [group] of GROUPS) {
           const cards = catalog.filter(c => c.group === group);
           const base = cards.map(card => {
             if (!fichasBase.has(card)) fichasBase.set(card, tile(card));
             return fichasBase.get(card);
           });
-          if (firma === 'completo') {
+          if (entera) {
             for (const look of looksDe(group).filter(l => !isFilm(l.family))) {
               const thumb = look.family === 'CLON' ? clonThumbs.get(look.variant) : '';
               let photo = look.photo;

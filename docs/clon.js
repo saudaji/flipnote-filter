@@ -2536,11 +2536,15 @@
   // los favoritos y luego los últimos. Los demás siguen siendo variantes válidas (se eligen en la
   // galería), pero la fila no los pinta («oculta»). Quiénes van a la mano solo se recalcula al tocar
   // la galería, no al pasar de uno a otro en la fila: si no, las teclas bailarían bajo el dedo.
+  // (v167: la estrella es «lo quiero a la mano»: todo look con estrella va a la mano, pasen o no de A_MANO.
+  //  La fila, la tira de Cámaras y el deslizamiento del visor salen de aquí: con más de cuatro favoritos
+  //  se alcanzan todos sin salir de CUSTOM)
   function syncVariants() {
     const fam = family();
     if (!fam) return;
     const cur = typeof camVariant !== 'undefined' ? camVariant : '';
     const hand = new Set(S.looks.slice().sort((a, b) => (b.id === cur) - (a.id === cur) || (!!b.fav) - (!!a.fav) || (b.at || 0) - (a.at || 0)).slice(0, A_MANO).map(l => l.id));
+    for (const l of S.looks) if (l.fav) hand.add(l.id);
     fam.variants = S.looks.length ? S.looks.map(l => ({ id: l.id, label: l.name, hint: l.name + ' · ' + describe(l), oculta: !hand.has(l.id) })) : [{ id: 'NUEVO', label: 'NUEVO', hint: 'CLON · apunta a una imagen y toca COPIAR, o abre una con ABRIR: FLIP arma una cámara con su look.' }];
   }
   syncVariants();

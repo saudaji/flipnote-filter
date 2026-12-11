@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium, webkit, devices } = require('playwright-core');
+require('./temporales.cjs'); // borra al salir las carpetas temporales que la prueba pida con fs.mkdtempSync
 
 const URL = process.env.FLIP_URL || 'http://127.0.0.1:8760';
 // Pixel 10 Pro XL en Chrome para Android, medido en el teléfono por depuración USB: con la barra

@@ -4,7 +4,7 @@
 //   · gestos: girar una perilla mueve su valor y la pantallita lo dice; dos toques la devuelven al
 //     valor de fábrica; el interruptor y el selector cambian de opción; las teclas eligen; LISTO y
 //     Escape cierran;
-//   · los demás módulos (SONO, WMP, FUSION, GLITCH, FLOW): su panel es una placa sin scroll, con una
+//   · los demás módulos (SONO, WMP, GLITCH, FLOW): su panel es una placa sin scroll, con una
 //     perilla por cada deslizador y una tecla por cada botón, y girar o pulsar cambia el módulo.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/console.cjs [--shots carpeta]
 'use strict';
@@ -160,7 +160,6 @@ async function main() {
     const modules = [
       ['sono', 'sonoHUD', 'sonoMix', null],
       ['wmp', 'wmpHUD', 'wmpTrails', null],
-      ['fusion', 'fusionHUD', 'fusionReact', null],
       ['scrash', 'scrashControls', 'scrChroma', 1],
       ['sflow', 'sflowHUD', 'sflowFill', null],
     ];
@@ -250,7 +249,7 @@ async function main() {
       racks[key] = { perillas: report.knobs, teclas: report.keys, paginas: report.pages, alto: report.plate[3], giro: was + '→' + now, tecla: key2 };
       await context.close();
     }
-    step('SONO, WMP, FUSION, GLITCH y FLOW: placa sin scroll, perillas y teclas que gobiernan el módulo', racks);
+    step('SONO, WMP, GLITCH y FLOW: placa sin scroll, perillas y teclas que gobiernan el módulo', racks);
 
     console.log('PASS · consolas de ajustes');
   } finally {

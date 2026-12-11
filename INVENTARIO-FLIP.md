@@ -1,6 +1,6 @@
 # Inventario de FLIP
 
-184 fichas de fábrica. La guía toma los nombres de la app y conserva las variantes personales de CLON sólo en el aparato.
+167 fichas de fábrica. La guía toma los nombres de la app y conserva las variantes personales de CLON sólo en el aparato.
 
 La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen proviene de una escena de prueba de FLIP.
 
@@ -131,13 +131,6 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | SERIGRAFÍA | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC › Variantes › SERIGRAFÍA | [Ver](docs/body/look-COMIC-SERIGRAFIA.webp) |
 | ECLIPSE | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC › Variantes › ECLIPSE | [Ver](docs/body/look-COMIC-ECLIPSE.webp) |
 | BOCETO | Dibuja la escena con tinta, trama y papel. | DIGITAL › COMIC › Variantes › BOCETO | [Ver](docs/body/look-COMIC-BOCETO.webp) |
-| LABORATORIO | Diseña una estampilla o un pliego para tus fotos. | Modos › ESTAMPILLAS › LABORATORIO | [Ver](docs/guia/estampillas.webp) |
-| PLANTILLA | Parte de una estampilla ya diseñada. | ESTAMPILLAS › Parámetros › PLANTILLA | [Ver](docs/guia/estampillas-plantilla.webp) |
-| COLOR | Cambia las franjas de color. | ESTAMPILLAS › Parámetros › COLOR | [Ver](docs/guia/estampillas-color.webp) |
-| PAPEL | Elige papel, desgaste y matasellos. | ESTAMPILLAS › Parámetros › PAPEL | [Ver](docs/guia/estampillas-papel.webp) |
-| FORMA | Cambia el formato y el dentado. | ESTAMPILLAS › Parámetros › FORMA | [Ver](docs/guia/estampillas-forma.webp) |
-| IMAGEN | Elige cómo entra la foto en la estampilla. | ESTAMPILLAS › Parámetros › IMAGEN | [Ver](docs/guia/estampillas-imagen.webp) |
-| PLIEGO | Arma una hoja con varias estampillas. | ESTAMPILLAS › Parámetros › PLIEGO | [Ver](docs/guia/estampillas-pliego.webp) |
 
 ## Guardar y compartir
 
@@ -159,20 +152,10 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | ESCÁNER | Endereza superficies y guárdalas como texturas. | CUSTOM › ESCÁNER | [Ver](docs/body/look-ESCANER-PLANA.webp) |
 | PÁGINA | Escanea la página entera, de frente y con luz pareja. | CUSTOM › ESCÁNER › Variantes › PÁGINA | [Ver](docs/body/look-ESCANER-PLANA.webp) |
 | TEXTURA | Crea una textura que se repite sin costuras. | CUSTOM › ESCÁNER › Variantes › TEXTURA | [Ver](docs/body/look-ESCANER-CONTINUA.webp) |
-| CAPAS | Mezcla fotos, video, texto y trazos por capas. | Modos › ESTUDIO › CAPAS | [Ver](docs/guia/edit.webp) |
-| FUSIÓN | Mezcla la cámara con distorsión en vivo. | Modos › ESTUDIO › FUSIÓN | [Ver](docs/guia/fusion.webp) |
+| ESTUDIO | Diseña tu pieza con foto, texto, dibujo y estampillas. | Modos › ESTUDIO | [Ver](docs/guia/estudio.webp) |
 | UPLOAD | Aplica una cámara a un archivo local. | Guía › UPLOAD | [Ver](docs/guia/up.webp) |
 | TEXTO | Escribe sobre la lámina de tu foto. | DIGITAL › VIRTUAL › Variantes › PÍXEL FINO › TEXTO | [Ver](docs/guia/texto.webp) |
 | FIRMA | Firma la imagen con el dedo. | DIGITAL › VIRTUAL › Variantes › PÍXEL FINO › FIRMA | [Ver](docs/guia/firma.webp) |
-| DIBUJO | Dibuja encima de tu imagen. | ESTUDIO › CAPAS › + › DIBUJO | [Ver](docs/guia/edit-Trazo.webp) |
-| ETIQUETA | Pon una etiqueta de papel sobre la imagen. | ESTUDIO › CAPAS › + › ETIQUETA | [Ver](docs/guia/edit-Etiqueta.webp) |
-| TEXTO | Escribe textos con cinco letras y acomódalos. | ESTUDIO › CAPAS › + › TEXTO | [Ver](docs/guia/edit-Texto.webp) |
-| VENTANA | Abre una ventana en la capa. | ESTUDIO › CAPAS › + › VENTANA | [Ver](docs/guia/edit-Ventana.webp) |
-| FILTRO | Apila otra cámara sobre la imagen. | ESTUDIO › CAPAS › + › FILTRO | [Ver](docs/guia/edit-Cam.webp) |
-| GLITCH | Deforma una capa de video. | ESTUDIO › CAPAS › + › GLITCH | [Ver](docs/guia/edit-Glitch.webp) |
-| ASCII | Convierte una capa en letras. | ESTUDIO › CAPAS › + › ASCII | [Ver](docs/guia/edit-Ascii.webp) |
-| FLOW | Mezcla siluetas con el resto de tus capas. | ESTUDIO › CAPAS › + › FLOW | [Ver](docs/guia/edit-Flow.webp) |
-| TEXTURA | Pon una textura guardada encima de la imagen. | ESTUDIO › CAPAS › + › TEXTURA | [Ver](docs/guia/edit-Textura.webp) |
 | TEXTURAS | Vuelve a usar una superficie escaneada. | ESCÁNER › TEXTURAS | [Ver](docs/body/look-ESCANER-PLANA.webp) |
 
 ## Tomar la foto

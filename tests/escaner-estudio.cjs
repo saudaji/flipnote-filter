@@ -8,6 +8,7 @@
 //       letra que la de CONSOLA · PÍXEL FINO; VIDEO trae mayúsculas, minúsculas, cifras, puntuación y el español;
 //   3 · un TEXTO guardado antes de las familias se ve igual (SHA-256 contra el dibujo de antes) y vuelve igual;
 //   4 · computadora: EDITAR desde la galería, y la rueda escala la imagen.
+//   (estudio-uno: la tecla EDITAR lleva a la página de ESTUDIO; aquí se prueba el motor de CAPAS entrando por programa)
 //   FLIP_URL=http://127.0.0.1:8793 node tests/escaner-estudio.cjs
 'use strict';
 const assert = require('node:assert/strict');
@@ -62,8 +63,10 @@ async function telefono(browser) {
   await shot('1-escaneada');
   step('escanear PÁGINA: foto en el carrete y EDITAR junto a la tira', { tecla });
 
-  // 2 · un toque: el editor con el escaneo como LA FOTO que se edita, en su proporción
-  await tap('[data-tex="editar"]:visible');
+  // 2 · el editor (motor de CAPAS) con el escaneo como LA FOTO que se edita, en su proporción. (estudio-uno: la tecla
+  //     EDITAR lleva ahora a la página de ESTUDIO —tests/escaner.cjs y tests/estudio-entrada.cjs—; el motor de CAPAS
+  //     se sigue probando aquí, entrando por programa con el EDITAR de antes)
+  await page.evaluate(id => flipTexturas.editarEnCapas(id, { origen: 'tira' }), esc.id);
   await page.waitForFunction(id => activeTab === 'edit' && editSource.type === 'photo' && flipEstudio.estado().escaneo === id, esc.id, { timeout: 15000 });
   await page.waitForTimeout(700);
   let e = await estado(page);
@@ -289,7 +292,7 @@ async function computadora(browser) {
   await page.waitForSelector('#texGaleria:not([hidden])');
   const acciones = await page.evaluate(() => [...document.querySelectorAll('#texGaleria .tex-usar button')].map(b => b.textContent.trim()));
   assert.deepEqual(acciones, ['EDITAR', 'CLON', 'EXPORTAR'], 'la galería: EDITAR primero');
-  await page.locator('#texGaleria [data-tex="editar"]').click();
+  await page.evaluate(id => flipTexturas.editarEnCapas(id, { origen: 'galeria' }), esc.id);   // (estudio-uno: el motor de CAPAS, por programa)
   await page.waitForFunction(id => activeTab === 'edit' && editSource.type === 'photo' && flipEstudio.estado().escaneo === id, esc.id, { timeout: 15000 });
   await page.waitForTimeout(500);
   assert.ok(await page.locator('#estudioFondo .es-fondo-enc').isVisible(), 'en la consola, el encuadre de la foto a la vista');

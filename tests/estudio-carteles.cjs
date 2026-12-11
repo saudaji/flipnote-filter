@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const { launch, openFlip, openModule, URL } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas, URL } = require('./lib/harness.cjs');
 
 const ficha = (page, id) => page.locator('#cartelRiel [data-cartel="' + id + '"]').tap();
 const xf = (page) => page.evaluate(() => editSteps[0].xf);
@@ -233,7 +233,7 @@ async function documento(page, context) {
   try {
     const { page, context, errors } = await openFlip(browser, {todoCargado:true,context:{viewport:{width:395,height:821}}});
     page.setDefaultTimeout(6000);
-    await openModule(page, 'edit');
+    await entraCapas(page);   // (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa)
     await letras(page);
     await gestos(page, context);
     await exportar(page);

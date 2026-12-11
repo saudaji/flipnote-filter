@@ -187,7 +187,7 @@
     'Toma fotos o graba video con el disparador. Encuentra tus tomas en el carrete.',
     'Elige una cámara y prueba más de 50 looks en vivo.',
     'Clona fotos tuyas o de Pinterest. Escanea texturas. Comparte filtros por enlace o QR.',
-    'Abre Modos para hacer música, entrar a STAGE o editar fotos y videos.',
+    'Abre Modos para hacer música, entrar a STAGE o diseñar en ESTUDIO.',
     'Por si te pierdes, aquí está la Guía. También puedes repetir el recorrido.'
   ];
   const nota=el('section',null,'hoja-piel');
@@ -287,10 +287,11 @@
     pendiente=false; sesionInicial=true; iniciarRecorrido();
     estudio?.permiso();
   }
-  const accionesSinCamara=new Set(['instalar','offline','respaldo','mudanza','interfaz','objeto','principal','oscuro','carrete','guardar','plantillas','paleta']);
+  const accionesSinCamara=new Set(['instalar','offline','respaldo','mudanza','interfaz','objeto','principal','oscuro','carrete','guardar','plantillas','paleta','estudio']);
   async function destino(d){
     const a=d.accion;
     if(a==='plantillas'){mostrarPlantillas();return;}
+    if(a==='estudio'){flipShell.abreEstudio();return;}   // (estudio-uno: ESTUDIO es su propia página)
     if(a==='instalar'){instalarApp();return;}
     if(a==='offline'){
       const cache=window.caches && (await caches.keys()).find(k=>k.startsWith('flipnote-filter-'));
@@ -302,7 +303,7 @@
     const portada=!$('splash').classList.contains('hidden');
     if(portada && !accionesSinCamara.has(a)){
       pendiente=false;
-      if(['cam','portal','ascii','sflow','scrash','fusion'].includes(d.modulo)) {
+      if(['cam','portal','ascii','sflow','scrash'].includes(d.modulo)) {
         await _bootFromSplash();
         if(!vid.videoWidth && d.modulo==='cam')return false;
       }
@@ -324,15 +325,7 @@
   function abrirPagina(d){
       if(d.modulo==='stage'){
         $('rigTaller').click();document.querySelector('#rigTabs [data-page="'+d.pagina+'"]').click();
-      } else if(d.modulo==='estampillas'){
-        if(!flipLab.ajustesAbiertos())flipLab.ajustes();
-        document.querySelector('.lab-tab[data-tab="'+d.pagina+'"]').click();
       } else if(d.modulo==='portal')document.querySelector('#deckLooks [data-look="'+d.pagina+'"]').click();
-      else if(d.modulo==='edit'){
-        const tecla=$('btnEditAdd'+d.pagina);
-        if(tecla.disabled || tecla.hidden){flipEstudio.hoja('mas');info('Capas',d.pagina==='Textura'?'Guarda primero una textura en el escáner.':'Ya se alcanzó el límite de capas.');return false;}
-        else tecla.click();
-      }
   }
 
   async function prepararCamara(d){

@@ -566,7 +566,6 @@ function commit(e) {
   const RACKS = {
     sonoHUD: { pages: [{ rows: [K('.sono-presets|MODO', '.sono-row2', '#sonoMix', '#sonoChaos', '#sonoHue')] }], lamp: '#sonoAmpDot' },   // (textos v137: sin la fila PREAJUSTES)
     wmpHUD: { pages: [{ rows: [K('#wmpSens', '#wmpTrails'), { split: [Y('.wmp-presets', 'VISUAL'), Y('.flip-presets-row', 'AMBIENTE')] }] }] },
-    fusionHUD: { pages: [{ rows: [{ split: [K('#fusionReact'), Y('#fusionFamRow', 'CÁMARA', 4)] }] }] },
     // (modulos v137: los colores y el aura de FLOW vivían en su barra propia; ahora, con la botonera común, aquí)
     sflowHUD: { pages: [{ rows: [K('#sflowDensity', '#sflowFill', '#sflowThresh', '#sflowDim', '#sflowTrail'), { split: [Y('#sflowColorWrap', 'COLOR'), Y('#sflowAuraWrap', 'AURA')] }] }], tail: ['#btnSflowReset'] },
     scrashControls: { pages: [

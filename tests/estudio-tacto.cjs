@@ -22,7 +22,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, openModule, probe, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas, probe, ENGINE } = require('./lib/harness.cjs');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-estudio-tacto-')));
 fs.mkdirSync(out, { recursive: true });
@@ -186,8 +186,7 @@ const sembrar = page => page.evaluate(async () => {
 const zona = (page, r) => page.evaluate(r => FlipKit.stats(editCanvas, r), r);
 
 async function enterEstudio(page, K) {
-  if (CHROME || K.desk) await openModule(page, 'edit');
-  else { await page.locator('#shellModule').dispatchEvent('click'); await page.locator('#shellLauncher [data-module="edit"]').dispatchEvent('click'); }
+  await entraCapas(page);   // (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa, en los dos motores)
   await page.waitForFunction(() => activeTab === 'edit' && editRunning && window.flipEstudio, null, { timeout: 15000 });
   await page.waitForTimeout(700);
 }

@@ -30,7 +30,11 @@
   const vuelta = window.flipSesionVuelve || null;
   let dentro = $('splash').classList.contains('hidden');   // la portada ya quedó atrás en esta página
   const modulo = () => window._flipTabPending || flipShell.module();
-  const enEstudio = () => /^(edit|fusion)$/.test(modulo());
+  const enEstudio = () => modulo() === 'edit';
+  // (estudio-uno) Lo que ya no es un módulo con puerta: FUSIÓN se retiró, ESTAMPILLAS vive en la página de ESTUDIO y
+  // CAPAS (edit) dejó de tener tecla. Una sesión guardada en uno de ellos vuelve a la cámara; el documento de CAPAS
+  // (flipSettings.editPipeline, flip.trazo, flip-estudio) no se toca.
+  const RETIRADOS = new Set(['edit', 'fusion', 'estampillas']);
 
   // ── La instantánea ──────────────────────────────────────────────────────────
   function estado() {
@@ -103,7 +107,7 @@
   function vuelve(s) {
     if (s.lado === 'user' || s.lado === 'environment') facingMode = s.lado;
     const conocido = flipShell.modes.some(m => m[4].some(sub => sub[0] === s.modulo));
-    const destino = conocido ? s.modulo : 'cam';
+    const destino = conocido && !RETIRADOS.has(s.modulo) ? s.modulo : 'cam';
     if (destino !== 'cam') flipShell.goModule(destino);
     // La cámara se enciende sola, como al tocar la portada (y si no puede, lo dice su puerta).
     const lista = SIN_CAMARA.has(destino) ? Promise.resolve() : Promise.resolve(_bootFromSplash()).catch(() => {});
@@ -111,7 +115,7 @@
       if (s.consola && flipShell.module() === 'cam' && !camEditOpen) _toggleCamEdit(true);
       if (s.zoom > 0 && camZoomSupported && typeof _scheduleCamZoom === 'function') _scheduleCamZoom(s.zoom);
     });
-    if (enEstudio() || destino === 'edit' || destino === 'fusion') esperaEstudio();
+    if (enEstudio()) esperaEstudio();
   }
   function esperaEstudio() {
     if (estudioRepuesto) return;
@@ -143,7 +147,7 @@
   const enRaiz = () => !dentro || (modulo() === 'cam' && !capaAbierta());
   function sincroniza() {
     revisa = 0;
-    if (quitando || otroRegreso()) return;
+    if (quitando || otroRegreso() || window.flipSaliendo) return;   // (estudio-uno: la app se va a ESTUDIO; no se cancela la ida)
     if (!enRaiz()) { if (!puesta() && tocada()) history.pushState(Object.assign({}, history.state, { [GUARDA]: 1 }), ''); }
     else if (puesta()) { quitando = true; history.back(); }
   }
@@ -213,4 +217,11 @@
     if ($('splash').classList.contains('hidden')) va();
     else new MutationObserver((_, mo) => { if ($('splash').classList.contains('hidden')) { mo.disconnect(); va(); } }).observe($('splash'), { attributes: true, attributeFilter: ['class'] });
   }
+  // (estudio-uno) Se viene de ESTUDIO con «USAR EN CÁMARA» de una estampilla: la página ya dejó su diseño en
+  // flip.estampillas.camara. El encargo es de un solo uso: se borra y la cámara queda en PRINT · TUYA.
+  const aCamara = intenta(() => { const v = sessionStorage.getItem('flip.camara.entra'); sessionStorage.removeItem('flip.camara.entra'); return v ? JSON.parse(v) : null; });
+  if (aCamara && aCamara.que === 'print-tuya') intenta(() => {
+    _setCamFamily('PRENSA', 'MIA');
+    if (modulo() !== 'cam') flipShell.goModule('cam');
+  });
 })();

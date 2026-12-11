@@ -284,7 +284,7 @@ async function checkStrip(strip, wheel, context, measureFilm = false) {
 
 async function checkModules(browser,width,height,piel) {
   let overflowing = 0;
-  for (const key of ['sono','wmp','fusion','scrash','sflow']) {
+  for (const key of ['sono','wmp','scrash','sflow']) {   // (estudio-uno: FUSIÓN se retiró)
     const {page,context,errors} = await openFlip(browser,{piel,sceneCamera:{scene:'roomLit',w:640,h:480},context:{viewport:{width,height},serviceWorkers:'block'}});
     try {
       await cierraPrimera(page);

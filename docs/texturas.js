@@ -641,10 +641,34 @@ const flipTexturas = (() => {
     else for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { x.setTransform(sx, 0, 0, sy, sx < 0 ? w * 2 : 0, sy < 0 ? h * 2 : 0); x.drawImage(bm, 0, 0); }
     return c;
   }
-  // EDITAR (ticket 48): el escaneo al editor, en un toque. Una PÁGINA (ENTERA) entra como LA FOTO que se edita
-  // (en su proporción, con encuadre, cámaras, capas y texto: ESTUDIO la toma con «flip-escaneo-editar»); una
-  // textura REPETIDA llena el fondo, como siempre (comoFondo).
+  // (estudio-uno) EDITAR: el escaneo a ESTUDIO (su página), en un toque. Una PÁGINA (ENTERA) va como la foto de un
+  // proyecto nuevo (se guarda tal cual en las fotos de ESTUDIO); una textura REPETIDA, como su fondo. El encargo viaja
+  // por el contrato (flipShell.abreEstudio). Sin dónde guardar la página, va como textura.
   async function editar(id, opts) {
+    const o = opts || {}, c = (await load()).find(x => x.id === +id);
+    if (!c) return false;
+    if (!c.continua) {
+      const row = await get(c.id), blob = row && (row.cruda || row.blob);
+      if (blob) {
+        let fotoId = null;
+        try {
+          if (typeof flipProyectos === 'undefined' && typeof _flipEnsure === 'function') await _flipEnsure(['estudio2/proyectos.js']);
+          if (typeof flipProyectos !== 'undefined' && await flipProyectos.inicia() === 'idb') fotoId = await flipProyectos.guardaFoto(blob);
+        } catch (_) { fotoId = null; }
+        if (fotoId) return aLaPagina({ que: 'foto', fotoId, nombre: c.nombre || '' }, o);
+      }
+    }
+    return aLaPagina({ que: 'textura', id: c.id }, o);
+  }
+  function aLaPagina(entra, o) {
+    if (sheet && !sheet.hidden) gallery(false);
+    if (o.abrir !== false && window.flipShell && flipShell.abreEstudio) flipShell.abreEstudio(entra);
+    return true;
+  }
+  // EDITAR de CAPAS (ticket 48; estudio-uno: ya no la llama ninguna tecla, queda para el motor de CAPAS mientras viva):
+  // una PÁGINA (ENTERA) entra como LA FOTO que se edita (ESTUDIO la toma con «flip-escaneo-editar»); una textura
+  // REPETIDA llena el fondo, como siempre (comoFondo).
+  async function editarEnCapas(id, opts) {
     const o = opts || {}, c = (await load()).find(x => x.id === +id);
     if (!c) return false;
     if (c.continua) return comoFondo(c.id, o);
@@ -1046,7 +1070,7 @@ const flipTexturas = (() => {
       else if (what === 'fav' && cur) favorito(cur.id).then(paintSheet);
       else if (what === 'borrar') borrar(event.clientX);
       else if (what === 'deshacer') deshacer(event.clientX);
-      else if (what === 'estudio' && cur) { gallery(false); aEstudio(cur.id); }
+      else if (what === 'estudio' && cur) { gallery(false); aLaPagina({ que: 'textura', id: cur.id }, {}); }   // (estudio-uno: a la página de ESTUDIO)
       else if (what === 'editar' && cur) editar(cur.id, { origen: 'galeria' });
       else if (what === 'clon' && cur) { gallery(false); usarEnClon(cur.id); }
       else if (what === 'exportar' && cur) exportar(cur.id);
@@ -1101,8 +1125,9 @@ const flipTexturas = (() => {
     elegida: () => { fixChosen(); return chosen; }, elige: id => { choose(id); return chosen; }, llega, favorito, abrir: abrirFoto, escanearArchivo, usarEnClon, _mirando: mirando,
     // v137: la textura como fondo de ESTUDIO (evento «flip-textura-fondo») y su tesela repetible a un lado
     comoFondo, tesela,
-    // ticket 48: EDITAR (una PÁGINA, como la foto que se edita; una textura repetida, de fondo)
-    editar,
+    // EDITAR (estudio-uno: a la página de ESTUDIO; una PÁGINA, como foto de un proyecto nuevo; una repetida, de fondo).
+    // editarEnCapas: el EDITAR de antes, al motor de CAPAS (sin tecla; lo quita la segunda parte de estudio-uno).
+    editar, editarEnCapas,
     capa: { defaults: capaDefaults, clamp: capaClamp, render: renderCapa },
     MAX_ITEMS, UMBRAL,
     // { count, bytes, llena, tope }; y (pruebas) _tope(items, bytes) baja el tope

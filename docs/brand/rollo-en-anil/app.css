@@ -132,7 +132,7 @@ body[data-flip="rollo-en-anil"][data-tema="oscuro"] :is(#lcd, .splash-hero) { bo
 body[data-flip="rollo-en-anil"][data-tema="oscuro"] :is(.deck-looks, #deckGallery) { border-image-source: url('./materiales/tray-oscuro.webp'); }
 body[data-flip="rollo-en-anil"][data-tema="oscuro"] .hw-lcd::before { border-image-source: url('./materiales/lcd-oscuro.webp'); }
 /* El marco de los visores de los demás módulos y el de la última toma van pintados: su aro, oscuro. */
-body[data-flip="rollo-en-anil"][data-tema="oscuro"] :is(#asciiCanvas, #sonoCanvas, #wmpCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas, #uploadCanvas) {
+body[data-flip="rollo-en-anil"][data-tema="oscuro"] :is(#asciiCanvas, #sonoCanvas, #wmpCanvas, #sflowCanvas, #scrashCanvas, #editCanvas, #uploadCanvas) {
   box-shadow: 0 0 0 5px #15172a, 0 0 0 6px rgba(0, 0, 0, .45), 0 0 0 13px #1c213c, 0 1px 0 14px #3b4472, 0 2px 0 14px #12152a, 0 10px 22px 8px rgba(0, 0, 0, .35);
 }
 body[data-flip="rollo-en-anil"][data-tema="oscuro"] .viewer-stage { box-shadow: 0 0 0 5px #15172a, 0 0 0 12px #1c213c, 0 2px 0 13px #3b4472, inset 0 0 30px rgba(0, 0, 0, .8); }

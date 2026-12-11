@@ -89,6 +89,13 @@ async function openModule(page, key) {
   await page.waitForFunction(k => window.flipShell && flipShell.module() === k, key, { timeout: 8000 }).catch(() => {});
 }
 
+// (estudio-uno) CAPAS ya no tiene tecla en MODOS (ESTUDIO es su propia página): las pruebas de su motor entran por
+// programa, como entran todavía PÍXEL FINO y la vuelta de IDENTIDAD.
+async function entraCapas(page) {
+  await page.evaluate(() => flipShell.goModule('edit'));
+  await page.waitForFunction(() => window.flipShell && flipShell.module() === 'edit', null, { timeout: 15000 });
+}
+
 // Espera a que el motor termine de aplicar la cámara y a que la banda
 // conserve las mismas cajas en tres pinturas consecutivas.
 async function esperaBanda(page) {
@@ -348,4 +355,4 @@ async function cierraPrimera(page) {
     await page.locator('#recorrido').getByRole('button', {name: 'Saltar'}).click();
   }
 }
-module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreFavoritos, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };
+module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, entraCapas, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreFavoritos, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };

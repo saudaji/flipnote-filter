@@ -40,8 +40,7 @@ globalThis.flipInventario = (() => {
     cam:[6,'Escoge una cámara y toma una foto.'], portal:[2,'Abre una ventana visual con las manos.'],
     ascii:[2,'Dibuja la imagen con letras.'], sflow:[2,'Mezcla siluetas con letras en movimiento.'], scrash:[2,'Rompe y arrastra el color de la imagen.'],
     sono:[5,'Dibuja las ondas de lo que escuchas.'], wmp:[5,'Anima escenas al ritmo de tu música.'],
-    edit:[4,'Mezcla fotos, video, texto y trazos por capas.'], fusion:[4,'Mezcla la cámara con distorsión en vivo.'],
-    estampillas:[3,'Diseña una estampilla o un pliego para tus fotos.'], stage:[5,'Mezcla y proyecta visuales en vivo.']
+    estudio:[4,'Diseña tu pieza con foto, texto, dibujo y estampillas.'], stage:[5,'Mezcla y proyecta visuales en vivo.']
   };
   // id, grupo, nombre visible, resultado, ruta manual, cámara de partida, gesto sin tecla.
   const herramientas = [
@@ -89,19 +88,9 @@ globalThis.flipInventario = (() => {
       ['fb','ECO','Deja una estela con los cuadros anteriores.'],['geo','FORMA','Dobla el cuadro con espejos, mosaicos y giros.'],
       ['col','COLOR','Cambia la paleta de la proyección.'],['sig','EFECTOS','Rompe la imagen con ruido y fallas de señal.'],
       ['mod','RITMO','Conecta sonido y ritmos a los mandos.'],['out','SALIDA','Prepara una proyección limpia en otra pantalla.']],
-    estampillas:[
-      ['plantilla','PLANTILLA','Parte de una estampilla ya diseñada.'],['color','COLOR','Cambia las franjas de color.'],
-      ['papel','PAPEL','Elige papel, desgaste y matasellos.'],['forma','FORMA','Cambia el formato y el dentado.'],
-      ['imagen','IMAGEN','Elige cómo entra la foto en la estampilla.'],['pliego','PLIEGO','Arma una hoja con varias estampillas.']],
-    edit:[
-      ['Trazo','DIBUJO','Dibuja encima de tu imagen.'],['Etiqueta','ETIQUETA','Pon una etiqueta de papel sobre la imagen.'],
-      ['Texto','TEXTO','Escribe textos con cinco letras y acomódalos.'],['Ventana','VENTANA','Abre una ventana en la capa.'],
-      ['Cam','FILTRO','Apila otra cámara sobre la imagen.'],['Glitch','GLITCH','Deforma una capa de video.'],
-      ['Ascii','ASCII','Convierte una capa en letras.'],['Flow','FLOW','Mezcla siluetas con el resto de tus capas.'],
-      ['Textura','TEXTURA','Pon una textura guardada encima de la imagen.']],
     portal:[['ASCII','ASCII','Llena la ventana de letras.'],['SONO','SONO','Dibuja ondas de sonido dentro de la ventana.'],['WMP','ESCENAS','Pon un visualizador musical dentro de la ventana.']]
   };
-  const rutaPagina={stage:'STAGE › TALLER',estampillas:'ESTAMPILLAS › Parámetros',edit:'ESTUDIO › CAPAS › +',portal:'Modos › CÁMARA › PORTAL › Abre una ventana'};
+  const rutaPagina={stage:'STAGE › TALLER',portal:'Modos › CÁMARA › PORTAL › Abre una ventana'};
   const plantillas=['FILM:VIVA50','PRENSA:ENGR','CONSOLA:PIXEL','VFD:NEON'];
   const novedades={plantillas:1};
   const otras=[
@@ -129,9 +118,13 @@ globalThis.flipInventario = (() => {
       add('cam-'+f,g,nombre,frase,base,imagen(primera.id),{modulo:'cam',familia:f,variante:primera.id});
       for(const v of variantes) add(f+':'+v.id,g,v.label,frases[f+':'+v.id] || frases[v.id] || frases[v.label] || frase,c.porVariante ? 'FILM › '+v.label : variantes.length>1 ? base+' › Variantes › '+v.label : base,imagen(v.id),{modulo:'cam',familia:f,variante:v.id});
     }
-    for(const [,modo,,,subs] of flipShell.modes) for(const [key,label] of subs){
-      const [g,frase]=modulos[key] || [4,'Abre este modo para crear una imagen.'];
-      add('modo-'+key,g,label,frase,'Modos › '+modo+(modo===label?'':' › '+label),'./guia/'+key+'.webp',{modulo:key});
+    for(const [id,modo,,,subs] of flipShell.modes){
+      // (estudio-uno) ESTUDIO es su propia página: una sola ficha, que la abre.
+      if(id==='estudio'){add('modo-estudio',modulos.estudio[0],modo,modulos.estudio[1],'Modos › '+modo,'./guia/estudio.webp',{modulo:'estudio',accion:'estudio'});continue;}
+      for(const [key,label] of subs){
+        const [g,frase]=modulos[key] || [4,'Abre este modo para crear una imagen.'];
+        add('modo-'+key,g,label,frase,'Modos › '+modo+(modo===label?'':' › '+label),'./guia/'+key+'.webp',{modulo:key});
+      }
     }
     add('modo-up',4,'UPLOAD','Aplica una cámara a un archivo local.','Guía › UPLOAD','./guia/up.webp',{modulo:'up'},true);
     for(const [id,g,nombre,frase,ruta,look,oculta] of herramientas){

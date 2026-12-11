@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, openModule, probe, saveDataUrl, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas, probe, saveDataUrl, ENGINE } = require('./lib/harness.cjs');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-trazo-')));
 fs.mkdirSync(out, { recursive: true });
@@ -34,6 +34,7 @@ async function open(browser) {
   return opened;
 }
 async function module(page, key) {
+  if (key === 'edit') return entraCapas(page);   // (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa)
   if (ENGINE !== 'webkit') return openModule(page, key);
   await tap(page, '#shellModule');
   await tap(page, '#shellLauncher [data-module="' + key + '"]');

@@ -7,7 +7,8 @@
   const CASAS_VIEJAS = ['https://saudaji.github.io'];
   const VERSION = 1, APP = 'v145';
   const TROZO = 1024 * 1024, CABECERA = 36, MAX_INDICE = 16 * TROZO;
-  const BASES = ['flip-carrete', 'flip-texturas', 'flip-estudio', 'flip-carpeta'];
+  // (estudio-uno: también los proyectos de ESTUDIO, flip-estudio2, cuando el navegador no sabe listar sus bases)
+  const BASES = ['flip-carrete', 'flip-texturas', 'flip-estudio', 'flip-carpeta', 'flip-estudio2'];
   // Todo lo de FLIP se llama «flip…». Una dirección compartida con otras páginas (la de GitHub) guarda también
   // lo de ellas en el mismo almacén: eso ni viaja ni se acepta al restaurar.
   const DE_FLIP = /^flip/i;

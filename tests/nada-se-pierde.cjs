@@ -85,7 +85,8 @@ async function recorrer(browser, piel) {
     await tap('#deckGallery');
     await expectVisible('#viewerStage img');
     await tap('#viewerClose');
-    for (const id of ['portal', 'ascii', 'sflow', 'scrash', 'sono', 'wmp', 'edit', 'fusion', 'estampillas', 'stage']) {
+    // (estudio-uno: CAPAS, FUSIÓN y ESTAMPILLAS ya no son teclas de MODOS; ESTUDIO es su página: tests/modes.cjs)
+    for (const id of ['portal', 'ascii', 'sflow', 'scrash', 'sono', 'wmp', 'stage']) {
       await tap('#shellModule');
       await moduleKey(id);
       // (el módulo puede llegar a demanda)

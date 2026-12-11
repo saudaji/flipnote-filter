@@ -41,7 +41,6 @@
     sono: '<path d="M3 12h2l2-6 3 13 3-16 3 12 2-5 1 2h2"/>',
     wmp: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
     scrash: '<path d="M4 6h10M9 6v4h11M4 14h7v4h9M4 18h3"/>',
-    fusion: '<circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/>',
     sflow: '<circle cx="12" cy="7" r="3"/><path d="M6 20c0-4 2.5-6.5 6-6.5s6 2.5 6 6.5"/><path d="M3 10c0-3 1.5-5.5 3.5-6.5M21 10c0-3-1.5-5.5-3.5-6.5"/>',
     edit: '<path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/>',
     stage: '<rect x="3" y="5" width="18" height="11" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
@@ -60,12 +59,11 @@
   const MODULES = [
     ['cam', 'CAM', 'Cámara y filtros', '#ec5b45'], ['portal', 'PORTAL', 'Abre una ventana con las manos', '#8b79d6'],
     ['ascii', 'ASCII', 'Imagen con caracteres', '#566679'], ['sflow', 'FLOW', 'Siluetas y tipografía', '#33b09f'],
-    ['scrash', 'GLITCH', 'Distorsión de imagen', '#f08a2d'], ['fusion', 'FUSION', 'Cámara + glitch', '#2f78dc'],
+    ['scrash', 'GLITCH', 'Distorsión de imagen', '#f08a2d'],
     ['sono', 'SONO', 'Ondas de sonido', '#3ca956'], ['wmp', 'ESCENAS', 'Visualizador musical', '#f0ae2b'],   // (textos v137: «WMP» → «escenas», como en MODOS; el id sigue siendo wmp)
     ['edit', 'EDIT', 'Por capas', '#7d7768'], ['stage', 'STAGE', 'Central de visuales en vivo', '#3b3c3f'],   // (estudio v137: «Edición por capas» no cabía en la pantallita del teléfono)
-    ['estampillas', 'ESTAMPILLAS', 'Laboratorio de estampillas', '#c8553d'],   // estampillas (laboratorio.js)
   ];
-  if (window.flipRollo) for (const item of MODULES) if (flipRollo.palette[item[0]]) item[3] = flipRollo.palette[item[0]][0];   // (estampillas: la que no trae color se queda con el suyo)
+  if (window.flipRollo) for (const item of MODULES) if (flipRollo.palette[item[0]]) item[3] = flipRollo.palette[item[0]][0];   // (el que no trae color se queda con el suyo)
   // Cuatro modos, y dentro de cada uno sus variantes (los diez módulos del motor). Quien abre el
   // lanzador elige entre cuatro cosas, no entre diez: [id, nombre, null, icono, [[módulo, rótulo]…]].
   // (textos v137: el tercer campo era un subtítulo que repetía el nombre o las variantes; se quitó y el hueco
@@ -73,12 +71,14 @@
   const MODES = [
     ['camara', 'CÁMARA', null, 'cam', [['cam', 'CÁMARAS'], ['portal', 'PORTAL'], ['ascii', 'ASCII'], ['sflow', 'FLOW'], ['scrash', 'GLITCH']]],
     ['sono', 'SONO', null, 'sono', [['sono', 'ONDAS'], ['wmp', 'ESCENAS']]],
-    ['estudio', 'ESTUDIO', null, 'edit', [['edit', 'CAPAS'], ['fusion', 'FUSIÓN']]],
-    ['estampillas', 'ESTAMPILLAS', null, 'stamp', [['estampillas', 'LABORATORIO']]],   // estampillas (laboratorio.js)
+    // (estudio-uno) ESTUDIO es UNA herramienta, en su propia página (estudio2/): su tarjeta es de un toque y abre
+    // esa página. El motor de CAPAS (edit) sigue colgado de ESTUDIO solo para nombrarlo si alguien llega a él por
+    // dentro (PÍXEL FINO); ya no tiene tecla. FUSIÓN se retiró; ESTAMPILLAS vive dentro de la página.
+    ['estudio', 'ESTUDIO', null, 'edit', [['edit', 'CAPAS']]],
     ['stage', 'STAGE', null, 'stage', [['stage', 'STAGE']]],
   ];
-  // Puertas: lo que vive en su propia página y se abre desde la tarjeta de su modo ([dirección, rótulo]).
-  const PUERTAS = { estudio: [['./estudio2/', 'IDENTIDAD']] };
+  // Puertas: el modo que vive en su propia página; su tarjeta, de un toque, lleva ahí (flipShell.abreEstudio).
+  const PUERTAS = { estudio: './estudio2/' };
   const modeOf = key => MODES.find(mode => mode[4].some(sub => sub[0] === key)) || MODES[0];
   const lastOf = mode => { try { const key = localStorage.getItem('flip.modo.' + mode[0]); if (mode[4].some(sub => sub[0] === key)) return key; } catch (_) {} return mode[4][0][0]; };
 
@@ -123,10 +123,12 @@
     </div>`);
   const launcher = el('div', { id: 'shellLauncher', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modos de FLIP' }, `
     <div class="launcher-head"><button class="camera-back" id="launcherClose" type="button" aria-label="Volver a cámara">‹</button><h2>MODOS</h2><button id="shellSettings" class="camera-back" type="button" title="Formato y audio" aria-label="Formato, resolución y audio">${icon('gear')}</button></div>
-    <div class="launcher-grid">${MODES.map(([id, title, , ico, subs]) => subs.length === 1
+    <div class="launcher-grid">${MODES.map(([id, title, , ico, subs]) => PUERTAS[id]
+      ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-puerta="${PUERTAS[id]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
+      : subs.length === 1
       ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-module="${subs[0][0]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
       : `<div class="launcher-card" data-mode="${id}"><div class="launcher-modo"><em>${icon(ico)}</em><strong>${title}</strong></div>` +
-        `<div class="launcher-subs" role="group" aria-label="Variantes de ${title}">${subs.map(([key, label]) => `<button class="hw launcher-sub" type="button" data-module="${key}">${label}</button>`).join('')}${(PUERTAS[id] || []).map(([href, label]) => `<a class="hw launcher-sub" href="${href}">${label}</a>`).join('')}</div></div>`).join('')}</div>`);
+        `<div class="launcher-subs" role="group" aria-label="Variantes de ${title}">${subs.map(([key, label]) => `<button class="hw launcher-sub" type="button" data-module="${key}">${label}</button>`).join('')}</div></div>`).join('')}</div>`);
   // (textos v137: un solo nombre, «carrete», en la tecla, el título y el lector de pantalla; antes TOMA / ÚLTIMA TOMA / CARRETE)
   const viewer = el('div', { id: 'shellViewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Carrete' }, `
     <div class="launcher-head"><h2 id="viewerTitle">CARRETE</h2><button class="hw hw-candy sm" id="viewerClose" type="button" aria-label="Cerrar">${icon('close')}</button></div>
@@ -148,7 +150,7 @@
   // en lo lustroso y en el cristal, de película en el logo de la portada. El visor, los lienzos de
   // los módulos, las fotos y lo que flota sobre ellos (avisos, la barra de exportar, el ajuste de
   // SFLOW) no están en ninguna lista: la imagen se queda limpia. Se enciende y se apaga con la tecla GRANO del lanzador (y se recuerda).
-  const GRANO_BARRAS = '#shellTop, #camDeck, #flipBottomNav, #barSflow, #barEdit, #barStage, #scrashControls, #fusionHUD, #sonoHUD, #wmpHUD, #editHUD, .rig-side';
+  const GRANO_BARRAS = '#shellTop, #camDeck, #flipBottomNav, #barSflow, #barEdit, #barStage, #scrashControls, #sonoHUD, #wmpHUD, #editHUD, .rig-side';
   const GRANO_HOJAS = '#lcd, #flipSettingsPanel, #shellLauncher, #shellViewer, #splash, #asciiPanel, #upPanel, .rig-panel, .cs-rack, #navPicker .nav-panel, #mudanzaPanel';
   const GRANO_PIEZAS = '.hw-candy, #deckShutter, .hw-lcd, #deckGallery';
   const GRANO_KEY = 'flip.rollo.grano';
@@ -450,14 +452,13 @@
 
   // ── Una sola botonera para todos los modos ──────────────────────────────────
   // El pupitre de la cámara (última toma, FOTO/VIDEO, disparador, AJUSTES y un botón de contexto)
-  // es el mismo en ASCII, GLITCH, FUSIÓN, SONO, WMP y EDIT: la misma pieza se muda de sitio y
+  // es el mismo en ASCII, GLITCH, SONO, WMP y EDIT: la misma pieza se muda de sitio y
   // cada mando llama al botón propio del módulo, que sigue existiendo, oculto.
   //   toggle + shoot: módulos con su propio modo foto/video.   snap + rec: módulos con dos botones.
   //   hud: la consola que AJUSTES abre y cierra.   source: lo que hace FUENTE (si no, GIRAR).
   const DECKS = {
     ascii: { video: () => asciiCamMode === 'video', toggle: 'btnAsciiMode', shoot: 'btnAsciiCapture', adjust: () => $('btnAsciiEdit').click() },
     scrash: { video: () => scrashCamMode === 'video', toggle: 'btnScrashMode', shoot: 'btnScrashSnap', hud: true },
-    fusion: { snap: 'btnFusionSnap', rec: 'btnFusionRec', hud: true },
     sono: { snap: 'btnSonoCapture', rec: 'btnSonoRec', hud: true, source: () => $('sonoPerm').classList.toggle('visible') },
     wmp: { snap: 'btnWmpCapture', rec: 'btnWmpRec', hud: true, source: () => $('wmpPerm').classList.toggle('visible') },
     // estudio v137: en ESTUDIO la tecla de contexto es FONDO y abre lo mismo que la miniatura FONDO de la tira
@@ -465,12 +466,6 @@
     // (modulos v137) FLOW deja su barra propia: foto, video y girar son los suyos, detrás de la botonera común;
     // sus colores y su aura van en su consola (AJUSTES).
     sflow: { snap: 'btnSflowSnap', rec: 'btnSflowRec', hud: true, flip: 'btnSflowFlip' },
-    // (modulos v137) ESTAMPILLAS (vive sobre CAM): su disparador, su foto/video y su girar, en el sitio de todos.
-    estampillas: { shoot: 'labShutter', toggle: 'labMode', flip: 'labFlip',
-      video: () => { const s = $('labShutter'); return !!s && (s.classList.contains('is-video') || s.classList.contains('is-rec')); },
-      recording: () => { const s = $('labShutter'); return !!s && s.classList.contains('is-rec'); },
-      adjust: () => { if (window.flipLab && flipLab.ajustes) flipLab.ajustes(); paintDeck(); },
-      pressed: () => !!(window.flipLab && flipLab.ajustesAbiertos && flipLab.ajustesAbiertos()) },
   };
   // WMP tiene dos mandos propios que no caben en la botonera común: reproducir o pausar el
   // archivo, y la pantalla completa. Van sobre su pantalla, abajo a la izquierda.
@@ -707,6 +702,7 @@
     }
   }
   function goModule(key) {
+    if (key === 'fusion' || key === 'estampillas') key = 'cam';   // (estudio-uno: lo retirado —FUSIÓN, ESTAMPILLAS— cae a la cámara)
     try { localStorage.setItem('flip.modo.' + modeOf(key)[0], key); } catch (_) {}
     if (key === currentModule()) return;
     if (overlay && overlays[overlay]) { const leaving = overlay; overlay = ''; overlays[leaving].exit(); }
@@ -735,11 +731,50 @@
     (event.shiftKey ? keys.at(-1) : keys[0]).focus();
   });
   launcher.addEventListener('click', event => {
+    const puerta = event.target.closest('button[data-puerta]');
+    if (puerta) { openLauncher(false); abreEstudio(); return; }   // (cerrado: si se vuelve atrás desde ESTUDIO, la app está como se dejó)
     const sub = event.target.closest('button[data-module]');
     if (sub) { openLauncher(false); goModule(sub.dataset.module); }
-    // Una puerta lleva a otra página: se guarda dónde se estaba, para volver ahí al regresar.
-    else if (event.target.closest('a.launcher-sub')) { try { flipSesion.guarda(); } catch (_) {} }
   });
+  // ESTUDIO (estudio-uno): su página. Antes de irse se guarda dónde se estaba (para volver ahí al regresar) y, si se
+  // le pide algo, el encargo de un solo uso del contrato (sessionStorage 'flip.estudio2.entra': foto, estampilla,
+  // textura o proyecto), que la página lee y borra al arrancar.
+  // (al irse, el paso de atrás de la sesión no se deshace: su history.back() cancelaría la ida; sesion.js lo mira)
+  function abreEstudio(entra) {
+    window.flipSaliendo = true;
+    try { flipSesion.guarda(); } catch (_) {}
+    try { if (entra) sessionStorage.setItem('flip.estudio2.entra', JSON.stringify(entra)); else sessionStorage.removeItem('flip.estudio2.entra'); } catch (_) {}
+    location.assign(PUERTAS.estudio);
+  }
+  // Una foto o un video (Blob, tal cual) a ESTUDIO: se guarda en sus fotos (flip-estudio2/fotos, con flipProyectos,
+  // que llega a demanda) y la página crea con él un proyecto nuevo. Sin dónde guardarlo (sin IndexedDB) no se va: lo dice.
+  async function abreEstudioConFoto(blob, nombre) {
+    const video = /^video\//.test((blob && blob.type) || '');
+    try {
+      if (typeof flipProyectos === 'undefined' && typeof _flipEnsure === 'function') await _flipEnsure(['estudio2/proyectos.js']);
+      const P = typeof flipProyectos !== 'undefined' ? flipProyectos : null;
+      if (!P || await P.inicia() !== 'idb') throw Error('sin base');
+      const fotoId = await P.guardaFoto(blob);
+      const entra = { que: 'foto', fotoId, nombre: String(nombre || '').replace(/\.[a-z0-9]{1,5}$/i, '').slice(0, 60) };
+      if (video) entra.medio = 'video';
+      abreEstudio(entra);
+      return true;
+    } catch (_) {
+      (typeof flipToast === 'function' ? flipToast : hint)(video ? 'No se pudo llevar el video a ESTUDIO.' : 'No se pudo llevar la foto a ESTUDIO.', 3200);   // (también sobre la portada)
+      return false;
+    }
+  }
+  // «FOTO O VIDEO» de la portada sin cámara y «USAR UN ARCHIVO» de la puerta de cámara: el selector del aparato y, con
+  // lo elegido, a ESTUDIO. Sin elegir nada, todo sigue donde estaba (y la cámara no se pide).
+  const fotoEstudio = el('input', { type: 'file', id: 'estudioArchivo', accept: 'image/*,video/*', hidden: '' });
+  document.body.appendChild(fotoEstudio);
+  fotoEstudio.addEventListener('change', () => {
+    const file = fotoEstudio.files && fotoEstudio.files[0];
+    fotoEstudio.value = '';
+    if (file) abreEstudioConFoto(file, file.name);
+  });
+  const abreEstudioFoto = () => fotoEstudio.click();
+  addEventListener('pageshow', event => { if (event.persisted) window.flipSaliendo = false; });   // (de vuelta desde la caché de atrás)
 
   // ── Botoneras de los demás módulos: mismos mandos, iconos propios ───────────
   const KIND = { FOTO: 'cam', VIDEO: 'video', SNAP: 'dot', REC: 'rec', STOP: 'stop', SHARE: 'share', EDIT: 'sliders', FILE: 'folder', CHOOSE: 'folder',
@@ -758,7 +793,7 @@
       }
     });
   }
-  ['flipBottomNav', 'barSflow', 'barEdit', 'barStage', 'barAscii', 'barSono', 'barWmp', 'barScrash', 'barFusion', 'barUpload'].forEach(id => {
+  ['flipBottomNav', 'barSflow', 'barEdit', 'barStage', 'barAscii', 'barSono', 'barWmp', 'barScrash', 'barUpload'].forEach(id => {
     const bar = $(id);
     if (!bar) return;
     dress(bar);
@@ -879,7 +914,7 @@
       // La miniatura de un video es lo que había en el visor al terminar.
       try {
         const thumb = document.createElement('canvas');
-        const shown = { ascii: 'asciiCanvas', scrash: 'scrashCanvas', fusion: 'fusionCanvas', sono: 'sonoCanvas', wmp: 'wmpCanvas', edit: 'editCanvas', sflow: 'sflowCanvas' }[activeTab];
+        const shown = { ascii: 'asciiCanvas', scrash: 'scrashCanvas', sono: 'sonoCanvas', wmp: 'wmpCanvas', edit: 'editCanvas', sflow: 'sflowCanvas' }[activeTab];
         const source = (shown && $(shown)) || display;
         thumb.width = 120; thumb.height = Math.round(120 * source.height / source.width);
         thumb.getContext('2d').drawImage(source, 0, 0, thumb.width, thumb.height);
@@ -1115,6 +1150,8 @@
   measureDeck();
   window.flipShell = {
     hint, syncCam, syncTab, measureDeck, openLauncher, openViewer, icon, el, goModule, pickCam,
+    // (estudio-uno) ESTUDIO, su página: abrirla con un encargo del contrato, con una foto o un video, o con el selector.
+    abreEstudio, abreEstudioConFoto, abreEstudioFoto,
     // El carrete abierto en una toma (la que se acaba de sacar en ESTUDIO · IDENTIDAD).
     async verToma(id) { await syncRoll(); if (!last && !roll.length) return; await openViewer(true); if (roll.some(c => c.id === id)) await pick(id); },
     module: currentModule, mode: () => modeOf(currentModule())[0], modes: MODES,

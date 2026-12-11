@@ -30,7 +30,7 @@ function inventarioMarkdown(fichas){
   const fichas=await page.evaluate(()=>flipInventario.fichas());
   const esperado=await page.evaluate(()=>({
     camaras:Object.keys(CAM_FAMILIES), variantes:Object.entries(CAM_FAMILIES).flatMap(([f,c])=>c.variants.filter(v=>!v.oculta).map(v=>f+':'+v.id)),
-    modos:[...document.querySelectorAll('#shellLauncher [data-module]')].map(b=>b.dataset.module).concat([...document.querySelectorAll('.tab-bar .tab')].map(b=>b.id.slice(3).toLowerCase()).filter(k=>!document.querySelector('#shellLauncher [data-module="'+k+'"]')))}));
+    modos:[...document.querySelectorAll('#shellLauncher [data-module]')].map(b=>b.dataset.module).concat([...document.querySelectorAll('#shellLauncher [data-puerta]')].map(b=>b.dataset.mode)).concat([...document.querySelectorAll('.tab-bar .tab')].map(b=>b.id.slice(3).toLowerCase()).filter(k=>k!=='edit' && !document.querySelector('#shellLauncher [data-module="'+k+'"]')))}));
   const ids=prefix=>fichas.filter(f=>f.id.startsWith(prefix)).map(f=>f.id.slice(prefix.length)).sort();
   assert.deepEqual(ids('cam-'),esperado.camaras.sort());assert.deepEqual(ids('modo-'),esperado.modos.sort());
   assert.deepEqual(fichas.filter(f=>f.id.includes(':')).map(f=>f.id).sort(),esperado.variantes.sort());
@@ -42,6 +42,7 @@ function inventarioMarkdown(fichas){
   let actual='arranque';
   page.on('pageerror',e=>console.error('Error de página en '+actual+' · '+e.message));
   const hechas=new Set();
+  let fuera=false;   // (estudio-uno: la ficha ESTUDIO deja la app por su página; la siguiente empieza en una limpia)
   for(const f of fichas){
     if(imagenes && (!f.imagen.startsWith('./guia/') || hechas.has(f.imagen) || fs.existsSync(path.join(imagenes,path.basename(f.imagen)))))continue;
     actual=f.id;
@@ -49,7 +50,8 @@ function inventarioMarkdown(fichas){
     assert.ok(f.frase.trim().split(/\s+/).length<=12,f.id);
     if(!imagenes)assert.ok(fs.statSync(path.join(__dirname,'../docs',f.imagen)).size>0,f.imagen);
     // Deja limpia la superficie entre herramientas que abren editores o piden sensores.
-    if(d.accion || d.seccion || d.pagina || f.id.startsWith('modo-')){
+    if(fuera || d.accion || d.seccion || d.pagina || f.id.startsWith('modo-')){
+      fuera=false;
       if(d.modulo==='edit') await page.evaluate(()=>localStorage.removeItem('flipSettings'));
       // Cada herramienta empieza en una página limpia. Cerrar la anterior cancela sus
       // trabajadores antes de abrir la siguiente cámara, incluso en el motor móvil.
@@ -69,6 +71,12 @@ function inventarioMarkdown(fichas){
     await page.locator('.guia-enlaces .guia-entrada').click();
     assert.ok(await page.getByRole('button',{name:'Ver el recorrido',exact:true}).isVisible());
     await page.getByRole('searchbox',{name:'Buscar en la guía'}).fill(f.nombre);
+    // (estudio-uno) ESTUDIO es su propia página: su ficha la abre (sin encargo).
+    if(d.accion==='estudio'){
+      await Promise.all([page.waitForURL(/\/estudio2\/$/,{timeout:11000}),page.locator('[data-probar="'+f.id+'"]').click()]);
+      await page.waitForLoadState('load');fuera=true;
+      assert.equal(await page.evaluate(()=>sessionStorage.getItem('flip.estudio2.entra')),null,f.id);
+    } else {
     await page.locator('[data-probar="'+f.id+'"]').click();
     try {
       await page.waitForFunction(f=>{
@@ -105,6 +113,7 @@ function inventarioMarkdown(fichas){
         return true;
       },f,{timeout:11000});
     } catch(e){throw Error('Destino de '+f.id+' · '+await page.evaluate(()=>JSON.stringify({modulo:flipShell.module(),camFamily,camVariant,sec:flipConsole.state().section,abiertos:[...document.querySelectorAll('dialog[open]')].map(n=>n.id)}))+' · '+e.message);}
+    }
     if(d.familia==='FILM')await page.evaluate(()=>flipFilm.ready(camVariant));
     if(imagenes && f.imagen.startsWith('./guia/') && !hechas.has(f.imagen)){
       const name=path.basename(f.imagen);fs.mkdirSync(imagenes,{recursive:true});

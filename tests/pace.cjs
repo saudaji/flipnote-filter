@@ -2,7 +2,7 @@
 // poco, se despertaba en cada refresco: 120 veces por segundo. Ahora cada uno tiene su tope
 // (docs/frame-runtime.js) y duerme entre cuadro y cuadro. Aquí se comprueba, con la pantalla de
 // 120 Hz simulada de tests/energy.cjs, que:
-//   · ningún módulo dibuja más deprisa que su tope (30 GLITCH y FLOW, 24 FUSION, 60 SONO, WMP y STAGE);
+//   · ningún módulo dibuja más deprisa que su tope (30 GLITCH y FLOW, 60 SONO, WMP y STAGE; FUSIÓN se retiró en estudio-uno);
 //   · ninguno se queda corto (el tope no le quita cuadros a nadie);
 //   · CAM a 8 cuadros por segundo no despierta el hilo principal 120 veces por segundo.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/pace.cjs
@@ -14,7 +14,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flip-pace-')), 'energy.json');
-execFileSync(process.execPath, [path.join(__dirname, 'energy.cjs'), '--hz', '120', '--seconds', '3', '--only', 'cam,scrash,sflow,fusion,sono,wmp,stage', '--json', out],
+execFileSync(process.execPath, [path.join(__dirname, 'energy.cjs'), '--hz', '120', '--seconds', '3', '--only', 'cam,scrash,sflow,sono,wmp,stage', '--json', out],
   { stdio: ['ignore', 'ignore', 'inherit'], env: process.env, timeout: 280000 });
 const rows = JSON.parse(fs.readFileSync(out, 'utf8')).rows;
 const row = name => { const found = rows.find(r => r.name.startsWith(name)); assert.ok(found, 'falta la medida de ' + name); return found; };
@@ -39,7 +39,7 @@ const fast = row('cam OSCAM');
 assert.ok((fast.frames['motor:preview'] || 0) >= 26 && fast.frames['motor:preview'] <= 31.5, 'CAM a 30 no pierde cuadros: ' + fast.frames['motor:preview']);
 step('CAM a 30 sigue a 30', { cuadros: fast.frames['motor:preview'], despertares: +wakes(fast).toFixed(0) });
 
-for (const [name, low, high, cap] of [['scrash', 26, 32, 30], ['sflow', 12, 32, 30], ['fusion', 20, 26, 24], ['sono', 50, 63, 60], ['wmp', 50, 63, 60], ['stage VIVO', 50, 63, 60], ['stage TÚNEL', 50, 63, 60]]) {
+for (const [name, low, high, cap] of [['scrash', 26, 32, 30], ['sflow', 12, 32, 30], ['sono', 50, 63, 60], ['wmp', 50, 63, 60], ['stage VIVO', 50, 63, 60], ['stage TÚNEL', 50, 63, 60]]) {
   const r = row(name), n = drawn(r);
   assert.ok(n >= low && n <= high, name + ' dibuja ' + n + ' veces por segundo en una pantalla de 120 Hz (se espera entre ' + low + ' y ' + high + ')');
   step(name, { dibujo: n, tope: cap });

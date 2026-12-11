@@ -52,10 +52,10 @@ async function comprobarCaja(page) {
     await page.locator('#btnSplashOriginal .rv-verde').evaluate(n=>{if(!n.closest('button'))throw Error('La marca no pertenece al botón');});
     await page.locator('#btnSplashOriginal').tap();
     await page.waitForFunction(()=>vid.videoWidth>0 && document.querySelector('#splash').classList.contains('hidden'));
-    await openModule(page,'edit');
-    if(!await page.locator('#editSrcPhoto').isVisible())await page.locator('#estudioTira [data-es="fuente"]').click();
-    const [file]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#editSrcPhoto').click()]);
+    // (estudio-uno) La foto o el video del aparato van a ESTUDIO (su página): su selector acepta video, como antes el de CAPAS.
+    const [file]=await Promise.all([page.waitForEvent('filechooser'),page.evaluate(()=>flipShell.abreEstudioFoto())]);
     assert.match(await file.element().getAttribute('accept'),/video/);
+    assert.match(await file.element().getAttribute('accept'),/image/);
     assert.deepEqual(errors,[]);await context.close();console.log('ENTRADA PASS');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,9 +1,8 @@
-// ESTUDIO (CAPAS y FUSIÓN) a la medida de su fuente.
+// ESTUDIO (CAPAS) a la medida de su fuente. (estudio-uno: FUSIÓN se retiró, y con ella su paso 4)
 //   1 · cada cámara pinta un cuadro 3:2 y uno 9:16 sin recortar ni estirar (vista y toma), y CÁMARA
 //       queda como estaba (las de siempre toman prestada la rejilla del cuadro y la devuelven)
 //   2 · CAPAS: una foto de 2400 × 1600 se ve en 3:2 al costo de antes y sale de 2400 × 1600
 //   3 · CAPAS: un video vertical de 720 × 1280 sale vertical, de 720 × 1280
-//   4 · FUSIÓN: la foto sale a la medida de la cámara
 //   5 · CAPAS: las fuentes SONO y WMP las pinta sono.js (los modos de verdad) cuando hay gráfica
 //   FLIP_URL=http://127.0.0.1:8760 node tests/estudio.cjs [carpeta]      (FLIP_ENGINE=webkit para Safari)
 'use strict';
@@ -12,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, openModule, probe, saveDataUrl, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas, probe, saveDataUrl, ENGINE } = require('./lib/harness.cjs');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-estudio-')));
 fs.mkdirSync(out, { recursive: true });
@@ -30,6 +29,7 @@ async function open(browser) {
   return opened;
 }
 async function module(page, key) {
+  if (key === 'edit') return entraCapas(page);   // (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa)
   if (ENGINE !== 'webkit') return openModule(page, key);
   await tap(page, '#shellModule');
   await tap(page, '#shellLauncher [data-module="' + key + '"]');
@@ -188,16 +188,6 @@ const look = (page, file) => page.evaluate(async ({ b64, mime }) => {
     assert.ok(real.released, 'la gráfica de SONO/WMP se suelta al cambiar de fuente');
   }
   step('CAPAS: fuentes SONO y WMP ' + (real.sono.gpu ? 'de sono.js' : 'de respaldo (sin gráfica)'), real);
-
-  // 4 · FUSIÓN: la foto a la medida de la cámara.
-  await page.evaluate(() => switchTab('fusion'));
-  await page.waitForFunction(() => fusionRunning && fusionCanvas.width !== 1024, null, { timeout: 10000 });
-  const cam = await page.evaluate(() => ({ cam: [vid.videoWidth, vid.videoHeight], view: [fusionCanvas.width, fusionCanvas.height] }));
-  assert.ok(Math.abs(cam.view[0] / cam.view[1] - cam.cam[0] / cam.cam[1]) < 0.01, 'FUSIÓN va a la proporción de la cámara: ' + JSON.stringify(cam));
-  const fshot = await look(page, await download(page, () => tap(page, '#deckShutter'), 'fusion'));
-  const k = Math.min(1, 4096 / Math.max(...cam.cam)), even = n => Math.max(2, Math.round(n / 2) * 2);
-  assert.deepEqual([fshot.w, fshot.h], [even(cam.cam[0] * k), even(cam.cam[1] * k)], 'la foto de FUSIÓN sale a la medida de la cámara');
-  step('FUSIÓN: foto a la medida de la cámara', { camara: cam.cam.join('x'), vista: cam.view.join('x'), foto: fshot.w + 'x' + fshot.h });
 
   assert.deepEqual(errors, [], 'errores de página');
   console.log('ESTUDIO ' + ENGINE + ': todo en orden · ' + out);

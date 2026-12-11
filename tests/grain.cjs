@@ -1,6 +1,6 @@
 // El grano mate: va sobre el aparato, nunca sobre la imagen.
 //   · cada superficie (barra de arriba, pupitre, marco del visor, portada, lanzador) lleva su capa;
-//   · el visor de la cámara y el lienzo de cada módulo quedan limpios, en los diez módulos;
+//   · el visor de la cámara y el lienzo de cada módulo quedan limpios, en todos los módulos;
 //   · no queda carcasa sin grano entre piezas ni grano fuera de la carcasa; lo lustroso y el
 //     cristal llevan el suyo, leve;
 //   · es una opción: la tecla GRANO del lanzador lo quita y lo pone, y se recuerda;
@@ -10,7 +10,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/grain.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, openModule } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const BASE = (process.env.FLIP_URL || 'http://127.0.0.1:8760').replace(/\/$/, '');
 const DYE = '.grano { background: #f0f !important; opacity: 1 !important; }';
@@ -112,10 +112,11 @@ const rectOf = (page, selector) => page.evaluate(sel => {
     step('la tecla GRANO lo quita, lo pone y se recuerda');
 
     // ── Los demás módulos: su lienzo queda limpio ──
-    const canvases = { portal: '#display', ascii: '#asciiCanvas', sflow: '#sflowCanvas', scrash: '#scrashCanvas', fusion: '#fusionCanvas', sono: '#sonoCanvas', wmp: '#wmpCanvas', edit: '#editCanvas', stage: '#stageCanvas' };
+    const canvases = { portal: '#display', ascii: '#asciiCanvas', sflow: '#sflowCanvas', scrash: '#scrashCanvas', sono: '#sonoCanvas', wmp: '#wmpCanvas', edit: '#editCanvas', stage: '#stageCanvas' };
     const clean = {};
+    // (estudio-uno: FUSIÓN se retiró; CAPAS ya no tiene tecla en MODOS y se entra por programa)
     for (const [key, selector] of Object.entries(canvases)) {
-      await openModule(page, key);
+      if (key === 'edit') await entraCapas(page); else await openModule(page, key);
       await page.waitForTimeout(700);
       const rect = await rectOf(page, selector);
       assert.ok(rect && rect.shown, key + ': su lienzo está en pantalla');

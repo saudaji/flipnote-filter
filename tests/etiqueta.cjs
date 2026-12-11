@@ -19,7 +19,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, openFlip, openModule, probe, saveDataUrl, ENGINE } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas, probe, saveDataUrl, ENGINE } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -80,7 +80,7 @@ const KIT = () => {
     assert.deepEqual(ready, { api: true, engine: true, sello: true }, 'la etiqueta está cargada y registrada como capa');
 
     // ── 1 · La capa en EDIT, como la usa una persona ──
-    if (ENGINE === 'webkit') { await tap(page, '#shellModule'); await tap(page, '#shellLauncher [data-module="edit"]'); } else await openModule(page, 'edit');
+    await entraCapas(page);   // (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa, en los dos motores)
     await page.waitForFunction(() => typeof editRunning !== 'undefined' && editRunning, null, { timeout: 10000 });
     await page.evaluate(() => { editSteps.forEach(s => { s.on = false; }); });
     // (v136 · ESTUDIO al tacto: en el teléfono «+ CAPA ETIQUETA» vive en la hoja de «+», y la etiqueta nueva llega

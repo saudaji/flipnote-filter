@@ -15,7 +15,7 @@ const { launch, openFlip } = require('./lib/harness.cjs');
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const at = args.indexOf('--' + name); return at >= 0 ? args[at + 1] : fallback; };
 const seed = Number(opt('seed', 7)), taps = Number(opt('taps', 45)), desktop = args.includes('--desktop');
-const modules = opt('modules', 'cam,portal,ascii,sflow,scrash,fusion,sono,wmp,edit,stage').split(',');
+const modules = opt('modules', 'cam,portal,ascii,sflow,scrash,sono,wmp,stage').split(',');   // (estudio-uno: sin FUSIÓN; CAPAS ya no tiene tecla en MODOS)
 const out = path.resolve(opt('out', fs.mkdtempSync(path.join(os.tmpdir(), 'flip-explore-'))));
 const replay = opt('replay', '') ? fs.readFileSync(opt('replay', ''), 'utf8').split('\n').filter(Boolean) : null;
 fs.mkdirSync(out, { recursive: true });

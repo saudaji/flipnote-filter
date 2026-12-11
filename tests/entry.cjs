@@ -1,5 +1,6 @@
 // Entrar a FLIP y quedarse sin cámara: lo que tiene que seguir siendo verdad.
-//   · si se niega la cámara, música y archivo entran sin volver a pedir permiso;
+//   · si se niega la cámara, música y archivo entran sin volver a pedir permiso (estudio-uno: el archivo, foto o video,
+//     va a ESTUDIO, su página: tests/estudio-entrada.cjs comprueba el encargo y lo guardado);
 //   · elegir la fuente de sonido (SONO y WMP) está en español y con las teclas del aparato;
 //   · con la cámara denegada, la puerta de cámara sale en todos los módulos que la usan, dentro de
 //     su pantalla y sin avisos en inglés; «usar un archivo» abre el selector y no vuelve a pedirla;
@@ -10,7 +11,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/entry.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, openModule } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const SCENE = { scene: 'roomLit', w: 1280, h: 720, fps: 30 };
 
@@ -88,10 +89,12 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('#btnSplashArchivo').click()]);
     assert.ok(chooser, 'FOTO O VIDEO abre el selector de archivos');
     await page.waitForTimeout(600);
-    const file = await page.evaluate(() => ({ tab: document.body.dataset.tab, pill: (document.querySelector('.edit-src-pill.active') || {}).id, gate: !document.getElementById('cameraGate').hidden }));
-    assert.deepEqual(file, { tab: 'edit', pill: 'editSrcPhoto', gate: false });
+    // (estudio-uno) El selector es el de ESTUDIO (foto o video) y, sin elegir nada, todo sigue donde estaba: ni CAPAS ni la puerta.
+    const file = await page.evaluate(() => ({ tab: document.body.dataset.tab, gate: !document.getElementById('cameraGate').hidden }));
+    assert.deepEqual(file, { tab: 'cam', gate: false });
+    assert.equal(await chooser.element().evaluate(n => n.id + ' ' + n.accept), 'estudioArchivo image/*,video/*', 'FOTO O VIDEO pide una foto o un video para ESTUDIO');
     assert.equal(await asked(page), intentosArchivo, 'entrar por FOTO O VIDEO no pide la cámara');
-    step('FOTO O VIDEO: abre el selector en EDIT sin pedir la cámara');
+    step('FOTO O VIDEO: abre el selector de ESTUDIO (foto o video) sin pedir la cámara');
     await context.close();
 
     // ── 2 · Cámara denegada ──
@@ -104,7 +107,7 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     assert.equal(cam.title, 'Cámara bloqueada');
     assert.ok(!ENGLISH.test(cam.toasts), 'sin avisos en inglés: ' + cam.toasts);
     const seen = {};
-    for (const key of ['ascii', 'scrash', 'fusion', 'sflow']) {
+    for (const key of ['ascii', 'scrash', 'sflow']) {   // (estudio-uno: FUSIÓN se retiró)
       await openModule(page, key);
       await page.waitForFunction(() => !document.getElementById('cameraGate').hidden, null, { timeout: 8000 });
       await page.waitForTimeout(500);
@@ -117,11 +120,15 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('#btnCameraGateFile').click()]);
     assert.ok(again, '«usar un archivo» abre el selector');
     await page.waitForTimeout(700);
+    // (estudio-uno) Es el selector de ESTUDIO (foto o video): sin elegir nada, el módulo y su puerta siguen donde estaban.
     const after = await page.evaluate(() => ({ tab: document.body.dataset.tab, gate: !document.getElementById('cameraGate').hidden }));
-    assert.deepEqual(after, { tab: 'edit', gate: false });
+    assert.deepEqual(after, { tab: 'sflow', gate: true });
+    assert.equal(await again.element().evaluate(n => n.id + ' ' + n.accept), 'estudioArchivo image/*,video/*', '«usar un archivo» pide una foto o un video para ESTUDIO');
     assert.equal(await asked(page), before, 'y no vuelve a pedir la cámara');
-    // En EDIT, volver a la fuente CAM sin permiso enseña la puerta (antes, un aviso suelto).
+    // En EDIT (el motor de CAPAS, sin tecla: se entra por programa), volver a la fuente CAM sin permiso enseña la puerta.
     // (v136 · ESTUDIO al tacto: en el teléfono las fuentes suben al tocar la miniatura de la fuente)
+    await entraCapas(page);
+    await page.evaluate(() => { if (editSource.type === 'cam') window._editPonFuente({ type: 'photo' }); });
     if (!(await page.locator('#editSrcCam').isVisible())) await page.locator('#estudioTira [data-es="fuente"]').click();
     await page.locator('#editSrcCam').click();
     await page.waitForFunction(() => !document.getElementById('cameraGate').hidden, null, { timeout: 8000 });
@@ -153,8 +160,9 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
 
     // ── 5 · Ninguna pantalla se come la barra de arriba ──
     const tops = {};
-    for (const [key, id] of [['ascii', 'asciiArea'], ['scrash', 'scrashArea'], ['fusion', 'fusionArea'], ['edit', 'editArea'], ['sono', 'sonoArea'], ['wmp', 'wmpArea'], ['sflow', 'sflowArea']]) {
-      await openModule(page, key);
+    // (estudio-uno: FUSIÓN se retiró; CAPAS ya no tiene tecla en MODOS y se entra por programa)
+    for (const [key, id] of [['ascii', 'asciiArea'], ['scrash', 'scrashArea'], ['edit', 'editArea'], ['sono', 'sonoArea'], ['wmp', 'wmpArea'], ['sflow', 'sflowArea']]) {
+      if (key === 'edit') await entraCapas(page); else await openModule(page, key);
       await page.waitForTimeout(350);
       tops[key] = await page.evaluate(area => Math.round(document.getElementById(area).getBoundingClientRect().top - document.getElementById('shellTop').getBoundingClientRect().bottom), id);
       assert.ok(tops[key] >= 0, key + ': su pantalla empieza bajo la barra (' + tops[key] + ')');

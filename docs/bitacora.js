@@ -99,7 +99,7 @@ const flipBitacora = (() => {
     texto: (opciones = {}) => opciones.reporte ? lista.slice(-600).filter(e => e && typeof e === 'object').map(e => {
       if (e.que === 'foto') return 'foto  ' + String(e.camino).slice(0, 24) + ' · toma ' + dim(e.toma) + ' · lienzo ' + dim(e.lienzo) + ' · salida ' + dim(e.salida) + ' · tope ' + dim(e.tope) + ' · luz ' + (e.luz == null ? '-' : e.luz) + '/' + (e.visor == null ? '-' : e.visor) + (e.red ? ' · red:SÍ' : ' · red:no') + '  ' + (Number.isFinite(e.ms) ? Math.round(e.ms) : 0) + ' ms';
       // El historial local puede contener etiquetas de looks propios y posiciones.
-      const en = ['cam','ascii','sono','wmp','scrash','fusion','sflow','edit','stage','up'].includes(e.en) ? e.en : 'módulo';
+      const en = ['cam','ascii','sono','wmp','scrash','sflow','edit','stage','up'].includes(e.en) ? e.en : 'módulo';
       const gesto = ['pellizco','toque','largo','arrastre','cancelado'].includes(e.que) ? e.que : 'gesto';
       const control = String(e.sobre).split(' ')[0];
       const destino = ['#btnCap','#deckShutter','#shellModule','#deckAdjust','#deckGallery','#btnSplashOriginal','#btnSplashStage','#btnSplashSono','#btnSplashArchivo'].includes(control) ? control : 'control';

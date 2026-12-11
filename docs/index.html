@@ -1890,44 +1890,6 @@
       }
     }
 
-    /* ══════════════════════════════════════════════════
-       FUSION — live camera → CAM family → GLITCH pipeline
-    ══════════════════════════════════════════════════ */
-    #fusionArea {
-      display:none; position:fixed; top:40px; bottom:calc(96px + var(--fusion-hud-h, 76px)); left:0; right:0;
-      align-items:center; justify-content:center; background:#000;
-    }
-    #fusionArea.visible { display:flex; }
-    #fusionCanvas {
-      display:block; max-width:100%; max-height:100%;
-      image-rendering:pixelated; image-rendering:crisp-edges; background:#000;
-    }
-    #barFusion {
-      display:none; position:fixed; bottom:0; left:0; right:0;
-      height:96px; background:var(--ink); border-top:2px solid var(--paper);
-      align-items:center; justify-content:space-around; padding:0 20px; z-index:10;
-    }
-    #barFusion.visible { display:flex; }
-    #btnFusionRec.recording .btn-icon { background:#bb0000; border-color:#ff4444; animation:pulse 1s ease-in-out infinite; }
-    #btnFusionRec.recording .btn-label { color:#ff6666; }
-    #fusionHUD {
-      display:none; position:fixed; bottom:96px; left:0; right:0; height:auto;
-      background:var(--ink); border-top:1px solid var(--dark);
-      flex-direction:column; gap:6px; padding:8px 14px; z-index:9;
-    }
-    #fusionHUD.visible { display:flex; }
-    .fusion-fam-row { display:flex; gap:4px; flex-wrap:wrap; }
-    .fusion-fam-pill {
-      flex:1; min-width:52px; background:none; border:1px solid var(--dark); color:var(--mid);
-      font-family:monospace; font-size:9px; font-weight:bold; letter-spacing:.5px;
-      padding:5px 4px; cursor:pointer; transition:.1s; white-space:nowrap;
-    }
-    .fusion-fam-pill.active { background:var(--paper); color:var(--ink); border-color:var(--paper); }
-    .fusion-react-row { display:flex; align-items:center; gap:6px; }
-    .fusion-react-row span.fr-lbl { color:var(--paper); font-family:monospace; font-size:9px; letter-spacing:1px; min-width:60px; flex-shrink:0; }
-    .fusion-react-row span.fr-val { color:var(--paper); font-family:monospace; font-size:9px; min-width:34px; text-align:right; flex-shrink:0; }
-    .fusion-react-row input[type="range"] { flex:1; height:3px; accent-color:var(--paper); cursor:pointer; }
-
     /* ── Upload section ── */
     #uploadSection {
       display:none; position:fixed; top:40px; bottom:96px; left:0; right:0;
@@ -4064,10 +4026,9 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
   <button class="tab"        id="tabSono" ><strong>SONO</strong><small>Ondas de sonido</small></button>
   <button class="tab"        id="tabWmp"  ><strong>ESCENAS</strong><small>Visualizador musical</small></button>
   <button class="tab"        id="tabScrash"><strong>GLITCH</strong><small>Distorsión de imagen</small></button>
-  <button class="tab"        id="tabFusion"><strong>FUSION</strong><small>Cámara + glitch</small></button>
   <button class="tab"        id="tabSflow" ><strong>FLOW</strong><small>Siluetas y tipografía</small></button>
   <button class="tab"        id="tabEdit"  ><strong>EDIT</strong><small>Edición por capas</small></button>
-<label class="module-picker"><span>Módulo</span><select id="modulePicker"><option value="cam">CAM · Cámara y filtros</option><option value="ascii">ASCII · Imagen con caracteres</option><option value="sono">SONO · Ondas de sonido</option><option value="wmp">ESCENAS · Visualizador musical</option><option value="scrash">GLITCH · Distorsión de imagen</option><option value="fusion">FUSION · Cámara + glitch</option><option value="sflow">FLOW · Siluetas y tipografía</option><option value="edit">EDIT · Edición por capas</option><option value="stage">STAGE · Proyección en vivo</option></select></label>
+<label class="module-picker"><span>Módulo</span><select id="modulePicker"><option value="cam">CAM · Cámara y filtros</option><option value="ascii">ASCII · Imagen con caracteres</option><option value="sono">SONO · Ondas de sonido</option><option value="wmp">ESCENAS · Visualizador musical</option><option value="scrash">GLITCH · Distorsión de imagen</option><option value="sflow">FLOW · Siluetas y tipografía</option><option value="edit">EDIT · Edición por capas</option><option value="stage">STAGE · Proyección en vivo</option></select></label>
 </nav>
 
 <canvas id="display"></canvas>
@@ -4833,7 +4794,7 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
     <div class="stamp-row" id="stampNameRow">
       <span class="stamp-lbl">NOMBRE</span>
       <input type="text" id="stampName" maxlength="14" autocomplete="off" spellcheck="false" aria-label="Nombre de la estampilla">
-      <button class="stamp-btn" id="stampLab" type="button" aria-label="Diseñar esta estampilla en ESTAMPILLAS">DISEÑAR</button><!-- estampillas: entrada al laboratorio -->
+      <button class="stamp-btn" id="stampLab" type="button" aria-label="Diseñar esta estampilla en ESTUDIO">DISEÑAR</button><!-- estudio-uno: la estampilla a ESTUDIO -->
     </div>
     <div class="stamp-row">
       <span class="stamp-lbl">FRAME</span>
@@ -5323,33 +5284,6 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
 </div>
 
 <!-- ═══════════════════════════════════════════════════════════════
-     FUSION — live cam → CAM family → GLITCH pipeline (F3)
-════════════════════════════════════════════════════════════════ -->
-<div id="fusionArea">
-  <canvas id="fusionCanvas" width="1024" height="768"></canvas>
-</div>
-
-<div id="fusionHUD">
-  <div class="fusion-fam-row" id="fusionFamRow"></div>
-  <div class="fusion-react-row">
-    <span class="fr-lbl">REACT</span>
-    <input type="range" id="fusionReact" min="0" max="300" step="10" value="150">
-    <span class="fr-val" id="vFusionReact">150%</span>
-  </div>
-</div>
-
-<div id="barFusion">
-  <button class="btn" id="btnFusionSnap">
-    <div class="btn-icon">●</div>
-    <span class="btn-label">SNAP</span>
-  </button>
-  <button class="btn" id="btnFusionRec">
-    <div class="btn-icon">⏺</div>
-    <span class="btn-label">REC</span>
-  </button>
-</div>
-
-<!-- ═══════════════════════════════════════════════════════════════
      SILHOUETTE FLOW — isolated standalone component
      Own video element, own canvas, zero relation to other modes
 ════════════════════════════════════════════════════════════════ -->
@@ -5543,7 +5477,6 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
 <script src="./etiqueta.js"></script><!-- sellos/etiqueta: también valida los ajustes guardados de EDIT -->
 <!-- estampillas: los tres sellos de PRINT como estampillas (v136) -->
 <!-- papel (v138): el papel de la CREMA como material: relieve, luz en vivo, tinta física -->
-<script src="./laboratorio.js"></script><!-- estampillas: la sección ESTAMPILLAS, el laboratorio (v136) -->
 <script src="./sensor.js"></script>
 <script src="./dsi.js"></script><!-- dsi: la trama a dos tintas de DSI (también la usa IDENTIDAD · REVELAR) -->
 <script src="./frame-runtime.js"></script>
@@ -5692,7 +5625,6 @@ const FLIP_OS_MODULES = [
   { key: 'sono', internalTab: 'sono', title: 'SONO', short: 'SON' },
   { key: 'wmp', internalTab: 'wmp', title: 'WMP', short: 'WMP' },
   { key: 'scrash', internalTab: 'scrash', title: 'GLITCH', short: 'GLT' },
-  { key: 'fusion', internalTab: 'fusion', title: 'FUSION', short: 'FSN' },
   { key: 'slht', internalTab: 'sflow', title: 'SLHT', short: 'SLT' },
 ];
 const _flipOsState = {
@@ -6461,7 +6393,7 @@ function _fxCamAudio() {
 // Las cámaras nuevas comparten firma:
 //   renderX(fuente, anchoFuente, altoFuente, ctx2d, espejo, variante, opciones) → true si pintó.
 // Opciones comunes { now, path, outW, outH, audio? } y los mandos de su tabla. El marco de BRASA solo
-// cuando pinta la cámara propia (visor, foto y video de CÁMARA: «own»); en STAGE, PORTAL, FUSION y
+// cuando pinta la cámara propia (visor, foto y video de CÁMARA: «own»); en STAGE, PORTAL y
 // EDIT va apagado. Sin su archivo, sin gráfica, si falla o si devuelve falso, queda AUTO 03.
 const FX_CAM_FN = { matriz: 'renderMatriz', tesela: 'renderTesela', chispa: 'renderChispa', brasa: 'renderBrasa', cuarto: 'renderCuarto', gusano: 'renderGusano', espectro: 'renderEspectro', comic: 'renderComic', pixel: 'renderPixel' };
 FX_CAM_FN.escaner = 'renderEscaner';   // texturas
@@ -6769,7 +6701,7 @@ const _flipCameraAssets = {
   CASKIA: ['caskia.js'],
   VFD: ['reaccion.js', 'vfd.js'],
   OSCAM: ['optical-scope.js'],
-  PRENSA: ['press.js', ..._flipStampAssets],
+  PRENSA: ['press.js', ..._flipStampAssets, 'laboratorio.js'],   // (estudio-uno: laboratorio.js solo pinta TUYA y arma el diseño de DISEÑAR)
   COMIC: ['comic.js'],
   CONSOLA: ['consola.js', 'cuarto.js', 'gif.js', 'pixelart.js'],
   MATRIZ: ['matriz.js'],
@@ -6790,7 +6722,6 @@ const _flipModuleAssets = {
   sflow: ['silhouette.js', 'flow.js'],
   edit: [..._flipStampAssets, 'pinceles.js', 'trazo.js', 'letras.js', 'estudio2/proyectos.js', 'identidad-capa.js', 'estudio-tacto.js', ..._flipTextureLookAssets],
   stage: ['stage.css', 'silhouette.js'],
-  estampillas: _flipStampAssets,
 };
 const _flipBackupAssets = [..._flipClonAssets, 'mudanza.js'];
 const _flipAuxAssets = ['mp4-flat.js', ..._flipBackupAssets];
@@ -7992,6 +7923,14 @@ document.querySelectorAll('.stamp-btn[data-stamppost]').forEach(btn => {
     saveSettings();
   });
 });
+// (estudio-uno) DISEÑAR: la estampilla de esta variante, a ESTUDIO (su página), como capa estampilla de un
+// proyecto nuevo. El diseño lo arma laboratorio.js (llega con PRINT): el de fábrica de CREMA, NEGRA o SOL con
+// los ajustes de este panel, o el de TUYA.
+document.getElementById('stampLab').addEventListener('click', () => {
+  _flipEnsure(_flipCameraAssets.PRENSA).then(() => {
+    flipShell.abreEstudio({ que: 'estampilla', design: flipLab.semilla(camVariant) });
+  }, _flipLoadError);
+});
 // estampillas: el rótulo grande se escribe aquí (vacío: el de fábrica de cada estampilla)
 document.getElementById('stampName').addEventListener('input', event => {
   stampNameText = String(event.target.value || '').slice(0, 14);
@@ -8046,8 +7985,8 @@ function _flushCamSelection() {
 }
 window.addEventListener('pagehide', _flushCamSelection);
 
-// Shared family setter — reused by the CAM family tray and FUSION's family pills
-// (F3) so both drive the same global camFamily the pipeline's cam step reads.
+// Shared family setter — the CAM family tray (and whoever picks a camera) drives
+// the same global camFamily the pipeline's cam step reads.
 function _setCamFamily(fam, variant) {
   if (!CAM_FAMILIES[fam]) return;
   const list = _getCamFamilyConfig(fam).variants;
@@ -8068,7 +8007,6 @@ function _setCamFamily(fam, variant) {
     scheduleFrame(cameraLoop);
   }
   _saveCamSelectionSoon();
-  if (typeof _syncFusionFamPills === 'function') _syncFusionFamPills();
 }
 
 document.querySelectorAll('.cam-fam-btn').forEach(btn => {
@@ -11483,8 +11421,8 @@ function startCamera(facing) {
 // ── Puerta de cámara ──────────────────────────────────────────────
 // Si un módulo que usa la cámara se queda sin ella (permiso denegado, cámara ocupada, vuelta del
 // segundo plano), su pantalla ofrece activarla o seguir con un archivo, y dice qué pasó.
-const CAMERA_TABS = new Set(['cam', 'ascii', 'scrash', 'fusion', 'sflow']);
-const CAMERA_GATE_AREAS = { ascii: ['asciiArea', null], scrash: ['scrashArea', 'scrashControls'], fusion: ['fusionArea', 'fusionHUD'], sflow: ['sflowArea', 'sflowHUD'], edit: ['editArea', 'editHUD'] };
+const CAMERA_TABS = new Set(['cam', 'ascii', 'scrash', 'sflow']);
+const CAMERA_GATE_AREAS = { ascii: ['asciiArea', null], scrash: ['scrashArea', 'scrashControls'], sflow: ['sflowArea', 'sflowHUD'], edit: ['editArea', 'editHUD'] };
 function _tabNeedsCamera(tab) {
   if (tab === 'edit') return typeof window._editUsesCamera === 'function' && window._editUsesCamera();
   if (tab === 'ascii') { try { if (asciiStaticSrc) return false; } catch (_) {} }
@@ -11546,10 +11484,8 @@ document.getElementById('btnCameraGate').addEventListener('click', () => {
     if (_getSafeActiveTab() === 'sflow' && typeof window._sflowAutoStart === 'function') window._sflowAutoStart();
   }).catch(() => {});
 });
-// «Usar un archivo» abre el selector en EDIT ya con la fuente en archivo: no vuelve a pedir la cámara.
-document.getElementById('btnCameraGateFile').addEventListener('click', () => {
-  if (typeof window._editOpenFile === 'function') window._editOpenFile(); else switchTab('edit');
-});
+// «Usar un archivo» (estudio-uno): una foto o un video del aparato, a ESTUDIO; no vuelve a pedir la cámara.
+document.getElementById('btnCameraGateFile').addEventListener('click', () => flipShell.abreEstudioFoto());
 
 // ── Segundo plano ─────────────────────────────────────────────────
 // Al ocultarse la página se cierra la toma en curso y se sueltan cámara y micrófono;
@@ -11703,7 +11639,6 @@ async function openCamera(facing) {
   if (cameraParked && (document.visibilityState === 'hidden' || (window.flipRest && flipRest.holding()))) { releaseCamera(); return; }
   if (activeTab === 'cam' && cameraRunning) scheduleFrame(cameraLoop);
   if (activeTab === 'ascii' && asciiRunning) scheduleFrame(asciiLoop);
-  if (activeTab === 'fusion' && fusionRunning) scheduleFrame(_fusionLoop);
 }
 
 function _toggleCamera() {
@@ -11845,7 +11780,7 @@ let extAudioCtx  = null;
 let extAnalyser  = null;
 let extMicStream = null;
 let extAudioMode = false;
-// F4 — MIC móvil: analyser vivo pero SIN reemplazar la cámara (mic + cam a la vez, p.ej. FUSION).
+// F4 — MIC móvil: analyser vivo pero SIN reemplazar la cámara (mic + cam a la vez).
 // Distinto de extAudioMode (desktop, reemplaza la cámara / "audio genera imagen").
 let extMicOnlyMode = false;
 let extInGainNode = null;
@@ -11994,7 +11929,7 @@ function _renderZoomSticker(ctx, cx, cy, r, selected) {
 // flag set true (e.g. cameraRunning is forced true by switchTab even when the initial kick
 // was skipped because no camera/audio source existed yet at that moment). Set true on every
 // live iteration, false on the single exit path (the !xRunning early return).
-let _camLoopAlive = false, _asciiLoopAlive = false, _fusionLoopAlive = false;
+let _camLoopAlive = false, _asciiLoopAlive = false;
 
 // Fuente de la cámara para las vistas previas: el cuadro reducido del sensor rápido si está al
 // día (sensor.js); si no, el elemento de vídeo, que en Android cuesta ~30 ms por lectura.
@@ -12013,7 +11948,7 @@ function liveCamFrame(maxAge = 150) {
     ? { source: fast.canvas, srcW: fast.width, srcH: fast.height, fast: true }
     : { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight, fast: false };
 }
-// La cámara para los motores que no pasan por cameraLoop (GLITCH, FUSION, EDIT, ASCII). En Android
+// La cámara para los motores que no pasan por cameraLoop (GLITCH, EDIT, ASCII). En Android
 // leer el elemento de vídeo cuesta 20–30 ms por cuadro y a 30 por segundo se come el hilo entero;
 // el cuadro reducido del sensor rápido cuesta menos de 2. Devuelve { source, w, h, fast }.
 function camSourceForEngines(maxAge = 180) {
@@ -12612,6 +12547,7 @@ function _syncScrashHudVisibility() {
 document.getElementById('modulePicker').addEventListener('change', event => switchTab(event.target.value));
 let _flipTabTurn = 0;
 function switchTab(tab) {
+  if (tab === 'fusion' || tab === 'estampillas') tab = 'cam';   // (estudio-uno: FUSIÓN y ESTAMPILLAS ya no son módulos; quien las pida, a la cámara)
   const turn = ++_flipTabTurn;
   const assets = _flipModuleAssets[tab];
   if (_flipAssetsPending(assets)) {
@@ -12644,13 +12580,11 @@ function switchTab(tab) {
   document.getElementById('tabSono' ).classList.toggle('active', tab==='sono');
   document.getElementById('tabWmp'  ).classList.toggle('active', tab==='wmp');
   document.getElementById('tabScrash').classList.toggle('active', tab==='scrash');
-  document.getElementById('tabFusion').classList.toggle('active', tab==='fusion');
   document.getElementById('tabSflow' ).classList.toggle('active', tab==='sflow');
   document.getElementById('tabEdit'  ).classList.toggle('active', tab==='edit');
 
   const isCam = tab==='cam', isUp = tab==='up', isAscii = tab==='ascii';
   const isSono = tab==='sono', isWmp = tab==='wmp', isScrash = tab==='scrash';
-  const isFusion = tab==='fusion';
   const isSflow = tab==='sflow';
   const isEdit = tab==='edit';
   const isStage = tab==='stage';
@@ -12661,7 +12595,6 @@ function switchTab(tab) {
   document.getElementById('sonoArea'   ).classList.toggle('visible', isSono);
   document.getElementById('wmpArea'    ).classList.toggle('visible', isWmp);
   document.getElementById('scrashArea' ).classList.toggle('visible', isScrash);
-  document.getElementById('fusionArea' ).classList.toggle('visible', isFusion);
   document.getElementById('sflowArea'  ).classList.toggle('visible', isSflow);
   document.getElementById('editArea'   ).classList.toggle('visible', isEdit);
   document.getElementById('stageArea'  ).classList.toggle('visible', isStage);
@@ -12678,8 +12611,6 @@ function switchTab(tab) {
   document.getElementById('barWmp'   ).classList.toggle('visible', isWmp);
   document.getElementById('wmpHUD'   ).classList.toggle('visible', isWmp);
   document.getElementById('barScrash').classList.toggle('visible', isScrash);
-  document.getElementById('barFusion').classList.toggle('visible', isFusion);
-  document.getElementById('fusionHUD').classList.toggle('visible', isFusion);
   document.getElementById('barSflow' ).classList.toggle('visible', isSflow);
   document.getElementById('sflowHUD' ).classList.toggle('visible', isSflow);
   document.getElementById('barEdit'  ).classList.toggle('visible', isEdit);
@@ -12694,7 +12625,7 @@ function switchTab(tab) {
   document.getElementById('camFpsCtrl').style.display = isCam ? 'flex' : 'none';
   document.getElementById('camAspect').style.display  = (isCam || isAscii) ? 'flex' : 'none';
   _syncCamZoomUI();
-  document.getElementById('palettes' ).style.display = (isUp || isSono || isWmp || isScrash || isAscii || isSflow || isFusion || isEdit || isStage) ? 'none' : '';
+  document.getElementById('palettes' ).style.display = (isUp || isSono || isWmp || isScrash || isAscii || isSflow || isEdit || isStage) ? 'none' : '';
   fpsEl.style.display = isCam ? '' : 'none';
   // Stop SF cam when leaving the tab
   if (!isSflow) window._sflowStop?.();
@@ -12720,13 +12651,6 @@ function switchTab(tab) {
   if (!isScrash) exitScrash();
   if (isScrash)  enterScrash();
 
-  // FUSION: own rAF loop, stop the recorder if leaving mid-take, sync family pills on entry
-  fusionRunning = isFusion;
-  if (!isFusion && typeof _fusionStopRecording === 'function') _fusionStopRecording();
-  if (isFusion) {
-    if (typeof _syncFusionFamPills === 'function') _syncFusionFamPills();
-  }
-
   // EDIT: own rAF loop, stop the recorder if leaving mid-take, sync layers/source/camera on entry
   editRunning = isEdit;
   if (!isEdit && typeof window._editStopRecording === 'function') window._editStopRecording();
@@ -12740,13 +12664,12 @@ function switchTab(tab) {
 
   cameraRunning = isCam; asciiRunning = isAscii;
   // Restart camera if it was stopped by a file upload
-  if (isCam || isAscii || isScrash || isFusion) inputMode = 'camera';
-  if ((isCam || isAscii || isScrash || isFusion) && !stream && !extAudioMode) startCamera(facingMode).catch(cameraFailed);
+  if (isCam || isAscii || isScrash) inputMode = 'camera';
+  if ((isCam || isAscii || isScrash) && !stream && !extAudioMode) startCamera(facingMode).catch(cameraFailed);
   // F5 — paridad móvil: extMicOnlyMode también cuenta como fuente para arrancar estos loops
   // (además de la cámara real o EXT AUDIO clásico de desktop).
   if (isCam   && (stream || ((extAudioMode || extMicOnlyMode) && extAnalyser))) scheduleFrame(cameraLoop);
   if (isAscii && (stream || ((extAudioMode || extMicOnlyMode) && extAnalyser) || asciiStaticSrc)) scheduleFrame(asciiLoop);
-  if (isFusion && (stream || ((extAudioMode || extMicOnlyMode) && extAnalyser))) scheduleFrame(_fusionLoop);
   // SONO, WMP y FLOW no usan la cámara principal (FLOW abre la suya): se suelta al entrar,
   // así no queda encendida sin motivo ni compite con la de FLOW. EDIT y STAGE la recuperan.
   if (isSono || isWmp) {
@@ -12765,7 +12688,6 @@ document.getElementById('tabAscii').addEventListener('click', () => switchTab('a
 document.getElementById('tabSono' ).addEventListener('click', () => switchTab('sono'));
 document.getElementById('tabWmp'  ).addEventListener('click', () => switchTab('wmp'));
 document.getElementById('tabScrash').addEventListener('click', () => switchTab('scrash'));
-document.getElementById('tabFusion').addEventListener('click', () => switchTab('fusion'));
 document.getElementById('tabSflow' ).addEventListener('click', () => switchTab('sflow'));
 document.getElementById('tabEdit'  ).addEventListener('click', () => switchTab('edit'));
 window.addEventListener('resize', _syncCamMobileUtilityDock);
@@ -12794,7 +12716,6 @@ const _EXPORT_CFG = {
   ascii:  null, // ● del nav es el único trigger de captura
   up:     { bottom: 96,  label: 'GUARDAR',        primary: 'btnSaveResult', secs: ['btnShareResult'],            reset: 'upBtnReset'    },
   scrash: null, // ● del nav es el único trigger de captura
-  fusion: null, // ● del nav es el único trigger de captura
   edit:   null, // barEdit (SNAP/REC) es el único trigger de captura
   stage:  null, // chrome propio (⏺) es el único trigger de captura
   sono:   { bottom: 246, label: 'GUARDAR IMAGEN', primary: 'btnSonoCapture',secs: ['btnSonoShare'],              reset: null           },
@@ -12916,13 +12837,9 @@ const FLIP_NAV_CFG = {
     { icon: '↑',                               label: 'SHARE', center: false, click: () => _navClick('btnScrashShare') },
     { icon: '↺',                               label: 'RESET', center: false, click: () => _navClick('btnScrashReset') },
   ],
-  fusion: () => [
-    { icon: _navIcon('btnFusionSnap') || '●', label: 'SNAP', center: true,  click: () => _navClick('btnFusionSnap') },
-    { icon: _navIcon('btnFusionRec')  || '⏺', label: 'REC',  center: false, click: () => _navClick('btnFusionRec')  },
-  ],
 };
 
-const _OLD_BARS = ['barCam','barUpload','barAscii','barSono','barWmp','barScrash','barFusion'];
+const _OLD_BARS = ['barCam','barUpload','barAscii','barSono','barWmp','barScrash'];
 let _navObserver = null;
 
 function _syncNavButtonFromSource(srcId, dstBtn, fallbackLabel = '') {
@@ -12986,7 +12903,6 @@ function renderFlipNav(mode) {
   const _syncPairs = mode === 'cam'    ? [['btnRecord', 0], ['btnCapture', 1]]
                    : mode === 'ascii'  ? [['btnAsciiMode', 0], ['btnAsciiCapture', 1]]
                    : mode === 'scrash' ? [['btnScrashMode', 0], ['btnScrashSnap', 1]]
-                   : mode === 'fusion' ? [['btnFusionRec', 1]]
                    : [];
   if (_syncPairs.length) {
     const navBtns = nav.querySelectorAll('button');
@@ -16208,18 +16124,17 @@ document.getElementById('btnSplashOriginal').addEventListener('click', e => {
   }
 });
 
-// Entrar sin cámara: música (SONO) o un archivo propio (EDIT). Ninguna de las dos la pide.
+// Entrar sin cámara: música (SONO) o una foto o un video propios (ESTUDIO). Ninguna de las dos la pide.
 document.getElementById('btnSplashSono').addEventListener('click', e => {
   e.stopPropagation();
   splash.classList.add('hidden');
   switchTab('sono');
   if (window.flipRollo) { flipRollo.showMode(document.getElementById('shellLcd'), 'sono'); flipRollo.playBoot(); }
 });
+// (estudio-uno: la foto o el video elegidos abren ESTUDIO, su página; sin elegir, la portada sigue ahí.)
 document.getElementById('btnSplashArchivo').addEventListener('click', e => {
   e.stopPropagation();
-  splash.classList.add('hidden');
-  if (typeof window._editOpenFile === 'function') window._editOpenFile(); else switchTab('edit');
-  if (window.flipRollo) { flipRollo.showMode(document.getElementById('shellLcd'), 'edit'); flipRollo.playBoot(); }
+  flipShell.abreEstudioFoto();
 });
 
 document.getElementById('btnSplashStage').addEventListener('click', e => {
@@ -18191,9 +18106,6 @@ async function startExtAudio(deviceId) {
   } else if (activeTab === 'scrash') {
     if (!scrashRunning) { scrashRunning = true; _scrStartT = null; }
     if (!_scrRafId) { _scrRafId = 1; scheduleFrame(_scrashLoop); }
-  } else if (activeTab === 'fusion') {
-    fusionRunning = true;
-    scheduleFrame(_fusionLoop);
   } else if (activeTab === 'sflow') {
     if (typeof window._sflowStartExtAudio === 'function') window._sflowStartExtAudio();
   }
@@ -18220,7 +18132,6 @@ async function stopExtAudio() {
   asciiRunning  = false;
   sonoRunning   = false;
   wmpRunning    = false;
-  fusionRunning = false;
   document.body.classList.remove('ext-audio');
   document.getElementById('btnExtAudioToggle').textContent = '▶ ACTIVAR AUDIO EXTERNO';
   document.getElementById('btnExtAudioToggle').classList.remove('active');
@@ -18235,17 +18146,13 @@ async function stopExtAudio() {
     scheduleFrame(asciiLoop);
   } else if (activeTab === 'scrash') {
     await startCamera(facingMode).catch(cameraFailed);
-  } else if (activeTab === 'fusion') {
-    await startCamera(facingMode).catch(cameraFailed);
-    fusionRunning = true;
-    scheduleFrame(_fusionLoop);
   } else if (activeTab === 'sflow') {
     // Don't force camera — FLOW starts via its own CAM button as usual.
     if (typeof window._sflowStop === 'function') window._sflowStop();
   }
 }
 
-// F4 — MIC móvil: analyser vivo compartido por FUSION/GLITCH/SONO/WMP como MODULADOR,
+// F4 — MIC móvil: analyser vivo compartido por GLITCH/SONO/WMP como MODULADOR,
 // pero SIN apagar la cámara ni entrar en extAudioMode (a diferencia de startExtAudio, que en
 // desktop reemplaza la cámara). Debe llamarse dentro del gesto del tap (iOS exige resume() ahí).
 let _micDeathHandler = null; // cleanup ref for the current mic track's 'ended'/'mute' listener
@@ -18310,14 +18217,13 @@ async function startMicOnly() {
   else if (typeof window._sflowRestartCam === 'function') window._sflowRestartCam();
 
   // F5 — kick-start the visual loop for whichever tab the user is already parked on,
-  // mirroring startExtAudio()'s kick (see above), so CAM/ASCII/FUSION start reacting to
+  // mirroring startExtAudio()'s kick (see above), so CAM/ASCII start reacting to
   // the mic immediately instead of requiring a tab switch. Gated on the loop's *alive*
-  // flag (not just its xRunning flag — cameraRunning/asciiRunning/fusionRunning get forced
+  // flag (not just its xRunning flag — cameraRunning/asciiRunning get forced
   // true by switchTab even when no camera/audio was available to actually kick the rAF
   // chain at that moment) so we never spawn a duplicate chain on top of one already ticking.
   if (activeTab === 'cam' && !_camLoopAlive) { cameraRunning = true; scheduleFrame(cameraLoop); }
   else if (activeTab === 'ascii' && !_asciiLoopAlive) { asciiRunning = true; scheduleFrame(asciiLoop); }
-  else if (activeTab === 'fusion' && !_fusionLoopAlive) { fusionRunning = true; scheduleFrame(_fusionLoop); }
 
   _startMicLevelFeedback();
 }
@@ -19434,7 +19340,7 @@ if (screen.width > 768) {
 
 
 // ════════════════════════════════════════════════════════════════════
-// ESTUDIO (FUSIÓN y CAPAS) a la medida de su fuente. Antes todo pasaba por 640 × 480 en 4:3: una foto
+// ESTUDIO (CAPAS) a la medida de su fuente. Antes todo pasaba por 640 × 480 en 4:3: una foto
 // de 12 megapíxeles o un video vertical salían recortados y chicos. Ahora manda la proporción de la
 // fuente: la vista previa cabe en el visor sin pasar de 640 × 480 en área (lo que costaba antes), la
 // foto sale a la medida de la fuente (hasta 4096 de lado) y el video a la del video (hasta 1080 de lado
@@ -19607,200 +19513,11 @@ async function _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond) {
 }
 
 // ════════════════════════════════════════════════════════════════════
-// FUSION — F3: live camera → CAM family → GLITCH, chained through the
-// PIPELINE KEYSTONE (runPipeline). Own rAF loop; reuses the global camera
-// (vid/stream), the global camFamily (via _setCamFamily), and the global
-// GLITCH audio-react intensity (scrAudioReactVal) so FUSION and GLITCH stay
-// in sync. No override of per-frame family — see FLIP_STEP_ENGINES.cam note.
-// ════════════════════════════════════════════════════════════════════
-let fusionRunning = false;
-let _fusionSrc = null;
-let _fusionLastFrameMs = 0;
-const fusionCanvas = document.getElementById('fusionCanvas');
-const ctxFusion = fusionCanvas.getContext('2d');
-
-// Resolve this frame's source canvas: live video (BLOQUE 1 — never mirrored,
-// real camera orientation everywhere) or, with no camera, the EXT AUDIO
-// waveform frame. Returns null when neither is available.
-// ESTUDIO: a la proporción de la cámara (sin cámara, la de las tomas); mientras graba, a la del video.
-let _fusionRecDims = null;
-const _fusionArea = document.getElementById('fusionArea');
-const FUSION_STEPS = [{ engine: 'cam' }, { engine: 'glitch' }];
-function _fusionNativa() {
-  return vid.videoWidth ? { w: vid.videoWidth, h: vid.videoHeight } : _estudioMedidaSinFuente();
-}
-function _fusionGetSrcCanvas(w = 640, h = 480) {
-  _fusionSrc = _estudioBuf(_fusionSrc, w, h);
-  if (vid.videoWidth) {
-    const fctx = _fusionSrc.getContext('2d');
-    const cam = camSourceForEngines();
-    fctx.save();
-    drawCover(fctx, cam.source, cam.w, cam.h, w, h);
-    fctx.restore();
-    return _fusionSrc;
-  }
-  // F5 — paridad móvil: sin cámara, el mic (extMicOnlyMode) también alimenta FUSION.
-  if ((extAudioMode || extMicOnlyMode) && extAnalyser) return _getExtAudioSourceFrame(w, h);
-  return null;
-}
-
-function _fusionLoop(ts) {
-  if (!fusionRunning) { _fusionLoopAlive = false; return; }
-  _fusionLoopAlive = true;
-  const minInterval = 1000 / 24 - 6;      // el ritmo lo marca el tope del bucle (maxFps)
-  if (ts - _fusionLastFrameMs >= minInterval) {
-    const nat = _fusionNativa();
-    const m = _fusionRecDims || _estudioMedida(nat.w, nat.h, 'vista', _fusionArea);
-    const srcCanvas = _fusionGetSrcCanvas(m.w, m.h);
-    if (srcCanvas) {
-      _estudioLienzoVisible(fusionCanvas, _fusionArea, m.w, m.h);
-      _estudioCuadro(FUSION_STEPS, srcCanvas, _estudioMedida(nat.w, nat.h, 'look'),
-        // F4: en móvil el MIC modula FUSION sin reemplazar la cámara (extMicOnlyMode).
-        ((extAudioMode || extMicOnlyMode) && extAnalyser) ? FlipAudioReact.read() : null,
-        ts, _fusionRecDims ? { video: true } : null, fusionCanvas, ctxFusion);
-    }
-    _fusionLastFrameMs = ts;
-  }
-  scheduleFrame(_fusionLoop);
-}
-
-// 24 cuadros por segundo: con la lectura rápida de la cámara cada cuadro cuesta menos, y a 30 el
-// teléfono acababa trabajando más que antes (medido: de 21 cuadros a 30). A 24 trabaja menos que
-// antes y va igual o más suelto.
-_fusionLoop.maxFps = 24;
-
-(function _initFusion() {
-  // ── Family pills — mirrors CAM's family list, drives the same global
-  // camFamily via the shared _setCamFamily() setter (grep it: it's the
-  // function the CAM family tray buttons call too).
-  const famRow = document.getElementById('fusionFamRow');
-  Object.keys(CAM_FAMILIES).forEach(fam => {
-    const btn = document.createElement('button');
-    btn.className = 'fusion-fam-pill' + (fam === camFamily ? ' active' : '');
-    btn.textContent = CAM_FAMILIES[fam].displayLabel || CAM_FAMILIES[fam].label;
-    btn.dataset.family = fam;
-    btn.addEventListener('click', () => _setCamFamily(fam));
-    famRow.appendChild(btn);
-  });
-  window._syncFusionFamPills = function () {
-    famRow.querySelectorAll('.fusion-fam-pill').forEach(b => {
-      b.classList.toggle('active', b.dataset.family === camFamily);
-    b.setAttribute('aria-pressed', String(b.dataset.family === camFamily));
-    });
-  };
-
-  // ── AUDIO REACT — writes the same global scrAudioReactVal GLITCH uses,
-  // so the intensity slider is shared between FUSION and GLITCH. Keeps the
-  // GLITCH tab's own slider (if present in the DOM) in sync both ways.
-  const reactEl = document.getElementById('fusionReact');
-  const vReactEl = document.getElementById('vFusionReact');
-  reactEl.value = scrAudioReactVal;
-  vReactEl.textContent = scrAudioReactVal + '%';
-  reactEl.addEventListener('input', () => {
-    scrAudioReactVal = +reactEl.value;
-    vReactEl.textContent = scrAudioReactVal + '%';
-    const glitchEl = document.getElementById('scrAudioReact');
-    const glitchValEl = document.getElementById('vScrAudioReact');
-    if (glitchEl) glitchEl.value = scrAudioReactVal;
-    if (glitchValEl) glitchValEl.textContent = scrAudioReactVal + '%';
-    saveSettings();
-  });
-  // Keep FUSION's slider in sync if GLITCH's own slider changes it first.
-  const glitchReactEl = document.getElementById('scrAudioReact');
-  if (glitchReactEl) {
-    glitchReactEl.addEventListener('input', () => {
-      reactEl.value = scrAudioReactVal;
-      vReactEl.textContent = scrAudioReactVal + '%';
-    });
-  }
-
-  // ── Photo snap ────────────────────────────────────────────────────
-  // La foto sale del cuadro entero de la cámara, a su medida (hasta 4096 de lado).
-  async function _fusionFoto() {
-    const nat = _fusionNativa(), m = _estudioMedida(nat.w, nat.h, 'foto');
-    const src = _estudioBuf(null, m.w, m.h), sctx = src.getContext('2d');
-    sctx.imageSmoothingQuality = 'high';
-    if (vid.videoWidth) sctx.drawImage(vid, 0, 0, m.w, m.h);
-    else {
-      const v = _estudioMedida(nat.w, nat.h, 'vista', _fusionArea), live = _fusionGetSrcCanvas(v.w, v.h);
-      if (!live) { src.width = src.height = 0; return null; }
-      sctx.drawImage(live, 0, 0, m.w, m.h);
-    }
-    const audio = ((extAudioMode || extMicOnlyMode) && extAnalyser) ? FlipAudioReact.read() : null;
-    return _estudioFoto(FUSION_STEPS, src, _estudioMedida(nat.w, nat.h, 'look'), audio);
-  }
-  document.getElementById('btnFusionSnap').addEventListener('click', async () => {
-    if (!fusionRunning) { flipToast('Enciende la cámara primero.'); return; }
-    flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 120);
-    let blob = null;
-    try { blob = await _fusionFoto(); } catch (e) { console.error('FUSION foto: ' + (e && e.message || e)); }
-    await saveBlob(blob || await _canvasToJpeg(fusionCanvas), _flipName('fusion', 'jpg'));
-  });
-
-  // ── Video record — pattern copied from FLOW's btnSflowRec ──────────
-  let _fuRecorder = null, _fuRecChunks = [], _fuRecMime = '', _fuRecTimer = null, _fuRecJob = null;
-  const btnFusionRec = document.getElementById('btnFusionRec');
-  const _fuRecResetUI = () => {
-    clearInterval(_fuRecTimer); btnFusionRec.style.color = '';
-    btnFusionRec.classList.remove('recording');
-    btnFusionRec.querySelector('.btn-icon').textContent = '⏺';
-    btnFusionRec.querySelector('.btn-label').textContent = 'REC';
-  };
-  btnFusionRec.addEventListener('click', async () => {
-    if (_fuRecorder && _fuRecorder.state !== 'inactive') { _stopRecorderSafely(_fuRecorder); return; }
-    if (_flipRecBusy()) return;
-    if (!fusionRunning) { flipToast('Enciende la cámara primero.'); return; }
-    _fuRecChunks = [];
-    try {
-      const nat = _fusionNativa();
-      _fusionRecDims = _estudioMedida(nat.w, nat.h, 'video');   // (el bucle pinta ya a la medida del video)
-      _fuRecJob = await _estudioGrabacion(fusionCanvas, _fusionRecDims, 30, 6_000_000);
-      _fuRecorder = _fuRecJob.recorder;
-      _fuRecMime = _fuRecJob.mime;
-    } catch (e) {
-      if (_fuRecJob) { _fuRecJob.cleanup(); _fuRecJob = null; }
-      _fusionRecDims = null; _estudioTrasToma();
-      globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
-    }
-    const releaseFuFinalize = _bindRecorderFinalize(_fuRecorder, {
-      addChunk: chunk => _fuRecChunks.push(chunk),
-      onFinalize: async () => {
-        releaseFuFinalize();
-        if (_fuRecJob) { _fuRecJob.cleanup(); _fuRecJob = null; }
-        _fusionRecDims = null; _estudioTrasToma();
-        _fuRecorder = null;
-        _fuRecResetUI();
-        if (!_fuRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
-        _fuRecMime = _resolveRecordedMime(_fuRecMime, _fuRecChunks);
-        const blob = new Blob(_fuRecChunks, { type: _fuRecMime });
-        await saveBlob(blob, _flipName('fusion', _videoExtFromMime(_fuRecMime)));
-      }
-    });
-    _fuRecorder.start(250);
-    let fuS = 0;
-    _fuRecTimer = setInterval(() => {
-      fuS++;
-      const mm = String(fuS/60|0).padStart(2,'0'), ss = String(fuS%60).padStart(2,'0');
-      btnFusionRec.querySelector('.btn-label').textContent = mm + ':' + ss;
-      if (fuS >= 110) btnFusionRec.style.color = '#ff4444';
-      if (fuS >= 120) { clearInterval(_fuRecTimer); _stopRecorderSafely(_fuRecorder); }
-    }, 1000);
-    btnFusionRec.classList.add('recording');
-    btnFusionRec.querySelector('.btn-icon').textContent = '⏹';
-  });
-
-  // Stop an in-flight recording if the user leaves FUSION
-  window._fusionStopRecording = function () {
-    if (_fuRecorder && _fuRecorder.state !== 'inactive') _stopRecorderSafely(_fuRecorder);
-  };
-})();
-
-// ════════════════════════════════════════════════════════════════════
 // EDIT — F5: layered pipeline editor. Choose a SOURCE (cam / photo /
 // video / audio) and stack up to 3 chainable engine steps (CAM family /
 // GLITCH), reorderable and bypassable, through the PIPELINE KEYSTONE
-// (runPipeline, see FLIP_STEP_ENGINES above). Own rAF loop, like FUSION
-// and FLOW. Non-destructive: the source media is only ever read into a
+// (runPipeline, see FLIP_STEP_ENGINES above). Own rAF loop, like FLOW.
+// Non-destructive: the source media is only ever read into a
 // working canvas per frame, never mutated.
 //
 // GLITCH params in EDIT (BLOQUE 5): each GLITCH layer row has a ⚙ button
@@ -20630,7 +20347,7 @@ _editLoop.maxFps = 24;
     await saveBlob(blob || await _canvasToJpeg(editCanvas), _flipName('edit', 'jpg'));
   });
 
-  // ── Video record — pattern copied from FUSION/FLOW's recorder flow ───
+  // ── Video record — pattern copied from FLOW's recorder flow ───
   let _edRecorder = null, _edRecChunks = [], _edRecMime = '', _edRecTimer = null, _edRecJob = null;
   const btnEditRec = document.getElementById('btnEditRec');
   const _edRecResetUI = () => {

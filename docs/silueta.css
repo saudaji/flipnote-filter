@@ -170,7 +170,7 @@ body[data-piel="interfaz"].portal-mode #osdHint {
 }
 body[data-piel="interfaz"] .rollo-pie { display: none !important; }
 /* Las pantallas de los demás modos: la imagen sola, sin marco de aparato. */
-body[data-piel="interfaz"] :is(#asciiCanvas, #sonoCanvas, #wmpCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas, #uploadCanvas) { box-shadow: none !important; border-radius: 0 !important; }
+body[data-piel="interfaz"] :is(#asciiCanvas, #sonoCanvas, #wmpCanvas, #sflowCanvas, #scrashCanvas, #editCanvas, #uploadCanvas) { box-shadow: none !important; border-radius: 0 !important; }
 
 /* ── La mancha ──
    Cada pieza que se toca es una mancha de color. Hasta que silueta.js tiene horneados los bordes, la
@@ -877,11 +877,11 @@ body[data-piel="interfaz"].si-bordes-listos .cs-rack { border-image: var(--si-f-
 /* Rótulos y valores: minúsculas en la tinta suave de la banda; el valor, cifras tabulares en marfil (sin
    la letra de puntos ni su resplandor ámbar); mientras se gira, en el ámbar de aviso. */
 body[data-piel="interfaz"][data-tab="cam"] #palettes :is(.cs-slot > [class$="-lbl"], .cs-slot > .cs-lbl, .cs-cell > .cs-lbl, .cs-slot .zoom-meta > :first-child, .cs-slot .fps-toggle > label),
-body[data-piel="interfaz"] :is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-lbl {
+body[data-piel="interfaz"] :is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-lbl {
   font: 600 10px/1 var(--si-fuente) !important; font-stretch: normal !important; letter-spacing: -.01em !important; text-transform: lowercase !important; color: var(--si-banda-suave) !important; opacity: 1 !important;
 }
 body[data-piel="interfaz"][data-tab="cam"] #palettes :is(.cs-slot > [class$="-val"], .cs-slot > .cs-val, .cs-slot .fps-val, .cs-slot .zoom-val),
-body[data-piel="interfaz"] :is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-val {
+body[data-piel="interfaz"] :is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-val {
   font: 700 11.5px/1 var(--si-fuente) !important; letter-spacing: 0 !important; font-variant-numeric: tabular-nums; color: var(--si-banda-tinta) !important; text-shadow: none !important; text-transform: none !important;
 }
 body[data-piel="interfaz"][data-tab="cam"] #palettes .cs-pane[data-cs-n="6"] .cs-slot > [class$="-lbl"], body[data-piel="interfaz"][data-tab="cam"] #palettes .cs-pane[data-cs-rows="2"] .cs-slot > [class$="-lbl"] { font-size: 9px !important; }

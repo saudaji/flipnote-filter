@@ -11,7 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { launch, openFlip, cierraPrimera, probe, PIXEL, openModule, pickVariant, pickCamera } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, probe, PIXEL, openModule, entraCapas, pickVariant, pickCamera } = require('./lib/harness.cjs');
 
 const args = process.argv.slice(2);
 const refAt = args.indexOf('--old-ref');
@@ -117,8 +117,8 @@ async function cameraMedia(browser) {
   await page.locator(MODE).click();
   step('VECTOR visor ↔ foto y vídeo', { photo: +vectorPhotoMatch.toFixed(3), video: +vectorMatch.toFixed(3) });
 
-  // 4 · EDIT: importa la foto y el vídeo de CAM y exporta.
-  await openModule(page, 'edit');
+  // 4 · EDIT: importa la foto y el vídeo de CAM y exporta. (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa)
+  await entraCapas(page);
   await page.setInputFiles('#editFileInput', path.join(out, 'foto-night.jpg'));
   await page.waitForTimeout(900);
   const editPhoto = await measure(page, await download(page, () => page.locator('#deckShutter').click(), 'edit-desde-foto'), [64, 48]);

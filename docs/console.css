@@ -222,14 +222,14 @@ body[data-tab="cam"] #palettes #auto03ModeNote {
    El panel de cada módulo pasa a ser una placa como la de CAM, atornillada entre el visor y los
    botones: perillas en vez de deslizadores, y nada que desplazar. Los mandos de siempre siguen
    dentro, ocultos; la placa (console.js, RACKS) los gobierna. */
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls).cs-host {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls).cs-host {
   --cu: 1px; --cs-ink: #e9e3d2;
   background: none !important; border: 0 !important; box-shadow: none !important; gap: 0 !important;
   padding: 6px 0 9px !important; min-height: 0 !important; max-height: none !important; height: auto !important; overflow: visible !important;
   flex-direction: column !important; align-items: center !important; justify-content: flex-end !important;
   -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls).cs-host > :not(.cs-rack) { display: none !important; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls).cs-host > :not(.cs-rack) { display: none !important; }
 .cs-rack {
   position: relative; box-sizing: border-box; flex: none; width: calc(384 * var(--cu));
   padding: calc(10 * var(--cu)) calc(13 * var(--cu)) calc(12 * var(--cu));
@@ -238,30 +238,30 @@ body[data-tab="cam"] #palettes #auto03ModeNote {
   color: var(--cs-ink); font-family: var(--font-ui);
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cs-rack * { box-sizing: border-box; text-shadow: none !important; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cs-rack * { box-sizing: border-box; text-shadow: none !important; }
 /* Páginas: todas ocupan la misma celda, así la placa mide siempre lo que la más alta. */
 .cs-rack .cr-pages { display: grid; }
 .cs-rack .cr-page { grid-area: 1 / 1; display: flex; flex-direction: column; justify-content: center; visibility: hidden; min-width: 0; }
 .cs-rack .cr-page.is-on { visibility: visible; }
 /* Perillas */
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-knobs { display: flex !important; justify-content: center; height: calc(100 * var(--cu)); --cs-k: 74; margin: 0 !important; padding: 0 !important; }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-knobs[data-cs-n="5"] { --cs-k: 69; }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-page.is-tight .cr-knobs { height: calc(88 * var(--cu)); --cs-k: 62; }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-slot {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-knobs { display: flex !important; justify-content: center; height: calc(100 * var(--cu)); --cs-k: 74; margin: 0 !important; padding: 0 !important; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-knobs[data-cs-n="5"] { --cs-k: 69; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-page.is-tight .cr-knobs { height: calc(88 * var(--cu)); --cs-k: 62; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-slot {
   display: flex !important; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0;
   flex: 0 0 calc(100% / var(--cs-n, 5)); max-width: calc(100% / var(--cs-n, 5)); margin: 0 !important; padding: 0 !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-lbl {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-lbl {
   order: 2; display: block !important; margin: calc(-2 * var(--cu)) 0 0 !important; padding: 0 !important; min-width: 0 !important; width: auto !important;
   font: 700 calc(7.4 * var(--cu)) / 1 var(--font-ui) !important; font-stretch: 78%; letter-spacing: .06em !important; text-transform: uppercase;
   color: var(--cs-ink) !important; opacity: .94; white-space: nowrap; text-align: center !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-val {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-val {
   order: 3; display: block !important; margin: calc(3.5 * var(--cu)) 0 0 !important; padding: 0 !important; min-width: 0 !important; width: auto !important;
   font: 800 calc(10 * var(--cu)) / 1 var(--font-dot) !important; letter-spacing: .05em !important; color: var(--mustard) !important; text-align: center !important;
   text-shadow: 0 0 calc(5 * var(--cu)) rgba(240, 174, 43, .42) !important; white-space: nowrap; text-transform: uppercase;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-page.is-tight .cr-val { font-size: calc(9 * var(--cu)) !important; margin-top: calc(2.5 * var(--cu)) !important; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-page.is-tight .cr-val { font-size: calc(9 * var(--cu)) !important; margin-top: calc(2.5 * var(--cu)) !important; }
 /* Teclas, con su rótulo y su filete serigrafiados */
 .cs-rack .cr-keys { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: calc(6 * var(--cu)) calc(5 * var(--cu)); padding: calc(22 * var(--cu)) calc(2 * var(--cu)) calc(6 * var(--cu)); min-width: 0; }
 .cs-rack .cr-keys[data-label]::before {
@@ -275,7 +275,7 @@ body[data-tab="cam"] #palettes #auto03ModeNote {
 :is(body[data-tab="cam"] #palettes, .cs-rack) .cs-key:disabled { opacity: .45; }
 /* Fila partida: perillas a la izquierda, teclas a la derecha */
 .cs-rack .cr-split { display: flex; align-items: stretch; gap: calc(8 * var(--cu)); }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #scrashControls) .cr-split > .cr-knobs { flex: none; width: calc(var(--cs-n, 1) * 82 * var(--cu)); --cs-k: 74; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #scrashControls) .cr-split > .cr-knobs { flex: none; width: calc(var(--cs-n, 1) * 82 * var(--cu)); --cs-k: 74; }
 .cs-rack .cr-split > .cr-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 /* La fila de abajo: pestañas de página a la izquierda, teclas sueltas a la derecha */
 .cs-rack .cr-tabs { position: relative; display: flex; align-items: stretch; gap: calc(5 * var(--cu)); margin-top: calc(8 * var(--cu)); padding: calc(9 * var(--cu)) calc(2 * var(--cu)) calc(2 * var(--cu)); }
@@ -305,7 +305,7 @@ body[data-tab="cam"] #palettes .cs-pane .cs-slot {
   position: absolute !important; visibility: hidden; pointer-events: none; overflow: hidden;
   width: 1px !important; max-width: 1px !important; height: 1px !important;
 }
-:is(#sonoHUD,#wmpHUD,#fusionHUD,#sflowHUD,#scrashControls) .cr-page .cr-knobs { display:none !important; }
+:is(#sonoHUD,#wmpHUD,#sflowHUD,#scrashControls) .cr-page .cr-knobs { display:none !important; }
 .cs-rack, body[data-tab="cam"] #palettes { touch-action: manipulation; }
 .cs-bank {
   --wheel-ink: #fff4db; --wheel-accent: #ffc46a; --wheel-bed: #252729; --chip-face: #34383b;
@@ -388,12 +388,12 @@ body[data-tab="cam"] #palettes #csSections .cs-key { flex:1 0 auto !important; m
 .cs-rack .cs-bank { margin-bottom:0; }
 .cs-rack .cs-bank .cs-chip { min-height:44px !important; }
 #sonoHUD .cs-rack { padding-block:4px; }
-:is(#wmpHUD,#fusionHUD) .cs-rack .cr-split { min-width:0; }
+#wmpHUD .cs-rack .cr-split { min-width:0; }
 #wmpHUD .cs-rack .cr-split > .cr-keys, #wmpHUD .cs-rack .cr-split > .cr-col { flex:1 1 0; }
-:is(#wmpHUD,#fusionHUD) .cs-rack .cr-keys {
+#wmpHUD .cs-rack .cr-keys {
   flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; touch-action:pan-x;
 }
-:is(#wmpHUD,#fusionHUD) .cs-rack .cr-keys > .cs-key { flex:1 0 auto !important; min-width:54px !important; }
+#wmpHUD .cs-rack .cr-keys > .cs-key { flex:1 0 auto !important; min-width:54px !important; }
 :is(#wmpHUD,#sflowHUD) .cs-rack { padding-block:calc(4 * var(--cu)); }
 /* En la placa de menor altura, GRANO comparte la fila de las teclas de captura. */
 #palettes.cs-low[data-sec="cam"] #filmEditPanel .cs-bank:has(.cs-segment) { position:relative; row-gap:8px; }

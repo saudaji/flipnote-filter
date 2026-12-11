@@ -532,8 +532,15 @@ const KIT = () => {
     if (shots) await page.screenshot({ path: path.join(shots, 'app-galeria' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 82 });
     assert.ok(gal.cartas === 4 && gal.elegida === nueva.c.nombre, 'la galería tiene las cuatro y la nueva elegida: ' + JSON.stringify(gal));
     await page.locator('#texGaleria .clon-carta.is-on').click();                                   // (tocar la elegida no cambia nada)
-    // (ticket 48) EDITAR: la PÁGINA entra a ESTUDIO como la foto que se edita (en su proporción)
+    // (estudio-uno) EDITAR lleva la PÁGINA a ESTUDIO (su página) como la foto de un proyecto nuevo (aquí la salida se anota
+    // en vez de navegar: la llegada de verdad la prueba tests/estudio-entrada.cjs); el motor de CAPAS —la página como su
+    // foto y la capa TEXTURA— se sigue probando, entrando por programa con el EDITAR de antes.
+    await page.evaluate(() => { window.__aEstudio = []; window.__abreEstudio = flipShell.abreEstudio; flipShell.abreEstudio = e => window.__aEstudio.push(e); });
     await page.locator('#texGaleria [data-tex="editar"]').click();
+    await page.waitForFunction(() => window.__aEstudio.length === 1, null, { timeout: 8000 });
+    const aEstudio = await page.evaluate(async () => { const e = window.__aEstudio[0], f = e.fotoId ? await flipProyectos.foto(e.fotoId) : null; flipShell.abreEstudio = window.__abreEstudio; return { que: e.que, nombre: e.nombre, foto: !!f && f.size > 0, galeria: !document.getElementById('texGaleria').hidden, tab: activeTab }; });
+    assert.deepEqual(aEstudio, { que: 'foto', nombre: nueva.c.nombre, foto: true, galeria: false, tab: 'cam' }, 'EDITAR lleva la página a ESTUDIO como foto: ' + JSON.stringify(aEstudio));
+    await page.evaluate(id => flipTexturas.editarEnCapas(id, { origen: 'galeria' }), nueva.c.id);
     await page.waitForFunction(() => activeTab === 'edit', null, { timeout: 8000 });
     await page.waitForFunction(id => editSource.type === 'photo' && window.flipEstudio && flipEstudio.estado().escaneo === id, nueva.c.id, { timeout: 8000 });
     await page.waitForTimeout(300);

@@ -1100,19 +1100,17 @@ const flipLab = (function () {
     if (sheets) sheets.release();
     if (mini) { mini.width = mini.height = 0; mini = null; }
   }
-  function boot() {
-    if (window.flipShell && flipShell.overlay) flipShell.overlay('estampillas', { tab: 'cam', enter, exit });
-    const key = document.getElementById('stampLab');
-    if (key) key.addEventListener('click', () => {
-      const v = typeof camVariant === 'string' ? camVariant : 'ENGR';
-      seeded = v === 'MIA' ? cameraDesign() : fromFactory(v);
-      if (window.flipShell && flipShell.goModule) flipShell.goModule('estampillas');
-    });
+  // (estudio-uno) ESTAMPILLAS ya no es un modo: su diseñador vive en ESTUDIO (estudio2/). Este archivo llega a
+  // demanda con PRINT y sirve para dos cosas: pintar TUYA en la cámara (renderCamera, con flip.estampillas.camara)
+  // y armar el diseño que DISEÑAR manda a ESTUDIO (semilla). La sección de antes ya no se registra.
+  // El diseño con el que DISEÑAR abre ESTUDIO: el de fábrica de CREMA/NEGRA/SOL con los ajustes de PRINT, o el de TUYA.
+  function semilla(variant) {
+    const v = typeof variant === 'string' ? variant : 'ENGR';
+    return JSON.parse(JSON.stringify(v === 'MIA' ? cameraDesign() : clampDesign(fromFactory(v))));
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else setTimeout(boot, 0);
 
   const api = {
-    get active() { return state.active; }, frame, enter, exit, renderCamera, undo, redo,
+    get active() { return state.active; }, frame, enter, exit, renderCamera, semilla, undo, redo,
     // (un diseño cualquiera, acotado a lo que se sabe pintar: para las hojas y las pruebas)
     paint: (g, W, H, d, src, o) => paint(g, W, H, clampDesign(d), src, o), layout: (d, W, H) => layout(clampDesign(d), W, H),
     // (solo pruebas)

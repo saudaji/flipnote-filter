@@ -14,7 +14,7 @@
 //     NO va ninguna foto;
 //   · la galería es la hoja de CLON: tocar una textura la elige y la enseña grande y repetida en el visor; se
 //     renombra, se borra con dos toques (uno solo no borra) y se puede deshacer; EDITAR —en la galería y junto
-//     a la tira— abre ESTUDIO con la página como la foto que se edita (evento «flip-escaneo-editar», ticket 48);
+//     a la tira— lleva la página a ESTUDIO (su página, estudio-uno) como la foto de un proyecto nuevo;
 //   · LUZ aparece solo si la cámara declara linterna; la enciende y apaga; se apaga sola al salir de
 //     ESCÁNER, con la cámara de frente y con la página oculta, y vuelve sola al volver a ESCÁNER.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/escaner.cjs
@@ -217,32 +217,35 @@ async function flujo(browser, medida, opts) {
   const nombre = await page.evaluate(async id => (await flipTexturas.list()).find(c => c.id === id).nombre, llego.id);
   assert.equal(nombre, 'LINO DEL PATIO', medida + ': se renombra desde su nombre');
 
-  // 6 · EDITAR desde la galería (ticket 48): ESTUDIO se abre con la PÁGINA como la foto que se edita
+  // 6 · EDITAR desde la galería (estudio-uno: a ESTUDIO, su página): la PÁGINA va como la foto de un proyecto nuevo,
+  //     guardada tal cual en las fotos de ESTUDIO (flip-estudio2/fotos). Aquí la salida a la página se anota en vez de
+  //     navegar (la llegada de verdad la prueba tests/estudio-entrada.cjs) y la prueba sigue en la misma página.
   const volverACam = async () => {
     await press(page.locator('#shellModule'));
     await press(page.locator('#shellLauncher [data-module="cam"]'));
     await page.waitForFunction(() => activeTab === 'cam' && camFamily === 'ESCANER' && vid.videoWidth > 0, null, { timeout: 10000 });
     await page.waitForTimeout(500);
   };
-  // (ESTUDIO la toma —preventDefault— y la abre como su foto: editSource { type: 'photo' }, con el número del escaneo)
-  const editaEn = () => page.evaluate(() => ({ tab: activeTab, evento: window.__editar[window.__editar.length - 1] || null, fuente: typeof editSource !== 'undefined' ? editSource.type : null, escaneo: window.flipEstudio ? flipEstudio.estado().escaneo : null, lienzo: [editCanvas.width, editCanvas.height] }));
-  const limpiaFondo = () => page.evaluate(() => { for (let i = editSteps.length - 1; i >= 0; i--) if (editSteps[i].engine === 'textura') editSteps.splice(i, 1); if (window._editPonFuente && editSource.type !== 'cam') window._editPonFuente({ type: 'cam' }); if (window._editRefresh) window._editRefresh(); });
+  await page.evaluate(() => { window.__aEstudio = []; flipShell.abreEstudio = entra => window.__aEstudio.push(entra); });
+  const editaEn = n => page.evaluate(async n => {
+    const entra = window.__aEstudio[n - 1] || null, foto = entra && entra.fotoId ? await flipProyectos.foto(entra.fotoId) : null;
+    return { entra, foto: foto ? { size: foto.size, type: foto.type } : null, capas: window.__editar.length, galeria: !document.getElementById('texGaleria').hidden, tab: activeTab };
+  }, n);
+  const pagina = await page.evaluate(async id => { const r = await flipTexturas.get(id), b = r && (r.cruda || r.blob); return { size: b.size, type: b.type }; }, llego.id);
   await press(page.locator('#texGaleria [data-tex="editar"]'));
-  await page.waitForFunction(id => activeTab === 'edit' && editSource.type === 'photo' && window.flipEstudio && flipEstudio.estado().escaneo === id, llego.id, { timeout: 10000 });
-  await page.waitForTimeout(300);
-  const f1 = await editaEn();
-  await shot('9-editar-estudio');
-  assert.ok(f1.evento && f1.evento.id === llego.id && f1.evento.blob && f1.evento.tomado && f1.evento.origen === 'galeria', medida + ': EDITAR abre ESTUDIO con la página como su foto: ' + JSON.stringify(f1));
-  await limpiaFondo();
+  await page.waitForFunction(() => window.__aEstudio.length === 1, null, { timeout: 10000 });
+  const f1 = await editaEn(1);
+  assert.ok(f1.entra && f1.entra.que === 'foto' && /^f/.test(f1.entra.fotoId) && f1.entra.nombre === 'LINO DEL PATIO', medida + ': EDITAR lleva la página a ESTUDIO como foto: ' + JSON.stringify(f1));
+  assert.deepEqual(f1.foto, pagina, medida + ': la página se guarda tal cual en las fotos de ESTUDIO');
+  assert.deepEqual([f1.capas, f1.galeria, f1.tab], [0, false, 'cam'], medida + ': ni CAPAS ni la galería se quedan abiertos');
   await volverACam();
   // 7 · EDITAR junto a la tira: un toque
   const editarKey = page.locator('.tex-rapidas [data-tex="editar"]:visible, .tex-teclas [data-tex="editar"]:visible').first();
   await press(editarKey);
-  await page.waitForFunction(id => activeTab === 'edit' && window.__editar.length === 2 && editSource.type === 'photo' && flipEstudio.estado().escaneo === id, llego.id, { timeout: 10000 });
-  const f2 = await editaEn();
-  assert.ok(f2.evento.id === llego.id && f2.evento.origen === 'tira', medida + ': EDITAR junto a la tira, en un toque: ' + JSON.stringify(f2));
-  step(medida + ': EDITAR (galería y tira) lleva la página al editor como su foto', { evento: f1.evento, fuente: f1.fuente, lienzo: f1.lienzo });
-  await limpiaFondo();
+  await page.waitForFunction(() => window.__aEstudio.length === 2, null, { timeout: 10000 });
+  const f2 = await editaEn(2);
+  assert.ok(f2.entra.que === 'foto' && f2.entra.nombre === 'LINO DEL PATIO' && f2.foto && f2.foto.size === pagina.size, medida + ': EDITAR junto a la tira, en un toque: ' + JSON.stringify(f2));
+  step(medida + ': EDITAR (galería y tira) lleva la página a ESTUDIO como foto', { entra: f1.entra.que, foto: f1.foto });
   await volverACam();
 
   // 8 · Borrarla: un toque no borra (pide confirmar); el segundo sí, y se puede deshacer

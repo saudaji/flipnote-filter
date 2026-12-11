@@ -184,9 +184,10 @@ async function main() {
       await measure('cam DSI + hoja abierta');
       await page.keyboard.press('Escape');
     }
-    for (const key of ['portal', 'ascii', 'sflow', 'scrash', 'fusion', 'sono', 'wmp', 'edit']) {
+    // (estudio-uno: FUSIÓN se retiró; CAPAS ya no tiene tecla en MODOS y se entra por programa)
+    for (const key of ['portal', 'ascii', 'sflow', 'scrash', 'sono', 'wmp', 'edit']) {
       if (!want(key)) continue;
-      await open(key);
+      if (key === 'edit') { await page.evaluate(() => flipShell.goModule('edit')); await page.waitForFunction(() => flipShell.module() === 'edit', null, { timeout: 15000 }); } else await open(key);
       await measure(key, key === 'portal' || key === 'sflow' ? 6000 : 1800);
     }
     if (want('stage')) {

@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pickCamera, launch, openFlip, probe, openModule, pickVariant, abreSeccion } = require('./lib/harness.cjs');
+const { pickCamera, launch, openFlip, probe, openModule, entraCapas, pickVariant, abreSeccion } = require('./lib/harness.cjs');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-flows-')));
 fs.mkdirSync(out, { recursive: true });
@@ -188,8 +188,9 @@ async function main() {
         await page.waitForTimeout(40);
       }
     }
-    for (const tab of ['ascii', 'sono', 'wmp', 'scrash', 'fusion', 'sflow', 'edit', 'stage', 'cam']) {
-      await openModule(page, tab);
+    // (estudio-uno: FUSIÓN se retiró; CAPAS ya no tiene tecla en MODOS y se entra por programa)
+    for (const tab of ['ascii', 'sono', 'wmp', 'scrash', 'sflow', 'edit', 'stage', 'cam']) {
+      if (tab === 'edit') await entraCapas(page); else await openModule(page, tab);
       await page.waitForTimeout(120);
     }
     // Los módulos de audio sueltan la cámara; FLOW la recupera y arranca solo, sin pulsar nada.

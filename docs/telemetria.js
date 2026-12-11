@@ -5,7 +5,7 @@
   const POR_DEFECTO = 'no';
   const VERSION = 'flipnote-filter-v167-beta'; // La prueba la coteja con CACHE del servicio.
   const KEY = 'flip.telemetria', FIRST = KEY + '.inicio', LAST = KEY + '.ultimo', INSTALLED = KEY + '.instalada';
-  const modules = ['cam','up','ascii','sono','wmp','scrash','fusion','sflow','edit','stage','portal','estampillas'];
+  const modules = ['cam','up','ascii','sono','wmp','scrash','sflow','edit','stage','portal'];
   const origins = ['arranque','aplicación','promesa','cámara','sensor','grabación','carrete','gráficos'];
   const names = ['abre','camara','modulo','look','foto','video','guardado','instalada','ritmo','pase','elige','vio','volvio','recorrido'];
   const tab = () => modules.includes(document.body?.dataset.tab) ? document.body?.dataset.tab : 'cam';

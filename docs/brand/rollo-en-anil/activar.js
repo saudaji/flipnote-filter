@@ -152,7 +152,6 @@
   "ascii": "<path d=\"M4 18 8 6l4 12m-7-4h6m4-6h5m-5 4h3m-3 4h5\" stroke-width=\"2\"/>",
   "sflow": "<path d=\"M4 15c6 2 4-7 9-7h7m-6-3 6 3-5 4M4 19c5 1 8-3 9-5\" stroke-width=\"2\"/>",
   "scrash": "<path d=\"M4 8h8l-3 4h9m2-4v8h-8l2-3M4 12v4h4\" stroke-width=\"2\"/>",
-  "fusion": "<path d=\"M14 10a5 5 0 1 0-10 0 5 5 0 0 0 10 0m6 4a5 5 0 1 0-10 0 5 5 0 0 0 10 0\" stroke-width=\"2\"/>",
   "sono": "<path d=\"M4 12h2c2 0 2-6 4-6s2 12 4 12 2-6 4-6h2\" stroke-width=\"2\"/>",
   "wmp": "<path d=\"M4 17v-5m5 7V8m6 11V5m5 12v-7\" stroke-width=\"2\"/>",
   "edit": "<path d=\"M5 7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zm0 3h14m-9 3 4 2-4 2z\" stroke-width=\"2\"/>",
@@ -201,10 +200,6 @@
   "scrash": [
     "#F77F50",
     "#242646"
-  ],
-  "fusion": [
-    "#008048",
-    "#FFF3DC"
   ],
   "sono": [
     "#90C578",

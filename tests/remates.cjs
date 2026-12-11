@@ -153,7 +153,9 @@ async function checkTheme(page, piel) {
     await paint(page);
     if (piel === 'interfaz') {
       const ratios = await contrast(page, launcher);
-      assert.ok(ratios.length >= 17, 'se midieron los nombres, la apariencia y el cierre del lanzador');
+      // (estudio-uno: cuatro piezas menos en el lanzador —las teclas CAPAS, FUSIÓN e IDENTIDAD y la tarjeta ESTAMPILLAS se retiraron—;
+      //  se miden 4 nombres de tarjeta, 7 variantes y 4 fichas de apariencia: 15, antes 19)
+      assert.ok(ratios.length >= 15, 'se midieron los nombres, la apariencia y el cierre del lanzador: ' + JSON.stringify(ratios.map(r => r.label)));
       assert.deepEqual(ratios.filter(item => item.ratio < 4.5), [], 'lanzador abierto durante el cambio a ' + theme);
       const animadas = await page.locator(launcher).evaluateAll(nodes => nodes.filter(n => {
         const prop = getComputedStyle(n.closest('button') || n).transitionProperty;

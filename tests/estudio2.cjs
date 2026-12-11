@@ -65,18 +65,19 @@ async function main() {
     const bajadas = [];
     page.on('download', d => bajadas.push(d.suggestedFilename()));
 
-    // 1 · Desde la app: MODOS → ESTUDIO → IDENTIDAD.
+    // 1 · Desde la app: MODOS → ESTUDIO (estudio-uno: un toque).
     await page.goto(origin);
     await until(page, () => document.readyState === 'complete' && typeof flipShell === 'object');
     if (await page.evaluate(() => !document.getElementById('splash').classList.contains('hidden'))) await page.tap('#btnSplashOriginal');
     await until(page, () => document.getElementById('splash').classList.contains('hidden') && flipShell.module() === 'cam');
     await until(page, () => navigator.serviceWorker.getRegistration().then(reg => !!(reg && reg.active && reg.active.state === 'activated')));
     await page.tap('#shellModule');
-    const puerta = page.locator('#shellLauncher [data-mode="estudio"] a.launcher-sub');
+    // (estudio-uno) ESTUDIO es una sola tarjeta, de un toque, que abre su página (ya no hay tecla IDENTIDAD dentro)
+    const puerta = page.locator('#shellLauncher [data-mode="estudio"]');
     await puerta.waitFor({ state: 'visible' });
-    const tecla = await puerta.evaluate(a => { const r = a.getBoundingClientRect(), b = a.parentElement.querySelector('button').getBoundingClientRect(); return { texto: a.textContent, alto: Math.round(r.height), altoVecina: Math.round(b.height), arriba: Math.round(r.top - b.top), dentro: r.right <= innerWidth && r.left >= 0 }; });
-    assert.equal(tecla.texto, 'IDENTIDAD');
-    assert.ok(tecla.alto >= 44 && tecla.alto === tecla.altoVecina && tecla.arriba === 0 && tecla.dentro, 'la tecla IDENTIDAD va en fila con las otras: ' + JSON.stringify(tecla));
+    const tecla = await puerta.evaluate(a => { const r = a.getBoundingClientRect(), b = document.querySelector('#shellLauncher [data-mode="stage"]').getBoundingClientRect(); return { texto: a.textContent.trim(), alto: Math.round(r.height), altoVecina: Math.round(b.height), dentro: r.right <= innerWidth && r.left >= 0, puerta: a.dataset.puerta }; });
+    assert.equal(tecla.texto, 'ESTUDIO');
+    assert.ok(tecla.alto >= 44 && tecla.alto === tecla.altoVecina && tecla.dentro && tecla.puerta === './estudio2/', 'la tarjeta ESTUDIO mide como STAGE y lleva a su página: ' + JSON.stringify(tecla));
     await Promise.all([page.waitForURL('**/estudio2/'), puerta.tap()]);
     await until(page, () => document.readyState === 'complete' && document.querySelectorAll('#gallery .card canvas').length === 8);
     await page.waitForTimeout(600);

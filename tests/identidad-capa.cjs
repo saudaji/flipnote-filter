@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { launch, openFlip, openModule, URL } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas, URL } = require('./lib/harness.cjs');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-identidad-capa-')));
 fs.mkdirSync(out, { recursive: true });
@@ -51,7 +51,7 @@ async function main() {
       await page.waitForTimeout(300);
     };
     const entra = async () => {
-      await openModule(page, 'edit');
+      await entraCapas(page);   // (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa)
       await page.waitForFunction(() => activeTab === 'edit' && editRunning && window.flipEstudio && window.flipIdentidad, null, { timeout: 15000 });
       await page.waitForTimeout(600);
     };

@@ -9,7 +9,7 @@
 //  portada—: esta la pide con window.__flipSesionPrueba.)
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, openModule, pickCamera, URL } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas, pickCamera, URL } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const pide = ctx => ctx.addInitScript(() => { window.__flipSesionPrueba = true; });
 const abrir = (browser, extra = {}) => openFlip(browser, { todoCargado: true, setupContext: pide, ...extra });
@@ -237,7 +237,7 @@ async function estudio(browser) {
     } });
   });
   const { context, page, errors } = await openFlip(browser, { todoCargado: true, setupContext: doble });
-  await openModule(page, 'edit');
+  await entraCapas(page);   // (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa)
   await page.waitForFunction(() => window.flipEstudio && activeTab === 'edit', null, { timeout: 15000 });
   await page.evaluate(() => flipEstudio.addTexto('HOLA'));
   await page.waitForTimeout(900);
@@ -245,19 +245,26 @@ async function estudio(browser) {
   await ocultar(page);
   await page.waitForTimeout(400);
   await page.reload();
+  // (estudio-uno) Una sesión guardada en CAPAS vuelve a la cámara (CAPAS ya no tiene puerta); su documento no se toca
+  // y, si se vuelve a entrar a CAPAS en el plazo, carga recibe lo que dio vuelca.
+  await page.waitForFunction(() => window.flipSesion && vid.videoWidth > 0, null, { timeout: 15000 });
+  await page.waitForTimeout(600);
+  const vuelta = await page.evaluate(() => ({ modulo: flipShell.module(), portada: !document.getElementById('splash').classList.contains('hidden'), cargado: window.__flipEstudioCargado || null }));
+  assert.equal(vuelta.portada, false); assert.equal(vuelta.modulo, 'cam', 'vuelve a la cámara');
+  assert.equal(vuelta.cargado, null, 'sin entrar a CAPAS su documento no se repone');
+  await entraCapas(page);
   await page.waitForFunction(() => window.__flipEstudioCargado, null, { timeout: 15000 });
-  const vuelta = await page.evaluate(() => ({ modulo: flipShell.module(), portada: !document.getElementById('splash').classList.contains('hidden'), cargado: window.__flipEstudioCargado }));
-  assert.equal(vuelta.portada, false); assert.equal(vuelta.modulo, 'edit', 'vuelve a ESTUDIO');
+  vuelta.cargado = await page.evaluate(() => window.__flipEstudioCargado);
   assert.deepEqual(vuelta.cargado, { capas: volcado, fondo: 48000 }, 'carga recibe lo que dio vuelca (con su imagen)');
   assert.deepEqual(errors, []);
-  step('ESTUDIO: el volcado vuelve con su imagen (doble)', vuelta.cargado);
+  step('ESTUDIO: la sesión en CAPAS vuelve a la cámara; al entrar a CAPAS, el volcado vuelve con su imagen (doble)', vuelta.cargado);
   await context.close();
 }
 
 // Y con el ESTUDIO de verdad (su propio vuelca/carga): un texto escrito vuelve tras recargar, en ESTUDIO.
 async function estudioReal(browser) {
   const { context, page, errors } = await openFlip(browser, { todoCargado: true, setupContext: ctx => ctx.addInitScript(() => { window.__flipSesionPrueba = true; }) });
-  await openModule(page, 'edit');
+  await entraCapas(page);   // (estudio-uno: CAPAS sin tecla en MODOS; se entra por programa)
   await page.waitForFunction(() => window.flipEstudio && typeof flipEstudio.vuelca === 'function' && activeTab === 'edit', null, { timeout: 15000 });
   await page.evaluate(() => flipEstudio.addTexto('HOLA'));
   await page.waitForTimeout(900);
@@ -267,13 +274,17 @@ async function estudioReal(browser) {
   await ocultar(page);
   await page.waitForTimeout(600);
   await page.reload();
+  // (estudio-uno) la sesión en CAPAS vuelve a la cámara; el texto sigue en su documento al volver a entrar a CAPAS
+  await page.waitForFunction(() => window.flipSesion && vid.videoWidth > 0, null, { timeout: 15000 });
+  await page.waitForTimeout(600);
+  const vuelta = await page.evaluate(() => ({ modulo: flipShell.module(), portada: !document.getElementById('splash').classList.contains('hidden') }));
+  assert.equal(vuelta.portada, false); assert.equal(vuelta.modulo, 'cam', 'vuelve a la cámara');
+  await entraCapas(page);
   await page.waitForFunction(() => window.flipEstudio && typeof flipEstudio.vuelca === 'function' && flipShell.module() === 'edit', null, { timeout: 15000 });
   await page.waitForFunction(() => { const d = flipEstudio.vuelca(); return d && d.steps.some(s => s.engine === 'texto' && s.params && s.params.t === 'HOLA'); }, null, { timeout: 15000 });
-  const vuelta = await page.evaluate(() => ({ modulo: flipShell.module(), portada: !document.getElementById('splash').classList.contains('hidden') }));
-  assert.equal(vuelta.portada, false); assert.equal(vuelta.modulo, 'edit', 'vuelve a ESTUDIO');
   assert.deepEqual(await textos(), antes, 'los textos son los mismos');
   assert.deepEqual(errors, []);
-  step('ESTUDIO de verdad: el texto escrito vuelve tras recargar', { textos: antes });
+  step('ESTUDIO de verdad: tras recargar, la cámara; el texto escrito sigue en CAPAS', { textos: antes });
   await context.close();
 }
 

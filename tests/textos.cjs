@@ -61,7 +61,7 @@ const cruces = (page, root) => page.evaluate(sel => {
       nombres: [...document.querySelectorAll('#flipPiel, #flipPaleta, #rolloTema, #rolloGrano')].map(b => b.getAttribute('aria-label')),
       grupo: document.querySelector('#shellLauncher .si-personal').getAttribute('aria-label'),
     }));
-    assert.deepEqual(modos.tarjetas, ['CÁMARA', 'SONO', 'ESTUDIO', 'ESTAMPILLAS', 'STAGE'], 'cada tarjeta, su nombre: ' + JSON.stringify(modos.tarjetas));
+    assert.deepEqual(modos.tarjetas, ['CÁMARA', 'SONO', 'ESTUDIO', 'STAGE'], 'cada tarjeta, su nombre: ' + JSON.stringify(modos.tarjetas));   // (estudio-uno: ESTAMPILLAS ya no es un modo)
     assert.equal(modos.relleno, 0, 'sin subtítulos, sin insignia PRO y sin rótulo APARIENCIA');
     assert.deepEqual(modos.fichas, ['PIEL INTERFAZ', 'PALETA OLIVO', 'TEMA CLARO', 'CON GRANO'], 'las fichas dicen lo que está puesto: ' + JSON.stringify(modos.fichas));
     assert.equal(modos.pulsadas, 0, 'una ficha que dice su estado no lleva además aria-pressed');
@@ -146,11 +146,8 @@ const cruces = (page, root) => page.evaluate(sel => {
     await page.waitForFunction(() => document.getElementById('portalLock'), null, { timeout: 10000 });
     const portal = await page.evaluate(() => [...document.querySelectorAll('#portalLock span, #portalErase span')].map(s => getComputedStyle(s).textTransform));
     assert.ok(portal.length && portal.every(t => t === 'lowercase'), 'PORTAL: fijar y borrar en minúsculas: ' + JSON.stringify(portal));
-    await openModule(page, 'estampillas');
-    await page.waitForFunction(() => document.querySelector('#labEstampillas .lab-tab'), null, { timeout: 10000 });
-    const lab = await page.evaluate(() => [...new Set([...document.querySelectorAll('#labEstampillas .lab-tab')].map(t => getComputedStyle(t).textTransform))]);
-    assert.deepEqual(lab, ['lowercase'], 'ESTAMPILLAS: pestañas en minúsculas');
-    step('INTERFAZ: PORTAL y ESTAMPILLAS en minúsculas');
+    // (estudio-uno: ESTAMPILLAS ya no es un modo; sus pestañas se retiraron con él)
+    step('INTERFAZ: PORTAL en minúsculas');
 
     assert.deepEqual(errors, [], 'sin errores de página');
     console.log('TEXTOS PASS');

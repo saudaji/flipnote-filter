@@ -349,7 +349,7 @@ body[data-tab="cam"] #camDeck { display: flex; }
 
 /* ── La misma botonera en los demás modos ────────────────────────────────────
    El pupitre de la cámara (última toma, FOTO/VIDEO, disparador, AJUSTES, contexto) se muda a
-   #modeDeck en ASCII, GLITCH, FUSIÓN, SONO, WMP y EDIT (shell.js). La barra antigua de cada uno
+   #modeDeck en ASCII, GLITCH, SONO, WMP y EDIT (shell.js). La barra antigua de cada uno
    sigue en su sitio, invisible: mide lo mismo, así que nada de alrededor se mueve, y sus botones
    siguen siendo los que hacen el trabajo. */
 #modeDeck {
@@ -363,8 +363,6 @@ body.modo-pupitre :is(#flipBottomNav, #barEdit) { opacity: 0 !important; pointer
 /* La barra suelta de «guardar imagen» sobra: la toma queda en ÚLTIMA TOMA, y de ahí se comparte. */
 body.modo-pupitre #flipExportBar { display: none !important; }
 /* La consola de perillas, cerrada: su sitio lo ocupa la imagen. Se abre con AJUSTES. */
-html[data-consola="cerrada"] body[data-tab="fusion"] { --fusion-hud-h: 0px !important; }
-html[data-consola="cerrada"] body[data-tab="fusion"] #fusionHUD,
 html[data-consola="cerrada"] body[data-tab="sono"] #sonoHUD,
 html[data-consola="cerrada"] body[data-tab="wmp"] #wmpHUD,
 html[data-consola="cerrada"] body[data-tab="edit"] #editHUD { display: none !important; }
@@ -531,7 +529,7 @@ body.is-recording #deckShutter > i:not(.grano) { opacity: 1; transform: none; }
 @keyframes shot-pop { 0% { transform: scale(.7); filter: brightness(1.8); } 100% { transform: none; filter: none; } }
 
 /* ── Botoneras de los demás módulos ──────────────────────────────────────── */
-.bar, #flipBottomNav, #barAscii, #barUpload, #barSono, #barWmp, #barScrash, #barFusion, #barSflow, #barEdit, #barStage {
+.bar, #flipBottomNav, #barAscii, #barUpload, #barSono, #barWmp, #barScrash, #barSflow, #barEdit, #barStage {
   background: transparent !important; border-top: 0 !important;
 }
 #flipBottomNav { padding: 0 10px calc(6px + env(safe-area-inset-bottom, 0px)) !important; gap: 2px; z-index: 20 !important; }
@@ -569,45 +567,45 @@ body.is-recording #deckShutter > i:not(.grano) { opacity: 1; transform: none; }
 /* Los paneles de los módulos: una placa crema serigrafiada, con sus teclas y sus deslizadores.
    Los estilos históricos pintaban con --paper/--mid/--dark sobre negro; aquí esas tintas se
    redefinen para la placa clara y cada botón pasa a ser una tecla. */
-#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar, #sonoProgress {
+#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar, #sonoProgress {
   --paper: #3a3833; --mid: #7d7768; --dark: rgba(90, 80, 50, .26);
   background: linear-gradient(180deg, #f1ecdf, #e5ddca) !important;
   border: 0 !important; border-top: 1px solid #fff !important;
   box-shadow: 0 -1px 0 rgba(120, 105, 70, .42), 0 -8px 16px rgba(70, 60, 30, .1);
   color: #3a3833 !important; font-family: var(--font-ui) !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar, #sonoProgress) * {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar, #sonoProgress) * {
   text-shadow: none !important; font-family: var(--font-ui) !important; border-color: rgba(90, 80, 50, .24) !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar, #sonoProgress) :is(span, label, div, p, summary, small, strong, h3, h4, legend) {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar, #sonoProgress) :is(span, label, div, p, summary, small, strong, h3, h4, legend) {
   color: #3a3833 !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) :is([class*="-card"], [class*="-panel"], [class*="-header"], [class*="-section"], [class*="-pane"], [class*="-group"], [class*="-row"], [class*="-box"]) {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) :is([class*="-card"], [class*="-panel"], [class*="-header"], [class*="-section"], [class*="-pane"], [class*="-group"], [class*="-row"], [class*="-box"]) {
   background: transparent !important; box-shadow: none !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) :is([class$="-lbl"], [class$="-label"], [class$="-title"], [class$="-subtitle"]) {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) :is([class$="-lbl"], [class$="-label"], [class$="-title"], [class$="-subtitle"]) {
   font-weight: 700 !important; letter-spacing: .1em !important; text-transform: uppercase; color: #7d7768 !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) :is([class$="-title"]) { color: #3a3833 !important; }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) :is([class$="-val"], [class$="-value"]) {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) :is([class$="-title"]) { color: #3a3833 !important; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) :is([class$="-val"], [class$="-value"]) {
   font: 800 12px/1 var(--font-dot) !important; color: var(--coral) !important; letter-spacing: 0 !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar) :is(button, label.asp-btn, select) {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar) :is(button, label.asp-btn, select) {
   min-height: 32px; border: 0 !important; border-radius: 7px !important; cursor: pointer;
   background: linear-gradient(180deg, #fbf8f1, #ebe5d7) !important; color: #3a3833 !important;
   box-shadow: 0 2px 0 var(--cream-deep), 0 3px 6px rgba(70, 60, 30, .18), inset 0 1px 0 #fff !important;
   font: 700 9.5px/1 var(--font-ui) !important; letter-spacing: .08em !important; text-transform: uppercase;
   transition: transform .06s;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar) :is(button, label.asp-btn):active {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar) :is(button, label.asp-btn):active {
   transform: translateY(2px); box-shadow: 0 0 0 var(--cream-deep), inset 0 1px 0 #fff !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar) :is(button, label.asp-btn):is(.active, .on, .selected, [aria-pressed="true"], [aria-selected="true"]) {
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel, #wmpFileBar) :is(button, label.asp-btn):is(.active, .on, .selected, [aria-pressed="true"], [aria-selected="true"]) {
   background: linear-gradient(180deg, #0A9A5B, #008048) !important; color: #fff !important;
   box-shadow: 0 2px 0 #005A32, 0 3px 8px rgba(28, 46, 117, .28), inset 0 1px 0 rgba(255, 255, 255, .4) !important;
 }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) button:disabled { opacity: .35; }
-:is(#sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--coral); }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) button:disabled { opacity: .35; }
+:is(#sonoHUD, #wmpHUD, #sflowHUD, #editHUD, #asciiPanel, #scrashControls, #upPanel) input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--coral); }
 #wmpHUD .wmp-sliders { gap: 12px; }
 #wmpHUD .wmp-ctrl input[type="range"] { min-width: 0; }
 #wmpHUD .wmp-lbl { min-width: 0 !important; letter-spacing: .06em !important; }
@@ -616,16 +614,16 @@ body:not([data-tab="cam"]) #camBody, body.stage-mode #camBody {
   background-image: var(--rollo-shell-top, url('./body/shell-top.webp')), var(--rollo-shell-foot, url('./body/shell-foot.webp')), var(--rollo-shell-mid, url('./body/shell-mid.webp'));
   background-size: 100% auto, 100% auto, 100% calc(100% - var(--s) * 44);
 }
-#asciiCanvas, #sonoCanvas, #wmpCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas, #uploadCanvas {
+#asciiCanvas, #sonoCanvas, #wmpCanvas, #sflowCanvas, #scrashCanvas, #editCanvas, #uploadCanvas {
   box-shadow: 0 0 0 5px #232427, 0 0 0 6px rgba(0, 0, 0, .35), 0 0 0 13px #ded6c4, 0 1px 0 14px #fff, 0 2px 0 14px var(--cream-deep), 0 10px 22px 8px rgba(70, 60, 30, .22);
   border-radius: 3px;
 }
-#asciiArea, #sonoArea, #wmpArea, #sflowArea, #scrashArea, #fusionArea, #editArea, #stageArea { background: transparent !important; }
+#asciiArea, #sonoArea, #wmpArea, #sflowArea, #scrashArea, #editArea, #stageArea { background: transparent !important; }
 /* Las pantallas de los módulos empiezan donde acaba la barra de arriba. Arrancaban 10 px antes y
    lo oscuro (un lienzo, un aviso) se comía el pie de la barra: las teclas quedaban colgando fuera
    de la carcasa. En horizontal la barra va en la columna de mandos y no hace falta. */
 @media not all and (orientation: landscape) and (max-height: 540px) {
-  #asciiArea, #sonoArea, #wmpArea, #scrashArea, #fusionArea, #editArea, #sonoPerm, #wmpPerm { top: var(--shell-top) !important; }
+  #asciiArea, #sonoArea, #wmpArea, #scrashArea, #editArea, #sonoPerm, #wmpPerm { top: var(--shell-top) !important; }
 }
 /* WMP a pantalla completa: la imagen llena la pantalla, sin marco (un toque devuelve los mandos). */
 #wmpArea:fullscreen { background: #000 !important; }
@@ -675,7 +673,7 @@ body:not([data-tab="cam"]) #palettes [class$="-ctrl-row"] > [class$="-val"], bod
 body:not([data-tab="cam"]) #palettes [class$="-ctrl-row"] > input[type="range"], body:not([data-tab="cam"]) #palettes .ac-row > input[type="range"], #sflowHUD .sflow-hud-row > input[type="range"] {
   grid-column: 1 / -1; grid-row: 2; width: 100% !important; margin: 0 !important; flex: none !important;
 }
-body:not([data-tab="cam"]) #palettes input[type="range"], #sflowHUD input[type="range"], #sonoHUD input[type="range"], #wmpHUD input[type="range"], #fusionHUD input[type="range"], #editHUD input[type="range"], #asciiPanel input[type="range"] {
+body:not([data-tab="cam"]) #palettes input[type="range"], #sflowHUD input[type="range"], #sonoHUD input[type="range"], #wmpHUD input[type="range"], #editHUD input[type="range"], #asciiPanel input[type="range"] {
   height: 30px !important; background: transparent !important; border: 0 !important; padding: 0 !important;
 }
 body:not([data-tab="cam"]) #palettes [class$="-row"]:not([class$="-ctrl-row"]):not(.ac-row), body:not([data-tab="cam"]) #palettes [class$="-group"] { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
@@ -1103,10 +1101,10 @@ a.launcher-sub { display: flex; align-items: center; justify-content: center; te
 .rest-note i { width: 8px; height: 8px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 7px rgba(236, 91, 69, .8); animation: lcd-blink 2s steps(2, jump-none) infinite; }
 .rest-note b { font: 800 20px/1 var(--font-dot); letter-spacing: .08em; }
 .rest-note span { grid-column: 1 / -1; font: 700 8.5px/1.3 var(--font-ui); letter-spacing: .14em; color: rgba(239, 233, 216, .6); text-align: center; }
-body.is-resting :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas),
-body.is-waking :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas) { opacity: .16; }
+body.is-resting :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #editCanvas),
+body.is-waking :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #editCanvas) { opacity: .16; }
 /* Un instante antes del reposo la imagen se atenúa: el aviso es la imagen misma, sin cuenta atrás (rest.js; textos v137). */
-body.reposo-pronto :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #fusionCanvas, #editCanvas) { opacity: .45; transition: opacity .6s ease-out; }
+body.reposo-pronto :is(#display, #asciiCanvas, #sflowCanvas, #scrashCanvas, #editCanvas) { opacity: .45; transition: opacity .6s ease-out; }
 
 /* ── Grano mate ──────────────────────────────────────────────────────────────
    El aparato no es un color plano de pantalla: cada material lleva su grano.
@@ -1338,10 +1336,10 @@ body.lab-estampillas.modo-pupitre #camDeck { visibility: hidden; }
   body:not([data-piel="interfaz"]) .deck-groups .deck-group { flex: 1 1 22%; height: 20px; }
   body:not([data-piel="interfaz"]) .deck-groups .deck-sep { display: none; }
   /* La pantalla de cada módulo: a la izquierda, a todo el alto. */
-  html[data-consola] body.modo-pupitre[data-tab] :is(#asciiArea, #scrashArea, #fusionArea, #sonoArea, #wmpArea, #sflowArea, #sonoPerm, #wmpPerm) { top: 0 !important; bottom: 0 !important; left: 0 !important; right: var(--deck-w) !important; }
+  html[data-consola] body.modo-pupitre[data-tab] :is(#asciiArea, #scrashArea, #sonoArea, #wmpArea, #sflowArea, #sonoPerm, #wmpPerm) { top: 0 !important; bottom: 0 !important; left: 0 !important; right: var(--deck-w) !important; }
   html body.modo-pupitre #asciiArea { flex-direction: row !important; }
   /* La consola de cada módulo: en la columna, entre la barra de arriba y la botonera, con su desplazamiento. */
-  html body.modo-pupitre :is(#scrashControls, #sonoHUD, #wmpHUD, #fusionHUD, #sflowHUD, #asciiPanel) {
+  html body.modo-pupitre :is(#scrashControls, #sonoHUD, #wmpHUD, #sflowHUD, #asciiPanel) {
     position: fixed !important; top: 46px !important; bottom: var(--mode-deck-h, 150px) !important; left: auto !important; right: 0 !important;
     width: var(--deck-w) !important; height: auto !important; max-height: none !important; min-height: 0 !important; overflow-x: hidden !important; overflow-y: auto !important; z-index: 22 !important;
     border-top: 0 !important; box-shadow: none !important;
@@ -2110,7 +2108,7 @@ body.portal-mode #camDeck:not(.portal-con-look) .hw-labeled:has(#deckAdjust) { v
   body[data-piel="objeto"] #camDeck.nav-strip-compact #deckGroups { margin-bottom: 0 !important; }
 }
 
-#shellLauncher .launcher-grid { grid-auto-rows: max-content; align-content: start; }
+#shellLauncher .launcher-grid { grid-auto-rows: max-content; align-content: start; overflow-x: hidden; }   /* (estudio-uno: en la piel OBJETO el canto de las tarjetas asomaba 2 px y la rejilla se dejaba correr de lado) */
 #shellLauncher :is(.launcher-sub, .si-personal button) { min-height: 44px; }
 @media (max-width: 600px) {
   #shellLauncher .launcher-grid { gap: 8px !important; }

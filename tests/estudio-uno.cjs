@@ -428,7 +428,8 @@ async function entrada(browser, url, errores) {
   await ev(id => { localStorage.removeItem('flip.estudio2.inicio'); sessionStorage.setItem('flip.estudio2.abrir', id); }, idFoto);
   await page.reload(); await listo();
   await page.waitForFunction(id => state.view === 'editor' && state.id === id, idFoto, { timeout: 10000 });
-  // video: aún sin el enganche de la pieza V, no truena: pieza en blanco y un aviso
+  // video que no se puede leer (con la pieza V, Fondo.video existe: estos bytes no son un video), no truena: pieza en
+  // blanco y un aviso
   const n0 = await ev(async () => (await flipProyectos.lista()).length);
   // (un video propio, que ningún proyecto usa todavía: la página no lo borra)
   const videoId = await ev(() => flipProyectos.guardaFoto(new Blob([new Uint8Array(4096).fill(7)], { type: 'video/mp4' })));
@@ -438,12 +439,12 @@ async function entrada(browser, url, errores) {
   // (se guarda un instante después; waitForFunction no espera a un predicado async: se pregunta en vueltas)
   for (let i = 0; i < 40 && !(await ev(async () => (await flipProyectos.lista()).some(p => p.nombre === 'UN VIDEO'))); i++) await page.waitForTimeout(200);
   const vid = await ev(async () => { const l = await flipProyectos.lista(), p = l.find(x => x.nombre === 'UN VIDEO'); return { aviso: document.getElementById('aviso').textContent, n: l.length, guardado: !!p, video: p?.aux?.video?.fotoId, nombre: document.getElementById('docTitle').textContent }; });
-  assert.ok(/VIDEO TODAVÍA NO/.test(vid.aviso) && vid.guardado && vid.video === videoId && vid.n >= n0 + 1 && vid.nombre === 'UN VIDEO', 'con medio:video y sin Fondo.video: proyecto en blanco, guardado con su nombre y el video anotado, y un aviso: ' + JSON.stringify({ ...vid, n0 }));
+  assert.ok(/NO SE PUDO LEER EL VIDEO · PIEZA EN BLANCO/.test(vid.aviso) && vid.guardado && vid.video === videoId && vid.n >= n0 + 1 && vid.nombre === 'UN VIDEO', 'con medio:video y un video ilegible: proyecto en blanco, guardado con su nombre y el video anotado, y un aviso: ' + JSON.stringify({ ...vid, n0 }));
   await page.waitForTimeout(1200);
   await page.reload(); await listo(); await page.waitForTimeout(1200);
   assert.ok(await ev(async id => !!(await flipProyectos.foto(id)) && sessionStorage.getItem('flip.estudio2.entra') === null, videoId), 'el video del encargo sigue en la base tras la limpieza y al recargar; el encargo se consumió');
-  // video con su enganche (un Fondo de prueba): lo llama con el id
-  await context.addInitScript(() => { window.Fondo = { video: id => { window.__video = id; } }; });
+  // video con su enganche: lo llama con el id (un espía sobre el Fondo.video de la pieza V, puesto al cargar la página)
+  await context.addInitScript(() => { addEventListener('DOMContentLoaded', () => { const real = Fondo.video; Fondo.video = id => { window.__video = id; return real(id); }; }); });
   await ev(id => sessionStorage.setItem('flip.estudio2.entra', JSON.stringify({ que: 'foto', fotoId: id, medio: 'video' })), fotoId);
   await page.reload(); await listo();
   await page.waitForFunction(id => window.__video === id && state.view === 'editor', fotoId, { timeout: 10000 });

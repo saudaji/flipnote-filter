@@ -116,6 +116,8 @@ function alMeta(){
 }
 // Una imagen del aparato: la foto de las propuestas o de la pieza, o (destino «fondo») la imagen de fondo de la pieza.
 async function ingest(file,destino='foto'){
+  // (un video para el fondo lo recibe video.js: Fondo.archivo, CONTRATO §7)
+  if(destino==='fondo'&&file?.type?.startsWith('video/')&&state.view==='editor'&&typeof Fondo!=='undefined'&&typeof Fondo?.archivo==='function'){Fondo.archivo(file);return;}
   if(!file?.type?.startsWith('image/')){status('ELIGE UNA IMAGEN');return;}
   const rev=++ingestRevision,fondo=destino==='fondo'&&state.view==='editor',capa=destino==='capa'&&state.view==='editor',url=URL.createObjectURL(file);status('ABRIENDO FOTO');
   try{
@@ -506,7 +508,7 @@ async function sacar(juego=false){
   if(exporting)return;exporting=true;$('out').setAttribute('aria-busy','true');
   const snapshot=copy(state.doc),im=photo;
   try{if(writing)Gestos.termina();game=await Carrete.make(snapshot,im,status,juego);status('EN EL CARRETE · '+game.files.length+(game.files.length===1?' ARCHIVO':' ARCHIVOS'));}
-  catch(err){console.error(err);status('NO SE GUARDÓ · REINTENTA');}finally{exporting=false;$('out').removeAttribute('aria-busy');editorDirty=true;}
+  catch(err){if(err?.name==='AbortError')status('NO SE SACÓ NADA · CANCELADO');else{console.error(err);status('NO SE GUARDÓ · REINTENTA');}}finally{exporting=false;$('out').removeAttribute('aria-busy');editorDirty=true;}
 }
 const art=$('art');
 Lienzo.fotoEs(d=>!!d.photoMeta&&!!photo?.naturalWidth);   // (los adornos de una plantilla con foto dependen de la foto ya cargada)

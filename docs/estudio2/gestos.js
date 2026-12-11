@@ -102,10 +102,12 @@ const Gestos=(()=>{
     if(d.style.finish||d.style.revelado)D.acaba(art,d,t,puesto,photo);
     return true;
   }
-  let faseVista=0;
+  let faseVista=0,pintor=null;
   function pinta(t){
     faseVista=t;
-    if(!(partes&&compone())&&!pintaViva(t)){D.draw(art,doc(),photo,t);adelanta();}
+    // (un fondo que cambia cuadro a cuadro —el video, video.js— pinta él la pieza: su cuadro y encima las capas ya
+    //  dibujadas; lo alistado para un gesto llevaría un cuadro viejo del fondo, así que no se alista)
+    if(!(partes&&compone())&&!pintaViva(t)){if(pintor?.(art,t))listas=null;else{D.draw(art,doc(),photo,t);adelanta();}}
     marco();
   }
   // ── EL MARCO, LAS ASAS, LAS GUÍAS Y EL CURSOR (en #capaUI, del tamaño del lienzo en pantalla) ───────────────────
@@ -498,5 +500,6 @@ const Gestos=(()=>{
     g=null;partes=null;listas=null;viva=null;puntos.clear();bote.hidden=true;ultimoToque=null;corrido=0;stage.style.transform='';
   }
   return {pinta,marco,escribe,termina,textoNuevo,tomaGestos,sueltaGestos,tomado:()=>!!toma,reinicia,enGesto:()=>!!g&&!g.hecho,
+    pintor:f=>{pintor=typeof f==='function'?f:null;},   // (pintor(art, t) → true si pintó él la pieza: video.js)
     aPunto:aModulo,estado:()=>({gesto:g?{...g,hits:undefined}:null,partes:!!partes,escribiendo:escrito?.id||null,toma:!!toma,prep:+medida.prep.toFixed(1),alistar:+medida.alistar.toFixed(1),listas:!!listas,corrido})};
 })();

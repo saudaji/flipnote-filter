@@ -141,7 +141,7 @@ const flipProyectos = (() => {
     if (!e) {
       e = { img: null };
       e.promesa = foto(id).then(async blob => {
-        if (!blob) return null;
+        if (!blob || /^video\//.test(blob.type || '')) return null;   // (un fondo de video no es una imagen: lo dibuja video.js)
         const im = new Image();
         im.src = URL.createObjectURL(blob);
         await im.decode();

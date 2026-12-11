@@ -604,7 +604,7 @@
   }
   function fotos(doc){
     const ids=new Set();
-    function visita(obj){if(!obj||typeof obj!=='object')return;if(obj.fotoId)ids.add(obj.fotoId);for(const v of Object.values(obj))if(typeof v==='object')visita(v);}
+    function visita(obj){if(!obj||typeof obj!=='object')return;if(obj.fotoId&&obj.medio!=='video')ids.add(obj.fotoId);for(const v of Object.values(obj))if(typeof v==='object')visita(v);}   // (un fondo de video no es una foto de capa)
     visita(doc);return [...ids];
   }
   const recientes=new Map(), ultimaFoto=new WeakMap();
@@ -846,7 +846,8 @@
       // (las fuentes de afuera: cada una su fila; tocar una la trae como foto nueva, igual que elegirla del aparato)
       if(!cambio)for(const fu of fuentesReg){
         const f=fila(fu.nombre);
-        Promise.resolve().then(()=>fu.lista()).then(items=>{if(!s.viva)return;for(const it of items||[]){
+        // (una capa de FOTO es una imagen: lo que trae `medio` —un video— no va aquí; sin nada que enseñar, sin renglón)
+        Promise.resolve().then(()=>fu.lista()).then(lista=>{if(!s.viva)return;const items=(lista||[]).filter(it=>!it?.medio);if(!items.length){f.previousElementSibling?.remove();f.remove();return;}for(const it of items){
           const b=boton('',async()=>{try{const blob=await it.blob();if(blob&&s.viva)await importar(blob,api,s);}catch{if(s.viva)api.estado('NO SE PUDO ABRIR LA FOTO');}});
           b.className='bj-mini';b.setAttribute('aria-label',it.nombre||fu.nombre);b.title=it.nombre||fu.nombre;
           const cv=document.createElement('canvas');cv.width=120;cv.height=112;const n=document.createElement('span');n.textContent=it.nombre||'';b.append(cv,n);f.append(b);

@@ -571,10 +571,6 @@ Lienzo.registra('trazo', (() => {
           trazo: { punta, grosor, color, semilla, ...(relleno ? { relleno: true } : {}) },
         };
         const rect = e.target?.getBoundingClientRect?.();
-        if (rect?.width && rect.height) {
-          sesion.uVisible = Math.min(rect.width, rect.height) / 1000;
-          sesion.muestraGrosor();
-        }
         agregaPunto(sesion, p, e.timeStamp, rect);
         api.repinta();
       },
@@ -605,82 +601,39 @@ Lienzo.registra('trazo', (() => {
     };
   }
 
-  const piel = `
-    .pincel-fila { display:flex; align-items:center; height:52px; max-width:100%;
-      overflow:auto hidden; scrollbar-width:none; overscroll-behavior-x:contain; box-sizing:border-box;
-      color:var(--ink,#f1f0ed); font:650 11px/1 system-ui,sans-serif; white-space:nowrap; }
-    .pincel-fila button { display:grid; place-items:center; flex:none; min-width:44px; height:44px;
-      min-height:44px; padding:0 3px; border:1px solid transparent; border-radius:8px; font:inherit;
-      color:inherit; background:transparent; touch-action:manipulation; cursor:pointer; }
-    .pincel-fila button:hover { background:var(--key,#313130); }
-    .pincel-fila button[aria-pressed=true] { border-color:currentColor; background:var(--key,#313130); }
-    .pincel-puntas { display:flex; flex:1 1 auto; min-width:0; overflow:auto hidden; height:52px;
-      align-items:center; touch-action:pan-x; scrollbar-width:none; overscroll-behavior-x:contain; }
-    .pincel-puntas button { padding:0 5px; }
-    .pincel-punta span { display:grid; justify-items:center; gap:3px; }
-    .pincel-punta canvas { display:block; width:40px; height:18px; border-radius:3px; }
-    .pincel-fila .pincel-relleno { padding-inline:5px; }
-    .pincel-regla { display:grid; grid-template-rows:12px 1fr; align-items:center; justify-items:center;
-      flex:0 0 66px; height:44px; position:relative; border-inline:1px solid var(--edge,#494949);
-      margin-inline:3px; box-sizing:border-box; text-align:center; padding-top:4px; }
-    .pincel-regla input { inset:0; width:100%; height:44px; margin:0; opacity:0; position:absolute;
-      cursor:ew-resize; touch-action:none; }
-    .pincel-regla:focus-within { outline:1px solid currentColor; outline-offset:-2px; border-radius:8px; }
-    .pincel-regla i { width:52px; height:12px; position:absolute; bottom:5px; pointer-events:none;
-      background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 8px) bottom/100% 4px no-repeat;
-      opacity:.42; }
-    .pincel-punto { position:absolute; top:25px; border-radius:50%; transform:translate(-50%,-50%);
-      background:currentColor; pointer-events:none; }
-    .pincel-fila button.pincel-muestra i { width:23px; height:23px; border-radius:50%;
-      box-shadow:0 0 0 1px var(--edge,#686868); display:block; }
-    button.pincel-tono span { display:grid; justify-items:center; gap:4px; }
-    button.pincel-tono i { width:11px; height:11px; border-radius:50%; box-shadow:0 0 0 1px var(--edge,#686868); }
-    .pincel-libre { min-width:0; flex:1 0 260px; }
-    .pincel-fila .pincel-libre > * { display:flex; flex-direction:row; align-items:center;
-      gap:4px; padding:0; margin:0; height:44px; }
-    .pincel-fila .pincel-libre > * > * { display:flex; flex-direction:row; align-items:center;
-      margin:0; padding:0; height:44px; gap:4px; }
-    .pincel-libre strong { display:none; }
-    .pincel-libre [role=slider] { width:44px; height:44px; flex:0 0 44px; min-height:44px;
-      position:relative; overflow:hidden; box-sizing:border-box; }
-    .pincel-libre [role=slider] canvas { display:block; width:100%; height:100%; }
-    .pincel-libre input { box-sizing:border-box; min-height:44px; height:44px; }
-    .pincel-libre input[type=color] { width:44px; flex:0 0 44px; }
-    .pincel-libre input:not([type=color]) { width:83px; flex:0 0 83px; }
-  `;
+  // LA BANDA DEL PINCEL (ESTUDIO único): las mismas pestañas que una capa, sin desplazamiento lateral.
+  //   PUNTA: fichas dibujadas con el trazo de cada punta (en su color y su grosor), la puesta y las recientes primero,
+  //   y ▦ TODAS · GROSOR: un deslizador ancho · COLOR: la fila de color de la casa (las tintas de la pieza, el
+  //   espectro de un gesto y el fino) · RELLENO: tecla que cicla (la punta puesta, con o sin relleno) · ✓ LISTO.
+  // Cambiar punta, grosor, color o relleno no da paso de deshacer (lo da el primer trazo): sinPaso.
+  const LINEA = [[-368, 70, 128], [-225, 15, 154], [-98, -67, 168], [48, -71, 151], [190, -17, 112], [368, 42, 112]];
+  const marcoMuestra = marco({ w: 100, h: 100, u: .1 }, 1);
+  // La muestra de una punta: el mismo trazo de prueba, cabido en el lienzo de la ficha (cada ficha con su lienzo).
+  function muestra(c, sesion, punta, t) {
+    const ctx = c.getContext('2d');
+    ctx.resetTransform();
+    ctx.fillStyle = sesion.fondo;
+    ctx.fillRect(0, 0, c.width, c.height);
+    const k = Math.min(c.width / 900, c.height / 330);
+    ctx.setTransform(k, 0, 0, k, c.width / 2, c.height / 2);
+    const base = { punta, color: sesion.color, grosor: sesion.grosor, semilla: 71643 };
+    if (punta === 'borrador') {
+      pintaTrazo(ctx, entradaTrazo({ ...base, punta: 'marcador', grosor: 103 }, LINEA), marcoMuestra, t, equipoMuestras);
+      ctx.globalCompositeOperation = 'destination-out';
+      pintaTrazo(ctx, entradaTrazo({ ...base, grosor: 85 }, [[-16, -195, 128], [27, 5, 128]]), marcoMuestra, t, equipoMuestras);
+      ctx.globalCompositeOperation = 'source-over';
+    } else {
+      const relleno = sesion.rellenos[punta];
+      pintaTrazo(ctx, entradaTrazo({ ...base, relleno }, relleno ? [...LINEA, [130, 97, 128], [-160, 104, 128]] : LINEA), marcoMuestra, t, equipoMuestras);
+    }
+    ctx.resetTransform();
+  }
 
-  function controles(sesion) {
-    const fila = document.createElement('div');
-    fila.className = 'pincel-fila';
-    fila.setAttribute('aria-label', 'Mandos del pincel');
-    const estilo = document.createElement('style');
-    estilo.textContent = piel;
-    const botones = [];
+  function banda(sesion) {
     const { api } = sesion;
-    const muestraEntorno = { w: 100, h: 100, u: .1 };
-    const muestraMarco = marco(muestraEntorno, 1);
-    const linea = [[-368, 70, 128], [-225, 15, 154], [-98, -67, 168],
-      [48, -71, 151], [190, -17, 112], [368, 42, 112]];
-    let pista;
-    let ultimo = -Infinity;
-
-    function boton(texto, nombre, accion) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = texto;
-      b.title = nombre;
-      b.setAttribute('aria-label', nombre);
-      b.onclick = accion;
-      return b;
-    }
-
-    function marca(b, texto) {
-      const etiqueta = document.createElement('span');
-      etiqueta.append(document.createElement('i'), texto);
-      b.replaceChildren(etiqueta);
-      return etiqueta.firstElementChild;
-    }
-
+    const A = Banda.ayuda;
+    const papel = api.entorno().paleta?.[0] || '#f3eedd';
+    Object.defineProperty(sesion, 'fondo', { configurable: true, get: () => Fichas.fondoPara(sesion.color, papel) });   // (la muestra se ve aunque la tinta sea la del papel)
     function pone(dato, valor) {
       sesion[dato] = valor;
       if (sesion.capa) {
@@ -688,170 +641,32 @@ Lienzo.registra('trazo', (() => {
         if (!sesion.vivo) api.guarda();
       }
     }
-
-    function muestraPunta() {
-      for (const b of botones) b.setAttribute('aria-pressed', String(b.dataset.punta === sesion.punta));
-    }
-
-    function pintaMuestras(t) {
-      for (const b of botones) {
-        const canvas = b.querySelector('canvas');
-        const ctx = canvas.getContext('2d');
-        ctx.resetTransform();
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.setTransform(.1, 0, 0, .1, canvas.width / 2, canvas.height / 2);
-        const punta = b.dataset.punta;
-        const muestra = { punta, color: sesion.color, grosor: sesion.grosor, semilla: 71643 };
-        if (punta === 'borrador') {
-          pintaTrazo(ctx, entradaTrazo({ ...muestra, punta: 'marcador', grosor: 103 }, linea), muestraMarco, t);
-          const corte = [[-16, -195, 128], [27, 5, 128]];
-          pintaTrazo(ctx, entradaTrazo({ ...muestra, grosor: 85 }, corte), muestraMarco, t);
-        } else {
-          const relleno = sesion.rellenos[punta];
-          const puntos = relleno ? [...linea, [130, 97, 128], [-160, 104, 128]] : linea;
-          const clave = muestra.color + ':' + muestra.grosor + ':' + relleno;
-          if (b.muestra?.clave !== clave) b.muestra = { clave, entrada: entradaTrazo({ ...muestra, relleno }, puntos) };
-          pintaTrazo(ctx, b.muestra.entrada, muestraMarco, t, equipoMuestras);
-        }
-      }
-    }
-
-    function animaMuestras(t) {
-      if (!fila.isConnected) return;
-      if (botones.length && !sesion.vivo && t - ultimo >= 125) {
-        pintaMuestras(faseDe(t / 4000));
-        ultimo = t;
-      }
-      requestAnimationFrame(animaMuestras);
-    }
-
-    function normal() {
-      fila.replaceChildren(estilo);
-      botones.length = 0;
-      pista = document.createElement('div');
-      pista.className = 'pincel-puntas';
-      pista.setAttribute('aria-label', 'Puntas');
-      pista.addEventListener('wheel', (e) => {
-        if (!e.deltaX && e.deltaY && pista.scrollWidth > pista.clientWidth) {
-          pista.scrollLeft += e.deltaY;
-          e.preventDefault();
-        }
-      }, { passive: false });
-      const relleno = boton('RELLENO', 'RELLENO', () => {
-        pone('rellenos', { ...sesion.rellenos, [sesion.punta]: !sesion.rellenos[sesion.punta] });
-        muestraRelleno();
-      });
-      relleno.className = 'pincel-relleno';
-      function muestraRelleno() {
-        relleno.disabled = sesion.punta === 'borrador';
-        relleno.setAttribute('aria-pressed', String(!relleno.disabled && Boolean(sesion.rellenos[sesion.punta])));
-        pintaMuestras(faseDe(null));
-      }
-      for (const [punta, corta, nombre] of PUNTAS) {
-        const b = boton(corta, nombre, () => {
-          pone('punta', punta);
-          muestraPunta();
-          muestraRelleno();
-          muestraGrosor();
-        });
-        b.className = 'pincel-punta';
-        b.dataset.punta = punta;
-        const etiqueta = document.createElement('span');
-        const canvas = document.createElement('canvas');
-        canvas.width = 90;
-        canvas.height = 40;
-        canvas.setAttribute('aria-hidden', 'true');
-        etiqueta.append(canvas, corta);
-        b.replaceChildren(etiqueta);
-        botones.push(b);
-        pista.append(b);
-      }
-      muestraPunta();
-      const regla = document.createElement('label');
-      regla.className = 'pincel-regla';
-      const valor = document.createElement('input');
-      valor.type = 'range';
-      valor.min = '1';
-      valor.max = '10';
-      valor.value = nivel(sesion.grosor);
-      valor.setAttribute('aria-label', 'Grosor');
-      const punto = document.createElement('span');
-      punto.className = 'pincel-punto';
-      const ticks = document.createElement('i');
-      function muestraGrosor() {
-        const u = sesion.uVisible || api.entorno().u / Math.min(2, devicePixelRatio || 1);
-        const z = nivel(sesion.grosor);
-        const ancho = esTextura(sesion.punta)
-          ? equipo.reach({ b: sesion.punta, z }) * 2000
-          : sesion.grosor;
-        const d = ancho * u * (sesion.capa?.escala || 1);
-        punto.style.width = punto.style.height = d + 'px';
-        punto.style.left = 7 + (z - 1) * 50 / 9 + 'px';
-        regla.title = 'GROSOR · ' + z;
-      }
-      sesion.muestraGrosor = muestraGrosor;
-      valor.oninput = () => {
-        pone('grosor', Number(valor.value) * 6);
-        muestraGrosor();
-        pintaMuestras(faseDe(null));
-      };
-      regla.append('GROSOR', ticks, punto, valor);
-      const color = boton('COLOR', 'Paleta de la pieza', () => paleta());
-      color.className = 'pincel-tono';
-      marca(color, 'COLOR').style.background = sesion.color;
-      fila.append(pista, regla, relleno, color);
-      muestraGrosor();
-      muestraRelleno();
-      requestAnimationFrame(() => {
-        const elegida = botones.find((b) => b.dataset.punta === sesion.punta);
-        if (elegida && pista.contains(elegida) && elegida.offsetLeft >= pista.clientWidth) {
-          pista.scrollLeft = elegida.offsetLeft - botones[0].offsetLeft;
-        }
-      });
-    }
-
-    function paleta() {
-      botones.length = 0;
-      const atras = boton('‹', 'Volver a pincel', normal);
-      const libre = boton('LIBRE', 'Selector de color libre', selector);
-      fila.replaceChildren(estilo, atras);
-      for (const [i, hex] of api.entorno().paleta.entries()) {
-        const b = boton('', 'Muestra ' + (i + 1) + ' · ' + hex, () => {
-          pone('color', hex);
-          normal();
-        });
-        b.className = 'pincel-muestra';
-        b.setAttribute('aria-pressed', String(hex === sesion.color));
-        const muestra = document.createElement('i');
-        muestra.style.background = hex;
-        b.append(muestra);
-        fila.append(b);
-      }
-      fila.append(libre);
-    }
-
-    function selector() {
-      const atras = boton('‹', 'Volver a la paleta', paleta);
-      const host = document.createElement('div');
-      host.className = 'pincel-libre';
-      const sel = api.selectorColor({
-        color: sesion.color,
-        nombre: 'COLOR',
-        alCambiar(hex) {
-          sesion.color = hex;
-          if (sesion.capa) sesion.capa.color = hex;
-        },
-        alSoltar() {
-          if (sesion.capa && !sesion.vivo) api.guarda();
-        },
-      });
-      host.append(sel.caja);
-      fila.replaceChildren(estilo, atras, host);
-    }
-
-    normal();
-    requestAnimationFrame(animaMuestras);
-    return fila;
+    const firma = () => [sesion.color, sesion.grosor, JSON.stringify(sesion.rellenos), sesion.fondo].join('|');
+    return {
+      clave: 'pincel', titulo: 'PINCEL',
+      listo: () => Riel.listoHerramienta(),
+      pestanas: [
+        { id: 'punta', nombre: 'PUNTA', icono: 'pincel', spec: () => ({
+          clave: 'pincel-punta', prop: 'pincel-punta', titulo: 'PUNTA', sinPaso: true,
+          opciones: PUNTAS.map(([id, , nombre]) => ({ id, nombre })), actual: sesion.punta,
+          aplica: (id) => pone('punta', id),
+          vivo: (id) => id === sesion.punta && esTextura(id),
+          sello: (id) => 'PU|' + id + '|' + firma(),
+          pinta: (id) => (c, t, ms) => muestra(c, sesion, id, id === sesion.punta && esTextura(id) ? faseDe((ms || 0) / 4000) : faseDe(null)),
+        }) },
+        { id: 'grosor', nombre: 'GROSOR', icono: 'grosor', fila: (rail) => {
+          const fila = A.div('viva forma');
+          fila.append(A.deslizador({ nombre: 'Grosor', min: 1, max: 10, valor: nivel(sesion.grosor), imanes: [3], sinPaso: true,
+            texto: String, pon: (z) => pone('grosor', z * 6) }));
+          rail.append(fila);
+        } },
+        { id: 'color', nombre: 'COLOR', icono: 'color', fila: (rail) => A.filaColor(rail, { titulo: 'COLOR', sinPaso: true,
+          lee: () => sesion.color, pon: (hex) => pone('color', hex) }) },
+        { id: 'relleno', nombre: 'RELLENO', icono: () => (sesion.rellenos[sesion.punta] && sesion.punta !== 'borrador' ? 'liso' : 'hueco'),
+          desc: 'RELLENO', accion: () => pone('rellenos', { ...sesion.rellenos, [sesion.punta]: !sesion.rellenos[sesion.punta] }),
+          pulsada: () => sesion.punta !== 'borrador' && !!sesion.rellenos[sesion.punta], deshabilitada: () => sesion.punta === 'borrador' },
+      ],
+    };
   }
 
   function crea(opts, entorno) {
@@ -872,7 +687,7 @@ Lienzo.registra('trazo', (() => {
       rellenos: { trama: true, ...capa.rellenos },
     };
     api.tomaGestos(gestos(herramienta));
-    api.panel(controles(herramienta));
+    api.banda?.(banda(herramienta));
   }
 
   function alSalir() {

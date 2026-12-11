@@ -42,9 +42,15 @@ const Carrete = (() => {
     await new Promise(ok=>setTimeout(ok,280));   // (varias descargas pegadas: el navegador se queda con una)
     return true;
   }
+  // SALIDAS de más (ENGANCHES.md): {id, cuando(d) → bool, sinMovimiento?, saca({doc, foto, base, progreso, juego}) →
+  // [{name, blob}]}. Las que valen para la pieza se suman a lo que sale (p. ej. el video largo con sonido de un fondo de
+  // video); con sinMovimiento, el GIF y el video del bucle de la pieza no salen (la salida de más los sustituye).
+  const extras=[];
+  function registraSalida(s){if(!s||typeof s.saca!=='function')throw new Error('Carrete.registraSalida pide saca');const i=extras.findIndex(x=>x.id===s.id);if(i>=0)extras.splice(i,1);extras.push(s);}
   // Sale la pieza que se ve: su imagen y, si se mueve, su GIF y su video. Con juego: la imagen en los cinco formatos.
   async function make(d,photo,progress,juego=false){
-    const title=d.objects.find(o=>o.role==='title'&&!o.oculta)?.text||d.objects.find(o=>o.tipo==='texto'&&o.texto?.trim())?.texto.trim().split('\n')[0]||'PIEZA',mueve=Dibujo.seMueve(d);   // (en blanco: su primer texto)
+    const deMas=extras.filter(s=>{try{return !!s.cuando?.(d);}catch(_){return false;}});
+    const title=d.objects.find(o=>o.role==='title'&&!o.oculta)?.text||d.objects.find(o=>o.tipo==='texto'&&o.texto?.trim())?.texto.trim().split('\n')[0]||'PIEZA',mueve=Dibujo.seMueve(d)&&!deMas.some(s=>s.sinMovimiento);   // (en blanco: su primer texto)
     const base='flip-'+title.toLocaleLowerCase('es').normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)+'-'+Date.now().toString(36);
     const formatos=juego?Dibujo.formats.map((_,i)=>i):[d.format],total=formatos.length+(mueve?2:0),salidas=[];
     let n=0;
@@ -64,6 +70,7 @@ const Carrete = (() => {
       const video=await flipMovimiento.exporta(pinta,{tipo:'video',ancho:wv,alto:par(wv/aspecto),cps:30,duracion:Dibujo.LAZO,onProgreso:paso(++n)});
       salidas.push({name:base+'.'+(video.type.includes('mp4')?'mp4':'webm'),blob:video});
     }
+    for(const s of deMas)for(const f of await s.saca({doc:d,foto:photo,base,progreso:progress,juego})||[])if(f?.blob)salidas.push(f);
     const game={id:Date.now(),title,files:[]};
     for(const f of salidas){
       // La miniatura de una imagen la hace el carrete; la del video sale de su primer cuadro.
@@ -76,5 +83,5 @@ const Carrete = (() => {
     await store({...game,files:game.files.map(f=>({name:f.name,id:f.id}))});
     return game;
   }
-  return {make,all};
+  return {make,all,registraSalida};
 })();

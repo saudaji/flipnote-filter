@@ -1,0 +1,131 @@
+/* ESTUDIO único: la cabecera contextual, la banda de dos estados (AÑADIR · pestañas + fila viva), las fichas con el
+   resultado dibujado y las hojas con tope de alto. Todo con las variables de la piel (estudio.css). */
+body{
+  --banda-fondo:var(--bed);--banda-tecla:var(--key);--banda-tecla2:var(--key2);--banda-activa:var(--act);--banda-sobre-activa:var(--sobre-act);
+  --banda-tinta:var(--ink);--banda-suave:var(--muted);--banda-borde:var(--edge);--hoja-fondo:var(--bed);
+  --cabecera-h:48px;--fila-h:56px;--pestana-h:52px;--anadir-h:60px;--radio:12px;--tecla-min:44px;
+  /* la pieza con una hoja abierta no baja de esto (v166 con su bandeja: 47 % a 395 × 821 y 43 % a 360 × 640) */
+  --pieza-min:calc(var(--vh) * .47);
+}
+@media(max-height:720px){body{--pieza-min:calc(var(--vh) * .44)}}
+/* ── CABECERA contextual ─────────────────────────────────────────────────────────────────────────────────────────── */
+.barra .b-capa,.barra .b-modo,.barra .b-modo-pieza{display:none}
+.barra button{display:inline-grid;place-items:center}
+.barra button svg{display:block}
+.barra #out{display:inline-flex;align-items:center;gap:4px;padding:0 10px 0 8px;font-size:12px}
+.barra #out svg{width:20px;height:20px}
+.barra #verCapas{padding:0;width:44px}
+.barra #verCapas[aria-pressed=true]{background:var(--banda-activa);color:var(--banda-sobre-activa)}
+.barra #back{padding:0;width:44px}
+body.con-capa .barra .b-pieza,body.con-modo .barra .b-pieza{display:none!important}
+body.con-capa .barra,body.con-modo .barra{gap:0;padding:2px}
+body.con-capa .barra .b-capa{display:inline-grid;flex:1 1 0;min-width:var(--tecla-min);padding:0}
+body.con-capa .barra :is(#verCapas,#undo,#redo){flex:1 1 0;min-width:var(--tecla-min);width:auto}
+body:is(.con-capa,.con-modo) .barra #verCapas{order:1}body:is(.con-capa,.con-modo) .barra #undo{order:2}body:is(.con-capa,.con-modo) .barra #redo{order:3}
+body.con-capa .barra .b-capa:disabled{opacity:.3}
+.barra .b-listo{background:var(--banda-activa)!important;color:var(--banda-sobre-activa)!important}
+body.con-modo .barra .b-modo{display:inline-grid}
+body.con-modo[data-modo=pieza] .barra .b-modo-pieza{display:inline-grid;width:44px;padding:0}
+body.con-modo .barra #soltarModo{width:44px;padding:0}
+body.con-modo .barra #modoNombre{display:block;flex:1;font-size:15px;font-weight:760;letter-spacing:.02em;padding-left:8px}
+/* (el nombre del proyecto se lee también a 360 px: SACAR va solo con su icono en lo angosto, las teclas siguen de 44) */
+@media(max-width:419px){
+  .barra{gap:0;padding:2px 4px}
+  .barra #formato{padding:0 4px}
+  .barra #docTitle{font-size:16px}
+  .barra #out{width:44px;padding:0;justify-content:center}.barra #out span{display:none}
+}
+/* ── LA BANDA DE ABAJO ───────────────────────────────────────────────────────────────────────────────────────────── */
+#rail.banda{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:4px 8px max(4px,env(safe-area-inset-bottom));min-height:0}
+#rail.banda button{min-width:var(--tecla-min);min-height:var(--tecla-min);font-size:10.5px;letter-spacing:.02em;font-weight:700}
+#rail.banda button svg{flex:none}
+#rail.banda button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:1.1}
+/* AÑADIR: seis teclas, icono y rótulo */
+#rail .anadir{display:flex;gap:4px;height:var(--anadir-h)}
+#rail .anadir button{flex:1 1 0;min-width:0;height:100%;padding:0 2px;border-radius:var(--radio);background:var(--banda-tecla);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+#rail .anadir button span{font-size:10px;letter-spacing:0}
+#rail .anadir button[aria-pressed=true]{background:var(--banda-activa);color:var(--banda-sobre-activa)}
+/* las pestañas de propiedad: icono y rótulo corto, máximo seis (más ✓ en una herramienta) */
+.pestanas{display:flex;gap:2px;height:var(--pestana-h)}
+.pestanas button{flex:1 1 0;min-width:0;height:100%;padding:0 2px;border-radius:10px;background:transparent;color:var(--banda-suave);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.pestanas button span{font-size:10px;letter-spacing:0}
+.pestanas button[aria-selected=true]{background:var(--banda-tecla2);color:var(--banda-tinta)}
+.pestanas button[aria-pressed=true]{background:var(--banda-activa);color:var(--banda-sobre-activa)}
+.pestanas button:disabled{opacity:.4}
+.pestanas button.listo,.pestanas button[data-k=listo]{background:var(--banda-activa);color:var(--banda-sobre-activa)}
+.pestanas button[data-k=alinea]{color:var(--banda-tinta)}
+.pestanas.herramienta{align-items:center}.pestanas.herramienta strong{flex:1;font-size:13px;font-weight:760;letter-spacing:.04em;padding-left:8px}.pestanas.herramienta button{flex:0 0 88px}
+/* la fila viva */
+.viva{display:flex;gap:4px;height:var(--fila-h);position:relative;align-items:stretch}
+.viva>button{flex:1 1 0;min-width:var(--tecla-min);height:100%;padding:0 2px;border-radius:10px;background:var(--banda-tecla);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.viva>button.volver{flex:0 0 44px;background:transparent}
+.viva>button.glifo{font-size:20px}
+.viva>button[aria-pressed=true]{background:var(--banda-activa);color:var(--banda-sobre-activa)}
+.ficha{position:relative;padding:0!important;border:2px solid transparent!important;overflow:hidden;background:var(--banda-tecla)}
+.ficha canvas{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;border-radius:8px}
+.ficha[aria-pressed=true]{border-color:var(--banda-activa)!important;background:var(--banda-tecla)!important;color:var(--banda-tinta)!important}
+.ficha[aria-pressed=true]::after{content:'';position:absolute;right:3px;top:3px;width:8px;height:8px;border-radius:50%;background:var(--banda-activa);box-shadow:0 0 0 1.5px var(--banda-fondo)}
+.viva>button.todas{flex:0 0 52px;background:var(--banda-tecla2);color:var(--banda-tinta)}
+.viva.forma>button{flex:0 0 48px}
+.viva.forma>button[data-k=ajustar]{flex:0 0 auto;padding:0 10px}
+.viva>button.todas span{font-size:9.5px}
+.viva.teclas>button span{font-size:9.5px}
+/* COLOR: las tintas como muestras redondas, el espectro de un gesto y el selector fino */
+.viva.color>.muestra2{flex:0 0 44px;min-width:44px;background:transparent;position:relative}
+.muestra2::after{content:'';position:absolute;left:50%;top:50%;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px var(--banda-tinta)}
+.muestra2[aria-pressed=true]::after{box-shadow:0 0 0 2px var(--banda-fondo),0 0 0 4px var(--banda-activa)}
+.muestra2.sin::after{background:linear-gradient(135deg,transparent 46%,#e7442c 46% 54%,transparent 54%),var(--banda-tecla)}
+.viva.color>button[data-k=fino],.viva.color>button[data-k=mia],.viva.color>button[data-k=grosor]{flex:0 0 44px}
+.espectro{flex:1 1 auto;min-width:56px;border-radius:10px;position:relative;touch-action:none;cursor:ew-resize;
+  background:linear-gradient(180deg,#fff0 50%,#0004),linear-gradient(90deg,#f00,#ff0 16.7%,#0f0 33.3%,#0ff 50%,#00f 66.7%,#f0f 83.3%,#f00)}
+.espectro.propio{box-shadow:inset 0 0 0 3px var(--banda-fondo),inset 0 0 0 5px var(--c)}
+.espectro .marca{position:absolute;top:6px;bottom:6px;width:8px;margin-left:-4px;border-radius:4px;border:2px solid #fff;box-shadow:0 0 0 1px #000a;pointer-events:none}
+.espectro.abierto{position:absolute;inset:0;z-index:3;box-shadow:0 0 0 2px var(--banda-activa),0 6px 18px #0009}
+.espectro:focus-visible{outline:2px solid var(--banda-activa);outline-offset:2px}
+/* el deslizador: un riel ancho, el pulgar de 44 px con su valor, marcas donde se pega */
+.deslizador2{flex:1 1 auto;min-width:120px;position:relative;touch-action:none;cursor:ew-resize}
+.deslizador2 .riel{position:absolute;left:22px;right:22px;top:50%;height:6px;margin-top:-3px;border-radius:3px;background:var(--banda-tecla)}
+.deslizador2 .lleno{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--banda-tinta)}
+.deslizador2 .iman{position:absolute;top:50%;width:2px;height:18px;margin:-9px 0 0 -1px;background:var(--banda-suave);border-radius:1px}
+.deslizador2 .pulgar{position:absolute;top:50%;left:0;width:44px;height:44px;margin-top:-22px;border-radius:50%;background:var(--banda-activa);color:var(--banda-sobre-activa);display:grid;place-items:center;font:760 11px/1 Chivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 1px 4px #0008;pointer-events:none}
+.deslizador2.tomado .pulgar{transform:scale(1.08)}
+.deslizador2:focus-visible{outline:2px solid var(--banda-activa);outline-offset:-2px;border-radius:10px}
+/* ── LAS HOJAS: tope de alto (la pieza no baja de --pieza-min), dentro solo hacia abajo ──────────────────────────── */
+/* (con el aviso a la vista, su renglón sale de la hoja, no de la pieza) */
+body.con-aviso{--aviso-h:52px}
+#mobileTools{flex:none;flex-direction:column;gap:4px;padding:0;overflow:hidden;max-height:calc(var(--vh) - var(--cabecera-h) - var(--pieza-min) - 30px - var(--aviso-h, 0px))}
+#mobileTools:empty{display:none!important}
+body.escribiendo #mobileTools{display:none!important}
+.hoja2{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;background:var(--hoja-fondo);color:var(--banda-tinta);border-radius:16px 16px 0 0;box-shadow:0 -1px 0 var(--banda-borde),0 -6px 14px #0002;transition:transform .12s ease}
+.hoja-cabeza{display:flex;align-items:center;gap:4px;min-height:48px;padding:4px 6px 0 14px;position:relative;touch-action:none;flex:none;cursor:grab}
+.asa-hoja{position:absolute;left:50%;top:5px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--banda-tecla)}
+.hoja-cabeza strong{flex:1;min-width:0;font-size:13px;font-weight:760;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hoja-cabeza>button{min-width:44px;min-height:44px;border-radius:10px;padding:0 8px;background:var(--banda-tecla);display:inline-flex;align-items:center;gap:4px;font-size:11px;letter-spacing:.02em}
+.hoja-cabeza>.ficha{width:56px;height:44px;flex:none}
+.hoja-cabeza>button.cerrar{background:var(--banda-activa);color:var(--banda-sobre-activa);width:44px;padding:0;justify-content:center}
+.cuerpo-hoja{overflow-y:auto;overflow-x:hidden;min-height:0;flex:1 1 auto;padding:0 8px 10px;overscroll-behavior:contain}
+.cuerpo-hoja h3,.mias-hoja h3,.hoja2 h3{font:700 10px/12px Chivo,system-ui,sans-serif;letter-spacing:.1em;margin:6px 2px 5px;color:var(--banda-suave)}
+/* (seis por fila a 360–395 px: una lista de 18, como LETRA o REVELAR, cabe entera en la hoja sin desplazarla) */
+.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px;padding:2px 0 6px;align-content:start}
+.rejilla .ficha{display:flex;flex-direction:column;align-items:stretch;min-height:44px;min-width:44px;border-radius:10px;padding:0}
+.rejilla .ficha canvas{height:auto;aspect-ratio:88/54;border-radius:8px 8px 0 0;flex:none}
+.rejilla .ficha span{flex:none;font-size:9px;line-height:1;font-weight:700;letter-spacing:.02em;padding:2px 2px 3px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--banda-tinta)}
+.rejilla.formatos{grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;padding:2px 8px 10px;overflow-y:auto}
+.rejilla.formatos .ficha canvas{aspect-ratio:auto;max-height:120px;object-fit:contain;background:transparent}
+.cuerpo-hoja .pila{overflow:visible}
+.cuerpo-hoja .colores{padding:0 0 6px}
+.mias-hoja{padding:0}
+.mias-hoja .viva{height:48px}.mias-hoja .muestra2{flex:0 0 44px;min-height:44px;background:transparent;position:relative;padding:0}
+/* ── ESCRIBIENDO: la banda sube con el teclado (interactive-widget=resizes-content) ───────────────────────────────── */
+body.escribiendo #rail.banda{border-top:1px solid var(--banda-borde)}
+/* ── COMPUTADORA: la de siempre; la hoja completa de la pestaña, fija en la columna ───────────────────────────────── */
+@media(min-width:821px){
+  #rail.banda{padding:4px 0}
+  #rail.banda .viva.fichas{display:none}
+  #deskPanel .hoja2.fija{background:transparent;box-shadow:none;border-radius:0}
+  #deskPanel .hoja2.fija .hoja-cabeza{cursor:default;padding-left:2px}
+  #deskPanel .rejilla{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+  #deskPanel .pestanas.columna{margin:0 0 6px}
+  #deskPanel .cuerpo-columna>.viva{margin-bottom:6px}
+  #deskPanel .hoja2:not(.fija){max-height:calc(100vh - 140px)}
+}

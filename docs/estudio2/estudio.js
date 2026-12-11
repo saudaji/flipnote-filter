@@ -1,12 +1,11 @@
 'use strict';
 const $=id=>document.getElementById(id), D=Dibujo, P=flipProyectos;
 const key='flip.estudio2.borrador', llaveInicio='flip.estudio2.inicio', copy=v=>structuredClone(v);
-const names={pal:'PALETA',font:'LETRA',effect:'EFECTO',motion:'MOVIMIENTO',layout:'ACOMODO',format:'FORMATO',kit:'GRÁFICO'};
-const choices={pal:D.palettes.map(a=>a[0]),font:D.fonts.map(a=>a[0]),effect:D.effects,motion:D.motion,layout:D.layoutNames,format:D.formats.map(a=>a[0]+' '+a[1]),kit:D.kits};
-// Dos estados: el del inicio (el generador de propuestas) y el del proyecto abierto en el editor. `state` es el que
-// se ve; cada uno lleva su propio deshacer. Los proyectos viven en el aparato (flipProyectos) y aquí, en `proyectos`.
+// Dos estados: el del inicio (la portada: NUEVO, MIS PROYECTOS y las PLANTILLAS) y el del proyecto abierto en el
+// editor. `state` es el que se ve; cada uno lleva su propio deshacer. Los proyectos viven en el aparato (flipProyectos)
+// y aquí, en `proyectos`.
 let inicio={view:'home',word:'UMBRAL',fotoId:null,meta:null,library:{},galleryX:0},state=inicio;
-let photo=null,selected=null,mode='pal',panel='',zoom=1,destinoFoto='foto';
+let photo=null,selected=null,panel='',zoom=1,destinoFoto='foto';
 let reelFile=0,reelURL=null;
 let previous=[],future=[],pictures=[],boxes=[],editorDirty=true,gesture=null,writing=false,exporting=false,game=null,gameIndex=0,reel=[],lastTap=null;
 let copiedObject=null,readRevision=0,ingestRevision=0,histInicio={previous:[],future:[]},listo=false,ultimo=null;
@@ -18,11 +17,16 @@ function status(s){
   $('status').textContent=s;
   if(state?.view!=='editor')return;
   const borrado=/^BORRADO/.test(s);
-  if(!borrado&&!/NO SE|SIN ESPACIO|SIN ARCHIVO|BORRA UNA|BORRA UNO|LLENO|SACANDO|EN EL CARRETE|ELIGE UNA/.test(s))return;
+  if(!borrado&&!/NO SE|SIN ESPACIO|SIN ARCHIVO|BORRA UNA|BORRA UNO|QUITA UNA|LLENO|SACANDO|EN EL CARRETE|ELIGE UNA|TODAVÍA/.test(s))return;
   const a=$('aviso');a.replaceChildren();const t=document.createElement('span');t.textContent=borrado?'BORRADO':s;a.append(t);
-  if(borrado){const b=btn('↶ DESHACER',()=>{a.hidden=true;undo();},'Deshacer el borrado');b.id='avisoDeshacer';a.append(b);}
-  a.hidden=false;clearTimeout(relojAviso);relojAviso=setTimeout(()=>{a.hidden=true;},borrado?6000:/SACANDO/.test(s)?20000:2800);
+  if(borrado){const b=btn('↶ DESHACER',()=>{ocultaAviso();undo();},'Deshacer el borrado');b.id='avisoDeshacer';a.append(b);}
+  // (SACAR es un toque: el aviso dice dónde quedó y VER abre lo sacado; dura lo bastante para tocarlo)
+  const enCarrete=/^EN EL CARRETE/.test(s);
+  if(enCarrete){t.textContent='EN EL CARRETE';const v=btn('VER ›',()=>{ocultaAviso();openReel();},'Ver lo sacado');v.id='avisoVer';a.append(v);}
+  a.hidden=false;document.body.classList.add('con-aviso');clearTimeout(relojAviso);relojAviso=setTimeout(ocultaAviso,borrado?6000:/SACANDO/.test(s)?20000:enCarrete?6000:2800);
 }
+// (el aviso va en su propio renglón, entre la pieza y la banda: no tapa la pieza ni ninguna tecla)
+function ocultaAviso(){$('aviso').hidden=true;document.body.classList.remove('con-aviso');}
 const lugar=()=>P.modo()==='memoria'?'SIN ARCHIVO · SOLO QUEDA EL ÚLTIMO':null;
 const tituloDe=(doc,word)=>(doc?.objects?.find(o=>o.role==='title'&&!o.oculta)?.text||doc?.objects?.find(o=>o.tipo==='texto'&&o.texto?.trim())?.texto.trim().split('\n')[0]||word||'PIEZA').trim()||'PIEZA';
 // GUARDAR. Cada cambio llama a saved(); se guarda medio segundo después del último (y al salir del editor, al
@@ -33,12 +37,12 @@ function registroDe(s){
   const viejo=proyectos.get(s.id),ahora=Date.now();
   const r=copy({id:s.id,v:1,nombre:viejo?.nombrado?viejo.nombre:tituloDe(s.doc,s.word),nombrado:!!viejo?.nombrado,creado:viejo?.creado||ahora,cambiado:ahora,
     doc:s.doc,fotoId:s.fotoId||null,word:s.word,meta:s.meta||null,pick:s.pick||0,versions:s.versions||[],pos:s.pos||0,sheet:!!s.sheet,aux:s.aux||null,uiCategory:s.uiCategory||null,
-    ui:{mode,selected,zoom,view:panel==='reel'?'reel':'',reelId:reel[gameIndex]?.id,reelFile},pasado:previous.slice(-12),futuro:future.slice(-12)});
+    ui:{selected,zoom,view:panel==='reel'?'reel':'',reelId:reel[gameIndex]?.id,reelFile},pasado:previous.slice(-12),futuro:future.slice(-12)});
   r.mini=viejo?.mini||null;return r;
 }
 function guardaInicio(){
   const v={v:3,word:inicio.word,fotoId:inicio.fotoId||null,meta:inicio.meta||null,library:inicio.library||{},galleryX:inicio.galleryX||0,
-    vista:state.view,abierto:state.view==='editor'?state.id:null};
+    vista:state.view,abierto:state.view==='editor'?state.id:null,t:Date.now()};
   try{localStorage.setItem(llaveInicio,JSON.stringify(v));}catch(_){}
 }
 function persiste(){
@@ -46,15 +50,15 @@ function persiste(){
   if(!listo)return cola;
   guardaInicio();
   if(state.view==='editor'&&state.id&&sucio){
-    const rec=registroDe(state);proyectos.set(rec.id,rec);ultimo=rec.id;cabecera();
+    const rec=registroDe(state);proyectos.set(rec.id,rec);ultimo=rec.id;
     let mini=null;try{mini=hazMini(rec.doc,photo);}catch(_){}
     cola=cola.then(async()=>{
       if(mini)rec.mini=await mini.catch(()=>rec.mini);
       await P.guarda(rec);
-      if(state.view==='proyectos')pintaMini(rec);
+      if(state.view!=='editor')pintaMini(rec);
     }).catch(err=>{
       console.error(err);
-      if(err?.codigo==='TOPE'){proyectos.delete(rec.id);cabecera();status(P.TOPE+' / '+P.TOPE+' · BORRA UNO');}
+      if(err?.codigo==='TOPE'){proyectos.delete(rec.id);status(P.TOPE+' / '+P.TOPE+' · BORRA UNO');}
       else status('NO SE GUARDÓ · SIN ESPACIO');
     });
   }
@@ -91,10 +95,10 @@ function updateUndo(){$('undo').disabled=!previous.length;$('homeUndo').disabled
 function undo(redo=false){
   if(writing)Gestos.termina();
   const from=redo?future:previous,to=redo?previous:future;if(!from.length)return;
-  const color=panel==='color',capas=panel==='capas';
+  const capas=panel==='capas';
   Riel.sueltaHerramienta();Gestos.reinicia();
   to.push(copy(state));state=from.pop();if(state.view!=='editor')inicio=state;
-  selected=null;panel=state.view==='editor'?(color?'color':capas?'capas':''):'';writing=false;gesture=null;lastTap=null;show();loadPhoto();saved();status(redo?'REHECHO':'DESHECHO');
+  selected=null;panel=state.view==='editor'&&capas?'capas':'';writing=false;gesture=null;lastTap=null;show();loadPhoto();saved();status(redo?'REHECHO':'DESHECHO');
 }
 function seedOf(){return state.word+(state.meta?.colors.join('')||'');}
 function create(i){return D.propuesta(state.word,i,state.meta);}
@@ -158,7 +162,7 @@ function entra(s){
   if(state.view!=='editor')histInicio={previous,future};
   previous=s.pasado||[];future=s.futuro||[];delete s.pasado;delete s.futuro;
   state=s;state.view='editor';ultimo=s.id;
-  mode=s.ui?.mode||'pal';selected=s.ui?.selected||null;zoom=s.ui?.zoom||1;panel='';writing=false;gesture=null;lastTap=null;
+  selected=s.ui?.selected||null;zoom=s.ui?.zoom||1;panel='';writing=false;gesture=null;lastTap=null;
   if(selected&&!s.doc?.objects?.some(o=>o.id===selected))selected=null;
   Riel.sueltaHerramienta();Gestos.reinicia();
   show();loadPhoto();guardaInicio();
@@ -176,9 +180,8 @@ function sale(vista){
   if(state!==inicio){state=inicio;({previous,future}=histInicio);}
   inicio.view=vista;show();loadPhoto();guardaInicio();
 }
-const irA=vista=>{if(state.view===vista)return;sale(vista);};
 function avisaTope(){
-  const n=P.TOPE;if(state.view!=='proyectos')sale('proyectos');
+  const n=P.TOPE;if(state.view==='editor')sale('home');
   status(n+' / '+n+' · BORRA UNO');   // (corto: en el teléfono cabe entero junto al botón)
 }
 // EN BLANCO: un lienzo vacío con su fondo (papel), sin plantilla ni adornos; el primer toque escribe.
@@ -187,12 +190,52 @@ function docEnBlanco(){
     paleta:['#f3eedd','#171b12','#e7442c','#263fb7','#dbef81'],fondo:{tipo:'liso'},adornos:false};
   return d;
 }
-function enBlanco(){
-  if(proyectos.size>=P.TOPE){avisaTope();return;}
-  const s={id:P.nuevoId(),view:'editor',word:'',fotoId:null,meta:null,doc:docEnBlanco(),pick:0,versions:[],pos:0,sheet:false,ui:null};
-  entra(s);sucio=true;persiste();
+function enBlanco(doc=docEnBlanco()){
+  if(proyectos.size>=P.TOPE){avisaTope();return false;}
+  const s={id:P.nuevoId(),view:'editor',word:'',fotoId:null,meta:null,doc,pick:0,versions:[],pos:0,sheet:false,ui:null};
+  entra(s);sucio=true;persiste();return true;
 }
-$('enBlanco').onclick=enBlanco;
+// LA ENTRADA POR CONTRATO (CONTRATO §1): {que:'proyecto',id} · {que:'foto',fotoId,nombre?,medio?} · {que:'estampilla',
+// design} · {que:'textura',id}. Devuelve true si dejó algo abierto. Lo que aún no sabe hacer la página (el video, la
+// textura) pasa por su enganche (Fondo.video, Fondo.textura) si alguien lo registró; si no, queda la pieza en blanco.
+async function atiende(p){
+  try{
+    if(p.que==='proyecto'){if(!proyectos.has(p.id))return false;await abreProyecto(p.id);return true;}
+    const nombra=n=>{const t=String(n||'').replace(/\s+/g,' ').trim().slice(0,60);if(t){const r={...registroDe(state),nombre:t,nombrado:true};proyectos.set(r.id,r);info();}sucio=true;persiste();};
+    if(p.que==='foto'&&p.medio==='video'){
+      if(!enBlanco())return true;
+      // (el video queda anotado en el proyecto: así la limpieza de fotos no lo borra mientras llega quien lo use)
+      state.aux={...(state.aux||{}),video:{fotoId:p.fotoId,medio:'video'}};nombra(p.nombre);
+      if(typeof Fondo!=='undefined'&&typeof Fondo?.video==='function')await Fondo.video(p.fotoId);
+      else status('EL VIDEO TODAVÍA NO · PIEZA EN BLANCO');
+      return true;
+    }
+    if(p.que==='foto'){
+      const im=await P.imagen(p.fotoId);if(!im){status('NO SE ENCONTRÓ LA FOTO');return false;}
+      const a=(im.naturalWidth||1)/(im.naturalHeight||1),d=docEnBlanco();
+      d.format=[0,1,2,3].reduce((m,i)=>Math.abs(Math.log(D.formats[i][2]/a))<Math.abs(Math.log(D.formats[m][2]/a))?i:m,0);   // (el formato más cercano a la foto)
+      d.fondo={tipo:'imagen',fotoId:p.fotoId,x:.5,y:.5,escala:1};
+      if(!enBlanco(d))return true;nombra(p.nombre);return true;
+    }
+    if(p.que==='estampilla'){
+      if(!enBlanco())return true;
+      // (Estampilla.entra pone la capa en el proyecto abierto, elegida; antes, su motor listo)
+      const design=p.design||{},E=typeof Estampilla!=='undefined'?Estampilla:null;
+      if(E?.entra){try{await E.listo?.();}catch(err){console.error(err);}if(!E.entra(design))status('NO SE PUDO ABRIR LA ESTAMPILLA');return true;}
+      const sel=Array.isArray(design.stamps)?design.stamps[Math.max(0,Math.min(design.stamps.length-1,design.sel|0))]:null;
+      if(sel)Riel.agrega(Lienzo.crea('estampilla',{e:{...sel}},state.doc),{sinPaso:true});
+      return true;
+    }
+    if(p.que==='textura'){
+      if(!enBlanco())return true;
+      if(typeof Fondo!=='undefined'&&typeof Fondo?.textura==='function')await Fondo.textura(p.id);
+      else status('LA TEXTURA TODAVÍA NO · PIEZA EN BLANCO');
+      return true;
+    }
+  }catch(err){console.error(err);status('NO SE PUDO ABRIR LO PEDIDO');}
+  return false;
+}
+$('enBlanco').onclick=()=>enBlanco();
 function openCard(i){
   const link=inicio.library?.[i],rec=link&&link.word===inicio.word&&proyectos.get(link.proyecto);
   if(rec&&(rec.fotoId||null)===(inicio.fotoId||null)){abreProyecto(rec.id);return;}
@@ -243,15 +286,9 @@ function fechaCorta(ms){
   if(f.toDateString()===hoy.toDateString())return 'HOY '+dos(f.getHours())+':'+dos(f.getMinutes());
   return f.getDate()+' '+meses[f.getMonth()]+(f.getFullYear()!==hoy.getFullYear()?' '+f.getFullYear():'');
 }
-function cabecera(){
-  const n=proyectos.size,b=$('verProyectos'),casi=n>=P.TOPE-5;
-  b.hidden=!n&&state.view!=='proyectos';$('cuenta').textContent=casi?n+' / '+P.TOPE:String(n);b.classList.toggle('casi',casi);
-  b.setAttribute('aria-current',state.view==='proyectos'?'page':'false');
-}
 function pintaProyectos(){
   const host=$('lista'),lista=ordenados(),n=lista.length;host.replaceChildren();
-  const nuevo=btn('',()=>{if(proyectos.size>=P.TOPE){avisaTope();return;}irA('home');},'Nueva identidad');
-  nuevo.className='proyecto nuevo';nuevo.classList.toggle('lleno',n>=P.TOPE);nuevo.innerHTML='<span class="cruz" aria-hidden="true">＋</span><span class="pie"><b>NUEVA</b></span>';host.append(nuevo);
+  $('tituloProyectos').hidden=!n;
   for(const p of lista){
     const card=document.createElement('div');card.className='proyecto';card.dataset.id=p.id;card.classList.toggle('elegido',p.id===elegido);
     const abre=btn('',()=>abreProyecto(p.id),'Abrir '+p.nombre);abre.className='abre';
@@ -312,7 +349,7 @@ async function duplicaProyecto(id){
   if(proyectos.size>=P.TOPE){avisaTope();return;}
   try{
     await cola;const otro=await P.duplica(id);if(!otro)return;
-    proyectos.set(otro.id,otro);elegido=otro.id;pintaProyectos();cabecera();$('lista').scrollTop=0;status('DUPLICADO · '+otro.nombre);
+    proyectos.set(otro.id,otro);elegido=otro.id;pintaProyectos();$('lista').scrollTop=0;status('DUPLICADO · '+otro.nombre);
   }catch(e){if(e?.codigo==='TOPE')avisaTope();else status('NO SE PUDO DUPLICAR');}
 }
 function borraProyecto(id){
@@ -322,23 +359,21 @@ function borraProyecto(id){
   for(const [i] of enlaces)delete inicio.library[i];
   proyectos.delete(id);elegido=null;renombrando=false;
   borrado={rec,enlaces,reloj:setTimeout(()=>{borrado=null;pintaAcciones();},6000)};
-  P.borra(id).catch(()=>{});guardaInicio();pintaProyectos();cabecera();status('«'+rec.nombre+'» BORRADO');
+  P.borra(id).catch(()=>{});guardaInicio();pintaProyectos();status('«'+rec.nombre+'» BORRADO');
 }
 function deshazBorrado(){
   if(!borrado)return;const {rec,enlaces}=borrado;clearTimeout(borrado.reloj);borrado=null;
   proyectos.set(rec.id,rec);for(const [i,l] of enlaces)inicio.library[i]=l;
-  P.guarda(rec).catch(()=>status('NO SE GUARDÓ'));guardaInicio();pintaProyectos();cabecera();status('DE VUELTA · '+rec.nombre);
+  P.guarda(rec).catch(()=>status('NO SE GUARDÓ'));guardaInicio();pintaProyectos();status('DE VUELTA · '+rec.nombre);
 }
-$('verProyectos').onclick=()=>irA('proyectos');
 function show(){
   if(state.view==='editor'&&!state.doc)state.view='home';
-  const v=state.view;$('home').hidden=v!=='home';$('proyectos').hidden=v!=='proyectos';$('editor').hidden=v!=='editor';
+  const v=state.view;$('home').hidden=v!=='home';$('editor').hidden=v!=='editor';
   document.body.classList.toggle('en-editor',v==='editor');   // (antes de medir: dentro del editor no hay cabecera ni márgenes)
-  $('seed').value=inicio.word;updateUndo();cabecera();
-  if(v==='home'){buildGallery();$('gallery').onscroll();status(lugar()||'ARCHIVO LOCAL');}
-  else if(v==='proyectos'){pintaProyectos();status(lugar()||'ARCHIVO LOCAL');}
+  $('seed').value=inicio.word;updateUndo();
+  if(v==='home'){buildGallery();$('gallery').onscroll();pintaProyectos();status(lugar()||'ARCHIVO LOCAL');}
   else{$('status').textContent=lugar()||'GUARDADO EN EL APARATO';drawRail();resizeArt();info();}
-  if(v!=='editor')$('aviso').hidden=true;
+  if(v!=='editor')ocultaAviso();
   editorDirty=true;
 }
 // El nombre del proyecto en la barra (el que se le puso, o el de su título).
@@ -347,7 +382,6 @@ function info(){
   const d=state.doc;if(!d)return;
   if(!$('nombreDoc'))$('docTitle').textContent=nombreDoc();
   $('formato').textContent=D.formats[d.format][1];$('formato').setAttribute('aria-label','Formato de la pieza · '+D.formats[d.format][0]+' '+D.formats[d.format][1]);
-  Colores.alElegir();
 }
 // Tocar el nombre lo renombra ahí mismo (Intro o fuera: listo; Esc: como estaba). Vacío: vuelve al de su título.
 $('docTitle').onclick=()=>{
@@ -382,18 +416,23 @@ window.visualViewport?.addEventListener('resize',viewport);window.addEventListen
 // los cuadros que quedan libres, con tope de tiempo. Mientras se saca una pieza, la pantalla no dibuja: la gráfica es
 // de la salida.
 let lastFrame=-1000,paso=85,ronda=0;
+// LATIDOS: un módulo cuyo dibujo cambia cuadro a cuadro aunque la pieza esté quieta (un fondo de video) pide que la
+// pieza se repinte a `cps` mientras esté a la vista (Lienzo.api.latido(clave, cps); con 0 lo suelta). ENGANCHES.md.
+const latidos=new Map();
+function latido(clave,cps){if(cps>0)latidos.set(clave,Math.min(60,cps));else latidos.delete(clave);}
 function animate(ms){
   if(!document.hidden&&!exporting){
     const t=(ms%(D.LAZO*1000))/(D.LAZO*1000);
     if(state.view==='editor'){
-      if(!art.hidden&&(editorDirty||(D.seMueve(state.doc)&&!Gestos.enGesto()&&ms-lastFrame>=paso))){
+      const late=latidos.size?1000/Math.max(...latidos.values())-2:Infinity,mueve=D.seMueve(state.doc)||latidos.size>0;
+      if(!art.hidden&&(editorDirty||(mueve&&!Gestos.enGesto()&&ms-lastFrame>=Math.min(paso,late)))){
         const t0=performance.now();
         Gestos.pinta(t);
         paso=D.clamp(paso*.8+.2*2.4*(performance.now()-t0),85,400);lastFrame=ms;editorDirty=false;
-      }else Tiras.paint(t,ms);
+      }else Fichas.paint(t,ms);   // (las fichas de la banda, de a pocas: fichas.js)
     }else if(state.view==='home'){
       const host=$('gallery'),page=Math.floor(host.scrollLeft/Math.max(1,host.clientWidth));
-      const todas=matchMedia('(min-width:821px)').matches||host.scrollLeft%host.clientWidth>1,t0=performance.now();
+      const todas=matchMedia('(min-width:821px)').matches||host.scrollWidth<=host.clientWidth+2||host.scrollLeft%host.clientWidth>1,t0=performance.now();
       for(let n=0;n<pictures.length;n++){
         const k=(ronda+n)%pictures.length,q=pictures[k];
         if(q.ms!=null&&(!(todas||Math.floor(k/4)===page)||ms-q.ms<85))continue;   // (las que no se ven se pintan una vez, para que al deslizar ya estén)
@@ -407,13 +446,9 @@ function animate(ms){
 }
 const object=()=>Lienzo.capaPorId(state.doc,selected);   // (también un adorno de la plantilla)
 function closePanel(){if(writing)Gestos.termina();panel='';drawRail();info();}
-function menu(items){
-  const el=document.createElement('div');el.className='menu';
-  for(const [label,fn] of items)el.append(btn(label,fn));wheelScroll(el);return el;
-}
 // Todo lo de abajo del lienzo (riel, tira y panel) se vuelve a armar: riel.js.
 function drawRail(){
-  Riel.ajusta();Tiras.layout();$('deskColor').replaceChildren();
+  Riel.ajusta();
   if(panel!=='reel'){$('reelPreview')?.remove();art.hidden=false;if(reelURL){URL.revokeObjectURL(reelURL);reelURL=null;}}
   Riel.pinta();
 }
@@ -433,10 +468,9 @@ function pintaCarrete(rail){
   status('CARRETE · '+g.title);
 }
 function write(){const o=object();if(o&&(o.tipo==='texto'||(o.role&&o.role!=='graphic')))Gestos.escribe(o.id);}
-$('back').onclick=()=>sale(proyectos.size?'proyectos':'home');   // (‹: a los proyectos; sin ninguno, al inicio)
-$('verCapas').onclick=()=>Riel.abre('capas');
+$('back').onclick=()=>sale('home');   // (‹: a la portada: NUEVO, MIS PROYECTOS y PLANTILLAS)
 $('formato').onclick=()=>Riel.abre('formato');   // (FORMATO a un toque: la fila de formatos)
-$('out').onclick=()=>Riel.abre('sacar');
+Banda.arma();   // (la cabecera contextual con sus iconos; SACAR es un toque)
 $('undo').onclick=()=>undo();
 $('redo').onclick=()=>undo(true);
 function proposal(step,generate=false){
@@ -468,21 +502,10 @@ async function verEnCarrete(f){
   try{sessionStorage.setItem('flip.carrete.ver',String(f.id));const s=JSON.parse(localStorage.getItem('flip.sesion')||'null');if(s&&typeof s==='object'){s.t=Date.now();localStorage.setItem('flip.sesion',JSON.stringify(s));}}catch(_){}
   sucio=true;await persiste();location.href='../';
 }
-// La pieza a ESTUDIO › CAPAS de FLIP, como una capa más (identidad-capa.js la pone o la enfoca al llegar; sesion.js
-// lleva a CAPAS). Se guarda antes de irse.
-async function abrirEnCapas(){
-  if(state.view!=='editor'||!state.id)return;
-  try{
-    sessionStorage.setItem('flip.capas.identidad',state.id);
-    let s=null;try{s=JSON.parse(localStorage.getItem('flip.sesion')||'null');}catch(_){}
-    localStorage.setItem('flip.sesion',JSON.stringify({...(s&&typeof s==='object'?s:{}),v:s?.v||1,t:Date.now(),modulo:'edit'}));
-  }catch(_){}
-  sucio=true;await persiste();location.href='../';
-}
 async function sacar(juego=false){
   if(exporting)return;exporting=true;$('out').setAttribute('aria-busy','true');
   const snapshot=copy(state.doc),im=photo;
-  try{game=await Carrete.make(snapshot,im,status,juego);if(state.view==='editor'){writing=false;await openReel();}status('EN EL CARRETE · '+game.files.length+(game.files.length===1?' ARCHIVO':' ARCHIVOS'));}
+  try{if(writing)Gestos.termina();game=await Carrete.make(snapshot,im,status,juego);status('EN EL CARRETE · '+game.files.length+(game.files.length===1?' ARCHIVO':' ARCHIVOS'));}
   catch(err){console.error(err);status('NO SE GUARDÓ · REINTENTA');}finally{exporting=false;$('out').removeAttribute('aria-busy');editorDirty=true;}
 }
 const art=$('art');
@@ -499,12 +522,12 @@ function duplicate(source=object()){
 // EL TECLADO (compu): Supr borra, flechas mueven (Mayús: paso largo), Intro escribe, Esc suelta; ⌘Z, ⇧⌘Z, ⌘D, ⌘C/⌘V.
 window.addEventListener('keydown',e=>{
   const cmd=e.metaKey||e.ctrlKey,input=e.target.matches('input,textarea');if(input)return;
-  if(cmd&&e.key.toLowerCase()==='z'&&state.view==='proyectos'){e.preventDefault();if(!e.shiftKey)deshazBorrado();return;}   // (en la lista solo se deshace un borrado)
+  if(cmd&&e.key.toLowerCase()==='z'&&state.view==='home'&&borrado){e.preventDefault();if(!e.shiftKey)deshazBorrado();return;}   // (en la portada, recién borrado un proyecto, ⌘Z lo devuelve)
   if(cmd&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);return;}
   if(cmd&&e.key.toLowerCase()==='y'&&state.view==='editor'){e.preventDefault();undo(true);return;}
   if(state.view!=='editor')return;const o=object();
   if(cmd&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();return;}
-  if(e.key==='Escape'){if(Gestos.tomado()){Riel.sueltaHerramienta();drawRail();}else if(panel)closePanel();else if(o){selected=null;info();drawRail();editorDirty=true;}else $('back').click();return;}
+  if(e.key==='Escape'){if(Gestos.tomado()){Riel.sueltaHerramienta();drawRail();}else if(panel)closePanel();else if(o){selected=null;info();drawRail();editorDirty=true;}else if(!Banda.sueltaModo())$('back').click();return;}
   if(!o||e.target.closest?.('#rail,#riel,#desk,#mobileTools'))return;
   if(e.key==='Enter'){e.preventDefault();write();return;}
   if(['Delete','Backspace'].includes(e.key)){e.preventDefault();if(!Lienzo.conCandado(o))Riel.quita(o.id);return;}
@@ -519,11 +542,11 @@ window.addEventListener('copy',e=>{if(state.view!=='editor'||!object()||object()
   copiedObject=copy(object());e.clipboardData.setData('text/plain',copiedObject.text||copiedObject.texto||Lienzo.nombreDe(copiedObject));e.clipboardData.setData('application/x-estudio-objeto',copiedObject.id);e.preventDefault();});
 window.addEventListener('paste',e=>{
   const items=[...(e.clipboardData?.items||[])],image=items.find(i=>i.type.startsWith('image/'));
-  if(image){e.preventDefault();if(state.view!=='proyectos')ingest(image.getAsFile(),state.view==='editor'?'capa':'foto');return;}   // (en el editor, una imagen pegada es una capa)
+  if(image){e.preventDefault();ingest(image.getAsFile(),state.view==='editor'?'capa':'foto');return;}   // (en el editor, una imagen pegada es una capa)
   if(e.target.matches('input,textarea')||state.view!=='editor')return;
   if(copiedObject&&e.clipboardData.getData('application/x-estudio-objeto')===copiedObject.id){e.preventDefault();duplicate(copiedObject);}
 });
-window.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});window.addEventListener('drop',e=>{e.preventDefault();if(state.view!=='proyectos')ingest(e.dataTransfer.files[0],state.view==='editor'?'capa':'foto');});
+window.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});window.addEventListener('drop',e=>{e.preventDefault();ingest(e.dataTransfer.files[0],state.view==='editor'?'capa':'foto');});
 window.addEventListener('pagehide',()=>{persiste();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persiste();});
 // Una imagen de fondo que Dibujo pide y aún no está: se carga y la pieza (y las tarjetas) se vuelven a pintar.
@@ -570,14 +593,21 @@ async function arranca(){
   Object.assign(inicio,{word:g.word??inicio.word,fotoId:g.fotoId||null,meta:g.meta||null,library:g.library&&typeof g.library==='object'?g.library:{},galleryX:g.galleryX||0});
   if(inicio.fotoId&&!(await P.imagen(inicio.fotoId))){inicio.fotoId=null;inicio.meta=null;}
   listo=true;
-  // (EDITAR A FONDO desde una capa de CAPAS: se abre ese proyecto)
-  let pedido=null;try{pedido=sessionStorage.getItem('flip.estudio2.abrir');sessionStorage.removeItem('flip.estudio2.abrir');}catch(_){}
-  const abierto=proyectos.get(pedido)||g.vista==='editor'&&proyectos.get(g.abierto);
-  if(abierto)await abreProyecto(abierto.id);
-  else{inicio.view=g.vista==='proyectos'&&proyectos.size?'proyectos':'home';show();loadPhoto();}
+  // La app pide algo al entrar (CONTRATO §1): un recado de un solo uso que se lee y se borra.
+  let pedido=null,viejo2=null;
+  try{const v=sessionStorage.getItem('flip.estudio2.entra');sessionStorage.removeItem('flip.estudio2.entra');pedido=v?JSON.parse(v):null;}catch(_){}
+  try{viejo2=sessionStorage.getItem('flip.estudio2.abrir');sessionStorage.removeItem('flip.estudio2.abrir');}catch(_){}
+  if(!pedido&&viejo2)pedido={que:'proyecto',id:viejo2};   // (la llave de antes: EDITAR A FONDO desde una capa de CAPAS)
+  if(!(pedido&&await atiende(pedido))){
+    const abierto=g.vista==='editor'&&Date.now()-(g.t||Date.now())<30*60e3&&proyectos.get(g.abierto);   // (la última vez, hace menos de 30 min: directo a él)
+    if(abierto)await abreProyecto(abierto.id);
+    else{inicio.view='home';show();loadPhoto();}
+  }
   delete document.body.dataset.cargando;
   requestAnimationFrame(animate);
-  if(P.modo()==='idb')P.limpia([inicio.fotoId]).catch(()=>{});
+  // (la limpieza de fotos va después de guardar el proyecto del encargo, y respeta su foto aunque aún no se haya
+  //  guardado: la app la dejó en la base para este encargo)
+  if(P.modo()==='idb')persiste().catch(()=>{}).then(()=>P.limpia([inicio.fotoId,pedido?.fotoId])).catch(()=>{});
   const rememberedReel=state.view==='editor'&&state.ui?.view==='reel'?{...state.ui}:null;
   if(rememberedReel)Carrete.all().then(items=>{const i=items.findIndex(g=>g.id===rememberedReel.reelId);
     if(i>=0&&state.view==='editor'){reel=items;gameIndex=i;reelFile=rememberedReel.reelFile||0;panel='reel';drawRail();}

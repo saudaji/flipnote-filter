@@ -49,7 +49,7 @@ const Pila=(()=>{
     const f=document.createElement('div');f.className='capa-fila fija';f.dataset.fija='fondo';f.setAttribute('role','listitem');
     const mini=document.createElement('canvas');mini.className='mini';mini.width=88;mini.height=88;
     const n=document.createElement('span');n.className='nombre';n.textContent='FONDO';f.append(mini,n);
-    f.onclick=()=>{selected=null;Colores.abre();};
+    f.onclick=()=>Banda.ponModo('fondo');
     return f;
   }
   // Las miniaturas: cada capa sola (sobre el color del fondo de la pieza), recortada a su caja; el fondo, solo él. Se

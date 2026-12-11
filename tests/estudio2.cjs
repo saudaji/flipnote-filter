@@ -126,9 +126,8 @@ async function main() {
     assert.ok(editor.arte.w >= 250 && editor.arte.h >= 300, 'la pieza se ve grande en el teléfono: ' + JSON.stringify(editor.arte));
     assert.ok(editor.sacar.b <= editor.alto && editor.sacar.r <= editor.ancho && editor.sacar.h >= 44 && !editor.desborda, '«Sacar» queda a la mano y nada se sale de la pantalla: ' + JSON.stringify(editor));
     assert.equal(editor.mueve, true, 'la propuesta trae movimiento');
-    // (IDENTIDAD LIBRE: SACAR, arriba, abre su hoja; «↓ AL CARRETE» saca)
+    // (ESTUDIO único: SACAR, arriba, saca de un toque)
     await page.tap('#out');
-    await page.tap('#sacarAhora');
     const dicho = await until(page, () => { const s = document.getElementById('status').textContent; return /EN EL CARRETE|NO SE GUARDÓ/.test(s) ? s : null; }, null, 120000);
     assert.match(dicho, /EN EL CARRETE · 3 ARCHIVOS/, 'salen imagen, GIF y video: ' + dicho + ' · ' + consola.slice(-3).join(' | '));
     const tomas = await page.evaluate(async () => Promise.all((await flipCarrete.list()).map(async f => { const g = await flipCarrete.get(f.id); return { nombre: g.filename, tipo: g.blob.type, peso: g.blob.size, mini: (g.thumb || '').length > 200, fuera: f.saved }; })));
@@ -144,7 +143,10 @@ async function main() {
     assert.ok(tomas.every(t => t.fuera), 'el carrete sabe que ya salieron: ' + JSON.stringify(tomas));
     step('«Sacar» deja imagen, GIF y video en el carrete y en el aparato', tomas.map(t => t.tipo + ' ' + Math.round(t.peso / 1024) + ' KB'));
 
-    // 4 · Lo recién sacado se repasa ahí mismo (moviéndose) y, de un toque, en el carrete de FLIP abierto en esa toma.
+    // 4 · Lo recién sacado se repasa ahí mismo (moviéndose: VER › del aviso) y, de un toque, en el carrete de FLIP abierto
+    //     en esa toma.
+    await page.tap('#avisoVer');
+    await until(page, () => !!document.querySelector('#reelPreview img, #reelPreview video'));
     const repaso = await page.evaluate(() => {
       const m = document.querySelector('#reelPreview img, #reelPreview video'), teclas = [...document.querySelectorAll('#rail button')].map(b => b.textContent);
       return { hay: !!m, etiqueta: m && m.tagName, teclas, desborda: document.documentElement.scrollWidth > innerWidth + 1 };
@@ -196,15 +198,15 @@ async function main() {
     assert.equal(primero.length, 1, 'abrir una propuesta crea un proyecto: ' + JSON.stringify(primero));
     assert.ok(primero[0].nombre === 'UMBRAL' && primero[0].mini, 'con el título por nombre y su miniatura: ' + JSON.stringify(primero));
     assert.equal(await page.evaluate(() => state.id), primero[0].id, 'al recargar vuelve al proyecto abierto');
-    // (IDENTIDAD LIBRE: dentro del editor no hay cabecera; ‹ lleva a los proyectos)
+    // (ESTUDIO único: ‹ lleva a la portada, que trae MIS PROYECTOS)
     await page.tap('#back');
-    await until(page, () => !document.getElementById('proyectos').hidden && document.querySelectorAll('#lista .proyecto[data-id] img').length === 1 && document.querySelector('#lista .proyecto[data-id] img').naturalWidth > 0);
+    await until(page, () => !document.getElementById('home').hidden && document.querySelectorAll('#lista .proyecto[data-id] img').length === 1 && document.querySelector('#lista .proyecto[data-id] img').naturalWidth > 0);
     const tarjeta = await page.evaluate(() => { const c = document.querySelector('#lista .proyecto[data-id]'), r = c.getBoundingClientRect(), mas = c.querySelector('.mas').getBoundingClientRect(); return { nombre: c.querySelector('b').textContent, fecha: c.querySelector('small').textContent, cuenta: document.getElementById('tope').textContent, ancho: Math.round(r.width), mas: Math.round(Math.min(mas.width, mas.height)), dentro: r.right <= innerWidth }; });
     assert.ok(tarjeta.nombre === 'UMBRAL' && /^HOY \d\d:\d\d$/.test(tarjeta.fecha) && tarjeta.cuenta === '1 / 50' && tarjeta.mas >= 44 && tarjeta.dentro, 'la galería muestra miniatura, nombre, fecha y la cuenta: ' + JSON.stringify(tarjeta));
     await page.tap('#lista .proyecto[data-id] .abre');
     await until(page, (id) => !document.getElementById('editor').hidden && state.id === id, primero[0].id);
     await page.tap('#back');
-    await until(page, () => !document.getElementById('proyectos').hidden);
+    await until(page, () => !document.getElementById('home').hidden);
     await page.tap('#lista .proyecto[data-id] .mas >> nth=0');
     await page.getByRole('button', { name: /^Duplicar / }).tap();
     await until(page, () => document.querySelectorAll('#lista .proyecto[data-id]').length === 2);
@@ -230,17 +232,17 @@ async function main() {
     const sobra = await page.evaluate(async () => { try { const base = (await flipProyectos.lista())[0]; await flipProyectos.guarda({ ...base, id: 'uno-mas' }); return 'entró'; } catch (e) { return e.codigo; } });
     assert.equal(sobra, 'TOPE', 'el almacén no acepta el 51');
     await page.reload();
-    await until(page, () => !document.body.dataset.cargando && !document.getElementById('proyectos').hidden && document.querySelectorAll('#lista .proyecto[data-id]').length === 50);
-    const lleno = await page.evaluate(() => ({ cuenta: document.getElementById('tope').textContent, aviso: document.getElementById('tope').classList.contains('lleno'), cabecera: document.getElementById('cuenta').textContent }));
-    assert.ok(lleno.cuenta === '50 / 50' && lleno.aviso && lleno.cabecera === '50 / 50', 'la cuenta avisa: ' + JSON.stringify(lleno));
-    await page.tap('#lista .proyecto.nuevo');
-    assert.match(await page.evaluate(() => document.getElementById('status').textContent), /50 \/ 50 · BORRA UNO/, 'con el tope, NUEVA pide borrar uno');
+    await until(page, () => !document.body.dataset.cargando && !document.getElementById('home').hidden && document.querySelectorAll('#lista .proyecto[data-id]').length === 50);
+    const lleno = await page.evaluate(() => ({ cuenta: document.getElementById('tope').textContent, aviso: document.getElementById('tope').classList.contains('lleno') }));
+    assert.ok(lleno.cuenta === '50 / 50' && lleno.aviso, 'la cuenta avisa: ' + JSON.stringify(lleno));
+    await page.tap('#enBlanco');
+    assert.match(await page.evaluate(() => document.getElementById('status').textContent), /50 \/ 50 · BORRA UNO/, 'con el tope, NUEVO pide borrar uno');
     await page.evaluate(() => { inicio.view = 'home'; inicio.word = 'OTRA COSA'; show(); });
     await until(page, () => !document.getElementById('home').hidden);
     await page.tap('#gallery .card >> nth=1');
-    await until(page, () => !document.getElementById('proyectos').hidden);
+    await until(page, () => !document.getElementById('home').hidden && /BORRA UNO/.test(document.getElementById('status').textContent));
     const tope = await page.evaluate(async () => ({ estado: document.getElementById('status').textContent, guardados: await flipProyectos.cuenta(), vista: state.view }));
-    assert.ok(/50 \/ 50 · BORRA UNO/.test(tope.estado) && tope.guardados === 50 && tope.vista === 'proyectos', 'una propuesta nueva no entra y nada se borra solo: ' + JSON.stringify(tope));
+    assert.ok(/50 \/ 50 · BORRA UNO/.test(tope.estado) && tope.guardados === 50 && tope.vista === 'home', 'una propuesta nueva no entra y nada se borra solo: ' + JSON.stringify(tope));
     await page.evaluate(async () => { for (const p of await flipProyectos.lista()) if (p.id.startsWith('relleno-')) { await flipProyectos.borra(p.id); proyectos.delete(p.id); } inicio.word = 'UMBRAL'; show(); });
     step('el tope de 50 avisa y no borra nada solo', { ...lleno, ...tope });
 
@@ -251,12 +253,11 @@ async function main() {
     const pixel = (x = 4, y = 4) => page.evaluate(([x, y]) => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => { const d = document.getElementById('art').getContext('2d').getImageData(x, y, 1, 1).data; ok([d[0], d[1], d[2]]); }))), [x, y]);
     const cerca = (a, hex, tol = 3) => { const b = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return a.every((v, i) => Math.abs(v - b[i]) <= tol); };
     const antes = await pixel();
-    // (IDENTIDAD LIBRE: las perillas de la pieza están en PIEZA, abajo; PALETA abre su pista y ahí está ＋ COLOR)
-    await page.tap('#rail [data-k="pieza"]');
-    await page.tap('#mobileTools [data-k="pieza-pal"]');
-    await page.tap('.color-tile');
-    await until(page, () => !!document.querySelector('#mobileTools .colores .sv') && document.querySelectorAll('#rail .muestra').length === 5);
-    await page.getByRole('button', { name: 'Fondo liso' }).tap();
+    // (ESTUDIO único: FONDO › LISO y su color fino: tono, luz y HEX)
+    await page.tap('#rail [data-k="fondo"]');
+    await until(page, () => document.querySelector('#rail [data-k="tab-liso"]')?.getAttribute('aria-selected') === 'true');
+    await page.tap('#rail [data-k="fino"]');
+    await until(page, () => !!document.querySelector('#mobileTools .colores .sv'));
     await page.fill('.colores .campo-hex', '#12AB34');
     await until(page, () => state.doc.paleta?.[0] === '#12ab34' && state.doc.fondo?.tipo === 'liso');
     const porHex = await pixel();
@@ -269,12 +270,14 @@ async function main() {
     await page.tap('#undo');
     await until(page, () => state.doc.paleta?.[0] === '#12ab34');
     assert.ok(cerca(await pixel(), '#12ab34'), 'deshacer devuelve el color de antes');
-    await page.tap('#undo'); await page.tap('#undo');
+    await page.tap('#undo');
     await until(page, () => !state.doc.paleta && !state.doc.fondo);
     assert.deepEqual(await pixel(), antes, 'y deshaciendo todo, la pieza vuelve a como estaba');
     // (una pieza con color propio: el título en azul, sin tocar la paleta)
-    await page.evaluate(() => { selected = state.doc.objects.find(o => o.role === 'title').id; info(); });
-    await until(page, () => document.querySelector('#rail .muestra[data-objetivo="pieza"][aria-selected="true"]'));
+    await page.evaluate(() => { selected = state.doc.objects.find(o => o.role === 'title').id; info(); drawRail(); });
+    await page.tap('#rail [data-k="tab-color-color"]');
+    await page.tap('#rail [data-k="fino"]');
+    await until(page, () => !!document.querySelector('#mobileTools .colores .campo-hex'));
     await page.fill('.colores .campo-hex', '#0000FF');
     await until(page, () => state.doc.objects.find(o => o.role === 'title').color === '#0000ff');
     const azules = await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => { const c = document.getElementById('art'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] < 30 && d[i + 1] < 30 && d[i + 2] > 220) n++; ok(n); }))));
@@ -283,11 +286,12 @@ async function main() {
 
     // 9 · Fondo con una imagen propia, encuadrada con el dedo; sale igual en la imagen sacada; se puede quitar.
     const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; const k = c.getContext('2d'); k.fillStyle = '#c81e64'; k.fillRect(0, 0, 160, 240); k.fillStyle = '#1e64c8'; k.fillRect(160, 0, 160, 240); return c.toDataURL('image/png').split(',')[1]; });
-    await page.evaluate(() => { selected = null; info(); drawRail(); });
+    await page.evaluate(() => { selected = null; panel = ''; info(); drawRail(); });
+    await page.tap('#rail [data-k="fondo"]');
     const elige = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Fondo imagen' }).tap();
+    await page.tap('#rail [data-k="tab-foto"]');   // (sin fotos todavía, FOTO abre de una vez el selector)
     await (await elige).setFiles({ name: 'fondo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-    await until(page, () => state.doc.fondo?.tipo === 'imagen' && !!Dibujo.fotos.get(state.doc.fondo.fotoId) && !!document.querySelector('.colores .encuadre'));
+    await until(page, () => state.doc.fondo?.tipo === 'imagen' && !!Dibujo.fotos.get(state.doc.fondo.fotoId) && Banda.encuadrando());
     const conImagen = await pixel();
     assert.ok(cerca(conImagen, '#c81e64', 14), 'la imagen propia es el fondo (lado izquierdo): ' + conImagen);
     const arte = await page.locator('#art').boundingBox();
@@ -299,7 +303,8 @@ async function main() {
     assert.ok(cerca(sacada, '#c81e64', 14), 'la imagen sacada lleva el mismo fondo: ' + sacada);
     const guardado = await page.evaluate(async () => { await persiste(); const p = await flipProyectos.lee(state.id); return { tipo: p.doc.fondo?.tipo, foto: !!(await flipProyectos.foto(p.doc.fondo?.fotoId)) }; });
     assert.deepEqual(guardado, { tipo: 'imagen', foto: true }, 'el fondo se guarda con el proyecto (la imagen como Blob)');
-    await page.getByRole('button', { name: 'Quitar la imagen de fondo' }).tap();
+    await page.tap('#rail [data-k="tab-original"]');
+    await page.tap('#rail [data-k="op-orig"]');   // (ORIGINAL: el fondo del acomodo; la imagen se quita)
     await until(page, () => !state.doc.fondo);
     step('fondo con imagen propia, encuadre, salida y quitar', { conImagen, sacada, x: +movida.x.toFixed(3) });
 

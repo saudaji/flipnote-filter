@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+require('./lib/temporales.cjs'); // esta prueba no pasa por el arnés: su carpeta temporal se borra al salir
 
 const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flip-pace-')), 'energy.json');
 execFileSync(process.execPath, [path.join(__dirname, 'energy.cjs'), '--hz', '120', '--seconds', '3', '--only', 'cam,scrash,sflow,sono,wmp,stage', '--json', out],

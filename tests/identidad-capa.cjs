@@ -249,16 +249,20 @@ async function main() {
     await page.evaluate(c => { sessionStorage.setItem('flip.estudio2.abrir', c); }, C);
     await page.goto(URL + '/estudio2/');
     await page.waitForFunction(c => typeof state !== 'undefined' && state.view === 'editor' && state.id === c, C, { timeout: 15000 });
-    // (el paso al estudio de la app está en la hoja de SACAR: «ABRIR EN ESTUDIO», una tecla de 44 px)
-    await toca('#out', 'SACAR');
-    const paso = await page.locator('#aCapas').boundingBox();
-    assert.ok(paso && paso.height >= 44 && paso.width >= 44, 'la tecla ABRIR EN ESTUDIO se ve y mide 44 px: ' + JSON.stringify(paso));
-    await Promise.all([page.waitForURL(u => !/estudio2/.test(String(u)), { timeout: 15000 }), toca('#aCapas', 'ABRIR EN ESTUDIO')]);
+    // (estudio-uno) La página de ESTUDIO ya no ofrece «ABRIR EN ESTUDIO» (CAPAS dejó de tener puerta). El motor de CAPAS
+    // sigue recibiendo la pieza como capa por la misma llave de un solo uso: aquí se deja por programa, como la dejaba
+    // esa tecla (la llave, la sesión en CAPAS y la pieza guardada), y se vuelve a la app.
+    await Promise.all([page.waitForURL(u => !/estudio2/.test(String(u)), { timeout: 15000 }), page.evaluate(async () => {
+      sessionStorage.setItem('flip.capas.identidad', state.id);
+      let s = null; try { s = JSON.parse(localStorage.getItem('flip.sesion') || 'null'); } catch (_) {}
+      localStorage.setItem('flip.sesion', JSON.stringify({ ...(s && typeof s === 'object' ? s : {}), v: s?.v || 1, t: Date.now(), modulo: 'edit' }));
+      sucio = true; await persiste(); location.href = '../';
+    })]);
     await page.waitForFunction(c => window.flipIdentidad && typeof activeTab !== 'undefined' && activeTab === 'edit' && editSteps.some(s => s.engine === 'identidad' && s.params.id === c), C, { timeout: 20000 });
     await page.waitForFunction(c => { const i = editSteps.findIndex(s => s.engine === 'identidad' && s.params.id === c); return flipEstudio.estado().sel === i && document.querySelector('.idn-panel'); }, C, { timeout: 8000 });
     const aterrizo = await page.evaluate(() => ({ pila: editSteps.map(s => s.engine + ':' + (s.params && s.params.id)), estado: flipEstudio.estado().hoja }));
     assert.deepEqual(errors.slice(errores0), [], 'sin errores de página al ir y volver');
-    step('«ABRIR EN CAPAS» desde IDENTIDAD aterriza en CAPAS con su capa puesta y elegida', aterrizo);
+    step('la llave de IDENTIDAD aterriza en CAPAS con su capa puesta y elegida', aterrizo);
 
     // 9 · NUEVA desde una palabra, y editarla ahí mismo: su texto (fecha dentro), su letra y su acomodo
     await toca('.idn-panel [data-idn="nueva"][data-v="1"]', '＋ NUEVA');

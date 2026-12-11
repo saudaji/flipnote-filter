@@ -189,7 +189,7 @@ const Gestos=(()=>{
     g.firma=m.firma;return m;
   }
   // Con un panel abierto (color, letra, capas, la pieza…), tocar la pieza lo cierra y nada más.
-  const panelAbierto=()=>!!panel&&!['write','reel','modulo'].includes(panel)&&!Colores.encuadrando();
+  const panelAbierto=()=>!!panel&&!['write','reel','modulo'].includes(panel)&&!Banda.encuadrando();
   // ── LOS PUNTEROS ──────────────────────────────────────────────────────────────────────────────────────────────
   function aModulo(e,p){return {x:p.x/art.width,y:p.y/art.height,px:p.x,py:p.y,presion:e.pressure||.5,tipo:e.pointerType,id:e.pointerId};}
   art.addEventListener('pointerdown',e=>{
@@ -199,7 +199,7 @@ const Gestos=(()=>{
     art.setPointerCapture(e.pointerId);
     const p=at(e);puntos.set(e.pointerId,p);
     if(toma){if(puntos.size===1||toma.dosDedos)try{toma.abajo?.(aModulo(e,p),e);}catch(err){console.error(err);}return;}
-    if(Colores.encuadrando()){encuadreAbajo(p);return;}
+    if(Banda.encuadrando()){encuadreAbajo(p);return;}
     if(writing){if(puntos.size===1)escritoAbajo(p);return;}
     if(puntos.size===1&&panelAbierto()){panel='';drawRail();info();g={hecho:true};return;}
     if(puntos.size===2){
@@ -284,6 +284,7 @@ const Gestos=(()=>{
       if(Math.abs(dx)>lado&&Math.abs(dx)>3*Math.abs(dy)&&doc().objects.some(o=>o.role)){proposal(dx<0?1:-1);return;}
       if(Math.hypot(dx,dy)>10*p.k)return;
       if(gs.conSel){selected=null;info();drawRail();editorDirty=true;return;}
+      if(Banda.sueltaModo())return;   // (con FONDO o PIEZA abiertos, tocar vacío vuelve a AÑADIR)
       textoNuevo(p.x/art.width,p.y/art.height);return;
     }
     if(gs.movida){
@@ -313,7 +314,7 @@ const Gestos=(()=>{
     if(toma){if(Riel.hojaAbierta()){Riel.sueltaHerramienta();drawRail();}return;}   // (fuera de la pieza, una hoja de módulo se cierra)
     if(writing){termina();return;}
     if(panelAbierto()){panel='';drawRail();info();return;}
-    if(selected){selected=null;info();drawRail();editorDirty=true;}
+    if(selected){selected=null;info();drawRail();editorDirty=true;}else Banda.sueltaModo();
   });
   function cursor(p){
     const o=object();let c='default';
@@ -329,7 +330,7 @@ const Gestos=(()=>{
   art.addEventListener('wheel',e=>{
     e.preventDefault();if(toma?.rueda){try{toma.rueda(e);}catch(err){console.error(err);}return;}
     const p=at(e),o=object();
-    if(Colores.encuadrando()){
+    if(Banda.encuadrando()){
       if(!rueda)checkpoint();clearTimeout(rueda);rueda=setTimeout(()=>{rueda=0;saved();},250);
       state.doc.fondo.escala=D.clamp((state.doc.fondo.escala||1)*(e.deltaY<0?1.06:1/1.06),1,4);editorDirty=true;return;
     }
@@ -341,7 +342,7 @@ const Gestos=(()=>{
       editorDirty=true;
     }else{zoom=D.clamp(zoom*(e.deltaY<0?1.1:.91),.5,2.2);resizeArt();}
   },{passive:false});
-  // ── ENCUADRE de la imagen de fondo (con el color del fondo abierto: un dedo la mueve, dos la acercan) ──────────
+  // ── ENCUADRE de la foto de fondo (con FONDO › FOTO abierto: un dedo la mueve, dos la acercan) ─────────────────
   function encuadreAbajo(p){
     const f=state.doc.fondo,recorded=!!g?.recorded;
     if(puntos.size===2){const [a,b]=[...puntos.values()];g={encuadre:true,recorded,pinch:{dist:Math.max(2,gap(a,b)),escala:f.escala||1}};}
@@ -360,7 +361,7 @@ const Gestos=(()=>{
   }
   function encuadreFin(gs,p){
     if(puntos.size===1){const [q]=[...puntos.values()],f=state.doc.fondo;g={encuadre:true,p:q,x:f.x??.5,y:f.y??.5,recorded:gs.recorded};return;}
-    if(!puntos.size){g=null;if(gs.recorded){saved();const r=document.querySelector('.encuadre input[type=range]');if(r)r.value=String(state.doc.fondo?.escala||1);}}
+    if(!puntos.size){g=null;if(gs.recorded){saved();drawRail();}}
   }
   // ── ESCRIBIR en el lienzo ─────────────────────────────────────────────────────────────────────────────────────
   // El texto cambia en su lugar mientras se teclea. El campo que recibe el teclado es invisible; su cursor y lo

@@ -554,13 +554,12 @@
     if(c.borde){ctx.clip(p);ctx.strokeStyle=c.borde;ctx.lineWidth=c.grosor*2;ctx.stroke(p);}ctx.restore();
   }
   const boton=(nombre,fn)=>{
-    const b=document.createElement('button');b.type='button';b.textContent=nombre;b.addEventListener('click',fn);
-    Object.assign(b.style,{minWidth:'44px',minHeight:'44px',touchAction:'manipulation'});return b;
+    const b=document.createElement('button');b.type='button';b.className='bj-boton';b.textContent=nombre;b.addEventListener('click',fn);return b;
   };
   function regla(id,nombre,prop,min,max,step){
-    return {id,nombre,abre(host,api){
+    return {id,nombre,regla:{prop,min:+min,max:+max,step:+step},abre(host,api){
       const c=api.elegida(),r=document.createElement('input');r.type='range';r.min=min;r.max=max;r.step=step;r.value=c[prop];r.setAttribute('aria-label',nombre);
-      r.style.cssText='min-height:44px;min-width:120px;max-width:100%;accent-color:currentColor';let paso=false;
+      r.className='bj-regla';let paso=false;
       r.oninput=()=>{if(!paso){api.paso();paso=true;}c[prop]=Number(r.value);api.repinta();};
       r.onchange=()=>{paso=false;api.guarda();};host.append(r);
     }};
@@ -577,7 +576,7 @@
     const f=nuevasPegatinas[c.figura], mandos=[];
     if(f?.grupo==='trazo')mandos.push(accion('otra','OTRA',c=>{c.semilla=((c.semilla||0)+1)%3;}));
     if(f&&f.grupo!=='trazo')for(const [id,nombre] of [['color2','TINTA 2'],['borde','PAPEL']]){
-      mandos.push({id,nombre,abre(host,api){
+      mandos.push({id,nombre,color:id,abre(host,api){
         let paso=false;
         const sel=api.selectorColor({nombre,color:c[id],alCambiar(hex){if(!paso){api.paso();paso=true;}c[id]=hex;api.repinta();},
           alSoltar(){paso=false;api.guarda();}});
@@ -587,10 +586,10 @@
     if(!textosFabrica[c.figura]&&f?.grupo!=='rotulo')return mandos;
     mandos.unshift({id:'texto',nombre:'TEXTO',hace(api){
       const s=nueva(api),fila=document.createElement('div'),input=document.createElement('input');
-      fila.style.cssText='display:flex;align-items:center;gap:6px;min-width:0;height:48px';
+      fila.className='bj-texto';
       input.type='text';input.maxLength=c.figura==='numero'?3:24;
       input.value=textoPegatina(c,c.texto);input.setAttribute('aria-label','TEXTO');
-      input.enterKeyHint='done';input.style.cssText='min-width:0;flex:1;height:44px';
+      input.enterKeyHint='done';input.className='bj-campo';
       let paso=false;
       input.oninput=()=>{
         const valor=textoPegatina(c,input.value);
@@ -636,7 +635,7 @@
       }else anterior=null;
       toque=null;puntos.delete(p.id);if(puntos.size)fija();else s.termina();
     }
-    const caja=document.createElement('div');caja.style.cssText='display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 8px;gap:12px';
+    const caja=document.createElement('div');caja.className='bj-encuadre';
     const tag=document.createElement('strong');tag.textContent='ENCUADRE';caja.append(tag,boton('✓ LISTO',()=>sale(s)));
     api.panel(caja);s.gestos=true;api.repinta();
     api.tomaGestos({dosDedos:true,abajo(p,e){
@@ -669,16 +668,16 @@
     }catch{if(s.viva)api.estado('NO SE PUDO ABRIR LA FOTO');}
     finally{if(url)URL.revokeObjectURL(url);}
   }
-  function insertar(s,tipo,opts){
+  function insertar(s,tipo,opts,nombre=''){
     const api=s.api,id=opts.generador||opts.figura;
     recientes.set(tipo,id);if(tipo==='recorte')ultimaFoto.set(api.doc(),opts.fotoId);
+    else try{ponReciente({tipo,id,nombre:nombre||opts.nombre||id});}catch(_){}
     const c=Lienzo.crea(tipo,opts);sale(s);api.agrega(c);
     if(tipo==='pegatina')preparaPegatina(c)?.then(()=>api.repinta(),()=>{});
   }
   function listaPrimero(tipo,lista){
     const id=recientes.get(tipo);return [...lista.filter(f=>f[0]===id),...lista.filter(f=>f[0]!==id)];
   }
-  const css='.bj-hoja{box-sizing:border-box;max-height:38vh;max-height:38dvh;overflow-y:auto;overscroll-behavior:contain;background:#202020;color:#f6f6f6;padding:4px 8px 6px;font:600 11px/1.1 system-ui;min-width:0}.bj-hoja h3{font:700 10px/12px system-ui;letter-spacing:.12em;margin:4px 2px 3px;color:#ccc}.bj-fila{display:flex;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:0 0 2px}.bj-fila button{background:#303030;color:#fff;border:1px solid #525252;border-radius:4px;flex:0 0 calc((100% - 20px)/5.5);height:64px;display:grid;place-items:center;padding:2px;font:700 10px system-ui}.bj-fila button:disabled{opacity:.45}.bj-fila canvas{display:block;width:min(58px,100%);height:auto;aspect-ratio:15/14}.bj-fila button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}@media(min-width:800px){.bj-hoja{max-height:68vh;padding:8px 10px}.bj-hoja h3{margin:10px 2px 5px}.bj-fila button{height:60px;flex-basis:64px}.bj-fila canvas{width:54px;height:50px}}';
   // El kit vectorial y los glifos del sello pueden tardar un cuadro en su primera llamada.
   // El obrero usa los mismos dibujantes registrados y únicamente los guiones ya presentes.
   function tallerMiniaturas(){
@@ -715,38 +714,67 @@
     try{const worker=new Worker(url);worker.onmessage=e=>recibe(e.data);worker.onerror=falla;worker.postMessage({scripts});return worker;}
     catch{return null;}finally{URL.revokeObjectURL(url);}
   }
+  // ── LA HOJA ───────────────────────────────────────────────────────────────────────────────────────────────────
+  // PEGATINA: con tope de alto, rejilla de 4 con miniatura real, RECIENTES arriba y las categorías como pestañas que se
+  // enseñan con una pieza suya y su rótulo (FORMAS, GRÁFICOS, VINIL, RÓTULOS, PAPEL, MARCADOR, SIGNOS y las que se
+  // registren desde afuera: ESTAMPILLAS). Tocar una la pone al centro de la pieza, elegida, y la hoja se cierra.
+  // Solo se desplaza hacia abajo. FOTO: la misma rejilla (elegir una foto, sus recortes, las fotos del proyecto y las
+  // de cada FUENTE registrada desde afuera: el carrete, el escáner…). Sus estilos: bandeja.css.
+  const LLAVE_RECIENTES='flip.estudio2.recientes.pegatinas',extras=[],fuentesReg=[];
+  let catAbierta='formas';
+  const leeRecientes=()=>{try{const v=JSON.parse(localStorage.getItem(LLAVE_RECIENTES)||'[]');return Array.isArray(v)?v:[];}catch(_){return [];}};
+  function ponReciente(r){
+    const l=leeRecientes().filter(x=>!(x.tipo===r.tipo&&x.id===r.id));l.unshift(r);
+    try{localStorage.setItem(LLAVE_RECIENTES,JSON.stringify(l.slice(0,8)));}catch(_){}
+  }
+  const CATS=[
+    ['formas','FORMAS','figura',()=>formas],['graficos','GRÁFICOS','grafico',()=>(globalThis.flipGraficos?.lista()||[]).map(g=>[g.id,g.nombre])],
+    ['vinil','VINIL','pegatina',()=>troqueladas],['rotulos','RÓTULOS','pegatina',()=>rotuladas],['papel','PAPEL','pegatina',()=>papeleria],
+    ['marcador','MARCADOR','pegatina',()=>marcador],['signos','SIGNOS','pegatina',()=>adhesivos.filter(([id])=>!fueraDeBandeja.has(id))]
+  ];
   function abre(que,api,cambio=null){
     const s=nueva(api),env=api.entorno(),doc=api.doc(),ids=fotos(doc);
     const ultima=ultimaFoto.get(doc),foto=ids.includes(ultima)?ultima:ids.at(-1);
-    const root=document.createElement('section');root.className='bj-hoja';root.setAttribute('aria-label',que==='forma'?'FORMA':'IMAGEN');
-    const estilo=document.createElement('style');estilo.textContent=css;root.append(estilo);
+    const root=document.createElement('section');root.className='bj-hoja bj-rejilla hoja2';root.setAttribute('aria-label',que==='forma'?'PEGATINA':'FOTO');
     const pendientes=new Set(),trabajo=new WeakMap(),visibles=new Set(),vuelos=new Map(),listas=new Map();
     let numero=0;
     function agenda(){if(s.viva&&pendientes.size&&!s.raf)s.raf=requestAnimationFrame(pinta);}
     function pinta(){
       s.raf=0;if(!s.viva)return;const desde=performance.now();
       for(const b of [...pendientes]){
-        pendientes.delete(b);if(visibles.has(b))trabajo.get(b)?.();
-        if(performance.now()-desde>=2)break;
+        pendientes.delete(b);if(visibles.has(b)&&b.isConnected)trabajo.get(b)?.();
+        if(performance.now()-desde>=4)break;
       }agenda();
     }
     s.limpia=()=>{for(const bmp of listas.values())bmp.close();listas.clear();vuelos.clear();};
     function falla(){s.worker?.terminate();s.worker=null;for(const b of vuelos.values())pendientes.add(b);vuelos.clear();agenda();}
     if(que==='forma')s.worker=preparaTaller(s,({id,bmp})=>{
-      const b=vuelos.get(id);vuelos.delete(id);if(!b||!s.viva){bmp.close();return;}
+      const b=vuelos.get(id);vuelos.delete(id);if(!b||!s.viva||!b.isConnected){bmp.close();return;}
       listas.set(b,bmp);if(visibles.has(b))pendientes.add(b);agenda();
     },falla);
     s.obs=new IntersectionObserver(entries=>{if(!s.viva)return;for(const e of entries){
       if(e.isIntersecting){visibles.add(e.target);pendientes.add(e.target);}
       else{visibles.delete(e.target);pendientes.delete(e.target);}
     }agenda();},{root});
-    function fila(nombre){const h=document.createElement('h3');h.textContent=nombre;const el=document.createElement('div');el.className='bj-fila';root.append(h,el);return el;}
-    function mini(el,tipo,opts,nombre,act){
-      const b=boton('',()=>act?act():insertar(s,tipo,opts));b.title=nombre;b.setAttribute('aria-label',nombre);
-      let cv;el.append(b);
-      const id=++numero;
+    // la cabeza: el nombre de lo que se ve y ✓ (arrastrarla hacia abajo también cierra)
+    const cab=document.createElement('div');cab.className='hoja-cabeza';
+    const asa=document.createElement('div');asa.className='asa-hoja';asa.setAttribute('aria-hidden','true');
+    const titulo=document.createElement('strong');
+    const listo=boton('',()=>sale(s));listo.className='cerrar';listo.dataset.k='cerrar';listo.setAttribute('aria-label','Listo: cerrar la hoja');listo.title='Listo';
+    listo.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    cab.append(asa,titulo,listo);root.append(cab);
+    let y0=null;
+    cab.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;y0=e.clientY;cab.setPointerCapture(e.pointerId);});
+    cab.addEventListener('pointermove',e=>{if(y0!=null){const dy=Math.max(0,e.clientY-y0);root.style.transform=dy?'translateY('+dy+'px)':'';}});
+    cab.addEventListener('pointerup',e=>{if(y0==null)return;const dy=e.clientY-y0;y0=null;root.style.transform='';if(dy>48)sale(s);});
+    cab.addEventListener('pointercancel',()=>{y0=null;root.style.transform='';});
+    const cuerpo=document.createElement('div');cuerpo.className='bj-cuerpo';
+    function fila(nombre,cls=''){const h=document.createElement('h3');h.textContent=nombre;const el=document.createElement('div');el.className='bj-fila'+(cls?' '+cls:'');cuerpo.append(h,el);return el;}
+    // (la miniatura de b: la pinta el obrero si puede, o aquí; b puede ser una ficha o una pestaña de categoría)
+    function pintor(b,tipo,opts){
+      let cv;const id=++numero;
       trabajo.set(b,()=>{
-        if(!cv){cv=document.createElement('canvas');cv.width=120;cv.height=112;b.append(cv);}
+        if(!cv){cv=document.createElement('canvas');cv.width=120;cv.height=112;b.prepend(cv);}
         const bmp=listas.get(b),ctx=cv.getContext('2d');
         if(bmp){ctx.drawImage(bmp,0,0);bmp.close();listas.delete(b);}
         else{
@@ -758,38 +786,83 @@
           dibujaMini(ctx,c,env,tipos[tipo]);
         }
         s.obs.unobserve(b);visibles.delete(b);trabajo.delete(b);
-      });s.obs.observe(b);return b;
+      });s.obs.observe(b);
     }
+    function mini(el,tipo,opts,nombre,act,conNombre=true){
+      const b=boton('',()=>act?act():insertar(s,tipo,opts,nombre));b.title=nombre;b.setAttribute('aria-label',nombre);b.className='bj-mini';
+      el.append(b);
+      if(conNombre){const n=document.createElement('span');n.textContent=nombre;b.append(n);}
+      pintor(b,tipo,opts);return b;
+    }
+    const optsDe=(tipo,id,nombre)=>tipo==='grafico'?{generador:id,nombre,...(id==='umbral'&&foto?{fotoId:foto}:{})}:{figura:id};
     if(que==='forma'){
-      for(const [tipo,titulo,lista] of [
-        ['figura','FORMAS',formas],['grafico','GRÁFICOS',(globalThis.flipGraficos?.lista()||[]).map(g=>[g.id,g.nombre])],
-        ['pegatina','VINIL',troqueladas],['pegatina','RÓTULOS',rotuladas],['pegatina','PAPEL',papeleria],
-        ['pegatina','MARCADOR',marcador],['pegatina','SIGNOS',adhesivos.filter(([id])=>!fueraDeBandeja.has(id))]
-      ]){
-        const el=fila(titulo);
-        for(const [id,nombre] of listaPrimero(tipo,lista)){
-          const opts=tipo==='grafico'?{generador:id,nombre,...(id==='umbral'&&foto?{fotoId:foto}:{})}:{figura:id};
-          mini(el,tipo,opts,nombre);
+      const cats=CATS.map(([id,nombre,tipo,lista])=>({id,nombre,tipo,lista})).concat(extras);
+      if(!cats.some(c=>c.id===catAbierta))catAbierta='formas';
+      const pestanas=document.createElement('div');pestanas.className='bj-cats';pestanas.setAttribute('role','tablist');pestanas.setAttribute('aria-label','Categorías');
+      // (RECIENTES va arriba al abrir la hoja; al elegir una categoría, la hoja enseña esa categoría desde arriba)
+      const llena=(conRecientes=true)=>{
+        for(const b of cuerpo.querySelectorAll('button')){s.obs.unobserve(b);pendientes.delete(b);visibles.delete(b);}
+        cuerpo.replaceChildren();cuerpo.scrollTop=0;
+        const cat=cats.find(c=>c.id===catAbierta);titulo.textContent='PEGATINA · '+cat.nombre;
+        for(const b of pestanas.children){const on=b.dataset.cat===catAbierta;b.setAttribute('aria-selected',String(on));}
+        const rec=conRecientes?leeRecientes().slice(0,5):[];
+        if(rec.length){
+          const el=fila('RECIENTES','recientes');
+          for(const r of rec){
+            if(r.tipo==='externa'){const ex=extras.find(c=>c.id===r.cat);if(ex)ex.reciente?.(el,r,s,()=>sale(s));continue;}
+            mini(el,r.tipo,optsDe(r.tipo,r.id,r.nombre),r.nombre||r.id,null,false);
+          }
         }
+        if(cat.llena){cat.llena(cuerpo,{fila,cierra:()=>sale(s),reciente:r=>ponReciente({...r,tipo:'externa',cat:cat.id})});return;}
+        const el=fila(cat.nombre);
+        for(const [id,nombre] of cat.lista())mini(el,cat.tipo,optsDe(cat.tipo,id,nombre),nombre);
+      };
+      for(const c of cats){
+        const b=boton('',()=>{if(catAbierta===c.id)return;catAbierta=c.id;llena(false);});b.className='bj-cat';b.dataset.cat=c.id;b.setAttribute('role','tab');
+        b.setAttribute('aria-label',c.nombre);b.title=c.nombre;
+        const n=document.createElement('span');n.textContent=c.nombre;b.append(n);
+        if(c.icono){const cv=document.createElement('canvas');cv.width=72;cv.height=60;b.prepend(cv);try{c.icono(cv);}catch(err){console.error(err);}}
+        else{const [id0,nombre0]=c.lista()[0]||[];if(id0)pintor(b,c.tipo,optsDe(c.tipo,id0,nombre0));}
+        pestanas.append(b);
       }
+      root.append(pestanas,cuerpo);llena();
     }else{
-      const el=fila(cambio?'FIGURA':'IMAGEN');
+      titulo.textContent=cambio?'FIGURA DE LA FOTO':'FOTO';
+      const el=fila(cambio?'FIGURA':'ELEGIR');
       if(!cambio){
         const input=document.createElement('input');input.type='file';input.accept='image/*';input.hidden=true;
-        input.onchange=()=>{if(input.files[0])importar(input.files[0],api,s);};el.append(boton('FOTO',()=>input.click()),input);
+        input.onchange=()=>{if(input.files[0])importar(input.files[0],api,s);};
+        const b=boton('',()=>input.click());b.className='bj-mini bj-nueva';b.dataset.k='elegir-foto';b.setAttribute('aria-label','Elegir una foto del aparato');
+        b.innerHTML='<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>ELEGIR FOTO</span>';
+        el.append(b,input);
       }
       const idFoto=cambio?.fotoId||foto;
-      for(const [id,nombre] of listaPrimero('recorte',cambio?recortes:recortes.slice(1))){
+      if(idFoto)for(const [id,nombre] of listaPrimero('recorte',cambio?recortes:recortes.slice(1))){
         const opts={figura:id,fotoId:idFoto,...medidasFoto(api.imagen(idFoto),id)};
-        if(idFoto)mini(el,'recorte',opts,nombre,cambio?()=>{sale(s);api.cambia(()=>Object.assign(cambio,opts,{nombre}));}:null);
-        else {const b=boton(nombre,()=>{});b.disabled=true;el.append(b);}
+        mini(el,'recorte',opts,nombre,cambio?()=>{sale(s);api.cambia(()=>Object.assign(cambio,opts,{nombre}));}:null);
       }
       if(!cambio&&ids.length){const f=fila('FOTOS DEL PROYECTO');for(const id of [foto,...ids.filter(k=>k!==foto)])
         mini(f,'recorte',{figura:'entera',fotoId:id,...medidasFoto(api.imagen(id),'entera')},'FOTO DEL PROYECTO');}
+      // (las fuentes de afuera: cada una su fila; tocar una la trae como foto nueva, igual que elegirla del aparato)
+      if(!cambio)for(const fu of fuentesReg){
+        const f=fila(fu.nombre);
+        Promise.resolve().then(()=>fu.lista()).then(items=>{if(!s.viva)return;for(const it of items||[]){
+          const b=boton('',async()=>{try{const blob=await it.blob();if(blob&&s.viva)await importar(blob,api,s);}catch{if(s.viva)api.estado('NO SE PUDO ABRIR LA FOTO');}});
+          b.className='bj-mini';b.setAttribute('aria-label',it.nombre||fu.nombre);b.title=it.nombre||fu.nombre;
+          const cv=document.createElement('canvas');cv.width=120;cv.height=112;const n=document.createElement('span');n.textContent=it.nombre||'';b.append(cv,n);f.append(b);
+          try{it.pinta?.(cv);}catch(err){console.error(err);}
+        }},err=>console.error(err));
+      }
+      root.append(cuerpo);
     }
     api.panel(root);s.gestos=true;
     api.tomaGestos({abajo(){sale(s);},mueve(){},arriba(){},cancela(){}});
   }
+  // (una categoría de afuera: {id, nombre, icono(lienzo), llena(cuerpo, {fila, cierra, reciente}), reciente(el, r, s, cierra)})
+  function registraCategoria(c){if(!extras.some(x=>x.id===c.id))extras.push(c);}
+  // (una FUENTE de fotos de afuera: {id, nombre, lista() → [{id, nombre, pinta(lienzo), blob() → Blob, medio?}]}; la leen la
+  //  hoja de FOTO y FONDO › FOTO. ENGANCHES.md)
+  function registraFuente(f){if(!f||typeof f.lista!=='function')throw new Error('registraFuente pide lista');const i=fuentesReg.findIndex(x=>x.id===f.id);if(i>=0)fuentesReg.splice(i,1);fuentesReg.push(f);}
   const tipos={
     figura:{nombre:'FIGURA',crea:creaFigura,dibuja:pintaFigura,caja,toca:tocaFigura,mandos:mandosFigura},
     grafico:{nombre:'GRÁFICO',crea:creaGrafico,dibuja:pintaGrafico,caja,mandos:()=>[
@@ -802,5 +875,6 @@
       accion('borde','BORDE',(c,e)=>{c.borde=c.borde?null:colorDe(e);})]}
   };
   for(const [tipo,def] of Object.entries(tipos))Lienzo.registra(tipo,def);
-  Lienzo.registraBandeja({abre,cierra});
+  // (la banda dibuja FIGURA del recorte con este catálogo)
+  Lienzo.registraBandeja({abre,cierra,registraCategoria,registraFuente,fuentes:()=>fuentesReg.slice(),catalogo:{recortes,medidasFoto,formas,troqueladas,rotuladas,papeleria,marcador}});
 })();

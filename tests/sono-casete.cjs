@@ -73,16 +73,38 @@ const { onda, entrar, elegir } = require('./lib/sono-local.cjs');
     await page.waitForFunction(() => flipSonoAparatos.datos().display === '00:10');
     await tecla('rew').press('Enter');
     await page.waitForFunction(() => flipSonoAparatos.datos().display === '00:00');
+    // Recortes ópticos sobre el frente horizontal. El de la puerta se centra en la bobina izquierda.
+    // El del contador se proyecta hacia arriba, sobre la escala del vúmetro.
+    const optica = () => page.evaluate(() => {
+      const frente = document.querySelector('#sonoCasete'), caja = frente.getBoundingClientRect();
+      const sx = frente.width/caja.width, sy = frente.height/caja.height;
+      const mini = document.createElement('canvas');
+      mini.width = 96; mini.height = 52;
+      const g = mini.getContext('2d');
+      function muestra(id,base,x,y,w,h) {
+        const b = document.querySelector('[data-tecla="'+id+'"]').getBoundingClientRect();
+        const k = b.width/base;
+        g.drawImage(frente,(b.left-caja.left+x*k)*sx,(b.top-caja.top+y*k)*sy,
+          w*k*sx,h*k*sy,0,0,96,52);
+        return Array.from(g.getImageData(0,0,96,52).data);
+      }
+      return { eje:muestra('door',433,109,92,48,48), escala:muestra('counter',99,10,-106,173,79) };
+    });
+    const diferencia = (a,b) => a.reduce((n,c,i) => n + (Math.abs(c-b[i]) > 8 ? 1 : 0),0);
     const inicial = (await datos()).horneados;
     await tecla('play').tap(); await estado('marcha');
     await page.waitForFunction(() => flipSonoAparatos.datos().beat > .3,null,{timeout:4500});
+    const tono = await optica();
     await page.waitForFunction(() => {
       const d = flipSonoAparatos.datos();
       return d.tiempo > 7 && d.tiempo < 11 && d.beat === 0 && d.estado === 'marcha';
     },null,{timeout:11000});
-    const silencio = await datos();
+    const silencio = await datos(), quieta = await optica();
     await page.waitForFunction(t => flipSonoAparatos.datos().tiempo > t+.25, silencio.tiempo);
-    const rueda = await datos();
+    const rueda = await datos(), otra = await optica();
+    assert.ok(diferencia(tono.escala,quieta.escala) > 16, 'la aguja y su luz responden al tono');
+    assert.ok(diferencia(quieta.eje,otra.eje) > 16, 'se ve girar la bobina en silencio');
+    assert.equal(diferencia(quieta.escala,otra.escala),0, 'la aguja y la lámpara se estabilizan');
     assert.ok(rueda.cuadros > silencio.cuadros && rueda.beat === 0 && rueda.horneados === inicial);
     await page.evaluate(() => document.body.setAttribute('data-sono-atenuado',''));
     await page.waitForFunction(() => flipSonoAparatos.datos().apagado);

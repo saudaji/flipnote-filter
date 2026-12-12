@@ -490,7 +490,7 @@ function* piezas(){
   part(...pos,()=>{
    const b=rectOnPanel(x,y,w,h),pad=2*r;
    const img=sprite(w+2*pad,h+2*pad,Math.min(2,Z),()=>{
-    emission(pad,pad,w,h,color,p,r);
+    emission(pad,pad,w,h,color,p,r,4);
     alpha(p*.49,()=>line(pad+4,pad+h+3,pad+w-4,pad+h+3,color,1.35))
    });
    focos.push({...b,color,p,r:r*b.k,pad:pad*b.k,img})
@@ -566,7 +566,8 @@ function iluminar(){
    box(x-2,y-2,w+4,h+4,0,'#070b13');
    for(let l of focos){
     let cx=l.x+l.w/2,cy=l.y+l.h/2,d=Math.max(l.w,l.h)*.6+l.r*4;
-    scope(()=>{g.globalCompositeOperation='lighter';g.globalAlpha=Math.min(.33,.12+l.p*.55);dot(cx,cy,d,R(cx,cy,d,l.color,l.color+'74',l.color+'00'))});
+    // Con la aguja en el tope inferior la lámpara conserva el 34 % de potencia.
+    scope(()=>{g.globalCompositeOperation='lighter';g.globalAlpha=Math.min(.33,.12+l.p*.34*.55);dot(cx,cy,d,R(cx,cy,d,l.color,l.color+'74',l.color+'00'))});
     scope(()=>{g.shadowColor=l.color;g.shadowBlur=l.r*1.7*factor;box(l.x,l.y,l.w,l.h,4*l.k,'#efede6')})
    }
   }finally{g=old}
@@ -625,7 +626,7 @@ function pintar(s){
  copiar(vidrio);
  iluminar();
  scope(()=>{
-  g.globalCompositeOperation='screen';g.globalAlpha=cap((.34+.66*beat)*(night?1.26:1));
+  g.globalCompositeOperation='screen';g.globalAlpha=night?.34*1.26:.34+.66*beat;
   for(const l of focos)g.drawImage(l.img,l.x-l.pad,l.y-l.pad,l.w+l.pad*2,l.h+l.pad*2)
  });
  g.restore();

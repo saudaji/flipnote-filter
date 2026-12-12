@@ -304,14 +304,17 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
       };
       const spanX = y => { const r = flipFilm.read(), at = px => r.data[(y * W + px) * 4 + 1]; let lo = 255, hi = 0; for (let px = 300; px < 600; px++) { lo = Math.min(lo, at(px)); hi = Math.max(hi, at(px)); } let a = 0, b = 0; for (let px = 300; px < 600; px++) { const v = (at(px) - lo) / (hi - lo); if (v > 0.1) a++; if (v > 0.9) b++; } return [a, b]; };
       const spanY = x0 => { const r = flipFilm.read(), at = py => r.data[(py * W + x0) * 4 + 1]; let lo = 255, hi = 0; for (let py = 60; py < 620; py++) { lo = Math.min(lo, at(py)); hi = Math.max(hi, at(py)); } let a = 0, b = 0; for (let py = 60; py < 620; py++) { const v = (at(py) - lo) / (hi - lo); if (v > 0.1) a++; if (v > 0.9) b++; } return [a, b]; };
+      // El ancho de la barra y de lo que lleve pegado, contado desde su centro: las motas de ruido sueltas
+      // en el fondo no son estela y no cuentan (con el umbral al 10 % bastaba un nivel para que entraran).
+      const pegadoX = (y, centro) => { const r = flipFilm.read(), at = px => r.data[(y * W + px) * 4 + 1]; let lo = 255, hi = 0; for (let px = 300; px < 600; px++) { lo = Math.min(lo, at(px)); hi = Math.max(hi, at(px)); } const pasa = px => (at(px) - lo) / (hi - lo) > 0.1; let a = centro, b = centro; while (a > 300 && pasa(a - 1)) a--; while (b < 599 && pasa(b + 1)) b++; return b - a + 1; };
       const run = (dx, dy, amount, pan = 0, noise = 0) => {
         flipFilm.forgetMotion();
         flipFilm.develop(scene(0, 0, 0, noise && 1), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount } });
         flipFilm.develop(scene(dx, dy, pan, noise && 2), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount } });
-        return { ancho: spanX(300 + dy), alto: spanY(430 + dx) };
+        return { ancho: spanX(300 + dy), alto: spanY(430 + dx), pegado: pegadoX(300 + dy, 430 + dx) };
       };
       flipFilm.develop(scene(24, 0), { stock: 'RETRATO400', grain: false });
-      const plain = { ancho: spanX(300), alto: spanY(454) };
+      const plain = { ancho: spanX(300), alto: spanY(454), pegado: pegadoX(300, 454) };
       // un cuadro repetido (el visor repinta el mismo): la estela se queda como estaba
       flipFilm.forgetMotion();
       for (const dx of [0, 24]) flipFilm.develop(scene(dx, 0), { stock: 'RETRATO400', grain: false, shutter: { fresh: true, amount: 0.625 } });
@@ -320,7 +323,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
       return { plain, still: run(0, 0, 0.625), noisy: run(0, 0, 0.625, 0, 1), right: run(24, 0, 0.625), fast: run(48, 0, 0.625), left: run(-24, 0, 0.625), down: run(0, 24, 0.625), pan: run(24, 0, 0.625, 24), closed: run(24, 0, 0), repeated };
     });
     assert.deepEqual(shutter.still.ancho, shutter.plain.ancho, 'lo que no se mueve no cambia: ' + JSON.stringify([shutter.still, shutter.plain]));
-    assert.ok(Math.abs(shutter.noisy.ancho[0] - shutter.plain.ancho[0]) <= 2, 'el ruido del sensor no se toma por movimiento: ' + JSON.stringify(shutter.noisy));
+    assert.ok(Math.abs(shutter.noisy.pegado - shutter.plain.pegado) <= 2 && shutter.noisy.ancho[1] === shutter.plain.ancho[1], 'el ruido del sensor no se toma por movimiento: ' + JSON.stringify([shutter.noisy, shutter.plain]));
     assert.ok(shutter.right.ancho[0] >= shutter.plain.ancho[0] + 9 && shutter.right.ancho[0] <= shutter.plain.ancho[0] + 19 && shutter.right.ancho[1] < shutter.plain.ancho[1], 'una barra que se movió 24 puntos deja una estela de unos 15 (1/48 de segundo de cada 1/30): ' + JSON.stringify(shutter.right));
     assert.ok(shutter.fast.ancho[0] > shutter.right.ancho[0] + 8, 'el doble de rápido, el doble de estela: ' + JSON.stringify([shutter.right.ancho, shutter.fast.ancho]));
     assert.ok(Math.abs(shutter.left.ancho[0] - shutter.right.ancho[0]) <= 3, 'igual hacia la izquierda: ' + JSON.stringify(shutter.left));

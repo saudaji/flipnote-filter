@@ -331,6 +331,7 @@
       ['marco-mini-on', '--si-acento', 12, 'm'], ['marco-strip', '--si-banda-tecla', 6, 'm'], ['marco-strip-on', '--si-acento', 6, 'm'],
       ['marco-paleta', '--si-banda', 8, 'm'], ['marco-paleta-on', '--si-acento', 8, 'm'],
       ['acento-hondo', '--si-acento-hondo', 22, 'r'],               // las variantes sobre la tarjeta verde del lanzador
+      ['suave', '--si-suave', 22, 'r'],                             // de noche, las teclas de una carta apagada del lanzador
       ['mascota', null, 0, 'mascota'],                              // el cuerpo del disparador, con el mismo canto limpio
     ];
     // El canto mide en px CSS: el corte de cada radio (R + 2 de margen para la caída que sale de la pieza).
@@ -595,7 +596,7 @@
     const anchoLut = 2 * tinte + 1;
     const tintas = ['tinta', 'fondo', 'banda-ficha', 'banda-tecla', 'tecla',
       'carta', 'acento', 'acento-pulsado', 'acento-hondo', 'marfil', 'visor-pildora', 'peligro',
-      'masc-verde', 'masc-rojo', 'masc-azul', 'tinta-sola'];
+      'masc-verde', 'masc-rojo', 'masc-azul', 'tinta-sola', 'suave'];
     // Lo que va por encima del grano de encima (la mascota, la perilla de FOTO/VIDEO) lleva teselas que no
     // compensan su velo: «-sola» es la misma tinta sin compensar.
     const SOLAS = new Set(['masc-verde', 'masc-rojo', 'masc-azul', 'tinta-sola']), fuente = t => t.replace(/-sola$/, '');
@@ -658,7 +659,9 @@
       const base = tierraOscura || !compensa ? color : color.map((c, k) => limita(c - 0.3989 * (S.claras * (MOTA_CLARA[k] - c) + S.oscuras * (MOTA_OSCURA[k] - c)) * S.escala, 0, 255));
       const [lb, ab, bb] = lab(base);
       const sigma = (tecla || l >= 75 ? 1.36 : l >= 34 ? 2.95 : sombra ? 4.91 : 4.55) * 1.5 * (!oscuro && l < 34 && compensa ? 0.83 : 1);
-      const croma = sigma * (sombra ? 0.28 : 0.30);
+      // En papel muy claro las motas de luz se recortan contra el blanco y la fuerza medida baja:
+      // el color acompaña para que la razón croma/luz no pase de 0.40 (la pista de FOTO/VIDEO).
+      const croma = sigma * (sombra || l >= 88 ? 0.28 : 0.30);
       const lut = new Uint8ClampedArray((2 * amplitud + 1) * anchoLut ** 2 * 4);
       let i = 0;
       for (let dl = -amplitud; dl <= amplitud; dl++) {

@@ -561,10 +561,11 @@ body[data-piel="interfaz"] #shellLauncher .launcher-card:is([data-mode="camara"]
 body[data-piel="interfaz"] #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"], [data-mode="estudio"], [data-mode="stage"]):not(.is-on) .launcher-sub:not(.is-on) {
   --si-m: var(--si-banda); --si-f: var(--si-f-banda); --si-g-pieza: var(--si-g-fondo);
 }
-/* En Sono inactivo, Ondas y Escenas quedan por encima de la carta también
-   de noche. Se invierte el par papel/tinta, incluido el canto y su tesela. */
+/* En Sono inactivo, Ondas y Escenas quedan por encima de la carta también de noche, en la tinta
+   suave de la paleta: más claras que la carta y un paso por debajo del marfil de lo elegido, para
+   que no se lean como elegidas. */
 body[data-piel="interfaz"][data-tema="oscuro"] #shellLauncher .launcher-card[data-mode="sono"]:not(.is-on) .launcher-sub:not(.is-on) {
-  --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); --si-g-pieza: var(--si-g-tinta);
+  --si-m: var(--si-suave); --si-f: var(--si-f-suave); --si-g-pieza: var(--si-g-suave);
   color: var(--si-sobre-tinta) !important;
 }
 body[data-piel="interfaz"] .launcher-head .guia-enlaces button {

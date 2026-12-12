@@ -19,9 +19,10 @@ const SCENE = { scene: 'roomLit', w: 1280, h: 720, fps: 30 };
 const watchCamera = (page, deny) => page.evaluate(denied => {
   if (!window.__cam) {
     const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    window.__cam = { asked: 0, deny: false, real };
+    window.__cam = { asked: 0, mic: 0, deny: false, real };
     window.__camKeep = navigator.mediaDevices;        // WebKit suelta lo asignado si nadie lo sujeta
     navigator.mediaDevices.getUserMedia = constraints => {
+      if (constraints?.audio) window.__cam.mic++;
       if (constraints && constraints.video) {
         window.__cam.asked++;
         if (window.__cam.deny) return Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
@@ -64,11 +65,48 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
       await page.locator('#entradaAlternas').waitFor();
       return asked(page);
     }
-    const intentos = await negarEntrada();
-    await page.locator('#btnSplashSono').click();
-    await page.waitForFunction(() => document.body.dataset.tab === 'sono');
-    await page.waitForTimeout(500);
-    // Con el micrófono ya permitido SONO arranca solo y el aviso no llega a verse: se lee tal cual está escrito.
+    async function musica(permiso) {
+      const antes = await negarEntrada();
+      await page.evaluate(state => {
+        const anterior = navigator.permissions.query.bind(navigator.permissions);
+        navigator.permissions.query = desc => desc.name === 'microphone' ? Promise.resolve({state}) : anterior(desc);
+      }, permiso);
+      await page.locator('#btnSplashSono').click();
+      await page.locator('#sonoPlayer[data-puerta="abierta"][data-listo="si"]').waitFor();
+      assert.ok(await page.locator('#sonoCasete').isVisible());
+      const tecla = page.locator('#sonoArchivos');
+      assert.equal(await tecla.innerText(), '+ ARCHIVOS');
+      assert.ok(await tecla.isVisible() && await tecla.isEnabled());
+      const entrada = await tecla.evaluate(b => {
+        const css = getComputedStyle(b);
+        const area = document.querySelector('#sonoPlayer').getBoundingClientRect();
+        const top = document.querySelector('#shellTop').getBoundingClientRect();
+        return {tab:document.body.dataset.tab, key:document.querySelector('#shellModuleName').textContent,
+          foco:b===document.activeElement, opacidad:css.opacity, fondo:css.backgroundColor,
+          bajo:area.top-top.bottom, mic:window.__cam.mic};
+      });
+      assert.equal(entrada.tab,'sono');
+      assert.equal(entrada.key,'SONO');
+      assert.equal(entrada.bajo,0);
+      assert.equal(entrada.mic,0,'MÚSICA sin micrófono, permiso '+permiso);
+      assert.equal(entrada.opacidad,'1');
+      assert.notEqual(entrada.fondo,'rgba(0, 0, 0, 0)');
+      assert.ok(entrada.foco);
+      const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+      assert.ok(picker.isMultiple());
+      assert.equal(await picker.element().getAttribute('accept'),'audio/*');
+      await picker.setFiles([]);
+      assert.equal(await asked(page), antes, 'entrar por MÚSICA no pide la cámara');
+      assert.equal(await page.evaluate(()=>__cam.mic),0);
+      return antes;
+    }
+    await musica('granted');
+    assert.deepEqual(errors, []);
+    await context.close();
+    ({ page, errors, context } = await openFlip(browser, { sceneCamera: SCENE, boot: false }));
+    const intentos = await musica('prompt');
+    await openModule(page, 'sono');
+    await page.locator('#sonoPerm').waitFor();
     const sono = await page.evaluate(() => ({ tab: document.body.dataset.tab, text: document.getElementById('sonoPerm').textContent.replace(/\s+/g, ' '), key: getComputedStyle(document.getElementById('btnSonoStart')).backgroundColor,
       under: Math.round(parseFloat(getComputedStyle(document.getElementById('sonoPerm')).top) - document.getElementById('shellTop').getBoundingClientRect().bottom) }));
     assert.equal(sono.tab, 'sono');

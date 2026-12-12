@@ -140,7 +140,10 @@
       const body = document.body;
       apagado = document.hidden || hoja.open || $('shellLauncher').classList.contains('is-open') ||
         body.matches('.is-resting,.reposo-pronto,[data-sono-atenuado]');
-      if (apagado) { cancelAnimationFrame(raf); raf = 0; clearTimeout(minuto); }
+      if (apagado) {
+        if (gesto) soltar(null,true);
+        cancelAnimationFrame(raf); raf = 0; clearTimeout(minuto);
+      }
       dibujo.suspender(apagado);
       if (!apagado) pedir();
     }
@@ -212,7 +215,10 @@
         if (avance!==null) audio.buscar(avance); else insertar();
         b.dataset.omitir='si';
       }
-      if (cancelado && gesto.tecla==='volume') audio.volumenA(gesto.valor);
+      if (cancelado) {
+        b.dataset.omitir='si';
+        if (gesto.tecla==='volume') audio.volumenA(gesto.valor);
+      }
       keys.door.classList.remove('sonoDestino');
       avance=null; presion=''; gesto=null; movimiento=false; pedir();
     }

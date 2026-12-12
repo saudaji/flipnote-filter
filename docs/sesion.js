@@ -175,7 +175,9 @@
     if (foco && foco !== document.body && foco.matches && foco.matches('input, textarea, select, [contenteditable="true"]')) { foco.blur(); if (firma() !== antes) return; }
     // (desde el elemento con el foco, como una tecla de verdad: hay quien mira ev.target.closest)
     const destino = document.activeElement instanceof Element && document.body.contains(document.activeElement) ? document.activeElement : document.body;
-    destino.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    const sigue = destino.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    // En la casetera cancelar el arrastre no cambia la firma de la página.
+    if (!sigue && document.body.hasAttribute('data-sono-casete')) return;
     if (firma() !== antes) return;
     if (modulo() !== 'cam') $('shellBack').click();
   }

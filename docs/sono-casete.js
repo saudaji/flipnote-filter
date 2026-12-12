@@ -510,7 +510,14 @@ function* preparar(){
 let base,fijo,vidrio,campo,noche,rollo,nucleo,geo,focos,recipe,ready=false,fin=false,suspendido=false;
 let last={},rotulo,contador,cuadros=0,horneados=0;
 const canal=new MessageChannel();
+let pendiente=false;
+function encolar(){
+ if(pendiente||fin||suspendido||!recipe)return;
+ pendiente=true;
+ canal.port2.postMessage(0)
+}
 function hornear(){
+ pendiente=false;
  if(fin||suspendido||!recipe)return;
  const start=performance.now();
  do{
@@ -518,7 +525,7 @@ function hornear(){
    recipe=null;ready=true;horneados++;listo();return
   }
  }while(performance.now()-start<3);
- canal.port2.postMessage(0)
+ encolar()
 }
 canal.port1.onmessage=hornear;
 function redimensionar(){
@@ -529,10 +536,10 @@ function redimensionar(){
  for(const c of buffers)if(c!==campo&&c!==patterns.abs&&c!==patterns.metal)release(c);
  const d=Math.min(3,Math.max(2,devicePixelRatio),Math.sqrt(4200000/(p.width*p.height)));
  const w=Math.round(p.width*d),h=Math.round(p.height*d);
- canvas.width=w;canvas.height=h;
+ // Durante el giro el navegador conserva el último cuadro hasta poder sustituirlo de una vez.
  base=cv(w,h);fijo=cv(w,h);vidrio=cv(w,h);noche=null;contador=null;rotulo='';
  Z=p.k*d;transform=[Z,0,0,Z,p.left*d,p.top*d];
- recipe=preparar();canal.port2.postMessage(0)
+ recipe=preparar();encolar()
 }
 function usar(c){
  g=c.getContext('2d');g.setTransform(...transform)
@@ -587,6 +594,9 @@ function pintar(s){
    else if(!nueva)clip(box(x-1,y-1,w+2,h+3,0),()=>copiar(base))
   }
  }
+ if(canvas.width!==base.width||canvas.height!==base.height){
+  canvas.width=base.width;canvas.height=base.height
+ }
  usar(canvas);
  g.save();
  if(!completo){
@@ -623,7 +633,7 @@ function pintar(s){
 }
 function suspender(value){
  suspendido=value;
- if(!value&&!fin){redimensionar();if(recipe)canal.port2.postMessage(0)}
+ if(!value&&!fin){redimensionar();encolar()}
 }
 function destruir(){
  fin=true;recipe=null;canal.port1.close();canal.port2.close();

@@ -69,8 +69,9 @@
     let raf = 0, minuto, apagado = false, detenido = false, ultimaAlerta;
     const audio = flipSonoAudio.crear(cambioAudio);
     estado = audio.leer();
-    const dibujo = flipSonoCasete.crear(canvas, colocar, () => { root.dataset.listo = 'si'; pedir(); });
+    const dibujo = flipSonoCasete.crear(canvas, colocar, pedir);
     function colocar(areas, p) {
+      delete root.dataset.listo;
       for (const [id, b] of Object.entries(keys)) {
         const {x,y,w,h} = areas[id];
         b.style.left = (p.left+(x+w/2)*p.k)+'px';
@@ -125,6 +126,7 @@
       const date = noche ? new Date() : null;
       const display = noche ? dos(date.getHours())+':'+dos(date.getMinutes()) : reloj(resto ? s.duracion-tiempo : tiempo);
       dibujo.pintar({...s, tiempo, item, puerta, noche, display, presion, beat: audio.rms(now)});
+      if (!root.dataset.listo && dibujo.datos().ready) root.dataset.listo = 'si';
       if (s.estado === 'marcha') pedir();
       else if (noche) {
         clearTimeout(minuto);

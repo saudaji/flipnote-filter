@@ -15412,7 +15412,9 @@ function _photoCanvas(w, h, shot) {
       const x = c.getContext('2d');
       x.fillStyle = '#fff';
       x.fillRect(c.width - 1, c.height - 1, 1, 1);
-      const ok = x.getImageData(c.width - 1, c.height - 1, 1, 1).data[0] === 255;
+      // (un lienzo sin memoria se lee vacío, 0; el blanco puede llegar con ruido: Brave voltea el último
+      //  bit de lo que se lee para borrar la huella digital, y en la mitad de sus sesiones da 254)
+      const ok = x.getImageData(c.width - 1, c.height - 1, 1, 1).data[0] > 127;
       x.clearRect(c.width - 1, c.height - 1, 1, 1);
       x.fillStyle = '#000';
       return ok;

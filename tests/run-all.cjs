@@ -5,6 +5,7 @@
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const TESTS = [
+  ['sono-estante.cjs'], ['sono-transporte.cjs'], ['sono-casete.cjs'],
   ['alpha-smoke.cjs'], ['espejo.cjs'], ['foto.cjs'], ['foto-lienzos.cjs'], ['foto-lectura-ruidosa.cjs'], ['carrete.cjs'], ['pase.cjs'], ['piel.cjs'], ['matriz.cjs'], ['tesela.cjs'], ['chispa.cjs'], ['brasa.cjs'], ['cuarto.cjs'], ['gusano.cjs'], ['espectro.cjs'], ['glitch-nuevos.cjs'], ['stage-nuevos.cjs'], ['optical-cameras.cjs'], ['night-vision.cjs'], ['vector-beam.cjs'],
   ['material-audit.cjs', '--strict'], ['alpha-flows.cjs'], ['alpha-media.cjs'], ['rendimiento.cjs'], ['alpha-performance.cjs', '--seconds', '3', '--soak', '24'],
   ['portal.cjs'], ['feel.cjs'], ['console.cjs'], ['rueda.cjs'], ['parametros-censo.cjs'], ['stage.cjs'], ['vfd-crt.cjs'], ['boot-guard.cjs'], ['webkit-smoke.cjs'],

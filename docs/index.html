@@ -3600,10 +3600,12 @@ html body[data-piel="objeto"].camara-un-nivel #camDeck :is(#deckAdjust, #deckFli
 html body.camara-un-nivel #camDeck :is(#deckAdjust, #deckFlip) > * { grid-area: 1 / 1; }
 html body.camara-un-nivel #camDeck :is(#deckAdjust, #deckFlip) > svg { position: relative; inset: auto; transform: none; }
 html body.camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] .cam-capture-face { background-color: var(--nav-active) !important; }
-/* La fila de captura (z 4) queda encima de .grano-sobre (z 3). El verde de la mascota
-   es el mismo --si-acento, horneado sin la compensación de esa capa. */
+/* El icono y la cara de Parámetros toman el mismo par antes y después del horno. */
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] {
+  --nav-active: var(--si-captura-activa); --nav-on-active: var(--si-sobre-seleccion);
+}
 html body[data-piel="interfaz"].camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] .cam-capture-face {
-  --si-g-pieza: var(--si-g-masc-verde);
+  --si-g-pieza: var(--si-g-captura-activa);
 }
 html body.camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] svg { color: var(--nav-on-active) !important; }
 html body.camara-un-nivel #camDeck #deckModeSwitch .cam-capture-face { gap: 1px; align-content: center; }
@@ -3627,7 +3629,7 @@ html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck .deck-
   border-image: var(--si-f-tecla-10) var(--si-sl-10) fill / 12px / var(--si-borde-outset) repeat;
 }
 html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck #deckAdjust[aria-pressed="true"] .cam-capture-face {
-  border-image-source: var(--si-f-acento-10);
+  border-image-source: var(--si-f-captura-activa-10);
 }
 html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck #deckModeSwitch .cam-mode-track {
   background-clip: padding-box;
@@ -3636,8 +3638,8 @@ html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck #deckM
 /* Con foto se conserva la miniatura. El papel solo se pinta en la galería vacía. */
 html body[data-piel="interfaz"].camara-un-nivel #camDeck #deckGallery.has-shot .cam-capture-face { background-clip: padding-box; }
 html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck #deckGallery:not(.has-shot) .cam-capture-face {
-  background: var(--si-tecla) padding-box !important;
-  border-image: var(--si-f-tecla-12) var(--si-sl-12) fill / 14px / var(--si-borde-outset) repeat;
+  background: var(--si-banda-tecla) padding-box !important;
+  border-image: var(--si-f-banda-tecla-12) var(--si-sl-12) fill / 14px / var(--si-borde-outset) repeat;
 }
 /* La familia activa va por encima del grano de encima (z 7): su tesela es la de su tinta sin
    compensar (tinta = ficha de banda en todas las paletas) y cubre la cápsula entera, no la franja
@@ -3686,6 +3688,23 @@ html body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano=
   opacity: var(--si-grano-intensidad);
 }
 body[data-piel="interfaz"].camara-un-nivel #deckGallery:not(.has-shot) .cam-capture-face::after { position: relative; z-index: 1; }
+/* En claro estas caras reciben menos grano que Variantes. Ajustar solo su
+   tesela, sin subir la tierra, la pista, la perilla ni los dibujos de color. */
+body[data-piel="interfaz"].camara-un-nivel:not([data-tema="oscuro"]) #camDeck #cameraContext :is(#navCameraToggle, #cameraColorOpen, #cameraFavOpen, #cameraSection, #btnCamEditClose) {
+  --si-grano-intensidad: min(1, calc(var(--si-grano-op) * 1.18));
+}
+body[data-piel="interfaz"].camara-un-nivel:not([data-tema="oscuro"]) #camDeck :is(#deckGallery:not(.has-shot), #deckFlip, #deckAdjust) .cam-capture-face {
+  --si-grano-intensidad: min(1, calc(var(--si-grano-op) * 1.42));
+}
+body[data-piel="interfaz"].camara-un-nivel:not([data-tema="oscuro"]) #camDeck #deckAdjust[aria-pressed="true"] .cam-capture-face {
+  --si-grano-intensidad: min(1, calc(var(--si-grano-op) * 1.25));
+}
+body[data-piel="interfaz"].camara-un-nivel:not([data-tema="oscuro"]) #camDeck #deckModeSwitch .cam-capture-face::before {
+  --si-grano-intensidad: min(1, calc(var(--si-grano-op) * 1.48));
+}
+body[data-piel="interfaz"].camara-un-nivel:not([data-tema="oscuro"]) #camDeck #palettes .cs-bank :is(.cs-chip, .cs-segment) {
+  --si-grano-intensidad: min(1, calc(var(--si-grano-op) * 1.34));
+}
 
 
 @media (orientation: landscape) and (max-height: 540px) {
@@ -3862,10 +3881,11 @@ html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #camer
   background: var(--nav-active) !important; color: var(--nav-on-active) !important;
 }
 html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-estrella.is-on::before { color: var(--nav-on-active); }
-/* INTERFAZ: lo elegido de las bandejas de fichas grandes (el nombre de la ficha puesta, VARIOS y la estrella
-   encendidos) lleva el verde hondo de las teclas activas, como en Parámetros. */
+/* El pie elegido, VARIOS y la estrella comparten el par de Parámetros.
+   La estrella dibujada en ::before hereda su tinta de --nav-on-active. */
 html body[data-piel="interfaz"].camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-tile[aria-pressed="true"] > span, #cameraContext[data-vista="catalogo"] #navPicker .nav-option[aria-current="true"] > span, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav.is-on > strong, #cameraContext[data-vista="favoritos"] #cameraFavorites :is(.ges-varios, .ges-estrella).is-on) {
-  background: var(--si-acento-pulsado) !important; color: var(--si-sobre-acento) !important;
+  --nav-on-active: var(--si-sobre-seleccion);
+  background: var(--si-seleccion) !important; color: var(--si-sobre-seleccion) !important;
 }
 
 /* ── Bandeja de VARIANTES (y el catálogo de «Ver todas»): las fichas grandes arriba; ‹ y las teclas propias
@@ -3945,10 +3965,8 @@ html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #pale
 html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-keys :is(.cam-stk-btn, .cam-stk-del) {
   flex: 0 0 var(--cam-pieza, 52px) !important; width: var(--cam-pieza, 52px) !important; min-width: 44px !important; padding: 0 !important; font-size: 18px !important;
 }
-/* Lo elegido (ficha, tecla, pestaña): en INTERFAZ, el verde hondo de las teclas activas (--si-acento-pulsado, con su
-   canto horneado de 8 px y su núcleo liso del mismo verde: la tinta clara nunca queda sobre la tecla clara, ni con
-   el grano; 6:1); en OBJETO, el acento de la marca (--flip-acento, el verde de la tecla CÁMARA), no un filo de 1 px:
-   el añil de sus hojas (--nav-active) se pierde sobre el cuerpo azul del tema oscuro. */
+/* La selección de INTERFAZ toma el par de su tema y el canto de 8 px.
+   En OBJETO conserva el acento de marca sobre el cuerpo azul. */
 html body[data-piel="objeto"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-chip, .cs-key, .cs-keys button, .cs-segment):is(.is-on, .active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
   background: var(--flip-acento, #008048) !important; color: var(--flip-tinta-acento, #FFF3DC) !important; border-color: var(--flip-acento, #008048) !important;
 }
@@ -3962,9 +3980,6 @@ html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #pale
 html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel::before {
   inset: 0; width: auto; max-width: none; padding: 0; transform: none; font-size: 0; background-color: var(--wheel-bed);
   border-radius: 10px; z-index: -1;
-}
-html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-bank :is(.cs-chip, .cs-segment):is([aria-pressed="true"], [aria-checked="true"]) {
-  color: var(--si-sobre-acento) !important;
 }
 /* El nombre entero del parámetro a la izquierda de la rueda y su valor a la derecha. */
 .cs-wheel-name { display: none; }
@@ -3992,8 +4007,9 @@ html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #camer
 }
 html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button):not(#si-z):is(.is-on, .active, [aria-pressed="true"], [aria-selected="true"]),
 html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-bank :is(.cs-chip, .cs-segment):is([aria-pressed="true"], [aria-checked="true"]) {
-  --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc-8); --si-g-pieza: var(--si-g-acento-pulsado);
-  color: var(--si-sobre-acento) !important;
+  --nav-key: var(--si-seleccion); /* fondo de la tecla mientras llega el horno */
+  --si-m: var(--si-seleccion); --si-f: var(--si-f-seleccion-8); --si-g-pieza: var(--si-g-seleccion);
+  color: var(--si-sobre-seleccion) !important;
 }
 html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button):not(#si-z)::before {
   border-radius: 8px !important;

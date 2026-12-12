@@ -26,13 +26,14 @@
   const ZONAS = ['frente', 'medio', 'atras'], GRUPOS = ['film', 'digital', 'custom'];
   // enfrente / en medio / atrás, por cajón: rotación del mismo trío
   const ORDEN = { film: ['verde', 'rojo', 'azul'], digital: ['rojo', 'azul', 'verde'], custom: ['azul', 'verde', 'rojo'] };
-  // Una ventana de 96 × 92 por imagen. A la derecha del original va la versión de
-  // cámara a 2/3 de resolución. La misma ventana sirve al cuerpo y a sus tres zonas.
-  const ventana = atributos => `<svg x="-4" y="-4" width="96" height="92" overflow="hidden"><image ${atributos} width="160" height="92" preserveAspectRatio="none"/></svg>`;
+  // El cuerpo y las máscaras pertenecen al mismo SVG. Recortar el atlas en el
+  // grupo deja la ventana fija al desplazar la imagen hasta la versión compacta.
+  const ventana = atributos => `<g transform="translate(-4 -4)" clip-path="url(#siVentanaCuerpo)"><image ${atributos} width="160" height="92" preserveAspectRatio="none"/></g>`;
   const capas = pinta => CAPAS.map(([n, x, y]) => `<path${pinta ? ` class="capa-${n}" fill="var(--si-masc-${n}, var(--flip-acento, #3D5FE6))"` : ''} transform="translate(${x} ${y})" d="${CUERPO}"/>`).join('');
   shutter.insertAdjacentHTML('beforeend', `
     <svg class="silueta" viewBox="0 0 88 84" aria-hidden="true">
       <defs>
+        <clipPath id="siVentanaCuerpo" clipPathUnits="userSpaceOnUse"><rect width="96" height="92"/></clipPath>
         ${ZONAS.map(z => `<mask id="siZona-${z}" x="-4" y="-4" width="96" height="92" maskUnits="userSpaceOnUse" style="mask-type:alpha">${ventana(`class="si-zona" data-zona="${z}"`)}</mask>`).join('')}
         ${['verde', 'rojo', 'azul'].map(c => `<pattern id="siPatron-${c}" width="256" height="256" patternUnits="userSpaceOnUse"><image id="si-grano-masc-${c}" width="256" height="256"/></pattern>`).join('')}
       </defs>
@@ -321,10 +322,11 @@
       ['marfil', '--si-marfil', 22, 'r'], ['peligro', '--si-peligro', 22, 'r'], ['pildora', '--si-visor-pildora', 22, 'r'],
       ['banda-tecla', '--si-banda-tecla', 22, 'r'], ['banda-ficha', '--si-banda-ficha', 22, 'r'], ['banda', '--si-banda', 22, 'r'], ['carta', '--si-carta', 22, 'r'], ['banda-carta-22', '--si-banda-carta', 22, 'r'],
       ['banda-carta', '--si-banda-carta', 16, 'r'], ['acento-16', '--si-acento', 16, 'r'], ['tecla-12', '--si-tecla', 12, 'r'], ['acento-12', '--si-acento', 12, 'r'],
-      ['tecla-10', '--si-banda-tecla', 10, 'r'], ['acento-10', '--si-acento', 10, 'r'],
+      ['banda-tecla-12', '--si-banda-tecla', 12, 'r'],               // Galería vacía en cámara, mismo perfil que en los otros modos
+      ['tecla-10', '--si-banda-tecla', 10, 'r'], ['captura-activa-10', '--si-captura-activa', 10, 'r'],
       ['pista', '--si-banda', 8.5, 'r'],                            // Foto/Video, 34 × 17
       ['banda-tecla-8', '--si-banda-tecla', 8, 'r'], ['acento-8', '--si-acento', 8, 'r'],
-      ['acento-osc-8', '--si-acento-pulsado', 8, 'r'],                 // (v166: lo elegido en la bandeja de cámara, 6:1 con su tinta)
+      ['seleccion-8', '--si-seleccion', 8, 'r'],                    // teclas y fichas de Parámetros
       ['hoja', '--si-banda', 26, 'h'], ['hoja-clara', '--si-fondo', 26, 'h'], ['marco-mini', '--si-banda', 12, 'm'],
       ['marco-mini-on', '--si-acento', 12, 'm'], ['marco-strip', '--si-banda-tecla', 6, 'm'], ['marco-strip-on', '--si-acento', 6, 'm'],
       ['marco-paleta', '--si-banda', 8, 'm'], ['marco-paleta-on', '--si-acento', 8, 'm'],
@@ -375,6 +377,10 @@
       const clave = forma + rCss;
       let perfil = perfiles.get(clave);
       if (!perfil) {
+        // En oscuro, ensanchar apenas la caída de ficha y pista y cerrar la de
+        // captura. Se escala la distancia, no el radio ni el cruce del contorno.
+        const noche = forma === 'r' && body.dataset.tema === 'oscuro';
+        const ajuste = noche && (rCss === 8 || rCss === 8.5) ? 0.94 : noche && rCss === 10 ? 1.04 : 1;
         perfil = new Float32Array(W * H);
         const bx = W / 2 - out, by = H / 2 - out;
         for (let y = 0; y < H; y++) {
@@ -382,7 +388,7 @@
             const px = Math.abs(x + 0.5 - W / 2) - (bx - R);
             const py = forma === 'h' ? (out + R) - (y + 0.5) : Math.abs(y + 0.5 - H / 2) - (by - R);
             const sdf = Math.hypot(Math.max(px, 0), Math.max(py, 0)) + Math.min(Math.max(px, py), 0) - R;
-            perfil[y * W + x] = punto((forma === 'm' ? -sdf : sdf) / s, umbral(x, y));
+            perfil[y * W + x] = punto((forma === 'm' ? -sdf : sdf) / s * ajuste, umbral(x, y));
           }
         }
         perfiles.set(clave, perfil);
@@ -634,12 +640,15 @@
         return ((l + amplitud) * anchoLut + a + tinte) * anchoLut + b + tinte;
       });
     }
-    function hornear(color, oscuro, compensa = true) {
+    function hornear(color, oscuro, regimen) {
       if (!campo) campo = prepararCampo();
       const [l, a, b] = lab(color);
+      const tecla = regimen === 'tecla', compensa = regimen !== 'sola';
       // Compensa la caída de amplitud del escalado bilineal a 256 px CSS.
       const sombra = l < 11;
-      const tierraOscura = oscuro && l < 35;
+      // Las teclas cruzan los umbrales de 75 y 35 entre paletas. En claro siguen
+      // siendo papel y de noche reciben las mismas motas luminosas en las cuatro.
+      const tierraOscura = oscuro && (tecla || l < 35);
       // (v157) El grano de encima vela un poco, en media, lo que tapa (motas de un solo lado): esta tesela
       // corre su media lo mismo al revés y la pieza, con las dos capas, conserva su tono. En sRGB, donde se
       // componen; en oscuro la de abajo va a .405 y la de encima a .67 (de ahí la escala). Y en las piezas
@@ -648,7 +657,7 @@
       const S = oscuro ? SOBRE.oscuro : SOBRE.claro;
       const base = tierraOscura || !compensa ? color : color.map((c, k) => limita(c - 0.3989 * (S.claras * (MOTA_CLARA[k] - c) + S.oscuras * (MOTA_OSCURA[k] - c)) * S.escala, 0, 255));
       const [lb, ab, bb] = lab(base);
-      const sigma = (l >= 75 ? 1.36 : l >= 34 ? 2.95 : sombra ? 4.91 : 4.55) * 1.5 * (!oscuro && l < 34 && compensa ? 0.83 : 1);
+      const sigma = (tecla || l >= 75 ? 1.36 : l >= 34 ? 2.95 : sombra ? 4.91 : 4.55) * 1.5 * (!oscuro && l < 34 && compensa ? 0.83 : 1);
       const croma = sigma * (sombra ? 0.28 : 0.30);
       const lut = new Uint8ClampedArray((2 * amplitud + 1) * anchoLut ** 2 * 4);
       let i = 0;
@@ -698,13 +707,13 @@
         else setTimeout(resolve, 16);
       });
       (async () => {
-        const clave = i => valores[i] + (SOLAS.has(tintas[i]) ? '|sola' : '');
+        const clave = i => valores[i] + (tintas[i] === 'banda-tecla' ? '|tecla' : SOLAS.has(tintas[i]) ? '|sola' : '');
         const preparadas = new Map();
         for (const k of new Set(tintas.map((t, i) => clave(i)))) {
-          const [valor, sola] = k.split('|');
+          const [valor, regimen] = k.split('|');
           await pausa();
           if (mia !== vuelta || body.dataset.piel !== 'interfaz') return;
-          preparadas.set(k, hornear(Array.from(horno.rgba(valor)).slice(0, 3), oscuro, !sola));
+          preparadas.set(k, hornear(Array.from(horno.rgba(valor)).slice(0, 3), oscuro, regimen));
         }
         await Promise.all([...preparadas].map(async ([valor, promesa]) => {
           preparadas.set(valor, await promesa);
@@ -773,7 +782,7 @@
       const glass = osd.getBoundingClientRect();
       const recorte = [r.top - glass.top, glass.right - r.right, glass.bottom - r.bottom, r.left - glass.left]
         .map(v => Math.max(0, v) + 'px');
-      const tinta = body.classList.contains('si-grano-piezas') && cs.getPropertyValue('--si-g-tecla').split('"')[1];
+      const tinta = body.classList.contains('si-grano-piezas') && cs.getPropertyValue('--si-g-banda-tecla').split('"')[1];
       const tile = granoOn ? cargaTesela(tinta) : null;
       const tileOk = !!(tile && tile.complete && tile.naturalWidth);
       const azulOk = horno.estado().azul ? 1 : 0;
@@ -789,7 +798,7 @@
       if (cv.height !== H) cv.height = H;
       const g = cv.getContext('2d');
       const img = g.createImageData(W, H), d = img.data;
-      const bezel = horno.rgba(cs.getPropertyValue('--si-tecla').trim());
+      const bezel = horno.rgba(cs.getPropertyValue('--si-banda-tecla').trim());
       const sx = W / bw, sy = H / bh;
       const halfW = r.width / 2, halfH = r.height / 2;
       const cornerBand = Math.ceil((M + Rin + 2) * sx);

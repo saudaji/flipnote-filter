@@ -10,9 +10,8 @@
    Contrastes medidos (tests/piel.cjs los vuelve a medir), en claro y en oscuro: tinta sobre la tierra
    12,7:1 y 15,1:1; tinta sobre tecla 7,9:1 y 8,3:1; letra suave sobre la tierra 7,4:1 y 8,5:1 (y sobre
    la tecla, 4,6:1 y 4,7:1); marfil sobre el acento 4,7:1.
-   (v157: la tecla, un paso más honda: ΔL* −8,7 en los claros y +8,7 en los oscuros, para que se separe
-   de su tierra —un salto de 41 a 50 niveles, antes 22 a 26—; apagada y pulsada, en la misma proporción,
-   y la letra suave, lo justo para seguir pasando AA sobre la tecla nueva.) */
+   P2 conserva ese par general. La banda tiene una tecla propia, con 55–61 niveles
+   de separación nominal. Su tinta suave deja margen para las motas claras de noche. */
 body[data-piel="interfaz"] {
   /* superficies y tintas (tema claro)
      UNA sola tierra por tema: barras, alrededor de la imagen, tira, botonera, cajón y hojas van del
@@ -26,22 +25,23 @@ body[data-piel="interfaz"] {
   /* La banda (la tira de cámaras, el cajón, la galería y la consola) es la misma tierra: sus nombres
      siguen para las piezas que viven en ella. tinta: la letra; ficha: la cápsula elegida (y su letra);
      pulsa: hacia dónde cede. */
-  --si-banda: #EEE8D8; --si-banda-carta: #F8F3E6; --si-banda-tecla: #C3B99A; --si-banda-tecla-act: #B3A784; --si-banda-off: #DDD6C0; --si-banda-suave: #474B39;
+  --si-banda: #EEE8D8; --si-banda-carta: #F8F3E6; --si-banda-tecla: #B8AE8F; --si-banda-tecla-act: #B3A784; --si-banda-off: #DDD6C0; --si-banda-suave: #373B29;
   --si-banda-tinta: #20261A; --si-banda-ficha: #20261A; --si-banda-ficha-tinta: #F8F3E6; --si-pulsa-banda: .92;
   /* la luz: un aerógrafo suave dentro de las hojas y las tarjetas (nunca llega al canto) y un halo tenue
      alrededor de lo encendido */
   --si-luz-hoja: rgba(255, 253, 246, .5); --si-brillo-acento: none;
   /* el campo: el degradado de aerógrafo de las pantallas enteras sin visor (portada, lanzador, visor de
      la toma). Va de lado a lado de la pantalla, muy bajo, sobre la misma tierra: mostaza y salvia. */
-  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(226, 172, 44, .34) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(120, 152, 84, .32) 0%, transparent 64%);
+  --si-rgb-alto: 226, 172, 44; --si-alfa-alto: .34;
+  --si-rgb-bajo: 120, 152, 84; --si-alfa-bajo: .32;
   --si-visor-fondo: var(--si-banda);
   /* la pantalla: lo que ocupa el sitio de la imagen (sin cámara, eligiendo fuente, en reposo) va oscuro siempre */
   --si-pantalla: #12150E; --si-pantalla-suave: #ACA59B;
   /* acento y estados */
   --si-acento: #008048; --si-acento-pulsado: #00693B; --si-sobre-acento: #FFF5E4;
-  /* las variantes sobre la tarjeta verde del lanzador: un verde más hondo que el pulsado, para que su
-     canto se lea contra la tarjeta (salto de 35 niveles; el pulsado se quedaba en 17) */
-  --si-acento-hondo: #00522E;
+  /* Alternativas dentro de la carta verde de Modos. El mismo verde al 37.5 %
+     de sus canales deja 60.5 niveles de salto nominal. La elegida sigue en marfil. */
+  --si-acento-hondo: #00301B;
   /* la mascota del disparador: el símbolo con sus tres colores (iguales en claro y en oscuro). El cajón de
      la cámara puesta decide cuál va enfrente (más abajo, «El disparador»). La cara crema #FFF3DF contra
      cada uno: 4,6:1, 3,7:1 y 4,8:1 (≥ 3:1). */
@@ -69,9 +69,10 @@ body[data-piel="interfaz"][data-tema="oscuro"] {
   --si-carta: #21261A;
   --si-tecla: #404737; --si-tecla-off: #1F241A;
   --si-tinta: #F3EEDD; --si-sobre-tinta: #171B12; --si-suave: #B8B5A3;
-  --si-banda: #171B12; --si-banda-carta: #21261A; --si-banda-tecla: #404737; --si-banda-tecla-act: #4E5644; --si-banda-off: #1F241A; --si-banda-suave: #B8B5A3;
+  --si-banda: #171B12; --si-banda-carta: #21261A; --si-banda-tecla: #4E5545; --si-banda-tecla-act: #4E5644; --si-banda-off: #1F241A; --si-banda-suave: #DBD8C6;
   --si-banda-tinta: #F3EEDD; --si-banda-ficha: #F3EEDD; --si-banda-ficha-tinta: #171B12; --si-pulsa-banda: 1.14;
-  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(160, 118, 22, .36) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(72, 100, 44, .42) 0%, transparent 64%);
+  --si-rgb-alto: 160, 118, 22; --si-alfa-alto: .36;
+  --si-rgb-bajo: 72, 100, 44; --si-alfa-bajo: .42;
 }
 html:has(body[data-piel="interfaz"]) { background: #171B12 !important; }
 html:has(body[data-piel="interfaz"]:not([data-tema="oscuro"])) { background: #EEE8D8 !important; }
@@ -84,18 +85,20 @@ html:has(body[data-piel="interfaz"]:not([data-tema="oscuro"])) { background: #EE
 body[data-piel="interfaz"][data-paleta="barro"] {
   --si-fondo: #F0E7DB; --si-carta: #F9F3EA; --si-tecla: #C9B79D; --si-tecla-off: #E2D6C5;
   --si-tinta: #2B1E18; --si-sobre-tinta: #F9F3EA; --si-suave: #55463E; --si-noche: #231813;
-  --si-banda: #F0E7DB; --si-banda-carta: #F9F3EA; --si-banda-tecla: #C9B79D; --si-banda-tecla-act: #BAA587; --si-banda-off: #E2D6C5; --si-banda-suave: #55463E;
+  --si-banda: #F0E7DB; --si-banda-carta: #F9F3EA; --si-banda-tecla: #BEAC92; --si-banda-tecla-act: #BAA587; --si-banda-off: #E2D6C5; --si-banda-suave: #45362E;
   --si-banda-tinta: #2B1E18; --si-banda-ficha: #2B1E18; --si-banda-ficha-tinta: #F9F3EA;
   --si-luz-hoja: rgba(255, 252, 246, .5); --si-pantalla: #17110E; --si-visor-pildora: #211814;
-  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(212, 92, 54, .30) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(228, 170, 64, .30) 0%, transparent 64%);
+  --si-rgb-alto: 212, 92, 54; --si-alfa-alto: .30;
+  --si-rgb-bajo: 228, 170, 64; --si-alfa-bajo: .30;
 }
 body[data-piel="interfaz"][data-paleta="barro"][data-tema="oscuro"] {
   --si-fondo: #1C1613; --si-carta: #27201C; --si-tecla: #493F39; --si-tecla-off: #261F1B;
   --si-tinta: #F6EDE0; --si-sobre-tinta: #1C1613; --si-suave: #B8ACA0; --si-noche: #231813;
-  --si-banda: #1C1613; --si-banda-carta: #27201C; --si-banda-tecla: #493F39; --si-banda-tecla-act: #584C44; --si-banda-off: #261F1B; --si-banda-suave: #B8ACA0;
+  --si-banda: #1C1613; --si-banda-carta: #27201C; --si-banda-tecla: #574D47; --si-banda-tecla-act: #584C44; --si-banda-off: #261F1B; --si-banda-suave: #DBCFC3;
   --si-banda-tinta: #F6EDE0; --si-banda-ficha: #F6EDE0; --si-banda-ficha-tinta: #1C1613;
   --si-luz-hoja: rgba(240, 200, 160, .06); --si-pantalla: #17110E; --si-visor-pildora: #211814;
-  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(160, 64, 34, .44) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(146, 102, 28, .34) 0%, transparent 64%);
+  --si-rgb-alto: 160, 64, 34; --si-alfa-alto: .44;
+  --si-rgb-bajo: 146, 102, 28; --si-alfa-bajo: .34;
 }
 html:has(body[data-piel="interfaz"][data-paleta="barro"]) { background: #1C1613 !important; }
 html:has(body[data-piel="interfaz"][data-paleta="barro"]:not([data-tema="oscuro"])) { background: #F0E7DB !important; }
@@ -103,18 +106,20 @@ html:has(body[data-piel="interfaz"][data-paleta="barro"]:not([data-tema="oscuro"
 body[data-piel="interfaz"][data-paleta="petroleo"] {
   --si-fondo: #E9E8DC; --si-carta: #F4F4EA; --si-tecla: #B9BAA5; --si-tecla-off: #D7D7C8;
   --si-tinta: #102A2E; --si-sobre-tinta: #F4F4EA; --si-suave: #384B4C; --si-noche: #0C2024;
-  --si-banda: #E9E8DC; --si-banda-carta: #F4F4EA; --si-banda-tecla: #B9BAA5; --si-banda-tecla-act: #A7AA92; --si-banda-off: #D7D7C8; --si-banda-suave: #384B4C;
+  --si-banda: #E9E8DC; --si-banda-carta: #F4F4EA; --si-banda-tecla: #AEAF9A; --si-banda-tecla-act: #A7AA92; --si-banda-off: #D7D7C8; --si-banda-suave: #283B3C;
   --si-banda-tinta: #102A2E; --si-banda-ficha: #102A2E; --si-banda-ficha-tinta: #F4F4EA;
   --si-luz-hoja: rgba(252, 254, 246, .5); --si-pantalla: #0A1719; --si-visor-pildora: #10201F;
-  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(52, 150, 142, .30) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(232, 194, 84, .30) 0%, transparent 64%);
+  --si-rgb-alto: 52, 150, 142; --si-alfa-alto: .30;
+  --si-rgb-bajo: 232, 194, 84; --si-alfa-bajo: .30;
 }
 body[data-piel="interfaz"][data-paleta="petroleo"][data-tema="oscuro"] {
   --si-fondo: #0F1D20; --si-carta: #17292C; --si-tecla: #354B4F; --si-tecla-off: #19292C;
   --si-tinta: #EEF0E4; --si-sobre-tinta: #0F1D20; --si-suave: #AEBAB4; --si-noche: #0C2024;
-  --si-banda: #0F1D20; --si-banda-carta: #17292C; --si-banda-tecla: #354B4F; --si-banda-tecla-act: #415B5F; --si-banda-off: #19292C; --si-banda-suave: #AEBAB4;
+  --si-banda: #0F1D20; --si-banda-carta: #17292C; --si-banda-tecla: #43595D; --si-banda-tecla-act: #415B5F; --si-banda-off: #19292C; --si-banda-suave: #D1DDD7;
   --si-banda-tinta: #EEF0E4; --si-banda-ficha: #EEF0E4; --si-banda-ficha-tinta: #0F1D20;
   --si-luz-hoja: rgba(170, 230, 220, .06); --si-pantalla: #0A1719; --si-visor-pildora: #10201F;
-  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(24, 116, 112, .48) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(128, 112, 36, .30) 0%, transparent 64%);
+  --si-rgb-alto: 24, 116, 112; --si-alfa-alto: .48;
+  --si-rgb-bajo: 128, 112, 36; --si-alfa-bajo: .30;
 }
 html:has(body[data-piel="interfaz"][data-paleta="petroleo"]) { background: #0F1D20 !important; }
 html:has(body[data-piel="interfaz"][data-paleta="petroleo"]:not([data-tema="oscuro"])) { background: #E9E8DC !important; }
@@ -122,18 +127,20 @@ html:has(body[data-piel="interfaz"][data-paleta="petroleo"]:not([data-tema="oscu
 body[data-piel="interfaz"][data-paleta="anil"] {
   --si-fondo: #EDE5D8; --si-carta: #F6F0E4; --si-tecla: #C0B397; --si-tecla-off: #DFD5C4;
   --si-tinta: #22235C; --si-sobre-tinta: #F6F0E4; --si-suave: #43425C; --si-noche: #1B1C40;
-  --si-banda: #EDE5D8; --si-banda-carta: #F6F0E4; --si-banda-tecla: #C0B397; --si-banda-tecla-act: #B2A17F; --si-banda-off: #DFD5C4; --si-banda-suave: #43425C;
+  --si-banda: #EDE5D8; --si-banda-carta: #F6F0E4; --si-banda-tecla: #B5A88C; --si-banda-tecla-act: #B2A17F; --si-banda-off: #DFD5C4; --si-banda-suave: #33324C;
   --si-banda-tinta: #22235C; --si-banda-ficha: #22235C; --si-banda-ficha-tinta: #F6F0E4;
   --si-luz-hoja: rgba(255, 252, 244, .5); --si-pantalla: #141522; --si-visor-pildora: #1B1C2B;
-  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(247, 127, 80, .28) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(0, 150, 84, .20) 0%, transparent 64%);
+  --si-rgb-alto: 247, 127, 80; --si-alfa-alto: .28;
+  --si-rgb-bajo: 0, 150, 84; --si-alfa-bajo: .20;
 }
 body[data-piel="interfaz"][data-paleta="anil"][data-tema="oscuro"] {
   --si-fondo: #151726; --si-carta: #1E2135; --si-tecla: #3D405A; --si-tecla-off: #202234;
   --si-tinta: #F6EFE2; --si-sobre-tinta: #151726; --si-suave: #B4AEB4; --si-noche: #1B1C40;
-  --si-banda: #151726; --si-banda-carta: #1E2135; --si-banda-tecla: #3D405A; --si-banda-tecla-act: #494D6D; --si-banda-off: #202234; --si-banda-suave: #B4AEB4;
+  --si-banda: #151726; --si-banda-carta: #1E2135; --si-banda-tecla: #4B4E68; --si-banda-tecla-act: #494D6D; --si-banda-off: #202234; --si-banda-suave: #D7D1D7;
   --si-banda-tinta: #F6EFE2; --si-banda-ficha: #F6EFE2; --si-banda-ficha-tinta: #151726;
   --si-luz-hoja: rgba(200, 210, 255, .06); --si-pantalla: #141522; --si-visor-pildora: #1B1C2B;
-  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(247, 127, 80, .20) 0%, transparent 62%), radial-gradient(115% 70% at 4% 100%, rgba(0, 150, 84, .26) 0%, transparent 64%);
+  --si-rgb-alto: 247, 127, 80; --si-alfa-alto: .20;
+  --si-rgb-bajo: 0, 150, 84; --si-alfa-bajo: .26;
 }
 html:has(body[data-piel="interfaz"][data-paleta="anil"]) { background: #151726 !important; }
 html:has(body[data-piel="interfaz"][data-paleta="anil"]:not([data-tema="oscuro"])) { background: #EDE5D8 !important; }
@@ -144,7 +151,24 @@ html:has(body[data-piel="interfaz"][data-paleta="anil"]:not([data-tema="oscuro"]
   }
 }
 
+/* Solo estos ámbitos toman prestados el núcleo, el canto y la tesela de banda.
+   El resto conserva la tecla general, incluida la botonera compartida de otros modos. */
+body[data-piel="interfaz"] :is(#camDeck.nav-camera, #shellLauncher > .launcher-head,
+  #shellLauncher > .si-personal, .flip-settings-panel) {
+  --si-tecla: var(--si-banda-tecla); --si-suave: var(--si-banda-suave);
+  --si-f-tecla: var(--si-f-banda-tecla); --si-g-tecla: var(--si-g-banda-tecla);
+}
+
 /* ── Superficies ── */
+/* Recalcular el campo en Modos para que sus alfas sean locales. Los dos radiales
+   terminan antes de cruzarse. Con 5 % la desviación nominal no alcanza 7 niveles. */
+body[data-piel="interfaz"] #shellLauncher {
+  --si-alfa-alto: .05; --si-alfa-bajo: .05;
+}
+body[data-piel="interfaz"], body[data-piel="interfaz"] #shellLauncher {
+  --si-campo: radial-gradient(120% 62% at 88% 0%, rgba(var(--si-rgb-alto), var(--si-alfa-alto)) 0%, transparent 62%),
+              radial-gradient(115% 70% at 4% 100%, rgba(var(--si-rgb-bajo), var(--si-alfa-bajo)) 0%, transparent 64%);
+}
 body[data-piel="interfaz"] :is(#shellLauncher, #shellViewer, #splash) { background: var(--si-campo), var(--si-fondo) !important; }
 body[data-piel="interfaz"] :is(#camBody, #shellLauncher, #shellViewer, #splash)::before { display: none !important; }
 body[data-piel="interfaz"] #camBody { background: var(--si-visor-fondo) !important; }   /* lo que asoma alrededor de la imagen */
@@ -256,6 +280,8 @@ body[data-piel="interfaz"] .hw-print { font: 800 11px/1 var(--si-fuente) !import
 
 /* ── Barra de arriba: tecla de modo, lectura y audio ── */
 body[data-piel="interfaz"] #shellTop { height: var(--shell-top); background: var(--si-fondo); padding: 4px 6px 4px 8px !important; gap: 6px !important; align-items: center; }
+/* «‹ Cámara» pertenece a la cabecera de los módulos y conserva la tecla general. */
+body[data-piel="interfaz"] #shellBack { --nav-key: var(--si-tecla); }
 /* La tecla de modo: píldora de tinta de 36 px, en una caja de 44 (el dedo). */
 body[data-piel="interfaz"] #shellModule { --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); --si-iy: 4px; height: 44px !important; padding: 0 14px 0 12px !important; gap: 8px !important; color: var(--si-sobre-tinta) !important; flex: 0 0 auto; }
 body[data-piel="interfaz"] #shellModule > svg:not(.si-rejilla) { display: none; }
@@ -527,6 +553,20 @@ body[data-piel="interfaz"] .launcher-sub { flex: 1 1 0; min-width: 56px; min-hei
 body[data-piel="interfaz"] .launcher-sub.is-on { --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); color: var(--si-sobre-tinta) !important; }
 body[data-piel="interfaz"] .launcher-card.is-on .launcher-sub { --si-m: var(--si-acento-hondo); --si-f: var(--si-f-acento-hondo); color: var(--si-sobre-acento) !important; }
 body[data-piel="interfaz"] .launcher-card.is-on .launcher-sub.is-on { --si-m: var(--si-marfil); --si-f: var(--si-f-marfil); color: var(--si-noche) !important; }
+/* Las cuatro cartas inactivas comparten el material de tecla. Estudio y Stage
+   son botones de un toque, Cámara y Sono agrupan varias teclas. */
+body[data-piel="interfaz"] #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"], [data-mode="estudio"], [data-mode="stage"]):not(.is-on) {
+  --si-m: var(--si-banda-tecla); --si-f: var(--si-f-banda-tecla); --si-g-pieza: var(--si-g-banda-tecla);
+}
+body[data-piel="interfaz"] #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"], [data-mode="estudio"], [data-mode="stage"]):not(.is-on) .launcher-sub:not(.is-on) {
+  --si-m: var(--si-banda); --si-f: var(--si-f-banda); --si-g-pieza: var(--si-g-fondo);
+}
+/* En Sono inactivo, Ondas y Escenas quedan por encima de la carta también
+   de noche. Se invierte el par papel/tinta, incluido el canto y su tesela. */
+body[data-piel="interfaz"][data-tema="oscuro"] #shellLauncher .launcher-card[data-mode="sono"]:not(.is-on) .launcher-sub:not(.is-on) {
+  --si-m: var(--si-tinta); --si-f: var(--si-f-tinta); --si-g-pieza: var(--si-g-tinta);
+  color: var(--si-sobre-tinta) !important;
+}
 body[data-piel="interfaz"] .launcher-head .guia-enlaces button {
   --si-g-pieza: var(--si-g-tecla);
   position: relative; isolation: isolate; border-color: transparent; background: var(--si-tecla); color: var(--si-tinta);
@@ -1149,6 +1189,20 @@ body[data-piel="interfaz"] #siMarcoVisor {
   position: fixed; z-index: 2; pointer-events: none;
 }
 
+/* Las caras elegidas y sus cantos leen el mismo par en body. En oscuro
+   se invierte papel/tinta como en la familia seleccionada. Solo la fila de
+   captura queda encima de .grano-sobre y usa la tesela sin compensar. */
+body[data-piel="interfaz"] {
+  --si-seleccion: var(--si-acento-pulsado); --si-g-seleccion: var(--si-g-acento-pulsado);
+  --si-captura-activa: var(--si-acento); --si-g-captura-activa: var(--si-g-masc-verde);
+  --si-sobre-seleccion: var(--si-sobre-acento);
+}
+body[data-piel="interfaz"][data-tema="oscuro"] {
+  --si-seleccion: var(--si-tinta); --si-g-seleccion: var(--si-g-tinta);
+  --si-captura-activa: var(--si-tinta); --si-g-captura-activa: var(--si-g-tinta-sola);
+  --si-sobre-seleccion: var(--si-sobre-tinta);
+}
+
 /* El núcleo opaco sube sobre el grano de la tierra; el grano de esa pieza sigue su canto. */
 body[data-piel="interfaz"] :is(#shellModule, .deck-group.is-on, #shellTop #btnCamEditClose) {
   --si-g-pieza: var(--si-g-banda-ficha);
@@ -1239,8 +1293,11 @@ body[data-piel="interfaz"] #shellLcd { background: transparent !important; }
 body[data-piel="interfaz"] :is(.launcher-card, .splash-door, .clon-carta, .clon-recibe, .clon-deshacer) {
   --si-g-pieza: var(--si-g-carta);
 }
-body[data-piel="interfaz"] :is(.launcher-sub, .viewer-actions button, .flip-settings-panel button, .si-chip, .clon-tecla) {
+body[data-piel="interfaz"] :is(.launcher-sub, .viewer-actions button, .flip-settings-panel button) {
   --si-g-pieza: var(--si-g-tecla);
+}
+body[data-piel="interfaz"] :is(.si-chip, .clon-tecla, :where(.deck-variants) .hw-keycap:not(.is-on, [aria-pressed="true"])) {
+  --si-g-pieza: var(--si-g-banda-tecla);
 }
 body[data-piel="interfaz"] :is(.launcher-card.is-on, .splash-door.principal, .viewer-actions button.primary,
   .flip-settings-panel button:is(.active, [aria-pressed="true"]), .si-chip:is(.is-on, [aria-pressed="true"]),

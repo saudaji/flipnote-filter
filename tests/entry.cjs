@@ -92,7 +92,9 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
       assert.equal(entrada.opacidad,'1');
       assert.notEqual(entrada.fondo,'rgba(0, 0, 0, 0)');
       assert.ok(entrada.foco);
-      const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+      // (la escucha del selector se activa por el protocolo; una ida y vuelta antes de la tecla evita que Enter la adelante)
+      const elegido = page.waitForEvent('filechooser'); await page.evaluate(() => 0);
+      await page.keyboard.press('Enter'); const picker = await elegido;
       assert.ok(picker.isMultiple());
       assert.equal(await picker.element().getAttribute('accept'),'audio/*');
       await picker.setFiles([]);

@@ -39,6 +39,7 @@
   // ── La instantánea ──────────────────────────────────────────────────────────
   function estado() {
     const s = { v: FORMATO, t: Date.now(), modulo: modulo(), familia: intenta(() => camFamily), variante: intenta(() => camVariant), lado: intenta(() => facingMode) };
+    if (s.modulo === 'sono' && document.body.hasAttribute('data-sono-casete')) s.casete = true;
     if (intenta(() => camEditOpen)) s.consola = 1;
     const zoom = intenta(() => (camZoomSupported && camZoomValue > camZoomMin + 0.01 ? Math.round(camZoomValue * 100) / 100 : 0));
     if (zoom) s.zoom = zoom;
@@ -108,7 +109,7 @@
     if (s.lado === 'user' || s.lado === 'environment') facingMode = s.lado;
     const conocido = flipShell.modes.some(m => m[4].some(sub => sub[0] === s.modulo));
     const destino = conocido && !RETIRADOS.has(s.modulo) ? s.modulo : 'cam';
-    if (destino !== 'cam') flipShell.goModule(destino);
+    if (destino !== 'cam') flipShell.goModule(destino, destino === 'sono' && s.casete === true);
     // La cámara se enciende sola, como al tocar la portada (y si no puede, lo dice su puerta).
     const lista = SIN_CAMARA.has(destino) ? Promise.resolve() : Promise.resolve(_bootFromSplash()).catch(() => {});
     lista.then(() => {

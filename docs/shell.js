@@ -123,7 +123,9 @@
       ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-puerta="${PUERTAS[id]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
       : subs.length === 1
       ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-module="${subs[0][0]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
-      : `<div class="launcher-card" data-mode="${id}"><div class="launcher-modo"><em>${icon(ico)}</em><strong>${title}</strong></div>` +
+      : `<div class="launcher-card" data-mode="${id}">` + (id === 'sono'
+        ? `<button id="launcherSono" class="launcher-modo" type="button" style="pointer-events:auto;cursor:pointer;padding:0;border:0;background:none;color:inherit;min-height:44px"><em>${icon(ico)}</em><strong>${title}</strong></button>`
+        : `<div class="launcher-modo"><em>${icon(ico)}</em><strong>${title}</strong></div>`) +
         `<div class="launcher-subs" role="group" aria-label="Variantes de ${title}">${subs.map(([key, label]) => `<button class="hw launcher-sub" type="button" data-module="${key}">${label}</button>`).join('')}</div></div>`).join('')}</div>`);
   // (textos v137: un solo nombre, «carrete», en la tecla, el título y el lector de pantalla; antes TOMA / ÚLTIMA TOMA / CARRETE)
   const viewer = el('div', { id: 'shellViewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Carrete' }, `
@@ -687,7 +689,7 @@
       for (const spec of MODES) {
         const last = lastOf(spec);
         for (const sub of launcher.querySelectorAll('[data-mode="' + spec[0] + '"] .launcher-sub')) {
-          const key = sub.dataset.module, on = key === here;
+          const key = sub.dataset.module, on = key === here && !(key === 'sono' && document.body.hasAttribute('data-sono-casete'));
           sub.classList.toggle('is-on', on);
           sub.setAttribute('aria-pressed', String(on));
           const remembered = !on && key === last && spec[0] !== mode;
@@ -697,17 +699,18 @@
       }
     }
   }
-  function goModule(key) {
+  function goModule(key, casete = false) {
     if (key === 'fusion' || key === 'estampillas') key = 'cam';   // (estudio-uno: lo retirado —FUSIÓN, ESTAMPILLAS— cae a la cámara)
     try { localStorage.setItem('flip.modo.' + modeOf(key)[0], key); } catch (_) {}
-    if (key === currentModule()) return;
+    const cambiaVista = key === 'sono' && casete !== document.body.hasAttribute('data-sono-casete');
+    if (key === currentModule() && !cambiaVista && !window._flipTabPending) return;
     if (overlay && overlays[overlay]) { const leaving = overlay; overlay = ''; overlays[leaving].exit(); }
     if (overlays[key]) {
       if (activeTab !== overlays[key].tab) switchTab(overlays[key].tab);
       overlay = key;
       overlays[key].enter();
       syncTab(activeTab);
-    } else if (activeTab !== key) switchTab(key);
+    } else if (activeTab !== key || cambiaVista || window._flipTabPending) switchTab(key, casete);
     else syncTab(activeTab);
   }
   $('shellBack').addEventListener('click', () => {
@@ -729,6 +732,7 @@
   launcher.addEventListener('click', event => {
     const puerta = event.target.closest('button[data-puerta]');
     if (puerta) { openLauncher(false); abreEstudio(); return; }   // (cerrado: si se vuelve atrás desde ESTUDIO, la app está como se dejó)
+    if (event.target.closest('#launcherSono')) { openLauncher(false); goModule('sono', true); return; }
     const sub = event.target.closest('button[data-module]');
     if (sub) { openLauncher(false); goModule(sub.dataset.module); }
   });
@@ -1122,7 +1126,8 @@
     const key = currentModule();
     const entry = MODULES.find(m => m[0] === key), mode = modeOf(key);
     // La tecla de Modos identifica la herramienta que se está usando.
-    const moduleName = key === 'cam' || mode[4].length === 1 ? mode[1] : (mode[4].find(([id]) => id === key)?.[1] || entry?.[1] || String(key).toUpperCase());
+    const casete = key === 'sono' && document.body.hasAttribute('data-sono-casete');
+    const moduleName = casete || key === 'cam' || mode[4].length === 1 ? mode[1] : (mode[4].find(([id]) => id === key)?.[1] || entry?.[1] || String(key).toUpperCase());
     $('shellBack').hidden = key === 'cam';
     const closeSettings = $('btnCamEditClose');
     closeSettings.textContent = key === 'portal' ? '‹ PORTAL' : '‹ Cámaras';

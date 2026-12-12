@@ -12625,24 +12625,29 @@ function _syncScrashHudVisibility() {
 
 document.getElementById('modulePicker').addEventListener('change', event => switchTab(event.target.value));
 let _flipTabTurn = 0;
-function switchTab(tab) {
+function switchTab(tab, casete = false) {
   if (tab === 'fusion' || tab === 'estampillas') tab = 'cam';   // (estudio-uno: FUSIÓN y ESTAMPILLAS ya no son módulos; quien las pida, a la cámara)
   const turn = ++_flipTabTurn;
-  const assets = _flipModuleAssets[tab];
+  // Esta ruta se pide sólo por gesto o restauración. _flipAllAssets también se calienta al arrancar.
+  casete = tab === 'sono' && casete === true;
+  const assets = casete ? ['tipos.js', 'letras.js', 'sono-estante.js', 'sono-audio.js',
+    'sono-casete.js', 'sono-aparatos.css', 'sono-aparatos.js'] : _flipModuleAssets[tab];
   if (_flipAssetsPending(assets)) {
     // Mientras llega el módulo, el descanso de la cámara decide con el destino y no con el módulo que se deja.
     window._flipTabPending = tab;
-    _flipEnsure(assets).then(() => { if (turn === _flipTabTurn) switchTab(tab); },
+    _flipEnsure(assets).then(() => { if (turn === _flipTabTurn) switchTab(tab, casete); },
       error => { if (turn === _flipTabTurn) window._flipTabPending = null; _flipLoadError(error); });
     return;
   }
   window._flipTabPending = null;
   if (activeTab === 'cam' && tab !== 'cam') _stopRecorderSafely(recorder);
   if (activeTab === 'ascii' && tab !== 'ascii') _stopRecorderSafely(asciiRecorder);
+  if (!casete && document.body.hasAttribute('data-sono-casete')) flipSonoAparatos.salir();
+  document.body.toggleAttribute('data-sono-casete', casete);
   document.getElementById('modulePicker').value = tab;
   activeTab = tab;
   window.flipCaptura?.onCamState();
-  _syncModuleCanvases(tab);
+  _syncModuleCanvases(casete ? null : tab);
   for (const button of document.querySelectorAll('.tab-bar .tab')) {
     const selected = button.id.toLowerCase() === 'tab' + tab;
     if (selected) {
@@ -12671,7 +12676,7 @@ function switchTab(tab) {
   if (!isAscii) asciiRecordingHighQuality = false;
   display.style.display = isCam ? 'block' : 'none';
   asciiArea.classList.toggle('visible', isAscii);
-  document.getElementById('sonoArea'   ).classList.toggle('visible', isSono);
+  document.getElementById('sonoArea'   ).classList.toggle('visible', isSono && !casete);
   document.getElementById('wmpArea'    ).classList.toggle('visible', isWmp);
   document.getElementById('scrashArea' ).classList.toggle('visible', isScrash);
   document.getElementById('sflowArea'  ).classList.toggle('visible', isSflow);
@@ -12685,8 +12690,8 @@ function switchTab(tab) {
   document.getElementById('barCam'   ).style.display = isCam  ? '' : 'none';
   document.getElementById('barUpload').classList.toggle('visible', isUp);
   document.getElementById('barAscii' ).classList.toggle('visible', isAscii);
-  document.getElementById('barSono'  ).classList.toggle('visible', isSono);
-  document.getElementById('sonoHUD'  ).classList.toggle('visible', isSono);
+  document.getElementById('barSono'  ).classList.toggle('visible', isSono && !casete);
+  document.getElementById('sonoHUD'  ).classList.toggle('visible', isSono && !casete);
   document.getElementById('barWmp'   ).classList.toggle('visible', isWmp);
   document.getElementById('wmpHUD'   ).classList.toggle('visible', isWmp);
   document.getElementById('barScrash').classList.toggle('visible', isScrash);
@@ -12698,7 +12703,7 @@ function switchTab(tab) {
   if (window._sfSyncHudLayout) window._sfSyncHudLayout();
   if (window._editSyncHudLayout) window._editSyncHudLayout();
   // Permission overlays live outside their areas — hide them on tab exit
-  if (!isSono) document.getElementById('sonoPerm').classList.remove('visible');
+  if (!isSono || casete) document.getElementById('sonoPerm').classList.remove('visible');
   if (!isWmp)  document.getElementById('wmpPerm' ).classList.remove('visible');
   document.getElementById('btnFlip'  ).style.display = isCam  ? '' : 'none';
   document.getElementById('camFpsCtrl').style.display = isCam ? 'flex' : 'none';
@@ -12722,8 +12727,16 @@ function switchTab(tab) {
     document.body.classList.remove('ascii-edit');
     clearAsciiStatic();
   }
-  if (!isSono) stopSono();
-  if (isSono)  enterSono();
+  if (!isSono || casete) stopSono();
+  if (casete) {
+    // ESCENAS puede seguir reproduciendo un archivo fuera de su pestaña. Cede la salida.
+    if (!wmpAudioEl.paused) {
+      wmpAudioEl.pause();
+      document.querySelector('#btnWmpPlayPause .btn-icon').textContent = '▶';
+    }
+    if (wmpRecorder && wmpRecorder.state !== 'inactive') _stopRecorderSafely(wmpRecorder);
+    flipSonoAparatos.entrar();
+  } else if (isSono) enterSono();
   // Al salir de WMP el micrófono se suelta; un archivo en reproducción solo pausa el dibujo.
   if (!isWmp) { if (wmpMicStream) wmpStopAudio(); else wmpPauseLoop(); if (window.flipSono) flipSono.release('wmp'); }
   if (isWmp)   enterWmp();
@@ -16209,7 +16222,7 @@ document.getElementById('btnSplashOriginal').addEventListener('click', e => {
 document.getElementById('btnSplashSono').addEventListener('click', e => {
   e.stopPropagation();
   splash.classList.add('hidden');
-  switchTab('sono');
+  switchTab('sono', true);
   if (window.flipRollo) { flipRollo.showMode(document.getElementById('shellLcd'), 'sono'); flipRollo.playBoot(); }
 });
 // (estudio-uno: la foto o el video elegidos abren ESTUDIO, su página; sin elegir, la portada sigue ahí.)
@@ -16605,11 +16618,16 @@ function analyzeAudio() {
 
 
 // ── Mic start/stop ────────────────────────────────────────────────────
+function _enOndas() {
+  return activeTab === 'sono' && !document.body.hasAttribute('data-sono-casete');
+}
 async function startSonoMic() {
+  if (!_enOndas()) return false;
+  const turno = _flipTabTurn;
   try {
     const micStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:false });
     // El permiso puede resolverse cuando ya se salió de SONO: el micrófono no se queda abierto.
-    if (activeTab !== 'sono') { micStream.getTracks().forEach(t => t.stop()); return false; }
+    if (!_enOndas() || turno !== _flipTabTurn) { micStream.getTracks().forEach(t => t.stop()); return false; }
     sonoMicStream = micStream;
     sonoAudioCtx  = new (window.AudioContext || window.webkitAudioContext)();
     sonoAnalyser  = sonoAudioCtx.createAnalyser();
@@ -16667,11 +16685,12 @@ function enterSono() {
   } else {
     // Check if permission was already granted this session → auto-start
     // (async: only show the overlay if the user is still on the SONO tab)
-    const _showSonoPerm = () => { if (activeTab === 'sono') document.getElementById('sonoPerm').classList.add('visible'); };
+    const turno = _flipTabTurn;
+    const _showSonoPerm = () => { if (_enOndas() && turno === _flipTabTurn) document.getElementById('sonoPerm').classList.add('visible'); };
     const _tryAutoSono = () => {
       if (navigator.permissions) {
         navigator.permissions.query({name:'microphone'}).then(r => {
-          if (r.state === 'granted') { if (activeTab === 'sono') startSonoMic(); }
+          if (r.state === 'granted') { if (_enOndas() && turno === _flipTabTurn) startSonoMic(); }
           else { _showSonoPerm(); }
         }).catch(_showSonoPerm);
       } else {
@@ -16782,7 +16801,8 @@ document.getElementById('btnBlendAscii').addEventListener('click', () => {
 
 // ── SONO load file ────────────────────────────────────────────────────
 async function sonoLoadFile(file) {
-  if (!file) return;
+  if (!file || !_enOndas()) return;
+  const turno = _flipTabTurn;
   // iOS may report empty MIME type for audio files — skip strict check
   if (file.type && !file.type.startsWith('audio/') && !file.type.startsWith('video/')) {
     flipToast('Solo archivos de audio (MP3, WAV, OGG…).'); return;
@@ -16790,7 +16810,8 @@ async function sonoLoadFile(file) {
   // Stop mic if running
   if (sonoMicStream) { sonoMicStream.getTracks().forEach(t => t.stop()); sonoMicStream = null; }
   if (sonoAudioSrcNode) { try { sonoAudioSrcNode.disconnect(); } catch(_){} sonoAudioSrcNode = null; }
-  if (sonoAudioCtx) { await sonoAudioCtx.close().catch(()=>{}); sonoAudioCtx = null; }
+  if (sonoAudioCtx) { const ctx = sonoAudioCtx; sonoAudioCtx = null; await ctx.close().catch(()=>{}); }
+  if (!_enOndas() || turno !== _flipTabTurn) return;
   sonoAnalyser = null;
 
   if (sonoFileUrl) { URL.revokeObjectURL(sonoFileUrl); }
@@ -16810,7 +16831,9 @@ async function sonoLoadFile(file) {
   document.getElementById('btnSonoCapture').querySelector('.btn-icon').textContent = '▶';
   document.getElementById('sonoPerm').classList.remove('visible');
 
-  await sonoAudioEl.play();
+  try { await sonoAudioEl.play(); }
+  catch (_) { if (_enOndas() && turno === _flipTabTurn) flipToast('No se pudo abrir el archivo.'); return; }
+  if (!_enOndas() || turno !== _flipTabTurn) return;
   document.getElementById('btnSonoCapture').querySelector('.btn-icon').textContent = '⏸';
 
   if (!sonoRunning) {
@@ -16829,7 +16852,9 @@ sonoFileInput.addEventListener('change', e => {
     flipToast('Archivo muy grande: hasta 50 MB.');
     e.target.value = ''; return;
   }
+  const turno = _flipTabTurn;
   _withProgress(f, file => {
+    if (!_enOndas() || turno !== _flipTabTurn) { hideLoadOverlay(); return; }
     try {
       const testUrl = URL.createObjectURL(file);
       URL.revokeObjectURL(testUrl);
@@ -17056,6 +17081,7 @@ async function wmpStopAudio() {
 
 async function wmpStartMic() {
   await wmpStopAudio();
+  if (activeTab !== 'wmp') return;
   document.getElementById('wmpPermErr').textContent = '';
   try {
     const micStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:false });
@@ -17082,6 +17108,7 @@ async function wmpLoadFile(file) {
     return;
   }
   await wmpStopAudio();
+  if (activeTab !== 'wmp') { hideLoadOverlay(); return; }
   document.getElementById('wmpPermErr').textContent = '';
   try {
     if (wmpFileUrl) { URL.revokeObjectURL(wmpFileUrl); }
@@ -17096,6 +17123,7 @@ async function wmpLoadFile(file) {
     wmpAudioSrc.connect(wmpAudioCtx.destination); // audible
     wmpBuildGradients();
     await wmpAudioEl.play();
+    if (document.body.hasAttribute('data-sono-casete')) { wmpAudioEl.pause(); hideLoadOverlay(); return; }
     const ppBtn = document.getElementById('btnWmpPlayPause');
     ppBtn.disabled = false; ppBtn.querySelector('.btn-icon').textContent = '⏸';
     document.getElementById('wmpPerm').classList.remove('visible');
@@ -18178,7 +18206,7 @@ async function startExtAudio(deviceId) {
   } else if (activeTab === 'ascii') {
     asciiRunning = true;
     scheduleFrame(asciiLoop);
-  } else if (activeTab === 'sono') {
+  } else if (_enOndas()) {
     document.getElementById('sonoPerm').classList.remove('visible');
     if (!sonoRunning) { sonoRunning = true; sonoLastRAF = 0; scheduleFrame(sonoLoop); }
   } else if (activeTab === 'wmp') {

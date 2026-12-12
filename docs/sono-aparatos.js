@@ -67,7 +67,7 @@
     const esActual = () => !vida.signal.aborted;
     let item = null, puerta = 'abierta', estado, slots = Array(6).fill(null), resto = false;
     let presion = '', avance = null, movimiento, gesto, indiceElegido, tarea, pagina = 0, cambio = 0;
-    let raf = 0, minuto, apagado = false, detenido = false, ultimaAlerta;
+    let minuto, apagado = false, detenido = false, ultimaAlerta;
     const audio = flipSonoAudio.crear(cambioAudio);
     estado = audio.leer();
     const dibujo = flipSonoCasete.crear(canvas, colocar, pedir);
@@ -119,10 +119,9 @@
       mandos(); pedir();
     }
     function pedir() {
-      if (!raf && !apagado && esActual()) raf = requestAnimationFrame(cuadro);
+      if (!apagado && esActual()) scheduleFrame(cuadro);
     }
     function cuadro(now) {
-      raf = 0;
       if (apagado || !esActual() || document.hidden) return;
       const s = audio.leer(), tiempo = avance ?? s.tiempo;
       const noche = puerta === 'cerrada' && (detenido || s.estado === 'fin');
@@ -142,7 +141,7 @@
         body.matches('.is-resting,.reposo-pronto,[data-sono-atenuado]');
       if (apagado) {
         if (gesto) soltar(null,true);
-        cancelAnimationFrame(raf); raf = 0; clearTimeout(minuto);
+        cancelFrame(cuadro); clearTimeout(minuto);
       }
       dibujo.suspender(apagado);
       if (!apagado) pedir();
@@ -437,7 +436,7 @@
       if (!esActual()) return;
       recordar();vida.abort();cancelar();obs.disconnect();size.disconnect();
       clearTimeout(minuto);clearTimeout(gesto?.timer);clearTimeout(ultimaAlerta);
-      cancelAnimationFrame(raf);audio.expulsar();dibujo.destruir();
+      cancelFrame(cuadro);audio.expulsar();dibujo.destruir();
       if (hoja.open) hoja.close();
       nav.remove();root.remove();
       document.body.classList.remove('sono-ampliado');

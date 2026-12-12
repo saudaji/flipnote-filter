@@ -92,7 +92,7 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     // (estudio-uno) El selector es el de ESTUDIO (foto o video) y, sin elegir nada, todo sigue donde estaba: ni CAPAS ni la puerta.
     const file = await page.evaluate(() => ({ tab: document.body.dataset.tab, gate: !document.getElementById('cameraGate').hidden }));
     assert.deepEqual(file, { tab: 'cam', gate: false });
-    assert.equal(await chooser.element().evaluate(n => n.id + ' ' + n.accept), 'estudioArchivo image/*,video/*', 'FOTO O VIDEO pide una foto o un video para ESTUDIO');
+    assert.equal(await chooser.element().evaluate(n => n.id + ' ' + n.accept), 'estudioFoto image/*,video/*', 'FOTO O VIDEO pide una foto o un video para ESTUDIO');
     assert.equal(await asked(page), intentosArchivo, 'entrar por FOTO O VIDEO no pide la cámara');
     step('FOTO O VIDEO: abre el selector de ESTUDIO (foto o video) sin pedir la cámara');
     await context.close();
@@ -123,7 +123,7 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     // (estudio-uno) Es el selector de ESTUDIO (foto o video): sin elegir nada, el módulo y su puerta siguen donde estaban.
     const after = await page.evaluate(() => ({ tab: document.body.dataset.tab, gate: !document.getElementById('cameraGate').hidden }));
     assert.deepEqual(after, { tab: 'sflow', gate: true });
-    assert.equal(await again.element().evaluate(n => n.id + ' ' + n.accept), 'estudioArchivo image/*,video/*', '«usar un archivo» pide una foto o un video para ESTUDIO');
+    assert.equal(await again.element().evaluate(n => n.id + ' ' + n.accept), 'estudioFoto image/*,video/*', '«usar un archivo» pide una foto o un video para ESTUDIO');
     assert.equal(await asked(page), before, 'y no vuelve a pedir la cámara');
     // En EDIT (el motor de CAPAS, sin tecla: se entra por programa), volver a la fuente CAM sin permiso enseña la puerta.
     // (v136 · ESTUDIO al tacto: en el teléfono las fuentes suben al tocar la miniatura de la fuente)

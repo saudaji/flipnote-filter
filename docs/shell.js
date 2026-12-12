@@ -762,7 +762,7 @@
   }
   // «FOTO O VIDEO» de la portada sin cámara y «USAR UN ARCHIVO» de la puerta de cámara: el selector del aparato y, con
   // lo elegido, a ESTUDIO. Sin elegir nada, todo sigue donde estaba (y la cámara no se pide).
-  const fotoEstudio = el('input', { type: 'file', id: 'estudioArchivo', accept: 'image/*,video/*', hidden: '' });
+  const fotoEstudio = el('input', { type: 'file', id: 'estudioFoto', accept: 'image/*,video/*', hidden: '' });
   document.body.appendChild(fotoEstudio);
   fotoEstudio.addEventListener('change', () => {
     const file = fotoEstudio.files && fotoEstudio.files[0];

@@ -65,7 +65,10 @@ const { abrir, onda, elegir } = require('./lib/sono-local.cjs');
       for (const c of lista.slice(1)) await s.quitar(c);
       const audio = await s.pista(lista[0],0);
       const compartida = [audio.size, await total('pistas')];
+      const planCompartido = await s.preparar(2,[new File([audio],'compartida.wav')]);
       await s.quitar(lista[0]);
+      let cambio = false;
+      try { await s.guardar(planCompartido); } catch (e) { cambio = e.message.includes('ESTANTE CAMBIÓ'); }
       const despues = [await total('soportes'),await total('pistas')];
       db.close();
       const file = new File([audio],'tono.wav');
@@ -76,11 +79,11 @@ const { abrir, onda, elegir } = require('./lib/sono-local.cjs');
       try { await s.guardar(justo); } catch (_) { bloqueada = true; }
       const sin = await s.preparar(1,[file]);
       const temporal = await s.guardar(sin,{temporal:true});
-      return { antes, compartida, despues, exacto:justo.motivo, bloqueada, insuficiente:sin.motivo,
+      return { antes, compartida, despues, cambio, exacto:justo.motivo, bloqueada, insuficiente:sin.motivo,
         temporal:temporal.temporal, bytes:(await s.pista(temporal,0)).size };
     });
     assert.deepEqual(leidas, { antes:[6,2], compartida:[uno.buffer.length,2], despues:[0,0],
-      exacto:'', bloqueada:true, insuficiente:'ESPACIO INSUFICIENTE', temporal:true, bytes:uno.buffer.length });
+      cambio:true, exacto:'', bloqueada:true, insuficiente:'ESPACIO INSUFICIENTE', temporal:true, bytes:uno.buffer.length });
     assert.deepEqual(errors, []);
     await context.close();
     const denegada = await abrir(browser, { setupContext: ctx => ctx.addInitScript(() => {

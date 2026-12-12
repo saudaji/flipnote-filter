@@ -92,7 +92,7 @@
   }
   const distinto = () => Error('EL ESTANTE CAMBIÓ. VUELVE A ABRIRLO');
   // Leer las revisiones y sustituir índice y contenido bajo el mismo bloqueo de escritura.
-  async function escribir(n, anterior, cinta, blobs, signal) {
+  async function escribir(n, anterior, cinta, blobs, signal, presupuesto = 0) {
     const db = await abrir();
     if (!db) throw Error('SIN BASE LOCAL');
     signal?.throwIfAborted();
@@ -117,6 +117,9 @@
               const existe = pistas.getKey(key);
               existe.onsuccess = () => {
                 if (existe.result !== undefined) return;
+                // Otro estante pudo soltar la última referencia después del aviso.
+                presupuesto -= f.size;
+                if (presupuesto < 0) { motivo = distinto(); cancelar(); return; }
                 try { pistas.put(f.slice(0, f.size, f.type), key); }
                 catch (e) { motivo = e; cancelar(); }
               };
@@ -142,7 +145,7 @@
     }
     const { motivo } = await cupo(bytes);
     if (motivo) throw Error(motivo);
-    await escribir(n, anterior?.temporal ? null : anterior, cinta, blobs, signal);
+    await escribir(n, anterior?.temporal ? null : anterior, cinta, blobs, signal, bytes);
     memoria.delete(n);
     return cinta;
   }

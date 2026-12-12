@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip } = require('./lib/harness.cjs');
-const { onda, entrar, elegir } = require('./lib/sono-local.cjs');
+const { onda, entrar, elegir, abrir } = require('./lib/sono-local.cjs');
 
 (async () => {
   const browser = await launch();
@@ -132,7 +132,33 @@ const { onda, entrar, elegir } = require('./lib/sono-local.cjs');
     await tecla('door').tap(); await estado('lista');
     await page.locator('#sonoEscenas').click();
     await page.waitForFunction(() => flipShell.module() === 'wmp' && !flipSonoAparatos.datos());
+    // Atrás en reposo (Escape): primero MODOS, el siguiente a la cámara. Sin volver a la casetera en ciclo.
+    await entrar(page); await puerta('cerrada');
+    await page.keyboard.press('Escape');
+    await page.locator('#shellLauncher.is-open').waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => flipShell.module() === 'cam' && !flipSonoAparatos.datos() &&
+      !document.querySelector('#shellLauncher').classList.contains('is-open'));
     assert.deepEqual(errors, []);
-    console.log('SONO · cuatro tamaños, dos pieles, dos temas, mecanismo y salida');
+    // Sesión restaurada: vuelve la casetera con la cinta en su sitio, detenida, sin pasar por ONDAS.
+    const restaurada = await abrir(browser, { setupContext: c => c.addInitScript(() => { window.__flipSesionPrueba = true; }) });
+    const vp = restaurada.page;
+    await elegir(vp, [onda()]);
+    await vp.locator('#sonoGuardar').click();
+    await vp.locator('#sonoPlayer[data-puerta="mano"]').waitFor();
+    for (const p of ['apoyada','cerrada']) {
+      await vp.locator('#sonoPlayer [data-tecla="door"]').click();
+      await vp.locator('#sonoPlayer[data-puerta="'+p+'"]').waitFor();
+    }
+    await vp.locator('#sonoPlayer [data-tecla="play"]').click();
+    await vp.locator('#sonoPlayer[data-transporte="marcha"]').waitFor();
+    await vp.waitForFunction(() => flipSonoAparatos.datos().tiempo > .5);
+    await vp.evaluate(() => flipSesion.guarda());
+    await vp.reload();
+    await vp.locator('#sonoPlayer[data-listo="si"][data-puerta="cerrada"][data-transporte="lista"]').waitFor({timeout:15000});
+    assert.deepEqual(await vp.evaluate(() => [flipShell.module(), document.querySelector('#shellModuleName').textContent,
+      flipSonoAparatos.datos().tiempo > .4, document.querySelector('#sonoArea').classList.contains('visible')]), ['sono','SONO',true,false]);
+    assert.deepEqual(restaurada.errors, []);
+    console.log('SONO · cuatro tamaños, dos pieles, dos temas, mecanismo, salida, atrás y sesión restaurada');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

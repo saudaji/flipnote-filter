@@ -67,7 +67,7 @@
     const esActual = () => !vida.signal.aborted;
     let item = null, puerta = 'abierta', estado, slots = Array(6).fill(null), resto = false;
     let presion = '', avance = null, movimiento, gesto, indiceElegido, tarea, pagina = 0, cambio = 0;
-    let minuto, apagado = false, detenido = false, ultimaAlerta;
+    let minuto, apagado = false, detenido = false, ultimaAlerta, porAtras = false;
     const audio = flipSonoAudio.crear(cambioAudio);
     estado = audio.leer();
     const dibujo = flipSonoCasete.crear(canvas, colocar, pedir);
@@ -137,6 +137,7 @@
     }
     function visibilidad() {
       const body = document.body;
+      if (!$('shellLauncher').classList.contains('is-open')) porAtras = false;
       apagado = document.hidden || hoja.open || $('shellLauncher').classList.contains('is-open') ||
         body.matches('.is-resting,.reposo-pronto,[data-sono-atenuado]');
       if (apagado) {
@@ -399,12 +400,19 @@
     });
     on(hoja,'cancel',e=>{e.preventDefault();cerrar()});
     on(document,'keydown',e=>{
-      if (hoja.open||$('shellLauncher').classList.contains('is-open')||e.key!=='Escape') return;
+      if (hoja.open||e.key!=='Escape') return;
+      if ($('shellLauncher').classList.contains('is-open')) {
+        // MODOS lo abrió el paso anterior: el siguiente sale a la cámara como cualquier módulo, sin volver aquí en ciclo.
+        if (!porAtras) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        porAtras = false; flipShell.openLauncher(false); flipShell.goModule('cam');
+        return;
+      }
       e.preventDefault(); e.stopImmediatePropagation();
       if (gesto) soltar(null,true);
       else if (document.body.classList.contains('sono-ampliado')) ampliar(false);
       else if (puerta==='mano'||puerta==='apoyada') preparar(null);
-      else flipShell.openLauncher(true);
+      else { porAtras = true; flipShell.openLauncher(true); }
     },{capture:true});
     on(canvas,'click',()=>{if(document.body.classList.contains('sono-ampliado'))ampliar(false)});
     const obs=new MutationObserver(visibilidad);

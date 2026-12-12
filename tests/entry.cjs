@@ -107,6 +107,14 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     const intentos = await musica('prompt');
     await openModule(page, 'sono');
     await page.locator('#sonoPerm').waitFor();
+    await page.locator('#deckFlip').click();
+    await page.locator('#sonoPerm').waitFor({state:'hidden'});
+    await page.locator('#deckFlip').click();
+    await page.locator('#sonoPerm').waitFor({state:'visible'});
+    for (const id of ['btnSonoStart','btnSonoPermFile']) {
+      assert.ok(await page.locator('#'+id).isVisible(),id);
+      await page.locator('#'+id).click({trial:true});
+    }
     const sono = await page.evaluate(() => ({ tab: document.body.dataset.tab, text: document.getElementById('sonoPerm').textContent.replace(/\s+/g, ' '), key: getComputedStyle(document.getElementById('btnSonoStart')).backgroundColor,
       under: Math.round(parseFloat(getComputedStyle(document.getElementById('sonoPerm')).top) - document.getElementById('shellTop').getBoundingClientRect().bottom) }));
     assert.equal(sono.tab, 'sono');
@@ -114,6 +122,11 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     assert.ok(/ELIGE LA FUENTE DE SONIDO/i.test(sono.text) && /MICRÓFONO/.test(sono.text) && /ARCHIVO DE AUDIO/.test(sono.text) && !ENGLISH.test(sono.text), 'SONO pregunta la fuente en español: ' + sono.text);
     assert.notEqual(sono.key, 'rgba(0, 0, 0, 0)', 'con una tecla de verdad');
     assert.equal(sono.under, 0, 'y sin comerse la barra de arriba');
+    const [source] = await Promise.all([page.waitForEvent('filechooser'),page.locator('#btnSonoPermFile').click()]);
+    assert.equal(await source.element().getAttribute('id'),'sonoFileInputEl');
+    await source.setFiles([]);
+    await page.locator('#btnSonoStart').click();
+    await page.waitForFunction(()=>window.__cam.mic===1);
     await openModule(page, 'wmp');
     await page.waitForFunction(() => document.body.dataset.tab === 'wmp');
     const wmp = await page.evaluate(() => document.getElementById('wmpPerm').textContent.replace(/\s+/g, ' '));

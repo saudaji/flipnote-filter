@@ -777,6 +777,74 @@
       return { print, grayN, gain: x3(gain), offset: x3(offset) };
     }
 
+    // En la tabla de copia, recuperar la separación de color que se pierde en el pie
+    // de la curva. Fuerza adicional sobre el color de la sombra. 0 deja la tabla
+    // anterior, 0.95–1.25 es el intervalo de ajuste. No añade operaciones al sombreador.
+    const SHADOW_CHROMA = 1.10;
+    function shadowPrint(film, print, encF) {
+      if (film.mono || !SHADOW_CHROMA) return print;
+
+      // CIELAB D65 de la copia lineal. El eje gris depende de las tres curvas, el empuje,
+      // el papel y el cabezal. Tres densidades iguales no representan siempre un gris.
+      const yOf = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const f = t => t > 216 / 24389 ? Math.cbrt(t) : (841 / 108) * t + 4 / 29;
+      const inv = t => t > 6 / 29 ? t * t * t : (108 / 841) * (t - 4 / 29);
+      const lab = ([r, g, b], y) => {
+        const fy = f(y);
+        const fx = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+        const fz = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+        return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+      };
+      const endL = 25, endY = inv((endL + 16) / 116);
+      const black = print([0, 0, 0]), axis = [lab(black, yOf(black))];
+      for (let ev = -16; ev <= 8 && axis[axis.length - 1][0] < endL; ev += 0.25) {
+        const n = film.grayAt(ev).map((d, k) => (d - film.curves[k].dmin) / film.curves[k].range);
+        const c = print(n), p = lab(c, yOf(c));
+        if (p[0] > axis[axis.length - 1][0]) axis.push(p);
+      }
+      if (axis.length < 2) return print;
+
+      // Al agotar un canal, acortar el vector entero sin recortar por componente.
+      const fit = (rgb, delta) => {
+        let s = 1;
+        for (let k = 0; k < 3; k++) {
+          if (delta[k] < 0) s = Math.min(s, -rgb[k] / delta[k]);
+          if (delta[k] > 0) s = Math.min(s, (1 - rgb[k]) / delta[k]);
+        }
+        return rgb.map((v, k) => v + s * delta[k]);
+      };
+      const linF = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      return n => {
+        const rgb = print(n), y = yOf(rgb);
+        if (y >= endY || y <= 0 || Math.min(...rgb) < 0 || Math.max(...rgb) > 1) return rgb;
+        const [L, a, b] = lab(rgb, y);
+        const weight = smooth(0, 3, L - axis[0][0]) * (1 - smooth(19, endL, L));
+        if (!weight) return rgb;
+        let i = 1;
+        while (i < axis.length - 1 && axis[i][0] < L) i++;
+        const lo = axis[i - 1], hi = axis[i], t = clamp((L - lo[0]) / (hi[0] - lo[0]), 0, 1);
+        let da = a - (lo[1] + t * (hi[1] - lo[1]));
+        let db = b - (lo[2] + t * (hi[2] - lo[2]));
+
+        // Cerca del gris ampliar solo la desviación respecto de la cuña. Con señal
+        // suficiente, proyectarla sobre el matiz impreso para evitar giros de piel.
+        // Limitar la proyección al color presente y dar menos a lo ya saturado.
+        const c2 = a * a + b * b, lock = smooth(5, 11, Math.hypot(da, db));
+        const radial = clamp((a * da + b * db) / Math.max(1, c2), 0, 1);
+        da += lock * (a * radial - da);
+        db += lock * (b * radial - db);
+        const gain = SHADOW_CHROMA * weight / (1 + c2 / (19 * 19));
+        const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+        const dx = 0.95047 * (inv(fx + gain * da / 500) - inv(fx));
+        const dz = 1.08883 * (inv(fz - gain * db / 200) - inv(fz));
+        // Lab propone el color a L* constante. Como la tabla se interpola en sRGB,
+        // quitar de la variación su luma codificada para anclar también el negro.
+        const base = rgb.map(encF), target = fit(rgb, mul3(XYZ2RGB, [dx, 0, dz])).map(encF);
+        const shift = yOf(target) - yOf(base);
+        return fit(base, target.map((v, k) => v - base[k] - shift)).map(linF);
+      };
+    }
+
     // Un número de 0 a 1, en media precisión flotante (16 bits: 10 de mantisa), redondeado al más cercano.
     const toHalf = (() => {
       const f = new Float32Array(1), u = new Uint32Array(f.buffer);
@@ -800,13 +868,14 @@
       const made = film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+      const print = shadowPrint(film, made.print, encF);
       const enc = half ? v => toHalf(encF(v)) : v => Math.round(255 * encF(v)), one = half ? toHalf(1) : 255;
       for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
         n[0] = r / (size - 1); n[1] = g / (size - 1); n[2] = b / (size - 1);
-        const rgb = made.print(n), o = 4 * ((b * size + g) * size + r);
+        const rgb = print(n), o = 4 * ((b * size + g) * size + r);
         out[o] = enc(rgb[0]); out[o + 1] = enc(rgb[1]); out[o + 2] = enc(rgb[2]); out[o + 3] = one;
       }
-      return { size, half, data: out, print: made.print, grayN: made.grayN, gain: made.gain, offset: made.offset };
+      return { size, half, data: out, print, grayN: made.grayN, gain: made.gain, offset: made.offset };
     }
 
     // ── Tablas de una dimensión para el sombreador ──

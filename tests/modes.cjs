@@ -117,6 +117,29 @@ const ficha = sel => {
     }
     step('los módulos, cada uno bajo su modo', seen);
 
+    // La cabecera y la subtecla comparten módulo, pero tienen pantallas y rótulos distintos.
+    async function ruta(module, key, selector) {
+      await page.locator(selector).waitFor({state:'visible'});
+      const state = await page.evaluate(() => ({module:flipShell.module(),mode:flipShell.mode(),
+        key:document.querySelector('#shellModuleName').textContent,body:document.body.dataset.modo}));
+      assert.deepEqual(state,{module,mode:'sono',key,body:'sono'});
+    }
+    for (const vuelta of [1,2]) {
+      await page.locator('#shellModule').click();
+      await page.locator('#launcherSono').click();
+      await ruta('sono','SONO','#sonoPlayer[data-puerta="abierta"] #sonoArchivos');
+      assert.equal(await page.locator('#sonoArchivos').innerText(),'+ ARCHIVOS');
+      if (vuelta===1) {
+        await openModule(page,'sono');
+        await ruta('sono','ONDAS','#sonoArea.visible');
+      } else {
+        await page.locator('#sonoEscenas').click();
+        await ruta('wmp','ESCENAS','#wmpArea.visible');
+      }
+      assert.equal(await page.locator('#sonoPlayer').count(),0);
+    }
+    step('SONO → ONDAS → SONO sin cambiar pestaña, después ESCENAS');
+
     // ── Lo retirado no abre nada: quien lo pida por programa cae a la cámara, sin errores ──
     for (const key of ['fusion', 'estampillas']) {
       await page.evaluate(k => flipShell.goModule(k), key);

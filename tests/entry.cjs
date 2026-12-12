@@ -129,10 +129,13 @@ const ENGLISH = /Camera failed|Requested device|Permission denied|CHOOSE|\bFILE\
     await page.waitForFunction(()=>window.__cam.mic===1);
     await openModule(page, 'wmp');
     await page.waitForFunction(() => document.body.dataset.tab === 'wmp');
+    await page.locator('#wmpPerm').waitFor({state:'visible'});
+    for (const id of ['btnWmpMicPerm','btnWmpFilePerm']) await page.locator('#'+id).click({trial:true});
     const wmp = await page.evaluate(() => document.getElementById('wmpPerm').textContent.replace(/\s+/g, ' '));
     assert.ok(/ELIGE LA FUENTE DE SONIDO/i.test(wmp) && !ENGLISH.test(wmp), 'WMP también: ' + wmp);
     assert.equal(await asked(page), intentos);
-    step('portada: MÚSICA entra sin volver a pedir cámara y pregunta la fuente en español');
+    assert.deepEqual(errors, []);
+    step('MÚSICA sin captura, ONDAS y ESCENAS con su fuente visible en español');
     await context.close();
 
     ({ page, errors, context } = await openFlip(browser, { sceneCamera: SCENE, boot: false }));

@@ -408,6 +408,9 @@ function carcasa(item){
  box(215,116,48,35,4,'#e4e0c2a6','#151512',1);
  for(let i=0;i<11;i++)line(219+i*4,128,219+i*4,i%5===0?139:134,'#262622',.8)
  mid('0     50    100',239,145,6.3,'#222',600,mono);
+}
+// Como en la lámina: la ventana inferior ahumada y los rodillos guía van encima de las bobinas y debajo de la película.
+function ventana(){
  P('M92 212L104 177H371L384 212Z','#433f33a0','#c2b89c',1)
  for(let x of [96,378]){dot(x,199,9,sun(x,199));dot(x,199,4,'#282922')}
 }
@@ -439,6 +442,7 @@ function arrastre(played,time){
  arc(x,132,r-2.5,phase,phase+.49,'#ffab7257',2);arc(x,132,26,phase+pi,phase+pi+.58,'#ffce9669',1.2)
   turn(x,132,phase,()=>g.drawImage(nucleo,-26,-26,52,52));
  }
+ ventana();
  // Tangente exterior: producto punto del vector entre centros y la normal de contacto = R − r.
  function thread(x,r,u,sign){
  let dx=u-x,dy=67,dist=Math.hypot(dx,dy),k=(r-9)/dist,q=sign*Math.sqrt(1-k*k);

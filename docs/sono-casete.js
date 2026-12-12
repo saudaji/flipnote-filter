@@ -1,11 +1,14 @@
 // Geometría local del frente. Las mismas cajas alimentan el dibujo y los controles HTML.
+// Aparato de SONO (contrato en sono-aparatos.js): dibujo horneado + piezas por cuadro, y al final sus teclas.
 (() => {
 'use strict';
-function crear(canvas, colocar, listo) {
+function dibujar(canvas, colocar, listo) {
  const pi=Math.PI,tau=pi*2,cos=Math.cos,sin=Math.sin,cap=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
  const tintas=['#c5391e','#25745d','#2f568e','#d49c24','#784475','#343437'];
  let g,Z,seed=744,panel,transform,night=false,ritual=false;
  const buffers=new Set(),patterns={},paths=new Map(),mono='PUNTOS';
+ // Tras hornear sólo se conserva de cada material la parte que se vuelve a texturizar (teclas hundidas, cinta, perilla).
+ const recortes={};
  function cv(w,h){
   const c=Object.assign(document.createElement('canvas'),{width:w,height:h});
   buffers.add(c);
@@ -82,6 +85,8 @@ function grit(x,y,w,h,n=30){
 }
 // Misma altura por muestra que el molde. Se cede el hilo entre bloques de filas.
 function* material(kind){
+ for(const r of recortes[kind]||[])release(r.c);
+ delete recortes[kind];
  const w=1970,h=1130,a=cv(w,h),c=a.getContext('2d'),prev=new Float32Array(w);
  const brush=kind==='metal';
  let state=4868+kind.length*69;
@@ -109,7 +114,22 @@ function* material(kind){
 }
 function texture(p,kind='abs',alpha=.15){
  scope(()=>{g.globalAlpha*=Math.min(.95,alpha*1.25);g.globalCompositeOperation='soft-light';
- let t=g.createPattern(patterns[kind],'no-repeat');t.setTransform(new DOMMatrix().translate(-185,-136).scale(.56));paint(p,t)})
+ // Tras hornear, el material es un recorte: la misma transformación, desplazada a su origen.
+ for(const {c,x,y} of recortes[kind]||[{c:patterns[kind],x:0,y:0}]){
+  const m=new DOMMatrix().translate(-185,-136).scale(.56);if(x||y)m.translateSelf(x,y);
+  let t=g.createPattern(c,'no-repeat');t.setTransform(m);paint(p,t)}})
+}
+// Coordenadas locales → muestras del material (la misma transformación de texture()).
+const muestra=(x,y)=>[(x+185)/.56,(y+136)/.56];
+// Un solo recorte, la caja que reúne todas las zonas: medido igual que el material entero (con dos recortes no lo era).
+function recortar(kind,zonas){
+ const src=patterns[kind];
+ if(!src)return;
+ const z=zonas.reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
+ const x0=Math.max(0,Math.floor(z[0])-8),y0=Math.max(0,Math.floor(z[1])-8),x1=Math.min(src.width,Math.ceil(z[2])+8),y1=Math.min(src.height,Math.ceil(z[3])+8);
+ const c=cv(x1-x0,y1-y0);c.getContext('2d').drawImage(src,-x0,-y0);
+ recortes[kind]=[{c,x:x0,y:y0}];
+ release(src);delete patterns[kind]
 }
 function glass(x,y,w,h,r=4,strength=1){
  let p=box(x,y,w,h,r);clip(p,()=>{
@@ -503,13 +523,19 @@ function* piezas(){
  }
 }
 function* preparar(){
+ // La piel del cuerpo usa el material entero: tras un recorte, se vuelve a generar (cede el hilo igual que al entrar).
  if(!patterns.abs)yield* material('abs');
- if(!patterns.metal)yield* material('metal');
+ if(!patterns.metal&&!recortes.metal)yield* material('metal');
  if(!campo)yield* luz();
  seed=744;
  g=base.getContext('2d');g.setTransform(...transform);
  yield* cuerpo();
- yield* piezas()
+ yield* piezas();
+ // Después del horneado: el metal sólo lo pide la cara de la perilla; el plástico, las teclas hundidas y la cinta.
+ if(patterns.metal)recortar('metal',[[...muestra(633-27,188-27),...muestra(633+27,188+27)]]);
+ const teclas=geo.keys.reduce((z,{x,y,w,h})=>[Math.min(z[0],x),Math.min(z[1],y),Math.max(z[2],x+w),Math.max(z[3],y+h)],[1e9,1e9,-1e9,-1e9]);
+ // El papel de la etiqueta se texturiza dentro de su propio giro: muestras en sus coordenadas locales.
+ recortar('abs',[[...muestra(teclas[0],teclas[1]),...muestra(teclas[2],teclas[3])],[...muestra(53,28),...muestra(421,218)],[...muestra(4,2),...muestra(210,24)]])
 }
 let base,fijo,vidrio,campo,noche,rollo,nucleo,geo,focos,recipe,ready=false,fin=false,suspendido=false;
 let last={},rotulo,contador,cuadros=0,horneados=0;
@@ -537,7 +563,8 @@ function redimensionar(){
  const p=medir();
  if(panel && ['width','height','left','top','k','w','h'].every(key=>p[key]===panel[key]))return;
  panel=p;geo=layout();ready=false;last={};night=false;
- for(const c of buffers)if(c!==campo&&c!==patterns.abs&&c!==patterns.metal)release(c);
+ const quedan=new Set([campo,patterns.abs,patterns.metal,...Object.values(recortes).flat().map(r=>r.c)]);
+ for(const c of buffers)if(!quedan.has(c))release(c);
  const d=Math.min(3,Math.max(2,devicePixelRatio),Math.sqrt(4200000/(p.width*p.height)));
  const w=Math.round(p.width*d),h=Math.round(p.height*d);
  // Durante el giro el navegador conserva el último cuadro hasta poder sustituirlo de una vez.
@@ -560,6 +587,7 @@ function estatico(s){
 }
 function iluminar(){
  const {x,y,ew:w,eh:h}=panel;
+ if(!night&&noche){release(noche);noche=null}
  if(night&&!noche){
   const factor=Math.min(1.65,1480/Math.max(w,h)),a=Math.ceil(w*factor),b=Math.ceil(h*factor);
   let c=noche=cv(a,b);
@@ -647,5 +675,62 @@ function destruir(){
 }
 return { redimensionar, pintar, suspender, destruir, datos:()=>({cuadros,horneados,ready,beat:last.beat,tiempo:last.tiempo,display:last.display}) };
 }
-window.flipSonoCasete={crear};
+// Las teclas de la casetera sobre el estado común: puerta, transporte, contador y volumen.
+flipSonoAparatos.registrar({
+ id:'casetera',nombre:'CASETERA',lienzo:'sonoCasete',puerta:'door',
+ textos:{estante:'CINTAS',soporte:'CINTA',este:'ESTA CINTA',leyendo:'LEYENDO LA CINTA',reproducir:'PULSA REPRODUCIR',intactas:'TUS CINTAS SIGUEN INTACTAS'},
+ puertas:['abierta','mano','apoyada','cerrada'],
+ teclas:{door:'METER CINTA',counter:'TIEMPO RESTANTE',volume:'VOLUMEN',eject:'EXPULSAR',rew:'REBOBINAR',play:'REPRODUCIR',ff:'AVANZAR',pause:'PAUSA',stop:'ALTO'},
+ crear(canvas,m){
+  const d=dibujar(canvas,m.colocar,m.pedir),keys=m.teclas;
+  let movimiento=false;
+  // Mantener avance o retroceso mueve la preselección; soltar la confirma.
+  function mantener(g){
+   const dir=g.tecla==='ff'?1:-1;
+   m.preseleccion(Math.min(m.vista().transporte.duracion,Math.max(0,g.valor+dir*(performance.now()-g.t0)*.032)));
+   g.timer=setTimeout(()=>mantener(g),70);
+  }
+  function limpiar(){keys.door.classList.remove('sonoDestino');movimiento=false}
+  return {...d,
+   mandos(s){
+    keys.door.disabled=!s.item;
+    const leyenda=s.puerta==='mano'?'METER CINTA':s.puerta==='apoyada'?'CERRAR TAPA':s.ampliado?'VOLVER A LA BARRA':'ABRIR CINTAS';
+    keys.door.setAttribute('aria-label',leyenda);keys.door.title=leyenda;
+    for(const k of ['rew','ff','play','pause','stop'])keys[k].disabled=s.puerta!=='cerrada';
+    keys.counter.setAttribute('aria-pressed',String(s.resto));
+    keys.play.setAttribute('aria-pressed',String(['marcha','espera'].includes(s.transporte.estado)));
+    keys.pause.setAttribute('aria-pressed',String(s.transporte.estado==='pausa'));
+    return {leyenda};
+   },
+   foco:paso=>paso===3?keys.play:keys.door,
+   pulsar(id){
+    const s=m.vista();
+    if(id==='door'){
+     if(s.enMano)m.avanzar();
+     else if(s.dentro){if(s.ampliado)m.ampliar(false);else m.abrir();m.refrescar()}
+    }
+    else if(id==='eject')m.expulsar();
+    else if(id==='counter')m.contador();
+    else if(id==='play')m.reproducir();
+    else if(id==='pause')m.alternar();
+    else if(id==='stop')m.alto();
+    else if(id==='rew'||id==='ff')m.buscar(m.leer().tiempo+(id==='ff'?10:-10));
+   },
+   gesto(fase,g,e,dx,dy){
+    if(fase==='inicio'){if(g.tecla==='ff'||g.tecla==='rew')g.timer=setTimeout(()=>mantener(g),350);return}
+    if(fase==='mover'){
+     if(g.tecla==='door'&&m.vista().puerta==='mano'){movimiento=dy>14;keys.door.classList.toggle('sonoDestino',movimiento)}
+     return
+    }
+    let usado=false;
+    if(fase==='soltar'){
+     const {avance}=m.vista();
+     if(avance!==null||movimiento){if(avance!==null)m.saltar(avance);else m.avanzar();usado=true}
+    }
+    limpiar();
+    return usado;
+   },
+  };
+ },
+});
 })();

@@ -1,7 +1,13 @@
 // SONO local. Ningún permiso de captura, recurso o manejador fuera de la vista del aparato.
+// Un solo estado musical (soporte, ritual, transporte, estante) y un aparato a la vista. Cada aparato vive
+// en su archivo (APARATOS) y se registra con flipSonoAparatos.registrar(def); el base lo carga al mostrarlo
+// y suelta su código, sus lienzos y sus teclas al cambiar de aparato o al salir. Contrato en registrar().
 (() => {
   'use strict';
-  const marca = 'flip.sono.cinta';
+  const marca = 'flip.sono.cinta', marcaAparato = 'flip.sono.aparato';
+  // Los aparatos que ya funcionan, en el orden del selector. El primero abre la primera vez.
+  const APARATOS = { casetera: 'sono-casete.js', tocadiscos: 'sono-tocadiscos.js' };
+  const registro = {}, cargas = {};
   let actual, memoria;
   const colores = ['#ba351b','#25745d','#2f568e','#cc9020','#784475','#343437'];
   const mib = n => (Math.ceil(n / 104857.6) / 10).toFixed(1) + ' MIB';
@@ -10,8 +16,29 @@
     const n = Math.max(0, Math.floor(segs));
     return dos(Math.floor(n / 60) % 100) + ':' + dos(n % 60);
   }
+  function ultimo() {
+    try { const id = localStorage.getItem(marcaAparato); if (APARATOS[id]) return id; } catch (_) {}
+    return Object.keys(APARATOS)[0];
+  }
+  // El archivo de un aparato se pide al mostrarlo. Al soltarlo se retiran su nodo y su registro.
+  function cargar(id) {
+    if (registro[id]) return Promise.resolve(registro[id]);
+    if (cargas[id]) return cargas[id];
+    return cargas[id] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = './' + APARATOS[id]; s.async = false; s.dataset.sonoAparato = id;
+      s.onload = () => { delete cargas[id]; registro[id] ? resolve(registro[id]) : reject(Error('NO CARGÓ ' + APARATOS[id])); };
+      s.onerror = () => { delete cargas[id]; s.remove(); reject(Error('NO CARGÓ ' + APARATOS[id])); };
+      document.head.append(s);
+    });
+  }
+  function soltarCodigo(id) {
+    if (cargas[id]) return;
+    delete registro[id];
+    for (const s of document.querySelectorAll('script[data-sono-aparato="' + id + '"]')) s.remove();
+  }
   function crear() {
-    const vida = new AbortController(), estante = window.flipSonoEstante;
+    const vida = new AbortController();
     const on = (node, event, fn, opts = {}) => node.addEventListener(event, fn, { ...opts, signal: vida.signal });
     const $ = id => document.getElementById(id);
     const elemento = (tag, padre, texto, clase) => {
@@ -31,85 +58,112 @@
     const enfocar = b => b?.focus({preventScroll:true});
     const root = elemento('section', document.body);
     root.id = 'sonoPlayer';
-    root.setAttribute('aria-label', 'CASETERA');
-    const canvas = elemento('canvas', root);
-    canvas.id = 'sonoCasete';
-    canvas.setAttribute('aria-hidden','true');
     const nav = elemento('nav', $('shellTop'));
     nav.id = 'sonoNav';
     nav.setAttribute('aria-label','MÚSICA');
-    const enMano = () => puerta === 'mano' || puerta === 'apoyada';
-    const shelf = boton(nav, 'CINTAS', () => enMano() ? insertar() : abrir(), 'sonoCintas');
+    // La tecla de la máquina: silueta y nombre del aparato a la vista; abre el selector en el estante.
+    const maquinaTecla = document.createElement('button');
+    maquinaTecla.type = 'button'; maquinaTecla.id = 'sonoAparato';
+    maquinaTecla.onclick = () => selector();
+    $('shellTop').insertBefore(maquinaTecla, nav);
+    const shelf = boton(nav, 'CINTAS', () => enMano() ? avanzar() : abrir(), 'sonoCintas');
     boton(nav, 'ONDAS', () => flipShell.goModule('sono', false), 'sonoOndas');
     boton(nav, 'ESCENAS', () => flipShell.goModule('wmp'), 'sonoEscenas');
     const full = boton(nav, '', () => ampliar(true), 'sonoAmpliar');
-    full.setAttribute('aria-label','AMPLIAR CASETERA');
     full.innerHTML = flipShell.icon('full');
     const input = elemento('input', root);
     input.type = 'file'; input.multiple = true; input.accept = 'audio/*'; input.hidden = true; input.id = 'sonoArchivosInput';
-    const keys = {};
-    for (const [id,label] of Object.entries({door:'METER CINTA',counter:'TIEMPO RESTANTE',volume:'VOLUMEN',
-      eject:'EXPULSAR',rew:'REBOBINAR',play:'REPRODUCIR',ff:'AVANZAR',pause:'PAUSA',stop:'ALTO'})) {
-      const b = keys[id] = boton(root,'', () => pulsar(id));
-      b.className = 'sonoPieza';
-      b.dataset.tecla = id;
-      b.setAttribute('aria-label',label);
-      b.title = label;
-    }
-    const vol = keys.volume;
-    vol.setAttribute('role','slider');
-    vol.setAttribute('aria-valuemin','0'); vol.setAttribute('aria-valuemax','100');
     const add = boton(root, '+ ARCHIVOS', () => elegir(), 'sonoArchivos');
     const mensaje = elemento('output', root);
     mensaje.id = 'sonoAviso'; mensaje.setAttribute('aria-live','polite');
     const hoja = elemento('dialog', root);
-    hoja.id = 'sonoEstante'; hoja.setAttribute('aria-label','CINTAS');
+    hoja.id = 'sonoEstante';
     const esActual = () => !vida.signal.aborted;
-    let item = null, puerta = 'abierta', estado, slots = Array(6).fill(null), resto = false;
-    let presion = '', avance = null, movimiento, gesto, indiceElegido, tarea, pagina = 0, cambio = 0;
+    // paso: 0 vacío, 1…n ritual con el soporte en la mano, n+1 dentro de la máquina (def.puertas).
+    let item = null, paso = 0, estado, slots = Array(6).fill(null), resto = false;
+    let presion = '', avance = null, gesto, indiceElegido, tarea, pagina = 0, cambio = 0;
     let minuto, apagado = false, detenido = false, ultimaAlerta, porAtras = false;
+    let def = null, maquina = null, canvas = null, keys = {}, montaje = 0, aparato = ultimo();
     const audio = flipSonoAudio.crear(cambioAudio);
     estado = audio.leer();
-    const dibujo = flipSonoCasete.crear(canvas, colocar, pedir);
-    function colocar(areas, p) {
-      delete root.dataset.listo;
-      for (const [id, b] of Object.entries(keys)) {
-        const {x,y,w,h} = areas[id];
-        b.style.left = (p.left+(x+w/2)*p.k)+'px';
-        b.style.top = (p.top+(y+h/2)*p.k)+'px';
-        b.style.width = Math.max(44,w*p.k)+'px';
-        b.style.height = Math.max(44,h*p.k)+'px';
-      }
-      add.style.left = keys.door.style.left;
-      add.style.top = keys.door.style.top;
+    const dentro = () => !!def && paso === def.puertas.length - 1;
+    const enMano = () => !!def && paso > 0 && paso < def.puertas.length - 1;
+    const puerta = () => def ? def.puertas[paso] : '';
+    const ampliado = () => document.body.classList.contains('sono-ampliado');
+    const T = () => def?.textos || { estante:'CINTAS', soporte:'CINTA', este:'ESTA CINTA', leyendo:'LEYENDO LA CINTA',
+      reproducir:'PULSA REPRODUCIR', intactas:'TUS CINTAS SIGUEN INTACTAS' };
+    const estante = () => flipSonoEstante.de(aparato);
+    const origen = c => c?.aparato || 'casetera';
+    const prestado = () => !!item && origen(item) !== aparato;
+    // Lo que el aparato puede leer del estado común, sin tocarlo.
+    function vista() {
+      return { item, paso, puerta: puerta(), dentro: dentro(), enMano: enMano(), transporte: estado, detenido, resto,
+        ampliado: ampliado(), presion, avance, volumen: estado.volumen, prestado: prestado() };
     }
+    // Las órdenes que el aparato puede dar. El estado musical sólo cambia por aquí.
+    const mando = {
+      vista, pedir, aviso, abrir, ampliar,
+      get teclas() { return keys; },
+      refrescar() { mandos(); pedir(); },
+      leer: () => audio.leer(),
+      colocar(areas, p) {
+        delete root.dataset.listo;
+        const pon = (b, {x,y,w,h}) => {
+          b.style.left = (p.left+(x+w/2)*p.k)+'px';
+          b.style.top = (p.top+(y+h/2)*p.k)+'px';
+          b.style.width = Math.max(44,w*p.k)+'px';
+          b.style.height = Math.max(44,h*p.k)+'px';
+        };
+        for (const [id, b] of Object.entries(keys)) if (areas[id]) pon(b, areas[id]);
+        const zona = areas.archivos || areas[def.puerta];
+        add.style.left = (p.left+(zona.x+zona.w/2)*p.k)+'px';
+        add.style.top = (p.top+(zona.y+zona.h/2)*p.k)+'px';
+      },
+      avanzar, preparar, expulsar() { preparar(null); abrir(); },
+      reproducir() {
+        if (estado.estado === 'error') editar(item);
+        else if (estado.estado === 'cargando') aviso(T().leyendo);
+        else if (estado.estado === 'fin' && estado.indice) { audio.alto(); aviso(T().reproducir+' PARA VOLVER AL INICIO'); }
+        else audio.reproducir();
+      },
+      alternar() { if (estado.estado === 'pausa') audio.reproducir(); else audio.pausa(); },
+      pausa() { audio.pausa(); },
+      alto() { detenido = true; audio.alto(); },
+      buscar(t) { detenido = false; audio.buscar(t); },
+      // Confirma una preselección sin despertar (el mismo camino que mantener AVANZAR y soltar).
+      saltar(t) { audio.buscar(t); },
+      despertar() { detenido = false; mandos(); pedir(); },
+      contador() { resto = !resto; detenido = false; mandos(); pedir(); },
+      volumen(v) { audio.volumenA(v); },
+      preseleccion(t) { avance = t; pedir(); },
+      enfocar,
+    };
     function ampliar(si) {
       document.body.classList.toggle('sono-ampliado',si);
-      mandos(); enfocar(si ? (item ? keys.door : add) : full);
-      dibujo.redimensionar();
+      mandos(); enfocar(si ? (item ? keys[def?.puerta] : add) : full);
+      maquina?.redimensionar();
     }
     function aviso(texto) {
       clearTimeout(ultimaAlerta);
+      texto = texto && def ? texto.replace('PULSA REPRODUCIR', T().reproducir) : texto;
       mensaje.textContent = texto;
       if (texto) ultimaAlerta = setTimeout(() => { mensaje.textContent=''; }, 3600);
     }
     function mandos() {
-      root.dataset.puerta = puerta;
+      const E = T().estante;
+      root.dataset.aparato = aparato;
+      if (def) root.dataset.puerta = puerta();
       root.dataset.transporte = estado.estado;
+      root.setAttribute('aria-label', def?.nombre || aparato.toUpperCase());
+      hoja.setAttribute('aria-label', E);
+      full.setAttribute('aria-label','AMPLIAR ' + (def?.nombre || aparato.toUpperCase()));
       add.hidden = !!item;
-      keys.door.disabled = !item;
-      const leyenda = puerta === 'mano' ? 'METER CINTA' : puerta === 'apoyada' ? 'CERRAR TAPA' :
-        document.body.classList.contains('sono-ampliado') ? 'VOLVER A LA BARRA' : 'ABRIR CINTAS';
-      keys.door.setAttribute('aria-label',leyenda); keys.door.title = leyenda;
-      for (const k of ['rew','ff','play','pause','stop']) keys[k].disabled = puerta !== 'cerrada';
-      keys.counter.setAttribute('aria-pressed',String(resto));
-      vol.setAttribute('aria-valuenow',Math.round(estado.volumen*100));
-      keys.play.setAttribute('aria-pressed',String(['marcha','espera'].includes(estado.estado)));
-      keys.pause.setAttribute('aria-pressed',String(estado.estado === 'pausa'));
-      // El mismo gesto que admite el cristal queda escrito en la barra, sin tapar el mecanismo.
-      shelf.textContent = enMano() ? leyenda : item?.temporal ? 'CINTAS · T' : item ? 'CINTAS '+dos(item.lugar) : 'CINTAS';
+      const { leyenda } = maquina?.mandos(vista()) || {};
+      if (keys.volume) keys.volume.setAttribute('aria-valuenow',Math.round(estado.volumen*100));
+      // El mismo gesto que admite el aparato queda escrito en la barra, sin tapar el mecanismo.
+      shelf.textContent = enMano() ? leyenda : prestado() ? E+' · P' : item?.temporal ? E+' · T' : item ? E+' '+dos(item.lugar) : E;
       shelf.setAttribute('aria-label',enMano() ? leyenda : item ?
-        'CINTAS · '+item.titulo+' · '+(estado.indice+1)+' DE '+item.pistas.length : 'CINTAS');
+        E+' · '+item.titulo+' · '+(estado.indice+1)+' DE '+item.pistas.length+(prestado() ? ' · PRÉSTAMO' : '') : E);
     }
     function cambioAudio(s) {
       if (!esActual()) return;
@@ -122,14 +176,14 @@
       if (!apagado && esActual()) scheduleFrame(cuadro);
     }
     function cuadro(now) {
-      if (apagado || !esActual() || document.hidden) return;
+      if (apagado || !esActual() || document.hidden || !maquina) return;
       const s = audio.leer(), tiempo = avance ?? s.tiempo;
-      const noche = puerta === 'cerrada' && (detenido || s.estado === 'fin');
+      const noche = dentro() && (detenido || s.estado === 'fin');
       const date = noche ? new Date() : null;
       const display = noche ? dos(date.getHours())+':'+dos(date.getMinutes()) : reloj(resto ? s.duracion-tiempo : tiempo);
-      dibujo.pintar({...s, tiempo, item, puerta, noche, display, presion, beat: audio.rms(now)});
-      if (!root.dataset.listo && dibujo.datos().ready) root.dataset.listo = 'si';
-      if (s.estado === 'marcha') pedir();
+      const sigue = maquina.pintar({...s, tiempo, item, puerta: puerta(), paso, noche, display, presion, avance, beat: audio.rms(now)});
+      if (!root.dataset.listo && maquina.datos().ready) root.dataset.listo = 'si';
+      if (s.estado === 'marcha' || sigue) pedir();
       else if (noche) {
         clearTimeout(minuto);
         minuto = setTimeout(pedir,60050-date.getSeconds()*1000-date.getMilliseconds());
@@ -144,107 +198,166 @@
         if (gesto) soltar(null,true);
         cancelFrame(cuadro); clearTimeout(minuto);
       }
-      dibujo.suspender(apagado);
+      maquina?.suspender(apagado);
       if (!apagado) pedir();
     }
     function recordar() {
       const s = audio.leer();
-      memoria = item && puerta === 'cerrada' ? { lugar:item.lugar, rev:item.rev, indice:s.indice, tiempo:s.tiempo } : null;
+      memoria = item && dentro() ? { lugar:item.lugar, rev:item.rev, indice:s.indice, tiempo:s.tiempo } : null;
+      if (memoria && origen(item) !== 'casetera') memoria.aparato = origen(item);
       try {
         if (memoria && !item.temporal) localStorage.setItem(marca, JSON.stringify(memoria));
         else localStorage.removeItem(marca);
       } catch (_) {}
     }
     function preparar(c) {
-      if (document.body.classList.contains('sono-ampliado')) ampliar(false);
-      cambio++; item = c; puerta = c ? 'mano' : 'abierta';
+      if (ampliado()) ampliar(false);
+      cambio++; item = c; paso = c ? 1 : 0;
       detenido = resto = false;
       audio.expulsar();
       recordar(); mandos(); cerrar(); pedir();
-      enfocar(c ? keys.door : add);
+      enfocar(c ? maquina?.foco(1) : add);
     }
-    function insertar() {
-      if (puerta === 'mano') { puerta = 'apoyada'; enfocar(keys.door); }
-      else if (puerta === 'apoyada') {
-        puerta = 'cerrada';
-        audio.insertar(item); recordar(); enfocar(keys.play);
-      } else if (puerta === 'cerrada') {
-        if (document.body.classList.contains('sono-ampliado')) ampliar(false);
-        else abrir();
-      }
-      mandos(); pedir();
+    // Un paso del ritual. Al llegar dentro de la máquina, el soporte entra al transporte.
+    function avanzar() {
+      if (!enMano()) return;
+      paso++;
+      if (dentro()) { audio.insertar(item); recordar(); }
+      // Primero las teclas del paso nuevo (una tecla deshabilitada no toma el foco), después el foco.
+      mandos(); enfocar(maquina?.foco(paso)); pedir();
     }
-    function pulsar(id) {
-      if (id === 'door') insertar();
-      else if (id === 'eject') { preparar(null); abrir(); }
-      else if (id === 'counter') { resto=!resto; detenido=false; mandos(); pedir(); }
-      else if (id === 'play') {
-        if (estado.estado === 'error') editar(item);
-        else if (estado.estado === 'cargando') aviso('LEYENDO LA CINTA');
-        else if (estado.estado === 'fin' && estado.indice) { audio.alto(); aviso('PULSA REPRODUCIR PARA VOLVER AL INICIO'); }
-        else audio.reproducir();
-      } else if (id === 'pause') {
-        if (estado.estado === 'pausa') audio.reproducir();
-        else audio.pausa();
-      } else if (id === 'stop') { detenido=true; audio.alto(); }
-      else if (id === 'rew'||id === 'ff') {
-        detenido=false; audio.buscar(audio.leer().tiempo + (id === 'ff' ? 10 : -10));
-      }
-    }
-    // El arrastre y la pulsación larga sólo preseleccionan. El medio salta al soltar.
-    function mover(e) {
-      if (!gesto || e.pointerId !== gesto.id) return;
-      const dx=e.clientX-gesto.x, dy=e.clientY-gesto.y;
-      if (gesto.tecla==='volume') audio.volumenA(gesto.valor + (dx-dy)/150);
-      if (gesto.tecla==='door' && puerta==='mano') {
-        movimiento = dy > 14;
-        keys.door.classList.toggle('sonoDestino',movimiento);
-      }
-    }
-    function mantener() {
-      if (!gesto) return;
-      const dir=gesto.tecla==='ff'?1:-1;
-      avance = Math.min(estado.duracion,Math.max(0,gesto.valor+dir*(performance.now()-gesto.t0)*.032));
-      pedir(); gesto.timer=setTimeout(mantener,70);
-    }
+    // Teclas del aparato: el base pone el puntero, la captura y el clic; el aparato decide qué significa.
     function soltar(e,cancelado) {
       if (!gesto || e && e.pointerId!==gesto.id) return;
-      const b=keys[gesto.tecla];
-      clearTimeout(gesto.timer);
-      if (!cancelado && (avance!==null || movimiento)) {
-        if (avance!==null) audio.buscar(avance); else insertar();
-        b.dataset.omitir='si';
-      }
+      const g = gesto, b = keys[g.tecla];
+      clearTimeout(g.timer);
+      const usado = maquina?.gesto?.(cancelado ? 'cancelar' : 'soltar', g);
+      if (!cancelado && usado && b) b.dataset.omitir='si';
       if (cancelado) {
-        b.dataset.omitir='si';
-        if (gesto.tecla==='volume') audio.volumenA(gesto.valor);
+        if (b) b.dataset.omitir='si';
+        if (g.tecla==='volume') audio.volumenA(g.valor);
       }
-      keys.door.classList.remove('sonoDestino');
-      avance=null; presion=''; gesto=null; movimiento=false; pedir();
+      avance=null; presion=''; gesto=null; pedir();
     }
-    for (const [tecla,b] of Object.entries(keys)) {
-      on(b,'pointerdown',e=>{
-        if (gesto || e.button!==0) return;
-        delete b.dataset.omitir;
-        b.setPointerCapture(e.pointerId);
-        gesto={tecla,id:e.pointerId,x:e.clientX,y:e.clientY,t0:performance.now(),
-          valor:tecla==='volume'?estado.volumen:audio.leer().tiempo};
-        if (['ff','rew'].includes(tecla)) gesto.timer=setTimeout(mantener,350);
-        presion=tecla; pedir();
-      });
-      on(b,'pointermove',mover);
-      on(b,'pointerup',e=>soltar(e,false));
-      on(b,'pointercancel',e=>soltar(e,true));
-      on(b,'lostpointercapture',e=>soltar(e,true));
-      on(b,'click',e=>{
-        if (b.dataset.omitir && e.detail) { delete b.dataset.omitir; e.stopImmediatePropagation(); }
-      },{capture:true});
+    function teclas(lista) {
+      for (const [id,label] of Object.entries(lista)) {
+        const b = keys[id] = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sonoPieza';
+        b.dataset.tecla = id;
+        b.setAttribute('aria-label',label);
+        b.title = label;
+        b.onclick = e => maquina?.pulsar(id, e);
+        root.insertBefore(b, add);
+        on(b,'pointerdown',e=>{
+          if (gesto || e.button!==0) return;
+          delete b.dataset.omitir;
+          b.setPointerCapture(e.pointerId);
+          gesto={tecla:id,id:e.pointerId,x:e.clientX,y:e.clientY,t0:performance.now(),
+            valor:id==='volume'?estado.volumen:audio.leer().tiempo};
+          maquina?.gesto?.('inicio', gesto, e);
+          presion=id; pedir();
+        });
+        on(b,'pointermove',e=>{
+          if (!gesto || e.pointerId !== gesto.id) return;
+          const dx=e.clientX-gesto.x, dy=e.clientY-gesto.y;
+          if (gesto.tecla==='volume') audio.volumenA(gesto.valor + (dx-dy)/150);
+          maquina?.gesto?.('mover', gesto, e, dx, dy);
+        });
+        on(b,'pointerup',e=>soltar(e,false));
+        on(b,'pointercancel',e=>soltar(e,true));
+        on(b,'lostpointercapture',e=>soltar(e,true));
+        on(b,'click',e=>{
+          if (b.dataset.omitir && e.detail) { delete b.dataset.omitir; e.stopImmediatePropagation(); }
+        },{capture:true});
+        on(b,'keydown',e=>{
+          if (id==='volume') {
+            const v=estado.volumen;
+            const n={ArrowUp:v+.05,ArrowRight:v+.05,ArrowDown:v-.05,ArrowLeft:v-.05,Home:0,End:1}[e.key];
+            if (n!==undefined) { e.preventDefault();audio.volumenA(n); }
+          } else maquina?.teclado?.(id, e);
+        });
+      }
+      if (keys.volume) {
+        keys.volume.setAttribute('role','slider');
+        keys.volume.setAttribute('aria-valuemin','0'); keys.volume.setAttribute('aria-valuemax','100');
+      }
     }
-    on(vol,'keydown',e=>{
-      const v=estado.volumen;
-      const n={ArrowUp:v+.05,ArrowRight:v+.05,ArrowDown:v-.05,ArrowLeft:v-.05,Home:0,End:1}[e.key];
-      if (n!==undefined) { e.preventDefault();audio.volumenA(n); }
-    });
+    // Monta el aparato a la vista. La música no se toca: el soporte dentro sigue dentro, el de la mano
+    // vuelve al primer paso del nuevo ritual.
+    async function montar(id) {
+      const turno = ++montaje;
+      aparato = id;
+      mandos();
+      let nuevo;
+      try { nuevo = await cargar(id); }
+      catch (e) { if (esActual() && turno === montaje) aviso(e.message); return; }
+      if (!esActual() || turno !== montaje) { if (!esActual() || id !== aparato) soltarCodigo(id); return; }
+      def = nuevo;
+      const pasos = def.puertas.length - 1;
+      paso = !item ? 0 : paso >= pasos || audio.leer().cinta ? pasos : 1;
+      canvas = document.createElement('canvas');
+      canvas.id = def.lienzo; canvas.className = 'sonoLienzo';
+      canvas.setAttribute('aria-hidden','true');
+      root.prepend(canvas);
+      teclas(def.teclas);
+      maquina = def.crear(canvas, mando);
+      size.observe(canvas);
+      on(canvas,'click',()=>{ if (ampliado()) ampliar(false); });
+      root.dataset.aparato = id;
+      mandos(); visibilidad();
+      const foco = document.activeElement;
+      if (item && (foco === add || foco === document.body || foco === maquinaTecla || !foco)) enfocar(maquina.foco(paso));
+      if (!slots.some(Boolean)) estante().lista().then(s => { if (esActual() && turno === montaje) slots = s; }, () => {});
+    }
+    function desmontar() {
+      if (gesto) soltar(null,true);
+      montaje++;
+      if (maquina) { size.unobserve(canvas); maquina.destruir(); }
+      for (const b of Object.values(keys)) b.remove();
+      canvas?.remove();
+      if (def) soltarCodigo(def.id);
+      def = maquina = canvas = null; keys = {};
+      delete root.dataset.listo;
+    }
+    async function cambiar(id) {
+      if (!APARATOS[id]) return;
+      cerrar();
+      if (id === aparato && def) { enfocar(maquinaTecla); return; }
+      if (ampliado()) document.body.classList.remove('sono-ampliado');
+      try { localStorage.setItem(marcaAparato, id); } catch (_) {}
+      desmontar();
+      slots = Array(6).fill(null);
+      pintarMaquina(id);
+      await montar(id);
+      if (esActual() && !item) enfocar(add);
+    }
+    // Siluetas propias, dibujadas aquí para no cargar un aparato sólo para enseñarlo.
+    const SILUETAS = {
+      casetera: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><circle cx="8.5" cy="11" r="2.4"/><circle cx="15.5" cy="11" r="2.4"/><path d="M6 18.5l1.5-3h9l1.5 3"/>',
+      tocadiscos: '<rect x="2.5" y="4.5" width="19" height="15" rx="1.6"/><circle cx="10" cy="12" r="5.6"/><circle cx="10" cy="12" r="1"/><path d="M18.4 6.8v6.4l-3.2 2.6"/>',
+    };
+    const NOMBRES = { casetera: 'CASETERA', tocadiscos: 'TOCADISCOS' };
+    function pintarMaquina(id) {
+      maquinaTecla.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        SILUETAS[id] + '</svg><span>' + NOMBRES[id] + '</span>';
+      maquinaTecla.setAttribute('aria-label', 'APARATO · ' + NOMBRES[id]);
+      maquinaTecla.title = 'APARATO · ' + NOMBRES[id];
+    }
+    function selector() {
+      cancelar();
+      vista_('APARATOS');
+      const grid = elemento('div', hoja, null, 'sonoAparatos');
+      for (const id of Object.keys(APARATOS)) {
+        const b = boton(grid, '', () => cambiar(id));
+        b.dataset.aparato = id;
+        b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + SILUETAS[id] + '</svg>';
+        elemento('span', b, NOMBRES[id]);
+        b.setAttribute('aria-pressed', String(id === aparato));
+        if (id === aparato) elemento('small', b, 'EN USO');
+      }
+      enfocar(grid.querySelector('[aria-pressed="true"]') || grid.querySelector('button'));
+    }
     function cancelar() {
       tarea?.abort(); tarea=null; pagina++;
     }
@@ -254,7 +367,7 @@
       hoja.replaceChildren();
       visibilidad();
     }
-    function vista(titulo) {
+    function vista_(titulo) {
       pagina++; hoja.replaceChildren();
       const head=elemento('div',hoja,null,'sonoFila');
       elemento('strong',head,titulo);
@@ -266,17 +379,18 @@
     }
     function error(e) {
       if (!esActual() || e?.name==='AbortError') return;
-      vista('CINTAS');
+      vista_(T().estante);
       elemento('p',hoja,e?.name==='Error'?e.message:'NO SE PUDO LEER EL ESTANTE');
-      boton(hoja,'VER CINTAS',abrir);
+      boton(hoja,'VER '+T().estante,abrir);
     }
     async function abrir() {
       cancelar();
-      const turno=vista('CINTAS');
+      const turno=vista_(T().estante);
       try {
-        const disponibles=await estante.lista();
+        const disponibles=await estante().lista();
         if (!esActual()||pagina!==turno) return;
         slots=disponibles;
+        if (prestado()) elemento('p',hoja,'EN LA MÁQUINA: '+item.titulo+' · PRÉSTAMO DE '+(NOMBRES[origen(item)]||'OTRO APARATO')+' '+dos(item.lugar));
         const grid=elemento('div',hoja,null,'sonoLomos');
         slots.forEach((c,i)=>{
           const card=elemento('div',grid,null,'sonoLomo');
@@ -287,8 +401,8 @@
           elemento('span',b,c?c.titulo:'+ ARCHIVOS');
           if (c) {
             elemento('small',b,c.pistas.length+(c.pistas.length===1?' PISTA':' PISTAS')+(c.temporal?' · ESTA SESIÓN':''));
-            if (item?.lugar===c.lugar) {
-              b.onclick=()=>{cerrar();enfocar(keys.door)};
+            if (item && origen(item)===origen(c) && item.lugar===c.lugar) {
+              b.onclick=()=>{cerrar();enfocar(keys[def?.puerta])};
               elemento('small',b,'EN USO');
             }
             boton(card,'EDITAR',()=>editar(c));
@@ -308,7 +422,7 @@
     }
     function editar(c) {
       if (!c) return;
-      vista('CINTA '+dos(c.lugar));
+      vista_(T().soporte+' '+dos(c.lugar));
       const campos=elemento('div',hoja,null,'sonoFila');
       const nombre=elemento('input',campos);
       nombre.maxLength=40;nombre.value=c.titulo;nombre.setAttribute('aria-label','TÍTULO');
@@ -336,35 +450,35 @@
       }
       pintarOrden();
       const pie=elemento('div',hoja,null,'sonoFila');
-      const enUso=item?.lugar===c.lugar;
+      const enUso=item && origen(item)===origen(c) && item.lugar===c.lugar;
       if (enUso) {
         elemento('span',pie,'EXPULSA PARA EDITAR');
         boton(pie,'EXPULSAR',()=>{ preparar(null); editar(c); });
         for (const b of [...campos.children,...lista.querySelectorAll('button')]) b.disabled=true;
         return;
       }
-      boton(pie,'GUARDAR',()=>modificar(signal=>estante.editar(c,nombre.value,+tinta.value,orden,signal)));
+      boton(pie,'GUARDAR',()=>modificar(signal=>flipSonoEstante.editar(c,nombre.value,+tinta.value,orden,signal)));
       boton(pie,'REELEGIR',()=>elegir(c.lugar));
       boton(pie,'QUITAR',()=>{
-        vista('QUITAR CINTA '+dos(c.lugar));
-        elemento('p',hoja,'SE QUITA LA COPIA DE ESTA CINTA. TUS ARCHIVOS ORIGINALES SE CONSERVAN.');
-        boton(hoja,'CONFIRMAR',()=>modificar(signal=>estante.quitar(c,signal)));
+        vista_('QUITAR '+T().soporte+' '+dos(c.lugar));
+        elemento('p',hoja,'SE QUITA LA COPIA DE '+T().este+'. TUS ARCHIVOS ORIGINALES SE CONSERVAN.');
+        boton(hoja,'CONFIRMAR',()=>modificar(signal=>flipSonoEstante.quitar(c,signal)));
       });
     }
     async function modificar(fn) {
       cancelar(); tarea=new AbortController();
-      const turno=vista('GUARDANDO');
+      const turno=vista_('GUARDANDO');
       try { await fn(tarea.signal); if (esActual() && turno===pagina) abrir(); }
       catch(e) { if (turno===pagina) error(e); }
     }
     function confirmar(plan, fallida=false) {
       const {cinta,anterior,motivo,bytes,libre}=plan;
-      vista('CINTA '+dos(cinta.lugar));
+      vista_(T().soporte+' '+dos(cinta.lugar));
       elemento('p',hoja,cinta.titulo+' · '+cinta.pistas.length+(cinta.pistas.length===1?' PISTA':' PISTAS'));
       elemento('p',hoja,'COPIA LOCAL DE '+mib(bytes)+'. HASTA 50 MIB POR PISTA. RESERVAMOS 100 MIB PARA EL CARRETE.'+
         (libre!==undefined?' DISPONIBLES ANTES DE COPIAR '+mib(libre)+'.':''));
       if (anterior) elemento('p',hoja,'SE REEMPLAZARÁ «'+anterior.titulo+'» SOLO SI TERMINA LA COPIA.');
-      if (motivo||fallida) elemento('p',hoja,(fallida?'NO SE GUARDÓ LA COPIA':motivo)+'. TUS CINTAS SIGUEN INTACTAS.');
+      if (motivo||fallida) elemento('p',hoja,(fallida?'NO SE GUARDÓ LA COPIA':motivo)+'. '+T().intactas+'.');
       const fila=elemento('div',hoja,null,'sonoFila');
       if (!motivo&&!fallida) boton(fila,anterior?'REEMPLAZAR':'GUARDAR COPIA',()=>guardar(plan,false),'sonoGuardar');
       if (!anterior || anterior.temporal) {
@@ -375,11 +489,11 @@
     }
     async function guardar(plan, temporal) {
       cancelar(); tarea=new AbortController();
-      const turno=vista(temporal?'PREPARANDO':'COPIANDO');
+      const turno=vista_(temporal?'PREPARANDO':'COPIANDO');
       try {
-        const c=await estante.guardar(plan,{temporal,reemplazar:!!plan.anterior,signal:tarea.signal});
+        const c=await flipSonoEstante.guardar(plan,{temporal,reemplazar:!!plan.anterior,signal:tarea.signal});
         if (!esActual()||turno!==pagina) return;
-        slots[c.lugar-1]=c;
+        if (origen(c)===aparato) slots[c.lugar-1]=c;
         preparar(c);
       } catch (e) {
         if (!esActual()||turno!==pagina) return;
@@ -392,9 +506,9 @@
       input.value='';root.append(input);
       if (!files.length) return;
       cancelar();tarea=new AbortController();
-      const turno=vista('REVISANDO ARCHIVOS');
+      const turno=vista_('REVISANDO ARCHIVOS');
       try {
-        const plan=await estante.preparar(indiceElegido,files,tarea.signal);
+        const plan=await estante().preparar(indiceElegido,files,tarea.signal);
         if (esActual()&&turno===pagina) confirmar(plan);
       } catch(e) { if (turno===pagina) error(e); }
     });
@@ -410,53 +524,66 @@
       }
       e.preventDefault(); e.stopImmediatePropagation();
       if (gesto) soltar(null,true);
-      else if (document.body.classList.contains('sono-ampliado')) ampliar(false);
-      else if (puerta==='mano'||puerta==='apoyada') preparar(null);
+      else if (ampliado()) ampliar(false);
+      else if (enMano()) preparar(null);
       else { porAtras = true; flipShell.openLauncher(true); }
     },{capture:true});
-    on(canvas,'click',()=>{if(document.body.classList.contains('sono-ampliado'))ampliar(false)});
     const obs=new MutationObserver(visibilidad);
     obs.observe(document.body,{attributes:true,attributeFilter:['class','data-sono-atenuado']});
     obs.observe($('shellLauncher'),{attributes:true,attributeFilter:['class']});
-    const size=new ResizeObserver(()=>dibujo.redimensionar());
-    size.observe(canvas);
+    const size=new ResizeObserver(()=>maquina?.redimensionar());
     on(document,'visibilitychange',()=>{if(document.hidden)recordar();visibilidad()});
-    on(window,'resize',dibujo.redimensionar);
+    on(window,'resize',()=>maquina?.redimensionar());
     on(window,'pagehide',()=>{salir()});
+    pintarMaquina(aparato);
     visibilidad();mandos();enfocar(add);
     async function recuperar(){
       const turno=cambio;
       try {
-        const guardadas=await estante.lista();
-        if (!esActual() || turno!==cambio) return;
-        slots=guardadas;
         let m=memoria;
         if (!m) try {m=JSON.parse(localStorage.getItem(marca));} catch (_) {}
-        const c=m && slots[m.lugar-1];
+        const guardadas=await flipSonoEstante.de(m?.aparato || 'casetera').lista();
+        if (!esActual() || turno!==cambio) return;
+        if (!m?.aparato || m.aparato === aparato) slots=guardadas;
+        const c=m && guardadas[m.lugar-1];
         if (c && m.rev===c.rev && !hoja.open) {
-          item=c; puerta='cerrada'; detenido=true;
-          audio.insertar(c,m.indice,m.tiempo);mandos();enfocar(keys.play);
+          item=c; paso=def ? def.puertas.length-1 : 99; detenido=true;
+          audio.insertar(c,m.indice,m.tiempo);mandos();enfocar(maquina?.foco(paso));
         }
       } catch (_) { if (esActual()) aviso('NO SE PUDO ABRIR EL ESTANTE'); }
     }
+    montar(aparato);
     recuperar();
     function salir() {
       if (!esActual()) return;
-      recordar();vida.abort();cancelar();obs.disconnect();size.disconnect();
-      clearTimeout(minuto);clearTimeout(gesto?.timer);clearTimeout(ultimaAlerta);
-      cancelFrame(cuadro);audio.expulsar();dibujo.destruir();
+      recordar();
+      desmontar();
+      vida.abort();cancelar();obs.disconnect();size.disconnect();
+      clearTimeout(minuto);clearTimeout(ultimaAlerta);
+      cancelFrame(cuadro);audio.expulsar();
       if (hoja.open) hoja.close();
-      nav.remove();root.remove();
+      nav.remove();maquinaTecla.remove();root.remove();
       document.body.classList.remove('sono-ampliado');
       actual=null;
     }
-    return { salir, datos:()=>({...dibujo.datos(),puerta,estado:estado.estado,indice:estado.indice,
-      volumen:estado.volumen,apagado,duracion:audio.leer().duracion}) };
+    return { salir, cambiar, datos:()=>({cuadros:0,horneados:0,ready:false,...maquina?.datos(),aparato,puerta:puerta(),
+      estado:estado.estado,indice:estado.indice,volumen:estado.volumen,apagado,duracion:audio.leer().duracion,
+      tiempoAudio:audio.leer().tiempo,detenido}) };
   }
   window.flipSonoAparatos = {
     entrar(){ if (!actual) actual=crear(); },
     salir(){ actual?.salir(); },
-    datos(){ return actual?.datos(); }
+    datos(){ return actual?.datos(); },
+    cambiar(id){ return actual?.cambiar(id); },
+    aparatos: Object.keys(APARATOS),
+    // Contrato de un aparato (lo llama su archivo al cargarse):
+    //   id, nombre, lienzo (id del <canvas>), textos {estante, soporte, este, leyendo, reproducir, intactas},
+    //   puertas [vacío, …pasos del ritual, dentro] (valores de data-puerta), puerta (tecla que abre el estante
+    //   y deja la vista ampliada), teclas {id: etiqueta} (piezas HTML; 'volume' es deslizador común),
+    //   crear(canvas, mando) → {redimensionar, pintar(s) → ¿otro cuadro?, suspender(sí), destruir, datos,
+    //   mandos(vista) → {leyenda}, foco(paso) → tecla, pulsar(id, e), gesto?(fase, g, e, dx, dy) → ¿consumido?,
+    //   teclado?(id, e)}.
+    registrar(def){ registro[def.id] = def; },
   };
   addEventListener('pageshow',e=>{
     if (e.persisted && document.body.hasAttribute('data-sono-casete')) flipSonoAparatos.entrar();

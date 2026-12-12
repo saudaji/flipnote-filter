@@ -13,13 +13,18 @@ body[data-sono-casete] #shellTop #shellModule {
 }
 body[data-sono-casete] #shellTop #shellBack { height: 44px !important; min-width: 44px; }
 #sonoNav { display:flex; flex:1; justify-content:flex-end; gap:3px; min-width:0; }
-#sonoNav button, #sonoArchivos, #sonoEstante :is(button,input,select) {
+#sonoNav button, #sonoAparato, #sonoArchivos, #sonoEstante :is(button,input,select) {
   appearance:none; box-sizing:border-box; cursor:pointer; min-width:44px; min-height:44px;
   font:800 12px/1.1 var(--font-ui); color:#242629; border:1px solid #6f6553;
   background:linear-gradient(#fffcf1,#e4dac2); border-radius:6px; padding:6px 10px;
   box-shadow: inset 0 1px #fff, inset 0 -3px #908578; text-transform:uppercase;
 }
 #sonoNav button { flex:0 1 106px; padding:0 3px; font-size:11px; }
+/* La máquina a la vista: silueta y nombre. Abre el selector dentro del estante. */
+#sonoAparato { flex:0 1 136px; min-width:44px; height:44px; padding:0 6px; font-size:11px;
+  display:flex; align-items:center; justify-content:center; gap:5px; overflow:hidden; }
+#sonoAparato svg { width:22px; height:22px; flex:none; }
+#sonoAparato span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #sonoNav #sonoAmpliar { flex:0 0 44px; }
 #sonoAmpliar svg { width:19px; height:19px; vertical-align:middle; }
 #sonoNav button:active, #sonoEstante button:active { box-shadow:inset 0 2px 5px #3c333971; }
@@ -28,6 +33,8 @@ body[data-sono-casete] #shellTop #shellBack { height: 44px !important; min-width
   body[data-sono-casete] #shellTop #shellModule { flex:0 0 65px; font-size:11px; }
   body[data-sono-casete] #shellTop #shellModule svg:first-child { display:none; }
   #sonoNav button { font-size:10px; }
+  #sonoAparato { flex:0 0 44px; padding:0; }
+  #sonoAparato span { display:none; }
 }
 #sonoPlayer {
   position:fixed; inset:calc(46px + env(safe-area-inset-top,0px)) 0 0 0; z-index:29;
@@ -36,12 +43,13 @@ body[data-sono-casete] #shellTop #shellBack { height: 44px !important; min-width
 }
 body.sono-ampliado #shellTop { visibility:hidden; }
 body.sono-ampliado #sonoPlayer { top:0; }
-#sonoCasete {
+#sonoPlayer > .sonoLienzo {
   position:absolute; inset:0; display:block; width:100%; height:100%; touch-action:none;
   --izq:env(safe-area-inset-left,0px); --der:env(safe-area-inset-right,0px);
   --arriba:0px; --abajo:env(safe-area-inset-bottom,0px);
 }
-.sono-ampliado #sonoCasete { --arriba:env(safe-area-inset-top,0px); }
+.sono-ampliado #sonoPlayer > .sonoLienzo { --arriba:env(safe-area-inset-top,0px); }
+#sonoPlayer[data-aparato="tocadiscos"] { background:linear-gradient(132deg,#b27e53,#4c3027); }
 #sonoPlayer [hidden] { display:none !important; }
 #sonoPlayer .sonoPieza, #sonoArchivos {
   position:absolute; transform:translate(-50%,-50%); touch-action:none; min-height:44px; min-width:44px;
@@ -86,6 +94,12 @@ body.sono-ampliado #sonoPlayer { top:0; }
 #sonoEstante .sonoLomo :is(span,small) { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; margin:3px 0; }
 #sonoEstante .sonoLomo button+button { min-height:44px; margin-top:3px; }
 #sonoEstante #sonoGuardar { background:#e85326; color:#fffdf4; }
+#sonoEstante .sonoAparatos { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+#sonoEstante .sonoAparatos button { display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:6px; min-height:120px; padding:10px; }
+#sonoEstante .sonoAparatos svg { width:64px; height:64px; }
+#sonoEstante .sonoAparatos [aria-pressed="true"] { border:3px solid #ff702f; }
+#sonoEstante .sonoAparatos small { font-size:10px; }
 @media (max-width:550px) {
   #sonoEstante .sonoLomos { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }

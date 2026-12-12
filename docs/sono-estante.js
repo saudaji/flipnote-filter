@@ -1,14 +1,18 @@
-// Seis lugares. El índice sólo contiene metadatos, cada pista vive en un registro aparte.
+// Seis lugares por aparato. El índice sólo contiene metadatos, cada pista vive en un registro aparte
+// y la comparten todos los aparatos por referencia. Los soportes de la casetera no llevan campo «aparato».
 (() => {
   'use strict';
-  const MiB = 1024 * 1024, limite = 50 * MiB, margen = 100 * MiB;
+  const MiB = 1024 * 1024, limite = 50 * MiB, margen = 100 * MiB, BASE = 'casetera';
   const memoria = new Map();
   let conexion;
   const id = () => Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-  const clave = n => {
+  const deQuien = c => c?.aparato || BASE;
+  const clave = (n, ap = BASE) => {
     if (!Number.isInteger(n) || n < 1 || n > 6) throw Error('ELIGE UNO DE LOS SEIS LUGARES');
-    return 'casete-' + n;
+    if (!/^[a-z]+$/.test(ap)) throw Error('APARATO DESCONOCIDO');
+    return (ap === BASE ? 'casete' : ap) + '-' + n;
   };
+  const enMemoria = (ap, n) => ap + ':' + n;
   function abrir() {
     if (conexion) return conexion;
     conexion = new Promise(resolve => {
@@ -38,11 +42,14 @@
       q.onerror = () => reject(q.error);
     });
   }
-  async function lista() {
+  async function lista(ap = BASE) {
     const db = await abrir();
     const slots = Array(6).fill(null);
-    if (db) for (const c of await leer(db, 'soportes')) slots[c.lugar-1] = c;
-    for (const [n, item] of memoria) if (!slots[n-1]) slots[n-1] = item.cinta;
+    if (db) for (const c of await leer(db, 'soportes')) if (deQuien(c) === ap) slots[c.lugar-1] = c;
+    for (const item of memoria.values()) {
+      const n = item.cinta.lugar;
+      if (deQuien(item.cinta) === ap && !slots[n-1]) slots[n-1] = item.cinta;
+    }
     return slots;
   }
   // Huella por bloques. No se identifica una canción sólo por su nombre ni se lee un álbum de golpe.
@@ -68,15 +75,15 @@
     } catch (_) {}
     return { motivo: 'NO SE PUDO COMPROBAR EL ESPACIO' };
   }
-  async function preparar(lugar, files, signal) {
-    clave(lugar);
+  async function preparar(lugar, files, signal, ap = BASE) {
+    clave(lugar, ap);
     if (!files.length) throw Error('ELIGE ARCHIVOS DE AUDIO');
     for (const f of files) {
       if (!f.size || f.size > limite) throw Error('CADA PISTA DEBE TENER AUDIO Y PESAR HASTA 50 MIB');
       if (!/^audio\//i.test(f.type) && !/\.(mp3|wav|ogg|m4a|opus|flac|aac|aiff?|webm)$/i.test(f.name))
         throw Error('ELIGE ARCHIVOS DE AUDIO');
     }
-    const slots = await lista(), anterior = slots[lugar-1];
+    const slots = await lista(ap), anterior = slots[lugar-1];
     const db = await abrir();
     const guardadas = new Set(db ? await leer(db, 'pistas') : []);
     const blobs = new Map(), pistas = [];
@@ -88,11 +95,12 @@
       pistas.push({ id: hash, titulo: f.name.replace(/\.[^.]+$/, '').slice(0, 120) || 'PISTA', tipo: f.type, bytes: f.size });
     }
     const cinta = { lugar, titulo: pistas[0].titulo.slice(0, 40), tinta: 0, pistas, rev: id() };
+    if (ap !== BASE) cinta.aparato = ap;
     return { cinta, anterior, bytes, blobs, ...await cupo(bytes) };
   }
   const distinto = () => Error('EL ESTANTE CAMBIÓ. VUELVE A ABRIRLO');
   // Leer las revisiones y sustituir índice y contenido bajo el mismo bloqueo de escritura.
-  async function escribir(n, anterior, cinta, blobs, signal, presupuesto = 0) {
+  async function escribir(n, anterior, cinta, blobs, signal, presupuesto = 0, ap = BASE) {
     const db = await abrir();
     if (!db) throw Error('SIN BASE LOCAL');
     signal?.throwIfAborted();
@@ -108,9 +116,11 @@
       const q = soportes.getAll();
       q.onsuccess = () => {
         try {
-          const actual = q.result.find(c => c.lugar === n);
+          const propio = c => deQuien(c) === ap && c.lugar === n;
+          const actual = q.result.find(propio);
           if (actual?.rev !== anterior?.rev) throw distinto();
-          const usadas = new Set(q.result.filter(c => c.lugar !== n).flatMap(c => c.pistas.map(p => p.id)));
+          // Las pistas siguen vivas mientras las nombre cualquier otro soporte, de este aparato o de otro.
+          const usadas = new Set(q.result.filter(c => !propio(c)).flatMap(c => c.pistas.map(p => p.id)));
           if (cinta) {
             for (const p of cinta.pistas) usadas.add(p.id);
             for (const [key, f] of blobs || []) {
@@ -124,29 +134,29 @@
                 catch (e) { motivo = e; cancelar(); }
               };
             }
-            soportes.put(cinta, clave(n));
-          } else soportes.delete(clave(n));
+            soportes.put(cinta, clave(n, ap));
+          } else soportes.delete(clave(n, ap));
           for (const p of actual?.pistas || []) if (!usadas.has(p.id)) pistas.delete(p.id);
         } catch (e) { motivo = e; cancelar(); }
       };
     });
   }
   async function guardar(plan, { reemplazar = false, temporal = false, signal } = {}) {
-    const { cinta, anterior, blobs, bytes } = plan, n = cinta.lugar;
-    clave(n);
+    const { cinta, anterior, blobs, bytes } = plan, n = cinta.lugar, ap = deQuien(cinta);
+    clave(n, ap);
     if (anterior && !reemplazar) throw Error('CONFIRMA EL REEMPLAZO');
-    if ((await lista())[n-1]?.rev !== anterior?.rev) throw distinto();
+    if ((await lista(ap))[n-1]?.rev !== anterior?.rev) throw distinto();
     if (temporal) {
       if (anterior && !anterior.temporal) throw Error('ELIGE UN LUGAR VACÍO PARA ESTA SESIÓN');
       signal?.throwIfAborted();
       const item = { ...cinta, temporal: true };
-      memoria.set(n, { cinta: item, blobs });
+      memoria.set(enMemoria(ap, n), { cinta: item, blobs });
       return item;
     }
     const { motivo } = await cupo(bytes);
     if (motivo) throw Error(motivo);
-    await escribir(n, anterior?.temporal ? null : anterior, cinta, blobs, signal, bytes);
-    memoria.delete(n);
+    await escribir(n, anterior?.temporal ? null : anterior, cinta, blobs, signal, bytes, ap);
+    memoria.delete(enMemoria(ap, n));
     return cinta;
   }
   async function editar(cinta, titulo, tinta, orden, signal) {
@@ -156,24 +166,32 @@
     const next = { ...cinta, titulo: titulo.trim().slice(0, 40) || cinta.titulo,
       tinta, pistas: orden.map(i => cinta.pistas[i]), rev: id() };
     if (cinta.temporal) {
-      const item = memoria.get(cinta.lugar);
+      const item = memoria.get(enMemoria(deQuien(cinta), cinta.lugar));
       if (item?.cinta.rev !== cinta.rev) throw distinto();
       item.cinta = next;
       for (const key of item.blobs.keys()) if (!next.pistas.some(p => p.id === key)) item.blobs.delete(key);
-    } else await escribir(cinta.lugar, cinta, next, null, signal);
+    } else await escribir(cinta.lugar, cinta, next, null, signal, 0, deQuien(cinta));
     return next;
   }
   async function quitar(cinta, signal) {
-    if (!cinta.temporal) return escribir(cinta.lugar, cinta, null, null, signal);
-    if (memoria.get(cinta.lugar)?.cinta.rev !== cinta.rev) throw distinto();
-    memoria.delete(cinta.lugar);
+    const llave = enMemoria(deQuien(cinta), cinta.lugar);
+    if (!cinta.temporal) return escribir(cinta.lugar, cinta, null, null, signal, 0, deQuien(cinta));
+    if (memoria.get(llave)?.cinta.rev !== cinta.rev) throw distinto();
+    memoria.delete(llave);
   }
   async function pista(cinta, index) {
     const p = cinta.pistas[index];
     const db = cinta.temporal ? null : await abrir();
-    const blob = db ? await leer(db, 'pistas', p.id) : memoria.get(cinta.lugar)?.blobs.get(p.id);
+    const blob = db ? await leer(db, 'pistas', p.id) : memoria.get(enMemoria(deQuien(cinta), cinta.lugar))?.blobs.get(p.id);
     if (!(blob instanceof Blob) || blob.size !== p.bytes) throw Error('FALTA LA PISTA. VUELVE A ELEGIRLA');
     return blob;
   }
-  window.flipSonoEstante = { lista, preparar, guardar, editar, quitar, pista, limite, margen };
+  // El estante de un aparato: los mismos seis lugares con su propia clave. Sin argumento, la casetera.
+  function de(ap = BASE) {
+    clave(1, ap);
+    return { aparato: ap, lista: () => lista(ap), preparar: (lugar, files, signal) => preparar(lugar, files, signal, ap),
+      guardar, editar, quitar, pista, limite, margen };
+  }
+  window.flipSonoEstante = { lista: () => lista(BASE), preparar: (lugar, files, signal) => preparar(lugar, files, signal, BASE),
+    guardar, editar, quitar, pista, limite, margen, de };
 })();

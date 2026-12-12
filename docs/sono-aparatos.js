@@ -38,7 +38,8 @@
     const nav = elemento('nav', $('shellTop'));
     nav.id = 'sonoNav';
     nav.setAttribute('aria-label','MÚSICA');
-    const shelf = boton(nav, 'CINTAS', abrir, 'sonoCintas');
+    const enMano = () => puerta === 'mano' || puerta === 'apoyada';
+    const shelf = boton(nav, 'CINTAS', () => enMano() ? insertar() : abrir(), 'sonoCintas');
     boton(nav, 'ONDAS', () => flipShell.goModule('sono', false), 'sonoOndas');
     boton(nav, 'ESCENAS', () => flipShell.goModule('wmp'), 'sonoEscenas');
     const full = boton(nav, '', () => ampliar(true), 'sonoAmpliar');
@@ -105,8 +106,10 @@
       vol.setAttribute('aria-valuenow',Math.round(estado.volumen*100));
       keys.play.setAttribute('aria-pressed',String(['marcha','espera'].includes(estado.estado)));
       keys.pause.setAttribute('aria-pressed',String(estado.estado === 'pausa'));
-      shelf.textContent = item?.temporal ? 'CINTAS · T' : item ? 'CINTAS '+dos(item.lugar) : 'CINTAS';
-      shelf.setAttribute('aria-label',item ? 'CINTAS · '+item.titulo+' · '+(estado.indice+1)+' DE '+item.pistas.length : 'CINTAS');
+      // El mismo gesto que admite el cristal queda escrito en la barra, sin tapar el mecanismo.
+      shelf.textContent = enMano() ? leyenda : item?.temporal ? 'CINTAS · T' : item ? 'CINTAS '+dos(item.lugar) : 'CINTAS';
+      shelf.setAttribute('aria-label',enMano() ? leyenda : item ?
+        'CINTAS · '+item.titulo+' · '+(estado.indice+1)+' DE '+item.pistas.length : 'CINTAS');
     }
     function cambioAudio(s) {
       if (!esActual()) return;
@@ -158,7 +161,7 @@
       enfocar(c ? keys.door : add);
     }
     function insertar() {
-      if (puerta === 'mano') puerta = 'apoyada';
+      if (puerta === 'mano') { puerta = 'apoyada'; enfocar(keys.door); }
       else if (puerta === 'apoyada') {
         puerta = 'cerrada';
         audio.insertar(item); recordar(); enfocar(keys.play);

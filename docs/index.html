@@ -13025,8 +13025,8 @@ function renderFlipNav(mode) {
 // (safe: calls original function first, then adds V50 behaviour)
 (function() {
   const _origSwitch = switchTab;
-  switchTab = function(tab) {
-    _origSwitch(tab);
+  switchTab = function(tab, ...resto) {
+    _origSwitch(tab, ...resto);   // (SONO: el segundo argumento elige la casetera; sin él se abría ONDAS)
     if (activeTab !== tab) return;
     relayout(); // stack vars depend on auto-height HUDs — resync on every tab change
     renderFlipNav(tab);

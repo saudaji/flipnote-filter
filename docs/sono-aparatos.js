@@ -465,6 +465,18 @@
         boton(hoja,'CONFIRMAR',()=>modificar(signal=>flipSonoEstante.quitar(c,signal)));
       });
     }
+    // La barra de una espera: con fracción, lo que va; sin ella, una franja que corre (copiar no avisa cuánto lleva).
+    function espera(texto) {
+      const p=elemento('p',hoja,texto,'sonoEspera'); p.setAttribute('role','status');
+      const barra=elemento('div',hoja,null,'sonoAvance'), tramo=elemento('i',barra);
+      barra.setAttribute('role','progressbar');
+      return f => {
+        if (!barra.isConnected) return;
+        const n=Math.max(0,Math.min(100,Math.round(f*100)));
+        barra.dataset.medido=''; tramo.style.width=n+'%';
+        barra.setAttribute('aria-valuenow',n); p.textContent=texto+' · '+n+' %';
+      };
+    }
     async function modificar(fn) {
       cancelar(); tarea=new AbortController();
       const turno=vista_('GUARDANDO');
@@ -475,7 +487,7 @@
       const {cinta,anterior,motivo,bytes,libre}=plan;
       vista_(T().soporte+' '+dos(cinta.lugar));
       elemento('p',hoja,cinta.titulo+' · '+cinta.pistas.length+(cinta.pistas.length===1?' PISTA':' PISTAS'));
-      elemento('p',hoja,'COPIA LOCAL DE '+mib(bytes)+'. HASTA 50 MIB POR PISTA. RESERVAMOS 100 MIB PARA EL CARRETE.'+
+      elemento('p',hoja,'COPIA LOCAL DE '+mib(bytes)+'. HASTA '+flipSonoEstante.limite/1048576+' MIB POR PISTA. RESERVAMOS 100 MIB PARA EL CARRETE.'+
         (libre!==undefined?' DISPONIBLES ANTES DE COPIAR '+mib(libre)+'.':''));
       if (anterior) elemento('p',hoja,'SE REEMPLAZARÁ «'+anterior.titulo+'» SOLO SI TERMINA LA COPIA.');
       if (motivo||fallida) elemento('p',hoja,(fallida?'NO SE GUARDÓ LA COPIA':motivo)+'. '+T().intactas+'.');
@@ -490,6 +502,7 @@
     async function guardar(plan, temporal) {
       cancelar(); tarea=new AbortController();
       const turno=vista_(temporal?'PREPARANDO':'COPIANDO');
+      espera(temporal?'UN MOMENTO':'COPIANDO '+mib(plan.bytes)+' AL TELÉFONO. NO CIERRES');
       try {
         const c=await flipSonoEstante.guardar(plan,{temporal,reemplazar:!!plan.anterior,signal:tarea.signal});
         if (!esActual()||turno!==pagina) return;
@@ -507,8 +520,9 @@
       if (!files.length) return;
       cancelar();tarea=new AbortController();
       const turno=vista_('REVISANDO ARCHIVOS');
+      const avance=espera('LEYENDO '+(files.length>1?files.length+' ARCHIVOS':'EL ARCHIVO'));
       try {
-        const plan=await estante().preparar(indiceElegido,files,tarea.signal);
+        const plan=await estante().preparar(indiceElegido,files,tarea.signal,avance);
         if (esActual()&&turno===pagina) confirmar(plan);
       } catch(e) { if (turno===pagina) error(e); }
     });

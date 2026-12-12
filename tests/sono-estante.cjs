@@ -27,8 +27,10 @@ const { abrir, onda, elegir } = require('./lib/sono-local.cjs');
       }
       const seis = await s.lista();
       const fuera = await rechaza(() => s.preparar(7, [g]));
-      const grande = await rechaza(() => s.preparar(2, [new File([new Uint8Array(50*mib+1)], 'grande.wav')]));
-      const reemplazo = await s.preparar(2, [g]);
+      const grande = await rechaza(() => s.preparar(2, [Object.defineProperty(new File([new Uint8Array(8)], 'grande.wav'), 'size', {value: s.limite + 1})]));
+      const pasos = [];   // (leer un archivo avisa cuánto va: sube sin retroceder y termina en 1)
+      const reemplazo = await s.preparar(2, [g], undefined, x => pasos.push(x));
+      const avance = pasos.length > 0 && pasos.every((x, i) => x > 0 && x <= 1 && (!i || x >= pasos[i-1])) && pasos.at(-1) === 1;
       const confirma = await rechaza(() => s.guardar(reemplazo));
       const original = IDBObjectStore.prototype.put;
       let abortos = 0;
@@ -45,11 +47,11 @@ const { abrir, onda, elegir } = require('./lib/sono-local.cjs');
       const obsoleta = await rechaza(() => s.guardar(reemplazo, {reemplazar:true}));
       const edicion = [editada.titulo, editada.tinta, editada.pistas[0].id === a.pistas[1].id];
       return { planes, cuenta:seis.map(c => c.pistas.length), fuera, grande, confirma,
-        abortos, aborto, intacta, obsoleta, edicion };
+        abortos, aborto, intacta, obsoleta, edicion, avance };
     });
     assert.deepEqual(resultado, { planes:[0,0,0,0,0], cuenta:[2,2,2,2,2,2], fuera:true,
       grande:true, confirma:true, abortos:1, aborto:true, intacta:true, obsoleta:true,
-      edicion:['Lado B',3,true] });
+      edicion:['Lado B',3,true], avance:true });
     await context.setOffline(true);
     // Nueva conexión real sin red. La prueba no depende de que el SW esté integrado.
     const leidas = await page.evaluate(async () => {

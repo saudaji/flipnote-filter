@@ -2,7 +2,7 @@
 // y la comparten todos los aparatos por referencia. Los soportes de la casetera no llevan campo «aparato».
 (() => {
   'use strict';
-  const MiB = 1024 * 1024, limite = 50 * MiB, margen = 100 * MiB, BASE = 'casetera';
+  const MiB = 1024 * 1024, limite = 512 * MiB, margen = 100 * MiB, BASE = 'casetera';
   const memoria = new Map();
   let conexion;
   const id = () => Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
@@ -53,13 +53,14 @@
     return slots;
   }
   // Huella por bloques. No se identifica una canción sólo por su nombre ni se lee un álbum de golpe.
-  async function huella(file, signal) {
+  async function huella(file, signal, paso) {
     if (!crypto.subtle) return id();
     const digests = new Uint8Array(32 * Math.ceil(file.size / MiB));
     for (let i = 0; i < file.size; i += MiB) {
       signal?.throwIfAborted();
       const bloque = await file.slice(i, i + MiB).arrayBuffer();
       digests.set(new Uint8Array(await crypto.subtle.digest('SHA-256', bloque)), 32 * i / MiB);
+      paso?.(bloque.byteLength);
     }
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', digests)),
       n => n.toString(16).padStart(2, '0')).join('');
@@ -75,11 +76,11 @@
     } catch (_) {}
     return { motivo: 'NO SE PUDO COMPROBAR EL ESPACIO' };
   }
-  async function preparar(lugar, files, signal, ap = BASE) {
+  async function preparar(lugar, files, signal, ap = BASE, avance) {
     clave(lugar, ap);
     if (!files.length) throw Error('ELIGE ARCHIVOS DE AUDIO');
     for (const f of files) {
-      if (!f.size || f.size > limite) throw Error('CADA PISTA DEBE TENER AUDIO Y PESAR HASTA 50 MIB');
+      if (!f.size || f.size > limite) throw Error('CADA PISTA DEBE TENER AUDIO Y PESAR HASTA ' + limite / MiB + ' MIB');
       if (!/^audio\//i.test(f.type) && !/\.(mp3|wav|ogg|m4a|opus|flac|aac|aiff?|webm)$/i.test(f.name))
         throw Error('ELIGE ARCHIVOS DE AUDIO');
     }
@@ -87,9 +88,12 @@
     const db = await abrir();
     const guardadas = new Set(db ? await leer(db, 'pistas') : []);
     const blobs = new Map(), pistas = [];
-    let bytes = 0;
+    let bytes = 0, leido = 0;
+    const total = files.reduce((n, f) => n + f.size, 0);
+    // (un máster grande tarda en leerse: quien espera ve cuánto va, no un letrero quieto)
+    const paso = avance && (n => avance((leido += n) / total));
     for (const f of files) {
-      const hash = await huella(f, signal);
+      const hash = await huella(f, signal, paso);
       if (!blobs.has(hash) && !guardadas.has(hash)) bytes += f.size;
       blobs.set(hash, f);
       pistas.push({ id: hash, titulo: f.name.replace(/\.[^.]+$/, '').slice(0, 120) || 'PISTA', tipo: f.type, bytes: f.size });
@@ -189,9 +193,9 @@
   // El estante de un aparato: los mismos seis lugares con su propia clave. Sin argumento, la casetera.
   function de(ap = BASE) {
     clave(1, ap);
-    return { aparato: ap, lista: () => lista(ap), preparar: (lugar, files, signal) => preparar(lugar, files, signal, ap),
+    return { aparato: ap, lista: () => lista(ap), preparar: (lugar, files, signal, avance) => preparar(lugar, files, signal, ap, avance),
       guardar, editar, quitar, pista, limite, margen };
   }
-  window.flipSonoEstante = { lista: () => lista(BASE), preparar: (lugar, files, signal) => preparar(lugar, files, signal, BASE),
+  window.flipSonoEstante = { lista: () => lista(BASE), preparar: (lugar, files, signal, avance) => preparar(lugar, files, signal, BASE, avance),
     guardar, editar, quitar, pista, limite, margen, de };
 })();

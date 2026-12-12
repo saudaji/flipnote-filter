@@ -78,6 +78,11 @@ body.sono-ampliado #sonoPlayer { top:0; }
 }
 #sonoEstante::backdrop { background:#151421bc; }
 #sonoEstante p { margin:12px 0; overflow-wrap:anywhere; }
+#sonoEstante .sonoAvance { height:6px; margin:10px 0 14px; border-radius:3px; overflow:hidden; background:color-mix(in srgb, currentColor 18%, transparent); }
+#sonoEstante .sonoAvance i { display:block; height:100%; width:32%; border-radius:3px; background:currentColor; animation:sonoCorre 1.1s ease-in-out infinite alternate; }
+#sonoEstante .sonoAvance[data-medido] i { animation:none; transition:width .15s linear; }
+@keyframes sonoCorre { from { transform:translateX(0); } to { transform:translateX(212%); } }
+@media (prefers-reduced-motion: reduce) { #sonoEstante .sonoAvance:not([data-medido]) i { animation:none; width:100%; opacity:.5; } }
 #sonoEstante .sonoFila { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:5px 0; }
 #sonoEstante :is(.sonoFila span,strong,input) { flex:1; min-width:0; overflow-wrap:anywhere; }
 #sonoEstante input { background:#fffaf0; user-select:text; -webkit-user-select:text; }

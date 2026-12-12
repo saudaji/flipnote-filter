@@ -20,7 +20,7 @@ const { onda, entrar, elegir, abrir } = require('./lib/sono-local.cjs');
     await entrar(page); await puerta('abierta');
     await elegir(page, [onda()]);
     await page.locator('#sonoGuardar').waitFor();
-    assert.match(await page.locator('#sonoEstante').innerText(),/50 MIB.*100 MIB/);
+    assert.match(await page.locator('#sonoEstante').innerText(),/512 MIB.*100 MIB/);
     await page.locator('#sonoGuardar').click(); await puerta('mano');
     const caja = await tecla('door').boundingBox();
     const x = caja.x+caja.width/2, y = caja.y+caja.height/2;

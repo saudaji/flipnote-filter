@@ -26,14 +26,17 @@
   const ZONAS = ['frente', 'medio', 'atras'], GRUPOS = ['film', 'digital', 'custom'];
   // enfrente / en medio / atrás, por cajón: rotación del mismo trío
   const ORDEN = { film: ['verde', 'rojo', 'azul'], digital: ['rojo', 'azul', 'verde'], custom: ['azul', 'verde', 'rojo'] };
+  // Una ventana de 96 × 92 por imagen. A la derecha del original va la versión de
+  // cámara a 2/3 de resolución. La misma ventana sirve al cuerpo y a sus tres zonas.
+  const ventana = atributos => `<svg x="-4" y="-4" width="96" height="92" overflow="hidden"><image ${atributos} width="160" height="92" preserveAspectRatio="none"/></svg>`;
   const capas = pinta => CAPAS.map(([n, x, y]) => `<path${pinta ? ` class="capa-${n}" fill="var(--si-masc-${n}, var(--flip-acento, #3D5FE6))"` : ''} transform="translate(${x} ${y})" d="${CUERPO}"/>`).join('');
   shutter.insertAdjacentHTML('beforeend', `
     <svg class="silueta" viewBox="0 0 88 84" aria-hidden="true">
       <defs>
-        ${ZONAS.map(z => `<mask id="siZona-${z}" x="-4" y="-4" width="96" height="92" maskUnits="userSpaceOnUse" style="mask-type:alpha"><image class="si-zona" data-zona="${z}" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/></mask>`).join('')}
+        ${ZONAS.map(z => `<mask id="siZona-${z}" x="-4" y="-4" width="96" height="92" maskUnits="userSpaceOnUse" style="mask-type:alpha">${ventana(`class="si-zona" data-zona="${z}"`)}</mask>`).join('')}
         ${['verde', 'rojo', 'azul'].map(c => `<pattern id="siPatron-${c}" width="256" height="256" patternUnits="userSpaceOnUse"><image id="si-grano-masc-${c}" width="256" height="256"/></pattern>`).join('')}
       </defs>
-      ${GRUPOS.map((g, i) => `<image${i ? '' : ' id="siCuerpo"'} class="horneada" data-grupo="${g}" x="-4" y="-4" width="96" height="92" preserveAspectRatio="none"/>`).join('')}
+      ${GRUPOS.map((g, i) => ventana(`${i ? '' : 'id="siCuerpo" '}class="horneada" data-grupo="${g}"`)).join('')}
       ${ZONAS.map(z => `<rect class="si-grano-cuerpo si-grano-${z}" x="-4" y="-4" width="96" height="92" mask="url(#siZona-${z})"/>`).join('')}
       <g transform="translate(-2.0139528 -5.7885711) scale(1.2463874)">
         <g fill="none" stroke="var(--flip-borde-disparador, none)" stroke-width="1.043" stroke-linejoin="round">${capas(false)}</g>
@@ -318,6 +321,8 @@
       ['marfil', '--si-marfil', 22, 'r'], ['peligro', '--si-peligro', 22, 'r'], ['pildora', '--si-visor-pildora', 22, 'r'],
       ['banda-tecla', '--si-banda-tecla', 22, 'r'], ['banda-ficha', '--si-banda-ficha', 22, 'r'], ['banda', '--si-banda', 22, 'r'], ['carta', '--si-carta', 22, 'r'], ['banda-carta-22', '--si-banda-carta', 22, 'r'],
       ['banda-carta', '--si-banda-carta', 16, 'r'], ['acento-16', '--si-acento', 16, 'r'], ['tecla-12', '--si-tecla', 12, 'r'], ['acento-12', '--si-acento', 12, 'r'],
+      ['tecla-10', '--si-banda-tecla', 10, 'r'], ['acento-10', '--si-acento', 10, 'r'],
+      ['pista', '--si-banda', 8.5, 'r'],                            // Foto/Video, 34 × 17
       ['banda-tecla-8', '--si-banda-tecla', 8, 'r'], ['acento-8', '--si-acento', 8, 'r'],
       ['acento-osc-8', '--si-acento-pulsado', 8, 'r'],                 // (v166: lo elegido en la bandeja de cámara, 6:1 con su tinta)
       ['hoja', '--si-banda', 26, 'h'], ['hoja-clara', '--si-fondo', 26, 'h'], ['marco-mini', '--si-banda', 12, 'm'],
@@ -327,7 +332,7 @@
       ['mascota', null, 0, 'mascota'],                              // el cuerpo del disparador, con el mismo canto limpio
     ];
     // El canto mide en px CSS: el corte de cada radio (R + 2 de margen para la caída que sale de la pieza).
-    const CORTES = { 22: 24, 16: 18, 12: 14, 8: 10, 6: 8, h26: 28 };
+    const CORTES = { 22: 24, 16: 18, 12: 14, 10: 12, 8.5: 10.5, 8: 10, 6: 8, h26: 28 };
     let escala = 0, urls = [], vuelta = 0, horneadas = 0, ms = 0, timer = 0, azul = null;
     // Los rangos del ruido azul (128 × 128, toroidal). Si la imagen no llega, vale un ruido blanco de
     // la misma forma: el canto sale punteado igual, solo que menos parejo.
@@ -399,8 +404,12 @@
     // Lo horneado se aplica con todo lo demás, a la vez, al final (todas): nunca se ve a medias.
     const MARGEN = 4;                                               // px CSS de aire para el canto limpio
     const DESFASE = { atras: [37, 71], medio: [83, 19], frente: [0, 0] };
-    function hornearMascota(s, colores, sale) {
+    function medidasMascota(s) {
       const W = Math.round((88 + 2 * MARGEN) * s), H = Math.round((84 + 2 * MARGEN) * s);
+      return { W, H, w: Math.round(W * 2 / 3), h: Math.round(H * 2 / 3) };
+    }
+    function hornearMascota(s, colores, sale) {
+      const { W, H, w, h } = medidasMascota(s), fin = W * H + w * h;
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const g = cv.getContext('2d', { willReadFrequently: true });
       const cuerpo = new Path2D(CUERPO);
@@ -423,10 +432,11 @@
       };
       const alfa = {};
       const lienzo = pinta => {
-        const c = document.createElement('canvas'); c.width = W; c.height = H;
-        const cx = c.getContext('2d'), img = cx.createImageData(W, H);
-        pinta(img.data);
-        cx.putImageData(img, 0, 0);
+        const c = document.createElement('canvas'); c.width = W + w; c.height = H;
+        const cx = c.getContext('2d'), d = new Uint8ClampedArray(fin * 4);
+        pinta(d);
+        cx.putImageData(new ImageData(d.subarray(0, W * H * 4), W, H), 0, 0);
+        cx.putImageData(new ImageData(d.subarray(W * H * 4), w, h), W, 0);
         return c;
       };
       // lo que se ve de cada capa (enfrente entera; en medio, lo que no tapa la de enfrente; atrás, el resto)
@@ -441,10 +451,25 @@
           g.fillStyle = '#000'; g.fill(cuerpo);
           const d = g.getImageData(0, 0, W, H).data, dentro = new Uint8Array(W * H);
           for (let i = 0; i < W * H; i++) dentro[i] = d[i * 4 + 3] >= 128 ? 1 : 0;
-          const aDentro = distancia(dentro, 1), aFuera = distancia(dentro, 0), a = new Float32Array(W * H), [dx, dy] = DESFASE[nombre];
+          const aDentro = distancia(dentro, 1), aFuera = distancia(dentro, 0), a = new Float32Array(fin), [dx, dy] = DESFASE[nombre];
           for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
             const i = y * W + x, q = (dentro[i] ? -(aFuera[i] - 0.5) : aDentro[i] - 0.5) / s;
             a[i] = punto(q, umbral(x, y, dx, dy));
+            aDentro[i] = q;
+          }
+          // Muestrear la distancia con signo antes de aplicar la caída. El viewBox de
+          // 88 se ve a 56 px (52 en horizontal). No se vuelve a rasterizar el trazado.
+          const campo = aDentro;
+          for (let y = 0; y < h; y++) {
+            const py = (y + 0.5) * H / h - 0.5, fila = Math.floor(py), dy0 = py - fila;
+            for (let x = 0; x < w; x++) {
+              const px = (x + 0.5) * W / w - 0.5, col = Math.floor(px), dx0 = px - col;
+              const i = fila * W + col;
+              const arriba = campo[i] * (1 - dx0) + campo[i + 1] * dx0;
+              const abajo = campo[i + W] * (1 - dx0) + campo[i + W + 1] * dx0;
+              const q = arriba * (1 - dy0) + abajo * dy0;
+              a[W * H + y * w + x] = punto(q * (56 / 88), umbral(x, y, dx, dy));
+            }
           }
           alfa[nombre] = a;
         }),
@@ -452,7 +477,7 @@
         ...GRUPOS.map(grupo => () => {
           const [fr, me, at] = ORDEN[grupo].map(c => colores[c]), pila = [[at, alfa.atras], [me, alfa.medio], [fr, alfa.frente]];
           sale('mascota-' + grupo, lienzo(d => {
-            for (let i = 0; i < W * H; i++) {
+            for (let i = 0; i < fin; i++) {
               let r = 0, v = 0, b = 0, a = 0;
               for (const [c, al] of pila) { const k = al[i]; if (!k) continue; r = c[0] * k + r * (1 - k); v = c[1] * k + v * (1 - k); b = c[2] * k + b * (1 - k); a = k + a * (1 - k); }
               if (a > 0.004) { d[i * 4] = Math.round(r / a); d[i * 4 + 1] = Math.round(v / a); d[i * 4 + 2] = Math.round(b / a); d[i * 4 + 3] = Math.round(255 * a); }
@@ -463,7 +488,7 @@
         () => {
           for (const zona of ZONAS) sale('mascota-' + zona, lienzo(d => {
             const a = alfa[zona], t = tapa[zona];
-            for (let i = 0; i < W * H; i++) { const k = a[i] * t(i); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = Math.round(255 * k); }
+            for (let i = 0; i < fin; i++) { const k = a[i] * t(i); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = Math.round(255 * k); }
           }));
         },
       ];
@@ -509,7 +534,9 @@
           continue;
         }
         const t = performance.now();
-        const cv = hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], E, perfiles);
+        // Las dos tintas de radio 10 comparten perfil. En estas caras basta un tramo repetible de 24 u.
+        const tramo = r === 10 || r === 8.5 ? Math.round(24 * s) : E;
+        const cv = hornear(color(body, variable), r, forma, cortes[forma === 'h' ? 'h26' : r], tramo, perfiles);
         trabajo += performance.now() - t;
         codifica(nombre, forma, cv);
       }
@@ -525,9 +552,15 @@
       // Todas a la vez: ninguna pieza se queda con la textura del tema de antes.
       const root = document.documentElement.style;
       for (const [k, v] of props) root.setProperty(k, v);
-      for (const [r, c] of Object.entries(cortes)) root.setProperty('--si-sl-' + r, String(c));
-      for (const img of shutter.querySelectorAll('.silueta .horneada')) { const u = mascota['mascota-' + img.dataset.grupo]; if (u) img.setAttribute('href', u); }
-      for (const img of shutter.querySelectorAll('.silueta .si-zona')) { const u = mascota['mascota-' + img.dataset.zona]; if (u) img.setAttribute('href', u); }
+      for (const [r, c] of Object.entries(cortes)) root.setProperty('--si-sl-' + r.replace('.', '_'), String(c));
+      // Respetar los redondeos físicos también a 2.6× y 3.4×. El original sigue midiendo 96 × 92.
+      const { W, H, w, h } = medidasMascota(s);
+      shutter.style.setProperty('--si-masc-escala', `${W / w}, ${H / h}`);
+      for (const img of shutter.querySelectorAll('.silueta :is(.horneada, .si-zona)')) {
+        const u = mascota['mascota-' + (img.dataset.grupo || img.dataset.zona)];
+        img.setAttribute('width', 96 * (W + w) / W);
+        if (u) img.setAttribute('href', u);
+      }
       escala = s; horneadas = props.length + Object.keys(mascota).length; ms = Math.round(trabajo);
       const viejas = urls;
       urls = nuevas;

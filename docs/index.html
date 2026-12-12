@@ -3600,12 +3600,45 @@ html body[data-piel="objeto"].camara-un-nivel #camDeck :is(#deckAdjust, #deckFli
 html body.camara-un-nivel #camDeck :is(#deckAdjust, #deckFlip) > * { grid-area: 1 / 1; }
 html body.camara-un-nivel #camDeck :is(#deckAdjust, #deckFlip) > svg { position: relative; inset: auto; transform: none; }
 html body.camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] .cam-capture-face { background-color: var(--nav-active) !important; }
+/* La fila de captura (z 4) queda encima de .grano-sobre (z 3). El verde de la mascota
+   es el mismo --si-acento, horneado sin la compensación de esa capa. */
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] .cam-capture-face {
+  --si-g-pieza: var(--si-g-masc-verde);
+}
 html body.camara-un-nivel #camDeck #deckAdjust[aria-pressed="true"] svg { color: var(--nav-on-active) !important; }
 html body.camara-un-nivel #camDeck #deckModeSwitch .cam-capture-face { gap: 1px; align-content: center; }
 html body.camara-un-nivel #camDeck #cameraContext #cameraFamily,
 html body.camara-un-nivel #camDeck #navPicker .nav-option { font-weight: 800; }
-/* Grano bajo la tinta, sobre las caras compactas y la cápsula del interruptor. */
-html body[data-piel="interfaz"].camara-un-nivel #camDeck .deck-main .cam-capture-face { position: relative; }
+/* INTERFAZ · El borde de 1 px reserva el mismo sitio. El núcleo hasta el padding tapa
+   juntas a densidades fraccionarias y deja el canto al horno. La caja táctil queda limpia. */
+html body[data-piel="interfaz"].camara-un-nivel #camDeck .deck-main .cam-capture-face {
+  position: relative; border-color: transparent;
+}
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #deckModeSwitch .cam-mode-track {
+  border-color: transparent; background: var(--si-banda); --si-g-pieza: var(--si-g-fondo);
+}
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext :is(#navCameraToggle, #cameraColorOpen, #cameraFavOpen, #cameraSection, #btnCamEditClose),
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #deckModeSwitch .cam-capture-face {
+  position: relative; isolation: isolate; --si-g-pieza: var(--si-g-banda-tecla);
+}
+html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck #cameraContext :is(#navCameraToggle, #cameraColorOpen, #cameraFavOpen, #cameraSection, #btnCamEditClose),
+html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck .deck-main :is(#deckAdjust, #deckFlip, #deckModeSwitch) .cam-capture-face {
+  background-clip: padding-box;
+  border-image: var(--si-f-tecla-10) var(--si-sl-10) fill / 12px / var(--si-borde-outset) repeat;
+}
+html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck #deckAdjust[aria-pressed="true"] .cam-capture-face {
+  border-image-source: var(--si-f-acento-10);
+}
+html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck #deckModeSwitch .cam-mode-track {
+  background-clip: padding-box;
+  border-image: var(--si-f-pista) var(--si-sl-8_5) fill / 10.5px / var(--si-borde-outset) repeat;
+}
+/* Con foto se conserva la miniatura. El papel solo se pinta en la galería vacía. */
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #deckGallery.has-shot .cam-capture-face { background-clip: padding-box; }
+html body[data-piel="interfaz"].camara-un-nivel.si-bordes-listos #camDeck #deckGallery:not(.has-shot) .cam-capture-face {
+  background: var(--si-tecla) padding-box !important;
+  border-image: var(--si-f-tecla-12) var(--si-sl-12) fill / 14px / var(--si-borde-outset) repeat;
+}
 /* La familia activa va por encima del grano de encima (z 7): su tesela es la de su tinta sin
    compensar (tinta = ficha de banda en todas las paletas) y cubre la cápsula entera, no la franja
    de 26 px que dejaba el --si-iy de las pestañas de antes. (Con más peso que la regla común de
@@ -3618,13 +3651,19 @@ body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]
   background: var(--si-g-pieza) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat;
   opacity: var(--si-grano-intensidad);
 }
-body[data-piel="interfaz"].camara-un-nivel :is(.cam-mode-track, #deckGallery) { --si-g-pieza: var(--si-g-tecla); }
+body[data-piel="interfaz"].camara-un-nivel #deckGallery { --si-g-pieza: var(--si-g-tecla); }
 body[data-piel="interfaz"].camara-un-nivel .cam-mode-thumb {
   background-color: var(--si-tinta); --si-g-pieza: var(--si-g-tinta-sola);
 }
-/* El cuerpo horneado del disparador se dibuja aquí a menor escala que su horneado: sin esto el canto
-   baja de 1.5 px CSS y se ve recortado a tijera. */
-body[data-piel="interfaz"].camara-un-nivel #deckShutter .silueta .horneada { filter: blur(.65px); }
+/* Se muestra la parte compacta del mismo PNG en las seis ventanas del disparador. */
+body[data-piel="interfaz"].camara-un-nivel #camDeck #deckShutter .silueta :is(.horneada, .si-zona) {
+  transform-origin: 0 0; transform: scale(var(--si-masc-escala, 1.5)) translateX(-96px);
+}
+/* La estrella de Cámaras ocupa ::after y la flecha de Volver ocupa ::before.
+   La muestra de color se dibuja por encima de la textura de su tecla. */
+body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) #camDeck #cameraContext :is(#navCameraToggle, #cameraColorOpen, #cameraFavOpen, #cameraSection)::before,
+body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) #camDeck #cameraContext #btnCamEditClose::after,
+body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) #camDeck #deckModeSwitch .cam-capture-face::before,
 body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) :is(
   #deckAdjust .cam-capture-face,
   #deckFlip .cam-capture-face, .cam-mode-track, .cam-mode-thumb
@@ -3633,9 +3672,13 @@ body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]
   background: var(--si-g-pieza) var(--grano-posicion, 0 0) / var(--si-grano-tam) var(--si-grano-tam) repeat;
   opacity: var(--si-grano-intensidad);
 }
+body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext :is(#navCameraToggle, #cameraColorOpen, #cameraFavOpen, #cameraSection)::before,
+body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext #btnCamEditClose::after,
+body[data-piel="interfaz"].camara-un-nivel #camDeck #deckModeSwitch .cam-capture-face::before { z-index: -1; }
 body[data-piel="interfaz"].camara-un-nivel :is(#deckGallery .cam-capture-face > svg, .cam-mode-thumb) { z-index: 1; }
 /* La galería sin tomas dibuja su cara dormida en ::after: su grano va en ::before, bajo la tinta. */
 html body[data-piel="interfaz"].camara-un-nivel.si-grano-piezas:not([data-grano="no"]) #camDeck #deckGallery:not(.has-shot) .cam-capture-face::before {
+  filter: none;
   content: '' !important; display: block !important; position: absolute !important; inset: 0 !important; z-index: 0 !important;
   width: auto !important; height: auto !important; border: 0 !important; border-image: none !important;
   border-radius: inherit !important; pointer-events: none;
@@ -3937,15 +3980,20 @@ html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #pale
 }
 /* INTERFAZ: teclas y pestañas de la bandeja con la misma mancha de 8 px que las fichas (sin la píldora
    dentro del rectángulo ni el filo de 1 px de la v165). */
-html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button, .cs-chip) {
+html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button, .cs-chip, .cs-segment) {
   border-color: transparent !important;
+}
+/* El ::before de la ficha ya trae núcleo y canto. La base opaca de la tira taparía su caída. */
+html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-bank :is(.cs-chip, .cs-segment) {
+  background: none !important;
 }
 html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button):not(#si-z) {
   --si-f: var(--si-f-banda-tecla-8); --si-sl: var(--si-sl-8); --si-bw: 10px; --si-r: 8px; background: none !important;
 }
 html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button):not(#si-z):is(.is-on, .active, [aria-pressed="true"], [aria-selected="true"]),
 html body[data-piel="interfaz"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-bank :is(.cs-chip, .cs-segment):is([aria-pressed="true"], [aria-checked="true"]) {
-  --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc-8); color: var(--si-sobre-acento) !important;
+  --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc-8); --si-g-pieza: var(--si-g-acento-pulsado);
+  color: var(--si-sobre-acento) !important;
 }
 html body[data-piel="interfaz"].si-bordes-listos.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button):not(#si-z)::before {
   border-radius: 8px !important;

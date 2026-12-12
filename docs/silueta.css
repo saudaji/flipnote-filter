@@ -1154,7 +1154,7 @@ body[data-piel="interfaz"] :is(#shellModule, .deck-group.is-on, #shellTop #btnCa
   --si-g-pieza: var(--si-g-banda-ficha);
 }
 body[data-piel="interfaz"] :is(#deckModeSwitch, .hw-candy) { --si-g-pieza: var(--si-g-tecla); }
-body[data-piel="interfaz"] #deckAdjust[aria-pressed="true"] { --si-g-pieza: var(--si-g-tinta); }
+body[data-piel="interfaz"]:not(.camara-un-nivel) #deckAdjust[aria-pressed="true"] { --si-g-pieza: var(--si-g-tinta); }
 body[data-piel="interfaz"] #palettes #csSections .cs-key[aria-selected="true"] {
   --si-m: var(--si-acento-pulsado); --si-f: var(--si-f-acento-osc);
   --si-g-pieza: var(--si-g-acento-pulsado);
@@ -1171,7 +1171,9 @@ body[data-piel="interfaz"] :is(.nav-strip-tile, .nav-strip-mode, .cs-chip, .cs-s
 body[data-piel="interfaz"] :where(.hw-keycap, #shellLauncher .launcher-head .camera-back) { --si-g-pieza: var(--si-g-tecla); }
 body[data-piel="interfaz"] :where(.hw-keycap.is-on) { --si-g-pieza: var(--si-g-acento); }
 
-body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) :is(#shellModule, .deck-group.is-on, #deckModeSwitch, .hw-candy,
+/* En las dos bandas el grano vive en la cara de 48 × 40. La caja de toque queda limpia. */
+body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) :is(#shellModule, .deck-group.is-on,
+  :is(#deckModeSwitch, .hw-candy):not(:where(.camara-un-nivel #camDeck .deck-main *)),
   #navRail [data-nav-open="variants"], #navRail [data-nav-previous], .nav-strip-tile, .nav-strip-mode, #shellTop #btnCamEditClose,
   .cs-bank :is(.cs-chip, .cs-segment), #palettes :is(.cs-key, .cs-keys button), .cs-rack :is(.cs-key, .cs-keys button),
   .launcher-card, .launcher-sub, .launcher-head .guia-enlaces button, .splash-door, .viewer-actions button, .flip-settings-panel button,

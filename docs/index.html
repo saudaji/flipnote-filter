@@ -12635,11 +12635,19 @@ function switchTab(tab, casete = false) {
   if (_flipAssetsPending(assets)) {
     // Mientras llega el módulo, el descanso de la cámara decide con el destino y no con el módulo que se deja.
     window._flipTabPending = tab;
+    window._flipCasetePending = casete;
     _flipEnsure(assets).then(() => { if (turn === _flipTabTurn) switchTab(tab, casete); },
-      error => { if (turn === _flipTabTurn) window._flipTabPending = null; _flipLoadError(error); });
+      error => {
+        if (turn !== _flipTabTurn) return;
+        window._flipTabPending = null;
+        window._flipCasetePending = false;
+        window.flipShell?.syncTab(activeTab);
+        _flipLoadError(error);
+      });
     return;
   }
   window._flipTabPending = null;
+  window._flipCasetePending = false;
   if (activeTab === 'cam' && tab !== 'cam') _stopRecorderSafely(recorder);
   if (activeTab === 'ascii' && tab !== 'ascii') _stopRecorderSafely(asciiRecorder);
   if (!casete && document.body.hasAttribute('data-sono-casete')) flipSonoAparatos.salir();

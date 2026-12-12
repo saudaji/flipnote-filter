@@ -39,7 +39,8 @@
   // ── La instantánea ──────────────────────────────────────────────────────────
   function estado() {
     const s = { v: FORMATO, t: Date.now(), modulo: modulo(), familia: intenta(() => camFamily), variante: intenta(() => camVariant), lado: intenta(() => facingMode) };
-    if (s.modulo === 'sono' && document.body.hasAttribute('data-sono-casete')) s.casete = true;
+    if (s.modulo === 'sono' && (window._flipTabPending
+      ? window._flipCasetePending : document.body.hasAttribute('data-sono-casete'))) s.casete = true;
     if (intenta(() => camEditOpen)) s.consola = 1;
     const zoom = intenta(() => (camZoomSupported && camZoomValue > camZoomMin + 0.01 ? Math.round(camZoomValue * 100) / 100 : 0));
     if (zoom) s.zoom = zoom;

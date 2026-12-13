@@ -2,11 +2,12 @@
 // Aparato de SONO (contrato en sono-aparatos.js): dibujo horneado + piezas por cuadro, y al final sus teclas.
 (() => {
 'use strict';
-function dibujar(canvas, colocar, listo) {
+function dibujar(canvas, colocar, listo, alCaja=listo) {
  const pi=Math.PI,tau=pi*2,cos=Math.cos,sin=Math.sin,cap=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
  const tintas=['#c5391e','#25745d','#2f568e','#d49c24','#784475','#343437'];
- let g,Z,seed=744,panel,transform,night=false,ritual=false;
+ let g,Z,seed=744,panel,transform,night=false,ritual=false,dens=2,repetir=false;
  const buffers=new Set(),patterns={},paths=new Map(),mono='PUNTOS';
+ let enCurso=null;
  // Tras hornear sólo se conserva de cada material la parte que se vuelve a texturizar (teclas hundidas, cinta, perilla).
  const recortes={};
  function cv(w,h){
@@ -41,19 +42,19 @@ function stamp(t,x,y,height,c,align,limit,f,ax){
  let sy=height/b.alto,sx=Math.min(sy,limit/b.ancho);
  scope(()=>{g.translate(x-(align==='center'?.5:align==='right'?1:0)*b.ancho*sx,y-height*.5);g.scale(sx,sy);g.translate(-b.x,-b.y);g.fillStyle=c;g.fill(p)})
 }
-function matrix(t,x,y,h,c,align,max){
+function matrix(t,x,y,h,c,align,max,video=false){
  const a=Array.from(t,ch=>flipLetras.glifo('video',ch)),px=h/14;
  const total=a.reduce((s,ch)=>s+(ch?.w||6)+2,-2),dx=Math.min(px,max/Math.max(total,1));
  let q=new Path2D(),u=0;
  for(let ch of a){
-  if(ch)for(let i=0;i<ch.px.length;i+=2)q.rect(u+ch.px[i],ch.px[i+1],1.02,.93);
+  if(ch)for(let i=0;i<ch.px.length;i+=2)q.rect(u+ch.px[i],ch.px[i+1],1.02,video?1.02:.93);
   u+=(ch?.w||6)+2
  }
  scope(()=>{g.translate(x-total*dx*(align==='center'?.5:align==='right'?1:0),y-h/2);g.scale(dx,px);paint(q,c)})
 }
 function txt(t,x,y,s,c='#282720',a='left',b=700,font='',max=720){
  const width=Math.min(max,Math.max(s*.75,t.length*s*.69));
- if(font===mono)return matrix(t,x,y,s*.74,c,a,width);
+ if(font===mono||font==='video')return matrix(t,x,y,s*.74,c,a,width,font==='video');
  stamp(t,x,y,s*.754,c,a,width,'GORDA',{peso:b>=850?.87:.57,ancho:.32})
 }
 const mid=(t,x,y,s,c,b,font,max)=>txt(t,x,y,s,c,'center',b,font,max)
@@ -87,8 +88,8 @@ function grit(x,y,w,h,n=30){
 function* material(kind){
  for(const r of recortes[kind]||[])release(r.c);
  delete recortes[kind];
- const w=1970,h=1130,a=cv(w,h),c=a.getContext('2d'),prev=new Float32Array(w);
- const brush=kind==='metal';
+ const w=1970,h=1130,a=enCurso=cv(w,h),c=a.getContext('2d'),prev=new Float32Array(w);
+ const brush=kind==='metal',tela=kind==='cloth';
  let state=4868+kind.length*69;
  const noise=()=>((state=(1664525*state+1013904223)>>>0)/4294967296);
  for(let i=0;i<2*h;i++)noise();
@@ -100,8 +101,9 @@ function* material(kind){
    for(let x=0;x<w;x++){
     const n=noise()+noise()-1;
     if(brush)m=.961*m+.039*n;
-    const z=brush?.47*run+.13*n+.54*m:n*.32+(n<-.74?-.48:0);
-    const l=brush?72*run+123*m:n*18;
+    // La tela de la caja: trama de cinco y pasadas de tres, sobre el mismo ruido (la secuencia de la lámina).
+    const z=brush?.47*run+.13*n+.54*m:tela?n*.32+.0608*((x%5)-2)*(((y+i)%5)-2):n*.32+(n<-.74?-.48:0);
+    const l=brush?72*run+123*m:tela?((y+i)%3-1)*16:n*18;
     const u=(z-left)*.85+(z-prev[x])*.67;prev[x]=left=z;
     const tone=126+l-96*u+65*Math.max(0,-u-.27);
     v[j++]=tone;v[j++]=tone;v[j++]=tone;v[j++]=255
@@ -110,14 +112,14 @@ function* material(kind){
   c.putImageData(data,0,y);
   yield;
  }
- patterns[kind]=a
+ patterns[kind]=a;enCurso=null
 }
 function texture(p,kind='abs',alpha=.15){
  scope(()=>{g.globalAlpha*=Math.min(.95,alpha*1.25);g.globalCompositeOperation='soft-light';
  // Tras hornear, el material es un recorte: la misma transformación, desplazada a su origen.
  for(const {c,x,y} of recortes[kind]||[{c:patterns[kind],x:0,y:0}]){
   const m=new DOMMatrix().translate(-185,-136).scale(.56);if(x||y)m.translateSelf(x,y);
-  let t=g.createPattern(c,'no-repeat');t.setTransform(m);paint(p,t)}})
+  let t=g.createPattern(c,repetir?'repeat':'no-repeat');t.setTransform(m);paint(p,t)}})
 }
 // Coordenadas locales → muestras del material (la misma transformación de texture()).
 const muestra=(x,y)=>[(x+185)/.56,(y+136)/.56];
@@ -312,8 +314,8 @@ function layout(){
  const pos=([x,y,k],u,v,w,h)=>({x:x+u*k,y:y+v*k,w:w*k,h:h*k});
  const areas={door:pos(cinta,21,16,433,216),volume:pos(vol,592,151,82,80),counter:pos(vol,484,161,99,48)};
  for(let key of keys)areas[key.t]=key;
- colocar(areas,panel);
- return {W,Hh,tall,left,span,top,bank,railY,split,room,scale,bx,by,extraX,extraY,keys,ih,f,vx,vy,cinta,vu,vol}
+ if(!est)colocar(areas,panel);
+ return {W,Hh,tall,left,span,top,bank,railY,split,room,scale,bx,by,extraX,extraY,keys,ih,f,vx,vy,cinta,vu,vol,areas}
 }
 function tecla({x,y,w,h:kh,t},down){
  key(x,y,w,kh,t,t==='play'?'red':t==='eject'?'coal':'bone',down,cap(kh/47,1.04,1.4));
@@ -391,35 +393,47 @@ function colocarCinta(fn){
   fn()
  }))
 }
+// Lo que cada lugar trae de fábrica (lámina 01-caja): resina, lado, minutos, el giro de la tira y cuánto lleva
+// enrollado en el estante. La cinta del lugar 1 es la de la casetera aprobada.
+const RESINA=[['#a39c7e','#4e4c3f','#8f876e','#2a2d26'],['#acc4be','#54605f','#6f807d','#2a3133'],
+ ['#e4d9b3','#ab956e','#d1c5a6','#6b6050'],['#939aa9','#353945','#65687c','#20212c'],
+ ['#b7927a','#573a31','#835f51','#251b19'],['#979887','#373633','#505151','#262323']];
+const LADO=['A','B','A','A','B','A'],MINUTOS=['60','90','46','60','90','60'],GIRO_TIRA=[-.026,.015,-.014,-.034,.008,-.018];
+const fabrica=c=>((c?.lugar||1)-1)%6;
+// La tinta azul de la mano sobre el título real. La semilla es la del lugar: la misma cinta se escribe igual.
+const semillaDe=lugar=>lugar>1?'98-'+(lugar-1):'98';
+function tinta(titulo,x,y,w,h,lugar,renglones=2){
+ const M=globalThis.sonoMano;
+ if(!M)return null;
+ const r=M.rotulo(titulo,{x,y,ancho:w,alto:h},semillaDe(lugar),{escala:+(Z/dens).toFixed(3),renglones});
+ scope(()=>{g.lineCap=g.lineJoin='round';const a=g.globalAlpha;
+  for(const t of r.trazos){g.globalAlpha=a*t.opacidad;paint(new Path2D(t.d),null,'#173451',t.grosor)}});
+ return r;
+}
+// La tira de papel rasgada con el título a mano y su subrayado (sólo si no hay colas que tropiecen con él).
+function tira(item,n,clave){
+ turn(116,39,GIRO_TIRA[n],()=>{
+  shadow(()=>P('M0 1L4 3L6 0L215 1L212 5L216 7L214 11L216 16L213 24L216 26L0 27L3 24L0 20L2 12L0 6Z','#f7d994'),1.2,1.2);
+  texture(box(4,2,206,22,0),'abs',.38)
+  const r=tinta(item.titulo,8,1,198,25.3,item.lugar);
+  if(r&&r.renglones===1&&r.texto&&!/[gjpqy]/.test(r.texto))line(13,25,127,23,'#254364ac',.74);
+  rotulos[clave]=r&&{texto:r.texto,ojo:+r.ojo.toFixed(2),renglones:r.renglones,recortado:r.recortado};
+ })
+}
 function carcasa(item){
- const color=tintas[item.tinta];
+ const n=fabrica(item),color=tintas[item.tinta]||tintas[0];
  let outline=box(53,28,368,190,10);cast(outline,ritual?27:3,ritual);
  if(ritual)for(let j=8;j>0;j--){box(53+j*.35,28+j,368,190,10,j===5?'#15171c':'#726d5a')}
- let shell=box(53,28,368,190,10,grad(52,28,410,224,'#a39c7e','#4e4c3f','#8f876e','#2a2d26'),'#b9b7a8',1.3)
+ let shell=box(53,28,368,190,10,grad(52,28,410,224,...RESINA[n]),'#b9b7a8',1.3)
  texture(shell,'abs',.13);
  box(57,31,360,183,8,null,'#25231f',1.5)
  for(let x of [66,408])for(let y of [40,204])screw(x,y,4.1);
  box(76,34,322,48,5,V(34,48,'#e7dcbb','#ffefd2','#dfceae'));
  box(76,71,322,14,0,color);box(76,76,322,2,0,'#ffe2ac');
- box(83,40,27,25,2,'#23231e');mid('A',96,53,19,'#fff7e0',900)
+ box(83,40,27,25,2,'#23231e');mid(LADO[n],96,53,19,'#fff7e0',900)
  line(119,62,337,62,'#928471',.65)
-
- turn(116,39,-.026,()=>{
- shadow(()=>P('M0 1L4 3L6 0L215 1L212 5L216 7L214 11L216 16L213 24L216 26L0 27L3 24L0 20L2 12L0 6Z','#f7d994'),1.2,1.2);
- texture(box(4,2,206,22,0),'abs',.38)
- g.lineCap=g.lineJoin='round';
- const ink='#173451';
- if(/^bah[ií]a\s*\/\s*98$/i.test(item.titulo)){
- P('M18 24L26 4 M13 12Q37 -4 42 4C46 9 32 12 25 13C51 9 42 24 20 21 M60 11Q55 6 48 15C41 25 55 23 60 12Q55 26 67 18L78 1L68 20Q85 2 83 15Q80 27 93 15L96 10Q88 29 104 16Q110 7 118 12Q109 8 104 17Q100 28 119 11Q113 25 130 17 M97 6L103 1 M141 25L157 1 M177 10Q174 2 169 8Q160 20 176 12Q174 21 165 24 M187 11C205 2 190 0 186 9S204 21 186 23S187 10 193 8',null,ink,1.85);
- P('M20 23L26 7M70 19L78 3M46 18Q45 23 52 20M107 21L115 16',null,'#294665bc',2)
- line(13,25,127,23,'#254364ac',.74)
- }else{
-  const nombre=item.titulo.toUpperCase().replace(/[^A-ZÑÁÉÍÓÚÜ0-9 .-]/g,' ').trim();
-  txt((nombre||'CINTA '+item.lugar).slice(0,23),12,14,18,ink,'left',700,undefined,192);
-  line(12,24,143,23,ink,.7)
- }
- })
- txt('60',388,54,24,'#282923','right',900);
+ tira(item,n,'casetera');
+ txt(MINUTOS[n],388,54,24,'#282923','right',900);
  box(75,85,324,94,5,'#171713','#b8b4a6',1.1)
  for(let [x,y] of [[71,89],[403,89],[71,174],[403,174]])dot(x,y,2.6,'#171918','#efe1be',.6)
  for(let x of [154,321]){
@@ -533,26 +547,328 @@ function* preparar(){
  yield* piezas();
  // Después del horneado: el metal sólo lo pide la cara de la perilla; el plástico, las teclas hundidas y la cinta.
  if(patterns.metal)recortar('metal',[[...muestra(633-27,188-27),...muestra(633+27,188+27)]]);
+ recortarPlastico();
+}
+function recortarPlastico(){
  const teclas=geo.keys.reduce((z,{x,y,w,h})=>[Math.min(z[0],x),Math.min(z[1],y),Math.max(z[2],x+w),Math.max(z[3],y+h)],[1e9,1e9,-1e9,-1e9]);
  // El papel de la etiqueta se texturiza dentro de su propio giro: muestras en sus coordenadas locales.
  recortar('abs',[[...muestra(teclas[0],teclas[1]),...muestra(teclas[2],teclas[3])],[...muestra(53,28),...muestra(421,218)],[...muestra(4,2),...muestra(210,24)]])
 }
+// ── La caja de cintas (lámina 01-caja): el estante dentro del mismo lienzo ──
+// Capas al abrirla (cediendo el hilo): «vacía» (la caja con sus seis cunas sin cinta ni letrero) y «llena» (las cintas
+// reales en su lugar, LIBRE en los vacíos, EN USO donde falta la que está en la casetera). Por cambio sólo se compone:
+// la llena, el hueco de la que está en la mano (copiado de la vacía, con su letrero) y la cinta levantada, que es un
+// recorte horneado al tomarla; encima la luz de la ventana, como en la lámina. Sin cuadros si nada cambia.
+const GIRO_CUNA=[-.003,.004,-.008,.009,-.003,.002],VUELTA=[.33,.72,.07,.51,.80,.28];
+// estLleno/estVacio: las capas a la vista (sólo existen al tamaño actual); estSucia: hay que hornearlas otra vez
+// (al abrir, al cambiar los lugares o al girar). Mientras se hornea se ven las anteriores, o el frente si no hay.
+let est=null,estGeo=null,estLleno=null,estVacio=null,estMano=null,estReceta=null,estSucia=false,estHechos=0,estFirma='';
+const rotulos={};
+function medirEstante(){
+ const p=panel,aw=p.w*p.k,ah=p.h*p.k,tall=aw/ah<1.23;
+ const k=tall?Math.min(aw/380,ah/680):Math.min(aw/704,ah/356),W=aw/k,H=ah/k;
+ const cols=tall?2:3,rows=6/cols,gap=8;
+ const bw=(W-40-(cols-1)*gap)/cols,bh=(H-58-(rows-1)*gap)/rows;
+ const kc=Math.min((bw-13)/368,(bh-28)/198);
+ const cunas=Array.from({length:6},(_,i)=>{
+  const X=20+(i%cols)*(bw+gap),Y=26+Math.floor(i/cols)*(bh+gap),fila=Math.floor(i/cols);
+  return {X,Y,bw,bh,cx:X+bw/2,cy:Y+bh/2-3.4,fila,abajo:fila<rows/2?1:-1};
+ });
+ const pe={width:p.width,height:p.height,left:p.left,top:p.top,k,w:W,h:H,ew:p.width/k,eh:p.height/k,x:-p.left/k,y:-p.top/k,tall};
+ return {pe,W,H,cols,rows,gap,bw,bh,kc,cunas,t:[k*dens,0,0,k*dens,p.left*dens,p.top*dens],Z:k*dens};
+}
+// Dibuja con la geometría de la caja (panel, transformación y escala de sombras) y vuelve a la del frente.
+// La caja lleva su propia semilla (la secuencia de la lámina) aunque el frente pinte entre dos pasos, y su tela y su
+// plástico se repiten más allá del material si la caja es más alta que él (vertical).
+let semillaCaja=744;
+function conCaja(c,fn){
+ const viejo=[panel,transform,Z,g,seed];
+ panel=estGeo.pe;transform=estGeo.t;Z=estGeo.Z;g=c.getContext('2d');g.setTransform(...transform);
+ seed=semillaCaja;repetir=true;
+ try{fn()}finally{semillaCaja=seed;repetir=false;[panel,transform,Z,g,seed]=viejo}
+}
+function flecha(x,y,c,k=1){turn(x,y,0,()=>P('M-4 -10H4V0H10L0 10L-10 0H-4Z',c,'#27232c55',.6),k)}
+function objetivo(x,y,w,h,r,c){
+ const b=box(x,y,w,h,r);
+ scope(()=>{g.shadowBlur=6*Z;g.shadowColor=c;paint(b,c+'18',c,2.5);g.shadowBlur=0;g.setLineDash([7,4]);paint(box(x+4,y+4,w-8,h-8,r),null,c,1)})
+}
+function bisagra(x,y,w){
+ part(x,y,1,()=>{
+  well(-5,-6,w+10,19,4);
+  box(-1,0,w+2,10,3,V(0,10,'#a4814d','#efe9c5','#685039','#382429'));
+  for(let j=0;j<5;j++){
+   const u=j*w/5;
+   box(u,-4,w/5-1,16,1.7,V(-4,16,'#3a3b3b','#fafafa','#bbb8af','#565458','#1e1c22'),'#161519',.6);
+   line(u+1,0,u+1,9,'#fff9',.65);line(u+3,-1,u+w/5-2,-1,'#fff',.63)
+  }
+ })
+}
+function enganche(x,y,n,activo){
+ turn(x,y,0,()=>{
+  const q=P('M-31 8L-27 -5Q-26 -9 -20 -9H20Q26 -9 27 -5L31 8Z');
+  shadow(()=>paint(q,activo?'#ed6028':V(-9,19,'#706a5f','#272828','#171719'),'#181714',.85),2,1.9);
+  relief(q,-28,-8,56,16,1);
+  for(let a of [-1,1])for(let j=0;j<3;j++)line((16+j*2.5)*a,-4,(16+j*2.5)*a,4,'#fbefce61',.7);
+  mid(String(n+1).padStart(2,'0'),0,-.4,12,'#fff1cd',800,'video')
+ })
+}
+// La cinta completa del estante: la de la lámina con el título, la tinta y la resina reales de su lugar.
+function cintaEstante(c,z=4){
+ const n=fabrica(c),levantada=z>5,vuelta=n*1.61;
+ let outline=box(53,28,368,190,10);cast(outline,z,levantada);
+ if(levantada)for(let j=8;j>0;j--){box(53+j*.35,28+j,368,190,10,j===5?'#15171c':'#726d5a')}
+ let shell=box(53,28,368,190,10,grad(52,28,410,224,...RESINA[n]),'#b9b7a8',1.3)
+ texture(shell,'abs',.13);
+ box(57,31,360,183,8,null,'#25231f',1.5)
+ for(let x of [66,408])for(let y of [40,204])screw(x,y,4.1);
+ box(76,34,322,48,5,V(34,48,'#e7dcbb','#ffefd2','#dfceae'));
+ box(76,71,322,14,0,tintas[c.tinta]||tintas[0]);box(76,76,322,2,0,'#ffe2ac');
+ box(83,40,27,25,2,'#23231e');mid(LADO[n],96,53,19,'#fff7e0',900)
+ line(119,62,337,62,'#928471',.65)
+ tira(c,n,z>5?'mano':'caja'+c.lugar);
+ txt(MINUTOS[n],388,54,24,'#282923','right',900);
+ box(75,85,324,94,5,'#171713','#b8b4a6',1.1)
+ for(let [x,y] of [[71,89],[403,89],[71,174],[403,174]])dot(x,y,2.6,'#171918','#efe1be',.6)
+ // La película sale de la bobina izquierda, pasa por guías, cabeza y rodillo.
+ const played=VUELTA[n],lrad=Math.sqrt(625+(1-played)*2739),rrad=Math.sqrt(625+played*2739);
+ for(let [x,r,phase] of [[154,lrad,.31+vuelta*1.69],[321,rrad,-.48+vuelta*2.08]]){
+  dot(x,132,60,'#282821','#afa98e',1);dot(x,132,58.5,'#1b1814');
+  dot(x,132,r,cone(x,132,phase*.38,'#170d08','#583624','#170d0b','#402821','#170d08'))
+  for(let j=25;j<r;j+=.64)arc(x,132,j,0,tau,rand()<.5?'#e7ab7444':'#120704aa',.29)
+  arc(x,132,r-2.5,phase,phase+.49,'#ffab7257',2);arc(x,132,26,phase+pi,phase+pi+.58,'#ffce9669',1.2)
+  dot(x,132,24.5,'#bbb399','#090b09',1.6);dot(x,132,22,V(110,44,'#fffcee','#c6bfa6'));
+  for(let j=0;j<6;j++)turn(x,132,phase+j*pi/3,()=>{box(-5,-20,10,6,2.5,'#625d50','#fff4d5',.8);box(-3,-19,6,4,1,'#282922')})
+  dot(x,132,12.8,'#0e0f0e','#585340',1);
+  for(let j=0;j<6;j++)turn(x,132,phase+.48+j*pi/3,()=>box(-1.8,-13.5,3.6,6.5,.65,'#e8e4cf'))
+  dot(x,132,7,sun(x,132));dot(x,132,4.6,'#30302b');dot(x,131,2,'#77746b')
+ }
+ box(215,116,48,35,4,'#e4e0c2a6','#151512',1);
+ for(let i=0;i<11;i++)line(219+i*4,128,219+i*4,i%5===0?139:134,'#262622',.8)
+ mid('0     50    100',239,145,6.3,'#222',600,mono);
+ P('M92 212L104 177H371L384 212Z','#433f33a0','#c2b89c',1)
+ for(let x of [96,378]){dot(x,199,9,sun(x,199));dot(x,199,4,'#282922')}
+ function thread(x,r,u,sign){
+  let dx=u-x,dy=67,dist=Math.hypot(dx,dy),k=(r-9)/dist,q=sign*Math.sqrt(1-k*k);
+  let nx=(dx*k-dy*q)/dist,ny=(dy*k+dx*q)/dist,p=new Path2D();
+  p.arc(x,132,r,Math.atan2(ny,nx)+sign*.34,Math.atan2(ny,nx),sign>0);
+  p.lineTo(u+9*nx,199+9*ny);p.arc(u,199,9,Math.atan2(ny,nx),pi/2,sign>0);p.lineTo(237,208)
+  shadow(()=>paint(p,null,'#2d140d',3.3),1.6,1.2)
+  paint(p,null,'#855138',1.65);paint(p,null,'#d69f69',.43)
+ }
+ thread(154,lrad,96,1);thread(321,rrad,378,-1)
+ for(let x of [156,303])dot(x,201,5,'#0f100f','#a69f8e',1);
+ screw(237,187,3)
+ // Ventana de la caja, cinta expuesta en el canto inferior y ejes sin arrastre.
+ glass(76,86,322,92,5,.51);
+ for(const cx of [131,181,282,348]){box(cx,208,22,9,2,'#29241d','#c4bba4',.75);line(cx+1,213,cx+21,213,'#a86c39',1.8)}
+ line(60,30,413,30,'#fffcdc99',1);
+}
+function ponerCinta(x,y,k,angulo,c,z=4){part(x,y,k,()=>turn(0,0,angulo,()=>{g.translate(-237,-123);cintaEstante(c,z)}))}
+// La caja sin cunas: piel, caja, bandeja de una pieza, bisagras, tornillos y serigrafía.
+function fondoCaja(){
+ const {W,H}=estGeo;
+ skin(['#fffce9','#ede0bd','#c0b5a3']);
+ const caja=box(7,12,W-14,H-25,15,V(12,H,'#87816e','#f2e5c3','#948875','#756a59'),'#5b5147',1.4);
+ texture(caja,'abs',.49);relief(caja,7,12,W-14,H-25,2);
+ let bandeja=box(12,19,W-24,H-41,12,grad(18,19,W,H,'#413d35','#16191c','#473e38','#1e1b1a'),'#fff4db',1.1);
+ texture(bandeja,'abs',.61);inset(12,19,W-24,H-41,12,11);
+ for(let v of [.17,.83])bisagra(W*v-39,8,78);
+ for(const u of [12,W-12])for(const v of [12,H-12])screw(u,v,3.4);
+ part(W*.5,11,1,()=>{
+  mid('S O N O',0,0,13,'#2b2b25',900);
+  for(const side of [-1,1])for(let j=0;j<3;j++)line(side*46,-3+j*3,side*114,-3+j*3,'#6f6556',.64)
+ });
+}
+// Una cuna: modo 'vacia' (sin nada dentro), 'libre', 'uso' (su cinta está en la casetera) o la cinta del lugar.
+function cuna(i,modo,c){
+ const {X,Y,bw,bh,cx,cy}=estGeo.cunas[i],k=estGeo.kc,w=368*k,h=190*k;
+ let fondo=box(X-2,Y-2,bw+4,bh+4,10,V(Y,bh,'#9c8e75','#685e50','#4c443c','#d2c6ad'),'#181515',.84);
+ texture(fondo,'abs',.38);
+ const p=well(X,Y,bw,bh,9,'#201f21');
+ clip(p,()=>{
+  let tapiz=box(X,Y,bw,bh,9,V(Y,bh,'#171819','#3c3832','#292724'));
+  texture(tapiz,'cloth',.58);
+  for(const a of [-1,1]){
+   for(let j=0;j<5;j++){const u=cx+a*(w*.36+4*j);line(u,Y+7,u,Y+bh-8,'#100e1294',2);line(u+.9,Y+9,u+.9,Y+bh-10,'#f5dfaa3b',.8)}
+   let x0=cx+a*83.5*k,y0=cy+9*k;
+   dot(x0,y0,16*k,'#121416','#544c44',1);
+   shadow(()=>dot(x0,y0,11*k,sun(x0,y0)),3.8,3.2);
+   dot(x0,y0,7*k,'#4b4438');dot(x0-.4,y0-.8,4*k,'#161619');
+   for(const b of [-1,1])box(cx+a*w*.44-6,cy+b*(h/2+3)-2,12,4,1.5,V(cy+b*(h/2+3)-2,4,'#dfd5b7','#62574a','#332a26'))
+  }
+  if(modo==='libre'||modo==='uso')letrero(i,modo);
+  else if(modo!=='vacia')ponerCinta(cx,cy,k,GIRO_CUNA[i],c,5);
+  // Los dos resortes de sujeción quedan por encima del canto.
+  for(let a of [-1,1]){
+   const u=cx+a*(w/2+1)-4;
+   shadow(()=>box(u,cy-16,8,32,3,H(u,8,'#302b29','#9b8a72','#514a42','#252225')),1.5,2);
+   for(let l=0;l<6;l++)line(u+1,cy-11+l*4,u+7,cy-11+l*4,'#181718',1)
+  }
+ });
+ inset(X,Y,bw,bh,9,7);
+ enganche(cx,Y+bh-6,i,false);
+}
+// El letrero de un hueco: LIBRE (con su cruz), EN USO, EN MANO o SOLTAR (con su flecha), en VIDEO.
+function letrero(i,modo){
+ const {X,Y,bw,cx,cy,abajo}=estGeo.cunas[i],destino=modo==='soltar',mano=modo==='mano';
+ const c=destino?'#ffce78':'#cfbea2';
+ if(destino)flecha(cx,cy-16,c,.94);
+ else if(modo==='libre'){line(cx-7,cy-14,cx+7,cy-14,c,1.8);line(cx,cy-21,cx,cy-7,c,1.8)}
+ mid(destino?'SOLTAR':mano?'EN MANO':modo==='uso'?'EN USO':'LIBRE',cx,cy+(mano?-22*abajo:modo==='uso'?0:17),10,c,700,'video',65);
+ grit(X+5,Y+2,bw-11,4,80)
+}
+// Los cerrojos del canto inferior (cierran la caja) y la serigrafía.
+function pieCaja(){
+ const {W,H}=estGeo;
+ for(const u of [W*.22,W*.78]){
+  part(u,H-13,1,()=>{
+   well(-33,-8,66,20,5);
+   shadow(()=>box(-30,-6,60,16,4,V(-6,16,'#ece1c6','#a28b6a','#4f463a')),2,2);
+   for(let i=-6;i<=6;i++)line(3*i,-2,3*i,7,'#372c2199',1.3)
+  })
+ }
+ mid('C A S E T E     /     0 6',W/2,H-11,9,'#362d25',800);
+}
+// Pose de la cinta en la mano (la de la lámina en «mano»): hacia el centro y fuera de su fila, más grande y alta.
+function poseMano(i){
+ const {cx,cy,bh,abajo}=estGeo.cunas[i];
+ return {x:cx+(estGeo.W/2-cx)*.42,y:cy+abajo*bh*.59,k:estGeo.kc*1.26,a:-.128};
+}
+const firmaCaja=()=>est?[estGeo.W,estGeo.H,estGeo.Z,est.enUso,est.slots.map(c=>c?[c.lugar,c.rev,c.titulo,c.tinta].join(':'):'').join('|'),!!globalThis.sonoMano].join('/'):'';
+function* hornearCaja(){
+ const firma=firmaCaja();
+ if(!patterns.abs)yield* material('abs');
+ if(!patterns.cloth)yield* material('cloth');
+ const w=base.width,h=base.height;
+ const vacia=cv(w,h),llena=cv(w,h);
+ semillaCaja=744;
+ conCaja(vacia,fondoCaja);yield;
+ llena.getContext('2d').drawImage(vacia,0,0);
+ for(let i=0;i<6;i++){
+  const c=est.slots[i];
+  conCaja(vacia,()=>cuna(i,'vacia'));
+  conCaja(llena,()=>cuna(i,!c?'libre':est.enUso===i+1?'uso':'cinta',c));
+  yield;
+ }
+ for(const c of [vacia,llena])conCaja(c,pieCaja);
+ estFirma=firma;
+ release(estLleno);release(estVacio);release(estMano?.c);estMano=null;
+ estVacio=vacia;estLleno=llena;
+ // Tras hornear: la tela no se vuelve a usar; el plástico queda en su recorte de siempre (la cinta y la tira).
+ release(patterns.cloth);delete patterns.cloth;
+ recortarPlastico();
+}
+// La cinta levantada en su propio recorte (con su sombra alta), para moverla con el dedo sin redibujarla.
+function hornearMano(i){
+ release(estMano?.c);estMano=null;
+ const c=est.slots[i];if(!c)return;
+ // La caja girada más el alcance de su sombra (desplazamiento y desenfoque de z = 27).
+ const q=poseMano(i),ca=Math.abs(Math.cos(q.a)),sa=Math.abs(Math.sin(q.a));
+ const rx=(184*ca+95*sa+80)*q.k,ry=(184*sa+95*ca+80)*q.k;
+ const lienzo=cv(Math.ceil(2*rx*estGeo.Z),Math.ceil(2*ry*estGeo.Z));
+ const viejo=[panel,transform,Z,g],save=seed;
+ panel=estGeo.pe;Z=estGeo.Z;transform=[Z,0,0,Z,rx*Z,ry*Z];g=lienzo.getContext('2d');g.setTransform(...transform);
+ seed=744+i*97;
+ try{ponerCinta(0,0,q.k,q.a,c,27)}finally{[panel,transform,Z,g]=viejo;seed=save}
+ estMano={c:lienzo,rx,ry,i};
+}
+function pintarCaja(s){
+ const firma=[est.levantado,est.arrastre?[est.arrastre.x.toFixed(1),est.arrastre.y.toFixed(1),est.arrastre.sobre].join(','):'',canvas.width].join('/');
+ if(firma===est.pintado)return false;
+ if(canvas.width!==estLleno.width||canvas.height!==estLleno.height){canvas.width=estLleno.width;canvas.height=estLleno.height}
+ const viejo=[panel,transform,Z];
+ panel=estGeo.pe;transform=estGeo.t;Z=estGeo.Z;
+ try{
+  usar(canvas);
+  copiar(estLleno);
+  const i=est.levantado-1;
+  if(i>=0){
+   const {X,Y,bw,bh,cx}=estGeo.cunas[i],sobre=!!est.arrastre?.sobre;
+   clip(box(X-3,Y-3,bw+6,bh+6,10),()=>copiar(estVacio));
+   clip(box(X,Y,bw,bh,9),()=>letrero(i,sobre?'soltar':'mano'));
+   if(sobre){objetivo(X,Y,bw,bh,9,'#ffb149');enganche(cx,Y+bh-6,i,true)}
+   if(!estMano||estMano.i!==i)hornearMano(i);
+   const q=poseMano(i),a=est.arrastre,x=a?a.x-a.dx:q.x,y=a?a.y-a.dy:q.y;
+   if(estMano)g.drawImage(estMano.c,x-estMano.rx,y-estMano.ry,2*estMano.rx,2*estMano.ry);
+  }
+  const {x,y,ew,eh}=panel;
+  scope(()=>{g.globalCompositeOperation='multiply';g.drawImage(campo,x-.2*ew,y-.36*eh,1.52*ew,1.84*eh)});
+ }finally{[panel,transform,Z]=viejo}
+ est.pintado=firma;cuadros++;
+ return false;
+}
+// Abrir (o refrescar con otros lugares) la caja. Las capas se hornean si cambió algo de lo que se ve.
+function abrirCaja(slots,enUso){
+ const nuevo=!est;
+ est={...(est||{levantado:0,arrastre:null}),slots,enUso};
+ estGeo=estGeo&&!nuevo?estGeo:medirEstante();
+ if(est.levantado&&!slots[est.levantado-1])est.levantado=0;
+ est.pintado=null;
+ if(firmaCaja()!==estFirma||!estLleno){estSucia=true;estReceta=null;encolar()}
+ return !!estLleno&&!estSucia;
+}
+function cerrarCaja(){
+ // Un material a medio generar (se cerró antes de acabar) no se queda ocupando memoria.
+ if(estReceta&&enCurso){release(enCurso);enCurso=null}
+ est=null;estSucia=false;estReceta=null;estFirma='';
+ release(estLleno);release(estVacio);release(estMano?.c);estLleno=estVacio=estMano=null;
+ release(patterns.cloth);delete patterns.cloth;
+ if(patterns.abs&&!recipe)recortarPlastico();
+ const w=base.width,h=base.height;
+ if(!fijo){fijo=cv(w,h);vidrio=cv(w,h)}
+ last={};
+ if(geo)colocar(geo.areas,panel);
+}
+// Del puntero a unidades de la caja.
+function enCaja(x,y){
+ const r=canvas.getBoundingClientRect(),pe=estGeo.pe;
+ return [(x-r.left-pe.left)/pe.k,(y-r.top-pe.top)/pe.k];
+}
+function cunaEn(u,v){return estGeo.cunas.findIndex(q=>u>=q.X&&u<=q.X+q.bw&&v>=q.Y&&v<=q.Y+q.bh)}
+// Las teclas de la caja, en unidades de la caja (≥ 44 px las pone el base).
+function areasCaja(){
+ const areas={},pe=estGeo.pe,min=44/pe.k;
+ estGeo.cunas.forEach((q,i)=>{areas['lugar'+(i+1)]={x:q.X,y:q.Y,w:q.bw,h:q.bh-4}});
+ const {W,H}=estGeo;
+ areas.cierre={x:W*.22-33,y:H-21,w:66,h:20};areas.cierre2={x:W*.78-33,y:H-21,w:66,h:20};
+ const i=est.levantado-1;
+ if(i>=0){
+  const q=poseMano(i),a=est.arrastre,cx=a?a.x-a.dx:q.x,cy=a?a.y-a.dy:q.y;
+  // La tira (título) arriba y el cuerpo debajo, sin encimarse aunque el base las lleve a 44 px.
+  const tira={x:cx-121*q.k,y:cy-90*q.k,w:216*q.k,h:Math.max(min,32*q.k)};
+  const tope=tira.y+tira.h;
+  areas.rotulo=tira;areas.mano={x:cx-184*q.k,y:tope,w:368*q.k,h:Math.max(min,cy+95*q.k-tope)};
+ }
+ areas.archivos=areas['lugar'+((est.slots.findIndex(c=>!c)+1)||1)];
+ return areas;
+}
+function colocarCaja(){colocar(areasCaja(),{left:estGeo.pe.left,top:estGeo.pe.top,k:estGeo.pe.k})}
 let base,fijo,vidrio,campo,noche,rollo,nucleo,geo,focos,recipe,ready=false,fin=false,suspendido=false;
 let last={},rotulo,contador,cuadros=0,horneados=0;
 const canal=new MessageChannel();
 let pendiente=false;
+const porHornear=()=>recipe||est&&estSucia;
 function encolar(){
- if(pendiente||fin||suspendido||!recipe)return;
+ if(pendiente||fin||suspendido||!porHornear())return;
  pendiente=true;
  canal.port2.postMessage(0)
 }
+// El frente primero; después, si está abierta y le falta, la caja (las dos ceden el hilo cada ~3 ms).
 function hornear(){
  pendiente=false;
- if(fin||suspendido||!recipe)return;
+ if(fin||suspendido||!porHornear())return;
  const start=performance.now();
  do{
-  if(recipe.next().done){
-   recipe=null;ready=true;horneados++;listo();return
+  if(recipe){
+   if(recipe.next().done){recipe=null;ready=true;horneados++;if(!(est&&estSucia)){listo();return}}
+  }else{
+   if(!estReceta)estReceta=hornearCaja();
+   if(estReceta.next().done){
+    estReceta=null;estSucia=false;estHechos++;est.pintado=null;
+    // Abierta y lista: el frente no se ve; sus capas de estado se sueltan hasta cerrarla.
+    release(fijo);release(vidrio);fijo=vidrio=null;last={};
+    colocarCaja();alCaja();return
+   }
   }
  }while(performance.now()-start<3);
  encolar()
@@ -562,14 +878,17 @@ function redimensionar(){
  if(fin||suspendido)return;
  const p=medir();
  if(panel && ['width','height','left','top','k','w','h'].every(key=>p[key]===panel[key]))return;
- panel=p;geo=layout();ready=false;last={};night=false;
- const quedan=new Set([campo,patterns.abs,patterns.metal,...Object.values(recortes).flat().map(r=>r.c)]);
+ panel=p;ready=false;last={};night=false;
+ const quedan=new Set([campo,patterns.abs,patterns.metal,patterns.cloth,...Object.values(recortes).flat().map(r=>r.c)]);
  for(const c of buffers)if(!quedan.has(c))release(c);
- const d=Math.min(3,Math.max(2,devicePixelRatio),Math.sqrt(4200000/(p.width*p.height)));
+ const d=dens=Math.min(3,Math.max(2,devicePixelRatio),Math.sqrt(4200000/(p.width*p.height)));
+ geo=layout();
  const w=Math.round(p.width*d),h=Math.round(p.height*d);
  // Durante el giro el navegador conserva el último cuadro hasta poder sustituirlo de una vez.
  base=cv(w,h);fijo=cv(w,h);vidrio=cv(w,h);noche=null;contador=null;rotulo='';
  Z=p.k*d;transform=[Z,0,0,Z,p.left*d,p.top*d];
+ // Con la caja abierta, su geometría y sus capas siguen al nuevo tamaño (después del frente).
+ if(est){estGeo=medirEstante();estLleno=estVacio=estMano=null;estSucia=true;estReceta=null;estFirma='';est.pintado=null;colocarCaja()}
  recipe=preparar();encolar()
 }
 function usar(c){
@@ -613,6 +932,8 @@ function iluminar(){
 }
 function pintar(s){
  if(!ready||fin||suspendido)return;
+ if(est&&estLleno)return pintarCaja(s);
+ if(!fijo){const w=base.width,h=base.height;fijo=cv(w,h);vidrio=cv(w,h);last={}}
  const {item,puerta,tiempo,duracion,volumen,beat,estado,presion,display}=s;
  night=s.noche;ritual=puerta==='mano';
  const nueva=last.item!==item||last.puerta!==puerta||last.noche!==night;
@@ -669,21 +990,60 @@ function suspender(value){
  if(!value&&!fin){redimensionar();encolar()}
 }
 function destruir(){
- fin=true;recipe=null;canal.port1.close();canal.port2.close();
+ fin=true;recipe=null;estReceta=null;est=null;canal.port1.close();canal.port2.close();
  for(const c of buffers)release(c);
  paths.clear();canvas.width=canvas.height=0;
 }
-return { redimensionar, pintar, suspender, destruir, datos:()=>({cuadros,horneados,ready,beat:last.beat,tiempo:last.tiempo,display:last.display}) };
+// Lo que ocupan los lienzos del aparato (para medir memoria): megapíxeles, MB y cuántos.
+function memoria(){
+ let px=canvas.width*canvas.height,n=canvas.width?1:0;
+ for(const c of buffers)if(c.width){px+=c.width*c.height;n++}
+ return {mpx:+(px/1e6).toFixed(2),mb:+(px*4/1048576).toFixed(1),lienzos:n};
 }
-// Las teclas de la casetera sobre el estado común: puerta, transporte, contador y volumen.
+return { redimensionar, pintar, suspender, destruir,
+ caja:{abrir:abrirCaja,cerrar:cerrarCaja,colocar:colocarCaja,en:enCaja,cunaEn,poseMano,
+  get abierta(){return !!est},get lista(){return !!(est&&estLleno)},get estado(){return est},get geo(){return estGeo}},
+ datos:()=>({cuadros,horneados,ready,beat:last.beat,tiempo:last.tiempo,display:last.display,rotulos:{...rotulos},...memoria(),
+  estante:est?{abierto:true,listo:!!estLleno&&!estSucia,horneados:estHechos,levantado:est.levantado,enUso:est.enUso,arrastre:est.arrastre?{...est.arrastre}:null,
+   lugares:est.slots.map(c=>c?c.lugar:0),marco:estGeo?[estGeo.pe.left,estGeo.pe.top,estGeo.pe.k]:null}:null}) };
+}
+// Las teclas de la casetera sobre el estado común: puerta, transporte, contador y volumen; con la caja abierta, sus
+// seis cunas, la cinta en la mano (cuerpo y tira) y los dos cerrojos que la cierran.
+const FRENTE=['door','counter','volume','eject','rew','play','ff','pause','stop'];
+const NOMBRES={casetera:'CASETERA',estereo:'ESTÉREO',computadora:'COMPUTADORA',tocadiscos:'TOCADISCOS',muesca:'MUESCA'};
+
+const CAJA=['lugar1','lugar2','lugar3','lugar4','lugar5','lugar6','cierre','cierre2','rotulo','mano'];
+// La letra a mano se pide a demanda la primera vez que un aparato la usa (un solo archivo para todos).
+function pedirMano(listo){
+ if(globalThis.sonoMano)return;
+ let s=document.querySelector('script[data-sono-mano]');
+ if(!s){s=document.createElement('script');s.src='./sono-mano.js';s.async=false;s.dataset.sonoMano='';document.head.append(s)}
+ s.addEventListener('load',listo,{once:true});
+}
 flipSonoAparatos.registrar({
  id:'casetera',nombre:'CASETERA',lienzo:'sonoCasete',puerta:'door',
  textos:{estante:'CINTAS',soporte:'CINTA',este:'ESTA CINTA',leyendo:'LEYENDO LA CINTA',reproducir:'PULSA REPRODUCIR',intactas:'TUS CINTAS SIGUEN INTACTAS'},
  puertas:['abierta','mano','apoyada','cerrada'],
- teclas:{door:'METER CINTA',counter:'TIEMPO RESTANTE',volume:'VOLUMEN',eject:'EXPULSAR',rew:'REBOBINAR',play:'REPRODUCIR',ff:'AVANZAR',pause:'PAUSA',stop:'ALTO'},
+ teclas:{door:'METER CINTA',counter:'TIEMPO RESTANTE',volume:'VOLUMEN',eject:'EXPULSAR',rew:'REBOBINAR',play:'REPRODUCIR',ff:'AVANZAR',pause:'PAUSA',stop:'ALTO',
+  lugar1:'CINTA 01',lugar2:'CINTA 02',lugar3:'CINTA 03',lugar4:'CINTA 04',lugar5:'CINTA 05',lugar6:'CINTA 06',
+  cierre:'CERRAR LA CAJA',cierre2:'CERRAR LA CAJA',rotulo:'EDITAR LA CINTA',mano:'METER EN LA CASETERA'},
  crear(canvas,m){
-  const d=dibujar(canvas,m.colocar,m.pedir),keys=m.teclas;
+  const keys=m.teclas;
+  let enfocarCaja=false;
+  // Lista la caja: sus teclas a la vista y el foco en la cinta que suena, o en la primera.
+  function alCaja(){
+   m.refrescar();
+   if(!enfocarCaja)return;
+   enfocarCaja=false;
+   const e=d.caja.estado,n=e.enUso||(e.slots.findIndex(Boolean)+1)||1;
+   m.enfocar(keys['lugar'+n]);
+  }
+  const d=dibujar(canvas,m.colocar,m.pedir,()=>alCaja());
+  pedirMano(()=>{if(d.caja.abierta)d.caja.abrir(d.caja.estado.slots,d.caja.estado.enUso);m.refrescar()});
   let movimiento=false;
+  const dos=n=>String(n).padStart(2,'0');
+  const caja=()=>d.caja.abierta?d.caja.estado:null;
+  const enUsoDe=v=>v.item&&(v.item.aparato||'casetera')==='casetera'&&v.dentro?v.item.lugar:0;
   // Mantener avance o retroceso mueve la preselección; soltar la confirma.
   function mantener(g){
    const dir=g.tecla==='ff'?1:-1;
@@ -691,8 +1051,34 @@ flipSonoAparatos.registrar({
    g.timer=setTimeout(()=>mantener(g),70);
   }
   function limpiar(){keys.door.classList.remove('sonoDestino');movimiento=false}
+  function cerrar(foco=true){
+   d.caja.cerrar();m.refrescar();
+   if(foco){const v=m.vista();m.enfocar(v.item?keys.door:document.getElementById('sonoArchivos'))}
+  }
+  function levantar(n){const e=caja();e.levantado=n;e.arrastre=null;d.caja.colocar();m.refrescar();m.enfocar(keys.mano)}
+  function devolver(){const e=caja(),n=e.levantado;e.levantado=0;e.arrastre=null;d.caja.colocar();m.refrescar();if(n)m.enfocar(keys['lugar'+n])}
+  // La cinta de la mano sale de la caja hacia la casetera: el ritual de siempre, desde el primer paso.
+  function aCasetera(){
+   const e=caja(),c=e&&e.slots[e.levantado-1];
+   if(!c)return;
+   cerrar(false);m.preparar(c);
+  }
+  function tocar(n){
+   const e=caja(),c=e.slots[n-1];
+   if(e.levantado===n){devolver();return}
+   if(e.enUso===n){cerrar();return}
+   if(!c){if(e.levantado)devolver();m.elegir(n);return}
+   levantar(n);
+  }
   return {...d,
    mandos(s){
+    const e=caja();
+    // Una cinta que llega a la mano por otro camino (las vistas del estante) cierra la caja.
+    if(e&&s.enMano)d.caja.cerrar();
+    const abierta=d.caja.abierta,lista=abierta&&d.caja.lista,ec=caja();
+    for(const k of FRENTE){const h=abierta;if(keys[k].hidden!==h)keys[k].hidden=h}
+    for(const k of CAJA){const h=!lista||((k==='mano'||k==='rotulo')&&!ec.levantado);if(keys[k].hidden!==h)keys[k].hidden=h}
+    if(abierta)document.getElementById('sonoArchivos').hidden=true;
     keys.door.disabled=!s.item;
     const leyenda=s.puerta==='mano'?'METER CINTA':s.puerta==='apoyada'?'CERRAR TAPA':s.ampliado?'VOLVER A LA BARRA':'ABRIR CINTAS';
     keys.door.setAttribute('aria-label',leyenda);keys.door.title=leyenda;
@@ -700,11 +1086,25 @@ flipSonoAparatos.registrar({
     keys.counter.setAttribute('aria-pressed',String(s.resto));
     keys.play.setAttribute('aria-pressed',String(['marcha','espera'].includes(s.transporte.estado)));
     keys.pause.setAttribute('aria-pressed',String(s.transporte.estado==='pausa'));
+    if(lista){
+     const pon=(k,l)=>{keys[k].setAttribute('aria-label',l);keys[k].title=l};
+     ec.slots.forEach((c,i)=>{
+      const n=i+1,pistas=c?c.pistas.length+(c.pistas.length===1?' PISTA':' PISTAS'):'';
+      pon('lugar'+n,!c?'LUGAR '+dos(n)+' · LIBRE · ELEGIR ARCHIVOS':ec.levantado===n?'CINTA '+dos(n)+' · EN LA MANO · DEVOLVER A SU LUGAR':
+       ec.enUso===n?'CINTA '+dos(n)+' · '+c.titulo.toUpperCase()+' · EN LA CASETERA · VOLVER':'CINTA '+dos(n)+' · '+c.titulo.toUpperCase()+' · '+pistas+' · TOMAR');
+     });
+     const c=ec.levantado&&ec.slots[ec.levantado-1];
+     if(c){pon('mano','METER EN LA CASETERA · '+c.titulo.toUpperCase());pon('rotulo','EDITAR LA CINTA '+dos(ec.levantado)+' · '+c.titulo.toUpperCase())}
+    }
     return {leyenda};
    },
    foco:paso=>paso===3?keys.play:keys.door,
    pulsar(id){
     const s=m.vista();
+    if(id.startsWith('lugar')){tocar(+id.slice(5));return}
+    if(id==='mano'){aCasetera();return}
+    if(id==='rotulo'){const e=caja(),c=e.slots[e.levantado-1];devolver();if(c)m.editar(c);return}
+    if(id==='cierre'||id==='cierre2'){cerrar();return}
     if(id==='door'){
      if(s.enMano)m.avanzar();
      else if(s.dentro){if(s.ampliado)m.ampliar(false);else m.abrir();m.refrescar()}
@@ -717,6 +1117,36 @@ flipSonoAparatos.registrar({
     else if(id==='rew'||id==='ff')m.buscar(m.leer().tiempo+(id==='ff'?10:-10));
    },
    gesto(fase,g,e,dx,dy){
+    const ec=caja();
+    // En la caja: arrastrar una cinta (de su cuna o de la mano) la saca; soltarla sobre su cuna la devuelve y en
+    // cualquier otro sitio la lleva a la casetera.
+    if(ec&&d.caja.lista&&(g.tecla.startsWith('lugar')||g.tecla==='mano')){
+     if(fase==='inicio'){
+      const n=g.tecla==='mano'?ec.levantado:+g.tecla.slice(5);
+      if(!ec.slots[n-1]||ec.enUso===n)return;
+      g.caja={n,movido:false,deMano:g.tecla==='mano'};return;
+     }
+     const q=g.caja;if(!q)return false;
+     if(fase==='mover'){
+      if(!q.movido&&Math.hypot(dx,dy)<9)return;
+      const [u,v]=d.caja.en(e.clientX,e.clientY);
+      if(!q.movido){
+       q.movido=true;
+       const p=d.caja.poseMano(q.n-1),[u0,v0]=d.caja.en(g.x,g.y);
+       // Se agarra por donde se tocó: la cinta en la mano, o la de la cuna llevada a la pose de la mano.
+       const ancla=g.tecla==='mano'?[u0-p.x,v0-p.y]:[0,0];
+       ec.levantado=q.n;ec.arrastre={x:u,y:v,dx:ancla[0],dy:ancla[1],sobre:false};
+      }
+      ec.arrastre.x=u;ec.arrastre.y=v;ec.arrastre.sobre=d.caja.cunaEn(u,v)===q.n-1;
+      m.pedir();return;
+     }
+     // Cancelar deja todo como antes del gesto: en la mano si ya estaba en la mano; si no, en su lugar.
+     if(fase==='cancelar'){if(q.movido){ec.arrastre=null;ec.levantado=q.deMano?q.n:0;d.caja.colocar();m.refrescar()}return}
+     if(!q.movido)return false;
+     const sobre=ec.arrastre?.sobre;ec.arrastre=null;
+     if(sobre)devolver();else{ec.levantado=q.n;aCasetera()}
+     return true;
+    }
     if(fase==='inicio'){if(g.tecla==='ff'||g.tecla==='rew')g.timer=setTimeout(()=>mantener(g),350);return}
     if(fase==='mover'){
      if(g.tecla==='door'&&m.vista().puerta==='mano'){movimiento=dy>14;keys.door.classList.toggle('sonoDestino',movimiento)}
@@ -729,6 +1159,32 @@ flipSonoAparatos.registrar({
     }
     limpiar();
     return usado;
+   },
+   // Flechas entre las cunas, en el orden de la caja (filas de tres; en vertical, de dos).
+   teclado(id,e){
+    const ec=caja();
+    if(!ec||!id.startsWith('lugar'))return;
+    const cols=d.caja.geo.cols,i=+id.slice(5)-1;
+    const n={ArrowLeft:i%cols?i-1:i,ArrowRight:i%cols<cols-1?i+1:i,ArrowUp:i>=cols?i-cols:i,ArrowDown:i+cols<6?i+cols:i,Home:0,End:5}[e.key];
+    if(n===undefined)return;
+    e.preventDefault();m.enfocar(keys['lugar'+(n+1)]);
+   },
+   // La caja es el estante: el base la pide aquí en lugar de abrir su diálogo (y la refresca tras editar).
+   estante(slots){
+    const nueva=!d.caja.abierta,v=m.vista();
+    const listo=d.caja.abrir(slots,enUsoDe(v));
+    // Lo que el diálogo decía arriba de los lomos: el soporte prestado que suena no tiene cuna en esta caja.
+    if(nueva&&v.prestado)m.aviso('EN LA MÁQUINA: '+v.item.titulo+' · PRÉSTAMO DE '+(NOMBRES[v.item.aparato||'casetera']||'OTRO APARATO')+' '+dos(v.item.lugar));
+    enfocarCaja=enfocarCaja||nueva;
+    m.refrescar();
+    if(listo){d.caja.colocar();alCaja()}
+   },
+   // Escape: la cinta de la mano vuelve a su cuna; si no hay, se cierra la caja.
+   atras(){
+    const ec=caja();
+    if(!ec)return false;
+    if(ec.levantado)devolver();else cerrar();
+    return true;
    },
   };
  },

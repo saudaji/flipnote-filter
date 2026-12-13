@@ -49,12 +49,21 @@ const ultimo = c => c.addInitScript(() => { try { localStorage.setItem('flip.son
     assert.equal(await foco(), 'funda');
     assert.equal(await tecla('funda').getAttribute('aria-label'), 'PONER EL DISCO EN EL EJE');
     assert.equal(await page.locator('#sonoCintas').innerText(), 'PONER EN EL EJE');
-    // Escape antes de asentar devuelve el disco a su lomo; se vuelve a tomar del estante.
+    // Escape antes de asentar devuelve el disco a su lomo; se vuelve a tomar del estante: el cajón de discos dibujado
+    // dentro del lienzo (antes, el diálogo común). Por teclado: Intro en su funda la levanta, Intro otra vez al plato.
+    const cajon = () => page.waitForFunction(() => flipSonoAparatos.datos().estante?.listo, null, { timeout: 15000 });
+    const levantado = n => page.waitForFunction(n => flipSonoAparatos.datos().estante?.levantado === n, n, { timeout: 8000 });
     await page.keyboard.press('Escape');
     await puerta('vacio');
     await page.locator('#sonoCintas').click();
-    await page.locator('#sonoEstante [data-lugar="1"]').click();
+    await cajon();
+    assert.equal(await page.locator('#sonoEstante').evaluate(d => d.open), false, 'el cajón no es el diálogo');
+    assert.equal(await foco(), 'lugar1');
+    await page.keyboard.press('Enter'); await levantado(1);
+    assert.equal(await foco(), 'mano');
+    await page.keyboard.press('Enter');
     await puerta('funda');
+    assert.equal((await datos()).estante, null);
     await page.keyboard.press('Enter');
     await puerta('eje');
     assert.equal(await foco(), 'brazo');
@@ -104,7 +113,8 @@ const ultimo = c => c.addInitScript(() => { try { localStorage.setItem('flip.son
     await brazoEn();
     // ── Teclas a la vista, ≥ 44 px, sin encimarse, en cuatro tamaños; vertical con la funda bajo el plato ──
     const visibles = () => page.evaluate(() => {
-      const elementos = [...document.querySelectorAll('#sonoPlayer [data-tecla], #sonoNav button, #sonoAparato, #shellModule')];
+      // Las diez teclas del cajón existen ocultas (display:none) mientras el cajón está cerrado.
+      const elementos = [...document.querySelectorAll('#sonoPlayer [data-tecla]:not([hidden]), #sonoNav button, #sonoAparato, #shellModule')];
       const mal = [];
       for (const [i, b] of elementos.entries()) {
         const a = b.getBoundingClientRect(), id = b.id || b.dataset.tecla;
@@ -149,12 +159,50 @@ const ultimo = c => c.addInitScript(() => { try { localStorage.setItem('flip.son
     await page.evaluate(() => document.body.setAttribute('data-sono-atenuado', ''));
     await page.waitForFunction(() => flipSonoAparatos.datos().apagado);
     await page.evaluate(() => document.body.removeAttribute('data-sono-atenuado'));
-    // Quitar el disco: con el brazo en su descanso, un toque en el borde lo devuelve al estante.
+    // Quitar el disco: con el brazo en su descanso, un toque en el borde lo devuelve al estante (el cajón).
     assert.equal(await tecla('disco').getAttribute('aria-label'), 'QUITAR EL DISCO');
     await tecla('disco').click();
-    await page.locator('#sonoEstante [data-lugar="1"]').waitFor();
-    assert.equal(await page.locator('#sonoEstante strong').innerText(), 'DISCOS');
-    await page.locator('#sonoEstante [data-lugar="1"]').click();
+    await cajon();
+    const fundas = await page.evaluate(() => [...document.querySelectorAll('#sonoPlayer [data-tecla^="lugar"]:not([hidden])')]
+      .map(b => { const r = b.getBoundingClientRect(); return [r.width >= 44 && r.height >= 44, b.getAttribute('aria-label')]; }));
+    assert.equal(fundas.length, 6);
+    assert.ok(fundas.every(f => f[0]), 'fundas ≥ 44 px');
+    assert.match(fundas[0][1], /^DISCO 01 · .+ · 2 PISTAS · TOMAR$/);
+    assert.match(fundas[1][1], /^LUGAR 02 · LIBRE · ELEGIR ARCHIVOS$/);
+    assert.deepEqual(await page.evaluate(() => ['funda', 'disco', 'brazo', 'palanca'].map(id => document.querySelector('[data-tecla="' + id + '"]').hidden)), [true, true, true, true]);
+    // Flechas: abajo en su carril, a la derecha al otro carril.
+    await tecla('lugar1').focus(); await page.keyboard.press('ArrowDown');
+    assert.equal(await foco(), 'lugar2');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await foco(), 'lugar5');
+    // Un lugar vacío elige archivos para ESE lugar; el disco nuevo llega a la funda junto al plato.
+    const [nuevo] = await Promise.all([page.waitForEvent('filechooser'), tecla('lugar2').click()]);
+    await nuevo.setFiles([onda(440)]);
+    await page.locator('#sonoGuardar').click();
+    await puerta('funda');
+    assert.equal(await page.locator('#sonoCintas').innerText(), 'PONER EN EL EJE');
+    await page.keyboard.press('Escape'); await puerta('vacio');
+    // Soltar: sacada de su carril y soltada sobre su franja, la funda vuelve; un toque la levanta, otro la devuelve.
+    await page.locator('#sonoCintas').click(); await cajon();
+    const f1 = await tecla('lugar1').boundingBox(), fx = f1.x + f1.width / 2, fy = f1.y + f1.height / 2;
+    await page.mouse.move(fx, fy); await page.mouse.down();
+    await page.mouse.move(fx + 80, fy + 60, { steps: 5 });
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante?.arrastre?.sobre === false);
+    await page.mouse.move(fx, fy, { steps: 5 });
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante?.arrastre?.sobre === true);
+    await page.mouse.up();
+    await levantado(0);
+    await tecla('lugar1').click(); await levantado(1);
+    await tecla('lugar1').click(); await levantado(0);
+    // Los tiradores cierran el cajón.
+    await tecla('cierre').click();
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante === null);
+    await puerta('vacio');
+    // Y por arrastre hasta el plato: la funda 1 soltada fuera de su carril.
+    await page.locator('#sonoCintas').click(); await cajon();
+    await page.mouse.move(fx, fy); await page.mouse.down();
+    await page.mouse.move(fx + 260, fy + 40, { steps: 6 });
+    await page.mouse.up();
     await puerta('funda');
     assert.deepEqual(errors, []);
     // ── Sesión restaurada: el tocadiscos, el disco puesto, el brazo en su surco, detenido ──

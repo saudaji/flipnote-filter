@@ -30,7 +30,8 @@ const { onda, entrar, elegir, abrir } = require('./lib/sono-local.cjs');
     await tecla('door').press('Enter'); await estado('lista');
     await puerta('cerrada');
     const visibles = async () => page.evaluate(() => {
-      const elementos = [...document.querySelectorAll('#sonoPlayer [data-tecla], #sonoNav button, #shellModule')];
+      // Las diez teclas de la caja de cintas existen ocultas (display:none) mientras la caja está cerrada.
+      const elementos = [...document.querySelectorAll('#sonoPlayer [data-tecla]:not([hidden]), #sonoNav button, #shellModule')];
       const mal = [];
       for (const [i,b] of elementos.entries()) {
         const a = b.getBoundingClientRect(), id = b.id || b.dataset.tecla;
@@ -67,6 +68,9 @@ const { onda, entrar, elegir, abrir } = require('./lib/sono-local.cjs');
       await page.keyboard.press('Escape');
       await page.waitForFunction(n => flipSonoAparatos.datos().horneados > n,n3);
     }
+    // La etiqueta de la cinta: el título real a mano, nunca más chico que el mínimo legible a 741 × 395.
+    const rotulo = (await datos()).rotulos.casetera;
+    assert.ok(rotulo && rotulo.texto && rotulo.ojo >= await page.evaluate(() => sonoMano.MINIMO), JSON.stringify(rotulo));
     await tecla('volume').press('ArrowDown');
     assert.equal(await tecla('volume').getAttribute('aria-valuenow'),'72');
     await tecla('ff').tap();
@@ -124,10 +128,80 @@ const { onda, entrar, elegir, abrir } = require('./lib/sono-local.cjs');
     await page.waitForFunction(t => Math.abs(flipSonoAparatos.datos().tiempo - t) < .2, tiempo);
     await tecla('stop').tap();
     await page.waitForFunction(() => flipSonoAparatos.datos().tiempo === 0);
+    // ── La caja de cintas: el estante dibujado dentro del lienzo (antes, el diálogo común con seis lomos) ──
+    const cajaLista = () => page.waitForFunction(() => flipSonoAparatos.datos().estante?.listo, null, {timeout:15000});
+    const enCaja = () => page.evaluate(() => flipSonoAparatos.datos().estante);
+    const foco = () => page.evaluate(() => document.activeElement?.dataset.tecla || document.activeElement?.id);
+    const levantada = n => page.waitForFunction(n => flipSonoAparatos.datos().estante?.levantado === n, n, {timeout:8000});
+    const lugares = () => page.evaluate(() => [...document.querySelectorAll('#sonoPlayer [data-tecla^="lugar"]:not([hidden])')]
+      .map(b => { const r = b.getBoundingClientRect(); return [b.dataset.tecla, r.width >= 44 && r.height >= 44, b.getAttribute('aria-label')]; }));
+    const centro = async id => { const r = await tecla(id).boundingBox(); return [r.x + r.width/2, r.y + r.height/2]; };
     await tecla('eject').tap(); await puerta('abierta');
-    await page.locator('#sonoEstante [data-lugar="1"]').waitFor();
-    assert.equal(await page.locator('#sonoEstante [data-lugar]').count(),6);
-    await page.locator('#sonoEstante [data-lugar="1"]').tap();
+    await cajaLista();
+    assert.equal(await page.locator('#sonoEstante').evaluate(d => d.open), false, 'la caja no es el diálogo');
+    let ls = await lugares();
+    assert.equal(ls.length, 6);
+    assert.ok(ls.every(l => l[1]), 'cunas ≥ 44 px');
+    assert.match(ls[0][2], /^CINTA 01 · .+ · 1 PISTA · TOMAR$/);
+    assert.match(ls[1][2], /^LUGAR 02 · LIBRE · ELEGIR ARCHIVOS$/);
+    assert.equal(await foco(), 'lugar1');
+    assert.deepEqual(await page.evaluate(() => ['door','play','eject'].map(id => document.querySelector('[data-tecla="'+id+'"]').hidden)), [true,true,true]);
+    // Teclado: la flecha lleva a la cuna 2 (libre); Intro pide archivos para ESE lugar y la cinta nueva llega a la mano.
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await foco(), 'lugar2');
+    const [nuevo] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+    await nuevo.setFiles([onda(550)]);
+    await page.locator('#sonoGuardar').click();
+    await puerta('mano');
+    assert.equal((await datos()).estante, null, 'la cinta en la mano cierra la caja');
+    await tecla('door').tap(); await puerta('apoyada');
+    await tecla('door').tap(); await estado('lista');
+    assert.equal(await page.locator('#sonoCintas').innerText(), 'CINTAS 02');
+    // Desde la puerta (cinta dentro): la cuna de la 2 dice EN USO; un toque en ella vuelve a la casetera.
+    await tecla('door').tap(); await cajaLista();
+    assert.equal((await enCaja()).enUso, 2);
+    assert.match(await tecla('lugar2').getAttribute('aria-label'), /^CINTA 02 · .+ · EN LA CASETERA · VOLVER$/);
+    await tecla('lugar2').tap();
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante === null);
+    await puerta('cerrada');
+    // Tomar con un toque (a la mano, sobre la caja) y soltar en su lugar con otro.
+    await page.locator('#sonoCintas').click(); await cajaLista();
+    await tecla('lugar1').tap(); await levantada(1);
+    assert.equal(await foco(), 'mano');
+    assert.ok(await page.evaluate(() => ['mano','rotulo'].every(id => !document.querySelector('[data-tecla="'+id+'"]').hidden)));
+    await tecla('lugar1').tap(); await levantada(0);
+    // Arrastre: sacarla de su cuna y soltarla otra vez sobre ella la devuelve; nada cambia en la casetera.
+    let [cx, cy] = await centro('lugar1');
+    await page.mouse.move(cx, cy); await page.mouse.down();
+    await page.mouse.move(cx + 40, cy + 120, {steps:5});
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante?.arrastre?.sobre === false);
+    await page.mouse.move(cx, cy, {steps:5});
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante?.arrastre?.sobre === true);
+    await page.mouse.up();
+    await levantada(0);
+    assert.equal((await enCaja()).arrastre, null);
+    await puerta('cerrada');
+    // Teclado: Intro la levanta, Escape la devuelve a su cuna y otro Escape cierra la caja (sigue sonando la 2).
+    await tecla('lugar1').focus(); await page.keyboard.press('Enter'); await levantada(1);
+    await page.keyboard.press('Escape'); await levantada(0);
+    assert.equal(await foco(), 'lugar1');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante === null);
+    assert.equal(await page.locator('#sonoCintas').innerText(), 'CINTAS 02');
+    // Ritual completo desde la caja por arrastre: la 1 sacada de su cuna y soltada fuera va a la mano (la 2 sale).
+    await page.locator('#sonoCintas').click(); await cajaLista();
+    [cx, cy] = await centro('lugar1');
+    await page.mouse.move(cx, cy); await page.mouse.down();
+    await page.mouse.move(cx + 120, cy + 110, {steps:6});
+    await page.mouse.up();
+    await puerta('mano');
+    await tecla('door').tap(); await puerta('apoyada');
+    await tecla('door').tap(); await estado('lista');
+    assert.equal(await page.locator('#sonoCintas').innerText(), 'CINTAS 01');
+    // Y por teclado hasta la mano: Intro en la cuna, Intro en la cinta levantada.
+    await tecla('eject').tap(); await cajaLista();
+    await tecla('lugar1').focus(); await page.keyboard.press('Enter'); await levantada(1);
+    await page.keyboard.press('Enter');
     await puerta('mano'); await tecla('door').tap(); await puerta('apoyada');
     await tecla('door').tap(); await estado('lista');
     await page.locator('#sonoEscenas').click();

@@ -455,6 +455,7 @@
       cancelar();
       // Un aparato que guarda el estante dentro de su propio dibujo (la computadora: su Biblioteca) lo recibe ahí.
       if (maquina?.estante) {
+        mesa?.salir();   // (el estante dibujado también deja MESA, igual que el diálogo)
         cerrar();
         const turno=pagina;
         try { slots=await estante().lista(); } catch (e) { error(e); return; }

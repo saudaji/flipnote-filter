@@ -89,7 +89,7 @@ function simulada() {
     const mira = await page.evaluate(() => {
       const r = e => document.querySelector(e).getBoundingClientRect().toJSON();
       const canto = r('#sonoMesaCanto');
-      const teclas = [...document.querySelectorAll('#sonoPlayer [data-tecla]')].map(b => ({ id: b.dataset.tecla, ...b.getBoundingClientRect().toJSON() }));
+      const teclas = [...document.querySelectorAll('#sonoPlayer [data-tecla]')].filter(b => !b.hidden).map(b => ({ id: b.dataset.tecla, ...b.getBoundingClientRect().toJSON() }));
       return { barra: getComputedStyle(document.querySelector('#shellTop')).visibility, lienzo: r('#sonoCasete'), canto, teclas,
         archivos: !document.querySelector('#sonoArchivos').getClientRects().length, completa: !!document.fullscreenElement,
         foco: document.activeElement?.dataset?.tecla || document.activeElement?.id };
@@ -98,6 +98,7 @@ function simulada() {
     assert.equal(mira.completa, false, 'sin imponer pantalla completa');
     assert.ok(mira.lienzo.x <= 0 && mira.lienzo.y <= 0 && mira.lienzo.right >= 741 && mira.lienzo.bottom >= 395, 'el material llega a los cuatro bordes: ' + JSON.stringify(mira.lienzo));
     assert.ok(mira.canto.top <= 2.01 && mira.canto.height >= 44, 'el canto, arriba, de 44 px');
+    assert.ok(mira.teclas.length >= 5, 'las teclas del transporte siguen a la vista: ' + mira.teclas.map(t => t.id));
     for (const t of mira.teclas) {
       assert.ok(t.width >= 44 && t.height >= 44 && t.left >= -.01 && t.right <= 741.01 && t.bottom <= 395.01, 'tecla visible: ' + JSON.stringify(t));
       assert.ok(t.top >= mira.canto.bottom - .01, 'ninguna tecla bajo el canto: ' + t.id);
@@ -226,10 +227,13 @@ function simulada() {
     await page.locator('#sonoMesa').click();
     await page.waitForFunction(() => flipSonoAparatos.datos().mesa.pantalla === 'activa');
     await tecla('door').click();
-    await page.locator('#sonoEstante[open]').waitFor();
+    // (la casetera dibuja su caja dentro del lienzo; ya no es el diálogo)
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante?.listo, null, { timeout: 15000 });
+    assert.equal(await page.locator('#sonoEstante').evaluate(d => d.open), false);
     assert.equal(await atributo(), null);
     assert.equal((await wl()).activos, 0);
-    await page.locator('#sonoVolver').click();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !flipSonoAparatos.datos().estante);
 
     // ── Denegación: se acepta el apagado, sin aviso ni reintentos; MESA sigue con su reloj ──
     await page.evaluate(() => { __wl.modo = 'niega'; });

@@ -6,7 +6,7 @@
   'use strict';
   const marca = 'flip.sono.cinta', marcaAparato = 'flip.sono.aparato';
   // Los aparatos que ya funcionan, en el orden del selector. El primero abre la primera vez.
-  const APARATOS = { casetera: 'sono-casete.js', tocadiscos: 'sono-tocadiscos.js' };
+  const APARATOS = { casetera: 'sono-casete.js', tocadiscos: 'sono-tocadiscos.js', muesca: 'sono-muesca.js' };
   const registro = {}, cargas = {};
   let actual, memoria;
   const colores = ['#ba351b','#25745d','#2f568e','#cc9020','#784475','#343437'];
@@ -120,6 +120,11 @@
         add.style.top = (p.top+(zona.y+zona.h/2)*p.k)+'px';
       },
       avanzar, preparar, expulsar() { preparar(null); abrir(); },
+      // Elegir archivos para un lugar sin abrir el estante (la Muesca elige en su propia guía).
+      elegir: n => elegir(n),
+      // Lo que mueve un medidor de frecuencias y el cambio de pista dentro del soporte.
+      espectro: destino => audio.espectro(destino),
+      pista(i) { detenido = false; audio.pista(i); },
       reproducir() {
         if (estado.estado === 'error') editar(item);
         else if (estado.estado === 'cargando') aviso(T().leyendo);
@@ -336,8 +341,9 @@
     const SILUETAS = {
       casetera: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><circle cx="8.5" cy="11" r="2.4"/><circle cx="15.5" cy="11" r="2.4"/><path d="M6 18.5l1.5-3h9l1.5 3"/>',
       tocadiscos: '<rect x="2.5" y="4.5" width="19" height="15" rx="1.6"/><circle cx="10" cy="12" r="5.6"/><circle cx="10" cy="12" r="1"/><path d="M18.4 6.8v6.4l-3.2 2.6"/>',
+      muesca: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.2"/><path d="M5.3 7.6H9.6L11.2 9.2V16.4H5.3V13.4A1.3 1.3 0 0 0 5.3 10.8Z"/><circle cx="16.4" cy="12.8" r="3.3"/><circle cx="16.4" cy="12.8" r=".9"/>',
     };
-    const NOMBRES = { casetera: 'CASETERA', tocadiscos: 'TOCADISCOS' };
+    const NOMBRES = { casetera: 'CASETERA', tocadiscos: 'TOCADISCOS', muesca: 'MUESCA' };
     function pintarMaquina(id) {
       maquinaTecla.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
         SILUETAS[id] + '</svg><span>' + NOMBRES[id] + '</span>';

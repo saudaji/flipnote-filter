@@ -50,6 +50,7 @@ body.sono-ampliado #sonoPlayer { top:0; }
 }
 .sono-ampliado #sonoPlayer > .sonoLienzo { --arriba:env(safe-area-inset-top,0px); }
 #sonoPlayer[data-aparato="tocadiscos"] { background:linear-gradient(132deg,#b27e53,#4c3027); }
+#sonoPlayer[data-aparato="muesca"] { background:linear-gradient(132deg,#fffef8,#babbb4); }
 #sonoPlayer [hidden] { display:none !important; }
 #sonoPlayer .sonoPieza, #sonoArchivos {
   position:absolute; transform:translate(-50%,-50%); touch-action:none; min-height:44px; min-width:44px;

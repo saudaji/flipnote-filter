@@ -66,7 +66,7 @@ function sonda() {
     await page.locator('#sonoAparato').click();
     await page.locator('#sonoEstante .sonoAparatos').waitFor();
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#sonoEstante .sonoAparatos button')]
-      .map(b => [b.dataset.aparato, b.getAttribute('aria-pressed')])), [['casetera', 'true'], ['tocadiscos', 'false']]);
+      .map(b => [b.dataset.aparato, b.getAttribute('aria-pressed')])), [['casetera', 'true'], ['tocadiscos', 'false'], ['muesca', 'false']]);
     assert.equal(await datos().then(d => d.apagado), true, 'con el estante abierto el aparato no dibuja');
     await page.locator('#sonoVolver').click();
     await page.waitForFunction(() => !document.querySelector('#sonoEstante').open && flipSonoAparatos.datos().aparato === 'casetera');

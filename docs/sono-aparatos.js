@@ -6,7 +6,7 @@
   'use strict';
   const marca = 'flip.sono.cinta', marcaAparato = 'flip.sono.aparato';
   // Los aparatos que ya funcionan, en el orden del selector. El primero abre la primera vez.
-  const APARATOS = { casetera: 'sono-casete.js', tocadiscos: 'sono-tocadiscos.js' };
+  const APARATOS = { casetera: 'sono-casete.js', computadora: 'sono-computadora.js', tocadiscos: 'sono-tocadiscos.js' };
   const registro = {}, cargas = {};
   let actual, memoria;
   const colores = ['#ba351b','#25745d','#2f568e','#cc9020','#784475','#343437'];
@@ -137,6 +137,11 @@
       volumen(v) { audio.volumenA(v); },
       preseleccion(t) { avance = t; pedir(); },
       enfocar,
+      // Para la computadora: su visual lee el analizador del transporte; su lista salta de pista; su
+      // Biblioteca elige archivos para un lugar y edita un soporte con las mismas vistas del estante.
+      analizador: () => audio.analizador(),
+      pista(i, continuar) { detenido = false; audio.pista(i, continuar); },
+      elegir, editar,
     };
     function ampliar(si) {
       document.body.classList.toggle('sono-ampliado',si);
@@ -336,8 +341,9 @@
     const SILUETAS = {
       casetera: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><circle cx="8.5" cy="11" r="2.4"/><circle cx="15.5" cy="11" r="2.4"/><path d="M6 18.5l1.5-3h9l1.5 3"/>',
       tocadiscos: '<rect x="2.5" y="4.5" width="19" height="15" rx="1.6"/><circle cx="10" cy="12" r="5.6"/><circle cx="10" cy="12" r="1"/><path d="M18.4 6.8v6.4l-3.2 2.6"/>',
+      computadora: '<rect x="2.5" y="3.5" width="19" height="13.5" rx="1.6"/><path d="M2.5 7h19M9.5 21h5M12 17v4M10.4 9.6v4.6l3.8-2.3z"/>',
     };
-    const NOMBRES = { casetera: 'CASETERA', tocadiscos: 'TOCADISCOS' };
+    const NOMBRES = { casetera: 'CASETERA', computadora: 'COMPUTADORA', tocadiscos: 'TOCADISCOS' };
     function pintarMaquina(id) {
       maquinaTecla.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
         SILUETAS[id] + '</svg><span>' + NOMBRES[id] + '</span>';
@@ -385,6 +391,14 @@
     }
     async function abrir() {
       cancelar();
+      // Un aparato que guarda el estante dentro de su propio dibujo (la computadora: su Biblioteca) lo recibe ahí.
+      if (maquina?.estante) {
+        cerrar();
+        const turno=pagina;
+        try { slots=await estante().lista(); } catch (e) { error(e); return; }
+        if (esActual() && turno===pagina) maquina?.estante(slots);
+        return;
+      }
       const turno=vista_(T().estante);
       try {
         const disponibles=await estante().lista();

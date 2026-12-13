@@ -50,6 +50,12 @@ body.sono-ampliado #sonoPlayer { top:0; }
 }
 .sono-ampliado #sonoPlayer > .sonoLienzo { --arriba:env(safe-area-inset-top,0px); }
 #sonoPlayer[data-aparato="tocadiscos"] { background:linear-gradient(132deg,#b27e53,#4c3027); }
+#sonoPlayer[data-aparato="computadora"] { background:#0a316a; }
+/* La computadora dibuja «Elegir archivos…»: la tecla común queda encima, transparente y del tamaño del botón. */
+#sonoPlayer[data-aparato="computadora"] #sonoArchivos {
+  color:transparent; background:transparent; border-color:transparent; box-shadow:none; padding:0;
+  width:var(--sono-archivos-w,140px); height:var(--sono-archivos-h,44px);
+}
 #sonoPlayer [hidden] { display:none !important; }
 #sonoPlayer .sonoPieza, #sonoArchivos {
   position:absolute; transform:translate(-50%,-50%); touch-action:none; min-height:44px; min-width:44px;

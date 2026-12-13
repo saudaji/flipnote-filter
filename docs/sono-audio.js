@@ -5,6 +5,7 @@
     let cinta, medio, contexto, fuente, analizador, salida, url, eventos;
     let indice = 0, estado = 'vacia', volumen = .77, carga = 0, orden = 0;
     let busca = null, aviso = '', muestras, nivel = 0, ultimo = 0;
+    const propios = new Map();   // analizadores que pide un aparato, por tamaño, del grafo de esta inserción
     const duracion = () => Number.isFinite(medio?.duration) ? medio.duration : 0;
     const tiempo = () => busca ?? medio?.currentTime ?? 0;
     const leer = () => ({ cinta, indice, estado, volumen, aviso, tiempo: tiempo(), duracion: duracion() });
@@ -33,7 +34,8 @@
     }
     function expulsar() {
       soltarPista();
-      for (const nodo of [fuente, analizador, salida]) nodo?.disconnect();
+      for (const nodo of [fuente, analizador, salida, ...propios.values()]) nodo?.disconnect();
+      propios.clear();
       if (contexto) {
         contexto.onstatechange = null;
         contexto.close().catch(() => {});
@@ -148,7 +150,23 @@
       if (indice || estado === 'cargando' || estado === 'error') return cargar(0, false);
       orden++; medio.pause(); medio.currentTime = 0; cambiar('lista');
     }
-    return { leer, rms, insertar, reproducir, pausa, alto, volumenA, buscar, expulsar };
+    // Otra pista del mismo soporte; si sonaba, sigue sonando.
+    function pista(i) {
+      if (!cinta?.pistas[i] || estado === 'error') return;
+      cargar(i, ['marcha','espera'].includes(estado));
+    }
+    // Un analizador propio de n muestras, sin suavizado, sobre la misma fuente (null hasta la primera marcha).
+    function analizar(n) {
+      if (!fuente) return null;
+      let a = propios.get(n);
+      if (!a) {
+        a = contexto.createAnalyser();
+        a.fftSize = n; a.smoothingTimeConstant = 0;
+        fuente.connect(a); propios.set(n, a);
+      }
+      return a;
+    }
+    return { leer, rms, insertar, reproducir, pausa, alto, volumenA, buscar, expulsar, pista, analizar };
   }
   window.flipSonoAudio = { crear };
 })();

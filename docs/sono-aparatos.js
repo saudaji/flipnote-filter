@@ -6,7 +6,7 @@
   'use strict';
   const marca = 'flip.sono.cinta', marcaAparato = 'flip.sono.aparato';
   // Los aparatos que ya funcionan, en el orden del selector. El primero abre la primera vez.
-  const APARATOS = { casetera: 'sono-casete.js', tocadiscos: 'sono-tocadiscos.js' };
+  const APARATOS = { casetera: 'sono-casete.js', estereo: 'sono-estereo.js', tocadiscos: 'sono-tocadiscos.js' };
   const registro = {}, cargas = {};
   let actual, memoria;
   const colores = ['#ba351b','#25745d','#2f568e','#cc9020','#784475','#343437'];
@@ -136,6 +136,8 @@
       contador() { resto = !resto; detenido = false; mandos(); pedir(); },
       volumen(v) { audio.volumenA(v); },
       preseleccion(t) { avance = t; pedir(); },
+      pista(i) { detenido = false; audio.pista(i); },
+      analizador: n => audio.analizar(n),
       enfocar,
     };
     function ampliar(si) {
@@ -335,9 +337,10 @@
     // Siluetas propias, dibujadas aquí para no cargar un aparato sólo para enseñarlo.
     const SILUETAS = {
       casetera: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><circle cx="8.5" cy="11" r="2.4"/><circle cx="15.5" cy="11" r="2.4"/><path d="M6 18.5l1.5-3h9l1.5 3"/>',
+      estereo: '<rect x="1.8" y="6" width="20.4" height="12" rx="1.6"/><circle cx="6" cy="12" r="2.7"/><path d="M10 8.7h9.4"/><rect x="10" y="10.6" width="9.4" height="4.9" rx=".6"/>',
       tocadiscos: '<rect x="2.5" y="4.5" width="19" height="15" rx="1.6"/><circle cx="10" cy="12" r="5.6"/><circle cx="10" cy="12" r="1"/><path d="M18.4 6.8v6.4l-3.2 2.6"/>',
     };
-    const NOMBRES = { casetera: 'CASETERA', tocadiscos: 'TOCADISCOS' };
+    const NOMBRES = { casetera: 'CASETERA', estereo: 'ESTÉREO', tocadiscos: 'TOCADISCOS' };
     function pintarMaquina(id) {
       maquinaTecla.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
         SILUETAS[id] + '</svg><span>' + NOMBRES[id] + '</span>';
@@ -524,6 +527,7 @@
       }
       e.preventDefault(); e.stopImmediatePropagation();
       if (gesto) soltar(null,true);
+      else if (maquina?.atras?.()) {}
       else if (ampliado()) ampliar(false);
       else if (enMano()) preparar(null);
       else { porAtras = true; flipShell.openLauncher(true); }
@@ -582,7 +586,7 @@
     //   y deja la vista ampliada), teclas {id: etiqueta} (piezas HTML; 'volume' es deslizador común),
     //   crear(canvas, mando) → {redimensionar, pintar(s) → ¿otro cuadro?, suspender(sí), destruir, datos,
     //   mandos(vista) → {leyenda}, foco(paso) → tecla, pulsar(id, e), gesto?(fase, g, e, dx, dy) → ¿consumido?,
-    //   teclado?(id, e)}.
+    //   teclado?(id, e), atras?() → ¿cerró algo propio con Escape o Atrás?}.
     registrar(def){ registro[def.id] = def; },
   };
   addEventListener('pageshow',e=>{

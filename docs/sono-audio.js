@@ -143,12 +143,17 @@
       medio.preload = 'auto';
       return cargar(item.pistas[i] ? i : 0, false, t);
     }
+    // Otra pista del mismo soporte, sin rehacer la salida (la computadora: lista, anterior y siguiente).
+    function pista(i, continuar) {
+      if (!medio || !cinta?.pistas[i]) return;
+      return cargar(i, !!continuar);
+    }
     function alto() {
       if (!medio) return;
       if (indice || estado === 'cargando' || estado === 'error') return cargar(0, false);
       orden++; medio.pause(); medio.currentTime = 0; cambiar('lista');
     }
-    return { leer, rms, insertar, reproducir, pausa, alto, volumenA, buscar, expulsar };
+    return { leer, rms, insertar, reproducir, pausa, alto, volumenA, buscar, expulsar, pista, analizador: () => analizador || null };
   }
   window.flipSonoAudio = { crear };
 })();

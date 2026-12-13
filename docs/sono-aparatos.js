@@ -37,6 +37,18 @@
     delete registro[id];
     for (const s of document.querySelectorAll('script[data-sono-aparato="' + id + '"]')) s.remove();
   }
+  // MESA y los mandos de pantalla bloqueada (sono-mesa.js): se pide al entrar a SONO y se queda, como este archivo.
+  let cargaMesa;
+  function cargarMesa() {
+    if (window.flipSonoMesa) return Promise.resolve();
+    return cargaMesa || (cargaMesa = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = './sono-mesa.js'; s.async = false; s.dataset.sonoCodigo = 'mesa';
+      s.onload = () => { cargaMesa = null; window.flipSonoMesa ? resolve() : reject(Error('NO CARGÓ sono-mesa.js')); };
+      s.onerror = () => { cargaMesa = null; s.remove(); reject(Error('NO CARGÓ sono-mesa.js')); };
+      document.head.append(s);
+    }));
+  }
   function crear() {
     const vida = new AbortController();
     const on = (node, event, fn, opts = {}) => node.addEventListener(event, fn, { ...opts, signal: vida.signal });
@@ -71,6 +83,14 @@
     boton(nav, 'ESCENAS', () => flipShell.goModule('wmp'), 'sonoEscenas');
     const full = boton(nav, '', () => ampliar(true), 'sonoAmpliar');
     full.innerHTML = flipShell.icon('full');
+    // MESA, al final de la barra (fuera de #sonoNav, como la tecla del aparato): la presentación de escucha.
+    const mesaTecla = document.createElement('button');
+    mesaTecla.type = 'button'; mesaTecla.id = 'sonoMesa';
+    mesaTecla.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="3" y="6.5" width="18" height="10" rx="2"/><path d="M8.5 9.5v4M11 10.5v.1M11 12.6v.1M13.5 9.5h2v4h-2M6 16.5l-1 3M18 16.5l1 3"/></svg><span>MESA</span>';
+    mesaTecla.setAttribute('aria-label', 'MESA'); mesaTecla.title = 'MESA';
+    mesaTecla.onclick = () => cargarMesa().then(() => { if (esActual()) (mesa || iniciarMesa())?.entrar(); }, e => aviso(e.message));
+    $('shellTop').append(mesaTecla);
     const input = elemento('input', root);
     input.type = 'file'; input.multiple = true; input.accept = 'audio/*'; input.hidden = true; input.id = 'sonoArchivosInput';
     const add = boton(root, '+ ARCHIVOS', () => elegir(), 'sonoArchivos');
@@ -86,6 +106,29 @@
     let def = null, maquina = null, canvas = null, keys = {}, montaje = 0, aparato = ultimo();
     const audio = flipSonoAudio.crear(cambioAudio);
     estado = audio.leer();
+    // MESA (sono-mesa.js) sólo cambia la presentación; la música sigue en este mismo transporte.
+    let mesa = null;
+    const enMesa = () => !!mesa?.activa();
+    function iniciarMesa() {
+      if (mesa || !esActual() || !window.flipSonoMesa) return mesa;
+      mesa = flipSonoMesa.crear({
+        root, mesaTecla, pedir, mandos, enfocar, apagado: () => apagado, redimensionar: () => maquina?.redimensionar(),
+        leer: () => audio.leer(),
+        reproducir: () => mando.reproducir(), pausa: () => mando.pausa(),
+        buscar: t => mando.buscar(t), pista: i => mando.pista(i),
+        antesDeEntrar() { cerrar(); if (ampliado()) ampliar(false); },
+        focoMesa: () => item ? maquina?.foco(paso) : null,
+        // El reloj del aparato es su tecla «counter»: lo que queda con luz al atenuar.
+        relojCaja() {
+          const b = keys.counter;
+          if (!b || b.hidden || !b.getClientRects().length) return null;
+          const r = b.getBoundingClientRect();
+          return r.width && r.height ? r : null;
+        },
+      });
+      mesa.verse(!apagado); mesa.audio(audio.leer());
+      return mesa;
+    }
     const dentro = () => !!def && paso === def.puertas.length - 1;
     const enMano = () => !!def && paso > 0 && paso < def.puertas.length - 1;
     const puerta = () => def ? def.puertas[paso] : '';
@@ -118,6 +161,7 @@
         const zona = areas.archivos || areas[def.puerta];
         add.style.left = (p.left+(zona.x+zona.w/2)*p.k)+'px';
         add.style.top = (p.top+(zona.y+zona.h/2)*p.k)+'px';
+        mesa?.colocado();
       },
       avanzar, preparar, expulsar() { preparar(null); abrir(); },
       // Lo que mueve un medidor de frecuencias (la Muesca).
@@ -135,7 +179,12 @@
       // Confirma una preselección sin despertar (el mismo camino que mantener AVANZAR y soltar).
       saltar(t) { audio.buscar(t); },
       despertar() { detenido = false; mandos(); pedir(); },
-      contador() { resto = !resto; detenido = false; mandos(); pedir(); },
+      // En MESA el reloj da la hora: pulsarlo enseña el tiempo de la pista un momento (otra vez, el restante).
+      contador() {
+        if (enMesa()) { if (mesa.enVuelta()) resto = !resto; mesa.vuelta(); }
+        else resto = !resto;
+        detenido = false; mandos(); pedir();
+      },
       volumen(v) { audio.volumenA(v); },
       preseleccion(t) { avance = t; pedir(); },
       enfocar,
@@ -147,6 +196,7 @@
       elegir, editar,
     };
     function ampliar(si) {
+      if (si) mesa?.salir();   // ampliar y MESA son acciones distintas
       document.body.classList.toggle('sono-ampliado',si);
       mandos(); enfocar(si ? (item ? keys[def?.puerta] : add) : full);
       maquina?.redimensionar();
@@ -165,7 +215,8 @@
       root.setAttribute('aria-label', def?.nombre || aparato.toUpperCase());
       hoja.setAttribute('aria-label', E);
       full.setAttribute('aria-label','AMPLIAR ' + (def?.nombre || aparato.toUpperCase()));
-      add.hidden = !!item;
+      mesaTecla.setAttribute('aria-pressed', String(enMesa()));
+      add.hidden = !!item || enMesa();
       const { leyenda } = maquina?.mandos(vista()) || {};
       if (keys.volume) keys.volume.setAttribute('aria-valuenow',Math.round(estado.volumen*100));
       // El mismo gesto que admite el aparato queda escrito en la barra, sin tapar el mecanismo.
@@ -179,6 +230,7 @@
       if (s.aviso) aviso(s.aviso);
       if (s.estado === 'marcha') detenido = false;
       mandos(); pedir();
+      mesa?.audio(s);
     }
     function pedir() {
       if (!apagado && esActual()) scheduleFrame(cuadro);
@@ -188,8 +240,11 @@
       const s = audio.leer(), tiempo = avance ?? s.tiempo;
       const noche = dentro() && (detenido || s.estado === 'fin');
       const date = noche ? new Date() : null;
-      const display = noche ? dos(date.getHours())+':'+dos(date.getMinutes()) : reloj(resto ? s.duracion-tiempo : tiempo);
-      const sigue = maquina.pintar({...s, tiempo, item, puerta: puerta(), paso, noche, display, presion, avance, beat: audio.rms(now)});
+      // En MESA el reloj del aparato da la hora (sin segundos), salvo la vuelta al pulsarlo.
+      const hora = enMesa() ? mesa.hora() : null;
+      const display = hora && !mesa.enVuelta() ? hora : noche ? dos(date.getHours())+':'+dos(date.getMinutes()) : reloj(resto ? s.duracion-tiempo : tiempo);
+      const sigue = maquina.pintar({...s, tiempo, item, puerta: puerta(), paso, noche, display, presion, avance, beat: audio.rms(now),
+        mesa: hora ? { hora, atenuada: mesa.atenuada() } : null});
       if (!root.dataset.listo && maquina.datos().ready) root.dataset.listo = 'si';
       if (s.estado === 'marcha' || sigue) pedir();
       else if (noche) {
@@ -207,6 +262,7 @@
         cancelFrame(cuadro); clearTimeout(minuto);
       }
       maquina?.suspender(apagado);
+      mesa?.verse(!apagado);
       if (!apagado) pedir();
     }
     function recordar() {
@@ -379,6 +435,7 @@
       visibilidad();
     }
     function vista_(titulo) {
+      mesa?.salir();   // MESA es sin barra ni estante: abrir el estante (o el selector) la deja
       pagina++; hoja.replaceChildren();
       const head=elemento('div',hoja,null,'sonoFila');
       elemento('strong',head,titulo);
@@ -558,6 +615,7 @@
       e.preventDefault(); e.stopImmediatePropagation();
       if (gesto) soltar(null,true);
       else if (maquina?.atras?.()) {}
+      else if (enMesa()) mesa.salir();
       else if (ampliado()) ampliar(false);
       else if (enMano()) preparar(null);
       else { porAtras = true; flipShell.openLauncher(true); }
@@ -588,21 +646,23 @@
     }
     montar(aparato);
     recuperar();
+    cargarMesa().then(iniciarMesa, () => {});
     function salir() {
       if (!esActual()) return;
       recordar();
+      mesa?.destruir(); mesa = null;
       desmontar();
       vida.abort();cancelar();obs.disconnect();size.disconnect();
       clearTimeout(minuto);clearTimeout(ultimaAlerta);
       cancelFrame(cuadro);audio.expulsar();
       if (hoja.open) hoja.close();
-      nav.remove();maquinaTecla.remove();root.remove();
+      nav.remove();maquinaTecla.remove();mesaTecla.remove();root.remove();
       document.body.classList.remove('sono-ampliado');
       actual=null;
     }
     return { salir, cambiar, datos:()=>({cuadros:0,horneados:0,ready:false,...maquina?.datos(),aparato,puerta:puerta(),
       estado:estado.estado,indice:estado.indice,volumen:estado.volumen,apagado,duracion:audio.leer().duracion,
-      tiempoAudio:audio.leer().tiempo,detenido}) };
+      tiempoAudio:audio.leer().tiempo,detenido,mesa:mesa?.datos()||null}) };
   }
   window.flipSonoAparatos = {
     entrar(){ if (!actual) actual=crear(); },

@@ -232,6 +232,10 @@ function simulada() {
     assert.equal(await page.locator('#sonoEstante').evaluate(d => d.open), false);
     assert.equal(await atributo(), null);
     assert.equal((await wl()).activos, 0);
+    // Salir de MESA cambia la geometría mientras la caja se hornea: ningún dibujo se quedó sin su material.
+    const caja = await datos();
+    assert.deepEqual([caja.faltas, caja.materiales.abs, caja.estado], [0, 'recorte', 'marcha']);
+    assert.deepEqual(errors, []);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !flipSonoAparatos.datos().estante);
 
@@ -263,6 +267,18 @@ function simulada() {
     await page.locator('#sonoPlayer[data-aparato="tocadiscos"][data-listo="si"]').waitFor({ timeout: 15000 });
     await aMesa();
     assert.equal((await datos()).estado, 'marcha', 'cambiar de aparato y entrar a MESA no corta la música');
+    // Abrir el estante desde MESA en el tocadiscos (la funda abre su cajón dibujado): MESA sale, el cajón queda listo
+    // sin que ningún dibujo se quede sin material, la música sigue; Escape lo cierra y se vuelve a MESA.
+    await tecla('funda').click();
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante?.listo, null, { timeout: 15000 });
+    assert.equal(await page.locator('#sonoEstante').evaluate(d => d.open), false);
+    assert.equal(await atributo(), null);
+    assert.equal((await wl()).activos, 0);
+    const cajon = await datos();
+    assert.deepEqual([cajon.faltas, cajon.materiales.abs, cajon.estado], [0, 'recorte', 'marcha']);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !flipSonoAparatos.datos().estante);
+    await aMesa();
 
     // ── Salir de SONO desde MESA: la cámara vuelve sin restos de MESA ──
     await page.evaluate(() => flipShell.goModule('cam'));

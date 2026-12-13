@@ -85,9 +85,10 @@ function grit(x,y,w,h,n=30){
  seed=save
 }
 // Misma altura por muestra que el molde. Se cede el hilo entre bloques de filas.
+// El material se rehace en un lienzo aparte: hasta que está entero, el de antes (su recorte) sigue sirviendo a todo lo
+// que se dibuje entre dos pasos (la carcasa de la cinta mientras se hornea la caja, al girar o al entrar y salir de
+// MESA). Sólo al terminar se cambia de uno a otro.
 function* material(kind){
- for(const r of recortes[kind]||[])release(r.c);
- delete recortes[kind];
  const w=1970,h=1130,a=enCurso=cv(w,h),c=a.getContext('2d'),prev=new Float32Array(w);
  const brush=kind==='metal',tela=kind==='cloth';
  let state=4868+kind.length*69;
@@ -112,12 +113,21 @@ function* material(kind){
   c.putImageData(data,0,y);
   yield;
  }
- patterns[kind]=a;enCurso=null
+ for(const r of recortes[kind]||[])release(r.c);
+ delete recortes[kind];
+ patterns[kind]=a;enCurso=null;
+ volvio();
 }
+// Red de seguridad: un dibujo que no encuentra su material no lanza; lo cuenta, y al volver el material se repinta.
+let faltas=0,falta=false;
+const sinMaterial=()=>{faltas++;falta=true};
+function volvio(){if(!falta)return;falta=false;last={};if(est)est.pintado=null;listo()}
 function texture(p,kind='abs',alpha=.15){
  scope(()=>{g.globalAlpha*=Math.min(.95,alpha*1.25);g.globalCompositeOperation='soft-light';
  // Tras hornear, el material es un recorte: la misma transformación, desplazada a su origen.
- for(const {c,x,y} of recortes[kind]||[{c:patterns[kind],x:0,y:0}]){
+ const fuentes=recortes[kind]||(patterns[kind]?[{c:patterns[kind],x:0,y:0}]:null);
+ if(!fuentes){sinMaterial();return}
+ for(const {c,x,y} of fuentes){
   const m=new DOMMatrix().translate(-185,-136).scale(.56);if(x||y)m.translateSelf(x,y);
   let t=g.createPattern(c,repetir?'repeat':'no-repeat');t.setTransform(m);paint(p,t)}})
 }
@@ -235,7 +245,7 @@ function rectOnPanel(x,y,w,h){
 function skin(colors,type='abs',power=.42){
  let {x,y,ew:w,eh:h}=panel;
  const face=box(x-3,y-3,w+6,h+6,0,grad(x,y,x+w*.47,y+h*1.16,...colors));
- scope(()=>{
+ if(!patterns[type])sinMaterial();else scope(()=>{
   let t=g.createPattern(patterns[type],'no-repeat');
   t.setTransform(new DOMMatrix().translate(x-4,y-4).scale((w+9)/1970,(h+9)/1130));
   g.globalCompositeOperation='soft-light';g.globalAlpha=power;paint(face,t)
@@ -547,7 +557,9 @@ function* preparar(){
  yield* piezas();
  // Después del horneado: el metal sólo lo pide la cara de la perilla; el plástico, las teclas hundidas y la cinta.
  if(patterns.metal)recortar('metal',[[...muestra(633-27,188-27),...muestra(633+27,188+27)]]);
- recortarPlastico();
+ // Si la caja está abierta y espera su horneado (se giró o se entró/salió de MESA con ella), el plástico entero le
+ // sirve: lo recorta ella al terminar (o cerrarCaja si se cierra antes). Así no se genera dos veces seguidas.
+ if(!(est&&estSucia))recortarPlastico();
 }
 function recortarPlastico(){
  const teclas=geo.keys.reduce((z,{x,y,w,h})=>[Math.min(z[0],x),Math.min(z[1],y),Math.max(z[2],x+w),Math.max(z[3],y+h)],[1e9,1e9,-1e9,-1e9]);
@@ -932,7 +944,8 @@ function iluminar(){
 }
 function pintar(s){
  if(!ready||fin||suspendido)return;
- if(est&&estLleno)return pintarCaja(s);
+ // Con la caja abierta no se pinta el frente: mientras se hornea (al abrirla o tras girar) queda el último cuadro.
+ if(est)return estLleno?pintarCaja(s):false;
  if(!fijo){const w=base.width,h=base.height;fijo=cv(w,h);vidrio=cv(w,h);last={}}
  const {item,puerta,tiempo,duracion,volumen,beat,estado,presion,display}=s;
  night=s.noche;ritual=puerta==='mano';
@@ -1003,7 +1016,8 @@ function memoria(){
 return { redimensionar, pintar, suspender, destruir,
  caja:{abrir:abrirCaja,cerrar:cerrarCaja,colocar:colocarCaja,en:enCaja,cunaEn,poseMano,
   get abierta(){return !!est},get lista(){return !!(est&&estLleno)},get estado(){return est},get geo(){return estGeo}},
- datos:()=>({cuadros,horneados,ready,beat:last.beat,tiempo:last.tiempo,display:last.display,rotulos:{...rotulos},...memoria(),
+ datos:()=>({cuadros,horneados,ready,beat:last.beat,tiempo:last.tiempo,display:last.display,rotulos:{...rotulos},...memoria(),faltas,
+  materiales:Object.fromEntries(['abs','metal','cloth'].map(k=>[k,recortes[k]?'recorte':patterns[k]?'entero':null])),
   estante:est?{abierto:true,listo:!!estLleno&&!estSucia,horneados:estHechos,levantado:est.levantado,enUso:est.enUso,arrastre:est.arrastre?{...est.arrastre}:null,
    lugares:est.slots.map(c=>c?c.lugar:0),marco:estGeo?[estGeo.pe.left,estGeo.pe.top,estGeo.pe.k]:null}:null}) };
 }
@@ -1029,7 +1043,7 @@ flipSonoAparatos.registrar({
   cierre:'CERRAR LA CAJA',cierre2:'CERRAR LA CAJA',rotulo:'EDITAR LA CINTA',mano:'METER EN LA CASETERA'},
  crear(canvas,m){
   const keys=m.teclas;
-  let enfocarCaja=false;
+  let enfocarCaja=false,perdido=null;
   // Lista la caja: sus teclas a la vista y el foco en la cinta que suena, o en la primera.
   function alCaja(){
    m.refrescar();
@@ -1077,7 +1091,11 @@ flipSonoAparatos.registrar({
     if(e&&s.enMano)d.caja.cerrar();
     const abierta=d.caja.abierta,lista=abierta&&d.caja.lista,ec=caja();
     for(const k of FRENTE){const h=abierta;if(keys[k].hidden!==h)keys[k].hidden=h}
-    for(const k of CAJA){const h=!lista||((k==='mano'||k==='rotulo')&&!ec.levantado);if(keys[k].hidden!==h)keys[k].hidden=h}
+    // Mientras la caja se hornea otra vez (girar, MESA) sus teclas se ocultan; la que tenía el foco lo recupera al volver.
+    const activo=document.activeElement;
+    for(const k of CAJA){const h=!lista||((k==='mano'||k==='rotulo')&&!ec.levantado);if(h&&!lista&&activo===keys[k])perdido=k;if(keys[k].hidden!==h)keys[k].hidden=h}
+    if(!abierta)perdido=null;
+    else if(perdido&&!keys[perdido].hidden){const a=document.activeElement;if(!a||a===document.body)m.enfocar(keys[perdido]);perdido=null}
     if(abierta)document.getElementById('sonoArchivos').hidden=true;
     keys.door.disabled=!s.item;
     const leyenda=s.puerta==='mano'?'METER CINTA':s.puerta==='apoyada'?'CERRAR TAPA':s.ampliado?'VOLVER A LA BARRA':'ABRIR CINTAS';

@@ -84,9 +84,9 @@ function dibujar(canvas,colocar,listo,alCajon=listo){
   seed=save
  }
  // Campo de altura aperiódico, la misma secuencia que la lámina. Cede el hilo cada 16 filas.
+ // El material se rehace en un lienzo aparte: hasta que está entero, el de antes (su recorte) sigue sirviendo a todo
+ // lo que se dibuje entre dos pasos (la funda junto al plato mientras se hornea el cajón, al girar o con MESA).
  function* material(kind){
-  for(const r of recortes[kind]||[])release(r.c);
-  delete recortes[kind];
   const w=1970,h=1130,a=enCurso=cv(w,h),c=a.getContext('2d'),prev=new Float32Array(w);
   const grain=kind==='wood',brush=kind==='metal',tela=kind==='cloth';
   let state=4868+kind.length*69;
@@ -112,11 +112,20 @@ function dibujar(canvas,colocar,listo,alCajon=listo){
    c.putImageData(data,0,y0);
    yield;
   }
-  patterns[kind]=a;enCurso=null
+  for(const r of recortes[kind]||[])release(r.c);
+  delete recortes[kind];
+  patterns[kind]=a;enCurso=null;
+  volvio();
  }
+ // Red de seguridad: un dibujo que no encuentra su material no lanza; lo cuenta, y al volver el material se repinta.
+ let faltas=0,falta=false;
+ const sinMaterial=()=>{faltas++;falta=true};
+ function volvio(){if(!falta)return;falta=false;last={};cajaPrevia=null;if(est)est.pintado=null;listo()}
  function texture(p,kind='abs',alpha=.15){
   scope(()=>{g.globalAlpha*=Math.min(.95,alpha*1.25);g.globalCompositeOperation='soft-light';
-  for(const {c,x,y} of recortes[kind]||[{c:patterns[kind],x:0,y:0}]){
+  const fuentes=recortes[kind]||(patterns[kind]?[{c:patterns[kind],x:0,y:0}]:null);
+  if(!fuentes){sinMaterial();return}
+  for(const {c,x,y} of fuentes){
    const m=new DOMMatrix().translate(-185,-136).scale(.56);if(x||y)m.translateSelf(x,y);
    let t=g.createPattern(c,repetir?'repeat':'no-repeat');t.setTransform(m);paint(p,t)}})
  }
@@ -495,8 +504,10 @@ function dibujar(canvas,colocar,listo,alCajon=listo){
   usar(e.c,e.x,e.y);sobreBrazo();yield;
   yield* piezas();
   // Tras hornear: madera y metal ya no se usan; del plástico queda sólo el papel de la funda y su ficha.
-  soltarMaterial('wood');soltarMaterial('metal');
-  recortarPlastico();
+  // Si el cajón está abierto y espera su horneado (se giró o se entró/salió de MESA con él), la madera y el plástico
+  // enteros le sirven: los suelta y recorta él al terminar (o cerrarCajon si se cierra antes).
+  soltarMaterial('metal');
+  if(!(est&&estSucia)){soltarMaterial('wood');recortarPlastico()}
  }
  // ── El cajón de discos (lámina 04-cajón): el estante dentro del mismo lienzo ──
  // Una capa al abrirlo (cediendo el hilo): la mesa de nogal, el cajón con sus dos carriles, los separadores con su
@@ -529,7 +540,7 @@ function dibujar(canvas,colocar,listo,alCajon=listo){
  function nogal(){
   const {x,y,ew:w,eh:h}=cg.pe;
   const tabla=box(x-4,y-4,w+8,h+8,0,grad(x,y,w*.6,h*1.2,'#c38c5e','#966142','#583324'));
-  scope(()=>{
+  if(!patterns.wood)sinMaterial();else scope(()=>{
    let q=g.createPattern(patterns.wood,'no-repeat');
    q.setTransform(new DOMMatrix().translate(x-5,y-5).scale((w+10)/1970,(h+10)/1130));
    g.globalCompositeOperation='soft-light';g.globalAlpha=.86;paint(tabla,q)
@@ -543,7 +554,7 @@ function dibujar(canvas,colocar,listo,alCajon=listo){
  function duela(x,y,w,h,vertical=false){
   const q=box(x,y,w,h,2,vertical?H(x,w,'#3f261e','#b2753e','#dc9d5a','#7c4325','#422729'):
    V(y,h,'#efc083','#bb7a46','#935533','#76402a','#3f2625'),'#45261c',.85);
-  scope(()=>{
+  if(!patterns.wood)sinMaterial();else scope(()=>{
    const p=g.createPattern(patterns.wood,'no-repeat');
    // Como en la lámina, la veta de las duelas verticales corre en el mismo sentido que la de las horizontales.
    const m=new DOMMatrix().translate(x,y);
@@ -815,7 +826,8 @@ function dibujar(canvas,colocar,listo,alCajon=listo){
  }
  function pintar(s){
   if(!ready||fin||suspendido)return false;
-  if(est&&estLleno){tPrevio=0;return pintarCajon()}
+  // Con el cajón abierto no se pinta el plato: mientras se hornea (al abrirlo o tras girar) queda el último cuadro.
+  if(est){tPrevio=0;return estLleno?pintarCajon():false}
   if(!fijo){fijo=cv(base.width,base.height);last={}}
   const now=performance.now(),dt=tPrevio?Math.min(100,now-tPrevio):16;tPrevio=now;
   night=s.noche;
@@ -895,7 +907,8 @@ function dibujar(canvas,colocar,listo,alCajon=listo){
   datos:()=>{const q=punta(ang);return {cuadros,horneados,ready,beat:last.beat,tiempo:last.tiempo,display:rotulo,giro,omega,
    angulo:ang,punta:q,radio:Math.hypot(q[0]-CEN[0],q[1]-CEN[1]),pivote:Math.hypot(q[0]-PIV[0],q[1]-PIV[1]),
    palanca:palanca===0?'abajo':palanca===-41?'arriba':'moviendo',marco:geo?.marco?[geo.marco.left,geo.marco.top,geo.marco.k]:null,
-   rotulos:{...rotulos},...memoria(),
+   rotulos:{...rotulos},...memoria(),faltas,
+   materiales:Object.fromEntries(['wood','metal','abs','cloth'].map(k=>[k,recortes[k]?'recorte':patterns[k]?'entero':null])),
    estante:est?{abierto:true,listo:!!estLleno&&!estSucia,horneados:estHechos,levantado:est.levantado,enUso:est.enUso,arrastre:est.arrastre?{...est.arrastre}:null,
     lugares:est.slots.map(c=>c?c.lugar:0),marco:cg?[cg.pe.left,cg.pe.top,cg.pe.k]:null}:null}}};
 }
@@ -922,7 +935,7 @@ flipSonoAparatos.registrar({
  crear(canvas,m){
   const keys=m.teclas;
   const v0=m.vista();
-  let eraDentro=v0.dentro,brazoFuera=!v0.dentro||(v0.detenido&&m.leer().tiempo<.05),enfocarCajon=false;
+  let eraDentro=v0.dentro,brazoFuera=!v0.dentro||(v0.detenido&&m.leer().tiempo<.05),enfocarCajon=false,perdido=null;
   // Listo el cajón: sus teclas a la vista y el foco en el disco del plato, o en el primero.
   function alCajon(){
    m.refrescar();
@@ -979,7 +992,11 @@ flipSonoAparatos.registrar({
     if(e&&s.enMano)d.cajon.cerrar();
     const abierto=d.cajon.abierto,listo=d.cajon.listo,ec=cajon();
     for(const k of PLATO){const h=abierto;if(keys[k].hidden!==h)keys[k].hidden=h}
-    for(const k of CAJON){const h=!listo||((k==='mano'||k==='rotulo')&&!ec.levantado);if(keys[k].hidden!==h)keys[k].hidden=h}
+    // Mientras el cajón se hornea otra vez (girar, MESA) sus teclas se ocultan; la que tenía el foco lo recupera al volver.
+    const activo=document.activeElement;
+    for(const k of CAJON){const h=!listo||((k==='mano'||k==='rotulo')&&!ec.levantado);if(h&&!listo&&activo===keys[k])perdido=k;if(keys[k].hidden!==h)keys[k].hidden=h}
+    if(!abierto)perdido=null;
+    else if(perdido&&!keys[perdido].hidden){const a=document.activeElement;if(!a||a===document.body)m.enfocar(keys[perdido]);perdido=null}
     if(abierto)document.getElementById('sonoArchivos').hidden=true;
     if(listo){
      const pon=(k,l)=>{keys[k].setAttribute('aria-label',l);keys[k].title=l};

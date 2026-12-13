@@ -163,6 +163,16 @@ const ultimo = c => c.addInitScript(() => { try { localStorage.setItem('flip.son
     assert.equal(await tecla('disco').getAttribute('aria-label'), 'QUITAR EL DISCO');
     await tecla('disco').click();
     await cajon();
+    // Cambiar el tamaño de la ventana con el cajón abierto (girar el teléfono): plato y cajón se hornean otra vez sin
+    // que ningún dibujo se quede sin su material, y el cajón vuelve listo.
+    for (const [width, height] of [[1280, 800], [741, 395]]) {
+      const h0 = (await datos()).estante.horneados;
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(h0 => { const e = flipSonoAparatos.datos().estante; return e?.listo && e.horneados > h0; }, h0, { timeout: 20000 });
+    }
+    const giro = await datos();
+    assert.deepEqual([giro.faltas, giro.materiales], [0, { wood: null, metal: null, abs: 'recorte', cloth: null }]);
+    assert.deepEqual(errors, []);
     const fundas = await page.evaluate(() => [...document.querySelectorAll('#sonoPlayer [data-tecla^="lugar"]:not([hidden])')]
       .map(b => { const r = b.getBoundingClientRect(); return [r.width >= 44 && r.height >= 44, b.getAttribute('aria-label')]; }));
     assert.equal(fundas.length, 6);

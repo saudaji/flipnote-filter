@@ -146,6 +146,17 @@ const { onda, entrar, elegir, abrir } = require('./lib/sono-local.cjs');
     assert.match(ls[1][2], /^LUGAR 02 · LIBRE · ELEGIR ARCHIVOS$/);
     assert.equal(await foco(), 'lugar1');
     assert.deepEqual(await page.evaluate(() => ['door','play','eject'].map(id => document.querySelector('[data-tecla="'+id+'"]').hidden)), [true,true,true]);
+    // Cambiar el tamaño de la ventana con la caja abierta (girar el teléfono): frente y caja se hornean otra vez sin
+    // que ningún dibujo se quede sin su material, la caja vuelve lista y el foco sigue en su cuna.
+    for (const [width, height] of [[1280, 800], [741, 395]]) {
+      const h0 = (await enCaja()).horneados;
+      await page.setViewportSize({width, height});
+      await page.waitForFunction(h0 => { const e = flipSonoAparatos.datos().estante; return e?.listo && e.horneados > h0; }, h0, {timeout:20000});
+    }
+    const giro = await datos();
+    assert.deepEqual([giro.faltas, giro.materiales, giro.estante.lugares], [0, {abs:'recorte', metal:'recorte', cloth:null}, [1,0,0,0,0,0]]);
+    assert.equal(await foco(), 'lugar1', 'el foco vuelve a su cuna');
+    assert.deepEqual(errors, []);
     // Teclado: la flecha lleva a la cuna 2 (libre); Intro pide archivos para ESE lugar y la cinta nueva llega a la mano.
     await page.keyboard.press('ArrowRight');
     assert.equal(await foco(), 'lugar2');

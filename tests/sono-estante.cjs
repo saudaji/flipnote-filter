@@ -86,6 +86,54 @@ const { abrir, onda, elegir } = require('./lib/sono-local.cjs');
     });
     assert.deepEqual(leidas, { antes:[6,2], compartida:[uno.buffer.length,2], despues:[0,0],
       cambio:true, exacto:'', bloqueada:true, insuficiente:'ESPACIO INSUFICIENTE', temporal:true, bytes:uno.buffer.length });
+    // Avance por archivo, duración medida al elegir (o ausente sin romper nada) y anotada después.
+    const medidas = await page.evaluate(async () => {
+      window.__cupo = 1024 ** 3;
+      const s = flipSonoEstante.de('computadora');
+      function wav(segundos) {   // PCM en silencio, 16 kHz mono
+        const n = 16000 * segundos, v = new DataView(new ArrayBuffer(44 + 2 * n));
+        const txt = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+        txt(0, 'RIFF'); v.setUint32(4, 36 + 2 * n, true); txt(8, 'WAVEfmt ');
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        txt(36, 'data'); v.setUint32(40, 2 * n, true);
+        return v.buffer;
+      }
+      const largo = new File([wav(90)], 'largo.wav', {type:'audio/wav'});   // tres trozos de 1 MiB
+      const corto = new File([wav(3)], 'corto.wav', {type:'audio/wav'});
+      const ruido = new File([new Uint8Array(4096).fill(65)], 'ruido.wav', {type:'audio/wav'});   // (no es audio)
+      const lote = [largo, corto, ruido], total = lote.reduce((n, f) => n + f.size, 0);
+      const avisos = [], t0 = performance.now();
+      const plan = await s.preparar(1, lote, undefined, (x, a) => avisos.push([x, a.archivo, a.fraccion, a.archivos]));
+      const ms = performance.now() - t0;
+      // (cada aviso cuadra con lo leído: los archivos anteriores enteros más la fracción del actual)
+      const cuadra = avisos.every(([x, i, f]) => Math.abs(x - (lote.slice(0, i).reduce((n, g) => n + g.size, 0) + f * lote[i].size) / total) < 1e-9);
+      const monotono = avisos.every(([x, i, f], k) => !k || x >= avisos[k-1][0] && (i > avisos[k-1][1] || i === avisos[k-1][1] && f >= avisos[k-1][2]));
+      const cierres = lote.map((_, i) => avisos.filter(a => a[1] === i).at(-1)?.[2]);
+      const lista = avisos[0][3];
+      const [pl, pc, pr] = plan.cinta.pistas;
+      const medida = [Math.abs(pl.duracion - 90) < .05, Math.abs(pc.duracion - 3) < .05, 'duracion' in pr];
+      await s.guardar(plan);
+      const antes = (await s.lista())[0];
+      const guardada = [Math.abs(antes.pistas[0].duracion - 90) < .05, 'duracion' in antes.pistas[2]];
+      const anota = [await s.anotarDuracion(1, pr.id, 7.5), await s.anotarDuracion(1, pr.id, 9), await s.anotarDuracion(1, pl.id, 1),
+        await s.anotarDuracion(1, pr.id, NaN), await s.anotarDuracion(1, pr.id, -1), await s.anotarDuracion(1, pr.id, Infinity),
+        await s.anotarDuracion(5, pr.id, 4), await s.anotarDuracion(9, pr.id, 4), await s.anotarDuracion(1, 'otra', 4)];
+      const anotada = (await s.lista())[0];
+      const sigue = [anotada.pistas[2].duracion, Math.abs(anotada.pistas[0].duracion - 90) < .05, anotada.rev === antes.rev];
+      // (editar con la copia de antes de anotar no pierde la duración anotada)
+      await s.editar(antes, 'Otra', 1, [2, 1, 0]);
+      const editada = (await s.lista())[0].pistas.map(p => p.duracion === undefined ? null : Math.round(p.duracion * 10) / 10);
+      const sesion = await s.guardar(await s.preparar(2, [ruido]), {temporal: true});
+      const temporal = [await s.anotarDuracion(2, sesion.pistas[0].id, 5), 'duracion' in (await s.lista())[1].pistas[0]];
+      return { avisos: avisos.length, cuadra, monotono, cierres, ultimo: avisos.at(-1)[0], lista, mismaLista: avisos.every(a => a[3] === lista),
+        rapido: ms < 4000, medida, guardada, anota, sigue, editada, temporal };
+    });
+    assert.deepEqual(medidas, { avisos: 5, cuadra: true, monotono: true, cierres: [1, 1, 1], ultimo: 1,
+      lista: [{nombre:'largo.wav', bytes:2880044}, {nombre:'corto.wav', bytes:96044}, {nombre:'ruido.wav', bytes:4096}], mismaLista: true,
+      rapido: true, medida: [true, true, false], guardada: [true, false],
+      anota: [true, false, false, false, false, false, false, false, false], sigue: [7.5, true, true],
+      editada: [7.5, 3, 90], temporal: [false, false] });
     assert.deepEqual(errors, []);
     await context.close();
     const denegada = await abrir(browser, { setupContext: ctx => ctx.addInitScript(() => {

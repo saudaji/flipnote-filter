@@ -65,6 +65,31 @@
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', digests)),
       n => n.toString(16).padStart(2, '0')).join('');
   }
+  // Duración por metadatos: un elemento de audio que nunca suena, con tope por archivo. Si no se sabe (falla,
+  // no es finita, vence el tope o se cancela), la pista va sin ella y nada más cambia.
+  function medir(file, signal, tope = 4000) {
+    return new Promise(resolve => {
+      let medio, url, reloj, hecho = false;
+      const fin = d => {
+        if (hecho) return;
+        hecho = true;
+        clearTimeout(reloj); signal?.removeEventListener('abort', fin);
+        if (medio) { medio.onloadedmetadata = medio.onerror = null; medio.removeAttribute('src'); medio.load(); }
+        if (url) URL.revokeObjectURL(url);
+        resolve(typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : undefined);
+      };
+      try {
+        if (signal?.aborted) { fin(); return; }
+        medio = document.createElement('audio');
+        medio.preload = 'metadata'; medio.muted = true;
+        medio.onloadedmetadata = () => fin(medio.duration);
+        medio.onerror = () => fin();
+        signal?.addEventListener('abort', fin);
+        reloj = setTimeout(fin, tope);
+        medio.src = url = URL.createObjectURL(file);
+      } catch (_) { fin(); }
+    });
+  }
   async function cupo(bytes) {
     if (!await abrir()) return { motivo: 'SIN BASE LOCAL' };
     try {
@@ -91,12 +116,25 @@
     let bytes = 0, leido = 0;
     const total = files.reduce((n, f) => n + f.size, 0);
     // (un máster grande tarda en leerse: quien espera ve cuánto va, no un letrero quieto)
-    const paso = avance && (n => avance((leido += n) / total));
-    for (const f of files) {
+    // avance(fracción de todo el lote, {archivo: índice desde 0 del que se lee, fraccion: la de ese archivo,
+    // archivos: [{nombre, bytes}] del lote}); los archivos anteriores ya quedaron leídos.
+    const archivos = files.map(f => ({ nombre: f.name, bytes: f.size }));
+    let cual = 0, enArchivo = 0;
+    const paso = avance && (n => {
+      enArchivo += n;
+      avance((leido += n) / total, { archivo: cual, fraccion: enArchivo / files[cual].size, archivos });
+    });
+    for (const [i, f] of files.entries()) {
+      cual = i; enArchivo = 0;
+      const medida = medir(f, signal);   // (se mide mientras se lee la huella)
       const hash = await huella(f, signal, paso);
+      const duracion = await medida;
+      signal?.throwIfAborted();
       if (!blobs.has(hash) && !guardadas.has(hash)) bytes += f.size;
       blobs.set(hash, f);
-      pistas.push({ id: hash, titulo: f.name.replace(/\.[^.]+$/, '').slice(0, 120) || 'PISTA', tipo: f.type, bytes: f.size });
+      const p = { id: hash, titulo: f.name.replace(/\.[^.]+$/, '').slice(0, 120) || 'PISTA', tipo: f.type, bytes: f.size };
+      if (duracion) p.duracion = duracion;
+      pistas.push(p);
     }
     const cinta = { lugar, titulo: pistas[0].titulo.slice(0, 40), tinta: 0, pistas, rev: id() };
     if (ap !== BASE) cinta.aparato = ap;
@@ -123,6 +161,11 @@
           const propio = c => deQuien(c) === ap && c.lugar === n;
           const actual = q.result.find(propio);
           if (actual?.rev !== anterior?.rev) throw distinto();
+          // (una duración anotada después en el índice no se pierde al editar con una copia de antes)
+          if (cinta && actual) for (const p of cinta.pistas) if (!(p.duracion > 0)) {
+            const d = actual.pistas.find(x => x.id === p.id)?.duracion;
+            if (d > 0) p.duracion = d;
+          }
           // Las pistas siguen vivas mientras las nombre cualquier otro soporte, de este aparato o de otro.
           const usadas = new Set(q.result.filter(c => !propio(c)).flatMap(c => c.pistas.map(p => p.id)));
           if (cinta) {
@@ -190,12 +233,35 @@
     if (!(blob instanceof Blob) || blob.size !== p.bytes) throw Error('FALTA LA PISTA. VUELVE A ELEGIRLA');
     return blob;
   }
+  // Anota la duración (segundos > 0) de una pista guardada que aún no la tiene: las carpetas de antes de medirla
+  // la conocen cuando suenan. Idempotente y sin cambiar la revisión; → ¿la escribió? Nunca lanza: con la carpeta
+  // de esta sesión (sólo en memoria, ya medida al elegirla), sin base o si la carpeta ya no está, no hace nada.
+  async function anotarDuracion(lugar, idPista, segundos, ap = BASE) {
+    try {
+      if (typeof segundos !== 'number' || !Number.isFinite(segundos) || segundos <= 0) return false;
+      const llave = clave(lugar, ap), db = await abrir();
+      if (!db) return false;
+      return await new Promise(resolve => {
+        const tx = db.transaction('soportes', 'readwrite'), soportes = tx.objectStore('soportes');
+        let hecho = false;
+        tx.oncomplete = () => resolve(hecho);
+        tx.onabort = () => resolve(false);
+        const q = soportes.get(llave);
+        q.onsuccess = () => {
+          const c = q.result;
+          if (!c || deQuien(c) !== ap) return;
+          for (const p of c.pistas) if (p.id === idPista && !(p.duracion > 0)) { p.duracion = segundos; hecho = true; }
+          if (hecho) soportes.put(c, llave);
+        };
+      });
+    } catch (_) { return false; }
+  }
   // El estante de un aparato: los mismos seis lugares con su propia clave. Sin argumento, la casetera.
   function de(ap = BASE) {
     clave(1, ap);
     return { aparato: ap, lista: () => lista(ap), preparar: (lugar, files, signal, avance) => preparar(lugar, files, signal, ap, avance),
-      guardar, editar, quitar, pista, limite, margen };
+      guardar, editar, quitar, pista, limite, margen, anotarDuracion: (lugar, idPista, segundos) => anotarDuracion(lugar, idPista, segundos, ap) };
   }
   window.flipSonoEstante = { lista: () => lista(BASE), preparar: (lugar, files, signal, avance) => preparar(lugar, files, signal, BASE, avance),
-    guardar, editar, quitar, pista, limite, margen, de };
+    guardar, editar, quitar, pista, limite, margen, de, anotarDuracion: (lugar, idPista, segundos) => anotarDuracion(lugar, idPista, segundos, BASE) };
 })();

@@ -52,6 +52,7 @@
       contexto = new (window.AudioContext || window.webkitAudioContext)();
       analizador = contexto.createAnalyser();
       analizador.fftSize = 2048;
+      analizador.smoothingTimeConstant = .18;   // (sólo toca la lectura de frecuencias: el medidor de la Muesca)
       muestras = new Float32Array(analizador.fftSize);
       salida = contexto.createGain();
       salida.gain.value = volumen;
@@ -144,7 +145,8 @@
       return cargar(item.pistas[i] ? i : 0, false, t);
     }
     // Otra pista del mismo soporte, sin rehacer la salida (la computadora: lista, anterior y siguiente).
-    function pista(i, continuar) {
+    // Otra pista del mismo soporte con el mismo elemento y grafo. Sin segundo argumento, sigue sonando si sonaba.
+    function pista(i, continuar = ['marcha','espera'].includes(estado)) {
       if (!medio || !cinta?.pistas[i]) return;
       return cargar(i, !!continuar);
     }
@@ -153,7 +155,13 @@
       if (indice || estado === 'cargando' || estado === 'error') return cargar(0, false);
       orden++; medio.pause(); medio.currentTime = 0; cambiar('lista');
     }
-    return { leer, rms, insertar, reproducir, pausa, alto, volumenA, buscar, expulsar, pista, analizador: () => analizador || null };
+    // Potencia por frecuencia del mismo analizador (dB); devuelve la tasa de muestreo, 0 si no suena.
+    function espectro(destino) {
+      if (estado !== 'marcha' || contexto?.state !== 'running' || !analizador) return 0;
+      analizador.getFloatFrequencyData(destino);
+      return contexto.sampleRate;
+    }
+    return { leer, rms, espectro, insertar, reproducir, pausa, alto, volumenA, buscar, expulsar, pista, analizador: () => analizador || null };
   }
   window.flipSonoAudio = { crear };
 })();

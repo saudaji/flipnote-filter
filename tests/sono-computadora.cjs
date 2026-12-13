@@ -186,14 +186,16 @@ const preparar = c => c.addInitScript(() => {
       await cuando(n => { const d = flipSonoAparatos.datos(); return d.ready && d.horneados > n; }, n, 20000);
       await page.waitForTimeout(150);
       let v = await visibles();
-      assert.deepEqual([v.n, v.mal], [22, []], width + 'x' + height + ' ' + JSON.stringify(v.mal));
+      // (23: las de siempre más «Ver» de la barra de menús, que abre la apariencia)
+      assert.deepEqual([v.n, v.mal], [23, []], width + 'x' + height + ' ' + JSON.stringify(v.mal));
+      assert.ok(v.ids.includes('ver'), '«Ver» es una tecla viva');
       assert.equal((await datos()).vertical, width < height);
       if (width < height) assert.ok(v.arriba && v.listaAbajo, 'en vertical las pestañas arriba y la lista bajo el visual: ' + width + 'x' + height);
       else assert.ok(!v.listaAbajo, 'en horizontal la lista al lado del visual');
       await tecla('biblio').click();
       await cuando(() => flipSonoAparatos.datos().biblio);
       v = await visibles();
-      assert.deepEqual([v.n, v.mal], [25, []], 'Biblioteca ' + width + 'x' + height + ' ' + JSON.stringify(v.mal));
+      assert.deepEqual([v.n, v.mal], [26, []], 'Biblioteca ' + width + 'x' + height + ' ' + JSON.stringify(v.mal));
       assert.ok(['abrirsel', 'carpetas', 'elegir', 'editar'].every(id => v.ids.includes(id)) && !v.ids.includes('visual'));
       if (width < height) assert.ok(v.arriba && v.listaAbajo, 'Biblioteca en vertical: ' + width + 'x' + height);
       // Escape cierra la Biblioteca y vuelve a la lista en curso (no sale a MODOS).

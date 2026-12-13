@@ -182,6 +182,11 @@ function dibujo(canvas,m){
   A.elegir={x:vx+vw-151,y:ey,w:134,h:hk};A.editar={x:vx+vw-265,y:ey,w:104,h:hk};
   A.carpetas={x:vx,y:vy+gridTop,w:vw,h:Math.min(vy+gridTop+3*step,ey)-vy-gridTop};
   A.archivos=A.elegir;
+  // «Ver» de la barra de menús abre la apariencia: crece hacia el título (44 px) sin tocar las pestañas.
+  // (abajo termina donde empieza la tecla de la primera pestaña, que crece a 44 px desde su centro; en horizontal,
+  // a la derecha, donde empieza el visual: «Abrir selección» de la Biblioteca nace ahí)
+  const p0=A.ahora,verFin=Math.min(64,p0.y+p0.h/2-Math.max(44/p.k,p0.h)/2);
+  const verY=Math.max(T,verFin-u),verW=Math.max(u,48);A.ver={x:tall?77:Math.min(77,vx-verW),y:verY,w:verW,h:verFin-verY};
   A.todo={x:L,y:T,w:ew,h:eh};
   geo={W,ht,tall,u,L,T,ew,eh,right,bottom,transport,tH,th,tabWidth,vx,vy,vw,vh,lx,ly,lw,lh,fila,tp,A,gridTop,step,noche:false};
  }
@@ -195,8 +200,10 @@ function dibujo(canvas,m){
  if(pest===2)familia='escenas';else if(pest===3)familia='ondas';
  let full=false,sel=0,desde=0,lugarSel=0,slots=Array(6).fill(null);
  let itemVisto=null,indiceVisto=-1,toque=null;
+ // La apariencia: 'f' (fábrica, este dibujo), 'a' o 'b' (las pieles de sono-pieles.js).
+ let apariencia=['a','b'].includes(guardado.apariencia)?guardado.apariencia:'f';
  const duraciones=new Map();
- function recordar(){try{localStorage.setItem(MARCA,JSON.stringify({familia,escenas:patron.escenas,ondas:patron.ondas,pestana:pest===1?0:pest}))}catch(_){}}
+ function recordar(){try{localStorage.setItem(MARCA,JSON.stringify({familia,escenas:patron.escenas,ondas:patron.ondas,pestana:pest===1?0:pest,apariencia}))}catch(_){}}
  const propio=c=>!!c&&(c.aparato||'casetera')==='computadora';
  function leerEstante(){flipSonoEstante.de('computadora').lista().then(s=>{if(fin)return;slots=s;if(!lugarSel)lugarSel=(s.findIndex(Boolean)+1)||1;m.refrescar()},()=>{})}
  const enBiblio=v=>!v.dentro||pest===1;
@@ -239,12 +246,7 @@ function dibujo(canvas,m){
   box(L-2,T-2,ew+4,eh+4,0,V(0,ht,'#2671de','#0a316a','#123473','#355797'));
   box(L-1,T-1,ew+2,36-T,0,V(0,36,'#b6edff',[.1,'#639eee'],[.53,'#1c5dce'],[.55,'#0f49bb'],'#326fd2'));
   // El gato de la carcasa pasó a ser la insignia de la sesión.
-  turn(21,17,.073,()=>{
-   let p=new Path2D('M-16 6L-15 -12L-6 -6Q0 -9 6 -6L15 -14L16 5Q15 13 1 13Q-15 13 -16 6Z');
-   shadow(()=>paint(p,'#f4ba44','#fff0c8',2.2),1.3,1.5);
-   for(let j of [-6,6])oval(j,1,1.35,3,'#1b2130');
-   P('M-2 4L0 6L2 4Z','#3f332c');P('M8 -8L15 -12L15 -5Z','#e77957')
-  },.69);
+  turn(21,17,.073,gato,.69);
   txt('Reproductor de música',40,17,14,'#fff','left',700,W-181);
   for(let i=0;i<3;i++){let x=W-127+i*42;box(x,5,37,24,5,V(5,24,'#fff',i===2?'#f4805a':'#72afff',i===2?'#b03116':'#1559cf'),'#e1f2ff',1)
    if(!i)line(x+13,22,x+24,22,'white',2.4);if(i===1)box(x+13,11,11,10,0,null,'white',1.6);if(i===2)for(let s of [-1,1])line(x+18+s*5,11,x+18-s*5,22,'white',2)}
@@ -279,6 +281,13 @@ function dibujo(canvas,m){
   transporte(vm);
   barrido();
   glass(L-4,T-4,ew+8,eh+8,0,.24);
+ }
+ // La insignia de fábrica (también la del selector de apariencia).
+ function gato(){
+  let p=new Path2D('M-16 6L-15 -12L-6 -6Q0 -9 6 -6L15 -14L16 5Q15 13 1 13Q-15 13 -16 6Z');
+  shadow(()=>paint(p,'#f4ba44','#fff0c8',2.2),1.3,1.5);
+  for(let j of [-6,6])oval(j,1,1.35,3,'#1b2130');
+  P('M-2 4L0 6L2 4Z','#3f332c');P('M8 -8L15 -12L15 -5Z','#e77957')
  }
  function carpeta(x,y,vacia){
   if(vacia){box(x,y-6,14,8,1,'#b7bfcc');box(x,y-4,22,13,2,V(y-4,13,'#f4f6fa','#c9d0db'),'#a5afbf');return}
@@ -458,6 +467,16 @@ function dibujo(canvas,m){
   }
  }
  let msVisual=0,msVisualMax=0;
+ // Lo que suena, una lectura del analizador por cuadro (el visual de fábrica y los niveles de las pieles).
+ function escuchar(anima){
+  const an=anima?m.analizador():null,now=performance.now(),dt=anima&&tPrevio?Math.min(.1,(now-tPrevio)/1000):0;tPrevio=anima?now:0;
+  if(an){
+   if(freq.length!==an.frequencyBinCount)freq=new Uint8Array(an.frequencyBinCount);
+   if(time.length!==an.fftSize)time=new Uint8Array(an.fftSize);
+   an.getByteFrequencyData(freq);an.getByteTimeDomainData(time);
+   oir(an,dt);
+  }
+ }
  function visual(vm,r,anima){
   const t0=performance.now(),css=aPantalla(r.x,r.y,r.w,r.h);
   // Densidad del visual: la de la ventana, con tope de 1,6 Mpx (a 741 × 395 es la de la lámina).
@@ -466,13 +485,7 @@ function dibujo(canvas,m){
   if(vis.width!==W0||vis.height!==H0){vis.width=W0;vis.height=H0;vctx=null}
   vctx=vctx||vis.getContext('2d');
   colocarCapa(vis,css);vis.style.opacity=vm.noche?'.34':'1';
-  const an=anima?m.analizador():null,now=performance.now(),dt=anima&&tPrevio?Math.min(.1,(now-tPrevio)/1000):0;tPrevio=anima?now:0;
-  if(an){
-   if(freq.length!==an.frequencyBinCount)freq=new Uint8Array(an.frequencyBinCount);
-   if(time.length!==an.fftSize)time=new Uint8Array(an.fftSize);
-   an.getByteFrequencyData(freq);an.getByteTimeDomainData(time);
-   oir(an,dt);
-  }
+  escuchar(anima);
   // De noche, o sin soporte, la forma en reposo de la lámina (pulso y bandas en cero) con la deriva donde quedó.
   if(vm.noche||!vm.dentro){par.beat=par.g=par.m=par.a=0}
   // (prueba: window.__flipSonoFase = {fase, beat} fija la fase de la lámina para comparar cuadro a cuadro)
@@ -498,12 +511,13 @@ function dibujo(canvas,m){
  // ── Teclas: geometría por tamaño, visibilidad por estado ──
  function visibles(vm){
   if(vm.full||vm.noche)return ['visual'];
-  const k=[...TECLA_PESTANA,'lista','seek','play','alto','prev','next','counter','patronMenos','patronMas','volume','abrir'];
+  const k=['ver',...TECLA_PESTANA,'lista','seek','play','alto','prev','next','counter','patronMenos','patronMas','volume','abrir'];
   if(vm.biblio){k.push('abrirsel','carpetas');if(vm.dentro||vm.enMano)k.push('elegir');if(vm.lleno)k.push('editar')}
   else k.push('visual');
   return k;
  }
  function colocarTeclas(vm){
+  if(selectorAbierto){ponerSelector();return}
   const vis=visibles(vm),A=geo?.A,areas={archivos:A?.archivos};
   for(const [id,b] of Object.entries(m.teclas)){const h=!vis.includes(id);if(b.hidden!==h)b.hidden=h}
   // A pantalla completa la tecla que vuelve cubre todo: su marco de foco no se dibuja sobre el borde del visual.
@@ -520,10 +534,29 @@ function dibujo(canvas,m){
  // Del puntero a unidades del dibujo.
  function unidades(x,y){const r=canvas.getBoundingClientRect();return [(x-r.left-panel.left)/panel.k,(y-r.top-panel.top)/panel.k]}
 
- let vmPrevio=null,minuto=0;
+ let vmPrevio=null,minuto=0,sPrevio=null;
  function pintar(s){
   if(!geo||fin||suspendido)return false;
-  const v=m.vista(),vm=modelo(s,v);vmPrevio=vm;
+  const v=m.vista();sPrevio=s;
+  anotar(s,v);
+  if(apariencia!=='f'){
+   if(!pieles){
+    // La piel elegida aún no llega: nada a medias (ni la fábrica un instante); si no carga, la fábrica.
+    for(const c of [vis,vidrio])c.style.display='none';
+    cargarPieles().then(()=>{if(!fin){firmaPiel='';m.refrescar()}},()=>{if(!fin){apariencia='f';firma=firmaTeclas='';m.refrescar()}});
+    return false;
+   }
+   const anima=s.estado==='marcha',t0=performance.now();
+   pintarPiel(s,v,anima);
+   if(anima){const ms=performance.now()-t0;msCuadroSuma+=ms;msCuadroMax=Math.max(msCuadroMax,ms);cuadrosSonando++}
+   if(selectorAbierto)pintarSelector();
+   if(!anima)tPrevio=0;
+   clearTimeout(minuto);
+   if(!anima&&!['noche','ampliado'].includes(SPiel.estado)){const d=new Date();minuto=setTimeout(()=>m.pedir(),60050-d.getSeconds()*1000-d.getMilliseconds())}
+   ready=true;
+   return false;
+  }
+  const vm=modelo(s,v);vmPrevio=vm;nocheVista=vm.noche;
   const f=firmaDe(vm);
   if(f!==firma){firma=f;hornearVentana(vm)}
   const r=rectVisual(vm);
@@ -541,9 +574,337 @@ function dibujo(canvas,m){
   // El reloj del transporte cambia con el minuto aunque nada suene.
   clearTimeout(minuto);
   if(!anima&&!vm.noche&&!vm.full){const d=new Date();minuto=setTimeout(()=>m.pedir(),60050-d.getSeconds()*1000-d.getMilliseconds())}
+  if(selectorAbierto)pintarSelector();
   ready=true;
   return false;
  }
+ // ── Apariencias. Una piel (sono-pieles.js) cambia ventana, composición, iconos, rótulos y visual; la máquina es la
+ // misma: el mismo estante, transporte, teclas (o menos) y datos. Se pide el archivo al abrir el selector, o al montar
+ // si la piel ya estaba elegida: quien se queda en fábrica no lo carga. ──
+ let pieles=null,pidePieles=null;
+ function cargarPieles(){
+  if(pieles||(pieles=window.flipSonoPieles||null))return Promise.resolve(pieles);
+  return pidePieles||(pidePieles=new Promise((resolve,reject)=>{
+   let s=document.querySelector('script[data-sono-pieles]');
+   if(!s){s=document.createElement('script');s.src='./sono-pieles.js';s.async=false;s.dataset.sonoPieles='';document.head.append(s)}
+   s.addEventListener('load',()=>{pidePieles=null;(pieles=window.flipSonoPieles||null)?resolve(pieles):reject(Error('NO CARGÓ sono-pieles.js'))},{once:true});
+   s.addEventListener('error',()=>{pidePieles=null;s.remove();reject(Error('NO CARGÓ sono-pieles.js'))},{once:true});
+  }));
+ }
+ if(apariencia!=='f')cargarPieles().catch(()=>{});
+ const NOMBRE_DE={casetera:'Casetera',estereo:'Estéreo',computadora:'Computadora',tocadiscos:'Tocadiscos',muesca:'Muesca'};
+ const CERO={nivel:0,graves:0,medios:0,agudos:0};
+ const MIME={'audio/mpeg':'MP3','audio/mp4':'M4A','audio/wav':'WAV','audio/flac':'FLAC','audio/ogg':'OGG'};
+ // Ordenar la vista por encabezado (piel A): Nº, nombre, tipo, tamaño, duración, kbps. Nº es el orden guardado; sin
+ // dato, al final. Sólo la vista: la carpeta y lo que suena no cambian de orden.
+ const CLAVES=[null,p=>String(p.titulo).toLocaleLowerCase('es'),p=>MIME[p.tipo]||p.tipo||null,p=>p.bytes,p=>p.duracion,
+  p=>p.duracion>0&&p.bytes>0?p.bytes/p.duracion:null];
+ let banco=false,orden={col:0,dir:1},desdePiel=null,indicePiel=-1,itemPiel=null,ultimosNiveles=null;
+ let entradaE=null,entradaVista=false,nocheVista=false;
+ const conDuracion=p=>({titulo:p.titulo,duracion:p.duracion>0?p.duracion:duraciones.get(p.id)||null,bytes:p.bytes,tipo:p.tipo});
+ function ordenVista(ps){
+  const idx=ps.map((_,i)=>i),k=CLAVES[orden.col];
+  if(!k)return idx;
+  const val=i=>{const x=k(ps[i]);return x==null||x!==x||x===''?null:x};
+  return idx.sort((a,b)=>{
+   const x=val(a),y=val(b);
+   if(x==null||y==null)return x==null&&y==null?a-b:x==null?1:-1;
+   const c=typeof x==='string'?x.localeCompare(y,'es'):x-y;
+   return c?c*orden.dir:a-b;
+  });
+ }
+ // La duración que el reproductor ya conoce: para la lista y, si la pista guardada no la tiene, para el estante.
+ const anotadas=new Set();
+ function anotar(s,v){
+  const item=s.item;
+  if(!v.dentro||!item||!(s.duracion>0)||!['lista','marcha','espera','pausa','fin'].includes(s.estado))return;
+  const p=item.pistas[s.indice];if(!p)return;
+  duraciones.set(p.id,s.duracion);
+  if(p.duracion>0||item.temporal||anotadas.has(p.id))return;
+  anotadas.add(p.id);
+  try{flipSonoEstante.de(item.aparato||'casetera').anotarDuracion(item.lugar,p.id,s.duracion).catch(()=>{})}catch(_){}
+ }
+ // El objeto s de la piel con lo que la máquina tiene de verdad (contrato en sono-pieles.js).
+ function estadoPiel(s,v){
+  const item=v.item,dentro=v.dentro;
+  if(item!==itemPiel){itemPiel=item;orden={col:0,dir:1};desdePiel=null}
+  if(dentro&&s.indice!==indicePiel){indicePiel=s.indice;desdePiel=null}
+  const ps=dentro&&item?item.pistas.map(conDuracion):[],idx=ordenVista(ps);
+  const suena=['marcha','espera'].includes(s.estado),noche=!!s.noche&&dentro&&!full;
+  const e=entradaE&&entradaVista?entradaE:null;
+  let estado;
+  if(full)estado='ampliado';
+  else if(noche)estado='noche';
+  else if(s.mesa)estado='mesa';
+  else if(e)estado=e.fase==='error'||e.fase==='confirmar'&&e.fallida?'error':e.fase;
+  else if(!dentro)estado=item||slots.some(Boolean)?'biblioteca':'vacio';
+  else if(pest===1)estado='biblioteca';
+  else if(banco)estado='patrones';
+  else if(v.prestado)estado='prestamo';
+  else estado=suena?'sonando':s.estado==='pausa'?'pausa':'lista';
+  nocheVista=noche;
+  const niveles=suena?{nivel:par.beat,graves:par.g,medios:par.m,agudos:par.a}:CERO;
+  if(suena)ultimosNiveles=niveles;
+  const estante=slots.map((c,i)=>{
+   if(!c)return {lugar:i+1,titulo:'',pistas:[],bytes:null,enUso:false,temporal:false};
+   const p=c.pistas.map(conDuracion);
+   return {lugar:i+1,titulo:c.titulo,pistas:p,bytes:p.every(x=>Number.isFinite(x.bytes))?p.reduce((n,x)=>n+x.bytes,0):null,
+    enUso:dentro&&propio(item)&&item.lugar===i+1,temporal:!!c.temporal};
+  });
+  let lote=[],seleccion=lugarSel||1,puede,motivo='',bytesCopia=null,avance=null;
+  if(e){
+   seleccion=e.lugar;motivo=e.motivo||'';avance=e.avance||null;
+   lote=e.archivos.map((a,i)=>({titulo:!i&&e.titulo||a.nombre.replace(/\.[^.]+$/,''),archivo:a.nombre,bytes:a.bytes,duracion:a.duracion||null}));
+   if(e.fase==='confirmar'||e.fase==='copiando')bytesCopia=e.copia;
+   if(e.fase==='confirmar'){
+    // Las teclas y el aviso, los de la decisión de la base (el estante leído puede ir un paso atrás).
+    puede=e.puede;
+    const r=estante[e.lugar-1];
+    estante[e.lugar-1]=e.anterior?{...r,titulo:e.anterior.titulo,temporal:!!e.anterior.temporal,
+     pistas:r.pistas.length?r.pistas:[{titulo:e.anterior.titulo,duracion:null,bytes:null}]}:{lugar:e.lugar,titulo:'',pistas:[],bytes:null,enUso:false,temporal:false};
+   }else if(e.fase==='error')puede={guardar:false,sesion:false};
+  }
+  const ahora=new Date(),duracion=dentro?s.duracion:0,tiempo=dentro?s.tiempo:0;
+  return {estado,pistas:idx.map(i=>ps[i]),indice:dentro?idx.indexOf(s.indice):-1,vista:idx,
+   // (el contador restante lleva «−», como en la lámina; de noche y en MESA, la hora)
+   tiempo:duracion>0?cap(tiempo,0,duracion):tiempo,duracion,display:noche?s.display:dentro?(v.resto&&!s.mesa?'−':'')+s.display:'00:00',
+   hora:dos(ahora.getHours())+':'+dos(ahora.getMinutes()),sonando:suena,noche,
+   mesa:s.mesa?{hora:s.display,atenuada:!!s.mesa.atenuada}:false,niveles,residuo:ultimosNiveles||CERO,
+   patron:FAMILIAS[familia][patron[familia]],familia:familia==='ondas'?'Ondas':'Escenas',volumen:s.volumen,
+   estante,seleccion,lote,bytesCopia,avance,motivo,
+   prestado:v.prestado&&item?{aparato:NOMBRE_DE[item.aparato||'casetera']||'Otro aparato',lugar:item.lugar}:null,
+   reproductor:s.estado==='pausa'?'pausa':'lista',desde:desdePiel??undefined,puede,limite:flipSonoEstante.limite/1048576};
+ }
+
+ // La ventana de la piel: el rectángulo de la fábrica (en MESA y de noche también). Entre 570 y 741 px de ancho, sin
+ // ser vertical, las láminas no tienen composición: la de 741 a escala uniforme. El marco se hornea sólo cuando
+ // cambia su firma; lo que mueve la música (zonas vivas) se repinta encima sólo cuando cambia.
+ let firmaPiel='',firmaViva='',areasPiel=[],porId={},vivosPiel=[],cajaPiel=null,SPiel=null;
+ let zonasPiel={},miembros={},marcos=0,vivas=0,vivasSonando=0,msVivo=0,msVivoMax=0,msVivoSuma=0,msMarco=0;
+ let msCuadroSuma=0,msCuadroMax=0,cuadrosSonando=0;   // (el cuadro entero de la piel sonando: estado, firma y pasadas)
+ function pintarPiel(s,v,anima){
+  escuchar(anima);
+  const S=SPiel=estadoPiel(s,v);
+  const esc=panel.aw>=570&&panel.aw<741?panel.aw/741:1,ancho=panel.aw/esc,alto=panel.ah/esc;
+  const T=[dens*esc,0,0,dens*esc,dens*panel.left,dens*panel.top];
+  const W=Math.round(panel.width*dens),H=Math.round(panel.height*dens);
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;firmaPiel=''}
+  const c=canvas.getContext('2d'),o={piel:apariencia,ancho,alto,estado:S};
+  c.setTransform(...T);
+  let nuevo=false;
+  if(pieles.pintar(c,{...o,soloFirma:true}).firma!==firmaPiel){
+   const t0=performance.now();
+   c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,W,H);c.setTransform(...T);
+   const r=pieles.pintar(c,{...o,capas:'marco'});
+   firmaPiel=r.firma;areasPiel=r.areas;vivosPiel=r.vivos;cajaPiel={esc,ancho,alto,T};
+   porId=Object.fromEntries(r.areas.map(a=>[a.id,a]));
+   msMarco=performance.now()-t0;marcos++;cuadros++;nuevo=true;
+   colocarPiel();
+  }
+  const fv=JSON.stringify([S.tiempo,S.display,S.niveles,S.residuo]);
+  if(!nuevo&&fv===firmaViva)return;
+  firmaViva=fv;
+  const t0=performance.now();
+  c.setTransform(1,0,0,1,0,0);
+  for(const z of vivosPiel){
+   const x0=Math.round(z.x*T[0]+T[4]),y0=Math.round(z.y*T[3]+T[5]);
+   c.clearRect(x0,y0,Math.round((z.x+z.w)*T[0]+T[4])-x0,Math.round((z.y+z.h)*T[3]+T[5])-y0);
+  }
+  c.setTransform(...T);
+  pieles.pintar(c,{...o,capas:'vivo'});
+  const ms=performance.now()-t0;msVivo+=(ms-msVivo)*.1;vivas++;
+  if(anima){msVivoMax=Math.max(msVivoMax,ms);msVivoSuma+=ms;vivasSonando++}
+ }
+ // Áreas de la piel → teclas de la máquina. Las que son una rejilla (carpetas, patrones, encabezados, grupos) son una
+ // sola tecla que reparte por posición, como la Biblioteca de fábrica.
+ const MAPA={'en-curso':'ahora',biblioteca:'biblio',monitor:'monitor',copiar:'copiar',apariencia:'ver',
+  'ampliar-visual':'visual','volver-visual':'visual',despertar:'visual',lista:'lista',
+  ant:'prev',sig:'next',play:'play',pausa:'play',alto:'alto',posicion:'seek','tiempo-restante':'counter',volumen:'volume',
+  'patron-anterior':'patronMenos','patron-siguiente':'patronMas','familia-y-patron':'familia',
+  editar:'editar',archivos:'elegir','abrir-seleccion':'abrirsel',
+  'guardar-copia':'guardar','esta-sesion':'sesion','elegir-menos':'menos',volver:'volver','salir-mesa':'salirMesa'};
+ const REJILLAS=[[/^carpeta-\d\d$/,'carpetas'],[/^patron-\d$/,'banco'],[/^orden-\d$/,'orden'],[/^grupo-\d$/,'grupos']];
+ function teclaDe(id){if(MAPA[id])return MAPA[id];for(const [re,k] of REJILLAS)if(re.test(id))return k;return null}
+ function colocarPiel(){
+  const mb={},z={};
+  for(const a of areasPiel){const k=teclaDe(a.id);if(k)(mb[k]||=[]).push(a)}
+  for(const [k,l] of Object.entries(mb)){
+   const x=Math.min(...l.map(a=>a.x)),y=Math.min(...l.map(a=>a.y));
+   z[k]={x,y,w:Math.max(...l.map(a=>a.x+a.w))-x,h:Math.max(...l.map(a=>a.y+a.h))-y,activa:l.some(a=>a.activa)};
+  }
+  miembros=mb;zonasPiel=z;
+  ponerTeclas();
+ }
+ function ponerTeclas(){
+  if(selectorAbierto){ponerSelector();return}
+  if(!cajaPiel)return;
+  // «Elegir archivos…» sin nada en la máquina es la tecla común (+ ARCHIVOS), como en fábrica.
+  const v=m.vista(),ids=Object.keys(zonasPiel).filter(k=>!(k==='elegir'&&!v.item)&&!(k==='grupos'&&SPiel?.estado==='vacio'));
+  for(const [id,b] of Object.entries(m.teclas)){const h=!ids.includes(id);if(b.hidden!==h)b.hidden=h}
+  for(const id of ids){const b=m.teclas[id],no=!zonasPiel[id].activa;if(b.disabled!==no)b.disabled=no}
+  m.teclas.visual.style.outline=['ampliado','noche'].includes(SPiel?.estado)?'none':'';
+  ajustarAdd();
+  const k=cajaPiel.esc,archivos=zonasPiel.elegir||zonasPiel.copiar||{x:0,y:0,w:44,h:44};
+  const f=JSON.stringify([ids,zonasPiel,panel.width,panel.height,panel.left,panel.top,k]);
+  if(f===firmaTeclas)return;
+  firmaTeclas=f;
+  m.colocar({...zonasPiel,archivos},{left:panel.left,top:panel.top,k});
+  root.style.setProperty('--sono-archivos-w',Math.max(44,archivos.w*k)+'px');
+  root.style.setProperty('--sono-archivos-h',Math.max(44,archivos.h*k)+'px');
+ }
+ // La tecla común de archivos: la regla de la base, más oculta bajo el selector y cuando la piel no la dibuja.
+ function ajustarAdd(){
+  const add=document.getElementById('sonoArchivos');if(!add)return;
+  const oculto=!!m.vista().item||document.body.hasAttribute('data-sono-mesa')||selectorAbierto||apariencia!=='f'&&!!cajaPiel&&!zonasPiel.elegir;
+  if(add.hidden!==oculto)add.hidden=oculto;
+ }
+ // Del puntero a la ventana de la piel (sus unidades).
+ function aVentana(cx,cy){const r=canvas.getBoundingClientRect(),k=cajaPiel?.esc||1;return [(cx-r.left-panel.left)/k,(cy-r.top-panel.top)/k]}
+ // La pieza de una rejilla bajo el puntero (o la más cercana).
+ function miembroEn(k,cx,cy){
+  const [x,y]=aVentana(cx,cy);let mejor=null,dist=Infinity;
+  for(const a of miembros[k]||[]){const dx=Math.max(a.x-x,0,x-a.x-a.w),dy=Math.max(a.y-y,0,y-a.y-a.h),q=dx*dx+dy*dy;if(q<dist){dist=q;mejor=a}}
+  return mejor;
+ }
+ // La lista de la piel como la traza el módulo: filas de 30 (o tres por columna en la ventana baja), desde «desde».
+ function geoLista(){
+  const a=porId.lista;if(!a||!SPiel||!cajaPiel)return null;
+  const sc=cajaPiel.ancho>=1100?4/3:1,baja=cajaPiel.alto/sc<235&&cajaPiel.ancho/sc>=570,col=baja?2:1,dy=a.h/sc-2;
+  const rh=baja?Math.floor(dy/3):Math.min(30,Math.floor(dy/6)),porCol=Math.max(1,Math.floor(dy/rh)),visibles=porCol*col,n=SPiel.pistas.length;
+  const desde=Math.max(0,Math.min(Number.isInteger(SPiel.desde)?SPiel.desde:SPiel.indice-2,n-visibles));
+  return {a,sc,col,rh,porCol,visibles,n,desde,anch:(a.w/sc-2)/col,px:rh*sc*cajaPiel.esc};
+ }
+ // Un toque en la lista cambia la pista sin correr la vista bajo el dedo.
+ function fijarVista(n){const L=geoLista();if(L){desdePiel=L.desde;indicePiel=n}}
+ const columnas=k=>new Set((miembros[k]||[]).map(a=>a.x)).size;
+ function filaEn(cx,cy){
+  const L=geoLista();if(!L)return -1;
+  const [x,y]=aVentana(cx,cy),r=Math.floor(((y-L.a.y)/L.sc-1)/L.rh),c=Math.floor(((x-L.a.x)/L.sc-1)/L.anch);
+  if(r<0||r>=L.porCol||c<0||c>=L.col)return -1;
+  const j=L.desde+c*L.porCol+r;
+  return j<L.n?SPiel.vista[j]:-1;
+ }
+ // Posición y volumen de la piel: el carril y la perilla como los traza el módulo.
+ function fraccionEn(id,cx){
+  const a=porId[id];if(!a||!cajaPiel)return null;
+  const sc=cajaPiel.ancho>=1100?4/3:1,[x]=aVentana(cx,0),b=apariencia==='b';
+  const [ini,menos]=id==='posicion'?(b?[8,16]:[11,22]):(b?[35,46]:[33,44]);
+  return cap((x-a.x-ini*sc)/Math.max(1,a.w-menos*sc));
+ }
+ function desplazar(n){const L=geoLista();if(!L)return;desdePiel=cap(n,0,Math.max(0,L.n-L.visibles));m.pedir()}
+
+ // ── El selector de apariencia: una capa sobre la ventana vigente (fábrica o piel), sólo mientras está abierto ──
+ let selectorAbierto=false,sobre=null,zonasSel={},firmaSel='';
+ const TECLAS_SEL={cerrar:'cerrarSel','elegir-f':'pielF','elegir-a':'pielA','elegir-b':'pielB'};
+ function ponerSelector(){
+  const ids=Object.values(TECLAS_SEL);
+  for(const [id,b] of Object.entries(m.teclas)){const h=!ids.includes(id)||!zonasSel[id];if(b.hidden!==h)b.hidden=h}
+  for(const id of ids)m.teclas[id].disabled=false;
+  ajustarAdd();
+  if(!zonasSel.cerrarSel)return;
+  const f=JSON.stringify(['apariencia',zonasSel,panel.width,panel.height,panel.left,panel.top]);
+  if(f===firmaTeclas)return;
+  firmaTeclas=f;
+  m.colocar({...zonasSel,archivos:zonasSel.cerrarSel},{left:panel.left,top:panel.top,k:1});
+ }
+ function pintarSelector(){
+  if(!selectorAbierto||!pieles||!panel||!sPrevio)return;
+  const W=Math.round(panel.width*dens),H=Math.round(panel.height*dens);
+  const f=JSON.stringify([W,H,panel.left,panel.top,panel.aw,panel.ah,apariencia]);
+  if(f===firmaSel)return;
+  firmaSel=f;
+  if(!sobre){
+   sobre=document.createElement('canvas');sobre.className='sonoCapa';sobre.setAttribute('aria-hidden','true');
+   sobre.style.cssText='position:absolute;left:0;top:0;pointer-events:none';buffers.add(sobre);vidrio.after(sobre);
+  }
+  sobre.width=W;sobre.height=H;sobre.style.width=panel.width+'px';sobre.style.height=panel.height+'px';
+  const c=sobre.getContext('2d'),antes={g,Z};
+  try{
+   // Desde fábrica, «Ver» queda resaltado en su barra mientras se elige (la lámina).
+   if(apariencia==='f'){
+    g=c;c.setTransform(...transform);Z=transform[0];
+    box(77,36,48,26,2,V(34,30,'#6099ea','#1450a9'),'#164a8f',.8);txt('Ver',89,49,12,'#fff','left',400);
+   }
+  }finally{({g,Z}=antes)}
+  c.setTransform(dens,0,0,dens,dens*panel.left,dens*panel.top);
+  const S=apariencia!=='f'&&SPiel?SPiel:estadoPiel(sPrevio,m.vista());
+  const r=pieles.selector(c,{ancho:panel.aw,alto:panel.ah,actual:apariencia,estado:S,fabrica:miniFabrica,emblemaFabrica:emblemaFabrica});
+  zonasSel={};for(const a of r.areas)if(TECLAS_SEL[a.id])zonasSel[TECLAS_SEL[a.id]]=a;
+  firmaTeclas='';ponerSelector();
+ }
+ function abrirSelector(){
+  if(selectorAbierto||fin)return;
+  cargarPieles().then(()=>{
+   if(fin||selectorAbierto||!sPrevio)return;
+   selectorAbierto=true;firmaSel='';firmaTeclas='';
+   pintarSelector();m.refrescar();
+   m.enfocar(m.teclas['piel'+apariencia.toUpperCase()]);
+  },e=>m.aviso(e.message));
+ }
+ function cerrarSelector(){
+  if(!selectorAbierto)return;
+  selectorAbierto=false;zonasSel={};firmaSel=firmaTeclas='';
+  if(sobre){buffers.delete(sobre);sobre.width=sobre.height=0;sobre.remove();sobre=null}
+  if(apariencia==='f'){if(vmPrevio)colocarTeclas(vmPrevio)}else ponerTeclas();
+  m.refrescar();
+ }
+ // Elegir cierra. Lo que suena, la pista, el tiempo, el volumen, la carpeta, el patrón y una entrada en curso siguen igual.
+ function elegirApariencia(k){
+  const antes=apariencia,e=entradaE;
+  cerrarSelector();
+  if(k!==antes){
+   apariencia=k;recordar();
+   firma=firmaVidrio=firmaVisual=firmaTeclas=firmaPiel=firmaViva='';banco=false;
+   if(k!=='f'){for(const c of [vis,vidrio]){c.style.display='none';c.width=c.height=0}vctx=null;release(fondo);release(brillo);fondo=brillo=null;claveFondo=''}
+   else{
+    zonasPiel={};miembros={};areasPiel=[];porId={};cajaPiel=SPiel=null;entradaE=null;entradaVista=false;
+    const c=canvas.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,canvas.width,canvas.height);
+   }
+   if(sPrevio)pintar(sPrevio);
+   // La fábrica enseña la entrada con el diálogo de siempre: la fase en curso pasa ahí.
+   if(k==='f'&&e){m.entradaAlDialogo?.();m.refrescar();return}
+  }
+  m.refrescar();m.enfocar(m.teclas.ver);
+ }
+ // La miniatura de fábrica del selector: la misma ventana a 741 × 349 (sin la barra común), con las cintas quietas.
+ function miniFabrica(c,x,y,w,h){
+  const antes={g,Z,seed,panel,geo};
+  try{
+   const k=Math.min(741/704,349/340);
+   panel={width:741,height:349,left:0,top:0,right:0,bottom:0,aw:741,ah:349,tall:false,k,w:741/k,h:349/k,x:0,y:0,ew:741/k,eh:349/k};
+   layout();
+   const vm={...modelo(sPrevio,m.vista()),noche:false,full:false};
+   g=c;g.save();g.translate(x,y);g.scale(w/741*k,h/349*k);Z=g.getTransform().a;seed=744;
+   ventana(vm);
+   const r=rectVisual(vm);
+   if(r)clip(box(r.x,r.y,r.w,r.h,0),()=>{
+    const forma=CINTAS[FAMILIAS[familia][patron[familia]]]||LAMINA;
+    box(r.x,r.y,r.w,r.h,0,'#010414');
+    turn(r.x+r.w*.52,r.y+r.h*.47,-.18,()=>{
+     const sc=Math.min(r.w/340,r.h/198);g.scale(sc,sc);g.globalCompositeOperation='lighter';seed=744;
+     for(let i=0;i<920;i++)dot((rand()-.5)*1.45*r.w/sc,(rand()-.5)*1.65*r.h/sc,rand()*.9,rand()>.5?'#80aaff68':'#c68add57');
+     for(let j=0;j<3;j++){const a=j*2*pi/3;dot(51*cos(a),33*sin(a),93,R(51*cos(a),33*sin(a),93,forma.brillo[j],'#02000000'))}
+     hebras(g,forma,{beat:0,fase:par.fase,g:0,m:0,a:0});
+    });
+    barrido();glass(geo.L-4,geo.T-4,geo.ew+8,geo.eh+8,0,.24);
+   });
+   g.restore();
+  }finally{({g,Z,seed,panel,geo}=antes)}
+ }
+ function emblemaFabrica(c,x,y){
+  const antes={g,Z};
+  try{g=c;Z=c.getTransform().a;turn(x,y,.073,gato,.69)}finally{({g,Z}=antes)}
+ }
+ // La entrada de archivos dentro de la piel (gancho del base): la fábrica la deja al diálogo de siempre.
+ function entrada(e){
+  if(!e.fase){const habia=!!entradaE;entradaE=null;entradaVista=false;if(habia&&!fin)m.refrescar();return false}
+  if(apariencia==='f'||!pieles||fin){entradaE=null;entradaVista=false;return false}
+  const nueva=entradaE?.fase!==e.fase||entradaE?.fallida!==e.fallida;
+  entradaE=e;
+  if(nueva){entradaVista=true;banco=false;m.refrescar();if(e.fase==='error'&&e.mensaje)m.aviso(e.mensaje)}else m.pedir();
+  return true;
+ }
+
  function redimensionar(){
   if(fin||suspendido)return;
   const p=medir();
@@ -552,26 +913,45 @@ function dibujo(canvas,m){
   dens=Math.min(3,Math.max(2,devicePixelRatio||1),Math.sqrt(4200000/(p.width*p.height)));
   transform=[dens*p.k,0,0,dens*p.k,dens*p.left,dens*p.top];
   layout();
-  firma=firmaVidrio=firmaVisual=firmaTeclas='';horneados++;
-  if(vmPrevio)colocarTeclas(vmPrevio);
+  firma=firmaVidrio=firmaVisual=firmaTeclas=firmaPiel=firmaSel='';horneados++;
+  if(apariencia==='f'&&vmPrevio)colocarTeclas(vmPrevio);
   m.pedir();
  }
  function suspender(si){suspendido=si;if(si){clearTimeout(minuto);tPrevio=0}else if(!fin){redimensionar();m.pedir()}}
  function destruir(){
   fin=true;clearTimeout(minuto);vida.abort();
   for(const c of [...buffers])release(c);
-  vis.remove();vidrio.remove();
+  vis.remove();vidrio.remove();sobre?.remove();sobre=null;
   root.style.removeProperty('--sono-archivos-w');root.style.removeProperty('--sono-archivos-h');
   canvas.width=canvas.height=0;
  }
  leerEstante();
- return {redimensionar,pintar,suspender,destruir,unidades,on,teclas:colocarTeclas,
+ // Una tecla del aparato según la apariencia: la fábrica coloca las suyas por estado; la piel, por sus áreas.
+ const teclas=vm=>apariencia==='f'||!pieles?colocarTeclas(vm):ponerTeclas();
+ // Un área de la piel en píxeles CSS del lienzo (para las pruebas y el reporte).
+ const enCss=a=>{const k=cajaPiel?.esc||1;return [+(panel.left+a.x*k).toFixed(2),+(panel.top+a.y*k).toFixed(2),+(a.w*k).toFixed(2),+(a.h*k).toFixed(2)]};
+ return {redimensionar,pintar,suspender,destruir,unidades,on,teclas,entrada,
+  encima(){if(!selectorAbierto)return false;cerrarSelector();m.enfocar(m.teclas.ver);return true},
   estado:{get familia(){return familia},set familia(f){familia=f},patron,get pest(){return pest},set pest(p){pest=p},get full(){return full},set full(b){full=b},
    get sel(){return sel},set sel(n){sel=n},get desde(){return desde},set desde(n){desde=n},get lugarSel(){return lugarSel},set lugarSel(n){lugarSel=n},
    get slots(){return slots},set slots(s){slots=s},get toque(){return toque},set toque(t){toque=t},recordar,leerEstante,
-   get vm(){return vmPrevio},get geo(){return geo},seguir},
+   get vm(){return vmPrevio},get geo(){return geo},seguir,
+   // (apariencias)
+   get apariencia(){return apariencia},get piel(){return apariencia!=='f'&&!!pieles},get pieles(){return pieles},
+   get selector(){return selectorAbierto},abrirSelector,cerrarSelector,elegirApariencia,
+   get banco(){return banco},set banco(b){banco=b},get orden(){return orden},set orden(o){orden=o;desdePiel=null},
+   get entrada(){return entradaE},get entradaVista(){return entradaVista},set entradaVista(b){entradaVista=b},
+   get S(){return SPiel},get zonas(){return zonasPiel},get noche(){return nocheVista},
+   miembroEn,filaEn,fraccionEn,desplazar,geoLista,fijarVista,columnas},
   datos:()=>({cuadros,horneados,visuales,ready,densidadVisual:+dv.toFixed(3),msVisual:+msVisual.toFixed(2),msVisualMax:+msVisualMax.toFixed(2),param:{beat:+par.beat.toFixed(3),fase:+par.fase.toFixed(3),graves:+par.g.toFixed(3),medios:+par.m.toFixed(3),agudos:+par.a.toFixed(3)},msVentana:+msVentana.toFixed(2),msMax:+msMax.toFixed(2),familia,patron:patron[familia],nombre:FAMILIAS[familia][patron[familia]],pestana:vmPrevio?.pest??pest,
-   biblio:!!vmPrevio?.biblio,full,noche:!!vmPrevio?.noche,sel,desde,lugar:lugarSel,display:vmPrevio?.display,
+   apariencia,selector:selectorAbierto?Object.fromEntries(Object.entries(zonasSel).map(([k,a])=>[k,[a.x,a.y,a.w,a.h]])):null,
+   piel:apariencia!=='f'&&SPiel?{estado:SPiel.estado,firma:firmaPiel,marcos,vivas,vivasSonando,msVivo:+msVivo.toFixed(2),msVivoMax:+msVivoMax.toFixed(2),
+    msVivoMedio:vivasSonando?+(msVivoSuma/vivasSonando).toFixed(2):0,msMarco:+msMarco.toFixed(2),
+    msCuadroMedio:cuadrosSonando?+(msCuadroSuma/cuadrosSonando).toFixed(2):0,msCuadroMax:+msCuadroMax.toFixed(2),cuadrosSonando,esc:cajaPiel?.esc,ancho:cajaPiel?.ancho,alto:cajaPiel?.alto,
+    indice:SPiel.indice,desde:geoLista()?.desde??null,orden:[orden.col,orden.dir],banco,entrada:entradaE?.fase||null,entradaVista,
+    pistas:SPiel.pistas.map(p=>p.titulo),duraciones:SPiel.pistas.map(p=>p.duracion),patron:SPiel.patron,
+    zonas:Object.fromEntries(areasPiel.map(a=>[a.id,enCss(a)])),activas:areasPiel.filter(a=>a.activa).map(a=>a.id)}:null,
+   biblio:apariencia!=='f'&&SPiel?SPiel.estado==='biblioteca':!!vmPrevio?.biblio,full,noche:apariencia!=='f'&&SPiel?nocheVista:!!vmPrevio?.noche,sel,desde,lugar:lugarSel,display:vmPrevio?.display,
    marco:panel?[panel.left,panel.top,panel.k]:null,vertical:!!panel?.tall,
    visual:vis.style.display==='none'?null:[parseFloat(vis.style.left),parseFloat(vis.style.top),parseFloat(vis.style.width),parseFloat(vis.style.height),vis.width,vis.height],
    zonas:geo?Object.fromEntries(Object.entries(geo.A).map(([k,a])=>[k,[a.x,a.y,a.w,a.h]])):null,
@@ -585,10 +965,13 @@ flipSonoAparatos.registrar({
  id:'computadora',nombre:'COMPUTADORA',lienzo:'sonoComputadora',puerta:'abrir',
  textos:{estante:'CARPETAS',soporte:'CARPETA',este:'ESTA CARPETA',leyendo:'LEYENDO LA CARPETA',reproducir:'PULSA REPRODUCIR',intactas:'TUS CARPETAS SIGUEN INTACTAS'},
  puertas:['vacio','seleccion','lista'],
- teclas:{ahora:'EN CURSO',biblio:'BIBLIOTECA',escenas:'ESCENAS',ondas:'ONDAS',visual:'AMPLIAR EL VISUAL',lista:'LISTA EN CURSO',
-  abrirsel:'ABRIR SELECCIÓN',carpetas:'CARPETAS',editar:'EDITAR LA CARPETA',elegir:'ELEGIR ARCHIVOS',
+ teclas:{ahora:'EN CURSO',monitor:'MONITOR',biblio:'BIBLIOTECA',copiar:'ABRIR…',escenas:'ESCENAS',ondas:'ONDAS',ver:'VER · APARIENCIA',
+  visual:'AMPLIAR EL VISUAL',orden:'ORDENAR LA VISTA',lista:'LISTA EN CURSO',grupos:'GRUPOS DE CARPETAS',
+  abrirsel:'ABRIR SELECCIÓN',carpetas:'CARPETAS',editar:'EDITAR LA CARPETA',elegir:'ELEGIR ARCHIVOS',banco:'PATRONES',
+  guardar:'GUARDAR COPIA',sesion:'ESTA SESIÓN',menos:'ELEGIR MENOS',volver:'VOLVER',salirMesa:'SALIR DE MESA',
   seek:'BUSCAR',play:'REPRODUCIR',alto:'ALTO',prev:'ANTERIOR',next:'SIGUIENTE',counter:'TIEMPO RESTANTE',
-  patronMenos:'PATRÓN ANTERIOR',patronMas:'PATRÓN SIGUIENTE',volume:'VOLUMEN',abrir:'ABRIR…'},
+  patronMenos:'PATRÓN ANTERIOR',familia:'PATRONES',patronMas:'PATRÓN SIGUIENTE',volume:'VOLUMEN',abrir:'ABRIR…',
+  cerrarSel:'CERRAR · APARIENCIA',pielF:'APARIENCIA',pielA:'APARIENCIA',pielB:'APARIENCIA'},
  crear(canvas,m){
   const keys=m.teclas,d=dibujo(canvas,m),E=d.estado;
   const nombres=()=>FAMILIAS[E.familia];
@@ -607,7 +990,7 @@ flipSonoAparatos.registrar({
    const v=m.vista(),c=E.slots[E.lugarSel-1];
    if(!c){m.elegir(E.lugarSel);return}
    const mismo=v.item&&(v.item.aparato||'casetera')==='computadora'&&v.item.lugar===c.lugar;
-   E.pest=0;E.sel=0;E.desde=0;
+   E.pest=0;E.sel=0;E.desde=0;E.banco=false;
    if(v.dentro&&mismo){refrescar();m.enfocar(keys.play);return}
    if(v.enMano&&mismo){m.avanzar();return}
    m.preparar(c);m.avanzar();
@@ -653,25 +1036,177 @@ flipSonoAparatos.registrar({
   function ampliarVisual(si){
    E.full=si;m.ampliar(si);refrescar();if(si)m.enfocar(keys.visual);
   }
+
+  // ── Las pieles: las mismas funciones con otra composición. Los seis patrones en un solo ciclo (‹ › y el banco):
+  // la piel no tiene pestañas de Escenas y Ondas. ──
+  const PATRONES=[...FAMILIAS.escenas.map((_,i)=>['escenas',i]),...FAMILIAS.ondas.map((_,i)=>['ondas',i])];
+  const patronIndice=()=>E.familia==='ondas'?FAMILIAS.escenas.length+E.patron.ondas:E.patron.escenas;
+  const dePatron=k=>PATRONES[(k%PATRONES.length+PATRONES.length)%PATRONES.length];
+  const nombrePatron=k=>{const [f,i]=dePatron(k);return FAMILIAS[f][i]};
+  function elegirPatron(k){
+   const [f,i]=dePatron(k);
+   E.familia=f;E.patron[f]=i;
+   if(E.pest===2||E.pest===3)E.pest=f==='ondas'?3:2;   // (la pestaña de fábrica sigue a la familia)
+   E.recordar();refrescar();
+  }
+  // Una vista de la piel: la lista en curso, el banco de patrones, la Biblioteca o la entrada en curso.
+  function irVista(v){
+   E.banco=v==='banco';E.entradaVista=v==='entrada'&&!!E.entrada;
+   if(v==='biblio'){E.pest=1;E.leerEstante()}else if(E.pest===1)E.pest=0;
+   E.recordar();refrescar();
+  }
+  const rotulo=id=>{const t=E.pieles.MOD[E.apariencia].tabs.find(q=>q[0]===id);return t?t[1].toUpperCase():''};
+  const FASES={leyendo:'LEYENDO',confirmar:'POR DECIDIR',copiando:'COPIANDO',error:'SIN GUARDAR'};
+  function mandosPiel(s){
+   const t=s.transporte,dentro=s.dentro,suena=sonando(t),n=lista(s).length,ap=E.apariencia;
+   d.teclas();
+   // (la vista sale del estado de la máquina, no del último cuadro pintado)
+   const noche=dentro&&(s.detenido||t.estado==='fin')&&!E.full;
+   const vista=E.entradaVista&&E.entrada?'entrada':!dentro||E.pest===1?'biblio':E.banco?'banco':'curso';
+   pon('ver',rotulo('apariencia')+' · APARIENCIA');
+   pon('ahora',rotulo('lista'));pon('biblio',rotulo('biblioteca'));
+   pon('monitor',ap==='a'?rotulo('monitor')+' · PATRONES':rotulo('monitor'));
+   pon('copiar',rotulo('copiar')+(E.entrada?' · '+FASES[E.entrada.fase]:''));
+   keys.ahora.setAttribute('aria-pressed',String(vista==='curso'));
+   keys.monitor.setAttribute('aria-pressed',String(ap==='a'?vista==='banco':vista==='curso'||vista==='banco'));
+   keys.biblio.setAttribute('aria-pressed',String(vista==='biblio'));
+   keys.copiar.setAttribute('aria-pressed',String(vista==='entrada'));
+   pon('play',suena?'PAUSA':'REPRODUCIR');keys.play.setAttribute('aria-pressed',String(suena));
+   keys.counter.setAttribute('aria-pressed',String(s.resto));
+   pon('visual',E.full||noche?'VOLVER A LA VENTANA':'AMPLIAR EL VISUAL');
+   const k=patronIndice(),fam=(E.familia==='ondas'?'ONDAS':'ESCENAS')+' · '+nombrePatron(k);
+   pon('patronMenos','PATRÓN ANTERIOR · '+nombrePatron(k-1));pon('patronMas','PATRÓN SIGUIENTE · '+nombrePatron(k+1));
+   pon('familia','PATRONES · '+fam);pon('banco','PATRONES · '+fam);
+   keys.familia.setAttribute('aria-pressed',String(vista==='banco'));
+   const o=E.orden;
+   pon('orden','ORDENAR LA VISTA · '+E.pieles.MOD.a.campos[o.col].toUpperCase()+(o.col&&o.dir<0?' · AL REVÉS':''));
+   if(dentro&&t.duracion){
+    keys.seek.setAttribute('role','slider');keys.seek.setAttribute('aria-valuemin','0');keys.seek.setAttribute('aria-valuemax',String(Math.floor(t.duracion)));
+    keys.seek.setAttribute('aria-valuenow',String(Math.floor(t.tiempo)));keys.seek.setAttribute('aria-valuetext',minutos(t.tiempo));
+   }else for(const a of ['role','aria-valuenow','aria-valuetext'])keys.seek.removeAttribute(a);
+   const p=lista(s)[t.indice];
+   pon('lista',n&&p?'LISTA EN CURSO · '+dos(t.indice+1)+' DE '+dos(n)+' · '+p.titulo.toUpperCase():'LISTA EN CURSO VACÍA');
+   const c=E.slots[E.lugarSel-1];
+   pon('carpetas','CARPETAS · '+dos(E.lugarSel)+' · '+(c?c.titulo.toUpperCase()+' · '+c.pistas.length+(c.pistas.length===1?' PISTA':' PISTAS'):'VACÍA'));
+   pon('abrirsel',c?'ABRIR SELECCIÓN · '+c.titulo.toUpperCase():'ELEGIR ARCHIVOS PARA LA CARPETA '+dos(E.lugarSel));
+   pon('editar','EDITAR LA CARPETA '+dos(E.lugarSel));
+   const antes=E.entrada?.anterior;
+   pon('guardar',antes?'REEMPLAZAR':'GUARDAR COPIA');pon('sesion',antes?'REEMPLAZAR ESTA SESIÓN':'ESTA SESIÓN');
+  }
+  // Las cuatro teclas del selector de apariencia (los nombres viven en el módulo de las pieles).
+  function mandosSelector(){
+   if(!E.selector||!E.pieles)return;
+   const M=E.pieles.MOD;
+   for(const [k,id] of [['f','pielF'],['a','pielA'],['b','pielB']]){pon(id,'APARIENCIA · '+M[k].nombre.toUpperCase());keys[id].setAttribute('aria-pressed',String(E.apariencia===k))}
+  }
+  // Lo propio de la piel; devuelve si lo atendió (el resto, como en fábrica).
+  function pulsarPiel(id,e,s,t){
+   switch(id){
+    case 'ahora':irVista('curso');return true;
+    case 'monitor':irVista(E.apariencia==='a'?'banco':'curso');return true;
+    case 'biblio':irVista('biblio');return true;
+    case 'copiar':if(E.entrada)irVista('entrada');else elegirArchivos();return true;
+    case 'familia':irVista(E.banco?'curso':'banco');return true;
+    // Un patrón del banco: se elige y vuelve a la vista (Intro: el que ya está elegido).
+    case 'banco':{if(e.detail){const a=E.miembroEn('banco',e.clientX,e.clientY);if(a)elegirPatron(+a.id.slice(7))}irVista('curso');return true}
+    // Un encabezado ordena la vista por esa columna; otra vez, al revés; Nº vuelve al orden de la carpeta.
+    case 'orden':{
+     let col=(E.orden.col+1)%6;
+     if(e.detail){const a=E.miembroEn('orden',e.clientX,e.clientY);if(a)col=+a.id.slice(6)}
+     E.orden=col&&col===E.orden.col?{col,dir:-E.orden.dir}:{col,dir:1};refrescar();return true;
+    }
+    // El árbol: todas, con música, vacías, en uso → se resalta la primera carpeta de ese grupo.
+    case 'grupos':{
+     const a=e.detail?E.miembroEn('grupos',e.clientX,e.clientY):null,q=a?+a.id.slice(6):0,sl=E.slots,v=m.vista();
+     const uso=v.dentro&&v.item&&(v.item.aparato||'casetera')==='computadora'?v.item.lugar-1:-1;
+     const i=[0,sl.findIndex(Boolean),sl.findIndex(c=>!c),uso][q];
+     if(i>=0){E.lugarSel=i+1;refrescar()}
+     return true;
+    }
+    case 'guardar':E.entrada?.acciones.guardar();return true;
+    case 'sesion':E.entrada?.acciones.sesion();return true;
+    case 'menos':E.entrada?.acciones.menos();return true;
+    case 'volver':E.entrada?.acciones.cancelar();return true;
+    case 'salirMesa':m.salirMesa?.();return true;
+    case 'carpetas':{
+     if(!e.detail){abrirSeleccion();return true}
+     const a=E.miembroEn('carpetas',e.clientX,e.clientY);if(!a)return true;
+     const n=+a.id.slice(-2);E.lugarSel=n;
+     if(doble('carpetas',n))abrirSeleccion();else refrescar();
+     return true;
+    }
+    // La lista tiene una sola fila resaltada, la pista en curso: un toque la cambia (sigue sonando si sonaba),
+    // el doble toque la hace sonar. La vista no se corre bajo el dedo.
+    case 'lista':{
+     if(!s.dentro)return true;
+     if(!e.detail){if(sonando(t))m.pausa();else m.reproducir();return true}
+     const n=E.filaEn(e.clientX,e.clientY);if(n<0)return true;
+     E.fijarVista(n);
+     if(doble('lista',n)){if(n!==t.indice||t.estado==='cargando')m.pista(n,true);else if(!sonando(t))m.reproducir()}
+     else if(n!==t.indice)m.pista(n,sonando(t));
+     return true;
+    }
+    case 'play':if(s.dentro){if(sonando(t))m.pausa();else m.reproducir()}return true;
+    case 'patronMenos':elegirPatron(patronIndice()-1);return true;
+    case 'patronMas':elegirPatron(patronIndice()+1);return true;
+   }
+   return false;
+  }
+  function tecladoPiel(id,e,s){
+   const v=s.transporte,S=E.S;
+   if(id==='lista'){
+    const k={ArrowUp:-1,ArrowDown:1,PageUp:-6,PageDown:6}[e.key];
+    if(k!==undefined||e.key==='Home'||e.key==='End'){
+     e.preventDefault();if(!s.dentro||!S?.vista.length)return true;
+     const j=e.key==='Home'?0:e.key==='End'?S.vista.length-1:cap(S.indice+k,0,S.vista.length-1),n=S.vista[j];
+     if(n!==v.indice)m.pista(n,sonando(v));
+     return true;
+    }
+    if(e.key==='Enter'){e.preventDefault();if(s.dentro){if(sonando(v))m.pausa();else m.reproducir()}}
+    return true;
+   }
+   if(id==='carpetas'&&E.columnas('carpetas')<2){
+    const k=E.lugarSel-1,n={ArrowUp:k-1,ArrowLeft:k-1,ArrowDown:k+1,ArrowRight:k+1,Home:0,End:5}[e.key];
+    if(n!==undefined){e.preventDefault();E.lugarSel=cap(n,0,5)+1;refrescar();return true}
+    if(e.key==='Enter'){e.preventDefault();abrirSeleccion()}
+    return true;
+   }
+   if(id==='banco'||id==='patronMenos'||id==='patronMas'){
+    const k={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key];
+    if(k&&(id==='banco'||e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();elegirPatron(patronIndice()+k)}
+    return true;
+   }
+   if(id==='orden'){
+    const k={ArrowLeft:-1,ArrowRight:1}[e.key];
+    if(k){e.preventDefault();E.orden={col:(E.orden.col+k+6)%6,dir:1};refrescar()}
+    return true;
+   }
+   return false;
+  }
+
   d.on(document,'keydown',e=>{
    if(e.key!=='f'&&e.key!=='F'||e.ctrlKey||e.metaKey||e.altKey)return;
    if(e.target.closest?.('input,textarea,select,[contenteditable]')||document.getElementById('sonoEstante')?.open||document.getElementById('shellLauncher')?.classList.contains('is-open'))return;
-   if(E.vm?.noche||!m.vista().dentro&&!E.full)return;
+   if(E.selector||E.noche||!m.vista().dentro&&!E.full)return;
    e.preventDefault();ampliarVisual(!E.full);
   });
-  // Escape cierra primero la Biblioteca abierta sobre una lista que suena (antes que el base salga a MODOS).
+  // Escape cierra primero lo propio: la elección de apariencia; en una piel, el banco de patrones; la Biblioteca
+  // abierta sobre una lista que suena (antes que el base salga a MODOS). Con una entrada en curso el base va antes.
   d.on(window,'keydown',e=>{
    if(e.key!=='Escape'||document.getElementById('sonoEstante')?.open||document.getElementById('shellLauncher')?.classList.contains('is-open'))return;
-   const v=m.vista();
+   const v=m.vista(),vuelta=E.piel&&E.apariencia==='b'?keys.monitor:keys.ahora;
+   if(E.selector){e.preventDefault();e.stopImmediatePropagation();E.cerrarSelector();m.enfocar(keys.ver);return}
+   if(E.piel&&E.banco&&!v.ampliado){e.preventDefault();e.stopImmediatePropagation();irVista('curso');m.enfocar(vuelta);return}
    if(E.pest!==1||!v.dentro||v.ampliado)return;
    e.preventDefault();e.stopImmediatePropagation();
-   E.pest=0;refrescar();m.enfocar(keys.ahora);
+   E.pest=0;refrescar();m.enfocar(vuelta);
   },{capture:true});
   return {...d,
    mandos(s){
     const t=s.transporte,dentro=s.dentro,suena=sonando(t),vm=E.vm,n=lista(s).length;
     E.seguir(s.item||null,dentro,t.indice);
     if(!s.ampliado&&E.full)E.full=false;
+    if(E.piel){mandosPiel(s);mandosSelector();return {leyenda:'ABRIR SELECCIÓN'}}
     const biblio=!dentro||E.pest===1,noche=dentro&&(s.detenido||t.estado==='fin')&&!E.full;
     d.teclas({full:E.full,noche,biblio,dentro,enMano:s.enMano,lleno:!!E.slots[E.lugarSel-1],ondas:E.familia==='ondas'});
     TECLA_PESTANA.forEach((id,i)=>keys[id].setAttribute('aria-pressed',String((biblio?1:E.pest)===i)));
@@ -681,6 +1216,7 @@ flipSonoAparatos.registrar({
     pon('play',suena?'PAUSA':'REPRODUCIR');keys.play.setAttribute('aria-pressed',String(suena));
     keys.counter.setAttribute('aria-pressed',String(s.resto));
     pon('abrir','ABRIR ARCHIVOS');
+    pon('ver','VER · APARIENCIA');
     pon('visual',E.full||noche?'VOLVER A LA VENTANA':'AMPLIAR EL VISUAL');
     const nm=nombres(),i=E.patron[E.familia],fam=E.familia==='ondas'?'ONDAS':'ESCENAS';
     pon('patronMenos',fam+' · PATRÓN ANTERIOR · '+nm[(i+nm.length-1)%nm.length]);
@@ -695,15 +1231,20 @@ flipSonoAparatos.registrar({
     pon('carpetas','CARPETAS · '+dos(E.lugarSel)+' · '+(c?c.titulo.toUpperCase()+' · '+c.pistas.length+(c.pistas.length===1?' PISTA':' PISTAS'):'VACÍA'));
     pon('abrirsel',c?'ABRIR SELECCIÓN · '+c.titulo.toUpperCase():'ELEGIR ARCHIVOS PARA LA CARPETA '+dos(E.lugarSel));
     pon('editar','EDITAR LA CARPETA '+dos(E.lugarSel));
+    mandosSelector();
     return {leyenda:'ABRIR SELECCIÓN'};
    },
    foco:paso=>paso===1?keys.abrirsel:paso>=2?keys.play:keys.carpetas,
    pulsar(id,e){
     const s=m.vista(),t=s.transporte;
+    if(id==='ver'){E.abrirSelector();return}
+    if(id==='cerrarSel'){E.cerrarSelector();m.enfocar(keys.ver);return}
+    if(id==='pielF'||id==='pielA'||id==='pielB'){E.elegirApariencia(id.slice(4).toLowerCase());return}
+    if(E.piel&&pulsarPiel(id,e,s,t))return;
     const i=TECLA_PESTANA.indexOf(id);
     if(i>=0){pestana(i);return}
     if(id==='visual'){
-     if(E.vm?.noche){if(t.estado==='fin')m.alto();m.despertar();m.enfocar(keys.play);return}
+     if(E.noche){if(t.estado==='fin')m.alto();m.despertar();m.enfocar(keys.play);return}
      ampliarVisual(!E.full);return;
     }
     // «Abrir…» abre archivos, como en cualquier reproductor de escritorio (la Biblioteca tiene su pestaña).
@@ -738,6 +1279,26 @@ flipSonoAparatos.registrar({
    },
    gesto(fase,g,e,dx,dy){
     const s=m.vista();
+    if(E.piel){
+     if(g.tecla==='seek'){
+      if(!s.dentro)return false;
+      if(fase==='inicio'||fase==='mover'){const f=E.fraccionEn('posicion',e.clientX),t=m.leer();if(f!==null&&t.duracion)m.preseleccion(f*t.duracion);return}
+      if(fase==='soltar'&&s.avance!=null){m.buscar(s.avance);return true}
+      return false;
+     }
+     if(g.tecla==='volume'){if(fase==='inicio'||fase==='mover'){const f=E.fraccionEn('volumen',e.clientX);if(f!==null)m.volumen(f)}return false}
+     if(g.tecla==='lista'){
+      if(fase==='inicio'){g.compu={desde:E.geoLista()?.desde??0,movido:false};return}
+      const q=g.compu;if(!q)return false;
+      if(fase==='mover'){
+       if(Math.abs(dy)>8)q.movido=true;
+       const L=q.movido&&E.geoLista();if(L)E.desplazar(Math.round(q.desde-dy/L.px));
+       return;
+      }
+      return fase==='soltar'&&q.movido;
+     }
+     return false;
+    }
     if(g.tecla==='seek'){
      if(!s.dentro)return false;
      if(fase==='inicio'||fase==='mover'){const t=tAt(e.clientX);if(t!==null)m.preseleccion(t);return}
@@ -764,6 +1325,7 @@ flipSonoAparatos.registrar({
    },
    teclado(id,e){
     const s=m.vista(),t=m.leer();
+    if(E.piel&&tecladoPiel(id,e,s))return;
     if(id==='lista'){
      const n={ArrowUp:E.sel-1,ArrowDown:E.sel+1,Home:0,End:lista(s).length-1,PageUp:E.sel-6,PageDown:E.sel+6}[e.key];
      if(n!==undefined){e.preventDefault();moverSel(n);return}
@@ -786,7 +1348,7 @@ flipSonoAparatos.registrar({
    // La Biblioteca es el estante: el base la pide aquí en lugar de abrir su diálogo.
    estante(slots){
     const v=m.vista();
-    E.slots=slots;E.pest=1;
+    E.slots=slots;E.pest=1;E.banco=false;
     if(v.item&&(v.item.aparato||'casetera')==='computadora')E.lugarSel=v.item.lugar;
     else if(!E.slots[E.lugarSel-1])E.lugarSel=(slots.findIndex(Boolean)+1)||E.lugarSel||1;
     refrescar();m.enfocar(keys.carpetas);

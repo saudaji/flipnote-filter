@@ -44,6 +44,7 @@
 //     tiempo, niveles, residuo ni display (todo lo que los usa está en zonas vivas). Incluye la piel, el
 //     tamaño y la transformación de g. Puede cambiar sin que cambie un píxel (p. ej. una pista fuera de la
 //     vista); nunca al revés.
+//   soloFirma: true → {areas: [], vivos: [], firma} sin dibujar nada (la firma que daría esa pasada).
 //
 // selector(g, {ancho, alto, actual, estado, fabrica, emblemaFabrica}) → {areas}
 //   Dibuja SOLO el panel de elección de apariencia (velo translúcido, cuadro, título, cierre y las tres
@@ -81,6 +82,12 @@
 //   fraccionLeida 0 a 1   alternativa global a avance.
 //   motivo       string   '' | 'ESPACIO INSUFICIENTE' (retira la escritura persistente).
 //   prestado     {aparato: string, lugar: entero} | null   música prestada de otro aparato.
+//   Opcionales del producto (sin ellos, lo de la lámina, píxel a píxel):
+//   desde        entero   primera fila de la lista a la vista (la lista desplazada); sin él, la pista en curso − 2.
+//   reproductor  string   el estado del transporte para el rótulo del pie ('lista' escribe «Lista»), aunque la
+//                         ventana enseñe otra cosa (biblioteca, lectura…).
+//   puede        {guardar, sesion}   las teclas que la entrada admite de verdad; sin él se deducen del estante.
+//   limite       número   MiB por pista que se admiten (el aviso de la copia); sin él, el de la lámina.
 (()=>{
 'use strict';
 
@@ -577,7 +584,8 @@ function lista(m,s,x,y,w,h,baja=false){
  const anch=(w-2)/col,disponibleY=h-alto-2;
  const rh=baja?Math.floor(disponibleY/3):Math.min(30,Math.floor(disponibleY/6));
  const visibles=Math.max(1,Math.floor(disponibleY/rh))*col;
- const desde=Math.max(0,Math.min(actual-2,s.pistas.length-visibles));
+ // (s.desde, opcional: la primera fila a la vista cuando el producto desplaza la lista; sin él, la de la lámina)
+ const desde=Math.max(0,Math.min(Number.isInteger(s.desde)?s.desde:actual-2,s.pistas.length-visibles));
  const estrecha=w<430,posiciones=estrecha?[0,44,w-226,w-181,w-112,w-49,w]:[0,46,w-274,w-217,w-145,w-62,w];
  if(!baja){
   const n=cuenta(s.pistas.length)+tiempoTotal(s.pistas);
@@ -848,7 +856,8 @@ function proceso(m,s,l){
  if(s.estado==='leyendo')return leyendo(m,s,l);
  const {x,y,w,h,bajo,vertical}=l;
  const lote=s.lote||s.pistas,r=s.estante.find(p=>p.lugar===s.seleccion),anterior=ocupado(r),fallo=s.estado==='error';
- const copia=s.estado==='copiando',hayCupo=!s.motivo,session=!anterior||r.temporal;
+ // (s.puede, opcional: las teclas que la entrada admite de verdad; sin él, las deduce como la lámina)
+ const copia=s.estado==='copiando',hayCupo=s.puede?!!s.puede.guardar:!s.motivo,session=s.puede?!!s.puede.sesion:!anterior||r.temporal;
  const peso=tam(s.bytesCopia??suma(lote,'bytes')),numero=dos(s.seleccion);
  caja(x,y,w,h,V(y,h,'#fff',m.colores[1]),m.linea);
  const alto=bajo?0:26;
@@ -875,7 +884,7 @@ function proceso(m,s,l){
  const bot=vertical?acciones.length*46:44;
  const altoInfo=Math.min(h-alto-bot,vertical?267:132),fila=vertical?24:bajo?16:20;
  const inicio=cy-(altoInfo+bot)/2,tx=vertical?cx:cx+35;
- const n=fallo||s.motivo?'Tus carpetas siguen intactas.':anterior?'Se reemplazará «'+r.titulo+'» solo si termina la copia.':'Hasta 50 MiB por pista. Se reservan 100 MiB para el carrete.';
+ const n=fallo||s.motivo?'Tus carpetas siguen intactas.':anterior?'Se reemplazará «'+r.titulo+'» solo si termina la copia.':'Hasta '+(s.limite??50)+' MiB por pista. Se reservan 100 MiB para el carrete.';
  const contenido=[aviso,(lote[0]?.titulo||'Carpeta '+numero)+'   ·   '+cuenta(lote.length)+'   ·   '+peso,n];
  if(session)contenido.push('Esta sesión se pierde al cerrar o recargar.');
  if(!vertical)dibujo(fallo||s.motivo?'biblioteca':'copiar',cx-235,inicio+altoInfo/2,bajo?1:1.76,m);
@@ -928,7 +937,7 @@ function simboloTransporte(s,m,x,y,w,h,id,principal){
 function transporte(m,s,w,y,h,vertical,entero=false){
  const b=m.id==='b',on=estaSonando(s),hay=!!s.pistas.length,parcial=modo==='vivo'&&!entero;
  const display=s.display||reloj(s.tiempo);
- const estado=on?'Reproduciendo':!hay?'Sin pistas':s.estado==='lista'?'Lista':'En pausa';
+ const estado=on?'Reproduciendo':!hay?'Sin pistas':(s.reproductor??s.estado)==='lista'?'Lista':'En pausa';
  const seek=s.duracion>0&&hay,fr=seek?s.tiempo/s.duracion:0;
  const botonera=(x,Y,hh)=>{
   const orden=b?['alto','ant',on?'pausa':'play','sig']:['ant',on?'pausa':'play','alto','sig'];
@@ -1250,7 +1259,8 @@ function firmar(piel,ancho,alto,b,s){
   s.mesa?[s.mesa.hora,!!s.mesa.atenuada]:!!s.mesa,s.patron,s.familia,s.volumen,s.seleccion,s.motivo,s.bytesCopia,
   s.sonando,s.fraccionLeida,s.avance?[pista(s.avance.archivo),s.avance.fraccion]:s.avance,
   s.prestado?[s.prestado.aparato,s.prestado.lugar]:s.prestado,pistas(s.pistas),pistas(s.lote),
-  Array.isArray(s.estante)?s.estante.map(r=>r&&[r.lugar,r.titulo,r.enUso,r.temporal,r.bytes,pistas(r.pistas)]):s.estante];
+  Array.isArray(s.estante)?s.estante.map(r=>r&&[r.lugar,r.titulo,r.enUso,r.temporal,r.bytes,pistas(r.pistas)]):s.estante,
+  s.desde,s.reproductor,s.puede?[!!s.puede.guardar,!!s.puede.sesion]:null,s.limite];
  return piel+'-'+resumen(JSON.stringify(datos))
 }
 
@@ -1264,6 +1274,8 @@ function pintar(ctx,o){
  if(!s||typeof s!=='object')throw new TypeError('sono-pieles: falta el estado');
  if(!['todo','marco','vivo'].includes(capas))throw new TypeError('sono-pieles: capas debe ser todo, marco o vivo');
  const {ancho,alto,escala,w,h}=medidas(o);
+ // (soloFirma: la firma que daría esta pasada, sin dibujar nada: para decidir si se hornea el marco)
+ if(o.soloFirma)return {areas:[],vivos:[],firma:firmar(piel,ancho,alto,ctx.getTransform(),s)};
  let borrar=null;
  return entrar(ctx,ancho,alto,()=>{
   const firma=firmar(piel,ancho,alto,base,s);

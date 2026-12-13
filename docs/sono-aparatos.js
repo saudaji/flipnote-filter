@@ -195,6 +195,17 @@
       analizador: n => n ? audio.analizar(n) : audio.analizador(),
       pista(i, continuar) { detenido = false; audio.pista(i, continuar); },
       elegir, editar,
+      // Para un aparato con apariencias (la computadora): la salida de MESA que dibuja, y la fase de la entrada
+      // que enseñaba en su dibujo pasa al diálogo de siempre cuando deja de poder enseñarla (otra apariencia).
+      salirMesa() { mesa?.salir(); },
+      entradaAlDialogo() {
+        const f = flujo;
+        if (!f || hoja.open || !f.dialogo) return;
+        // (la fase sigue siendo la misma: su tarea conserva su turno de vista)
+        const turno = pagina;
+        flujo = null; f.dialogo(); pagina = turno; flujo = f;
+        if (f.fase === 'leyendo') f.barra?.(f.fraccion);
+      },
     };
     function ampliar(si) {
       if (si) mesa?.salir();   // ampliar y MESA son acciones distintas
@@ -614,7 +625,7 @@
     }
     // Abre una fase: en el aparato si la toma, si no con `dialogo` (la vista de siempre). → el turno de la vista.
     function faseEntrada(f,fase,dialogo) {
-      flujo=null; f.fase=fase; f.barra=null;   // (abrir su fase no termina la entrada)
+      flujo=null; f.fase=fase; f.barra=null; f.dialogo=dialogo;   // (abrir su fase no termina la entrada)
       if (avisarEntrada(f)) {
         mesa?.salir(); pagina++;
         if (hoja.open) hoja.close();
@@ -701,10 +712,12 @@
       } catch(e) { if (turno===pagina) errorEntrada(f,e); }
     });
     // Escape (o Atrás) con la entrada en el dibujo del aparato: la cancela antes que las teclas propias del aparato
-    // (este oyente se registra antes que los suyos).
+    // (este oyente se registra antes que los suyos), salvo lo que el aparato tenga abierto encima de ella
+    // (maquina.encima?() → ¿cerró algo puesto sobre la entrada?: la elección de apariencia de la computadora).
     on(window,'keydown',e=>{
       if (e.key!=='Escape'||!flujo||hoja.open||gesto||$('shellLauncher').classList.contains('is-open')) return;
-      e.preventDefault(); e.stopImmediatePropagation(); cerrar();
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!maquina?.encima?.()) cerrar();
     },{capture:true});
     on(hoja,'cancel',e=>{e.preventDefault();cerrar()});
     on(document,'keydown',e=>{
@@ -781,7 +794,8 @@
     //   crear(canvas, mando) → {redimensionar, pintar(s) → ¿otro cuadro?, suspender(sí), destruir, datos,
     //   mandos(vista) → {leyenda}, foco(paso) → tecla, pulsar(id, e), gesto?(fase, g, e, dx, dy) → ¿consumido?,
     //   teclado?(id, e), atras?() → ¿cerró algo propio con Escape o Atrás?, estante?(slots) (el estante dentro de
-    //   su dibujo), entrada?(e) → ¿enseña esta fase de la entrada de archivos? (contrato junto a avisarEntrada)}.
+    //   su dibujo), entrada?(e) → ¿enseña esta fase de la entrada de archivos? (contrato junto a avisarEntrada),
+    //   encima?() → ¿cerró lo que tenía abierto sobre su entrada? (Escape antes de cancelarla)}.
     registrar(def){ registro[def.id] = def; },
   };
   addEventListener('pageshow',e=>{

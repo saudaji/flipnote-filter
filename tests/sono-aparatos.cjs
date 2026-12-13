@@ -104,15 +104,15 @@ function sonda() {
     assert.equal(await page.locator('#sonoCintas').innerText(), 'DISCOS · P', 'la cinta suena como préstamo');
     p = await pedidos();
     assert.ok(p.includes('sono-tocadiscos.js'));
-    // 4 · Su propio estante de seis: vacío, y el préstamo dicho por su nombre.
+    // 4 · Su propio estante de seis (el cajón de discos, dibujado en el lienzo): vacío, y el préstamo dicho por su nombre.
     await page.locator('#sonoCintas').click();
-    await page.locator('#sonoEstante [data-lugar="6"]').waitFor();
-    const estante = await page.evaluate(() => ({ titulo: document.querySelector('#sonoEstante strong').textContent,
-      lugares: [...document.querySelectorAll('#sonoEstante [data-lugar]')].map(b => b.querySelector('span').textContent),
-      prestamo: /PRÉSTAMO DE CASETERA 01/.test(document.querySelector('#sonoEstante').innerText) }));
-    assert.deepEqual(estante, { titulo: 'DISCOS', lugares: Array(6).fill('+ ARCHIVOS'), prestamo: true });
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante?.listo, null, { timeout: 15000 });
+    const estante = await page.evaluate(() => ({ titulo: document.querySelector('[data-tecla="cierre"]').getAttribute('aria-label'),
+      lugares: [...document.querySelectorAll('#sonoPlayer [data-tecla^="lugar"]:not([hidden])')].map(b => b.getAttribute('aria-label').split(' · ').slice(1).join(' · ')),
+      prestamo: /PRÉSTAMO DE CASETERA 01/.test(document.querySelector('#sonoAviso').textContent) }));
+    assert.deepEqual(estante, { titulo: 'CERRAR EL CAJÓN', lugares: Array(6).fill('LIBRE · ELEGIR ARCHIVOS'), prestamo: true });
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.querySelector('#sonoEstante').open);
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante === null);
     // Volver a la casetera: sigue sonando y su cinta vuelve a ser suya.
     await cambiar('casetera');
     assert.equal((await datos()).estado, 'marcha');
@@ -145,8 +145,8 @@ function sonda() {
     await page.locator('#sonoPlayer [data-tecla="brazo"]').click();
     await page.waitForFunction(() => flipSonoAparatos.datos().brazo === 'descanso');
     await page.locator('#sonoPlayer [data-tecla="disco"]').click();
-    await page.locator('#sonoEstante [data-lugar="1"]').waitFor();
-    const [selector] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#sonoEstante [data-lugar="1"]').click()]);
+    await page.waitForFunction(() => flipSonoAparatos.datos().estante?.listo, null, { timeout: 15000 });
+    const [selector] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#sonoPlayer [data-tecla="lugar1"]').click()]);
     await selector.setFiles([onda(550)]);
     await page.locator('#sonoGuardar').click();
     await page.locator('#sonoPlayer[data-puerta="funda"]').waitFor();

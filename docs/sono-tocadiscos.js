@@ -14,8 +14,8 @@ const SOL=['#e04c22','#2f8f6a','#3b64a8','#d79a1f','#86498a','#4a4a50'];
 const BLOQUE=['#c74025','#256e55','#2c5089','#b8801a','#6c3a70','#3a3a3f'];
 const dos=n=>String(n).padStart(2,'0');
 const nombre=(t,n)=>(String(t||'').toUpperCase().replace(/[^A-ZÑÁÉÍÓÚÜ0-9 .-]/g,' ').replace(/\s+/g,' ').trim()||'DISCO '+dos(n));
-function dibujar(canvas,colocar,listo){
- let g,Z,seed=744,night=false,transform,geo,panel,dens=2;
+function dibujar(canvas,colocar,listo,alCajon=listo){
+ let g,Z,seed=744,night=false,transform,geo,panel,dens=2,repetir=false,enCurso=null;
  const buffers=new Set(),patterns={},recortes={},paths=new Map();
  function cv(w,h){const c=Object.assign(document.createElement('canvas'),{width:w,height:h});buffers.add(c);return c}
  function release(c){if(c){buffers.delete(c);c.width=c.height=0}}
@@ -87,8 +87,8 @@ function dibujar(canvas,colocar,listo){
  function* material(kind){
   for(const r of recortes[kind]||[])release(r.c);
   delete recortes[kind];
-  const w=1970,h=1130,a=cv(w,h),c=a.getContext('2d'),prev=new Float32Array(w);
-  const grain=kind==='wood',brush=kind==='metal';
+  const w=1970,h=1130,a=enCurso=cv(w,h),c=a.getContext('2d'),prev=new Float32Array(w);
+  const grain=kind==='wood',brush=kind==='metal',tela=kind==='cloth';
   let state=4868+kind.length*69;
   const rnd=()=>((state=(1664525*state+1013904223)>>>0)/4294967296);
   const worm=new Float32Array(w),warp=new Float32Array(w),fibre=Float32Array.from({length:h*2},()=>rnd()-.5);
@@ -104,20 +104,21 @@ function dibujar(canvas,colocar,listo){
       let t=y+warp[x]+stretch*worm[x]+Math.sin(y*.049+x*.003)*4;
       let v1=fibre[~~(t+260)],v2=sin(t*.37+2*sin(t*.11));
       z=.16*n+.18*v1+.13*v2;l=62*v1+26*v2+13*sin(t*.064)+22*stretch;
-     }else{z+=n<-.74?-.48:0;l=n*18}
+     }else if(tela){z+=.0608*((x%5)-2)*((y%5)-2);l=(y%3-1)*16}
+     else{z+=n<-.74?-.48:0;l=n*18}
      let u=(z-left)*.85+(z-prev[x])*.67;prev[x]=left=z;
      let tone=126+l-96*u+65*Math.max(0,-u-.27);
      v[j++]=tone;v[j++]=tone;v[j++]=tone;v[j++]=255}}
    c.putImageData(data,0,y0);
    yield;
   }
-  patterns[kind]=a
+  patterns[kind]=a;enCurso=null
  }
  function texture(p,kind='abs',alpha=.15){
   scope(()=>{g.globalAlpha*=Math.min(.95,alpha*1.25);g.globalCompositeOperation='soft-light';
   for(const {c,x,y} of recortes[kind]||[{c:patterns[kind],x:0,y:0}]){
    const m=new DOMMatrix().translate(-185,-136).scale(.56);if(x||y)m.translateSelf(x,y);
-   let t=g.createPattern(c,'no-repeat');t.setTransform(m);paint(p,t)}})
+   let t=g.createPattern(c,repetir?'repeat':'no-repeat');t.setTransform(m);paint(p,t)}})
  }
  const muestra=(x,y)=>[(x+185)/.56,(y+136)/.56];
  function recortar(kind,[x0,y0,x1,y1]){
@@ -127,6 +128,8 @@ function dibujar(canvas,colocar,listo){
   recortes[kind]=[{c,x:x0,y:y0}];release(src);delete patterns[kind]
  }
  function soltarMaterial(kind){release(patterns[kind]);delete patterns[kind]}
+ // Del plástico queda la funda (con sus tiras, que muestrean en sus coordenadas locales) y los separadores del cajón.
+ function recortarPlastico(){recortar('abs',[...muestra(-127,-115),...muestra(140,190)])}
  function sun(x,y){return cone(x,y,-1.95,'#fffffb','#a4a5a6','#575a5a','#c6ced4','#fbfaf5','#9b9a97','#545457','#d3d8db','#fffffb')}
  function well(x,y,w,h,r=6,col='#111315'){
   box(x,y+.8,w,h,r,'#ffffff99');box(x,y,w,h,r,V(y,h,'#0b0c0d','#44413e','#0b0907','#696860'));
@@ -278,34 +281,107 @@ function dibujar(canvas,colocar,listo){
   if(conEtiqueta)etiqueta(s,a)
   });if(ritual)dot(x,y,5,'#39291e','#dec59d',1)
  }
- // Funda abierta por la derecha con lomo plegado, papel impreso, ficha de fonoteca y esquina doblada.
- function funda(s,ritual){
-  const c=s.item,[ax,ay,an,sx,sy]=ritual?geo.funda.ritual:geo.funda.normal;
-  const titulo=nombre(c.titulo,c.lugar),pista=nombre(c.pistas[s.indice||0]?.titulo,c.lugar);
-  turn(ax,ay,an,()=>{
-  g.scale(sx,sy)
-  cast(box(-89,-110,197,219,1),ritual?14:8)
+ // La tinta azul de la mano sobre el título real; la escala es la del dibujo en ese punto (píxeles CSS por unidad).
+ // La semilla es la del lugar: el mismo disco se escribe igual en el plato y en el cajón.
+ const semillaDe=lugar=>lugar>1?'98-'+(lugar-1):'98';
+ const rotulos={};
+ function tinta(titulo,x,y,w,h,lugar,clave,renglones=2){
+  const M=globalThis.sonoMano;
+  if(!M)return null;
+  const t=g.getTransform(),escala=Math.sqrt(Math.abs(t.a*t.d-t.b*t.c))/dens;
+  const r=M.rotulo(titulo,{x,y,ancho:w,alto:h},semillaDe(lugar),{escala:+escala.toFixed(3),renglones});
+  scope(()=>{g.lineCap=g.lineJoin='round';const a=g.globalAlpha;
+   for(const q of r.trazos){g.globalAlpha=a*q.opacidad;paint(new Path2D(q.d),null,'#173451',q.grosor)}});
+  rotulos[clave]={texto:r.texto,ojo:+r.ojo.toFixed(2),renglones:r.renglones,recortado:r.recortado};
+  return r;
+ }
+ // Tira de papel pegada, rasgada desigual en los dos extremos, con el título a mano.
+ function tiraPapel(titulo,x,y,w,h,lugar,angulo,col,clave){
+  turn(x,y,angulo,()=>scope(()=>{
+   let p=new Path2D();p.moveTo(.3,0);p.lineTo(w-1,0);
+   for(let j=1;j<11;j++)p.lineTo(w-(j*7%4)*.54,j*h/11);
+   p.lineTo(w,h);p.lineTo(0,h);
+   for(let j=1;j<11;j++)p.lineTo((j*5%7)*.36,h-j*h/11);
+   p.closePath();
+   shadow(()=>paint(p,col),1.15,1.26,'#35212ead');
+   texture(p,'abs',.37);line(2,.4,w-2,.4,'#fff9',.6);
+   tinta(titulo,4,1,w-8,h-2,lugar,clave)
+  }))
+ }
+ function objetivo(x,y,w,h,r,c){
+  const b=box(x,y,w,h,r);
+  scope(()=>{g.shadowBlur=6*Z;g.shadowColor=c;paint(b,c+'18',c,2.5);g.shadowBlur=0;g.setLineDash([7,4]);paint(box(x+4,y+4,w-8,h-8,r),null,c,1)})
+ }
+ function flecha(x,y,c,k=1){turn(x,y,0,()=>P('M-4 -10H4V0H10L0 10L-10 0H-4Z',c,'#27232c55',.6),k)}
+ // Lo que trae cada lugar de fábrica (lámina 04-cajón): la portada, su papel y la ficha de fonoteca. El color del
+ // sol es la tinta real del disco. El sello impreso es la primera palabra del título (dos si la primera es corta).
+ const PORTADAS=[['#f1dfb7','#eb912b','#185457','#efc373'],['#c4d9da','#7caabc','#15425b','#f0dabe'],
+  ['#f5d8a1','#d44531','#733445','#e9a632'],['#e6d6ae','#55281e','#6f3727','#cda767'],
+  ['#d6e6c1','#196f71','#163844','#f3e8b0'],['#f4d1a6','#cb3957','#443756','#e79c7d']];
+ const fabrica=c=>((c?.lugar||1)-1)%6;
+ function sello(c){
+  const t=nombre(c.titulo,c.lugar).split(/[\s/]+/).filter(Boolean);
+  const s=t[0]&&t[0].length<=2&&t[1]?t[0]+' '+t[1]:t[0]||'DISCO';
+  return s.slice(0,10);
+ }
+ // rotulo: la funda del cajón (tira arriba con la mano, sello abajo); sin él, la del plato (LADO A impreso arriba,
+ // tira con la mano abajo, como en la hoja de la mano).
+ function portada(c,z,rotulo,clave){
+  const n=fabrica(c),[papel,centro,banda,contraste]=PORTADAS[n],sol=SOL[c.tinta]||SOL[0];
+  cast(box(-89,-110,197,219,1),z)
   box(-85,-112,196,218,0,'#f0e6c7','#593a29',1);box(-84,-110,201,214,1,'#2d211e');
   box(-85,-108,199,211,0,'#fff9e9')
-  let p=box(-89,-115,196,219,1,'#f1dfb7','#70412b',.5)
+  let p=box(-89,-115,196,219,1,papel,'#70412b',.5)
   clip(p,()=>{
-  dot(12,-10,77,SOL[c.tinta]||SOL[0]);dot(12,-10,59,'#eb912b')
-  for(let j=0;j<15;j++)arc(12,-10,46-j*3,0,tau,'#f9bb55',1.6)
-  for(let j=0;j<22;j++){
-  let yy=j*4+2;P('M-92 '+yy+' Q-28 '+(yy-28)+' 8 '+yy+' T112 '+(yy-16)+' V112 H-92Z',j%2?'#185457':'#efc373')}
-  box(-89,71,197,35,0,'#edd7aa');box(-89,-115,11,221,0,H(-89,11,'#674031','#cc9566','#f7d393','#b88f63'))
-  txt(titulo,-69,-90,27,'#18302c','left',900,'GORDA',108)
-  txt(pista,-68,88,10,'#232826','left',700,'',140);txt('33⅓',94,88,11,'#232826','right')
-  for(let i=0;i<240;i++){let x=rand()*201-90;line(x,-114,x+1,-114+rand()*4,'#fff8',.6)}
-  texture(p,'abs',.31)
-  arc(10,-5,93,-1.38,1.19,'#fff2cd57',1.5);arc(10,-5,92,1.58,3.6,'#32171840',.72)
-  turn(71,-72,.14,()=>{
-  let t=box(-27,-14,54,26,1,'#ead6ab','#614538',.55);texture(t,'abs',.5);
-  mid('FONOTECA',0,-7,6.3,'#673d2a');mid('B  2419',0,4,10,'#392519',700,'video')})
-  P('M107 85L87 104L108 104Z','#b89468');P('M106 84L88 103L87 88Z','#fbecc1','#a6784c',.43)
+   if(n===0){
+    dot(12,-10,77,sol);dot(12,-10,59,centro)
+    for(let j=0;j<15;j++)arc(12,-10,46-j*3,0,tau,'#f9bb55',1.6)
+    for(let j=0;j<22;j++){let yy=j*4+2;P('M-92 '+yy+' Q-28 '+(yy-28)+' 8 '+yy+' T112 '+(yy-16)+' V112 H-92Z',j%2?banda:contraste)}
+   }else scope(()=>{
+    box(-85,-70,194,140,0,banda);
+    if(n===1){
+     box(-80,-72,200,144,0,V(-70,150,'#233f69','#428cab','#78babc'));
+     for(let j=0;j<6;j++)turn(-65+23*j,-42+j*16,-.18,()=>{
+      for(let i=0;i<8;i++)oval(i*8,3*sin(i*.65),12,7+3*sin(i*.7),i%2?'#eee2cb':'#f7eacb');
+      box(-6,5,66,3,0,centro)
+     });
+    }else if(n===2){
+     dot(10,-4,58,sol);
+     for(let i=0;i<15;i++)turn(10,-4,i*pi/7.5,()=>P('M0 -9L8 -78L-4 -78Z',contraste));
+     dot(10,-4,28,centro);
+    }else if(n===3){
+     for(let i=0;i<11;i++)dot(-42+i*14,16+sin(i*.7)*25,42,i%2?sol:centro);
+     for(let i=0;i<8;i++)arc(2,0,29+i*7,.23,4.4,'#ffdf9577',1);
+    }else if(n===4){
+     dot(44,-23,33,contraste);
+     for(let i=0;i<24;i++)for(let j=-2;j<5;j++)arc(j*54+10,24+i*4,46,4.06,5.37,i%6?sol:contraste,2.4)
+    }else{
+     for(let i=0;i<12;i++)turn(13,0,i*pi/6,()=>oval(0,-38,13,40,i%2?centro:contraste));
+     dot(13,0,27,sol);dot(13,0,15,banda)
+    }
+    box(-85,-115,194,45,0,papel)
+   })
+   box(-89,71,197,35,0,papel);box(-89,-115,11,221,0,H(-89,11,'#674031','#cc9566','#f7d393','#b88f63'))
+   if(rotulo)tiraPapel(c.titulo,-72,-109,114,27,c.lugar,-.023,'#fff1c6',clave);
+   else txt('LADO A',-69,-90,27,'#18302c','left',900,'GORDA',104);
+   if(rotulo)txt(sello(c),-69,89,14,'#212725','left',900,'GORDA',92);
+   else tiraPapel(c.titulo,-73,76,133,25,c.lugar,-.022,'#fff1c6',clave);
+   txt('33⅓',94,88,11,'#232826','right');
+   for(let i=0;i<240;i++){let x=rand()*201-90;line(x,-114,x+1,-114+rand()*4,'#fff8',.6)}
+   texture(p,'abs',.31)
+   // Disco retirado de fonoteca, marca de presión y papel desprendido.
+   arc(10,-5,93,-1.38,1.19,'#fff2cd57',1.5);arc(10,-5,92,1.58,3.6,'#32171840',.72)
+   turn(71,-72,.14,()=>{
+    let t=box(-27,-14,54,26,1,'#ead6ab','#614538',.55);texture(t,'abs',.5);
+    mid('FONOTECA',0,-7,6.3,'#673d2a');mid('B  '+(2419+n),0,4,10,'#392519',700,'video')})
+   P('M107 85L87 104L108 104Z','#b89468');P('M106 84L88 103L87 88Z','#fbecc1','#a6784c',.43)
   })
-  turn(-83,82,-pi/2,()=>txt(dos(c.lugar)+'     /     '+Array.from(titulo).join(' ')+'    •    A',0,0,7,'#412318','left',700,'',200))
-  })
+  turn(-83,82,-pi/2,()=>txt(dos(c.lugar)+'    /   '+sello(c)+'     •    A',0,0,7,'#412318'))
+ }
+ // La funda del plato: la misma portada, abierta por la derecha junto al disco.
+ function funda(s,ritual){
+  const [ax,ay,an,sx,sy]=ritual?geo.funda.ritual:geo.funda.normal;
+  turn(ax,ay,an,()=>{g.scale(sx,sy);portada(s.item,ritual?14:8,false,'tocadiscos')})
  }
  // Rodamiento, contrapeso con anillo de ajuste y brazo tubular en S. Su sombra gira con él.
  function brazo(angle,alzado){
@@ -377,7 +453,8 @@ function dibujar(canvas,colocar,listo){
   const areas={disco:{x:212,y:20,w:290,h:290},brazo:{x:518,y:30,w:78,h:120},palanca:{x:624,y:72,w:30,h:102},
    counter:{x:512,y:249,w:86,h:43},volume:{x:605,y:230,w:66,h:66},archivos:{x:327,y:135,w:60,h:60},
    funda:p.vertical?{x:247,y:398,w:220,h:236}:{x:-15,y:50,w:220,h:250}};
-  colocar(areas,{left:ox/d,top:oy/d,k:z/d});
+  geo.areas=areas;geo.marco={left:ox/d,top:oy/d,k:z/d};
+  if(!est)colocar(areas,geo.marco);
  }
  const capas={};
  function capa(nombre,x0,y0,x1,y1){
@@ -419,19 +496,271 @@ function dibujar(canvas,colocar,listo){
   yield* piezas();
   // Tras hornear: madera y metal ya no se usan; del plástico queda sólo el papel de la funda y su ficha.
   soltarMaterial('wood');soltarMaterial('metal');
-  recortar('abs',[...muestra(-89,-115),...muestra(107,104)]);
+  recortarPlastico();
  }
+ // ── El cajón de discos (lámina 04-cajón): el estante dentro del mismo lienzo ──
+ // Una capa al abrirlo (cediendo el hilo): la mesa de nogal, el cajón con sus dos carriles, los separadores con su
+ // ficha y las fundas reales con su tira a mano (LIBRE en los vacíos, EN USO la del plato). Por cambio sólo se
+ // compone: la capa, el separador del disco que está en la mano (redibujado en su franja visible, con su letrero) y
+ // la funda levantada, un recorte horneado al tomarla; encima la luz de la ventana. Sin cuadros si nada cambia.
+ let est=null,cg=null,estLleno=null,estMano=null,estReceta=null,estSucia=false,estHechos=0,estFirma='';
+ function medirCajon(){
+  const p=panel,aw=p.aw,ah=p.ah,tall=p.vertical;
+  const k=tall?Math.min(aw/660,ah/700):Math.min(aw/704,ah/356),W=aw/k,H=ah/k;
+  const a=W/2-306,b=15,w=612,h=H-40,bajo=b+h-31,alto=b+23;
+  const altoDisco=Math.min(185,(bajo-alto)*.565),dy=(bajo-alto-altoDisco+2)/2;
+  const laterales=[W/2-143.5,W/2+143.5];
+  const sitios=Array.from({length:6},(_,i)=>{
+   const j=Math.floor(i/3),fila=i%3,lado=j?-1:1,x=laterales[j];
+   return {j,fila,lado,izq:j===0,cx:x+lado*(2-fila)*2.5,y:alto+fila*dy};
+  });
+  const pe={left:p.left,top:p.top,k,w:W,h:H,x:-p.left/k,y:-p.top/k,ew:p.width/k,eh:p.height/k};
+  return {pe,W,H,a,b,w,h,bajo,alto,altoDisco,dy,laterales,sitios,t:[k*dens,0,0,k*dens,p.left*dens,p.top*dens],Z:k*dens};
+ }
+ // El cajón lleva su propia semilla (la secuencia de la lámina) aunque el plato pinte entre dos pasos, y sus
+ // materiales se repiten más allá de su tamaño si el cajón es más alto que ellos (vertical).
+ let semillaCajon=744;
+ function conCajon(c,fn){
+  const viejo=[transform,Z,g,seed];
+  transform=cg.t;Z=cg.Z;g=c.getContext('2d');g.setTransform(...transform);
+  seed=semillaCajon;repetir=true;
+  try{fn()}finally{semillaCajon=seed;repetir=false;[transform,Z,g,seed]=viejo}
+ }
+ function nogal(){
+  const {x,y,ew:w,eh:h}=cg.pe;
+  const tabla=box(x-4,y-4,w+8,h+8,0,grad(x,y,w*.6,h*1.2,'#c38c5e','#966142','#583324'));
+  scope(()=>{
+   let q=g.createPattern(patterns.wood,'no-repeat');
+   q.setTransform(new DOMMatrix().translate(x-5,y-5).scale((w+10)/1970,(h+10)/1130));
+   g.globalCompositeOperation='soft-light';g.globalAlpha=.86;paint(tabla,q)
+  });
+  for(let v of [.17,.59,.86])turn(x-60,y+h*v,.024,()=>{
+   line(0,1.3,w+110,1.3,'#f9cea778',.9);line(0,0,w+110,0,'#382127cd',1.6);
+   for(let j=0;j<65;j++){const a=rand()*w;line(a,-rand()*12,a+rand()*154,-rand()*9,'#5e312c58',.42)}
+  });
+  for(let j=0;j<10;j++)oval(312,h-50,8+6*j,2+j*1.7,null,'#512f3172',.7)
+ }
+ function duela(x,y,w,h,vertical=false){
+  const q=box(x,y,w,h,2,vertical?H(x,w,'#3f261e','#b2753e','#dc9d5a','#7c4325','#422729'):
+   V(y,h,'#efc083','#bb7a46','#935533','#76402a','#3f2625'),'#45261c',.85);
+  scope(()=>{
+   const p=g.createPattern(patterns.wood,'no-repeat');
+   // Como en la lámina, la veta de las duelas verticales corre en el mismo sentido que la de las horizontales.
+   const m=new DOMMatrix().translate(x,y);
+   p.setTransform(m.scale(((vertical?h:w)+2)/1970,((vertical?w:h)+1)/265).translate(0,-Math.floor((x+y)*3)%701));
+   g.globalCompositeOperation='soft-light';g.globalAlpha=.95;paint(q,p)
+  });
+  relief(q,x,y,w,h,1.9);
+  for(let i=0;i<25;i++){
+   const a=x+rand()*w,b=y+rand()*h;
+   if(vertical)line(a,b,a+.48,Math.min(y+h,b+rand()*56),'#28132347',.5);
+   else line(a,b,Math.min(x+w,a+rand()*49),b+.22,'#381a193d',.5)
+  }
+ }
+ function tirador(x,y){
+  turn(x,y,0,()=>{
+   const b=box(-43,-9,86,20,2);
+   shadow(()=>paint(b,V(-9,20,'#76502c','#e0be80','#ae8546','#493023'),'#3d241e',.65),2,2);
+   well(-31,-5,62,12,5,'#2b1817');inset(-31,-5,62,12,5,4);
+   for(const lado of [-1,1])screw(lado*37,0,3.4);
+   shadow(()=>box(-32,-4,64,8,4,V(-4,8,'#ffffc8','#c99a5b','#a5743a','#5b321c')),4,4);
+   line(-29,-2,29,-2,'#fff0b688',.8)
+  })
+ }
+ // El separador con su ficha de inventario fija al tabique (no viaja con el disco) y, en un hueco, su letrero.
+ function separador(i,modo){
+  const {cx:x,y,izq}=cg.sitios[i],w=253,h=cg.altoDisco,nuevo=modo==='soltar',c=nuevo?'#ffe178':'#dfc087';
+  turn(x,y,0,()=>{
+   const p=box(-w/2,0,w,h,5,V(0,h,c,'#926b44','#6b4c37','#65422a'),'#492a1b',.8);
+   shadow(()=>paint(p,'#a7825733'),3,4);
+   texture(p,'abs',.38);
+   line(-w/2+2,2,w/2-2,2,'#fff3d6a8',.97);
+   for(let a=0;a<5;a++)line(-w*.46,40+a*19,w*.46,40+a*19,'#59352168',.43);
+   if(modo){
+    const d=modo==='mano'?'EN MANO':nuevo?'SOLTAR AQUÍ':modo==='uso'?'EN USO':'LIBRE';
+    box(-w/2+9,7,w-18,32,3,nuevo?'#ffc45d':'#ead5a7','#65492e',.87);
+    if(nuevo){objetivo(-w/2+5,3,w-10,41,4,'#ffe48a');flecha(izq?-w*.34:w*.34,23,'#73331d',.79)}
+    mid(d,modo==='mano'?(izq?-65:65):nuevo?(izq?-20:20):0,23,11,'#55331b',800,'TITULAR');
+    if(i%3===2){
+     for(let k=0;k<8;k++)arc(0,99,36+k*2.4,0,tau,'#3e241c38',.86);
+     mid(dos(i+1),0,99,24,'#4f3424aa',800,'GORDA')
+    }
+   }
+  })
+ }
+ function placa(x,y,n,activa){
+  turn(x,y,0,()=>{
+   const p=box(-13,-10,26,21,2,H(-13,26,'#553d2c','#f1c485','#966337'),'#41271d',.7);
+   shadow(()=>paint(p,'#8b5f3042'),1.7,2);
+   box(-10,-7,20,15,1,activa?'#ffcf71':'#f5e2b2','#493025',.65);
+   mid(dos(n+1),0,0,10,'#422b20',800,'video')
+  })
+ }
+ const GIRO_FUNDA=[-.011,.006,-.008,.007,-.009,.006];
+ function fundaEnCajon(i,c){
+  const {cx,y,lado,fila}=cg.sitios[i],kx=1.195+.007*fila,ky=cg.altoDisco/218;
+  turn(cx,y+4,GIRO_FUNDA[i],()=>{g.transform(kx,0,-.025*lado,ky,-12*kx,115*ky);portada(c,4.2,true,'cajon'+c.lugar)})
+ }
+ function* escenaCajon(){
+  const {W,a,b,w,h,bajo,alto,laterales}=cg;
+  nogal();yield;
+  // Dos carriles de montajes. El borde delantero y las uniones a dedos tapan los pies.
+  const fondo=box(a,b,w,h,7);
+  cast(fondo,13);shadow(()=>paint(fondo,'#51301f','#371d18',1.3),8,6);
+  box(a,b+9,w,h+4,5,'#482821','#351c19',1);
+  duela(a+1,b,w-2,23);
+  duela(a,b+2,30,h-5,true);duela(a+w-30,b+2,30,h-5,true);
+  const hueco=well(a+27,alto-6,w-54,bajo-alto+12,5,'#281c1a');
+  texture(hueco,'cloth',.6);inset(a+27,alto-6,w-54,bajo-alto+12,5,12);
+  duela(W/2-9,alto-3,18,bajo-alto+9,true);
+  yield;
+  for(let i=0;i<6;i++){
+   const c=est.slots[i],uso=est.enUso===i+1,{j,y}=cg.sitios[i];
+   separador(i,!c?'libre':uso?'uso':null);
+   if(c&&!uso)fundaEnCajon(i,c);
+   placa(j?a+w-15:a+15,y+20,i,false);
+   yield;
+  }
+  // Frente macizo, ranura oblonga, esquinas con uniones y cuatro cabezas avellanadas.
+  duela(a,bajo,w,40);
+  for(const u of [a+1,a+w-26])for(let k=0;k<3;k++)box(u,bajo+2+12*k,25,6,0,H(u,25,'#48281d','#925832','#744329'),'#361e1666',.6)
+  for(let u of [a+41,a+w-41]){screw(u,bajo+17,4.2);screw(u,27,4.1)}
+  tirador(laterales[0],bajo+16);tirador(laterales[1],bajo+16);
+  turn(W/2,bajo+17,0,()=>{
+   shadow(()=>box(-67,-12,134,24,1,H(-67,134,'#875833','#e5c085','#ab7442','#7b5037'),'#3f271a',.7),1.5,2.4);
+   box(-59,-8,118,16,1,'#eddbb1','#573016',.9);
+   mid('FONOTECA    /    33⅓',0,.6,10.8,'#3c2a22',800,'TITULAR');
+   for(let k of [-1,1])dot(k*63,0,1.8,sun(k*63,0))
+  });
+ }
+ const firmaCajon=()=>est?[cg.W,cg.H,cg.Z,est.enUso,est.slots.map(c=>c?[c.lugar,c.rev,c.titulo,c.tinta].join(':'):'').join('|'),!!globalThis.sonoMano].join('/'):'';
+ function* hornearCajon(){
+  const firma=firmaCajon();
+  for(const k of ['wood','cloth','abs'])if(!patterns[k])yield* material(k);
+  const llena=cv(base.width,base.height);
+  semillaCajon=744;
+  const pasos=escenaCajon();
+  for(;;){let r;conCajon(llena,()=>{r=pasos.next()});if(r.done)break;yield}
+  estFirma=firma;
+  release(estLleno);release(estMano?.c);estMano=null;estLleno=llena;
+  // Tras hornear: madera y tela no se vuelven a usar; del plástico queda su recorte de siempre.
+  soltarMaterial('wood');soltarMaterial('cloth');recortarPlastico();
+ }
+ // La pose del disco en la mano (la de la lámina en «mano»): fuera de su carril, hacia el otro, más grande y alta.
+ function poseMano(i){
+  const {cx,y}=cg.sitios[i],d=i<3?1:-1,k=Math.min(1.28,(cg.H-41)/252);
+  return {x:cx+d*168,y:cap(y+73,133*k,cg.H-122*k),k,a:d*-.128};
+ }
+ function hornearMano(i){
+  release(estMano?.c);estMano=null;
+  const c=est.slots[i];if(!c)return;
+  const q=poseMano(i),ca=Math.abs(cos(q.a)),sa=Math.abs(sin(q.a));
+  // La funda y el disco que asoma (–101…130 × –118…107 alrededor del centro) más el alcance de la sombra de z = 16.
+  const rx=(140*ca+125*sa+50)*q.k,ry=(140*sa+125*ca+50)*q.k;
+  const lienzo=cv(Math.ceil(2*rx*cg.Z),Math.ceil(2*ry*cg.Z));
+  const viejo=[transform,Z,g],save=seed;
+  Z=cg.Z;transform=[Z,0,0,Z,rx*Z,ry*Z];g=lienzo.getContext('2d');g.setTransform(...transform);
+  seed=744+i*97;
+  try{
+   turn(0,0,q.a,()=>{
+    g.scale(q.k,q.k);Z*=q.k;g.translate(-12,5);
+    // El canto abierto deja asomar la cara B bajo la camisa de papel.
+    shadow(()=>dot(36,-4,94,'#1c191c'),6,6);
+    for(let i=0;i<30;i++)arc(36,-4,65+i*.95,0,tau,'#94837c6b',.32);
+    portada(c,16,true,'mano')
+   })
+  }finally{[transform,Z,g]=viejo;seed=save}
+  estMano={c:lienzo,rx,ry,i};
+ }
+ function pintarCajon(){
+  const firma=[est.levantado,est.arrastre?[est.arrastre.x.toFixed(1),est.arrastre.y.toFixed(1),est.arrastre.sobre].join(','):'',canvas.width].join('/');
+  if(firma===est.pintado)return false;
+  if(canvas.width!==estLleno.width||canvas.height!==estLleno.height){canvas.width=estLleno.width;canvas.height=estLleno.height}
+  const viejo=[transform,Z];
+  transform=cg.t;Z=cg.Z;
+  try{
+   g=canvas.getContext('2d');g.setTransform(...transform);
+   copiar(estLleno);
+   const i=est.levantado-1;
+   if(i>=0){
+    const {cx,y,fila,j}=cg.sitios[i],sobre=!!est.arrastre?.sobre,franja=fila<2?cg.dy:cg.altoDisco+8;
+    clip(box(cx-131,y-1,262,franja+1,0),()=>separador(i,sobre?'soltar':'mano'));
+    if(sobre)placa(j?cg.a+cg.w-15:cg.a+15,y+20,i,true);
+    if(!estMano||estMano.i!==i)hornearMano(i);
+    const q=poseMano(i),a=est.arrastre,x=a?a.x-a.dx:q.x,yy=a?a.y-a.dy:q.y;
+    if(estMano)g.drawImage(estMano.c,x-estMano.rx,yy-estMano.ry,2*estMano.rx,2*estMano.ry);
+   }
+   const {x,y,ew,eh}=cg.pe;
+   scope(()=>{g.globalCompositeOperation='multiply';g.drawImage(campo,x-.2*ew,y-.36*eh,1.52*ew,1.84*eh)});
+  }finally{[transform,Z]=viejo}
+  est.pintado=firma;cuadros++;
+  return false;
+ }
+ function abrirCajon(slots,enUso){
+  const nuevo=!est;
+  est={...(est||{levantado:0,arrastre:null}),slots,enUso};
+  cg=cg&&!nuevo?cg:medirCajon();
+  if(est.levantado&&!slots[est.levantado-1])est.levantado=0;
+  est.pintado=null;
+  if(firmaCajon()!==estFirma||!estLleno){estSucia=true;estReceta=null;encolar()}
+  return !!estLleno&&!estSucia;
+ }
+ function cerrarCajon(){
+  if(estReceta&&enCurso){release(enCurso);enCurso=null}
+  est=null;estSucia=false;estReceta=null;estFirma='';
+  release(estLleno);release(estMano?.c);estLleno=estMano=null;
+  soltarMaterial('wood');soltarMaterial('cloth');
+  if(patterns.abs&&!recipe)recortarPlastico();
+  if(!fijo)fijo=cv(base.width,base.height);
+  last={};cajaPrevia=null;
+  if(panel)layout();
+ }
+ function enCajon(x,y){
+  const r=canvas.getBoundingClientRect(),pe=cg.pe;
+  return [(x-r.left-pe.left)/pe.k,(y-r.top-pe.top)/pe.k];
+ }
+ // La franja visible de cada funda (la de delante entera; las de atrás, hasta donde las tapa la siguiente).
+ function franjaDe(i){const {cx,y,fila}=cg.sitios[i];return {x:cx-121,y,w:236,h:fila<2?cg.dy:cg.altoDisco-10}}
+ function fundaEn(u,v){for(let i=0;i<6;i++){const f=franjaDe(i);if(u>=f.x&&u<=f.x+f.w&&v>=f.y&&v<=f.y+f.h)return i}return -1}
+ function areasCajon(){
+  const areas={},min=44/cg.pe.k;
+  for(let i=0;i<6;i++)areas['lugar'+(i+1)]=franjaDe(i);
+  areas.cierre={x:cg.laterales[0]-43,y:cg.bajo+7,w:86,h:20};areas.cierre2={x:cg.laterales[1]-43,y:cg.bajo+7,w:86,h:20};
+  const i=est.levantado-1;
+  if(i>=0){
+   const q=poseMano(i),a=est.arrastre,cx=a?a.x-a.dx:q.x,cy=a?a.y-a.dy:q.y;
+   // La tira (título) arriba y la funda debajo, sin encimarse aunque el base las lleve a 44 px.
+   const tira={x:cx-86*q.k,y:cy-106*q.k,w:118*q.k,h:Math.max(min,30*q.k)},tope=tira.y+tira.h;
+   areas.rotulo=tira;areas.mano={x:cx-102*q.k,y:tope,w:200*q.k,h:Math.max(min,cy+108*q.k-tope)};
+  }
+  areas.archivos=areas['lugar'+((est.slots.findIndex(c=>!c)+1)||1)];
+  return areas;
+ }
+ function colocarCajon(){colocar(areasCajon(),{left:cg.pe.left,top:cg.pe.top,k:cg.pe.k})}
+ const porHornear=()=>recipe||est&&estSucia;
  const canal=new MessageChannel();
  let pendiente=false;
  function encolar(){
-  if(pendiente||fin||suspendido||!recipe)return;
+  if(pendiente||fin||suspendido||!porHornear())return;
   pendiente=true;canal.port2.postMessage(0)
  }
+ // El tocadiscos primero; después, si está abierto y le falta, el cajón (los dos ceden el hilo cada ~3 ms).
  function hornear(){
   pendiente=false;
-  if(fin||suspendido||!recipe)return;
+  if(fin||suspendido||!porHornear())return;
   const start=performance.now();
-  do{if(recipe.next().done){recipe=null;ready=true;horneados++;listo();return}}while(performance.now()-start<3);
+  do{
+   if(recipe){if(recipe.next().done){recipe=null;ready=true;horneados++;if(!(est&&estSucia)){listo();return}}}
+   else{
+    if(!estReceta)estReceta=hornearCajon();
+    if(estReceta.next().done){
+     estReceta=null;estSucia=false;estHechos++;est.pintado=null;
+     // Abierto y listo: el plato no se ve; su capa de estado se suelta hasta cerrarlo.
+     release(fijo);fijo=null;last={};
+     colocarCajon();alCajon();return
+    }
+   }
+  }while(performance.now()-start<3);
   encolar()
  }
  canal.port1.onmessage=hornear;
@@ -447,6 +776,8 @@ function dibujar(canvas,colocar,listo){
   const w=Math.round(p.width*dens),h=Math.round(p.height*dens);
   base=cv(w,h);fijo=cv(w,h);noche=null;contador=null;rotulo='';
   layout();
+  // Con el cajón abierto, su geometría y su capa siguen al nuevo tamaño (después del tocadiscos).
+  if(est){cg=medirCajon();estLleno=estMano=null;estSucia=true;estReceta=null;estFirma='';est.pintado=null;colocarCajon()}
   recipe=preparar();encolar()
  }
  function estatico(s,ritual,quieto){
@@ -484,6 +815,8 @@ function dibujar(canvas,colocar,listo){
  }
  function pintar(s){
   if(!ready||fin||suspendido)return false;
+  if(est&&estLleno){tPrevio=0;return pintarCajon()}
+  if(!fijo){fijo=cv(base.width,base.height);last={}}
   const now=performance.now(),dt=tPrevio?Math.min(100,now-tPrevio):16;tPrevio=now;
   night=s.noche;
   const ritual=s.paso===1,dentro=s.paso===3,sonando=s.estado==='marcha';
@@ -541,7 +874,7 @@ function dibujar(canvas,colocar,listo){
  }
  function suspender(value){suspendido=value;if(value)tPrevio=0;if(!value&&!fin){redimensionar();encolar()}}
  function destruir(){
-  fin=true;recipe=null;canal.port1.close();canal.port2.close();
+  fin=true;recipe=null;estReceta=null;est=null;canal.port1.close();canal.port2.close();
   for(const c of buffers)release(c);
   paths.clear();canvas.width=canvas.height=0;
  }
@@ -550,23 +883,77 @@ function dibujar(canvas,colocar,listo){
   const r=canvas.getBoundingClientRect();
   return [((x-r.left)*dens-transform[4])/transform[0],((y-r.top)*dens-transform[5])/transform[3]];
  }
+ function memoria(){
+  let px=canvas.width*canvas.height,n=canvas.width?1:0;
+  for(const c of buffers)if(c.width){px+=c.width*c.height;n++}
+  return {mpx:+(px/1e6).toFixed(2),mb:+(px*4/1048576).toFixed(1),lienzos:n};
+ }
  return {redimensionar,pintar,suspender,destruir,unidades,
+  cajon:{abrir:abrirCajon,cerrar:cerrarCajon,colocar:colocarCajon,en:enCajon,fundaEn,poseMano,
+   get abierto(){return !!est},get listo(){return !!(est&&estLleno)},get estado(){return est},get geo(){return cg}},
   arrastrar(a){arrastre=a;listo()},
   datos:()=>{const q=punta(ang);return {cuadros,horneados,ready,beat:last.beat,tiempo:last.tiempo,display:rotulo,giro,omega,
    angulo:ang,punta:q,radio:Math.hypot(q[0]-CEN[0],q[1]-CEN[1]),pivote:Math.hypot(q[0]-PIV[0],q[1]-PIV[1]),
-   palanca:palanca===0?'abajo':palanca===-41?'arriba':'moviendo',marco:transform?[transform[4]/dens,transform[5]/dens,transform[0]/dens]:null}}};
+   palanca:palanca===0?'abajo':palanca===-41?'arriba':'moviendo',marco:geo?.marco?[geo.marco.left,geo.marco.top,geo.marco.k]:null,
+   rotulos:{...rotulos},...memoria(),
+   estante:est?{abierto:true,listo:!!estLleno&&!estSucia,horneados:estHechos,levantado:est.levantado,enUso:est.enUso,arrastre:est.arrastre?{...est.arrastre}:null,
+    lugares:est.slots.map(c=>c?c.lugar:0),marco:cg?[cg.pe.left,cg.pe.top,cg.pe.k]:null}:null}}};
 }
-// Las teclas del tocadiscos: funda, disco, brazo, palanca, reloj y volumen sobre el estado común.
+// Las teclas del tocadiscos: funda, disco, brazo, palanca, reloj y volumen sobre el estado común; con el cajón
+// abierto, sus seis fundas, el disco en la mano (funda y tira) y los dos tiradores que lo cierran.
+const PLATO=['funda','disco','brazo','palanca','counter','volume'];
+const NOMBRES={casetera:'CASETERA',estereo:'ESTÉREO',computadora:'COMPUTADORA',tocadiscos:'TOCADISCOS',muesca:'MUESCA'};
+
+const CAJON=['lugar1','lugar2','lugar3','lugar4','lugar5','lugar6','cierre','cierre2','rotulo','mano'];
+// La letra a mano se pide a demanda la primera vez que un aparato la usa (un solo archivo para todos).
+function pedirMano(listo){
+ if(globalThis.sonoMano)return;
+ let s=document.querySelector('script[data-sono-mano]');
+ if(!s){s=document.createElement('script');s.src='./sono-mano.js';s.async=false;s.dataset.sonoMano='';document.head.append(s)}
+ s.addEventListener('load',listo,{once:true});
+}
 flipSonoAparatos.registrar({
  id:'tocadiscos',nombre:'TOCADISCOS',lienzo:'sonoTocadiscos',puerta:'funda',
  textos:{estante:'DISCOS',soporte:'DISCO',este:'ESTE DISCO',leyendo:'LEYENDO EL DISCO',reproducir:'BAJA LA PALANCA',intactas:'TUS DISCOS SIGUEN INTACTOS'},
  puertas:['vacio','funda','eje','surco'],
- teclas:{funda:'FUNDA',disco:'DISCO',brazo:'BRAZO',palanca:'BAJAR LA AGUJA',counter:'TIEMPO RESTANTE',volume:'VOLUMEN'},
+ teclas:{funda:'FUNDA',disco:'DISCO',brazo:'BRAZO',palanca:'BAJAR LA AGUJA',counter:'TIEMPO RESTANTE',volume:'VOLUMEN',
+  lugar1:'DISCO 01',lugar2:'DISCO 02',lugar3:'DISCO 03',lugar4:'DISCO 04',lugar5:'DISCO 05',lugar6:'DISCO 06',
+  cierre:'CERRAR EL CAJÓN',cierre2:'CERRAR EL CAJÓN',rotulo:'EDITAR EL DISCO',mano:'PONER EN EL TOCADISCOS'},
  crear(canvas,m){
   const keys=m.teclas;
   const v0=m.vista();
-  let eraDentro=v0.dentro,brazoFuera=!v0.dentro||(v0.detenido&&m.leer().tiempo<.05);
-  const d=dibujar(canvas,m.colocar,m.pedir);
+  let eraDentro=v0.dentro,brazoFuera=!v0.dentro||(v0.detenido&&m.leer().tiempo<.05),enfocarCajon=false;
+  // Listo el cajón: sus teclas a la vista y el foco en el disco del plato, o en el primero.
+  function alCajon(){
+   m.refrescar();
+   if(!enfocarCajon)return;
+   enfocarCajon=false;
+   const e=d.cajon.estado,n=e.enUso||(e.slots.findIndex(Boolean)+1)||1;
+   m.enfocar(keys['lugar'+n]);
+  }
+  const d=dibujar(canvas,m.colocar,m.pedir,()=>alCajon());
+  pedirMano(()=>{if(d.cajon.abierto)d.cajon.abrir(d.cajon.estado.slots,d.cajon.estado.enUso);m.refrescar()});
+  const cajon=()=>d.cajon.abierto?d.cajon.estado:null;
+  const enUsoDe=v=>v.item&&(v.item.aparato||'casetera')==='tocadiscos'&&v.dentro?v.item.lugar:0;
+  function cerrar(foco=true){
+   d.cajon.cerrar();m.refrescar();
+   if(foco){const v=m.vista();m.enfocar(v.item?(v.dentro?keys.palanca:keys.funda):document.getElementById('sonoArchivos'))}
+  }
+  function levantar(n){const e=cajon();e.levantado=n;e.arrastre=null;d.cajon.colocar();m.refrescar();m.enfocar(keys.mano)}
+  function devolver(){const e=cajon(),n=e.levantado;e.levantado=0;e.arrastre=null;d.cajon.colocar();m.refrescar();if(n)m.enfocar(keys['lugar'+n])}
+  // El disco de la mano sale del cajón hacia el tocadiscos: el ritual de siempre, desde la funda junto al plato.
+  function aPlato(){
+   const e=cajon(),c=e&&e.slots[e.levantado-1];
+   if(!c)return;
+   cerrar(false);m.preparar(c);
+  }
+  function tocar(n){
+   const e=cajon(),c=e.slots[n-1];
+   if(e.levantado===n){devolver();return}
+   if(e.enUso===n){cerrar();return}
+   if(!c){if(e.levantado)devolver();m.elegir(n);return}
+   levantar(n);
+  }
   const sonando=t=>['marcha','espera'].includes(t.estado);
   const n=s=>s.item?.pistas.length||1;
   // Radio del surco ↔ tiempo de la pista en curso. Fuera de su banda, la punta se queda en su corte.
@@ -587,6 +974,23 @@ flipSonoAparatos.registrar({
    pintar:s=>d.pintar({...s,brazoFuera}),
    datos:()=>({...d.datos(),brazo:brazoFuera?'descanso':'disco'}),
    mandos(s){
+    const e=cajon();
+    // Un disco que llega a la mano por otro camino (las vistas del estante) cierra el cajón.
+    if(e&&s.enMano)d.cajon.cerrar();
+    const abierto=d.cajon.abierto,listo=d.cajon.listo,ec=cajon();
+    for(const k of PLATO){const h=abierto;if(keys[k].hidden!==h)keys[k].hidden=h}
+    for(const k of CAJON){const h=!listo||((k==='mano'||k==='rotulo')&&!ec.levantado);if(keys[k].hidden!==h)keys[k].hidden=h}
+    if(abierto)document.getElementById('sonoArchivos').hidden=true;
+    if(listo){
+     const pon=(k,l)=>{keys[k].setAttribute('aria-label',l);keys[k].title=l};
+     ec.slots.forEach((c,i)=>{
+      const n=i+1,pistas=c?c.pistas.length+(c.pistas.length===1?' PISTA':' PISTAS'):'';
+      pon('lugar'+n,!c?'LUGAR '+dos(n)+' · LIBRE · ELEGIR ARCHIVOS':ec.levantado===n?'DISCO '+dos(n)+' · EN LA MANO · DEVOLVER A SU LUGAR':
+       ec.enUso===n?'DISCO '+dos(n)+' · '+c.titulo.toUpperCase()+' · EN EL PLATO · VOLVER':'DISCO '+dos(n)+' · '+c.titulo.toUpperCase()+' · '+pistas+' · TOMAR');
+     });
+     const c=ec.levantado&&ec.slots[ec.levantado-1];
+     if(c){pon('mano','PONER EN EL TOCADISCOS · '+c.titulo.toUpperCase());pon('rotulo','EDITAR EL DISCO '+dos(ec.levantado)+' · '+c.titulo.toUpperCase())}
+    }
     // Fuera de la máquina el brazo descansa; al entrar el disco (ritual o sesión restaurada) queda sobre su surco.
     if(!s.dentro)brazoFuera=true;
     else if(!eraDentro)brazoFuera=false;
@@ -611,6 +1015,10 @@ flipSonoAparatos.registrar({
    foco:paso=>paso===1?keys.funda:paso===2?keys.brazo:keys.palanca,
    pulsar(id){
     const s=m.vista(),t=s.transporte;
+    if(id.startsWith('lugar')){tocar(+id.slice(5));return}
+    if(id==='mano'){aPlato();return}
+    if(id==='rotulo'){const e=cajon(),c=e.slots[e.levantado-1];devolver();if(c)m.editar(c);return}
+    if(id==='cierre'||id==='cierre2'){cerrar();return}
     if(id==='funda'){
      if(s.paso===1)m.avanzar();
      else if(s.ampliado)m.ampliar(false);
@@ -633,8 +1041,36 @@ flipSonoAparatos.registrar({
      if(sonando(t))m.pausa();else m.reproducir();
     }else if(id==='counter')m.contador();
    },
-   gesto(fase,g,e){
-    const s=m.vista();
+   gesto(fase,g,e,dx,dy){
+    const s=m.vista(),ec=cajon();
+    // En el cajón: arrastrar una funda (de su carril o de la mano) la saca; soltarla sobre su franja la devuelve y en
+    // cualquier otro sitio la lleva al tocadiscos.
+    if(ec&&d.cajon.listo&&(g.tecla.startsWith('lugar')||g.tecla==='mano')){
+     if(fase==='inicio'){
+      const n=g.tecla==='mano'?ec.levantado:+g.tecla.slice(5);
+      if(!ec.slots[n-1]||ec.enUso===n)return;
+      g.cajon={n,movido:false,deMano:g.tecla==='mano'};return;
+     }
+     const q=g.cajon;if(!q)return false;
+     if(fase==='mover'){
+      if(!q.movido&&Math.hypot(dx,dy)<9)return;
+      const [u,v]=d.cajon.en(e.clientX,e.clientY);
+      if(!q.movido){
+       q.movido=true;
+       const p=d.cajon.poseMano(q.n-1),[u0,v0]=d.cajon.en(g.x,g.y);
+       const ancla=g.tecla==='mano'?[u0-p.x,v0-p.y]:[0,0];
+       ec.levantado=q.n;ec.arrastre={x:u,y:v,dx:ancla[0],dy:ancla[1],sobre:false};
+      }
+      ec.arrastre.x=u;ec.arrastre.y=v;ec.arrastre.sobre=d.cajon.fundaEn(u,v)===q.n-1;
+      m.pedir();return;
+     }
+     // Cancelar deja todo como antes del gesto: en la mano si ya estaba en la mano; si no, en su lugar.
+     if(fase==='cancelar'){if(q.movido){ec.arrastre=null;ec.levantado=q.deMano?q.n:0;d.cajon.colocar();m.refrescar()}return}
+     if(!q.movido)return false;
+     const sobre=ec.arrastre?.sobre;ec.arrastre=null;
+     if(sobre)devolver();else{ec.levantado=q.n;aPlato()}
+     return true;
+    }
     if(fase==='inicio'){
      g.tocadiscos={x:e.clientX,y:e.clientY,movido:false};
      if(g.tecla==='disco'&&sobreDisco(s)){const t=tiempoDeRadio(s,radioDe(d.unidades(e.clientX,e.clientY)));if(t!==null)m.preseleccion(t)}
@@ -669,11 +1105,35 @@ flipSonoAparatos.registrar({
    },
    teclado(id,e){
     const s=m.vista();
+    // Flechas entre las fundas: arriba y abajo en su carril, izquierda y derecha al otro carril.
+    if(id.startsWith('lugar')&&cajon()){
+     const i=+id.slice(5)-1,j=Math.floor(i/3),f=i%3;
+     const n={ArrowUp:f?i-1:i,ArrowDown:f<2?i+1:i,ArrowLeft:j?i-3:i,ArrowRight:j?i:i+3,Home:0,End:5}[e.key];
+     if(n===undefined)return;
+     e.preventDefault();m.enfocar(keys['lugar'+(n+1)]);return;
+    }
     if((id!=='brazo'&&id!=='disco')||!sobreDisco(s))return;
     const t=m.leer(),dur=t.duracion;
     const n={ArrowRight:t.tiempo+10,ArrowUp:t.tiempo+10,ArrowLeft:t.tiempo-10,ArrowDown:t.tiempo-10,Home:0,End:Math.max(0,dur-1)}[e.key];
     if(n===undefined||!dur)return;
     e.preventDefault();m.buscar(cap(n,0,dur));
+   },
+   // El cajón es el estante: el base lo pide aquí en lugar de abrir su diálogo (y lo refresca tras editar).
+   estante(slots){
+    const nuevo=!d.cajon.abierto,v=m.vista();
+    const listo=d.cajon.abrir(slots,enUsoDe(v));
+    // Lo que el diálogo decía arriba de los lomos: el soporte prestado que suena no tiene funda en este cajón.
+    if(nuevo&&v.prestado)m.aviso('EN LA MÁQUINA: '+v.item.titulo+' · PRÉSTAMO DE '+(NOMBRES[v.item.aparato||'casetera']||'OTRO APARATO')+' '+dos(v.item.lugar));
+    enfocarCajon=enfocarCajon||nuevo;
+    m.refrescar();
+    if(listo){d.cajon.colocar();alCajon()}
+   },
+   // Escape: el disco de la mano vuelve a su funda; si no hay, se cierra el cajón.
+   atras(){
+    const ec=cajon();
+    if(!ec)return false;
+    if(ec.levantado)devolver();else cerrar();
+    return true;
    },
   };
  },

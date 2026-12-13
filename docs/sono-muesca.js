@@ -30,6 +30,13 @@ const CARTA='M-84 -72.5H56L90 -38.5V67Q90 72.5 84 72.5H-84Q-90 72.5 -90 66V-9.15
 // Una sola proyección oblicua para el abanico (la de la lámina) y su inversa para saber qué ficha se toca.
 const FAN=[.995,-.114,.076,.92],DET=FAN[0]*FAN[3]-FAN[1]*FAN[2];
 const ALZA=26,ALZA_BLANCA=34,RECORRIDO=42;
+// La letra a mano se pide a demanda la primera vez que un aparato la usa (un solo archivo para todos).
+function pedirMano(listo){
+ if(globalThis.sonoMano)return;
+ let s=document.querySelector('script[data-sono-mano]');
+ if(!s){s=document.createElement('script');s.src='./sono-mano.js';s.async=false;s.dataset.sonoMano='';document.head.append(s)}
+ s.addEventListener('load',listo,{once:true});
+}
 function crear(canvas,m){
  const keys=m.teclas,vida=new AbortController();
  let g,Z,seed=744,night=false,transform,panel,geo,dens=2;
@@ -332,9 +339,26 @@ function crear(canvas,m){
    inset(tx+1,ty+1,tw-2,th-2,20,14)
   })
  }
- // La ficha: canto con su espesor, perforaciones con el índice del lugar encendido, etiqueta, franja de la tinta
- // alineada con el retén, pista de contactos protegida y el número del lugar en PÍXEL sobre el lomo. Sólo una
- // etiqueta completa (la de delante o la de la ranura); las tapadas no enseñan texto.
+ // La tinta azul de la mano sobre el título real; la escala es la del dibujo en ese punto (píxeles CSS por unidad).
+ // La semilla es la del lugar: la misma ficha se escribe igual en la guía, en la mano y en la ranura.
+ const semillaDe=lugar=>lugar>1?'98-'+(lugar-1):'98';
+ const rotulos={};
+ function tinta(titulo,x,y,w,h,lugar,clave){
+  const M=globalThis.sonoMano;
+  if(!M)return null;
+  const t=g.getTransform(),escala=Math.sqrt(Math.abs(t.a*t.d-t.b*t.c))/dens;
+  const r=M.rotulo(titulo,{x,y,ancho:w,alto:h},semillaDe(lugar),{escala:+escala.toFixed(3),renglones:2});
+  scope(()=>{g.lineCap=g.lineJoin='round';const a=g.globalAlpha;
+   for(const q of r.trazos){g.globalAlpha=a*q.opacidad;paint(new Path2D(q.d),null,'#173451',q.grosor)}});
+  rotulos[clave]={texto:r.texto,ojo:+r.ojo.toFixed(2),renglones:r.renglones,recortado:r.recortado};
+  return r;
+ }
+ // La ficha (hoja de la mano y lámina de la guía): canto con su espesor, perforaciones con el índice del lugar
+ // encendido, etiqueta con el título a mano en la banda alta (se lee incluso en el carro cerrado), número del lugar
+ // y palabra de serie impresos, franja de la tinta alineada con el retén, código, pista de contactos protegida y el
+ // número en PÍXEL sobre el lomo. Sólo una etiqueta completa (la de delante o la de la ranura); las tapadas no
+ // enseñan texto.
+ const SERIE=['L U Z','E C O','S U R','A I R E','M A R','S O L'];
  function card(n,c,z,etiqueta){
   const face=new Path2D(CARTA);
   cast(face,z,z>12);
@@ -344,20 +368,23 @@ function crear(canvas,m){
   clip(p,()=>{
   P('M-82 63H84V-36L53 -67H-84V-43',null,'#35271e66',1.4);box(-88,-70,179,20,2,'#fff4');line(-89,-51,89,-51,'#1115',1)
   for(let i=0;i<6;i++)dot(-69+14*i,-61,3.2,i===n?'#fff7e6':'#222625','#ffffff99',.8)
-  box(-74,-35,129,90,4,'#f7f5df','#342514aa',1)
-  if(etiqueta){txt(dos(n+1),-67,4,53,'#202426','left',900,'MODULO',75)
-  if(etiqueta.titulo)txt(etiqueta.titulo,-62,43,9,'#282720','left',700,'',74)}
-  box(15,-35,12,90,0,c);
+  box(-74,-43,129,98,4,'#f7f5df','#342514aa',1);
+  box(16,-16,12,71,0,c);
+  line(-73,-16,54,-16,'#9b9267',.64);
+  if(etiqueta){
+   turn(-70,-42,-.012,()=>tinta(etiqueta.titulo,0,0,121,24,etiqueta.lugar,etiqueta.clave));
+   txt(dos(n+1),-67,10,41,'#202426','left',900,'MODULO',73);
+   txt(SERIE[n%6],-63,43,8.2,'#262729','left',800,undefined,73);
+  }
+  for(let i=0;i<5;i++)box(34+i*2.6,4+i%2*3,1.25,36-i%2*5,0,'#3e423b');
   box(60,-20,17,70,2,'#141819')
   for(let i=0;i<8;i++)box(63,-16+i*8,11,4,1,H(63,11,'#946227','#ffdd8a','#886338'))
   line(-87,-70,55,-70,'#fffc',1.4);line(56,-70,88,-38,'#fff3ca',1.35);txt(dos(n+1),48,-61,10,'#202123','right',700,'pixel')
   })
   })
  }
- function etiquetaDe(c,lugar){
-  if(!c)return {titulo:''};
-  const t=nombre(c.titulo,lugar);
-  return {titulo:t.length<=6?Array.from(t).join(' '):t.length>16?t.slice(0,15)+'…':t};
+ function etiquetaDe(c,lugar,clave='guia'){
+  return c?{titulo:c.titulo,lugar,clave}:{titulo:'',lugar,clave};
  }
  // El lomo asentado se ve por la ranura: tinta de la ficha, índice del lugar encendido, franja que continúa el
  // retén y el número del lugar.
@@ -374,7 +401,7 @@ function crear(canvas,m){
  function enRanura(c,p,a=1){
   alpha(a,()=>{
    g.save();g.clip(box(253,0,246,83,2));
-   turn(370,52+RECORRIDO*p,.039,()=>{g.transform(1,.016,.045,.58,0,0);card(c.lugar-1,colorDe(c),22,etiquetaDe(c,c.lugar))});
+   turn(370,52+RECORRIDO*p,.039,()=>{g.transform(1,.016,.045,.58,0,0);card(c.lugar-1,colorDe(c),22,etiquetaDe(c,c.lugar,'ranura'))});
    line(276,81,470,81,'#362929',3);
    g.restore()
   });
@@ -483,7 +510,7 @@ function crear(canvas,m){
   scope(()=>{
    const old=Z;Z*=kf;
    try{g.translate(arrastre.u-arrastre.ou,arrastre.v-arrastre.ov);g.scale(kf,kf);g.transform(...FAN,0,0);
-    turn(0,0,0,()=>card(arrastre.lugar-1,colorDe(c),16,etiquetaDe(c,arrastre.lugar)),.99)}finally{Z=old}
+    turn(0,0,0,()=>card(arrastre.lugar-1,colorDe(c),16,etiquetaDe(c,arrastre.lugar,'mano')),.99)}finally{Z=old}
   });
  }
  function cajaArrastre(a){
@@ -702,7 +729,7 @@ function crear(canvas,m){
    }
    const mm=v.m;g.transform(mm.a,mm.b,mm.c,mm.d,mm.e,mm.f);
    const old=Z;Z=v.zf;
-   try{card(c.lugar-1,colorDe(c),v.z,etiquetaDe(c,c.lugar))}finally{Z=old}
+   try{card(c.lugar-1,colorDe(c),v.z,etiquetaDe(c,c.lugar,'mano'))}finally{Z=old}
   });
   if(v.e>.85)part(()=>line(276,81,470,81,'#362929',3));
  }
@@ -737,7 +764,7 @@ function crear(canvas,m){
   const ab=abanico(v);
   const e={asentada:dentro&&!viva,quieta:enMano&&!viva,abanico:ab,
    teclas:{prev:s.presion==='prev',play:dentro&&['marcha','espera'].includes(s.estado)||s.presion==='play',next:s.presion==='next'}};
-  const firma=[ab.firma,night,e.asentada,e.quieta,s.item?.rev,s.item?.lugar,s.item?.tinta,s.item?.titulo,fichasListas].join('|');
+  const firma=[ab.firma,night,e.asentada,e.quieta,s.item?.rev,s.item?.lugar,s.item?.tinta,s.item?.titulo,fichasListas,!!globalThis.sonoMano].join('|');
   const nueva=firma!==last.firma;
   const teclasCambian=!nueva&&['prev','play','next'].some(k=>e.teclas[k]!==last.teclas?.[k]);
   if(nueva)estatico(s,e);else if(teclasCambian)actualizarTeclas(e);
@@ -843,6 +870,8 @@ function crear(canvas,m){
  const v0=m.vista();
  previo={paso:v0.paso,item:v0.item};
  cargarFichas();
+ // Con la letra cargada, la guía y la ficha de la mano se hornean otra vez (la firma de las fichas cambia).
+ pedirMano(()=>{versionFichas++;m.pedir()});
  return {redimensionar,pintar,suspender,destruir,
   datos(){
    const v=m.vista(),r=canvas.getBoundingClientRect();
@@ -852,7 +881,7 @@ function crear(canvas,m){
     barras:Array.from(barras,b=>+b.toFixed(3)),abanico:geo?abanico(v).pos.map(q=>q.lugar):[],elegida,cursor,
     ranura:anim?anim.tipo:deslizar!==null?'arrastre':v.paso===2?'asentada':v.paso===1?'guia':'libre',
     angulo:(v.volumen-.5)*1.5*pi,lugares,
-    marco:geo?[panel.left,panel.top,geo.k]:null,maquina:geo?[geo.dx,geo.dy,geo.scale]:null}
+    marco:geo?[panel.left,panel.top,geo.k]:null,maquina:geo?[geo.dx,geo.dy,geo.scale]:null,rotulos:{...rotulos}}
   },
   mandos(v){
    transiciones(v);

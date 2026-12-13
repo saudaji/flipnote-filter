@@ -57,6 +57,7 @@ body.sono-ampliado #sonoPlayer { top:0; }
   width:var(--sono-archivos-w,140px); height:var(--sono-archivos-h,44px);
 }
 #sonoPlayer[data-aparato="muesca"] { background:linear-gradient(132deg,#fffef8,#babbb4); }
+#sonoPlayer[data-aparato="estereo"] { background:linear-gradient(132deg,#656f7c,#191c28); }
 #sonoPlayer [hidden] { display:none !important; }
 #sonoPlayer .sonoPieza, #sonoArchivos {
   position:absolute; transform:translate(-50%,-50%); touch-action:none; min-height:44px; min-width:44px;

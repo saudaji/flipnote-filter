@@ -45,6 +45,11 @@ const preparar = c => c.addInitScript(() => {
     await cuando(() => document.activeElement?.dataset.tecla === 'carpetas');
     assert.equal(await page.evaluate(() => document.querySelector('#sonoEstante').open), false, 'sin diálogo aparte');
     assert.equal(await page.locator('#sonoCintas').innerText(), 'CARPETAS');
+    // «Abrir…» abre el selector de archivos igual que «Elegir archivos…»: con la ventana vacía no puede quedarse quieto.
+    const [selector] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), tecla('abrir').click()]);
+    assert.equal(selector.isMultiple(), true);
+    await selector.setFiles([]);
+    assert.equal(await tecla('abrir').getAttribute('aria-label'), 'ABRIR ARCHIVOS');
     // ── Ritual: elegir archivos, la carpeta queda resaltada; Escape la devuelve; doble toque la abre ──
     await elegir(page, [onda(), onda(550), onda(660)]);
     await page.locator('#sonoGuardar').click();

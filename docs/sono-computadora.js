@@ -635,7 +635,7 @@ flipSonoAparatos.registrar({
     keys.lista.disabled=!n;
     pon('play',suena?'PAUSA':'REPRODUCIR');keys.play.setAttribute('aria-pressed',String(suena));
     keys.counter.setAttribute('aria-pressed',String(s.resto));
-    pon('abrir',biblio&&dentro?'CERRAR LA BIBLIOTECA':'ABRIR LA BIBLIOTECA');
+    pon('abrir','ABRIR ARCHIVOS');
     pon('visual',E.full||noche?'VOLVER A LA VENTANA':'AMPLIAR EL VISUAL');
     const nm=nombres(),i=E.patron[E.familia],fam=E.familia==='ondas'?'ONDAS':'ESCENAS';
     pon('patronMenos',fam+' · PATRÓN ANTERIOR · '+nm[(i+nm.length-1)%nm.length]);
@@ -661,11 +661,8 @@ flipSonoAparatos.registrar({
      if(E.vm?.noche){if(t.estado==='fin')m.alto();m.despertar();m.enfocar(keys.play);return}
      ampliarVisual(!E.full);return;
     }
-    if(id==='abrir'){
-     if(s.dentro){E.pest=E.pest===1?0:1;refrescar();m.enfocar(E.pest===1?keys.carpetas:keys.abrir)}
-     else m.enfocar(keys.carpetas);
-     return;
-    }
+    // «Abrir…» abre archivos, como en cualquier reproductor de escritorio (la Biblioteca tiene su pestaña).
+    if(id==='abrir'){elegirArchivos();return}
     if(id==='abrirsel'){abrirSeleccion();return}
     if(id==='elegir'){elegirArchivos();return}
     if(id==='editar'){const c=E.slots[E.lugarSel-1];if(c)m.editar(c);return}

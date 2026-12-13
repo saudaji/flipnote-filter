@@ -50,7 +50,7 @@ async function main() {
   const current = path.join(repo, 'docs');
   const read = name => fs.readFileSync(path.join(current, name), 'utf8');
   const cache = read('sw.js').match(/const CACHE = '([^']+)'/)[1];
-  const numero = 'v' + cache.match(/-v(\d+)/)[1];
+  const numero = 'v' + cache.match(/-v(\d+(?:\.\d+)?)/)[1];   // (admite versiones de punto: v170.1)
 
   // 0 · Las tres versiones escritas dicen lo mismo.
   assert.ok(read('telemetria.js').includes("const VERSION = '" + cache + "'"), 'telemetria.js lleva la versión del service worker');
@@ -61,7 +61,7 @@ async function main() {
   const previous = fs.mkdtempSync(path.join(os.tmpdir(), 'flip-anterior-'));
   execFileSync('cp', ['-R', current, path.join(previous, 'docs')]);
   const viejo = path.join(previous, 'docs');
-  const cacheViejo = cache.replace(/-v\d+/, '-v0');
+  const cacheViejo = cache.replace(/-v\d+(?:\.\d+)?/, '-v0');
   for (const name of ['sw.js', 'telemetria.js']) fs.writeFileSync(path.join(viejo, name), fs.readFileSync(path.join(viejo, name), 'utf8').replace(cache, cacheViejo));
   fs.writeFileSync(path.join(viejo, 'index.html'), fs.readFileSync(path.join(viejo, 'index.html'), 'utf8').replace('id="flipVersion">' + numero + '<', 'id="flipVersion">v0<'));
 

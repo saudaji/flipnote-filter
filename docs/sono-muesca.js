@@ -770,7 +770,7 @@ function crear(canvas,m){
   if(nueva)estatico(s,e);else if(teclasCambian)actualizarTeclas(e);
   if(night!==capas.vidrio?.noche)vidrio();
   // Lo que dice la pantalla.
-  const dp={noche:night,hora:night?s.display:hora(),pista:s.item?'A'+((s.indice||0)+1):'',tiempo:s.item?s.display:'',celdas:celdas()};
+  const dp={noche:night||!!s.mesa,hora:night||s.mesa?s.display:hora(),pista:s.item?'A'+((s.indice||0)+1):'',tiempo:s.item?s.display:'',celdas:celdas()};
   const firmaPantalla=JSON.stringify(dp);
   const beat=night?0:s.beat||0;
   if(canvas.width!==base.width||canvas.height!==base.height){canvas.width=base.width;canvas.height=base.height}

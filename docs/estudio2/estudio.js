@@ -45,24 +45,30 @@ function guardaInicio(){
     vista:state.view,abierto:state.view==='editor'?state.id:null,t:Date.now()};
   try{localStorage.setItem(llaveInicio,JSON.stringify(v));}catch(_){}
 }
-function persiste(){
+let enVuelo=null;   // la última pieza mandada a guardar que la base aún no confirma
+function persiste(urgente){
   clearTimeout(relojGuardar);relojGuardar=0;
   if(!listo)return cola;
   guardaInicio();
   if(state.view==='editor'&&state.id&&sucio){
-    const rec=registroDe(state);proyectos.set(rec.id,rec);ultimo=rec.id;
+    const rec=registroDe(state);proyectos.set(rec.id,rec);ultimo=rec.id;enVuelo=rec;
     let mini=null;try{mini=hazMini(rec.doc,photo);}catch(_){}
     cola=cola.then(async()=>{
       if(mini)rec.mini=await mini.catch(()=>rec.mini);
       await P.guarda(rec);
+      if(enVuelo===rec)enVuelo=null;
       if(state.view!=='editor')pintaMini(rec);
     }).catch(err=>{
-      console.error(err);
+      console.error(err);if(enVuelo===rec)enVuelo=null;
       if(err?.codigo==='TOPE'){proyectos.delete(rec.id);status(P.TOPE+' / '+P.TOPE+' · BORRA UNO');}
       else status('NO SE GUARDÓ · SIN ESPACIO');
     });
   }
   sucio=false;
+  // La página se cierra o se oculta y la última pieza mandada a guardar todavía no está en la base (la escritura de
+  // siempre espera a la miniatura y pregunta antes de escribir: dos vueltas que ya no llegan). Se escribe en el acto,
+  // con la miniatura que tenía; si la página sigue viva, la de siempre llega después con la nueva.
+  if(urgente===true&&enVuelo)P.guardaYa(enVuelo,proyectos.size<=P.TOPE);
   if(P.modo()==='memoria')cola=cola.then(guardaLocal).catch(()=>{});
   return cola;
 }
@@ -550,8 +556,8 @@ window.addEventListener('paste',e=>{
   if(copiedObject&&e.clipboardData.getData('application/x-estudio-objeto')===copiedObject.id){e.preventDefault();duplicate(copiedObject);}
 });
 window.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});window.addEventListener('drop',e=>{e.preventDefault();ingest(e.dataTransfer.files[0],state.view==='editor'?'capa':'foto');});
-window.addEventListener('pagehide',()=>{persiste();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)persiste();});
+window.addEventListener('pagehide',()=>{persiste(true);});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)persiste(true);});
 // Una imagen de fondo que Dibujo pide y aún no está: se carga y la pieza (y las tarjetas) se vuelven a pintar.
 D.falta=id=>{P.imagen(id).then(im=>{if(!im)return;editorDirty=true;for(const q of pictures)q.ms=null;});};
 const leeJSON=k=>{try{return JSON.parse(localStorage.getItem(k));}catch(_){return null;}};

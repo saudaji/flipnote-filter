@@ -13,7 +13,7 @@
 //   Las fotos (la de la pieza y la de fondo, doc.fondo.fotoId) van aparte, como Blob: {id, blob}.
 //
 //   inicia() → 'idb' | 'memoria'      (sin IndexedDB todo vive en memoria mientras la página esté abierta)
-//   lista() · lee(id) · guarda(p) · borra(id) · duplica(id) · cuenta()     TOPE proyectos como mucho
+//   lista() · lee(id) · guarda(p) · guardaYa(p, cabe) · borra(id) · duplica(id) · cuenta()     TOPE proyectos como mucho
 //   guardaFoto(blob[, id]) → id · foto(id) → Blob · imagen(id) → <img> decodificada · imagenYa(id)
 //   prepara(p) → {foto}: deja lista la foto y registra las de la pieza (fondo, capas) en Dibujo.fotos, para dibujarlo
 //   limpia(usadas) borra las fotos que ningún proyecto usa · abreBase() da una conexión (la cierra quien la pide)
@@ -108,6 +108,19 @@ const flipProyectos = (() => {
     if (tope) throw lleno();
     return p;
   }
+  // Al cerrarse u ocultarse la página no hay otra vuelta del navegador: `guarda` pregunta antes de escribir y esa
+  // respuesta ya no llega. Aquí va una sola petición y el cierre pedido en el acto; el tope lo cuida quien llama
+  // (`cabe`), que es quien lleva la cuenta. Devuelve si la escritura salió.
+  function guardaYa(p, cabe = true) {
+    if (modo !== 'idb' || !conexion || !cabe || !p || typeof p.id !== 'string' || !p.doc || !Array.isArray(p.doc.objects)) return false;
+    try {
+      const t = conexion.transaction('proyectos', 'readwrite');
+      t.onabort = t.onerror = () => {};
+      t.objectStore('proyectos').put(p);
+      t.commit?.();
+      return true;
+    } catch (_) { return false; }
+  }
   async function borra(id) {
     await inicia();
     if (modo !== 'idb') { memoria.proyectos.delete(id); return; }
@@ -199,5 +212,5 @@ const flipProyectos = (() => {
     if (sobran.length) await tx('fotos', 'readwrite', s => { for (const id of sobran) s.delete(id); });
     return sobran.length;
   }
-  return { TOPE, inicia, modo: () => modo, abreBase, lista, cuenta, lee, guarda, borra, duplica, nuevoId, guardaFoto, foto, imagen, imagenYa, prepara, limpia };
+  return { TOPE, inicia, modo: () => modo, abreBase, lista, cuenta, lee, guarda, guardaYa, borra, duplica, nuevoId, guardaFoto, foto, imagen, imagenYa, prepara, limpia };
 })();

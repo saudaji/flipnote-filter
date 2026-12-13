@@ -104,6 +104,7 @@
     let presion = '', avance = null, gesto, indiceElegido, tarea, pagina = 0, cambio = 0;
     let minuto, apagado = false, detenido = false, ultimaAlerta, porAtras = false;
     let def = null, maquina = null, canvas = null, keys = {}, montaje = 0, aparato = ultimo();
+    let flujo = null;   // la entrada de archivos en curso (ver avisarEntrada)
     const audio = flipSonoAudio.crear(cambioAudio);
     estado = audio.leer();
     // MESA (sono-mesa.js) sólo cambia la presentación; la música sigue en este mismo transporte.
@@ -375,6 +376,7 @@
       if (!slots.some(Boolean)) estante().lista().then(s => { if (esActual() && turno === montaje) slots = s; }, () => {});
     }
     function desmontar() {
+      soltarEntrada();
       if (gesto) soltar(null,true);
       montaje++;
       if (maquina) { size.unobserve(canvas); maquina.destruir(); }
@@ -427,6 +429,7 @@
     }
     function cancelar() {
       tarea?.abort(); tarea=null; pagina++;
+      soltarEntrada();
     }
     function cerrar() {
       cancelar();
@@ -435,6 +438,7 @@
       visibilidad();
     }
     function vista_(titulo) {
+      soltarEntrada();   // (otra vista termina la entrada en curso; sus propias fases la apartan antes)
       mesa?.salir();   // MESA es sin barra ni estante: abrir el estante (o el selector) la deja
       pagina++; hoja.replaceChildren();
       const head=elemento('div',hoja,null,'sonoFila');
@@ -560,6 +564,89 @@
       try { await fn(tarea.signal); if (esActual() && turno===pagina) abrir(); }
       catch(e) { if (turno===pagina) error(e); }
     }
+    // ENTRADA DE ARCHIVOS (leer → decidir → copiar, o el error). La enseña el diálogo `hoja`, salvo que el aparato la
+    // quiera dentro de su propio dibujo con el gancho opcional maquina.entrada?.(e) → ¿la enseña el aparato?
+    //   · Se llama al abrir cada fase, en cada avance de la lectura y una vez con fase null al terminar (se guardó,
+    //     se canceló, otra vista, otro aparato o fuera de SONO): el aparato vuelve a su vista normal.
+    //   · Lo que devuelve al abrir una fase decide esa fase: verdadero → la base no abre ni pinta su diálogo y el
+    //     aparato la enseña (y pide su cuadro); falso, o sin gancho → el diálogo de siempre. En los avances y en
+    //     null no cuenta. Si lanza, cuenta como falso.
+    //   · e (una foto nueva en cada llamada; archivos y acciones son los mismos durante la entrada, sólo lectura):
+    //     fase 'leyendo' | 'confirmar' | 'copiando' | 'error' | null; lugar (1–6);
+    //     archivos [{nombre, bytes, duracion?}] del lote, en orden (duracion en segundos desde 'confirmar', si se
+    //     pudo medir); bytes, la suma del lote; avance {archivo (índice desde 0), fraccion (0–1 de ese archivo;
+    //     los anteriores ya quedaron leídos)} | null, el último de la lectura; fraccion, la de toda la lectura (0–1);
+    //     en 'confirmar': titulo, pistas (cuántas), anterior {titulo, temporal} | null, motivo ('' o el aviso, p. ej.
+    //       ESPACIO INSUFICIENTE), fallida (viene de una copia que no se guardó), libre (bytes, o null si no se
+    //       sabe), copia (bytes nuevos que se copiarán), puede {guardar, sesion}: los botones que el diálogo enseña;
+    //     en 'copiando': temporal (ESTA SESIÓN, sin copia al teléfono) y copia; sin porcentaje;
+    //     en 'error': mensaje;
+    //     acciones {guardar(), sesion(), menos(), cancelar()}: las teclas del diálogo (GUARDAR COPIA o REEMPLAZAR,
+    //       ESTA SESIÓN, ELEGIR MENOS, VOLVER). Fuera de su fase, o terminada la entrada, no hacen nada:
+    //       guardar y sesion sólo al decidir y si puede lo permite; menos, salvo copiando; cancelar, siempre.
+    //   · Escape o Atrás con la entrada en el aparato la cancelan antes que cualquier tecla propia del aparato.
+    function avisarEntrada(f) {
+      if (!maquina?.entrada||!esActual()) return false;
+      try { return !!maquina.entrada(datosEntrada(f)); }
+      catch (err) { console.error(err); return false; }
+    }
+    function datosEntrada(f) {
+      const e={fase:f.fase,lugar:f.lugar,archivos:f.archivos,bytes:f.bytes,avance:f.avance&&{...f.avance},fraccion:f.fraccion,acciones:f.acciones};
+      const p=f.plan;
+      if (f.fase==='confirmar') Object.assign(e,{titulo:p.cinta.titulo,pistas:p.cinta.pistas.length,
+        anterior:p.anterior?{titulo:p.anterior.titulo,temporal:!!p.anterior.temporal}:null,motivo:p.motivo||'',fallida:f.fallida,
+        libre:p.libre??null,copia:p.bytes,puede:{guardar:!p.motivo&&!f.fallida,sesion:!p.anterior||!!p.anterior.temporal}});
+      else if (f.fase==='copiando') Object.assign(e,{temporal:f.temporal,copia:p.bytes});
+      else if (f.fase==='error') e.mensaje=f.mensaje;
+      return e;
+    }
+    function nuevaEntrada(lugar,files,t) {
+      const f={lugar,archivos:files.map(x=>({nombre:x.name,bytes:x.size})),bytes:files.reduce((n,x)=>n+x.size,0),
+        avance:null,fraccion:0,tarea:t,fase:null,plan:null,fallida:false,temporal:false,mensaje:'',barra:null};
+      const vale=(...fases)=>flujo===f&&(!fases.length||fases.includes(f.fase));
+      f.acciones={
+        guardar(){ if (vale('confirmar')&&!f.plan.motivo&&!f.fallida) guardar(f.plan,false); },
+        sesion(){ if (vale('confirmar')&&(!f.plan.anterior||f.plan.anterior.temporal)) guardar(f.plan,true); },
+        menos(){ if (vale('leyendo','confirmar','error')) elegir(f.lugar); },
+        cancelar(){ if (vale()) cerrar(); },
+      };
+      return f;
+    }
+    // Abre una fase: en el aparato si la toma, si no con `dialogo` (la vista de siempre). → el turno de la vista.
+    function faseEntrada(f,fase,dialogo) {
+      flujo=null; f.fase=fase; f.barra=null;   // (abrir su fase no termina la entrada)
+      if (avisarEntrada(f)) {
+        mesa?.salir(); pagina++;
+        if (hoja.open) hoja.close();
+        hoja.replaceChildren(); visibilidad();
+      } else dialogo();
+      flujo=f;
+      return pagina;
+    }
+    function avanceEntrada(f,x,a) {
+      if (flujo!==f||f.fase!=='leyendo') return;
+      f.fraccion=x;
+      if (a) f.avance={archivo:a.archivo,fraccion:a.fraccion};
+      f.barra?.(x);
+      avisarEntrada(f);
+    }
+    function confirmarEntrada(f,plan,fallida=false) {
+      if (!f.plan) plan.cinta.pistas.forEach((p,i)=>{ if (p.duracion&&f.archivos[i]) f.archivos[i].duracion=p.duracion; });
+      f.plan=plan; f.fallida=fallida;
+      faseEntrada(f,'confirmar',()=>confirmar(plan,fallida));
+    }
+    function errorEntrada(f,e) {
+      if (!esActual()||e?.name==='AbortError') return;
+      f.mensaje=e?.name==='Error'?e.message:'NO SE PUDO LEER EL ESTANTE';
+      faseEntrada(f,'error',()=>error(e));
+    }
+    // Fin de la entrada: su tarea se aborta y el aparato recibe fase null.
+    function soltarEntrada() {
+      const f=flujo;
+      if (!f) return;
+      flujo=null; f.tarea?.abort(); f.fase=null; f.barra=null;
+      avisarEntrada(f);
+    }
     function confirmar(plan, fallida=false) {
       const {cinta,anterior,motivo,bytes,libre}=plan;
       vista_(T().soporte+' '+dos(cinta.lugar));
@@ -577,18 +664,25 @@
       boton(fila,'ELEGIR MENOS',()=>elegir(cinta.lugar));
     }
     async function guardar(plan, temporal) {
-      cancelar(); tarea=new AbortController();
-      const turno=vista_(temporal?'PREPARANDO':'COPIANDO');
-      espera(temporal?'UN MOMENTO':'COPIANDO '+mib(plan.bytes)+' AL TELÉFONO. NO CIERRES');
+      const f=flujo?.plan===plan?flujo:null;
+      if (f) flujo=null;   // (copiar es la fase siguiente de la misma entrada: abortar la tarea anterior no la termina)
+      cancelar(); const t=tarea=new AbortController();
+      const dialogo=()=>{
+        vista_(temporal?'PREPARANDO':'COPIANDO');
+        espera(temporal?'UN MOMENTO':'COPIANDO '+mib(plan.bytes)+' AL TELÉFONO. NO CIERRES');
+      };
+      let turno;
+      if (f) { f.tarea=t; f.temporal=temporal; turno=faseEntrada(f,'copiando',dialogo); }
+      else { dialogo(); turno=pagina; }
       try {
-        const c=await flipSonoEstante.guardar(plan,{temporal,reemplazar:!!plan.anterior,signal:tarea.signal});
+        const c=await flipSonoEstante.guardar(plan,{temporal,reemplazar:!!plan.anterior,signal:t.signal});
         if (!esActual()||turno!==pagina) return;
         if (origen(c)===aparato) slots[c.lugar-1]=c;
         preparar(c);
       } catch (e) {
         if (!esActual()||turno!==pagina) return;
-        if (e?.message?.startsWith('EL ESTANTE')) error(e);
-        else confirmar(plan,true);
+        if (e?.message?.startsWith('EL ESTANTE')) f?errorEntrada(f,e):error(e);
+        else f?confirmarEntrada(f,plan,true):confirmar(plan,true);
       }
     }
     on(input,'change',async()=>{
@@ -596,13 +690,22 @@
       input.value='';root.append(input);
       if (!files.length) return;
       cancelar();tarea=new AbortController();
-      const turno=vista_('REVISANDO ARCHIVOS');
-      const avance=espera('LEYENDO '+(files.length>1?files.length+' ARCHIVOS':'EL ARCHIVO'));
+      const f=nuevaEntrada(indiceElegido,files,tarea);
+      const turno=faseEntrada(f,'leyendo',()=>{
+        vista_('REVISANDO ARCHIVOS');
+        f.barra=espera('LEYENDO '+(files.length>1?files.length+' ARCHIVOS':'EL ARCHIVO'));
+      });
       try {
-        const plan=await estante().preparar(indiceElegido,files,tarea.signal,avance);
-        if (esActual()&&turno===pagina) confirmar(plan);
-      } catch(e) { if (turno===pagina) error(e); }
+        const plan=await estante().preparar(f.lugar,files,f.tarea.signal,(x,a)=>avanceEntrada(f,x,a));
+        if (esActual()&&turno===pagina) confirmarEntrada(f,plan);
+      } catch(e) { if (turno===pagina) errorEntrada(f,e); }
     });
+    // Escape (o Atrás) con la entrada en el dibujo del aparato: la cancela antes que las teclas propias del aparato
+    // (este oyente se registra antes que los suyos).
+    on(window,'keydown',e=>{
+      if (e.key!=='Escape'||!flujo||hoja.open||gesto||$('shellLauncher').classList.contains('is-open')) return;
+      e.preventDefault(); e.stopImmediatePropagation(); cerrar();
+    },{capture:true});
     on(hoja,'cancel',e=>{e.preventDefault();cerrar()});
     on(document,'keydown',e=>{
       if (hoja.open||e.key!=='Escape') return;
@@ -663,7 +766,7 @@
     }
     return { salir, cambiar, datos:()=>({cuadros:0,horneados:0,ready:false,...maquina?.datos(),aparato,puerta:puerta(),
       estado:estado.estado,indice:estado.indice,volumen:estado.volumen,apagado,duracion:audio.leer().duracion,
-      tiempoAudio:audio.leer().tiempo,detenido,mesa:mesa?.datos()||null}) };
+      tiempoAudio:audio.leer().tiempo,detenido,mesa:mesa?.datos()||null,entrada:flujo?.fase||null}) };
   }
   window.flipSonoAparatos = {
     entrar(){ if (!actual) actual=crear(); },
@@ -677,7 +780,8 @@
     //   y deja la vista ampliada), teclas {id: etiqueta} (piezas HTML; 'volume' es deslizador común),
     //   crear(canvas, mando) → {redimensionar, pintar(s) → ¿otro cuadro?, suspender(sí), destruir, datos,
     //   mandos(vista) → {leyenda}, foco(paso) → tecla, pulsar(id, e), gesto?(fase, g, e, dx, dy) → ¿consumido?,
-    //   teclado?(id, e), atras?() → ¿cerró algo propio con Escape o Atrás?}.
+    //   teclado?(id, e), atras?() → ¿cerró algo propio con Escape o Atrás?, estante?(slots) (el estante dentro de
+    //   su dibujo), entrada?(e) → ¿enseña esta fase de la entrada de archivos? (contrato junto a avisarEntrada)}.
     registrar(def){ registro[def.id] = def; },
   };
   addEventListener('pageshow',e=>{

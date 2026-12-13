@@ -1,10 +1,10 @@
 // SONO · computadora: la Biblioteca (el estante) vive dentro de la ventana y la abre CARPETAS sin diálogo; ritual
 // (elegir archivos → selección resaltada → Abrir selección → lista → Reproducir) por toque y por teclado; la lista con
 // sus pistas reales, selección visible, doble toque e Intro para sonar; anterior, siguiente, buscar, volumen y
-// contador; el visual son los motores de ESCENAS y ONDAS de sono.js movidos por el transporte, el selector ‹ › cambia
-// de patrón y F lo amplía a los cuatro bordes con Escape para volver; reposo con el reloj, sin cuadros periódicos;
+// contador; el visual son las cintas de luz de la lámina movidas por el transporte (pulso con el tono, casi quietas en
+// el silencio grabado, congeladas en pausa), el selector ‹ › cambia de variante y F lo amplía a los cuatro bordes con Escape para volver; reposo con el reloj, sin cuadros periódicos;
 // teclas ≥ 44 px sin encimarse en cuatro tamaños y vertical con las pestañas arriba; sin micrófono; al cambiar de
-// aparato suelta sus lienzos y sus motores; la sesión restaurada vuelve a la computadora con la carpeta puesta.
+// aparato suelta sus lienzos; nunca usa los motores de sono.js; la sesión restaurada vuelve a la computadora con la carpeta puesta.
 'use strict';
 const assert = require('node:assert/strict');
 const { launch } = require('./lib/harness.cjs');
@@ -32,7 +32,8 @@ const preparar = c => c.addInitScript(() => {
       const m = flipSonoAparatos.datos().marco, r = document.querySelector('#sonoComputadora').getBoundingClientRect();
       return [r.left + m[0] + x * m[2], r.top + m[1] + y * m[2]];
     }, [x, y]);
-    const motores = () => page.evaluate(() => flipSono.state());
+    // Los motores de sono.js (ONDAS y ESCENAS) no pintan esta ventana: ni vivos ni con cuadros nuevos.
+    const viejos = () => page.evaluate(() => window.flipSono ? [flipSono.state().sono.alive, flipSono.state().wmp.alive, flipSono.state().sono.frames + flipSono.state().wmp.frames] : [false, false, 0]);
     assert.equal((await datos()).aparato, 'computadora', 'SONO abre el último aparato');
     await puerta('vacio');
     assert.deepEqual(await page.evaluate(() => performance.getEntriesByType('resource').map(r => r.name)
@@ -71,36 +72,41 @@ const preparar = c => c.addInitScript(() => {
     d = await datos();
     assert.deepEqual([d.biblio, d.pestana, d.sel], [false, 0, 0], 'la lista en curso, la primera pista elegida');
     assert.equal(await tecla('lista').getAttribute('aria-label'), 'LISTA EN CURSO · 01 DE 03 · TONO-330');
-    // ── Reproducir por teclado; el visual es ESCENAS (NÁCAR) en la gráfica, movido por el transporte ──
+    // ── Reproducir por teclado; el visual son las cintas de la lámina (NÁCAR), movidas por el tono ──
+    const v0 = await viejos();
     await page.keyboard.press('Enter');
     await estado('marcha');
     assert.equal((await datos()).nombre, 'NÁCAR');
-    let m0 = (await motores()).wmp.frames, v0 = (await datos()).visuales;
+    let c0 = (await datos()).visuales;
     await page.waitForTimeout(700);
-    let M = await motores();
-    assert.ok(M.wmp.gl && M.wmp.frames > m0 + 10 && (await datos()).visuales > v0 + 10, 'ESCENAS pinta sonando: ' + JSON.stringify(M.wmp));
-    assert.equal((await datos()).gl, true);
-    // ── El selector ‹ › cambia de patrón (y se recuerda) ──
+    d = await datos();
+    assert.ok(d.visuales > c0 + 10 && d.param.beat > .1 && d.param.fase > 0, 'las cintas se mueven con la música: ' + JSON.stringify(d.param));
+    // ── El selector ‹ › recorre las variantes de la misma técnica (y se recuerda) ──
     await tecla('patronMas').click();
-    assert.equal((await datos()).nombre, 'RANDOM');
+    assert.equal((await datos()).nombre, 'MAREA');
     await tecla('patronMenos').click(); await tecla('patronMenos').click();
-    assert.equal((await datos()).nombre, 'OCEAN');
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('flip.sono.computadora')).escenas), 2);
-    m0 = (await motores()).wmp.frames; await page.waitForTimeout(400);
-    assert.ok((await motores()).wmp.frames > m0 + 5, 'OCEAN pinta');
-    // ── Pestaña Ondas: el motor de ONDAS con la misma música; el de ESCENAS se suelta ──
+    assert.equal((await datos()).nombre, 'ÓPALO');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('flip.sono.computadora')).escenas), 3);
+    c0 = (await datos()).visuales; await page.waitForTimeout(400);
+    assert.ok((await datos()).visuales > c0 + 5, 'ÓPALO pinta');
+    // ── Pestaña Ondas: las mismas cintas de lado a lado ──
     await tecla('ondas').click();
     await cuando(() => flipSonoAparatos.datos().familia === 'ondas');
-    assert.equal((await datos()).nombre, 'SONO');
-    m0 = (await motores()).sono.frames; await page.waitForTimeout(500);
-    M = await motores();
-    assert.ok(M.sono.gl && M.sono.frames > m0 + 5 && !M.wmp.alive, 'ONDAS pinta y ESCENAS se soltó: ' + JSON.stringify(M));
+    assert.equal((await datos()).nombre, 'SEDA');
+    c0 = (await datos()).visuales; await page.waitForTimeout(400);
+    assert.ok((await datos()).visuales > c0 + 5, 'SEDA pinta');
     await tecla('patronMas').click();
-    assert.equal((await datos()).nombre, 'SCOPE');
+    assert.equal((await datos()).nombre, 'TRENZA');
     assert.equal(await tecla('ondas').getAttribute('aria-pressed'), 'true');
     await tecla('escenas').click();
-    await cuando(() => flipSonoAparatos.datos().familia === 'escenas' && !flipSono.state().sono.alive);
-    assert.equal((await datos()).nombre, 'OCEAN');
+    await cuando(() => flipSonoAparatos.datos().familia === 'escenas');
+    assert.equal((await datos()).nombre, 'ÓPALO');
+    // ── En pausa las cintas se quedan quietas: ni cuadros nuevos ni deriva ──
+    await tecla('play').click(); await estado('pausa');
+    await page.waitForTimeout(200);
+    const q0 = await datos(); await page.waitForTimeout(700); const q1 = await datos();
+    assert.deepEqual([q1.visuales, q1.param.fase], [q0.visuales, q0.param.fase], 'en pausa el visual no se dibuja');
+    await tecla('play').click(); await estado('marcha');
     // ── F amplía el visual a los cuatro bordes; Escape vuelve; un toque también ──
     await page.keyboard.press('f');
     await cuando(() => flipSonoAparatos.datos().full && document.body.classList.contains('sono-ampliado'));
@@ -133,6 +139,13 @@ const preparar = c => c.addInitScript(() => {
     // ── Buscar: un toque a media barra, flechas ±10 s; volumen; contador ──
     d = await datos();
     const [bx, by, bw] = d.geo.barra, z = d.zonas.seek;
+    // En el silencio grabado (6–12 s) el pulso se apaga y la deriva casi se detiene.
+    [x, y] = await punto([bx + bw * 8 / 24, z[1] + z[3] / 2]);
+    await page.mouse.click(x, y);
+    await cuando(() => Math.abs(flipSonoAparatos.datos().tiempoAudio - 8) < .6);
+    await page.waitForTimeout(500);
+    const s0 = await datos(); await page.waitForTimeout(500); const s1 = await datos();
+    assert.ok(s1.param.beat < .02 && s1.param.fase - s0.param.fase < .1 && s1.visuales > s0.visuales, 'silencio: quieto o casi ' + JSON.stringify([s0.param, s1.param]));
     [x, y] = await punto([bx + bw * .5, z[1] + z[3] / 2]);
     await page.mouse.click(x, y);
     await cuando(() => Math.abs(flipSonoAparatos.datos().tiempoAudio - 12) < .6);
@@ -210,13 +223,15 @@ const preparar = c => c.addInitScript(() => {
     await cuando(() => !flipSonoAparatos.datos().noche);
     assert.equal(await foco(), 'play');
     assert.equal(await page.evaluate(() => window.__micro), 0, 'la computadora no pide micrófono ni cámara');
+    const v1 = await viejos();
+    assert.deepEqual([v1[0], v1[1], v1[2] - v0[2]], [false, false, 0], 'los motores de sono.js no pintan la computadora');
     // ── Cambiar de aparato sonando: la música sigue; sus lienzos, capas y motores se sueltan ──
     await tecla('play').click(); await estado('marcha');
     await page.locator('#sonoAparato').click();
     await page.locator('#sonoEstante [data-aparato="tocadiscos"]').click();
     await page.locator('#sonoPlayer[data-aparato="tocadiscos"][data-listo="si"]').waitFor({ timeout: 20000 });
     assert.deepEqual(await page.evaluate(() => [document.querySelectorAll('#sonoComputadora, #sonoPlayer .sonoCapa').length,
-      flipSono.state().sono.alive, flipSono.state().wmp.alive, flipSonoAparatos.datos().estado,
+      !!window.flipSono?.state().sono.alive, !!window.flipSono?.state().wmp.alive, flipSonoAparatos.datos().estado,
       [...document.querySelectorAll('script[data-sono-aparato]')].map(s => s.dataset.sonoAparato)]), [0, false, false, 'marcha', ['tocadiscos']]);
     await page.locator('#sonoAparato').click();
     await page.locator('#sonoEstante [data-aparato="computadora"]').click();

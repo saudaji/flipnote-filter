@@ -3,7 +3,7 @@
 // iconos ajenos: título, menú, cuatro pestañas (En curso, Biblioteca, Escenas, Ondas), visual al centro, «Lista
 // en curso» a la derecha y transporte abajo. La Biblioteca es el estante: las seis carpetas viven dentro de la
 // ventana. Tres capas: la ventana (el lienzo del base; se repinta sólo cuando cambia algo que muestra), el visual
-// (los motores de ONDAS y ESCENAS de sono.js con el analizador del transporte: lo único que se pinta por cuadro, y
+// (las cintas de luz de la lámina, movidas por el analizador del transporte: lo único que se pinta por cuadro, y
 // sólo sonando) y el vidrio (barrido y reflejo encima del visual; de noche, el reloj). Las teclas son las piezas
 // HTML del base, transparentes sobre el dibujo, de 44 px o más y sin encimarse.
 (() => {
@@ -12,21 +12,29 @@ const pi=Math.PI,tau=2*pi,cos=Math.cos,sin=Math.sin,cap=(v,a=0,b=1)=>Math.min(b,
 // La letra de escritorio de la lámina (excepción del dueño, DISEÑO «Letras y huellas de uso»): local, ningún
 // archivo distribuido; el navegador toma la primera familia que tenga el equipo.
 const LETRA='Tahoma, Verdana, Arial, "Liberation Sans", sans-serif';
-// Los patrones de los dos visuales que ya existen. Sólo ALCHEMY cambia de rótulo: NÁCAR (PLAN, P2).
-const FAMILIAS={escenas:['SCOPE','FIRE','OCEAN','NÁCAR','RANDOM'],ondas:['SONO','SCOPE']};
+// El visual es el de la lámina: 108 hebras finas que se trenzan, sumadas como luz, sobre estrellas y tres brillos.
+// NÁCAR es la lámina tal cual; las demás son variaciones paramétricas de la misma técnica (forma y paleta). En la
+// pestaña Escenas las cintas cierran un lazo; en Ondas corren de lado a lado. n: armónicos del radio; a: su
+// amplitud; p: desfase entre hebras (el trenzado); q y b: la deriva lateral; s: la elipse; col: tinta de las hebras
+// por tercios; brillo: los tres núcleos.
+const LAMINA={lazo:1,r0:56,n:[3,7,13],a:[22,8,4],p:[4,10,7],q:8,b:[20,14],s:[1.43,.83],
+ col:['#084e7939','#730d563d','#317c8248'],brillo:['#740046','#003368','#17317c']};
+const CINTAS={
+ 'NÁCAR':LAMINA,
+ 'MAREA':{...LAMINA,r0:58,n:[2,5,11],a:[24,9,3],p:[3,8,6],q:6,b:[26,10],s:[1.62,.7],
+  col:['#0a3f8a39','#0b6e8a3d','#2fa7b048'],brillo:['#002a68','#00405e','#0d2f6c']},
+ 'CORAL':{...LAMINA,n:[5,8,13],a:[16,9,4],q:9,b:[18,14],s:[1.35,.86],
+  col:['#7a1f3a39','#a3402a3d','#c27a3a48'],brillo:['#5e0030','#5a1a00','#4a2a10']},
+ 'ÓPALO':{...LAMINA,n:[4,9,15],a:[18,9,5],p:[5,11,8],q:7,b:[22,16],s:[1.45,.8],
+  col:['#3a6e9a39','#7a4a9a3d','#4a9a8a48'],brillo:['#2a1f5e','#1f4a5e','#3a2a6c']},
+ 'SEDA':{...LAMINA,lazo:0,n:[2,5,11],a:[34,10,4],b:[6,18]},
+ 'TRENZA':{...LAMINA,lazo:0,n:[3,6,13],a:[30,14,5],p:[6,12,9],q:10,b:[4,26],col:['#084e7939','#317c8248','#730d563d']},
+};
+const FAMILIAS={escenas:['NÁCAR','MAREA','CORAL','ÓPALO'],ondas:['SEDA','TRENZA']};
 const PESTANAS=['En curso','Biblioteca','Escenas','Ondas'],TECLA_PESTANA=['ahora','biblio','escenas','ondas'];
 const MARCA='flip.sono.computadora';
 const dos=n=>String(n).padStart(2,'0');
 const minutos=s=>Math.floor(s/60)+':'+dos(Math.floor(s%60));
-// Ajustes que el usuario dejó en ONDAS y ESCENAS (sus mandos viven en index.html); sin ellos, los de fábrica.
-const ajustes=()=>({
- sens:typeof wmpSensVal==='number'?wmpSensVal:50, trails:typeof wmpTrailsVal==='number'?wmpTrailsVal:30,
- mix:typeof sonoMixVal==='number'?sonoMixVal:0, chaos:typeof sonoChaosVal==='number'?sonoChaosVal:0,
- blend:typeof sonoBlendMode==='string'?sonoBlendMode:'flip', hue:typeof sonoHueDeg==='function'?sonoHueDeg():0,
- pal:typeof _getPal==='function'?_getPal(false):null, bayer:window.flipDsi?.BAYER8,
- grad:typeof ASCII_GRADIENTS!=='undefined'?ASCII_GRADIENTS.normal:undefined,
-});
-
 function dibujo(canvas,m){
  const root=canvas.parentElement,vida=new AbortController(),on=(n,ev,fn,o={})=>n.addEventListener(ev,fn,{...o,signal:vida.signal});
  let g,Z=1,seed=744,panel=null,geo=null,dens=2,transform=[1,0,0,1,0,0];
@@ -182,7 +190,7 @@ function dibujo(canvas,m){
  let guardado={};try{guardado=JSON.parse(localStorage.getItem(MARCA))||{}}catch(_){}
  const indice=(v,n,d)=>Number.isInteger(v)&&v>=0&&v<n?v:d;
  let familia=FAMILIAS[guardado.familia]?guardado.familia:'escenas';
- const patron={escenas:indice(guardado.escenas,5,3),ondas:indice(guardado.ondas,2,0)};
+ const patron={escenas:indice(guardado.escenas,4,0),ondas:indice(guardado.ondas,2,0)};
  let pest=[0,2,3].includes(guardado.pestana)?guardado.pestana:0;
  if(pest===2)familia='escenas';else if(pest===3)familia='ondas';
  let full=false,sel=0,desde=0,lugarSel=0,slots=Array(6).fill(null);
@@ -344,11 +352,12 @@ function dibujo(canvas,m){
  for(const c of [vis,vidrio]){c.className='sonoCapa';c.setAttribute('aria-hidden','true');c.style.cssText='position:absolute;left:0;top:0;pointer-events:none;display:none'}
  canvas.after(vis,vidrio);
  let firma='',firmaVidrio='',firmaVisual='',firmaTeclas='',cuadros=0,horneados=0,visuales=0,ready=false,fin=false,suspendido=false,msVentana=0,msMax=0;
- // Un rectángulo del dibujo en píxeles del dispositivo (bordes enteros: la capa no se emborrona al componerse).
+ // Un rectángulo del dibujo en píxeles CSS enteros: Chrome compone una capa en media posición CSS (71,5 px) medio
+ // píxel corrida; en enteros cae donde dice. Su contenido se dibuja con el mismo mapa que la ventana.
  function aPantalla(x,y,w,h){
-  const q=devicePixelRatio||1,k=panel.k,X0=Math.round((panel.left+x*k)*q),Y0=Math.round((panel.top+y*k)*q);
-  const X1=Math.round((panel.left+(x+w)*k)*q),Y1=Math.round((panel.top+(y+h)*k)*q);
-  return {x:X0/q,y:Y0/q,w:(X1-X0)/q,h:(Y1-Y0)/q};
+  const k=panel.k,X0=Math.round(panel.left+x*k),Y0=Math.round(panel.top+y*k);
+  const X1=Math.round(panel.left+(x+w)*k),Y1=Math.round(panel.top+(y+h)*k);
+  return {x:X0,y:Y0,w:Math.max(1,X1-X0),h:Math.max(1,Y1-Y0)};
  }
  function colocarCapa(c,r){Object.assign(c.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',display:'block'})}
  function rectVisual(vm){
@@ -381,70 +390,108 @@ function dibujo(canvas,m){
   else clip(box(r.x,r.y,r.w,r.h,0),()=>{barrido();glass(geo.L-4,geo.T-4,geo.ew+8,geo.eh+8,0,.24)});
  }
 
- // ── El visual: los motores de sono.js con la música del transporte ──
- let vctx=null,freq=new Uint8Array(1024),time=new Uint8Array(2048).fill(128),motor=null,gl=null,tw=0,to=0,tPrevio=0;
- const azar={slots:[],energy:0,gap:300,seed:0,preset:3};
- function azarNuevo(){azar.seed=Date.now()>>>0;azar.slots=[];azar.gap=300;azar.energy=0;azarSlot()}
- function azarSlot(){
-  if(azar.slots.length>=3)return;
-  const from=azar.preset,s=azar.seed=(azar.seed+1)>>>0,choices=[0,1,2,3].filter(p=>p!==from);
-  azar.slots.push({from,to:choices[Math.abs(s)%choices.length],blend:.001,blendDur:Math.floor((4+Math.random()*3)*60)});
+ // ── El visual: las cintas de la lámina, movidas por la música del transporte ──
+ // Lo que no se mueve (fondo, 920 estrellas, tres brillos) se hornea una vez por tamaño; por cuadro sólo las 108
+ // hebras, con los senos de cada armónico ya tabulados (sin trigonometría por punto). Con todas las bandas en cero
+ // y el pulso en cero la fórmula es la de la lámina; la música suma amplitud por banda, trenzado, deriva y brillo.
+ let vctx=null,fondo=null,brillo=null,claveFondo='',dv=1,freq=new Uint8Array(1024),time=new Uint8Array(2048).fill(128),tPrevio=0;
+ const par={beat:0,fase:0,g:0,m:0,a:0};
+ const tablas=new Map();
+ function tabla(n){
+  let t=tablas.get(n);if(t)return t;
+  const S=new Float64Array(401),C=new Float64Array(401);
+  for(let i=0;i<=400;i++){const u=i*tau/400;S[i]=Math.sin(n*u);C[i]=Math.cos(n*u)}
+  tablas.set(n,t={S,C});return t;
  }
- function oido(an){
-  let rms=0;for(let i=0;i<time.length;i++){const v=(time[i]-128)/128;rms+=v*v}
-  const amp=Math.sqrt(rms/time.length),N=freq.length,sr=an?an.context.sampleRate:48000,fft=an?an.fftSize:2048,binW=sr/fft;
-  const bassEnd=Math.max(1,Math.floor(250/binW)),midEnd=Math.max(bassEnd+1,Math.floor(2000/binW)),trebEnd=Math.min(N-1,Math.max(midEnd+1,Math.floor(6000/binW)));
-  let b=0,mm=0,t=0;for(let i=1;i<=bassEnd;i++)b+=freq[i];for(let i=bassEnd+1;i<=midEnd;i++)mm+=freq[i];for(let i=midEnd+1;i<=trebEnd;i++)t+=freq[i];
-  const bassE=b/(bassEnd*255),midE=mm/Math.max(1,(midEnd-bassEnd)*255),trebE=t/Math.max(1,(trebEnd-midEnd)*255);
-  let maxBin=1,maxVal=0;const end=Math.min(N,Math.floor(4000/binW));for(let i=2;i<end;i++)if(freq[i]>maxVal){maxVal=freq[i];maxBin=i}
-  const heard={amp:Math.min(1,amp*3.5),pitchNorm:Math.min(1,maxBin/Math.max(1,end)),blowStr:bassE>.08&&trebE<.12&&amp>.025?Math.min(1,(bassE-.08)*4):0,bassE,midE,trebE,timeData:time};
-  return flipSono.hear(heard,freq,sr,fft);
+ const medio=tabla(.5).S;
+ // Oído: nivel (el de la lámina: RMS × 4,5 con ataque rápido), graves 30–160 Hz, medios 200–1800, agudos 2–8 kHz.
+ function oir(an,dt){
+  let e=0;for(let i=0;i<time.length;i++){const v=(time[i]-128)/128;e+=v*v}
+  const rms=Math.sqrt(e/time.length),v=cap(rms*4.5),hz=an.context.sampleRate/an.fftSize;
+  const banda=(f0,f1)=>{const a=Math.max(1,Math.floor(f0/hz)),b=Math.min(freq.length-1,Math.ceil(f1/hz));let s=0;for(let i=a;i<=b;i++)s+=freq[i];return s/Math.max(1,b-a+1)/255};
+  const suave=(x,y,sube,baja)=>x+(y-x)*(1-Math.exp(-dt/(y>x?sube:baja)));
+  par.beat=rms<.00005?0:suave(par.beat,v,.03,.09);
+  par.g=suave(par.g,cap((banda(30,160)-.25)/.5),.05,.25);
+  par.m=suave(par.m,cap((banda(200,1800)-.2)/.5),.05,.25);
+  par.a=suave(par.a,cap((banda(2000,8000)-.1)/.45),.04,.2);
+  // La deriva avanza con la música: en silencio casi quieta, con la canción como en la lámina (0,72 rad/s).
+  par.fase+=dt*.72*(.12+1.15*par.beat);
  }
- function respaldo(){
-  // Sin gráfica: el trazo de la señal, verde sobre negro, en el procesador.
-  const w=vis.width,h=vis.height;vctx.setTransform(1,0,0,1,0,0);vctx.fillStyle='#000';vctx.fillRect(0,0,w,h);
-  vctx.strokeStyle='#00ff41';vctx.lineWidth=2;vctx.beginPath();
-  for(let i=0;i<time.length;i+=4){const x=i/time.length*w,y=h/2+(time[i]-128)/128*h*.41;i?vctx.lineTo(x,y):vctx.moveTo(x,y)}
-  vctx.stroke();
+ function hornearFondo(c,vx0,vy0,w,h,sv,ox,oy,forma){
+  const clave=[c.width,c.height,vx0,vy0,w,h,sv,ox,oy,forma.brillo.join()].join('|');
+  if(clave===claveFondo)return;
+  claveFondo=clave;release(fondo);release(brillo);
+  // Los brillos son degradados lisos: a un cuarto de resolución, estirados al pintarlos.
+  fondo=cv(c.width,c.height);brillo=cv(Math.ceil(c.width/4),Math.ceil(c.height/4));
+  const old=g,z=Z;
+  try{
+   g=fondo.getContext('2d');g.setTransform(sv*panel.k,0,0,sv*panel.k,ox,oy);Z=sv*panel.k;seed=744;
+   box(vx0,vy0,w,h,0,'#010414');
+   turn(vx0+w*.52,vy0+h*.47,-.18,()=>{const sc=Math.min(w/340,h/198);g.scale(sc,sc);g.globalCompositeOperation='lighter';
+    for(let i=0;i<920;i++)dot((rand()-.5)*1.45*w/sc,(rand()-.5)*1.65*h/sc,rand()*.9,rand()>.5?'#80aaff68':'#c68add57')});
+   g=brillo.getContext('2d');g.setTransform(sv*panel.k/4,0,0,sv*panel.k/4,ox/4,oy/4);
+   turn(vx0+w*.52,vy0+h*.47,-.18,()=>{const sc=Math.min(w/340,h/198);g.scale(sc,sc);g.globalCompositeOperation='lighter';
+    for(let j=0;j<3;j++){const a=j*2*pi/3;dot(51*cos(a),33*sin(a),93,R(51*cos(a),33*sin(a),93,forma.brillo[j],'#02000000'))}});
+  }finally{g=old;Z=z}
  }
+ // Las 108 hebras: la fórmula de la lámina con sus constantes por variante y la música como factores.
+ function hebras(ctx,forma,P){
+  const [n1,n2,n3]=forma.n,T1=tabla(n1),T2=tabla(n2),T3=tabla(n3),U=tabla(1),U2=tabla(2);
+  const fa=[1+.4*P.g,1+.4*P.m,1+.5*P.a],fb=1+.3*P.m,fs=1+.15*P.a;
+  const a1=forma.a[0]*fa[0],a2=forma.a[1]*fa[1],a3=forma.a[2]*fa[2],b1=forma.b[0]*fb,b2=forma.b[1]*fb;
+  const [p1,p2,p3]=forma.p.map(v=>v*fs),q=forma.q*fs,[sx,sy]=forma.s,r0=forma.r0+8*P.beat,lazo=forma.lazo;
+  let color='',ancho=0;
+  for(let j=0;j<108;j++){
+   const t=j/108,cA=cos(p1*t+P.fase),sA=sin(p1*t+P.fase),cB=cos(p2*t),sB=sin(p2*t),cC=cos(p3*t),sC=sin(p3*t),cQ=cos(q*t),sQ=sin(q*t);
+   const c=j<40?forma.col[0]:j<74?forma.col[1]:forma.col[2],w=j%8?.55:1.4;
+   if(c!==color){ctx.strokeStyle=color=c}if(w!==ancho){ctx.lineWidth=ancho=w}
+   ctx.beginPath();
+   for(let i=0;i<=400;i++){
+    const ola=a1*(T1.S[i]*cA+T1.C[i]*sA)+a2*(T2.S[i]*cB-T2.C[i]*sB)+a3*(T3.C[i]*cC-T3.S[i]*sC);
+    const dx=b1*(sQ*U.C[i]+cQ*U.S[i]),dy=b2*(cQ*U2.C[i]-sQ*U2.S[i]);
+    let x,y;
+    if(lazo){const r=r0+ola;x=r*U.C[i]*sx+dx;y=r*U.S[i]*sy+dy}
+    else{x=(i/200-1)*165+dx;y=(.25+.75*medio[i])*(1+.35*P.beat)*ola+dy}
+    if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+   }
+   ctx.stroke();
+  }
+ }
+ let msVisual=0,msVisualMax=0;
  function visual(vm,r,anima){
-  const css=aPantalla(r.x,r.y,r.w,r.h);
-  // Resolución interna: 576 de alto, la de ESCENAS (1024 × 576) y ONDAS (768 × 576); el ancho, el del hueco.
-  const H0=576,W0=cap(Math.round(H0*css.w/Math.max(1,css.h)),256,2048);
+  const t0=performance.now(),css=aPantalla(r.x,r.y,r.w,r.h);
+  // Densidad del visual: la de la ventana, con tope de 1,6 Mpx (a 741 × 395 es la de la lámina).
+  dv=Math.min(dens,Math.sqrt(1.6e6/Math.max(1,css.w*css.h)));
+  const W0=Math.max(1,Math.round(css.w*dv)),H0=Math.max(1,Math.round(css.h*dv));
   if(vis.width!==W0||vis.height!==H0){vis.width=W0;vis.height=H0;vctx=null}
   vctx=vctx||vis.getContext('2d');
   colocarCapa(vis,css);vis.style.opacity=vm.noche?'.34':'1';
-  const an=anima?m.analizador():null;
+  const an=anima?m.analizador():null,now=performance.now(),dt=anima&&tPrevio?Math.min(.1,(now-tPrevio)/1000):0;tPrevio=anima?now:0;
   if(an){
    if(freq.length!==an.frequencyBinCount)freq=new Uint8Array(an.frequencyBinCount);
    if(time.length!==an.fftSize)time=new Uint8Array(an.fftSize);
    an.getByteFrequencyData(freq);an.getByteTimeDomainData(time);
-  }else{freq.fill(0);time.fill(128)}
-  const now=performance.now(),dt=anima&&tPrevio?Math.min(.1,(now-tPrevio)/1000):0;tPrevio=anima?now:0;
-  tw+=.6*dt;to+=dt;
-  const S=window.flipSono,a=ajustes(),fam=familia;
-  if(S&&motor!==fam){S.release(fam==='ondas'?'wmp':'sono');motor=fam}
-  let ok=false;
-  if(S&&fam==='escenas'){
-   let sum=0;for(let i=0;i<freq.length;i++)sum+=(freq[i]/255)**2;
-   const rms=Math.sqrt(sum/freq.length),random=patron.escenas===4;
-   if(!random)azar.preset=patron.escenas;
-   ok=S.wmp(vctx,{preset:random?azar.preset:patron.escenas,slots:random?azar.slots:null,freq,time,sr:an?an.context.sampleRate:48000,fft:an?an.fftSize:2048,
-    sens:.4+a.sens/100*1.6,trails:a.trails/100,t:tw,rms,lite:false});
-   if(random&&anima){
-    // RANDOM de ESCENAS: hasta tres mezclas a la vez, nacidas por golpe, por salida del silencio o cada 30 s.
-    const prev=azar.energy;azar.energy=azar.energy*.9+rms*.1;azar.gap++;
-    const golpe=rms>azar.energy*1.8&&rms>.08,sale=prev<.04&&azar.energy>.1;
-    if((golpe||sale||azar.gap>=1800)&&azar.gap>=300&&azar.slots.length<3){azarSlot();azar.gap=0}
-    const vel=1+rms*2;for(const sl of azar.slots)sl.blend=Math.min(1.001,sl.blend+vel/sl.blendDur);
-    azar.slots=azar.slots.filter(sl=>{if(sl.blend>=1){azar.preset=sl.to;return false}return true});
-   }
-  }else if(S&&fam==='ondas'){
-   const preset=patron.ondas;
-   ok=S.sono(vctx,{preset,mix:preset===1?0:a.mix/100,chaos:a.chaos/100,hue:a.hue,blend:a.blend,audio:oido(an),t:to,pal:a.pal,bayer:a.bayer,grad:a.grad});
+   oir(an,dt);
   }
-  gl=ok;
-  if(!ok)respaldo();
+  // De noche, o sin soporte, la forma en reposo de la lámina (pulso y bandas en cero) con la deriva donde quedó.
+  if(vm.noche||!vm.dentro){par.beat=par.g=par.m=par.a=0}
+  // (prueba: window.__flipSonoFase = {fase, beat} fija la fase de la lámina para comparar cuadro a cuadro)
+  const fija=window.__flipSonoFase,P=fija?{beat:vm.noche?0:+fija.beat||0,fase:+fija.fase||0,g:0,m:0,a:0}:par;
+  const forma=CINTAS[FAMILIAS[familia][patron[familia]]]||LAMINA;
+  // Unidades del dibujo → píxeles de la capa, como el lienzo de la ventana.
+  const sv=W0/css.w,ox=(panel.left-css.x)*sv,oy=(panel.top-css.y)*sv;
+  hornearFondo(vis,r.x,r.y,r.w,r.h,sv,ox,oy,forma);
+  vctx.setTransform(1,0,0,1,0,0);vctx.globalCompositeOperation='copy';vctx.globalAlpha=1;vctx.drawImage(fondo,0,0);
+  vctx.globalCompositeOperation='lighter';vctx.drawImage(brillo,0,0,brillo.width*4,brillo.height*4);
+  // Los graves encienden el núcleo por encima de la lámina.
+  if(P.g>.01){vctx.globalAlpha=.6*P.g;vctx.drawImage(brillo,0,0,brillo.width*4,brillo.height*4);vctx.globalAlpha=1}
+  vctx.setTransform(sv*panel.k,0,0,sv*panel.k,ox,oy);
+  vctx.translate(r.x+r.w*.52,r.y+r.h*.47);vctx.rotate(-.18);const sc=Math.min(r.w/340,r.h/198);vctx.scale(sc,sc);
+  hebras(vctx,forma,P);
+  vctx.globalCompositeOperation='source-over';
+  // De noche es un cuadro quieto: lo horneado se suelta (vuelve a hornearse al despertar).
+  if(vm.noche){release(fondo);release(brillo);fondo=brillo=null;claveFondo=''}
+  const ms=performance.now()-t0;msVisual+=(ms-msVisual)*.1;if(anima)msVisualMax=Math.max(msVisualMax,ms);
   visuales++;
  }
 
@@ -486,7 +533,8 @@ function dibujo(canvas,m){
   const anima=s.estado==='marcha';
   if(!r)vis.style.display='none';
   else{
-   const fvis=JSON.stringify([familia,patron[familia],r.x,r.y,r.w,r.h,vm.noche,s.estado,!!window.flipSono]);
+   // En pausa el visual se queda como estaba; se vuelve a pintar sólo si cambia forma, hueco, noche o soporte.
+   const fvis=JSON.stringify([familia,patron[familia],r.x,r.y,r.w,r.h,vm.noche,vm.dentro,!!window.__flipSonoFase,panel.width,panel.height]);
    if(anima||fvis!==firmaVisual){firmaVisual=fvis;visual(vm,r,anima)}
   }
   if(!anima)tPrevio=0;
@@ -511,20 +559,18 @@ function dibujo(canvas,m){
  function suspender(si){suspendido=si;if(si){clearTimeout(minuto);tPrevio=0}else if(!fin){redimensionar();m.pedir()}}
  function destruir(){
   fin=true;clearTimeout(minuto);vida.abort();
-  try{window.flipSono?.release('all')}catch(_){}
   for(const c of [...buffers])release(c);
   vis.remove();vidrio.remove();
   root.style.removeProperty('--sono-archivos-w');root.style.removeProperty('--sono-archivos-h');
   canvas.width=canvas.height=0;
  }
- if(!window.flipSono&&typeof _flipEnsure==='function')_flipEnsure(['sono.js']).then(()=>{if(!fin){firmaVisual='';m.pedir()}},()=>{});
  leerEstante();
  return {redimensionar,pintar,suspender,destruir,unidades,on,teclas:colocarTeclas,
   estado:{get familia(){return familia},set familia(f){familia=f},patron,get pest(){return pest},set pest(p){pest=p},get full(){return full},set full(b){full=b},
    get sel(){return sel},set sel(n){sel=n},get desde(){return desde},set desde(n){desde=n},get lugarSel(){return lugarSel},set lugarSel(n){lugarSel=n},
-   get slots(){return slots},set slots(s){slots=s},get toque(){return toque},set toque(t){toque=t},azarNuevo,recordar,leerEstante,
+   get slots(){return slots},set slots(s){slots=s},get toque(){return toque},set toque(t){toque=t},recordar,leerEstante,
    get vm(){return vmPrevio},get geo(){return geo},seguir},
-  datos:()=>({cuadros,horneados,visuales,ready,gl,msVentana:+msVentana.toFixed(2),msMax:+msMax.toFixed(2),familia,patron:patron[familia],nombre:FAMILIAS[familia][patron[familia]],pestana:vmPrevio?.pest??pest,
+  datos:()=>({cuadros,horneados,visuales,ready,densidadVisual:+dv.toFixed(3),msVisual:+msVisual.toFixed(2),msVisualMax:+msVisualMax.toFixed(2),param:{beat:+par.beat.toFixed(3),fase:+par.fase.toFixed(3),graves:+par.g.toFixed(3),medios:+par.m.toFixed(3),agudos:+par.a.toFixed(3)},msVentana:+msVentana.toFixed(2),msMax:+msMax.toFixed(2),familia,patron:patron[familia],nombre:FAMILIAS[familia][patron[familia]],pestana:vmPrevio?.pest??pest,
    biblio:!!vmPrevio?.biblio,full,noche:!!vmPrevio?.noche,sel,desde,lugar:lugarSel,display:vmPrevio?.display,
    marco:panel?[panel.left,panel.top,panel.k]:null,vertical:!!panel?.tall,
    visual:vis.style.display==='none'?null:[parseFloat(vis.style.left),parseFloat(vis.style.top),parseFloat(vis.style.width),parseFloat(vis.style.height),vis.width,vis.height],
@@ -593,7 +639,6 @@ flipSonoAparatos.registrar({
   const doble=(id,n)=>{const t=performance.now(),q=E.toque,es=q&&q.id===id&&q.n===n&&t-q.t<500;E.toque=es?null:{id,n,t};return es};
   function patronPaso(dir){
    const n=nombres().length;E.patron[E.familia]=(E.patron[E.familia]+dir+n)%n;
-   if(E.familia==='escenas'&&E.patron.escenas===4)E.azarNuevo();
    E.recordar();refrescar();
   }
   function tAt(clientX){

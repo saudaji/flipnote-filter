@@ -411,19 +411,20 @@ async function baseline(browser) {
       const lut=Float32Array.from({length:256},(_,i)=>(i/255)**2.2);
       const other=document.createElement('canvas');other.width=640;other.height=360;
       const dark=other.getContext('2d');dark.drawImage(src,0,0);dark.fillStyle='rgba(0,0,0,.5)';dark.fillRect(0,0,640,360);
-      const hashes=[], cubre=[];
+      const hashes=[], cubre=[], mono=[];
       // (v153: el grano de las de color cambió a propósito; aquí se compara la imagen de color sin grano y,
       //  con su grano de siempre, una de blanco y negro)
       for(const base of [{camEv:-1,crf:lut},{hdr:{dark:other,bright:src,lut,gainDark:2,gainBright:1}}])for(const opts of [{...base,grain:false},{...base,stock:'BNORTO80',grain:true}]){
         if(!flipFilm.develop(src,{...opts,seed:7.31}))throw Error('Sin GPU');
         const bytes=flipFilm.read().data.slice();
         // (v169: las sombras de color ganaron croma a propósito; la de color se compara de los medios hacia
-        //  arriba, donde ese cambio no llega, y la de blanco y negro entera)
-        if(!opts.stock){let quedan=0;for(let i=0;i<bytes.length;i+=4){if(((54*bytes[i]+183*bytes[i+1]+19*bytes[i+2])>>8)<128)bytes[i]=bytes[i+1]=bytes[i+2]=bytes[i+3]=0;else quedan++;}cubre.push(quedan/(bytes.length/4));}
+        //  arriba, donde ese cambio no llega. v172: el negro de laboratorio del blanco y negro baja lo que queda
+        //  por debajo del gris medio, así que la de blanco y negro se compara igual, de los medios hacia arriba)
+        {let quedan=0;for(let i=0;i<bytes.length;i+=4){if(((54*bytes[i]+183*bytes[i+1]+19*bytes[i+2])>>8)<128)bytes[i]=bytes[i+1]=bytes[i+2]=bytes[i+3]=0;else quedan++;}if(!opts.stock)cubre.push(quedan/(bytes.length/4));else mono.push(quedan/(bytes.length/4));}
         hashes.push(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''));
       }
       laps.sort((a,b)=>a-b);
-      return {p50:laps[30],p95:laps[56],mean:laps.reduce((a,b)=>a+b)/laps.length,tarde:laps.filter(v=>v>period).length,n:laps.length,hashes,cubre};
+      return {p50:laps[30],p95:laps[56],mean:laps.reduce((a,b)=>a+b)/laps.length,tarde:laps.filter(v=>v>period).length,n:laps.length,hashes,cubre,mono};
     });
   }
   try{
@@ -448,7 +449,7 @@ async function baseline(browser) {
     await page.reload();await page.locator('#btnSplashOriginal').click();await page.waitForFunction(()=>vid.videoWidth>0);
     assert.equal(await page.evaluate(()=>typeof flipObturador),'undefined');
     const before=await measure();log('AUTO a 30 fps y hashes PROTEGER/horquilla',{before,after});
-    assert.deepEqual(before.hashes,after.hashes);assert.ok(after.cubre.length===2&&after.cubre.every(v=>v>=0.4),'la comparación de color cubre al menos el 40 % del cuadro');assert.ok(after.tarde<=before.tarde);assert.deepEqual(errors,[]);
+    assert.deepEqual(before.hashes,after.hashes);assert.ok(after.cubre.length===2&&after.cubre.every(v=>v>=0.4),'la comparación de color cubre al menos el 40 % del cuadro');assert.ok(after.mono.length===2&&after.mono.every(v=>v>=0.3),'la comparación de blanco y negro cubre al menos el 30 % del cuadro: '+after.mono);assert.ok(after.tarde<=before.tarde);assert.deepEqual(errors,[]);
   }finally{await context.close();}
 }
 

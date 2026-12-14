@@ -2,7 +2,8 @@
 //   · la foto MÁXIMA, reducida al tamaño del visor, lleva el grano del visor (antes, casi el doble);
 //   · ampliada, la foto no enseña rejilla ni columnas repetidas (antes, un pico de cientos);
 //   · el color del grano va a la escala de la nube: no es confeti punto por punto;
-//   · una película rápida sigue siendo la de más grano, y el blanco y negro no usa este grano.
+//   · una película rápida sigue siendo la de más grano;
+//   · el blanco y negro (v172): en la foto, su plata va anclada al cuadro: reducida, lleva el grano del visor.
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip } = require('./lib/harness.cjs');
@@ -30,7 +31,7 @@ function medir() {
     return Math.max(pico(px), pico(py));
   };
   const out = {};
-  for (const [stock, format] of [['RETRATO400', 3], ['RETRATO400', 2], ['CINE500T', 3], ['CALIDO200', 2], ['VIVA50', 3], ['BNORTO80', 3]]) {
+  for (const [stock, format] of [['RETRATO400', 3], ['RETRATO400', 2], ['CINE500T', 3], ['CALIDO200', 2], ['VIVA50', 3], ['BNORTO80', 3], ['BNFINO100', 3], ['BNCLASICO400', 3], ['BNNOCHE3200', 3], ['BNORTO80', 2], ['BNORTO80', 4], ['BNNOCHE3200', 5]]) {
     const rev = (w, h, live) => copia(flipFilm.develop(gris(w, h), { stock, format, live, paper: 1, ev: 0, push: 0, grain: true, seed: 7.31 }), w, h);
     const visor = rev(1024, 768, true), foto = rev(2560, 1920, false);
     const red = document.createElement('canvas'); red.width = 1024; red.height = 768; const rx = red.getContext('2d'); rx.imageSmoothingQuality = 'high'; rx.drawImage(foto, 0, 0, 1024, 768);
@@ -44,7 +45,7 @@ function medir() {
   const browser = await launch();
   try {
     const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 640, h: 480, fps: 15 } });
-    for (const s of ['RETRATO400', 'CINE500T', 'CALIDO200', 'VIVA50', 'BNORTO80']) await page.evaluate(k => flipFilm.ready(k), s);
+    for (const s of ['RETRATO400', 'CINE500T', 'CALIDO200', 'VIVA50', 'BNORTO80', 'BNFINO100', 'BNCLASICO400', 'BNNOCHE3200']) await page.evaluate(k => flipFilm.ready(k), s);
     const m = await page.evaluate(medir);
     console.log('✓ medido', JSON.stringify(m));
     const color = Object.keys(m).filter(k => !k.startsWith('BN'));
@@ -56,11 +57,18 @@ function medir() {
     for (const k of ['RETRATO400·3', 'CINE500T·3', 'CALIDO200·2']) assert.ok(m[k].colorFoto < 0.45, k + ': el grano mueve más la luz que el color también en la foto: ' + JSON.stringify(m[k]));
     assert.ok(m['CINE500T·3'].visor > m['RETRATO400·3'].visor * 1.12, 'la de cine rápida sigue siendo la de más grano: ' + [m['RETRATO400·3'].visor, m['CINE500T·3'].visor]);
     assert.ok(m['RETRATO400·2'].visor > m['RETRATO400·3'].visor, 'en medio cuadro, más grano que en 35 MM');
-    // el blanco y negro conserva su grano de siempre (el de la malla): no pasa por las nubes
-    assert.ok(m['BNORTO80·3'].razon > 1.4, 'ORTO 80 no cambió de grano (el suyo no está anclado): ' + JSON.stringify(m['BNORTO80·3']));
+    // el blanco y negro: en la foto, la plata anclada al cuadro (antes, la foto reducida traía 1,85 veces el grano
+    // del visor y una rejilla de cientos); el visor conserva su grano de siempre. En los cuatro formatos grandes.
+    for (const k of Object.keys(m).filter(k => k.startsWith('BN'))) {
+      assert.ok(m[k].razon > 0.8 && m[k].razon < 1.25, k + ': la foto MÁXIMA reducida lleva el grano del visor: ' + JSON.stringify(m[k]));
+      assert.ok(m[k].rejilla < 60, k + ': la foto ampliada no enseña rejilla: ' + JSON.stringify(m[k]));
+      assert.ok(m[k].colorFoto < 0.02, k + ': el grano de plata no tiene color: ' + JSON.stringify(m[k]));
+    }
+    assert.ok(m['BNORTO80·2'].visor > m['BNORTO80·3'].visor * 1.2 && m['BNORTO80·3'].visor > m['BNORTO80·4'].visor * 1.2, 'en blanco y negro, cuanto más chico el formato, más grano: ' + ['BNORTO80·2', 'BNORTO80·3', 'BNORTO80·4'].map(k => m[k].visor));
+    assert.ok(m['BNNOCHE3200·3'].visor > m['BNCLASICO400·3'].visor * 1.3 && m['BNCLASICO400·3'].visor > m['BNORTO80·3'].visor * 1.3 && m['BNORTO80·3'].visor > m['BNFINO100·3'].visor, 'cada película de blanco y negro conserva su grano: ' + ['BNNOCHE3200·3', 'BNCLASICO400·3', 'BNORTO80·3', 'BNFINO100·3'].map(k => m[k].visor));
     const progs = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 64; c.height = 48; const x = c.getContext('2d'); x.fillStyle = '#777'; x.fillRect(0, 0, 64, 48); return [!!flipFilm.develop(c, { stock: 'BNNOCHE3200', grain: true, seed: 1 }), !!flipFilm.develop(c, { stock: 'RETRATO400', grain: true, seed: 1 })]; });
     assert.deepEqual(progs, [true, true], 'las dos versiones del paso final revelan');
     assert.deepEqual(errors, [], 'sin errores de página');
-    console.log('✓ el grano de color mide lo mismo en visor y foto, sin rejilla; el blanco y negro, intacto');
+    console.log('✓ el grano mide lo mismo en visor y foto, sin rejilla, en color y en blanco y negro');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

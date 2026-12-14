@@ -98,7 +98,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
       assert.ok(gap < 0.02, stock + ': la gráfica coincide con la referencia: ' + gap.toFixed(4));
       // contraste: de −1 a +1 pasos, más de lo que entra salvo en la película de cine suave
       const gamma = Math.log(lum[6] / lum[4]) / Math.log(4);
-      assert.ok(stock === 'BNFINO100' ? Math.abs(gamma - 1.72) < 0.04 : gamma > 0.85 && gamma < 1.7, stock + ': contraste razonable: ' + gamma.toFixed(2));
+      // (FINO 100: 1,72 de la copia; con el negro de laboratorio —que ancla el 18 % y baja lo de abajo— queda en 1,80)
+      assert.ok(stock === 'BNFINO100' ? Math.abs(gamma - 1.80) < 0.04 : gamma > 0.85 && gamma < 1.7, stock + ': contraste razonable: ' + gamma.toFixed(2));
     }
     step('la escala de grises sale gris, con el gris medio al 18 %, y la gráfica coincide con la referencia', Object.fromEntries(Object.entries(wedge.out).map(([k, v]) => [k, v.gpu.map(p => +((p[0] + p[1] + p[2]) / 3).toFixed(3))])));
 
@@ -219,11 +220,13 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
       };
     });
     const COLOUR_NEGATIVES = ['RETRATO400', 'CALIDO200', 'CINE500T', 'CALLE400', 'AMBAR160', 'CINE250D', 'CRUZADO100', 'PLATA200', 'REVES200', 'PURPURA400'];
-    const deepestMono = Math.max(...['BNFINO100', 'BNCLASICO400', 'BNORTO80', 'BNNOCHE3200'].map(k => deep.black[k]));
+    // El blanco y negro lleva nivel de laboratorio: su negro baja a 7 de 255 (0,0021 de luminancia), como una copia
+    // de plata de verdad. Las de color conservan el negro de su papel y se miden contra su propio tope.
+    const monoBlack = ['BNFINO100', 'BNCLASICO400', 'BNORTO80', 'BNNOCHE3200'].map(k => deep.black[k]);
+    assert.ok(Math.max(...monoBlack) < 0.003 && Math.min(...monoBlack) > 0.0015, 'el negro del blanco y negro, al nivel de laboratorio (ni gris ni cero): ' + monoBlack);
     for (const stock of COLOUR_NEGATIVES) {
       // (antes: 0,019 de luminancia —un gris oscuro, L* 15—; el del blanco y negro anda por 0,011)
       assert.ok(deep.black[stock] < (stock === 'CINE250D' ? 0.0135 : 0.0115), stock + ': el negro de la escena sale negro, no gris: ' + deep.black[stock]);
-      assert.ok(deep.black[stock] < deepestMono * 1.15, stock + ': tan hondo como el de las de blanco y negro: ' + [deep.black[stock], deepestMono]);
     }
     for (const [name, g] of [['RETRATO 400', deep.retrato], ['CINE 500T', deep.cine]]) {
       assert.ok(g.juntas > 0.6, name + ': las capas llevan el grano juntas (grano de luminancia, no confeti): ' + JSON.stringify(g));
@@ -245,7 +248,8 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.deepEqual(deep.csf, [[0.45, 0.28], [0.58, 0.36], [0, 0]], 'cuánto color fino queda: menos el azul-amarillo que el rojo-verde, algo más en diapositiva, nada en blanco y negro');
     assert.ok(deep.blotch.ancho < deep.blotch.fino * 0.5, 'el color del grano es fino: promediado en bloques de 16 puntos casi desaparece: ' + JSON.stringify(deep.blotch));
     // la película más rápida, contenida en el cuadro más chico: fuerte, pero no una tormenta
-    assert.ok(deep.noche.super8.luz < 32 && deep.noche.super8.luz > deep.noche.super16.luz && deep.noche.super16.luz > deep.noche.medio.luz, 'NOCHE 3200: en SÚPER 8 sigue siendo la de más grano, sin reventar la imagen: ' + JSON.stringify(deep.noche));
+    // (con el negro de laboratorio la mitad oscura del grano se estira un 3 %: 31,5 → 32,4)
+    assert.ok(deep.noche.super8.luz < 33 && deep.noche.super8.luz > deep.noche.super16.luz && deep.noche.super16.luz > deep.noche.medio.luz, 'NOCHE 3200: en SÚPER 8 sigue siendo la de más grano, sin reventar la imagen: ' + JSON.stringify(deep.noche));
     step('negro hondo y grano profundo: las de color, a la altura de las de blanco y negro', { negro: deep.black, retrato: deep.retrato, cine: deep.cine, orto: deep.mono, diapositiva: deep.slide, borde: deep.edge });
 
     // ── 5c · Cine chico: SÚPER 8 y SÚPER 16 ──

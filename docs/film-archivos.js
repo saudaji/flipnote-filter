@@ -29,7 +29,8 @@
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(decoded, 0, 0, w, h);
       } finally { if (decoded.close) decoded.close(); }
-      const canvas = engine.develop(source, { ...look, seed, luces: look.luces / 10 });
+      // (el polvo de un archivo sale de él: la misma foto, las mismas motas)
+      const canvas = engine.develop(source, { ...look, seed, luces: look.luces / 10, polvoSeed: ((file.size || 0) % 65521) * 131 + w * 7 + h });
       if (!canvas) return null;
       const quality = w * h > 2500000 ? 0.95 : 0.92;
       if (inWorker) return await canvas.convertToBlob({ type: 'image/jpeg', quality });

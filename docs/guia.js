@@ -29,7 +29,7 @@ globalThis.flipInventario = (() => {
     SILUETA:'Recorta la figura en baldosas sobre negro.', TOTAL:'Llena el cuadro de baldosas.', TEJIDO:'Teje la imagen con dos hilos.',
     LENTEJA:'Pon cruces de brillantina en las luces.', MAREA:'Haz que los reflejos brillen como agua de noche.',
     RETRATO400:'Suaviza la piel y abre las sombras.', CALIDO200:'Dale a la luz un tono dorado.', CINE500T:'Haz sangrar en rojo las luces de noche.', CALLE400:'Enfría las sombras y calienta las luces.',
-    AMBAR160:'Guarda una foto de álbum con luces ámbar.', CINE250D:'Suaviza el color del día como en el cine.', VIVA50:'Satura el paisaje y profundiza los negros.',
+    AMBAR160:'Guarda una foto de álbum con luces ámbar.', CINE250D:'Suaviza el color del día como en el cine.', OCASO400:'Hunde el azul del cielo y enciende las nubes.', VIVA50:'Satura el paisaje y profundiza los negros.',
     REPORTAJE64:'Marca las sombras sin saturar el color.', CRUZADO100:'Cruza luces amarillas con sombras azules.', PLATA200:'Deja una foto metálica casi sin color.',
     REVES200:'Baña la escena en rojo y naranja.', PURPURA400:'Vuelve púrpura el follaje y verde agua el cielo.',
     BNFINO100:'Conserva detalle con grano muy fino en blanco y negro.', BNCLASICO400:'Dale grano de reportaje al blanco y negro.',
@@ -76,7 +76,7 @@ globalThis.flipInventario = (() => {
     ['filmDifusion','DIFUSIÓN','Suaviza los bordes brillantes.','cam'],['filmPush','EMPUJE','Cambia el contraste y el grano del revelado.','cam'],
     ['filmFormat','FORMATO','Desliza la rueda para cambiar el tamaño aparente del grano.','cam'],['filmPaper','PAPEL','Decide el contraste de la copia.','cam'],
     ['filmFilter','FILTRO','Cambia el contraste entre colores en blanco y negro.','cam'],['filmToner','VIRADO','Tiñe una copia en blanco y negro.','cam'],
-    ['filmLight','LUZ','Ajusta la película a la luz de la escena.','cam'],['filmGrain','GRANO','Elige si se ve el grano de la película.','cam'],
+    ['filmLight','LUZ','Ajusta la película a la luz de la escena.','cam'],['filmGrain','GRANO','Elige si se ve el grano de la película.','cam'],['filmPolvo','POLVO','Deja motas y pelusas de copia en la foto.','cam'],
     ['filmCyan','CIAN','Corrige el cian de la copia.','head'],['filmMagenta','MAGENTA','Corrige el magenta de la copia.','head'],
     ['filmYellow','AMARILLO','Corrige el amarillo de la copia.','head'],['filmCopy','COPIA','Aclara u oscurece el papel.','head'],
     ['filmAcutancia','ACUTANCIA','Define los bordes de la foto.','film-body']

@@ -190,6 +190,17 @@
         grain: { rho: [0.58, 1.9, 4.35], sat: 0.52 }, scatter: 4.1, edge: 0.20,
         contrast: 0.94, cast: [0, 0.010, -0.004], paper: { toe: 1.25, shoulder: 1.7 },
       },
+      // Negativo de la casa para luz de día, sin dominante de ampliadora.
+      OCASO400: {
+        name: 'OCASO 400', kind: 'negative', balance: 5500, process: 'cine',
+        sens: [sens(644, 35, 18, -0.02, true), sens(546, 32, 24, 0, true), sens(445, 30, 24, 0.05)],
+        dmin: [0.20, 0.56, 0.86], dmax: [1.95, 2.40, 2.75], gamma: [0.54, 0.56, 0.58], gray: -0.68,
+        dir: dirOf(0.62), dirRadius: 18,
+        halation: { radius: 230, k: [0.11, 0.028, 0.004], ah: 'partial' },
+        grain: { rho: [0.08352, 0.0912, 0.2088], sat: 0.32, nube: [4, 26, 30] }, scatter: 4.1, edge: 0.20,
+        contrast: 1.02, paper: { toe: 1.25, shoulder: 1.7 },
+        polvo: 4,                                                      // (su POLVO de fábrica: las demás salen limpias, 0)
+      },
       // ── diapositivas ──
       // Diapositiva de paisaje: color a tope, negros hondos, los azules con una gota de magenta.
       VIVA50: {
@@ -296,16 +307,6 @@
         grain: { rho: [0.085, 0.26, 0.55], sat: 0.4, calm: { below: 8, by: 2.3 } }, scatter: 6.7,   // «calm»: en un cuadro de menos de 8 mm lleva 2,3 veces más cristales (nunca hubo una película así de rápida en SÚPER 8: sería una tormenta)
         contrast: 1.1, paper: { toe: 1.6, shoulder: 1.9 },
       },
-      // Negativo de la casa para luz de día, sin dominante de ampliadora.
-      OCASO400: {
-        name: 'OCASO 400', kind: 'negative', balance: 5500, process: 'cine',
-        sens: [sens(644, 35, 18, -0.02, true), sens(546, 32, 24, 0, true), sens(445, 30, 24, 0.05)],
-        dmin: [0.20, 0.56, 0.86], dmax: [1.95, 2.40, 2.75], gamma: [0.54, 0.56, 0.58], gray: -0.68,
-        dir: dirOf(0.62), dirRadius: 18,
-        halation: { radius: 230, k: [0.11, 0.028, 0.004], ah: 'partial' },
-        grain: { rho: [0.08352, 0.0912, 0.2088], sat: 0.32, nube: [4, 26, 30] }, scatter: 4.1, edge: 0.20,
-        contrast: 1.02, paper: { toe: 1.25, shoulder: 1.7 },
-      },
     };
     // Perfil normal por película. Cada tabla se prepara una vez y las variantes comparten el
     // mismo recorrido que la fábrica en la cámara, el hilo de copia y el densitómetro.
@@ -316,6 +317,7 @@
       CALLE400: 'v138',
       AMBAR160: 'v138',
       CINE250D: 'fabrica',
+      OCASO400: 'fabrica',                                           // (de la casa: sin ficha; su perfil es el de fábrica)
       VIVA50: 'fabrica',
       REPORTAJE64: 'fabrica',
       CRUZADO100: 'fabrica',
@@ -1148,6 +1150,16 @@
   const VERT = `#version 300 es
     in vec2 aPos; out vec2 vUv;
     void main() { vUv = aPos * .5 + .5; gl_Position = vec4(aPos, 0., 1.); }`;
+  // POLVO · motas e hilos sobre el negativo al copiarlo (film-polvo.js entrega la cobertura, 0…1, de cada punto
+  // de la foto). Donde tapan, la ampliadora no deja pasar luz y se ve el fondo de la copia: el blanco de ESE papel
+  // y ESE virado en un negativo (la tabla de copia en su extremo denso, uPolvoN = 1), el negro en una diapositiva
+  // (uPolvoN = 0). Se mezcla en luz, no en códigos. Solo en la foto, nítido, encima del grano y debajo del último
+  // tramado. Con POLVO en 0 se usa el programa de siempre: ni una lectura más.
+  const POLVO_GLSL = `
+    uniform highp sampler2D uPolvo; uniform float uPolvoN;
+    vec3 polvoLin(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
+    vec3 polvoSrgb(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+  `;
   const HEAD = `#version 300 es
     precision highp float; precision highp sampler3D;
     in vec2 vUv; out vec4 o;
@@ -1371,7 +1383,7 @@
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + `
+    final: (simple, luces, opt, adj, grano, plata, polvo) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (polvo ? POLVO_GLSL : '') + `
       uniform sampler3D uPrint; uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -1528,6 +1540,8 @@
         }
         // (copia en papel de color: sale la mitad de su paso por los tintes, √R, para que la pasada del papel haga el resto)
         if (uHalfOut > .5) { o = vec4(sqrt(mix(rgb / 12.92, pow((max(rgb, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, rgb))), 1.); return; }
+        ${polvo ? `// POLVO (sin pasada de papel): la mota tapa el negativo y ahí se ve el fondo de la copia, mezclado en luz
+        { float ap = texture(uPolvo, vec2(vUv.x, 1. - vUv.y)).r; if (ap > 0.) rgb = polvoSrgb(mix(polvoLin(rgb), polvoLin(texture(uPrint, vec3(uPolvoN) * uPrintAt.x + uPrintAt.y).rgb), ap)); }` : ''}
         // el último escalón de 8 bits se reparte con ruido: en blanco y negro, uno parejo de un escalón de
         // ancho; en color (cuya tabla ya no va redondeada), uno triangular de dos, que no deja ni el sesgo
         // ni el vaivén de la varianza entre escalones
@@ -1547,16 +1561,18 @@
   // solo en la foto: en el visor (1024 puntos) el recorrido no llega a medio punto, y en el vídeo (1280)
   // apenas lo roza; ahí no se paga la pasada.
   const PAPER_WALK = 0.00055;                                        // el recorrido en el papel (radio del anillo), por lado de la imagen
-  FRAG.paper = HEAD + `
+  const PAPER = polvo => HEAD + (polvo ? POLVO_GLSL + 'uniform sampler3D uPrint; uniform vec2 uPrintAt;' : '') + `
     uniform sampler2D uTex; uniform vec2 uD1, uD2; uniform float uSeed;
     void main() {
       vec3 t0 = texture(uTex, vUv).rgb;
       vec3 around = t0 * .36 + (texture(uTex, vUv + vec2(uD1.x, 0.)).rgb + texture(uTex, vUv - vec2(uD1.x, 0.)).rgb + texture(uTex, vUv + vec2(0., uD1.y)).rgb + texture(uTex, vUv - vec2(0., uD1.y)).rgb) * .11
                   + (texture(uTex, vUv + uD2).rgb + texture(uTex, vUv - uD2).rgb + texture(uTex, vUv + vec2(uD2.x, -uD2.y)).rgb + texture(uTex, vUv - vec2(uD2.x, -uD2.y)).rgb) * .05;
       vec3 lin = t0 * around;
+      ${polvo ? `{ float ap = texture(uPolvo, vec2(vUv.x, 1. - vUv.y)).r; if (ap > 0.) lin = mix(lin, polvoLin(texture(uPrint, vec3(uPolvoN) * uPrintAt.x + uPrintAt.y).rgb), ap); }` : ''}
       vec3 srgb = mix(12.92 * lin, 1.055 * pow(max(lin, 0.), vec3(1. / 2.4)) - .055, step(.0031308, lin));
       o = vec4(srgb + (hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.yx + uSeed + 19.7) - 1.) / 255., 1.);
     }`;
+  FRAG.paper = PAPER(false);
   const NO_OPTICA = Object.freeze({ active: false, passes: 0 });
   const gpuState = () => ({ canvas: null, gl: null, float: false, prog: {}, tex: {}, fbo: {}, size: {}, failed: false, lost: 0, film: null, crfRef: null, optica: NO_OPTICA, motion: { w: 0, h: 0, cur: 0, have: false, flow: false } });
   let G = gpuState();
@@ -1849,6 +1865,27 @@
 
   // Revela «source» y lo deja en el lienzo del motor (w × h).
   //   o: { stock, ev, push, light (0…4), format (0…5), live (vista previa: menos huecos por celda al dibujar cristales), shutter ({ fresh, amount }: el obturador de cine, en vídeo), paper (0…3; 3 = SALA), filter (0…4), toner (0…4), printKey (cabezal y copia), grain, mirror, crop [x, y, w, h] en 0…1, seed, mode (0 copia, 1 negativo, 2 exposición) }
+  // POLVO: la máscara de la foto, a su tamaño (un byte por punto), en la unidad 9. Solo la foto fija: ni el visor
+  // ni el vídeo ni las vistas técnicas. Devuelve si hay polvo que dibujar.
+  const NPOLVO = 10;
+  function polvoTexture(gl, o, w, h, format, cineFrame) {
+    const nivel = o.live || o.mode || o.measure || o.shutter || o.sized || cineFrame != null ? 0 : clamp(Math.round(+o.polvo || 0), 0, NPOLVO);
+    if (!nivel || !globalThis.flipFilmPolvo) return false;
+    const field = globalThis.flipFilmPolvo.campo({ seed: o.polvoSeed == null ? o.seed || 0 : +o.polvoSeed || 0, w, h, nivel, mm: format.mm });
+    if (!field) return false;
+    const unidad = gl.getParameter(gl.ACTIVE_TEXTURE);                 // (los destinos se atan a la unidad activa: se deja como estaba)
+    gl.activeTexture(gl.TEXTURE9);
+    if (!G.tex.polvo) {
+      G.tex.polvo = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, G.tex.polvo);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    } else gl.bindTexture(gl.TEXTURE_2D, G.tex.polvo);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, field.data);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.activeTexture(unidad);
+    return true;
+  }
   function develop(source, w, h, o, cineFrame) {
     const gl = G.gl;
     if (o.falseColor) {
@@ -2080,12 +2117,15 @@
     }
     // 5 · revelado final, grano, ampliadora y papel
     // (sin destinos flotantes, LUCES va en su propia versión del paso final: se compila al primer uso)
+    const polvo = polvoTexture(gl, o, w, h, format, cineFrame);
     const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !physics.PAPERS[paperIx].cine && !o.mode && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN;
     const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '');
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
     const key = (adj ? finalKey + 'Adj' : finalKey) + (nubes ? 'Nubes' : plata ? 'Plata' : '');
-    const P = G.prog[key] || (G.prog[key] = program(gl, FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata)));
+    // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
+    const pkey = polvo && !inPaper ? key + 'Polvo' : key;
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -2137,6 +2177,7 @@
     gl.uniform2f(P.u.uSeeds, seed, grainSeed); gl.uniform1f(P.u.uMode, o.mode || 0); gl.uniform1f(P.u.uMono, film.mono ? 1 : 0);
     gl.uniform1f(P.u.uDither, set.print.half ? 1 : 0); gl.uniform1f(P.u.uHalfOut, inPaper ? 1 : 0); gl.uniform2f(P.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size);
     gl.uniform2f(P.u.uRes, w, h);
+    if (pkey !== key) { gl.uniform1i(P.u.uPolvo, 9); gl.uniform1f(P.u.uPolvoN, film.reversal ? 0 : 1); }
     const tie = physics.tieOf(stock), csf = physics.csfOf(stock);
     gl.uniform2f(P.u.uTie, Math.sqrt(tie), Math.sqrt(1 - tie)); gl.uniform2f(P.u.uCsf, csf[0], csf[1]);
     // (en la vista previa, si el teléfono no llega a 20 cuadros por segundo dibujando cristales, se le
@@ -2162,12 +2203,14 @@
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (inPaper) {
       // F · el papel por dentro: el anillo de lecturas, del radio del recorrido
-      const Q = G.prog.paper, d = PAPER_WALK * Math.max(w, h);
+      const Q = polvo ? G.prog.paperPolvo || (G.prog.paperPolvo = program(gl, PAPER(true))) : G.prog.paper, d = PAPER_WALK * Math.max(w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.useProgram(Q.p);
+      if (polvo) { gl.uniform1i(Q.u.uPolvo, 9); gl.uniform1f(Q.u.uPolvoN, 1); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, G.tex.print); gl.uniform1i(Q.u.uPrint, 4); gl.uniform2f(Q.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size); }
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H0); gl.uniform1i(Q.u.uTex, 1);
       gl.uniform2f(Q.u.uD1, d / w, d / h); gl.uniform2f(Q.u.uD2, 0.7071 * d / w, 0.7071 * d / h); gl.uniform1f(Q.u.uSeed, o.seed || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
+    if (polvo) { const unidad = gl.getParameter(gl.ACTIVE_TEXTURE); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, G.tex.polvo); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, null); gl.activeTexture(unidad); }   // (la máscara es de esta foto: no se guarda)
     if (hasAccum) o.hdr.revelada = true;
     return G.canvas;
   }
@@ -2189,7 +2232,7 @@
     return VEL_RAPIDAS.includes(n) ? n : clamp(n, 0, NVEL);
   };
   const velLabel = v => (v < 0 ? '1/' + -v : VEL_LABELS[v]);
-  const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, luces: LUCES_DE_FABRICA, velocidad: 0, resplandor: 0, difusion: 0, acutancia: 0, cyan: 0, magenta: 0, yellow: 0, copy: 0, printKey: '', grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0, cine: null, flowAt: null, flowDt: 0 };
+  const S = { ev: 0, push: 0, format: physics.F35, paper: 1, filter: 0, toner: 0, light: 0, luces: LUCES_DE_FABRICA, velocidad: 0, resplandor: 0, difusion: 0, acutancia: 0, polvo: {}, cyan: 0, magenta: 0, yellow: 0, copy: 0, printKey: '', grain: true, frame: 0, ms: 0, tier: 0, scale: 1, gap: 0, last: 0, slow: 0, probe: 0, video: null, reel: null, reelAt: 0, shutter: true, shut: null, clock: null, shotAt: 0, amount: 0, cine: null, flowAt: null, flowDt: 0 };
   const NF = physics.FILTERS.length - 1, NT = physics.TONERS.length - 1, NL = physics.LIGHTS.length - 1, NP = physics.PAPERS.length - 1;
   const opticalLevel = v => clamp(Math.round(+v || 0), 0, NOPT);
   const cc = v => clamp(Math.round(+v || 0), -50, 50);
@@ -2200,10 +2243,13 @@
     S.copy = Math.round(S.copy * 3) / 3;
   }
   // (lo guardado antes de los dos formatos de cine chico no lleva «v»: su lista empezaba en medio cuadro)
-  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.luces = saved.luces == null ? LUCES_DE_FABRICA : clamp(Math.round(+saved.luces || 0), 0, NLU); S.velocidad = velocidadDe(saved.velocidad); S.resplandor = opticalLevel(saved.resplandor); S.difusion = opticalLevel(saved.difusion); S.acutancia = opticalLevel(saved.acutancia); S.grain = saved.grain !== false; setCopy(saved); } } catch (_) {}
+  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && typeof saved === 'object') { S.ev = clamp(+saved.ev || 0, -2, 2); S.push = clamp(Math.round(+saved.push || 0), -1, 2); S.format = clamp(Math.round(saved.format == null ? physics.F35 : +saved.format + (saved.v >= 2 ? 0 : 2)), 0, NFMT); S.paper = clamp(Math.round(saved.paper == null ? 1 : +saved.paper), 0, NP); S.filter = clamp(Math.round(+saved.filter || 0), 0, NF); S.toner = clamp(Math.round(+saved.toner || 0), 0, NT); S.light = clamp(Math.round(+saved.light || 0), 0, NL); S.luces = saved.luces == null ? LUCES_DE_FABRICA : clamp(Math.round(+saved.luces || 0), 0, NLU); S.velocidad = velocidadDe(saved.velocidad); S.resplandor = opticalLevel(saved.resplandor); S.difusion = opticalLevel(saved.difusion); S.acutancia = opticalLevel(saved.acutancia); S.grain = saved.grain !== false; if (saved.polvos && typeof saved.polvos === 'object') for (const [k, v] of Object.entries(saved.polvos)) if (physics.STOCKS[k]) S.polvo[k] = clamp(Math.round(+v || 0), 0, NPOLVO); setCopy(saved); } } catch (_) {}
   S.printKey = printKeyOf(S);
-  const settings = () => ({ ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, luces: S.luces, velocidad: S.velocidad, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, cyan: S.cyan, magenta: S.magenta, yellow: S.yellow, copy: S.copy, grain: S.grain });
-  const save = () => { S.printKey = printKeyOf(S); try { localStorage.setItem(KEY, JSON.stringify({ v: 2, ...settings() })); } catch (_) {} };
+  // POLVO se guarda por película: cada una trae el suyo de fábrica (0 casi todas) y recuerda el que se le ponga.
+  const stockNow = () => (typeof camFamily !== 'undefined' && camFamily === 'FILM' && physics.STOCKS[camVariant] ? camVariant : 'RETRATO400');
+  const polvoOf = key => (S.polvo[key] != null ? S.polvo[key] : clamp(Math.round(+(physics.STOCKS[key] || {}).polvo || 0), 0, NPOLVO));
+  const settings = () => ({ ev: S.ev, push: S.push, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, light: S.light, luces: S.luces, velocidad: S.velocidad, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, polvo: polvoOf(stockNow()), cyan: S.cyan, magenta: S.magenta, yellow: S.yellow, copy: S.copy, grain: S.grain });
+  const save = () => { S.printKey = printKeyOf(S); try { localStorage.setItem(KEY, JSON.stringify({ v: 2, ...settings(), polvo: undefined, polvos: S.polvo })); } catch (_) {} };
   const mine = key => idOf(key, S.push, S.paper, S.filter, S.toner, S.printKey);
   // El ritmo real de la pantalla mientras FILM pinta. No se mide por los cuadros de la cámara (con poca
   // luz la cámara misma baja a 15 por segundo y eso no es culpa del revelado), sino por los de la
@@ -2382,6 +2428,8 @@
     const gate = motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
     const crop = gate ? [sx / srcW + cw * (gate.over / 2 + gate.x), sy / srcH + ch * (gate.over / 2 + gate.y * w / h), cw * (1 - gate.over), ch * (1 - gate.over)] : [sx / srcW, sy / srcH, cw, ch];
     const how = { foto: still && opts.foto ? opts.foto : null, stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, luces: S.luces / NLU, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, printKey: S.printKey, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
+    // (cada foto, su polvo: otra tirada por disparo; el grano de la foto sigue fijo)
+    if (still) { const nivel = polvoOf(stock); if (nivel > 0) { how.polvo = nivel; how.polvoSeed = Number.isFinite(opts.polvoSeed) ? opts.polvoSeed : Math.floor(Math.random() * 2147483647); } }
     // Captura extendida (captura.js): todo apagado de fábrica → cap === null y la ruta no cambia ni un bit.
     const capMod = globalThis.flipCaptura || null;
     const cap = capMod ? (!still && !opts.hdr ? capMod.tick(source, srcW, srcH, started) : (capMod.active ? capMod.active() : null)) : null;
@@ -2446,10 +2494,11 @@
   function developOne(source, options = {}) {
     if (!ensureGl()) return null;
     if (archiveWorker && options.acutancia > 0 && !globalThis.flipFilmAcutancia) importScripts('./film-acutancia.js');
+    if (archiveWorker && options.polvo > 0 && !globalThis.flipFilmPolvo) importScripts('./film-polvo.js');
     const w = options.w || source.width || source.videoWidth, h = options.h || source.height || source.videoHeight;
     // El vídeo de archivo y la composición imponen dimensiones. La foto usa la fuente completa.
     return develop(source, w, h, { sized: !!(options.w || options.h),
-      stock: options.stock || 'RETRATO400', calibracion: options.calibracion, ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, resplandor: opticalLevel(options.resplandor), difusion: opticalLevel(options.difusion), acutancia: opticalLevel(options.acutancia), format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: !!options.mirror, crop: options.crop, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0, hdr: options.hdr || null, camEv: options.camEv || 0, crf: options.crf || null, falseColor: !!options.falseColor });
+      stock: options.stock || 'RETRATO400', calibracion: options.calibracion, ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, resplandor: opticalLevel(options.resplandor), difusion: opticalLevel(options.difusion), acutancia: opticalLevel(options.acutancia), format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: !!options.mirror, crop: options.crop, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0, hdr: options.hdr || null, camEv: options.camEv || 0, crf: options.crf || null, falseColor: !!options.falseColor, polvo: options.polvo || 0, polvoSeed: options.polvoSeed });
   }
   if (archiveWorker) {
     self.flipFilmArchive = { develop: developOne, photoCap: PHOTO_CAP, available: () => ensureGl() && G.float };
@@ -2480,6 +2529,7 @@
     ['filmYellow', 'vFilmYellow', () => S.yellow, v => { S.yellow = cc(v); }, signed, colorNegative],
     ['filmCopy', 'vFilmCopy', () => Math.round(S.copy * 3), v => { S.copy = clamp(v / 3, -2, 2); }, v => signed(v / 3, 1), colorNegative],
     ['filmAcutancia', 'vFilmAcutancia', () => S.acutancia, v => { S.acutancia = opticalLevel(v); }, String],
+    ['filmPolvo', 'vFilmPolvo', () => polvoOf(stockNow()), v => { S.polvo[stockNow()] = clamp(v, 0, NPOLVO); }, String, () => !document.body.classList.contains('cam-video')],
   ];
   // (cada película enseña solo los mandos que le tocan: una diapositiva no lleva papel; el filtro y el
   //  virado son del blanco y negro; la luz de la escena, del color)
@@ -2531,7 +2581,7 @@
     },
     // Lee el lienzo del motor (RGBA de 8 bits, de arriba abajo).
     read() { const gl = G.gl, w = G.canvas.width, h = G.canvas.height, raw = new Uint8Array(w * h * 4), out = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw); for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); return { data: out, w, h }; },
-    set(values) { if (values.ev != null) S.ev = clamp(+values.ev, -2, 2); if (values.push != null) S.push = clamp(Math.round(+values.push), -1, 2); if (values.format != null) S.format = clamp(Math.round(+values.format), 0, NFMT); if (values.paper != null) S.paper = clamp(Math.round(+values.paper), 0, NP); if (values.filter != null) S.filter = clamp(Math.round(+values.filter), 0, NF); if (values.toner != null) S.toner = clamp(Math.round(+values.toner), 0, NT); if (values.light != null) S.light = clamp(Math.round(+values.light), 0, NL); if (values.luces != null) S.luces = clamp(Math.round(+values.luces), 0, NLU); if (values.velocidad != null) S.velocidad = velocidadDe(values.velocidad); if (values.resplandor != null) S.resplandor = opticalLevel(values.resplandor); if (values.difusion != null) S.difusion = opticalLevel(values.difusion); if (values.acutancia != null) S.acutancia = opticalLevel(values.acutancia); if (values.grain != null) S.grain = !!values.grain; if (values.shutter != null) S.shutter = !!values.shutter; setCopy(values); save(); syncUI(); if (values.velocidad != null) globalThis.flipManual?.sync(); return settings(); },
+    set(values) { if (values.ev != null) S.ev = clamp(+values.ev, -2, 2); if (values.push != null) S.push = clamp(Math.round(+values.push), -1, 2); if (values.format != null) S.format = clamp(Math.round(+values.format), 0, NFMT); if (values.paper != null) S.paper = clamp(Math.round(+values.paper), 0, NP); if (values.filter != null) S.filter = clamp(Math.round(+values.filter), 0, NF); if (values.toner != null) S.toner = clamp(Math.round(+values.toner), 0, NT); if (values.light != null) S.light = clamp(Math.round(+values.light), 0, NL); if (values.luces != null) S.luces = clamp(Math.round(+values.luces), 0, NLU); if (values.velocidad != null) S.velocidad = velocidadDe(values.velocidad); if (values.resplandor != null) S.resplandor = opticalLevel(values.resplandor); if (values.difusion != null) S.difusion = opticalLevel(values.difusion); if (values.acutancia != null) S.acutancia = opticalLevel(values.acutancia); if (values.polvo != null) S.polvo[stockNow()] = clamp(Math.round(+values.polvo || 0), 0, NPOLVO); if (values.grain != null) S.grain = !!values.grain; if (values.shutter != null) S.shutter = !!values.shutter; setCopy(values); save(); syncUI(); if (values.velocidad != null) globalThis.flipManual?.sync(); return settings(); },
     // Avisa cuando las tablas de una película están listas (por omisión, con los ajustes puestos).
     ready: (stock, push = S.push, paper = S.paper, filter = S.filter, toner = S.toner) => ask(idOf(physics.STOCKS[stock] ? stock : 'RETRATO400', push, paper, filter, toner, S.printKey)).then(() => true),
     // (pruebas) olvida el cuadro anterior del obturador

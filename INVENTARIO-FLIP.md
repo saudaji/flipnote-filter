@@ -1,6 +1,6 @@
 # Inventario de FLIP
 
-167 fichas de fábrica. La guía toma los nombres de la app y conserva las variantes personales de CLON sólo en el aparato.
+169 fichas de fábrica. La guía toma los nombres de la app y conserva las variantes personales de CLON sólo en el aparato.
 
 La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen proviene de una escena de prueba de FLIP.
 
@@ -68,6 +68,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | CALLE 400 | Enfría las sombras y calienta las luces. | FILM › CALLE 400 | [Ver](docs/body/look-FILM-CALLE400.webp) |
 | ÁMBAR 160 | Guarda una foto de álbum con luces ámbar. | FILM › ÁMBAR 160 | [Ver](docs/body/look-FILM-AMBAR160.webp) |
 | CINE 250D | Suaviza el color del día como en el cine. | FILM › CINE 250D | [Ver](docs/body/look-FILM-CINE250D.webp) |
+| OCASO 400 | Hunde el azul del cielo y enciende las nubes. | FILM › OCASO 400 | [Ver](docs/body/look-FILM-OCASO400.webp) |
 | DIAPO VIVA 50 | Satura el paisaje y profundiza los negros. | FILM › DIAPO VIVA 50 | [Ver](docs/body/look-FILM-VIVA50.webp) |
 | REPORTAJE 64 | Marca las sombras sin saturar el color. | FILM › REPORTAJE 64 | [Ver](docs/body/look-FILM-REPORTAJE64.webp) |
 | CRUZADO 100 | Cruza luces amarillas con sombras azules. | FILM › CRUZADO 100 | [Ver](docs/body/look-FILM-CRUZADO100.webp) |
@@ -185,6 +186,7 @@ La ruta parte de la cámara salvo cuando indica Portada o Modos. Cada imagen pro
 | VIRADO | Tiñe una copia en blanco y negro. | FILM › Parámetros › CÁMARA › VIRADO | [Ver](docs/guia/cam-ajustes.webp) |
 | LUZ | Ajusta la película a la luz de la escena. | FILM › Parámetros › CÁMARA › LUZ | [Ver](docs/guia/cam-ajustes.webp) |
 | GRANO | Elige si se ve el grano de la película. | FILM › Parámetros › CÁMARA › GRANO | [Ver](docs/guia/cam-ajustes.webp) |
+| POLVO | Deja motas y pelusas de copia en la foto. | FILM › Parámetros › CÁMARA › POLVO | [Ver](docs/guia/cam-ajustes.webp) |
 | CIAN | Corrige el cian de la copia. | FILM › Parámetros › CABEZAL › CIAN | [Ver](docs/guia/head-ajustes.webp) |
 | MAGENTA | Corrige el magenta de la copia. | FILM › Parámetros › CABEZAL › MAGENTA | [Ver](docs/guia/head-ajustes.webp) |
 | AMARILLO | Corrige el amarillo de la copia. | FILM › Parámetros › CABEZAL › AMARILLO | [Ver](docs/guia/head-ajustes.webp) |

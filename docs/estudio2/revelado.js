@@ -20,7 +20,7 @@ const Revelado=(()=>{
   const D=Dibujo,DSI='DSI';
   // Las películas, en el orden y con los nombres de la cámara.
   const PELICULAS=[['RETRATO400','RETRATO 400'],['CALIDO200','CÁLIDO 200'],['CINE500T','CINE 500T'],['CALLE400','CALLE 400'],['AMBAR160','ÁMBAR 160'],
-    ['CINE250D','CINE 250D'],['VIVA50','DIAPO VIVA 50'],['REPORTAJE64','REPORTAJE 64'],['CRUZADO100','CRUZADO 100'],['PLATA200','PLATA 200'],
+    ['CINE250D','CINE 250D'],['OCASO400','OCASO 400'],['VIVA50','DIAPO VIVA 50'],['REPORTAJE64','REPORTAJE 64'],['CRUZADO100','CRUZADO 100'],['PLATA200','PLATA 200'],
     ['REVES200','AL REVÉS 200'],['PURPURA400','PÚRPURA 400'],['BNFINO100','B/N FINO 100'],['BNCLASICO400','B/N CLÁSICO 400'],['BNORTO80','B/N ORTO 80'],['BNNOCHE3200','B/N NOCHE 3200']];
   const aqui=(typeof document!=='undefined'&&document.currentScript&&document.currentScript.src)||'';
   const medida={ms:0,n:0,ultimo:''};

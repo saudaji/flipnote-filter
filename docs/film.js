@@ -882,7 +882,7 @@
       const made = film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
-      const lab = film.mono && (film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
+      const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
       const print = lab ? labBlack(made.print) : shadowPrint(film, made.print, encF);
       const enc = half ? v => toHalf(encF(v)) : v => Math.round(255 * encF(v)), one = half ? toHalf(1) : 255;
       // monoPrint depende solo de la suma de las tres densidades. A lado 32 bastan 94 muestras.

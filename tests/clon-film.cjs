@@ -444,6 +444,38 @@ async function frameCost(page, adjustable) {
     await routes(page);
     console.log('✓ consola compartida, PORTAL, ESTUDIO y lote ARCHIVOS');
 
+    // Los cuatro papeles de un look de color, también la copia de proyección (el cuarto), en visor y en foto.
+    const papers = await page.evaluate(() => {
+      const src = clonRefs.clean(384), look = flipClon.keep(flipClon.learn(src));
+      flipClon.use(look.id);
+      const out = document.createElement('canvas');
+      out.width = src.width; out.height = src.height;
+      const ctx = out.getContext('2d', { willReadFrequently: true });
+      const mean = route => {
+        ctx.clearRect(0, 0, out.width, out.height);
+        const painted = renderClon(src, src.width, src.height, ctx, false, look.id, { path: route });
+        const d = ctx.getImageData(0, 0, out.width, out.height).data, sum = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += d[i + c];
+        return { painted: !!painted, rgb: sum.map(v => +(v / (d.length / 4)).toFixed(2)) };
+      };
+      const result = flipFilmPhysics.PAPERS.map((grade, paper) => {
+        flipClonFilm.set(look, { paper });
+        return { name: grade.name, cine: !!grade.cine, preview: mean('preview'), capture: mean('capture') };
+      });
+      flipClonFilm.set(look, { paper: 1 });
+      return result;
+    });
+    console.log('PAPELES ' + JSON.stringify(papers.map(p => [p.name, p.preview.rgb, p.capture.rgb])));
+    assert.equal(papers.length, 4);
+    assert.ok(papers.some(p => p.cine), 'hay una copia de proyección entre los papeles');
+    for (const p of papers) {
+      assert.ok(p.preview.painted && p.capture.painted, p.name + ' pinta en visor y en foto');
+      for (const v of [...p.preview.rgb, ...p.capture.rgb]) assert.ok(v > 8 && v < 247, p.name + ' no sale negro ni quemado');
+    }
+    const normal = papers[1], cine = papers.find(p => p.cine);
+    assert.ok(cine.capture.rgb.some((v, c) => Math.abs(v - normal.capture.rgb[c]) > .5), 'la copia de proyección no es la de papel normal');
+    console.log('✓ Los cuatro papeles de un look de color pintan en visor y en foto, también la copia de proyección');
+
     if (process.argv.includes('--medir')) console.log('COSTO [mediana, p95, primer cuadro] '
       + JSON.stringify({ base: await frameCost(old.page, false), tratado: await frameCost(page, true) }));
     assert.deepEqual(now.errors, []);

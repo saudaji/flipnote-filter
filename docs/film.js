@@ -1305,7 +1305,8 @@
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
     final: (simple, luces, opt, adj, grano) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + `
       uniform sampler3D uPrint; uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
-      uniform vec3 uDirR, uDirG, uDirB; uniform float uSeed, uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
+      uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
+      uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
       // El color del grano: lo que cada capa tiene de propio, sin su parte de luz (esa ya la lleva el grano compartido).
       vec3 colorDe(vec3 v) { const vec3 LUMA = vec3(.2126, .7152, .0722); vec3 ch = (v - dot(LUMA, v)) * vec3(uCsf.x, uCsf.x, uCsf.y); return ch - dot(LUMA, ch); }
       // Cine chico: los cristales, uno por uno. uCry = (radio de la nube gruesa en puntos, nubes por celda,
@@ -1399,6 +1400,7 @@
         ${adj ? 'n += adyacencia();' : ''}
         // D · el grano: dos tamaños de grumo; su fuerza sale de la tabla (cristales revelados) y del formato
         if (uNoise.x > .5) {
+          float uSeed = uSeeds.y;
           vec2 p = gl_FragCoord.xy / uNoise.y;
           ${grano ? '' : `vec3 finos = uNoise.y > 1.2 ? grumos(p, uSeed) : gauss(floor(p), uSeed), gruesos = grumos(p * .43, uSeed + 91.);
           float fino = finos.r, grueso = gruesos.r;`}
@@ -1461,7 +1463,7 @@
         // el último escalón de 8 bits se reparte con ruido: en blanco y negro, uno parejo de un escalón de
         // ancho; en color (cuya tabla ya no va redondeada), uno triangular de dos, que no deja ni el sesgo
         // ni el vaivén de la varianza entre escalones
-        o = vec4(rgb + (uDither > .5 ? hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.yx + uSeed + 19.7) - 1. : hash(gl_FragCoord.xy + uSeed) - .5) / 255., 1.);
+        o = vec4(rgb + (uDither > .5 ? hash(gl_FragCoord.xy + uSeeds.x) + hash(gl_FragCoord.yx + uSeeds.x + 19.7) - 1. : hash(gl_FragCoord.xy + uSeeds.x) - .5) / 255., 1.);
       }`,
   };
 
@@ -1723,9 +1725,13 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 256, 1, 0, gl.RGBA, gl.FLOAT, rgba);
     G.crfRef = src;
   }
+  // En cine de color, más fases de grano en el mismo intervalo de semillas.
+  const GRAIN_CYCLE = 4093, GRAIN_STEP = 1.37 * 211 / GRAIN_CYCLE;
+  const phase = (m, period) => { const r = m % period; return r < 0 ? r + period : r; };
+
   // Revela «source» y lo deja en el lienzo del motor (w × h).
   //   o: { stock, ev, push, light (0…4), format (0…5), live (vista previa: menos huecos por celda al dibujar cristales), shutter ({ fresh, amount }: el obturador de cine, en vídeo), paper (0…3; 3 = SALA), filter (0…4), toner (0…4), printKey (cabezal y copia), grain, mirror, crop [x, y, w, h] en 0…1, seed, mode (0 copia, 1 negativo, 2 exposición) }
-  function develop(source, w, h, o) {
+  function develop(source, w, h, o, cineFrame) {
     const gl = G.gl;
     if (o.falseColor) {
       if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
@@ -2006,7 +2012,9 @@
       gl.uniform4f(P.u.uGrainShape, nube.chispa, film.reversal ? -nube.sesgo : nube.sesgo, physics.NUBE.fuerza * soften / Math.sqrt(nube.um[1] * physics.NUBE.um), physics.NUBE.apertura);
       gl.uniform2f(P.u.uGrainMix, physics.NUBE.grueso, physics.NUBE.color);
     }
-    gl.uniform1f(P.u.uSeed, o.seed || 0); gl.uniform1f(P.u.uMode, o.mode || 0); gl.uniform1f(P.u.uMono, film.mono ? 1 : 0);
+    const seed = o.seed || 0;
+    const grainSeed = cineFrame == null || film.mono || o.grain === false ? seed : phase(cineFrame, GRAIN_CYCLE) * GRAIN_STEP;
+    gl.uniform2f(P.u.uSeeds, seed, grainSeed); gl.uniform1f(P.u.uMode, o.mode || 0); gl.uniform1f(P.u.uMono, film.mono ? 1 : 0);
     gl.uniform1f(P.u.uDither, set.print.half ? 1 : 0); gl.uniform1f(P.u.uHalfOut, inPaper ? 1 : 0); gl.uniform2f(P.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size);
     gl.uniform2f(P.u.uRes, w, h);
     const tie = physics.tieOf(stock), csf = physics.csfOf(stock);
@@ -2287,7 +2295,7 @@
       //  El grano de la foto es fijo; el de la vista previa cambia 24 veces por segundo, y el del vídeo,
       //  con cada cuadro de cine)
       if (how.foto) G.foto = new Set();
-      ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? (((C.m % 211) + 211) % 211) * 1.37 : (Math.floor(started / 42) % 211) * 1.37 });
+      ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? phase(C.m, 211) * 1.37 : (Math.floor(started / 42) % 211) * 1.37 }, C?.m);
     } catch (error) { G.foto = null; return fallo(error, still, capMod); }
     // (perdida a media pasada no lanza nada: el lienzo de la gráfica sale vacío. Una foto así no se entrega)
     if (still && perdida(G.gl)) return fallo(new Error('FILM: se perdió la gráfica'), true, capMod);

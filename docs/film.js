@@ -1165,6 +1165,12 @@
         if (t < .999) v += (1. - t) * gnMuestra(floor(gl_FragCoord.xy), salt + 37.3, chispa, sesgo);
         return v * inversesqrt(t * t + (1. - t) * (1. - t)) * lado * inversesqrt(lado * lado + uGrainShape.w);
       }`;
+  // Plata en foto completa. El retículo triangular de gnNube tiene área 1/√3
+  // por sitio. Dividir p por la raíz cuarta de 3 fija el área física en a².
+  const GRANO_PLATA = `vec2 q = p * .759835686;
+          float fino = gnNube(mat2(.92387953, .38268343, -.38268343, .92387953) * q, uSeed, 0., 0.);
+          float grueso = gnNube(mat2(.92387953, -.38268343, .38268343, .92387953) * q * .43, uSeed + 91., 0., 0.);
+          n += lookup(xe, NOISE) * uNoise.z * (.8 * fino + .6 * grueso + uSilverMean);`;
   const FRAG = {
     expose: HEAD + EXPOSE + `void main() { o = vec4(exposure(vUv), 1.); }`,
     exposeLuces: HEAD + EXPOSE_LUCES + `void main() { o = vec4(exposure(vUv), 1.); }`,
@@ -1303,7 +1309,7 @@
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + `
+    final: (simple, luces, opt, adj, grano, plata) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + `
       uniform sampler3D uPrint; uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -1358,7 +1364,7 @@
         vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
         return mix(mix(gauss1(i, salt), gauss1(i + vec2(1., 0.), salt), f.x), mix(gauss1(i + vec2(0., 1.), salt), gauss1(i + vec2(1., 1.), salt), f.x), f.y) * 1.5;
       }
-      ${grano ? GRANO_COLOR : ''}
+      ${grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
       // LUCES: el matiz en el hombro de la copia (ver «keepHue» en la física). uMatiz = (fuerza, rodilla en la tabla).
       uniform vec2 uMatiz;
       vec3 linDe(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
@@ -1402,7 +1408,7 @@
         if (uNoise.x > .5) {
           float uSeed = uSeeds.y;
           vec2 p = gl_FragCoord.xy / uNoise.y;
-          ${grano ? '' : `vec3 finos = uNoise.y > 1.2 ? grumos(p, uSeed) : gauss(floor(p), uSeed), gruesos = grumos(p * .43, uSeed + 91.);
+          ${plata ? GRANO_PLATA : `${grano ? '' : `vec3 finos = uNoise.y > 1.2 ? grumos(p, uSeed) : gauss(floor(p), uSeed), gruesos = grumos(p * .43, uSeed + 91.);
           float fino = finos.r, grueso = gruesos.r;`}
           if (uCry.x > 0.) {
             // Cine chico: los cristales gruesos y los finos, uno por uno (compartidos por las capas); en
@@ -1448,7 +1454,7 @@
             // al subir la exposición. Encima, el color: lo que cada capa tiene de propio (los otros dos
             // canales de esos mismos sorteos), a la misma escala que el grano y rebajado como lo ve el ojo.
             n += uNoise.z * (uTie.x * (lookup(xe, FINE) * fino + lookup(xe, COARSE) * grueso) + lookup(xe, NOISE) * colorDe(vec3(finos.g, finos.b, gruesos.g)));   // (sorteos que el grano compartido no usa; la capa azul, con el dibujo grueso: sus cristales son los mayores)
-          }`}
+          }`}`}
         }
         if (uMode > .5) { o = vec4(clamp(n, 0., 1.), 1.); return; }                    // (pruebas: el negativo)
         // E · la ampliadora centra el negativo (uShift) y el papel lo vuelve positivo
@@ -1701,6 +1707,52 @@
     if (!shoulders.has(id)) { shoulders.set(id, physics.lucesOf(film, value)); if (shoulders.size > 64) shoulders.delete(shoulders.keys().next().value); }
     return shoulders.get(id);
   }
+  // Abertura física de plata, media geométrica de los pasos de 35 mm a 1280 y 1024.
+  const SILVER_LIMIT = 28.125, SILVER_UM = Math.sqrt(SILVER_LIMIT * 35.15625);
+  function silverPhoto(film, format, o, upp) {
+    return !o.live && !o.sized && !o.shutter && o.grain !== false && !format.small && upp < SILVER_LIMIT &&
+      (film.key === 'BNFINO100' || film.key === 'BNCLASICO400');
+  }
+
+  // La copia curva cambia la media cuando cambia la varianza. Centrar el grano
+  // en el gris de la ampliadora, una vez por foto y en unidades de su propia σ.
+  function silverMean(set, upp) {
+    const { film, curves, print } = set, { grade, toner } = tableOptions(set.id);
+    const raw = physics.monoPrint(film, grade, toner);
+    const end = print.size - 1, old = [], now = [];
+    const code = v => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+    const y = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    // Las ocho esquinas de la diagonal dan cuatro niveles por suma de índices.
+    for (let i = 0; i <= 3 * end; i++) {
+      const t = i / (3 * end), j = Math.floor(i / 3), r = i % 3;
+      const k = 4 * ((j * print.size + j + (r > 1 ? 1 : 0)) * print.size + j + (r > 0 ? 1 : 0));
+      old.push(y(...raw.print([t, t, t]).map(code)));
+      now.push(y(print.data[k], print.data[k + 1], print.data[k + 2]));
+    }
+    const sample = (table, n) => {
+      const x = clamp(n, 0, 1) * end, j = Math.min(end - 1, Math.floor(x)), i = j * 3, f = x - j, g = 1 - f;
+      return g ** 3 * table[i] + 3 * g * f * (g * table[i + 1] + f * table[i + 2]) + f ** 3 * table[i + 3];
+    };
+    // El gris del 18 % entra en sRGB de ocho bits y exposure lo eleva a 2,2.
+    const ev = Math.log2((code(0.18) / 255) ** 2.2 / 0.18);
+    const gray = (film.grayAt(ev)[0] - film.curves[0].dmin) / film.curves[0].range;
+    const row = Math.round((0.30103 * (ev - film.push) - curves.x0) * (curves.n - 1) / (curves.x1 - curves.x0));
+    const b = curves.noise[4 * row], cell = Math.max(1, 11 / upp), v = (1.5 * 26 / 35) ** 2;
+    // Dos nodos para la varianza anterior según la fase de la celda. 26/35 y
+    // 2917/5005 son los momentos de (1-s)²+s², con s = smoothstep en un eje.
+    const mean = 0.64 * (cell > 1.2 ? v : 1) + 0.36 * v;
+    const sd = Math.sqrt(((cell > 1.2 ? 0.64 ** 2 : 0) + 0.36 ** 2) * (1.5 ** 4 * (2917 / 5005) ** 2 - v * v));
+    const lo = b * Math.sqrt(mean - sd) / (cell * upp), hi = b * Math.sqrt(mean + sd) / (cell * upp);
+    // Un paso de Newton. Para z normal, la derivada de E[T(z+m)] en 0 es E[z T(z)].
+    let delta = 0, slope = 0;
+    for (let i = -40; i <= 40; i++) {
+      const z = i / 8, w = Math.exp(-0.5 * z * z), value = sample(now, gray + z * b / SILVER_UM);
+      delta += w * (0.5 * (sample(old, gray + z * lo) + sample(old, gray + z * hi)) - value);
+      slope += w * z * value;
+    }
+    return slope > 0 ? delta / slope : 0;
+  }
+
   // Tabla 1D de la curva inversa de la cámara (estimada por aparato o sRGB de respaldo; solo si PROTEGER/horquilla están activas).
   let srgbCrf = null;
   function uploadCrf(gl, lut) {
@@ -1964,9 +2016,10 @@
     // (sin destinos flotantes, LUCES va en su propia versión del paso final: se compila al primer uso)
     const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !physics.PAPERS[paperIx].cine && !o.mode && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN;
     const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '');
-    // (las de color llevan su grano en otra versión del paso final: las de blanco y negro no cambian de programa)
-    const nubes = !film.mono, key = (adj ? finalKey + 'Adj' : finalKey) + (nubes ? 'Nubes' : '');
-    const P = G.prog[key] || (G.prog[key] = program(gl, FRAG.final(!G.float, !!lu, !!opt, adj, nubes)));
+    // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
+    const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (nubes ? 'Nubes' : plata ? 'Plata' : '');
+    const P = G.prog[key] || (G.prog[key] = program(gl, FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -2003,9 +2056,10 @@
     gl.uniform2f(P.u.uMatiz, lu ? lu.hue : 0, lu ? lu.knee : 0);
     const d = stock.dir;
     gl.uniform3f(P.u.uDirR, d[0][0], d[0][1], d[0][2]); gl.uniform3f(P.u.uDirG, d[1][0], d[1][1], d[1][2]); gl.uniform3f(P.u.uDirB, d[2][0], d[2][1], d[2][2]);
-    // el grumo de grano mide unas 11 micras: en puntos, según el formato; su fuerza baja con su lado
-    const cell = Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
+    // La fuerza baja con el lado físico de la celda. En foto de plata se fija su área.
+    const cell = plata ? SILVER_UM / upp : Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
     gl.uniform3f(P.u.uNoise, o.grain === false ? 0 : 1, cell, soften / (cell * upp));
+    if (plata) gl.uniform1f(P.u.uSilverMean, silverMean(set, upp));
     if (nubes) {
       const nube = physics.cloudOf(stock);
       gl.uniform3f(P.u.uGrainPx, nube.um[0] / upp, nube.um[1] / upp, nube.um[2] / upp);
@@ -2327,7 +2381,9 @@
     if (!ensureGl()) return null;
     if (archiveWorker && options.acutancia > 0 && !globalThis.flipFilmAcutancia) importScripts('./film-acutancia.js');
     const w = options.w || source.width || source.videoWidth, h = options.h || source.height || source.videoHeight;
-    return develop(source, w, h, { stock: options.stock || 'RETRATO400', calibracion: options.calibracion, ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, resplandor: opticalLevel(options.resplandor), difusion: opticalLevel(options.difusion), acutancia: opticalLevel(options.acutancia), format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: !!options.mirror, crop: options.crop, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0, hdr: options.hdr || null, camEv: options.camEv || 0, crf: options.crf || null, falseColor: !!options.falseColor });
+    // El vídeo de archivo y la composición imponen dimensiones. La foto usa la fuente completa.
+    return develop(source, w, h, { sized: !!(options.w || options.h),
+      stock: options.stock || 'RETRATO400', calibracion: options.calibracion, ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, resplandor: opticalLevel(options.resplandor), difusion: opticalLevel(options.difusion), acutancia: opticalLevel(options.acutancia), format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: !!options.mirror, crop: options.crop, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0, hdr: options.hdr || null, camEv: options.camEv || 0, crf: options.crf || null, falseColor: !!options.falseColor });
   }
   if (archiveWorker) {
     self.flipFilmArchive = { develop: developOne, photoCap: PHOTO_CAP, available: () => ensureGl() && G.float };

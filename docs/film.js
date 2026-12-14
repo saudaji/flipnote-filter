@@ -296,6 +296,16 @@
         grain: { rho: [0.085, 0.26, 0.55], sat: 0.4, calm: { below: 8, by: 2.3 } }, scatter: 6.7,   // «calm»: en un cuadro de menos de 8 mm lleva 2,3 veces más cristales (nunca hubo una película así de rápida en SÚPER 8: sería una tormenta)
         contrast: 1.1, paper: { toe: 1.6, shoulder: 1.9 },
       },
+      // Negativo de la casa para luz de día, sin dominante de ampliadora.
+      OCASO400: {
+        name: 'OCASO 400', kind: 'negative', balance: 5500, process: 'cine',
+        sens: [sens(644, 35, 18, -0.02, true), sens(546, 32, 24, 0, true), sens(445, 30, 24, 0.05)],
+        dmin: [0.20, 0.56, 0.86], dmax: [1.95, 2.40, 2.75], gamma: [0.54, 0.56, 0.58], gray: -0.68,
+        dir: dirOf(0.62), dirRadius: 18,
+        halation: { radius: 230, k: [0.11, 0.028, 0.004], ah: 'partial' },
+        grain: { rho: [0.58, 1.9, 4.35], sat: 0.52 }, scatter: 4.1, edge: 0.20,
+        contrast: 1.02, paper: { toe: 1.25, shoulder: 1.7 },
+      },
     };
     // Perfil normal por película. Cada tabla se prepara una vez y las variantes comparten el
     // mismo recorrido que la fábrica en la cámara, el hilo de copia y el densitómetro.

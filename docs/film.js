@@ -303,7 +303,7 @@
         dmin: [0.20, 0.56, 0.86], dmax: [1.95, 2.40, 2.75], gamma: [0.54, 0.56, 0.58], gray: -0.68,
         dir: dirOf(0.62), dirRadius: 18,
         halation: { radius: 230, k: [0.11, 0.028, 0.004], ah: 'partial' },
-        grain: { rho: [0.58, 1.9, 4.35], sat: 0.52 }, scatter: 4.1, edge: 0.20,
+        grain: { rho: [0.08352, 0.0912, 0.2088], sat: 0.32, nube: [4, 26, 30] }, scatter: 4.1, edge: 0.20,
         contrast: 1.02, paper: { toe: 1.25, shoulder: 1.7 },
       },
     };
@@ -1015,7 +1015,12 @@
     // visor mide lo que el visor); «um», la nube de referencia: la fuerza baja con la raíz del tamaño de
     // la nube y no con el tamaño entero, para que una película rápida siga siendo la de más grano.
     const NUBE = { fuerza: 1.78, grueso: 1, color: 1, apertura: 1.3, um: 27 };
-    const cloudOf = stock => { const m = clamp(26.6 * Math.pow(stock.grain.rho[0], -0.158), 22, 32); return { um: [0.463 * m, m, 2.22 * m], chispa: 0.48 + 0.024 * (m - 25), sesgo: 0.17 + 0.004 * (m - 25) }; };
+    const cloudOf = stock => {
+      // Lados fino, medio y grueso en µm, o estimación a partir de la capa rápida.
+      const { nube, rho } = stock.grain;
+      const m = nube ? nube[1] : clamp(26.6 * Math.pow(rho[0], -0.158), 22, 32);
+      return { um: nube || [0.463 * m, m, 2.22 * m], chispa: 0.48 + 0.024 * (m - 25), sesgo: 0.17 + 0.004 * (m - 25) };
+    };
 
     // ── LUCES (solo color): las luces que la cámara ya recortó, y cómo ruedan hacia el blanco ──
     // Lo que llega de la cámara ya pasó por su propio hombro: lo más claro viene apretado contra el

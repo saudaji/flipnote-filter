@@ -1709,14 +1709,18 @@
   }
   // Abertura física de plata, media geométrica de los pasos de 35 mm a 1280 y 1024.
   const SILVER_LIMIT = 28.125, SILVER_UM = Math.sqrt(SILVER_LIMIT * 35.15625);
+  // Esas dos medidas son de 35 MM. El visor promedia la plata con una abertura que es una fracción fija del
+  // cuadro (su grano va como 1/ancho), así que la abertura de la foto se lleva a cada formato con su ancho:
+  // la foto reducida trae el grano del visor en ½ CUADRO, 35 MM, 6 × 7 y 4 × 5, no solo en 35 MM.
+  const silverScale = format => format.mm / 36;
   function silverPhoto(film, format, o, upp) {
-    return !o.live && !o.sized && !o.shutter && o.grain !== false && !format.small && upp < SILVER_LIMIT &&
+    return !o.live && !o.sized && !o.shutter && o.grain !== false && !format.small && upp < SILVER_LIMIT * silverScale(format) &&
       (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
   }
 
   // La copia curva cambia la media cuando cambia la varianza. Centrar el grano
   // en el gris de la ampliadora, una vez por foto y en unidades de su propia σ.
-  function silverMean(set, upp) {
+  function silverMean(set, upp, um) {
     const { film, curves, print } = set, { grade, toner } = tableOptions(set.id);
     const raw = physics.monoPrint(film, grade, toner);
     const end = print.size - 1, old = [], now = [];
@@ -1746,7 +1750,7 @@
     // Un paso de Newton. Para z normal, la derivada de E[T(z+m)] en 0 es E[z T(z)].
     let delta = 0, slope = 0;
     for (let i = -40; i <= 40; i++) {
-      const z = i / 8, w = Math.exp(-0.5 * z * z), value = sample(now, gray + z * b / SILVER_UM);
+      const z = i / 8, w = Math.exp(-0.5 * z * z), value = sample(now, gray + z * b / um);
       delta += w * (0.5 * (sample(old, gray + z * lo) + sample(old, gray + z * hi)) - value);
       slope += w * z * value;
     }
@@ -2057,9 +2061,9 @@
     const d = stock.dir;
     gl.uniform3f(P.u.uDirR, d[0][0], d[0][1], d[0][2]); gl.uniform3f(P.u.uDirG, d[1][0], d[1][1], d[1][2]); gl.uniform3f(P.u.uDirB, d[2][0], d[2][1], d[2][2]);
     // La fuerza baja con el lado físico de la celda. En foto de plata se fija su área.
-    const cell = plata ? SILVER_UM / upp : Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
+    const cell = plata ? SILVER_UM * silverScale(format) / upp : Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
     gl.uniform3f(P.u.uNoise, o.grain === false ? 0 : 1, cell, soften / (cell * upp));
-    if (plata) gl.uniform1f(P.u.uSilverMean, silverMean(set, upp));
+    if (plata) gl.uniform1f(P.u.uSilverMean, silverMean(set, upp, SILVER_UM * silverScale(format)));
     if (nubes) {
       const nube = physics.cloudOf(stock);
       gl.uniform3f(P.u.uGrainPx, nube.um[0] / upp, nube.um[1] / upp, nube.um[2] / upp);

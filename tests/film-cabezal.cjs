@@ -131,7 +131,7 @@ async function navegador() {
       await abreSeccion(page, 'cam');
       await page.waitForFunction(h => innerHeight === h, height);
       const before = await measure();
-      assert.deepEqual(before.labels, ['EXPOSICIÓN', 'LUCES', 'RESPLANDOR', 'DIFUSIÓN', 'EMPUJE', 'FORMATO', 'PAPEL', 'LUZ', 'GRANO']);
+      assert.deepEqual(before.labels, ['EXPOSICIÓN', 'LUCES', 'RESPLANDOR', 'DIFUSIÓN', 'EMPUJE', 'FORMATO', 'PAPEL', 'LUZ', 'GRANO', 'POLVO']);
       assert.ok(before.clear, 'CÁMARA cabe · ' + JSON.stringify(before));
       assert.ok(before.enteras >= 3, 'CÁMARA abre con tres fichas enteras o más: ' + JSON.stringify(before));
       assert.ok(before.numSecciones >= 2 && before.secciones === before.numSecciones, 'las pestañas de sección van en la fila de abajo de la bandeja: ' + JSON.stringify(before));

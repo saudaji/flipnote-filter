@@ -10,6 +10,8 @@ const { launch, openFlip, cierraPrimera } = require('./lib/harness.cjs');
 // FLASH) salieron de CÁMARA, CABEZAL, CUERPO y SALIDA hacia la pestaña nueva TOMA. Cotejado mando por mando contra la
 // v165 (13f6935) en las cuatro pantallas: ningún mando se perdió ni apareció; con este sensor, DREAMCAM, DOBLE y FALSO
 // COLOR dejan esas cuatro secciones y están en TOMA (PROTEGER y FLASH van escondidos por el sensor en las dos).
+// (v172 · POLVO) La huella cambió por un solo mando: la perilla POLVO (filmPolvo, de 0 a 10) en la sección CÁMARA de
+// FILM. Cotejado contra la v171 (8c301d3): es la única diferencia del censo.
 const CAPTURA = ['btnFilmDream', 'btnFilmProteger', 'btnFilmDoble', 'btnFilmFalso', 'btnFilmFlash'];
 function snapshot() {
   const panel = [...document.querySelectorAll('#palettes > .cs-pane')].find(p => p.offsetParent);
@@ -65,7 +67,7 @@ async function main() {
       console.log(width, piel, Object.keys(rows).length, digest);
       assert.deepEqual(captura, { cam: [], toma: CAPTURA, head: [], 'film-body': [], 'film-out': [], frame: [], stickers: [] },
         width + ' ' + piel + ' · las cinco teclas de captura de FILM están en TOMA y en ninguna otra sección');
-      assert.equal(digest, 'c23fe33ca59906517d936bdf9af85ce66e854dda003b201b608ecf328011d149');
+      assert.equal(digest, '1410ce127a46a0f2a418216f5f57a03d0f007660730689046958c357f226371b');
     }
   } finally { await browser.close(); }
 }

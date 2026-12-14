@@ -191,7 +191,7 @@ async function verifyQuality(page, fragment) {
   assert.equal(catalog.limit,null);
   assert.deepEqual(catalog.preview,[320,240,.5]);
   assert.ok(catalog.controls.some(c=>c.kind==='range'&&c.min!==c.max&&c.step&&c.initial!=null));
-  assert.equal(catalog.permitted.filter(l=>l.family==='FILM').length,16);
+  assert.equal(catalog.permitted.filter(l=>l.family==='FILM').length,17);
   const plain = await fileRender(page,fragment,'sin-efecto',{family:'none',variant:'none'});
   expectShape(media(fragment),media(plain.target));
   for (const [filter,key,target] of [['psnr','psnr_avg',40],['ssim','All',.97]]) {

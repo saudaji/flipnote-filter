@@ -22,7 +22,7 @@
 //  10 · el texto (teléfono): FORMATO a un toque (primera del riel a 395 px) y con un paso de deshacer; MOVIMIENTO por
 //       capa (la pieza se mueve); CURVA (la caja cambia y deshacer la regresa); VHS y PÍXEL pintan distinto de LISO;
 //       GRANO al nacer (sobre una foto > 0, sobre liso 0) que se come la orilla
-//  11 · REVELAR y DETRÁS (teléfono): PIEZA › REVELAR da SIN, las 16 películas de la cámara y DSI; un toque revela (un
+//  11 · REVELAR y DETRÁS (teléfono): PIEZA › REVELAR da SIN, las 17 películas de la cámara y DSI; un toque revela (un
 //       paso de deshacer, se guarda por id); con foto debajo se revela LO PUESTO (la foto lejos del título no cambia) y
 //       FOTO TAMBIÉN la pasa también a ella; DESHACER regresa la pieza de antes. DETRÁS en la tira del texto: su fila
 //       es la de abajo (✓ LISTO · BORRAR/DEVOLVER · TAMAÑO · ↶ · IMÁN · VER · PUNTA; teclas ≥ 44 px, sin encimados, se
@@ -829,7 +829,7 @@ async function revelarDetras(browser, origin, errors) {
   assert.deepEqual(await MANDOS(), [], 'la fila de REVELAR: teclas de 44 px o más');
   await tecla('#rail [data-k=todas]');
   const fila = await page.evaluate(() => [...document.querySelectorAll('#mobileTools .rejilla:not(.recientes) .ficha span')].map(b => b.textContent));
-  assert.equal(fila.length, 18, 'REVELAR: SIN, las 16 películas y DSI, dibujadas: ' + fila);
+  assert.equal(fila.length, 19, 'REVELAR: SIN, las 17 películas y DSI, dibujadas: ' + fila);
   assert.ok(fila[0] === 'SIN' && fila.includes('RETRATO 400') && fila.includes('B/N CLÁSICO 400') && fila.includes('CINE 500T') && fila.at(-1) === 'DSI', 'con los nombres de la cámara: ' + fila);
   assert.deepEqual(await MANDOS(), [], 'la hoja de REVELAR: teclas de 44 px o más');
   const pasos = await page.evaluate(() => previous.length);

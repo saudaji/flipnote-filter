@@ -1711,7 +1711,7 @@
   const SILVER_LIMIT = 28.125, SILVER_UM = Math.sqrt(SILVER_LIMIT * 35.15625);
   function silverPhoto(film, format, o, upp) {
     return !o.live && !o.sized && !o.shutter && o.grain !== false && !format.small && upp < SILVER_LIMIT &&
-      (film.key === 'BNFINO100' || film.key === 'BNCLASICO400');
+      (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
   }
 
   // La copia curva cambia la media cuando cambia la varianza. Centrar el grano

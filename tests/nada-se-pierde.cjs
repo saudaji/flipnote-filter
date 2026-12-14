@@ -38,7 +38,7 @@ async function recorrer(browser, piel) {
     assert.equal(cameras.length, 18);
     assert.equal(
       cameras.reduce((n, c) => n + c.variants.length, 0),
-      71
+      72
     );
     const visited = new Set();
     for (const c of cameras) {
@@ -60,7 +60,7 @@ async function recorrer(browser, piel) {
         visited.add(c.family + ':' + id);
       }
     }
-    assert.equal(visited.size, 71);
+    assert.equal(visited.size, 72);
     await abreCamaras(p, 'digital', tap);
     await tap('[data-strip-family="DSI"]');
     await abreCamaras(p, 'digital', tap);

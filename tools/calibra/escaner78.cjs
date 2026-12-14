@@ -3,8 +3,8 @@
 const { extraer, mide, fmt, azar } = require('./banco78.cjs');
 const E = extraer('escaner', [
   [50,52,'DET_LONG'],[63,63,'const CFG'],[354,385,'function squareToQuad'],
-  [509,519,'FOCAL_KEY'],[530,530,'cross3'],[693,747,'TORCH_FORZADA'],
-  [969,1033,'function teselaPeriodo'],[1050,1204,'function fft2']
+  [509,519,'FOCAL_KEY'],[530,530,'cross3'],[693,769,'TORCH_FORZADA'],
+  [991,1055,'function teselaPeriodo'],[1072,1226,'function fft2']
 ], 'squareToQuad,mapH,aspectOf,gainsOf,teselaPeriodo,teselaAzar,fft2,suaveDe,costura',
 {Math,localStorage:{getItem:()=>null}});
 
@@ -59,7 +59,7 @@ const plano=gains(()=>128);
 mide('C3 gris plano',1,plano[0]);
 mide('C3 gris en textura de ganancia',256/255,Math.round(plano[0]*255/2)*2/255);
 const split=gains(x=>x<96?32:224);
-mide('C3 ganancia máxima dos zonas',1.8,Math.max(...split),'>');
+mide('C3 ganancia máxima dos zonas',1.8,Math.max(...split),'≤');
 console.log('# C3 mínima',fmt(Math.min(...split)));
 mide('C3 razón lineal de 2 códigos proporcionales',4.595,(128/255)**2.2/(64/255)**2.2);
 
@@ -78,7 +78,7 @@ mide('C5 salto residual rampa',.996,255-s[255]+s[0]);
 
 // Comparar la primera DP con un camino general explícito en la misma rejilla.
 const ov=8,other=3,err=(a,b)=>+(b===0?a!==2:b===2?a!==5:false);
-const {run}=extraer('escaner',[[998,1016,'const lo']], 'run',
+const {run}=extraer('escaner',[[1020,1038,'const lo']], 'run',
   {ov,other,err,E:new Float32Array(ov*other),from:new Int8Array(ov*other)});
 const cut=run(null);
 mide('C5 coste DP restringida',1,cut.reduce((s,a,b)=>s+err(a,b),0),'≥');

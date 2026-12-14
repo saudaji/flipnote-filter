@@ -709,7 +709,7 @@
     }
     // v136: la luz es la luminancia, la misma ganancia para los tres canales (la v135 dividía canal por
     // canal: donde una cosa de color ocupaba una casilla, teñía de su contrario)
-    const lumCells = CFG.luzSinTinte ? cell.slice() : null;
+    const lumCells = CFG.luzSinTinte;
     if (lumCells) for (let k = 0; k < GRID * GRID; k++) { const y = cell[k * 3] * 0.299 + cell[k * 3 + 1] * 0.587 + cell[k * 3 + 2] * 0.114; cell[k * 3] = cell[k * 3 + 1] = cell[k * 3 + 2] = y; }
     // luz = la rejilla suavizada (gaussiana de 1,8 celdas —un 7,5 % del lado—, normalizada en los bordes):
     // lo que cambia más despacio que eso es luz; lo que se repite más seguido (la veta, el tejido), textura
@@ -730,6 +730,7 @@
       return out;
     };
     const light = pass(pass(cell, 1, 0), 0, 1), mean = [0, 0, 0];
+    if (lumCells && !linterna()) return boundedGains(light, cell);
     for (let k = 0; k < GRID * GRID; k++) for (let c = 0; c < 3; c++) mean[c] += light[k * 3 + c];
     for (let c = 0; c < 3; c++) mean[c] /= GRID * GRID;
     const gain = new Float32Array(GRID * GRID * 3);
@@ -744,6 +745,27 @@
     for (let k = 0; k < n; k++) { num += gain[k * 3] * y[k * 3]; den += y[k * 3]; }
     const m = num > 0 ? den / num : 1;
     for (let k = 0; k < n * 3; k++) gain[k] *= m;
+  }
+  // Primera rejilla sin linterna. Las tres componentes ya tienen la misma luminancia.
+  // Normalizar cambia los extremos. Acercarse a 1 lo mínimo para respetar ambos topes
+  // conserva la media ponderada, pues tanto 1 como la ganancia normalizada la conservan.
+  function boundedGains(light, cell) {
+    const gain = new Float32Array(light.length);
+    let mean = 0, sum = 0, weighted = 0, lo = GAIN_MAX, hi = GAIN_MIN;
+    for (let i = 0; i < light.length; i += 3) mean += light[i];
+    mean /= light.length / 3;
+    for (let i = 0; i < light.length; i += 3) {
+      gain[i] = clamp(mean / Math.max(4, light[i]), GAIN_MIN, GAIN_MAX);
+      const g = gain[i];
+      sum += cell[i]; weighted += cell[i] * g;
+      if (g < lo) lo = g;
+      if (g > hi) hi = g;
+    }
+    const m = weighted > 0 ? sum / weighted : 1;
+    const t = Math.min(1, hi * m > GAIN_MAX ? (GAIN_MAX - 1) / (hi * m - 1) : 1,
+      lo * m < GAIN_MIN ? (1 - GAIN_MIN) / (1 - lo * m) : 1);
+    for (let i = 0; i < gain.length; i += 3) gain[i] = gain[i + 1] = gain[i + 2] = 1 + t * (m * gain[i] - 1);
+    return gain;
   }
   // ¿Es una textura? En 6 × 6 casillas de la zona: el color de cada una (cromaticidad: la luz no la
   // cambia) y su detalle relativo (el salto de luz al vecino entre la luz: la sombra tampoco lo cambia).

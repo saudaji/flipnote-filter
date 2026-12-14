@@ -1701,6 +1701,26 @@
     if (!shoulders.has(id)) { shoulders.set(id, physics.lucesOf(film, value)); if (shoulders.size > 64) shoulders.delete(shoulders.keys().next().value); }
     return shoulders.get(id);
   }
+  // Plata en foto completa. Igualar la varianza de densidad al promediar sobre
+  // una abertura de 28,125 µm (35 mm a 1280), sin cambiar la forma del grumo.
+  const GRAIN_APERTURE = 28.125;   // µm, 25–32
+  // Autocorrelación en un eje del peso 1 - smoothstep(0, 1, |x|), para d >= 0.
+  function clumpCovariance(d) {
+    const a = Math.max(0, 2 - d), b = Math.max(0, 1 - d);
+    return a ** 5 * (0.3 - a / 5 + a * a / 35) + b ** 6 * (0.4 - 4 * b / 35);
+  }
+  function grainAperture(upp, cell) {
+    const k = GRAIN_APERTURE / upp, interpolated = cell > 1.2, coarse0 = 1.5 * (26 / 35);
+    let fine = interpolated ? coarse0 : 1, coarse = coarse0;
+    // Pares por muestra en una caja de k puntos. Los dos ejes son separables.
+    for (let j = 1; j < k; j++) {
+      const pairs = 2 * (1 - j / k), d = j / cell;
+      fine += pairs * (interpolated ? 1.5 * clumpCovariance(d) : Math.max(0, 1 - d));
+      coarse += pairs * 1.5 * clumpCovariance(0.43 * d);
+    }
+    return cell * Math.sqrt((0.64 + 0.36 * coarse0 ** 2) / (0.64 * fine ** 2 + 0.36 * coarse ** 2));
+  }
+
   // Tabla 1D de la curva inversa de la cámara (estimada por aparato o sRGB de respaldo; solo si PROTEGER/horquilla están activas).
   let srgbCrf = null;
   function uploadCrf(gl, lut) {
@@ -2005,7 +2025,10 @@
     gl.uniform3f(P.u.uDirR, d[0][0], d[0][1], d[0][2]); gl.uniform3f(P.u.uDirG, d[1][0], d[1][1], d[1][2]); gl.uniform3f(P.u.uDirB, d[2][0], d[2][1], d[2][2]);
     // el grumo de grano mide unas 11 micras: en puntos, según el formato; su fuerza baja con su lado
     const cell = Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
-    gl.uniform3f(P.u.uNoise, o.grain === false ? 0 : 1, cell, soften / (cell * upp));
+    let noise = soften / (cell * upp);
+    if (!o.live && !o.sized && !o.shutter && o.grain !== false && !format.small && upp < GRAIN_APERTURE &&
+        film.key === 'BNCLASICO400') noise *= grainAperture(upp, cell);
+    gl.uniform3f(P.u.uNoise, o.grain === false ? 0 : 1, cell, noise);
     if (nubes) {
       const nube = physics.cloudOf(stock);
       gl.uniform3f(P.u.uGrainPx, nube.um[0] / upp, nube.um[1] / upp, nube.um[2] / upp);
@@ -2327,7 +2350,9 @@
     if (!ensureGl()) return null;
     if (archiveWorker && options.acutancia > 0 && !globalThis.flipFilmAcutancia) importScripts('./film-acutancia.js');
     const w = options.w || source.width || source.videoWidth, h = options.h || source.height || source.videoHeight;
-    return develop(source, w, h, { stock: options.stock || 'RETRATO400', calibracion: options.calibracion, ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, resplandor: opticalLevel(options.resplandor), difusion: opticalLevel(options.difusion), acutancia: opticalLevel(options.acutancia), format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: !!options.mirror, crop: options.crop, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0, hdr: options.hdr || null, camEv: options.camEv || 0, crf: options.crf || null, falseColor: !!options.falseColor });
+    // Los cuadros de vídeo de archivo y las capas de composición fijan su propio tamaño.
+    return develop(source, w, h, { sized: !!(options.w || options.h),
+      stock: options.stock || 'RETRATO400', calibracion: options.calibracion, ev: options.ev || 0, push: options.push || 0, light: options.light | 0, luces: options.luces, resplandor: opticalLevel(options.resplandor), difusion: opticalLevel(options.difusion), acutancia: opticalLevel(options.acutancia), format: options.format == null ? physics.F35 : options.format, live: !!options.live, shutter: options.shutter || null, paper: options.paper, filter: options.filter, toner: options.toner, printKey: printKeyOf(copyValues(options)), grain: options.grain, mirror: !!options.mirror, crop: options.crop, sync: true, seed: options.seed == null ? 7.31 : options.seed, mode: options.mode || 0, hdr: options.hdr || null, camEv: options.camEv || 0, crf: options.crf || null, falseColor: !!options.falseColor });
   }
   if (archiveWorker) {
     self.flipFilmArchive = { develop: developOne, photoCap: PHOTO_CAP, available: () => ensureGl() && G.float };

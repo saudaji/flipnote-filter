@@ -2027,7 +2027,7 @@
     const cell = Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
     let noise = soften / (cell * upp);
     if (!o.live && !o.sized && !o.shutter && o.grain !== false && !format.small && upp < GRAIN_APERTURE &&
-        (film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200')) noise *= grainAperture(upp, cell);
+        film.key === 'BNCLASICO400') noise *= grainAperture(upp, cell);
     gl.uniform3f(P.u.uNoise, o.grain === false ? 0 : 1, cell, noise);
     if (nubes) {
       const nube = physics.cloudOf(stock);

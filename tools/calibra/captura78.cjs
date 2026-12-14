@@ -36,9 +36,12 @@ mide('A8 lóbulo relativo',.1,measure({data,width:32,height:16}).fraction);
 
 // Reloj sintético a intervalos conocidos. Sin inferir movimiento ni cadencia de un dispositivo.
 const reloj = {period:0,seq:0}, S = {shutter:true};
+// La preparación de las tablas y el shader pueden mover el bloque entero. Conservar sus anclas.
+const filmLines = require('node:fs').readFileSync(require.resolve('../../docs/film.js'), 'utf8').split('\n');
+const delta = filmLines.findIndex(line => line.includes('const PHOTO_CAP =')) + 1 - 2077;
 const {shutterFor,gateAt,cineSlot} = extraer('film', [
   [2077,2077,'SHUTTER_MS'],[2115,2131,'function shutterFor'],[2139,2147,'CINE_MS'],[2171,2188,'GATE']
-], 'shutterFor,gateAt,cineSlot', {S,G:{float:true},camMode:'video',cameraClock:()=>reloj,clamp:P.clamp});
+].map(([a,b,key]) => [a+delta,b+delta,key]), 'shutterFor,gateAt,cineSlot', {S,G:{float:true},camMode:'video',cameraClock:()=>reloj,clamp:P.clamp});
 for (const hz of [30,60,20]) {
   S.shotAt = 0;
   reloj.period = 1000/hz;

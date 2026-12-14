@@ -856,6 +856,20 @@
         return h;
       };
     })();
+    // Nivel de laboratorio después de la copia, para todos los grados y virados de FILM.
+    // Fijar Y del negro en el tramo lineal de sRGB y conservar el tinte y el gris medio.
+    function labBlack(copy) {
+      const black = 7 / (255 * 12.92);   // 5–10 códigos sRGB
+      const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      const floor = lum(copy([0, 0, 0])), slope = (black - floor) / (0.18 - floor);
+      return n => {
+        const c = copy(n), y = lum(c);
+        if (y >= 0.18) return c;
+        const k = 1 + slope * (0.18 - y) / y;
+        return [k * c[0], k * c[1], k * c[2]];
+      };
+    }
+
     // «grade»: el grado del papel (su contraste): 1 es el normal; menos, suave; más, duro (una
     // diapositiva no lleva papel). «toner»: el virado de la copia en blanco y negro.
     // «half»: la tabla del color va sin redondear a 8 bits (en media precisión flotante, como sRGB): con
@@ -868,11 +882,23 @@
       const made = film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
-      const print = shadowPrint(film, made.print, encF);
+      const lab = film.mono && film.key === 'BNCLASICO400';
+      const print = lab ? labBlack(made.print) : shadowPrint(film, made.print, encF);
       const enc = half ? v => toHalf(encF(v)) : v => Math.round(255 * encF(v)), one = half ? toHalf(1) : 255;
+      // monoPrint depende solo de la suma de las tres densidades. A lado 32 bastan 94 muestras.
+      const ramp = lab && Array.from({ length: 3 * size - 2 }, (_, i) => {
+        const x = i / (3 * (size - 1));
+        return print([x, x, x]).map(enc);
+      });
       for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
+        const o = 4 * ((b * size + g) * size + r);
+        if (ramp) {
+          const c = ramp[b + g + r];
+          out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = one;
+          continue;
+        }
         n[0] = r / (size - 1); n[1] = g / (size - 1); n[2] = b / (size - 1);
-        const rgb = print(n), o = 4 * ((b * size + g) * size + r);
+        const rgb = print(n);
         out[o] = enc(rgb[0]); out[o + 1] = enc(rgb[1]); out[o + 2] = enc(rgb[2]); out[o + 3] = one;
       }
       return { size, half, data: out, print, grayN: made.grayN, gain: made.gain, offset: made.offset };

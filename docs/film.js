@@ -880,6 +880,52 @@
       };
     }
 
+    // Acabado de la casa. Se calcula una sola vez en el positivo lineal, al hornear la tabla.
+    // SUAVE y NORMAL abren el pie. DURO conserva una pendiente incluso en la silueta.
+    function ocasoPrint(copy, grade) {
+      const hard = grade > 1, toe = grade < 1 ? 0.35 : 0.85;
+      const f = v => v > 216 / 24389 ? Math.cbrt(v) : (841 / 108) * v + 4 / 29;
+      const inv = v => v > 6 / 29 ? v * v * v : (108 / 841) * (v - 4 / 29);
+      return n => {
+        const [r, g, b] = copy(n);
+        const fy = f(0.2126729 * r + 0.7151522 * g + 0.072175 * b);
+        const L = 116 * fy - 16;
+        const a = 500 * (f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047) - fy);
+        const z = 200 * (fy - f((0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883));
+        const low = 1 - smooth(7, 25, L), high = smooth(50, 84, L) * (1 - smooth(84, 100, L));
+        const foot = hard ? 1 - 0.93 * low : 1;
+        const light = foot * L + (hard ? 1.3 * high : toe * low - 3.5 * high);
+
+        // CIELAB D65. Sin giro en el eje gris ni en los extremos de exposición.
+        const C = Math.hypot(a, z), h = (Math.atan2(z, a) * 180 / Math.PI + 360) % 360;
+        const m = smooth(4, 17, C) * smooth(7, 20, L) * (1 - smooth(81, 97, L));
+        const cold = smooth(183, 227, h) * (1 - smooth(268, 323, h));
+        const u = (h + 55) % 360, warm = smooth(0, 62, u) * (1 - smooth(96, 144, u));
+        const dark = 1 - smooth(38, 54, L), sun = smooth(34, 65, L);
+        // Color de piel y nube se solapan. Reservar el giro grande a los rojos
+        // muy saturados y conservar el refuerzo de croma del cálido en las luces.
+        const red = Math.max(smooth(44, 62, C), smooth(25, 36, C) * (1 - smooth(76, 90, u)));
+        const turn = 5 + red * (6 + 15 * sun);
+        const angle = m * ((5 + 4 * dark) * cold - turn * warm) * Math.PI / 180;
+        const gain = foot * (1 + m * (cold * (0.13 + 0.08 * dark) + warm * (-0.02 + 0.26 * sun)));
+        const cs = Math.cos(angle), sn = Math.sin(angle), t = (light + 16) / 116;
+        const x = 0.95047 * inv(t + gain * (a * cs - z * sn) / 500);
+        const y = inv(t), zz = 1.08883 * inv(t - gain * (a * sn + z * cs) / 200);
+
+        // Hacia el neutro de igual Y. La norma sexta con un 1 adicional domina
+        // a cada excursión relativa y evita un quiebre al tocar la frontera.
+        const rgb = mul3(XYZ2RGB, [x, y, zz]);
+        if (y <= 0 || y >= 1) return x3(clamp(y, 0, 1));
+        let sum = 1;
+        for (const v of rgb) {
+          const q = (v - y) / (v < y ? y : 1 - y);
+          sum += q ** 6;
+        }
+        const scale = sum ** (-1 / 6);
+        return rgb.map(v => clamp(y + scale * (v - y), 0, 1));
+      };
+    }
+
     // «grade»: el grado del papel (su contraste): 1 es el normal; menos, suave; más, duro (una
     // diapositiva no lleva papel). «toner»: el virado de la copia en blanco y negro.
     // «half»: la tabla del color va sin redondear a 8 bits (en media precisión flotante, como sRGB): con
@@ -893,7 +939,8 @@
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
-      const print = lab ? labBlack(made.print) : shadowPrint(film, made.print, encF);
+      const copy = lab ? labBlack(made.print) : shadowPrint(film, made.print, encF);
+      const print = film.key === 'OCASO400' && !opts.cine ? ocasoPrint(copy, grade) : copy;
       const enc = half ? v => toHalf(encF(v)) : v => Math.round(255 * encF(v)), one = half ? toHalf(1) : 255;
       // monoPrint depende solo de la suma de las tres densidades. A lado 32 bastan 94 muestras.
       const ramp = lab && Array.from({ length: 3 * size - 2 }, (_, i) => {

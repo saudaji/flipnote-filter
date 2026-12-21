@@ -171,20 +171,30 @@
     const tilt = window.flipLight && flipLight.tilt ? flipLight.tilt() : null;
     const ax = tilt ? clamp(tilt.x, -1, 1) * 0.085 : 0, ay = tilt ? clamp(tilt.y, -1, 1) * 0.085 : 0;
     const moving = ax !== 0 || ay !== 0;
+    // (Los campos van en variables propias y cada celda hereda de la anterior los vecinos que ya leyó: la
+    //  cuenta es la misma, en el mismo orden; solo se leen 6 valores nuevos por celda en vez de 18.)
+    const F0 = Fm, K0 = Km, W0 = Wx, w = GW;
     for (let s = 0; s < steps; s++) {
+      const A = U, B = V, A1 = U1, B1 = V1;
       for (let y = 1; y < GH - 1; y++) {
-        for (let i = y * GW + 1, end = y * GW + GW - 1; i < end; i++) {
-          const u = U[i], v = V[i], wx = Wx[i], wy = 0.4 - wx;
-          const ul = U[i - 1], ur = U[i + 1], uu = U[i - GW], ud = U[i + GW];
-          const vl = V[i - 1], vr = V[i + 1], vu = V[i - GW], vd = V[i + GW];
-          let lapU = wx * (ul + ur) + wy * (uu + ud) + 0.05 * (U[i - GW - 1] + U[i - GW + 1] + U[i + GW - 1] + U[i + GW + 1]) - u;
-          let lapV = wx * (vl + vr) + wy * (vu + vd) + 0.05 * (V[i - GW - 1] + V[i - GW + 1] + V[i + GW - 1] + V[i + GW + 1]) - v;
-          const uvv = u * v * v, F = Fm[i];
-          let du = DU * lapU - uvv + F * (1 - u), dv = DV * lapV + uvv - (F + Km[i]) * v;
+        let i = y * w + 1;
+        const end = y * w + w - 1;
+        let ul = A[i - 1], u = A[i], uul = A[i - w - 1], uu = A[i - w], udl = A[i + w - 1], ud = A[i + w];
+        let vl = B[i - 1], v = B[i], vul = B[i - w - 1], vu = B[i - w], vdl = B[i + w - 1], vd = B[i + w];
+        for (; i < end; i++) {
+          const wx = W0[i], wy = 0.4 - wx;
+          const ur = A[i + 1], uur = A[i - w + 1], udr = A[i + w + 1];
+          const vr = B[i + 1], vur = B[i - w + 1], vdr = B[i + w + 1];
+          const lapU = wx * (ul + ur) + wy * (uu + ud) + 0.05 * (uul + uur + udl + udr) - u;
+          const lapV = wx * (vl + vr) + wy * (vu + vd) + 0.05 * (vul + vur + vdl + vdr) - v;
+          const uvv = u * v * v, F = F0[i];
+          let du = DU * lapU - uvv + F * (1 - u), dv = DV * lapV + uvv - (F + K0[i]) * v;
           if (moving) { du -= (ax * (ur - ul) + ay * (ud - uu)) * 0.5; dv -= (ax * (vr - vl) + ay * (vd - vu)) * 0.5; }
           const nu = u + du * DT, nv = v + dv * DT;
-          U1[i] = nu < 0 ? 0 : nu > 1 ? 1 : nu;
-          V1[i] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
+          A1[i] = nu < 0 ? 0 : nu > 1 ? 1 : nu;
+          B1[i] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
+          ul = u; u = ur; uul = uu; uu = uur; udl = ud; ud = udr;
+          vl = v; v = vr; vul = vu; vu = vur; vdl = vd; vd = vdr;
         }
       }
       // Los bordes de la rejilla copian a su vecino de dentro (nada entra ni sale).
@@ -214,22 +224,28 @@
     const out = renderTarget.buffer, level = S.level, lo = level.lo, inv = 1 / (level.hi - lo), gain = level.gain;
     const kx = GW / sw, ky = GH / sh, invert = opt.invert;
     const pal = PALETTES[opt.palette], LUT = pal.lut, front3 = pal.front, edge3 = pal.edge, back = pal.back, dot = pal.dot, th = pal.thread;
+    // (La columna de cada punto en la rejilla es la misma en todas las filas: se calcula una vez.)
+    if (!S.cols || S.cols.length !== sw || S.colsGW !== GW) {
+      S.cols = new Int32Array(sw); S.frac = new Float64Array(sw); S.colsGW = GW;
+      for (let x = 0; x < sw; x++) { const cx = clamp((x + 0.5) * kx - 0.5, 0, GW - 1.001), x0 = cx | 0; S.cols[x] = x0; S.frac[x] = cx - x0; }
+    }
+    const cols = S.cols, frac = S.frac, Vn = V, Rn = Rx;
     for (let y = 0; y < sh; y++) {
       const row = y * sw, down = y < sh - 1 ? sw : 0, scan = (y & 1) ? 0.8 : 1;
       const cy = clamp((y + 0.5) * ky - 0.5, 0, GH - 1.001), y0 = cy | 0, ty = cy - y0, r0 = y0 * GW, r1 = r0 + GW;
       for (let x = 0; x < sw; x++) {
         const idx = row + x, L = lum[idx];
-        const cx = clamp((x + 0.5) * kx - 0.5, 0, GW - 1.001), x0 = cx | 0, tx = cx - x0;
+        const x0 = cols[x], tx = frac[x];
         const a = r0 + x0, b = r1 + x0;
         const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
-        const v = V[a] * w00 + V[a + 1] * w10 + V[b] * w01 + V[b + 1] * w11;
-        const front = Rx[a] * w00 + Rx[a + 1] * w10 + Rx[b] * w01 + Rx[b + 1] * w11;
+        const v = Vn[a] * w00 + Vn[a + 1] * w10 + Vn[b] * w01 + Vn[b + 1] * w11;
         // Lo digital: el fósforo solo sabe siete niveles; entre uno y otro, tramado de 2 × 2.
         const q = Math.min(7, (v * 17 + BAYER2[((y & 1) << 1) | (x & 1)] * 0.25) | 0);
         let r, g, bl;
         if (q > 0) {
           const at = ((q * 36.4) | 0) * 3;
           r = LUT[at]; g = LUT[at + 1]; bl = LUT[at + 2];
+          const front = Rn[a] * w00 + Rn[a + 1] * w10 + Rn[b] * w01 + Rn[b + 1] * w11;
           if (front > 0.006) {                                              // frente vivo: lima incandescente
             const k = front >= 0.03 ? 1 : (front - 0.006) / 0.024;
             r += (front3[0] - r) * k; g += (front3[1] - g) * k; bl += (front3[2] - bl) * k;

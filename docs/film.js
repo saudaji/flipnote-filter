@@ -2282,6 +2282,11 @@
     S.probe = requestAnimationFrame(tick);
   }
   const PHOTO_CAP = 2560, VIDEO_CAP = 1280, SHUTTER_MS = 1000 / 48;   // el obturador de 180° a 24 cuadros: 1/48 de segundo abierto
+  // La toma de vídeo se revela a su tamaño entero (1920 de largo) si la cámara trae 1080 líneas y el aparato ha ido
+  // desahogado; si no, a 1280 como siempre. Se decide al arrancar la toma y no cambia a media grabación. («tope»: lo
+  // que index.html apunta de un aparato que perdió cuadros en una toma anterior.)
+  const TOMA_CAP = 1920;
+  const topeToma = (srcW, srcH) => (S.scale < 1 || S.tier > 0 || Math.min(srcW, srcH) < 1000 ? VIDEO_CAP : Math.min(TOMA_CAP, (globalThis.flipToma && globalThis.flipToma.tope) || TOMA_CAP));
   // El reloj de la cámara: cuándo llega un cuadro NUEVO y cuánto después del anterior. (El visor puede
   // repintar el mismo cuadro; medir movimiento entre un cuadro y él mismo daría «nada se mueve» y la
   // estela parpadearía.)
@@ -2413,8 +2418,8 @@
     // con dos relojes, unos cuadros salían repetidos —con el grano quieto— y otros se perdían.
     let C = null;
     if (motion) {
-      const k = Math.min(1, VIDEO_CAP / Math.max(outW, outH));
-      S.video = { w: Math.max(16, Math.round(outW * k)), h: Math.max(16, Math.round(outH * k)), until: started + 400 };
+      const cap = S.video && started < S.video.until ? S.video.cap : topeToma(srcW, srcH), k = Math.min(1, cap / Math.max(outW, outH));
+      S.video = { cap, w: Math.max(16, Math.round(outW * k)), h: Math.max(16, Math.round(outH * k)), until: started + 400 };
       C = cineSlot(Number.isFinite(opts.now) ? opts.now : started);
     }
     const filming = !capture && S.video && started < S.video.until && Math.abs(S.video.w / S.video.h - outW / outH) < 0.02;

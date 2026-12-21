@@ -7944,6 +7944,7 @@ function _applyCamState() {
   if (camFamily === 'CLON') window.flipClonFilm?.syncUI();
   else if (editMode === 'film') window.flipFilm?.syncUI();
   window.flipCaptura?.onCamState();
+  _camAjustaMedida();
   if (editMode === 'fx') _syncFxCamUI();
   if (editMode === 'press') {
     document.getElementById('pressRegRow').classList.toggle('visible', camVariant !== 'DIARIO');
@@ -11884,7 +11885,40 @@ try { camSerialSwitch = localStorage.getItem('flip.cam.serial') === '1'; } catch
 function _camConstraints(facing) {
   // 30 cuadros por segundo: ninguna cámara de FLIP pinta más deprisa, y un sensor a 60 (lo que
   // entregan por defecto algunos teléfonos) gasta el doble —sensor, copia y subida— para lo mismo.
-  return { video:{ facingMode:facing, width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:30} }, audio:false };
+  const m = _camMedida();
+  return { video:{ facingMode:facing, width:{ideal:m.w}, height:{ideal:m.h}, frameRate:{ideal:30} }, audio:false };
+}
+// La medida que se le pide a la cámara. Para ver y para la foto basta 1280 × 720 (la foto pide además su toma entera
+// al sensor); en VIDEO, con una cámara de imagen fina, 1920 × 1080: con 720 líneas una toma de 1080 era un
+// 720 estirado. Se cambia al pasar a VIDEO (y al volver), nunca con una toma en marcha.
+const CAM_MEDIDA = { w: 1280, h: 720 }, CAM_MEDIDA_VIDEO = { w: 1920, h: 1080 };
+function _camMedida() {
+  try { return camMode === 'video' && _getSafeActiveTab() === 'cam' && !window.flipPortal?.active && _flipResolutionId() === 'high' && _flipFuenteFina(camFamily) ? CAM_MEDIDA_VIDEO : CAM_MEDIDA; }
+  catch (_) { return CAM_MEDIDA; }                          // (al arrancar la página todavía no hay modo ni familia)
+}
+let _camMedidaTurno = 0, _camMedidaOrden = null;
+async function _camAjustaMedida() {
+  const track = stream && stream.getVideoTracks()[0], turno = ++_camMedidaTurno;
+  if (!track || track.readyState !== 'live' || typeof track.applyConstraints !== 'function' || !track.getSettings) return false;
+  const pedida = () => { const v = ((track.getConstraints && track.getConstraints()) || {}).width; return (v && (v.ideal ?? v.exact)) || CAM_MEDIDA.w; };
+  if (pedida() === _camMedida().w) return true;
+  const lista = () => turno === _camMedidaTurno && track.readyState === 'live' && stream && stream.getVideoTracks()[0] === track
+    && !_flipRecStarting && !(recorder && recorder.state !== 'inactive');
+  const aplica = async () => {
+    if (!lista()) return false;
+    const m = _camMedida(), base = (track.getConstraints && track.getConstraints()) || {};
+    if (pedida() === m.w) return true;
+    try { await track.applyConstraints({ ...base, width: { ideal: m.w }, height: { ideal: m.h }, frameRate: { ideal: 30 } }); }
+    catch (_) { return false; }                             // (la cámara no quiso: se queda en la que estaba)
+    if (pedida() !== _camMedida().w) setTimeout(_camAjustaMedida, 0);   // (mientras tanto se cambió de idea)
+    return true;
+  };
+  // (en la misma cola que las órdenes de exposición y foco: ninguna pisa a la otra. Una toma que arranca justo
+  //  ahora espera a que la cámara termine el cambio, ver «lista»)
+  const orden = Promise.resolve(window.flipCaptura?.ordenar ? window.flipCaptura.ordenar(track, aplica) : aplica()).catch(() => false);
+  _camMedidaOrden = orden;
+  orden.then(() => { if (_camMedidaOrden === orden) _camMedidaOrden = null; });
+  return orden;
 }
 async function _reopenCamera(facing) {
   try {
@@ -12932,6 +12966,7 @@ function switchTab(tab, casete = false) {
   if (!isAscii) _resetTypoTransient(false);
   if (!isAscii) asciiRecordingHighQuality = false;
   display.style.display = isCam ? 'block' : 'none';
+  _camAjustaMedida();
   asciiArea.classList.toggle('visible', isAscii);
   document.getElementById('sonoArea'   ).classList.toggle('visible', isSono && !casete);
   document.getElementById('wmpArea'    ).classList.toggle('visible', isWmp);
@@ -14820,6 +14855,7 @@ function _renderFlipSettingsSections() {
     btn.setAttribute('aria-label', opt.aria);
     btn.addEventListener('click', async () => {
       if (opt.id === 'lofi') flipAudioSettings.effects.lofi.enabled = true;
+      _camAjustaMedida();
       flipAudioSettings.audioMode = opt.id;
       let keepMode = true;
       if (opt.id !== 'off') keepMode = await flipAudioEngine.primeFromGesture(flipAudioSettings);
@@ -15618,6 +15654,7 @@ function _getCamRecordingOptions(video = false) {
   if (camFamily === 'FILM') options.cine = 24;
   options.fino = FLIP_TRAMA_FINA.has(camFamily);           // (grano o trama fina: más caudal)
   options.renderFrame = ({ ctx, width, height, now, dims, still, cuadro }) => {
+function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipResolutionId() !== 'low'; }
     // These effects accumulate history on the live canvas; sample the exact presented frame.
     // (con la gráfica, caskia.js pinta la foto a su tamaño desde el mismo estado que el visor)
     if (camFamily === 'CASKIA' && camVariant !== 'STD' && !(window.flipCaskia && flipCaskia.drawsCapture())) {
@@ -15638,7 +15675,7 @@ function _getCamRecordingOptions(video = false) {
     });
     _renderCamStickerLayer(ctx, false);
   };
-  const fina = video && FLIP_FUENTE_FINA.has(camFamily);
+  const fina = video && _flipFuenteFina(camFamily);
   if (fina) flipSensor.fino(vid, true);
   options.onStop = () => {
     if (fina) flipSensor.fino(vid, false);
@@ -15654,6 +15691,16 @@ function waitForCameraFrame(video) {
     const handle = video.requestVideoFrameCallback(() => { clearTimeout(timer); resolve(); });
   });
 }
+  if (video) {
+    flipSensor.toma(vid, true); options.llegado = () => flipSensor.llegado(vid);
+    // La toma arranca con el primer cuadro entero ya en la mano: si no, empezaba con uno o dos cuadros de la copia
+    // chica del visor (blandos), y FILM decide su tamaño de revelado con el primero.
+    options.lista = async () => {
+      if (_camMedidaOrden) await Promise.race([_camMedidaOrden, new Promise(r => setTimeout(r, 1500))]);
+      const tope = performance.now() + 700, fast = flipSensor.usable(vid);
+      while (performance.now() < tope && !(flipSensor.llegado(vid) && (!fast || !fina || (flipSensor.current(vid) || {}).width >= vid.videoWidth))) await new Promise(r => setTimeout(r, 8));
+    };
+  }
 let flashPhotoPending = false;
 async function cameraPhoto() {
   const family = camFamily, variant = camVariant, tab = activeTab, mode = camMode, source = stream;
@@ -16128,6 +16175,7 @@ btnCap.addEventListener('click', async () => {
   if (camMode === 'foto') {
     // Take photo
     if (_photoBusy) {
+  _camAjustaMedida();
       window.flipObturador?.cortaDream();
       return;
     }

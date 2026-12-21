@@ -1198,7 +1198,7 @@
     #endif
     varying vec2 vUv;
     uniform sampler2D uSrc, uTone, uRamp;
-    uniform float uSoftDetail; ${shader81()}
+    uniform float uSoftDetail;
     uniform vec4 uCrop;            // de dónde se lee la fuente: origen y tamaño, en sus coordenadas
     uniform vec2 uRes;             // tamaño de la salida, en píxeles
     uniform float uMirror, uCells, uScale, uSeed, uReveal, uAim, uLimited, uEdge, uVig, uSat, uRampMix, uPalN, uFlat;
@@ -1267,6 +1267,7 @@
     float bayer2(vec2 a) { a = mod(floor(a), 4.); return fract(a.x / 2. + a.y * a.y * .75); }
     float bayer4(vec2 a) { return bayer2(.5 * a) * .25 + bayer2(a); }
     vec3 source(vec2 q) { return texture2D(uSrc, uCrop.xy + vec2(uMirror > .5 ? 1. - q.x : q.x, q.y) * uCrop.zw).rgb; }
+    ${shader81()}
     void main() {
       float aspect = uRes.x / uRes.y;
       vec2 uv = vUv, q = uv;
@@ -1323,9 +1324,8 @@
         float delta = abs(center - p.x);
         float keep = mix(.06, .68, smoothstep(.012, .082, delta));
         p.x = mix(p.x, center, keep);
-        // Tanto el grado como la curva parten de esta misma entrada.
-        // La diferencia se recupera antes del transporte, en unidades
-        // de la escena. No se añade luz después de colorear la salida.
+        // El grado y el transporte parten de esta misma luz.
+        // No se añade luz después de colorear la salida.
         inputColor = p;
       }
       if(cells>0. && uBandModel.x>.5)p=cellLab;
@@ -1453,7 +1453,7 @@
         e=0.;
       }
       if (monoLight >= 0.) { p = vec3(monoLight,0.,0.); e = 0.; }
-      if (uPhoto81 > .5) { p.yz = colors81(p, inputColor); e = 0.; }
+      if (uPhoto81 > .5) { response81(p, inputColor, q); e = 0.; }
       vec2 c = uv - .5;
       p.x *= 1. - uVig * dot(c, c) * 2.2;
       float gcells = uGrain.y * uScale;
@@ -1473,8 +1473,8 @@
           + uGrainOct.w * grainLayer(mat2(.5, -.8660, .8660, .5) * g0 * .125, px * 8., uSeed + 53.9);
         float gl = clamp(p.x, 0., 1.);
         float gt = gl < .3 ? mix(uGrainTone.x, uGrainTone.y, clamp((gl - .075) / .225, 0., 1.)) : gl < .6 ? mix(uGrainTone.y, uGrainTone.z, (gl - .3) / .3) : mix(uGrainTone.z, uGrainTone.w, clamp((gl - .6) / .275, 0., 1.));
-        // (nunca más de lo que el punto tiene de luz: ver abajo)
-        float hold = min(uGrain.x * gt, gl * 1.2) / uGrain.x;
+        // En la salida anclada, la conversión a pantalla vuelve a amplificar el ruido.
+        float hold = min(uGrain.x * gt, gl * 1.2) / uGrain.x * (uSoftDetail > .5 && uPhoto81 > 1.5 ? .36 : 1.);
         p.x += g * hold;
         if (uGrainFine.y > 0.) {
           vec2 ca = mat2(.9848, -.1736, .1736, .9848) * g0 * .5;
@@ -1587,7 +1587,7 @@
       } else {
         // Color continuo: la trama, si la hay, modula la luz.
         p.x += (thr - .5) * uDither.w * .34 * step(.5, uDither.x);
-        col = rgb(mix(p, uInk, e));
+        col = rgb(mix(p, uInk, e)); if (uPhoto81 > 1.5) col = display81(col);
       }
       if (uBandRange.z > 0.) col *= uBandRange.z;
       if (uCA != 0. && uGrade.x < .5) col = mix(separated, col, .35);
@@ -1665,7 +1665,7 @@
         float scaled=clamp(value/27.,0.,1.)*255.;
         gl_FragColor=vec4(floor(scaled)/255.,fract(scaled),0.,1.);return;
       }
-      if (uMode > 2.5) { gl_FragColor = vec4(enc(uEnergy * (lin(texture2D(uA, vT).rgb) + uGain * lin(texture2D(uB, vT).rgb))), 1.); return; }
+      ${shoulder81()}
       if (uMode > .5 && uMode < 1.5) {
         s = lin(texture2D(uA, vT).rgb) * uK[0];
         for (int i = 1; i < 5; i++) s += (lin(texture2D(uA, vT + uStep * float(i)).rgb) + lin(texture2D(uA, vT - uStep * float(i)).rgb)) * uK[i];
@@ -1712,7 +1712,7 @@
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       G.colors81 = tex(4, gl.LINEAR); G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uColors81','uPhoto81','uSoftDetail','uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandModel','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uClarityMax', 'uGrainOct', 'uGrainFine', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uBase81','uKey81','uColors81','uPhoto81','uSoftDetail','uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandModel','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uClarityMax', 'uGrainOct', 'uGrainFine', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
       gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
@@ -2156,8 +2156,9 @@
       G.look = look; G.pairedActive = paired; G.sceneAt = -1;
     }
     const photo = !look.exact && !extra.plain && !extra.aim && !extra.mask && scene.samples && color81(look);
-    if (G.sceneAt !== scene.version || scene.version == null || !!photo !== G.photo81) {
-      G.photo81 = !!photo;
+    const anchored = photo && light81(look);
+    if (G.sceneAt !== scene.version || scene.version == null || !!photo !== G.photo81 || anchored !== G.anchored81) {
+      G.photo81 = !!photo; G.anchored81 = anchored;
       if (look.transferV >= 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
         const precise=look.transferV>=3;
         const contour=look.transferV>=4 && !look.pixel && look.screen.type==='none';
@@ -2169,8 +2170,8 @@
         }
         gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
-      // (quien clona el reparto: si lo que hay delante es la propia referencia, puesto a puesto con ella)
-      if (!look.exact && clones(look)) cloneCurve(look, scene.hist, toneBytes, paired ? 1 : null);
+      if (anchored) curve81(look, source, crop, toneBytes);
+      else if (!look.exact && clones(look)) cloneCurve(look, scene.hist, toneBytes, paired ? 1 : null);
       else toneCurve(paired ? {...look, absoluteTone:false} : look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tone);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, toneBytes);
@@ -2194,8 +2195,7 @@
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, OT_N * OT_N, OT_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       }
     }
-    // La suavidad de la referencia: la escena se desenfoca antes de pintarla (en un lienzo pequeño:
-    // el desenfoque mide siempre unos 2 puntos de ese lienzo, sea cual sea el tamaño de la salida).
+    // Pasada óptica a escala reducida, con σ de unos dos puntos en ese lienzo.
     const radialOnly=graded && look.grade[0]===11;
     const plain = extra.aim || extra.plain, soft = !plain && !radialOnly && look.soft > 0 ? look.soft : 0;
     let glow = !plain && !radialOnly && look.glow && look.glow.amount > 0 && !(graded && look.ca && look.glow.tint
@@ -2247,7 +2247,7 @@
     const clar = !plain && look.clarity && look.clarity.gain > 0 && look.clarity.size > 0
       && !(cloning && look.grade && BY_LIGHT.includes(look.grade[0])) ? look.clarity : null;
     gl.uniform1f(u.uSoftDetail, detail ? 1 : 0);
-    gl.uniform1f(u.uPhoto81, photo ? 1 : 0);
+    gl.uniform1f(u.uPhoto81, anchored ? 2 : photo ? 1 : 0);
     gl.uniform1i(u.uColors81, photo ? 4 : 0);
     if (photo) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, G.colors81); }
     let blurred = diffuse;
@@ -2318,7 +2318,7 @@
         const green=clamp((128-look.grade[9])/60,0,1);
         tint=tint.map(v=>1+(v-1)*(.16+.22*green));
       }
-      pass(3, main.tex, after, w, h, { step: [0, 0], plus: g1.tex, energy:headroom ? 2 : 1, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
+      pass(3, main.tex, after, w, h, { step: [0, 0], plus: g1.tex, from: anchored ? -look.luz81[2] : null, energy:headroom ? 2 : 1, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
     }
@@ -4314,7 +4314,7 @@
     if (!photo81(look)) return;
     // La referencia tal como se ve, incluido su velo. Cotas de muestreo
     // independientes de la resolución y de la cuadrícula del JPEG.
-    const bands = new Float64Array(20), count = Math.min(65536, data.length / 4);
+    const bands = new Float64Array(20), count = Math.min(65536, data.length / 4), lights = new Float32Array(count);
     for (let k = 0; k < count; k++) {
       const i = 4 * Math.floor((k + .5) * data.length / (4 * count));
       const r = linear81[data[i]], g = linear81[data[i+1]], b = linear81[data[i+2]];
@@ -4324,9 +4324,12 @@
       const L = .2104542553*l + .793617785*m - .0040720468*s;
       const A = 1.9779984951*l - 2.428592205*m + .4505937099*s;
       const B = .0259040371*l + .7827717662*m - .808675766*s;
+      lights[k] = clamp(L,0,1);
       const j = 4 * clamp(Math.floor(5*L), 0, 4);
       bands[j] += A; bands[j+1] += B; bands[j+2] += Math.hypot(A,B); bands[j+3]++;
     }
+    lights.sort();
+    look.luz81 = [.01,.5,.99].map(q=>+lights[Math.ceil(q*count)-1].toFixed(6));
     look.color81 = Array.from(bands, (v, i) =>
       +(v / (i % 4 === 3 ? count : bands[i - i%4 + 3] || 1)).toFixed(6));
   }
@@ -4384,6 +4387,10 @@
       const radius = band(2);
       for (const p of group) { center[0] += p.a/group.length; center[1] += p.b/group.length; }
       const confidence = Math.min(1, bands[j+3]*40);
+      // El halo diluye la croma, mientras que una nube unidireccional
+      // casi no la pierde al promediar los cuantiles vecinos.
+      const concentration = Math.hypot(band(0),band(1))/Math.max(.001,radius);
+      const lift = look.glow ? 1.12 : 1 - .06*clamp((concentration-.8)*8,0,1);
       const A = center[0] + .25*confidence*(band(0)-center[0]);
       const B = center[1] + .25*confidence*(band(1)-center[1]);
       const samples = [];
@@ -4412,7 +4419,7 @@
       rows.push(points.map(([a,b]) => {
         const local = Math.hypot(a,b);
         const gain = 1 + confidence*(clamp(radius/Math.max(.004,.55*average+.45*local),.52,1.45)-1);
-        return [a*gain,b*gain];
+        return [a*gain*lift,b*gain*lift];
       }));
     }
     const table = { ot: look.ot, bands, rows };
@@ -4449,14 +4456,136 @@
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D,G.colors81);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,NX81,NY81,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
   }
+  function light81(look) {
+    const q = look.luz81;
+    return Array.isArray(q) && q.length === 3 && q.every(Number.isFinite) &&
+      q[0] >= 0 && q[0] <= q[1] && q[1] <= q[2] && q[2] <= 1;
+  }
+  const meter81 = {canvas:null,ctx:null};
+  function curve81(look, source, crop, out) {
+    // El 1 % del visor de 32 × 24 son solo ocho puntos. Medir la misma
+    // ventana con más muestras. No reducir mezclando zonas de luz distinta.
+    const n=96, m=surface(meter81,n,n), w=source.videoWidth||source.naturalWidth||source.width;
+    const h=source.videoHeight||source.naturalHeight||source.height;
+    m.ctx.imageSmoothingEnabled=false;
+    m.ctx.drawImage(source,crop[0]*w,crop[1]*h,crop[2]*w,crop[3]*h,0,0,n,n);
+    const data=m.ctx.getImageData(0,0,n,n).data, tmp=new Float32Array(3);
+    const hist=new Uint32Array(256), total=n*n;
+    let sumC=0;
+    for(let i=0;i<data.length;i+=4){
+      toLab(data[i],data[i+1],data[i+2],tmp,0);
+      sumC += Math.hypot(tmp[1],tmp[2]);
+      hist[clamp(Math.floor(tmp[0]*256),0,255)]++;
+    }
+    const target=look.luz81.slice(), anchors=[.01,.5,.99], x=[], y=[], q=look.cdf;
+    const t=new Float64Array(256), slope=6;
+    for(let k=0, sum=0; k<256; k++){
+      const p=(sum+.5*hist[k])/total, f=p*(q.length-1), a=Math.min(q.length-2,Math.floor(f));
+      t[k]=255*(q[a]+(q[a+1]-q[a])*(f-a));
+      sum+=hist[k];
+      while(x.length<3 && sum>=anchors[x.length]*total)x.push(k);
+    }
+    // Si el sujeto con color ocupa una parte pequeña de una escena neutra,
+    // alinear solo los extremos en su interior. La mediana del fondo no
+    // debe comprimir los rasgos del sujeto. El peso no depende de su posición.
+    const avg = sumC/total, span = (x[2]-x[0])/255;
+    const compress = (target[2]-target[1]) / Math.max(.01,(x[2]-x[1])/255);
+    const preserve = softDetail(look) ? clamp((.036-avg)/.014,0,1)*clamp((.95-compress)/.25,0,1) : 0;
+    const gain = Math.min(2,(target[2]-target[0])/Math.max(.05,span));
+    G.gl.uniform3f(G.u.uKey81,preserve,gain,target[0]-gain*x[0]/255);
+    const dark = look.palette[0], base = look.palette[look.shares.indexOf(Math.max(...look.shares))];
+    const accent = look.palette.reduce((p,q) => q[0] < base[0] &&
+      Math.hypot(q[1],q[2]) > Math.hypot(p[1],p[2]) ? q : p, dark);
+    G.gl.uniform4f(G.u.uBase81, .68*dark[1]+.32*accent[1], .68*dark[2]+.32*accent[2], base[1],base[2]);
+    // Reservar espacio para las colas que añade el grano al final.
+    const grain = grainOctaves(look);
+    if (grain) {
+      const sigma = Math.hypot(...grain.a)*(softDetail(look) ? .55 : 1);
+      target[0] += Math.min(.5*(target[1]-target[0]),.95*sigma);
+      target[2] -= Math.min(.5*(target[2]-target[1]),.4*sigma);
+    }
+    if (look.glow) target[1] -= Math.min(.012*look.glow.amount,.4*(target[1]-target[0]));
+    // Error mínimo en norma infinito de los tres anclajes. Dos anclas
+    // coincidentes no pueden separar dos tonos por más que se estire.
+    let err=0;
+    for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)
+      err=Math.max(err,(255*(target[j]-target[i])-slope*(x[j]-x[i]))*.5);
+    for(let i=0;i<3;i++){
+      let lo=0, hi=255;
+      for(let j=0;j<3;j++){
+        lo=Math.max(lo,255*target[j]-err-slope*Math.max(0,x[j]-x[i]));
+        hi=Math.min(hi,255*target[j]+err+slope*Math.max(0,x[i]-x[j]));
+      }
+      y.push(clamp(target[i]*255,lo,hi));
+    }
+    // Limitar la curva de cuantiles con los conos de las anclas.
+    // La media de los dos barridos centra la transición.
+    const fwd=new Float64Array(256);
+    for(let k=0;k<256;k++){
+      for(let j=0;j<3;j++)t[k]=clamp(t[k],y[j]-slope*Math.max(0,x[j]-k),y[j]+slope*Math.max(0,k-x[j]));
+      if (preserve && k>x[0] && k<x[2]) {
+        const j=k<=x[1]?0:1;
+        const line=y[j]+(y[j+1]-y[j])*(k-x[j])/(x[j+1]-x[j]);
+        t[k]+=.72*preserve*(line-t[k]);
+      }
+      fwd[k]=k?clamp(t[k],fwd[k-1],fwd[k-1]+slope):t[k];
+    }
+    let back=t[255];
+    for(let k=255;k>=0;k--){
+      back=clamp(t[k],back-slope,back);
+      out[k]=Math.round(.5*(fwd[k]+back));
+    }
+  }
+  // En la mezcla final uFrom negativo lleva el techo de L. Conservar la
+  // expresión original para no alterar el redondeo de los looks anteriores.
+  function shoulder81() {
+    return `
+      if (uMode > 2.5 && uFrom < 0.) {
+        vec3 base = lin(texture2D(uA, vT).rgb);
+        vec3 halo = uGain * lin(texture2D(uB, vT).rgb);
+        float ceiling = pow(-uFrom, 3.);
+        float level = dot(base, vec3(.2126,.7152,.0722));
+        halo *= 1. - smoothstep(.4*ceiling, ceiling, level);
+        gl_FragColor = vec4(enc(uEnergy * (base + halo)), 1.);
+        return;
+      }
+      if (uMode > 2.5) { gl_FragColor = vec4(enc(uEnergy * (lin(texture2D(uA, vT).rgb) + uGain * lin(texture2D(uB, vT).rgb))), 1.); return; }
+`;
+  }
   function shader81() {
     return `
       uniform sampler2D uColors81;
       uniform float uPhoto81;
-      vec2 colors81(vec3 p, vec3 inputColor) {
+      vec3 display81(vec3 c) {
+        vec3 l = pow(c,vec3(2.2));
+        return mix(12.92*l,1.055*pow(l,vec3(1./2.4))-.055,step(vec3(.0031308),l));
+      }
+      uniform vec4 uBase81;
+      uniform vec3 uKey81;
+      void response81(inout vec3 p, vec3 inputColor, vec2 at) {
+        float keep = 0.;
+        if (uPhoto81 > 1.5 && uKey81.x > 0.) {
+          // El entorno se mide en el propio cuadro, también en movimiento.
+          if (uMirror > .5) at.x = 1.-at.x;
+          vec2 dx = vec2(.011,0.), dy = vec2(0.,.011*uRes.x/uRes.y);
+          vec3 nearRGB = texture2D(uBlur,at+dx).rgb + texture2D(uBlur,at-dx).rgb
+                       + texture2D(uBlur,at+dy).rgb + texture2D(uBlur,at-dy).rgb;
+          float local = length(lab(nearRGB*.25).yz);
+          keep = uKey81.x * smoothstep(.018,.032,mix(length(inputColor.yz),local,.74));
+        }
+        if (uPhoto81 > 1.5) p.x = texture2D(uTone, vec2(inputColor.x,.5)).r;
+        p.x = mix(p.x,clamp(uKey81.y*inputColor.x+uKey81.z,0.,1.),keep);
         float warm = dot(mix(inputColor.yz,p.yz,.08),vec2(.8,.6));
         vec2 uv = vec2(.5+warm/.4, clamp(p.x,0.,1.));
-        return (texture2D(uColors81,uv).rg*255.-128.)/400.;
+        p.yz = (texture2D(uColors81,uv).rg*255.-128.)/400.;
+        if (uPhoto81 > 1.5 && uKey81.x > 0.) {
+          vec2 light = (texture2D(uColors81,vec2(.56,.84)).rg*255.-128.)/400.;
+          vec2 base = mix(uBase81.xy,uBase81.zw,smoothstep(.20,.65,p.x));
+          base = mix(base,light,smoothstep(.71,.87,p.x));
+          p.yz = mix(p.yz,base,.98*uKey81.x);
+          vec2 tint = light * .62 + .3*uBase81.xy;
+          p.yz = mix(p.yz,tint,keep*.91);
+        }
       }`;
   }
   function keep(look) {

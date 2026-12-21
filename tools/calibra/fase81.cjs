@@ -45,6 +45,28 @@ async function measure({id,jpeg}){
   return row;
 }
 
+// Contrapruebas opcionales tras generar medidas.json. La base es la salida
+// independiente de la auditoría. No se modifican ni sus imágenes ni sus cifras.
+function verify(report,file){
+  const base=JSON.parse(fs.readFileSync(file,'utf8')).reaprender.base;
+  for(const row of report.rows){
+    const control=base.find(r=>r.id===row.id);
+    assert.equal(row.color.length,20);
+    assert.equal(row.light.length,3);
+    for(const [name,s] of Object.entries(row.scenes)){
+      const label=row.id+' '+name;
+      assert.ok(s.ratio>=.9 && s.ratio<=1.1,label+' croma');
+      assert.ok(s.foreign<=2,label+' tono');
+      assert.ok(s.dcol<=Math.min(3,control.scenes[name].dcol),label+' reparto');
+      assert.ok(s.delta.every(v=>Math.abs(v)<=2),label+' cuantiles');
+    }
+    if(row.photo){
+      assert.ok(row.detail && row.photo.corr>=.99,row.id+' estructura');
+      assert.ok(row.photo.noise<=1.18,row.id+' pared');
+    }
+  }
+}
+
 async function main(){
   const out=fs.mkdtempSync(path.join(folder,'fase81-'));
   console.log(out);
@@ -84,6 +106,7 @@ async function main(){
     assert.deepEqual(errors,[]);
     fs.writeFileSync(path.join(out,'datos.json'),JSON.stringify(report));
     fs.writeFileSync(path.join(out,'medidas.json'),JSON.stringify(report,(k,v)=>k==='img'?undefined:v,2));
+    if(process.env.FLIP_BASE81)verify(report,process.env.FLIP_BASE81);
   }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

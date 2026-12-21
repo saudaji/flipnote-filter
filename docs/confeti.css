@@ -275,3 +275,52 @@
 :root[data-estilo="confeti"] body:is(#cf, *) :is([data-strip-family="CLON"], [data-nav-family="CLON"], [data-strip-family="ESCANER"], [data-nav-family="ESCANER"]) { --cf-ficha-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-5 -5 34 34' fill='none' stroke='%23211b19' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 20L6 14L17 3L21 7L10 18ZM14 6L18 10M6 14L10 18M15 20H21'/%3E%3C/svg%3E") !important; }
 :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext :is(#navStrip [data-nav-all], #cameraFavOpen) { box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important; border-radius: 12px !important; }
 
+/* ── 4 · La pantalla de cámara ──────────────────────────────────────────────────────────────────────────────────────
+   Como la lámina de la toma: Modos y Cámaras en azul hondo, la estrella en sol, las demás teclas con filo de tinta
+   sobre el papel, el disparador con la mascota. Mismas cajas que siempre: solo se repintan. */
+/* INTERFAZ: tecla llena de azul */
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) :is(#shellModule, #navCameraToggle) {
+  background: var(--cf-hondo) !important; color: var(--cf-sobre-hondo) !important; border-radius: var(--cf-r) !important;
+  border-image: none !important; box-shadow: var(--cf-sombra) !important;
+}
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) :is(#shellModule, #navCameraToggle) > * { color: var(--cf-sobre-hondo) !important; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) :is(#shellModule, #navCameraToggle)::before, :root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) :is(#shellModule, #navCameraToggle)::after { background: none !important; border-image: none !important; box-shadow: none !important; }
+/* INTERFAZ: teclas con filo de tinta */
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection) {
+  background: transparent !important; border-image: none !important; border-radius: var(--cf-r) !important;
+  box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important;
+}
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection)::before,
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection)::after {
+  background: none !important; border-image: none !important; box-shadow: none !important;
+}
+/* la botonera: el botón es el blanco de toque; su cara (la tecla que se ve) lleva el filo */
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) { background: transparent !important; border-image: none !important; box-shadow: none !important; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::before, :root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::after { background: none !important; border-image: none !important; box-shadow: none !important; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) #camDeck .deck-main :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) .cam-capture-face {
+  background-color: transparent !important; border-image: none !important; border-color: transparent !important; border-radius: var(--cf-r) !important;
+  box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important;
+}
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) #camDeck .deck-main :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) .cam-capture-face::before { background: none !important; border-image: none !important; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) #camDeck .deck-main #deckGallery.has-shot .cam-capture-face { box-shadow: inset 0 0 0 1.5px var(--cf-linea), 0 0 0 1.5px var(--cf-linea) !important; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-tinta) !important; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) #camDeck .deck-main #deckAdjust[aria-pressed="true"] .cam-capture-face { background-color: var(--cf-sol) !important; box-shadow: inset 0 0 0 1.5px var(--cf-negro) !important; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) #deckAdjust[aria-pressed="true"] svg { color: var(--cf-negro) !important; }
+/* la estrella, en sol */
+:root[data-estilo="confeti"] body:is(#cf, *) #gesTira .ges-estrella, :root[data-estilo="confeti"] body:is(#cf, *) #cameraFavorites .ges-estrella { background: var(--cf-sol) !important; color: var(--cf-negro) !important; border-radius: 12px !important; box-shadow: var(--cf-sombra) !important; }
+/* OBJETO: teclas con filo y relieve de plástico (como la lámina), sin las texturas de la carcasa de siempre */
+:root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *) :is(#shellModule, #navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::before,
+:root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *) :is(#shellModule, #navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::after {
+  background: none !important; border-image: none !important; box-shadow: none !important;
+}
+:root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *) :is(#shellModule, #navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) {
+  background: var(--cf-tecla-o, var(--cf-papel)) linear-gradient(175deg, rgba(255, 255, 255, .2), transparent 55%, rgba(16, 12, 18, .07)) !important;
+  border-image: none !important; border-radius: 10px !important; color: var(--cf-tecla-o-tinta, var(--cf-negro)) !important;
+  box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720, 0 4px 3px rgba(23, 19, 17, .4) !important;
+}
+:root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *) :is(#shellModule, #navCameraToggle) { --cf-tecla-o: var(--cf-hondo); --cf-tecla-o-tinta: #fff; }
+:root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *) :is(#shellModule, #navCameraToggle) > * { color: #fff !important; }
+:root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *) #deckFlip { --cf-tecla-o: var(--cf-menta); }
+:root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *) :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-negro) !important; }
+/* (el disparador de OBJETO se queda con su mascota de la casa: la lámina la pone sobre un disco de sol; ver la entrega) */
+

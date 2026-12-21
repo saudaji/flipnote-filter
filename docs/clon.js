@@ -2158,7 +2158,8 @@
     const photo = !look.exact && !extra.plain && !extra.aim && !extra.mask && scene.samples && color81(look);
     const anchored = photo && light81(look);
     if (G.sceneAt !== scene.version || scene.version == null || !!photo !== G.photo81 || anchored !== G.anchored81) {
-      if (G.sceneAt === -1 || anchored !== G.anchored81 || !photo) G.follow81=null;
+      // (otro look, u otra ruta, ya escribió en las texturas de luz y color: hay que volver a subirlas)
+      if (G.sceneAt === -1 || anchored !== G.anchored81) G.sent81=null;
       G.photo81 = !!photo; G.anchored81 = anchored;
       if (look.transferV >= 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
         const precise=look.transferV>=3;
@@ -2171,10 +2172,9 @@
         }
         gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
-      if (anchored) update81(look, source, crop, scene, extra.follow);
-      else {
+      if (!anchored) {
         updateTone(look, scene, paired);
-        if (photo) upload81(look, scene, toneBytes, follow81(look, scene, extra.follow));
+        if (photo) sendColors81(colors81(look, scene.samples, toneBytes));
       }
       G.sceneAt = scene.version == null ? -1 : scene.version;
       if (!anchored && look.ot && !look.limited && scene.samples && otUse(look) > 0.01) {
@@ -2195,6 +2195,7 @@
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, OT_N * OT_N, OT_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       }
     }
+    if (anchored) live81(look, source, crop, scene, extra);
     // Pasada óptica a escala reducida, con σ de unos dos puntos en ese lienzo.
     const radialOnly=graded && look.grade[0]===11;
     const plain = extra.aim || extra.plain, soft = !plain && !radialOnly && look.soft > 0 ? look.soft : 0;
@@ -4444,8 +4445,8 @@
       }
     }
   }
-  function upload81(look, scene, tone, mem) {
-    const {rows}=distribution81(look), d=scene.samples;
+  function colors81(look, d, tone) {
+    const {rows}=distribution81(look);
     const bins=Array.from({length:5},()=>new Float32Array(NX81));
     const column=v=>clamp((.5+v/.4)*NX81-.5,0,NX81-1);
     for (let i=0;i<d.length;i+=3) {
@@ -4503,9 +4504,11 @@
     for (let j=0;j<20;j+=4) target+=look.color81[j+2]*look.color81[j+3];
     const gain=clamp(target*d.length/(3*Math.max(.001,radius)),.82,1.5)*(look.glow?1.04:1.00);
     for(let i=0;i<grid.length;i++)grid[i]*=gain;
-    const colors=track81(mem,'colors',grid);
+    return grid;
+  }
+  function sendColors81(colors) {
     const bytes=new Uint8Array(NX81*NY81*4);
-    for(let i=0;i<grid.length;i+=2) {
+    for(let i=0;i<colors.length;i+=2) {
       bytes[i*2]=clamp(Math.round(128+400*colors[i]),0,255);
       bytes[i*2+1]=clamp(Math.round(128+400*colors[i+1]),0,255);
     }
@@ -4525,12 +4528,48 @@
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tone);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, toneBytes);
   }
-  function update81(look, source, crop, scene, follow) {
-    const mem=follow81(look,scene,follow);
-    // Si solo cambió la exposición, ambas texturas siguen vigentes.
-    if (mem && mem.alpha===0) return;
-    const gl=G.gl, curve=new Float32Array(256), bytes=new Uint8Array(512);
-    curve81(look,source,crop,curve,mem);
+  // Memoria de la luz (K2-C). Cada sonda de la escena vuelve a medir el cuadro, en luz absoluta, y da la
+  // META: la curva, la tabla de color y sus ajustes. Lo que se pinta camina hacia ella en cada cuadro, nunca
+  // más de STEP81 niveles de luz, y siempre llega: tras un cambio de exposición o de escena la imagen acaba
+  // siendo la de una medida fresca. Con la cámara quieta la meta tiembla con el ruido: ahí se sigue despacio.
+  // · Primera medida, otro look, o cámara que vuelve de una pausa: directo a la meta.
+  // · Foto fija: con la medida de su propio cuadro, sin tocar lo que lleva el visor.
+  // · Grabando no hay sondas (flipToma): la meta es la del arranque, y si el visor iba a medio camino, la
+  //   toma empieza ya en ella; después no se mueve nada.
+  const STEP81 = 1.95, meter81 = {canvas:null,ctx:null};
+  function live81(look, source, crop, scene, extra) {
+    let mem=G.live81;
+    if (extra.now == null || extra.still && !extra.frozen) {
+      send81(measure81Scene(look,source,crop,extra));
+      G.sent81=null;
+      return;
+    }
+    if (!mem || mem.look!==look || mem.color!==look.color81 || extra.now-mem.t>1500 || extra.now<mem.t) {
+      const goal=measure81Scene(look,source,crop,extra);
+      mem=G.live81={look,color:look.color81,goal,tints:goal.tints,at:scene.at,t:extra.now,frozen:!!extra.frozen,
+        curve:goal.curve.slice(),colors:goal.colors.slice(),key:goal.key.slice()};
+      G.sent81=null;
+    }
+    if (scene.at!==mem.at) { mem.goal=measure81Scene(look,source,crop,extra); mem.at=scene.at; }
+    const {goal}=mem;
+    // El tope manda sobre la luz media; las puntas de la curva, con el doble de margen.
+    let gap=0;
+    for (let k=goal.range[0];k<=goal.range[2];k++) gap=Math.max(gap,Math.abs(goal.curve[k]-mem.curve[k])*(k===goal.range[1] ? 1 : .5));
+    const dt=Math.min(100,extra.now-mem.t), tau=120+630*(1-clamp(gap/3,0,1));
+    // (muy lejos de la meta la salida está pegada al blanco o al negro, y la misma zancada se ve la mitad)
+    const pace=STEP81*(1+.25*clamp((gap-94)/16,0,1))*Math.max(1,dt/34);
+    let step=Math.min(1-Math.exp(-dt/tau),pace/Math.max(gap,.001));
+    if (extra.frozen) step=!mem.frozen && gap>4 ? 1 : 0;
+    mem.t=extra.now; mem.frozen=!!extra.frozen;
+    if (step>0) for (const field of ['curve','colors','key']) {
+      const to=goal[field], now=mem[field];
+      for (let i=0;i<now.length;i++) now[i]+=(to[i]-now[i])*step;
+    }
+    if (step>0 || G.sent81!==mem) send81(mem);
+    G.sent81=mem;
+  }
+  function send81({curve,colors,key,tints}) {
+    const {gl,u}=G, bytes=new Uint8Array(512);
     // La interpolación de las dos partes reconstruye niveles fraccionarios.
     for (let k=0;k<256;k++) {
       bytes[2*k]=curve[k];
@@ -4538,61 +4577,35 @@
     }
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,G.tone);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE_ALPHA,256,1,0,gl.LUMINANCE_ALPHA,gl.UNSIGNED_BYTE,bytes);
-    upload81(look,scene,curve,mem);
+    sendColors81(colors);
+    gl.uniform3f(u.uKey81,key[0],key[1],key[2]);
+    gl.uniform1f(u.uSteep81,key[3]);
+    gl.uniform4f(u.uBase81,tints[0],tints[1],tints[2],tints[3]);
   }
-  const meter81 = {canvas:null,ctx:null};
-  // Una exposición global multiplica casi por igual L, a y b. Comparar
-  // la forma de la escena en unidades de su media evita que una luz que
-  // se enciende o apaga vuelva sola al nivel anterior 330 ms más tarde.
-  function follow81(look, scene, follow) {
-    if (follow == null) { G.follow81=null; return null; }
-    const d=scene.samples, n=d.length/3, hist=new Uint16Array(64);
-    let light=0, a=0, b=0;
-    for (let i=0;i<d.length;i+=3) {
-      light+=d[i]; a+=d[i+1]; b+=d[i+2];
-      hist[clamp(Math.floor(64*d[i]),0,63)]++;
-    }
-    const scale=1/Math.max(.05,light/n), shape=[a*scale/n,b*scale/n];
-    for(let i=0,sum=0;i<64;i++) {
-      sum+=hist[i];
-      while(shape.length<17 && sum>=(shape.length-1)*n/16) {
-        const f=1-(sum-(shape.length-1)*n/16)/Math.max(1,hist[i]);
-        shape.push((i+f)*scale/64);
-      }
-    }
-    let mem=G.follow81;
-    if (!mem || mem.look!==look || follow===1) {
-      mem=G.follow81={look,shape,alpha:1};
-    } else {
-      let dist=0;
-      for(let i=2;i<shape.length;i++)dist+=Math.abs(shape[i]-mem.shape[i])/15;
-      dist+=Math.hypot(shape[0]-mem.shape[0],shape[1]-mem.shape[1]);
-      mem.alpha=Math.min(.24,follow)*clamp((dist-.04)/.14,0,1);
-      for(let i=0;i<shape.length;i++)mem.shape[i]+=mem.alpha*(shape[i]-mem.shape[i]);
-    }
-    return mem;
-  }
-  function track81(mem, field, value) {
-    if (!mem) return value;
-    const prev=mem[field];
-    if (!prev) return mem[field]=value;
-    for (let i=0;i<value.length;i++)prev[i]+=(value[i]-prev[i])*mem.alpha;
-    return prev;
-  }
-  function curve81(look, source, crop, out, mem) {
-    // El 1 % del visor de 32 × 24 son solo ocho puntos. Medir la misma
-    // ventana con más muestras. No reducir mezclando zonas de luz distinta.
+  // La medida completa de un cuadro: 96 × 96 puntos sin mezclar zonas de luz distinta (el 1 % de la sonda de
+  // 32 × 24 son ocho puntos), con la misma corrección de exposición de captura que lleva la sonda.
+  function measure81Scene(look, source, crop, extra) {
     const n=96, m=surface(meter81,n,n), w=source.videoWidth||source.naturalWidth||source.width;
     const h=source.videoHeight||source.naturalHeight||source.height;
     m.ctx.imageSmoothingEnabled=false;
     m.ctx.drawImage(source,crop[0]*w,crop[1]*h,crop[2]*w,crop[3]*h,0,0,n,n);
-    const data=m.ctx.getImageData(0,0,n,n).data, tmp=new Float32Array(3);
-    const hist=new Uint32Array(256), total=n*n;
+    const data=m.ctx.getImageData(0,0,n,n).data;
+    if (extra.capture || extra.hdr) globalThis.flipClonFilm?.compensateProbe(data,extra.capture,extra.hdr);
+    const samples=new Float32Array(3*n*n);
+    for(let i=0,j=0;i<data.length;i+=4,j+=3)toLab(data[i],data[i+1],data[i+2],samples,j);
+    const goal=curve81(look,samples);
+    // (la nube de color, con unos mil puntos: su reparto pesa contra un peso previo fijo)
+    const cloud=new Float32Array(3*Math.ceil(n*n/9));
+    for(let i=0;i<cloud.length;i+=3)cloud.set(samples.subarray(9*i,9*i+3),i);
+    goal.colors=colors81(look,cloud,goal.curve);
+    return goal;
+  }
+  function curve81(look, samples) {
+    const out=new Float32Array(256), hist=new Uint32Array(256), total=samples.length/3;
     let sumC=0;
-    for(let i=0;i<data.length;i+=4){
-      toLab(data[i],data[i+1],data[i+2],tmp,0);
-      sumC += Math.hypot(tmp[1],tmp[2]);
-      hist[clamp(Math.floor(tmp[0]*256),0,255)]++;
+    for(let i=0;i<samples.length;i+=3){
+      sumC += Math.hypot(samples[i+1],samples[i+2]);
+      hist[clamp(Math.floor(samples[i]*256),0,255)]++;
     }
     const target=look.luz81.slice(), anchors=[.01,.5,.99], x=[], y=[], q=look.cdf;
     const t=new Float64Array(256);
@@ -4623,13 +4636,11 @@
     const compress = (target[2]-target[1]) / Math.max(.01,(x[2]-x[1])/255);
     const preserve = softDetail(look) ? clamp((.036-avg)/.014,0,1)*clamp((.95-compress)/.25,0,1) : 0;
     const gain = Math.min(2,(target[2]-target[0])/Math.max(.05,span));
-    const key=track81(mem,'key',[preserve,gain,target[0]-gain*x[0]/255,clamp((slope-2.0)/1.4,0,1)]);
-    G.gl.uniform3f(G.u.uKey81,key[0],key[1],key[2]);
-    G.gl.uniform1f(G.u.uSteep81,key[3]);
+    const key=[preserve,gain,target[0]-gain*x[0]/255,clamp((slope-2.0)/1.4,0,1)];
     const dark = look.palette[0], base = look.palette[look.shares.indexOf(Math.max(...look.shares))];
     const accent = look.palette.reduce((p,q) => q[0] < base[0] &&
       Math.hypot(q[1],q[2]) > Math.hypot(p[1],p[2]) ? q : p, dark);
-    G.gl.uniform4f(G.u.uBase81, .68*dark[1]+.32*accent[1], .68*dark[2]+.32*accent[2], base[1],base[2]);
+    const tints=[.68*dark[1]+.32*accent[1], .68*dark[2]+.32*accent[2], base[1],base[2]];
     // Reservar espacio para las colas que añade el grano al final.
     const grain = grainOctaves(look);
     if (grain) {
@@ -4675,7 +4686,7 @@
       back=clamp(t[k],back-slope,back);
       out[k]=.5*(fwd[k]+back);
     }
-    out.set(track81(mem,'curve',out));
+    return {curve:out,key,tints,range:x};
   }
   // En la mezcla final uFrom negativo lleva el techo de L. Conservar la
   // expresión original para no alterar el redondeo de los looks anteriores.
@@ -5036,7 +5047,7 @@
         S.scene.samples = fresh.samples; S.scene.follow = mix;
         S.scene.version = (S.scene.version || 0) + 1;
       }
-      S.sceneAt = started;
+      S.sceneAt = S.scene.at = started;
     }
     const reveal = started - S.revealAt < REVEAL_MS && opts.path !== 'capture' ? (started - S.revealAt) / REVEAL_MS : 2;
     const cut = mask && S.figOn;
@@ -5046,7 +5057,7 @@
     // no se repite nunca y deja lejos dos cuadros cercanos; el ×64 separa las semillas lo bastante para
     // que el sorteo del grano no se parezca ni entre cuadros a minutos de distancia.
     const seed = opts.path === 'capture' && opts.motion && Number.isFinite(opts.cuadro) ? ((opts.cuadro * 0.6180339887498949) % 1) * 64 : (Math.floor(started / 66) % 97) / 97;
-    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
+    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed, follow: S.scene.follow, now: started, still, frozen: quieta, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = !(look && (look.pixel || look.limited));

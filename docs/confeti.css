@@ -77,6 +77,9 @@
   display: contents !important;
 }
 :root[data-estilo="confeti"] body:is(#cf, *) #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"]) > .launcher-modo { display: none !important; }
+/* (sus manchas absolutas cubrían la hoja entera: las cartas abiertas no pintan nada) */
+:root[data-estilo="confeti"] body:is(#cf, *) #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"])::before,
+:root[data-estilo="confeti"] body:is(#cf, *) #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"])::after { content: none !important; display: none !important; }
 /* cabecera */
 :root[data-estilo="confeti"] body:is(#cf, *) #shellLauncher #launcherClose {
   grid-row: 1; grid-column: 1; align-self: center; width: 44px !important; height: 44px !important; border-radius: 50% !important;

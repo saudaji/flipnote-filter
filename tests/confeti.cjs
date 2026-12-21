@@ -125,11 +125,13 @@ async function tocaFicha(page, sel) {
   try {
     // ── 0 · primera vez y aparato con apariencia guardada ──
     if (!solo) {
-      const { context, page, errors } = await openFlip(browser, { sceneCamera: SCENE, estilo: null, boot: false });
+      // (carrete: true abre como un aparato recién estrenado: sin ajustes guardados, con el recorrido de la primera vez)
+      const { context, page, errors } = await openFlip(browser, { sceneCamera: SCENE, estilo: null, boot: false, carrete: true });
       assert.equal(await page.evaluate(() => document.documentElement.dataset.estilo), 'confeti', 'de fábrica, CONFETI');
       await page.locator('#btnSplashOriginal').click();
       await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
       const tour = await page.evaluate(() => !!window.flipPrimeraSesion && !localStorage.getItem('flip.primera.vista'));
+      if (tour) await page.locator('#recorrido').waitFor();
       await cierraPrimera(page);
       await page.waitForFunction(() => window.flipShell && flipShell.module() === 'cam' && !document.getElementById('shellLauncher').classList.contains('is-open'));
       const est = await page.evaluate(() => ({ estilo: document.documentElement.dataset.estilo, guardado: localStorage.getItem('flip.estilo'), modulo: getComputedStyle(document.getElementById('shellModule')).backgroundColor }));

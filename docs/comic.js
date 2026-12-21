@@ -1710,6 +1710,35 @@ void main() {
     const prevStatBuf = new Uint8Array(STAT_W * STAT_H * 4);
     let prevStats = null;
     let prevStatsKey = '';
+    // La miniatura, sin esperar: 'hoy' (leída en el momento), 'antes' (acaba de llegar la encargada) o 'nada'
+    // (todavía en camino: vale la calibración vigente). El destino de lectura tiene que ser fboStat.
+    const mini = { pbo: null, cerca: null, pedida: 0, leida: -1e9 };
+    function leeMini(vivo) {
+      const ahora = performance.now();
+      let que = 'nada';
+      if (mini.cerca && (!vivo || ahora - mini.pedida > 400 || ahora < mini.pedida)) { gl.deleteSync(mini.cerca); mini.cerca = null; }
+      if (mini.cerca && gl.getSyncParameter(mini.cerca, gl.SYNC_STATUS) === gl.SIGNALED) {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, mini.pbo);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, statBuf);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        gl.deleteSync(mini.cerca); mini.cerca = null;
+        mini.leida = mini.pedida; que = 'antes';
+      }
+      if (!vivo || ahora - mini.leida > 100 || mini.leida > ahora) {
+        gl.readPixels(0, 0, STAT_W, STAT_H, gl.RGBA, gl.UNSIGNED_BYTE, statBuf);
+        mini.leida = ahora; que = 'hoy';
+      }
+      if (vivo && !mini.cerca) {
+        if (!mini.pbo) mini.pbo = gl.createBuffer();
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, mini.pbo);
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, statBuf.length, gl.STREAM_READ);
+        gl.readPixels(0, 0, STAT_W, STAT_H, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        mini.cerca = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); mini.pedida = ahora;
+        gl.flush();
+      }
+      return que;
+    }
     let aw = 0, ah = 0;
     let fboA = null, fboB = null, fboFlow = null, fboSim = null, fboInk = null;
     let released = false;
@@ -1862,7 +1891,10 @@ void main() {
         gl.uniform1i(progs.thumb.locs.uSim, 0);
         gl.uniform1i(progs.thumb.locs.uInk, 1);
         drawQuad();
-        gl.readPixels(0, 0, STAT_W, STAT_H, gl.RGBA, gl.UNSIGNED_BYTE, statBuf);
+        // (en vivo, sin parar el hilo a esperar a la gráfica: se usa la miniatura que ya llegó —la de uno o dos
+        //  cuadros antes— y se encarga la de este. La foto, el primer cuadro, un cambio de ajustes o una
+        //  miniatura de más de 100 ms leen la suya en el momento.)
+        const lectura = leeMini(adj.vivo === true);
 
         // Estabilidad temporal en video vivo (evita bombeo y bloquea saltos de territorio completo):
         // - diff < 0,020 (escena quieta con ruido de sensor): congela la calibración exacta.
@@ -1872,7 +1904,9 @@ void main() {
         const inkSig = adj._inks.map(k => Math.round(k.rgb[0] * 255) + ',' + Math.round(k.rgb[1] * 255) + ',' + Math.round(k.rgb[2] * 255)).join(';');
         const statsKey = adj.modo + '|' + adj.sombreado + '|' + adj.colores + '|' + adj.acentoArea + '|' + adj.sombras.toFixed(2) + '|' + adj.semilla + '|' + (adj.acento || '') + '|' + inkSig;
         let stats = null;
-        if (prevStats && prevStatsKey === statsKey) {
+        if (lectura !== 'hoy' && prevStats && prevStatsKey !== statsKey) leeMini(false);
+        if (lectura === 'nada' && prevStats && prevStatsKey === statsKey) stats = prevStats;
+        else if (prevStats && prevStatsKey === statsKey) {
           let diffSum = 0;
           for (let i = 0; i < statBuf.length; i++) diffSum += Math.abs(statBuf[i] - prevStatBuf[i]);
           const thumbDiff = diffSum / (statBuf.length * 255);
@@ -2031,6 +2065,9 @@ void main() {
         gl.deleteFramebuffer(fboStat.fbo);
         gl.deleteTexture(fboStat.tex);
       }
+      if (mini.cerca) gl.deleteSync(mini.cerca);
+      if (mini.pbo) gl.deleteBuffer(mini.pbo);
+      mini.cerca = mini.pbo = null;
       gl.deleteTexture(texBlueNoise);
       gl.deleteVertexArray(vao);
       gl.deleteBuffer(vbo);
@@ -2186,7 +2223,9 @@ void main() {
     // (la foto pide un lienzo grande: se pinta, se copia y la gráfica vuelve al tamaño del visor)
     const antes = o.path === 'capture' && (canvas.width !== W || canvas.height !== H) && canvas.width > 16 ? [canvas.width, canvas.height] : null;
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-    motor.dibuja(paso.ent, W, H, ajustesDe(variant, o), null);
+    const aj = ajustesDe(variant, o);
+    aj.vivo = o.path !== 'capture' || o.motion === true;
+    motor.dibuja(paso.ent, W, H, aj, null);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';

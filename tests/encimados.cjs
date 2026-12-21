@@ -284,7 +284,9 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
     if (!riel) continue;
     assert.ok(!cruza(riel, I), donde + ': un riel cruza la imagen: ' + JSON.stringify({ riel, I }));
     if (r.bandaFija) {
-      const fuera = riel.y >= G.y + G.h - 0.5;
+      // (v173 · acostado, la banda de contexto va de canto en la columna de la izquierda: el riel, a la izquierda del
+      //  cristal; de pie y en computadora, debajo)
+      const fuera = r.acostado ? riel.x + riel.w <= G.x + 0.5 : riel.y >= G.y + G.h - 0.5;
       assert.ok(fuera && riel.x >= 0 && riel.x + riel.w <= r.ancho + 0.5 && riel.y >= 0 && riel.y + riel.h <= r.alto + 0.5,
         donde + ': el riel sale de su banda: ' + JSON.stringify({ riel, G }));
     } else {
@@ -345,6 +347,7 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
             vertical: matchMedia('(max-width: 1023px) and (orientation: portrait)').matches, a: OUT_W / OUT_H, consola: document.getElementById('camDeck').getBoundingClientRect().top, ...flipGestos.rieles(),
             color: !document.getElementById('cameraColorOpen').hidden,
             bandaFija: document.body.classList.contains('camara-un-nivel'), ancho: innerWidth, alto: innerHeight,
+            acostado: matchMedia('(orientation: landscape) and (max-height: 540px)').matches,
           }], { ignorar: IGNORAR });
           referencia ||= d.imagen;
           assert.deepEqual(d.imagen, referencia, donde + ': el cuadro no cambia entre cámaras');

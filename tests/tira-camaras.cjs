@@ -19,11 +19,11 @@ const cameras = [['VFD', 'NEON'], ['CONSOLA', 'PIXEL'], ['DSI', 'STD']];
 const TOPE_DESLIZAR = { auto03: 1, flash: 0 };
 // (v166 · la bandeja) Abierta, Cámaras crece hacia arriba y, si no cabe en el hueco, va ENCIMA de la imagen: solo la
 // bandeja puede pisarla y con este tope exacto (±2 px), lo que tapa con su suelo de 8 px (flipShell.bandejaMedida.tapa),
-// por pantalla, piel y cuadro (4:3, 9:16, 1:1, 16:9). Medido el 10-dic sobre e099269. Tumbado, la imagen llena el alto
-// y la bandeja la pisa en todos los cuadros.
+// por pantalla, piel y cuadro (4:3, 9:16, 1:1, 16:9). Medido el 10-dic sobre e099269. (v173) Tumbado, la bandeja se
+// abre en la columna de la izquierda, que se ensancha y corre la imagen: no la pisa en ningún cuadro (antes, 80–81 px).
 const TAPA_CAMARAS = {
-  interfaz: { '360x640': [0, 65, 16, 0], '395x741': [0, 81, 0, 0], '640x360': [81, 81, 81, 81], '741x395': [81, 81, 81, 81] },
-  objeto: { '360x640': [0, 64, 13, 0], '395x741': [0, 80, 0, 0], '640x360': [80, 80, 80, 80], '741x395': [80, 80, 80, 80] },
+  interfaz: { '360x640': [0, 65, 16, 0], '395x741': [0, 81, 0, 0], '640x360': [0, 0, 0, 0], '741x395': [0, 0, 0, 0] },
+  objeto: { '360x640': [0, 64, 13, 0], '395x741': [0, 80, 0, 0], '640x360': [0, 0, 0, 0], '741x395': [0, 0, 0, 0] },
 };
 
 async function measure(page, family, variant, [aw, ah]) {
@@ -63,16 +63,19 @@ async function measure(page, family, variant, [aw, ah]) {
     const items = document.querySelector('#navStrip .nav-strip-items');
     if (!items) return { size: [image.width, image.height], gaps };
     const viewport = rect(items);
-    const active = [...items.querySelectorAll('[data-strip-family][aria-pressed="true"]')].find(n => {
-      const r = rect(n);
-      return r.left >= viewport.left - .5 && r.right <= viewport.right + .5;
-    }) || items.querySelector('[data-strip-family][aria-pressed="true"]');
+    // (v173 · tumbado, la tira baja en la columna de la izquierda: lo mismo, de arriba abajo)
+    const deCanto = getComputedStyle(items).flexDirection === 'column';
+    const dentro = r => deCanto ? r.top >= viewport.top - .5 && r.bottom <= viewport.bottom + .5 : r.left >= viewport.left - .5 && r.right <= viewport.right + .5;
+    const active = [...items.querySelectorAll('[data-strip-family][aria-pressed="true"]')].find(n => dentro(rect(n)))
+      || items.querySelector('[data-strip-family][aria-pressed="true"]');
     const activeBox = rect(active);
     const buttons = [...document.querySelectorAll('#navStrip button')].filter(n => !n.hidden && rect(n).width);
     // (v166) Al abrir: fichas enteras en la tira y el asomo de la que sigue (o la tira ya al final)
     const tiles = [...items.querySelectorAll('button')].filter(n => !n.hidden && rect(n).width);
-    const enteras = tiles.filter(n => rect(n).left >= viewport.left - .5 && rect(n).right <= viewport.right + .5).length;
-    const asomo = tiles.some(n => rect(n).left < viewport.right - .5 && rect(n).right > viewport.right + .5)
+    const enteras = tiles.filter(n => dentro(rect(n))).length;
+    const asomo = deCanto ? tiles.some(n => rect(n).top < viewport.bottom - .5 && rect(n).bottom > viewport.bottom + .5)
+      || items.scrollTop >= items.scrollHeight - items.clientHeight - 1
+      : tiles.some(n => rect(n).left < viewport.right - .5 && rect(n).right > viewport.right + .5)
       || items.scrollLeft >= items.scrollWidth - items.clientWidth - 1;
     const bandeja = flipShell.bandejaMedida, ctx = document.getElementById('cameraContext');
     const visible = buttons.reduce((n, button) => {
@@ -86,6 +89,14 @@ async function measure(page, family, variant, [aw, ah]) {
     const twoBandGaps = () => {
       const header = rect(document.getElementById('shellTop')), context = rect(document.getElementById('cameraContext'));
       const capture = rect(document.querySelector('#camDeck .deck-main')), glass = rect(document.getElementById('osd'));
+      // (v173 · tumbado, las columnas van a los lados de la imagen: los huecos son de izquierda a derecha, contexto →
+      //  imagen → captura, con el mismo descuento del aire de centrado)
+      if (innerWidth > innerHeight && matchMedia('(max-height: 540px)').matches) {
+        const airX = Math.max(0, (glass.width - image.width) / 2), left = Math.max(header.right, context.right);
+        const cols = [['borde izquierdo', 0, 0], ['contexto', Math.min(header.left, context.left), left], ['imagen', image.left - airX, image.right + airX],
+          ['captura', capture.left, capture.right], ['borde derecho', innerWidth, innerWidth]];
+        return cols.slice(1).map(([before, a], i) => ({ after: cols[i][0], before, px: +(a - cols[i][2]).toFixed(2) }));
+      }
       const air = Math.max(0, (glass.height - image.height) / 2);
       const pieces = [['borde superior', 0, 0], ['cabecera', header.top, header.bottom], ['imagen', image.top - air, image.bottom + air],
         ['contexto', context.top, context.bottom], ['captura', capture.top, capture.bottom], ['borde inferior', innerHeight, innerHeight]];
@@ -98,7 +109,7 @@ async function measure(page, family, variant, [aw, ah]) {
       capacidad: twoBands && innerWidth > innerHeight ? 10 : twoBands ? 4 : 7,
       activas: items.querySelectorAll('[data-strip-family][aria-pressed="true"]').length,
       active: active?.dataset.stripFamily,
-      activeVisible: !!activeBox && activeBox.left >= viewport.left - 0.5 && activeBox.right <= viewport.right + 0.5,
+      activeVisible: !!activeBox && dentro(activeBox),
       activePhoto: active && getComputedStyle(active.querySelector('i')).backgroundImage,
       // (v166 · la bandeja: cada ficha lleva su nombre debajo, también la que asoma; su rótulo puede quedar cortado solo
       //  bajo el degradado del borde —lo que se ve de él no pasa del ancho que se desvanece—, nunca cortado en seco)
@@ -122,7 +133,7 @@ async function measure(page, family, variant, [aw, ah]) {
       minTouch: Math.min(...buttons.map(n => { const b = rect(n); return Math.min(b.width, b.height); })),
       deslizante: items.scrollWidth > items.clientWidth,
       compact: items.closest('#navRail') !== null,
-      separateFromImage: viewport.left >= image.right - 0.5 || viewport.top >= image.bottom - 0.5,
+      separateFromImage: viewport.left >= image.right - 0.5 || viewport.top >= image.bottom - 0.5 || viewport.right <= image.left + 0.5,
       enteras, asomo,
       // (lo que la bandeja tapa de la imagen, y lo mismo medido aparte: del borde de abajo de la imagen a su suelo)
       tapa: bandeja.vista === 'camaras' ? bandeja.tapa : null, tapaSi: ctx.dataset.tapa === 'si',

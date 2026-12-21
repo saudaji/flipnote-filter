@@ -14237,14 +14237,18 @@ function _getFlipRecorderMimeCandidates(hasAudio = false) {
   // Android Chrome 94+ supports video/mp4;codecs=avc1 via MediaRecorder.
   // Con sonido se pide AAC por su nombre: si el navegador eligiera Opus dentro del MP4, el
   // archivo se vería en el teléfono pero las redes no lo importarían.
+  // Primero H.264 de perfil alto (avc1.64…: High, nivel 4.0; el navegador sube el nivel si la medida o el
+  // caudal lo piden —Chrome lo deja en 4.1—): con «avc1» a secas Chrome escribe perfil Baseline, sin
+  // CABAC ni transformada 8 × 8, y el grano fino se come la mitad del caudal. Si no lo ofrece, lo de antes.
+  const high = hasAudio ? ['video/mp4;codecs=avc1.640028,mp4a.40.2'] : ['video/mp4;codecs=avc1.640028'];
   const mp4 = hasAudio
     ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4']
     : ['video/mp4;codecs=avc1', 'video/mp4'];
   // iOS and Android: prefer MP4 — avoids WebM duration=0 bug on social media.
-  if (_IS_IOS || IS_ANDROID) return hasAudio ? [...mp4, ...webmAudio] : [...mp4, ...webmVideo];
+  if (_IS_IOS || IS_ANDROID) return hasAudio ? [...high, ...mp4, ...webmAudio] : [...high, ...mp4, ...webmVideo];
   // En la computadora también va primero H.264 (con AAC si hay sonido) cuando el navegador lo ofrece;
   // si no, WebM, y el MP4 genérico al final.
-  return hasAudio ? [mp4[0], ...webmAudio, ...mp4.slice(1)] : [mp4[0], ...webmVideo, ...mp4.slice(1)];
+  return hasAudio ? [...high, mp4[0], ...webmAudio, ...mp4.slice(1)] : [...high, mp4[0], ...webmVideo, ...mp4.slice(1)];
 }
 function _pickFlipRecorderMime(stream) {
   const hasAudio = !!(stream && stream.getAudioTracks && stream.getAudioTracks().length);
@@ -14253,7 +14257,9 @@ function _pickFlipRecorderMime(stream) {
 }
 function _createFlipRecorder(stream, videoBitsPerSecond) {
   const mime = _pickFlipRecorderMime(stream);
-  const opts = { videoBitsPerSecond };
+  // (un cuadro clave por segundo: se puede cortar y buscar en cualquier editor sin que el grano «respire»
+  //  entre claves lejanas. Quien no conoce la opción la ignora: es un miembro más del diccionario)
+  const opts = { videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 };
   if (stream && stream.getAudioTracks && stream.getAudioTracks().length) opts.audioBitsPerSecond = 128000;
   if (mime) opts.mimeType = mime;
   const recorder = new MediaRecorder(stream, opts);
@@ -14277,14 +14283,18 @@ function _getCanvasRecordAspect(sourceCanvas) {
   const g = gcd(srcW, srcH) || 1;
   return { aw: Math.max(1, Math.round(srcW / g)), ah: Math.max(1, Math.round(srcH / g)), srcW, srcH };
 }
-function _getFlipVideoBitrate(baseBitsPerSecond, dims = null, fps = 30) {
+// Las cámaras de grano o trama fina (todas menos las de punto gordo): su textura cambia en cada cuadro y
+// es lo primero que el códec aplana; piden más caudal. A 1080 × 1920 y 30 por segundo, ~40 Mbps (antes 26).
+const FLIP_TRAMA_FINA = new Set(['CLON', 'FILM', 'AUTO03', 'CASKIA', 'VFD', 'OSCAM', 'PRENSA', 'COMIC', 'CONSOLA', 'MATRIZ', 'TESELA', 'CHISPA', 'BRASA', 'GUSANO', 'ESPECTRO', 'ESCANER']);
+const FLIP_TRAMA_FINA_K = 40_000_000 / (12_500_000 * 1080 * 1920 / 1_000_000);   // (40 Mbps a 1080p30 sobre la densidad de ALTA)
+function _getFlipVideoBitrate(baseBitsPerSecond, dims = null, fps = 30, fino = false) {
   const resolutionId = _flipResolutionId();
   const targetFloor = resolutionId === 'low' ? 6_000_000 : (resolutionId === 'high' ? 20_000_000 : 12_000_000);
   let bitrate = Math.max(baseBitsPerSecond || 0, targetFloor);
   if (dims && dims.width && dims.height) {
     const megaPixels = (dims.width * dims.height) / 1_000_000;
     const fpsFactor = Math.max(0.85, Math.min(1.35, (fps || 30) / 30));
-    const densityFloor = Math.round((resolutionId === 'high' ? 12_500_000 : resolutionId === 'medium' ? 8_000_000 : 5_000_000) * megaPixels * fpsFactor);
+    const densityFloor = Math.round((resolutionId === 'high' ? 12_500_000 : resolutionId === 'medium' ? 8_000_000 : 5_000_000) * megaPixels * fpsFactor * (fino ? FLIP_TRAMA_FINA_K : 1));
     bitrate = Math.max(bitrate, densityFloor);
   }
   return bitrate;
@@ -14453,7 +14463,7 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
   const canvasCapture = _createRecordingCanvasStream(canvas, fps, { ...options, dims });
   const stream = createCombinedStream(canvasCapture.stream, audioReady ? flipAudioEngine : null);
   try {
-    const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(videoBitsPerSecond, dims, fps));
+    const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(videoBitsPerSecond, dims, fps, !!options.fino));
     return {
       recorder: recState.recorder,
       mime: recState.mime,
@@ -15366,6 +15376,7 @@ function _getCamRecordingOptions() {
   }
   // FILM graba como una cámara de cine: 24 cuadros por segundo, cada uno a su hora (film.js).
   if (camFamily === 'FILM') options.cine = 24;
+  options.fino = FLIP_TRAMA_FINA.has(camFamily);           // (grano o trama fina: más caudal)
   options.renderFrame = ({ ctx, width, height, now, dims, still, cuadro }) => {
     // These effects accumulate history on the live canvas; sample the exact presented frame.
     // (con la gráfica, caskia.js pinta la foto a su tamaño desde el mismo estado que el visor)
@@ -17067,13 +17078,10 @@ btnSonoRec.addEventListener('click', async () => {
       const audioTracks = sonoAudioDest.stream.getAudioTracks();
       if (audioTracks.length) sonoRecStream = new MediaStream([...sonoCanvasCapture.stream.getVideoTracks(), ...audioTracks]);
     }
-    const sonoMime = _pickFlipRecorderMime(sonoRecStream);
-    const sonoRecOpts = { videoBitsPerSecond: 6_000_000 };
-    if (sonoMime) sonoRecOpts.mimeType = sonoMime;
-    if (sonoRecStream.getAudioTracks().length) sonoRecOpts.audioBitsPerSecond = 128_000;
     try {
-      sonoRecorder = new MediaRecorder(sonoRecStream, sonoRecOpts);
-      sonoRecMime = sonoRecorder.mimeType || sonoMime || '';
+      const made = _createFlipRecorder(sonoRecStream, 6_000_000);   // (perfil alto, un cuadro clave por segundo)
+      sonoRecorder = made.recorder;
+      sonoRecMime = made.mime;
     } catch(e) {
       sonoCanvasCapture.stop();
       globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
@@ -18113,13 +18121,10 @@ btnWmpRec.addEventListener('click', async () => {
       const audioTracks = wmpAudioDest.stream.getAudioTracks();
       if (audioTracks.length) wmpRecStream = new MediaStream([...wmpCanvasCapture.stream.getVideoTracks(), ...audioTracks]);
     }
-    const wmpMime = _pickFlipRecorderMime(wmpRecStream);
-    const wmpRecOpts = { videoBitsPerSecond: 6_000_000 };
-    if (wmpMime) wmpRecOpts.mimeType = wmpMime;
-    if (wmpRecStream.getAudioTracks().length) wmpRecOpts.audioBitsPerSecond = 128_000;
     try {
-      wmpRecorder = new MediaRecorder(wmpRecStream, wmpRecOpts);
-      wmpRecMime = wmpRecorder.mimeType || wmpMime || '';
+      const made = _createFlipRecorder(wmpRecStream, 6_000_000);    // (perfil alto, un cuadro clave por segundo)
+      wmpRecorder = made.recorder;
+      wmpRecMime = made.mime;
     } catch(e) {
       wmpCanvasCapture.stop();
       globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;

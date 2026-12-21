@@ -429,7 +429,10 @@ void main() {
       gl.uniform1f(u.uHueC, Math.cos(rad)); gl.uniform1f(u.uHueS, Math.sin(rad));
       gl.uniform1f(u.uSpark, sparkT); gl.uniform1f(u.uGrain, grainT); gl.uniform1f(u.uNeon, neonT); gl.uniform1f(u.uRgb, rgbT);
       G.tick++;
-      gl.uniform1f(u.uTick, Math.floor(t * 30) % 997); gl.uniform1f(u.uTick2, Math.floor(t * 15) % 997); gl.uniform1f(u.uFrame, G.tick % 1009);
+      // (los sorteos por cuadro y el ruido de cinta daban la vuelta a los 997/1009 cuadros: 33 s a 30 por segundo,
+      //  un bucle dentro de una toma larga. Con periodos primos de ~4000, más de dos minutos; lo de antes de la
+      //  vuelta, idéntico)
+      gl.uniform1f(u.uTick, Math.floor(t * 30) % 3989); gl.uniform1f(u.uTick2, Math.floor(t * 15) % 3989); gl.uniform1f(u.uFrame, G.tick % 4093);
       gl.uniform1i(u.uPalN, pal ? pal.length : 0);
       if (pal) { const flat = new Float32Array(24); pal.forEach((c, i) => flat.set(c, i * 3)); gl.uniform3fv(u.uPal, flat); }
       quad();

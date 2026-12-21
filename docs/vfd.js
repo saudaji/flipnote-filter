@@ -731,7 +731,7 @@
     const [p2, p70, p92, p98] = percentiles(hist, [0.02, 0.70, 0.92, 0.98]);
     const wantMid = Math.max(70, Math.min(196, p70)), wantHi = Math.max(wantMid + 34, Math.min(242, p92));
     const lv = follow('CRT', { mid: wantMid, hi: wantHi, gain: Math.min(2, 190 / Math.max(60, p98 - p2)) }, now, { mid: 60, hi: 60 });
-    const frame = Math.floor(now / 33.4), slow = Math.floor(now / 100), slot = Math.floor(now / 170);
+    const frame = cuadroDe(now), slow = Math.floor(now / 100), slot = Math.floor(now / 170);
     const tearOn = noise(1, 2, slot) < 0.07, tearTop = tearOn ? Math.floor(noise(3, 4, slot) * H) : -1;
     const tearEnd = tearOn ? tearTop + 4 + Math.floor(noise(5, 6, slot) * 16) : -1, tearBy = 2 + Math.floor(noise(7, 8, slot) * 5);
     // señal
@@ -854,7 +854,7 @@
     bind(0, grid, u.uGrid);
     gl.uniform2f(u.uTS, TW, TH);
     gl.uniform3f(u.uFpn, 0.012 * drift, 0.006 * drift, 0.007);
-    gl.uniform1i(u.uFrame, Math.floor(now / 33.4));
+    gl.uniform1i(u.uFrame, cuadroDe(now));
     draw();
     const hist = readLevels(set, P, 'therm', therm, TW, TH, 0, now, isFresh('THRML', now));
     const [p1, p99] = percentiles(hist, [0.01, 0.99]);
@@ -869,9 +869,15 @@
     return lv;
   }
 
+  // El número del cuadro para el ruido que cambia en cada cuadro (30 por segundo). Grabando, el del cuadro
+  // en la toma (opts.cuadro): con el reloj de pared, dos cuadros que caían en los mismos 33,4 ms salían con
+  // el mismo ruido. (Las cosas más lentas —la franja, el desgarro, el polvo— siguen con su reloj.)
+  let cuadroToma = null;
+  const cuadroDe = now => (cuadroToma == null ? Math.floor(now / 33.4) : cuadroToma);
   function render(source, srcW, srcH, ctx, mirror, variant, opts) {
     if (api.off || !VARIANTS.has(variant)) return false;
     const o = opts || {};
+    cuadroToma = Number.isFinite(o.cuadro) ? o.cuadro + 7919 : null;
     const outW = Math.max(1, Math.round(o.outW || ctx.canvas.width)), outH = Math.max(1, Math.round(o.outH || ctx.canvas.height));
     const W = Math.max(32, o.sampleW | 0 || 256), H = Math.max(32, o.sampleH | 0 || 192);
     if (!srcW || !srcH || !init()) return false;
@@ -1499,7 +1505,7 @@ function _renderVfdCore(source, srcW, srcH, targetCtx, mirror, options = {}) {
   const outW = Math.max(1, Math.round(options.outW || targetCtx.canvas?.width || OUT_W));
   const outH = Math.max(1, Math.round(options.outH || targetCtx.canvas?.height || OUT_H));
   // STD, THRML, CRT, NEÓN y POLVO en la gráfica (vfd.js) si la hay; si no, el procesador de aquí abajo.
-  if (window.flipVfd && flipVfd.render(source, srcW, srcH, targetCtx, mirror, renderVariant(), { now: options.now ?? performance.now(), sampleW, sampleH, outW, outH, pal: vfdCustomPal || VFD_PALETTES[vfdActivePal] || VFD_PALETTES[0] })) return;
+  if (window.flipVfd && flipVfd.render(source, srcW, srcH, targetCtx, mirror, renderVariant(), { now: options.now ?? performance.now(), cuadro: options.cuadro, sampleW, sampleH, outW, outH, pal: vfdCustomPal || VFD_PALETTES[vfdActivePal] || VFD_PALETTES[0] })) return;
   const renderTarget = _getVfdRenderTarget(sampleW, sampleH);
   const sampleCtx = renderTarget.ctx;
   const outBuf = renderTarget.buffer;

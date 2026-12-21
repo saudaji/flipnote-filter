@@ -7139,6 +7139,7 @@ function drawCameraFrame(frame) {
             outW: frame.options.outW,
             outH: frame.options.outH,
             still: frame.options.still,
+            cuadro: frame.options.cuadro,
           }
         );
         return frame;
@@ -7202,6 +7203,7 @@ function drawCameraFrame(frame) {
             outW: frame.options.outW,
             outH: frame.options.outH,
             now: frame.now,
+            cuadro: frame.options.cuadro,
           }
         );
         return frame;
@@ -7231,7 +7233,7 @@ function drawCameraFrame(frame) {
       const rendered = window.renderClon && renderClon(input.source, input.srcW, input.srcH, frame.targetCtx,
         dreamFrame ? false : frame.mirror, frame.profile.variant, { now: frame.options.now, path: frame.path,
           outW: frame.options.outW, outH: frame.options.outH, own: frame.options.own, motion: frame.options.motion,
-          hdr: dreamFrame?.hdr || frame.options.hdr });
+          hdr: dreamFrame?.hdr || frame.options.hdr, cuadro: frame.options.cuadro });
       if (rendered && dreamFrame && frame.options.hdr?.dream) frame.options.hdr.revelada = true;
       if (!rendered) {
         try { drawCameraFrame({ ...frame, profile: { ...frame.profile, renderer: 'auto03' } }); } catch (_) {}
@@ -9260,7 +9262,7 @@ function _renderAuto03Core(source, srcW, srcH, targetCtx, mirror, now = 0, optio
   const outH = Math.max(1, Math.round(options.outH || targetCtx.canvas?.height || OUT_H));
   if (renderVariant() === 'NIGHT') {
     nightVision.render(source, srcW, srcH, targetCtx, mirror, now, {
-      sampleW, sampleH, outW, outH, still: options.still,
+      sampleW, sampleH, outW, outH, still: options.still, cuadro: options.cuadro,
       contrast: auto03ToneMode === 'SOFT' ? -0.3 : auto03ToneMode === 'PUNCH' ? 0.3 : 0,
       sharp: auto03SharpMode === 'LOW' ? 0.45 : auto03SharpMode === 'CRISP' ? 1.6 : 1,
       noise: auto03NoiseMode === 'CLEAN' ? 0.4 : auto03NoiseMode === 'NIGHT' ? 1.5 : 1,
@@ -9269,8 +9271,11 @@ function _renderAuto03Core(source, srcW, srcH, targetCtx, mirror, now = 0, optio
     return;
   }
   nightVision.reset(targetCtx);
+  // (grabando, el ruido de cada cuadro sale de su número en la toma: el reloj de pared repetía la
+  //  semilla cuando dos cuadros caían en los mismos 33 ms. Fuera de la grabación, como siempre)
+  const seedNow = Number.isFinite(options.cuadro) ? options.cuadro * 33 + 1 : now;
   // DAY y FLASH en la gráfica (auto03.js) si la hay; si no, el bucle de aquí abajo.
-  if (window.flipAuto03 && flipAuto03.render(source, srcW, srcH, targetCtx, mirror, now, { sampleW, sampleH, outW, outH, flash: renderVariant() === 'FLASH', cfg: _getAuto03Profile() })) { _drawAuto03Stamp(targetCtx, outW, outH); return; }
+  if (window.flipAuto03 && flipAuto03.render(source, srcW, srcH, targetCtx, mirror, seedNow, { sampleW, sampleH, outW, outH, flash: renderVariant() === 'FLASH', cfg: _getAuto03Profile() })) { _drawAuto03Stamp(targetCtx, outW, outH); return; }
   const buffers = _ensureAuto03Buffers(sampleW, sampleH);
   const renderTarget = buffers.render;
   const bloomTarget = buffers.bloom;
@@ -9284,7 +9289,7 @@ function _renderAuto03Core(source, srcW, srcH, targetCtx, mirror, now = 0, optio
   const { data: src } = renderTarget.ctx.getImageData(0, 0, sampleW, sampleH);
   const flash = renderVariant() === 'FLASH';
   const lum = _fillCamLumBuf(src, sampleW, sampleH);
-  const seed = ((now / 33) | 0) + (flash ? 37 : 11);
+  const seed = ((seedNow / 33) | 0) + (flash ? 37 : 11);
   const lens = auto03ExposureMap(sampleW, sampleH, cfg);
   bloomTarget.buffer.fill(0);
 
@@ -14264,6 +14269,15 @@ function _getFlipRecordDimensions(sourceCanvas = null, options = {}) {
   if (aw <= ah) return { width: shortSide, height: even(shortSide * ah / aw), aspect };
   return { width: even(shortSide * aw / ah), height: shortSide, aspect };
 }
+// ── La toma en curso ──
+// Lo que un motor necesita saber de la grabación de video que está sonando, sin que se lo pasen a mano:
+//   · activa: cuántas tomas graban ahora (0: ninguna). Mientras haya una, la medida de la escena, los
+//     niveles que se siguen solos y la calidad se quedan como estaban al arrancar la toma: una toma no
+//     se reexpone ni cambia de resolución a media grabación (el visor tampoco: enseña lo que se graba).
+//   · cuadro: el número del cuadro que se está pintando PARA el archivo (-1 fuera de ese momento): la
+//     semilla del grano de ese cuadro. Solo vale en el camino de la grabación (path 'capture' con motion).
+window.flipToma = window.flipToma || { activa: 0, cuadro: -1 };
+const flipToma = window.flipToma;
 function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   if (typeof sourceCanvas.captureStream !== 'function') {
     return { stream: sourceCanvas.captureStream ? sourceCanvas.captureStream(fps) : null, stop(){} };
@@ -14282,6 +14296,10 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   // grabador en ese momento (requestFrame); el flujo del lienzo no toma cuadros por su cuenta. Así no
   // sale ninguno repetido —con el grano quieto— ni se pierde ninguno.
   let deliver = null;
+  // «cuadro»: el número del cuadro dentro de la toma (su hueco de la rejilla contado desde el primero).
+  // Con él siembran los motores el grano y las texturas que cambian solas: una semilla por cuadro
+  // grabado, la misma para el mismo cuadro, y sin vueltas cortas (ver flipToma).
+  let firstDue = null;
   const draw = (now = performance.now()) => {
     if (stopped) return;
     if (now + 0.5 < nextFrame) { scheduleFrame(draw, nextFrame - performance.now() - 6, true); return; }
@@ -14289,16 +14307,22 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     const due = nextFrame ? nextFrame + Math.floor(Math.max(0, now - nextFrame) / interval) * interval : now - (now % interval);
     nextFrame = now + interval - (Math.max(0, now - nextFrame) % interval);
     scheduleFrame(draw, nextFrame - performance.now() - 6);
+    if (firstDue === null) firstDue = due;
+    const cuadro = Math.round((due - firstDue) / interval);
     if (typeof options.renderFrame === 'function') {
-      options.renderFrame({
-        ctx,
-        canvas: proxy,
-        width: proxy.width,
-        height: proxy.height,
-        now: options.cine ? due : performance.now(),
-        sourceCanvas,
-        dims,
-      });
+      flipToma.cuadro = cuadro;
+      try {
+        options.renderFrame({
+          ctx,
+          canvas: proxy,
+          width: proxy.width,
+          height: proxy.height,
+          now: options.cine ? due : performance.now(),
+          cuadro,
+          sourceCanvas,
+          dims,
+        });
+      } finally { flipToma.cuadro = -1; }
     } else {
       const srcW = sourceCanvas.width || proxy.width;
       const srcH = sourceCanvas.height || proxy.height;
@@ -15269,7 +15293,7 @@ function _getCamRecordingOptions() {
   }
   // FILM graba como una cámara de cine: 24 cuadros por segundo, cada uno a su hora (film.js).
   if (camFamily === 'FILM') options.cine = 24;
-  options.renderFrame = ({ ctx, width, height, now, dims, still }) => {
+  options.renderFrame = ({ ctx, width, height, now, dims, still, cuadro }) => {
     // These effects accumulate history on the live canvas; sample the exact presented frame.
     // (con la gráfica, caskia.js pinta la foto a su tamaño desde el mismo estado que el visor)
     if (camFamily === 'CASKIA' && camVariant !== 'STD' && !(window.flipCaskia && flipCaskia.drawsCapture())) {
@@ -15284,6 +15308,7 @@ function _getCamRecordingOptions() {
     // («foto»: FILM suelta la toma en cuanto la tiene en la gráfica, y sus destinos al terminar)
     _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctx, camMirror(), {
       path:'capture', now, resolution:options.resolution, outW:width, outH:height, motion: !!dims, own: true, hdr: still?.hdr, sinZoom: !!still?.hdr?.accumTex,
+      cuadro: dims && Number.isFinite(cuadro) ? cuadro : undefined,      // (el número del cuadro en la toma: la semilla de su grano)
       foto: dims ? null : { soltar: still?.soltar || null },
     });
     _renderCamStickerLayer(ctx, false);

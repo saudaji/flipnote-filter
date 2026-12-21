@@ -4523,7 +4523,13 @@
     }
     const reveal = started - S.revealAt < REVEAL_MS && opts.path !== 'capture' ? (started - S.revealAt) / REVEAL_MS : 2;
     const cut = mask && S.figOn;
-    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed: (Math.floor(started / 66) % 97) / 97, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
+    // El grano: en el visor y en la foto, como siempre (cambia cada 66 ms). Grabando, una semilla por cuadro
+    // de la toma, de su número (opts.cuadro): con el reloj, la mitad de los cuadros repetía el grano del
+    // anterior y el dibujo entero volvía cada 6,4 s. La sucesión de Weyl (cuadro × φ, su parte decimal)
+    // no se repite nunca y deja lejos dos cuadros cercanos; el ×64 separa las semillas lo bastante para
+    // que el sorteo del grano no se parezca ni entre cuadros a minutos de distancia.
+    const seed = opts.path === 'capture' && opts.motion && Number.isFinite(opts.cuadro) ? ((opts.cuadro * 0.6180339887498949) % 1) * 64 : (Math.floor(started / 66) % 97) / 97;
+    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = !(look && (look.pixel || look.limited));

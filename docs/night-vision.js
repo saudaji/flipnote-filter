@@ -195,7 +195,8 @@ const nightVision = (() => {
     const gain = state.gain;
 
     // 3 · Ruido del sensor (lectura + fotones), que la ganancia amplifica.
-    const seed = (Math.floor(now / 16.6) * 2654435761) >>> 0;
+    // (grabando, del número del cuadro en la toma: un cuadro, una semilla, aunque dos caigan juntos)
+    const seed = Number.isFinite(options.cuadro) ? Math.imul(options.cuadro + 0x2468ace, 0x9e3779b1) >>> 0 : (Math.floor(now / 16.6) * 2654435761) >>> 0;
     const logicalH = state.logicalH, toLogicalY = logicalH / h;
     const exposure = still ? (still.exposure || 0) : exposureFor(gain);
     // Una foto suelta equivale a la integración que el visor ya lleva hecha.

@@ -1859,9 +1859,13 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 256, 1, 0, gl.RGBA, gl.FLOAT, rgba);
     G.crfRef = src;
   }
-  // En cine de color, más fases de grano en el mismo intervalo de semillas.
-  const GRAIN_CYCLE = 4093, GRAIN_STEP = 1.37 * 211 / GRAIN_CYCLE;
-  const phase = (m, period) => { const r = m % period; return r < 0 ? r + period : r; };
+  // Las semillas de un cuadro de cine (grabando): del número del cuadro, por la sucesión de Weyl (m × un
+  // irracional, su parte decimal), en el mismo intervalo de semillas de siempre (211 × 1,37). Antes daban
+  // la vuelta: a los 211 cuadros (8,8 s) el tramado y el grano de las de blanco y negro, a los 4093 el
+  // del color. Así ningún cuadro repite el de otro ni hay vuelta, y dos cuadros vecinos caen lejos.
+  const SEED_SPAN = 211 * 1.37;
+  const weyl = (m, a) => { const r = (m * a) % 1; return (r < 0 ? r + 1 : r) * SEED_SPAN; };
+  const cineSeed = m => weyl(m, 0.6180339887498949), cineGrainSeed = m => weyl(m, 0.41421356237309515);
 
   // Revela «source» y lo deja en el lienzo del motor (w × h).
   //   o: { stock, ev, push, light (0…4), format (0…5), live (vista previa: menos huecos por celda al dibujar cristales), shutter ({ fresh, amount }: el obturador de cine, en vídeo), paper (0…3; 3 = SALA), filter (0…4), toner (0…4), printKey (cabezal y copia), grain, mirror, crop [x, y, w, h] en 0…1, seed, mode (0 copia, 1 negativo, 2 exposición) }
@@ -2173,7 +2177,7 @@
       gl.uniform2f(P.u.uGrainMix, physics.NUBE.grueso, physics.NUBE.color);
     }
     const seed = o.seed || 0;
-    const grainSeed = cineFrame == null || film.mono || o.grain === false ? seed : phase(cineFrame, GRAIN_CYCLE) * GRAIN_STEP;
+    const grainSeed = cineFrame == null || film.mono || o.grain === false ? seed : cineGrainSeed(cineFrame);
     gl.uniform2f(P.u.uSeeds, seed, grainSeed); gl.uniform1f(P.u.uMode, o.mode || 0); gl.uniform1f(P.u.uMono, film.mono ? 1 : 0);
     gl.uniform1f(P.u.uDither, set.print.half ? 1 : 0); gl.uniform1f(P.u.uHalfOut, inPaper ? 1 : 0); gl.uniform2f(P.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size);
     gl.uniform2f(P.u.uRes, w, h);
@@ -2463,7 +2467,7 @@
       //  El grano de la foto es fijo; el de la vista previa cambia 24 veces por segundo, y el del vídeo,
       //  con cada cuadro de cine)
       if (how.foto) G.foto = new Set();
-      ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? phase(C.m, 211) * 1.37 : (Math.floor(started / 42) % 211) * 1.37 }, C?.m);
+      ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? cineSeed(C.m) : (Math.floor(started / 42) % 211) * 1.37 }, C?.m);
     } catch (error) { G.foto = null; return fallo(error, still, capMod); }
     // (perdida a media pasada no lanza nada: el lienzo de la gráfica sale vacío. Una foto así no se entrega)
     if (still && perdida(G.gl)) return fallo(new Error('FILM: se perdió la gráfica'), true, capMod);

@@ -1373,7 +1373,7 @@
       // más sale del color que la referencia le pone a cada nivel.
       vec2 ab = (p.yz - uChroma.xy) * uSat + uChroma.zw;
       vec2 ramped = texture2D(uRamp, vec2(clamp(p.x, .03, .97), .5)).rg - .5;
-      if (uOt.x > .5) {
+      if (uOt.x > .5 && uPhoto81 < 1.5) {
         vec2 t = clamp(p.yz / ${OT_SPAN}, -1., 1.), w = clamp(.5 + .5 * sign(t) * sqrt(abs(t)), .03125, .96875);
         float z = clamp(p.x, 0., 1.) * 15., z0 = floor(z), z1 = min(15., z0 + 1.);
         vec3 dm = mix(texture2D(uLut, vec2((z0 + w.x) / 16., w.y)).rgb, texture2D(uLut, vec2((z1 + w.x) / 16., w.y)).rgb, z - z0) - .5;
@@ -1453,7 +1453,7 @@
         e=0.;
       }
       if (monoLight >= 0.) { p = vec3(monoLight,0.,0.); e = 0.; }
-      if (uPhoto81 > .5) { response81(p, inputColor, q); e = 0.; }
+      if (uPhoto81 > .5) { response81(p, inputColor, q, raw); e = 0.; }
       vec2 c = uv - .5;
       p.x *= 1. - uVig * dot(c, c) * 2.2;
       float gcells = uGrain.y * uScale;
@@ -2177,7 +2177,7 @@
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, toneBytes);
       if (photo) upload81(look, scene, toneBytes);
       G.sceneAt = scene.version == null ? -1 : scene.version;
-      if (look.ot && !look.limited && scene.samples && otUse(look) > 0.01) {
+      if (!anchored && look.ot && !look.limited && scene.samples && otUse(look) > 0.01) {
         // El transporte usa la nube llevada por completo a la luz de la referencia.
         // Así la tabla aprende el color de cada nivel, sin importar el área que
         // ocupa en la escena. En vivo la tabla sigue gradualmente la nueva medida.
@@ -4350,7 +4350,7 @@
   // Transporte condicional. En cada banda, el eje cálido/frío ordena el
   // residuo de escena. El orden elige un cuantil de la nube de la foto,
   // nunca una cantidad sin límite del color de entrada.
-  const colorCache81 = new WeakMap(), NX81 = 96, NY81 = 96;
+  const colorCache81 = new WeakMap(), NX81 = 48, NY81 = 64;
   function distribution81(look) {
     const old = colorCache81.get(look);
     if (old && old.ot === look.ot && old.bands === look.color81) return old;
@@ -4382,11 +4382,11 @@
       const group = sorted.slice(lo,hi).sort((p,q)=>p.v-q.v);
       const center = [0,0], pos = 5*L - j/4;
       const neighbor = clamp(j + (pos < .5 ? -4 : 4),0,16);
-      const blend = Math.max(0,.5-3*Math.min(pos,1-pos)) * Math.min(1,bands[neighbor+3]*40);
+      const blend = Math.max(0,.5-1.6*Math.min(pos,1-pos));
       const band = k => bands[j+k] + blend*(bands[neighbor+k]-bands[j+k]);
       const radius = band(2);
       for (const p of group) { center[0] += p.a/group.length; center[1] += p.b/group.length; }
-      const confidence = Math.min(1, bands[j+3]*40);
+      const confidence = Math.min(1, band(3)*40);
       // El halo diluye la croma, mientras que una nube unidireccional
       // casi no la pierde al promediar los cuantiles vecinos.
       const concentration = Math.hypot(band(0),band(1))/Math.max(.001,radius);
@@ -4426,31 +4426,78 @@
     colorCache81.set(look,table);
     return table;
   }
+  // Dos promedios de caja dan un núcleo triangular. Trabajar en luz de
+  // entrada impide que la pendiente de la curva estreche el filtro de color.
+  function smooth81(src, dst, step, lines, count, radius) {
+    const stride = step === 2 ? 2*count : 2;
+    for (let j=0; j<lines; j++) {
+      const start=j*stride, end=start+(count-1)*step;
+      let a=0, b=0;
+      for (let i=-radius; i<=radius; i++) {
+        const p=start+Math.max(0,i)*step;
+        a+=src[p]; b+=src[p+1];
+      }
+      for (let p=start; p<=end; p+=step) {
+        dst[p]=a/(2*radius+1); dst[p+1]=b/(2*radius+1);
+        const l=Math.max(start,p-radius*step), r=Math.min(end,p+(radius+1)*step);
+        a+=src[r]-src[l]; b+=src[r+1]-src[l+1];
+      }
+    }
+  }
   function upload81(look, scene, tone) {
-    const { rows } = distribution81(look), d = scene.samples;
-    const bins = Array.from({length:5},()=>new Float32Array(NX81));
-    const index = v => clamp(Math.floor(NX81*(.5+v/.4)),0,NX81-1);
-    for (let i=0; i<d.length; i+=3) {
-      const L = tone[clamp(Math.round(d[i]*255),0,255)]/255;
-      bins[Math.min(4,Math.floor(L*5))][index(.8*d[i+1]+.6*d[i+2])]++;
+    const {rows}=distribution81(look), d=scene.samples;
+    const bins=Array.from({length:5},()=>new Float32Array(NX81));
+    const column=v=>clamp((.5+v/.4)*NX81-.5,0,NX81-1);
+    for (let i=0;i<d.length;i+=3) {
+      const l=tone[clamp(Math.round(d[i]*255),0,255)]/255;
+      const t=clamp(5*l-.5,0,4), j=Math.floor(t), k=column(.8*d[i+1]+.6*d[i+2]), x=Math.floor(k);
+      for (let h=j;h<=Math.ceil(t);h++) {
+        const w=1-Math.abs(h-t);
+        bins[h][x]+=(1-(k-x))*w;
+        bins[h][Math.ceil(k)]+=(k-x)*w;
+      }
     }
     for (const bin of bins) {
       let n=0;
       for(let k=0;k<NX81;k++){ const v=bin[k]; bin[k]=n+.5*v; n+=v; }
       for(let k=0;k<NX81;k++) {
-        const prior = clamp(.5 + ((k+.5)/NX81-.5)*2.5,0,1);
+        const prior=clamp(.5+((k+.5)/NX81-.5)*2.5,0,1);
         bin[k]=(bin[k]+32*prior)/(n+32);
       }
     }
-    const bytes = new Uint8Array(NX81*NY81*4);
-    for(let y=0; y<NY81; y++) {
-      const t=clamp(5*(y+.5)/NY81-.5,0,4), j=Math.floor(t), next=Math.min(j+1,4);
-      for(let x=0; x<NX81; x++){
+    const grid=new Float32Array(2*NX81*NY81), tmp=new Float32Array(grid.length);
+    // Interpolar los cuantiles y las dos distribuciones condicionales.
+    for (let y=0;y<NY81;y++) {
+      const L=tone[Math.floor((y+.5)*256/NY81)]/255;
+      const t=clamp(5*L-.5,0,4), j=Math.floor(t), next=Math.min(j+1,4);
+      const v=clamp(L*NY81-.5,0,NY81-1), a=rows[Math.floor(v)], b=rows[Math.ceil(v)], fy=v-Math.floor(v);
+      for (let x=0;x<NX81;x++) {
         const q=bins[j][x]+(t-j)*(bins[next][x]-bins[j][x]);
-        const p=rows[y][Math.min(NX81-1,Math.floor(q*NX81))], i=4*(y*NX81+x);
-        bytes[i]=clamp(Math.round(128+400*p[0]),0,255);
-        bytes[i+1]=clamp(Math.round(128+400*p[1]),0,255);
+        const u=clamp(q*NX81-.5,0,NX81-1), l=Math.floor(u), r=Math.ceil(u), fx=u-l;
+        for(let c=0;c<2;c++) {
+          const p=a[l][c]+fx*(a[r][c]-a[l][c]), s=b[l][c]+fx*(b[r][c]-b[l][c]);
+          grid[2*(y*NX81+x)+c]=p+fy*(s-p);
+        }
       }
+    }
+    for (let pass=0;pass<2;pass++) {
+      smooth81(grid,tmp,2,NY81,NX81,5);
+      smooth81(tmp,grid,2*NX81,NX81,NY81,4);
+    }
+    // La mezcla de matices distintos reduce el radio medio. Restituirlo
+    // con una sola ganancia para que no reaparezcan saltos entre bandas.
+    let radius=0, target=0;
+    for (let i=0;i<d.length;i+=3) {
+      const x=Math.round(column(.8*d[i+1]+.6*d[i+2]));
+      const p=2*(NX81*clamp(Math.floor(d[i]*NY81),0,NY81-1)+x);
+      radius+=Math.sqrt(grid[p]**2+grid[p+1]**2);
+    }
+    for (let j=0;j<20;j+=4) target+=look.color81[j+2]*look.color81[j+3];
+    const gain=clamp(target*d.length/(3*Math.max(.001,radius)),.82,1.5)*(look.glow?1.04:1.00);
+    const bytes=new Uint8Array(NX81*NY81*4);
+    for(let i=0;i<grid.length;i+=2) {
+      bytes[i*2]=clamp(Math.round(128+400*gain*grid[i]),0,255);
+      bytes[i*2+1]=clamp(Math.round(128+400*gain*grid[i+1]),0,255);
     }
     const gl=G.gl;
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D,G.colors81);
@@ -4562,7 +4609,7 @@
       }
       uniform vec4 uBase81;
       uniform vec3 uKey81;
-      void response81(inout vec3 p, vec3 inputColor, vec2 at) {
+      void response81(inout vec3 p, vec3 inputColor, vec2 at, vec3 raw) {
         float keep = 0.;
         if (uPhoto81 > 1.5 && uKey81.x > 0.) {
           // El entorno se mide en el propio cuadro, también en movimiento.
@@ -4575,8 +4622,15 @@
         }
         if (uPhoto81 > 1.5) p.x = texture2D(uTone, vec2(inputColor.x,.5)).r;
         p.x = mix(p.x,clamp(uKey81.y*inputColor.x+uKey81.z,0.,1.),keep);
-        float warm = dot(mix(inputColor.yz,p.yz,.08),vec2(.8,.6));
-        vec2 uv = vec2(.5+warm/.4, clamp(p.x,0.,1.));
+        // Un borde lejano no debe teñir una superficie lisa. Acotar
+        // la contribución de la ventana óptica en el espacio de la tabla.
+        vec3 key = inputColor;
+        if (uSoftDetail > .5) {
+          vec3 center = lab(raw), d = inputColor-center;
+          key = center + d * inversesqrt(1. + 62500.*dot(d,d));
+        }
+        float warm = dot(key.yz,vec2(.8,.6));
+        vec2 uv = vec2(.5+warm/.4, key.x);
         p.yz = (texture2D(uColors81,uv).rg*255.-128.)/400.;
         if (uPhoto81 > 1.5 && uKey81.x > 0.) {
           vec2 light = (texture2D(uColors81,vec2(.56,.84)).rg*255.-128.)/400.;

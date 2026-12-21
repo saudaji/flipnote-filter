@@ -2158,12 +2158,11 @@
       G.monochrome=monochrome;
       G.look = look; G.pairedActive = paired; G.sceneAt = -1;
     }
-    const photo = !look.exact && !extra.plain && !extra.aim && !extra.mask && scene.samples && color81(look);
-    const anchored = photo && light81(look);
-    if (G.sceneAt !== scene.version || scene.version == null || !!photo !== G.photo81 || anchored !== G.anchored81) {
+    const anchored = !look.exact && !extra.plain && !extra.aim && !extra.mask && !!scene.samples && anchored81(look);
+    if (G.sceneAt !== scene.version || scene.version == null || anchored !== G.anchored81) {
       // (otro look, u otra ruta, ya escribió en las texturas de luz y color: hay que volver a subirlas)
       if (G.sceneAt === -1 || anchored !== G.anchored81) G.sent81=null;
-      G.photo81 = !!photo; G.anchored81 = anchored;
+      G.anchored81 = anchored;
       if (look.transferV >= 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
         const precise=look.transferV>=3;
         const contour=look.transferV>=4 && !look.pixel && look.screen.type==='none';
@@ -2175,10 +2174,7 @@
         }
         gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
-      if (!anchored) {
-        updateTone(look, scene, paired);
-        if (photo) sendColors81(colors81(look, scene.samples, toneBytes));
-      }
+      if (!anchored) updateTone(look, scene, paired);
       G.sceneAt = scene.version == null ? -1 : scene.version;
       if (!anchored && look.ot && !look.limited && scene.samples && otUse(look) > 0.01) {
         // El transporte usa la nube llevada por completo a la luz de la referencia.
@@ -2252,9 +2248,9 @@
     const clar = !plain && look.clarity && look.clarity.gain > 0 && look.clarity.size > 0
       && !(cloning && look.grade && BY_LIGHT.includes(look.grade[0])) ? look.clarity : null;
     gl.uniform1f(u.uSoftDetail, detail ? 1 : 0);
-    gl.uniform1f(u.uPhoto81, anchored ? 2 : photo ? 1 : 0);
-    gl.uniform1i(u.uColors81, photo ? 4 : 0);
-    if (photo) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, G.colors81); }
+    gl.uniform1f(u.uPhoto81, anchored ? 2 : 0);
+    gl.uniform1i(u.uColors81, anchored ? 4 : 0);
+    if (anchored) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, G.colors81); }
     if (local) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, local); }
     let blurred = diffuse;
     if (clar) {
@@ -4354,6 +4350,10 @@
     return Math.abs(mass - 1) < .01;
   }
 
+  // «Color y luz de la foto» (K1-A y K2-A): los dos campos van juntos o no va ninguno. Si falta uno, es de
+  // otro tipo o está fuera de escala, la ruta de siempre. Lo mismo decide el render y el enlace (pack).
+  function anchored81(look) { return color81(look) && light81(look); }
+
   // Transporte condicional. En cada banda, el eje cálido/frío ordena el
   // residuo de escena. El orden elige un cuantil de la nube de la foto,
   // nunca una cantidad sin límite del color de entrada.
@@ -4361,11 +4361,12 @@
   function distribution81(look) {
     const old = colorCache81.get(look);
     if (old && old.ot === look.ot && old.bands === look.color81) return old;
-    const bands = look.color81, cloud = [], sectors = new Uint16Array(24);
-    for (let i = 0; i < look.ot.length; i += 6) {
-      const L = parseInt(look.ot.slice(i,i+2),16) / 255;
-      const a = parseInt(look.ot.slice(i+2,i+4),16) / 255 - .5;
-      const b = parseInt(look.ot.slice(i+4,i+6),16) / 255 - .5;
+    // (con las mismas muestras que viajan en el enlace: así la copia de un look pinta como el original)
+    const bands = look.color81, cloud = [], sectors = new Uint16Array(24), ot = thinned(look).ot;
+    for (let i = 0; i < ot.length; i += 6) {
+      const L = parseInt(ot.slice(i,i+2),16) / 255;
+      const a = parseInt(ot.slice(i+2,i+4),16) / 255 - .5;
+      const b = parseInt(ot.slice(i+4,i+6),16) / 255 - .5;
       const h = Math.floor((Math.atan2(b,a) * 12 / Math.PI + 24) % 24);
       if (a*a+b*b > .0004) sectors[h]++;
       cloud.push({ L, a, b, h, v: .8*a + .6*b });
@@ -5437,6 +5438,24 @@
     const kOwn = Math.round(PASS_M * own / N), part = (from, count, keep) => { let out = ''; for (let k = 0; k < keep; k++) out += look.ot.substr((from + Math.min(count - 1, Math.floor((k + 0.5) * count / keep))) * 6, 6); return out; };
     return { ot: (kOwn ? part(0, own, kOwn) : '') + (PASS_M - kOwn ? part(own, N - own, PASS_M - kOwn) : ''), own: kOwn };
   }
+  // El bloque de «color y luz de la foto» (142): 20 números de color, 3 de luz y, si el look los midió, los del
+  // grano por tamaños (4 pesos, finura, cantidad con que se midieron y color). Van en f32 y se guardan con seis
+  // decimales: vuelven exactos.
+  function block81(look) {
+    if (!anchored81(look)) return null;
+    const g = grainOctaves(look) && look.grain;
+    return look.color81.concat(look.luz81, g ? [...g.oct, g.fine, g.was || g.amount, g.color || 0] : []);
+  }
+  function unblock81(look, list) {
+    const g = list.slice(23), was = { ...look.grain };
+    if (list.some(v => !Number.isFinite(v))) return;
+    if (g.length) {
+      if (g.some(v => v < 0) || g.slice(0, 4).some(v => v > 1) || !(g[4] >= 1 && g[4] <= 8192) || !(g[5] > 0 && g[5] <= 10) || g[6] > 1) return;
+      Object.assign(look.grain, { oct: g.slice(0, 4), fine: g[4], was: g[5], color: g[6] });
+    }
+    look.color81 = list.slice(0, 20); look.luz81 = list.slice(20, 23);
+    if (!anchored81(look)) { delete look.color81; delete look.luz81; look.grain = was; }
+  }
   // («bare»: sin nombre ni lo que cada quien le pone —la figura—; para saber si dos looks son el mismo)
   function pack(look, bare) {
     look = texturaFuera(look);   // «texturas»: la textura es de este teléfono; el look viaja con su grano (y su trama)
@@ -5447,7 +5466,8 @@
     const optics = !!(look.ca || look.edgeW);
     const layout = look.layout?.length === 36 ? look.layout : null;
     const ownTag = !!look.own && !look.grade && !look.inkLift && !(look.transferV >= 2);
-    const buf = new DataView(new ArrayBuffer((look.grade ? 15 : look.inkLift ? 2 : look.transferV >= 2 || ownTag ? 1 : 0) + (softDetail(look) ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const photo = block81(look);
+    const buf = new DataView(new ArrayBuffer((photo ? 2 + photo.length * 4 : 0) + (look.grade ? 15 : look.inkLift ? 2 : look.transferV >= 2 || ownTag ? 1 : 0) + (softDetail(look) ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
     u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0) | (look.absoluteTone ? 16 : 0) | (look.bandPal ? 32 : 0) | (look.print ? 64 : 0) | (optics ? 128 : 0)); u8(K); u8(name.length);
@@ -5472,6 +5492,7 @@
     if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===5 ? 138 : look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===6 ? 139 : look.transferV===5 ? 137 : look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
     else if (ownTag) u8(140);                                       // «el color es el look»
     if (softDetail(look)) u8(141);                                  // «detalle sobre lo difuso» (K5-A): solo el look que lo lleva; los demás enlaces no cambian
+    if (photo) { u8(142); u8(photo.length); photo.forEach(f32); }    // «color y luz de la foto» (K1-A y K2-A): igual, solo el look que los lleva
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -5521,6 +5542,13 @@
       // (un FLIP de antes de K5-A no conoce el 141: no lee ese enlace —no entra nada— y sigue como estaba)
       const detail = ext===141;
       if (detail) ext = u8();
+      let photo = null;                                             // (el 142, igual: un FLIP anterior no lee ese enlace)
+      if (ext===142) {
+        const count = u8();
+        if (count !== 23 && count !== 30) return null;
+        photo = Array.from({length:count}, () => +f32().toFixed(6));
+        ext = u8();
+      }
       if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));
       const three = key => (num[key + '.0'] == null || num[key + '.1'] == null || num[key + '.2'] == null ? null : [clamp(num[key + '.0'], 0, 1), clamp(num[key + '.1'], -0.5, 0.5), clamp(num[key + '.2'], -0.5, 0.5)]);
@@ -5554,6 +5582,7 @@
       if (look.glow && tint) look.glow.tint = tint.map(v => clamp(v, 0, 4));
       if (num['clarity.gain'] != null && num['clarity.size'] != null) look.clarity = { gain: clamp(num['clarity.gain'], 0, 3), size: clamp(num['clarity.size'], 0.001, 0.2) };
       if (detail) { look.softDetail = true; if (!softDetail(look)) delete look.softDetail; }   // (sin suavidad válida no hay nada que recuperar: ruta de siempre)
+      if (photo) unblock81(look, photo);
       if (treatment) look.film = treatment;
       if (flags & 2) look.figure = true;
       const name = rawName.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 18);

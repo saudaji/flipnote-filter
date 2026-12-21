@@ -4303,10 +4303,12 @@
   }
   // Fotografía continua con dominante y evidencia óptica. No inferir este
   // tratamiento en tiempo de dibujo: un look antiguo conserva su respuesta.
+  // (el grano por tamaños se pierde al reducir la foto: basta el grano medido, para que la misma foto a otro
+  // tamaño dé el mismo look; por lo mismo vale la respuesta 1, vecina de la 10)
   function photo81(l) {
     return l.absoluteTone && !l.limited && !l.print && !l.pixel && !l.transferV && !l.bandPal &&
       !l.ca && !l.edgeW && !l.ground && l.screen.type === 'none' && !l.clarity && !(l.soft >= .009) &&
-      (!l.grade || l.grade[0] === 10) && (l.grain.oct || l.glow) && l.byLight < .82 &&
+      (!l.grade || l.grade[0] === 10 || l.grade[0] === 1) && (l.grain.oct || l.glow || l.grain.amount >= .02) && l.byLight < .82 &&
       l.chroma > .018 && Math.hypot(...l.mean) > .025 && l.ot;
   }
   const linear81 = Float32Array.from({ length: 256 }, (_, k) => {

@@ -39,7 +39,12 @@ const step = (text, data) => console.log('✓ ' + text + (data ? ' · ' + JSON.s
       const luz81 = [0.01, 0.5, 0.99].map(q => +lights[Math.floor(q * (lights.length - 1))].toFixed(6));
       const photo = { ...copy(plain), color81, luz81 };
       const grain = copy(photo); Object.assign(grain.grain, { oct: [0.0102, 0.0106, 0, 0.0023], fine: 410, was: 0.031, color: 0.0045 });
+      // La misma foto reducida pierde el grano por tamaños: basta el grano medido (≥ 0,02) para seguir en la ruta.
+      const small = copy(photo), smallPlain = copy(plain), faint = copy(photo), faintPlain = copy(plain);
+      for (const l of [small, smallPlain]) delete l.glow;
+      for (const l of [faint, faintPlain]) { delete l.glow; l.grain.amount = 0.01; }
       const out = { invalidos: {}, looks: {} };
+      out.reducida = { ancla: (await paint(small)) !== (await paint(smallPlain)), tenue: (await paint(faint)) === (await paint(faintPlain)) };
       out.sin = await paint(plain); out.con = await paint(photo);
       const change = (key, fn) => { const l = copy(photo); fn(l); return [key, l]; };
       for (const [k, l] of [
@@ -49,7 +54,7 @@ const step = (text, data) => console.log('✓ ' + text + (data ? ' · ' + JSON.s
         change('alReves', l => { l.luz81.reverse(); }), change('claroDeMas', l => { l.luz81[2] = 1.2; }),
         change('masa', l => { l.color81[3] += 0.5; }), change('croma', l => { l.color81[2] = 0.9; }),
       ]) out.invalidos[k] = { igual: (await paint(l)) === out.sin, mismosBytes: String(P.pack(l)) === String(P.pack(plain)) };
-      for (const [k, l] of Object.entries({ photo, grain })) {
+      for (const [k, l] of Object.entries({ photo, grain, small })) {
         const bytes = P.pack(l), back = P.unpack(bytes);
         out.looks[k] = { largo: bytes.length, vuelta: String(P.pack(back)) === String(bytes), campos: JSON.stringify([back.color81, back.luz81]) === JSON.stringify([color81, luz81]),
           oct: back.grain.oct, misma: (await paint(back)) === (await paint(l)) };
@@ -76,6 +81,7 @@ const step = (text, data) => console.log('✓ ' + text + (data ? ' · ' + JSON.s
     });
     assert.notEqual(r.con, r.sin, 'los campos deciden la ruta: con ellos, otra imagen');
     for (const [k, v] of Object.entries(r.invalidos)) assert.ok(v.igual && v.mismosBytes, k + ': campo inválido = ruta de siempre y el enlace de siempre ' + JSON.stringify(v));
+    assert.deepEqual(r.reducida, { ancla: true, tenue: true }, 'sin grano por tamaños ni halo, decide el grano medido');
     step('campos ausentes, solos o inválidos: ruta de siempre', Object.keys(r.invalidos));
     assert.deepEqual(r.marca, [142, 23, 0]);
     assert.equal(r.looks.photo.largo, r.largoSin + 2 + 23 * 4);

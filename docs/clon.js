@@ -2228,7 +2228,7 @@
       from = film.pre(G, target('filmIn', w, h), crop, w, h, look, treatment || {}, extra.capture, extra.hdr);
       crop = [0, 0, 1, 1];
     }
-    const detail = soft && look.softDetail && !look.clarity && !look.transferV && !look.limited;
+    const detail = soft && softDetail(look);
     let diffuse = null;
     if (soft) {
       const aw = Math.max(32, Math.min(w, Math.round(2 / soft))), ah = Math.max(8, Math.round(aw * h / w)), a = target('a', aw, ah), b = target('b', aw, ah);
@@ -4265,6 +4265,12 @@
     } catch (_) {}
     return look;
   }
+  // «Detalle sobre lo difuso» (K5-A): el look lo lleva solo si lo aprendió así (campo en true, con su
+  // suavidad medida de hasta el 0,25 % del ancho). Ausente, de otro tipo o fuera de escala: la ruta de
+  // siempre. Lo mismo decide el render y el enlace (pack), así la copia pinta como el original.
+  function softDetail(look) {
+    return look.softDetail === true && look.soft > 0 && look.soft <= 0.0025 && !look.clarity && !look.transferV && !look.limited;
+  }
   // En una foto con grano fuerte y una dominante, un valle de luz puede ser pelo o
   // ruido, no tinta. Buscamos además bordes anchos a escala nativa: en la miniatura
   // de 256 ya no se distingue un desenfoque de uno o dos píxeles del original.
@@ -4861,7 +4867,7 @@
     const optics = !!(look.ca || look.edgeW);
     const layout = look.layout?.length === 36 ? look.layout : null;
     const ownTag = !!look.own && !look.grade && !look.inkLift && !(look.transferV >= 2);
-    const buf = new DataView(new ArrayBuffer((look.grade ? 15 : look.inkLift ? 2 : look.transferV >= 2 || ownTag ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const buf = new DataView(new ArrayBuffer((look.grade ? 15 : look.inkLift ? 2 : look.transferV >= 2 || ownTag ? 1 : 0) + (softDetail(look) ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
     u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0) | (look.absoluteTone ? 16 : 0) | (look.bandPal ? 32 : 0) | (look.print ? 64 : 0) | (optics ? 128 : 0)); u8(K); u8(name.length);
@@ -4885,6 +4891,7 @@
     if (layout) { u8(36); layout.forEach(u8); }
     if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===5 ? 138 : look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===6 ? 139 : look.transferV===5 ? 137 : look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
     else if (ownTag) u8(140);                                       // «el color es el look»
+    if (softDetail(look)) u8(141);                                  // «detalle sobre lo difuso» (K5-A): solo el look que lo lleva; los demás enlaces no cambian
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -4931,6 +4938,9 @@
       const transferV=ext===139 ? 6 : ext===137 || ext===138 ? 5 : ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
       const ownHue = ext===140;
       if (transferV || grade || ownHue) ext = u8();
+      // (un FLIP de antes de K5-A no conoce el 141: no lee ese enlace —no entra nada— y sigue como estaba)
+      const detail = ext===141;
+      if (detail) ext = u8();
       if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));
       const three = key => (num[key + '.0'] == null || num[key + '.1'] == null || num[key + '.2'] == null ? null : [clamp(num[key + '.0'], 0, 1), clamp(num[key + '.1'], -0.5, 0.5), clamp(num[key + '.2'], -0.5, 0.5)]);
@@ -4963,6 +4973,7 @@
       if (look.glow && num['glow.from'] != null) look.glow.from = clamp(num['glow.from'], 0.05, 1);
       if (look.glow && tint) look.glow.tint = tint.map(v => clamp(v, 0, 4));
       if (num['clarity.gain'] != null && num['clarity.size'] != null) look.clarity = { gain: clamp(num['clarity.gain'], 0, 3), size: clamp(num['clarity.size'], 0.001, 0.2) };
+      if (detail) { look.softDetail = true; if (!softDetail(look)) delete look.softDetail; }   // (sin suavidad válida no hay nada que recuperar: ruta de siempre)
       if (treatment) look.film = treatment;
       if (flags & 2) look.figure = true;
       const name = rawName.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 18);

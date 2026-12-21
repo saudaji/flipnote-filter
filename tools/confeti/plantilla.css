@@ -682,6 +682,14 @@
 
 /* de noche lo elegido (negro) lleva su canto de sol para distinguirse del fondo */
 {CN} #guiaPanel .guia-indice button[aria-pressed="true"], {CN} #csSections .cs-key.is-on, {CN} :is(.cs-chip, .cs-segment):is([aria-pressed="true"], [aria-checked="true"]), {CN} :is(#modeDeck, .rig-cab, .rig-row-scenes) .hw-keycap.is-on { box-shadow: inset 0 0 0 2px var(--cf-sol) !important; }
+/* CLON: «capturar» y «abrir» en un renglón, dentro de su misma tecla de 44 px */
+{C} :is(.clon-teclas, .clon-rapidas) > :is(.hw-keycap, .si-chip) { font-size: 8.5px !important; font-stretch: 88% !important; letter-spacing: -.25px !important; padding: 0 !important; overflow-wrap: normal !important; white-space: nowrap !important; }
+{I} .clon-rapidas > .si-chip { justify-content: center !important; --si-iy: 0px !important; filter: none !important; }
+{I} .clon-rapidas > .si-chip::before { content: none !important; }
+{I} .clon-rapidas > .si-chip::after { content: '' !important; inset: 0 !important; opacity: 1 !important; border-radius: 10px !important; background: var(--cf-papel) !important; box-shadow: 0 2px 3px rgba(30, 8, 50, .22) !important; }
+{I} .clon-rapidas > .si-chip.is-on { color: var(--cf-papel) !important; }
+{I} .clon-rapidas > .si-chip.is-on::after { background: var(--cf-negro) !important; }
+
 /* ── 13 · SOBRIO: el mismo orden y las mismas hojas, en voz baja ────────────────────────────────────────────────────
    <html data-estilo="confeti" data-tono="sobrio">. Papel (de noche, marino) con las nubes apenas insinuadas; sin estrellas,
    sin título grande, sin giros ni degradados: el color queda para la imagen, el disparador y lo que está elegido. */

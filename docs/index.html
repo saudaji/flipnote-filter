@@ -14621,7 +14621,13 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   // recupera); solo más de RECUPERA huecos atrás se sueltan, y quedan contados en «faltaron».
   // Con «cine» (FILM) el cuadro se revela, además, para la hora de su hueco y no para la de la vuelta.
   const RECUPERA = 2;
-  const stats = { fps, cuadros: 0, faltaron: 0, recuperados: 0, entrega: 'requestFrame' };
+  // Con la cámara en marcha («llegado», sensor.js) cada hueco espera a que llegue un cuadro NUEVO de la cámara, sin
+  // pasar de tres cuartos del hueco: dos relojes a 30 por segundo caen siempre uno a uno, y si uno corre más que
+  // el otro la diferencia se paga con un cuadro suelto cada mucho, no con una temporada de tirones. «calcados»:
+  // los cuadros que salieron con la misma imagen de la cámara que el anterior.
+  const ESPERA = 0.75;
+  let usado = 0;
+  const stats = { fps, cuadros: 0, faltaron: 0, recuperados: 0, calcados: 0, entrega: 'requestFrame' };
   let deliver = null;
   // «cuadro»: el número del cuadro dentro de la toma (su hueco de la rejilla contado desde el primero).
   // Con él siembran los motores el grano y las texturas que cambian solas: una semilla por cuadro
@@ -14633,6 +14639,13 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     const k = Math.floor((now + 0.5) / interval);             // el hueco en que va el reloj
     if (slot !== null && k <= slot) { scheduleFrame(draw, (slot + 1) * interval - performance.now() - 6, true); return; }
     let s = slot === null ? k : slot + 1;                     // el hueco que toca pintar
+    const cam = typeof options.llegado === 'function' ? options.llegado() : null;
+    if (cam && slot !== null) {
+      const espera = cam.n === usado && cam.paso < interval * 1.3;   // (una cámara más lenta que la toma —poca luz— no tiene cuadro para cada hueco)
+      if (espera && k === s && now - s * interval < interval * ESPERA) { scheduleFrame(draw, 0, true); return; }
+      if (cam.n === usado) stats.calcados++;
+    }
+    if (cam) usado = cam.n;
     if (k - s > RECUPERA) { stats.faltaron += k - RECUPERA - s; s = k - RECUPERA; }
     if (s < k) stats.recuperados++;
     slot = s;
@@ -14732,6 +14745,7 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
   // etiqueta de color): Chrome avisa de que «la descripción del códec cambia», la imagen empieza
   // medio segundo después que el sonido y arranca con dos fotogramas clave seguidos.
   const audioReady = await _flipAudioListo();
+  if (typeof options.lista === 'function') { try { await options.lista(); } catch (_) {} }
   const canvasCapture = _createRecordingCanvasStream(canvas, fps, { ...options, dims });
   const stream = createCombinedStream(canvasCapture.stream, audioReady ? flipAudioEngine : null);
   try {
@@ -14841,6 +14855,7 @@ function _renderFlipSettingsSections() {
       flipAudioSettings.resolution = opt.id;
       saveFlipAudioSettings();
       _syncFlipSettingsUI();
+      _camAjustaMedida();
     });
     resolutionPills.appendChild(btn);
   });
@@ -14855,7 +14870,6 @@ function _renderFlipSettingsSections() {
     btn.setAttribute('aria-label', opt.aria);
     btn.addEventListener('click', async () => {
       if (opt.id === 'lofi') flipAudioSettings.effects.lofi.enabled = true;
-      _camAjustaMedida();
       flipAudioSettings.audioMode = opt.id;
       let keepMode = true;
       if (opt.id !== 'off') keepMode = await flipAudioEngine.primeFromGesture(flipAudioSettings);
@@ -15329,7 +15343,7 @@ function _flipTomaLista(blob, job) {
   if (fps) _flipSteady.set(blob, fps);
   if (job.audio) _flipConSonido.add(blob);
   const s = job.stats || null;
-  const info = { fps, mime: job.mime || blob.type || '', audio: !!job.audio, cuadros: s ? s.cuadros : null, recuperados: s ? s.recuperados : null, faltaron: s ? s.faltaron : null, entrega: s ? s.entrega : null, archivo: null };
+  const info = { fps, mime: job.mime || blob.type || '', audio: !!job.audio, cuadros: s ? s.cuadros : null, calcados: s && Number.isFinite(s.calcados) ? s.calcados : null, recuperados: s ? s.recuperados : null, faltaron: s ? s.faltaron : null, entrega: s ? s.entrega : null, archivo: null };
   _flipTomaInfo.set(blob, info);
   window.flipUltimaToma = info;
   return blob;
@@ -15640,6 +15654,7 @@ let camRecordingJob = null;
 // FILM y CLON graban a 1080 de lado corto: mientras dura la toma, la copia rápida del sensor (Android) les
 // llega entera y no reducida a 360 líneas (sensor.js, fino). Las demás cámaras muestrean menos que eso.
 const FLIP_FUENTE_FINA = new Set(['FILM', 'CLON']);
+function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipResolutionId() !== 'low'; }
 function _getCamRecordingOptions(video = false) {
   const options = { aspectRatio: _getCurrentAspectId(), resolution: flipAudioSettings.resolution };
   if (!vid.videoWidth) return options;
@@ -15654,7 +15669,6 @@ function _getCamRecordingOptions(video = false) {
   if (camFamily === 'FILM') options.cine = 24;
   options.fino = FLIP_TRAMA_FINA.has(camFamily);           // (grano o trama fina: más caudal)
   options.renderFrame = ({ ctx, width, height, now, dims, still, cuadro }) => {
-function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipResolutionId() !== 'low'; }
     // These effects accumulate history on the live canvas; sample the exact presented frame.
     // (con la gráfica, caskia.js pinta la foto a su tamaño desde el mismo estado que el visor)
     if (camFamily === 'CASKIA' && camVariant !== 'STD' && !(window.flipCaskia && flipCaskia.drawsCapture())) {
@@ -15677,8 +15691,19 @@ function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipR
   };
   const fina = video && _flipFuenteFina(camFamily);
   if (fina) flipSensor.fino(vid, true);
+  if (video) {
+    flipSensor.toma(vid, true); options.llegado = () => flipSensor.llegado(vid);
+    // La toma arranca con el primer cuadro entero ya en la mano: si no, empezaba con uno o dos cuadros de la copia
+    // chica del visor (blandos), y FILM decide su tamaño de revelado con el primero.
+    options.lista = async () => {
+      if (_camMedidaOrden) await Promise.race([_camMedidaOrden, new Promise(r => setTimeout(r, 1500))]);
+      const tope = performance.now() + 700, fast = flipSensor.usable(vid);
+      while (performance.now() < tope && !(flipSensor.llegado(vid) && (!fast || !fina || (flipSensor.current(vid) || {}).width >= vid.videoWidth))) await new Promise(r => setTimeout(r, 8));
+    };
+  }
   options.onStop = () => {
     if (fina) flipSensor.fino(vid, false);
+    if (video) flipSensor.toma(vid, false);
     _resetCamEngineState('capture');
   };
   return options;
@@ -15691,16 +15716,6 @@ function waitForCameraFrame(video) {
     const handle = video.requestVideoFrameCallback(() => { clearTimeout(timer); resolve(); });
   });
 }
-  if (video) {
-    flipSensor.toma(vid, true); options.llegado = () => flipSensor.llegado(vid);
-    // La toma arranca con el primer cuadro entero ya en la mano: si no, empezaba con uno o dos cuadros de la copia
-    // chica del visor (blandos), y FILM decide su tamaño de revelado con el primero.
-    options.lista = async () => {
-      if (_camMedidaOrden) await Promise.race([_camMedidaOrden, new Promise(r => setTimeout(r, 1500))]);
-      const tope = performance.now() + 700, fast = flipSensor.usable(vid);
-      while (performance.now() < tope && !(flipSensor.llegado(vid) && (!fast || !fina || (flipSensor.current(vid) || {}).width >= vid.videoWidth))) await new Promise(r => setTimeout(r, 8));
-    };
-  }
 let flashPhotoPending = false;
 async function cameraPhoto() {
   const family = camFamily, variant = camVariant, tab = activeTab, mode = camMode, source = stream;
@@ -16160,6 +16175,7 @@ btnRec.addEventListener('click', () => {
   }
   camMode = camMode === 'foto' ? 'video' : 'foto';
   window.flipObturador?.onCamState();
+  _camAjustaMedida();
   btnRec.querySelector('.btn-icon').textContent = camMode === 'foto' ? '📷' : '🎥';
   btnRec.querySelector('.btn-label').textContent = camMode === 'foto' ? 'FOTO' : 'VIDEO';
   _syncCamCaptureVisual(false);
@@ -16175,7 +16191,6 @@ btnCap.addEventListener('click', async () => {
   if (camMode === 'foto') {
     // Take photo
     if (_photoBusy) {
-  _camAjustaMedida();
       window.flipObturador?.cortaDream();
       return;
     }
@@ -16204,7 +16219,7 @@ btnCap.addEventListener('click', async () => {
           6_000_000,
           _getCamRecordingOptions(true)
         );
-      } catch(e){ flipSensor.fino(vid, false); globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
+      } catch(e){ flipSensor.fino(vid, false); flipSensor.toma(vid, false); globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
       const rec = job.recorder;
       let mime = job.mime;
       camRecordingJob = job; recorder = rec; recMime = mime;

@@ -11,6 +11,8 @@
 //   flipSensor.read(video)           promesa del cuadro convertido, o null si no hay vía rápida
 //   flipSensor.reset(video)          cámara nueva: se vuelve a probar el formato
 //   flipSensor.fino(video, sí)       los cuadros siguientes, a su tamaño entero (los convierte la gráfica)
+//   flipSensor.toma(video, sí)       grabando: se convierte cada cuadro de la cámara al llegar, uno a uno
+//   flipSensor.llegado(video)        { n, paso }: el último cuadro ya listo de la toma y cada cuánto llegan (ms), o null
 //
 // Cada elemento de vídeo tiene su propio estado. Si el navegador no tiene VideoFrame, el formato
 // no es conocido o algo falla tres veces seguidas, devuelve null y quien llama sigue usando el
@@ -264,8 +266,50 @@ out vec2 vP; void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); vP =
     }
   }
 
+  // (en una toma los cuadros se convierten al llegar, ver toma(): pedir otro aquí solo le quitaría el turno al siguiente)
   function prime(video) {
-    if (supported && video) read(video);
+    if (supported && video && !(tomas.get(video) && !(states.get(video) || {}).disabled)) read(video);
+  }
+
+  // ── La toma: ningún cuadro de la cámara repetido ni perdido ───────────────
+  // El visor pide un cuadro a la cámara cuando le toca pintar, y la grabación tomaba el último que hubiera: tres
+  // relojes a 30 por segundo sin ponerse de acuerdo. Según cómo cayeran, hasta uno de cada cinco cuadros del
+  // archivo repetía el movimiento del anterior y el siguiente daba un salto doble (un paneo a tirones, con el
+  // grano nuevo en cada cuadro). Grabando, el paso lo marca la cámara: cada cuadro suyo se convierte al llegar y se
+  // cuenta; la grabación espera al siguiente dentro de su hueco (index.html, _createRecordingCanvasStream).
+  const tomas = new WeakMap();
+  function toma(video, si) {
+    if (!video || typeof video.requestVideoFrameCallback !== 'function') return;
+    const antes = tomas.get(video);
+    if (!si) { if (antes) { antes.viva = false; try { video.cancelVideoFrameCallback(antes.id); } catch (_) {} tomas.delete(video); } return; }
+    if (antes) return;
+    const T = { viva: true, id: 0, visto: 0, listo: 0, medio: null, paso: 0 };
+    tomas.set(video, T);
+    const llega = (now, meta) => {
+      if (!T.viva) return;
+      T.id = video.requestVideoFrameCallback(llega);
+      const at = meta && Number.isFinite(meta.mediaTime) ? meta.mediaTime * 1000 : now, d = T.medio == null ? 0 : at - T.medio;
+      if (T.medio != null && d === 0) return;                             // (el mismo cuadro, vuelto a presentar)
+      T.medio = at;
+      if (d > 5 && d < 500) T.paso += (d - T.paso) * (T.paso ? 0.1 : 1);
+      const n = ++T.visto, st = supported ? stateOf(video) : null;
+      if (!st || st.disabled) { T.listo = n; return; }                    // (sin copia rápida: el propio vídeo ya enseña este cuadro)
+      copia();
+    };
+    // (si el cuadro anterior aún se está copiando, este se copia en cuanto termine: no se salta)
+    const copia = () => {
+      const st = stateOf(video), n = T.visto;
+      if (!T.viva || st.busy) return;
+      read(video).then(ok => {
+        if (ok || st.disabled) T.listo = Math.max(T.listo, n);
+        if (T.visto > n && !st.disabled) copia();
+      });
+    };
+    T.id = video.requestVideoFrameCallback(llega);
+  }
+  function llegado(video) {
+    const T = video && tomas.get(video);
+    return T && T.listo ? { n: T.listo, paso: T.paso } : null;
   }
 
   function current(video, maxAge = 150) {
@@ -337,7 +381,7 @@ out vec2 vP; void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); vP =
     read, prime, current, reset, planes, latestPlanes,
     planesUsable: video => supported && !(video && planeStates.get(video) && planeStates.get(video).disabled),
     coefficients,
-    fino,
+    fino, toma, llegado,
     // Para pruebas: convierte un VideoFrame suelto y devuelve su canvas.
     // («video»: opcional, lo que el vídeo dice medir; sirve para notar un cuadro girado)
     async convertFrame(frame, video, fino = false) {

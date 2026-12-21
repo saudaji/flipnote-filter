@@ -324,8 +324,63 @@
 {O} :is(#shellModule, #navCameraToggle) { --cf-tecla-o: var(--cf-hondo); --cf-tecla-o-tinta: #fff; }
 {O} :is(#shellModule, #navCameraToggle) > * { color: #fff !important; }
 {O} #deckFlip { --cf-tecla-o: var(--cf-menta); }
-{O} :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-negro) !important; }
-/* (el disparador de OBJETO se queda con su mascota de la casa: la lámina la pone sobre un disco de sol; ver la entrega) */
+{O} :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-tecla-o-tinta, var(--cf-negro)) !important; }
+{ON} :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #gesCuadro) { --cf-tecla-o: var(--cf-suave); --cf-tecla-o-tinta: var(--cf-tinta); }
+{O} :is(#deckFlip, .ges-estrella) { --cf-tecla-o-tinta: var(--cf-negro); }
+/* 4:3 también es tecla de plástico, como en la lámina (la misma caja de 44) */
+{O} #gesRiel #gesCuadro {
+  background: var(--cf-tecla-o, var(--cf-papel)) linear-gradient(175deg, rgba(255, 255, 255, .2), transparent 55%, rgba(16, 12, 18, .07)) !important;
+  border-radius: 10px !important; color: var(--cf-tecla-o-tinta, var(--cf-negro)) !important;
+  box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720 !important;
+}
+/* OBJETO · la carcasa de la lámina: cuerpo de papel con filo de tinta, luz arriba a la izquierda y canto de 22 */
+:root[data-estilo="confeti"]:has(body[data-piel="objeto"]) { background: #fff4da !important; }
+:root[data-estilo="confeti"]:has(body[data-piel="objeto"][data-tema="oscuro"]) { background: #181d31 !important; }
+{O} #camBody {
+  background: linear-gradient(110deg, rgba(255, 255, 255, .27) 0%, transparent 50%, rgba(60, 35, 13, .1)), var(--cf-bg) !important;
+  border-radius: 22px; box-shadow: inset 0 0 0 3px #28231f, inset 1px 4px 2px 3px rgba(255, 255, 255, .6), inset -2px -5px 3px 3px rgba(0, 0, 0, .2) !important;
+}
+{ON} #camBody { box-shadow: inset 0 0 0 3px #0c0e18, inset 1px 4px 2px 3px rgba(255, 255, 255, .14), inset -2px -5px 3px 3px rgba(0, 0, 0, .35) !important; }
+/* el marco del cristal: oscuro y liso, con su filo de luz abajo (misma caja y mismo grueso que el bisel de siempre) */
+{O} #lcd { border-image: none !important; border-style: solid !important; border-color: #212127 !important; border-radius: 8px !important; }
+{O} #lcd::before { inset: 0 !important; border-radius: 8px !important; background: #1c1b20 !important; }
+{O} #lcd::after { inset: 0 !important; border-radius: 8px !important; background: none !important; box-shadow: 0 -3px 0 #000, 0 3px 0 rgba(255, 255, 255, .5) !important; }
+{ON} #lcd::after { box-shadow: 0 0 0 2px #494442, 0 -3px 1px 3px #131218, 0 3px 1px 3px rgba(255, 255, 255, .45) !important; }
+/* la rejilla de puntos (arriba a la izquierda del cristal) y las ranuras (abajo a la derecha): solo de pie, con
+   pantalla alta y donde caben enteras con 12 px de aire al cristal y a los mandos; si no caben, miden 0 y no salen */
+{O}[data-tab="cam"] #camBody::before, {O}[data-tab="cam"] #camBody::after {
+  content: '' !important; display: block !important; position: absolute !important; inset: auto !important; z-index: 1 !important;
+  pointer-events: none; opacity: 1 !important; transform: none !important; filter: none !important; box-shadow: none !important; border: 0 !important;
+}
+{O}[data-tab="cam"] #camBody::before {
+  left: calc(var(--cam-foto-x, 0px) + 6px) !important; top: calc(var(--cam-foto-y, 0px) - 44px) !important; width: 64px !important;
+  height: clamp(0px, (var(--cam-foto-y, 0px) - var(--cam-cabecera, 48px) - 56px) * 1000, 32px) !important;
+  background: radial-gradient(circle, var(--cf-puntos, #272525) 1.6px, transparent 1.9px) left top / 8px 8px !important;
+}
+{O}[data-tab="cam"] #camBody::after {
+  width: calc(var(--cam-foto-ancho, 0px) * .21) !important; border-radius: 6px !important;
+  left: calc(var(--cam-foto-x, 0px) + var(--cam-foto-ancho, 0px) * .79 - 6px) !important;
+  top: calc(var(--cam-foto-y, 0px) + var(--cam-foto-alto, 0px) + 12px) !important;
+  height: clamp(0px, (100dvh - var(--cam-alto-banda, 100dvh) - var(--cam-foto-y, 0px) - var(--cam-foto-alto, 0px) - 52px) * 1000, 28px) !important;
+  background: repeating-linear-gradient(0deg, var(--cf-ranura, rgba(25, 21, 20, .47)) 0 2px, rgba(255, 255, 255, .47) 2px 4px, transparent 4px 8px) !important;
+}
+{ON} { --cf-puntos: rgba(255, 244, 218, .42); --cf-ranura: rgba(0, 0, 0, .55); }
+@media (orientation: landscape), (max-height: 680px) {
+  {O}[data-tab="cam"] #camBody::before, {O}[data-tab="cam"] #camBody::after { content: none !important; display: none !important; }
+}
+/* el disparador: la mascota tricolor sobre un disco de sol con su aro y relieve (de 56, en el centro de su caja);
+   grabando, el disco pasa a rojo y encima queda el cuadrado blanco de detener de siempre */
+{O} #camDeck #deckShutter { background-image: none !important; }
+{O} #camDeck #deckShutter::before {
+  inset: auto !important; top: 50% !important; left: 50% !important; width: var(--cam-captura, 56px) !important; height: var(--cam-captura, 56px) !important;
+  margin: calc(var(--cam-captura, 56px) / -2) 0 0 calc(var(--cam-captura, 56px) / -2) !important; border-radius: 50% !important;
+  background: var(--cf-mascota) center 54% / 72% auto no-repeat, var(--cf-sol) !important;
+  box-shadow: inset 0 3px 2px rgba(255, 255, 255, .5), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1.5px #1e1a1c, 0 3px 0 1px #1c1720, 0 5px 4px rgba(23, 19, 17, .35) !important;
+  transform: none !important;
+}
+{O} #camDeck #deckShutter:is(:active, .is-down)::before { background-color: color-mix(in srgb, var(--cf-sol) 88%, #000) !important; }
+{O} #camDeck #deckShutter :is(.m3, .grano.leve) { display: none !important; }
+:root[data-estilo="confeti"] body.is-recording[data-piel="objeto"]:is(#cf, *) #camDeck #deckShutter::before { background: #e2452f !important; }
 
 /* ── 5 · Movimiento: entradas y elecciones ≤ 300 ms, solo transform y opacity ─────────────────────────────────────── */
 @keyframes cf-abre { from { opacity: 0; transform: translateY(12px); } }

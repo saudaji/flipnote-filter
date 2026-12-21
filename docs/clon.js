@@ -541,7 +541,7 @@
   function erf(x) { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x < 0 ? -y : y; }
   // out (opcional): ahí deja { clarity: { gain, size } } si los bordes, en vez de suaves, salen REFORZADOS
   // (ver «clarityFit»).
-  function softOf(L, w, h, out) {
+  function softOf(L, w, h, out, quantile) {
     if (w < 48 || h < 48) return 0;
     const W1 = w + 1, sat = new Float64Array(W1 * (h + 1));
     for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += L[y * w + x]; sat[(y + 1) * W1 + x + 1] = sat[y * W1 + x + 1] + row; } }
@@ -568,7 +568,7 @@
     }
     ratios.sort((p, q) => p - q);
     // (los bordes más nítidos de la imagen son los que dicen su nitidez: la parte alta del cociente)
-    const r = ratios[Math.floor(ratios.length * (noise > 0.01 ? 0.6 : 0.75))];
+    const r = ratios[Math.floor(ratios.length * (quantile ?? (noise > 0.01 ? 0.6 : 0.75)))];
     if (out && ratios[ratios.length >> 1] > CLARITY_FROM && mid.length >= 30) {
       const med = k => { const v = mid.map(e => e[k]).sort((p, q) => p - q); return v[v.length >> 1]; };
       const c = clarityFit(med(0), med(1));
@@ -1198,6 +1198,7 @@
     #endif
     varying vec2 vUv;
     uniform sampler2D uSrc, uTone, uRamp;
+    uniform float uSoftDetail;
     uniform vec4 uCrop;            // de dónde se lee la fuente: origen y tamaño, en sus coordenadas
     uniform vec2 uRes;             // tamaño de la salida, en píxeles
     uniform float uMirror, uCells, uScale, uSeed, uReveal, uAim, uLimited, uEdge, uVig, uSat, uRampMix, uPalN, uFlat;
@@ -1274,6 +1275,7 @@
       vec2 cellIndex=floor((uBandModel.x>1.5 ? max(vec2(0.),uv-.5/uRes+vec2(.0000001)) : uv)*grid);
       if (cells > 0.) q = (cellIndex + .5) / grid;
       vec3 src = source(q), raw = src;
+      if (uSoftDetail > .5) src = texture2D(uBlur, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).rgb;
       if (uCA != 0. && uAim < .5) {
         src.r = source(.5 + (q-.5)/(1.+uCA)).r;
         src.b = source(.5 + (q-.5)/(1.-uCA)).b;
@@ -1437,6 +1439,7 @@
       // Viñeta y grano, antes de encajar en la paleta (así el grano también trama).
       vec2 c = uv - .5;
       p.x *= 1. - uVig * dot(c, c) * 2.2;
+      float beforeGrain = p.x;
       float gcells = uGrain.y * uScale;
       if (uGrain.x > 0. && uGrainFine.x > 0.) {
         // «Grano por octavas.» El grano de una película no tiene un tamaño: tiene puntos vivos de un punto de
@@ -1569,6 +1572,22 @@
         // Color continuo: la trama, si la hay, modula la luz.
         p.x += (thr - .5) * uDither.w * .34 * step(.5, uDither.x);
         col = rgb(mix(p, uInk, e));
+        if (uSoftDetail > .5) {
+          // El color se difunde. En la luz se conserva el núcleo de los bordes
+          // fuertes, sin sobrepasar el contraste de la entrada ni desplazarla.
+          vec3 weights = vec3(.2126, .7152, .0722);
+          float center = dot(raw, weights), softY = dot(src, weights);
+          float keep = mix(.06, .68, smoothstep(.012, .082, abs(center - softY)));
+          float light = mix(softY, center, keep);
+          float y = .06 + light * (1.16 - .23 * light);
+          y = clamp(y * (1. - uVig * dot(c, c) * 2.2) + .85 * (p.x - beforeGrain), 0., 1.);
+          // Encajar el color sobre esa luz sin recortar canales por separado.
+          vec3 chroma = col - dot(col, weights);
+          float hi = max(max(chroma.r, chroma.g), chroma.b);
+          float lo = min(min(chroma.r, chroma.g), chroma.b);
+          float gain = min(y / max(.0001, -lo), (1. - y) / max(.0001, hi));
+          col = y + chroma * min(1.15, gain);
+        }
       }
       if (uBandRange.z > 0.) col *= uBandRange.z;
       if (uCA != 0. && uGrade.x < .5) col = mix(separated, col, .35);
@@ -1693,7 +1712,7 @@
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandModel','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uClarityMax', 'uGrainOct', 'uGrainFine', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uSoftDetail','uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandModel','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uClarityMax', 'uGrainOct', 'uGrainFine', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
       gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
@@ -2209,6 +2228,8 @@
       from = film.pre(G, target('filmIn', w, h), crop, w, h, look, treatment || {}, extra.capture, extra.hdr);
       crop = [0, 0, 1, 1];
     }
+    const detail = soft && look.softDetail && !look.clarity && !look.transferV && !look.limited;
+    let diffuse = null;
     if (soft) {
       const aw = Math.max(32, Math.min(w, Math.round(2 / soft))), ah = Math.max(8, Math.round(aw * h / w)), a = target('a', aw, ah), b = target('b', aw, ah);
       gl.useProgram(G.post);
@@ -2217,8 +2238,9 @@
       pass(1, b.tex, a, aw, ah, { step: [0, 1 / ah], sigma: soft * aw });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a.tex);
-      crop = [0, 0, 1, 1]; from = a.tex;
+      if (detail) diffuse = a.tex;
+      else { crop = [0, 0, 1, 1]; from = a.tex; }
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, from);
     }
     // El contraste local: la escena emborronada a su ancho (en un lienzo pequeño, como la suavidad).
     // (quien clona el reparto ya trae la luz de la referencia, y su curva puede ser cuatro veces más empinada
@@ -2227,7 +2249,8 @@
     const cloning = !plain && !look.exact && clones(look);
     const clar = !plain && look.clarity && look.clarity.gain > 0 && look.clarity.size > 0
       && !(cloning && look.grade && BY_LIGHT.includes(look.grade[0])) ? look.clarity : null;
-    let blurred = null;
+    gl.uniform1f(u.uSoftDetail, detail ? 1 : 0);
+    let blurred = diffuse;
     if (clar) {
       const cw = Math.max(32, Math.min(w, Math.round(2 / clar.size))), ch = Math.max(8, Math.round(cw * h / w)), c1 = target('c1', cw, ch), c2 = target('c2', cw, ch);
       gl.useProgram(G.post);
@@ -2501,7 +2524,7 @@
     };
     // Los mandos continuos, de uno en uno: se prueba alrededor de lo medido y se queda el que más acerca.
     const knobs = [
-      ['sat', l => l.sat, (l, v) => { l.sat = v; }, look.limited || look.ot || look.rampMix > 0.9 ? [1] : [0.6, 0.8, 1, 1.25, 1.5]],
+      ['sat', l => l.sat, (l, v) => { l.sat = v; }, look.limited || look.ot || look.rampMix > 0.9 || look.softDetail ? [look.sat] : [0.6, 0.8, 1, 1.25, 1.5]],
       // (con paleta cerrada, la trama de puntos o de líneas es lo que da los tonos: va entera)
       ['strength', l => l.screen.strength, (l, v) => { l.screen.strength = v; }, look.screen.type === 'none' || (look.limited && (look.screen.type === 'dot' || look.screen.type === 'line')) ? [look.screen.strength] : [0.5, 0.75, 1].map(k => +(clamp(look.screen.strength * k, 0, 1)).toFixed(3)).concat(look.screen.strength < 1 ? [+clamp(look.screen.strength * 1.3, 0, 1).toFixed(3)] : [])],
       ['grain', l => l.grain.amount, (l, v) => { l.grain.amount = v; }, // (el grano no se sube por encima de lo medido: subiría para imitar el detalle que el emborronado quitó)
@@ -4227,6 +4250,7 @@
       }
     }
     if (own && !look.grade && !ownColor(look)) look.own = true;       // (lo que no se deduce de sus números viaja con el look)
+    softPhoto(look, lum, span);
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
     look.name = nameOf(look);
     // «texturas»: los rasgos de la textura de la referencia (su detalle fino, sin el color: el color es el
@@ -4240,6 +4264,64 @@
       look.thumb = mini.canvas.toDataURL('image/jpeg', 0.72);
     } catch (_) {}
     return look;
+  }
+  // En una foto con grano fuerte y una dominante, un valle de luz puede ser pelo o
+  // ruido, no tinta. Buscamos además bordes anchos a escala nativa: en la miniatura
+  // de 256 ya no se distingue un desenfoque de uno o dos píxeles del original.
+  function softPhoto(look, lum, span) {
+    const g = look.grain;
+    if (!look.edge || look.edgeW || look.limited || look.print || look.pixel || look.transferV ||
+        look.bandPal || look.ca || look.ground || look.screen.type !== 'none' || look.glow ||
+        look.clarity || look.soft || !look.ot || (look.grade && look.grade[0] !== 10) ||
+        !g.oct || !g.tone || g.resampled || g.amount < .055 || look.byLight >= .75 ||
+        look.chroma < .045 || Math.hypot(...look.mean) < .045) return;
+    const base = look.palette[look.shares.indexOf(Math.max(...look.shares))];
+    if (base[0] < .5 || Math.hypot(base[1], base[2]) < .08) return;
+    const width = softOf(lum, FFT_N, FFT_N, null, .25) * FFT_N;
+    if (!width) return;
+    // El cuartil de bordes más suaves recoge también profundidad de campo.
+    // No extender todo ese desenfoque a los detalles del plano enfocado.
+    look.soft = +Math.min(.0025, width / span).toFixed(5);
+    look.softDetail = true;
+    look.edge = 0;
+    // Limitar el contraste RMS de las octavas y el peso de la más gruesa,
+    // donde también entra la textura de la escena. Amortiguar picos por luz.
+    g.oct[3] = +(g.oct[3] * .15).toFixed(4);
+    const rms = Math.hypot(...g.oct);
+    g.amount = +Math.min(g.amount, (g.was || g.amount) * .0085 / Math.max(rms, .0001)).toFixed(4);
+    g.tone = g.tone.map(v => +Math.sqrt(v).toFixed(3));
+
+    // Las masas de color de la foto no deben escalonar la luz de una cara.
+    // Conservar parte de los cuantiles y mezclar con una curva continua.
+    look.cdf = look.cdf.map((v, j, q) => {
+      const u = .02 + .96 * (.5 - Math.sin(Math.asin(1 - 2 * j / (q.length - 1)) / 3));
+      return +(.22 * v + .78 * (.03 + .89 * u ** 1.14)).toFixed(4);
+    });
+    // La rampa pone la dominante en medios, el negro de la foto en sombras
+    // y su tinte medio en luces. El residuo cromático no altera la luz.
+    const dark = look.palette[0];
+    let accent = dark;
+    for (const p of look.palette) if (p[0] < base[0] &&
+        Math.hypot(p[1], p[2]) > Math.hypot(accent[1], accent[2])) accent = p;
+    const alignment = (base[1] * accent[1] + base[2] * accent[2]) /
+      (Math.hypot(base[1], base[2]) * Math.max(.0001, Math.hypot(accent[1], accent[2])));
+    look.rampMix = .5;
+    look.sat = 3.55;
+    look.ramp = look.ramp.map((_, j, ramp) => {
+      const L = j / (ramp.length - 1), t = clamp((L - .22) / .30, 0, 1);
+      const mid = t * t * (3 - 2 * t), high = clamp((L - .63) / .20, 0, 1);
+      return look.mean.map((m, i) => {
+        const shadow = .82 * dark[i + 1] + .18 * accent[i + 1];
+        const target = (1 - mid) * shadow + mid * (1.07 * base[i + 1] + .13 * Math.max(0, alignment) * accent[i + 1]);
+        const ab = target + high * .61 * (m - target);
+        return +clamp(2 * ab - m, -.5, .5).toFixed(4);
+      });
+    });
+    delete look.ot;
+    look.otOwn = 0;
+    delete look.grade;
+    delete look.linearLight;
+    look.own = true;
   }
   function keep(look) {
     let n = 1;

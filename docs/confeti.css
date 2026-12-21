@@ -324,3 +324,9 @@
 :root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *) :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-negro) !important; }
 /* (el disparador de OBJETO se queda con su mascota de la casa: la lámina la pone sobre un disco de sol; ver la entrega) */
 
+/* ── 5 · Movimiento: entradas y elecciones ≤ 300 ms, solo transform y opacity ─────────────────────────────────────── */
+@keyframes cf-abre { from { opacity: 0; transform: translateY(12px); } }
+@keyframes cf-sello { 0% { opacity: 0; transform: translateY(-9px) scale(.72) rotate(-8deg); } 75% { transform: scale(1.025); } }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-estilo="confeti"] body:is(#cf, *) #shellLauncher.is-open, :root[data-estilo="confeti"] body:is(#cf, *) #shellLauncher .launcher-head h2, :root[data-estilo="confeti"] body:is(#cf, *) #shellLauncher :is(.launcher-sub, button.launcher-card) { animation: none !important; transition: none !important; }
+}

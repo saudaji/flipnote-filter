@@ -4061,6 +4061,241 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
     font-size: 9px !important; padding: 0 2px !important;
   }
 }
+
+/* ══ v173 · ACOSTADO: LA TOMA, PROTAGONISTA ══
+   Con el teléfono acostado la imagen va a todo el alto y los mandos, en dos columnas a sus lados (antes iba la pila
+   de pie —cabecera y dos bandas debajo— y la toma quedaba en un 17 % de la pantalla):
+   · IZQUIERDA (contexto, 44 px): Modos arriba; debajo, la banda de contexto de pie puesta de canto —Cámaras, COLOR,
+     Variantes, favoritos, las teclas propias de la cámara— y, al pie, la estrella y el cuadro.
+   · DERECHA (captura): carrete, Foto/Video, el disparador al centro, Parámetros y girar cámara, a paso igual.
+   · Las bandejas (Cámaras, Favoritos, Variantes y «Ver todas», Parámetros, COLOR) se abren en la columna de la
+     izquierda, que se ensancha una tira de fichas (--cam-tira): la imagen se corre y se achica lo justo, entera y sin
+     nada encima. ‹ se queda donde estaba Cámaras; las tiras bajan de arriba abajo.
+   · Grabando, el tiempo va bajo Modos: fuera de la imagen, y el disparador (detener) sigue en su sitio.
+   Todo vive en esta consulta: de pie y en computadora no cambia nada. */
+#deckRec { display: none; }
+@media (orientation: landscape) and (max-height: 540px) {
+  html body[data-piel].camara-un-nivel {
+    --cam-eje: 8px;
+    --cam-izq: max(8px, env(safe-area-inset-left, 0px));
+    --cam-der: max(8px, env(safe-area-inset-right, 0px));
+    --cam-arriba: max(8px, env(safe-area-inset-top, 0px));
+    --cam-pie: max(8px, env(safe-area-inset-bottom, 0px));
+    --cam-aire: 8px;
+    --cam-col: 44px;
+    --cam-col-captura: 56px;
+    --cam-captura: 56px;
+    --cam-tira: 106px;
+    --cam-abierta: 0px;
+    --cam-modos: 44px;
+    --glass-top: calc(var(--cam-arriba) + var(--cam-marco));
+    --glass-bottom: calc(var(--cam-pie) + var(--cam-marco));
+    --glass-x: calc(var(--cam-izq) + var(--cam-col) + var(--cam-abierta) + var(--cam-aire) + var(--cam-marco));
+    --glass-right: calc(var(--cam-der) + var(--cam-col-captura) + var(--cam-aire) + var(--cam-marco));
+  }
+  /* (en pantallas angostas —640 de ancho— la columna de captura baja a 44: el 16:9 llega al 78 % del ancho) */
+  @media (max-width: 699px) {
+    html body[data-piel].camara-un-nivel { --cam-col-captura: 44px; --cam-captura: 44px; --cam-tira: 100px; }
+  }
+  /* Con una bandeja abierta la columna de la izquierda se ensancha una tira. */
+  html body[data-piel].camara-un-nivel:has(#cameraContext:is([data-vista="camaras"], [data-vista="favoritos"], [data-vista="catalogo"], [data-vista="parametros"], [data-vista="color"])) {
+    --cam-abierta: calc(var(--cam-aire) + var(--cam-tira));
+  }
+  /* Grabando, el tiempo baja bajo Modos (y la columna de contexto, con él). */
+  html body[data-piel].camara-un-nivel.is-recording { --cam-modos: 74px; }
+
+  /* ── Modos: arriba de la columna de la izquierda, una tecla de 44 (el nombre del módulo va en su etiqueta) ── */
+  html body.camara-un-nivel #shellTop {
+    left: var(--cam-izq); right: auto; top: var(--cam-arriba); width: var(--cam-col); height: var(--cam-modos);
+    padding: 0 !important; gap: 8px !important; flex-direction: column; align-items: center; justify-content: flex-start;
+  }
+  html body.camara-un-nivel #shellTop #shellModule {
+    flex: 0 0 44px; width: 44px !important; min-width: 44px !important; height: 44px !important;
+    padding: 0 !important; gap: 0 !important; justify-content: center;
+  }
+  html body.camara-un-nivel #shellTop #shellModule > :is(span, .chev) { display: none !important; }
+  html body.camara-un-nivel.is-recording #shellTop #deckRec {
+    display: flex; flex: 0 0 22px; width: 44px; align-items: center; justify-content: center; gap: 3px;
+    color: var(--si-rec, var(--hw-rec, #e5484d)); font: 800 10.5px/1 var(--si-fuente, var(--font-ui)); font-variant-numeric: tabular-nums;
+    letter-spacing: -.02em; white-space: nowrap;
+  }
+  html body.camara-un-nivel #deckRec i {
+    flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+    animation: lcd-blink 1s steps(2, jump-none) infinite;
+  }
+  /* (el reloj de encima de la imagen no va acostado: ya está bajo Modos) */
+  html body.camara-un-nivel.is-recording #osdRec { display: none !important; }
+
+  /* ── Captura: la columna de la derecha, cinco posiciones de igual paso y el disparador al centro ── */
+  html body.camara-un-nivel #camDeck.nav-camera {
+    inset: 0 0 0 auto; width: calc(var(--cam-col-captura) + var(--cam-der)); height: auto;
+    padding: var(--cam-arriba) var(--cam-der) var(--cam-pie) 0 !important;
+    gap: 0 !important; flex-direction: column; justify-content: stretch;
+  }
+  html body.camara-un-nivel #camDeck.nav-camera .deck-main {
+    flex: 1 1 auto; width: var(--cam-col-captura); height: auto !important;
+    grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: repeat(5, minmax(0, 1fr)); gap: 8px !important;
+  }
+  html body.camara-un-nivel #camDeck.nav-camera .deck-main :is(#deckGallery, #deckModeSwitch, #deckShutter, #deckAdjust, #deckFlip) {
+    grid-column: 1; height: 100% !important; min-height: 44px;
+  }
+  html body.camara-un-nivel #camDeck.nav-camera .deck-main #deckGallery { grid-row: 1; }
+  html body.camara-un-nivel #camDeck.nav-camera .deck-main #deckModeSwitch { grid-row: 2; }
+  html body.camara-un-nivel #camDeck.nav-camera .deck-main #deckShutter { grid-row: 3; }
+  html body.camara-un-nivel #camDeck.nav-camera .deck-main #deckAdjust { grid-row: 4; }
+  html body.camara-un-nivel #camDeck.nav-camera .deck-main #deckFlip { grid-row: 5; }
+  body.camara-un-nivel[data-piel="objeto"] #camDeck #deckShutter .m3 {
+    inset: calc(50% - var(--cam-captura) / 2) auto auto calc(50% - var(--cam-captura) / 2);
+  }
+  html body[data-piel].camara-un-nivel #camDeck .deck-main .cam-capture-face { width: min(48px, 100%) !important; }
+  html body[data-piel="objeto"].camara-un-nivel #camDeck :is(#deckAdjust, #deckFlip)::before {
+    left: calc(50% - min(48px, 100%) / 2); width: min(48px, 100%);
+  }
+
+  /* ── Contexto: la columna de la izquierda, bajo Modos; la estrella y el cuadro al pie ── */
+  html body.camara-un-nivel #camDeck.nav-camera #cameraContext:not(#z) {
+    position: fixed; left: var(--cam-izq); right: auto; top: calc(var(--cam-arriba) + var(--cam-modos) + 8px); bottom: var(--cam-pie);
+    width: var(--cam-col); height: auto; flex: none; margin: 0;
+    flex-direction: column; align-items: stretch; gap: 8px;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext #cameraHome {
+    flex: 1 1 0; min-height: 0; width: 100%; height: auto; flex-direction: column; align-items: stretch; gap: 8px;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext #cameraHome > * { flex-shrink: 0; }
+  html body.camara-un-nivel #camDeck #cameraQuick:not([hidden]) {
+    flex: 0 1 auto; flex-direction: column; width: 44px; height: auto; min-height: 44px;
+    overflow: hidden auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; touch-action: pan-y;
+  }
+  html body.camara-un-nivel #camDeck #cameraQuick :is(button, label.pixel-tinta) {
+    flex: 0 0 44px !important; width: 44px !important; height: 44px !important; touch-action: pan-y; scroll-snap-align: start;
+  }
+  html body.camara-un-nivel #camDeck #cameraHome #gesRiel {
+    flex: 1 1 0; flex-direction: column; width: 44px; height: auto; min-height: 0; flex-shrink: 1;
+  }
+  html body.camara-un-nivel #camDeck #gesRiel #gesTira { flex: 1 1 0; flex-direction: column; min-height: 0; width: 44px; }
+  html body.camara-un-nivel #camDeck #gesRiel .ges-favs { flex: 0 0 auto; flex-direction: column; width: 44px; }
+  html body.camara-un-nivel #camDeck #gesRiel .ges-fav { flex: 0 0 44px; height: 44px; touch-action: pan-y; }
+  html body.camara-un-nivel #camDeck #cameraContext #gesTira > .ges-estrella { margin: auto 0 0; }
+  html body.camara-un-nivel #camDeck #gesRiel #gesCuadro { flex: 0 0 44px; width: 44px; }
+
+  /* ── Las bandejas: la columna se ensancha una tira; ‹ arriba, donde estaba Cámaras ── */
+  html body.camara-un-nivel #camDeck.nav-camera #cameraContext:is([data-vista="camaras"], [data-vista="favoritos"], [data-vista="catalogo"], [data-vista="parametros"], [data-vista="color"]):not(#z) {
+    width: calc(var(--cam-col) + var(--cam-aire) + var(--cam-tira)); height: auto; flex: none; margin: 0;
+    display: grid; grid-template-columns: var(--cam-col) var(--cam-tira); grid-template-rows: 44px minmax(0, 1fr);
+    gap: 8px; align-items: stretch;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext:is([data-vista="camaras"], [data-vista="favoritos"], [data-vista="catalogo"], [data-vista="color"]) #navCameraToggle:not(#z),
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #btnCamEditClose:not(#z) {
+    grid-area: 1 / 1 / 2 / 2; align-self: start;
+  }
+  /* (las barras de recorrer de las tiras van de lado a lado: de canto se recorre con el dedo) */
+  html body.camara-un-nivel #cameraContext .cam-strip-range { display: none !important; }
+  /* Las tiras de canto: bajan de arriba abajo, con su degradado arriba y abajo. */
+  html body.camara-un-nivel #cameraContext [data-cam-tira][data-borde-v="abajo"] {
+    -webkit-mask-image: linear-gradient(to top, transparent, #000 16px); mask-image: linear-gradient(to top, transparent, #000 16px);
+  }
+  html body.camara-un-nivel #cameraContext [data-cam-tira][data-borde-v="arriba"] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px); mask-image: linear-gradient(to bottom, transparent, #000 16px);
+  }
+  html body.camara-un-nivel #cameraContext [data-cam-tira][data-borde-v="ambos"] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  }
+  /* La ficha grande, de canto: a todo el ancho de la tira y con su alto de siempre. */
+  html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip :is(.nav-strip-tile, .nav-strip-action, .si-chip), #cameraContext[data-vista="catalogo"] #navPicker .nav-option, #cameraContext[data-vista="favoritos"] .ges-favs .ges-fav):not(#z) {
+    flex: 0 0 var(--bandeja-ficha) !important; width: 100% !important; min-width: 0 !important; height: var(--bandeja-ficha) !important;
+    scroll-snap-align: start; touch-action: pan-y;
+  }
+  html body.camara-un-nivel #camDeck.nav-camera :is(#cameraContext[data-vista="camaras"] #navStrip .nav-strip-items, #cameraContext[data-vista="catalogo"] #navPicker .nav-content, #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-favs):not(#z) {
+    flex-direction: column; align-items: stretch; width: auto; height: auto; min-height: 0;
+    overflow: hidden auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; touch-action: pan-y;
+  }
+
+  /* Cámaras: ‹ y FILM · DIGITAL · CUSTOM en la columna; las fichas, en la tira. */
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #navStrip:not(#z) {
+    grid-area: 1 / 2 / -1 / 3; height: auto; flex-direction: column;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #navStrip .nav-strip-items:not(#z) { flex: 1 1 0; }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #cameraFamily:not(#z) {
+    grid-area: 2 / 1 / 3 / 2; flex-direction: column; align-self: start; height: auto; gap: 8px;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="camaras"] #cameraFamily [data-group]:not(#z) {
+    flex: 0 0 44px; width: 44px; height: 44px; margin: 0 !important; padding: 0 1px !important; font-size: 9.5px !important; letter-spacing: -.02em;
+  }
+
+  /* Favoritos: ‹, VARIOS y la estrella en la columna; las fichas, en la tira. */
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites:not([hidden]):not(#z) {
+    grid-area: 1 / 1 / -1 / -1; grid-template-columns: var(--cam-col) var(--cam-tira); grid-template-rows: 44px 44px 44px minmax(0, 1fr);
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-favs:not(#z) { grid-area: 1 / 2 / -1 / 3; }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-varios:not(#z) { grid-area: 2 / 1 / 3 / 2; }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="favoritos"] #cameraFavorites .ges-estrella:not(#z) { grid-area: 3 / 1 / 4 / 2; }
+
+  /* Variantes y «Ver todas»: ‹ en la columna; las fichas en la tira y, a su pie, las teclas propias de la cámara. */
+  html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker .nav-panel:not(#z) {
+    grid-template-columns: var(--cam-col) var(--cam-tira); grid-template-rows: minmax(0, 1fr) auto;
+  }
+  html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker .nav-content:not(#z) { grid-area: 1 / 2 / 2 / 3; height: auto; }
+  html body.camara-un-nivel #cameraContext[data-vista="catalogo"] #navPicker .nav-extras:not(#z) {
+    grid-area: 2 / 2 / 3 / 3; flex-direction: column; height: auto; align-items: stretch;
+  }
+  html body.camara-un-nivel #cameraContext .nav-extras .si-filtros :is(button, label):not(#z) {
+    flex: 0 0 44px; width: 100%; height: 44px !important;
+  }
+
+  /* Parámetros: ‹ y las secciones en la columna; las fichas en la tira y la rueda a su pie (si la sección lleva). */
+  html body.camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="parametros"]:not(#z) {
+    grid-template-rows: 44px minmax(0, 1fr);
+  }
+  html body.camara-un-nivel #camDeck.nav-camera #cameraContext[data-vista="parametros"][data-rueda="si"]:not(#z) {
+    grid-template-rows: 44px minmax(0, 1fr) 56px;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes > #csSections:not(#z) {
+    display: flex !important; grid-area: 2 / 1 / -1 / 2; flex-flow: column nowrap !important; justify-content: flex-start !important;
+    align-items: stretch; align-content: flex-start; height: auto !important; width: 44px;
+    overflow: hidden auto; overscroll-behavior: contain; scroll-snap-type: y proximity; touch-action: pan-y;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key:not(#z) {
+    flex: 0 0 44px !important; width: 44px !important; height: 44px !important; padding: 0 !important;
+    white-space: nowrap; letter-spacing: -.03em !important; font-size: 8px !important; touch-action: pan-y;
+  }
+  html body[data-piel="objeto"].camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes #csSections .cs-key:not(#z) { font-size: 7.5px !important; }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane:not(#z) {
+    grid-area: 1 / 2 / -1 / 3; height: auto !important; flex-flow: column nowrap !important; align-items: stretch;
+    overflow: hidden auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; touch-action: pan-y;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"][data-rueda="si"] #palettes > .cs-pane:not(#z) { grid-area: 1 / 2 / 3 / 3; }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(.cs-key, .cs-keys button, .cs-chip, .cs-segment):not(#z) {
+    flex: 0 0 44px !important; width: 100% !important; height: 44px !important; touch-action: pan-y;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane :is(.pal-tab-row, #palFreeBox, .pal-free-grid, #palCustomSlots, #palSlotActions, #palSwatches):not(#z) {
+    flex-flow: row wrap !important; width: 100%;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes :is(#stampName, #camStickerSize, #stampEditPanel #stampLab):not(#z) {
+    flex: 0 0 44px !important; width: 100% !important; min-width: 0 !important;
+  }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel:not(#z) { grid-area: 3 / 2 / 4 / 3; }
+  /* (la rueda mide una tira de ancho: lleva el valor, centrado; el nombre ya lo dice la ficha elegida, encima) */
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel-name:not(#z) { display: none !important; }
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel-value:not(#z) {
+    inset: 3px 4px auto 4px !important; text-align: center; overflow: hidden; text-overflow: clip;
+  }
+
+  /* COLOR: ‹ en la columna; las muestras, el color libre y las ranuras, de dos en dos en la tira. */
+  html body.camara-un-nivel #camDeck #cameraContext[data-vista="color"] #cameraColor:not([hidden]):not(#z) {
+    grid-area: 1 / 2 / -1 / 3; height: auto; min-height: 0; flex-direction: column; align-items: stretch;
+  }
+  html body.camara-un-nivel #cameraContext[data-vista="color"] #gesColor:not(#z) {
+    flex-flow: row wrap; align-content: flex-start; height: 100%; max-height: 100%; width: 100%; gap: 8px;
+    overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y;
+  }
+  html body.camara-un-nivel #cameraContext[data-vista="color"] #gesColor :is(.ges-muestras, .ges-propios):not([hidden]):not(#z) {
+    flex: 0 0 100%; flex-flow: row wrap; width: 100%; height: auto; overflow: visible; gap: 8px;
+  }
+  html body.camara-un-nivel #cameraContext[data-vista="color"] #gesColor :is(.ges-muestra, .ges-ranura, .ges-campo, .ges-guarda, .ges-libre):not(#z) {
+    flex: 0 0 44px !important; width: 44px !important; height: 44px; touch-action: pan-y;
+  }
+}
 </style>
 </head>
 <body data-flip="rollo-en-anil">

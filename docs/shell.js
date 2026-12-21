@@ -83,6 +83,7 @@
   const top = el('header', { id: 'shellTop' }, `
     <button class="camera-back" id="shellBack" type="button" hidden aria-label="Volver a cámara">‹ Cámara</button>
     <button class="hw hw-keycap" data-color="slate" id="shellModule" type="button" aria-haspopup="dialog" aria-controls="shellLauncher" aria-expanded="false" aria-label="Cambiar de módulo">${icon('cam')}<span id="shellModuleName">CAM</span>${icon('chev', 'class="chev"')}</button>
+    <div id="deckRec" aria-hidden="true"><i></i><span id="deckRecTime">00:00</span></div>
     <div class="hw-lcd" id="shellLcd" role="status" aria-live="off">
       <div id="lcdLine1"><span id="lcdLook">FLIP</span><span id="lcdRec"><i></i><span id="lcdRecTime">REC 00:00</span></span></div>
       <div id="lcdLine2"><span id="lcdFps">-- FPS</span><span id="lcdFormat">4:3 HD</span><span class="lcd-batt" id="lcdBatt" hidden><i></i><i></i><i></i><i></i></span></div>
@@ -292,6 +293,9 @@
     if (!deckPendiente) deckPendiente = requestAnimationFrame(() => { deckPendiente = 0; measureDeck(); });
   };
   new ResizeObserver(measureSoon).observe(deck);
+  // (v173: con el teléfono acostado la bandeja abierta ensancha la columna de la izquierda y el cristal se achica sin
+  //  que cambie la caja de la botonera: el visor se vuelve a encajar cuando cambia el cristal)
+  new ResizeObserver(measureSoon).observe(osd);
   new MutationObserver(measureSoon).observe(display, { attributes: true, attributeFilter: ['width', 'height'] });
   window.addEventListener('resize', () => requestAnimationFrame(measureDeck));
   window.addEventListener('orientationchange', () => setTimeout(measureDeck, 250));
@@ -444,6 +448,7 @@
     const shown = /^\d\d:\d\d$/.test(time) ? time : '00:00';
     $('osdRecTime').textContent = shown;
     $('lcdRecTime').textContent = 'REC ' + shown;
+    $('deckRecTime').textContent = shown;   // (v173: con el teléfono acostado el tiempo va bajo Modos, fuera de la imagen)
   }
   new MutationObserver(syncMode).observe(btnMode, { subtree: true, childList: true, characterData: true });
   new MutationObserver(syncMode).observe(btnShot, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
@@ -507,7 +512,7 @@
     // (modulos v137) El reloj de la grabación, también en la pantallita (FLOW lo lleva en el rótulo de su botón).
     const recNode = recording && $(spec.rec || spec.shoot);
     const time = recNode ? ((recNode.querySelector('.btn-label') || {}).textContent || (recNode.querySelector('.btn-icon') || {}).textContent || '').trim() : '';
-    if (/^\d\d:\d\d$/.test(time)) { $('lcdRecTime').textContent = 'REC ' + time; $('osdRecTime').textContent = time; }
+    if (/^\d\d:\d\d$/.test(time)) { $('lcdRecTime').textContent = 'REC ' + time; $('osdRecTime').textContent = time; $('deckRecTime').textContent = time; }
   }
   // La consola de un módulo (sus perillas) se abre y se cierra con AJUSTES, como en la cámara.
   function setConsole(tab, open) {
@@ -588,6 +593,8 @@
   // cámara, y la pantalla ocupa todo el alto a la izquierda. Cada motor sigue calculando el tamaño de su lienzo a
   // su manera; después, aquí, el lienzo se encaja entero (sin recortar ni deformar) en la caja de su pantalla.
   const LANDSCAPE = matchMedia('(orientation: landscape) and (max-height: 540px)');
+  // (v173) La cámara con el teléfono acostado: mandos en columnas a los lados y la imagen a todo el alto.
+  const camaraDeCanto = () => LANDSCAPE.matches && document.body.classList.contains('camara-un-nivel');
   const ENCAJE = { ascii: ['asciiArea', 'asciiCanvas'], scrash: ['scrashArea', 'scrashCanvas'], sono: ['sonoArea', 'sonoCanvas'], wmp: ['wmpArea', 'wmpCanvas'] };
   let deckH = -1;
   function medirModeDeck() {
@@ -1245,6 +1252,17 @@
       }
     };
     const bordes = event => {
+      // (v173: de canto —el teléfono acostado— una tira que baja lleva su degradado arriba y abajo, no a los lados)
+      const maxV = row.scrollHeight - row.clientHeight;
+      const vertical = maxV > 1 && camaraDeCanto();
+      if (vertical) {
+        const arriba = row.scrollTop > 1, abajo = row.scrollTop < maxV - 1;
+        const v = arriba && abajo ? 'ambos' : arriba ? 'arriba' : abajo ? 'abajo' : '';
+        if ((row.dataset.bordeV || '') !== v) { if (v) row.dataset.bordeV = v; else delete row.dataset.bordeV; }
+        if (row.dataset.borde) row.dataset.borde = '';
+        return;
+      }
+      if (row.dataset.bordeV) delete row.dataset.bordeV;
       const max = row.scrollWidth - row.clientWidth;
       const izq = muestraBordes && row.scrollLeft > 1, der = muestraBordes && row.scrollLeft < max - 1;
       const borde = izq && der ? 'ambos' : izq ? 'izquierdo' : der ? 'derecho' : '';
@@ -1490,6 +1508,12 @@
     function aLaVistaEn(row, key) {
       if (!key || !row.clientWidth || !key.getClientRects().length) return;
       const a = key.getBoundingClientRect(), b = row.getBoundingClientRect();
+      // (v173: de canto la tira baja de arriba abajo: la puesta, arriba del todo, o la ventana del final)
+      if (camaraDeCanto() && row.scrollHeight > row.clientHeight + 1) {
+        if (a.top < b.top - .5 || a.bottom > b.bottom - 16 + .5) row.scrollTop = Math.max(0, a.top - b.top + row.scrollTop);
+        row.__encaja?.();
+        return;
+      }
       if (a.left < b.left - .5 || a.right > b.right - 16 + .5) {
         // (la puesta a la orilla izquierda; si entre las últimas no puede llegar ahí, la ventana que empieza en la
         //  primera ficha desde la que la puesta queda entera y con sitio para el asomo de la siguiente)
@@ -1601,7 +1625,10 @@
       const fast = quickItems().filter(key => key.getClientRects().length).length;
       const allFast = fast ? fast * 52 - 8 : 0;
       const fixed = 2 + Number(!colorKey.hidden) + Number(!currentKey.hidden);
-      const budget = home.clientWidth - fixed * 52;
+      // (v173: con el teléfono acostado la fila de reposo va de canto, en la columna de la izquierda: el mismo
+      //  reparto, de arriba abajo)
+      const deCanto = camaraDeCanto();
+      const budget = (deCanto ? home.clientHeight : home.clientWidth) - fixed * 52;
       const rowHome = n > 0 && needed + (fast ? Math.min(allFast, 120) + 8 : 0) <= budget
         && (!fast || n >= 2);
       const favMore = n > 0 && !rowHome;
@@ -1621,8 +1648,9 @@
       const multiParent = multiHome || multi.hidden ? tray : favorites;
       if (row.parentElement !== rowParent) rowParent.prepend(row);
       if (multi.parentElement !== multiParent) multiParent.append(multi);
-      if (!rowHome) row.style.removeProperty('width');
-      else row.style.width = needed + 'px';
+      if (!rowHome) { row.style.removeProperty('width'); row.style.removeProperty('height'); }
+      else if (deCanto) { row.style.removeProperty('width'); row.style.height = needed + 'px'; }
+      else { row.style.removeProperty('height'); row.style.width = needed + 'px'; }
       quick.style.flexBasis = fastWidth + 'px';
       quick.toggleAttribute('data-fijas', fastWidth >= allFast);
       encajaRapidas();
@@ -1654,7 +1682,8 @@
     let contacto;
     params.addEventListener('pointerdown', event => {
       const chip = event.target.closest('.cs-chip:not([role="switch"])');
-      if (chip && event.isPrimary && event.button === 0) {
+      // (v173: de canto las fichas bajan en columna: arrastrar en vertical recorre la columna, no pasa a la rueda)
+      if (chip && event.isPrimary && event.button === 0 && !camaraDeCanto()) {
         contacto = { chip, id: event.pointerId, x: event.clientX, y: event.clientY };
       }
     });
@@ -1885,16 +1914,19 @@
       const start = order.indexOf(group);
       arrangeFamilies([...order.slice(start), ...order.slice(0, start)]);
       stripItems.scrollLeft = 0;
+      stripItems.scrollTop = 0;
       encajaCamaras();
       if (group === groupOf(camFamily)) aLaVistaEn(stripItems, activeTile());
       pideBandeja(true);
     }
     stripItems.addEventListener('scroll', () => {
       if (picker.hidden) return;
-      const left = stripItems.getBoundingClientRect().left;
+      // (v173: de canto la tira baja: manda el cajón cuya primera ficha ya pasó por arriba)
+      const lado = camaraDeCanto() ? 'top' : 'left';
+      const left = stripItems.getBoundingClientRect()[lado];
       let nearest = -Infinity, leading = browsing;
       for (const [group, [first]] of familyRows) {
-        const x = first.getBoundingClientRect().left;
+        const x = first.getBoundingClientRect()[lado];
         if (x > nearest && x <= left + 1) { nearest = x; leading = group; }
       }
       if (leading !== browsing) syncFamily(leading);
@@ -2119,7 +2151,10 @@
       const abre = bandejaAbre;
       bandejaAbre = false;
       const img = display.getBoundingClientRect(), fondo = context.getBoundingClientRect().bottom;
-      const tapaCon = alto => !context.hidden && img.height ? Math.max(0, Math.round(img.bottom - (fondo - alto - 8))) : 0;
+      // (v173: acostado, la bandeja se abre en la columna de la izquierda, que se ensancha y corre la imagen: nunca la
+      //  tapa, y Parámetros va siempre completa —la columna tiene alto de sobra para sus secciones—)
+      const deCanto = camaraDeCanto();
+      const tapaCon = alto => !deCanto && !context.hidden && img.height ? Math.max(0, Math.round(img.bottom - (fondo - alto - 8))) : 0;
       const compactaAhora = view === 'parametros' && tapaCon(COMPLETA) > 12;
       if (compactaAhora !== compacta) {
         compacta = compactaAhora;
@@ -2144,6 +2179,8 @@
           if (rueda) filas.push(56);
           filas.push(44);
         }
+        // (de canto, la rueda va al pie de la columna de fichas: si la sección no lleva, las fichas llegan al pie)
+        if (deCanto) context.dataset.rueda = rueda ? 'si' : 'no';
       } else filas.push(44);
       const alto = filas.reduce((total, h) => total + h, 0) + 8 * (filas.length - 1);
       const abierta = filas.length > 1;
@@ -2156,10 +2193,12 @@
       // Al abrir (o cambiar de sección) la tira empieza en su primera ficha o en la elegida.
       if (abre && pane && !sectionList) {
         pane.scrollLeft = 0;
+        if (deCanto) pane.scrollTop = 0;
         const chip = pane.querySelector('.cs-chip[aria-pressed="true"]');
         if (chip && chip.getClientRects().length) {
           const a = chip.getBoundingClientRect(), b = pane.getBoundingClientRect();
           if (a.right > b.right - 16) pane.scrollLeft += a.left - b.left;
+          if (deCanto && a.bottom > b.bottom - 16) pane.scrollTop += a.top - b.top;
         }
       }
       // Lo que tapa de la imagen (con el suelo, que empieza 8 px por encima de la bandeja).

@@ -851,6 +851,8 @@
     const pedirPintar = () => { if (!raf) raf = requestAnimationFrame(pintar); };
     horno.cargaAzul.then(pedirPintar);
     if (display && typeof ResizeObserver !== 'undefined') new ResizeObserver(pedirPintar).observe(display);
+    // (v173: acostado, una bandeja abierta corre la imagen sin cambiarle el tamaño: el aro la sigue con el cristal)
+    if (osd && typeof ResizeObserver !== 'undefined') new ResizeObserver(pedirPintar).observe(osd);
     new MutationObserver(pedirPintar).observe(body, { attributes: true, attributeFilter: ['data-piel', 'data-tab', 'data-tema', 'data-paleta', 'data-grano', 'data-grano-nivel', 'class'] });
     if (display) new MutationObserver(pedirPintar).observe(display, { attributes: true, attributeFilter: ['style', 'width', 'height'] });
     addEventListener('resize', pedirPintar);

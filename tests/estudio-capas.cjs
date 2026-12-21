@@ -68,6 +68,8 @@ const CUANTO = `(rgb) => { const c = document.getElementById('art'), px = c.getC
 
 async function abre(browser, url, errores, { W = 395, H = 821, piel = PIELES[0], nombre = '' } = {}) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, serviceWorkers: 'block', acceptDownloads: true });
+  // (se cuenta lo que baja la página: con CONFETI la interfaz misma usa Archivo, así que aquí se fija CLÁSICO)
+  await context.addInitScript(() => { try { localStorage.setItem('flip.estilo', 'clasico'); } catch (_) {} });
   await context.addInitScript(([p, t]) => { try { if (!sessionStorage.getItem('prueba.piel')) { localStorage.setItem('flip.piel', p); localStorage.setItem('flip.rollo.carcasa', t === 'oscuro' ? 'oscuro' : 'principal'); sessionStorage.setItem('prueba.piel', '1'); } } catch (_) {} }, piel);
   const page = await context.newPage();
   page.on('pageerror', e => errores.push((nombre || W) + ': ' + String(e.message || e).slice(0, 240)));

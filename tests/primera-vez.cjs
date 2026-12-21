@@ -2,12 +2,13 @@
 const assert=require('node:assert/strict'), path=require('node:path'), fs=require('node:fs');
 const {launch,URL:base,ENGINE,PIXEL,IPHONE,cierraPrimera}=require('./lib/harness.cjs');
 const origen=new URL(base).origin;
-async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=false,medir=true}={}){
+async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=false,medir=true,estilo=''}={}){
  const context=await browser.newContext({...ENGINE==='webkit'?IPHONE:PIXEL,serviceWorkers:'block'});
- await context.addInitScript(({anterior,negar})=>{
+ await context.addInitScript(({anterior,negar,estilo})=>{
+   if(estilo)localStorage.setItem('flip.estilo',estilo);
    if(anterior)localStorage.setItem('flipSettings',JSON.stringify({camFamily:'AUTO03',camVariant:'DAY'}));
    window.__flipSceneCamera={scene:'roomLit',w:640,h:480,freeze:2,deny:negar?100:0};
- },{anterior,negar});
+ },{anterior,negar,estilo});
  for(const file of ['scenes.js','lib/scene-camera.js','lib/silencio.js'])await context.addInitScript({path:path.join(__dirname,file)});
  const requests=[],events=[],errors=[];
  context.on('request',r=>{if(/^https?:/.test(r.url())&&(new URL(r.url()).origin!==origen || r.method()!=='GET'))requests.push(r.url());});
@@ -117,7 +118,8 @@ async function sesion(browser,piel,acepta){
  }finally{await context.close();}
 }
 async function comprobarHojas(browser,piel,tema){
- const {p,context}=await abrir(browser,{piel,medir:false});
+ // (que todas las hojas se vistan igual es regla del aspecto CLÁSICO; en CONFETI cada sección lleva su cartel)
+ const {p,context}=await abrir(browser,{piel,medir:false,estilo:'clasico'});
  try{
   await p.setViewportSize({width:395,height:821});
   await p.evaluate(t=>flipRollo.setTheme(t),tema);

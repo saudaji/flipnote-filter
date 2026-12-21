@@ -1,8 +1,8 @@
 /* ESTUDIO con el estilo CONFETI (ticket 82): la portada es un cartel (degradado con grano) y el banco de trabajo se queda
    en papel liso, porque ahí manda la pieza. Solo pinta: ninguna caja cambia. apariencia.js pone data-estilo y data-tono
    (SOBRIO, el mismo orden sin degradado) en <html>; con CLÁSICO nada de esta hoja casa. */
-@font-face{font-family:'Archivo';src:url('../brand/fuentes/archivo.woff2') format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
-:root[data-estilo=confeti] body[data-piel][data-tema][data-paleta]{--bed:#f6eedb;--card:#fff9e8;--key:#e9dcbc;--key2:#dccb9f;--edge:#cdb98a;--ink:#211b19;--muted:#544738;--act:#211b19;--sobre-act:#fff9e8;--sol:#ffcf2f;--rosa:#ff8fb8;--menta:#58dca4;font-family:'Archivo','Chivo',system-ui,sans-serif;
+@font-face{font-family:'Archivo Confeti';src:url('../brand/fuentes/archivo.woff2') format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root[data-estilo=confeti] body[data-piel][data-tema][data-paleta]{--bed:#f6eedb;--card:#fff9e8;--key:#e9dcbc;--key2:#dccb9f;--edge:#cdb98a;--ink:#211b19;--muted:#544738;--act:#211b19;--sobre-act:#fff9e8;--sol:#ffcf2f;--rosa:#ff8fb8;--menta:#58dca4;font-family:'Archivo Confeti','Chivo',system-ui,sans-serif;
   --cartel:linear-gradient(172deg,#ffd23a 0%,#ffb03f 42%,#ff8a72 74%,#ff8fb8 100%)}
 :root[data-estilo=confeti] body[data-piel][data-tema=oscuro][data-paleta]{--bed:#1b1a2e;--card:#2a2844;--key:#3c3960;--key2:#4b4776;--edge:#565183;--ink:#fff4dc;--muted:#cfc6de;--act:#ffcf2f;--sobre-act:#211b19;
   --cartel:linear-gradient(172deg,#2c2487 0%,#5a2f8f 48%,#8a2f6b 100%)}

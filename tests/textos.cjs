@@ -57,15 +57,15 @@ const cruces = (page, root) => page.evaluate(sel => {
       tarjetas: [...document.querySelectorAll('#shellLauncher .launcher-card')].map(c => [...c.querySelectorAll(':scope > strong, :scope > .launcher-modo > strong')].map(s => s.textContent.trim()).join('')),
       relleno: document.querySelectorAll('#shellLauncher .launcher-card small, #shellLauncher .launcher-card > u, #shellLauncher .si-personal > small').length,
       fichas: [...document.querySelectorAll('#shellLauncher .si-personal button')].filter(b => b.getClientRects().length).map(b => b.textContent.trim()),
-      pulsadas: [...document.querySelectorAll('#flipPiel, #flipPaleta, #rolloTema, #rolloGrano')].filter(b => b.hasAttribute('aria-pressed')).length,
-      nombres: [...document.querySelectorAll('#flipPiel, #flipPaleta, #rolloTema, #rolloGrano')].map(b => b.getAttribute('aria-label')),
+      pulsadas: [...document.querySelectorAll('#flipPiel, #flipPaleta, #rolloTema, #rolloGrano, #flipEstilo')].filter(b => b.hasAttribute('aria-pressed')).length,
+      nombres: [...document.querySelectorAll('#flipPiel, #flipPaleta, #rolloTema, #rolloGrano, #flipEstilo')].map(b => b.getAttribute('aria-label')),
       grupo: document.querySelector('#shellLauncher .si-personal').getAttribute('aria-label'),
     }));
     assert.deepEqual(modos.tarjetas, ['CÁMARA', 'SONO', 'ESTUDIO', 'STAGE'], 'cada tarjeta, su nombre: ' + JSON.stringify(modos.tarjetas));   // (estudio-uno: ESTAMPILLAS ya no es un modo)
     assert.equal(modos.relleno, 0, 'sin subtítulos, sin insignia PRO y sin rótulo APARIENCIA');
-    assert.deepEqual(modos.fichas, ['PIEL INTERFAZ', 'PALETA OLIVO', 'TEMA CLARO', 'CON GRANO'], 'las fichas dicen lo que está puesto: ' + JSON.stringify(modos.fichas));
+    assert.deepEqual(modos.fichas, ['PIEL INTERFAZ', 'PALETA OLIVO', 'TEMA CLARO', 'CON GRANO', 'ESTILO CLÁSICO'], 'las fichas dicen lo que está puesto: ' + JSON.stringify(modos.fichas));
     assert.equal(modos.pulsadas, 0, 'una ficha que dice su estado no lleva además aria-pressed');
-    assert.ok(modos.nombres.every(n => /^(Piel|Paleta|Tema|Grano mate): .+\. Toca para cambiarl[oa]$/.test(n || '')) && modos.grupo === 'Apariencia', 'y su nombre para el lector de pantalla: ' + JSON.stringify(modos.nombres));
+    assert.ok(modos.nombres.every(n => /^(Piel|Paleta|Tema|Grano mate|Estilo): .+\. Toca para cambiarl[oa]$/.test(n || '')) && modos.grupo === 'Apariencia', 'y su nombre para el lector de pantalla: ' + JSON.stringify(modos.nombres));
     assert.deepEqual(await cruces(page, '#shellLauncher'), [], 'nada se encima en MODOS');
     await page.locator('#rolloTema').click();
     await page.locator('#rolloGrano').click();

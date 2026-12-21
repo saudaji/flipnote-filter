@@ -75,6 +75,7 @@ async function main() {
     // (estudio-uno) ESTUDIO es una sola tarjeta, de un toque, que abre su página (ya no hay tecla IDENTIDAD dentro)
     const puerta = page.locator('#shellLauncher [data-mode="estudio"]');
     await puerta.waitFor({ state: 'visible' });
+    await page.waitForTimeout(400);   // (en CONFETI las fichas entran escalando, ≤ 300 ms: se miden ya asentadas)
     const tecla = await puerta.evaluate(a => { const r = a.getBoundingClientRect(), b = document.querySelector('#shellLauncher [data-mode="stage"]').getBoundingClientRect(); return { texto: a.textContent.trim(), alto: Math.round(r.height), altoVecina: Math.round(b.height), dentro: r.right <= innerWidth && r.left >= 0, puerta: a.dataset.puerta }; });
     assert.equal(tecla.texto, 'ESTUDIO');
     assert.ok(tecla.alto >= 44 && tecla.alto === tecla.altoVecina && tecla.dentro && tecla.puerta === './estudio2/', 'la tarjeta ESTUDIO mide como STAGE y lleva a su página: ' + JSON.stringify(tecla));

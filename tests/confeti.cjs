@@ -4,7 +4,7 @@
 //       fichas toman la paleta);
 //   1 · en 395×821, 395×741, 360×640, 1280×800 y 821×395, en las dos pieles y en claro y noche: la cámara en reposo con
 //       las reglas de la casa (teclas ≥ 44, nada encimado, nada cortado, nada sobre la imagen: tests/lib/encimados.js)
-//       y CON LAS MISMAS CAJAS que con CLÁSICO (CONFETI solo repinta; en la barra de arriba, mismo renglón y altura);
+//       y CON LAS MISMAS CAJAS que con CLÁSICO (CONFETI solo repinta);
 //   2 · Modos: los nueve destinos en rejilla, cada uno ≥ 44 × 44 y dentro de la pantalla, el puesto marcado, el pie con
 //       piel, paleta (INTERFAZ), tema, grano y la ficha Estilo; nada encimado ni cortado;
 //   3 · Estilo, la vuelta completa desde la ficha de Modos (CONFETI → SOBRIO → CLÁSICO → CONFETI): SOBRIO es la misma hoja
@@ -65,10 +65,7 @@ const cajas = page => page.evaluate(() => {
   const out = { display: r(document.getElementById('display')) };
   for (const n of document.querySelectorAll('#shellTop button, #camDeck button')) {
     if (!n.getClientRects().length || getComputedStyle(n).visibility === 'hidden') continue;
-    // (las teclas de la barra de arriba miden lo que su rótulo, que en CONFETI va en minúsculas y con otra letra: de ellas
-    //  se compara la altura y el renglón; que no se encimen ni se corten lo ve reglasCamara)
-    const caja = r(n);
-    out[(n.id || n.className || n.textContent.trim()).slice(0, 40) + '@' + Object.keys(out).length] = n.closest('#shellTop') ? [caja[1], caja[3]] : caja;
+    out[(n.id || n.className || n.textContent.trim()).slice(0, 40) + '@' + Object.keys(out).length] = r(n);
   }
   return out;
 });

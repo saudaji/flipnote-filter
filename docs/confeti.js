@@ -133,7 +133,7 @@
     }
     if (!cabe) { pon(titulo, false); pon(frase, false); }
     if (cabe && m !== 'portal') document.body.dataset.cfCartel = 'si'; else delete document.body.dataset.cfCartel;
-    const hayCielo = !!alto && alto.h >= 100;
+    const hayCielo = !!alto && alto.h >= 125;
     pon(cielo, hayCielo, 0, hayCielo ? alto.y : 0);
     if (hayCielo) cielo.style.height = Math.round(alto.h) + 'px';
   }

@@ -40,11 +40,11 @@
 {C}[data-tab="stage"], {C} #shellViewer { --k1: #33279f; --k2: #8a3aa8; --k3: #e0506e; --k4: #ffb65c; }
 {C}[data-tab="sono"] { --k1: #7a1a62; --k2: #b52a78; --k3: #e5486c; --k4: #ffb14d; }
 {C}[data-tab="wmp"] { --k1: #3c1f86; --k2: #7a35b4; --k3: #d9487e; --k4: #ffcb4a; }
-{C} :is(#camBody, #shellLauncher, #shellViewer, #splash, .guia-hoja) {
+{C} :is(#camBody, #stageArea, #shellLauncher, #shellViewer, #splash, .guia-hoja) {
   --cf-cartel: linear-gradient(178deg, var(--k1) 0%, var(--k2) 36%, var(--k3) 72%, var(--k4) 100%);
 }
 {CN} { --cf-bajo: #fff4da; }
-{CN} :is(#camBody, #shellLauncher, #shellViewer, #splash, .guia-hoja) {
+{CN} :is(#camBody, #stageArea, #shellLauncher, #shellViewer, #splash, .guia-hoja) {
   --cf-cartel: linear-gradient(rgba(12, 14, 40, .5), rgba(12, 14, 40, .62)), linear-gradient(178deg, var(--k1) 0%, var(--k2) 36%, var(--k3) 72%, color-mix(in srgb, var(--k4) 55%, var(--k3)) 100%);
 }
 {C}[data-grano="no"] { --cf-grano: none; --cf-grano-p: none; }
@@ -68,7 +68,12 @@
   #mudanzaPanel button, #mudanzaIr, .clon-tecla, .clon-recibe, #guiaInstalar, .fuente-sonido :is(button, label), #cameraGate button, .cs-chip, .cs-segment, .nav-strip-mode, #palettes .cs-keys button) {
   background: var(--cf-grano-p) 0 0 / 192px 192px, var(--m, var(--cf-papel)) !important; color: var(--t, var(--cf-negro)) !important;
   border: 0 !important; border-image: none !important; border-radius: 12px !important; text-shadow: none !important;
-  box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important; font-family: var(--cf-letra) !important; font-weight: 800 !important; letter-spacing: -.015em !important; text-transform: lowercase !important;
+  box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important;
+}
+/* (las teclas de la barra de arriba guardan su letra: su ancho sale del rótulo y las cajas no cambian de un estilo a otro) */
+{C} :is(.hw-keycap, .camera-back, .splash-door, .viewer-actions button, .flip-settings-panel button, .guia-hoja button, #recorrido button, #telePanel button, #telePanel select,
+  #mudanzaPanel button, #mudanzaIr, .clon-tecla, .clon-recibe, #guiaInstalar, .fuente-sonido :is(button, label), #cameraGate button, .cs-chip, .cs-segment, .nav-strip-mode, #palettes .cs-keys button):not(:where(#shellTop *)) {
+  font-family: var(--cf-letra) !important; font-weight: 800 !important; letter-spacing: -.015em !important; text-transform: lowercase !important;
 }
 {C} :is(.hw-keycap, .camera-back, .splash-door, .viewer-actions button, .flip-settings-panel button, .clon-tecla, .clon-recibe, .fuente-sonido :is(button, label), #cameraGate button, .cs-chip, .cs-segment, .nav-strip-mode, #palettes .cs-keys button):is(*, :active)::before,
 {C} :is(.hw-keycap, .camera-back, .splash-door, .viewer-actions button, .flip-settings-panel button, .clon-tecla, .clon-recibe, .fuente-sonido :is(button, label), #cameraGate button, .cs-chip, .cs-segment, .nav-strip-mode, #palettes .cs-keys button):is(*, :active)::after {
@@ -324,10 +329,11 @@
    La toma es una estampa con marco de papel pegada sobre el cartel del modo. MODOS en rosa, CÁMARAS en sol; lo demás, papel
    con icono de trazo. El disparador es el sello de sol con la mascota. Mismas cajas que siempre: solo se repintan. */
 {C} #camBody { background: var(--cf-cartel) !important; }
+{C}.stage-mode #stageArea { background: var(--cf-grano) 0 0 / 192px 192px, var(--cf-cartel) !important; }
 {C} :is(#shellTop, #camDeck, #modeDeck) { background: transparent !important; box-shadow: none !important; border: 0 !important; }
 {C} :is(#shellTop, #camDeck, #modeDeck)::before, {C} :is(#shellTop, #camDeck, #modeDeck)::after { content: none !important; }
 {C} :is(#asciiArea, #sflowArea, #scrashArea, #sonoArea, #wmpArea) { background: transparent !important; }
-{I} #siMarcoVisor { display: none !important; }
+{I} #siMarcoVisor { opacity: 0 !important; }
 {I}[data-tab="cam"] #display { border-radius: 3px !important; box-shadow: 0 0 0 5px var(--cf-papel), 0 8px 16px 2px rgba(30, 8, 50, .34) !important; }
 {I} :is(#asciiCanvas, #scrashCanvas, #sonoCanvas) { box-shadow: 0 -5px 0 var(--cf-papel), 0 5px 0 var(--cf-papel), 0 14px 16px rgba(30, 8, 50, .3); }
 /* cabecera */
@@ -661,6 +667,7 @@
 {CN} .rig-scenes > button.is-on.is-on { box-shadow: inset 0 0 0 2px var(--cf-sol) !important; }
 {C} .rig-panel { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--cf-papel) !important; border-radius: 6px !important; box-shadow: 0 5px 9px rgba(30, 8, 50, .26) !important; border: 0 !important; border-image: none !important; color: var(--cf-negro) !important; }
 {C} .rig-panel::before, {C} .rig-panel::after { content: none !important; }
+{C} .hw-labeled > .hw-print { text-transform: lowercase !important; letter-spacing: -.02em !important; }
 {C} .rig-panel .hw-print { color: var(--cf-negro) !important; font: 800 13px/1 var(--cf-letra) !important; letter-spacing: -.02em !important; text-transform: lowercase !important; text-shadow: none !important; }
 {C} .rig-panel .rig-pastilla { background: #fffdf4 !important; color: var(--cf-negro) !important; }
 {C} .rig-live { background: var(--cf-negro) !important; color: #fff6de !important; border-radius: 6px !important; box-shadow: none !important; }
@@ -682,7 +689,7 @@
   --cf-rosa: #fbf7ec; --cf-menta: #fbf7ec; --cf-cielo: #fbf7ec; --cf-fuego: #fbf7ec; --cf-hondo: #34405f;
 }
 {SN} { --k1: #1b2030; --k2: #1b2030; --k3: #1d2232; --k4: #202536; --cf-bg: #1f2434; --cf-alto: #f1eadb; --cf-bajo: #f1eadb; --cf-titular: #f1eadb; }
-{S} :is(#camBody, #shellLauncher, #shellViewer, .guia-hoja, #primeraPanel, #guiaPanel) { --cf-cartel: linear-gradient(var(--cf-liso, #ece5d6), var(--cf-liso, #ece5d6)); }
+{S} :is(#camBody, #stageArea, #shellLauncher, #shellViewer, .guia-hoja, #primeraPanel, #guiaPanel) { --cf-cartel: linear-gradient(var(--cf-liso, #ece5d6), var(--cf-liso, #ece5d6)); }
 {SN} { --cf-liso: #1b2030; }
 /* (la paleta de INTERFAZ tiñe el papel) */
 {S}[data-piel="interfaz"][data-paleta="olivo"] { --cf-liso: #e9e7d6; } {SN}[data-piel="interfaz"][data-paleta="olivo"] { --cf-liso: #1f241b; }

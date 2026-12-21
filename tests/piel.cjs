@@ -632,7 +632,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const medir = async ctx => {
       await ctx.addInitScript({ path: path.join(__dirname, 'scenes.js') });
       await ctx.addInitScript({ path: path.join(__dirname, 'lib', 'page-kit.js') });
-      await ctx.addInitScript(() => { try { localStorage.setItem('flip.piel', 'objeto'); } catch (_) {} });
+      // (esta medida es del aspecto CLÁSICO: CONFETI y SOBRIO tienen la suya en confeti.cjs)
+      await ctx.addInitScript(() => { try { localStorage.setItem('flip.piel', 'objeto'); localStorage.setItem('flip.estilo', 'clasico'); } catch (_) {} });
       await ctx.addInitScript(config => { window.__flipSceneCamera = config; }, CAM.sceneCamera);
       await ctx.addInitScript({ path: path.join(__dirname, 'lib', 'scene-camera.js') });
       const p = await ctx.newPage();

@@ -13673,6 +13673,22 @@ function generateImpulseResponse(ctx, type = 'spring', duration = 2.5, decay = 2
   return buffer;
 }
 
+// El micrófono para grabar: la señal tal cual llega, sin el procesado de llamada (cancelación de eco,
+// supresión de ruido y ganancia automática: bombean el nivel, lavan la voz y se comen el ambiente), y en
+// estéreo si el aparato lo da. Solo se piden las condiciones que el navegador dice conocer; si aun así las
+// rechaza (algunos iPhone), el micrófono de siempre. Un permiso negado sí se le pasa a quien llama.
+async function _flipMicLimpio() {
+  const md = navigator.mediaDevices;
+  const known = (md && typeof md.getSupportedConstraints === 'function' && md.getSupportedConstraints()) || {};
+  const audio = {};
+  for (const [key, value] of [['echoCancellation', false], ['noiseSuppression', false], ['autoGainControl', false], ['channelCount', { ideal: 2 }]]) if (known[key]) audio[key] = value;
+  if (!Object.keys(audio).length) return md.getUserMedia({ audio: true, video: false });
+  try { return await md.getUserMedia({ audio, video: false }); }
+  catch (error) {
+    if (error && (error.name === 'NotAllowedError' || error.name === 'SecurityError' || error.name === 'AbortError')) throw error;
+    return md.getUserMedia({ audio: true, video: false });
+  }
+}
 class FlipAudioEngine {
   constructor() {
     this.ctx = null;
@@ -13702,7 +13718,12 @@ class FlipAudioEngine {
     return list.find(ctx => ctx && ctx.state && ctx.state !== 'closed') || null;
   }
   async _ensureContext(preferLoFi = false) {
-    if (this.ctx && this.ctx.state !== 'closed') return this.ctx;
+    if (this.ctx && this.ctx.state !== 'closed') {
+      // (LO-FI abre su contexto propio a 22 050 Hz; una toma normal después no se queda con él: se cierra y
+      //  se abre uno a la frecuencia del aparato. Solo entre tomas, sin monitor, y si el contexto es nuestro)
+      if (preferLoFi || !this.ownsContext || this.ctx.sampleRate !== 22050 || this.state === 'RECORDING' || this.monitorConnected) return this.ctx;
+      await this._dropContext();
+    }
     const existing = this._pickExistingContext();
     if (existing) {
       this.ctx = existing;
@@ -13817,11 +13838,13 @@ class FlipAudioEngine {
     this.cleanGain.gain.value = 1;
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = 0.85;
+    // Solo contra el recorte: actúa por encima de -1 dB (20:1, en 2 ms) y con niveles normales no toca nada.
+    // (Antes comprimía desde -3 dB, con rodilla de 6 —empezaba a -6— a 12:1: la voz y el ambiente bombeaban.)
     this.limiter = this.ctx.createDynamicsCompressor();
-    this.limiter.threshold.value = -3;
-    this.limiter.knee.value = 6;
-    this.limiter.ratio.value = 12;
-    this.limiter.attack.value = 0.003;
+    this.limiter.threshold.value = -1;
+    this.limiter.knee.value = 0;
+    this.limiter.ratio.value = 20;
+    this.limiter.attack.value = 0.002;
     this.limiter.release.value = 0.1;
     this.recordingDest = this.ctx.createMediaStreamDestination();
     this.monitorGain = this.ctx.createGain();
@@ -13937,7 +13960,7 @@ class FlipAudioEngine {
   async _ensureMicStream() {
     if (this.micStream && this.micStream.active) return true;
     try {
-      this.micStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:false });
+      this.micStream = await _flipMicLimpio();
       if (this.sourceNode) { try { this.sourceNode.disconnect(); } catch (_) {} }
       this.sourceNode = this.ctx.createMediaStreamSource(this.micStream);
       this.sourceNode.connect(this.inputGain);
@@ -13958,6 +13981,23 @@ class FlipAudioEngine {
       console.warn('FlipAudioEngine mic init failed:', err);
       return false;
     }
+  }
+  // Cierra el contexto propio y todo lo que colgaba de él (el grafo se rehace con el contexto nuevo).
+  async _dropContext() {
+    const ctx = this.ctx;
+    Object.values(this.irTimers).forEach(id => clearTimeout(id));
+    this.irTimers = {};
+    if (this.sourceNode) { try { this.sourceNode.disconnect(); } catch (_) {} this.sourceNode = null; }
+    if (this.micStream) { try { this.micStream.getTracks().forEach(t => t.stop()); } catch (_) {} this.micStream = null; }
+    if (this.effects?.lofi?.noiseSource) { try { this.effects.lofi.noiseSource.stop(); } catch (_) {} }
+    this.inputGain = this.cleanGain = this.masterGain = this.limiter = this.recordingDest = this.monitorGain = null;
+    this.effects = {};
+    this.isInitialized = false;
+    this._bitCrusherReady = false;
+    this._sink = null;
+    this.ctx = null;
+    if (window.flipAudioContext === ctx) window.flipAudioContext = null;
+    if (ctx && ctx.state !== 'closed') await ctx.close().catch(() => {});
   }
   // Entre tomas el micrófono se suelta; solo queda abierto mientras se graba o se monitoriza.
   releaseMic() {
@@ -16697,7 +16737,7 @@ async function startSonoMic() {
   if (!_enOndas()) return false;
   const turno = _flipTabTurn;
   try {
-    const micStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:false });
+    const micStream = await _flipMicLimpio();
     // El permiso puede resolverse cuando ya se salió de SONO: el micrófono no se queda abierto.
     if (!_enOndas() || turno !== _flipTabTurn) { micStream.getTracks().forEach(t => t.stop()); return false; }
     sonoMicStream = micStream;
@@ -17156,7 +17196,7 @@ async function wmpStartMic() {
   if (activeTab !== 'wmp') return;
   document.getElementById('wmpPermErr').textContent = '';
   try {
-    const micStream = await navigator.mediaDevices.getUserMedia({ audio:true, video:false });
+    const micStream = await _flipMicLimpio();
     if (activeTab !== 'wmp') { micStream.getTracks().forEach(t => t.stop()); return; }
     wmpMicStream = micStream;
     wmpAudioCtx  = new (window.AudioContext || window.webkitAudioContext)();

@@ -25,8 +25,9 @@ async function main() {
   }
   // Lectura auxiliar de funciones privadas sin modificar la página ni instrumentar el render.
   const lines=fs.readFileSync(path.join(root,'docs/clon.js'),'utf8').split('\n');
+  const cast=lines.findIndex(line=>line.includes('function neutralCast('))+1;
   const blocks=[[60,60,'clamp'],[64,122,'LIN'],[526,605,'function blurPlane'],
-    [645,783,'glowSource'],[3320,3339,'function neutralCast']].map(([a,b,anchor])=>{
+    [645,783,'glowSource'],[cast,cast+19,'function neutralCast']].map(([a,b,anchor])=>{
     if (!lines[a-1].includes(anchor)) throw Error('Revisar tramo de clon.js '+a);
     return lines.slice(a-1,b).join('\n');
   });

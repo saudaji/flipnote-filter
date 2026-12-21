@@ -1876,7 +1876,9 @@ void main() {
           let diffSum = 0;
           for (let i = 0; i < statBuf.length; i++) diffSum += Math.abs(statBuf[i] - prevStatBuf[i]);
           const thumbDiff = diffSum / (statBuf.length * 255);
-          if (thumbDiff < 0.020) {
+          // (grabando video, la misma escena no se recalibra: se queda la del arranque de la toma; un corte de
+          //  escena —otra cosa delante— sí se adopta, porque es el reparto de tintas, no la exposición)
+          if (thumbDiff < 0.020 || (thumbDiff < 0.14 && globalThis.flipToma && globalThis.flipToma.activa > 0)) {
             stats = prevStats;
           } else if (thumbDiff < 0.14) {
             const fresh = analyzeThumb(statBuf, STAT_W * STAT_H, adj);

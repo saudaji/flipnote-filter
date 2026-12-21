@@ -4496,7 +4496,13 @@
       }
     }
     // La escena se mide de vez en cuando (su luz y su color medio) y se sigue despacio.
-    if (started - S.sceneAt > 330 || !!mask !== !!S.figMask || !!opts.hdr) {
+    // Grabando video (flipToma.activa) la medida se queda la del arranque de la toma: la curva, la tabla de
+    // color y lo que sale de ellas no se mueven, y la toma no se reexpone sola a saltos. Solo FIGURA sigue
+    // midiendo a quién recorta (la máscara y si hay persona), sin tocar la escena. (Sin medida todavía —un
+    // look recién puesto—, se mide una vez.)
+    const quieta = !!(globalThis.flipToma && globalThis.flipToma.activa > 0) && S.scene.version != null && !opts.hdr;
+    if (quieta && !mask) { S.figOn = false; S.figMask = false; }
+    else if (started - S.sceneAt > 330 || !!mask !== !!S.figMask || !!opts.hdr) {
       surface(probe, 32, 24);
       probe.ctx.drawImage(source, sx, sy, sw, sh, 0, 0, 32, 24);
       // (con FIGURA, la escena que cuenta es la persona sola; si no hay nadie en cuadro, todo como siempre)
@@ -4511,7 +4517,7 @@
       let moved = 0;
       for (let i = 0; i < 64; i++) moved += Math.abs(fresh.hist[i] - S.scene.hist[i]);
       moved /= 2 * 32 * 24;
-      const mix = cold ? 1 : moved < 0.04 ? 0 : moved > 0.3 ? 0.55 : 0.16;
+      const mix = quieta ? 0 : cold ? 1 : moved < 0.04 ? 0 : moved > 0.3 ? 0.55 : 0.16;
       if (mix > 0) {
         for (let i = 0; i < 64; i++) S.scene.hist[i] += (fresh.hist[i] - S.scene.hist[i]) * mix;
         S.scene.mean[0] += (fresh.mean[0] - S.scene.mean[0]) * mix; S.scene.mean[1] += (fresh.mean[1] - S.scene.mean[1]) * mix;
@@ -4523,7 +4529,13 @@
     }
     const reveal = started - S.revealAt < REVEAL_MS && opts.path !== 'capture' ? (started - S.revealAt) / REVEAL_MS : 2;
     const cut = mask && S.figOn;
-    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed: (Math.floor(started / 66) % 97) / 97, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
+    // El grano: en el visor y en la foto, como siempre (cambia cada 66 ms). Grabando, una semilla por cuadro
+    // de la toma, de su número (opts.cuadro): con el reloj, la mitad de los cuadros repetía el grano del
+    // anterior y el dibujo entero volvía cada 6,4 s. La sucesión de Weyl (cuadro × φ, su parte decimal)
+    // no se repite nunca y deja lejos dos cuadros cercanos; el ×64 separa las semillas lo bastante para
+    // que el sorteo del grano no se parezca ni entre cuadros a minutos de distancia.
+    const seed = opts.path === 'capture' && opts.motion && Number.isFinite(opts.cuadro) ? ((opts.cuadro * 0.6180339887498949) % 1) * 64 : (Math.floor(started / 66) % 97) / 97;
+    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = !(look && (look.pixel || look.limited));
@@ -5219,6 +5231,6 @@
     arrive, order: () => order, shown: () => (S.shown || []).slice(),
     looks: () => JSON.parse(JSON.stringify(S.looks)),
     aim(on) { if (on != null) { S.aim = !!on; paint(); } return S.aim; },
-    state: () => ({ looks: S.looks.length, aim: S.aim, busy: S.busy, frame: S.frame, ms: +S.ms.toFixed(2), gl: !!G.gl, failed: G.failed, lost: G.lost, current: current() ? current().id : null, figure: current() && backOf(current()) ? { on: !!current().figure, cut: !!S.figOn, share: S.figShare || 0, faces: typeof flipSilhouette !== 'undefined' ? flipSilhouette.status().faces : '' } : null }),
+    state: () => ({ looks: S.looks.length, aim: S.aim, busy: S.busy, frame: S.frame, ms: +S.ms.toFixed(2), escena: S.scene.version == null ? null : S.scene.version, gl: !!G.gl, failed: G.failed, lost: G.lost, current: current() ? current().id : null, figure: current() && backOf(current()) ? { on: !!current().figure, cut: !!S.figOn, share: S.figShare || 0, faces: typeof flipSilhouette !== 'undefined' ? flipSilhouette.status().faces : '' } : null }),
   };
 })();

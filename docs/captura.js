@@ -743,7 +743,9 @@
           }
 
           // Decisión de exposición con histéresis (baja rápido, sube lento solo con mucho margen).
-          const readyCmd = !S.camBusy && !S.pending && (S.lastCmdAt === 0 || now - S.lastCmdAt >= CMD_COOLDOWN_MS);
+          // (grabando video no se le cambia la exposición a la cámara: la toma se queda con la del arranque;
+          //  una transición ya pedida sí termina, y la imagen la sigue)
+          const readyCmd = !S.camBusy && !S.pending && !(globalThis.flipToma && globalThis.flipToma.activa > 0) && (S.lastCmdAt === 0 || now - S.lastCmdAt >= CMD_COOLDOWN_MS);
           if (readyCmd) {
             const minEv = Math.max(S.cap.min, MAX_PROTECT_EV);
             if (m.clipFrac >= CLIP_TARGET && S.targetEv > minEv + 0.01) {

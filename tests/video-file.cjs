@@ -47,7 +47,9 @@ async function take(page, name, seconds) {
   const rawFile = path.join(out, name + '-crudo.mp4');
   fs.writeFileSync(rawFile, Buffer.from(raw.b64, 'base64'));
   await page.waitForFunction(() => !recorder);
-  return { saved, rawFile, raw, wall, suggested: file.suggestedFilename() };
+  // (la ficha de la toma: con qué cadencia se selló y cuántos cuadros recuperó tarde el bucle de la toma)
+  const ficha = await page.evaluate(() => (window.flipUltimaToma ? JSON.parse(JSON.stringify(flipUltimaToma)) : null));
+  return { saved, rawFile, raw, wall, suggested: file.suggestedFilename(), ficha };
 }
 
 function check(name, shot, wantAudio) {
@@ -73,7 +75,11 @@ function check(name, shot, wantAudio) {
   assert.ok(Math.abs(Number(probe.format.duration) - after.mvhd.seconds) < 0.05, 'cabecera y contenido coinciden');
   const a = packets(shot.rawFile), b = packets(shot.saved);
   assert.equal(a.length, b.length, 'mismo número de paquetes');
-  for (let i = 0; i < a.length; i++) assert.ok(a[i][0] === b[i][0] && a[i][2] === b[i][2] && a[i][5] === b[i][5], 'paquete ' + i + ' idéntico (pista, tiempo y contenido)');
+  // (v173: toda toma de cámara se sella a la cadencia fija de su cámara —ver mp4-flat.js, steady—: sus cuadros
+  //  vuelven a su hueco y cambian de hora; el contenido, en el mismo orden, y el sonido, como estaba)
+  const fija = shot.ficha && shot.ficha.archivo && shot.ficha.archivo.cadencia;
+  if (!fija) for (let i = 0; i < a.length; i++) assert.ok(a[i][0] === b[i][0] && a[i][2] === b[i][2] && a[i][5] === b[i][5], 'paquete ' + i + ' idéntico (pista, tiempo y contenido)');
+  else retimed(shot, a, b, fija.fps);
   // El arranque: la imagen empieza con el sonido (no medio segundo después) y con un solo fotograma
   // clave. Si el flujo de vídeo se abre antes de que el sonido esté listo, el grabador recibe un
   // primer cuadro suelto por otro camino: en un teléfono Chrome avisa de que «la descripción del
@@ -86,6 +92,25 @@ function check(name, shot, wantAudio) {
   if (sound) assert.ok(lead < 0.25 && Math.abs(seconds - Number(sound.duration)) < 0.4, 'la imagen empieza con el sonido: imagen desde ' + lead + ' s, ' + seconds + ' s de imagen y ' + sound.duration + ' s de sonido');
   execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', shot.saved, '-f', 'null', '-']);
   step(name, { arranque: lead,  antes: before.top.join(' '), cabeceraAntes: before.mvhd.seconds, ahora: after.top.join(' '), segundos: after.mvhd.seconds, paquetes: b.length, sonido: audio ? audio.codec_name : 'sin' });
+}
+
+// Una toma sellada a cadencia fija: cada pista con sus cuadros idénticos y en el mismo orden, el sonido sin
+// moverse y cada cuadro de imagen cerca de donde lo puso el grabador (mediana ≤ 10 ms; ninguno más de un
+// cuadro, o de tres si el bucle de la toma recuperó cuadros tarde: esos vuelven a su hueco, más atrás).
+function retimed(shot, a, b, fps) {
+  const pick = (rows, stream) => rows.filter(r => r[0] === stream);
+  for (const stream of new Set(a.map(r => r[0]))) {
+    const ra = pick(a, stream), rb = pick(b, stream);
+    assert.equal(ra.length, rb.length);
+    for (let i = 0; i < ra.length; i++) assert.equal(ra[i][5], rb[i][5], 'paquete ' + i + ' de la pista ' + stream + ' idéntico');
+  }
+  const times = (file, kind) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'packet=pts_time', '-of', 'json', file]).toString()).packets.map(p => +p.pts_time).sort((x, y) => x - y);
+  const va = times(shot.rawFile, 'v'), vb = times(shot.saved, 'v'), aa = times(shot.rawFile, 'a'), ab = times(shot.saved, 'a');
+  const off = aa.length ? ab[0] - aa[0] : va.slice(1).map((t, i) => vb[i + 1] - t).sort((x, y) => x - y)[(va.length - 1) >> 1];   // (sin sonido: el corrimiento típico)
+  if (aa.length) assert.ok(Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000)) < 1, 'el sonido queda como estaba');
+  const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - off - t) * 1000).sort((x, y) => x - y);
+  const tope = (shot.ficha && shot.ficha.recuperados ? 3 : 1) * 1000 / fps + 2;
+  assert.ok(shifts[Math.floor(shifts.length / 2)] <= 10 && shifts[shifts.length - 1] < tope, 'cada cuadro, junto a su sonido de antes (mediana ≤ 10 ms, ninguno más de ' + tope.toFixed(1) + ' ms): ' + JSON.stringify([shifts[Math.floor(shifts.length / 2)], shifts[shifts.length - 1]]));
 }
 
 // La cadencia fija, con horas inventadas (escala de 30000, como la de Chrome): un cuadro por hueco de
@@ -136,7 +161,8 @@ function checkFilm(name, shot) {
   const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - (ab[0] - aa[0]) - t) * 1000).sort((x, y) => x - y);
   const audioShift = Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000));
   assert.ok(audioShift < 1, 'el sonido queda como estaba: ' + audioShift);
-  assert.ok(shifts[Math.floor(shifts.length / 2)] <= 10 && shifts[shifts.length - 1] < 1000 / 24 + 2, 'cada cuadro, junto a su sonido de antes (mediana ≤ 10 ms, ninguno más de un cuadro): ' + JSON.stringify([shifts[Math.floor(shifts.length / 2)], shifts[shifts.length - 1]]));
+  // (v173: un cuadro que el bucle de la toma recuperó tarde vuelve a su hueco, hasta tres cuadros atrás)
+  assert.ok(shifts[Math.floor(shifts.length / 2)] <= 10 && shifts[shifts.length - 1] < (shot.ficha && shot.ficha.recuperados ? 3 : 1) * 1000 / 24 + 2, 'cada cuadro, junto a su sonido de antes (mediana ≤ 10 ms, ninguno más de un cuadro): ' + JSON.stringify([shifts[Math.floor(shifts.length / 2)], shifts[shifts.length - 1]]));
   const lead = Number(video.start_time) || 0;
   assert.ok(lead < 0.25 && Math.abs(Number(video.duration) - Number(audio.duration)) < 0.4, 'la imagen empieza con el sonido: ' + JSON.stringify([video.start_time, video.duration, audio.start_time, audio.duration]));
   // la caja de color sigue en el archivo y dice lo que hay: primarios y matriz BT.709, rango completo
@@ -251,7 +277,9 @@ function checkFilm(name, shot) {
     assert.ok(mine.length >= 1 && others.length >= 1, 'hay tramos que mezclar');   // (según el navegador, la toma larga sale en uno o en varios tramos)
     const mixed = [others[0], ...mineBoxes.filter(box => box.type === 'ftyp' || box.type === 'moov').map(box => box.bytes)];
     for (let i = 0; i < Math.max(mine.length, others.length - 1); i++) { if (mine[i]) mixed.push(mine[i]); if (others[i + 1]) mixed.push(others[i + 1]); }
-    const sorted = await flatten(new Blob([Buffer.concat(mixed)], { type: 'video/mp4' }));
+    // (con la misma cadencia fija con que se selló la toma larga: así sale idéntica a ella)
+    const sello = long.ficha && long.ficha.archivo && long.ficha.archivo.cadencia ? { fps: long.ficha.archivo.cadencia.fps, faltaron: long.ficha.faltaron } : {};
+    const sorted = await flatten(new Blob([Buffer.concat(mixed)], { type: 'video/mp4' }), sello);
     assert.equal(sorted.info.changed, true);
     assert.equal(sorted.info.foreign, others.length, 'los tramos de la otra grabación se dejan fuera');
     const sortedFile = path.join(out, 'mezclado.mp4');

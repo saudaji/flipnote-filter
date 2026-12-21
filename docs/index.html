@@ -6221,7 +6221,6 @@ function _syncTypoCamUI() {
   const gyroBtn = document.getElementById('btnTypoGyro');
   const astroBtn = document.getElementById('btnTypoAstro');
   const delBtn = document.getElementById('btnTypoDeleteSticker');
-  const photoSelected = stickerState.selectedSticker && stickerState.selectedSticker.shape === 'photo';
   const motionEnabled = typoGyroEnabled || typoAstroEnabled;
   if (photoThreshRow) photoThreshRow.classList.toggle('visible', false);
   if (photoThreshEl) photoThreshEl.value = typoPhotoThreshold;
@@ -9781,79 +9780,6 @@ function _getExtAudioSourceFrame(w, h) {
   return _extAFCanvas;
 }
 
-// ABSTRACTO DE DOS TINTAS REACTIVO AL SONIDO
-// Renders a dithered abstract pattern driven by extAnalyser or any
-// active analyser. Called by cameraLoop when no camera is available.
-// ════════════════════════════════════════════════════════════════════
-function renderAudioAbstract() {
-  const _an = extAnalyser || sonoAnalyser || wmpAnalyser;
-  const p = _getPal(false);
-  const [PR, PG, PB] = p.paper, [IR, IG, IB] = p.ink;
-
-  if (!_an) {
-    // Blank paper when truly no audio
-    for (let i = 0; i < lowBuf.length; i += 4) {
-      lowBuf[i]=PR; lowBuf[i+1]=PG; lowBuf[i+2]=PB; lowBuf[i+3]=255;
-    }
-    ctxS.putImageData(new ImageData(lowBuf, DSI_W, DSI_H), 0, 0);
-    ctxD.drawImage(small, 0, 0, OUT_W, OUT_H);
-    return;
-  }
-
-  const freqN = _an.frequencyBinCount;
-  const { freqData, timeData } = sampleAudio(_an);
-
-  // Band energies (0-1)
-  const bassEnd = Math.max(1, Math.floor(freqN * 0.08));
-  const midEnd  = Math.max(bassEnd+1, Math.floor(freqN * 0.35));
-  let bassE = 0, midE = 0, trebE = 0;
-  for (let i = 0;       i < bassEnd; i++) bassE += freqData[i];
-  for (let i = bassEnd; i < midEnd;  i++) midE  += freqData[i];
-  for (let i = midEnd;  i < freqN;   i++) trebE += freqData[i];
-  bassE = Math.min(1, (bassE / (bassEnd * 255)) * 3);
-  midE  = Math.min(1, (midE  / ((midEnd - bassEnd) * 255)) * 3);
-  trebE = Math.min(1, (trebE / ((freqN - midEnd) * 255)) * 3);
-
-  const T = performance.now() * 0.001;
-
-  for (let y = 0; y < DSI_H; y++) {
-    for (let x = 0; x < DSI_W; x++) {
-      const i = (y * DSI_W + x) << 2;
-      const nx = x / DSI_W, ny = y / DSI_H;
-
-      // Bass layer: slow big waves
-      const bv = Math.sin(nx * Math.PI * (2 + bassE * 8) + T * (0.3 + bassE))
-               * Math.sin(ny * Math.PI * (2 + bassE * 6) + T * (0.25 + bassE * 0.5));
-      const bassLayer = (bv * 0.5 + 0.5) * bassE;
-
-      // Mid layer: medium grid-like oscillation
-      const mv = Math.sin(nx * Math.PI * (6 + midE * 10) + T * (1.1 + midE * 2))
-               * Math.cos(ny * Math.PI * (5 + midE * 8)  + T * (0.9 + midE));
-      const midLayer = (mv * 0.5 + 0.5) * midE * 0.8;
-
-      // Treble layer: fine Bayer-modulated noise
-      const bayer = BAYER8[(y & 7) * 8 + (x & 7)] / 255;
-      const trebLayer = bayer * trebE * 0.6;
-
-      // Time waveform adds horizontal ripple
-      const wIdx = Math.min(timeData.length - 1, Math.floor(nx * timeData.length));
-      const wave = ((timeData[wIdx] - 128) / 128) * 0.15;
-
-      const val = bassLayer + midLayer + trebLayer + wave;
-      const threshold = BAYER8[(y & 7) * 8 + (x & 7)] / 255;
-      const isInk = val > threshold;
-
-      lowBuf[i]  = isInk ? IR : PR;
-      lowBuf[i+1]= isInk ? IG : PG;
-      lowBuf[i+2]= isInk ? IB : PB;
-      lowBuf[i+3]= 255;
-    }
-  }
-  ctxS.putImageData(new ImageData(lowBuf, DSI_W, DSI_H), 0, 0);
-  ctxD.drawImage(small, 0, 0, OUT_W, OUT_H);
-  ctxD.drawImage(scanCvs, 0, 0);
-}
-
 // ════════════════════════════════════════════════════════════════════
 // ASCII: per-pixel luminance with image adjustments
 // ════════════════════════════════════════════════════════════════════
@@ -9963,21 +9889,6 @@ function _primeTypoCamSoon() {
   else setTimeout(kick, 800);
 }
 
-function carveSlots(lineLeft, lineRight, cx, cy, r, y) {
-  const dy = y - cy;
-  if (Math.abs(dy) >= r) return [{ left: lineLeft, right: lineRight }];
-  const halfW = Math.sqrt(r * r - dy * dy);
-  const blockedLeft = cx - halfW;
-  const blockedRight = cx + halfW;
-  if (blockedLeft >= lineRight || blockedRight <= lineLeft) {
-    return [{ left: lineLeft, right: lineRight }];
-  }
-  const slots = [];
-  const MIN_SLOT = 16;
-  if (blockedLeft > lineLeft + MIN_SLOT) slots.push({ left: lineLeft, right: blockedLeft });
-  if (blockedRight < lineRight - MIN_SLOT) slots.push({ left: blockedRight, right: lineRight });
-  return slots;
-}
 
 function carveSlotsMulti(lineLeft, lineRight, obstacles, rowY) {
   const blocked = [];
@@ -10280,96 +10191,9 @@ function loadImageFromObjectUrl(url) {
   });
 }
 
-function pointLineDistance(p, a, b) {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  if (!dx && !dy) return Math.hypot(p.x - a.x, p.y - a.y);
-  return Math.abs(dy * p.x - dx * p.y + b.x * a.y - b.y * a.x) / Math.hypot(dx, dy);
-}
 
-function simplifyPolygon(points, tolerance) {
-  if (!points || points.length <= 3) return points || [];
-  let maxDist = 0;
-  let maxIdx = 0;
-  const first = points[0];
-  const last = points[points.length - 1];
-  for (let i = 1; i < points.length - 1; i++) {
-    const d = pointLineDistance(points[i], first, last);
-    if (d > maxDist) { maxDist = d; maxIdx = i; }
-  }
-  if (maxDist > tolerance) {
-    const left = simplifyPolygon(points.slice(0, maxIdx + 1), tolerance);
-    const right = simplifyPolygon(points.slice(maxIdx), tolerance);
-    return left.slice(0, -1).concat(right);
-  }
-  return [first, last];
-}
 
-function _convexHull(points) {
-  if (!points || points.length <= 3) return points || [];
-  const pts = points.slice().sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
-  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const lower = [];
-  for (const pt of pts) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pt) <= 0) lower.pop();
-    lower.push(pt);
-  }
-  const upper = [];
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const pt = pts[i];
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pt) <= 0) upper.pop();
-    upper.push(pt);
-  }
-  lower.pop();
-  upper.pop();
-  return lower.concat(upper);
-}
 
-function _extractPhotoStickerPoly(img, targetSize = 150, threshold = 128) {
-  const iw = img.naturalWidth || img.width || 1;
-  const ih = img.naturalHeight || img.height || 1;
-  const aspect = iw / Math.max(1, ih);
-  let w, h;
-  if (aspect >= 1) { w = targetSize; h = Math.max(24, Math.round(targetSize / aspect)); }
-  else { h = targetSize; w = Math.max(24, Math.round(targetSize * aspect)); }
-  const offscreen = document.createElement('canvas');
-  offscreen.width = w;
-  offscreen.height = h;
-  const ctx = offscreen.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0, w, h);
-  const pixels = ctx.getImageData(0, 0, w, h).data;
-  const buildMask = darkMode => {
-    const mask = new Uint8Array(w * h);
-    let solidCount = 0;
-    for (let i = 0; i < w * h; i++) {
-      const p = i * 4;
-      const a = pixels[p + 3];
-      const lum = pixels[p] * 0.299 + pixels[p + 1] * 0.587 + pixels[p + 2] * 0.114;
-      const solid = a > 96 && (darkMode ? lum < threshold : lum > threshold);
-      if (solid) { mask[i] = 1; solidCount++; }
-    }
-    return { mask, solidCount };
-  };
-  let { mask, solidCount } = buildMask(true);
-  if (solidCount < w * h * 0.025) ({ mask, solidCount } = buildMask(false));
-  const boundary = [];
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      if (!mask[y * w + x]) continue;
-      if (!mask[y * w + (x - 1)] || !mask[y * w + (x + 1)] || !mask[(y - 1) * w + x] || !mask[(y + 1) * w + x]) {
-        boundary.push({ x, y });
-      }
-    }
-  }
-  if (boundary.length < 8) return STICKER_SHAPES.circle(1);
-  const hull = _convexHull(boundary);
-  const poly = simplifyPolygon(hull, 1.8);
-  const cx = poly.reduce((sum, pt) => sum + pt.x, 0) / poly.length;
-  const cy = poly.reduce((sum, pt) => sum + pt.y, 0) / poly.length;
-  let maxDist = 1;
-  for (const pt of poly) maxDist = Math.max(maxDist, Math.hypot(pt.x - cx, pt.y - cy));
-  return poly.map(pt => ({ x: (pt.x - cx) / maxDist, y: (pt.y - cy) / maxDist }));
-}
 
 function _applyPhotoStickerRadius(sticker, radius) {
   sticker.radius = radius;
@@ -11513,66 +11337,6 @@ function _dispatchAsciiWorker(imgData, sw, sh, forUpload) {
 }
 
 // ════════════════════════════════════════════════════════════════════
-// AUDIO-REACTIVE ASCII — called when no camera/image source
-// ════════════════════════════════════════════════════════════════════
-function renderASCIIAudio() {
-  const _an = extAnalyser || sonoAnalyser || wmpAnalyser;
-  const acColors = _getAsciiClassicColors(false);
-  ctxAscii.fillStyle = `rgb(${acColors.paper})`;
-  ctxAscii.fillRect(0, 0, OUT_W, OUT_H);
-  if (!_an) return;
-
-  const freqN    = _an.frequencyBinCount;
-  const { freqData, timeData } = sampleAudio(_an);
-
-  const grad   = ASCII_GRADIENTS[acGradientVal] || ASCII_GRADIENTS.normal;
-  const nChars = grad.length;
-  const fw = OUT_W - 2 * acFrameVal;
-  const fh = OUT_H - 2 * acFrameVal;
-  const rows = Math.max(1, Math.round(asciiCols * fh / fw));
-  const cW = fw / asciiCols;
-  const cH = fh / rows;
-  const fontSize = Math.max(4, Math.floor(cH * 0.92));
-  ctxAscii.font = `bold ${fontSize}px monospace`;
-  ctxAscii.textBaseline = 'top';
-  ctxAscii.fillStyle = `rgb(${acColors.ink})`;
-
-  // Overall RMS — used to determine global density
-  let rmsSum = 0;
-  for (let i = 0; i < freqN; i++) rmsSum += (freqData[i] / 255) ** 2;
-  const rms = Math.sqrt(rmsSum / freqN);
-  const T = performance.now() * 0.001;
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < asciiCols; c++) {
-      // Map column to a frequency bin (log-ish distribution for perceptual balance)
-      const logT = c / asciiCols;
-      const binIdx = Math.floor(Math.pow(logT, 1.5) * freqN * 0.75);
-      const energy = freqData[Math.min(binIdx, freqN - 1)] / 255;
-
-      // Waveform modulation on the row
-      const wIdx = Math.min(timeData.length - 1,
-        Math.floor((r / rows) * timeData.length));
-      const wave = (timeData[wIdx] - 128) / 128;
-
-      // Height filling: chars appear from center outward based on energy
-      const midRow = rows / 2;
-      const dist   = Math.abs(r - midRow) / midRow; // 0=center, 1=edge
-      const fill   = energy + Math.abs(wave) * 0.3;
-      if (fill < dist * 0.85) continue; // sparse at edges, dense at center
-
-      // Character density: loud = dense chars, quiet = sparse/spaces
-      const noiseT = Math.sin(c * 0.7 + T * 2.1) * 0.5 + 0.5;
-      const density = Math.max(0, Math.min(1, energy * 1.4 + rms * 0.4 + noiseT * 0.1));
-      const densT = acColors.invertMap ? density : (1 - density);
-      const ci = Math.min(Math.floor(densT * nChars), nChars - 1);
-      if (ci >= nChars - 1) continue; // skip space-equivalent
-      ctxAscii.fillText(grad[ci], acFrameVal + c * cW, acFrameVal + r * cH);
-    }
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════
 // CAMERA
 // ════════════════════════════════════════════════════════════════════
 let facingMode = 'environment', stream = null;
@@ -12084,7 +11848,6 @@ const ASCII_DEV_MAX     = IS_ANDROID ? (window.WebGL2RenderingContext ? 160 : 12
 // Live preview cap: still lighter than final render, but high enough to recover dense glyph texture.
 const ASCII_PREVIEW_MAX = IS_ANDROID ? 72 : (_isMobile ? 220 : 420);
 const ASCII_ANDROID_DEFAULT = 56;
-let asciiFrameSkip   = 0;
 let _asciiFpsHist    = [];
 let _asciiLastFT     = 0;
 let asciiHighPerf    = false;         // Android: high-perf toggle (removes thermal limits)
@@ -16917,7 +16680,6 @@ let sonoLastRAF    = 0;
 let sonoLastBlob   = null;
 let sonoRecorder   = null, sonoRecChunks = [], sonoRecMime = '';
 let sonoRecTimer   = null;
-let sonoRecordingJob = null;
 let sonoMixVal     = 0;   // 0=all BLEND, 100=full BLEND
 let sonoChaosVal   = 0;
 let sonoPreset     = 0;   // 0=SONO 1=SCOPE
@@ -17504,9 +17266,6 @@ async function wmpLoadFile(file) {
 function wmpPauseLoop() {
   // Pause render loop without destroying audio — keeps analyser and stream alive
   wmpRunning = false;
-}
-function stopWmp() {
-  wmpStopAudio(); // full teardown (called only on explicit user action)
 }
 function enterWmp() {
   if ((extAudioMode || extMicOnlyMode) && extAnalyser) {
@@ -20318,7 +20077,6 @@ _editLoop.maxFps = 24;
   // loadSettings). photo/video never persist an actual file: if the
   // restored type is one of those, fall back to 'cam' with a soft toast
   // once the DOM/tab is actually visited.
-  let _editRestoredNoFile = false;
   const persisted = window._editPipeline;
   const _validEngines = { cam: 1, glitch: 1, ascii: 1, flowblob: 1 };
   _validEngines.trazo = 1;   // trazo: la capa de dibujo (docs/trazo.js)

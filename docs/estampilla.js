@@ -364,7 +364,7 @@ void main() {
   })();
   const whole = c => ({ canvas: c, sx: 0, sy: 0, sw: c.width, sh: c.height });
   // Procesador: la misma cuenta, a menos resolución (sin gráfica o si se pierde).
-  let cpuCanvas = null, cpuSmall = null;
+  let cpuSmall = null;
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
   function cpuDraw(source, crop, mirror, w, h, q) {
     const k = Math.min(1, 360 / Math.max(w, h)), cw = Math.max(8, Math.round(w * k)), ch = Math.max(8, Math.round(h * k));

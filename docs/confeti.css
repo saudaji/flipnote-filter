@@ -1,0 +1,62 @@
+/* FLIP · estilo CONFETI (ticket 82: láminas «Confeti» de Astra, tools/menus82/confeti en su rama astra/menus-82).
+   Todo cuelga de <html data-estilo="confeti">, que index.html pone antes de pintar (CONFETI de fábrica; CLÁSICO si se
+   eligió en Modos › Estilo, confeti.js). Con data-estilo="clasico" este archivo no pinta nada: la app es la de la v173.
+   Solo aspecto: ninguna regla de aquí cambia la caja de un mando ni del visor en la pantalla de cámara (las cajas de
+   pie de tests/lib/horizontal-de-pie.json y las cifras de tests/horizontal.cjs valen igual con CONFETI). La pantalla de
+   Modos sí se redibuja entera: es una hoja que sustituye a la cámara mientras está abierta.
+   Archivo generado: los dibujos (ilustraciones de los nueve destinos, título MODOS, mascota, cielo e iconos de trazo
+   1,75 de la hoja de iconos) van como URI de datos; se cambian en la lámina y se vuelve a generar.
+   Selectores: «:is(#cf, *)» no casa con nada nuevo (todo casa con *), solo le da a la regla el peso de un id, para ganar
+   sin más a las reglas de silueta.css y shell.css, que pesan con un id dentro de sus :is(). */
+
+/* ── 1 · Fichas de diseño ─────────────────────────────────────────────────────────────────────────────────────────
+   Papel crema y tinta café; nueve colores de ficha (sol, rosa, menta, cielo, fuego y el azul hondo), los de la
+   lámina. Noche: papel marino y tinta crema; las fichas no cambian. Las paletas de la piel INTERFAZ (olivo, barro,
+   petróleo, añil) cambian el juego de fichas como en la lámina; OBJETO no tiene paletas (como hoy). */
+:root[data-estilo="confeti"] body:is(#cf, *) {
+  --cf-bg: #fff4da; --cf-tinta: #211b19; --cf-suave: #f2e2bf; --cf-papel: #fff6de; --cf-negro: #211b19; --cf-linea: #211b19;
+  --cf-sol: #ffce28; --cf-rosa: #ff83a9; --cf-menta: #54dea4; --cf-cielo: #73dcf9; --cf-fuego: #ff7139; --cf-hondo: #244bdd;
+  --cf-sobre-hondo: #fff9e6; --cf-carta: #fff6de;
+  --cf-letra: 'Archivo', 'Chivo', system-ui, sans-serif;
+  --cf-sombra: 0 3px 0 rgba(40, 24, 0, .22); --cf-r: 16px;
+  --cf-mascota: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 76 76'%3E%3Cpath d='M6 27Q7 18 17 17H19L23 11Q25 8 29 8H42Q47 8 49 13L51 17Q58 18 59 25L61 40Q63 53 51 55L18 59Q7 60 5 49L4 39Q3 32 6 27Z' fill='%23008048' transform='translate(10 10)'/%3E%3Cpath d='M6 27Q7 18 17 17H19L23 11Q25 8 29 8H42Q47 8 49 13L51 17Q58 18 59 25L61 40Q63 53 51 55L18 59Q7 60 5 49L4 39Q3 32 6 27Z' fill='%233d5fe6' transform='translate(5 5)'/%3E%3Cpath d='M6 27Q7 18 17 17H19L23 11Q25 8 29 8H42Q47 8 49 13L51 17Q58 18 59 25L61 40Q63 53 51 55L18 59Q7 60 5 49L4 39Q3 32 6 27Z' fill='%23e2452f' transform='translate(0 0)'/%3E%3Cpath fill='%23fff3df' d='M13 35Q20 27 29 32Q33 35 30 38Q28 40 25 38Q21 35 17 39Q13 40 13 35Z'/%3E%3Ccircle fill='%23fff3df' cx='43' cy='34' r='8'/%3E%3Ccircle fill='%23e2452f' cx='43' cy='34' r='4.3'/%3E%3C/svg%3E");
+}
+:root[data-estilo="confeti"] body[data-tema="oscuro"]:is(#cf, *) { --cf-bg: #181d31; --cf-suave: #303851; --cf-tinta: #fff4da; --cf-linea: #fff4da; --cf-carta: #262d45; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *)[data-paleta="barro"] { --cf-hondo: #af3222; --cf-menta: #ffbf80; --cf-sol: #ffd563; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *)[data-paleta="petroleo"] { --cf-hondo: #005e6d; --cf-rosa: #a3edea; --cf-fuego: #55ddb0; --cf-sol: #adef83; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *)[data-paleta="anil"] { --cf-hondo: #17279d; --cf-fuego: #9cceff; --cf-menta: #52ceea; --cf-rosa: #ffadde; }
+
+/* La piel INTERFAZ toma las fichas por sus propias variables (silueta.css): la tierra es el papel crema, la tecla el
+   crema hondo, el acento el azul de la lámina y la mascota conserva sus tres colores. Sin campo de aerógrafo. */
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *) {
+  --si-fondo: var(--cf-bg); --si-carta: var(--cf-carta); --si-tecla: var(--cf-suave); --si-tecla-off: #f7ecd2;
+  --si-tinta: var(--cf-tinta); --si-sobre-tinta: var(--cf-bg); --si-suave: #5b4c3f; --si-marfil: #fff6de; --si-noche: #211b19;
+  --si-banda: var(--cf-bg); --si-banda-carta: var(--cf-carta); --si-banda-tecla: var(--cf-suave); --si-banda-tecla-act: #ead7ad;
+  --si-banda-off: #f7ecd2; --si-banda-suave: #4a3d33; --si-banda-tinta: var(--cf-tinta);
+  --si-banda-ficha: var(--cf-hondo); --si-banda-ficha-tinta: var(--cf-sobre-hondo);
+  --si-acento: var(--cf-hondo); --si-acento-pulsado: color-mix(in srgb, var(--cf-hondo) 82%, #000); --si-sobre-acento: var(--cf-sobre-hondo);
+  --si-acento-hondo: color-mix(in srgb, var(--cf-hondo) 58%, #000);
+  --si-masc-verde: #008048; --si-masc-rojo: #e2452f; --si-masc-azul: #3d5fe6;
+  --si-alfa-alto: 0; --si-alfa-bajo: 0; --si-luz-hoja: transparent;
+  background: var(--cf-bg) !important;
+}
+:root[data-estilo="confeti"] body[data-piel="interfaz"][data-tema="oscuro"]:is(#cf, *) {
+  --si-tecla-off: #232a40; --si-suave: #cfc8b6; --si-noche: #11152a;
+  --si-banda-tecla: #303851; --si-banda-tecla-act: #3a4466; --si-banda-off: #232a40; --si-banda-suave: #ddd6c4;
+}
+:root[data-estilo="confeti"]:has(body[data-piel="interfaz"]) { background: #fff4da !important; }
+:root[data-estilo="confeti"]:has(body[data-piel="interfaz"][data-tema="oscuro"]) { background: #181d31 !important; }
+/* Sin cantos horneados: CONFETI es de mancha lisa con filo de tinta. (Las texturas las pone silueta.js en el estilo de
+   <html>; aquí pesan más. El grano de cada pieza se queda.) */
+:root[data-estilo="confeti"] {
+  --si-f-acento: none !important; --si-f-acento-12: none !important; --si-f-acento-16: none !important; --si-f-acento-8: none !important;
+  --si-f-acento-hondo: none !important; --si-f-acento-osc: none !important; --si-f-banda: none !important; --si-f-banda-carta: none !important;
+  --si-f-banda-carta-22: none !important; --si-f-banda-ficha: none !important; --si-f-banda-tecla: none !important; --si-f-banda-tecla-8: none !important;
+  --si-f-banda-tecla-12: none !important; --si-f-carta: none !important; --si-f-hoja: none !important; --si-f-hoja-clara: none !important;
+  --si-f-marco-mini: none !important; --si-f-marco-mini-on: none !important; --si-f-marco-paleta: none !important; --si-f-marco-paleta-on: none !important;
+  --si-f-marco-strip: none !important; --si-f-marco-strip-on: none !important; --si-f-marfil: none !important; --si-f-peligro: none !important;
+  --si-f-pildora: none !important; --si-f-suave: none !important; --si-f-tecla: none !important; --si-f-tecla-12: none !important;
+  --si-f-tecla-10: none !important; --si-f-tinta: none !important; --si-f-captura-activa-10: none !important; --si-f-pista: none !important;
+  --si-f-seleccion-8: none !important;
+}
+

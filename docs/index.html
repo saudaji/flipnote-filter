@@ -15601,7 +15601,10 @@ const btnRec = document.getElementById('btnRecord');
 const btnCap = document.getElementById('btnCapture');
 let recTimer = null;
 let camRecordingJob = null;
-function _getCamRecordingOptions() {
+// FILM y CLON graban a 1080 de lado corto: mientras dura la toma, la copia rápida del sensor (Android) les
+// llega entera y no reducida a 360 líneas (sensor.js, fino). Las demás cámaras muestrean menos que eso.
+const FLIP_FUENTE_FINA = new Set(['FILM', 'CLON']);
+function _getCamRecordingOptions(video = false) {
   const options = { aspectRatio: _getCurrentAspectId(), resolution: flipAudioSettings.resolution };
   if (!vid.videoWidth) return options;
   // En PORTAL la foto y el vídeo son lo que hay en el visor: la ventana depende de las manos de ese instante.
@@ -15623,7 +15626,8 @@ function _getCamRecordingOptions() {
     }
     // La FOTO no sale de la copia reducida con que se pinta el visor (en Android, 360 puntos de lado
     // corto: bastaba para la vista y la foto la heredaba). Sale de la toma del sensor si la hay
-    // («still», ver sensorStill) y, si no, del cuadro de vídeo entero. El vídeo sigue con la copia rápida.
+    // («still», ver sensorStill) y, si no, del cuadro de vídeo entero. El vídeo sigue con la copia rápida
+    // (en FILM y CLON, entera durante la toma: FLIP_FUENTE_FINA).
     const cam = dims ? liveCamFrame() : still || { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight };
     // («motion»: es un cuadro de vídeo —la grabación manda sus medidas en «dims»—, no una foto)
     // («foto»: FILM suelta la toma en cuanto la tiene en la gráfica, y sus destinos al terminar)
@@ -15634,7 +15638,10 @@ function _getCamRecordingOptions() {
     });
     _renderCamStickerLayer(ctx, false);
   };
+  const fina = video && FLIP_FUENTE_FINA.has(camFamily);
+  if (fina) flipSensor.fino(vid, true);
   options.onStop = () => {
+    if (fina) flipSensor.fino(vid, false);
     _resetCamEngineState('capture');
   };
   return options;
@@ -16147,9 +16154,9 @@ btnCap.addEventListener('click', async () => {
           display,
           camFpsEnabled ? Math.max(1, camFpsTarget) : 30,
           6_000_000,
-          _getCamRecordingOptions()
+          _getCamRecordingOptions(true)
         );
-      } catch(e){ globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
+      } catch(e){ flipSensor.fino(vid, false); globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
       const rec = job.recorder;
       let mime = job.mime;
       camRecordingJob = job; recorder = rec; recMime = mime;

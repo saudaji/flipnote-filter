@@ -1275,7 +1275,12 @@
       vec2 cellIndex=floor((uBandModel.x>1.5 ? max(vec2(0.),uv-.5/uRes+vec2(.0000001)) : uv)*grid);
       if (cells > 0.) q = (cellIndex + .5) / grid;
       vec3 src = source(q), raw = src;
-      if (uSoftDetail > .5) src = texture2D(uBlur, vec2(uMirror > .5 ? 1. - q.x : q.x, q.y)).rgb;
+      if (uSoftDetail > .5) {
+        // uBlur ya tiene el recorte aplicado. Solo queda el espejo.
+        vec2 pos = vec2(uMirror > .5 ? 1. - q.x : q.x, q.y);
+        src = texture2D(uBlur, pos).rgb;
+      }
+
       if (uCA != 0. && uAim < .5) {
         src.r = source(.5 + (q-.5)/(1.+uCA)).r;
         src.b = source(.5 + (q-.5)/(1.-uCA)).b;
@@ -1311,6 +1316,18 @@
         }
       }
       vec3 p = lab(src), inputColor=p;
+      if (uSoftDetail > .5) {
+        // Conservar el centro de un borde sin añadir tinta. El color
+        // procede de la misma ventana difusa que el resto de la óptica.
+        float center = lab(raw).x;
+        float delta = abs(center - p.x);
+        float keep = mix(.06, .68, smoothstep(.012, .082, delta));
+        p.x = mix(p.x, center, keep);
+        // Tanto el grado como la curva parten de esta misma entrada.
+        // La diferencia se recupera antes del transporte, en unidades
+        // de la escena. No se añade luz después de colorear la salida.
+        inputColor = p;
+      }
       if(cells>0. && uBandModel.x>.5)p=cellLab;
       bool prefiltered=uBandModel.x>1.5 && cells<=0. && uDither.x<.5;
       if(prefiltered)p.x=dot(texture2D(uBlur,vec2(uMirror>.5 ? 1.-q.x : q.x,q.y)).rg,vec2(1.,1./255.));
@@ -1439,7 +1456,6 @@
       // Viñeta y grano, antes de encajar en la paleta (así el grano también trama).
       vec2 c = uv - .5;
       p.x *= 1. - uVig * dot(c, c) * 2.2;
-      float beforeGrain = p.x;
       float gcells = uGrain.y * uScale;
       if (uGrain.x > 0. && uGrainFine.x > 0.) {
         // «Grano por octavas.» El grano de una película no tiene un tamaño: tiene puntos vivos de un punto de
@@ -1572,22 +1588,6 @@
         // Color continuo: la trama, si la hay, modula la luz.
         p.x += (thr - .5) * uDither.w * .34 * step(.5, uDither.x);
         col = rgb(mix(p, uInk, e));
-        if (uSoftDetail > .5) {
-          // El color se difunde. En la luz se conserva el núcleo de los bordes
-          // fuertes, sin sobrepasar el contraste de la entrada ni desplazarla.
-          vec3 weights = vec3(.2126, .7152, .0722);
-          float center = dot(raw, weights), softY = dot(src, weights);
-          float keep = mix(.06, .68, smoothstep(.012, .082, abs(center - softY)));
-          float light = mix(softY, center, keep);
-          float y = .06 + light * (1.16 - .23 * light);
-          y = clamp(y * (1. - uVig * dot(c, c) * 2.2) + .85 * (p.x - beforeGrain), 0., 1.);
-          // Encajar el color sobre esa luz sin recortar canales por separado.
-          vec3 chroma = col - dot(col, weights);
-          float hi = max(max(chroma.r, chroma.g), chroma.b);
-          float lo = min(min(chroma.r, chroma.g), chroma.b);
-          float gain = min(y / max(.0001, -lo), (1. - y) / max(.0001, hi));
-          col = y + chroma * min(1.15, gain);
-        }
       }
       if (uBandRange.z > 0.) col *= uBandRange.z;
       if (uCA != 0. && uGrade.x < .5) col = mix(separated, col, .35);
@@ -2524,7 +2524,7 @@
     };
     // Los mandos continuos, de uno en uno: se prueba alrededor de lo medido y se queda el que más acerca.
     const knobs = [
-      ['sat', l => l.sat, (l, v) => { l.sat = v; }, look.limited || look.ot || look.rampMix > 0.9 || look.softDetail ? [look.sat] : [0.6, 0.8, 1, 1.25, 1.5]],
+      ['sat', l => l.sat, (l, v) => { l.sat = v; }, look.limited || look.ot || look.rampMix > 0.9 ? [1] : [0.6, 0.8, 1, 1.25, 1.5]],
       // (con paleta cerrada, la trama de puntos o de líneas es lo que da los tonos: va entera)
       ['strength', l => l.screen.strength, (l, v) => { l.screen.strength = v; }, look.screen.type === 'none' || (look.limited && (look.screen.type === 'dot' || look.screen.type === 'line')) ? [look.screen.strength] : [0.5, 0.75, 1].map(k => +(clamp(look.screen.strength * k, 0, 1)).toFixed(3)).concat(look.screen.strength < 1 ? [+clamp(look.screen.strength * 1.3, 0, 1).toFixed(3)] : [])],
       ['grain', l => l.grain.amount, (l, v) => { l.grain.amount = v; }, // (el grano no se sube por encima de lo medido: subiría para imitar el detalle que el emborronado quitó)
@@ -4296,38 +4296,6 @@
     const rms = Math.hypot(...g.oct);
     g.amount = +Math.min(g.amount, (g.was || g.amount) * .0085 / Math.max(rms, .0001)).toFixed(4);
     g.tone = g.tone.map(v => +Math.sqrt(v).toFixed(3));
-
-    // Las masas de color de la foto no deben escalonar la luz de una cara.
-    // Conservar parte de los cuantiles y mezclar con una curva continua.
-    look.cdf = look.cdf.map((v, j, q) => {
-      const u = .02 + .96 * (.5 - Math.sin(Math.asin(1 - 2 * j / (q.length - 1)) / 3));
-      return +(.22 * v + .78 * (.03 + .89 * u ** 1.14)).toFixed(4);
-    });
-    // La rampa pone la dominante en medios, el negro de la foto en sombras
-    // y su tinte medio en luces. El residuo cromático no altera la luz.
-    const dark = look.palette[0];
-    let accent = dark;
-    for (const p of look.palette) if (p[0] < base[0] &&
-        Math.hypot(p[1], p[2]) > Math.hypot(accent[1], accent[2])) accent = p;
-    const alignment = (base[1] * accent[1] + base[2] * accent[2]) /
-      (Math.hypot(base[1], base[2]) * Math.max(.0001, Math.hypot(accent[1], accent[2])));
-    look.rampMix = .5;
-    look.sat = 3.55;
-    look.ramp = look.ramp.map((_, j, ramp) => {
-      const L = j / (ramp.length - 1), t = clamp((L - .22) / .30, 0, 1);
-      const mid = t * t * (3 - 2 * t), high = clamp((L - .63) / .20, 0, 1);
-      return look.mean.map((m, i) => {
-        const shadow = .82 * dark[i + 1] + .18 * accent[i + 1];
-        const target = (1 - mid) * shadow + mid * (1.07 * base[i + 1] + .13 * Math.max(0, alignment) * accent[i + 1]);
-        const ab = target + high * .61 * (m - target);
-        return +clamp(2 * ab - m, -.5, .5).toFixed(4);
-      });
-    });
-    delete look.ot;
-    look.otOwn = 0;
-    delete look.grade;
-    delete look.linearLight;
-    look.own = true;
   }
   function keep(look) {
     let n = 1;

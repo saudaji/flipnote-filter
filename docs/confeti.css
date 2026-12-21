@@ -226,7 +226,7 @@
    catálogo de una familia, igual. Es el mismo selector (showFamily, paintStrip…): solo cambia el aspecto. */
 :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext #cameraFamily .deck-group {
   background: var(--cf-tab) !important; color: var(--cf-negro) !important; border-radius: 8px !important; box-shadow: var(--cf-sombra) !important;
-  font-family: var(--cf-letra) !important; font-weight: 900 !important; border-image: none !important;
+  border-image: none !important;   /* (con la letra de la casa: la de la lámina ensancha los rótulos y movería las cajas) */
 }
 :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext #cameraFamily .deck-group::before, :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext #cameraFamily .deck-group::after { background: none !important; border-image: none !important; box-shadow: none !important; }
 :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext #cameraFamily .deck-group[data-group="film"] { --cf-tab: var(--cf-sol); --cf-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 4H21V20H3ZM3 8H21M3 16H21M8 4V8M16 4V8M8 16V20M16 16V20'/%3E%3C/svg%3E"); }
@@ -249,7 +249,7 @@
 /* (sin el grano de pieza encima: de noche oscurecía el papel de la carta) */
 :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option, #cameraFavorites .ges-fav)::after { background-image: none !important; }
 :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option)[aria-pressed="true"], :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext #cameraFavorites .ges-fav.is-on { --si-m: var(--cf-sol); }
-:root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > span { color: var(--cf-negro) !important; background: none !important; font-family: var(--cf-letra) !important; font-weight: 800 !important; }
+:root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > span { color: var(--cf-negro) !important; background: none !important; }   /* (letra de la casa: el ancho de cada carta sale de su rótulo) */
 :root[data-estilo="confeti"] body:is(#cf, *) #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > span::after { background: var(--cf-negro) !important; }
 :root[data-estilo="confeti"] body:is(#cf, *) :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > i { position: relative; }
 :root[data-estilo="confeti"] body:is(#cf, *) :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > i::after {

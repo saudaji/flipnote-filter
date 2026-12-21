@@ -19,7 +19,8 @@ def linea(nombre):
     return uri('<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round">' + d['linea'][nombre] + '</svg>')
 
 def arte(nombre):
-    return uri(d['modos'][nombre])
+    # (los destellos de la lámina se quitan: la app ya trae bastante movimiento en la imagen)
+    return uri(re.sub(r'<path transform="[^"]*" fill="#fff9de" stroke="none" d="M0 -10Q1 -1 9 0[^"]*"/>', '', d['modos'][nombre]))
 
 # El título MODOS de la lámina: contorno de flipTipos en crema, con su sombra dura de tinta debajo, girado -3°.
 def titulo(svg, relleno='#fff9e6', sombra='#19172d'):
@@ -59,12 +60,15 @@ def sustituye(m):
 css = re.sub(r'@@([^@]+)@@', sustituye, plantilla)
 # Macros de selector (ver la cabecera de la plantilla)
 MACROS = {
-    '{C}': ':root[data-estilo="confeti"] body:is(#cf, *)',
-    '{CN}': ':root[data-estilo="confeti"] body[data-tema="oscuro"]:is(#cf, *)',
-    '{I}': ':root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf, *)',
-    '{IN}': ':root[data-estilo="confeti"] body[data-piel="interfaz"][data-tema="oscuro"]:is(#cf, *)',
-    '{O}': ':root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf, *)',
-    '{ON}': ':root[data-estilo="confeti"] body[data-piel="objeto"][data-tema="oscuro"]:is(#cf, *)',
+    '{S}': ':root[data-estilo="confeti"][data-tono="sobrio"] body:is(#cf #cf #cf #cf #cf #cf, *)',
+    '{SO}': ':root[data-estilo="confeti"][data-tono="sobrio"] body[data-piel="objeto"]:is(#cf #cf #cf #cf #cf #cf, *)',
+    '{SN}': ':root[data-estilo="confeti"][data-tono="sobrio"] body[data-tema="oscuro"]:is(#cf #cf #cf #cf #cf #cf, *)',
+    '{C}': ':root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *)',
+    '{CN}': ':root[data-estilo="confeti"] body[data-tema="oscuro"]:is(#cf #cf #cf #cf #cf, *)',
+    '{I}': ':root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf #cf #cf #cf #cf, *)',
+    '{IN}': ':root[data-estilo="confeti"] body[data-piel="interfaz"][data-tema="oscuro"]:is(#cf #cf #cf #cf #cf, *)',
+    '{O}': ':root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf #cf #cf #cf #cf, *)',
+    '{ON}': ':root[data-estilo="confeti"] body[data-piel="objeto"][data-tema="oscuro"]:is(#cf #cf #cf #cf #cf, *)',
 }
 for k, v in MACROS.items():
     css = css.replace(k, v)

@@ -1,0 +1,32 @@
+/* ESTUDIO con el estilo CONFETI (ticket 82): la portada es un cartel (degradado con grano) y el banco de trabajo se queda
+   en papel liso, porque ahí manda la pieza. Solo pinta: ninguna caja cambia. apariencia.js pone data-estilo y data-tono
+   (SOBRIO, el mismo orden sin degradado) en <html>; con CLÁSICO nada de esta hoja casa. */
+@font-face{font-family:'Archivo';src:url('../brand/fuentes/archivo.woff2') format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root[data-estilo=confeti] body[data-piel][data-tema][data-paleta]{--bed:#f6eedb;--card:#fff9e8;--key:#e9dcbc;--key2:#dccb9f;--edge:#cdb98a;--ink:#211b19;--muted:#544738;--act:#211b19;--sobre-act:#fff9e8;--sol:#ffcf2f;--rosa:#ff8fb8;--menta:#58dca4;font-family:'Archivo','Chivo',system-ui,sans-serif;
+  --cartel:linear-gradient(172deg,#ffd23a 0%,#ffb03f 42%,#ff8a72 74%,#ff8fb8 100%)}
+:root[data-estilo=confeti] body[data-piel][data-tema=oscuro][data-paleta]{--bed:#1b1a2e;--card:#2a2844;--key:#3c3960;--key2:#4b4776;--edge:#565183;--ink:#fff4dc;--muted:#cfc6de;--act:#ffcf2f;--sobre-act:#211b19;
+  --cartel:linear-gradient(172deg,#2c2487 0%,#5a2f8f 48%,#8a2f6b 100%)}
+:root[data-estilo=confeti][data-tono=sobrio] body[data-piel][data-tema][data-paleta]{--bed:#ece5d6;--card:#fbf7ec;--sol:#ffcf2f;--rosa:#fbf7ec;--menta:#fbf7ec;--cartel:linear-gradient(#ece5d6,#ece5d6)}
+:root[data-estilo=confeti][data-tono=sobrio] body[data-piel][data-tema=oscuro][data-paleta]{--bed:#1b2030;--card:#283047;--key:#38415c;--key2:#465070;--edge:#4b5575;--ink:#f1eadb;--muted:#bfc3d2;--rosa:#283047;--menta:#283047;--cartel:linear-gradient(#1b2030,#1b2030)}
+:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=claro][data-paleta=olivo]{--bed:#e9e7d6;--cartel:linear-gradient(#e9e7d6,#e9e7d6)}:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=oscuro][data-paleta=olivo]{--bed:#1f241b;--cartel:linear-gradient(#1f241b,#1f241b)}
+:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=claro][data-paleta=barro]{--bed:#efe0d3;--cartel:linear-gradient(#efe0d3,#efe0d3)}:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=oscuro][data-paleta=barro]{--bed:#291d1a;--cartel:linear-gradient(#291d1a,#291d1a)}
+:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=claro][data-paleta=petroleo]{--bed:#dde6e2;--cartel:linear-gradient(#dde6e2,#dde6e2)}:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=oscuro][data-paleta=petroleo]{--bed:#13262b;--cartel:linear-gradient(#13262b,#13262b)}
+:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=claro][data-paleta=anil]{--bed:#e2e2ee;--cartel:linear-gradient(#e2e2ee,#e2e2ee)}:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=oscuro][data-paleta=anil]{--bed:#1b1f38;--cartel:linear-gradient(#1b1f38,#1b1f38)}
+:root[data-estilo=confeti] body:not(.en-editor){background:url('piel/grano.png') 0 0/128px,var(--cartel)}
+:root[data-estilo=confeti] body.en-editor[data-piel][data-tema=claro][data-paleta]{--bed:#e7ddc6;--card:#fbf5e4;--key:#d6c8a5;--key2:#c9b98f;--edge:#b9a878}
+:root[data-estilo=confeti] header{border-bottom-color:transparent}
+:root[data-estilo=confeti] body:not(.en-editor) :is(#status,.seccion){color:var(--ink)}
+:root[data-estilo=confeti] #home .seccion{letter-spacing:-.02em}
+:root[data-estilo=confeti] #home .seccion>span:first-child{font-size:20px;font-weight:900;text-transform:lowercase;letter-spacing:-.045em}
+:root[data-estilo=confeti] #enBlanco{background:url('piel/grano.png') 0 0/128px,#211b19;color:#fff9e8;box-shadow:0 3px 0 #1c0a2838}
+:root[data-estilo=confeti] #enBlanco b{font-size:27px;font-weight:900;text-transform:lowercase;letter-spacing:-.05em}
+:root[data-estilo=confeti] #enBlanco .hoja{border-color:var(--sol);background:#ffcf2f33}
+:root[data-estilo=confeti] #enBlanco>span:last-child{color:var(--sol);font-weight:700}
+:root[data-estilo=confeti] :is(.card,.proyecto){box-shadow:0 3px 0 #1c0a2833}
+:root[data-estilo=confeti] .tag{font-weight:800;text-transform:lowercase}
+:root[data-estilo=confeti] .entry #homeUndo{background:var(--card)}
+:root[data-estilo=confeti] #acciones{background:var(--card);border-radius:14px;padding:4px}
+:root[data-estilo=confeti] .barra #docTitle{font-weight:900;letter-spacing:-.04em}
+:root[data-estilo=confeti] .barra #out{background:var(--sol);color:#211b19;font-weight:900}
+:root[data-estilo=confeti] :is(.barra,#rail,#banda,#mobileTools) button[aria-pressed=true]:not(#out){background:var(--act);color:var(--sobre-act)}
+@media(prefers-reduced-motion:no-preference){:root[data-estilo=confeti] button{transition:transform .12s ease}:root[data-estilo=confeti] button:not(:disabled):active{transform:scale(.965)}}

@@ -4298,7 +4298,7 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
 }
 </style>
 <link rel="stylesheet" href="./confeti.css">
-<script>/* El estilo se decide antes de pintar: CONFETI de fábrica, CLÁSICO si se eligió (confeti.js). */try{document.documentElement.dataset.estilo=localStorage.getItem('flip.estilo')==='clasico'?'clasico':'confeti'}catch(_){document.documentElement.dataset.estilo='confeti'}</script>
+<script>/* El estilo se decide antes de pintar: CONFETI de fábrica; SOBRIO (CONFETI en voz baja) o CLÁSICO si se eligió (confeti.js). */try{document.documentElement.dataset.estilo=localStorage.getItem('flip.estilo')==='clasico'?'clasico':'confeti';if(localStorage.getItem('flip.estilo')==='sobrio')document.documentElement.dataset.tono='sobrio'}catch(_){document.documentElement.dataset.estilo='confeti'}</script>
 </head>
 <body data-flip="rollo-en-anil">
 <script>/* La piel se decide antes de pintar: INTERFAZ de fábrica, OBJETO si se eligió (silueta.js). */try{document.body.dataset.piel=localStorage.getItem('flip.piel')==='objeto'?'objeto':'interfaz'}catch(_){document.body.dataset.piel='interfaz'}</script>

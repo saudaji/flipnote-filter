@@ -32,8 +32,11 @@ def destello(x, y, k):
     return f'<path fill="#fff8e6" transform="translate({x} {y}) scale({k})" d="M0-8Q1-1 8 0Q1 1 0 8Q-1 1-8 0Q-1-1 0-8Z"/>'
 
 def cielo():
-    p = ''.join(destello(*q) for q in [(42, 38, 1), (128, 92, .7), (212, 30, .8), (92, 146, .55), (288, 120, .9), (362, 64, .6), (24, 104, .5), (250, 78, .45)])
-    (AQUI / 'cielo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 395 170" preserveAspectRatio="xMidYMin slice">' + p + nube(-34, 98, .95, '#fff6e2') + nube(196, 116, .62, '#ffb9d6', .95) + '</svg>')
+    p = ''.join(destello(*q) for q in [])
+    marco = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 395 170" preserveAspectRatio="xMidYMin slice">'
+    nubes = lambda a, b: nube(-30, 92, 1.05, *a) + nube(214, 104, .8, *b)
+    (AQUI / 'cielo.svg').write_text(marco + p + nubes(('#fff6e2', .92), ('#f6cfe0', .9)) + '</svg>')
+    (AQUI / 'cielo-sobrio.svg').write_text(marco + nubes(('#fffdf6',), ('#fffdf6', .8)) + '</svg>')
 
 def escena():
     """Ola y sol poniente (la tercera referencia): el pie de la portada."""
@@ -50,5 +53,16 @@ def escena():
       '<g fill="none" stroke="#d9f7f7" stroke-width="3" stroke-linecap="round" opacity=".6"><path d="M262 118C300 170 288 250 236 326"/><path d="M306 104C350 176 336 270 280 356"/><path d="M356 108C392 180 384 280 336 380"/></g>'
       f'<g fill="#fffaf0">{gotas}</g></svg>')
 
+def escena_ancha():
+    r = random.Random(5)
+    brillo = ''.join(f'<rect x="{96 + r.uniform(-1, 1) * (16 + i * 4) - w / 2:.0f}" y="{96 + i * 10}" width="{w:.0f}" height="3" rx="1.5"/>' for i in range(12) for w in [r.uniform(18, 52)])
+    (AQUI / 'escena-ancha.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 821 230" preserveAspectRatio="xMidYMin slice"><defs>'
+      '<linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3f62d8"/><stop offset="1" stop-color="#1c2fa6"/></linearGradient>'
+      '<linearGradient id="o" x1=".2" y1="0" x2=".5" y2="1"><stop stop-color="#6fdcea"/><stop offset=".35" stop-color="#2ba3d8"/><stop offset="1" stop-color="#1f38b4"/></linearGradient></defs>'
+      '<circle cx="96" cy="90" r="40" fill="#ff7a3c"/><rect y="90" width="821" height="140" fill="url(#m)"/>'
+      f'<g fill="#fff3dc" opacity=".8">{brillo}</g>'
+      '<path fill="url(#o)" d="M821 28C740 14 650 30 618 78C604 100 610 122 626 124C640 126 650 114 648 102C672 140 640 190 560 230H821Z"/>'
+      '<path fill="none" stroke="#fffaf0" stroke-width="10" stroke-linecap="round" d="M821 28C740 14 650 30 618 78C604 100 610 122 626 124C636 125 644 120 647 112"/></svg>')
+
 if __name__ == '__main__':
-    grano('grano.png', [58, 18, 16, 52]); grano('grano-papel.png', [24, 7, 12, 34]); sello(); cielo(); escena()
+    grano('grano.png', [58, 18, 16, 52]); grano('grano-papel.png', [24, 7, 12, 34]); sello(); cielo(); escena(); escena_ancha()

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Genera docs/confeti.css: plantilla.css + los SVG de la lámina Confeti de Astra (svgs.json) como URI de datos."""
-import json, re, sys, urllib.parse
+import base64, json, re, sys, urllib.parse
 from pathlib import Path
 
 AQUI = Path(__file__).parent
@@ -49,6 +49,9 @@ for nombre in d['linea']:
 
 def sustituye(m):
     clave = m.group(1)
+    if clave.startswith('CARTEL:'):   # piezas de cartel (tools/confeti/arte, dibuja.py)
+        f = AQUI / 'arte' / clave[7:]
+        return uri(f.read_text()) if f.suffix == '.svg' else 'url("data:image/png;base64,' + base64.b64encode(f.read_bytes()).decode() + '")'
     if clave not in repl:
         raise SystemExit('falta ' + clave)
     return repl[clave]

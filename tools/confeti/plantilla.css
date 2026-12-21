@@ -1,13 +1,17 @@
 /* FLIP · estilo CONFETI (ticket 82: láminas «Confeti» de Astra, tools/menus82/confeti en su rama astra/menus-82).
    Todo cuelga de <html data-estilo="confeti">, que index.html pone antes de pintar (CONFETI de fábrica; CLÁSICO si se
    eligió en Modos › Estilo, confeti.js). Con data-estilo="clasico" este archivo no pinta nada: la app es la de la v173.
-   Solo aspecto: ninguna regla de aquí cambia la caja de un mando ni del visor en la pantalla de cámara (las cajas de
-   pie de tests/lib/horizontal-de-pie.json y las cifras de tests/horizontal.cjs valen igual con CONFETI). La pantalla de
-   Modos sí se redibuja entera: es una hoja que sustituye a la cámara mientras está abierta.
+   En la pantalla de cámara ninguna regla cambia la caja de un mando ni la del visor (las cajas de pie de
+   tests/lib/horizontal-de-pie.json y las cifras de tests/horizontal.cjs valen igual con CONFETI). Las hojas (Modos,
+   carrete, guía…) sí se redibujan enteras.
+   El lenguaje es el de un cartel impreso: degradado con grano, uno por modo (sección 1), título grueso en minúsculas, sello
+   de sol, notas de papel, tarjeta negra para el dato clave. Contraste: el blanco va en lo alto del degradado o en letra
+   de 24 px o más; la letra chica va en tinta, sobre papel o en el pie claro (los carteles de noche, al revés).
    Archivo generado: los dibujos (ilustraciones de los nueve destinos, título MODOS, mascota, cielo e iconos de trazo
    1,75 de la hoja de iconos) van como URI de datos; se cambian en la lámina y se vuelve a generar.
    Selectores: «:is(#cf, *)» no casa con nada nuevo (todo casa con *), solo le da a la regla el peso de un id, para ganar
    sin más a las reglas de silueta.css y shell.css, que pesan con un id dentro de sus :is(). */
+
 
 /* ── 1 · Fichas de diseño ─────────────────────────────────────────────────────────────────────────────────────────
    Papel crema y tinta café; nueve colores de ficha (sol, rosa, menta, cielo, fuego y el azul hondo), los de la
@@ -19,8 +23,61 @@
   --cf-sobre-hondo: #fff9e6; --cf-carta: #fff6de;
   --cf-letra: 'Archivo', 'Chivo', system-ui, sans-serif;
   --cf-sombra: 0 3px 0 rgba(40, 24, 0, .22); --cf-r: 16px;
-  --cf-mascota: @@MASCOTA@@;
+  --cf-mascota: @@MASCOTA@@; --cf-sello: @@CARTEL:sello.svg@@; --cf-grano: @@CARTEL:grano.png@@; --cf-grano-p: @@CARTEL:grano-papel.png@@;
 }
+
+/* Un cartel por modo: cuatro paradas, de lo alto (blanco encima, ≥ 6:1) al pie (tinta encima, ≥ 7:1). La cámara toma el
+   de la paleta puesta; cada modo, el suyo. De noche, el mismo cartel con poca luz y tinta crema en el pie. */
+{C} { --k1: #2b3fd0; --k2: #6a45d6; --k3: #d64fa6; --k4: #f583bb; --cf-alto: #fff; --cf-bajo: #211b19; }
+{I}[data-paleta="barro"] { --k1: #7d2015; --k2: #b83c22; --k3: #e2602f; --k4: #ffb27a; }
+{I}[data-paleta="petroleo"] { --k1: #014653; --k2: #0a6f78; --k3: #16917f; --k4: #7fe0b4; }
+{I}[data-paleta="anil"] { --k1: #17279d; --k2: #3350cc; --k3: #3f7fe0; --k4: #9cd4f7; }
+{C}.portal-mode, {C} #primeraPanel, {C} #shellLauncher { --k1: #b81f6c; --k2: #d93680; --k3: #ee5a5a; --k4: #ffa04a; }
+{C}[data-tab="ascii"] { --k1: #0a4a3c; --k2: #0f7054; --k3: #1a9464; --k4: #a9e26a; }
+{C}[data-tab="sflow"], {C} #guiaPanel { --k1: #2b3fc4; --k2: #1f66c9; --k3: #1c8cc4; --k4: #7fdcec; }
+{C}[data-tab="scrash"] { --k1: #231a86; --k2: #5b2cc4; --k3: #c93a9a; --k4: #ff8f52; }
+{C}[data-tab="stage"], {C} #shellViewer { --k1: #33279f; --k2: #8a3aa8; --k3: #e0506e; --k4: #ffb65c; }
+{C}[data-tab="sono"] { --k1: #7a1a62; --k2: #b52a78; --k3: #e5486c; --k4: #ffb14d; }
+{C}[data-tab="wmp"] { --k1: #3c1f86; --k2: #7a35b4; --k3: #d9487e; --k4: #ffcb4a; }
+{C} :is(#camBody, #shellLauncher, #shellViewer, #splash, .guia-hoja) {
+  --cf-cartel: linear-gradient(178deg, var(--k1) 0%, var(--k2) 36%, var(--k3) 72%, var(--k4) 100%);
+}
+{CN} { --cf-bajo: #fff4da; }
+{CN} :is(#camBody, #shellLauncher, #shellViewer, #splash, .guia-hoja) {
+  --cf-cartel: linear-gradient(rgba(12, 14, 40, .5), rgba(12, 14, 40, .62)), linear-gradient(178deg, var(--k1) 0%, var(--k2) 36%, var(--k3) 72%, color-mix(in srgb, var(--k4) 55%, var(--k3)) 100%);
+}
+{C}[data-grano="no"] { --cf-grano: none; --cf-grano-p: none; }
+/* El grano de impresión: una sola tesela neutra, sin mezclas ni filtros, en la capa .grano de cada hoja. Los demás granos
+   horneados por la piel INTERFAZ se apagan: se calculan de colores planos y sobre estas fichas daban ruido azul. */
+{C} :is(#camBody, #shellLauncher, #shellViewer, #splash) > .grano {
+  display: block !important; position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; z-index: -1 !important; pointer-events: none;
+  background: var(--cf-grano) 0 0 / 192px 192px repeat !important; opacity: 1 !important; mix-blend-mode: normal !important; filter: none !important;
+  border-radius: 0 !important; clip-path: none !important; -webkit-mask: none !important; mask: none !important;
+}
+{C} :is(#shellLauncher, #shellViewer, #splash) { isolation: isolate; }
+{C} .grano-sobre, {C} :is(#shellTop, #camDeck, #modeDeck, #palettes, #barStage, .rig-side, .rig-panel, #flipSettingsPanel, #mudanzaPanel, #asciiPanel) > .grano { display: none !important; }
+{I} {
+  --si-g-tinta: none !important; --si-g-tinta-sola: none !important; --si-g-fondo: none !important; --si-g-suave: none !important; --si-g-carta: none !important;
+  --si-g-tecla: none !important; --si-g-banda-tecla: none !important; --si-g-banda-ficha: none !important; --si-g-seleccion: none !important;
+  --si-g-acento: none !important; --si-g-acento-pulsado: none !important; --si-g-acento-hondo: none !important; --si-g-captura-activa: none !important; --si-g-pieza: none !important;
+}
+
+/* La nota de papel: todas las teclas de la app parten de aquí. --m es su color y --t su tinta. */
+{C} :is(.hw-keycap, .camera-back, .splash-door, .viewer-actions button, .flip-settings-panel button, .guia-hoja button, #recorrido button, #telePanel button, #telePanel select,
+  #mudanzaPanel button, #mudanzaIr, .clon-tecla, .clon-recibe, #guiaInstalar, .fuente-sonido :is(button, label), #cameraGate button, .cs-chip, .cs-segment, .nav-strip-mode, #palettes .cs-keys button) {
+  background: var(--cf-grano-p) 0 0 / 192px 192px, var(--m, var(--cf-papel)) !important; color: var(--t, var(--cf-negro)) !important;
+  border: 0 !important; border-image: none !important; border-radius: 12px !important; text-shadow: none !important;
+  box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important; font-family: var(--cf-letra) !important; font-weight: 800 !important; letter-spacing: -.015em !important; text-transform: lowercase !important;
+}
+{C} :is(.hw-keycap, .camera-back, .splash-door, .viewer-actions button, .flip-settings-panel button, .clon-tecla, .clon-recibe, .fuente-sonido :is(button, label), #cameraGate button, .cs-chip, .cs-segment, .nav-strip-mode, #palettes .cs-keys button):is(*, :active)::before,
+{C} :is(.hw-keycap, .camera-back, .splash-door, .viewer-actions button, .flip-settings-panel button, .clon-tecla, .clon-recibe, .fuente-sonido :is(button, label), #cameraGate button, .cs-chip, .cs-segment, .nav-strip-mode, #palettes .cs-keys button):is(*, :active)::after {
+  background: none !important; border-image: none !important; border-color: transparent !important; box-shadow: none !important;
+}
+{C} :is(.hw-keycap.is-on, .viewer-actions button.primary, .flip-settings-panel button.active, .cs-chip[aria-pressed="true"], .cs-segment[aria-pressed="true"], [aria-checked="true"]:is(.cs-chip, .cs-segment), #telePanel #teleEnviar, #mudanzaPanel :is(#mudanzaGuardar, #mudanzaMudar)) { --m: var(--cf-negro); --t: #fff6de; }
+{C} :is(.hw-keycap, .camera-back, .splash-door, .viewer-actions button, .flip-settings-panel button, .guia-hoja button, #recorrido button, #telePanel button, #mudanzaPanel button, .cs-chip, .nav-strip-mode) { transition: transform .14s ease-out !important; }
+{C} :is(.hw-keycap, .camera-back, .splash-door, .viewer-actions button, .flip-settings-panel button, .guia-hoja button, #recorrido button, #telePanel button, #mudanzaPanel button, .cs-chip, .nav-strip-mode):active { transform: scale(.94) !important; }
+{C} :is(button, a, input, select, summary, [tabindex]):focus-visible { outline: 3px solid var(--cf-sol) !important; outline-offset: 2px !important; }
+
 {CN} { --cf-bg: #181d31; --cf-suave: #303851; --cf-tinta: #fff4da; --cf-linea: #fff4da; --cf-carta: #262d45; }
 {I}[data-paleta="barro"] { --cf-hondo: #af3222; --cf-menta: #ffbf80; --cf-sol: #ffd563; }
 {I}[data-paleta="petroleo"] { --cf-hondo: #005e6d; --cf-rosa: #a3edea; --cf-fuego: #55ddb0; --cf-sol: #adef83; }
@@ -61,15 +118,15 @@
 }
 
 /* ── 2 · Modos ────────────────────────────────────────────────────────────────────────────────────────────────────
-   Cabecera (‹ · logotipo · Guía · Plantillas · Ajustes), la banda MODOS con la mascota, la rejilla de nueve destinos
-   (cada uno con su dibujo y su color) y el pie de apariencia. Los nodos son los del lanzador de siempre (shell.js): las
+   Un cartel rosa a naranja. Arriba, CÁMARAS en grande, con su propio cielo y su sello: es la puerta de siempre. Abajo,
+   «modos especiales»: ocho notas de color con su dibujo. Al pie, en una sola fila chica, la apariencia. Los nodos son los del lanzador de siempre (shell.js): las
    cartas CÁMARA y SONO se abren (display: contents) para que sus teclas sean fichas de la rejilla, y su rótulo de grupo
    se esconde (Ondas y Escenas llevan «SONO» encima). Cada ficha es el mismo botón y hace lo mismo. */
 {C} #shellLauncher.is-open {
   display: grid !important; grid-template-columns: 44px minmax(0, 1fr) repeat(3, minmax(56px, 72px));
-  grid-template-rows: 48px clamp(64px, 15dvh, 112px) minmax(0, 1fr) auto; gap: 12px 8px; align-items: stretch;
+  grid-template-rows: 48px minmax(0, 1fr) auto; gap: 10px 8px; align-items: stretch;
   padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important;
-  background: var(--cf-bg) !important; color: var(--cf-tinta) !important; overflow: hidden !important;
+  background: var(--cf-cartel) !important; color: #fff !important; overflow: hidden !important;
   animation: cf-abre .25s ease-out !important;
 }
 {C} #shellLauncher::before { background: none !important; }
@@ -83,23 +140,23 @@
 /* cabecera */
 {C} #shellLauncher #launcherClose {
   grid-row: 1; grid-column: 1; align-self: center; width: 44px !important; height: 44px !important; border-radius: 50% !important;
-  background: var(--cf-hondo) !important; color: transparent !important; font-size: 0 !important;
+  background: var(--cf-papel) !important; color: transparent !important; font-size: 0 !important;
   box-shadow: var(--cf-sombra) !important; border: 0 !important; position: relative;
 }
 {C} #shellLauncher #launcherClose::before {
-  content: '' !important; position: absolute !important; inset: 10px !important; display: block !important; background: var(--cf-sobre-hondo) !important;
+  content: '' !important; position: absolute !important; inset: 10px !important; display: block !important; background: var(--cf-negro) !important;
   -webkit-mask: @@LINEA:Atrás@@ center / contain no-repeat !important; mask: @@LINEA:Atrás@@ center / contain no-repeat !important;
   border: 0 !important; border-image: none !important; box-shadow: none !important; z-index: 1 !important;
 }
 {C} #shellLauncher .launcher-head::before {
   content: ''; grid-row: 1; grid-column: 2; align-self: center; justify-self: start; width: min(100%, 92px); height: 28px;
-  background: var(--cf-tinta); -webkit-mask: url('./estudio2/piel/logotipo.svg') left center / contain no-repeat; mask: url('./estudio2/piel/logotipo.svg') left center / contain no-repeat;
+  background: #fff; -webkit-mask: url('./estudio2/piel/logotipo.svg') left center / contain no-repeat; mask: url('./estudio2/piel/logotipo.svg') left center / contain no-repeat;
 }
 {C} #shellLauncher .launcher-head .guia-enlaces { margin: 0 !important; }
 {C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings) {
   grid-row: 1; min-width: 44px !important; width: auto !important; height: 48px !important; min-height: 44px !important; margin: 0 !important; padding: 22px 0 0 !important;
   flex: none !important; position: relative !important; border: 0 !important; border-radius: 12px !important; background: transparent !important; box-shadow: none !important;
-  color: var(--cf-tinta) !important; font: 800 11px/1 var(--cf-letra) !important; letter-spacing: -.01em !important; text-transform: none !important; white-space: nowrap;
+  color: #fff !important; font: 800 11px/1 var(--cf-letra) !important; letter-spacing: -.01em !important; text-transform: none !important; white-space: nowrap;
   display: flex !important; align-items: center; justify-content: center;
 }
 {C} #shellLauncher .launcher-head .guia-enlaces button:first-child { grid-column: 3; }
@@ -118,109 +175,93 @@
 {C} #shellLauncher .launcher-head #shellSettings { --cf-ico: @@LINEA:Ajustes@@; }
 {C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings):active { transform: scale(.93); }
 {C} #shellLauncher .launcher-head > :not(button, h2, .guia-enlaces) { grid-column: 1 / -1; }   /* (el recorrido de la primera vez) */
-/* la banda MODOS */
-{C} #shellLauncher .launcher-head h2 {
-  grid-row: 2; grid-column: 1 / -1; margin: 0 !important; position: relative; overflow: hidden; border-radius: 10px;
-  color: transparent !important; font-size: 0 !important;
-  background:
-    @@MODOS@@ left 7% center / auto 52% no-repeat,
-    var(--cf-mascota) right 7% center / auto 84% no-repeat,
-    @@CIELO@@ center / 100% 100% no-repeat,
-    linear-gradient(165deg, var(--cf-hondo) 20%, #508bff 52%, #fc75a0 90%) !important;
-  animation: cf-abre .25s ease-out backwards;
-}
-/* la rejilla */
+/* (el título de la hoja lo dice la rejilla: CÁMARAS y MODOS ESPECIALES; aquí queda para el lector de pantalla) */
+{C} #shellLauncher .launcher-head h2 { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip-path: inset(50%) !important; margin: 0 !important; }
 {C} #shellLauncher .launcher-grid {
-  grid-row: 3; grid-column: 1 / -1; display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  grid-template-rows: repeat(3, minmax(44px, 1fr)); gap: 12px !important; min-height: 0; overflow: visible !important; padding: 0 !important; margin: 0 !important;
+  grid-row: 2; grid-column: 1 / -1; display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  grid-template-rows: minmax(84px, 1.45fr) auto repeat(3, minmax(44px, 1fr)); gap: 10px !important; min-height: 0; overflow: visible !important; padding: 0 !important; margin: 0 !important; align-content: stretch !important;
+}
+{C} #shellLauncher .launcher-grid::before {
+  content: 'modos especiales'; order: 1; grid-column: 1 / -1; display: block; align-self: end; margin: 4px 0 -2px; color: #fff;
+  font: 900 clamp(24px, 8.2vw, 34px)/1 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%;
 }
 {C} #shellLauncher :is(.launcher-sub, button.launcher-card) {
-  position: relative !important; display: block !important; min-width: 0 !important; min-height: 44px !important; width: auto !important; height: auto !important;
-  margin: 0 !important; padding: 0 !important; flex: none !important; border: 0 !important; border-radius: 6px !important; isolation: isolate;
-  background: var(--cf-marca, none) right 5px top 5px / 22px 22px no-repeat, var(--cf-arte) center 30% / auto 56% no-repeat, var(--cf-ficha) !important;
-  box-shadow: 0 3px 0 rgba(40, 24, 0, .22) !important; color: transparent !important; font-size: 0 !important; text-decoration: none !important;
+  position: relative !important; display: block !important; grid-column: span 2; min-width: 0 !important; min-height: 44px !important; width: auto !important; height: auto !important;
+  margin: 0 !important; padding: 0 !important; flex: none !important; border: 0 !important; border-radius: 4px !important; isolation: isolate;
+  background: var(--cf-marca, none) right 5px top 5px / 24px 24px no-repeat, var(--cf-grano-p) 0 0 / 192px 192px, var(--cf-arte) center 24% / auto 54% no-repeat, linear-gradient(170deg, rgba(255, 255, 255, .16), rgba(40, 10, 40, .1)), var(--cf-ficha) !important;
+  box-shadow: 0 2px 1px rgba(60, 10, 30, .22), 0 7px 10px rgba(60, 10, 30, .2) !important; color: transparent !important; font-size: 0 !important; text-decoration: none !important;
   rotate: var(--cf-giro, 0deg); transform: none; transition: transform .14s ease-out !important;
   animation: cf-sello .24s ease-out backwards; animation-delay: calc(var(--cf-i, 0) * 6ms);
 }
 {C} #shellLauncher :is(.launcher-sub, button.launcher-card) > * { display: none !important; }
-{C} #shellLauncher :is(.launcher-sub, button.launcher-card):active { transform: scale(.93) !important; }
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card):active { transform: scale(.94) !important; }
 {C} #shellLauncher :is(.launcher-sub, button.launcher-card)::before,
 {C} #shellLauncher :is(.launcher-sub, button.launcher-card)::after {
-  position: absolute !important; left: 4px !important; right: 4px !important; top: auto !important; width: auto !important; height: auto !important;
-  display: block !important; margin: 0 !important; padding: 0 !important; z-index: 1 !important; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  position: absolute !important; left: 9px !important; right: 6px !important; top: auto !important; width: auto !important; height: auto !important; inset-block-start: auto !important;
+  display: block !important; margin: 0 !important; padding: 0 0 .1em !important; z-index: 1 !important; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   border: 0 !important; border-image: none !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; opacity: 1 !important;
   color: var(--cf-letra-ficha, var(--cf-negro)) !important; transform: none !important; -webkit-mask: none !important; mask: none !important; filter: none !important;
 }
 {C} #shellLauncher :is(.launcher-sub, button.launcher-card)::before {
-  content: var(--cf-nombre) !important; bottom: 9% !important; font: 900 clamp(16px, 4.8vw, 23px)/.98 var(--cf-letra) !important; letter-spacing: -.055em !important;
-  text-transform: none !important;
+  content: var(--cf-nombre) !important; bottom: 7px !important; font: 900 clamp(17px, 5.6vw, 24px)/1 var(--cf-letra) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; text-transform: lowercase !important;
 }
-{C} #shellLauncher :is(.launcher-sub, button.launcher-card)::after {
-  content: var(--cf-antetitulo, none) !important; bottom: calc(9% + clamp(16px, 4.8vw, 23px) + 2px) !important;
-  font: 900 9px/1 var(--cf-letra) !important; letter-spacing: .14em !important;
-}
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card)::after { content: none !important; }
 {C} #shellLauncher :is(.launcher-sub.is-on, button.launcher-card.is-on) { --cf-marca: @@PALOMITA@@; }
-{C} #shellLauncher .launcher-sub[data-module="cam"] { order: 1; --cf-i: 0; --cf-ficha: var(--cf-sol); --cf-giro: -1.4deg; --cf-nombre: 'Cámaras'; --cf-arte: @@ARTE:Cámaras@@; }
-{C} #shellLauncher .launcher-sub[data-module="portal"] { order: 2; --cf-i: 1; --cf-ficha: var(--cf-rosa); --cf-giro: 1deg; --cf-nombre: 'Portal'; --cf-arte: @@ARTE:Portal@@; }
-{C} #shellLauncher .launcher-sub[data-module="ascii"] { order: 3; --cf-i: 2; --cf-ficha: var(--cf-menta); --cf-giro: -1deg; --cf-nombre: 'ASCII'; --cf-arte: @@ARTE:ASCII@@; }
-{C} #shellLauncher .launcher-sub[data-module="sflow"] { order: 4; --cf-i: 3; --cf-ficha: var(--cf-cielo); --cf-giro: 1deg; --cf-nombre: 'Flow'; --cf-arte: @@ARTE:Flow@@; }
-{C} #shellLauncher .launcher-sub[data-module="scrash"] { order: 5; --cf-i: 4; --cf-ficha: var(--cf-hondo); --cf-giro: -1.4deg; --cf-nombre: 'Glitch'; --cf-arte: @@ARTE:Glitch@@; --cf-letra-ficha: #fff; }
-{C} #shellLauncher .launcher-card[data-mode="estudio"] { order: 6; --cf-i: 5; --cf-ficha: var(--cf-fuego); --cf-giro: 1deg; --cf-nombre: 'Estudio'; --cf-arte: @@ARTE:Estudio@@; }
-{C} #shellLauncher .launcher-card[data-mode="stage"] { order: 7; --cf-i: 6; --cf-ficha: var(--cf-menta); --cf-giro: -1deg; --cf-nombre: 'Stage'; --cf-arte: @@ARTE:Stage@@; }
-{C} #shellLauncher .launcher-sub[data-module="sono"] { order: 8; --cf-i: 7; --cf-ficha: var(--cf-rosa); --cf-giro: 1.2deg; --cf-nombre: 'Ondas'; --cf-antetitulo: 'SONO'; --cf-arte: @@ARTE:Ondas@@; }
-{C} #shellLauncher .launcher-sub[data-module="wmp"] { order: 9; --cf-i: 8; --cf-ficha: var(--cf-sol); --cf-giro: -1deg; --cf-nombre: 'Escenas'; --cf-antetitulo: 'SONO'; --cf-arte: @@ARTE:Escenas@@; }
-/* el pie: piel, paleta, tema, grano y estilo; la piel (la primera) va llena, como en la lámina */
-{C} #shellLauncher .si-personal { grid-row: 4; grid-column: 1 / -1; display: flex !important; flex-wrap: wrap; gap: 8px !important; margin: 0 !important; padding: 0 !important; }
+/* CÁMARAS: su propio cartel */
+{C} #shellLauncher .launcher-sub[data-module="cam"] {
+  order: 0; grid-column: 1 / -1; --cf-i: 0; --cf-letra-ficha: #fff; --cf-nombre: 'Cámaras'; --cf-arte: @@ARTE:Cámaras@@; border-radius: 10px !important;
+  background: var(--cf-marca, none) right 10px top 10px / 26px 26px no-repeat, var(--cf-grano) 0 0 / 192px 192px, var(--cf-arte) right 8px center / auto 68% no-repeat,
+    var(--cf-sello) right -18px center / auto 112% no-repeat, @@CARTEL:cielo.svg@@ center top / cover no-repeat, linear-gradient(172deg, #2b3fd0 8%, #6a45d6 58%, #d64fa6) !important;
+}
+{C} #shellLauncher .launcher-sub[data-module="cam"]::before { left: 14px !important; bottom: 30px !important; font-size: clamp(36px, 11.6vw, 50px) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; }
+{C} #shellLauncher .launcher-sub[data-module="cam"]::after { content: 'film, digital y custom' !important; left: 16px !important; bottom: 10px !important; font: 700 15px/1.1 var(--cf-letra) !important; letter-spacing: -.01em !important; }
+{C} #shellLauncher .launcher-sub[data-module="portal"] { order: 2; --cf-i: 1; --cf-ficha: var(--cf-papel); --cf-giro: -1.2deg; --cf-nombre: 'Portal'; --cf-arte: @@ARTE:Portal@@; }
+{C} #shellLauncher .launcher-sub[data-module="ascii"] { order: 3; --cf-i: 2; --cf-ficha: var(--cf-menta); --cf-giro: .9deg; --cf-nombre: 'ASCII'; --cf-arte: @@ARTE:ASCII@@; }
+{C} #shellLauncher .launcher-sub[data-module="sflow"] { order: 4; --cf-i: 3; --cf-ficha: var(--cf-cielo); --cf-giro: -.8deg; --cf-nombre: 'Flow'; --cf-arte: @@ARTE:Flow@@; }
+/* (ESTUDIO y STAGE, las dos mesas de trabajo: a lo ancho, con la misma medida y el mismo giro) */
+{C} #shellLauncher button.launcher-card:is([data-mode="estudio"], [data-mode="stage"]) {
+  grid-column: span 3; background-position: right 5px top 5px, 0 0, right 6px top 8px, 0 0, 0 0 !important; background-size: 24px 24px, 192px 192px, auto 62%, auto, auto !important; --cf-giro: .7deg;
+}
+{C} #shellLauncher .launcher-card[data-mode="estudio"] { order: 5; --cf-i: 4; --cf-ficha: var(--cf-sol); --cf-nombre: 'Estudio'; --cf-arte: @@ARTE:Estudio@@; }
+{C} #shellLauncher .launcher-card[data-mode="stage"] { order: 6; --cf-i: 5; --cf-ficha: #a78bfa; --cf-nombre: 'Stage'; --cf-arte: @@ARTE:Stage@@; }
+{C} #shellLauncher .launcher-sub[data-module="scrash"] { order: 7; --cf-i: 6; --cf-ficha: var(--cf-hondo); --cf-giro: -1deg; --cf-nombre: 'Glitch'; --cf-arte: @@ARTE:Glitch@@; --cf-letra-ficha: #fff; }
+{C} #shellLauncher .launcher-sub[data-module="sono"] { order: 8; --cf-i: 7; --cf-ficha: var(--cf-rosa); --cf-giro: 1.1deg; --cf-nombre: 'Ondas'; --cf-arte: @@ARTE:Ondas@@; }
+{C} #shellLauncher .launcher-sub[data-module="wmp"] { order: 9; --cf-i: 8; --cf-ficha: var(--cf-papel); --cf-giro: -.9deg; --cf-nombre: 'Escenas'; --cf-arte: @@ARTE:Escenas@@; }
+/* el pie: piel, paleta, tema, grano y estilo en una fila; cada una dice qué es y cómo está */
+{C} #shellLauncher .si-personal { grid-row: 3; grid-column: 1 / -1; display: flex !important; flex-wrap: nowrap; gap: 6px !important; margin: 0 !important; padding: 0 !important; }
 {C} #shellLauncher .si-personal > button {
-  flex: 1 1 26% !important; min-width: 88px !important; min-height: 44px !important; height: 44px; margin: 0 !important; padding: 0 10px !important;
-  position: relative; border: 0 !important; border-radius: 24px !important; background: transparent !important;
-  box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important; color: var(--cf-tinta) !important;
-  font: 800 11.5px/1 var(--cf-letra) !important; letter-spacing: -.01em !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  transition: transform .14s ease-out !important;
+  flex: 1 1 0 !important; min-width: 0 !important; min-height: 46px !important; height: 46px; margin: 0 !important; padding: 0 3px !important; border-radius: 10px !important;
+  font: 800 11.5px/1.15 var(--cf-letra) !important; letter-spacing: -.02em !important; white-space: normal !important; overflow: hidden; text-align: center;
 }
-{C} #shellLauncher .si-personal > button:first-child { background: var(--cf-hondo) !important; color: var(--cf-sobre-hondo) !important; box-shadow: var(--cf-sombra) !important; }
-{C} #shellLauncher .si-personal > button:active { transform: scale(.94) !important; }
 {C} #shellLauncher .si-personal > button::before, {C} #shellLauncher .si-personal > button::after { content: none !important; display: none !important; }
-{I} #shellLauncher .si-personal > button { text-transform: lowercase !important; }
-/* OBJETO: la misma hoja dentro de la carcasa de plástico; teclas con filo y relieve, fichas sin giro */
-{O} #shellLauncher.is-open {
-  background: linear-gradient(110deg, rgba(255, 255, 255, .27) 0%, transparent 50%, rgba(60, 35, 13, .1)), var(--cf-bg) !important;
-  box-shadow: inset 0 0 0 3px #28231f, inset 1px 4px 2px 3px rgba(255, 255, 255, .6), inset -2px -5px 3px 3px rgba(0, 0, 0, .2) !important; border-radius: 22px;
-}
+/* OBJETO: la misma hoja dentro de la carcasa; notas con canto de plástico, sin giro */
+{O} #shellLauncher.is-open { box-shadow: inset 0 0 0 3px #28231f, inset 1px 4px 2px 3px rgba(255, 255, 255, .35), inset -2px -5px 3px 3px rgba(0, 0, 0, .25) !important; border-radius: 22px; }
 {O} #shellLauncher :is(.launcher-sub, button.launcher-card) {
-  --cf-giro: 0deg !important; border-radius: 17px !important;
+  --cf-giro: 0deg !important; border-radius: 14px !important;
   box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720, 0 4px 3px rgba(23, 19, 17, .4) !important;
 }
-{O} #shellLauncher :is(.launcher-sub, button.launcher-card)::before { font-size: clamp(16px, 4.4vw, 21px) !important; letter-spacing: -.04em !important; }
-{O} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings),
-{O} #shellLauncher .si-personal > button {
-  background: var(--cf-suave) linear-gradient(175deg, rgba(255, 255, 255, .2), transparent 55%, rgba(16, 12, 18, .07)) !important; border-radius: 10px !important;
-  box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720 !important; font-size: 10px !important;
-}
-{O} #shellLauncher .si-personal > button:first-child { background: var(--cf-hondo) linear-gradient(175deg, rgba(255, 255, 255, .2), transparent 55%, rgba(16, 12, 18, .07)) !important; color: #fff !important; }
-{ON} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings), {ON} #shellLauncher .si-personal > button:not(:first-child) { color: var(--cf-tinta) !important; }
-{O} #shellLauncher #launcherClose { border-radius: 10px !important; box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720 !important; }
-{O} #shellLauncher .launcher-head h2 { border-radius: 14px; box-shadow: inset 0 0 0 4px #17191b, inset 0 6px 6px 3px rgba(0, 0, 0, .4); }
-/* acostado: la banda MODOS en columna a la izquierda de la rejilla; el pie en una fila */
+{O} #shellLauncher :is(.si-personal > button, #launcherClose) { border-radius: 10px !important; box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .2), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720 !important; }
+/* acostado: CÁMARAS en columna a la izquierda; las ocho notas en dos filas */
 @media (orientation: landscape) and (max-height: 580px) {
   {C} #shellLauncher.is-open {
-    grid-template-columns: minmax(92px, 17%) minmax(0, 1fr) repeat(3, minmax(64px, 104px)); grid-template-rows: 44px minmax(0, 1fr) 44px; gap: 8px;
-    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)) !important;
+    grid-template-columns: 44px minmax(0, 1fr) repeat(3, minmax(64px, 108px)); grid-template-rows: 44px minmax(0, 1fr) auto; gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important;
   }
-  {C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings) { height: 44px !important; padding: 0 0 0 28px !important; justify-content: flex-start; }
+  {C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings) { height: 44px !important; padding: 0 0 0 28px !important; justify-content: flex-start; font-size: 12px !important; }
   {C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings)::before { top: 11px !important; left: 0 !important; margin-left: 0 !important; }
-  {C} #shellLauncher .launcher-head h2 { grid-row: 2; grid-column: 1;
-    background: @@MODOS@@ center 24% / 88% auto no-repeat, var(--cf-mascota) center 78% / 72% auto no-repeat,
-      linear-gradient(165deg, var(--cf-hondo) 20%, #508bff 52%, #fc75a0 90%) !important; }
-  {C} #shellLauncher .launcher-grid { grid-row: 2; grid-column: 2 / -1; gap: 8px !important; }
-  {C} #shellLauncher :is(.launcher-sub, button.launcher-card) { background-position: right 5px top 5px, center 28%, 0 0 !important; background-size: 22px 22px, auto 52%, auto !important; }
-  {C} #shellLauncher :is(.launcher-sub, button.launcher-card)::before { font-size: 14px !important; bottom: 7% !important; }
-  {C} #shellLauncher :is(.launcher-sub, button.launcher-card)::after { content: none !important; }
-  {C} #shellLauncher .si-personal { grid-row: 3; flex-wrap: nowrap; }
-  {C} #shellLauncher .si-personal > button { flex: 1 1 0 !important; min-width: 0 !important; }
+  {C} #shellLauncher .launcher-grid { grid-template-columns: minmax(0, 1.9fr) repeat(4, minmax(0, 1fr)) !important; grid-template-rows: auto repeat(2, minmax(44px, 1fr)); gap: 8px !important; }
+  {C} #shellLauncher .launcher-grid::before { grid-column: 2 / -1; margin: 0; font-size: 24px; }
+  {C} #shellLauncher :is(.launcher-sub, button.launcher-card):is(*, [data-mode="estudio"], [data-mode="stage"]) { grid-column: span 1 !important; }
+  {C} #shellLauncher button.launcher-card:is([data-mode="estudio"], [data-mode="stage"]) { background-position: right 5px top 5px, 0 0, center 24%, 0 0, 0 0 !important; background-size: 24px 24px, 192px 192px, auto 54%, auto, auto !important; }
+  {C} #shellLauncher .launcher-sub[data-module="cam"] { grid-column: 1 !important; grid-row: 1 / -1;
+    background-position: right 10px top 10px, 0 0, center 22%, center 12%, center top, 0 0 !important; background-size: 26px 26px, 192px 192px, 62% auto, 88% auto, cover, auto !important; }
+  {C} #shellLauncher .launcher-sub[data-module="cam"]::before { font-size: clamp(32px, 5.2vw, 46px) !important; }
+  {C} #shellLauncher :is(.launcher-sub, button.launcher-card):not([data-module="cam"])::before { font-size: 18px !important; bottom: 4px !important; }
+  {C} #shellLauncher .si-personal > button { min-height: 44px !important; height: 44px; font-size: 12px !important; }
+  {C} #shellLauncher .si-personal > button > br { display: none; }
 }
 @media (min-width: 720px) and (min-height: 581px) {
-  {C} #shellLauncher.is-open { grid-template-columns: 44px minmax(0, 1fr) repeat(3, minmax(64px, 96px)); max-width: 860px; margin-inline: auto; }
+  {C} #shellLauncher.is-open { grid-template-columns: 44px minmax(0, 1fr) repeat(3, minmax(64px, 96px)); padding-inline: max(24px, calc(50vw - 410px)) !important; }
 }
 
 /* ── 3 · Cámaras: la bandeja de siempre con piel de confeti ─────────────────────────────────────────────────────────
@@ -279,38 +320,74 @@
 {C} #camDeck #cameraContext :is(#navStrip [data-nav-all], #cameraFavOpen) { box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important; border-radius: 12px !important; }
 
 /* ── 4 · La pantalla de cámara ──────────────────────────────────────────────────────────────────────────────────────
-   Como la lámina de la toma: Modos y Cámaras en azul hondo, la estrella en sol, las demás teclas con filo de tinta
-   sobre el papel, el disparador con la mascota. Mismas cajas que siempre: solo se repintan. */
-/* INTERFAZ: tecla llena de azul */
-{I} :is(#shellModule, #navCameraToggle) {
-  background: var(--cf-hondo) !important; color: var(--cf-sobre-hondo) !important; border-radius: var(--cf-r) !important;
-  border-image: none !important; box-shadow: var(--cf-sombra) !important;
+   La toma es una estampa con marco de papel pegada sobre el cartel del modo. MODOS en rosa, CÁMARAS en sol; lo demás, papel
+   con icono de trazo. El disparador es el sello de sol con la mascota. Mismas cajas que siempre: solo se repintan. */
+{C} #camBody { background: var(--cf-cartel) !important; }
+{C} :is(#shellTop, #camDeck, #modeDeck) { background: transparent !important; box-shadow: none !important; border: 0 !important; }
+{C} :is(#shellTop, #camDeck, #modeDeck)::before, {C} :is(#shellTop, #camDeck, #modeDeck)::after { content: none !important; }
+{C} :is(#asciiArea, #sflowArea, #scrashArea, #sonoArea, #wmpArea) { background: transparent !important; }
+{I} #siMarcoVisor { display: none !important; }
+{I}[data-tab="cam"] #display { border-radius: 3px !important; box-shadow: 0 0 0 5px var(--cf-papel), 0 8px 16px 2px rgba(30, 8, 50, .34) !important; }
+{I} :is(#asciiCanvas, #scrashCanvas, #sonoCanvas) { box-shadow: 0 -5px 0 var(--cf-papel), 0 5px 0 var(--cf-papel), 0 14px 16px rgba(30, 8, 50, .3); }
+/* cabecera */
+{C} #shellModule { --m: var(--cf-rosa) !important; }
+{C} #shellModule > * { color: var(--cf-negro) !important; }
+{I} #shellLcd { background: transparent !important; box-shadow: none !important; }
+{I} #shellLcd :is(.rollo-matriz) { background: transparent !important; }
+{I} #shellLcd :is(#lcdLine1, #lcdLook, #lcdLine2, span) { color: var(--cf-alto) !important; font-family: var(--cf-letra) !important; }
+{I} #shellLcd #lcdLook { font-weight: 900 !important; font-size: 15px !important; letter-spacing: -.03em !important; }
+{C}[data-cf-cartel] #shellLcd #lcdLook { opacity: 0; }
+/* la fila de cámara */
+{C} #navCameraToggle { --m: var(--cf-sol); }
+{I} :is(#navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection, #gesCuadro, .ges-estrella) {
+  background: var(--cf-grano-p) 0 0 / 192px 192px, var(--m, var(--cf-papel)) !important; color: var(--cf-negro) !important; border-radius: 12px !important; border-image: none !important; box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important;
 }
-{I} :is(#shellModule, #navCameraToggle) > * { color: var(--cf-sobre-hondo) !important; }
-{I} :is(#shellModule, #navCameraToggle)::before, {I} :is(#shellModule, #navCameraToggle)::after { background: none !important; border-image: none !important; box-shadow: none !important; }
-/* INTERFAZ: teclas con filo de tinta */
-{I} :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection) {
-  background: transparent !important; border-image: none !important; border-radius: var(--cf-r) !important;
-  box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important;
-}
-{I} :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection)::before,
-{I} :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection)::after {
-  background: none !important; border-image: none !important; box-shadow: none !important;
-}
-/* la botonera: el botón es el blanco de toque; su cara (la tecla que se ve) lleva el filo */
-{I} #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) { background: transparent !important; border-image: none !important; box-shadow: none !important; }
-{I} #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::before, {I} #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::after { background: none !important; border-image: none !important; box-shadow: none !important; }
+{I} :is(#navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection, #gesCuadro, .ges-estrella) > * { color: var(--cf-negro) !important; }
+{I} :is(#navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection, #gesCuadro, .ges-estrella)::before,
+{I} :is(#navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection, #gesCuadro, .ges-estrella)::after { background: none !important; border-image: none !important; box-shadow: none !important; }
+{C} #navRail [data-nav-open="variants"] { display: grid !important; place-items: center; }
+{C} #navRail [data-nav-open="variants"][hidden] { display: none !important; }
+{C} #navRail [data-nav-open="variants"] > svg { margin: 0 !important; position: static !important; }
+{C} .ges-estrella:is([aria-pressed="true"], .is-on) { --m: var(--cf-sol); }
+/* la botonera: el botón es el blanco de toque; su cara (la tecla que se ve) es la nota de papel */
+{C} #camDeck .deck-main .cam-capture-face { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--m, var(--cf-papel)) !important; }
+{I} :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) { background: transparent !important; border-image: none !important; box-shadow: none !important; }
+{I} :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::before, {I} :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::after { background: none !important; border-image: none !important; box-shadow: none !important; }
 {I} #camDeck .deck-main :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) .cam-capture-face {
-  background-color: transparent !important; border-image: none !important; border-color: transparent !important; border-radius: var(--cf-r) !important;
-  box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important;
+  border-image: none !important; border-color: transparent !important; border-radius: 12px !important; box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important; color: var(--cf-negro) !important;
 }
 {I} #camDeck .deck-main :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) .cam-capture-face::before { background: none !important; border-image: none !important; }
-{I} #camDeck .deck-main #deckGallery.has-shot .cam-capture-face { box-shadow: inset 0 0 0 1.5px var(--cf-linea), 0 0 0 1.5px var(--cf-linea) !important; }
-{I} :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-tinta) !important; }
-{I} #camDeck .deck-main #deckAdjust[aria-pressed="true"] .cam-capture-face { background-color: var(--cf-sol) !important; box-shadow: inset 0 0 0 1.5px var(--cf-negro) !important; }
-{I} #deckAdjust[aria-pressed="true"] svg { color: var(--cf-negro) !important; }
-/* la estrella, en sol */
-{C} #gesTira .ges-estrella, {C} #cameraFavorites .ges-estrella { background: var(--cf-sol) !important; color: var(--cf-negro) !important; border-radius: 12px !important; box-shadow: var(--cf-sombra) !important; }
+{I} #camDeck .deck-main #deckGallery.has-shot .cam-capture-face { box-shadow: 0 0 0 3px var(--cf-papel), 0 4px 0 2px rgba(28, 10, 40, .3) !important; border-radius: 4px !important; background-color: var(--cf-papel) !important; background-position: center !important; background-size: cover !important; }
+{C} :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-negro) !important; }
+{C} #camDeck .deck-main #deckAdjust[aria-pressed="true"] .cam-capture-face { --m: var(--cf-sol); }
+{C} .cam-mode-labels { font: 800 9.5px/1 var(--cf-letra) !important; letter-spacing: -.03em !important; color: var(--cf-negro) !important; }
+{C} .cam-mode-labels > span { color: var(--cf-negro) !important; }
+/* el disparador de INTERFAZ: el sello de sol detrás y la mascota adentro (el sello gira un diente al apretar) */
+{I} #deckShutter::before {
+  content: '' !important; display: block !important; position: absolute !important; z-index: 0 !important; inset: auto !important; left: 50% !important; top: 50% !important;
+  width: var(--cf-disco, 66px) !important; height: var(--cf-disco, 66px) !important; margin: calc(var(--cf-disco, 66px) / -2) 0 0 calc(var(--cf-disco, 66px) / -2) !important;
+  background: var(--cf-sello) center / contain no-repeat !important; border: 0 !important; border-image: none !important; box-shadow: none !important; border-radius: 0 !important; opacity: 1 !important; filter: none !important;
+  transform: none; transition: transform .16s ease-out !important;
+}
+{I} #modeDeck #deckShutter, {I}.portal-mode #deckShutter { --cf-disco: 88px; }
+{I} #deckShutter > svg { z-index: 1; scale: .6; }
+{I} #deckShutter:is(:active, .is-down)::before { transform: rotate(18deg) scale(.92) !important; }
+{I}.is-recording #deckShutter::before { filter: hue-rotate(-38deg) saturate(1.5) !important; }
+
+/* Los demás modos: la misma botonera de papel. */
+{I} #deckModeSwitch.hw-switch > i { background: var(--cf-papel) !important; border-image: none !important; border-radius: 99px !important; box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important; }
+{I} #deckModeSwitch.hw-switch > i::before { background: none !important; border-image: none !important; }
+{I} #deckModeSwitch.hw-switch > i::after { background: var(--cf-negro) !important; border-image: none !important; }
+{C} :is(#modeDeck, #camDeck) .hw-print { color: var(--cf-bajo) !important; font: 800 11px/1 var(--cf-letra) !important; letter-spacing: -.01em !important; text-transform: lowercase !important; text-shadow: none !important; }
+{C} :is(#modeDeck, #camDeck) .hw-print b { font: inherit !important; color: inherit !important; text-shadow: none !important; }
+{I} :is(#modeDeck .deck-main, .portal-mode .deck-main) :is(#deckAdjust, #deckFlip), {I}.portal-mode .deck-main :is(#deckAdjust, #deckFlip) { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--cf-papel) !important; border-radius: 12px !important; box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important; }
+{I}.portal-mode .deck-main :is(#deckAdjust, #deckFlip) .cam-capture-face { display: none !important; }
+{C} #portalHelp { color: var(--cf-bajo) !important; font: 800 17px/1.25 var(--cf-letra) !important; letter-spacing: -.02em !important; }
+/* PORTAL heredaba los puestos de la botonera de un solo nivel: voltear caía fuera de la pantalla */
+{C}.portal-mode #camDeck .deck-main { display: flex !important; align-items: center; justify-content: space-between; }
+{C}.portal-mode #camDeck .deck-main > * { flex: 0 0 auto; }
+{C}.portal-mode #camDeck .deck-right { width: 138px; justify-content: flex-end; }
+
 /* OBJETO: teclas con filo y relieve de plástico (como la lámina), sin las texturas de la carcasa de siempre */
 {O} :is(#shellModule, #navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::before,
 {O} :is(#shellModule, #navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::after {
@@ -321,8 +398,9 @@
   border-image: none !important; border-radius: 10px !important; color: var(--cf-tecla-o-tinta, var(--cf-negro)) !important;
   box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720, 0 4px 3px rgba(23, 19, 17, .4) !important;
 }
-{O} :is(#shellModule, #navCameraToggle) { --cf-tecla-o: var(--cf-hondo); --cf-tecla-o-tinta: #fff; }
-{O} :is(#shellModule, #navCameraToggle) > * { color: #fff !important; }
+{O} #shellModule { --cf-tecla-o: var(--cf-rosa); --cf-tecla-o-tinta: var(--cf-negro); }
+{O} #navCameraToggle { --cf-tecla-o: var(--cf-sol); --cf-tecla-o-tinta: var(--cf-negro); }
+{O} #navCameraToggle > * { color: var(--cf-negro) !important; }
 {O} #deckFlip { --cf-tecla-o: var(--cf-menta); }
 {O} :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-tecla-o-tinta, var(--cf-negro)) !important; }
 {ON} :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #gesCuadro) { --cf-tecla-o: var(--cf-suave); --cf-tecla-o-tinta: var(--cf-tinta); }
@@ -337,7 +415,7 @@
 :root[data-estilo="confeti"]:has(body[data-piel="objeto"]) { background: #fff4da !important; }
 :root[data-estilo="confeti"]:has(body[data-piel="objeto"][data-tema="oscuro"]) { background: #181d31 !important; }
 {O} #camBody {
-  background: linear-gradient(110deg, rgba(255, 255, 255, .27) 0%, transparent 50%, rgba(60, 35, 13, .1)), var(--cf-bg) !important;
+  background: linear-gradient(110deg, rgba(255, 255, 255, .27) 0%, transparent 50%, rgba(60, 35, 13, .1)), var(--cf-cartel) !important;
   border-radius: 22px; box-shadow: inset 0 0 0 3px #28231f, inset 1px 4px 2px 3px rgba(255, 255, 255, .6), inset -2px -5px 3px 3px rgba(0, 0, 0, .2) !important;
 }
 {ON} #camBody { box-shadow: inset 0 0 0 3px #0c0e18, inset 1px 4px 2px 3px rgba(255, 255, 255, .14), inset -2px -5px 3px 3px rgba(0, 0, 0, .35) !important; }
@@ -383,9 +461,202 @@
 {O} #camDeck #deckShutter :is(.m3, .grano.leve) { display: none !important; }
 :root[data-estilo="confeti"] body.is-recording[data-piel="objeto"]:is(#cf, *) #camDeck #deckShutter::before { background: #e2452f !important; }
 
+/* ── 6 · El cartel de cada pantalla: título, frase, sello y cielo ──────────────────────────────────────────────────
+   Lo monta confeti.js dentro de #camBody (detrás de todo) y solo en el hueco que sobra entre la imagen y los mandos: si no
+   cabe, no sale. Nunca pisa la imagen. */
+#cfCartel { display: none; }
+{C} #cfCartel { display: block; position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+{C} #cfCartel > * { position: absolute; margin: 0; opacity: 0; transition: opacity .2s ease-out; }
+{C} #cfCartel > .cf-hay { opacity: 1; }
+{C} #cfCartel .cf-titulo { left: 0; top: 0; color: #fff; font: 900 64px/.92 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; white-space: nowrap; transform-origin: 0 0; text-transform: lowercase; }
+{C} #cfCartel .cf-frase { color: #fff; font: 700 19px/1.15 var(--cf-letra); letter-spacing: -.02em; }
+{C} #cfCartel .cf-cielo { left: 0; right: 0; background: @@CARTEL:cielo.svg@@ center top / cover no-repeat; }
+{C} #cfCartel .cf-sello { width: 84px; height: 84px; display: grid; place-items: center; background: var(--cf-sello) center / contain no-repeat; color: var(--cf-negro); font: 900 38px/1 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; rotate: 6deg; }
+/* ── 7 · Portada, recorrido y permisos ─────────────────────────────────────────────────────────────────────────── */
+{C} #splash { --k1: #3b46cf; --k2: #8b58cf; --k3: #ee7fae; --k4: #ffc27a; background: linear-gradient(180deg, var(--k1) 0%, var(--k2) 30%, var(--k3) 56%, var(--k4) 72%) !important; color: #fff !important; }
+{CN} #splash { background: linear-gradient(rgba(12, 14, 40, .42), rgba(12, 14, 40, .3)), linear-gradient(180deg, var(--k1) 0%, var(--k2) 30%, var(--k3) 56%, var(--k4) 72%) !important; }
+{C} #splash::before { content: '' !important; display: block !important; position: absolute !important; inset: 0 !important; z-index: -1 !important; border: 0 !important; border-image: none !important; box-shadow: none !important; border-radius: 0 !important; opacity: 1 !important; filter: none !important; -webkit-mask: none !important; mask: none !important;
+  background: @@CARTEL:cielo.svg@@ center top / 100% auto no-repeat, @@CARTEL:escena.svg@@ center bottom / 100% 42% no-repeat !important; }
+{C} #splash:not(:has(#entradaAlternas:not([hidden]))) { padding-bottom: 40dvh !important; }
+{C} #splash #btnSplashOriginal { gap: 4px !important; }
+{C} #splash .splash-hero { height: min(33dvh, 250px) !important; }
+{C} #splash > .grano { z-index: 0 !important; }
+{C} #splash :is(.splash-hero, .splash-hero::before) { background: transparent !important; border: 0 !important; border-image: none !important; box-shadow: none !important; }
+{C} #splash .splash-hero .rv-letra path { fill: #fff !important; }
+{C} #splash .entrada-invitacion { color: #fff !important; font: 900 clamp(30px, 9.4vw, 42px)/.95 var(--cf-letra) !important; letter-spacing: -.03em; font-stretch: 88%; text-wrap: balance; }
+{C} #splash .splash-nota { color: #fff !important; font: 700 13px/1.35 var(--cf-letra) !important; }
+{C} #splash .splash-version { opacity: 1 !important; font-size: 11px !important; }
+{C} #splash #entradaEstado { position: relative; background: var(--cf-grano), var(--cf-negro); color: #fff6de !important; font: 800 17px/1.2 var(--cf-letra) !important; letter-spacing: -.02em; padding: 14px 16px !important; border-radius: 6px; margin: 0 !important; text-align: left; }
+{C} #splash #entradaEstado:empty { display: none; }
+{C} #splash .splash-door { --m: var(--cf-papel); min-height: 56px !important; padding: 0 14px !important; justify-content: flex-start; }
+{C} #splash #btnSplashSono { --m: var(--cf-sol); } {C} #splash #btnSplashArchivo { --m: var(--cf-rosa); } {C} #splash #btnSplashStage { --m: var(--cf-menta); }
+{C} #splash .splash-door-label { color: var(--cf-negro) !important; font: 900 18px/1 var(--cf-letra) !important; letter-spacing: -.04em !important; text-transform: lowercase !important; }
+/* (con las tres salidas a la vista: el logotipo cede su alto) */
+{C} #splash:has(#entradaAlternas:not([hidden])) .splash-hero { height: min(24dvh, 190px) !important; }
+{C} #splash:has(#entradaAlternas:not([hidden])) .entrada-invitacion { font-size: 26px !important; }
+@media (orientation: landscape) and (max-height: 540px) {
+  {C} #splash:not(:has(#entradaAlternas:not([hidden]))) { padding-bottom: 60px !important; }
+  {C} #splash::before { background: @@CARTEL:cielo.svg@@ center top / 60% auto no-repeat, @@CARTEL:escena.svg@@ right bottom / 100% 66% no-repeat !important; }
+  {C} #splash .splash-hero { height: 44dvh !important; }
+  {C} #splash:has(#entradaAlternas:not([hidden])) { display: grid !important; grid-template-columns: 1fr 1.15fr; align-content: center; align-items: center; gap: 16px !important; padding-bottom: 44px !important; }
+  {C} #splash:has(#entradaAlternas:not([hidden])) #btnSplashOriginal { width: auto !important; }
+  {C} #splash.hidden:has(#entradaAlternas) { display: none !important; }
+}
+/* el recorrido: la tarjeta negra con el número en su sello */
+{C} #recorrido#recorrido {
+  overflow: visible; padding: 16px 18px 14px !important; border-radius: 6px !important; background: var(--cf-grano) 0 0 / 192px 192px, var(--cf-negro) !important; color: #fff6de !important; box-shadow: 0 10px 22px rgba(20, 4, 30, .4) !important;
+  font-family: var(--cf-letra) !important; animation: cf-abre .22s ease-out;
+}
+{C} #recorrido#recorrido::before {
+  content: attr(data-paso) !important; display: grid !important; place-items: center; position: absolute !important; inset: -26px -6px auto auto !important; width: 62px !important; height: 62px !important; z-index: 2 !important; border: 0 !important; border-image: none !important; border-radius: 0 !important; opacity: 1 !important;
+  background: var(--cf-sello) center / contain no-repeat !important; color: var(--cf-negro) !important; font: 900 28px/1 var(--cf-letra) !important; rotate: 8deg;
+}
+{C} #recorrido#recorrido::after { content: none !important; }
+{C} #recorrido#recorrido strong { color: #cbbfae !important; font: 700 13px/1 var(--cf-letra) !important; letter-spacing: -.01em !important; }
+{C} #recorrido#recorrido p { font: 800 18px/1.18 var(--cf-letra) !important; letter-spacing: -.03em; margin: 6px 0 12px !important; padding-right: 34px; }
+{C} #recorrido#recorrido button { min-height: 44px; font-size: 14px !important; }
+{C} #recorrido#recorrido button:not([hidden]) { --m: var(--cf-sol); }
+{C} #recorrido#recorrido button:last-child { --m: transparent; --t: #fff6de; box-shadow: none !important; }
+{C} .recorrido-mando { outline: 3px solid var(--cf-sol) !important; outline-offset: 3px !important; }
+
+/* ── 8 · Carrete ───────────────────────────────────────────────────────────────────────────────────────────────── */
+{C} #shellViewer { background: var(--cf-cartel) !important; color: #fff !important; }
+{C} #shellViewer::before { display: none !important; }
+{C} #shellViewer #viewerTitle { color: #fff !important; font: 900 clamp(38px, 11.5vw, 52px)/.95 var(--cf-letra) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; text-transform: lowercase !important; }
+{C} #shellViewer #viewerClose { background: var(--cf-grano-p), var(--cf-papel) !important; color: var(--cf-negro) !important; border-radius: 50% !important; box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important; }
+{C} #shellViewer #viewerClose::before, {C} #shellViewer #viewerClose::after { content: none !important; }
+{C} #shellViewer .viewer-stage { background: transparent !important; box-shadow: none !important; overflow: visible !important; margin: 6px 0 !important; min-width: 0; }
+{C} #shellViewer .viewer-stage :is(img, video) { border-radius: 2px !important; box-shadow: 0 0 0 9px var(--cf-papel), 0 14px 22px 6px rgba(30, 8, 50, .32) !important; max-width: calc(100% - 26px) !important; max-height: calc(100% - 26px) !important; border: 0 !important; animation: cf-abre .22s ease-out; }
+{C} #shellViewer .viewer-roll { gap: 9px; padding: 6px 4px 8px !important; }
+{C} #shellViewer .viewer-roll button { border-radius: 2px !important; box-shadow: inset 0 0 0 3px var(--cf-papel), 0 2px 3px rgba(30, 8, 50, .3) !important; overflow: visible; }
+{C} #shellViewer .viewer-roll button::after { content: none !important; }
+{C} #shellViewer .viewer-roll button[aria-selected="true"] { box-shadow: inset 0 0 0 3px var(--cf-sol), 0 0 0 2px var(--cf-negro) !important; }
+{C} #shellViewer .viewer-actions button { min-height: 50px; font-size: 15px !important; }
+{C} #shellViewer .viewer-carpeta button { color: var(--cf-bajo) !important; font: 800 13px/1.2 var(--cf-letra) !important; }
+{C} #shellViewer .viewer-meta { color: var(--cf-bajo) !important; font: 700 12.5px/1.3 var(--cf-letra) !important; text-transform: none !important; }
+{C} #shellViewer .viewer-meta:empty { display: none; }
+/* vacío: dice qué falta y no ofrece lo que no hay */
+{C} #shellViewer:has(#viewerStage:empty) :is(.viewer-actions, .viewer-meta) { display: none !important; }
+{C} #shellViewer #viewerStage:empty::before {
+  content: 'todavía no hay tomas.\A dispara y aquí aparecen.'; white-space: pre-line; width: min(100%, 330px); box-sizing: border-box; padding: 118px 20px 20px; border-radius: 6px; color: #fff6de;
+  font: 900 25px/1.08 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; box-shadow: 0 12px 22px rgba(30, 8, 50, .34);
+  background: var(--cf-mascota) 20px 24px / auto 78px no-repeat, var(--cf-grano) 0 0 / 192px 192px, var(--cf-negro);
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  /* (la imagen llena su columna; la tira de tomas recupera su alto) */
+  {C} #shellViewer.is-open { grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr); }
+  {C} #shellViewer .viewer-roll { min-height: 64px; }
+  {C} #shellViewer .viewer-roll button { flex: 0 0 52px; height: 52px; }
+  {C} #shellViewer #viewerTitle { font-size: 34px !important; }
+  {C} #shellViewer #viewerStage:empty::before { padding-top: 104px; }
+}
+
+/* ── 9 · Ajustes, Guía, Plantillas, Privacidad y Respaldo ──────────────────────────────────────────────────────── */
+{C} #flipSettingsPanel { background: var(--cf-bg) !important; color: var(--cf-tinta) !important; border-radius: 18px 18px 0 0 !important; box-shadow: 0 -10px 30px rgba(20, 4, 30, .35) !important; border: 0 !important; }
+{C} #flipSettingsPanel::before, {C} #flipSettingsPanel::after { content: none !important; }
+{C} #flipSettingsPanel .flip-settings-handle-wrap { display: flex !important; align-items: center; justify-content: flex-start !important; padding: 16px 16px 10px !important; height: auto !important; position: relative; }
+{C} #flipSettingsPanel .flip-settings-handle-wrap::before { content: 'ajustes'; color: var(--cf-tinta); font: 900 40px/.9 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; }
+{C} #flipSettingsPanel .flip-settings-handle { position: absolute; top: 7px; left: 50%; margin-left: -22px; width: 44px !important; background: var(--cf-tinta) !important; opacity: .35; }
+{C} #flipSettingsPanel h3 { color: var(--cf-tinta) !important; font: 900 18px/1 var(--cf-letra) !important; letter-spacing: -.04em !important; text-transform: lowercase !important; opacity: 1 !important; }
+{C} #flipSettingsPanel button { --m: #fffdf4; font-size: 14px !important; }
+{C} #flipSettingsPanel .flip-settings-tile { display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 10px 4px !important; min-height: 76px; }
+{C} #flipSettingsPanel .flip-settings-tile > span:first-child { position: static !important; font: 900 16px/1 var(--cf-letra) !important; letter-spacing: -.03em; order: 2; color: inherit !important; }
+{C} #flipSettingsPanel .flip-settings-shape { margin: 0 !important; border: 2.4px solid currentColor !important; border-radius: 3px !important; background: transparent !important; }
+{C} #flipSettingsPanel .flip-settings-tile[data-aspect="9:16"], {C} #flipSettingsPanel .flip-settings-tile[data-aspect="16:9"] { --m: var(--cf-sol); }
+{C} #flipSettingsPanel .flip-settings-tile[data-aspect="4:5"], {C} #flipSettingsPanel .flip-settings-tile[data-aspect="3:2"] { --m: var(--cf-rosa); }
+{C} #flipSettingsPanel .flip-settings-tile[data-aspect="1:1"], {C} #flipSettingsPanel .flip-settings-tile[data-aspect="4:3"] { --m: var(--cf-menta); }
+{C} #flipSettingsPanel button.active.active { --m: var(--cf-negro) !important; --t: #fff6de; }
+{CN} #flipSettingsPanel button.active.active { --m: var(--cf-papel) !important; --t: var(--cf-negro); box-shadow: 0 0 0 3px var(--cf-sol) !important; }
+{CN} #flipSettingsPanel button:not(.flip-settings-tile) { --m: var(--cf-suave); --t: var(--cf-tinta); }
+{C} #flipSettingsPanel .flip-settings-card { background: var(--cf-suave) !important; border-radius: 12px !important; border: 0 !important; box-shadow: none !important; }
+
+{C} .guia-hoja[open] { padding: 20px 16px 16px !important; border: 7px solid var(--cf-papel) !important; border-radius: 10px !important; color: #fff !important; box-shadow: 0 18px 50px rgba(10, 4, 24, .5) !important; animation: cf-abre .24s ease-out;
+  background: var(--cf-grano) 0 0 / 192px 192px, var(--cf-cartel) !important; }
+{C} .guia-hoja[open]::before, {C} .guia-hoja[open]::after { content: none !important; }
+{C} .guia-hoja h2 { color: #fff !important; font: 900 clamp(38px, 11.5vw, 54px)/.92 var(--cf-letra) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; text-transform: lowercase; margin: 0 !important; }
+{C} .guia-hoja h3 { color: #fff; font: 900 26px/1 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; margin: 18px 0 10px; text-transform: lowercase; }
+{C} .guia-hoja > p { font: 700 19px/1.3 var(--cf-letra); }
+{C} .guia-hoja button { font-size: 14px !important; line-height: 1.1 !important; margin: 0 !important; padding: 8px 12px !important; }
+{C} .guia-hoja button.guia-hoja button, {C} .guia-hoja .guia-acciones { gap: 8px; margin: 12px 0 8px; }
+{C} .guia-hoja input[type="search"] { box-sizing: border-box; flex: none; min-height: 48px; padding: 0 16px !important; border: 0 !important; border-radius: 12px !important; background: var(--cf-papel) !important; color: var(--cf-negro) !important; font: 700 16px/1 var(--cf-letra) !important; -webkit-appearance: none; appearance: none; }
+{C} .guia-hoja input[type="search"]::placeholder { color: #6a5a4c; opacity: 1; }
+{C} .guia-lista { margin-top: 12px; }
+{C} .guia-lista > p { font: 900 24px/1.1 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; }
+{C} .guia-indice { gap: 9px; padding: 2px; }
+{C} .guia-indice button { justify-content: flex-start; text-align: left; min-height: 58px !important; border-radius: 4px !important; font: 900 16px/1.02 var(--cf-letra) !important; letter-spacing: -.04em !important; }
+{C} .guia-indice button:nth-child(6n + 1) { --m: var(--cf-papel); } {C} .guia-indice button:nth-child(6n + 2) { --m: var(--cf-sol); } {C} .guia-indice button:nth-child(6n + 3) { --m: var(--cf-rosa); }
+{C} .guia-indice button:nth-child(6n + 4) { --m: var(--cf-menta); } {C} .guia-indice button:nth-child(6n + 5) { --m: #ff9a5c; } {C} .guia-indice button:nth-child(6n) { --m: #b9a2ff; }
+{C} #guiaPanel .guia-indice button[aria-pressed="true"] { --m: var(--cf-negro); --t: var(--cf-sol); }
+{C} .guia-tarjetas { gap: 12px; padding: 2px; }
+{C} .guia-ficha { padding: 7px 7px 8px; background: var(--cf-papel); color: var(--cf-negro); border-radius: 3px; box-shadow: 0 5px 9px rgba(20, 4, 40, .26); font: 600 13px/1.25 var(--cf-letra); }
+{C} .guia-ficha strong { font: 900 18px/1 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; margin-top: 4px; }
+{C} .guia-ficha small { color: #5b4c3f; }
+{C} .guia-ficha button { --m: var(--cf-sol); min-height: 44px; }
+{C} #primeraPanel .guia-ficha button { --m: transparent; box-shadow: none !important; text-align: left; padding: 4px 2px 0 !important; font: 900 18px/1 var(--cf-letra) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; }
+{C} #primeraPanel .guia-ficha:nth-child(odd) { rotate: -1.2deg; } {C} #primeraPanel .guia-ficha:nth-child(even) { rotate: 1deg; }
+{C} #primeraPanel .guia-tarjetas { padding: 14px 6px 10px; gap: 16px 14px; overflow-x: hidden; }
+
+{C} :is(#telePanel, #mudanzaPanel)[open] { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--cf-bg) !important; color: var(--cf-tinta) !important; border: 0 !important; border-radius: 10px !important; padding: 20px !important; font: 600 15.5px/1.4 var(--cf-letra) !important; box-shadow: 0 18px 50px rgba(10, 4, 24, .5) !important; animation: cf-abre .24s ease-out; }
+{C} :is(#telePanel, #mudanzaPanel)[open]::before, {C} :is(#telePanel, #mudanzaPanel)[open]::after { content: none !important; }
+{C} :is(#telePanel, #mudanzaPanel) h2 { font: 900 38px/.95 var(--cf-letra) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; text-transform: lowercase; margin: 0 0 12px !important; }
+{C} #telePanel h3 { font: 900 22px/1 var(--cf-letra) !important; letter-spacing: -.03em; font-stretch: 88%; text-transform: lowercase; }
+{C} #telePanel #teleCerrar { float: right; }
+{C} #telePanel :is(button, select) { min-height: 44px !important; padding: 0 14px !important; font-size: 14px !important; margin: 0 6px 8px 0; }
+{C} #telePanel select { text-transform: none !important; --m: #fffdf4; } {C} #telePanel #mudanzaAbrir { --m: var(--cf-menta); } {C} #telePanel #teleCerrar { --m: #fffdf4; }
+{C} #telePanel summary { min-height: 44px; display: flex; align-items: center; font-weight: 800; cursor: pointer; }
+{C} #telePanel summary::before { content: '+'; width: 1.1em; font: 900 22px/1 var(--cf-letra); } {C} #telePanel details[open] summary::before { content: '–'; }
+{C} #mudanzaPanel :is(button, #mudanzaIr) { font-size: 15px !important; }
+
+/* ── 10 · Bandeja y Parámetros ─────────────────────────────────────────────────────────────────────────────────── */
+/* abierta encima de la imagen, la bandeja es una hoja de papel; si cabe en el hueco, va suelta sobre el cartel */
+{C} #camDeck:has(#cameraContext[data-tapa="si"]) { background: linear-gradient(178deg, var(--k3), var(--k4)) !important; }
+{CN} #camDeck:has(#cameraContext[data-tapa="si"]) { background: linear-gradient(rgba(12, 14, 40, .6), rgba(12, 14, 40, .6)), linear-gradient(178deg, var(--k3), var(--k4)) !important; }
+{C} #camDeck #cameraContext #cameraFamily .deck-group > span { font-weight: 900 !important; }
+{C} #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option, #cameraFavorites .ges-fav) { background: var(--si-m) !important; box-shadow: 0 2px 4px rgba(32, 8, 40, .34) !important; border-radius: 3px !important; }
+{C} #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option)[aria-pressed="true"], {C} #camDeck #cameraContext #cameraFavorites .ges-fav.is-on { box-shadow: 0 0 0 2.5px var(--cf-negro), 0 4px 5px 1px rgba(32, 8, 40, .34) !important; }
+{C} #camDeck #cameraContext :is([data-nav-all], #cameraFavOpen, .nav-strip-action) {
+  background: var(--cf-ico) center 34% / 26px 26px no-repeat, var(--cf-grano-p) 0 0 / 192px 192px, var(--m) !important; color: var(--cf-negro) !important; border-radius: 3px !important; box-shadow: 0 2px 4px rgba(32, 8, 40, .34) !important;
+  font: 900 13px/1 var(--cf-letra) !important; letter-spacing: -.03em !important; text-decoration: none !important; padding-top: 28px !important; --m: var(--cf-papel); --cf-ico: @@TINTA:Digital@@;
+}
+{C} #camDeck #cameraContext #cameraFavOpen { --m: var(--cf-sol); --cf-ico: @@TINTA:Favoritos@@; }
+/* parámetros: la rueda es la tarjeta negra; el valor puesto, en amarillo */
+{C} .cs-wheel { background: var(--cf-grano) 0 0 / 192px 192px, var(--cf-negro) !important; border-radius: 6px !important; border: 0 !important; color: #fff6de !important; box-shadow: 0 3px 5px rgba(32, 8, 40, .3) !important; --wheel-accent: var(--cf-sol); }
+{I} .cs-wheel::before { background-image: none !important; }
+{C} .cs-wheel :is(.cs-wheel-name, .cs-wheel-value) { background: transparent !important; color: #fff6de !important; font: 800 13px/1 var(--cf-letra) !important; letter-spacing: -.01em !important; text-transform: lowercase !important; }
+{C} .cs-wheel .cs-wheel-value { color: var(--cf-sol) !important; font-weight: 900 !important; font-size: 15px !important; }
+{C} .cs-track { background: repeating-linear-gradient(90deg, rgba(255, 246, 222, .5) 0 1px, transparent 1px 12px) !important; }
+{C} .cs-track::after { background: repeating-linear-gradient(90deg, #fff6de 0 2px, transparent 2px 60px) !important; }
+{C} .cs-wheel::after { background: var(--cf-sol) !important; box-shadow: none !important; } {C} .cs-factory { background: var(--cf-sol) !important; }
+{C} #csSections .cs-key { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--m, var(--cf-papel)) !important; color: var(--t, var(--cf-negro)) !important; border: 0 !important; border-image: none !important; border-radius: 12px !important; box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important; text-transform: lowercase !important; font-weight: 800 !important; }
+{C} #csSections .cs-key.is-on { --m: var(--cf-negro); --t: var(--cf-sol); }
+{C} #csSections .cs-key::before, {C} #csSections .cs-key::after { background: none !important; border-image: none !important; box-shadow: none !important; }
+
+/* ── 11 · STAGE ────────────────────────────────────────────────────────────────────────────────────────────────── */
+{C} .rig-monitor { background: var(--cf-papel) !important; border-radius: 6px !important; box-shadow: 0 8px 16px rgba(30, 8, 50, .32) !important; border-image: none !important; border-color: var(--cf-papel) !important; }
+{C} .rig-monitor::before, {C} .rig-monitor::after { content: none !important; }
+{C} .rig-side { background: transparent !important; }
+{C} .rig-row-scenes > .hw-print { color: #fff !important; font: 900 24px/1 var(--cf-letra) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; text-transform: lowercase !important; text-shadow: none !important; }
+{C} .rig-scenes > button { border-radius: 4px !important; }
+{C} .rig-scenes > button span { font-weight: 900 !important; } {C} .rig-scenes > button em { color: inherit !important; text-transform: lowercase !important; font: 800 11px/1 var(--cf-letra) !important; letter-spacing: -.02em !important; }
+{C} .rig-scenes > button:nth-child(5n + 1) { --m: var(--cf-sol); } {C} .rig-scenes > button:nth-child(5n + 2) { --m: var(--cf-rosa); } {C} .rig-scenes > button:nth-child(5n + 3) { --m: var(--cf-menta); } {C} .rig-scenes > button:nth-child(5n + 4) { --m: var(--cf-cielo); } {C} .rig-scenes > button:nth-child(5n) { --m: #ff9a5c; }
+{C} .rig-scenes > button.is-on.is-on { --m: var(--cf-negro); --t: var(--cf-sol); }
+{C} .rig-panel { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--cf-papel) !important; border-radius: 6px !important; box-shadow: 0 5px 9px rgba(30, 8, 50, .26) !important; border: 0 !important; border-image: none !important; color: var(--cf-negro) !important; }
+{C} .rig-panel::before, {C} .rig-panel::after { content: none !important; }
+{C} .rig-panel .hw-print { color: var(--cf-negro) !important; font: 800 13px/1 var(--cf-letra) !important; letter-spacing: -.02em !important; text-transform: lowercase !important; text-shadow: none !important; }
+{C} .rig-panel .rig-pastilla { background: #fffdf4 !important; color: var(--cf-negro) !important; }
+{C} .rig-live { background: var(--cf-negro) !important; color: #fff6de !important; border-radius: 6px !important; box-shadow: none !important; }
+{C} .rig-transport .hw-print { color: var(--cf-bajo) !important; font: 800 11px/1 var(--cf-letra) !important; text-shadow: none !important; }
+
+/* ── 12 · SONO: elegir la fuente ───────────────────────────────────────────────────────────────────────────────── */
+{C} .fuente-sonido { color: #fff !important; }
+{C} .fuente-sonido strong { font: 900 32px/1 var(--cf-letra) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; text-transform: lowercase !important; color: #fff !important; }
+{C} .fuente-sonido p { font: 700 19px/1.25 var(--cf-letra) !important; color: #fff !important; }
+
+
 /* ── 5 · Movimiento: entradas y elecciones ≤ 300 ms, solo transform y opacity ─────────────────────────────────────── */
 @keyframes cf-abre { from { opacity: 0; transform: translateY(12px); } }
 @keyframes cf-sello { 0% { opacity: 0; transform: translateY(-9px) scale(.72) rotate(-8deg); } 75% { transform: scale(1.025); } }
 @media (prefers-reduced-motion: reduce) {
-  {C} #shellLauncher.is-open, {C} #shellLauncher .launcher-head h2, {C} #shellLauncher :is(.launcher-sub, button.launcher-card) { animation: none !important; transition: none !important; }
+  {C} :is(#shellLauncher.is-open, #shellLauncher .launcher-sub, #shellLauncher button.launcher-card, #recorrido, .guia-hoja, #telePanel, #mudanzaPanel, .viewer-stage :is(img, video)) { animation: none !important; transition: none !important; }
+  {C} :is(#deckShutter::before, #cfCartel > *) { transition: none !important; }
 }

@@ -14300,6 +14300,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   // Con él siembran los motores el grano y las texturas que cambian solas: una semilla por cuadro
   // grabado, la misma para el mismo cuadro, y sin vueltas cortas (ver flipToma).
   let firstDue = null;
+  flipToma.activa++;
   const draw = (now = performance.now()) => {
     if (stopped) return;
     if (now + 0.5 < nextFrame) { scheduleFrame(draw, nextFrame - performance.now() - 6, true); return; }
@@ -14358,6 +14359,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     stream,
     steady: !!deliver,
     stop() {
+      if (!stopped) flipToma.activa = Math.max(0, flipToma.activa - 1);
       stopped = true;
       cancelFrame(draw);
       if (typeof options.onStop === 'function') {

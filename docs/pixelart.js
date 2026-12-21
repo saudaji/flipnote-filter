@@ -1035,7 +1035,9 @@
       // la paleta: de la escena, al arrancar, cada 300 ms en el visor (si no hay GIF grabándose) y,
       // en la foto, afinada para esa toma
       // (tras un hueco, o con otro reloj —otra fuente, otro módulo—, la escena puede ser otra: se mira ya)
-      const tocaPal = !PAL.frozen && (path === 'preview' || started - ultimoVisor > 500) && (now - PAL.at > 300 || now < PAL.at || !seguido);
+      // (grabando video, como con el GIF: la paleta y las SOMBRAS del arranque de la toma)
+      const tomaQuieta = !!(globalThis.flipToma && globalThis.flipToma.activa > 0) && !!PAL.K;
+      const tocaPal = !PAL.frozen && !tomaQuieta && (path === 'preview' || started - ultimoVisor > 500) && (now - PAL.at > 300 || now < PAL.at || !seguido);
       // (otra fuente —otra foto o video en EDIT, la otra cámara—: su paleta, de cero)
       const fid = path === 'preview' ? fuenteId(o) : PAL.fuente, nueva = fid !== PAL.fuente && !PAL.frozen;
       if (nueva) PAL.fuente = fid;
@@ -1046,7 +1048,7 @@
       if (AF.sombras && (repasa || tlo == null)) {
         const [a2, b2] = extremosLuz(leeMuestras(A, bA, W - bA, 3000, 'muestraLuz'));
         if (foto || nueva || tlo == null) { tlo = a2; thi = b2; }
-        else if (!PAL.frozen) { tlo += (a2 - tlo) * 0.3; thi += (b2 - thi) * 0.3; }
+        else if (!PAL.frozen && !tomaQuieta) { tlo += (a2 - tlo) * 0.3; thi += (b2 - thi) * 0.3; }
         if (!foto) { PAL.tlo = tlo; PAL.thi = thi; }
       }
       // 2 · detalle

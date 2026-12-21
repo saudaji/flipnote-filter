@@ -427,7 +427,8 @@ void main() {
     }
     // el rango de la luz (lo mide el visor; la foto usa el del visor si está vivo)
     const cold = S.lo == null;
-    if (!direct && (path === 'preview' || !S.lo || started - S.previewReal > 500)) {
+    // (grabando video, el rango de la luz se queda el del arranque de la toma)
+    if (!direct && (path === 'preview' || !S.lo || started - S.previewReal > 500) && (cold || !(globalThis.flipToma && globalThis.flipToma.activa > 0))) {
       const [lo, hi] = sceneRange(source, crop, key, now, cold);
       const k = cold ? 1 : 1 - Math.exp(-dt / 0.25);
       S.lo = cold ? lo : S.lo + (lo - S.lo) * k;

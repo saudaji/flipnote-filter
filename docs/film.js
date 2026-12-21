@@ -2269,6 +2269,9 @@
       if (d > 0 && d < 500) {
         S.gap += (d - S.gap) * (S.gap ? 0.1 : 1);
         S.slow = S.gap > 45 ? S.slow + 1 : 0;
+        // (grabando no se baja: la calidad de la toma es la del arranque, de principio a fin; si la gráfica no
+        //  da abasto se pierden cuadros —y el archivo lo apunta—, pero ninguno sale más chico ni con menos grano)
+        if (globalThis.flipToma && globalThis.flipToma.activa > 0) S.slow = 0;
         if (S.slow > 90) {
           if (physics.FORMATS[S.format].small && S.grain && S.tier < 2) S.tier++; else if (S.scale > 0.6) S.scale = Math.max(0.6, S.scale * 0.8);
           S.slow = 0; S.gap = 0;

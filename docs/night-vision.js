@@ -190,6 +190,7 @@ const nightVision = (() => {
     // 2 · AGC con inercia: baja rápido ante una luz, sube despacio al oscurecer.
     const wanted = Math.max(1, Math.min(12, 0.13 / (meter + 0.0035)));
     if (still) state.gain = still.gain || wanted;
+    else if (state.gain && globalThis.flipToma && globalThis.flipToma.activa > 0) { /* grabando: la ganancia (y con ella la exposición) del arranque de la toma */ }
     else if (dt < 0 || !state.gain) state.gain = wanted;
     else state.gain += (wanted - state.gain) * (1 - Math.exp(-dt / (wanted < state.gain ? 140 : 420)));
     const gain = state.gain;

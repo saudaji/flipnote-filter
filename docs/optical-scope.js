@@ -152,6 +152,7 @@ function vectorContours(V, luma, sensitivity, detail, firstFrame, stab = 1, dt =
   const inside = hist[median] ? 1 - (acc - n / 2) / hist[median] : 0.5;
   const raw = Math.max(0.0105 * (1.9 - 1.5 * sensitivity), (median + inside) * 0.001 * 3.2);
   if (!V.highS || firstFrame) V.highS = raw;
+  else if (globalThis.flipToma && globalThis.flipToma.activa > 0) { /* grabando: el umbral del arranque de la toma */ }
   else { const d = raw - V.highS, dead = stab > 0.5 ? 0.0012 : 0; if (Math.abs(d) > dead) V.highS += (d - Math.sign(d) * dead) * (0.12 + 0.88 * (1 - stab)); }
   const high = V.highS;
   const low = high * 0.42;

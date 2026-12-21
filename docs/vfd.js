@@ -657,7 +657,10 @@
   // se pide a la gráfica en un búfer con una valla; se recoge en un cuadro siguiente, cuando la valla
   // dice que está. Al arrancar, tras un salto de tiempo o si la última lectura es vieja, se lee en el
   // momento (eso sí espera a la gráfica: solo esa vez).
+  // (grabando video, los niveles se quedan los del arranque de la toma: ni se leen ni se siguen)
+  const tomaQuieta = () => !!(globalThis.flipToma && globalThis.flipToma.activa > 0);
   function readLevels(set, P, kind, from, fw, fh, ch, now, fresh) {
+    if (tomaQuieta() && levelData[kind]) return levelData[kind].hist;
     const stride = 2, cols = Math.ceil(fw / stride), lw = Math.ceil(cols / 4), lh = Math.ceil(fh / stride);
     const target = tex(set, 'level', lw, lh, '8', 'nearest');
     const u = pass(P.LEVEL, target, lw, lh);
@@ -718,6 +721,7 @@
   // más de 0,9 s sin cuadros) reajusta de golpe. El mismo estado para visor, foto y vídeo.
   function follow(name, want, now, jump) {
     let s = levelState[name];
+    if (s && tomaQuieta()) { s.at = now; return s; }
     const dt = s ? now - s.at : -1;
     if (!s || dt < 0 || dt > 900 || Object.keys(jump).some(k => Math.abs(s[k] - want[k]) > jump[k])) s = levelState[name] = { ...want, at: now };
     else { const k = 1 - Math.exp(-dt / 240); for (const key of Object.keys(want)) s[key] += (want[key] - s[key]) * k; s.at = now; }

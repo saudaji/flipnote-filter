@@ -585,6 +585,7 @@
     for (let i = 0; i < st.length; i += 3) { if (st[i] < lo) lo = st[i]; if (st[i + 1] > hi) hi = st[i + 1]; sum += st[i + 2]; }
     const mean = sum / (st.length / 3 || 1);
     if (dt < 0 || !s.range) s.range = { min: lo, max: hi, mean };
+    else if (globalThis.flipToma && globalThis.flipToma.activa > 0) { /* grabando: el rango del arranque de la toma */ }
     else { const f = 1 - Math.exp(-dt / 450); s.range.min += (lo - s.range.min) * f; s.range.max += (hi - s.range.max) * f; s.range.mean += (mean - s.range.mean) * f; }
     s.mean = mean;
     const p = prog('relojState'), u = p.u, from = s.state[s.flip], to = s.state[1 - s.flip];

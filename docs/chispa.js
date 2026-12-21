@@ -986,6 +986,8 @@ void main() {
       let k = 0;
       if (cold || SC.step == null || Math.abs(step - SC.step) > 30) k = 1;
       else if (step !== SC.step) k = 1 - Math.pow(0.75, step - SC.step);
+      // (grabando video, la luz de la escena se queda la del arranque de la toma)
+      if (k < 1 && globalThis.flipToma && globalThis.flipToma.activa > 0) k = 0;
       if (lead && k > 0) {
         u = useProgram(res.cdf, res.cdfT);
         bind(0, P.q.tex, u.uQ);

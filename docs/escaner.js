@@ -1493,7 +1493,9 @@ void main() {
     if (!capture && o.own) { sensorOn(); tick(); }
     const tiled = variant === 'CONTINUA' || variant === 'TEXTURA', zq = o.own && REC.on ? recQuad(mirror) : ENTERO, quad = tiled ? zq : ENTERO;
     // (la luz se mide en lo que se pinta cada LUZ_MS y se acerca sin brincos: con la cámara quieta, nada cambia)
-    if (!st.gain || st.quadKey !== quad.join() || performance.now() - (st.detAt || 0) > LUZ_MS) medirLuz(st, source, srcW, srcH, crop, quad, mirror);
+    // (grabando video, la del arranque de la toma: solo una zona nueva se mide)
+    const tomaQuieta = !!(globalThis.flipToma && globalThis.flipToma.activa > 0);
+    if (!st.gain || st.quadKey !== quad.join() || (!tomaQuieta && performance.now() - (st.detAt || 0) > LUZ_MS)) medirLuz(st, source, srcW, srcH, crop, quad, mirror);
     const kTex = st.k == null ? 1 : st.k, flatK = flat * (CFG.mideTextura ? kTex : 1);
     if (o.own) { S.modo = st.modoG || 'libre'; S.from = st.modoG ? 'gravedad' : null; S.k = kTex; S.flat = flat; S.sharp = sharp; }
     const cap = capture ? PHOTO_CAP : PREVIEW_CAP, k = Math.min(1, cap / Math.max(outW, outH));

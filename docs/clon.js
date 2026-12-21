@@ -4496,7 +4496,13 @@
       }
     }
     // La escena se mide de vez en cuando (su luz y su color medio) y se sigue despacio.
-    if (started - S.sceneAt > 330 || !!mask !== !!S.figMask || !!opts.hdr) {
+    // Grabando video (flipToma.activa) la medida se queda la del arranque de la toma: la curva, la tabla de
+    // color y lo que sale de ellas no se mueven, y la toma no se reexpone sola a saltos. Solo FIGURA sigue
+    // midiendo a quién recorta (la máscara y si hay persona), sin tocar la escena. (Sin medida todavía —un
+    // look recién puesto—, se mide una vez.)
+    const quieta = !!(globalThis.flipToma && globalThis.flipToma.activa > 0) && S.scene.version != null && !opts.hdr;
+    if (quieta && !mask) { S.figOn = false; S.figMask = false; }
+    else if (started - S.sceneAt > 330 || !!mask !== !!S.figMask || !!opts.hdr) {
       surface(probe, 32, 24);
       probe.ctx.drawImage(source, sx, sy, sw, sh, 0, 0, 32, 24);
       // (con FIGURA, la escena que cuenta es la persona sola; si no hay nadie en cuadro, todo como siempre)
@@ -4511,7 +4517,7 @@
       let moved = 0;
       for (let i = 0; i < 64; i++) moved += Math.abs(fresh.hist[i] - S.scene.hist[i]);
       moved /= 2 * 32 * 24;
-      const mix = cold ? 1 : moved < 0.04 ? 0 : moved > 0.3 ? 0.55 : 0.16;
+      const mix = quieta ? 0 : cold ? 1 : moved < 0.04 ? 0 : moved > 0.3 ? 0.55 : 0.16;
       if (mix > 0) {
         for (let i = 0; i < 64; i++) S.scene.hist[i] += (fresh.hist[i] - S.scene.hist[i]) * mix;
         S.scene.mean[0] += (fresh.mean[0] - S.scene.mean[0]) * mix; S.scene.mean[1] += (fresh.mean[1] - S.scene.mean[1]) * mix;

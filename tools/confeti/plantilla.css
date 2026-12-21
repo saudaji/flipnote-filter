@@ -1,0 +1,335 @@
+/* FLIP · estilo CONFETI (ticket 82: láminas «Confeti» de Astra, tools/menus82/confeti en su rama astra/menus-82).
+   Todo cuelga de <html data-estilo="confeti">, que index.html pone antes de pintar (CONFETI de fábrica; CLÁSICO si se
+   eligió en Modos › Estilo, confeti.js). Con data-estilo="clasico" este archivo no pinta nada: la app es la de la v173.
+   Solo aspecto: ninguna regla de aquí cambia la caja de un mando ni del visor en la pantalla de cámara (las cajas de
+   pie de tests/lib/horizontal-de-pie.json y las cifras de tests/horizontal.cjs valen igual con CONFETI). La pantalla de
+   Modos sí se redibuja entera: es una hoja que sustituye a la cámara mientras está abierta.
+   Archivo generado: los dibujos (ilustraciones de los nueve destinos, título MODOS, mascota, cielo e iconos de trazo
+   1,75 de la hoja de iconos) van como URI de datos; se cambian en la lámina y se vuelve a generar.
+   Selectores: «:is(#cf, *)» no casa con nada nuevo (todo casa con *), solo le da a la regla el peso de un id, para ganar
+   sin más a las reglas de silueta.css y shell.css, que pesan con un id dentro de sus :is(). */
+
+/* ── 1 · Fichas de diseño ─────────────────────────────────────────────────────────────────────────────────────────
+   Papel crema y tinta café; nueve colores de ficha (sol, rosa, menta, cielo, fuego y el azul hondo), los de la
+   lámina. Noche: papel marino y tinta crema; las fichas no cambian. Las paletas de la piel INTERFAZ (olivo, barro,
+   petróleo, añil) cambian el juego de fichas como en la lámina; OBJETO no tiene paletas (como hoy). */
+{C} {
+  --cf-bg: #fff4da; --cf-tinta: #211b19; --cf-suave: #f2e2bf; --cf-papel: #fff6de; --cf-negro: #211b19; --cf-linea: #211b19;
+  --cf-sol: #ffce28; --cf-rosa: #ff83a9; --cf-menta: #54dea4; --cf-cielo: #73dcf9; --cf-fuego: #ff7139; --cf-hondo: #244bdd;
+  --cf-sobre-hondo: #fff9e6; --cf-carta: #fff6de;
+  --cf-letra: 'Archivo', 'Chivo', system-ui, sans-serif;
+  --cf-sombra: 0 3px 0 rgba(40, 24, 0, .22); --cf-r: 16px;
+  --cf-mascota: @@MASCOTA@@;
+}
+{CN} { --cf-bg: #181d31; --cf-suave: #303851; --cf-tinta: #fff4da; --cf-linea: #fff4da; --cf-carta: #262d45; }
+{I}[data-paleta="barro"] { --cf-hondo: #af3222; --cf-menta: #ffbf80; --cf-sol: #ffd563; }
+{I}[data-paleta="petroleo"] { --cf-hondo: #005e6d; --cf-rosa: #a3edea; --cf-fuego: #55ddb0; --cf-sol: #adef83; }
+{I}[data-paleta="anil"] { --cf-hondo: #17279d; --cf-fuego: #9cceff; --cf-menta: #52ceea; --cf-rosa: #ffadde; }
+
+/* La piel INTERFAZ toma las fichas por sus propias variables (silueta.css): la tierra es el papel crema, la tecla el
+   crema hondo, el acento el azul de la lámina y la mascota conserva sus tres colores. Sin campo de aerógrafo. */
+{I} {
+  --si-fondo: var(--cf-bg); --si-carta: var(--cf-carta); --si-tecla: var(--cf-suave); --si-tecla-off: #f7ecd2;
+  --si-tinta: var(--cf-tinta); --si-sobre-tinta: var(--cf-bg); --si-suave: #5b4c3f; --si-marfil: #fff6de; --si-noche: #211b19;
+  --si-banda: var(--cf-bg); --si-banda-carta: var(--cf-carta); --si-banda-tecla: var(--cf-suave); --si-banda-tecla-act: #ead7ad;
+  --si-banda-off: #f7ecd2; --si-banda-suave: #4a3d33; --si-banda-tinta: var(--cf-tinta);
+  --si-banda-ficha: var(--cf-hondo); --si-banda-ficha-tinta: var(--cf-sobre-hondo);
+  --si-acento: var(--cf-hondo); --si-acento-pulsado: color-mix(in srgb, var(--cf-hondo) 82%, #000); --si-sobre-acento: var(--cf-sobre-hondo);
+  --si-acento-hondo: color-mix(in srgb, var(--cf-hondo) 58%, #000);
+  --si-masc-verde: #008048; --si-masc-rojo: #e2452f; --si-masc-azul: #3d5fe6;
+  --si-alfa-alto: 0; --si-alfa-bajo: 0; --si-luz-hoja: transparent;
+  background: var(--cf-bg) !important;
+}
+{IN} {
+  --si-tecla-off: #232a40; --si-suave: #cfc8b6; --si-noche: #11152a;
+  --si-banda-tecla: #303851; --si-banda-tecla-act: #3a4466; --si-banda-off: #232a40; --si-banda-suave: #ddd6c4;
+}
+:root[data-estilo="confeti"]:has(body[data-piel="interfaz"]) { background: #fff4da !important; }
+:root[data-estilo="confeti"]:has(body[data-piel="interfaz"][data-tema="oscuro"]) { background: #181d31 !important; }
+/* Sin cantos horneados: CONFETI es de mancha lisa con filo de tinta. (Las texturas las pone silueta.js en el estilo de
+   <html>; aquí pesan más. El grano de cada pieza se queda.) */
+:root[data-estilo="confeti"] {
+  --si-f-acento: none !important; --si-f-acento-12: none !important; --si-f-acento-16: none !important; --si-f-acento-8: none !important;
+  --si-f-acento-hondo: none !important; --si-f-acento-osc: none !important; --si-f-banda: none !important; --si-f-banda-carta: none !important;
+  --si-f-banda-carta-22: none !important; --si-f-banda-ficha: none !important; --si-f-banda-tecla: none !important; --si-f-banda-tecla-8: none !important;
+  --si-f-banda-tecla-12: none !important; --si-f-carta: none !important; --si-f-hoja: none !important; --si-f-hoja-clara: none !important;
+  --si-f-marco-mini: none !important; --si-f-marco-mini-on: none !important; --si-f-marco-paleta: none !important; --si-f-marco-paleta-on: none !important;
+  --si-f-marco-strip: none !important; --si-f-marco-strip-on: none !important; --si-f-marfil: none !important; --si-f-peligro: none !important;
+  --si-f-pildora: none !important; --si-f-suave: none !important; --si-f-tecla: none !important; --si-f-tecla-12: none !important;
+  --si-f-tecla-10: none !important; --si-f-tinta: none !important; --si-f-captura-activa-10: none !important; --si-f-pista: none !important;
+  --si-f-seleccion-8: none !important;
+}
+
+/* ── 2 · Modos ────────────────────────────────────────────────────────────────────────────────────────────────────
+   Cabecera (‹ · logotipo · Guía · Plantillas · Ajustes), la banda MODOS con la mascota, la rejilla de nueve destinos
+   (cada uno con su dibujo y su color) y el pie de apariencia. Los nodos son los del lanzador de siempre (shell.js): las
+   cartas CÁMARA y SONO se abren (display: contents) para que sus teclas sean fichas de la rejilla, y su rótulo de grupo
+   se esconde (Ondas y Escenas llevan «SONO» encima). Cada ficha es el mismo botón y hace lo mismo. */
+{C} #shellLauncher.is-open {
+  display: grid !important; grid-template-columns: 44px minmax(0, 1fr) repeat(3, minmax(56px, 72px));
+  grid-template-rows: 48px clamp(64px, 15dvh, 112px) minmax(0, 1fr) auto; gap: 12px 8px; align-items: stretch;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important;
+  background: var(--cf-bg) !important; color: var(--cf-tinta) !important; overflow: hidden !important;
+  animation: cf-abre .25s ease-out !important;
+}
+{C} #shellLauncher::before { background: none !important; }
+{C} #shellLauncher :is(.launcher-head, .launcher-head .guia-enlaces, .launcher-grid > .launcher-card[data-mode="camara"], .launcher-grid > .launcher-card[data-mode="sono"], .launcher-subs) {
+  display: contents !important;
+}
+{C} #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"]) > .launcher-modo { display: none !important; }
+/* (sus manchas absolutas cubrían la hoja entera: las cartas abiertas no pintan nada) */
+{C} #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"])::before,
+{C} #shellLauncher .launcher-card:is([data-mode="camara"], [data-mode="sono"])::after { content: none !important; display: none !important; }
+/* cabecera */
+{C} #shellLauncher #launcherClose {
+  grid-row: 1; grid-column: 1; align-self: center; width: 44px !important; height: 44px !important; border-radius: 50% !important;
+  background: var(--cf-hondo) !important; color: transparent !important; font-size: 0 !important;
+  box-shadow: var(--cf-sombra) !important; border: 0 !important; position: relative;
+}
+{C} #shellLauncher #launcherClose::before {
+  content: '' !important; position: absolute !important; inset: 10px !important; display: block !important; background: var(--cf-sobre-hondo) !important;
+  -webkit-mask: @@LINEA:Atrás@@ center / contain no-repeat !important; mask: @@LINEA:Atrás@@ center / contain no-repeat !important;
+  border: 0 !important; border-image: none !important; box-shadow: none !important; z-index: 1 !important;
+}
+{C} #shellLauncher .launcher-head::before {
+  content: ''; grid-row: 1; grid-column: 2; align-self: center; justify-self: start; width: min(100%, 92px); height: 28px;
+  background: var(--cf-tinta); -webkit-mask: url('./estudio2/piel/logotipo.svg') left center / contain no-repeat; mask: url('./estudio2/piel/logotipo.svg') left center / contain no-repeat;
+}
+{C} #shellLauncher .launcher-head .guia-enlaces { margin: 0 !important; }
+{C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings) {
+  grid-row: 1; min-width: 44px !important; width: auto !important; height: 48px !important; min-height: 44px !important; margin: 0 !important; padding: 22px 0 0 !important;
+  flex: none !important; position: relative !important; border: 0 !important; border-radius: 12px !important; background: transparent !important; box-shadow: none !important;
+  color: var(--cf-tinta) !important; font: 800 11px/1 var(--cf-letra) !important; letter-spacing: -.01em !important; text-transform: none !important; white-space: nowrap;
+  display: flex !important; align-items: center; justify-content: center;
+}
+{C} #shellLauncher .launcher-head .guia-enlaces button:first-child { grid-column: 3; }
+{C} #shellLauncher .launcher-head .guia-enlaces button:nth-child(2) { grid-column: 4; }
+{C} #shellLauncher .launcher-head #shellSettings { grid-column: 5; }
+{C} #shellLauncher .launcher-head #shellSettings > svg { display: none !important; }
+{C} #shellLauncher .launcher-head #shellSettings::after { content: 'Ajustes'; position: static; }
+{C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings)::before {
+  content: '' !important; position: absolute !important; top: 2px !important; left: 50% !important; right: auto !important; bottom: auto !important;
+  width: 22px !important; height: 22px !important; margin-left: -11px !important; display: block !important; z-index: 1 !important;
+  border: 0 !important; border-image: none !important; border-radius: 0 !important; box-shadow: none !important; background: currentColor !important;
+  -webkit-mask: var(--cf-ico) center / contain no-repeat !important; mask: var(--cf-ico) center / contain no-repeat !important;
+}
+{C} #shellLauncher .launcher-head .guia-enlaces button:first-child { --cf-ico: @@LINEA:Guía@@; }
+{C} #shellLauncher .launcher-head .guia-enlaces button:nth-child(2) { --cf-ico: @@LINEA:Plantillas@@; }
+{C} #shellLauncher .launcher-head #shellSettings { --cf-ico: @@LINEA:Ajustes@@; }
+{C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings):active { transform: scale(.93); }
+{C} #shellLauncher .launcher-head > :not(button, h2, .guia-enlaces) { grid-column: 1 / -1; }   /* (el recorrido de la primera vez) */
+/* la banda MODOS */
+{C} #shellLauncher .launcher-head h2 {
+  grid-row: 2; grid-column: 1 / -1; margin: 0 !important; position: relative; overflow: hidden; border-radius: 10px;
+  color: transparent !important; font-size: 0 !important;
+  background:
+    @@MODOS@@ left 7% center / auto 52% no-repeat,
+    var(--cf-mascota) right 7% center / auto 84% no-repeat,
+    @@CIELO@@ center / 100% 100% no-repeat,
+    linear-gradient(165deg, var(--cf-hondo) 20%, #508bff 52%, #fc75a0 90%) !important;
+  animation: cf-abre .25s ease-out backwards;
+}
+/* la rejilla */
+{C} #shellLauncher .launcher-grid {
+  grid-row: 3; grid-column: 1 / -1; display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-template-rows: repeat(3, minmax(44px, 1fr)); gap: 12px !important; min-height: 0; overflow: visible !important; padding: 0 !important; margin: 0 !important;
+}
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card) {
+  position: relative !important; display: block !important; min-width: 0 !important; min-height: 44px !important; width: auto !important; height: auto !important;
+  margin: 0 !important; padding: 0 !important; flex: none !important; border: 0 !important; border-radius: 6px !important; isolation: isolate;
+  background: var(--cf-marca, none) right 5px top 5px / 22px 22px no-repeat, var(--cf-arte) center 30% / auto 56% no-repeat, var(--cf-ficha) !important;
+  box-shadow: 0 3px 0 rgba(40, 24, 0, .22) !important; color: transparent !important; font-size: 0 !important; text-decoration: none !important;
+  rotate: var(--cf-giro, 0deg); transform: none; transition: transform .14s ease-out !important;
+  animation: cf-sello .24s ease-out backwards; animation-delay: calc(var(--cf-i, 0) * 6ms);
+}
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card) > * { display: none !important; }
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card):active { transform: scale(.93) !important; }
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card)::before,
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card)::after {
+  position: absolute !important; left: 4px !important; right: 4px !important; top: auto !important; width: auto !important; height: auto !important;
+  display: block !important; margin: 0 !important; padding: 0 !important; z-index: 1 !important; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border: 0 !important; border-image: none !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; opacity: 1 !important;
+  color: var(--cf-letra-ficha, var(--cf-negro)) !important; transform: none !important; -webkit-mask: none !important; mask: none !important; filter: none !important;
+}
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card)::before {
+  content: var(--cf-nombre) !important; bottom: 9% !important; font: 900 clamp(16px, 4.8vw, 23px)/.98 var(--cf-letra) !important; letter-spacing: -.055em !important;
+  text-transform: none !important;
+}
+{C} #shellLauncher :is(.launcher-sub, button.launcher-card)::after {
+  content: var(--cf-antetitulo, none) !important; bottom: calc(9% + clamp(16px, 4.8vw, 23px) + 2px) !important;
+  font: 900 9px/1 var(--cf-letra) !important; letter-spacing: .14em !important;
+}
+{C} #shellLauncher :is(.launcher-sub.is-on, button.launcher-card.is-on) { --cf-marca: @@PALOMITA@@; }
+{C} #shellLauncher .launcher-sub[data-module="cam"] { order: 1; --cf-i: 0; --cf-ficha: var(--cf-sol); --cf-giro: -1.4deg; --cf-nombre: 'Cámaras'; --cf-arte: @@ARTE:Cámaras@@; }
+{C} #shellLauncher .launcher-sub[data-module="portal"] { order: 2; --cf-i: 1; --cf-ficha: var(--cf-rosa); --cf-giro: 1deg; --cf-nombre: 'Portal'; --cf-arte: @@ARTE:Portal@@; }
+{C} #shellLauncher .launcher-sub[data-module="ascii"] { order: 3; --cf-i: 2; --cf-ficha: var(--cf-menta); --cf-giro: -1deg; --cf-nombre: 'ASCII'; --cf-arte: @@ARTE:ASCII@@; }
+{C} #shellLauncher .launcher-sub[data-module="sflow"] { order: 4; --cf-i: 3; --cf-ficha: var(--cf-cielo); --cf-giro: 1deg; --cf-nombre: 'Flow'; --cf-arte: @@ARTE:Flow@@; }
+{C} #shellLauncher .launcher-sub[data-module="scrash"] { order: 5; --cf-i: 4; --cf-ficha: var(--cf-hondo); --cf-giro: -1.4deg; --cf-nombre: 'Glitch'; --cf-arte: @@ARTE:Glitch@@; --cf-letra-ficha: #fff; }
+{C} #shellLauncher .launcher-card[data-mode="estudio"] { order: 6; --cf-i: 5; --cf-ficha: var(--cf-fuego); --cf-giro: 1deg; --cf-nombre: 'Estudio'; --cf-arte: @@ARTE:Estudio@@; }
+{C} #shellLauncher .launcher-card[data-mode="stage"] { order: 7; --cf-i: 6; --cf-ficha: var(--cf-menta); --cf-giro: -1deg; --cf-nombre: 'Stage'; --cf-arte: @@ARTE:Stage@@; }
+{C} #shellLauncher .launcher-sub[data-module="sono"] { order: 8; --cf-i: 7; --cf-ficha: var(--cf-rosa); --cf-giro: 1.2deg; --cf-nombre: 'Ondas'; --cf-antetitulo: 'SONO'; --cf-arte: @@ARTE:Ondas@@; }
+{C} #shellLauncher .launcher-sub[data-module="wmp"] { order: 9; --cf-i: 8; --cf-ficha: var(--cf-sol); --cf-giro: -1deg; --cf-nombre: 'Escenas'; --cf-antetitulo: 'SONO'; --cf-arte: @@ARTE:Escenas@@; }
+/* el pie: piel, paleta, tema, grano y estilo; la piel (la primera) va llena, como en la lámina */
+{C} #shellLauncher .si-personal { grid-row: 4; grid-column: 1 / -1; display: flex !important; flex-wrap: wrap; gap: 8px !important; margin: 0 !important; padding: 0 !important; }
+{C} #shellLauncher .si-personal > button {
+  flex: 1 1 26% !important; min-width: 88px !important; min-height: 44px !important; height: 44px; margin: 0 !important; padding: 0 10px !important;
+  position: relative; border: 0 !important; border-radius: 24px !important; background: transparent !important;
+  box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important; color: var(--cf-tinta) !important;
+  font: 800 11.5px/1 var(--cf-letra) !important; letter-spacing: -.01em !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: transform .14s ease-out !important;
+}
+{C} #shellLauncher .si-personal > button:first-child { background: var(--cf-hondo) !important; color: var(--cf-sobre-hondo) !important; box-shadow: var(--cf-sombra) !important; }
+{C} #shellLauncher .si-personal > button:active { transform: scale(.94) !important; }
+{C} #shellLauncher .si-personal > button::before, {C} #shellLauncher .si-personal > button::after { content: none !important; display: none !important; }
+{I} #shellLauncher .si-personal > button { text-transform: lowercase !important; }
+/* OBJETO: la misma hoja dentro de la carcasa de plástico; teclas con filo y relieve, fichas sin giro */
+{O} #shellLauncher.is-open {
+  background: linear-gradient(110deg, rgba(255, 255, 255, .27) 0%, transparent 50%, rgba(60, 35, 13, .1)), var(--cf-bg) !important;
+  box-shadow: inset 0 0 0 3px #28231f, inset 1px 4px 2px 3px rgba(255, 255, 255, .6), inset -2px -5px 3px 3px rgba(0, 0, 0, .2) !important; border-radius: 22px;
+}
+{O} #shellLauncher :is(.launcher-sub, button.launcher-card) {
+  --cf-giro: 0deg !important; border-radius: 17px !important;
+  box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720, 0 4px 3px rgba(23, 19, 17, .4) !important;
+}
+{O} #shellLauncher :is(.launcher-sub, button.launcher-card)::before { font-size: clamp(16px, 4.4vw, 21px) !important; letter-spacing: -.04em !important; }
+{O} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings),
+{O} #shellLauncher .si-personal > button {
+  background: var(--cf-suave) linear-gradient(175deg, rgba(255, 255, 255, .2), transparent 55%, rgba(16, 12, 18, .07)) !important; border-radius: 10px !important;
+  box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720 !important; font-size: 10px !important;
+}
+{O} #shellLauncher .si-personal > button:first-child { background: var(--cf-hondo) linear-gradient(175deg, rgba(255, 255, 255, .2), transparent 55%, rgba(16, 12, 18, .07)) !important; color: #fff !important; }
+{ON} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings), {ON} #shellLauncher .si-personal > button:not(:first-child) { color: var(--cf-tinta) !important; }
+{O} #shellLauncher #launcherClose { border-radius: 10px !important; box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720 !important; }
+{O} #shellLauncher .launcher-head h2 { border-radius: 14px; box-shadow: inset 0 0 0 4px #17191b, inset 0 6px 6px 3px rgba(0, 0, 0, .4); }
+/* acostado: la banda MODOS en columna a la izquierda de la rejilla; el pie en una fila */
+@media (orientation: landscape) and (max-height: 580px) {
+  {C} #shellLauncher.is-open {
+    grid-template-columns: minmax(92px, 17%) minmax(0, 1fr) repeat(3, minmax(64px, 104px)); grid-template-rows: 44px minmax(0, 1fr) 44px; gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)) !important;
+  }
+  {C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings) { height: 44px !important; padding: 0 0 0 28px !important; justify-content: flex-start; }
+  {C} #shellLauncher .launcher-head :is(.guia-enlaces button, #shellSettings)::before { top: 11px !important; left: 0 !important; margin-left: 0 !important; }
+  {C} #shellLauncher .launcher-head h2 { grid-row: 2; grid-column: 1;
+    background: @@MODOS@@ center 24% / 88% auto no-repeat, var(--cf-mascota) center 78% / 72% auto no-repeat,
+      linear-gradient(165deg, var(--cf-hondo) 20%, #508bff 52%, #fc75a0 90%) !important; }
+  {C} #shellLauncher .launcher-grid { grid-row: 2; grid-column: 2 / -1; gap: 8px !important; }
+  {C} #shellLauncher :is(.launcher-sub, button.launcher-card) { background-position: right 5px top 5px, center 28%, 0 0 !important; background-size: 22px 22px, auto 52%, auto !important; }
+  {C} #shellLauncher :is(.launcher-sub, button.launcher-card)::before { font-size: 14px !important; bottom: 7% !important; }
+  {C} #shellLauncher :is(.launcher-sub, button.launcher-card)::after { content: none !important; }
+  {C} #shellLauncher .si-personal { grid-row: 3; flex-wrap: nowrap; }
+  {C} #shellLauncher .si-personal > button { flex: 1 1 0 !important; min-width: 0 !important; }
+}
+@media (min-width: 720px) and (min-height: 581px) {
+  {C} #shellLauncher.is-open { grid-template-columns: 44px minmax(0, 1fr) repeat(3, minmax(64px, 96px)); max-width: 860px; margin-inline: auto; }
+}
+
+/* ── 3 · Cámaras: la bandeja de siempre con piel de confeti ─────────────────────────────────────────────────────────
+   FILM, DIGITAL y CUSTOM con su color y su icono (sol, menta, rosa: la puesta lleva aro de tinta); cada ficha, una
+   carta de papel con su foto y el icono de su familia en la esquina (en sol la puesta); Ver todas, Favoritos y el
+   catálogo de una familia, igual. Es el mismo selector (showFamily, paintStrip…): solo cambia el aspecto. */
+{C} #camDeck #cameraContext #cameraFamily .deck-group {
+  background: var(--cf-tab) !important; color: var(--cf-negro) !important; border-radius: 8px !important; box-shadow: var(--cf-sombra) !important;
+  border-image: none !important;   /* (con la letra de la casa: la de la lámina ensancha los rótulos y movería las cajas) */
+}
+{C} #camDeck #cameraContext #cameraFamily .deck-group::before, {C} #camDeck #cameraContext #cameraFamily .deck-group::after { background: none !important; border-image: none !important; box-shadow: none !important; }
+{C} #camDeck #cameraContext #cameraFamily .deck-group[data-group="film"] { --cf-tab: var(--cf-sol); --cf-ico: @@LINEA:Film@@; }
+{C} #camDeck #cameraContext #cameraFamily .deck-group[data-group="digital"] { --cf-tab: var(--cf-menta); --cf-ico: @@LINEA:Digital@@; }
+{C} #camDeck #cameraContext #cameraFamily .deck-group[data-group="custom"] { --cf-tab: var(--cf-rosa); --cf-ico: @@LINEA:Custom@@; }
+{C} #camDeck #cameraContext #cameraFamily .deck-group.is-on { box-shadow: inset 0 0 0 3px var(--cf-negro), 0 3px 0 var(--cf-negro) !important; }
+{C} #camDeck #cameraContext #cameraFamily .deck-group > span { color: var(--cf-negro) !important; }
+{C} #camDeck #cameraContext #cameraFamily .deck-group > span::before {
+  content: ''; display: inline-block; width: 18px; height: 18px; margin: -4px 5px -4px -2px; vertical-align: middle; background: currentColor;
+  -webkit-mask: var(--cf-ico) center / contain no-repeat; mask: var(--cf-ico) center / contain no-repeat;
+}
+@media (orientation: landscape) and (max-height: 540px) { {C} #camDeck #cameraContext #cameraFamily .deck-group > span::before { display: none; } }
+/* las cartas de cámara: tira, catálogo de una familia y favoritos */
+{C} #camDeck { --nav-active: var(--cf-negro); --nav-on-active: var(--cf-negro); }
+{C} #camDeck :is(#navStrip, #navPicker, #cameraFavorites) { --si-seleccion: transparent; --si-sobre-seleccion: var(--cf-negro); }
+{C} #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option, #cameraFavorites .ges-fav) {
+  --si-m: var(--cf-papel); --cf-ficha-ico: none;
+  border-radius: 6px !important; box-shadow: 0 0 0 1px rgba(35, 24, 17, .3), 0 2px 3px rgba(32, 22, 29, .28) !important;
+}
+/* (sin el grano de pieza encima: de noche oscurecía el papel de la carta) */
+{C} #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option, #cameraFavorites .ges-fav)::after { background-image: none !important; }
+{C} #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option)[aria-pressed="true"], {C} #camDeck #cameraContext #cameraFavorites .ges-fav.is-on { --si-m: var(--cf-sol); }
+{C} #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > span { color: var(--cf-negro) !important; background: none !important; }   /* (letra de la casa: el ancho de cada carta sale de su rótulo) */
+{C} #camDeck #cameraContext :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > span::after { background: var(--cf-negro) !important; }
+{C} :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > i { position: relative; }
+{C} :is(#navStrip .nav-strip-tile, #navPicker .nav-option) > i::after {
+  content: ''; position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; z-index: 2; pointer-events: none;
+  background: var(--cf-ficha-ico) center / 100% 100% no-repeat, var(--cf-papel); box-shadow: 0 0 0 1px rgba(33, 27, 25, .55);
+}
+{C} :is([data-strip-family="DSI"], [data-nav-family="DSI"]) { --cf-ficha-ico: @@TINTA:DSi@@ !important; }
+{C} :is([data-strip-family="AUTO03"], [data-nav-family="AUTO03"]) { --cf-ficha-ico: @@TINTA:AUTO 03@@ !important; }
+{C} :is([data-strip-family="DLPHN"], [data-nav-family="DLPHN"]) { --cf-ficha-ico: @@TINTA:DLPHN@@ !important; }
+{C} :is([data-strip-family="CASKIA"], [data-nav-family="CASKIA"]) { --cf-ficha-ico: @@TINTA:CASKIA@@ !important; }
+{C} :is([data-strip-family="VFD"], [data-nav-family="VFD"]) { --cf-ficha-ico: @@TINTA:VFD@@ !important; }
+{C} :is([data-strip-family="OSCAM"], [data-nav-family="OSCAM"]) { --cf-ficha-ico: @@TINTA:OSCAM@@ !important; }
+{C} :is([data-strip-family="PRENSA"], [data-nav-family="PRENSA"]) { --cf-ficha-ico: @@TINTA:PRINT@@ !important; }
+{C} :is([data-strip-family="COMIC"], [data-nav-family="COMIC"]) { --cf-ficha-ico: @@TINTA:COMIC@@ !important; }
+{C} :is([data-strip-family="CONSOLA"], [data-nav-family="CONSOLA"]) { --cf-ficha-ico: @@TINTA:VIRTUAL@@ !important; }
+{C} :is([data-strip-family="MATRIZ"], [data-nav-family="MATRIZ"]) { --cf-ficha-ico: @@TINTA:MATRIZ@@ !important; }
+{C} :is([data-strip-family="TESELA"], [data-nav-family="TESELA"]) { --cf-ficha-ico: @@TINTA:TESELA@@ !important; }
+{C} :is([data-strip-family="CHISPA"], [data-nav-family="CHISPA"]) { --cf-ficha-ico: @@TINTA:CHISPA@@ !important; }
+{C} :is([data-strip-family="BRASA"], [data-nav-family="BRASA"]) { --cf-ficha-ico: @@TINTA:BRASA@@ !important; }
+{C} :is([data-strip-family="GUSANO"], [data-nav-family="GUSANO"]) { --cf-ficha-ico: @@TINTA:GUSANO@@ !important; }
+{C} :is([data-strip-family="ESPECTRO"], [data-nav-family="ESPECTRO"]) { --cf-ficha-ico: @@TINTA:ESPECTRO@@ !important; }
+{C} :is([data-strip-family="FILM"], [data-nav-family="FILM"]) { --cf-ficha-ico: @@TINTA:Film@@ !important; }
+{C} :is([data-strip-family="CLON"], [data-nav-family="CLON"], [data-strip-family="ESCANER"], [data-nav-family="ESCANER"]) { --cf-ficha-ico: @@TINTA:Custom@@ !important; }
+{C} #camDeck #cameraContext :is(#navStrip [data-nav-all], #cameraFavOpen) { box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important; border-radius: 12px !important; }
+
+/* ── 4 · La pantalla de cámara ──────────────────────────────────────────────────────────────────────────────────────
+   Como la lámina de la toma: Modos y Cámaras en azul hondo, la estrella en sol, las demás teclas con filo de tinta
+   sobre el papel, el disparador con la mascota. Mismas cajas que siempre: solo se repintan. */
+/* INTERFAZ: tecla llena de azul */
+{I} :is(#shellModule, #navCameraToggle) {
+  background: var(--cf-hondo) !important; color: var(--cf-sobre-hondo) !important; border-radius: var(--cf-r) !important;
+  border-image: none !important; box-shadow: var(--cf-sombra) !important;
+}
+{I} :is(#shellModule, #navCameraToggle) > * { color: var(--cf-sobre-hondo) !important; }
+{I} :is(#shellModule, #navCameraToggle)::before, {I} :is(#shellModule, #navCameraToggle)::after { background: none !important; border-image: none !important; box-shadow: none !important; }
+/* INTERFAZ: teclas con filo de tinta */
+{I} :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection) {
+  background: transparent !important; border-image: none !important; border-radius: var(--cf-r) !important;
+  box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important;
+}
+{I} :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection)::before,
+{I} :is(#cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #btnCamEditClose, #cameraSection)::after {
+  background: none !important; border-image: none !important; box-shadow: none !important;
+}
+/* la botonera: el botón es el blanco de toque; su cara (la tecla que se ve) lleva el filo */
+{I} #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) { background: transparent !important; border-image: none !important; box-shadow: none !important; }
+{I} #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::before, {I} #camDeck :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::after { background: none !important; border-image: none !important; box-shadow: none !important; }
+{I} #camDeck .deck-main :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) .cam-capture-face {
+  background-color: transparent !important; border-image: none !important; border-color: transparent !important; border-radius: var(--cf-r) !important;
+  box-shadow: inset 0 0 0 1.5px var(--cf-linea) !important;
+}
+{I} #camDeck .deck-main :is(#deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) .cam-capture-face::before { background: none !important; border-image: none !important; }
+{I} #camDeck .deck-main #deckGallery.has-shot .cam-capture-face { box-shadow: inset 0 0 0 1.5px var(--cf-linea), 0 0 0 1.5px var(--cf-linea) !important; }
+{I} :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-tinta) !important; }
+{I} #camDeck .deck-main #deckAdjust[aria-pressed="true"] .cam-capture-face { background-color: var(--cf-sol) !important; box-shadow: inset 0 0 0 1.5px var(--cf-negro) !important; }
+{I} #deckAdjust[aria-pressed="true"] svg { color: var(--cf-negro) !important; }
+/* la estrella, en sol */
+{C} #gesTira .ges-estrella, {C} #cameraFavorites .ges-estrella { background: var(--cf-sol) !important; color: var(--cf-negro) !important; border-radius: 12px !important; box-shadow: var(--cf-sombra) !important; }
+/* OBJETO: teclas con filo y relieve de plástico (como la lámina), sin las texturas de la carcasa de siempre */
+{O} :is(#shellModule, #navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::before,
+{O} :is(#shellModule, #navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip)::after {
+  background: none !important; border-image: none !important; box-shadow: none !important;
+}
+{O} :is(#shellModule, #navCameraToggle, #cameraColorOpen, #navRail [data-nav-open="variants"], #navRail [data-nav-previous], #deckGallery, #deckModeSwitch, #deckAdjust, #deckFlip) {
+  background: var(--cf-tecla-o, var(--cf-papel)) linear-gradient(175deg, rgba(255, 255, 255, .2), transparent 55%, rgba(16, 12, 18, .07)) !important;
+  border-image: none !important; border-radius: 10px !important; color: var(--cf-tecla-o-tinta, var(--cf-negro)) !important;
+  box-shadow: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720, 0 4px 3px rgba(23, 19, 17, .4) !important;
+}
+{O} :is(#shellModule, #navCameraToggle) { --cf-tecla-o: var(--cf-hondo); --cf-tecla-o-tinta: #fff; }
+{O} :is(#shellModule, #navCameraToggle) > * { color: #fff !important; }
+{O} #deckFlip { --cf-tecla-o: var(--cf-menta); }
+{O} :is(#deckAdjust, #deckFlip) svg { filter: none !important; color: var(--cf-negro) !important; }
+/* (el disparador de OBJETO se queda con su mascota de la casa: la lámina la pone sobre un disco de sol; ver la entrega) */
+
+/* ── 5 · Movimiento: entradas y elecciones ≤ 300 ms, solo transform y opacity ─────────────────────────────────────── */
+@keyframes cf-abre { from { opacity: 0; transform: translateY(12px); } }
+@keyframes cf-sello { 0% { opacity: 0; transform: translateY(-9px) scale(.72) rotate(-8deg); } 75% { transform: scale(1.025); } }
+@media (prefers-reduced-motion: reduce) {
+  {C} #shellLauncher.is-open, {C} #shellLauncher .launcher-head h2, {C} #shellLauncher :is(.launcher-sub, button.launcher-card) { animation: none !important; transition: none !important; }
+}

@@ -81,7 +81,12 @@ async function main() {
     assert.ok(tecla.alto >= 44 && tecla.alto === tecla.altoVecina && tecla.dentro && tecla.puerta === './estudio2/', 'la tarjeta ESTUDIO mide como STAGE y lleva a su página: ' + JSON.stringify(tecla));
     await Promise.all([page.waitForURL('**/estudio2/'), puerta.tap()]);
     await until(page, () => document.readyState === 'complete' && document.querySelectorAll('#gallery .card canvas').length === 8);
-    await page.waitForTimeout(600);
+    // (el bucle las pinta de a pocas por cuadro: con la máquina cargada, las ocho tardan más de 600 ms)
+    await until(page, () => [...document.querySelectorAll('#gallery .card canvas')].every(c => {
+      const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, colores = new Set();
+      for (let i = 0; i < px.length; i += 4 * 97) colores.add((px[i] >> 4) << 8 | (px[i + 1] >> 4) << 4 | px[i + 2] >> 4);
+      return colores.size >= 3;
+    }));
     const galeria = await page.evaluate(() => [...document.querySelectorAll('#gallery .card canvas')].map(c => {
       const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, colores = new Set();
       for (let i = 0; i < px.length; i += 4 * 97) colores.add((px[i] >> 4) << 8 | (px[i + 1] >> 4) << 4 | px[i + 2] >> 4);

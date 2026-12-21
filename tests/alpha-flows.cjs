@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pickCamera, launch, openFlip, probe, openModule, entraCapas, pickVariant, abreSeccion } = require('./lib/harness.cjs');
+const { pickCamera, launch, openFlip, probe, openModule, entraCapas, pickVariant, abreSeccion, aReposo } = require('./lib/harness.cjs');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-flows-')));
 fs.mkdirSync(out, { recursive: true });
@@ -244,6 +244,7 @@ async function main() {
     step('segundo plano y regreso', { live: state.live, file: path.basename(parkedFile) });
 
     // ── 10 · Rotación y pantalla pequeña: los controles siguen a la vista y sin solaparse ──
+    await aReposo(page);   // (con CONFETI, volver a Cámaras desde Modos deja abierta su bandeja)
     const layout = async (width, height) => {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(500);

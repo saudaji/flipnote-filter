@@ -334,7 +334,7 @@
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) :is(#shellTop, #camDeck, #modeDeck)::before, :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) :is(#shellTop, #camDeck, #modeDeck)::after { content: none !important; }
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) :is(#asciiArea, #sflowArea, #scrashArea, #sonoArea, #wmpArea) { background: transparent !important; }
 :root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf #cf #cf #cf #cf, *) #siMarcoVisor { opacity: 0 !important; }
-:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf #cf #cf #cf #cf, *)[data-tab="cam"] #display { border-radius: 3px !important; box-shadow: 0 0 0 5px var(--cf-papel), 0 8px 16px 2px rgba(30, 8, 50, .34) !important; }
+:root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf #cf #cf #cf #cf, *)[data-tab="cam"] #display { border-radius: 3px !important; box-shadow: 0 0 0 5px var(--cf-papel), 0 2px 2px 3.5px rgba(30, 8, 50, .4) !important; }   /* (marco y sombra caben en el aire de siempre: 12 px a la primera fila) */
 :root[data-estilo="confeti"] body[data-piel="interfaz"]:is(#cf #cf #cf #cf #cf, *) :is(#asciiCanvas, #scrashCanvas, #sonoCanvas) { box-shadow: 0 -5px 0 var(--cf-papel), 0 5px 0 var(--cf-papel), 0 14px 16px rgba(30, 8, 50, .3); }
 /* cabecera */
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #shellModule { --m: var(--cf-rosa) !important; }
@@ -651,6 +651,7 @@
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) .cs-track::after { background: repeating-linear-gradient(90deg, #fff6de 0 2px, transparent 2px 60px) !important; }
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) .cs-wheel::after { background: var(--cf-sol) !important; box-shadow: none !important; } :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) .cs-factory { background: var(--cf-sol) !important; }
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #csSections .cs-key { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--m, var(--cf-papel)) !important; color: var(--t, var(--cf-negro)) !important; border: 0 !important; border-image: none !important; border-radius: 12px !important; box-shadow: 0 2px 0 rgba(28, 10, 40, .3) !important; text-transform: lowercase !important; font-weight: 800 !important; }
+:root[data-estilo="confeti"] body[data-piel="objeto"]:is(#cf #cf #cf #cf #cf, *) #csSections .cs-key { border: 1px solid transparent !important; text-transform: uppercase !important; }   /* (su ancho sale del rótulo: las cajas no cambian) */
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #csSections .cs-key.is-on { --m: var(--cf-negro); --t: var(--cf-sol); }
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #csSections .cs-key::before, :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #csSections .cs-key::after { background: none !important; border-image: none !important; box-shadow: none !important; }
 

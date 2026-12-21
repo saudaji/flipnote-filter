@@ -600,6 +600,7 @@ document.getElementById('btnAsciiCapture').addEventListener('click', async () =>
         return;
       }
       let asciiRecTimer = null;
+      const asciiJob = asciiRecordingJob;
       const releaseAsciiFinalize = _bindRecorderFinalize(asciiRecorder, {
         addChunk: chunk => asciiRecChunks.push(chunk),
         onFinalize: async () => {
@@ -612,7 +613,7 @@ document.getElementById('btnAsciiCapture').addEventListener('click', async () =>
           if (!asciiRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
           asciiRecMime = _resolveRecordedMime(asciiRecMime, asciiRecChunks);
           const ext = _videoExtFromMime(asciiRecMime);
-          const blob = new Blob(asciiRecChunks, { type: asciiRecMime });
+          const blob = (typeof _flipTomaLista === 'function' ? _flipTomaLista : b => b)(new Blob(asciiRecChunks, { type: asciiRecMime }), asciiJob);
           await saveBlob(blob, _flipName('ascii', ext));
         }
       });

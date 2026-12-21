@@ -940,7 +940,7 @@ const flipLab = (function () {
         state.rec = null; clearInterval(recTimer); syncUi();
         if (!recChunks.length) { if (typeof flipToast === 'function') flipToast('No se pudo guardar el video.'); return; }
         const mime = _resolveRecordedMime(job.mime, recChunks);
-        await saveBlob(new Blob(recChunks, { type: mime }), _flipName('estampilla', _videoExtFromMime(mime)));
+        await saveBlob((typeof _flipTomaLista === 'function' ? _flipTomaLista : b => b)(new Blob(recChunks, { type: mime }), job), _flipName('estampilla', _videoExtFromMime(mime)));
       },
     });
     state.rec.start(250);

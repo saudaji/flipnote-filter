@@ -14291,25 +14291,34 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   try { ctx.imageSmoothingQuality = 'high'; } catch (_) {}
   let stopped = false;
   const interval = 1000 / Math.max(1, fps);
-  let nextFrame = 0;
-  // Con «cine» (FILM) manda un solo reloj: cada vuelta de aquí revela su cuadro y se lo entrega al
-  // grabador en ese momento (requestFrame); el flujo del lienzo no toma cuadros por su cuenta. Así no
-  // sale ninguno repetido —con el grano quieto— ni se pierde ninguno.
+  // Un solo reloj, el de la toma, en todas las rutas: la rejilla de huecos de 1/fps. Cada vuelta de aquí
+  // pinta el cuadro de un hueco y se lo entrega al grabador en ese momento (requestFrame); el flujo del
+  // lienzo no toma cuadros por su cuenta (con su temporizador salían cuadros repetidos y otros perdidos,
+  // y el archivo con cadencia variable). Al cerrar, el MP4 pone cada cuadro en su hueco (mp4-flat.js,
+  // steady). Si una vuelta llega tarde, el hueco que se pasó se pinta igual, en el refresco siguiente (se
+  // recupera); solo más de RECUPERA huecos atrás se sueltan, y quedan contados en «faltaron».
+  // Con «cine» (FILM) el cuadro se revela, además, para la hora de su hueco y no para la de la vuelta.
+  const RECUPERA = 2;
+  const stats = { fps, cuadros: 0, faltaron: 0, recuperados: 0, entrega: 'requestFrame' };
   let deliver = null;
   // «cuadro»: el número del cuadro dentro de la toma (su hueco de la rejilla contado desde el primero).
   // Con él siembran los motores el grano y las texturas que cambian solas: una semilla por cuadro
   // grabado, la misma para el mismo cuadro, y sin vueltas cortas (ver flipToma).
-  let firstDue = null;
+  let slot = null, firstSlot = null;
   flipToma.activa++;
   const draw = (now = performance.now()) => {
     if (stopped) return;
-    if (now + 0.5 < nextFrame) { scheduleFrame(draw, nextFrame - performance.now() - 6, true); return; }
-    // (el hueco de la rejilla que toca: con «cine», el cuadro se revela para esa hora, no para la de la vuelta)
-    const due = nextFrame ? nextFrame + Math.floor(Math.max(0, now - nextFrame) / interval) * interval : now - (now % interval);
-    nextFrame = now + interval - (Math.max(0, now - nextFrame) % interval);
-    scheduleFrame(draw, nextFrame - performance.now() - 6);
-    if (firstDue === null) firstDue = due;
-    const cuadro = Math.round((due - firstDue) / interval);
+    const k = Math.floor((now + 0.5) / interval);             // el hueco en que va el reloj
+    if (slot !== null && k <= slot) { scheduleFrame(draw, (slot + 1) * interval - performance.now() - 6, true); return; }
+    let s = slot === null ? k : slot + 1;                     // el hueco que toca pintar
+    if (k - s > RECUPERA) { stats.faltaron += k - RECUPERA - s; s = k - RECUPERA; }
+    if (s < k) stats.recuperados++;
+    slot = s;
+    if (firstSlot === null) firstSlot = s;
+    const due = s * interval, cuadro = s - firstSlot;
+    // (atrasado: el hueco siguiente ya pasó y se pinta en el refresco que viene; al día, se duerme hasta el suyo)
+    scheduleFrame(draw, s < k ? 0 : (s + 1) * interval - performance.now() - 6);
+    stats.cuadros++;
     if (typeof options.renderFrame === 'function') {
       flipToma.cuadro = cuadro;
       try {
@@ -14343,21 +14352,25 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     if (deliver) deliver();
   };
   draw();
-  let stream = proxy.captureStream(options.cine ? 0 : fps);
+  let stream = proxy.captureStream(0);
   try {
     let track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
-    if (options.cine && !(track && typeof track.requestFrame === 'function')) {
-      // (sin entrega a mano, el flujo toma los cuadros a su ritmo, como las demás cámaras)
+    if (!(track && typeof track.requestFrame === 'function')) {
+      // (sin entrega a mano —un navegador que no la tiene—, el flujo toma los cuadros a su ritmo, como antes)
       try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
       stream = proxy.captureStream(fps);
       track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
-    } else if (options.cine) { deliver = () => track.requestFrame(); deliver(); }
+      stats.entrega = 'flujo';
+    } else { deliver = () => track.requestFrame(); deliver(); }
     if (track && 'contentHint' in track) track.contentHint = 'detail';
   } catch (_) {}
   return {
     canvas: proxy,
     stream,
-    steady: !!deliver,
+    // (la cadencia que el MP4 declara al sellarlo: con entrega a mano, la de la rejilla; sin ella también se
+    //  intenta —steady solo la pone si los cuadros caen en esa rejilla—)
+    steady: fps,
+    stats,
     stop() {
       if (!stopped) flipToma.activa = Math.max(0, flipToma.activa - 1);
       stopped = true;
@@ -14404,7 +14417,8 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
     return {
       recorder: recState.recorder,
       mime: recState.mime,
-      steady: canvasCapture.steady ? fps : 0,                // (cuadros a paso fijo: el MP4 lo declara así)
+      steady: canvasCapture.steady || 0,                     // (cuadros a paso fijo: el MP4 lo declara así)
+      stats: canvasCapture.stats || null,                    // (cuántos cuadros se pintaron, recuperaron y faltaron)
       audio: !!audioReady,                                   // (la toma debería traer sonido)
       cleanup() {
         canvasCapture.stop();
@@ -14982,6 +14996,21 @@ const _flipSealed = new WeakMap();
 const _flipSteady = new WeakMap();
 // (las tomas que se grabaron con sonido: si el archivo sale sin pista de sonido, se avisa en el momento)
 const _flipConSonido = new WeakSet();
+// Lo que se sabe de una toma al cerrarla: su cadencia (el MP4 la declara), si debía traer sonido y la cuenta
+// de cuadros del bucle de la toma. Al sellarla se le suma lo que hizo el MP4 con la cadencia (cuántos huecos
+// quedaron sin cuadro propio). La última queda en window.flipUltimaToma (diagnóstico y pruebas).
+const _flipTomaInfo = new WeakMap();
+function _flipTomaLista(blob, job) {
+  if (!blob || !job) return blob;
+  const fps = job.steady || 0;
+  if (fps) _flipSteady.set(blob, fps);
+  if (job.audio) _flipConSonido.add(blob);
+  const s = job.stats || null;
+  const info = { fps, mime: job.mime || blob.type || '', audio: !!job.audio, cuadros: s ? s.cuadros : null, recuperados: s ? s.recuperados : null, faltaron: s ? s.faltaron : null, entrega: s ? s.entrega : null, archivo: null };
+  _flipTomaInfo.set(blob, info);
+  window.flipUltimaToma = info;
+  return blob;
+}
 async function _sealFlipVideo(blob) {
   if (!blob || !/^video\//i.test(blob.type || '')) return blob;
   if (_flipSealed.has(blob)) return _flipSealed.get(blob);
@@ -14989,8 +15018,10 @@ async function _sealFlipVideo(blob) {
   try {
     if (/mp4/i.test(blob.type)) {
       await _flipEnsure(['mp4-flat.js']);
-      const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0 });
+      const info = _flipTomaInfo.get(blob);
+      const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0, faltaron: info && Number.isFinite(info.faltaron) ? info.faltaron : undefined });
       out = flat.blob || blob;
+      if (info) info.archivo = { sellado: !!(flat.info && flat.info.changed), cadencia: (flat.info && flat.info.steady) || null };
       const tracks = flat.info && flat.info.tracks;
       if (tracks && _flipConSonido.has(blob) && !tracks.some(track => track.kind === 'soun')) flipToast('Esta toma salió sin sonido.', 3200);
     }
@@ -15834,7 +15865,6 @@ btnCap.addEventListener('click', async () => {
       const rec = job.recorder;
       let mime = job.mime;
       camRecordingJob = job; recorder = rec; recMime = mime;
-      const steadyFps = job.steady || 0;
       const releaseRecorderFinalize = _bindRecorderFinalize(rec, {
         addChunk: chunk => chunks.push(chunk),
         onFinalize: async () => {
@@ -15852,8 +15882,7 @@ btnCap.addEventListener('click', async () => {
           const ext=_videoExtFromMime(mime);
           const take = new Blob(chunks,{type:mime});
           lastBlob = take;
-          if (steadyFps) _flipSteady.set(take, steadyFps);
-          if (job.audio) _flipConSonido.add(take);
+          _flipTomaLista(take, job);
           // Si la toma se cerró porque la página pasó a segundo plano, entra ya al carrete (si el sistema
           // descarta la pestaña mientras tanto, no se pierde) y sale del teléfono al volver (shell.js).
           await saveBlob(take, _flipName('cam', ext));
@@ -16170,6 +16199,7 @@ document.getElementById('btnVidExport').addEventListener('click', async () => {
     return;
   }
   _vidExportChunks = [];
+  const exportJob = exportRecordingJob;
   const releaseExportFinalize = _bindRecorderFinalize(_vidExportRec, {
     addChunk: chunk => _vidExportChunks.push(chunk),
     onFinalize: async () => {
@@ -16188,7 +16218,7 @@ document.getElementById('btnVidExport').addEventListener('click', async () => {
       if (!_vidExportChunks.length) { flipToast('No se grabó nada.'); return; }
       mime = _resolveRecordedMime(mime, _vidExportChunks);
       const ext = _videoExtFromMime(mime);
-      const blob = new Blob(_vidExportChunks, { type: mime });
+      const blob = _flipTomaLista(new Blob(_vidExportChunks, { type: mime }), exportJob);
       setUploadResultReady(blob, ext);
     }
   });
@@ -17024,7 +17054,7 @@ btnSonoRec.addEventListener('click', async () => {
         if (!sonoRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         sonoRecMime = _resolveRecordedMime(sonoRecMime, sonoRecChunks);
         const ext = _videoExtFromMime(sonoRecMime);
-        sonoLastBlob = new Blob(sonoRecChunks, { type: sonoRecMime });
+        sonoLastBlob = _flipTomaLista(new Blob(sonoRecChunks, { type: sonoRecMime }), { steady: sonoCanvasCapture.steady, stats: sonoCanvasCapture.stats, mime: sonoRecMime, audio: !!sonoAudioDest });
         await saveBlob(sonoLastBlob, _flipName('sono', ext));
       }
     });
@@ -18070,7 +18100,7 @@ btnWmpRec.addEventListener('click', async () => {
         if (!wmpRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         wmpRecMime = _resolveRecordedMime(wmpRecMime, wmpRecChunks);
         const ext = _videoExtFromMime(wmpRecMime);
-        wmpLastBlob = new Blob(wmpRecChunks, { type: wmpRecMime });
+        wmpLastBlob = _flipTomaLista(new Blob(wmpRecChunks, { type: wmpRecMime }), { steady: wmpCanvasCapture.steady, stats: wmpCanvasCapture.stats, mime: wmpRecMime, audio: !!wmpAudioDest });
         await saveBlob(wmpLastBlob, _flipName('escenas', ext));
       }
     });
@@ -18609,6 +18639,7 @@ let _ctxScrAudioBuf;
           return;
         }
         let scrashRecTimer = null;
+        const scrashJob = scrashRecordingJob;
         const releaseScrashFinalize = _bindRecorderFinalize(scrashRecorder, {
           addChunk: chunk => _chunks.push(chunk),
           onFinalize: async () => {
@@ -18621,7 +18652,7 @@ let _ctxScrAudioBuf;
             if (!_chunks.length) { flipToast('No se pudo guardar el video.'); return; }
             scrashRecMime = _resolveRecordedMime(scrashRecMime, _chunks);
             const ext = _videoExtFromMime(scrashRecMime);
-            const blob = new Blob(_chunks, { type: scrashRecMime });
+            const blob = _flipTomaLista(new Blob(_chunks, { type: scrashRecMime }), scrashJob);
             await saveBlob(blob, _flipName('glitch', ext));
           }
         });
@@ -19656,7 +19687,8 @@ async function _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond) {
   const stream = createCombinedStream(capture.stream, audioReady ? flipAudioEngine : null);
   try {
     const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(bitsPerSecond, dims, fps));
-    return { recorder: recState.recorder, mime: recState.mime, cleanup() { capture.stop(); flipAudioEngine.stopAfterRecording(); } };
+    return { recorder: recState.recorder, mime: recState.mime, steady: capture.steady || 0, stats: capture.stats || null, audio: !!audioReady,
+      cleanup() { capture.stop(); flipAudioEngine.stopAfterRecording(); } };
   } catch (err) {
     capture.stop(); flipAudioEngine.stopAfterRecording();
     throw err;
@@ -20523,6 +20555,7 @@ _editLoop.maxFps = 24;
       _editRecDims = null; _estudioTrasToma();
       globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
     }
+    const edJob = _edRecJob;
     const releaseEdFinalize = _bindRecorderFinalize(_edRecorder, {
       addChunk: chunk => _edRecChunks.push(chunk),
       onFinalize: async () => {
@@ -20533,7 +20566,7 @@ _editLoop.maxFps = 24;
         _edRecResetUI();
         if (!_edRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         _edRecMime = _resolveRecordedMime(_edRecMime, _edRecChunks);
-        const blob = new Blob(_edRecChunks, { type: _edRecMime });
+        const blob = _flipTomaLista(new Blob(_edRecChunks, { type: _edRecMime }), edJob);
         await saveBlob(blob, _flipName('edit', _videoExtFromMime(_edRecMime)));
       }
     });

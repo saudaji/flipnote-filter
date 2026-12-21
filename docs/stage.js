@@ -1888,6 +1888,8 @@ void main() {
     made.recorder.ondataavailable = event => { if (event.data && event.data.size) rec.chunks.push(event.data); };
     made.recorder.onstop = async () => {
       const type = rec.mime.split(';')[0], blob = new Blob(rec.chunks, { type });
+      // (el MP4 declara 30 por segundo si los cuadros caen en esa rejilla: ver mp4-flat.js, steady)
+      if (typeof _flipTomaLista === 'function') _flipTomaLista(blob, { steady: 30, mime: rec.mime });
       rec.chunks = [];
       feed.getVideoTracks().forEach(track => track.stop());
       if (blob.size) { try { await saveBlob(blob, _flipName('stage', /mp4/.test(type) ? 'mp4' : 'webm')); } catch (_) {} }

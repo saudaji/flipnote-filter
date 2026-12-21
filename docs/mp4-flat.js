@@ -322,37 +322,59 @@
   }
 
   // ── Cadencia fija ──
-  // Una toma de FILM revela un cuadro por cada hueco de una rejilla de 1/24 s (o se salta uno si la
-  // página se trabó), pero el grabador apunta la hora a la que se le entregó, y esa cae con los refrescos
-  // de la pantalla (a 60 Hz, 33 y 50 ms alternados), con algún retraso suelto. El archivo diría «cadencia
-  // variable» y hay reproductores que lo enseñan a tirones. Aquí cada cuadro vuelve a su hueco: se
-  // cuentan los cuadros uno por hueco y solo se deja un hueco vacío donde las horas dan, de forma
-  // sostenida —no por un cuadro suelto que llegó tarde—, un cuadro entero de más. El conjunto se deja a
-  // la hora típica de entrega: la imagen no se adelanta ni se atrasa respecto al sonido, y cada cuadro
-  // se mueve solo lo que se apartó de esa hora típica. Si las horas no parecen de una rejilla (un cuadro
-  // a más de un cuadro de su hueco), el archivo se queda con sus horas.
-  function steady(track, fps) {
+  // Una toma de FLIP pinta un cuadro por cada hueco de una rejilla de 1/fps (o recupera tarde el que se le
+  // pasó, o lo suelta si se atrasó de más), pero el grabador apunta la hora a la que se le entregó, y esa
+  // cae con los refrescos de la pantalla (a 60 Hz, 33 y 50 ms alternados), con retrasos sueltos y, tras
+  // una vuelta lenta, con dos cuadros seguidos. El archivo diría «cadencia variable» y hay reproductores
+  // y editores que lo enseñan a tirones. Aquí cada cuadro vuelve a un hueco, siempre:
+  //   · se mide cuánto va atrasado cada cuadro respecto a «uno por hueco» (en huecos);
+  //   · su tendencia: la mediana de 9 cuadros (un cuadro suelto tarde no cuenta) y, sobre ella, la curva
+  //     más cercana que nunca baja (regresión isótona): un atraso que se recupera no deja huecos, uno que
+  //     se queda —cuadros que de verdad faltaron— sí;
+  //   · lo que sube esa curva —un hueco por cada 0,7 de subida sostenida: un atraso que crece sin que
+  //     falte ningún cuadro no llega a uno entero— son los huecos sin cuadro propio: el cuadro anterior
+  //     dura dos (se repite) y se cuentan en «gaps»;
+  //   · si quien grabó dice que no soltó ningún cuadro (hint.faltaron === 0) y las horas no dicen con
+  //     claridad lo contrario (dos huecos o más), es uno por hueco, sin huecos.
+  // El conjunto se deja a la hora típica de entrega: la imagen no se adelanta ni se atrasa respecto al
+  // sonido, y cada cuadro se mueve solo lo que se apartó de esa hora típica. Ya no se rinde bajo carga;
+  // solo se deja el archivo con sus horas si los cuadros no son de esa rejilla (un 5 % más de cuadros que
+  // huecos: otra cadencia) o traen reordenación (B).
+  const median = list => list.slice().sort((a, b) => a - b)[list.length >> 1];
+  function isotonic(values) {                   // la curva que nunca baja más cercana (mínimos cuadrados)
+    const val = [], len = [];
+    for (const v of values) {
+      val.push(v); len.push(1);
+      while (val.length > 1 && val[val.length - 2] > val[val.length - 1]) {
+        const a = val.length - 2, n = len[a] + len[a + 1];
+        val[a] = (val[a] * len[a] + val[a + 1] * len[a + 1]) / n; len[a] = n;
+        val.pop(); len.pop();
+      }
+    }
+    const out = [];
+    for (let b = 0; b < val.length; b++) for (let j = 0; j < len[b]; j++) out.push(val[b]);
+    return out;
+  }
+  function steady(track, fps, hint = {}) {
     const n = track.sizes.length;
-    if (!(fps > 0) || n < 8 || track.anyCts || track.handler !== 'vide') return null;
+    if (!(fps > 0) || n < 3 || track.anyCts || track.handler !== 'vide') return null;
     fillDurations(track);
     const d = track.timescale / fps, times = [];
     for (let i = 0, t = 0; i < n; i++) { times.push(t); t += track.durations[i]; }
     // (sin el primer cuadro: al arrancar, el grabador mete el último cuadro que ya tenía, a la hora de
     //  arrancar. Es el cuadro de antes del siguiente: va al hueco anterior)
-    const median = list => list.slice().sort((a, b) => a - b)[list.length >> 1];
-    const drift = times.map((t, i) => t - i * d);                         // cuánto se va apartando la cuenta «uno por hueco»
-    const slot = new Array(n);
-    let skipped = 0;
-    for (let i = 1; i < n; i++) {
-      const near = median(drift.slice(Math.max(1, i - 4), Math.min(n, i + 5)));
-      skipped = Math.max(skipped, Math.round((near - drift[1]) / d));    // (huecos vacíos sostenidos hasta aquí)
-      slot[i] = i + skipped;
-    }
+    if (n >= 8 && n - 2 > (times[n - 1] - times[1]) / d * 1.05 + 1) return null;    // (más cuadros que huecos: otra cadencia)
+    const late0 = times.map((t, i) => t / d - i);                                  // atraso respecto a «uno por hueco», en huecos
+    const trend = [];
+    for (let i = 1; i < n; i++) trend.push(median(late0.slice(Math.max(1, i - 4), Math.min(n, i + 5))));
+    const fit = isotonic(trend), slot = new Array(n);
+    for (let i = 1; i < n; i++) slot[i] = i + Math.floor(fit[i - 1] - fit[0] + 0.3);
+    if (hint && hint.faltaron === 0 && slot[n - 1] - slot[1] - (n - 2) <= 1) for (let i = 1; i < n; i++) slot[i] = i;
     slot[0] = slot[1] - 1;
+    const gaps = slot[n - 1] - slot[1] - (n - 2);
     // (la entrega típica: la media sin el 10 % más puntual ni el 10 % más tardío)
     const late = times.map((t, i) => t - slot[i] * d), sorted = late.slice(1).sort((a, b) => a - b), mid = sorted.slice(Math.floor(sorted.length * 0.1), Math.ceil(sorted.length * 0.9));
-    const typical = mid.reduce((a, b) => a + b, 0) / mid.length;
-    if (late.slice(1).some(v => Math.abs(v - typical) >= d) || skipped > (n - 1) * 0.1) return null;
+    const typical = mid.reduce((a, b) => a + b, 0) / Math.max(1, mid.length);
     // (si 1/fps no cae en unidades enteras de la pista, la pista pasa a una escala que sí: fps × 1000)
     const scale = Number.isInteger(d) ? track.timescale : Number.isInteger(fps) ? fps * 1000 : 0;
     if (!scale) return null;
@@ -365,8 +387,9 @@
     }
     const shift = late.slice(1).map(v => Math.abs(v - typical) * 1000 / track.timescale).sort((a, b) => a - b);
     track.timescale = scale; track.durations = durations; track.start = start;
-    // (ms: lo más que se movió un cuadro, y lo que se mueven 9 de cada 10; sin el del arranque)
-    return { fps, moved: +shift[shift.length - 1].toFixed(2), moved90: +shift[Math.floor(shift.length * 0.9)].toFixed(2), gaps: skipped };
+    // (ms: lo más que se movió un cuadro, y lo que se mueven 9 de cada 10; sin el del arranque. «gaps»: huecos
+    //  de la rejilla sin cuadro propio —ahí se repite el anterior—; «slots»: huecos que ocupa la toma)
+    return { fps, moved: +shift[shift.length - 1].toFixed(2), moved90: +shift[Math.floor(shift.length * 0.9)].toFixed(2), gaps, slots: slot[n - 1] - slot[0] + 1, frames: n };
   }
 
   function buildTrack(track, movie, mapOffset, wide) {
@@ -427,7 +450,8 @@
     return box('trak', ...kids);
   }
 
-  // opts.fps: la toma se grabó a paso fijo (FILM, 24): si los cuadros caen en esa rejilla, se declara así.
+  // opts.fps: la toma se grabó a paso fijo (la rejilla de su cámara: 30, 24, 8…): si los cuadros son de esa rejilla, se declara así.
+  // opts.faltaron: cuántos huecos soltó el bucle de la toma (si lo sabe): con 0, uno por hueco (ver steady).
   async function flatten(blob, opts = {}) {
     const t0 = (root.performance || Date).now();
     const type = String(blob.type || 'video/mp4').split(';')[0] || 'video/mp4';
@@ -461,7 +485,7 @@
     for (const fragment of fragments) append(fragment);
     const tracks = movie.order.map(id => movie.tracks.get(id)).filter(track => track.sizes.length);
     if (!tracks.length) return same('sin cuadros');
-    const fixed = opts && opts.fps ? tracks.map(track => steady(track, +opts.fps)).find(Boolean) || null : null;
+    const fixed = opts && opts.fps ? tracks.map(track => steady(track, +opts.fps, { faltaron: opts.faltaron })).find(Boolean) || null : null;
     // El reloj de la película arranca con la pista que empieza antes.
     movie.origin = Math.min(...tracks.map(track => (track.start || 0) / track.timescale));
 

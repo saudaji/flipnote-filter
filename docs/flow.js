@@ -1471,6 +1471,7 @@ void main() {
       if (_sfRecJob) { _sfRecJob.cleanup(); _sfRecJob = null; }
       globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.'); return;
     }
+    const sfJob = _sfRecJob;
     const releaseSfFinalize = _bindRecorderFinalize(_sfRecorder, {
       addChunk: chunk => _sfRecChunks.push(chunk),
       onFinalize: async () => {
@@ -1480,7 +1481,7 @@ void main() {
         _sfRecResetUI();
         if (!_sfRecChunks.length) { flipToast('No se pudo guardar el video.'); return; }
         _sfRecMime = _resolveRecordedMime(_sfRecMime, _sfRecChunks);
-        const blob = new Blob(_sfRecChunks, { type: _sfRecMime });
+        const blob = (typeof _flipTomaLista === 'function' ? _flipTomaLista : b => b)(new Blob(_sfRecChunks, { type: _sfRecMime }), sfJob);
         await saveBlob(blob, _flipName('flow', _videoExtFromMime(_sfRecMime)));
       }
     });

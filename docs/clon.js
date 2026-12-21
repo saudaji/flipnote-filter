@@ -5240,7 +5240,7 @@
     if (S.busy) return;
     if (S.aim || !current()) { capture(); return; }               // ya se está apuntando (o no hay ningún look todavía)
     S.aim = true; paint();
-    say('Encuadra la imagen que quieras copiar y toca .05TURAR', 4200);
+    say('Encuadra la imagen que quieras copiar y toca CAPTURAR', 4200);
   }
   function openKey() {
     if (!picker) {
@@ -5784,7 +5784,7 @@
       else if (what === 'fav' && cur) { fav(cur.id); galleryPaint(); }
       else if (what === 'borrar') removeNow(event.clientX);
       else if (what === 'deshacer') undoNow(event.clientX);
-      else if (what === 'copiar-camara') { gallery(false); S.aim = true; paint(); say('Encuadra la imagen que quieras copiar y toca .05TURAR', 4200); }
+      else if (what === 'copiar-camara') { gallery(false); S.aim = true; paint(); say('Encuadra la imagen que quieras copiar y toca CAPTURAR', 4200); }
       else if (what === 'abrir-foto') { gallery(false); openKey(); }
       else if (what === 'pasar' && cur) passOpen(cur);
       else if (what === 'enviar') passSend();
@@ -5826,7 +5826,7 @@
     document.body.classList.toggle('con-rapidas-clon', on);
     if (!on && S.aim) S.aim = false;
     if (!on && sheet && !sheet.hidden) gallery(false);
-    const label = S.busy ? 'MIRANDO…' : S.aim || (on && !current()) ? '.05TURAR' : 'COPIAR';
+    const label = S.busy ? 'MIRANDO…' : S.aim || (on && !current()) ? 'CAPTURAR' : 'COPIAR';
     for (const host of [band, row]) {
       if (!host) continue;
       host.hidden = !on;

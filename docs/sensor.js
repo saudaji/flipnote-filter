@@ -10,6 +10,7 @@
 //   flipSensor.current(video, edad)  último cuadro convertido si es reciente: { canvas, width, height }
 //   flipSensor.read(video)           promesa del cuadro convertido, o null si no hay vía rápida
 //   flipSensor.reset(video)          cámara nueva: se vuelve a probar el formato
+//   flipSensor.fino(video, sí)       los cuadros siguientes, a su tamaño entero (los convierte la gráfica)
 //
 // Cada elemento de vídeo tiene su propio estado. Si el navegador no tiene VideoFrame, el formato
 // no es conocido o algo falla tres veces seguidas, devuelve null y quien llama sigue usando el
@@ -112,6 +113,82 @@ const flipSensor = (() => {
     return !!vw && vw !== vh && frame.displayWidth === vh && frame.displayHeight === vw;
   }
 
+  // ── El cuadro entero, convertido en la gráfica ────────────────────────────
+  // Las cámaras de imagen fina (FILM, CLON) graban a 1080 de lado corto y con la copia reducida su fuente
+  // eran 360 líneas estiradas. Mientras graban, los mismos planos se suben enteros y un sombreador los pasa
+  // a RGB: sin la conversión lenta del navegador y sin recorrer un millón de puntos en el procesador. Solo
+  // durante la toma: quien mide la escena leyendo puntos prefiere la copia chica, que vive en el procesador.
+  // (preserveDrawingBuffer: el cuadro se lee en vueltas posteriores a la que lo pintó.)
+  const FINO_FS = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uA, uU, uV; uniform int uKind; uniform mat3 uM; uniform vec3 uOff; in vec2 vP; out vec4 o;
+void main(){ vec3 c;
+  if (uKind >= 3) { c = texture(uA, vP).rgb; if (uKind == 4) c = c.bgr; }
+  else c = uM * (vec3(texture(uA, vP).r, uKind == 1 ? vec2(texture(uU, vP).r, texture(uV, vP).r) : texture(uU, vP).rg) - uOff);
+  o = vec4(clamp(c, 0., 1.), 1.); }`;
+  function finoGpu(state) {
+    if (state.gpu) return state.gpu.lost ? null : state.gpu;
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    if (!gl) { state.gpu = { lost: true }; return null; }
+    const G = state.gpu = { canvas, gl, lost: false, size: {}, u: {} };
+    canvas.addEventListener('webglcontextlost', () => { G.lost = true; });
+    const prog = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, `#version 300 es
+out vec2 vP; void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); vP = vec2(p.x, 1. - p.y); gl_Position = vec4(p * 2. - 1., 0., 1.); }`], [gl.FRAGMENT_SHADER, FINO_FS]]) {
+      const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh);
+    }
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { G.lost = true; return null; }
+    gl.useProgram(prog);
+    for (const n of ['uKind', 'uM', 'uOff']) G.u[n] = gl.getUniformLocation(prog, n);
+    G.tex = ['uA', 'uU', 'uV'].map((n, i) => {
+      gl.uniform1i(gl.getUniformLocation(prog, n), i);
+      const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      return t;
+    });
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    return G;
+  }
+  function finoSuelta(state) {
+    const G = state.gpu;
+    state.gpu = null;
+    if (G && G.gl) { try { G.gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {} G.canvas.width = G.canvas.height = 1; }
+  }
+  function finoPinta(state, kind, layout, w, h, space) {
+    const G = finoGpu(state);
+    if (!G || G.gl.isContextLost()) return false;
+    const gl = G.gl, cw = (w + 1) >> 1, ch = (h + 1) >> 1;
+    if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
+    const sube = (i, internal, format, tw, th, bytes) => {
+      const key = internal + ':' + tw + 'x' + th, l = layout[i];
+      gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, G.tex[i]);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, l.stride / bytes);
+      if (G.size[i] !== key) { G.size[i] = key; gl.texImage2D(gl.TEXTURE_2D, 0, internal, tw, th, 0, format, gl.UNSIGNED_BYTE, state.raw, l.offset); }
+      else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, tw, th, format, gl.UNSIGNED_BYTE, state.raw, l.offset);
+    };
+    if (kind === 'planar') { sube(0, gl.R8, gl.RED, w, h, 1); sube(1, gl.R8, gl.RED, cw, ch, 1); sube(2, gl.R8, gl.RED, cw, ch, 1); }
+    else if (kind === 'biplanar') { sube(0, gl.R8, gl.RED, w, h, 1); sube(1, gl.RG8, gl.RG, cw, ch, 2); }
+    else sube(0, gl.RGBA8, gl.RGBA, w, h, 4);
+    const k = coefficients(space.matrix, space.fullRange === true);
+    gl.uniform1i(G.u.uKind, kind === 'planar' ? 1 : kind === 'biplanar' ? 2 : kind === 'bgr' ? 4 : 3);
+    gl.uniformMatrix3fv(G.u.uM, false, [k.scale, k.scale, k.scale, 0, k.gu, k.bu, k.rv, k.gv, 0]);
+    gl.uniform3f(G.u.uOff, k.offset, 128 / 255, 128 / 255);
+    gl.viewport(0, 0, w, h); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    state.canvas = G.canvas;
+    state.width = w; state.height = h;
+    return true;
+  }
+  // Coeficientes de YCbCr a RGB para un sombreador: { offset, scale, rv, gu, gv, bu }.
+  function coefficients(matrix, full) {
+    const hd = matrix === 'bt709' || matrix === 'bt2020-ncl';
+    const c = full
+      ? (hd ? [1.5748, -0.187324, -0.468124, 1.8556] : [1.402, -0.344136, -0.714136, 1.772])
+      : (hd ? [1.792741, -0.213249, -0.532909, 2.112402] : [1.596027, -0.391762, -0.812968, 2.017232]);
+    return { offset: full ? 0 : 16 / 255, scale: full ? 1 : 255 / 219, rv: c[0], gu: c[1], gv: c[2], bu: c[3] };
+  }
+
   // Convierte un VideoFrame al canvas de un estado. Devuelve false si no sabe leerlo.
   async function convertInto(state, frame, video) {
     const kind = KINDS[frame.format];
@@ -124,11 +201,17 @@ const flipSensor = (() => {
     if (!state.raw || state.raw.length < size) state.raw = new Uint8Array(size);
     const layout = await frame.copyTo(state.raw);
     const k = Math.max(1, Math.floor(Math.min(w, h) / SHORT_SIDE));
-    const ow = Math.floor(w / k), oh = Math.floor(h / k);
-    if (!state.canvas) {
-      state.canvas = document.createElement('canvas');
-      state.ctx = state.canvas.getContext('2d', { willReadFrequently: true });
+    if (state.fino && k > 1 && finoPinta(state, kind, layout, w, h, frame.colorSpace || {})) {
+      const c = frame.colorSpace || {};
+      state.info = { format: frame.format, source: [w, h], reduced: [w, h], factor: 1, fino: true, matrix: c.matrix || null, fullRange: c.fullRange === true };
+      return true;
     }
+    const ow = Math.floor(w / k), oh = Math.floor(h / k);
+    if (!state.chica) {
+      state.chica = document.createElement('canvas');
+      state.ctx = state.chica.getContext('2d', { willReadFrequently: true });
+    }
+    state.canvas = state.chica;
     if (state.canvas.width !== ow || state.canvas.height !== oh || !state.image) {
       state.canvas.width = ow; state.canvas.height = oh;
       state.image = state.ctx.createImageData(ow, oh);
@@ -143,6 +226,7 @@ const flipSensor = (() => {
       fromYuv(state.raw, layout, k, d, ow, oh, tablesFor(space.matrix, space.fullRange === true), kind === 'biplanar');
     }
     state.ctx.putImageData(state.image, 0, 0);
+    if (state.gpu && !state.fino) finoSuelta(state);
     state.width = ow; state.height = oh;
     state.info = { format: frame.format, source: [w, h], reduced: [ow, oh], factor: k, matrix: space.matrix || null, fullRange: space.fullRange === true };
     return true;
@@ -188,6 +272,14 @@ const flipSensor = (() => {
     const state = video && states.get(video);
     if (!state || state.disabled || !state.width) return null;
     return performance.now() - state.at <= maxAge ? state : null;
+  }
+
+  // Al terminar, el cuadro entero sigue siendo el vigente hasta que llegue la primera copia chica, y entonces
+  // la gráfica se suelta (los teléfonos cuentan los contextos vivos).
+  function fino(video, si) {
+    if (!supported || !video) return;
+    const state = stateOf(video);
+    if (!!si !== !!state.fino) state.fino = !!si;
   }
 
   function reset(video) {
@@ -244,18 +336,12 @@ const flipSensor = (() => {
   return {
     read, prime, current, reset, planes, latestPlanes,
     planesUsable: video => supported && !(video && planeStates.get(video) && planeStates.get(video).disabled),
-    // Coeficientes de YCbCr a RGB para un sombreador: { offset, scale, rv, gu, gv, bu }.
-    coefficients(matrix, full) {
-      const hd = matrix === 'bt709' || matrix === 'bt2020-ncl';
-      const c = full
-        ? (hd ? [1.5748, -0.187324, -0.468124, 1.8556] : [1.402, -0.344136, -0.714136, 1.772])
-        : (hd ? [1.792741, -0.213249, -0.532909, 2.112402] : [1.596027, -0.391762, -0.812968, 2.017232]);
-      return { offset: full ? 0 : 16 / 255, scale: full ? 1 : 255 / 219, rv: c[0], gu: c[1], gv: c[2], bu: c[3] };
-    },
+    coefficients,
+    fino,
     // Para pruebas: convierte un VideoFrame suelto y devuelve su canvas.
     // («video»: opcional, lo que el vídeo dice medir; sirve para notar un cuadro girado)
-    async convertFrame(frame, video) {
-      const state = { canvas: null, ctx: null, image: null, raw: null, width: 0, height: 0, why: '', info: null };
+    async convertFrame(frame, video, fino = false) {
+      const state = { canvas: null, ctx: null, image: null, raw: null, width: 0, height: 0, why: '', info: null, fino };
       return (await convertInto(state, frame, video)) ? state : { failed: true, why: state.why };
     },
     usable: video => supported && !(video && states.get(video) && states.get(video).disabled),

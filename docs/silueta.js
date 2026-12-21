@@ -365,7 +365,18 @@
     const funde = (p, u) => BLANDO * p + (u < p ? 1 - BLANDO : 0);
     const cae = t => t * t * (3 - 2 * t);
     const punto = (q, u) => (q <= -DENTRO ? 1 : q >= FUERA ? 0 : funde(cae((FUERA - q) / (FUERA + DENTRO)), u));
-    const rgba = css => { const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillStyle = css; g.fillRect(0, 0, 1, 1); return g.getImageData(0, 0, 1, 1).data; };
+    // (el mismo texto da siempre el mismo color: cada uno se pinta y se lee una sola vez, en un solo lienzo)
+    let gota = null; const vistos = new Map();
+    const rgba = css => {
+      let q = vistos.get(css);
+      if (!q) {
+        if (!gota) { const c = document.createElement('canvas'); c.width = c.height = 1; gota = c.getContext('2d', { willReadFrequently: true }); }
+        gota.clearRect(0, 0, 1, 1); gota.fillStyle = '#000'; gota.fillStyle = css; gota.fillRect(0, 0, 1, 1);
+        if (vistos.size >= 256) vistos.clear();
+        vistos.set(css, q = gota.getImageData(0, 0, 1, 1).data);
+      }
+      return q.slice();
+    };
     // Una textura de nueve cortes. Se hornea a la densidad de la pantalla: un punto de la textura es un
     // punto físico (el corte se redondea a puntos enteros y la escala sale de ahí). La forma tiene su
     // contorno a 2 px CSS del borde de la textura (lo que sale con border-image-outset).

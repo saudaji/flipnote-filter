@@ -12114,8 +12114,9 @@ function applyCamAspect(aw, ah) {
     // Keep panel state
     if (asciiPanelOpen) document.body.classList.add('ascii-edit');
   }
-  // Only restart camera when in cam tab
-  if (stream && activeTab === 'cam') startCamera(facingMode).catch(cameraFailed);
+  // El formato solo cambia el recorte: la cámara, si está viva, se queda como está. (Antes se abría otra encima de la que había; en
+  // Android las dos comparten captura y, al pasar después a VIDEO de 1080, un Pixel 10 se quedaba en 960 × 1280.)
+  if (stream && activeTab === 'cam' && !stream.getVideoTracks().some(t => t.readyState === 'live')) startCamera(facingMode).catch(cameraFailed);
 }
 
 document.querySelectorAll('.asp-btn').forEach(btn => {

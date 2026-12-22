@@ -220,6 +220,8 @@ const TOMAS = [
         return o;
       });
       assert.deepEqual(e, { fabrica: [0, 0, 2, 1], limpia: false, corta: false, oculta: false, tiron: false, calma: false, otro: false, quieto: 0, seguido: true, clon: 1, film: [true, 1, false, 1] }, 'el escalón baja con pérdidas de verdad, no con un tirón suelto');
+      const abre = await page.evaluate(async () => { const S = window.__flipSceneCameraState, a = S.opens; applyCamAspect(1, 1); await new Promise(r => setTimeout(r, 700)); applyCamAspect(9, 16); await new Promise(r => setTimeout(r, 700)); return S.opens - a; });
+      assert.equal(abre, 0, 'cambiar de formato no reabre la cámara (en Android, dos a la vez la dejan en 960 × 1280)');
       const t = { id: 'sostiene-chispa', fam: 'CHISPA', variant: '', s: 3, fps: 30 };
       await camara(page, t);
       const r = await toma(page, t), v = probe(['-select_streams', 'v', '-show_entries', 'stream=width,height', r.file]).streams[0];

@@ -10,6 +10,7 @@
 //   · final: los cuadros pintados hasta parar están en el archivo;  · color: las cuatro etiquetas, siempre las mismas;
 //   · sonido: claqueta (desfase y deriva), 48 kHz, arranque del AAC declarado;
 //   · toma larga: se cierra por tamaño o si ya no se puede escribir, sin perder lo bueno;
+//   · lo que el aparato sostiene: el escalón de tamaño se aprende al cerrar, y la cámara no recibe órdenes en bucle;
 //   · cámara fija (apagada de fábrica): fija, comprueba con la imagen y suelta;  · STAGE y MOVIMIENTO: cadencia y perfil.
 //   FLIP_URL=http://127.0.0.1:8793 node tests/video-pro.cjs [carpeta-de-salida]
 'use strict';
@@ -132,7 +133,7 @@ function cadencia(nombre, m, t, ficha) {
   assert.ok(huecos <= Math.max(2, 0.05 * m.cuadros), nombre + ': huecos sin cuadro propio ≤ 5 %: ' + huecos + ' de ' + m.cuadros);
 }
 
-// (SOLO=<filtro>: por partes — nombres de toma, «escalon», «rodaje» —; sin él, todo)
+// (SOLO=<filtro>: por partes — nombres de toma, «escalon», «sostiene», «rodaje» —; sin él, todo)
 const toca = id => new RegExp(process.env.SOLO || '.').test(id);
 const TOMAS = [
   { id: 'clon-pelicula', fam: 'CLON', look: 'pelicula', s: 7.5, fps: 30, audio: true, grano: true, fino: true },
@@ -202,6 +203,31 @@ const TOMAS = [
       assert.equal(r.grabando.escena, r.grabando.escenaFin, 'la medida de la escena no cambió durante la toma: ' + JSON.stringify(e));
       assert.ok(Math.abs(luego - justo) < 1.0, 'la luz se queda donde cayó (sin reexponerse): ' + JSON.stringify(e));
       step('CLON: escalón de luz sin reexposición', e);
+      assert.deepEqual(errors.filter(x => !/favicon/.test(x)), [], 'sin errores de página');
+      await page.context().close();
+    }
+    // 2 b · Lo que el aparato sostiene: el escalón se aprende al cerrar la toma y vale desde la siguiente.
+    if (toca('sostiene')) {
+      const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30, obedece: { w: 1920, h: 1080 } } });
+      const e = await page.evaluate(() => {
+        localStorage.removeItem('flip.toma.escalon');
+        const s = (cuadros, faltaron, fps = 30) => ({ fps, cuadros, faltaron }), F = FLIP_ESCALON, o = { fabrica: ['CLON', 'FILM', 'COMIC', 'CHISPA'].map(f => F.de(f)) };
+        o.limpia = F.aprende('CLON', s(300, 0)); o.corta = F.aprende('CLON', s(40, 40)); o.oculta = F.aprende('CLON', s(150, 150), true);
+        o.tiron = F.aprende('CLON', s(285, 15)); o.calma = F.aprende('CLON', s(300, 0)); o.otro = F.aprende('CLON', s(285, 15)); o.quieto = F.de('CLON');
+        o.seguido = F.aprende('CLON', s(285, 15)); o.clon = F.de('CLON');
+        o.film = [F.aprende('FILM', s(180, 60, 24)), F.de('FILM'), F.aprende('FILM', s(180, 60, 24)), F.de('FILM')];
+        localStorage.removeItem('flip.toma.escalon');
+        return o;
+      });
+      assert.deepEqual(e, { fabrica: [0, 0, 2, 1], limpia: false, corta: false, oculta: false, tiron: false, calma: false, otro: false, quieto: 0, seguido: true, clon: 1, film: [true, 1, false, 1] }, 'el escalón baja con pérdidas de verdad, no con un tirón suelto');
+      const t = { id: 'sostiene-chispa', fam: 'CHISPA', variant: '', s: 3, fps: 30 };
+      await camara(page, t);
+      const r = await toma(page, t), v = probe(['-select_streams', 'v', '-show_entries', 'stream=width,height', r.file]).streams[0];
+      await camara(page, { fam: 'FILM', variant: 'RETRATO400' });       // (pide 1920 × 1080 a 24)
+      const n = await page.evaluate(() => (window.__flipSceneCameraState.medidas || []).length);
+      assert.deepEqual([v.width, v.height], [720, 1280], 'en Android, CHISPA graba a 720 entera');
+      assert.ok(n >= 1 && n <= 4, 'a la cámara se le pide cada cambio una vez, no en bucle: ' + n);
+      step('lo que el aparato sostiene', { ...e, medida: [v.width, v.height], ordenes: n });
       assert.deepEqual(errors.filter(x => !/favicon/.test(x)), [], 'sin errores de página');
       await page.context().close();
     }

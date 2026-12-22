@@ -11,7 +11,7 @@ const { launch, openFlip } = require('../../tests/lib/harness.cjs');
 const raiz = path.join(__dirname, '..', '..');
 const BASE = process.env.BASE || '8298a30';
 const cambiados = execFileSync('git', ['diff', '--name-only', BASE, '--', 'docs'], { cwd: raiz, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
-const antes = Object.fromEntries(cambiados.map(f => [f.replace(/^docs\//, ''), execFileSync('git', ['show', BASE + ':' + f], { cwd: raiz })]));
+const antes = Object.fromEntries(cambiados.map(f => [f.replace(/^docs\//, ''), execFileSync('git', ['show', BASE + ':' + f], { cwd: raiz, maxBuffer: 1 << 28 })]));
 
 const CAMARAS = [
   { id: 'CLON pelicula', fam: 'CLON', look: 'pelicula' },

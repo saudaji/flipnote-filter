@@ -97,7 +97,7 @@ function check(name, shot, wantAudio) {
 }
 
 // Una toma sellada a cadencia fija: cada pista con sus cuadros idénticos y en el mismo orden, el sonido sin
-// moverse y cada cuadro de imagen cerca de donde lo puso el grabador (mediana ≤ 10 ms; ninguno más de un
+// moverse y cada cuadro de imagen cerca de donde lo puso el grabador (mediana ≤ medio cuadro; ninguno más de un
 // cuadro, o de tres si el bucle de la toma recuperó cuadros tarde: esos vuelven a su hueco, más atrás).
 function retimed(shot, a, b, fps) {
   const pick = (rows, stream) => rows.filter(r => r[0] === stream);
@@ -114,8 +114,9 @@ function retimed(shot, a, b, fps) {
   const off = aa.length ? ab[0] - aa[0] + cebado : va.slice(1).map((t, i) => vb[i + 1] - t).sort((x, y) => x - y)[(va.length - 1) >> 1];   // (sin sonido: el corrimiento típico)
   if (aa.length) assert.ok(Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000)) < 1, 'el sonido queda como estaba');
   const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - off - t) * 1000).sort((x, y) => x - y);
-  const tope = (shot.ficha && shot.ficha.recuperados ? 3 : 1) * 1000 / fps + 2;
-  assert.ok(shifts[Math.floor(shifts.length / 2)] <= 10 && shifts[shifts.length - 1] < tope, 'cada cuadro, junto a su sonido de antes (mediana ≤ 10 ms, ninguno más de ' + tope.toFixed(1) + ' ms): ' + JSON.stringify([shifts[Math.floor(shifts.length / 2)], shifts[shifts.length - 1]]));
+  // (la entrega espera al cuadro de la cámara hasta 0,75 de hueco —ESPERA, index.html—; el desfase con el sonido lo mide la claqueta de video-pro)
+  const tope = (shot.ficha && shot.ficha.recuperados ? 3 : 1.75) * 1000 / fps + 2;
+  assert.ok(shifts[Math.floor(shifts.length / 2)] <= Math.min(20, 500 / fps) && shifts[shifts.length - 1] < tope, 'cada cuadro, junto a su sonido de antes (mediana ≤ medio cuadro, ninguno más de ' + tope.toFixed(1) + ' ms): ' + JSON.stringify([shifts[Math.floor(shifts.length / 2)], shifts[shifts.length - 1]]));
 }
 
 // La cadencia fija, con horas inventadas (escala de 30000, como la de Chrome): un cuadro por hueco de
@@ -167,7 +168,7 @@ function checkFilm(name, shot) {
   const audioShift = Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000));
   assert.ok(audioShift < 1, 'el sonido queda como estaba: ' + audioShift);
   // (v173: un cuadro que el bucle de la toma recuperó tarde vuelve a su hueco, hasta tres cuadros atrás)
-  assert.ok(shifts[Math.floor(shifts.length / 2)] <= 10 && shifts[shifts.length - 1] < (shot.ficha && shot.ficha.recuperados ? 3 : 1) * 1000 / 24 + 2, 'cada cuadro, junto a su sonido de antes (mediana ≤ 10 ms, ninguno más de un cuadro): ' + JSON.stringify([shifts[Math.floor(shifts.length / 2)], shifts[shifts.length - 1]]));
+  assert.ok(shifts[Math.floor(shifts.length / 2)] <= 20 && shifts[shifts.length - 1] < (shot.ficha && shot.ficha.recuperados ? 3 : 1.75) * 1000 / 24 + 2, 'cada cuadro, junto a su sonido de antes (mediana ≤ medio cuadro, ninguno más de un cuadro): ' + JSON.stringify([shifts[Math.floor(shifts.length / 2)], shifts[shifts.length - 1]]));
   const lead = Number(video.start_time) || 0;
   assert.ok(lead < 0.25 && Math.abs(Number(video.duration) - Number(audio.duration)) < 0.4, 'la imagen empieza con el sonido: ' + JSON.stringify([video.start_time, video.duration, audio.start_time, audio.duration]));
   // la caja de color sigue en el archivo y dice lo que hay: primarios y matriz BT.709, rango completo

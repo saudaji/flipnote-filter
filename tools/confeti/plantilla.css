@@ -613,7 +613,7 @@
 {C} #primeraPanel .guia-ficha:nth-child(odd) { rotate: -1.2deg; } {C} #primeraPanel .guia-ficha:nth-child(even) { rotate: 1deg; }
 {C} #primeraPanel .guia-tarjetas { padding: 14px 6px 10px; gap: 16px 14px; overflow-x: hidden; }
 
-{C} :is(#telePanel, #mudanzaPanel)[open] { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--cf-bg) !important; color: var(--cf-tinta) !important; border: 0 !important; border-radius: 10px !important; padding: 20px !important; font: 600 15.5px/1.4 var(--cf-letra) !important; box-shadow: 0 18px 50px rgba(10, 4, 24, .5) !important; animation: cf-abre .24s ease-out; }
+{C} :is(#telePanel, #mudanzaPanel)[open] { background: var(--cf-grano-p) 0 0 / 192px 192px, var(--cf-bg) !important; color: var(--cf-tinta) !important; border: 0 !important; border-radius: 10px !important; padding: 20px !important; font: 600 16px/1.4 var(--cf-letra) !important; box-shadow: 0 18px 50px rgba(10, 4, 24, .5) !important; animation: cf-abre .24s ease-out; }
 {C} :is(#telePanel, #mudanzaPanel)[open]::before, {C} :is(#telePanel, #mudanzaPanel)[open]::after { content: none !important; }
 {C} :is(#telePanel, #mudanzaPanel) h2 { font: 900 38px/.95 var(--cf-letra) !important; letter-spacing: -.03em !important; font-stretch: 88% !important; text-transform: lowercase; margin: 0 0 12px !important; }
 {C} #telePanel h3 { font: 900 22px/1 var(--cf-letra) !important; letter-spacing: -.03em; font-stretch: 88%; text-transform: lowercase; }

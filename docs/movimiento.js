@@ -572,12 +572,13 @@
   async function videoEncoder(trabajo) {
     const { cfg, canvas, pinta, progreso, cede, verifica, signal } = trabajo;
     if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function') return null;
-    const bitrate = Math.round(limita(cfg.ancho * cfg.alto * cfg.cps * 0.20, 500000, 18000000));
+    const bitrate = Math.round(limita(cfg.ancho * cfg.alto * cfg.cps * 0.40, 1000000, 40000000));
     const codecs = [];
     if (cfg.ancho % 2 === 0 && cfg.alto % 2 === 0) {
       const bloques = Math.ceil(cfg.ancho / 16) * Math.ceil(cfg.alto / 16);
       const nivel = bloques <= 8704 && bloques * cfg.cps <= 522240 ? '2a' : '34';
-      codecs.push({ codec: 'avc1.4200' + nivel, avc: { format: 'avc' } });
+      // (perfil alto, como las tomas de cámara; el básico, solo donde el aparato no ofrezca el alto)
+      for (const perfil of ['6400', '4200']) codecs.push({ codec: 'avc1.' + perfil + nivel, avc: { format: 'avc' } });
     }
     codecs.push({ codec: 'vp8' });
     for (const codec of codecs) {
@@ -641,7 +642,7 @@
     if (typeof MediaRecorder !== 'function' || typeof canvas.captureStream !== 'function') {
       throw new Error('Este navegador no puede codificar video.');
     }
-    const codecs = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp8', 'video/webm;codecs=vp9'];
+    const codecs = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/webm;codecs=vp8', 'video/webm;codecs=vp9'];
     const mimeType = codecs.find(tipo => MediaRecorder.isTypeSupported(tipo));
     if (!mimeType) throw new Error('Este navegador no ofrece un formato de grabación compatible.');
     const streamManual = canvas.captureStream(0);
@@ -654,7 +655,7 @@
         stream = canvas.captureStream(cfg.cps);
       }
       const trozos = [];
-      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8000000 });
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 20000000 });
       const para = () => { if (recorder.state !== 'inactive') recorder.stop(); };
       const terminado = new Promise((resuelve, rechaza) => {
         recorder.ondataavailable = ({ data }) => { if (data.size) trozos.push(data); };

@@ -20129,20 +20129,21 @@ function _estudioTrasToma() {
 }
 // Grabar el lienzo visible a una medida exacta (_createFlipRecordingJob la redondea a BAJA/MEDIA/ALTA).
 // Mismo orden que aquella: primero el sonido, después el video.
-async function _estudioGrabacion(canvas, medida, fps, bitsPerSecond) {
+async function _estudioGrabacion(canvas, medida, fps, bitsPerSecond, fino) {
   if (_flipRecStarting) throw new Error('la grabación ya está arrancando');
   _flipRecStarting++;
-  try { return await _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond); }
+  try { return await _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond, fino); }
   finally { _flipRecStarting--; }
 }
-async function _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond) {
+async function _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond, fino = false) {
   const dims = { width: medida.w, height: medida.h };
   let audioReady = false;
   audioReady = await _flipAudioListo();
   const capture = _createRecordingCanvasStream(canvas, fps, { dims });
   const stream = createCombinedStream(capture.stream, audioReady ? flipAudioEngine : null);
   try {
-    const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(bitsPerSecond, dims, fps));
+    const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(bitsPerSecond, dims, fps, fino));
+    recState.recorder.__flipFrena = () => capture.frena?.();
     return { recorder: recState.recorder, mime: recState.mime, steady: capture.steady || 0, stats: capture.stats || null, audio: !!audioReady,
       cleanup() { capture.stop(); flipAudioEngine.stopAfterRecording(); } };
   } catch (err) {
@@ -21003,7 +21004,8 @@ _editLoop.maxFps = 24;
     try {
       const nat = _editSourceDims();
       _editRecDims = _estudioMedida(nat.w, nat.h, 'video');      // (el bucle pinta ya a la medida del video)
-      _edRecJob = await _estudioGrabacion(editCanvas, _editRecDims, 30, 6_000_000);
+      _edRecJob = await _estudioGrabacion(editCanvas, _editRecDims, 30, 6_000_000,
+        _editActiveSteps().some(p => p.engine === 'cam' && FLIP_TRAMA_FINA.has(p.params?.family || p.family)));   // (con una capa de grano o trama fina, su caudal)
       _edRecorder = _edRecJob.recorder;
       _edRecMime = _edRecJob.mime;
     } catch (e) {

@@ -444,6 +444,8 @@ async function pieles(browser, url, V, errores) {
   const srv = await sirveRaiz();
   const url = srv.url + '/docs/estudio2/';
   const browser = await launch();
+  // FLIP_ESTILO=sobrio|confeti|clasico mide ese estilo; sin él, el de fábrica
+  if (process.env.FLIP_ESTILO) { const nuevo = browser.newContext.bind(browser); browser.newContext = async o => { const c = await nuevo(o); await c.addInitScript(e => { try { localStorage.setItem('flip.estilo', e); } catch (_) {} }, process.env.FLIP_ESTILO); return c; }; }
   const errores = [];
   try {
     await aparato(browser, url, V, errores);

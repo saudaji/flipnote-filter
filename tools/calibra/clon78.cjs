@@ -5,14 +5,14 @@ const P = require('../../docs/film.js');
 const C = extraer('clon', [
   [59,60,'COLOR_FAR'],[64,122,'LIN'],[188,238,'function pixelGrid'],
   [350,534,'OT_M'],[604,624,'GLOW_FROM'],[645,783,'glowSource'],
-  [990,1018,'const residual'],[1766,1799,'const CLONE'],
-  [2311,2368,'const DIRS']
+  [990,1018,'const residual'],[1788,1821,'const CLONE'],
+  [2337,2394,'const DIRS']
 ], 'ownColor,clones,cloneCurve,transport,otTarget,OT_N,spectrum,pixelGrid,residual,grainWeights,GRAIN_SEES,glowOf,distance,features');
 const look = {mean:[0,0],chroma:.08,byLight:.4,absoluteTone:true,ot:'808080'.repeat(600)};
 mide('B1 ownColor dominante',1,+C.ownColor({mean:[.06,0],chroma:.06}));
 mide('B1 ownColor disperso',0,+C.ownColor(look));
 let natural;
-extraer('clon',[[60,60,'const clamp'],[1884,1888,'const natural']], 'cloned', {
+extraer('clon',[[60,60,'const clamp'],[1906,1910,'const natural']], 'cloned', {
   look, ownColor:C.ownColor, clones:C.clones, u:{uNatural:1}, gl:{uniform1f:(_,v)=>{natural=v;}}
 });
 mide('B1 peso original no emparejado',.95,natural);

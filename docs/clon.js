@@ -541,7 +541,7 @@
   function erf(x) { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x < 0 ? -y : y; }
   // out (opcional): ahí deja { clarity: { gain, size } } si los bordes, en vez de suaves, salen REFORZADOS
   // (ver «clarityFit»).
-  function softOf(L, w, h, out) {
+  function softOf(L, w, h, out, quantile) {
     if (w < 48 || h < 48) return 0;
     const W1 = w + 1, sat = new Float64Array(W1 * (h + 1));
     for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += L[y * w + x]; sat[(y + 1) * W1 + x + 1] = sat[y * W1 + x + 1] + row; } }
@@ -568,7 +568,7 @@
     }
     ratios.sort((p, q) => p - q);
     // (los bordes más nítidos de la imagen son los que dicen su nitidez: la parte alta del cociente)
-    const r = ratios[Math.floor(ratios.length * (noise > 0.01 ? 0.6 : 0.75))];
+    const r = ratios[Math.floor(ratios.length * (quantile ?? (noise > 0.01 ? 0.6 : 0.75)))];
     if (out && ratios[ratios.length >> 1] > CLARITY_FROM && mid.length >= 30) {
       const med = k => { const v = mid.map(e => e[k]).sort((p, q) => p - q); return v[v.length >> 1]; };
       const c = clarityFit(med(0), med(1));
@@ -1190,6 +1190,9 @@
 
   // ── El sombreador ───────────────────────────────────────────────────────────
   const VERT = 'attribute vec2 aPos; varying vec2 vUv; void main() { vUv = vec2(aPos.x * .5 + .5, .5 - aPos.y * .5); gl_Position = vec4(aPos, 0., 1.); }';
+  // «Base y detalle» de CLON (ver local81): tamaño de la zona en fracción del ancho; varianza desde la que un
+  // borde es borde, donde la curva aplasta y donde estira; y ganancia del dibujo.
+  const LOCAL81 = { size: .012, eps: .03, noise: .002, gain: 1.55 };
   const FRAG = `
     #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
@@ -1198,6 +1201,7 @@
     #endif
     varying vec2 vUv;
     uniform sampler2D uSrc, uTone, uRamp;
+    uniform float uSoftDetail;
     uniform vec4 uCrop;            // de dónde se lee la fuente: origen y tamaño, en sus coordenadas
     uniform vec2 uRes;             // tamaño de la salida, en píxeles
     uniform float uMirror, uCells, uScale, uSeed, uReveal, uAim, uLimited, uEdge, uVig, uSat, uRampMix, uPalN, uFlat;
@@ -1266,6 +1270,7 @@
     float bayer2(vec2 a) { a = mod(floor(a), 4.); return fract(a.x / 2. + a.y * a.y * .75); }
     float bayer4(vec2 a) { return bayer2(.5 * a) * .25 + bayer2(a); }
     vec3 source(vec2 q) { return texture2D(uSrc, uCrop.xy + vec2(uMirror > .5 ? 1. - q.x : q.x, q.y) * uCrop.zw).rgb; }
+    ${shader81()}
     void main() {
       float aspect = uRes.x / uRes.y;
       vec2 uv = vUv, q = uv;
@@ -1274,6 +1279,12 @@
       vec2 cellIndex=floor((uBandModel.x>1.5 ? max(vec2(0.),uv-.5/uRes+vec2(.0000001)) : uv)*grid);
       if (cells > 0.) q = (cellIndex + .5) / grid;
       vec3 src = source(q), raw = src;
+      if (uSoftDetail > .5) {
+        // uBlur ya tiene el recorte aplicado. Solo queda el espejo.
+        vec2 pos = vec2(uMirror > .5 ? 1. - q.x : q.x, q.y);
+        src = texture2D(uBlur, pos).rgb;
+      }
+
       if (uCA != 0. && uAim < .5) {
         src.r = source(.5 + (q-.5)/(1.+uCA)).r;
         src.b = source(.5 + (q-.5)/(1.-uCA)).b;
@@ -1309,6 +1320,17 @@
         }
       }
       vec3 p = lab(src), inputColor=p;
+      if (uSoftDetail > .5) {
+        // Conservar el centro de un borde sin añadir tinta. El color
+        // procede de la misma ventana difusa que el resto de la óptica.
+        float center = lab(raw).x;
+        float delta = abs(center - p.x);
+        float keep = mix(.06, .68, smoothstep(.012, .082, delta));
+        p.x = mix(p.x, center, keep);
+        // El grado y el transporte parten de esta misma luz.
+        // No se añade luz después de colorear la salida.
+        inputColor = p;
+      }
       if(cells>0. && uBandModel.x>.5)p=cellLab;
       bool prefiltered=uBandModel.x>1.5 && cells<=0. && uDither.x<.5;
       if(prefiltered)p.x=dot(texture2D(uBlur,vec2(uMirror>.5 ? 1.-q.x : q.x,q.y)).rg,vec2(1.,1./255.));
@@ -1354,7 +1376,7 @@
       // más sale del color que la referencia le pone a cada nivel.
       vec2 ab = (p.yz - uChroma.xy) * uSat + uChroma.zw;
       vec2 ramped = texture2D(uRamp, vec2(clamp(p.x, .03, .97), .5)).rg - .5;
-      if (uOt.x > .5) {
+      if (uOt.x > .5 && uPhoto81 < 1.5) {
         vec2 t = clamp(p.yz / ${OT_SPAN}, -1., 1.), w = clamp(.5 + .5 * sign(t) * sqrt(abs(t)), .03125, .96875);
         float z = clamp(p.x, 0., 1.) * 15., z0 = floor(z), z1 = min(15., z0 + 1.);
         vec3 dm = mix(texture2D(uLut, vec2((z0 + w.x) / 16., w.y)).rgb, texture2D(uLut, vec2((z1 + w.x) / 16., w.y)).rgb, z - z0) - .5;
@@ -1434,7 +1456,7 @@
         e=0.;
       }
       if (monoLight >= 0.) { p = vec3(monoLight,0.,0.); e = 0.; }
-      // Viñeta y grano, antes de encajar en la paleta (así el grano también trama).
+      if (uPhoto81 > .5) { response81(p, inputColor, q, raw); e = 0.; }
       vec2 c = uv - .5;
       p.x *= 1. - uVig * dot(c, c) * 2.2;
       float gcells = uGrain.y * uScale;
@@ -1454,8 +1476,8 @@
           + uGrainOct.w * grainLayer(mat2(.5, -.8660, .8660, .5) * g0 * .125, px * 8., uSeed + 53.9);
         float gl = clamp(p.x, 0., 1.);
         float gt = gl < .3 ? mix(uGrainTone.x, uGrainTone.y, clamp((gl - .075) / .225, 0., 1.)) : gl < .6 ? mix(uGrainTone.y, uGrainTone.z, (gl - .3) / .3) : mix(uGrainTone.z, uGrainTone.w, clamp((gl - .6) / .275, 0., 1.));
-        // (nunca más de lo que el punto tiene de luz: ver abajo)
-        float hold = min(uGrain.x * gt, gl * 1.2) / uGrain.x;
+        // En la salida anclada, la conversión a pantalla vuelve a amplificar el ruido.
+        float hold = min(uGrain.x * gt, gl * 1.2) / uGrain.x * (uSoftDetail > .5 && uPhoto81 > 1.5 ? .36 : 1.);
         p.x += g * hold;
         if (uGrainFine.y > 0.) {
           vec2 ca = mat2(.9848, -.1736, .1736, .9848) * g0 * .5;
@@ -1568,7 +1590,7 @@
       } else {
         // Color continuo: la trama, si la hay, modula la luz.
         p.x += (thr - .5) * uDither.w * .34 * step(.5, uDither.x);
-        col = rgb(mix(p, uInk, e));
+        col = rgb(mix(p, uInk, e)); if (uPhoto81 > 1.5) col = display81(col);
       }
       if (uBandRange.z > 0.) col *= uBandRange.z;
       if (uCA != 0. && uGrade.x < .5) col = mix(separated, col, .35);
@@ -1646,7 +1668,7 @@
         float scaled=clamp(value/27.,0.,1.)*255.;
         gl_FragColor=vec4(floor(scaled)/255.,fract(scaled),0.,1.);return;
       }
-      if (uMode > 2.5) { gl_FragColor = vec4(enc(uEnergy * (lin(texture2D(uA, vT).rgb) + uGain * lin(texture2D(uB, vT).rgb))), 1.); return; }
+      ${shoulder81()}
       if (uMode > .5 && uMode < 1.5) {
         s = lin(texture2D(uA, vT).rgb) * uK[0];
         for (int i = 1; i < 5; i++) s += (lin(texture2D(uA, vT + uStep * float(i)).rgb) + lin(texture2D(uA, vT - uStep * float(i)).rgb)) * uK[i];
@@ -1691,12 +1713,12 @@
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
-      G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
+      G.colors81 = tex(4, gl.LINEAR); G.src = tex(0, gl.LINEAR); G.tone = tex(1, gl.LINEAR); G.ramp = tex(2, gl.LINEAR); G.lut = tex(3, gl.LINEAR); G.table = null; G.mask = tex(7, gl.LINEAR); G.maskSeq = -1;
       const u = {};
-      for (const name of ['uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandModel','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uClarityMax', 'uGrainOct', 'uGrainFine', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
-      gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5);
+      for (const name of ['uLocal81','uDetail81','uBase81','uKey81','uColors81','uPhoto81','uSoftDetail','uHeadroom','uGrade','uGradeColor','uCold','uWarm','uBandModel','uBandRange', 'uResponse', 'uCA', 'uOutline', 'uPrint', 'uAngles', 'uPaper', 'uProcess', 'uNatural', 'uClarityMax', 'uGrainOct', 'uGrainFine', 'uBand', 'uSrc', 'uTone', 'uRamp', 'uCrop', 'uRes', 'uMirror', 'uCells', 'uScale', 'uSeed', 'uReveal', 'uAim', 'uLimited', 'uEdge', 'uVig', 'uSat', 'uRampMix', 'uGround', 'uLut', 'uOt', 'uMask', 'uBack', 'uPalN', 'uFlat', 'uPal', 'uPalRgb', 'uInk', 'uDither', 'uGrain', 'uGrainTone', 'uChroma', 'uBlur', 'uClarity']) u[name] = gl.getUniformLocation(prog, name);
+      gl.uniform1i(u.uSrc, 0); gl.uniform1i(u.uTone, 1); gl.uniform1i(u.uRamp, 2); gl.uniform1i(u.uLut, 3); gl.uniform1i(u.uMask, 7); gl.uniform1i(u.uBlur, 5); gl.uniform1i(u.uLocal81, 3);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {};
+      G.canvas = canvas; G.gl = gl; G.u = u; G.look = null; G.sceneAt = -1; G.prog = prog; G.post = post; G.v = v; G.fb = {}; G.program = program; G.env81 = null;
       return true;
     } catch (error) { G.failed = true; G.gl = null; G.canvas = null; console.warn(String(error && error.message || error)); return false; }
   }
@@ -2136,7 +2158,11 @@
       G.monochrome=monochrome;
       G.look = look; G.pairedActive = paired; G.sceneAt = -1;
     }
-    if (G.sceneAt !== scene.version || scene.version == null) {
+    const anchored = !look.exact && !extra.plain && !extra.aim && !extra.mask && !!scene.samples && anchored81(look);
+    if (G.sceneAt !== scene.version || scene.version == null || anchored !== G.anchored81) {
+      // (otro look, u otra ruta, ya escribió en las texturas de luz y color: hay que volver a subirlas)
+      if (G.sceneAt === -1 || anchored !== G.anchored81) G.sent81=null;
+      G.anchored81 = anchored;
       if (look.transferV >= 2 && look.bandPal && !paired && !extra.mask && !extra.aim) {
         const precise=look.transferV>=3;
         const contour=look.transferV>=4 && !look.pixel && look.screen.type==='none';
@@ -2148,19 +2174,12 @@
         }
         gl.uniform3f(u.uBandRange,lo,1/Math.max(.05,hi-lo),look.inkLift ? Math.pow(1+look.inkLift/255,3/2.2) : 1);
       }
-      // (quien clona el reparto: si lo que hay delante es la propia referencia, puesto a puesto con ella)
-      if (!look.exact && clones(look)) cloneCurve(look, scene.hist, toneBytes, paired ? 1 : null);
-      else toneCurve(paired ? {...look, absoluteTone:false} : look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tone);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, toneBytes);
+      if (!anchored) updateTone(look, scene, paired);
       G.sceneAt = scene.version == null ? -1 : scene.version;
-      if (look.ot && !look.limited && scene.samples && otUse(look) > 0.01) {
-        // La nube de la escena con los tonos ya puestos, y de ahí la tabla. En vivo la tabla sigue a
-        // la nueva poco a poco («extra.follow»): la escena se mide con pocos puntos y de golpe parpadearía.
-        // (quien clona el reparto: para la tabla, la nube va con su luz llevada del todo a la de la referencia.
-        //  Así cada nivel de luz de la tabla recibe el color que la referencia tiene A ESA LUZ —el naranja de
-        //  sus luces, el morado de sus medios—, ocupe lo que ocupe ese nivel en la escena; con la luz que se
-        //  pinta, una escena más clara que la referencia repartía su morado entre las luces y salían lavadas)
+      if (!anchored && look.ot && !look.limited && scene.samples && otUse(look) > 0.01) {
+        // El transporte usa la nube llevada por completo a la luz de la referencia.
+        // Así la tabla aprende el color de cada nivel, sin importar el área que
+        // ocupa en la escena. En vivo la tabla sigue gradualmente la nueva medida.
         const count = scene.samples.length / 3, cloud = new Float32Array(count * 3);
         const toneOf = !look.exact && clones(look) ? cloneCurve(look, scene.hist, cloudBytes, 1) : toneBytes;
         for (let i = 0; i < count; i++) { cloud[i * 3] = toneOf[Math.round(clamp(scene.samples[i * 3], 0, 1) * 255)] / 255; cloud[i * 3 + 1] = scene.samples[i * 3 + 1]; cloud[i * 3 + 2] = scene.samples[i * 3 + 2]; }
@@ -2175,8 +2194,8 @@
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, OT_N * OT_N, OT_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       }
     }
-    // La suavidad de la referencia: la escena se desenfoca antes de pintarla (en un lienzo pequeño:
-    // el desenfoque mide siempre unos 2 puntos de ese lienzo, sea cual sea el tamaño de la salida).
+    if (anchored) live81(look, source, crop, scene, extra);
+    // Pasada óptica a escala reducida, con σ de unos dos puntos en ese lienzo.
     const radialOnly=graded && look.grade[0]===11;
     const plain = extra.aim || extra.plain, soft = !plain && !radialOnly && look.soft > 0 ? look.soft : 0;
     let glow = !plain && !radialOnly && look.glow && look.glow.amount > 0 && !(graded && look.ca && look.glow.tint
@@ -2209,6 +2228,8 @@
       from = film.pre(G, target('filmIn', w, h), crop, w, h, look, treatment || {}, extra.capture, extra.hdr);
       crop = [0, 0, 1, 1];
     }
+    const detail = soft && softDetail(look);
+    let diffuse = null;
     if (soft) {
       const aw = Math.max(32, Math.min(w, Math.round(2 / soft))), ah = Math.max(8, Math.round(aw * h / w)), a = target('a', aw, ah), b = target('b', aw, ah);
       gl.useProgram(G.post);
@@ -2217,17 +2238,21 @@
       pass(1, b.tex, a, aw, ah, { step: [0, 1 / ah], sigma: soft * aw });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a.tex);
-      crop = [0, 0, 1, 1]; from = a.tex;
+      if (detail) diffuse = a.tex;
+      else { crop = [0, 0, 1, 1]; from = a.tex; }
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, from);
     }
-    // El contraste local: la escena emborronada a su ancho (en un lienzo pequeño, como la suavidad).
-    // (quien clona el reparto ya trae la luz de la referencia, y su curva puede ser cuatro veces más empinada
-    //  que la escena: ahí el contraste local se suma con tope, que si no cada borde revienta en un halo; y en
-    //  los que pintan según la luz —dos tintas, rampa— no se suma, como no se sumaba en su modelo graduado)
+    const local = anchored ? local81(look, from, crop, w, h) : null;
+    // Contraste local limitado para no reforzar los saltos de la curva.
     const cloning = !plain && !look.exact && clones(look);
     const clar = !plain && look.clarity && look.clarity.gain > 0 && look.clarity.size > 0
       && !(cloning && look.grade && BY_LIGHT.includes(look.grade[0])) ? look.clarity : null;
-    let blurred = null;
+    gl.uniform1f(u.uSoftDetail, detail ? 1 : 0);
+    gl.uniform1f(u.uPhoto81, anchored ? 2 : 0);
+    gl.uniform1i(u.uColors81, anchored ? 4 : 0);
+    if (anchored) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, G.colors81); }
+    if (local) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, local); }
+    let blurred = diffuse;
     if (clar) {
       const cw = Math.max(32, Math.min(w, Math.round(2 / clar.size))), ch = Math.max(8, Math.round(cw * h / w)), c1 = target('c1', cw, ch), c2 = target('c2', cw, ch);
       gl.useProgram(G.post);
@@ -2283,6 +2308,7 @@
       gl.uniform4f(u.uBack, extra.back[0], extra.back[1], extra.back[2], 1);
     } else gl.uniform4f(u.uBack, 0, 0, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (local) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.lut); }
     // El resplandor: lo que brilla en la imagen ya pintada, emborronado y sumado encima.
     if (glow) {
       const gw = Math.max(32, Math.min(Math.max(32, w >> 1), Math.round((headroom ? 1.45 : 2.4) / glow.size))), gh = Math.max(8, Math.round(gw * h / w)), g1 = target('g1', gw, gh), g2 = target('g2', gw, gh);
@@ -2295,7 +2321,7 @@
         const green=clamp((128-look.grade[9])/60,0,1);
         tint=tint.map(v=>1+(v-1)*(.16+.22*green));
       }
-      pass(3, main.tex, after, w, h, { step: [0, 0], plus: g1.tex, energy:headroom ? 2 : 1, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
+      pass(3, main.tex, after, w, h, { step: [0, 0], plus: g1.tex, from: anchored ? -look.luz81[2] : null, energy:headroom ? 2 : 1, gain: [glow.amount * tint[0], glow.amount * tint[1], glow.amount * tint[2]] });
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(G.prog);
     }
@@ -4227,7 +4253,9 @@
       }
     }
     if (own && !look.grade && !ownColor(look)) look.own = true;       // (lo que no se deduce de sus números viaja con el look)
+    softPhoto(look, lum, span);
     look = fit(look, fineCanvas.canvas, span, ref.canvas, undefined, bare && bare.canvas);
+    measure81(look, full);
     look.name = nameOf(look);
     // «texturas»: los rasgos de la textura de la referencia (su detalle fino, sin el color: el color es el
     // de su dibujo), para buscarle una parecida en la biblioteca (texturas.js). No se guarda con el look.
@@ -4240,6 +4268,649 @@
       look.thumb = mini.canvas.toDataURL('image/jpeg', 0.72);
     } catch (_) {}
     return look;
+  }
+  // «Detalle sobre lo difuso» (K5-A): el look lo lleva solo si lo aprendió así (campo en true, con su
+  // suavidad medida de hasta el 0,25 % del ancho). Ausente, de otro tipo o fuera de escala: la ruta de
+  // siempre. Lo mismo decide el render y el enlace (pack), así la copia pinta como el original.
+  function softDetail(look) {
+    return look.softDetail === true && look.soft > 0 && look.soft <= 0.0025 && !look.clarity && !look.transferV && !look.limited;
+  }
+  // En una foto con grano fuerte y una dominante, un valle de luz puede ser pelo o
+  // ruido, no tinta. Buscamos además bordes anchos a escala nativa: en la miniatura
+  // de 256 ya no se distingue un desenfoque de uno o dos píxeles del original.
+  function softPhoto(look, lum, span) {
+    const g = look.grain;
+    if (!look.edge || look.edgeW || look.limited || look.print || look.pixel || look.transferV ||
+        look.bandPal || look.ca || look.ground || look.screen.type !== 'none' || look.glow ||
+        look.clarity || look.soft || !look.ot || (look.grade && look.grade[0] !== 10) ||
+        !g.oct || !g.tone || g.resampled || g.amount < .055 || look.byLight >= .75 ||
+        look.chroma < .045 || Math.hypot(...look.mean) < .045) return;
+    const base = look.palette[look.shares.indexOf(Math.max(...look.shares))];
+    if (base[0] < .5 || Math.hypot(base[1], base[2]) < .08) return;
+    const width = softOf(lum, FFT_N, FFT_N, null, .25) * FFT_N;
+    if (!width) return;
+    // El cuartil de bordes más suaves recoge también profundidad de campo.
+    // No extender todo ese desenfoque a los detalles del plano enfocado.
+    look.soft = +Math.min(.0025, width / span).toFixed(5);
+    look.softDetail = true;
+    look.edge = 0;
+    // Limitar el contraste RMS de las octavas y el peso de la más gruesa,
+    // donde también entra la textura de la escena. Amortiguar picos por luz.
+    g.oct[3] = +(g.oct[3] * .15).toFixed(4);
+    const rms = Math.hypot(...g.oct);
+    g.amount = +Math.min(g.amount, (g.was || g.amount) * .0085 / Math.max(rms, .0001)).toFixed(4);
+    g.tone = g.tone.map(v => +Math.sqrt(v).toFixed(3));
+  }
+  // Fotografía continua con dominante y evidencia óptica. No inferir este
+  // tratamiento en tiempo de dibujo: un look antiguo conserva su respuesta.
+  // (el grano por tamaños se pierde al reducir la foto: basta el grano medido, para que la misma foto a otro
+  // tamaño dé el mismo look; por lo mismo vale la respuesta 1, vecina de la 10)
+  function photo81(l) {
+    return l.absoluteTone && !l.limited && !l.print && !l.pixel && !l.transferV && !l.bandPal &&
+      !l.ca && !l.edgeW && !l.ground && l.screen.type === 'none' && !l.clarity && !(l.soft >= .009) &&
+      (!l.grade || l.grade[0] === 10 || l.grade[0] === 1) && (l.grain.oct || l.glow || l.grain.amount >= .02) && l.byLight < .82 &&
+      l.chroma > .018 && Math.hypot(...l.mean) > .025 && l.ot;
+  }
+  const linear81 = Float32Array.from({ length: 256 }, (_, k) => {
+    const v = k / 255;
+    return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+  });
+  function measure81(look, data) {
+    if (!photo81(look)) return;
+    // La referencia tal como se ve, incluido su velo. Cotas de muestreo
+    // independientes de la resolución y de la cuadrícula del JPEG.
+    const bands = new Float64Array(20), count = Math.min(65536, data.length / 4), lights = new Float32Array(count);
+    for (let k = 0; k < count; k++) {
+      const i = 4 * Math.floor((k + .5) * data.length / (4 * count));
+      const r = linear81[data[i]], g = linear81[data[i+1]], b = linear81[data[i+2]];
+      const l = Math.cbrt(.4122214708*r + .5363325363*g + .0514459929*b);
+      const m = Math.cbrt(.2119034982*r + .6806995451*g + .1073969566*b);
+      const s = Math.cbrt(.0883024619*r + .2817188376*g + .6299787005*b);
+      const L = .2104542553*l + .793617785*m - .0040720468*s;
+      const A = 1.9779984951*l - 2.428592205*m + .4505937099*s;
+      const B = .0259040371*l + .7827717662*m - .808675766*s;
+      lights[k] = clamp(L,0,1);
+      const j = 4 * clamp(Math.floor(5*L), 0, 4);
+      bands[j] += A; bands[j+1] += B; bands[j+2] += Math.hypot(A,B); bands[j+3]++;
+    }
+    lights.sort();
+    look.luz81 = [.01,.5,.99].map(q=>+lights[Math.ceil(q*count)-1].toFixed(6));
+    look.color81 = Array.from(bands, (v, i) =>
+      +(v / (i % 4 === 3 ? count : bands[i - i%4 + 3] || 1)).toFixed(6));
+  }
+  function color81(l) {
+    const a = l.color81;
+    if (!Array.isArray(a) || a.length !== 20 || !photo81(l) || typeof l.ot !== 'string' ||
+        l.ot.length < 6 || l.ot.length > OT_M * 6 || l.ot.length % 6 || /[^a-f0-9]/i.test(l.ot)) return false;
+    let mass = 0;
+    for (let j = 0; j < 20; j += 4) {
+      if (!Number.isFinite(a[j]) || !Number.isFinite(a[j+1]) || !Number.isFinite(a[j+2]) ||
+          !Number.isFinite(a[j+3]) || a[j+2] > .5 || a[j+2] < 0 || a[j+3] < 0 || a[j+3] > 1 ||
+          Math.hypot(a[j], a[j+1]) > a[j+2] + .0001) return false;
+      mass += a[j+3];
+    }
+    return Math.abs(mass - 1) < .01;
+  }
+
+  // «Color y luz de la foto» (K1-A y K2-A): los dos campos van juntos o no va ninguno. Si falta uno, es de
+  // otro tipo o está fuera de escala, la ruta de siempre. Lo mismo decide el render y el enlace (pack).
+  function anchored81(look) { return color81(look) && light81(look); }
+
+  // Transporte condicional. En cada banda, el eje cálido/frío ordena el
+  // residuo de escena. El orden elige un cuantil de la nube de la foto,
+  // nunca una cantidad sin límite del color de entrada.
+  const colorCache81 = new WeakMap(), NX81 = 48, NY81 = 64;
+  function distribution81(look) {
+    const old = colorCache81.get(look);
+    if (old && old.ot === look.ot && old.bands === look.color81) return old;
+    // (con las mismas muestras que viajan en el enlace: así la copia de un look pinta como el original)
+    const bands = look.color81, cloud = [], sectors = new Uint16Array(24), ot = thinned(look).ot;
+    for (let i = 0; i < ot.length; i += 6) {
+      const L = parseInt(ot.slice(i,i+2),16) / 255;
+      const a = parseInt(ot.slice(i+2,i+4),16) / 255 - .5;
+      const b = parseInt(ot.slice(i+4,i+6),16) / 255 - .5;
+      const h = Math.floor((Math.atan2(b,a) * 12 / Math.PI + 24) % 24);
+      if (a*a+b*b > .0004) sectors[h]++;
+      cloud.push({ L, a, b, h, v: .8*a + .6*b });
+    }
+    // Rejilla polar con vecindad circular. No proyectar la imagen hacia
+    // los tonos aislados de una mota o un reflejo.
+    const allowed = Array.from(sectors, (n,i) => n + .5*(sectors[(i+23)%24] + sectors[(i+1)%24]) >= .03*cloud.length);
+    const support = cloud.filter(p => allowed[p.h] || p.a*p.a+p.b*p.b < .000324);
+    const sorted = (support.length > cloud.length/3 ? support : cloud).sort((p,q)=>p.L-q.L);
+    const rows = [];
+    for (let y = 0; y < NY81; y++) {
+      const L = (y+.5)/NY81, j = 4*Math.floor(5*L);
+      let lo = 0, hi = sorted.length;
+      while (lo < hi && sorted[lo].L < L-.056) lo++;
+      while (hi > lo && sorted[hi-1].L > L+.056) hi--;
+      const need = Math.min(sorted.length, Math.max(12, Math.round(sorted.length*.06)));
+      if (hi-lo < need) {
+        lo = clamp(Math.round((lo+hi-need)/2),0,sorted.length-need);
+        hi = lo+need;
+      }
+      const group = sorted.slice(lo,hi).sort((p,q)=>p.v-q.v);
+      const center = [0,0], pos = 5*L - j/4;
+      const neighbor = clamp(j + (pos < .5 ? -4 : 4),0,16);
+      const blend = Math.max(0,.5-1.6*Math.min(pos,1-pos));
+      const band = k => bands[j+k] + blend*(bands[neighbor+k]-bands[j+k]);
+      const radius = band(2);
+      for (const p of group) { center[0] += p.a/group.length; center[1] += p.b/group.length; }
+      const confidence = Math.min(1, band(3)*40);
+      // El halo diluye la croma, mientras que una nube unidireccional
+      // casi no la pierde al promediar los cuantiles vecinos.
+      const concentration = Math.hypot(band(0),band(1))/Math.max(.001,radius);
+      const lift = look.glow ? 1.12 : 1 - .06*clamp((concentration-.8)*8,0,1);
+      const A = center[0] + .25*confidence*(band(0)-center[0]);
+      const B = center[1] + .25*confidence*(band(1)-center[1]);
+      const samples = [];
+      for (let k = 0; k < NX81; k++) {
+        const idx = (k+.5)*group.length/NX81, half = Math.max(1, Math.round(group.length*.04));
+        let a = 0, b = 0, n = 0;
+        for (let t=Math.max(0,Math.floor(idx)-half); t<=Math.min(group.length-1,Math.floor(idx)+half); t++) {
+          a+=group[t].a; b+=group[t].b; n++;
+        }
+        samples.push([a/n-center[0], b/n-center[1]]);
+      }
+      // Bisección sobre el radio medio. Una nube plana no inventa textura.
+      let lower = .75, upper = 1.55;
+      for (let t=0; t<6; t++) {
+        const g = (lower+upper)/2;
+        let c = 0;
+        for (const [a,b] of samples) c += Math.sqrt((A+g*a)**2+(B+g*b)**2);
+        if (c/NX81 < radius) lower=g; else upper=g;
+      }
+      const g = 1 + confidence*((lower+upper)/2-1);
+      // Recentrar la amplitud tras acotar el residuo. En una banda con
+      // muy pocas muestras la estimación local tiene más peso.
+      const points = samples.map(([a,b])=>[A+g*a,B+g*b]);
+      let average = 0;
+      for (const p of points) average += Math.hypot(...p)/NX81;
+      rows.push(points.map(([a,b]) => {
+        const local = Math.hypot(a,b);
+        const gain = 1 + confidence*(clamp(radius/Math.max(.004,.55*average+.45*local),.52,1.45)-1);
+        return [a*gain*lift,b*gain*lift];
+      }));
+    }
+    const table = { ot: look.ot, bands, rows };
+    colorCache81.set(look,table);
+    return table;
+  }
+  // Dos promedios de caja dan un núcleo triangular. Trabajar en luz de
+  // entrada impide que la pendiente de la curva estreche el filtro de color.
+  function smooth81(src, dst, step, lines, count, radius) {
+    const stride = step === 2 ? 2*count : 2;
+    for (let j=0; j<lines; j++) {
+      const start=j*stride, end=start+(count-1)*step;
+      let a=0, b=0;
+      for (let i=-radius; i<=radius; i++) {
+        const p=start+Math.max(0,i)*step;
+        a+=src[p]; b+=src[p+1];
+      }
+      for (let p=start; p<=end; p+=step) {
+        dst[p]=a/(2*radius+1); dst[p+1]=b/(2*radius+1);
+        const l=Math.max(start,p-radius*step), r=Math.min(end,p+(radius+1)*step);
+        a+=src[r]-src[l]; b+=src[r+1]-src[l+1];
+      }
+    }
+  }
+  function colors81(look, d, tone) {
+    const {rows}=distribution81(look);
+    const bins=Array.from({length:5},()=>new Float32Array(NX81));
+    const column=v=>clamp((.5+v/.4)*NX81-.5,0,NX81-1);
+    for (let i=0;i<d.length;i+=3) {
+      const l=tone[clamp(Math.round(d[i]*255),0,255)]/255;
+      const t=clamp(5*l-.5,0,4), j=Math.floor(t), k=column(.8*d[i+1]+.6*d[i+2]), x=Math.floor(k);
+      for (let h=j;h<=Math.ceil(t);h++) {
+        const w=1-Math.abs(h-t);
+        bins[h][x]+=(1-(k-x))*w;
+        bins[h][Math.ceil(k)]+=(k-x)*w;
+      }
+    }
+    for (const bin of bins) {
+      let n=0;
+      for(let k=0;k<NX81;k++){ const v=bin[k]; bin[k]=n+.5*v; n+=v; }
+      for(let k=0;k<NX81;k++) {
+        const prior=clamp(.5+((k+.5)/NX81-.5)*2.5,0,1);
+        bin[k]=(bin[k]+32*prior)/(n+32);
+      }
+    }
+    const grid=new Float32Array(2*NX81*NY81), tmp=new Float32Array(grid.length);
+    // Interpolar los cuantiles y las dos distribuciones condicionales.
+    for (let y=0;y<NY81;y++) {
+      const L=tone[Math.floor((y+.5)*256/NY81)]/255;
+      const t=clamp(5*L-.5,0,4), j=Math.floor(t), next=Math.min(j+1,4);
+      const v=clamp(L*NY81-.5,0,NY81-1), a=rows[Math.floor(v)], b=rows[Math.ceil(v)], fy=v-Math.floor(v);
+      for (let x=0;x<NX81;x++) {
+        const q=bins[j][x]+(t-j)*(bins[next][x]-bins[j][x]);
+        const u=clamp(q*NX81-.5,0,NX81-1), l=Math.floor(u), r=Math.ceil(u), fx=u-l;
+        for(let c=0;c<2;c++) {
+          const p=a[l][c]+fx*(a[r][c]-a[l][c]), s=b[l][c]+fx*(b[r][c]-b[l][c]);
+          grid[2*(y*NX81+x)+c]=p+fy*(s-p);
+        }
+      }
+    }
+    for (let pass=0;pass<2;pass++) {
+      smooth81(grid,tmp,2,NY81,NX81,5);
+      smooth81(tmp,grid,2*NX81,NX81,NY81,4);
+    }
+    // En un reflejo la exposición varía sin cambiar de material.
+    // Ampliar el promedio vertical hacia las luces, sin desaturar el negro.
+    smooth81(grid,tmp,2*NX81,NX81,NY81,10);
+    for (let i=0;i<grid.length;i++) {
+      const L=(Math.floor(i/(2*NX81))+.5)/NY81;
+      const warmth=(Math.floor(i/2)%NX81+.5)/NX81-.5;
+      grid[i]+=clamp((L-.40)*3,0,.85)*clamp(.35+4*warmth,0,1)*(tmp[i]-grid[i]);
+    }
+    // La mezcla de matices distintos reduce el radio medio. Restituirlo
+    // con una sola ganancia para que no reaparezcan saltos entre bandas.
+    let radius=0, target=0;
+    for (let i=0;i<d.length;i+=3) {
+      const x=Math.round(column(.8*d[i+1]+.6*d[i+2]));
+      const p=2*(NX81*clamp(Math.floor(d[i]*NY81),0,NY81-1)+x);
+      radius+=Math.sqrt(grid[p]**2+grid[p+1]**2);
+    }
+    for (let j=0;j<20;j+=4) target+=look.color81[j+2]*look.color81[j+3];
+    const gain=clamp(target*d.length/(3*Math.max(.001,radius)),.82,1.5)*(look.glow?1.04:1.00);
+    for(let i=0;i<grid.length;i++)grid[i]*=gain;
+    return grid;
+  }
+  function sendColors81(colors) {
+    const bytes=new Uint8Array(NX81*NY81*4);
+    for(let i=0;i<colors.length;i+=2) {
+      bytes[i*2]=clamp(Math.round(128+400*colors[i]),0,255);
+      bytes[i*2+1]=clamp(Math.round(128+400*colors[i+1]),0,255);
+    }
+    const gl=G.gl;
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D,G.colors81);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,NX81,NY81,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+  }
+  function light81(look) {
+    const q = look.luz81;
+    return Array.isArray(q) && q.length === 3 && q.every(Number.isFinite) &&
+      q[0] >= 0 && q[0] <= q[1] && q[1] <= q[2] && q[2] <= 1;
+  }
+  function updateTone(look, scene, paired) {
+    const gl=G.gl;
+    if (!look.exact && clones(look)) cloneCurve(look, scene.hist, toneBytes, paired ? 1 : null);
+    else toneCurve(paired ? {...look, absoluteTone:false} : look, scene.hist, look.tone == null ? 0.8 : look.tone, toneBytes);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tone);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, toneBytes);
+  }
+  // Memoria de la luz (K2-C). Cada sonda de la escena vuelve a medir el cuadro, en luz absoluta, y da la
+  // META: la curva, la tabla de color y sus ajustes. Lo que se pinta camina hacia ella en cada cuadro, nunca
+  // más de STEP81 niveles de luz, y siempre llega: tras un cambio de exposición o de escena la imagen acaba
+  // siendo la de una medida fresca. Con la cámara quieta la meta tiembla con el ruido: ahí se sigue despacio.
+  // · Primera medida, otro look, o cámara que vuelve de una pausa: directo a la meta.
+  // · Foto fija: con la medida de su propio cuadro, sin tocar lo que lleva el visor.
+  // · Grabando no hay sondas (flipToma): la meta es la del arranque, y si el visor iba a medio camino, la
+  //   toma empieza ya en ella; después no se mueve nada.
+  const STEP81 = 1.9, meter81 = {canvas:null,ctx:null};
+  function live81(look, source, crop, scene, extra) {
+    let mem=G.live81;
+    if (extra.now == null || extra.still && !extra.frozen) {
+      send81(measure81Scene(look,source,crop,extra));
+      G.sent81=null;
+      return;
+    }
+    if (!mem || mem.look!==look || mem.color!==look.color81 || extra.now-mem.t>1500 || extra.now<mem.t) {
+      const goal=measure81Scene(look,source,crop,extra);
+      mem=G.live81={look,color:look.color81,goal,tints:goal.tints,at:scene.at,t:extra.now,frozen:!!extra.frozen,
+        curve:goal.curve.slice(),colors:goal.colors.slice(),key:goal.key.slice()};
+      G.sent81=null;
+    }
+    if (scene.at!==mem.at) { mem.goal=measure81Scene(look,source,crop,extra); mem.at=scene.at; }
+    const {goal}=mem;
+    // El tope manda sobre la luz media; las puntas de la curva, con el doble de margen.
+    let gap=0;
+    for (let k=goal.range[0];k<=goal.range[2];k++) gap=Math.max(gap,Math.abs(goal.curve[k]-mem.curve[k])*(k===goal.range[1] ? 1 : .5));
+    const dt=Math.min(100,extra.now-mem.t), tau=120+780*(1-clamp(gap/4,0,1));
+    // (muy lejos de la meta la salida está pegada al blanco o al negro, y la misma zancada se ve la mitad)
+    const pace=STEP81*(1+.25*clamp((gap-94)/16,0,1))*Math.max(1,dt/34);
+    let step=Math.min(1-Math.exp(-dt/tau),pace/Math.max(gap,.001));
+    if (extra.frozen) step=!mem.frozen && gap>4 ? 1 : 0;
+    mem.t=extra.now; mem.frozen=!!extra.frozen;
+    if (step>0) for (const field of ['curve','colors','key']) {
+      const to=goal[field], now=mem[field];
+      for (let i=0;i<now.length;i++) now[i]+=(to[i]-now[i])*step;
+    }
+    if (step>0 || G.sent81!==mem) send81(mem);
+    G.sent81=mem;
+  }
+  function send81({curve,colors,key,tints}) {
+    const {gl,u}=G, bytes=new Uint8Array(512);
+    // La interpolación de las dos partes reconstruye niveles fraccionarios.
+    for (let k=0;k<256;k++) {
+      bytes[2*k]=curve[k];
+      bytes[2*k+1]=Math.round(255*(curve[k]-bytes[2*k]));
+    }
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,G.tone);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE_ALPHA,256,1,0,gl.LUMINANCE_ALPHA,gl.UNSIGNED_BYTE,bytes);
+    sendColors81(colors);
+    gl.uniform3f(u.uKey81,key[0],key[1],key[2]);
+    gl.uniform4f(u.uBase81,tints[0],tints[1],tints[2],tints[3]);
+  }
+  // La medida completa de un cuadro: 96 × 96 puntos sin mezclar zonas de luz distinta (el 1 % de la sonda de
+  // 32 × 24 son ocho puntos), con la misma corrección de exposición de captura que lleva la sonda.
+  function measure81Scene(look, source, crop, extra) {
+    const n=96, m=surface(meter81,n,n), w=source.videoWidth||source.naturalWidth||source.width;
+    const h=source.videoHeight||source.naturalHeight||source.height;
+    m.ctx.imageSmoothingEnabled=false;
+    m.ctx.drawImage(source,crop[0]*w,crop[1]*h,crop[2]*w,crop[3]*h,0,0,n,n);
+    const data=m.ctx.getImageData(0,0,n,n).data;
+    if (extra.capture || extra.hdr) globalThis.flipClonFilm?.compensateProbe(data,extra.capture,extra.hdr);
+    const samples=new Float32Array(3*n*n);
+    for(let i=0,j=0;i<data.length;i+=4,j+=3)toLab(data[i],data[i+1],data[i+2],samples,j);
+    const goal=curve81(look,samples,crop[3]*h/(crop[2]*w));
+    // (la nube de color, con unos mil puntos: su reparto pesa contra un peso previo fijo)
+    const cloud=new Float32Array(3*Math.ceil(n*n/9));
+    for(let i=0;i<cloud.length;i+=3)cloud.set(samples.subarray(9*i,9*i+3),i);
+    goal.colors=colors81(look,cloud,goal.curve);
+    return goal;
+  }
+  function curve81(look, samples, tall) {
+    const out=new Float32Array(256), hist=new Uint32Array(256), total=samples.length/3;
+    let sumC=0;
+    for(let i=0;i<samples.length;i+=3){
+      sumC += Math.hypot(samples[i+1],samples[i+2]);
+      hist[clamp(Math.floor(samples[i]*256),0,255)]++;
+    }
+    const target=look.luz81.slice(), anchors=[.01,.5,.99], x=[], q=look.cdf;
+    const wish=new Float64Array(256);
+    for(let k=0, sum=0; k<256; k++){
+      const p=(sum+.5*hist[k])/total, f=p*(q.length-1), a=Math.min(q.length-2,Math.floor(f));
+      wish[k]=255*(q[a]+(q[a+1]-q[a])*(f-a));
+      sum+=hist[k];
+      while(x.length<3 && sum>=anchors[x.length]*total)x.push(k);
+    }
+    // La curva puede repartir más contraste en escenas desaturadas
+    // o con sombras comprimidas. En esas zonas se filtra la entrada.
+    const neutral=clamp((.056-sumC/total)*100,0,1.45);
+    const shadows=clamp((.24-(x[1]-x[0])/255)/.105,0,1);
+    // Una pendiente alta se ve en los degradados y la textura, no en los planos. Se mide cuánta escena
+    // los tiene (entre 1 y 5 puntos de luz de un punto de la medida al siguiente) y ahí la curva se conforma con menos.
+    const local=zones81(samples,tall);
+    let mild=0;
+    for (let y=1;y<95;y++) for (let x=1;x<95;x++) {
+      const i=3*(96*y+x), g=.5*Math.hypot(samples[i+3]-samples[i-3],samples[i+288]-samples[i-288]);
+      mild+=clamp((g-.007)/.006,0,1)*clamp((.065-g)/.03,0,1)/(94*94);
+    }
+    const slope=Math.min(4.45,Math.max(2.32-.58*clamp((mild-.10)/.18,0,1)+neutral+2.1*shadows,
+      255*(target[1]-target[0])/Math.max(1,x[1]-x[0]),
+      255*(target[2]-target[1])/Math.max(1,x[2]-x[1])));
+
+    const raw=wish.slice();
+    for(let k=0;k<256;k++) {
+      let sum=0;
+      for(let j=-3;j<=3;j++)sum+=(4-Math.abs(j))*raw[clamp(k+j,0,255)];
+      wish[k]=sum/16;
+    }
+    // Si el sujeto con color ocupa una parte pequeña de una escena neutra,
+    // alinear solo los extremos en su interior. La mediana del fondo no
+    // debe comprimir los rasgos del sujeto. El peso no depende de su posición.
+    const avg = sumC/total, span = (x[2]-x[0])/255;
+    const compress = (target[2]-target[1]) / Math.max(.01,(x[2]-x[1])/255);
+    const preserve = softDetail(look) ? clamp((.036-avg)/.014,0,1)*clamp((.95-compress)/.25,0,1) : 0;
+    const gain = Math.min(2,(target[2]-target[0])/Math.max(.05,span));
+    const key=[preserve,gain,target[0]-gain*x[0]/255];
+    const dark = look.palette[0], base = look.palette[look.shares.indexOf(Math.max(...look.shares))];
+    const accent = look.palette.reduce((p,q) => q[0] < base[0] &&
+      Math.hypot(q[1],q[2]) > Math.hypot(p[1],p[2]) ? q : p, dark);
+    const tints=[.68*dark[1]+.32*accent[1], .68*dark[2]+.32*accent[2], base[1],base[2]];
+    // Reservar espacio para las colas que añade el grano al final.
+    const grain = grainOctaves(look);
+    if (grain) {
+      const sigma = Math.hypot(...grain.a)*(softDetail(look) ? .55 : 1);
+      target[0] += Math.min(.5*(target[1]-target[0]),.95*sigma);
+      target[2] -= Math.min(.5*(target[2]-target[1]),.4*sigma);
+    }
+    if (look.glow) target[1] -= Math.min(.012*look.glow.amount,.4*(target[1]-target[0]));
+    // Los rasgos que pasan por fuera de la curva corren los cuantiles de la salida. Se ensaya la curva
+    // sobre la misma medida y se corrige el blanco de cada ancla por lo que le faltó.
+    const aim=target.slice();
+    for (let turn=0;turn<3;turn++) {
+      bend81(wish,x,aim,slope,preserve,out);
+      if (turn<2) trial81(samples,local,out,look.luz81,anchors).forEach((v,i)=>{
+        aim[i]=clamp(aim[i]+.9*(target[i]-v),target[i]-.07,target[i]+(i===2 ? .05 : .07));
+      });
+    }
+    return {curve:out,key,tints,range:x};
+  }
+  function bend81(wish, x, target, slope, preserve, out) {
+    const t=wish.slice(), y=[];
+    // Error mínimo en norma infinito de los tres anclajes. Dos anclas
+    // coincidentes no pueden separar dos tonos por más que se estire.
+    let err=0;
+    for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)
+      err=Math.max(err,(255*(target[j]-target[i])-slope*(x[j]-x[i]))*.5);
+    for(let i=0;i<3;i++){
+      let lo=0, hi=255;
+      for(let j=0;j<3;j++){
+        lo=Math.max(lo,255*target[j]-err-slope*Math.max(0,x[j]-x[i]));
+        hi=Math.min(hi,255*target[j]+err+slope*Math.max(0,x[i]-x[j]));
+      }
+      y.push(clamp(target[i]*255,lo,hi));
+    }
+    // Limitar la curva de cuantiles con los conos de las anclas.
+    // La media de los dos barridos centra la transición.
+    const fwd=new Float64Array(256);
+    for(let k=0;k<256;k++){
+      for(let j=0;j<3;j++)t[k]=clamp(t[k],y[j]-slope*Math.max(0,x[j]-k),y[j]+slope*Math.max(0,k-x[j]));
+      if (preserve && k>x[0] && k<x[2]) {
+        const j=k<=x[1]?0:1;
+        const line=y[j]+(y[j+1]-y[j])*(k-x[j])/(x[j+1]-x[j]);
+        t[k]+=.72*preserve*(line-t[k]);
+      }
+      // Reducir la amplificación del ruido cerca de la mediana.
+      const dist=Math.abs(k-x[1]);
+      const weight=.65*Math.max(0,1-dist/10);
+      if (dist>0 && weight>0 && k>x[0] && k<x[2]) {
+        const delta=t[k]-y[1];
+        t[k]+=weight*(clamp(delta,-.8*dist,.8*dist)-delta);
+      }
+      fwd[k]=k?clamp(t[k],fwd[k-1],fwd[k-1]+slope):t[k];
+    }
+    let back=t[255];
+    for(let k=255;k>=0;k--){
+      back=clamp(t[k],back-slope,back);
+      out[k]=.5*(fwd[k]+back);
+    }
+  }
+  // Lo mismo que hace el sombreador con la luz de cada zona (ver LOCAL81), en la medida de 96 × 96.
+  function zones81(samples, tall) {
+    const n=96, m=new Float32Array(n*n), v=new Float32Array(n*n), tmp=new Float32Array(n*n);
+    for (let i=0;i<n*n;i++) { m[i]=samples[3*i]; v[i]=m[i]*m[i]; }
+    for (const [step,sigma] of [[1,LOCAL81.size*n],[n,LOCAL81.size*n/tall]]) {
+      const k=[0,1,2,3].map(i=>Math.exp(-i*i/(2*sigma*sigma))), sum=k[0]+2*(k[1]+k[2]+k[3]);
+      for (const f of [m,v]) {
+        tmp.set(f);
+        for (let i=0;i<n*n;i++) {
+          const at=step===1 ? i%n : Math.floor(i/n);
+          let s=k[0]*tmp[i];
+          for (let j=1;j<4;j++) s+=k[j]*(tmp[i-Math.min(at,j)*step]+tmp[i+Math.min(n-1-at,j)*step]);
+          f[i]=s/sum;
+        }
+      }
+    }
+    for (let i=0;i<n*n;i++) v[i]=Math.max(0,v[i]-m[i]*m[i]);
+    return {m,v};
+  }
+  function trial81(samples, {m,v}, curve, [black,,white], anchors) {
+    const n=m.length, bins=new Uint32Array(1024), out=[];
+    const tone=L=>{ const p=clamp(L*256-.5,0,255), a=Math.floor(p), b=Math.min(255,a+1); return (curve[a]+(curve[b]-curve[a])*(p-a))/255; };
+    for (let i=0;i<n;i++) {
+      const L=samples[3*i], s=clamp(((tone(L+.02)-tone(L-.02))*25-.9)/1.1,0,1), steep=s*s*(3-2*s);
+      const limit=LOCAL81.eps+(LOCAL81.noise-LOCAL81.eps)*steep, drawing=limit/(v[i]+limit)*(L-m[i]);
+      const p=tone(L-drawing), e=clamp((Math.abs(drawing)-.004)/.026,0,1), line=drawing*(1+(LOCAL81.gain-1)*e*e*(3-2*e)), room=Math.max(.0001,line<0 ? p-black : white-p);
+      bins[clamp(Math.floor(1024*(p+line*room/(room+Math.abs(line)))),0,1023)]++;
+    }
+    // (cada cuantil, promediado con sus vecinos: un reflejo que ronda el 1 % del cuadro no lo hace saltar)
+    for (const q of anchors) {
+      let sum=0, mass=0, at=0;
+      for (let k=0;k<1024;k++) {
+        const part=Math.max(0,Math.min(sum+bins[k],(q+.005)*n)-Math.max(sum,(q-.005)*n));
+        mass+=part; at+=part*(k+.5)/1024; sum+=bins[k];
+      }
+      out.push(at/mass);
+    }
+    return out;
+  }
+  // Base y detalle (K5-C). La curva anclada aplana las luces —donde vive una cara— y estira las sombras; si se
+  // aplica igual a todo, borra ojos y boca y amplifica el ruido. Se separa la luz de cada zona (su promedio,
+  // que respeta los bordes fuertes: a = varianza / (varianza + EPS)) de su dibujo: la curva mueve la zona y el
+  // dibujo pasa con ganancia propia. Dos momentos de la luz, a escala reducida y en 16 bits por valor.
+  const FRAG81 = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    varying vec2 vT;
+    uniform sampler2D uA;
+    uniform vec4 uBox;
+    uniform vec2 uStep;
+    uniform float uK[5];           // uK[0] = 0: reducir; si no, desenfocar
+    float light(vec3 c) {
+      c = pow(c, vec3(2.2));
+      return dot(pow(vec3(dot(c,vec3(.41222147,.53633254,.05144599)),dot(c,vec3(.21190350,.68069955,.10739696)),
+        dot(c,vec3(.08830246,.28171884,.62997870))),vec3(1./3.)), vec3(.21045426,.79361779,-.00407205));
+    }
+    vec2 two(vec2 q) { vec4 t = texture2D(uA, q); return t.xz + t.yw/255.; }
+    void main() {
+      vec2 s = vec2(0.);
+      if (uK[0] > 0.) {
+        s = two(vT)*uK[0];
+        for (int i = 1; i < 5; i++) s += (two(vT + uStep*float(i)) + two(vT - uStep*float(i)))*uK[i];
+      } else for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+        float L = light(texture2D(uA, uBox.xy + vT*uBox.zw + (vec2(float(i),float(j)) - 1.5)*.25*uStep).rgb);
+        s += vec2(L, L*L)/16.;
+      }
+      s = clamp(s, 0., 1.)*255.;
+      gl_FragColor = vec4(floor(s.x)/255., fract(s.x), floor(s.y)/255., fract(s.y));
+    }`;
+  function local81(look, from, crop, w, h) {
+    const gl=G.gl, cw=Math.min(w,Math.round(2/LOCAL81.size)), ch=Math.max(8,Math.round(cw*h/w));
+    if (!G.env81) {
+      const prog=G.program(VERT2,FRAG81), at=name=>gl.getUniformLocation(prog,name);
+      G.env81={prog,box:at('uBox'),step:at('uStep'),k:at('uK'),weights:new Float32Array(5)};
+      gl.useProgram(prog); gl.uniform1i(at('uA'),4);
+    }
+    const a=target('l81a',cw,ch), b=target('l81b',cw,ch), P=G.env81, k=P.weights;
+    const run=(tex,to,x,y)=>{
+      gl.bindFramebuffer(gl.FRAMEBUFFER,to.fb);
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D,tex);
+      gl.uniform2f(P.step,x,y); gl.uniform1fv(P.k,k);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    };
+    gl.useProgram(P.prog); gl.viewport(0,0,cw,ch);
+    gl.uniform4f(P.box,crop[0],crop[1],crop[2],crop[3]);
+    k.fill(0); run(from,a,crop[2]/cw,crop[3]/ch);
+    const sigma=LOCAL81.size*cw;
+    let sum=0;
+    for (let i=0;i<5;i++) { k[i]=Math.exp(-i*i/(2*sigma*sigma)); sum+=i?2*k[i]:k[i]; }
+    for (let i=0;i<5;i++) k[i]/=sum;
+    run(a.tex,b,1/cw,0); run(b.tex,a,0,1/ch);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D,null);
+    gl.useProgram(G.prog);
+    gl.uniform4f(G.u.uDetail81,LOCAL81.eps,LOCAL81.gain,look.luz81[0],look.luz81[2]);
+    return a.tex;
+  }
+  // En la mezcla final uFrom negativo lleva el techo de L. Conservar la
+  // expresión original para no alterar el redondeo de los looks anteriores.
+  function shoulder81() {
+    return `
+      if (uMode > 2.5 && uFrom < 0.) {
+        vec3 base = lin(texture2D(uA, vT).rgb);
+        vec3 halo = uGain * lin(texture2D(uB, vT).rgb);
+        float ceiling = pow(-uFrom, 3.);
+        float level = dot(base, vec3(.2126,.7152,.0722));
+        halo *= (.24 + .60*smoothstep(0.,.45*ceiling,level)) * (1. - smoothstep(.4*ceiling, ceiling, level));
+        gl_FragColor = vec4(enc(uEnergy * (base + halo)), 1.);
+        return;
+      }
+      if (uMode > 2.5) { gl_FragColor = vec4(enc(uEnergy * (lin(texture2D(uA, vT).rgb) + uGain * lin(texture2D(uB, vT).rgb))), 1.); return; }
+`;
+  }
+  function shader81() {
+    return `
+      uniform sampler2D uColors81;
+      uniform float uPhoto81;
+      vec3 display81(vec3 c) {
+        vec3 l = pow(c,vec3(2.2));
+        return mix(12.92*l,1.055*pow(l,vec3(1./2.4))-.055,step(vec3(.0031308),l));
+      }
+      uniform sampler2D uLocal81;    // luz media de la zona y media de su cuadrado, dos bytes cada una
+      uniform vec4 uDetail81;        // varianza a partir de la que un borde es borde, ganancia del dibujo, negro y blanco de la referencia
+      uniform vec4 uBase81;
+      // Promediar solo vecinos de tono parecido, sin atravesar bordes.
+      float near81(vec2 q, vec3 center) {
+        vec3 d = lab(source(q))-center;
+        return d.x * (1.-smoothstep(.006,.022,length(d)));
+      }
+      float tone81(float L) { return dot(texture2D(uTone,vec2(L,.5)).ra, vec2(1.,1./255.)); }
+      uniform vec3 uKey81;
+      void response81(inout vec3 p, vec3 inputColor, vec2 at, vec3 raw) {
+        float keep = 0.;
+        if (uPhoto81 > 1.5 && uKey81.x > 0.) {
+          // El entorno se mide en el propio cuadro, también en movimiento.
+          vec2 pos = vec2(uMirror > .5 ? 1.-at.x : at.x,at.y);
+          vec2 dx = vec2(.011,0.), dy = vec2(0.,.011*uRes.x/uRes.y);
+          vec3 nearRGB = texture2D(uBlur,pos+dx).rgb + texture2D(uBlur,pos-dx).rgb
+                       + texture2D(uBlur,pos+dy).rgb + texture2D(uBlur,pos-dy).rgb;
+          float local = length(lab(nearRGB*.25).yz);
+          keep = uKey81.x * smoothstep(.009,.045,mix(length(inputColor.yz),local,.74));
+        }
+        vec3 sides = vec3(0.);         // luz de los dos lados de un borde y cuánto es borde
+        // Un borde lejano no debe teñir una superficie lisa. Acotar
+        // la contribución de la ventana óptica en el espacio de la tabla.
+        vec3 key = inputColor;
+        if (uSoftDetail > .5) {
+          vec3 center = lab(raw), d = inputColor-center;
+          key = center + d * inversesqrt(1. + 62500.*dot(d,d));
+        }
+        if (uPhoto81 > 1.5) {
+          float L = lab(raw).x;
+          vec4 t = texture2D(uLocal81,vec2(uMirror > .5 ? 1.-at.x : at.x,at.y));
+          vec2 zone = t.xz + t.yw/255.;
+          float spread = max(0.,zone.y-zone.x*zone.x);
+          float reach = sqrt(spread);
+          sides = vec3(zone.x-reach,zone.x+reach,spread/(spread+.003));
+          // Donde la curva aplasta, el dibujo son los rasgos: pasa entero. Donde estira es ruido: se
+          // aparta solo lo pequeño, sin halo.
+          float slope = (tone81(L+.02)-tone81(L-.02))*25.;
+          float steep = smoothstep(.9,2.,slope);
+          if (steep > 0.) {
+            vec2 dx = vec2(1./uRes.x,0.), dy = vec2(0.,1./uRes.y);
+            vec3 center = lab(raw);
+            L += .20*steep*(near81(at+dx,center)+near81(at-dx,center)+near81(at+dy,center)+near81(at-dy,center));
+          }
+          float limit = mix(uDetail81.x,${LOCAL81.noise},steep);
+          float drawing = limit/(spread+limit)*(L-zone.x);
+          p.x = tone81(L-drawing);
+          float line = drawing*mix(1.,uDetail81.y,smoothstep(.004,.03,abs(drawing))), room = max(.0001,line < 0. ? p.x-uDetail81.z : uDetail81.w-p.x);
+          p.x += line*room/(room+abs(line));
+          L = mix(key.x,inputColor.x,uKey81.x);
+          p.x = mix(p.x,clamp(uKey81.y*L+uKey81.z,0.,1.),keep);
+        }
+        float warm = dot(key.yz,vec2(.8,.6));
+        vec2 uv = vec2(.5+warm/.4, key.x);
+        p.yz = (texture2D(uColors81,uv).rg*255.-128.)/400.;
+        if (sides.z > .02) {
+          // Un borde es mezcla de sus dos lados, no una tercera materia: sin esto los medios que hay
+          // entre un pelo oscuro y una cara clara toman el color de los medios de la referencia.
+          vec2 one = (texture2D(uColors81,vec2(uv.x,sides.x)).rg*255.-128.)/400.;
+          vec2 two = (texture2D(uColors81,vec2(uv.x,sides.y)).rg*255.-128.)/400.;
+          p.yz = mix(p.yz,mix(one,two,clamp((key.x-sides.x)/max(.001,sides.y-sides.x),0.,1.)),sides.z);
+        }
+        if (uPhoto81 > 1.5 && uKey81.x > 0.) {
+          vec2 light = (texture2D(uColors81,vec2(.56,.84)).rg*255.-128.)/400.;
+          vec2 base = mix(uBase81.xy,uBase81.zw,smoothstep(.20,.65,p.x));
+          base = mix(base,light,smoothstep(.71,.87,p.x));
+          p.yz = mix(p.yz,base,.98*uKey81.x);
+          vec2 tint = light * .62 + .3*uBase81.xy;
+          p.yz = mix(p.yz,tint,keep*.91);
+        }
+      }`;
   }
   function keep(look) {
     let n = 1;
@@ -4525,7 +5196,7 @@
         S.scene.samples = fresh.samples; S.scene.follow = mix;
         S.scene.version = (S.scene.version || 0) + 1;
       }
-      S.sceneAt = started;
+      S.sceneAt = S.scene.at = started;
     }
     const reveal = started - S.revealAt < REVEAL_MS && opts.path !== 'capture' ? (started - S.revealAt) / REVEAL_MS : 2;
     const cut = mask && S.figOn;
@@ -4535,7 +5206,7 @@
     // no se repite nunca y deja lejos dos cuadros cercanos; el ×64 separa las semillas lo bastante para
     // que el sorteo del grano no se parezca ni entre cuadros a minutos de distancia.
     const seed = opts.path === 'capture' && opts.motion && Number.isFinite(opts.cuadro) ? ((opts.cuadro * 0.6180339887498949) % 1) * 64 : (Math.floor(started / 66) % 97) / 97;
-    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed, follow: S.scene.follow, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
+    const textured = draw(cut ? figureLook(look) : look || NEUTRAL, source, crop, w, h, S.scene, { mirror, aim, reveal, seed, follow: S.scene.follow, now: started, still, frozen: quieta, mask: cut ? mask : null, back: cut ? backOf(look) : null, capture: cap, hdr: opts.hdr, preview: opts.path !== 'capture' });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = !(look && (look.pixel || look.limited));
@@ -4769,6 +5440,24 @@
     const kOwn = Math.round(PASS_M * own / N), part = (from, count, keep) => { let out = ''; for (let k = 0; k < keep; k++) out += look.ot.substr((from + Math.min(count - 1, Math.floor((k + 0.5) * count / keep))) * 6, 6); return out; };
     return { ot: (kOwn ? part(0, own, kOwn) : '') + (PASS_M - kOwn ? part(own, N - own, PASS_M - kOwn) : ''), own: kOwn };
   }
+  // El bloque de «color y luz de la foto» (142): 20 números de color, 3 de luz y, si el look los midió, los del
+  // grano por tamaños (4 pesos, finura, cantidad con que se midieron y color). Van en f32 y se guardan con seis
+  // decimales: vuelven exactos.
+  function block81(look) {
+    if (!anchored81(look)) return null;
+    const g = grainOctaves(look) && look.grain;
+    return look.color81.concat(look.luz81, g ? [...g.oct, g.fine, g.was || g.amount, g.color || 0] : []);
+  }
+  function unblock81(look, list) {
+    const g = list.slice(23), was = { ...look.grain };
+    if (list.some(v => !Number.isFinite(v))) return;
+    if (g.length) {
+      if (g.some(v => v < 0) || g.slice(0, 4).some(v => v > 1) || !(g[4] >= 1 && g[4] <= 8192) || !(g[5] > 0 && g[5] <= 10) || g[6] > 1) return;
+      Object.assign(look.grain, { oct: g.slice(0, 4), fine: g[4], was: g[5], color: g[6] });
+    }
+    look.color81 = list.slice(0, 20); look.luz81 = list.slice(20, 23);
+    if (!anchored81(look)) { delete look.color81; delete look.luz81; look.grain = was; }
+  }
   // («bare»: sin nombre ni lo que cada quien le pone —la figura—; para saber si dos looks son el mismo)
   function pack(look, bare) {
     look = texturaFuera(look);   // «texturas»: la textura es de este teléfono; el look viaja con su grano (y su trama)
@@ -4779,7 +5468,8 @@
     const optics = !!(look.ca || look.edgeW);
     const layout = look.layout?.length === 36 ? look.layout : null;
     const ownTag = !!look.own && !look.grade && !look.inkLift && !(look.transferV >= 2);
-    const buf = new DataView(new ArrayBuffer((look.grade ? 15 : look.inkLift ? 2 : look.transferV >= 2 || ownTag ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
+    const photo = block81(look);
+    const buf = new DataView(new ArrayBuffer((photo ? 2 + photo.length * 4 : 0) + (look.grade ? 15 : look.inkLift ? 2 : look.transferV >= 2 || ownTag ? 1 : 0) + (softDetail(look) ? 1 : 0) + (layout ? 37 : 0) + (look.print ? 23 : 0) + (optics ? 8 : 0) + treatment.length + 4 + name.length + K * 8 + 1 + (PASS_NUMS.length + (v2 ? PASS_NUMS2.length : 0)) * 4 + 3 + (cdf.length + fig.length + ramp.length * 2) * 2 + 4 + M * 3 + 1));
     let o = 0;
     const u8 = v => { buf.setUint8(o, v); o += 1; }, u16 = v => { buf.setUint16(o, clamp(Math.round(v), 0, 65535)); o += 2; }, i16 = v => { buf.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f32 = v => { buf.setFloat32(o, v); o += 4; };
     u8(v3 ? PASS_V3 : v2 ? PASS_V2 : PASS_V); u8((look.limited ? 1 : 0) | (look.figure && !bare ? 2 : 0) | (look.named && !bare ? 4 : 0) | (v3 && v2 ? 8 : 0) | (look.absoluteTone ? 16 : 0) | (look.bandPal ? 32 : 0) | (look.print ? 64 : 0) | (optics ? 128 : 0)); u8(K); u8(name.length);
@@ -4803,6 +5493,8 @@
     if (layout) { u8(36); layout.forEach(u8); }
     if(look.grade) {u8(look.transferLight ? 134 : look.linearLight ? 131 : 130);look.grade.forEach(u8);} else if (look.inkLift) { u8(look.transferV===5 ? 138 : look.transferV===4 ? 136 : look.transferV===3 ? 133 : 129); u8(look.inkLift); } else if (look.transferV >= 2) u8(look.transferV===6 ? 139 : look.transferV===5 ? 137 : look.transferV===4 ? 135 : look.transferV===3 ? 132 : 128);
     else if (ownTag) u8(140);                                       // «el color es el look»
+    if (softDetail(look)) u8(141);                                  // «detalle sobre lo difuso» (K5-A): solo el look que lo lleva; los demás enlaces no cambian
+    if (photo) { u8(142); u8(photo.length); photo.forEach(f32); }    // «color y luz de la foto» (K1-A y K2-A): igual, solo el look que los lleva
     u8(0);                                                          // el cierre (con él, el texto acaba en letra o número: un chat no le come el final)
     return new Uint8Array(buf.buffer);
   }
@@ -4849,6 +5541,16 @@
       const transferV=ext===139 ? 6 : ext===137 || ext===138 ? 5 : ext===135 || ext===136 ? 4 : ext===132 || ext===133 ? 3 : ext===128 || ext===129 ? 2 : 0;
       const ownHue = ext===140;
       if (transferV || grade || ownHue) ext = u8();
+      // (un FLIP de antes de K5-A no conoce el 141: no lee ese enlace —no entra nada— y sigue como estaba)
+      const detail = ext===141;
+      if (detail) ext = u8();
+      let photo = null;                                             // (el 142, igual: un FLIP anterior no lee ese enlace)
+      if (ext===142) {
+        const count = u8();
+        if (count !== 23 && count !== 30) return null;
+        photo = Array.from({length:count}, () => +f32().toFixed(6));
+        ext = u8();
+      }
       if (ext !== 0 || o!==bytes.length) return null;
       const n = (key, def, lo, hi) => (num[key] == null ? def : clamp(num[key], lo, hi));
       const three = key => (num[key + '.0'] == null || num[key + '.1'] == null || num[key + '.2'] == null ? null : [clamp(num[key + '.0'], 0, 1), clamp(num[key + '.1'], -0.5, 0.5), clamp(num[key + '.2'], -0.5, 0.5)]);
@@ -4881,6 +5583,8 @@
       if (look.glow && num['glow.from'] != null) look.glow.from = clamp(num['glow.from'], 0.05, 1);
       if (look.glow && tint) look.glow.tint = tint.map(v => clamp(v, 0, 4));
       if (num['clarity.gain'] != null && num['clarity.size'] != null) look.clarity = { gain: clamp(num['clarity.gain'], 0, 3), size: clamp(num['clarity.size'], 0.001, 0.2) };
+      if (detail) { look.softDetail = true; if (!softDetail(look)) delete look.softDetail; }   // (sin suavidad válida no hay nada que recuperar: ruta de siempre)
+      if (photo) unblock81(look, photo);
       if (treatment) look.film = treatment;
       if (flags & 2) look.figure = true;
       const name = rawName.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 18);

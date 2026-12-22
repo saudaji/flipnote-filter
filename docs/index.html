@@ -11910,7 +11910,9 @@ let _camPideTurno = 0, _camPideOrden = null;
 async function _camAjusta() {
   const track = stream && stream.getVideoTracks()[0], turno = ++_camPideTurno;
   if (!track || track.readyState !== 'live' || typeof track.applyConstraints !== 'function' || !track.getSettings) return false;
-  const vale = (v, si) => (v && (v.ideal ?? v.exact)) || si;
+  // (Chrome devuelve { ideal: 24 } como 24 a secas: sin leer el número, la cámara nunca «quedaba puesta», se le
+  //  repetía la orden sin parar hasta la toma y la medida de los 24 no llegaba a correr)
+  const vale = (v, si) => (typeof v === 'number' ? v : v && (v.ideal ?? v.exact)) || si;
   const puesta = m => { const c = (track.getConstraints && track.getConstraints()) || {}; return vale(c.width, CAM_PIDE.w) === m.w && vale(c.frameRate, CAM_PIDE.fps) === m.fps; };
   if (puesta(_camPide())) return true;
   const lista = () => turno === _camPideTurno && track.readyState === 'live' && stream && stream.getVideoTracks()[0] === track

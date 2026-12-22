@@ -351,7 +351,8 @@
           iso, ...(o.sinTiempo ? {} : { exposureTime }) };
       };
     }
-    track.getConstraints = () => applied;
+    // (como Chrome: lo pedido con { ideal } se lee de vuelta como el valor a secas)
+    track.getConstraints = () => (live.obedece ? Object.fromEntries(Object.entries(applied || {}).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).join() === 'ideal' ? v.ideal : v])) : applied);
     track.applyConstraints = async next => {
       applied = next || {};
       if (live.obedece) {

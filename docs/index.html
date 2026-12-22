@@ -15767,12 +15767,12 @@ let camRecordingJob = null;
 const FLIP_FUENTE_FINA = new Set(['FILM', 'CLON', 'CHISPA', 'BRASA', 'ESPECTRO', 'ESCANER', 'PRENSA', 'COMIC']);
 // ── Lo que el aparato sostiene ──
 // Una toma de 1080 a la que le falta uno de cada tres cuadros es peor que una de 720 entera. Medido en un Pixel 10 Pro XL
-// a 1080, sin cuadro propio: COMIC 52 % de los huecos, ESCÁNER 42 %, ESPECTRO 39 %, CHISPA 25 %; a 720, de 0 a 16 %. Cada cámara
+// a 1080, sin cuadro propio: ESCÁNER 42 % de los huecos, ESPECTRO 39 %, CHISPA 25 %; a 720, 0 %. Cada cámara
 // tiene su escalón: 0, 1080; 1, 720 (FILM: archivo de 1080 revelado a 1280, como antes); 2, 720 con la copia rápida de la cámara. El tamaño no cambia a
 // media toma: se aprende al cerrarla y vale desde la siguiente. Se guarda en 'flip.toma.escalon' { CÁMARA: escalón }.
 const FLIP_ESCALON = {
   lados: [0, 720, 720],
-  fabrica: IS_ANDROID ? { COMIC: 2, ESCANER: 1, ESPECTRO: 1, CHISPA: 1 } : {},
+  fabrica: IS_ANDROID ? { ESCANER: 1, ESPECTRO: 1, CHISPA: 1 } : {},
   avisos: {},
   leidos() { try { return JSON.parse(localStorage.getItem('flip.toma.escalon')) || {}; } catch (_) { return {}; } },
   de(family) { const n = this.leidos()[family] ?? this.fabrica[family] ?? 0; return Math.max(0, Math.min(2, n | 0)); },

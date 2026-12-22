@@ -82,6 +82,11 @@ const nightVision = (() => {
     toneCache.set(contrast, lut);
     return lut;
   }
+  function hash(x, y, seed) {
+    let n = Math.imul(x + 1 ^ seed, 0x2c1b3c6d) ^ Math.imul(y + 1 ^ (seed >>> 3), 0x297a2d39);
+    n = Math.imul(n ^ (n >>> 15), 0x85ebca6b);
+    return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
+  }
 
   const states = new WeakMap();
   function stateFor(ctx, w, h, source) {
@@ -199,20 +204,13 @@ const nightVision = (() => {
     const stillFactor = still ? 1 / Math.sqrt(Math.max(1, exposure / 33.3)) : 1;
     const read = 0.0013 * noiseScale * stillFactor, shot = 0.00026 * noiseScale * noiseScale * stillFactor * stillFactor;
     if (noiseScale > 0) {
-      // (dos sorteos por punto lógico, sumados: hash(lx, ly, semilla) + hash(lx + 131, ly + 71, otra semilla);
-      //  la mitad de cada uno solo depende de la columna y se calcula una vez por cuadro)
-      if (!state.colA) { state.colA = new Int32Array(w); state.colB = new Int32Array(w); }
-      const colA = state.colA, colB = state.colB, seedB = seed ^ 0x5bd1e995, read2 = read * read;
-      for (let x = 0; x < w; x++) { const lx = (x * toLogical) | 0; colA[x] = Math.imul(lx + 1 ^ seed, 0x2c1b3c6d); colB[x] = Math.imul(lx + 132 ^ seedB, 0x2c1b3c6d); }
       for (let y = 0, p = 0; y < h; y++) {
         const ly = (y * toLogicalY) | 0;
-        const rowA = Math.imul(ly + 1 ^ (seed >>> 3), 0x297a2d39), rowB = Math.imul(ly + 72 ^ (seedB >>> 3), 0x297a2d39);
         for (let x = 0; x < w; x++, p++) {
+          const lx = (x * toLogical) | 0;
           const s = signal[p];
-          let m = colA[x] ^ rowA, n = colB[x] ^ rowB;
-          m = Math.imul(m ^ (m >>> 15), 0x85ebca6b); n = Math.imul(n ^ (n >>> 15), 0x85ebca6b);
-          const grain = ((m ^ (m >>> 13)) >>> 0) / 4294967296 + ((n ^ (n >>> 13)) >>> 0) / 4294967296 - 1;
-          signal[p] = s + grain * 2.45 * Math.sqrt(read2 + shot * s);
+          const grain = hash(lx, ly, seed) + hash(lx + 131, ly + 71, seed ^ 0x5bd1e995) - 1;
+          signal[p] = s + grain * 2.45 * Math.sqrt(read * read + shot * s);
         }
       }
     }

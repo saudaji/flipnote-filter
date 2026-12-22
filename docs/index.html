@@ -11668,7 +11668,8 @@ function _camPide() {
   try {
     if (camMode !== 'video' || _getSafeActiveTab() !== 'cam' || window.flipPortal?.active) return CAM_PIDE;
     const fina = _flipResolutionId() === 'high' && _flipFuenteFina(camFamily);
-    return { w: fina ? 1920 : 1280, h: fina ? 1080 : 720, fps: !_cam24No && _camFpsToma() === 24 ? 24 : 30 };
+    const entera = fina && (camFamily === 'FILM' || !FLIP_ESCALON.de(camFamily));
+    return { w: entera ? 1920 : 1280, h: entera ? 1080 : 720, fps: !_cam24No && _camFpsToma() === 24 ? 24 : 30 };
   } catch (_) { return CAM_PIDE; }                          // (al arrancar la página todavía no hay modo ni familia)
 }
 function _camFpsToma() { return camFamily === 'FILM' ? 24 : camFpsEnabled ? Math.max(1, camFpsTarget) : 30; }
@@ -11676,7 +11677,9 @@ let _camPideTurno = 0, _camPideOrden = null;
 async function _camAjusta() {
   const track = stream && stream.getVideoTracks()[0], turno = ++_camPideTurno;
   if (!track || track.readyState !== 'live' || typeof track.applyConstraints !== 'function' || !track.getSettings) return false;
-  const vale = (v, si) => (v && (v.ideal ?? v.exact)) || si;
+  // (Chrome devuelve { ideal: 24 } como 24 a secas: sin leer el número, la cámara nunca «quedaba puesta», se le
+  //  repetía la orden sin parar hasta la toma y la medida de los 24 no llegaba a correr)
+  const vale = (v, si) => (typeof v === 'number' ? v : v && (v.ideal ?? v.exact)) || si;
   const puesta = m => { const c = (track.getConstraints && track.getConstraints()) || {}; return vale(c.width, CAM_PIDE.w) === m.w && vale(c.frameRate, CAM_PIDE.fps) === m.fps; };
   if (puesta(_camPide())) return true;
   const lista = () => turno === _camPideTurno && track.readyState === 'live' && stream && stream.getVideoTracks()[0] === track
@@ -11877,8 +11880,9 @@ function applyCamAspect(aw, ah) {
     // Keep panel state
     if (asciiPanelOpen) document.body.classList.add('ascii-edit');
   }
-  // Only restart camera when in cam tab
-  if (stream && activeTab === 'cam') startCamera(facingMode).catch(cameraFailed);
+  // El formato solo cambia el recorte: la cámara, si está viva, se queda como está. (Antes se abría otra encima de la que había; en
+  // Android las dos comparten captura y, al pasar después a VIDEO de 1080, un Pixel 10 se quedaba en 960 × 1280.)
+  if (stream && activeTab === 'cam' && !stream.getVideoTracks().some(t => t.readyState === 'live')) startCamera(facingMode).catch(cameraFailed);
 }
 
 document.querySelectorAll('.asp-btn').forEach(btn => {
@@ -12126,7 +12130,7 @@ function awaitCamFrame(due, minInterval) {
 // Grabando con una cámara de imagen fina, el visor enseña el cuadro que se acaba de grabar en vez de pintar el suyo
 // aparte: lo que se ve es lo que queda en el archivo (el mismo grano, el mismo destello) y se pinta una vez, no dos.
 // FILM ya lo hace por su cuenta (su «rollo»); las de punto gordo se quedan con su visor, que se pinta a su rejilla.
-const FLIP_VISOR_TOMA = new Set(['CLON', 'COMIC', 'PRENSA', 'CHISPA', 'BRASA', 'ESPECTRO']);
+const FLIP_VISOR_TOMA = new Set(['CLON', 'COMIC', 'PRENSA', 'CHISPA', 'BRASA', 'ESPECTRO', 'ESCANER']);
 function _visorDeLaToma() {
   const job = camRecordingJob;
   return !!(job && job.lienzo && recorder && recorder.state === 'recording' && FLIP_VISOR_TOMA.has(camFamily) && !camStickers.length && !globalThis.flipToma?.doble);
@@ -14415,7 +14419,7 @@ function _getFlipRecordDimensions(sourceCanvas = null, options = {}) {
   // Medidas pares: H.264 trabaja en bloques de 2 × 2 y un lado impar acaba en un archivo
   // que algunos importadores rechazan.
   const even = n => Math.max(2, Math.round(n / 2) * 2);
-  const shortSide = even(res.base);
+  const shortSide = even(options.lado ? Math.min(options.lado, res.base) : res.base);
   if (aw <= ah) return { width: shortSide, height: even(shortSide * ah / aw), aspect };
   return { width: even(shortSide * aw / ah), height: shortSide, aspect };
 }
@@ -14587,6 +14591,7 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
       mime: recState.mime,
       steady: canvasCapture.steady || 0,                     // (cuadros a paso fijo: el MP4 lo declara así)
       lienzo: canvasCapture.canvas || null,                  // (el cuadro que se acaba de grabar)
+      familia: options.familia || '',
       stats: canvasCapture.stats || null,                    // (cuántos cuadros se pintaron, recuperaron y faltaron)
       audio: !!audioReady,                                   // (la toma debería traer sonido)
       reloj: audioReady && flipAudioEngine.ctx && !_flipMicDirecto(flipAudioEngine) ? { ctx: flipAudioEngine.ctx, a: flipAudioEngine.ctx.currentTime, p: performance.now() } : null,
@@ -15531,7 +15536,33 @@ let camRecordingJob = null;
 // la copia rápida de 360 (sensor.js, fino). Son las mismas que en FOTO revelan la toma del sensor (SENSOR_STILL_FAMILIES),
 // más ESCÁNER. A las de punto gordo no les sirve: muestrean menos que eso (con más líneas, algunas solo dan moaré).
 const FLIP_FUENTE_FINA = new Set(['FILM', 'CLON', 'CHISPA', 'BRASA', 'ESPECTRO', 'ESCANER', 'PRENSA', 'COMIC']);
-function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipResolutionId() !== 'low'; }
+// ── Lo que el aparato sostiene ──
+// Una toma de 1080 a la que le falta uno de cada tres cuadros es peor que una de 720 entera. Medido en un Pixel 10 Pro XL
+// a 1080, sin cuadro propio: ESCÁNER 42 % de los huecos, ESPECTRO 39 %, CHISPA 25 %; a 720, 0 %. Cada cámara
+// tiene su escalón: 0, 1080; 1, 720 (FILM: archivo de 1080 revelado a 1280, como antes); 2, 720 con la copia rápida de la cámara. El tamaño no cambia a
+// media toma: se aprende al cerrarla y vale desde la siguiente. Se guarda en 'flip.toma.escalon' { CÁMARA: escalón }.
+const FLIP_ESCALON = {
+  lados: [0, 720, 720],
+  fabrica: IS_ANDROID ? { ESCANER: 1, ESPECTRO: 1, CHISPA: 1 } : {},
+  avisos: {},
+  leidos() { try { return JSON.parse(localStorage.getItem('flip.toma.escalon')) || {}; } catch (_) { return {}; } },
+  de(family) { const n = this.leidos()[family] ?? this.fabrica[family] ?? 0; return Math.max(0, Math.min(2, n | 0)); },
+  // Baja con una toma que perdió más de 10 % de sus cuadros, o con dos seguidas de más de 3 % (un tirón suelto no cuenta).
+  aprende(family, stats, oculta) {
+    if (!family || !stats || oculta) return false;
+    const huecos = stats.cuadros + stats.faltaron, falta = stats.faltaron / Math.max(1, huecos), n = this.de(family);
+    if (huecos < stats.fps * 4) return false;
+    if (falta <= 0.03) { this.avisos[family] = 0; return false; }
+    this.avisos[family] = (this.avisos[family] || 0) + 1;
+    if ((falta <= 0.1 && this.avisos[family] < 2) || n >= (family === 'FILM' ? 1 : 2)) return false;
+    this.avisos[family] = 0;
+    try { localStorage.setItem('flip.toma.escalon', JSON.stringify({ ...this.leidos(), [family]: n + 1 })); } catch (_) { return false; }
+    flipToast('A este teléfono se le fueron cuadros: la próxima toma con esta cámara sale más ligera y fluida.', 4200);
+    return true;
+  },
+};
+// (en el último escalón, la copia rápida: a COMIC lo que le pesa es recorrer la fuente entera)
+function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipResolutionId() !== 'low' && (family === 'FILM' || FLIP_ESCALON.de(family) < 2); }
 // ── Cámara fija durante la toma ──
 // Exposición, balance de blancos y enfoque quietos mientras se graba, donde la pista los admite en «manual»: sin esto, el teléfono
 // reexpone, vira el blanco o busca foco a media toma. Apagado mientras no tenga su lugar en la interfaz (decisión de producto):
@@ -15566,7 +15597,10 @@ const _flipFija = {
     const pon = (modo, valores) => {
       if (!caps[modo]?.includes('manual') || !caps[modo].includes('continuous') || hoy[modo] === 'manual') return;
       const ajuste = { [modo]: 'manual' };
-      for (const v of valores) if (caps[v] && Number.isFinite(hoy[v])) ajuste[v] = hoy[v];
+      for (const v of valores) if (caps[v]) {
+        if (!(hoy[v] >= caps[v].min && hoy[v] <= caps[v].max)) return;   // (un Pixel 10 dice 0 K y foco 0 en automático: no se fija lo que no se sabe)
+        ajuste[v] = hoy[v];
+      }
       puesto.push(modo); cola.push(ajuste);
     };
     pon('exposureMode', ['exposureTime', 'iso']); pon('whiteBalanceMode', ['colorTemperature']); pon('focusMode', ['focusDistance']);
@@ -15576,9 +15610,16 @@ const _flipFija = {
     await this.manda(track, Object.assign({}, ...cola));
     await new Promise(r => setTimeout(r, 260));                    // (lo que tarda el sensor en obedecer)
     const luego = this.luz(), cambio = Math.abs(luego - antes) / Math.max(8, antes), quedo = track.getSettings();
-    const fijo = puesto.filter(m => quedo[m] === 'manual');
+    const fijo = puesto.filter(m => quedo[m] === 'manual' || quedo[m] === 'none');   // (Chrome en Android llama «none» a la exposición manual)
     this.ultima = { fijo, cambio: +cambio.toFixed(3) };
-    if (cambio > 0.06 || !fijo.length) { this.ultima = { fijo: [], cambio: +cambio.toFixed(3), motivo: fijo.length ? 'cambió la luz' : 'no obedeció' }; await this.suelta(); }
+    if (cambio > 0.06 || !fijo.length) { this.ultima = { fijo: [], cambio: +cambio.toFixed(3), motivo: fijo.length ? 'cambió la luz' : 'no obedeció' };
+      await this.suelta();
+      if (!fijo.length) return;
+      // (un Pixel 10 publica una exposición que no es la suya: al fijarla la luz caía de 73 a 2. No se vuelve a intentar en este
+      //  aparato, y la toma espera a que la luz regrese)
+      try { localStorage.setItem('flip.toma.fija', 'no'); } catch (_) {}
+      for (let i = 0; i < 12 && Math.abs(this.luz() - antes) / Math.max(8, antes) > 0.06; i++) await new Promise(r => setTimeout(r, 80));
+    }
   },
   async suelta() {
     const p = this.puesto; this.puesto = null;
@@ -15597,6 +15638,12 @@ function _getCamRecordingOptions(video = false) {
   }
   // FILM graba como una cámara de cine: 24 cuadros por segundo, cada uno a su hora (film.js).
   if (camFamily === 'FILM') options.cine = 24;
+  if (video) {
+    const n = FLIP_ESCALON.de(camFamily);
+    options.familia = camFamily;
+    flipToma.tope = camFamily === 'FILM' && n ? 1280 : 0;
+    if (camFamily !== 'FILM') options.lado = FLIP_ESCALON.lados[n];
+  }
   options.fino = FLIP_TRAMA_FINA.has(camFamily);           // (grano o trama fina: más caudal)
   options.renderFrame = ({ ctx, width, height, now, dims, still, cuadro }) => {
     // These effects accumulate history on the live canvas; sample the exact presented frame.
@@ -16179,6 +16226,7 @@ btnCap.addEventListener('click', async () => {
       const rec = job.recorder;
       let mime = job.mime;
       camRecordingJob = job; recorder = rec; recMime = mime;
+      document.addEventListener('visibilitychange', () => { job.oculta = true; }, { once: true });   // (salió de la app a media toma: sus huecos no son del aparato)
       const releaseRecorderFinalize = _bindRecorderFinalize(rec, {
         addChunk: chunk => chunks.push(chunk),
         onFinalize: async () => {
@@ -16197,6 +16245,7 @@ btnCap.addEventListener('click', async () => {
           const take = new Blob(chunks,{type:mime});
           lastBlob = take;
           _flipTomaLista(take, job);
+          if (FLIP_ESCALON.aprende(job.familia, job.stats, job.oculta || document.hidden)) _camAjusta();
           // Si la toma se cerró porque la página pasó a segundo plano, entra ya al carrete (si el sistema
           // descarta la pestaña mientras tanto, no se pierde) y sale del teléfono al volver (shell.js).
           await saveBlob(take, _flipName('cam', ext));

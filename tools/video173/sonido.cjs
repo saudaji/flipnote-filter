@@ -9,7 +9,6 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { execFileSync } = require('node:child_process');
 const { launch, openFlip } = require('../../tests/lib/harness.cjs');
 const out = path.resolve(process.argv[2] || 'salida'), S = +(process.argv[3] || 12), N = +(process.argv[4] || 2), FAMS = (process.argv[5] || 'FILM,CLON').split(',');
-fs.mkdirSync(out, { recursive: true });
 const sh = a => execFileSync('ffmpeg', ['-v', 'error', ...a, '-'], { maxBuffer: 1 << 30 });
 const probe = a => JSON.parse(execFileSync('ffprobe', ['-v', 'error', ...a, '-of', 'json'], { encoding: 'utf8' }));
 
@@ -46,7 +45,9 @@ function lee(file) {
   const ini = med(pares.slice(0, 3)), fin = med(pares.slice(-3));
   return { desfase: Math.round(med(pares)), inicio: Math.round(ini), final: Math.round(fin), deriva: Math.round(fin - ini), video: +(+v.duration).toFixed(2), sonido: +(+a.duration).toFixed(2), hz: +a.sample_rate, kbps: Math.round(a.bit_rate / 1000), pico: +(20 * Math.log10(pico / 32768)).toFixed(1), piso: Math.round(10 * Math.log10((quieto.reduce((p, q) => p + q, 0) / Math.max(1, quieto.length) + 1e-9) / 32768 ** 2)) };
 }
-(async () => {
+module.exports = { extras, lee };
+if (require.main === module) (async () => {
+  fs.mkdirSync(out, { recursive: true });
   const browser = await launch(), res = [];
   try {
     const { page } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30, obedece: { w: 1920, h: 1080 }, options: { hand: false, noise: false } }, setupContext: c => c.addInitScript(extras) });

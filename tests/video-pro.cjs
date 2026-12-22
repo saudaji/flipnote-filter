@@ -5,7 +5,12 @@
 //     avg_frame_rate, una sola duración, salvo huecos de verdad que el sellado cuenta);
 //   · medida: CLON no se reexpone a media toma tras un escalón de luz (la luz de la toma queda plana);
 //   · micrófono: pedido sin procesado de llamada (lo que diga getSettings de la pista);
-//   · códec: H.264 de perfil alto, caudal pedido y un cuadro clave por segundo.
+//   · códec: H.264 de perfil alto, caudal pedido y un cuadro clave por segundo;
+//   · fuente: CLON y FILM reciben 1080 líneas de la cámara durante la toma, y FILM le pide 24 por segundo;
+//   · final: los cuadros pintados hasta parar están en el archivo;  · color: las cuatro etiquetas, siempre las mismas;
+//   · sonido: claqueta (desfase y deriva), 48 kHz, arranque del AAC declarado;
+//   · toma larga: se cierra por tamaño o si ya no se puede escribir, sin perder lo bueno;
+//   · cámara fija (apagada de fábrica): fija, comprueba con la imagen y suelta;  · STAGE y MOVIMIENTO: cadencia y perfil.
 //   FLIP_URL=http://127.0.0.1:8793 node tests/video-pro.cjs [carpeta-de-salida]
 'use strict';
 const assert = require('node:assert/strict');
@@ -14,6 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { launch, openFlip } = require('./lib/harness.cjs');
+const claqueta = require('../tools/video173/sonido.cjs');
 
 const out = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'flip-video-pro-')));
 fs.mkdirSync(out, { recursive: true });
@@ -85,13 +91,13 @@ function grises(file, W = 160, H = 160) {
 const dif = (a, b) => { let s = 0; for (let k = 0; k < a.length; k++) s += Math.abs(a[k] - b[k]); return s / a.length; };
 
 function mide(file, nominal) {
-  const v = probe(['-select_streams', 'v', '-show_entries', 'stream=profile,level,r_frame_rate,avg_frame_rate,nb_frames,bit_rate,has_b_frames', file]).streams[0];
+  const v = probe(['-select_streams', 'v', '-show_entries', 'stream=profile,level,r_frame_rate,avg_frame_rate,nb_frames,bit_rate,has_b_frames,color_range,color_primaries,color_transfer,color_space', file]).streams[0];
   const a = probe(['-select_streams', 'a', '-show_entries', 'stream=codec_name,channels,sample_rate', file]).streams[0] || null;
   const fr = probe(['-select_streams', 'v', '-show_entries', 'frame=pts_time,key_frame', file]).frames;
   const pts = fr.map(f => +f.pts_time), dur = pts.slice(1).map((t, i) => Math.round((t - pts[i]) * 1e5) / 100);
   const keys = fr.map((f, i) => (+f.key_frame ? i : -1)).filter(i => i >= 0), gop = keys.slice(1).map((k, i) => k - keys[i]);
   const distintas = [...new Set(dur)];
-  return { perfil: v.profile, nivel: v.level, r: v.r_frame_rate, avg: v.avg_frame_rate, cuadros: fr.length, mbps: +(+v.bit_rate / 1e6).toFixed(1), b: +v.has_b_frames,
+  return { perfil: v.profile, nivel: v.level, r: v.r_frame_rate, avg: v.avg_frame_rate, cuadros: fr.length, mbps: +(+v.bit_rate / 1e6).toFixed(1), color: [v.color_range, v.color_primaries, v.color_transfer, v.color_space].join('/'), b: +v.has_b_frames,
     duraciones: distintas.slice(0, 6), unaDuracion: distintas.length === 1, nominalMs: +(1000 / nominal).toFixed(2), gopMax: Math.max(0, ...gop), claves: keys.length,
     audio: a ? { codec: a.codec_name, canales: a.channels, sr: +a.sample_rate } : null };
 }
@@ -126,14 +132,16 @@ function cadencia(nombre, m, t, ficha) {
   assert.ok(huecos <= Math.max(2, 0.05 * m.cuadros), nombre + ': huecos sin cuadro propio ≤ 5 %: ' + huecos + ' de ' + m.cuadros);
 }
 
+// (SOLO=<filtro>: por partes — nombres de toma, «escalon», «rodaje» —; sin él, todo)
+const toca = id => new RegExp(process.env.SOLO || '.').test(id);
 const TOMAS = [
   { id: 'clon-pelicula', fam: 'CLON', look: 'pelicula', s: 7.5, fps: 30, audio: true, grano: true, fino: true },
   { id: 'film-color', fam: 'FILM', variant: 'RETRATO400', s: 5, fps: 24, grano: true, fino: true },
   { id: 'dsi', fam: 'DSI', variant: 'STD', s: 4, fps: 8 },
   // (AUTO 03 DAY tiene un ruido de 0,4 niveles, que el códec no deja ver; NIGHT, el del sensor con su ganancia)
   { id: 'auto03-night', fam: 'AUTO03', variant: 'NIGHT', s: 4, fps: 30, grano: true, fino: true },
-  { id: 'vfd-crt', fam: 'VFD', variant: 'CRT', s: 4, fps: 30, grano: true, fino: true },
-];
+  { id: 'vfd-crt', fam: 'VFD', variant: 'CRT', s: 4, fps: 30, grano: true, fino: true, parMin: 0.35 },   // (sus capas de ruido lento acercan cuadros: 0,46–0,48 ya en f4b81d5; un bucle daría ~0)
+].filter(t => toca(t.id));
 
 (async () => {
   const browser = await launch();
@@ -141,7 +149,7 @@ const TOMAS = [
   const res = {};
   try {
     // 1 · Tomas sobre una escena quieta: lo único que puede cambiar de un cuadro a otro es el grano.
-    {
+    if (TOMAS.length) {
       const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30, freeze: 1.0 } });
       await page.addScriptTag({ path: path.join(__dirname, 'lib', 'clon-estilos.js') });
       for (const t of TOMAS) {
@@ -155,6 +163,8 @@ const TOMAS = [
         // códec: perfil alto si el navegador lo ofrece, un cuadro clave por segundo
         if (/avc1\.64/.test(r.grabando.mime)) assert.equal(m.perfil, 'High', t.id + ': perfil alto');
         assert.ok(m.gopMax <= Math.ceil(t.fps * 1.2), t.id + ': un cuadro clave por segundo (como mucho ' + m.gopMax + ' cuadros entre claves)');
+        assert.equal(m.color, 'pc/bt709/iec61966-2-1/bt709', t.id + ': etiquetas de color completas');
+        assert.ok(r.ficha.cuadros - r.ficha.previos - m.cuadros <= Math.max(3, t.fps * 0.25), t.id + ': el final de la toma está en el archivo: ' + JSON.stringify([r.ficha.cuadros, r.ficha.previos, m.cuadros]));
         assert.equal(m.b, 0, t.id + ': sin cuadros B (el sellado necesita el orden de presentación)');
         if (t.fino) {
           const want = 40e6 * Math.max(0.85, Math.min(1.35, t.fps / 30));
@@ -163,10 +173,10 @@ const TOMAS = [
         if (g) {
           assert.ok(g.tipica > 0.3, t.id + ': hay grano que medir entre cuadros: ' + JSON.stringify(g));
           assert.equal(g.repetidos, 0, t.id + ': ningún cuadro repite el grano del anterior: ' + JSON.stringify(g));
-          assert.ok(g.peorParRel > 0.5, t.id + ': ningún cuadro repite el grano de otro de la toma (sin bucle): ' + JSON.stringify(g));
+          assert.ok(g.peorParRel > (t.parMin || 0.5), t.id + ': ningún cuadro repite el grano de otro de la toma (sin bucle): ' + JSON.stringify(g));
         }
         if (t.audio) {
-          assert.ok(m.audio && m.audio.codec === 'aac', t.id + ': con sonido AAC');
+          assert.ok(m.audio && m.audio.codec === 'aac' && m.audio.sr === 48000, t.id + ': con sonido AAC a 48 kHz: ' + JSON.stringify(m.audio));
           const s = r.grabando.micro || {};
           for (const k of ['echoCancellation', 'noiseSuppression', 'autoGainControl']) if (k in s) assert.equal(s[k], false, t.id + ': micrófono sin ' + k + ': ' + JSON.stringify(s));
           assert.deepEqual(r.grabando.limitador, { umbral: -1, rodilla: 0, razon: 20, ataque: 0.002 }, 'el limitador solo contra el recorte');
@@ -177,7 +187,7 @@ const TOMAS = [
       await page.context().close();
     }
     // 2 · Un escalón de luz a media toma: CLON no vuelve a medir la escena, la toma no se reexpone.
-    {
+    if (toca('escalon')) {
       const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30, options: { hand: false, noise: false } },
         setupContext: async ctx => { await ctx.addInitScript(sombra); } });
       await page.addScriptTag({ path: path.join(__dirname, 'lib', 'clon-estilos.js') });
@@ -192,6 +202,90 @@ const TOMAS = [
       assert.equal(r.grabando.escena, r.grabando.escenaFin, 'la medida de la escena no cambió durante la toma: ' + JSON.stringify(e));
       assert.ok(Math.abs(luego - justo) < 1.0, 'la luz se queda donde cayó (sin reexponerse): ' + JSON.stringify(e));
       step('CLON: escalón de luz sin reexposición', e);
+      assert.deepEqual(errors.filter(x => !/favicon/.test(x)), [], 'sin errores de página');
+      await page.context().close();
+    }
+    // 3 · Una cámara que obedece lo que se le pide (hasta 1920 × 1080) y una claqueta: fuente, paso y sonido.
+    if (toca('rodaje')) {
+      const { page, errors } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30, obedece: { w: 1920, h: 1080 }, options: { hand: false, noise: false } },
+        setupContext: async ctx => { await ctx.addInitScript(claqueta.extras); } });
+      await page.addScriptTag({ path: path.join(__dirname, 'lib', 'clon-estilos.js') });
+      for (const t of [{ id: 'fuente-clon', fam: 'CLON', look: 'pelicula', s: 6, fps: 30, audio: true }, { id: 'fuente-film', fam: 'FILM', variant: 'RETRATO400', s: 6, fps: 24, audio: true }]) {
+        await camara(page, t);
+        const mira = page.waitForFunction(() => { if (!(recorder && recorder.state === 'recording')) return false; const c = liveCamFrame(1e9); return { fuente: [c.srcW, c.srcH], fps: vid.srcObject.getVideoTracks()[0].getSettings().frameRate }; }, null, { timeout: 30000 }).then(h => h.jsonValue());
+        const r = await toma(page, t), en = await mira, m = mide(r.file, t.fps), s = claqueta.lee(r.file);
+        const e = { carga: carga(), ...en, calcados: r.ficha.calcados, cuadros: r.ficha.cuadros, sonido: s, cebado: r.ficha.archivo.cebado };
+        res[t.id] = { ...e, archivo: m };
+        cadencia(t.id, m, t, r.ficha);
+        assert.ok(Math.min(...en.fuente) >= 1000, t.id + ': la cámara entrega 1080 líneas a la toma: ' + en.fuente);
+        if (t.fps === 24) assert.ok(Math.round(en.fps) === 24, t.id + ': a la cámara se le piden 24: ' + en.fps);
+        assert.ok(r.ficha.calcados <= 0.12 * r.ficha.cuadros, t.id + ': casi ningún cuadro repite la imagen de la cámara: ' + r.ficha.calcados + ' de ' + r.ficha.cuadros);
+        assert.equal(s.hz, 48000, t.id + ': sonido a 48 kHz');
+        assert.ok(r.ficha.archivo.cebado > 0, t.id + ': el arranque mudo del AAC va declarado');
+        assert.ok(Math.abs(s.desfase) <= 45 && Math.abs(s.deriva) <= 45, t.id + ': imagen y sonido juntos, al principio y al final: ' + JSON.stringify(s));
+        assert.ok(Math.abs(s.video - s.sonido) < 0.35, t.id + ': imagen y sonido duran lo mismo: ' + JSON.stringify(s));
+        step(t.id, e);
+      }
+      // Tomas largas: el tope es de tamaño, y si lo recibido ya no se puede leer, se cierra con lo bueno.
+      const larga = await page.evaluate(async () => {
+        const real = _stopRecorderSafely, paradas = []; window._stopRecorderSafely = _stopRecorderSafely = r => { paradas.push(r.id); r.state = 'inactive'; };
+        const trozo = (size, malo) => ({ size, slice: () => ({ arrayBuffer: () => (malo ? Promise.reject(new Error('sin espacio')) : Promise.resolve(new ArrayBuffer(1))) }) });
+        const nuevo = id => ({ id, state: 'recording' }), espera = () => new Promise(r => setTimeout(r, 60));
+        const o = {};
+        try {
+          o.normal = _flipVigilaToma(nuevo('normal'), [trozo(3e6)], 600, null);
+          o.casi = _flipVigilaToma(nuevo('casi'), [trozo(FLIP_TOMA_MAX - 10e6)], 361, null);
+          _flipVigilaToma(nuevo('tamano'), [trozo(FLIP_TOMA_MAX + 1)], 361, null);
+          _flipVigilaToma(nuevo('pixel'), [trozo(1e6)], 10, 10);
+          const l = [trozo(1e6), trozo(1e6), trozo(1e6, true), trozo(1e6, true)]; _flipVigilaToma(nuevo('disco'), l, 5, null); await espera(); l.push(trozo(1)); o.buenos = l.length;
+        } finally { window._stopRecorderSafely = _stopRecorderSafely = real; }
+        return { ...o, paradas };
+      });
+      assert.deepEqual(larga, { normal: false, casi: true, buenos: 2, paradas: ['tamano', 'pixel', 'disco'] }, 'tope por tamaño y por disco');
+      step('toma larga: sigue a los 10 minutos, avisa cerca del tope, y sin espacio guarda lo bueno', larga);
+      // Cámara fija: con una pista que obedece, con una que cambia la luz al fijarla y con la opción apagada.
+      const fija = await page.evaluate(async () => {
+        const track = vid.srcObject.getVideoTracks()[0], real = { c: track.getCapabilities, s: track.getSettings, a: track.applyConstraints }, luz = _flipFija.luz, o = {};
+        let modos, nivel, miente;
+        track.getCapabilities = () => ({ exposureMode: ['continuous', 'manual'], exposureTime: { min: 1, max: 1000 }, iso: { min: 50, max: 3200 }, whiteBalanceMode: ['continuous', 'manual'], colorTemperature: { min: 2000, max: 8000 } });
+        track.getSettings = () => ({ ...modos, exposureTime: 80, iso: 200, colorTemperature: 4300 });
+        track.applyConstraints = async c => { for (const a of c.advanced || []) for (const k of ['exposureMode', 'whiteBalanceMode']) if (a[k]) modos[k] = a[k]; if (miente && modos.exposureMode === 'manual') nivel = 60; };
+        _flipFija.luz = () => nivel;
+        const uno = async (pref, m) => { modos = { exposureMode: 'continuous', whiteBalanceMode: 'continuous' }; nivel = 100; miente = m; localStorage.setItem('flip.toma.fija', pref); await _flipFija.fija(); const en = { ...modos, ultima: _flipFija.ultima }; await _flipFija.suelta(); return { en, luego: { ...modos } }; };
+        try { o.apagada = await uno('no', false); o.obedece = await uno('si', false); o.miente = await uno('si', true); }
+        finally { localStorage.removeItem('flip.toma.fija'); track.getCapabilities = real.c; track.getSettings = real.s; track.applyConstraints = real.a; _flipFija.luz = luz; }
+        return o;
+      });
+      const auto = { exposureMode: 'continuous', whiteBalanceMode: 'continuous' };
+      assert.deepEqual(fija.apagada.en, { ...auto, ultima: null }, 'apagada de fábrica: no manda nada');
+      assert.deepEqual([fija.obedece.en.exposureMode, fija.obedece.en.whiteBalanceMode, fija.obedece.luego], ['manual', 'manual', auto], 'fija durante la toma y suelta al cerrar');
+      assert.deepEqual([fija.miente.en.exposureMode, fija.miente.en.ultima.motivo], ['continuous', 'cambió la luz'], 'si la luz cambia al fijar, vuelve a automático');
+      step('cámara fija: apagada de fábrica; fija, comprueba y suelta', { obedece: fija.obedece.en.ultima, miente: fija.miente.en.ultima });
+      // STAGE: el mismo reloj de cuadros que las cámaras.
+      await page.evaluate(() => switchTab('stage'));
+      await page.waitForFunction(() => window.flipStage && flipStage.status().hasA, null, { timeout: 20000 });
+      await page.waitForTimeout(1000);
+      await page.evaluate(() => document.getElementById('rigRec').click());
+      await page.waitForTimeout(4000);
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.evaluate(() => document.getElementById('rigRec').click())]);
+      const file = path.join(out, 'stage.mp4'); await dl.saveAs(file);
+      const m = mide(file, 30), ficha = await page.evaluate(() => JSON.parse(JSON.stringify(flipUltimaToma)));
+      const claro = grises(file, 64, 64).slice(2).map(f => f.reduce((a, b) => a + b, 0) / f.length);
+      res.stage = { archivo: m, ficha };
+      cadencia('stage', m, { fps: 30 }, ficha);
+      assert.equal(m.perfil, 'High', 'STAGE: perfil alto'); assert.equal(ficha.entrega, 'requestFrame', 'STAGE: cada cuadro se entrega a mano');
+      assert.ok(Math.max(...claro) > 2, 'STAGE: la toma trae imagen, no cuadros negros');
+      step('STAGE', { archivo: m, faltaron: ficha.faltaron });
+      // MOVIMIENTO: exporta en perfil alto.
+      const mov = await page.evaluate(async () => {
+        await _flipEnsure(['movimiento.js']);
+        const blob = await flipMovimiento.exporta((ctx, t, md) => { const w = ctx.canvas.width, h = ctx.canvas.height; ctx.fillStyle = 'hsl(' + t * 360 + ' 60% 50%)'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#fff'; ctx.fillRect(w * t, h / 3, w / 8, h / 8); }, { tipo: 'video', ancho: 720, alto: 1280, cps: 30, duracion: 2 });
+        const u = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return { tipo: blob.type, b64: btoa(s) };
+      });
+      const movFile = path.join(out, 'movimiento.mp4'); fs.writeFileSync(movFile, Buffer.from(mov.b64, 'base64'));
+      const mm = mide(movFile, 30); res.movimiento = mm;
+      assert.equal(mm.perfil, 'High', 'MOVIMIENTO: perfil alto'); assert.equal(mm.b, 0, 'MOVIMIENTO: sin cuadros B');
+      step('MOVIMIENTO', mm);
       assert.deepEqual(errors.filter(x => !/favicon/.test(x)), [], 'sin errores de página');
       await page.context().close();
     }

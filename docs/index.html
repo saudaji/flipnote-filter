@@ -7944,6 +7944,7 @@ function _applyCamState() {
   if (camFamily === 'CLON') window.flipClonFilm?.syncUI();
   else if (editMode === 'film') window.flipFilm?.syncUI();
   window.flipCaptura?.onCamState();
+  _camAjusta();
   if (editMode === 'fx') _syncFxCamUI();
   if (editMode === 'press') {
     document.getElementById('pressRegRow').classList.toggle('visible', camVariant !== 'DIARIO');
@@ -11884,7 +11885,70 @@ try { camSerialSwitch = localStorage.getItem('flip.cam.serial') === '1'; } catch
 function _camConstraints(facing) {
   // 30 cuadros por segundo: ninguna cámara de FLIP pinta más deprisa, y un sensor a 60 (lo que
   // entregan por defecto algunos teléfonos) gasta el doble —sensor, copia y subida— para lo mismo.
-  return { video:{ facingMode:facing, width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:30} }, audio:false };
+  const m = _camPide();
+  return { video:{ facingMode:facing, width:{ideal:m.w}, height:{ideal:m.h}, frameRate:{ideal:m.fps} }, audio:false };
+}
+// Lo que se le pide a la cámara. Para ver y para la foto basta 1280 × 720 a 30 (la foto pide además su toma entera
+// al sensor). En VIDEO:
+//   · con una cámara de imagen fina, 1920 × 1080: con 720 líneas una toma de 1080 era un 720 estirado;
+//   · con una cámara que graba a 24 (FILM y las de cadencia 24), 24 cuadros: de 30 a 24 hay que saltarse uno de
+//     cada cinco, y el paneo se nota. Hay cámaras que dicen 24 y tiran cuadros de los 30 (el mismo tirón): se mide
+//     cómo llegan y, si no son parejos, se vuelve a 30 y se recuerda.
+// Se cambia al pasar a VIDEO, de cámara o de módulo; nunca con una toma en marcha.
+const CAM_PIDE = { w: 1280, h: 720, fps: 30 };
+let _cam24No = false;
+try { _cam24No = localStorage.getItem('flip.cam.24') === 'no'; } catch (_) {}
+function _camPide() {
+  try {
+    if (camMode !== 'video' || _getSafeActiveTab() !== 'cam' || window.flipPortal?.active) return CAM_PIDE;
+    const fina = _flipResolutionId() === 'high' && _flipFuenteFina(camFamily);
+    return { w: fina ? 1920 : 1280, h: fina ? 1080 : 720, fps: !_cam24No && _camFpsToma() === 24 ? 24 : 30 };
+  } catch (_) { return CAM_PIDE; }                          // (al arrancar la página todavía no hay modo ni familia)
+}
+function _camFpsToma() { return camFamily === 'FILM' ? 24 : camFpsEnabled ? Math.max(1, camFpsTarget) : 30; }
+let _camPideTurno = 0, _camPideOrden = null;
+async function _camAjusta() {
+  const track = stream && stream.getVideoTracks()[0], turno = ++_camPideTurno;
+  if (!track || track.readyState !== 'live' || typeof track.applyConstraints !== 'function' || !track.getSettings) return false;
+  const vale = (v, si) => (v && (v.ideal ?? v.exact)) || si;
+  const puesta = m => { const c = (track.getConstraints && track.getConstraints()) || {}; return vale(c.width, CAM_PIDE.w) === m.w && vale(c.frameRate, CAM_PIDE.fps) === m.fps; };
+  if (puesta(_camPide())) return true;
+  const lista = () => turno === _camPideTurno && track.readyState === 'live' && stream && stream.getVideoTracks()[0] === track
+    && !_flipRecStarting && !(recorder && recorder.state !== 'inactive');
+  const aplica = async () => {
+    if (!lista()) return false;
+    const m = _camPide(), base = (track.getConstraints && track.getConstraints()) || {};
+    if (puesta(m)) return true;
+    try { await track.applyConstraints({ ...base, width: { ideal: m.w }, height: { ideal: m.h }, frameRate: { ideal: m.fps } }); }
+    catch (_) { return false; }                             // (la cámara no quiso: se queda en la que estaba)
+    if (!puesta(_camPide())) setTimeout(_camAjusta, 0);     // (mientras tanto se cambió de idea)
+    else if (m.fps === 24) _camMide24(track);
+    return true;
+  };
+  // (en la misma cola que las órdenes de exposición y foco: ninguna pisa a la otra. Una toma que arranca justo
+  //  ahora espera a que la cámara termine el cambio, ver «lista»)
+  const orden = Promise.resolve(window.flipCaptura?.ordenar ? window.flipCaptura.ordenar(track, aplica) : aplica()).catch(() => false);
+  _camPideOrden = orden;
+  orden.then(() => { if (_camPideOrden === orden) _camPideOrden = null; });
+  return orden;
+}
+// ¿Los 24 de la cámara llegan parejos? Se miran 30 cuadros por la hora que trae cada uno (no la de llegada).
+function _camMide24(track) {
+  if (typeof vid.requestVideoFrameCallback !== 'function') return;
+  const pasos = []; let antes = null, van = 0;
+  const mira = (now, meta) => {
+    if (!stream || stream.getVideoTracks()[0] !== track || _camPide().fps !== 24) return;
+    const at = meta.mediaTime * 1000;
+    if (antes !== null && at > antes && ++van > 6) pasos.push((at - antes) / Math.max(1, meta.presentedFrames - mira.vistos || 1));
+    antes = at; mira.vistos = meta.presentedFrames;
+    if (pasos.length < 30) { vid.requestVideoFrameCallback(mira); return; }
+    const medio = pasos.slice().sort((a, b) => a - b)[15], fuera = pasos.filter(p => Math.abs(p - 1000 / 24) > 6).length;
+    if (medio > 50 || fuera <= 5) return;                   // (más lenta de 24: poca luz, no es culpa de la petición)
+    _cam24No = true;
+    try { localStorage.setItem('flip.cam.24', 'no'); } catch (_) {}
+    _camAjusta();
+  };
+  vid.requestVideoFrameCallback(mira);
 }
 async function _reopenCamera(facing) {
   try {
@@ -12294,6 +12358,14 @@ function awaitCamFrame(due, minInterval) {
   return due >= minInterval && !flipSensor.current(vid, 70) && flipSensor.pending(vid) && due < minInterval + 50;
 }
 
+// Grabando con una cámara de imagen fina, el visor enseña el cuadro que se acaba de grabar en vez de pintar el suyo
+// aparte: lo que se ve es lo que queda en el archivo (el mismo grano, el mismo destello) y se pinta una vez, no dos.
+// FILM ya lo hace por su cuenta (su «rollo»); las de punto gordo se quedan con su visor, que se pinta a su rejilla.
+const FLIP_VISOR_TOMA = new Set(['CLON', 'COMIC', 'PRENSA', 'CHISPA', 'BRASA', 'ESPECTRO']);
+function _visorDeLaToma() {
+  const job = camRecordingJob;
+  return !!(job && job.lienzo && recorder && recorder.state === 'recording' && FLIP_VISOR_TOMA.has(camFamily) && !camStickers.length && !globalThis.flipToma?.doble);
+}
 function cameraLoop(t) {
   if (!cameraRunning) { _camLoopAlive = false; return; }
   _camLoopAlive = true;
@@ -12360,7 +12432,11 @@ function cameraLoop(t) {
       // PORTAL solo repinta cuando algo cambia; con pegatinas encima, cada vuelta necesita el cuadro
       // limpio (si no, se pintarían sobre sí mismas y la lupa ampliaría lo ya ampliado).
       if (portalOn) window.flipPortal.render(cam, ctxD, t, camStickers.length > 0);
-      else {
+      else if (_visorDeLaToma()) {
+        ctxD.save(); ctxD.setTransform(1, 0, 0, 1, 0, 0); ctxD.imageSmoothingEnabled = true; ctxD.imageSmoothingQuality = 'high';
+        ctxD.drawImage(camRecordingJob.lienzo, 0, 0, display.width, display.height); ctxD.restore();
+        window.flipColores?.cuadroPintado(camFamily);
+      } else {
         _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctxD, camMirror(), {
           path:'preview',
           now:t,
@@ -12932,6 +13008,7 @@ function switchTab(tab, casete = false) {
   if (!isAscii) _resetTypoTransient(false);
   if (!isAscii) asciiRecordingHighQuality = false;
   display.style.display = isCam ? 'block' : 'none';
+  _camAjusta();
   asciiArea.classList.toggle('visible', isAscii);
   document.getElementById('sonoArea'   ).classList.toggle('visible', isSono && !casete);
   document.getElementById('wmpArea'    ).classList.toggle('visible', isWmp);
@@ -13918,7 +13995,7 @@ async function _flipMicLimpio() {
   const md = navigator.mediaDevices;
   const known = (md && typeof md.getSupportedConstraints === 'function' && md.getSupportedConstraints()) || {};
   const audio = {};
-  for (const [key, value] of [['echoCancellation', false], ['noiseSuppression', false], ['autoGainControl', false], ['channelCount', { ideal: 2 }]]) if (known[key]) audio[key] = value;
+  for (const [key, value] of [['echoCancellation', false], ['noiseSuppression', false], ['autoGainControl', false], ['channelCount', { ideal: 2 }], ['sampleRate', { ideal: 48000 }]]) if (known[key]) audio[key] = value;
   if (!Object.keys(audio).length) return md.getUserMedia({ audio: true, video: false });
   try { return await md.getUserMedia({ audio, video: false }); }
   catch (error) {
@@ -13983,11 +14060,15 @@ class FlipAudioEngine {
   // la toma siguiente, si arrancaba entre ~1 y 5 s después, salía sin pista de sonido («The AudioContext
   // encountered an error from the audio device…»). Con la salida en «ninguna» no hay flujo que se rompa.
   // Solo con contexto propio y con el monitor apagado; con el monitor puesto vuelve la salida normal.
+  // Y solo en Android: sin aparato, el reloj del grafo es un temporizador del navegador que, si llega tarde, se salta
+  // bloques. Medido en Mac cargada: de 5 a 24 ms de sonido perdidos en 9 s (y todo lo que sigue, adelantado); con la
+  // salida normal, 0. En Android se conserva (allá la salida normal dejaba tomas sin sonido); cuánto pierde queda en
+  // flipUltimaToma.sonidoPerdido.
   // Donde el navegador no lo ofrece (Safari) no cambia nada.
   _syncSink() {
     const ctx = this.ctx;
     if (!ctx || !this.ownsContext || typeof ctx.setSinkId !== 'function') return Promise.resolve();
-    const want = this.monitorConnected ? '' : 'none';
+    const want = this.monitorConnected || !IS_ANDROID ? '' : 'none';
     if (this._sink === want) return Promise.resolve();
     this._sink = want;
     let done;
@@ -14445,9 +14526,20 @@ const FlipAudioReact = {
   }
 };
 
+// Sin efectos encendidos el grabador recibe la pista del micrófono tal cual, no la salida del motor: el motor tiene su
+// propio reloj y, con el teléfono ocupado, se salta bloques (68 y 75 ms de 9 s, medidos con la salida en «ninguna», la de
+// Android): lo que sigue queda adelantado a la imagen. Con efectos se graba el motor, como siempre.
+function _flipMicDirecto(audioEngine, s = flipAudioSettings) {
+  const fx = (s && s.effects) || {};
+  if (!s || s.audioMode !== 'on' || Object.values(fx).some(e => e && e.enabled)) return null;
+  const pista = audioEngine.micStream && audioEngine.micStream.getAudioTracks()[0];
+  if (!pista || pista.readyState !== 'live') return null;
+  const hz = pista.getSettings ? pista.getSettings().sampleRate : 0;
+  return !hz || hz === 48000 ? audioEngine.micStream : null;       // (un micrófono a otra frecuencia pasa por el motor, que la convierte: el archivo va a 48 kHz)
+}
 function createCombinedStream(canvasStream, audioEngine) {
   if (!audioEngine || !audioEngine.isInitialized || !audioEngine.recordingDest) return canvasStream;
-  const audioStream = audioEngine.recordingDest.stream;
+  const audioStream = _flipMicDirecto(audioEngine) || audioEngine.recordingDest.stream;
   return new MediaStream([
     ...canvasStream.getVideoTracks(),
     ...audioStream.getAudioTracks(),
@@ -14497,7 +14589,7 @@ function _createFlipRecorder(stream, videoBitsPerSecond) {
   // (un cuadro clave por segundo: se puede cortar y buscar en cualquier editor sin que el grano «respire»
   //  entre claves lejanas. Quien no conoce la opción la ignora: es un miembro más del diccionario)
   const opts = { videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 };
-  if (stream && stream.getAudioTracks && stream.getAudioTracks().length) opts.audioBitsPerSecond = 128000;
+  if (stream && stream.getAudioTracks && stream.getAudioTracks().length) opts.audioBitsPerSecond = 256000;
   if (mime) opts.mimeType = mime;
   const recorder = new MediaRecorder(stream, opts);
   // STAGE guarda desde «stop» y no pasa por el cierre común de los demás grabadores.
@@ -14576,7 +14668,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   const ctx = proxy.getContext('2d', { willReadFrequently:false });
   ctx.imageSmoothingEnabled = true;
   try { ctx.imageSmoothingQuality = 'high'; } catch (_) {}
-  let stopped = false;
+  let stopped = false, frenada = false;
   const interval = 1000 / Math.max(1, fps);
   // Un solo reloj, el de la toma, en todas las rutas: la rejilla de huecos de 1/fps. Cada vuelta de aquí
   // pinta el cuadro de un hueco y se lo entrega al grabador en ese momento (requestFrame); el flujo del
@@ -14586,7 +14678,13 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   // recupera); solo más de RECUPERA huecos atrás se sueltan, y quedan contados en «faltaron».
   // Con «cine» (FILM) el cuadro se revela, además, para la hora de su hueco y no para la de la vuelta.
   const RECUPERA = 2;
-  const stats = { fps, cuadros: 0, faltaron: 0, recuperados: 0, entrega: 'requestFrame' };
+  // Con la cámara en marcha («llegado», sensor.js) cada hueco espera a que llegue un cuadro NUEVO de la cámara, sin
+  // pasar de tres cuartos del hueco: dos relojes a 30 por segundo caen siempre uno a uno, y si uno corre más que
+  // el otro la diferencia se paga con un cuadro suelto cada mucho, no con una temporada de tirones. «calcados»:
+  // los cuadros que salieron con la misma imagen de la cámara que el anterior.
+  const ESPERA = 0.75;
+  let usado = 0;
+  const stats = { fps, cuadros: 0, faltaron: 0, recuperados: 0, calcados: 0, entrega: 'requestFrame' };
   let deliver = null;
   // «cuadro»: el número del cuadro dentro de la toma (su hueco de la rejilla contado desde el primero).
   // Con él siembran los motores el grano y las texturas que cambian solas: una semilla por cuadro
@@ -14594,10 +14692,17 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   let slot = null, firstSlot = null;
   flipToma.activa++;
   const draw = (now = performance.now()) => {
-    if (stopped) return;
+    if (stopped || frenada) return;
     const k = Math.floor((now + 0.5) / interval);             // el hueco en que va el reloj
     if (slot !== null && k <= slot) { scheduleFrame(draw, (slot + 1) * interval - performance.now() - 6, true); return; }
     let s = slot === null ? k : slot + 1;                     // el hueco que toca pintar
+    const cam = typeof options.llegado === 'function' ? options.llegado() : null;
+    if (cam && slot !== null) {
+      const espera = cam.n === usado && cam.paso < interval * 1.3;   // (una cámara más lenta que la toma —poca luz— no tiene cuadro para cada hueco)
+      if (espera && k === s && now - s * interval < interval * ESPERA) { scheduleFrame(draw, 0, true); return; }
+      if (cam.n === usado) stats.calcados++;
+    }
+    if (cam) usado = cam.n;
     if (k - s > RECUPERA) { stats.faltaron += k - RECUPERA - s; s = k - RECUPERA; }
     if (s < k) stats.recuperados++;
     slot = s;
@@ -14658,6 +14763,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     //  intenta —steady solo la pone si los cuadros caen en esa rejilla—)
     steady: fps,
     stats,
+    frena() { cancelFrame(draw); frenada = true; },
     stop() {
       if (!stopped) flipToma.activa = Math.max(0, flipToma.activa - 1);
       stopped = true;
@@ -14697,17 +14803,24 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
   // etiqueta de color): Chrome avisa de que «la descripción del códec cambia», la imagen empieza
   // medio segundo después que el sonido y arranca con dos fotogramas clave seguidos.
   const audioReady = await _flipAudioListo();
+  if (typeof options.lista === 'function') { try { await options.lista(); } catch (_) {} }
   const canvasCapture = _createRecordingCanvasStream(canvas, fps, { ...options, dims });
   const stream = createCombinedStream(canvasCapture.stream, audioReady ? flipAudioEngine : null);
   try {
     const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(videoBitsPerSecond, dims, fps, !!options.fino));
+    // («previos»: los que se pintaron antes de que el grabador empezara a recoger; no son de la toma)
+    recState.recorder.addEventListener('start', () => { if (canvasCapture.stats) canvasCapture.stats.previos = canvasCapture.stats.cuadros; }, { once: true });
+    recState.recorder.__flipFrena = () => canvasCapture.frena?.();     // (al parar ya no se pintan cuadros que no se graban)
     return {
       recorder: recState.recorder,
       mime: recState.mime,
       steady: canvasCapture.steady || 0,                     // (cuadros a paso fijo: el MP4 lo declara así)
+      lienzo: canvasCapture.canvas || null,                  // (el cuadro que se acaba de grabar)
       stats: canvasCapture.stats || null,                    // (cuántos cuadros se pintaron, recuperaron y faltaron)
       audio: !!audioReady,                                   // (la toma debería traer sonido)
+      reloj: audioReady && flipAudioEngine.ctx && !_flipMicDirecto(flipAudioEngine) ? { ctx: flipAudioEngine.ctx, a: flipAudioEngine.ctx.currentTime, p: performance.now() } : null,
       cleanup() {
+        if (this.reloj) { this.perdido = Math.round(performance.now() - this.reloj.p - (this.reloj.ctx.currentTime - this.reloj.a) * 1000); this.reloj = null; }
         canvasCapture.stop();
         flipAudioEngine.stopAfterRecording();
       }
@@ -14806,6 +14919,7 @@ function _renderFlipSettingsSections() {
       flipAudioSettings.resolution = opt.id;
       saveFlipAudioSettings();
       _syncFlipSettingsUI();
+      _camAjusta();
     });
     resolutionPills.appendChild(btn);
   });
@@ -15293,10 +15407,45 @@ function _flipTomaLista(blob, job) {
   if (fps) _flipSteady.set(blob, fps);
   if (job.audio) _flipConSonido.add(blob);
   const s = job.stats || null;
-  const info = { fps, mime: job.mime || blob.type || '', audio: !!job.audio, cuadros: s ? s.cuadros : null, recuperados: s ? s.recuperados : null, faltaron: s ? s.faltaron : null, entrega: s ? s.entrega : null, archivo: null };
+  const info = { fps, mime: job.mime || blob.type || '', audio: !!job.audio, cuadros: s ? s.cuadros : null, previos: s ? s.previos || 0 : null, calcados: s && Number.isFinite(s.calcados) ? s.calcados : null, recuperados: s ? s.recuperados : null, faltaron: s ? s.faltaron : null, entrega: s ? s.entrega : null, sonidoPerdido: Number.isFinite(job.perdido) ? job.perdido : null, archivo: null };
   _flipTomaInfo.set(blob, info);
   window.flipUltimaToma = info;
   return blob;
+}
+// El codificador AAC antepone un arranque mudo a la pista (en Mac, 2112 muestras: 44 ms) y Chrome no lo declara: en
+// cualquier editor el sonido caía 44 ms tarde. Cuánto es depende del aparato, así que se mide una vez con su propio
+// códec —un tono que entra y se mira en qué muestra sale— y el MP4 lo declara (mp4-flat.js, «cebado»). Si no se puede
+// medir, 0: el archivo queda como antes. Devuelve muestras (son las mismas a 44,1 y a 48 kHz).
+let _flipCebadoP = null;
+function _flipCebadoAac() {
+  if (_flipCebadoP) return _flipCebadoP;
+  const mide = async () => {
+    if (typeof AudioEncoder === 'undefined' || typeof AudioDecoder === 'undefined') return 0;
+    const sr = 48000, ch = 2, n = 12000, tono = new Float32Array(n * ch), onda = i => 0.5 * Math.sin(2 * Math.PI * 1000 * i / sr);
+    for (let c = 0; c < ch; c++) for (let i = 0; i < n; i++) tono[c * n + i] = onda(i);
+    let total = 0, sale = -1, listo = false, entra = 0;
+    while (onda(entra) <= 0.2) entra++;
+    const dec = new AudioDecoder({ error() {}, output(a) {
+      const f = new Float32Array(a.numberOfFrames);
+      a.copyTo(f, { planeIndex: 0, format: 'f32-planar' });
+      for (let i = 0; sale < 0 && i < f.length; i++) if (Math.abs(f[i]) > 0.2) sale = total + i;
+      total += f.length; a.close();
+    } });
+    const enc = new AudioEncoder({ error() {}, output(trozo, meta) {
+      if (!listo && meta && meta.decoderConfig) { dec.configure(meta.decoderConfig); listo = true; }
+      if (listo) dec.decode(trozo);
+    } });
+    try {
+      enc.configure({ codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: ch, bitrate: 256000 });
+      const datos = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: ch, timestamp: 0, data: tono });
+      enc.encode(datos); datos.close();
+      await enc.flush(); await dec.flush();
+    } finally { for (const c of [enc, dec]) try { c.close(); } catch (_) {} }
+    const muestras = sale - entra;
+    return sale >= 0 && muestras > 0 && muestras <= 4096 ? muestras : 0;
+  };
+  // (acotado: guardar la toma nunca espera a esto más de un segundo)
+  return _flipCebadoP = Promise.race([mide().catch(() => 0), new Promise(res => setTimeout(res, 1000, 0))]);
 }
 async function _sealFlipVideo(blob) {
   if (!blob || !/^video\//i.test(blob.type || '')) return blob;
@@ -15306,9 +15455,9 @@ async function _sealFlipVideo(blob) {
     if (/mp4/i.test(blob.type)) {
       await _flipEnsure(['mp4-flat.js']);
       const info = _flipTomaInfo.get(blob);
-      const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0, faltaron: info && Number.isFinite(info.faltaron) ? info.faltaron : undefined });
+      const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0, faltaron: info && Number.isFinite(info.faltaron) ? info.faltaron : undefined, cebado: _flipConSonido.has(blob) ? await _flipCebadoAac() : 0 });
       out = flat.blob || blob;
-      if (info) info.archivo = { sellado: !!(flat.info && flat.info.changed), cadencia: (flat.info && flat.info.steady) || null };
+      if (info) info.archivo = { sellado: !!(flat.info && flat.info.changed), cadencia: (flat.info && flat.info.steady) || null, cebado: (flat.info && flat.info.cebado) || 0 };
       const tracks = flat.info && flat.info.tracks;
       if (tracks && _flipConSonido.has(blob) && !tracks.some(track => track.kind === 'soun')) flipToast('Esta toma salió sin sonido.', 3200);
     }
@@ -15491,12 +15640,13 @@ function _videoExtFromMime(mime) {
 // Mientras una grabación arranca o se cierra, el disparador de video no arranca otra.
 let _flipRecStarting = 0;
 const _flipRecClosing = new Map();                             // grabador → hora a la que se pidió parar
+const FLIP_REC_PLAZO_MS = 6000;                                // (lo más que se espera el último trozo de una toma)
 const FLIP_REC_CLOSE_MS = 450;                                 // (un toque doble al parar cae dentro: no arranca otra)
 function _flipRecBusy() { return _flipRecStarting > 0 || _flipRecClosing.size > 0; }
 function _flipRecClosingMark(rec) {
   if (!rec || _flipRecClosing.has(rec)) return;
   _flipRecClosing.set(rec, performance.now());
-  setTimeout(() => _flipRecClosing.delete(rec), 3000);        // (por si su cierre no llegara nunca)
+  setTimeout(() => _flipRecClosing.delete(rec), FLIP_REC_PLAZO_MS + 1000);        // (por si su cierre no llegara nunca)
 }
 function _flipRecClosingDone(rec) {
   if (!_flipRecClosing.has(rec)) return;
@@ -15506,6 +15656,7 @@ function _flipRecClosingDone(rec) {
 function _stopRecorderSafely(rec) {
   if (!rec || rec.state === 'inactive') return;
   try { rec.__flipPrepareStop?.(); } catch (_) {}
+  try { rec.__flipFrena?.(); } catch (_) {}
   try { rec.requestData(); } catch (_) {}
   try { rec.stop(); }
   catch (_) {
@@ -15514,10 +15665,14 @@ function _stopRecorderSafely(rec) {
 }
 function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 }) {
   const finTelemetria = globalThis.flipTelemetria?.grabacion(rec);
-  let stopSeen = false;
+  // La toma se cierra cuando el grabador avisa que paró («stop»): solo entonces entregó su último trozo, que trae
+  // hasta un segundo de imagen (el tramo desde el último cuadro clave). Antes se cerraba 48 ms después del trozo que se
+  // pide al parar, y con el codificador atrasado ese segundo final no llegaba al archivo. El plazo largo es solo por
+  // si el aviso no llega nunca.
+  let stopSeen = false, paro = false;
   let finished = false;
   let finishTimer = 0;
-  const requestStopFinalize = (delay = finalizeDelay + 420) => {
+  const requestStopFinalize = (delay = FLIP_REC_PLAZO_MS) => {
     stopSeen = true;
     _flipRecClosingMark(rec);
     scheduleFinalize(delay);
@@ -15542,10 +15697,10 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
   };
   rec.ondataavailable = e => {
     if (e?.data?.size) addChunk?.(e.data);
-    if (stopSeen) scheduleFinalize(48);
+    if (paro) scheduleFinalize(48);
   };
   rec.onstop = () => {
-    stopSeen = true;
+    stopSeen = paro = true;
     _flipRecClosingMark(rec);
     scheduleFinalize(finalizeDelay);
   };
@@ -15601,7 +15756,65 @@ const btnRec = document.getElementById('btnRecord');
 const btnCap = document.getElementById('btnCapture');
 let recTimer = null;
 let camRecordingJob = null;
-function _getCamRecordingOptions() {
+// Las que dibujan con detalle fino: en VIDEO se les da el cuadro entero de la cámara, de 1080 líneas en calidad ALTA, y no
+// la copia rápida de 360 (sensor.js, fino). Son las mismas que en FOTO revelan la toma del sensor (SENSOR_STILL_FAMILIES),
+// más ESCÁNER. A las de punto gordo no les sirve: muestrean menos que eso (con más líneas, algunas solo dan moaré).
+const FLIP_FUENTE_FINA = new Set(['FILM', 'CLON', 'CHISPA', 'BRASA', 'ESPECTRO', 'ESCANER', 'PRENSA', 'COMIC']);
+function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipResolutionId() !== 'low'; }
+// ── Cámara fija durante la toma ──
+// Exposición, balance de blancos y enfoque quietos mientras se graba, donde la pista los admite en «manual»: sin esto, el teléfono
+// reexpone, vira el blanco o busca foco a media toma. Apagado mientras no tenga su lugar en la interfaz (decisión de producto):
+// localStorage 'flip.toma.fija' = 'si'. Se fija lo que la cámara tenía puesto y se comprueba con la imagen: hay teléfonos que
+// publican tarde o mal su exposición; si la luz cambia más de 6 % al fijarla, se suelta y la toma sigue en automático.
+const _flipFija = {
+  puesto: null, ultima: null,
+  quiere() { try { return localStorage.getItem('flip.toma.fija') === 'si'; } catch (_) { return false; } },
+  luz() {
+    const c = this.lienzo || (this.lienzo = Object.assign(document.createElement('canvas'), { width: 32, height: 32 })), x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(vid, 0, 0, 32, 32);
+    const d = x.getImageData(0, 0, 32, 32).data; let t = 0;
+    for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    return t / 1024;
+  },
+  // Una orden en la cola de la pista, sin perder lo que ya tenía pedido (medida, cuadros por segundo…).
+  manda(track, ajuste) {
+    const aplica = async () => {
+      if (track.readyState !== 'live') return false;
+      const base = track.getConstraints?.() || {}, claves = Object.keys(ajuste);
+      const advanced = (base.advanced || []).filter(a => !claves.some(k => k in a));
+      await track.applyConstraints({ ...base, advanced: [...advanced, ajuste] });
+      return true;
+    };
+    return Promise.resolve(window.flipCaptura?.ordenar ? window.flipCaptura.ordenar(track, aplica) : aplica()).catch(() => false);
+  },
+  async fija() {
+    this.ultima = null;
+    const track = vid.srcObject?.getVideoTracks?.()[0];
+    if (!this.quiere() || !track?.getCapabilities) return;
+    const caps = track.getCapabilities(), hoy = track.getSettings(), puesto = [], cola = [];
+    const pon = (modo, valores) => {
+      if (!caps[modo]?.includes('manual') || !caps[modo].includes('continuous') || hoy[modo] === 'manual') return;
+      const ajuste = { [modo]: 'manual' };
+      for (const v of valores) if (caps[v] && Number.isFinite(hoy[v])) ajuste[v] = hoy[v];
+      puesto.push(modo); cola.push(ajuste);
+    };
+    pon('exposureMode', ['exposureTime', 'iso']); pon('whiteBalanceMode', ['colorTemperature']); pon('focusMode', ['focusDistance']);
+    if (!cola.length) { this.ultima = { fijo: [], motivo: 'la cámara no lo admite' }; return; }
+    this.puesto = { track, modos: puesto };
+    const antes = this.luz();
+    await this.manda(track, Object.assign({}, ...cola));
+    await new Promise(r => setTimeout(r, 260));                    // (lo que tarda el sensor en obedecer)
+    const luego = this.luz(), cambio = Math.abs(luego - antes) / Math.max(8, antes), quedo = track.getSettings();
+    const fijo = puesto.filter(m => quedo[m] === 'manual');
+    this.ultima = { fijo, cambio: +cambio.toFixed(3) };
+    if (cambio > 0.06 || !fijo.length) { this.ultima = { fijo: [], cambio: +cambio.toFixed(3), motivo: fijo.length ? 'cambió la luz' : 'no obedeció' }; await this.suelta(); }
+  },
+  async suelta() {
+    const p = this.puesto; this.puesto = null;
+    if (p) await this.manda(p.track, Object.assign({}, ...p.modos.map(m => ({ [m]: 'continuous' }))));
+  },
+};
+function _getCamRecordingOptions(video = false) {
   const options = { aspectRatio: _getCurrentAspectId(), resolution: flipAudioSettings.resolution };
   if (!vid.videoWidth) return options;
   // En PORTAL la foto y el vídeo son lo que hay en el visor: la ventana depende de las manos de ese instante.
@@ -15623,7 +15836,8 @@ function _getCamRecordingOptions() {
     }
     // La FOTO no sale de la copia reducida con que se pinta el visor (en Android, 360 puntos de lado
     // corto: bastaba para la vista y la foto la heredaba). Sale de la toma del sensor si la hay
-    // («still», ver sensorStill) y, si no, del cuadro de vídeo entero. El vídeo sigue con la copia rápida.
+    // («still», ver sensorStill) y, si no, del cuadro de vídeo entero. El vídeo sigue con la copia rápida
+    // (en las de detalle fino, entera durante la toma: FLIP_FUENTE_FINA).
     const cam = dims ? liveCamFrame() : still || { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight };
     // («motion»: es un cuadro de vídeo —la grabación manda sus medidas en «dims»—, no una foto)
     // («foto»: FILM suelta la toma en cuanto la tiene en la gráfica, y sus destinos al terminar)
@@ -15634,7 +15848,22 @@ function _getCamRecordingOptions() {
     });
     _renderCamStickerLayer(ctx, false);
   };
+  const fina = video && _flipFuenteFina(camFamily);
+  if (fina) flipSensor.fino(vid, true);
+  if (video) {
+    flipSensor.toma(vid, true); options.llegado = () => flipSensor.llegado(vid);
+    // La toma arranca con el primer cuadro entero ya en la mano: si no, empezaba con uno o dos cuadros de la copia
+    // chica del visor (blandos), y FILM decide su tamaño de revelado con el primero.
+    options.lista = async () => {
+      if (_camPideOrden) await Promise.race([_camPideOrden, new Promise(r => setTimeout(r, 1500))]);
+      if (_flipFija.quiere()) await Promise.race([_flipFija.fija(), new Promise(r => setTimeout(r, 1500))]);
+      const tope = performance.now() + 700, fast = flipSensor.usable(vid);
+      while (performance.now() < tope && !(flipSensor.llegado(vid) && (!fast || !fina || (flipSensor.current(vid) || {}).width >= vid.videoWidth))) await new Promise(r => setTimeout(r, 8));
+    };
+  }
   options.onStop = () => {
+    if (fina) flipSensor.fino(vid, false);
+    if (video) { flipSensor.toma(vid, false); _flipFija.suelta(); }
     _resetCamEngineState('capture');
   };
   return options;
@@ -16079,15 +16308,40 @@ function _syncCamCaptureVisual(recording = false) {
   _syncActiveNavButton('cam', 'btnCapture', 1, camMode === 'foto' ? 'SNAP' : 'REC');
   _syncActiveNavButton('cam', 'btnRecord', 0, camMode === 'foto' ? 'FOTO' : 'VIDEO');
 }
+// Hasta dónde llega una toma: ya no a los 120 s, sino a un tamaño (2 GB: unos 6 minutos de CLON a 1080, 9 de FILM; en iPhone, 600 MB, que
+// allá la toma vive en la memoria de la página). Y cada 5 s se comprueba que lo último recibido se puede leer: si el teléfono se quedó
+// sin espacio, el navegador entrega trozos vacíos de contenido y la toma entera se echaba a perder; se para ahí y se guarda lo bueno.
+const FLIP_TOMA_MAX = _IS_IOS ? 600e6 : 2e9;
+// Devuelve true cuando le quedan menos de 10 s.
+function _flipVigilaToma(rec, chunks, s, tope) {
+  let bytes = 0;
+  for (const c of chunks) bytes += c.size;
+  const quedan = tope ? tope - s : (FLIP_TOMA_MAX - bytes) / Math.max(1, bytes / Math.max(1, s));
+  if (quedan <= 0) {
+    if (!tope) flipToast('La toma llegó a su tamaño máximo y se guardó.', 4200);
+    _stopRecorderSafely(rec);
+  } else if (s % 5 === 0 && chunks.length) {
+    const i = chunks.length - 1;
+    chunks[i].slice(0, 1).arrayBuffer().catch(async () => {
+      if (rec.state === 'inactive') return;
+      let malo = i;
+      while (malo > 0 && !(await chunks[malo - 1].slice(0, 1).arrayBuffer().then(() => true, () => false))) malo--;
+      chunks.length = malo; chunks.push = () => malo;            // (lo que llegue después tampoco se podría leer)
+      flipToast('Ya no hay espacio: la toma se cerró y se guardó hasta aquí.', 5200);
+      _stopRecorderSafely(rec);
+    });
+  }
+  return !tope && quedan < 10;
+}
 function startRecTimer() {
   let s = 0;
   recTimer = setInterval(() => {
     s++;
     const mm=String(s/60|0).padStart(2,'0'), ss=String(s%60).padStart(2,'0');
     btnCap.querySelector('.btn-icon').textContent = mm+':'+ss;
-    if (s >= 110) btnCap.style.color = '#ff4444';
     _syncActiveNavButton('cam', 'btnCapture', 1, 'STOP');
-    if (s >= ((window.flipPixel && flipPixel.tope('cam')) || 120)) { clearInterval(recTimer); _stopRecorderSafely(recorder); }   // (PÍXEL FINO: bucles de 10 s)
+    if (_flipVigilaToma(recorder, recChunks, s, window.flipPixel && flipPixel.tope('cam'))) btnCap.style.color = '#ff4444';   // (PÍXEL FINO: bucles de 10 s)
+    if (!recorder || recorder.state === 'inactive') clearInterval(recTimer);
   }, 1000);
 }
 function stopRecTimer() {
@@ -16106,6 +16360,7 @@ btnRec.addEventListener('click', () => {
   }
   camMode = camMode === 'foto' ? 'video' : 'foto';
   window.flipObturador?.onCamState();
+  _camAjusta();
   btnRec.querySelector('.btn-icon').textContent = camMode === 'foto' ? '📷' : '🎥';
   btnRec.querySelector('.btn-label').textContent = camMode === 'foto' ? 'FOTO' : 'VIDEO';
   _syncCamCaptureVisual(false);
@@ -16147,9 +16402,9 @@ btnCap.addEventListener('click', async () => {
           display,
           camFpsEnabled ? Math.max(1, camFpsTarget) : 30,
           6_000_000,
-          _getCamRecordingOptions()
+          _getCamRecordingOptions(true)
         );
-      } catch(e){ globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
+      } catch(e){ flipSensor.fino(vid, false); flipSensor.toma(vid, false); _flipFija.suelta(); globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
       const rec = job.recorder;
       let mime = job.mime;
       camRecordingJob = job; recorder = rec; recMime = mime;
@@ -19955,20 +20210,21 @@ function _estudioTrasToma() {
 }
 // Grabar el lienzo visible a una medida exacta (_createFlipRecordingJob la redondea a BAJA/MEDIA/ALTA).
 // Mismo orden que aquella: primero el sonido, después el video.
-async function _estudioGrabacion(canvas, medida, fps, bitsPerSecond) {
+async function _estudioGrabacion(canvas, medida, fps, bitsPerSecond, fino) {
   if (_flipRecStarting) throw new Error('la grabación ya está arrancando');
   _flipRecStarting++;
-  try { return await _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond); }
+  try { return await _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond, fino); }
   finally { _flipRecStarting--; }
 }
-async function _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond) {
+async function _estudioGrabacionYa(canvas, medida, fps, bitsPerSecond, fino = false) {
   const dims = { width: medida.w, height: medida.h };
   let audioReady = false;
   audioReady = await _flipAudioListo();
   const capture = _createRecordingCanvasStream(canvas, fps, { dims });
   const stream = createCombinedStream(capture.stream, audioReady ? flipAudioEngine : null);
   try {
-    const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(bitsPerSecond, dims, fps));
+    const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(bitsPerSecond, dims, fps, fino));
+    recState.recorder.__flipFrena = () => capture.frena?.();
     return { recorder: recState.recorder, mime: recState.mime, steady: capture.steady || 0, stats: capture.stats || null, audio: !!audioReady,
       cleanup() { capture.stop(); flipAudioEngine.stopAfterRecording(); } };
   } catch (err) {
@@ -20829,7 +21085,8 @@ _editLoop.maxFps = 24;
     try {
       const nat = _editSourceDims();
       _editRecDims = _estudioMedida(nat.w, nat.h, 'video');      // (el bucle pinta ya a la medida del video)
-      _edRecJob = await _estudioGrabacion(editCanvas, _editRecDims, 30, 6_000_000);
+      _edRecJob = await _estudioGrabacion(editCanvas, _editRecDims, 30, 6_000_000,
+        _editActiveSteps().some(p => p.engine === 'cam' && FLIP_TRAMA_FINA.has(p.params?.family || p.family)));   // (con una capa de grano o trama fina, su caudal)
       _edRecorder = _edRecJob.recorder;
       _edRecMime = _edRecJob.mime;
     } catch (e) {
@@ -20858,8 +21115,8 @@ _editLoop.maxFps = 24;
       edS++;
       const mm = String(edS / 60 | 0).padStart(2, '0'), ss = String(edS % 60).padStart(2, '0');
       btnEditRec.querySelector('.btn-label').textContent = mm + ':' + ss;
-      if (edS >= 110) btnEditRec.style.color = '#ff4444';
-      if (edS >= ((window.flipPixel && flipPixel.tope('edit')) || 120)) { clearInterval(_edRecTimer); _stopRecorderSafely(_edRecorder); }   // (PÍXEL FINO: 10 s)
+      if (_flipVigilaToma(_edRecorder, _edRecChunks, edS, window.flipPixel && flipPixel.tope('edit'))) btnEditRec.style.color = '#ff4444';   // (PÍXEL FINO: 10 s)
+      if (!_edRecorder || _edRecorder.state === 'inactive') clearInterval(_edRecTimer);
     }, 1000);
     btnEditRec.classList.add('recording');
     btnEditRec.querySelector('.btn-icon').textContent = '⏹';

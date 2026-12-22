@@ -1782,6 +1782,7 @@ void main() {
     if (!eng.ok) return;
     feedSources(now);
     draw(v, dt, clock.t);
+    if (rec.copia) copiaToma();
     if (out.ctx) {
       try {
         if (out.win.closed) output.detach();
@@ -1877,21 +1878,36 @@ void main() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.active) wake(true); });
 
   // Grabación y foto de lo que sale.
-  const rec = { on: false, recorder: null, chunks: [], t0: 0, mime: '' };
+  const rec = { on: false, recorder: null, chunks: [], t0: 0, mime: '', copia: null, copiaCtx: null };
+  function copiaToma() {
+    const c = rec.copia;
+    if (c.width !== eng.w || c.height !== eng.h) { c.width = eng.w; c.height = eng.h; }
+    rec.copiaCtx.drawImage(eng.canvas, 0, 0);
+  }
   function recStart() {
     if (!eng.ok || typeof MediaRecorder === 'undefined') { flipToast('Este navegador no puede grabar video.'); return; }
-    const feed = eng.canvas.captureStream(30);
-    if (audio.on && audio.stream) audio.stream.getAudioTracks().forEach(track => feed.addTrack(track));
+    // El mismo reloj de cuadros que las cámaras (_createRecordingCanvasStream): uno por hueco de 1/30, entregado a mano. Con
+    // captureStream(30) el lienzo daba los suyos a su ritmo, unos repetidos y otros perdidos. El lienzo de la gráfica solo se
+    // puede leer en la tarea que lo pinta: cada cuadro se copia ahí mismo (frame) y la toma lee la copia.
+    const dims = { width: eng.w & ~1, height: eng.h & ~1 }, copia = document.createElement('canvas');
+    copia.width = eng.w; copia.height = eng.h;
+    rec.copia = copia; rec.copiaCtx = copia.getContext('2d', { alpha: false });
+    draw(evaluate(), 0, clock.t); copiaToma();
+    const toma = _createRecordingCanvasStream(eng.canvas, 30, { dims, renderFrame: ({ ctx, width, height }) => ctx.drawImage(copia, 0, 0, width, height) });
+    const feed = toma.stream, sonido = !!(audio.on && audio.stream && audio.stream.getAudioTracks().length);
+    if (sonido) audio.stream.getAudioTracks().forEach(track => feed.addTrack(track.clone()));   // (copia: al cerrar la toma se suelta, y el audio de STAGE sigue)
     let made;
-    try { made = _createFlipRecorder(feed, 8000000); } catch (_) { flipToast('No se pudo iniciar la grabación.'); return; }
+    try { made = _createFlipRecorder(feed, _getFlipVideoBitrate(8000000, dims, 30, true)); } catch (_) { toma.stop(); rec.copia = rec.copiaCtx = null; flipToast('No se pudo iniciar la grabación.'); return; }
+    made.recorder.__flipFrena = () => toma.frena();
     Object.assign(rec, { recorder: made.recorder, mime: made.mime || 'video/webm', chunks: [], on: true, t0: performance.now() });
     made.recorder.ondataavailable = event => { if (event.data && event.data.size) rec.chunks.push(event.data); };
     made.recorder.onstop = async () => {
       const type = rec.mime.split(';')[0], blob = new Blob(rec.chunks, { type });
       // (el MP4 declara 30 por segundo si los cuadros caen en esa rejilla: ver mp4-flat.js, steady)
-      if (typeof _flipTomaLista === 'function') _flipTomaLista(blob, { steady: 30, mime: rec.mime });
+      if (typeof _flipTomaLista === 'function') _flipTomaLista(blob, { steady: toma.steady, mime: rec.mime, stats: toma.stats, audio: sonido });
       rec.chunks = [];
-      feed.getVideoTracks().forEach(track => track.stop());
+      toma.stop();
+      if (rec.copia === copia) rec.copia = rec.copiaCtx = null;
       if (blob.size) { try { await saveBlob(blob, _flipName('stage', /mp4/.test(type) ? 'mp4' : 'webm')); } catch (_) {} }
     };
     made.recorder.start(1000);
@@ -1901,7 +1917,7 @@ void main() {
   function recStop() {
     if (!rec.on) return;
     rec.on = false;
-    try { rec.recorder.stop(); } catch (_) {}
+    _stopRecorderSafely(rec.recorder);
     feel.hush('stage-rec', false);
     syncKeys();
   }

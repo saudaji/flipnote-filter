@@ -3,7 +3,8 @@
 // Campos: scene, options, w, h, fps, freeze (segundos fijos), torch (LED simulado), con «rango»:
 // inestable (la escena respira sin asentarse), fotoTelefono (fotos grandes con ruido, bandas y tono local),
 // deny (número de solicitudes de vídeo que se rechazan antes de conceder), exclusive (como muchos
-// teléfonos: no abre una cámara mientras otra sigue encendida).
+// teléfonos: no abre una cámara mientras otra sigue encendida), obedece ({ w, h }: el tope del sensor, acostado:
+// la cámara entrega la medida y la cadencia que se le piden, al abrir y con applyConstraints, de pie como un teléfono).
 (function () {
   'use strict';
   const cfg = window.__flipSceneCamera;
@@ -246,7 +247,14 @@
       state.busy++;
       throw new DOMException('Could not start video source', 'NotReadableError');
     }
-    const w = live.w || 640, h = live.h || 480;
+    let w = live.w || 640, h = live.h || 480, tasa = live.fps || 30;
+    const pide = v => { const n = v && typeof v === 'object' ? v.exact ?? v.ideal : v; return Number.isFinite(n) ? n : 0; };
+    const obedece = c => {
+      const W = Math.min(live.obedece.w, pide(c.width) || w), H = Math.min(live.obedece.h, pide(c.height) || h);
+      if (pide(c.width) && pide(c.height)) { w = Math.min(W, H); h = Math.max(W, H); if (live.obedece.acostado) [w, h] = [h, w]; }
+      if (pide(c.frameRate)) tasa = Math.min(live.fps || 30, pide(c.frameRate));
+    };
+    if (live.obedece && constraints.video !== true) obedece(constraints.video);
     const canvas = document.createElement('canvas');
     canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -262,7 +270,7 @@
     const period = 1000 / (live.fps || 30);
     let previousSlot = -1, lastLongFrame = 0;
     const tick = () => {
-      if (!alive) return;
+      if (!alive || live.obedece) return;
       if (live.obturador?.cuadroLargo && sensor.shutter.mode === 'manual') {
         const t = performance.now();
         if (t-lastLongFrame < sensor.shutter.time/10) { requestAnimationFrame(tick); return; }
@@ -304,14 +312,26 @@
       requestAnimationFrame(tick);
     };
     tick();
-    const stream = live.obturador?.reloj ? canvas.captureStream() : canvas.captureStream(live.fps || 30);
+    const stream = live.obturador?.reloj ? canvas.captureStream() : canvas.captureStream(live.obedece ? 0 : live.fps || 30);
     const track = stream.getVideoTracks()[0];
+    if (live.obedece) {
+      // La cámara con su propio reloj: un cuadro por período, numerado (window.__flipCuadroCamara).
+      let n = -1;
+      const paso = () => {
+        if (!alive) return;
+        const k = Math.floor((performance.now() - started) * tasa / 1000);
+        if (k !== n) { n = k; window.__flipCuadroCamara = k; FlipScenes.draw(ctx, w, h, window.__flipSceneCamera.scene, k / tasa, window.__flipSceneCamera.options); track.requestFrame(); }
+        setTimeout(paso, Math.max(1, (k + 1) * 1000 / tasa - (performance.now() - started)));
+      };
+      paso();
+    }
     const stop = track.stop.bind(track);
     track.stop = () => { if (alive) { alive = false; state.live--; } stop(); };
     if (sensor) sensores.set(track,sensor);
     let applied = {}, evPedido = 0;
     track.getCapabilities = () => (live.torch && facing === 'environment' ? { torch: true, facingMode: [facing] } : { facingMode: [facing] });
-    track.getSettings = () => ({ width: w, height: h, frameRate: live.fps || 30, facingMode: facing, torch });
+    track.getSettings = () => ({ width: w, height: h, frameRate: tasa, facingMode: facing, torch });
+    if (live.obedece) { const base = track.getCapabilities; track.getCapabilities = () => ({ ...base(), width: { min: 1, max: live.obedece.w }, height: { min: 1, max: live.obedece.h }, frameRate: { min: 1, max: live.fps || 30 } }); }
     if (sensor && live.controlEv !== false) {
       const base = track.getCapabilities, ajustes = track.getSettings;
       track.getCapabilities = () => ({...base(), exposureMode:['continuous'], exposureCompensation:{min:-4,max:4,step:1/6}});
@@ -334,6 +354,11 @@
     track.getConstraints = () => applied;
     track.applyConstraints = async next => {
       applied = next || {};
+      if (live.obedece) {
+        const antes = w + 'x' + h; obedece(applied);
+        (state.medidas ||= []).push([w, h, tasa]);
+        if (antes !== w + 'x' + h) { canvas.width = w; canvas.height = h; }
+      }
       if (live.obturador) {
         const a = Object.assign({}, applied, ...(applied.advanced || [])), o = live.obturador;
         let cambio = null;

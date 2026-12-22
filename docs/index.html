@@ -7027,10 +7027,12 @@ const _flipModuleAssets = {
   scrash: ['glitch.js'],
   sflow: ['silhouette.js', 'flow.js'],
   edit: [..._flipStampAssets, 'pinceles.js', 'trazo.js', 'letras.js', 'estudio2/proyectos.js', 'identidad-capa.js', 'estudio-tacto.js', ..._flipTextureLookAssets],
-  stage: ['stage.css', 'silhouette.js'],
+  stage: ['stage.css', 'silhouette.js', 'stage.js'],
 };
 const _flipBackupAssets = [..._flipClonAssets, 'mudanza.js'];
 const _flipAuxAssets = ['mp4-flat.js', ..._flipBackupAssets];
+// STAGE (188 KB, y su consola se construye al cargar) no se calienta en reposo: se pide al entrar.
+const _flipSoloAlEntrar = new Set(['stage.js']);
 const _flipAllAssets = [...new Set([
   ...Object.values(_flipCameraAssets).flat(),
   ...Object.values(_flipModuleAssets).flat(),
@@ -7080,7 +7082,7 @@ function _flipWarmAfterFrame() {
     addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true, signal: activity.signal });
   }
   function step(deadline) {
-    while (index < _flipAllAssets.length && _flipLoaded.has(_flipAllAssets[index])) index++;
+    while (index < _flipAllAssets.length && (_flipLoaded.has(_flipAllAssets[index]) || _flipSoloAlEntrar.has(_flipAllAssets[index]))) index++;
     if (index >= _flipAllAssets.length) { activity.abort(); return; }
     const untilQuiet = lastInput + 600 - performance.now();
     if (untilQuiet > 0) { setTimeout(whenIdle, untilQuiet); return; }
@@ -12660,6 +12662,12 @@ function switchTab(tab, casete = false) {
   }
   window._flipTabPending = null;
   window._flipCasetePending = false;
+  // STAGE llega al entrar: si este navegador no lo entiende, se dice y se queda uno donde estaba.
+  if (tab === 'stage' && typeof window._stageOnEnter !== 'function') {
+    window.flipShell?.syncTab(activeTab);
+    flipToast('En este navegador no cargó STAGE. Lo demás funciona.', 6000);
+    return;
+  }
   if (activeTab === 'cam' && tab !== 'cam') _stopRecorderSafely(recorder);
   if (activeTab === 'ascii' && tab !== 'ascii') _stopRecorderSafely(asciiRecorder);
   if (!casete && document.body.hasAttribute('data-sono-casete')) flipSonoAparatos.salir();
@@ -20998,13 +21006,12 @@ window.__flipMainReady = true;                              // el guion llegó h
 <script src="./light.js"></script>
 <script src="./rest.js"></script>
 <script src="./portal.js"></script>
-<script src="./stage.js"></script>
 <!-- trazo: dibujar en ESTUDIO (CAPAS) -->
 <!-- estudio: cómo se toca ESTUDIO (tira, hojas, pantalla completa, deshacer, mover en el lienzo) -->
 <script src="./bitacora.js"></script><!-- bitácora: qué se tocó y cómo; se queda en el aparato -->
 <script src="./colores.js"></script><script src="./favoritos.js"></script><script src="./gestos.js"></script><!-- gestos: favoritos y su ráfaga; zoom con dos dedos, cuadro a un toque, deslizar entre favoritos, sonido de las teclas; camara v137: colores.js = el riel de COLOR; gestos.js coloca los dos rieles en el marco -->
 <script>
-// ¿Arrancó todo? El motor y la carcasa son imprescindibles; PORTAL, STAGE y las teclas pueden faltar
+// ¿Arrancó todo? El motor y la carcasa son imprescindibles; PORTAL y las teclas pueden faltar
 // (un navegador viejo que no entienda alguno): la cámara funciona sin ellos.
 (function () {
   var boot = window.__flipBoot;
@@ -21017,7 +21024,6 @@ window.__flipMainReady = true;                              // el guion llegó h
   if (!has(function () { return flipShell; })) core.push('la carcasa');
   if (!has(function () { return window.flipFeel; })) extra.push('teclas');
   if (!has(function () { return flipPortal; })) extra.push('PORTAL');
-  if (!has(function () { return flipStage; })) extra.push('STAGE');
   if (core.length) { boot.fail('No cargó ' + core.join(' ni ') + '.'); return; }
   boot.ok();
   if (extra.length && typeof flipToast === 'function') flipToast('En este navegador no cargó: ' + extra.join(', ') + '. Lo demás funciona.', 6000);

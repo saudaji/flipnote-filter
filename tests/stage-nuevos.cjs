@@ -43,7 +43,8 @@ async function boot(page) {
   await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
 }
 async function enterStage(page) {
-  await page.evaluate(() => { localStorage.removeItem('flip.stage.v3'); flipStage.reset(); });
+  // (STAGE se pide al entrar: aquí se adelanta para partir de cero antes de abrirlo)
+  await page.evaluate(async () => { localStorage.removeItem('flip.stage.v3'); if (typeof flipStage === 'undefined') await _flipEnsure(['stage.js']); flipStage.reset(); });
   await openModule(page, 'stage');
   await page.waitForFunction(() => flipStage.status().hasA, null, { timeout: 15000 });
 }

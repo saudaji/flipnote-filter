@@ -280,7 +280,8 @@ const TOMAS = [
         track.applyConstraints = async c => { for (const a of c.advanced || []) for (const k of ['exposureMode', 'whiteBalanceMode']) if (a[k]) modos[k] = a[k]; if (miente && modos.exposureMode === 'manual') nivel = 60; };
         _flipFija.luz = () => nivel;
         const uno = async (pref, m) => { modos = { exposureMode: 'continuous', whiteBalanceMode: 'continuous' }; nivel = 100; miente = m; localStorage.setItem('flip.toma.fija', pref); await _flipFija.fija(); const en = { ...modos, ultima: _flipFija.ultima }; await _flipFija.suelta(); return { en, luego: { ...modos } }; };
-        try { o.apagada = await uno('no', false); o.obedece = await uno('si', false); o.miente = await uno('si', true); }
+        try { o.apagada = await uno('no', false); o.obedece = await uno('si', false); o.miente = await uno('si', true); o.trasMentir = localStorage.getItem('flip.toma.fija');
+          track.getSettings = () => ({ ...modos, exposureTime: 80, iso: 200, colorTemperature: 0 }); o.sinDato = await uno('si', false); }
         finally { localStorage.removeItem('flip.toma.fija'); track.getCapabilities = real.c; track.getSettings = real.s; track.applyConstraints = real.a; _flipFija.luz = luz; }
         return o;
       });
@@ -288,6 +289,8 @@ const TOMAS = [
       assert.deepEqual(fija.apagada.en, { ...auto, ultima: null }, 'apagada de fábrica: no manda nada');
       assert.deepEqual([fija.obedece.en.exposureMode, fija.obedece.en.whiteBalanceMode, fija.obedece.luego], ['manual', 'manual', auto], 'fija durante la toma y suelta al cerrar');
       assert.deepEqual([fija.miente.en.exposureMode, fija.miente.en.ultima.motivo], ['continuous', 'cambió la luz'], 'si la luz cambia al fijar, vuelve a automático');
+      assert.equal(fija.trasMentir, 'no', 'un aparato que cambia la luz al fijarla no se vuelve a intentar');
+      assert.deepEqual([fija.sinDato.en.exposureMode, fija.sinDato.en.whiteBalanceMode], ['manual', 'continuous'], 'un valor fuera de rango (0 K) no se manda');
       step('cámara fija: apagada de fábrica; fija, comprueba y suelta', { obedece: fija.obedece.en.ultima, miente: fija.miente.en.ultima });
       // STAGE: el mismo reloj de cuadros que las cámaras.
       await page.evaluate(() => switchTab('stage'));

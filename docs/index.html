@@ -15826,7 +15826,10 @@ const _flipFija = {
     const pon = (modo, valores) => {
       if (!caps[modo]?.includes('manual') || !caps[modo].includes('continuous') || hoy[modo] === 'manual') return;
       const ajuste = { [modo]: 'manual' };
-      for (const v of valores) if (caps[v] && Number.isFinite(hoy[v])) ajuste[v] = hoy[v];
+      for (const v of valores) if (caps[v]) {
+        if (!(hoy[v] >= caps[v].min && hoy[v] <= caps[v].max)) return;   // (un Pixel 10 dice 0 K y foco 0 en automático: no se fija lo que no se sabe)
+        ajuste[v] = hoy[v];
+      }
       puesto.push(modo); cola.push(ajuste);
     };
     pon('exposureMode', ['exposureTime', 'iso']); pon('whiteBalanceMode', ['colorTemperature']); pon('focusMode', ['focusDistance']);
@@ -15836,9 +15839,16 @@ const _flipFija = {
     await this.manda(track, Object.assign({}, ...cola));
     await new Promise(r => setTimeout(r, 260));                    // (lo que tarda el sensor en obedecer)
     const luego = this.luz(), cambio = Math.abs(luego - antes) / Math.max(8, antes), quedo = track.getSettings();
-    const fijo = puesto.filter(m => quedo[m] === 'manual');
+    const fijo = puesto.filter(m => quedo[m] === 'manual' || quedo[m] === 'none');   // (Chrome en Android llama «none» a la exposición manual)
     this.ultima = { fijo, cambio: +cambio.toFixed(3) };
-    if (cambio > 0.06 || !fijo.length) { this.ultima = { fijo: [], cambio: +cambio.toFixed(3), motivo: fijo.length ? 'cambió la luz' : 'no obedeció' }; await this.suelta(); }
+    if (cambio > 0.06 || !fijo.length) { this.ultima = { fijo: [], cambio: +cambio.toFixed(3), motivo: fijo.length ? 'cambió la luz' : 'no obedeció' };
+      await this.suelta();
+      if (!fijo.length) return;
+      // (un Pixel 10 publica una exposición que no es la suya: al fijarla la luz caía de 73 a 2. No se vuelve a intentar en este
+      //  aparato, y la toma espera a que la luz regrese)
+      try { localStorage.setItem('flip.toma.fija', 'no'); } catch (_) {}
+      for (let i = 0; i < 12 && Math.abs(this.luz() - antes) / Math.max(8, antes) > 0.06; i++) await new Promise(r => setTimeout(r, 80));
+    }
   },
   async suelta() {
     const p = this.puesto; this.puesto = null;

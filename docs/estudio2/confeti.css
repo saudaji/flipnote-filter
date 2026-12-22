@@ -12,7 +12,7 @@
 :root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=claro][data-paleta=barro]{--bed:#efe0d3;--cartel:linear-gradient(#efe0d3,#efe0d3)}:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=oscuro][data-paleta=barro]{--bed:#291d1a;--cartel:linear-gradient(#291d1a,#291d1a)}
 :root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=claro][data-paleta=petroleo]{--bed:#dde6e2;--cartel:linear-gradient(#dde6e2,#dde6e2)}:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=oscuro][data-paleta=petroleo]{--bed:#13262b;--cartel:linear-gradient(#13262b,#13262b)}
 :root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=claro][data-paleta=anil]{--bed:#e2e2ee;--cartel:linear-gradient(#e2e2ee,#e2e2ee)}:root[data-estilo=confeti][data-tono=sobrio] body[data-piel=interfaz][data-tema=oscuro][data-paleta=anil]{--bed:#1b1f38;--cartel:linear-gradient(#1b1f38,#1b1f38)}
-:root[data-estilo=confeti] body:not(.en-editor){background:url('piel/grano.png') 0 0/128px,var(--cartel)}
+:root[data-estilo=confeti] body:not(.en-editor){background:url('piel/grano.png') 0 0/128px,var(--cartel) var(--bed)}
 :root[data-estilo=confeti] body.en-editor[data-piel][data-tema=claro][data-paleta]{--bed:#e7ddc6;--card:#fbf5e4;--key:#d6c8a5;--key2:#c9b98f;--edge:#b9a878}
 :root[data-estilo=confeti] header{border-bottom-color:transparent}
 :root[data-estilo=confeti] body:not(.en-editor) :is(#status,.seccion){color:var(--ink)}
@@ -26,7 +26,7 @@
 :root[data-estilo=confeti] .tag{font-weight:800;text-transform:lowercase}
 :root[data-estilo=confeti] .entry #homeUndo{background:var(--card)}
 :root[data-estilo=confeti] #acciones{background:var(--card);border-radius:14px;padding:4px}
-:root[data-estilo=confeti] .barra #docTitle{font-weight:900;letter-spacing:-.04em}
+:root[data-estilo=confeti] .barra #docTitle{font-weight:700;letter-spacing:-.04em}
 :root[data-estilo=confeti] .barra #out{background:var(--sol);color:#211b19;font-weight:900}
 :root[data-estilo=confeti] :is(.barra,#rail,#banda,#mobileTools) button[aria-pressed=true]:not(#out){background:var(--act);color:var(--sobre-act)}
-@media(prefers-reduced-motion:no-preference){:root[data-estilo=confeti] button{transition:transform .12s ease}:root[data-estilo=confeti] button:not(:disabled):active{transform:scale(.965)}}
+@media(prefers-reduced-motion:no-preference){:root[data-estilo=confeti] button:not(:disabled):active{transform:translateY(2px);transition:transform .12s ease}}

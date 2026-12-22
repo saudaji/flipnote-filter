@@ -436,16 +436,18 @@ void main() {
     }
     const lo = Math.max(key, S.lo || key), hi = Math.max(lo + 0.06, S.hi || 0);
 
-    const lines = sized('lines', ns, nf);
+    const de = o.path === 'capture' && o.motion ? 'toma-' : '';     // (grabando, visor y toma tienen cada uno sus texturas)
+    const lines = sized(de + 'lines', ns, nf);
     const lw4 = Math.max(4, Math.ceil(ns / 6)), nl4 = Math.max(2, Math.ceil(nf / 9));
     const lw16 = Math.max(2, Math.ceil(lw4 / 5)), nl16 = Math.max(2, Math.ceil(nl4 / 3));
-    const low1 = sized('low1', lw4, nl4), low2 = sized('low2', lw16, nl16);
-    const chroma = sized('chroma', cw, nl);
-    const comp = sized('comp', ns / 2, nl, gl.NEAREST);           // (dos muestras por texel, cada una en dos bytes: sin mezclar texeles)
-    const dec = sized('dec', ns, nl);
+    const low1 = sized(de + 'low1', lw4, nl4), low2 = sized(de + 'low2', lw16, nl16);
+    const chroma = sized(de + 'chroma', cw, nl);
+    const comp = sized(de + 'comp', ns / 2, nl, gl.NEAREST);           // (dos muestras por texel, cada una en dos bytes: sin mezclar texeles)
+    const dec = sized(de + 'dec', ns, nl);
     let restore = null;
     if (canvas.width < W || canvas.height < H) {
-      if (path === 'capture') restore = [canvas.width, canvas.height];   // (la foto grande no se queda ocupando memoria)
+      // (la foto grande no se queda ocupando memoria; la toma de video sí: volver atrás en cada cuadro para el hilo)
+      if (path === 'capture' && !o.motion) restore = [canvas.width, canvas.height];
       canvas.width = Math.max(canvas.width, W); canvas.height = Math.max(canvas.height, H);
     }
     const pass = (p, t, w, h) => { gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null); gl.viewport(0, 0, t ? t.w : w, t ? t.h : h); gl.useProgram(p.prog); return p.u; };

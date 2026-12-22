@@ -14533,7 +14533,9 @@ function _flipMicDirecto(audioEngine, s = flipAudioSettings) {
   const fx = (s && s.effects) || {};
   if (!s || s.audioMode !== 'on' || Object.values(fx).some(e => e && e.enabled)) return null;
   const pista = audioEngine.micStream && audioEngine.micStream.getAudioTracks()[0];
-  return pista && pista.readyState === 'live' ? audioEngine.micStream : null;
+  if (!pista || pista.readyState !== 'live') return null;
+  const hz = pista.getSettings ? pista.getSettings().sampleRate : 0;
+  return !hz || hz === 48000 ? audioEngine.micStream : null;       // (un micrófono a otra frecuencia pasa por el motor, que la convierte: el archivo va a 48 kHz)
 }
 function createCombinedStream(canvasStream, audioEngine) {
   if (!audioEngine || !audioEngine.isInitialized || !audioEngine.recordingDest) return canvasStream;

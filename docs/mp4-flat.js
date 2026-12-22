@@ -400,7 +400,7 @@
     const lead = Math.max(0, Math.round(((track.start || 0) / track.timescale - movie.origin) * movie.timescale));  // empieza tarde: hueco inicial
     const shift = track.anyCts ? track.cts.reduce((a, b) => Math.min(a, b), 0) : 0;
     // (sonido AAC: el arranque mudo del codificador se declara, no se borra; quien lee la lista de edición se lo salta)
-    const mudo = track.codec === 'mp4a' && movie.cebado > 0 ? Math.min(Math.round(movie.cebado * track.timescale), media >> 1) : 0;
+    const mudo = track.codec === 'mp4a' && movie.cebado > 0 ? Math.min(movie.cebado, media >> 1) : 0;
     const first = track.anyCts ? track.cts[0] : mudo;
     track.movieDuration = lead + toMovie(media - mudo);
 
@@ -454,7 +454,7 @@
 
   // opts.fps: la toma se grabó a paso fijo (la rejilla de su cámara: 30, 24, 8…): si los cuadros son de esa rejilla, se declara así.
   // opts.faltaron: cuántos huecos soltó el bucle de la toma (si lo sabe): con 0, uno por hueco (ver steady).
-  // opts.cebado: segundos de arranque mudo que el codificador AAC antepuso al sonido.
+  // opts.cebado: muestras de arranque mudo que el codificador AAC antepuso al sonido (la pista cuenta el tiempo en muestras).
   async function flatten(blob, opts = {}) {
     const t0 = (root.performance || Date).now();
     const type = String(blob.type || 'video/mp4').split(';')[0] || 'video/mp4';
@@ -486,7 +486,7 @@
       fragments = mine.fragments;
     }
     for (const fragment of fragments) append(fragment);
-    movie.cebado = opts && opts.cebado > 0 ? +opts.cebado : 0;
+    movie.cebado = opts && opts.cebado > 0 ? Math.round(opts.cebado) : 0;
     const tracks = movie.order.map(id => movie.tracks.get(id)).filter(track => track.sizes.length);
     if (!tracks.length) return same('sin cuadros');
     const fixed = opts && opts.fps ? tracks.map(track => steady(track, +opts.fps, { faltaron: opts.faltaron })).find(Boolean) || null : null;

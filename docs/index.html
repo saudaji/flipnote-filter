@@ -13995,7 +13995,7 @@ async function _flipMicLimpio() {
   const md = navigator.mediaDevices;
   const known = (md && typeof md.getSupportedConstraints === 'function' && md.getSupportedConstraints()) || {};
   const audio = {};
-  for (const [key, value] of [['echoCancellation', false], ['noiseSuppression', false], ['autoGainControl', false], ['channelCount', { ideal: 2 }]]) if (known[key]) audio[key] = value;
+  for (const [key, value] of [['echoCancellation', false], ['noiseSuppression', false], ['autoGainControl', false], ['channelCount', { ideal: 2 }], ['sampleRate', { ideal: 48000 }]]) if (known[key]) audio[key] = value;
   if (!Object.keys(audio).length) return md.getUserMedia({ audio: true, video: false });
   try { return await md.getUserMedia({ audio, video: false }); }
   catch (error) {
@@ -15413,7 +15413,7 @@ function _flipTomaLista(blob, job) {
 // El codificador AAC antepone un arranque mudo a la pista (en Mac, 2112 muestras: 44 ms) y Chrome no lo declara: en
 // cualquier editor el sonido caía 44 ms tarde. Cuánto es depende del aparato, así que se mide una vez con su propio
 // códec —un tono que entra y se mira en qué muestra sale— y el MP4 lo declara (mp4-flat.js, «cebado»). Si no se puede
-// medir, 0: el archivo queda como antes. Devuelve segundos.
+// medir, 0: el archivo queda como antes. Devuelve muestras (son las mismas a 44,1 y a 48 kHz).
 let _flipCebadoP = null;
 function _flipCebadoAac() {
   if (_flipCebadoP) return _flipCebadoP;
@@ -15440,7 +15440,7 @@ function _flipCebadoAac() {
       await enc.flush(); await dec.flush();
     } finally { for (const c of [enc, dec]) try { c.close(); } catch (_) {} }
     const muestras = sale - entra;
-    return sale >= 0 && muestras > 0 && muestras <= 4096 ? muestras / sr : 0;
+    return sale >= 0 && muestras > 0 && muestras <= 4096 ? muestras : 0;
   };
   // (acotado: guardar la toma nunca espera a esto más de un segundo)
   return _flipCebadoP = Promise.race([mide().catch(() => 0), new Promise(res => setTimeout(res, 1000, 0))]);

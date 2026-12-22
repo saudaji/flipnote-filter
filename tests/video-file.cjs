@@ -27,6 +27,8 @@ const packets = file => execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', 
 const streams = file => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries',
   'format=duration:stream=codec_type,codec_name,width,height,nb_read_packets', '-count_packets', '-of', 'json', file]).toString());
 
+// El arranque mudo del AAC, declarado en muestras, en segundos de esa toma.
+const segundosMudos = shot => shot.ficha.archivo.cebado / JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=sample_rate', '-of', 'json', shot.saved]).toString()).streams[0].sample_rate;
 async function take(page, name, seconds) {
   await page.waitForFunction(() => !_flipRecBusy());              // (la toma anterior ya se cerró del todo)
   await page.locator('#deckShutter').click();
@@ -107,7 +109,7 @@ function retimed(shot, a, b, fps) {
   const times = (file, kind) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'packet=pts_time', '-of', 'json', file]).toString()).packets.map(p => +p.pts_time).sort((x, y) => x - y);
   const va = times(shot.rawFile, 'v'), vb = times(shot.saved, 'v'), aa = times(shot.rawFile, 'a'), ab = times(shot.saved, 'a');
   // (el arranque mudo del AAC se declara al sellar: el sonido queda ese tanto antes que en el crudo, a propósito)
-  const cebado = aa.length ? shot.ficha.archivo.cebado : 0;
+  const cebado = aa.length ? segundosMudos(shot) : 0;
   if (aa.length) assert.ok(cebado > 0 && cebado < 0.09, 'el arranque mudo del AAC va declarado: ' + cebado);
   const off = aa.length ? ab[0] - aa[0] + cebado : va.slice(1).map((t, i) => vb[i + 1] - t).sort((x, y) => x - y)[(va.length - 1) >> 1];   // (sin sonido: el corrimiento típico)
   if (aa.length) assert.ok(Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000)) < 1, 'el sonido queda como estaba');
@@ -161,7 +163,7 @@ function checkFilm(name, shot) {
   // los cuadros se mueven poco de donde los puso el grabador, y el sonido no se mueve
   const times = (file, kind) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'packet=pts_time', '-of', 'json', file]).toString()).packets.map(p => +p.pts_time).sort((x, y) => x - y);
   const va = times(shot.rawFile, 'v'), vb = times(shot.saved, 'v'), aa = times(shot.rawFile, 'a'), ab = times(shot.saved, 'a');
-  const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - (ab[0] - aa[0] + shot.ficha.archivo.cebado) - t) * 1000).sort((x, y) => x - y);
+  const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - (ab[0] - aa[0] + segundosMudos(shot)) - t) * 1000).sort((x, y) => x - y);
   const audioShift = Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000));
   assert.ok(audioShift < 1, 'el sonido queda como estaba: ' + audioShift);
   // (v173: un cuadro que el bucle de la toma recuperó tarde vuelve a su hueco, hasta tres cuadros atrás)

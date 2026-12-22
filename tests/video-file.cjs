@@ -33,8 +33,8 @@ async function take(page, name, seconds) {
   await page.waitForFunction(() => recorder && recorder.state === 'recording', null, { timeout: 15000 });
   const started = Date.now();
   await page.waitForTimeout(seconds * 1000);
+  const wall = (Date.now() - started) / 1000;                     // (lo grabado, hasta que se para: cerrar y sellar no es toma)
   const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.locator('#deckShutter').click()]);
-  const wall = (Date.now() - started) / 1000;
   const saved = path.join(out, name + path.extname(file.suggestedFilename()));
   await file.saveAs(saved);
   const raw = await page.evaluate(async () => {
@@ -106,7 +106,10 @@ function retimed(shot, a, b, fps) {
   }
   const times = (file, kind) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'packet=pts_time', '-of', 'json', file]).toString()).packets.map(p => +p.pts_time).sort((x, y) => x - y);
   const va = times(shot.rawFile, 'v'), vb = times(shot.saved, 'v'), aa = times(shot.rawFile, 'a'), ab = times(shot.saved, 'a');
-  const off = aa.length ? ab[0] - aa[0] : va.slice(1).map((t, i) => vb[i + 1] - t).sort((x, y) => x - y)[(va.length - 1) >> 1];   // (sin sonido: el corrimiento típico)
+  // (el arranque mudo del AAC se declara al sellar: el sonido queda ese tanto antes que en el crudo, a propósito)
+  const cebado = aa.length ? shot.ficha.archivo.cebado : 0;
+  if (aa.length) assert.ok(cebado > 0 && cebado < 0.09, 'el arranque mudo del AAC va declarado: ' + cebado);
+  const off = aa.length ? ab[0] - aa[0] + cebado : va.slice(1).map((t, i) => vb[i + 1] - t).sort((x, y) => x - y)[(va.length - 1) >> 1];   // (sin sonido: el corrimiento típico)
   if (aa.length) assert.ok(Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000)) < 1, 'el sonido queda como estaba');
   const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - off - t) * 1000).sort((x, y) => x - y);
   const tope = (shot.ficha && shot.ficha.recuperados ? 3 : 1) * 1000 / fps + 2;
@@ -158,7 +161,7 @@ function checkFilm(name, shot) {
   // los cuadros se mueven poco de donde los puso el grabador, y el sonido no se mueve
   const times = (file, kind) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'packet=pts_time', '-of', 'json', file]).toString()).packets.map(p => +p.pts_time).sort((x, y) => x - y);
   const va = times(shot.rawFile, 'v'), vb = times(shot.saved, 'v'), aa = times(shot.rawFile, 'a'), ab = times(shot.saved, 'a');
-  const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - (ab[0] - aa[0]) - t) * 1000).sort((x, y) => x - y);
+  const shifts = va.slice(1).map((t, i) => Math.abs(vb[i + 1] - (ab[0] - aa[0] + shot.ficha.archivo.cebado) - t) * 1000).sort((x, y) => x - y);
   const audioShift = Math.max(...aa.map((t, i) => Math.abs((ab[i] - ab[0]) - (t - aa[0])) * 1000));
   assert.ok(audioShift < 1, 'el sonido queda como estaba: ' + audioShift);
   // (v173: un cuadro que el bucle de la toma recuperó tarde vuelve a su hueco, hasta tres cuadros atrás)
@@ -244,11 +247,12 @@ function checkFilm(name, shot) {
     const sink = () => page.evaluate(() => { const ctx = flipAudioEngine.ctx; return !ctx || typeof ctx.setSinkId !== 'function' ? null : (ctx.sinkId && ctx.sinkId.type) || String(ctx.sinkId); });
     const mudo = await sink();
     if (mudo !== null) {
-      assert.equal(mudo, 'none', 'el motor de sonido graba sin abrir salida física');
+      const enReposo = await page.evaluate(() => IS_ANDROID) ? 'none' : '';      // (v173: solo en Android; en lo demás ese reloj perdía sonido)
+      assert.equal(mudo, enReposo, 'el motor de sonido graba con la salida que toca');
       await page.evaluate(() => flipAudioEngine._setMonitoring(true)); await page.waitForTimeout(300);
       assert.equal(await sink(), '', 'con el monitor puesto, la salida normal');
       await page.evaluate(() => flipAudioEngine._setMonitoring(false)); await page.waitForTimeout(300);
-      assert.equal(await sink(), 'none');
+      assert.equal(await sink(), enReposo);
     }
     // Si el micrófono se queda colgado, la toma arranca igual (sin sonido) y el disparador no se traba.
     await page.evaluate(() => { window.__prepara = flipAudioEngine.prepareForRecording; flipAudioEngine.prepareForRecording = () => new Promise(() => {}); });
@@ -278,7 +282,7 @@ function checkFilm(name, shot) {
     const mixed = [others[0], ...mineBoxes.filter(box => box.type === 'ftyp' || box.type === 'moov').map(box => box.bytes)];
     for (let i = 0; i < Math.max(mine.length, others.length - 1); i++) { if (mine[i]) mixed.push(mine[i]); if (others[i + 1]) mixed.push(others[i + 1]); }
     // (con la misma cadencia fija con que se selló la toma larga: así sale idéntica a ella)
-    const sello = long.ficha && long.ficha.archivo && long.ficha.archivo.cadencia ? { fps: long.ficha.archivo.cadencia.fps, faltaron: long.ficha.faltaron } : {};
+    const sello = long.ficha && long.ficha.archivo && long.ficha.archivo.cadencia ? { fps: long.ficha.archivo.cadencia.fps, faltaron: long.ficha.faltaron, cebado: long.ficha.archivo.cebado } : {};
     const sorted = await flatten(new Blob([Buffer.concat(mixed)], { type: 'video/mp4' }), sello);
     assert.equal(sorted.info.changed, true);
     assert.equal(sorted.info.foreign, others.length, 'los tramos de la otra grabación se dejan fuera');

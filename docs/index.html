@@ -14060,11 +14060,15 @@ class FlipAudioEngine {
   // la toma siguiente, si arrancaba entre ~1 y 5 s después, salía sin pista de sonido («The AudioContext
   // encountered an error from the audio device…»). Con la salida en «ninguna» no hay flujo que se rompa.
   // Solo con contexto propio y con el monitor apagado; con el monitor puesto vuelve la salida normal.
+  // Y solo en Android: sin aparato, el reloj del grafo es un temporizador del navegador que, si llega tarde, se salta
+  // bloques. Medido en Mac cargada: de 5 a 24 ms de sonido perdidos en 9 s (y todo lo que sigue, adelantado); con la
+  // salida normal, 0. En Android se conserva (allá la salida normal dejaba tomas sin sonido); cuánto pierde queda en
+  // flipUltimaToma.sonidoPerdido.
   // Donde el navegador no lo ofrece (Safari) no cambia nada.
   _syncSink() {
     const ctx = this.ctx;
     if (!ctx || !this.ownsContext || typeof ctx.setSinkId !== 'function') return Promise.resolve();
-    const want = this.monitorConnected ? '' : 'none';
+    const want = this.monitorConnected || !IS_ANDROID ? '' : 'none';
     if (this._sink === want) return Promise.resolve();
     this._sink = want;
     let done;
@@ -14522,9 +14526,18 @@ const FlipAudioReact = {
   }
 };
 
+// Sin efectos encendidos el grabador recibe la pista del micrófono tal cual, no la salida del motor: el motor tiene su
+// propio reloj y, con el teléfono ocupado, se salta bloques (68 y 75 ms de 9 s, medidos con la salida en «ninguna», la de
+// Android): lo que sigue queda adelantado a la imagen. Con efectos se graba el motor, como siempre.
+function _flipMicDirecto(audioEngine, s = flipAudioSettings) {
+  const fx = (s && s.effects) || {};
+  if (!s || s.audioMode !== 'on' || Object.values(fx).some(e => e && e.enabled)) return null;
+  const pista = audioEngine.micStream && audioEngine.micStream.getAudioTracks()[0];
+  return pista && pista.readyState === 'live' ? audioEngine.micStream : null;
+}
 function createCombinedStream(canvasStream, audioEngine) {
   if (!audioEngine || !audioEngine.isInitialized || !audioEngine.recordingDest) return canvasStream;
-  const audioStream = audioEngine.recordingDest.stream;
+  const audioStream = _flipMicDirecto(audioEngine) || audioEngine.recordingDest.stream;
   return new MediaStream([
     ...canvasStream.getVideoTracks(),
     ...audioStream.getAudioTracks(),
@@ -14574,7 +14587,7 @@ function _createFlipRecorder(stream, videoBitsPerSecond) {
   // (un cuadro clave por segundo: se puede cortar y buscar en cualquier editor sin que el grano «respire»
   //  entre claves lejanas. Quien no conoce la opción la ignora: es un miembro más del diccionario)
   const opts = { videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 };
-  if (stream && stream.getAudioTracks && stream.getAudioTracks().length) opts.audioBitsPerSecond = 128000;
+  if (stream && stream.getAudioTracks && stream.getAudioTracks().length) opts.audioBitsPerSecond = 256000;
   if (mime) opts.mimeType = mime;
   const recorder = new MediaRecorder(stream, opts);
   // STAGE guarda desde «stop» y no pasa por el cierre común de los demás grabadores.
@@ -14748,6 +14761,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     //  intenta —steady solo la pone si los cuadros caen en esa rejilla—)
     steady: fps,
     stats,
+    frena() { cancelFrame(draw); frenada = true; },
     stop() {
       if (!stopped) flipToma.activa = Math.max(0, flipToma.activa - 1);
       stopped = true;
@@ -14761,7 +14775,6 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     }
   };
 }
-    frena() { cancelFrame(draw); frenada = true; },
 // El sonido de una toma, listo o no, en un tiempo acotado: si el micrófono o el motor de sonido se quedan
 // colgados, la toma arranca sin sonido en vez de no arrancar nunca (y dejar el disparador trabado).
 const FLIP_AUDIO_ESPERA_MS = 4000;
@@ -14793,6 +14806,9 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
   const stream = createCombinedStream(canvasCapture.stream, audioReady ? flipAudioEngine : null);
   try {
     const recState = _createFlipRecorder(stream, _getFlipVideoBitrate(videoBitsPerSecond, dims, fps, !!options.fino));
+    // («previos»: los que se pintaron antes de que el grabador empezara a recoger; no son de la toma)
+    recState.recorder.addEventListener('start', () => { if (canvasCapture.stats) canvasCapture.stats.previos = canvasCapture.stats.cuadros; }, { once: true });
+    recState.recorder.__flipFrena = () => canvasCapture.frena?.();     // (al parar ya no se pintan cuadros que no se graban)
     return {
       recorder: recState.recorder,
       mime: recState.mime,
@@ -14800,15 +14816,14 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
       lienzo: canvasCapture.canvas || null,                  // (el cuadro que se acaba de grabar)
       stats: canvasCapture.stats || null,                    // (cuántos cuadros se pintaron, recuperaron y faltaron)
       audio: !!audioReady,                                   // (la toma debería traer sonido)
+      reloj: audioReady && flipAudioEngine.ctx && !_flipMicDirecto(flipAudioEngine) ? { ctx: flipAudioEngine.ctx, a: flipAudioEngine.ctx.currentTime, p: performance.now() } : null,
       cleanup() {
+        if (this.reloj) { this.perdido = Math.round(performance.now() - this.reloj.p - (this.reloj.ctx.currentTime - this.reloj.a) * 1000); this.reloj = null; }
         canvasCapture.stop();
         flipAudioEngine.stopAfterRecording();
       }
     };
   } catch (err) {
-    // («previos»: los que se pintaron antes de que el grabador empezara a recoger; no son de la toma)
-    recState.recorder.addEventListener('start', () => { if (canvasCapture.stats) canvasCapture.stats.previos = canvasCapture.stats.cuadros; }, { once: true });
-    recState.recorder.__flipFrena = () => canvasCapture.frena?.();     // (al parar ya no se pintan cuadros que no se graban)
     canvasCapture.stop();
     flipAudioEngine.stopAfterRecording();
     throw err;
@@ -15395,6 +15410,41 @@ function _flipTomaLista(blob, job) {
   window.flipUltimaToma = info;
   return blob;
 }
+// El codificador AAC antepone un arranque mudo a la pista (en Mac, 2112 muestras: 44 ms) y Chrome no lo declara: en
+// cualquier editor el sonido caía 44 ms tarde. Cuánto es depende del aparato, así que se mide una vez con su propio
+// códec —un tono que entra y se mira en qué muestra sale— y el MP4 lo declara (mp4-flat.js, «cebado»). Si no se puede
+// medir, 0: el archivo queda como antes. Devuelve segundos.
+let _flipCebadoP = null;
+function _flipCebadoAac() {
+  if (_flipCebadoP) return _flipCebadoP;
+  const mide = async () => {
+    if (typeof AudioEncoder === 'undefined' || typeof AudioDecoder === 'undefined') return 0;
+    const sr = 48000, ch = 2, n = 12000, tono = new Float32Array(n * ch), onda = i => 0.5 * Math.sin(2 * Math.PI * 1000 * i / sr);
+    for (let c = 0; c < ch; c++) for (let i = 0; i < n; i++) tono[c * n + i] = onda(i);
+    let total = 0, sale = -1, listo = false, entra = 0;
+    while (onda(entra) <= 0.2) entra++;
+    const dec = new AudioDecoder({ error() {}, output(a) {
+      const f = new Float32Array(a.numberOfFrames);
+      a.copyTo(f, { planeIndex: 0, format: 'f32-planar' });
+      for (let i = 0; sale < 0 && i < f.length; i++) if (Math.abs(f[i]) > 0.2) sale = total + i;
+      total += f.length; a.close();
+    } });
+    const enc = new AudioEncoder({ error() {}, output(trozo, meta) {
+      if (!listo && meta && meta.decoderConfig) { dec.configure(meta.decoderConfig); listo = true; }
+      if (listo) dec.decode(trozo);
+    } });
+    try {
+      enc.configure({ codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: ch, bitrate: 256000 });
+      const datos = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: ch, timestamp: 0, data: tono });
+      enc.encode(datos); datos.close();
+      await enc.flush(); await dec.flush();
+    } finally { for (const c of [enc, dec]) try { c.close(); } catch (_) {} }
+    const muestras = sale - entra;
+    return sale >= 0 && muestras > 0 && muestras <= 4096 ? muestras / sr : 0;
+  };
+  // (acotado: guardar la toma nunca espera a esto más de un segundo)
+  return _flipCebadoP = Promise.race([mide().catch(() => 0), new Promise(res => setTimeout(res, 1000, 0))]);
+}
 async function _sealFlipVideo(blob) {
   if (!blob || !/^video\//i.test(blob.type || '')) return blob;
   if (_flipSealed.has(blob)) return _flipSealed.get(blob);
@@ -15403,9 +15453,9 @@ async function _sealFlipVideo(blob) {
     if (/mp4/i.test(blob.type)) {
       await _flipEnsure(['mp4-flat.js']);
       const info = _flipTomaInfo.get(blob);
-      const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0, faltaron: info && Number.isFinite(info.faltaron) ? info.faltaron : undefined });
+      const flat = await flipMp4.flatten(blob, { fps: _flipSteady.get(blob) || 0, faltaron: info && Number.isFinite(info.faltaron) ? info.faltaron : undefined, cebado: _flipConSonido.has(blob) ? await _flipCebadoAac() : 0 });
       out = flat.blob || blob;
-      if (info) info.archivo = { sellado: !!(flat.info && flat.info.changed), cadencia: (flat.info && flat.info.steady) || null };
+      if (info) info.archivo = { sellado: !!(flat.info && flat.info.changed), cadencia: (flat.info && flat.info.steady) || null, cebado: (flat.info && flat.info.cebado) || 0 };
       const tracks = flat.info && flat.info.tracks;
       if (tracks && _flipConSonido.has(blob) && !tracks.some(track => track.kind === 'soun')) flipToast('Esta toma salió sin sonido.', 3200);
     }
@@ -15588,6 +15638,7 @@ function _videoExtFromMime(mime) {
 // Mientras una grabación arranca o se cierra, el disparador de video no arranca otra.
 let _flipRecStarting = 0;
 const _flipRecClosing = new Map();                             // grabador → hora a la que se pidió parar
+const FLIP_REC_PLAZO_MS = 6000;                                // (lo más que se espera el último trozo de una toma)
 const FLIP_REC_CLOSE_MS = 450;                                 // (un toque doble al parar cae dentro: no arranca otra)
 function _flipRecBusy() { return _flipRecStarting > 0 || _flipRecClosing.size > 0; }
 function _flipRecClosingMark(rec) {
@@ -15603,6 +15654,7 @@ function _flipRecClosingDone(rec) {
 function _stopRecorderSafely(rec) {
   if (!rec || rec.state === 'inactive') return;
   try { rec.__flipPrepareStop?.(); } catch (_) {}
+  try { rec.__flipFrena?.(); } catch (_) {}
   try { rec.requestData(); } catch (_) {}
   try { rec.stop(); }
   catch (_) {
@@ -15642,23 +15694,21 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
     }, Math.max(0, delay));
   };
   rec.ondataavailable = e => {
-const FLIP_REC_PLAZO_MS = 6000;                                // (lo más que se espera el último trozo de una toma)
     if (e?.data?.size) addChunk?.(e.data);
     if (paro) scheduleFinalize(48);
   };
   rec.onstop = () => {
-    stopSeen = true;
+    stopSeen = paro = true;
     _flipRecClosingMark(rec);
     scheduleFinalize(finalizeDelay);
   };
   rec.onerror = e => {
     globalThis.flipTelemetria?.error(e.error,'grabación');
-    stopSeen = paro = true;
+    stopSeen = true;
     _flipRecClosingMark(rec);
     scheduleFinalize(0);
   };
   rec.__flipPrepareStop = requestStopFinalize;
-  try { rec.__flipFrena?.(); } catch (_) {}
   return () => {
     if (finishTimer) clearTimeout(finishTimer);
     try { delete rec.__flipPrepareStop; } catch (_) { rec.__flipPrepareStop = null; }

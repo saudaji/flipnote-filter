@@ -1008,7 +1008,8 @@ void main() {
     // 6 · Final.
     const fin = res.final[marea ? 1 : 0], debug = { facetas: 1, cruces: 2, cuadros: 2, pulso: 3, destellos: 4, compuerta: 5, estrellitas: 6, piel: 7 }[o.debug] || 0;
     const glow = !marea && !debug;
-    const full = glow ? sized('full', W, H) : null;
+    const de = path === 'capture' && o.motion ? 'toma-' : '';          // (grabando, visor y toma tienen cada uno sus texturas)
+    const full = glow ? sized(de + 'full', W, H) : null;
     u = useProgram(fin, full, W, H);
     bind(0, res.src, u.uSrc);
     bind(1, P.q.tex, u.uQ);
@@ -1047,7 +1048,7 @@ void main() {
     drawQuad();
     // 7 · Resplandor (LENTEJA): a un cuarto, emborronado en dos pasadas, y sumado.
     if (glow) {
-      const gw = Math.max(4, Math.round(W / 4)), gh = Math.max(4, Math.round(H / 4)), g1 = sized('g1', gw, gh, res.glowType), g2 = sized('g2', gw, gh, res.glowType);
+      const gw = Math.max(4, Math.round(W / 4)), gh = Math.max(4, Math.round(H / 4)), g1 = sized(de + 'g1', gw, gh, res.glowType), g2 = sized(de + 'g2', gw, gh, res.glowType);
       u = useProgram(res.glowDown, g1); bind(0, full.tex, u.uTex); gl.uniform2f(u.uStep, 1 / gw, 1 / gh); drawQuad();
       u = useProgram(res.glowBlur, g2); bind(0, g1.tex, u.uTex); gl.uniform2f(u.uDir, 1 / gw, 0); drawQuad();
       u = useProgram(res.glowBlur, g1); bind(0, g2.tex, u.uTex); gl.uniform2f(u.uDir, 0, 1 / gh); drawQuad();

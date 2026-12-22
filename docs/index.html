@@ -15759,6 +15759,59 @@ let camRecordingJob = null;
 // más ESCÁNER. A las de punto gordo no les sirve: muestrean menos que eso (con más líneas, algunas solo dan moaré).
 const FLIP_FUENTE_FINA = new Set(['FILM', 'CLON', 'CHISPA', 'BRASA', 'ESPECTRO', 'ESCANER', 'PRENSA', 'COMIC']);
 function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipResolutionId() !== 'low'; }
+// ── Cámara fija durante la toma ──
+// Exposición, balance de blancos y enfoque quietos mientras se graba, donde la pista los admite en «manual»: sin esto, el teléfono
+// reexpone, vira el blanco o busca foco a media toma. Apagado mientras no tenga su lugar en la interfaz (decisión de producto):
+// localStorage 'flip.toma.fija' = 'si'. Se fija lo que la cámara tenía puesto y se comprueba con la imagen: hay teléfonos que
+// publican tarde o mal su exposición; si la luz cambia más de 6 % al fijarla, se suelta y la toma sigue en automático.
+const _flipFija = {
+  puesto: null, ultima: null,
+  quiere() { try { return localStorage.getItem('flip.toma.fija') === 'si'; } catch (_) { return false; } },
+  luz() {
+    const c = this.lienzo || (this.lienzo = Object.assign(document.createElement('canvas'), { width: 32, height: 32 })), x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(vid, 0, 0, 32, 32);
+    const d = x.getImageData(0, 0, 32, 32).data; let t = 0;
+    for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    return t / 1024;
+  },
+  // Una orden en la cola de la pista, sin perder lo que ya tenía pedido (medida, cuadros por segundo…).
+  manda(track, ajuste) {
+    const aplica = async () => {
+      if (track.readyState !== 'live') return false;
+      const base = track.getConstraints?.() || {}, claves = Object.keys(ajuste);
+      const advanced = (base.advanced || []).filter(a => !claves.some(k => k in a));
+      await track.applyConstraints({ ...base, advanced: [...advanced, ajuste] });
+      return true;
+    };
+    return Promise.resolve(window.flipCaptura?.ordenar ? window.flipCaptura.ordenar(track, aplica) : aplica()).catch(() => false);
+  },
+  async fija() {
+    this.ultima = null;
+    const track = vid.srcObject?.getVideoTracks?.()[0];
+    if (!this.quiere() || !track?.getCapabilities) return;
+    const caps = track.getCapabilities(), hoy = track.getSettings(), puesto = [], cola = [];
+    const pon = (modo, valores) => {
+      if (!caps[modo]?.includes('manual') || !caps[modo].includes('continuous') || hoy[modo] === 'manual') return;
+      const ajuste = { [modo]: 'manual' };
+      for (const v of valores) if (caps[v] && Number.isFinite(hoy[v])) ajuste[v] = hoy[v];
+      puesto.push(modo); cola.push(ajuste);
+    };
+    pon('exposureMode', ['exposureTime', 'iso']); pon('whiteBalanceMode', ['colorTemperature']); pon('focusMode', ['focusDistance']);
+    if (!cola.length) { this.ultima = { fijo: [], motivo: 'la cámara no lo admite' }; return; }
+    this.puesto = { track, modos: puesto };
+    const antes = this.luz();
+    await this.manda(track, Object.assign({}, ...cola));
+    await new Promise(r => setTimeout(r, 260));                    // (lo que tarda el sensor en obedecer)
+    const luego = this.luz(), cambio = Math.abs(luego - antes) / Math.max(8, antes), quedo = track.getSettings();
+    const fijo = puesto.filter(m => quedo[m] === 'manual');
+    this.ultima = { fijo, cambio: +cambio.toFixed(3) };
+    if (cambio > 0.06 || !fijo.length) { this.ultima = { fijo: [], cambio: +cambio.toFixed(3), motivo: fijo.length ? 'cambió la luz' : 'no obedeció' }; await this.suelta(); }
+  },
+  async suelta() {
+    const p = this.puesto; this.puesto = null;
+    if (p) await this.manda(p.track, Object.assign({}, ...p.modos.map(m => ({ [m]: 'continuous' }))));
+  },
+};
 function _getCamRecordingOptions(video = false) {
   const options = { aspectRatio: _getCurrentAspectId(), resolution: flipAudioSettings.resolution };
   if (!vid.videoWidth) return options;
@@ -15801,13 +15854,14 @@ function _getCamRecordingOptions(video = false) {
     // chica del visor (blandos), y FILM decide su tamaño de revelado con el primero.
     options.lista = async () => {
       if (_camPideOrden) await Promise.race([_camPideOrden, new Promise(r => setTimeout(r, 1500))]);
+      if (_flipFija.quiere()) await Promise.race([_flipFija.fija(), new Promise(r => setTimeout(r, 1500))]);
       const tope = performance.now() + 700, fast = flipSensor.usable(vid);
       while (performance.now() < tope && !(flipSensor.llegado(vid) && (!fast || !fina || (flipSensor.current(vid) || {}).width >= vid.videoWidth))) await new Promise(r => setTimeout(r, 8));
     };
   }
   options.onStop = () => {
     if (fina) flipSensor.fino(vid, false);
-    if (video) flipSensor.toma(vid, false);
+    if (video) { flipSensor.toma(vid, false); _flipFija.suelta(); }
     _resetCamEngineState('capture');
   };
   return options;
@@ -16252,6 +16306,31 @@ function _syncCamCaptureVisual(recording = false) {
   _syncActiveNavButton('cam', 'btnCapture', 1, camMode === 'foto' ? 'SNAP' : 'REC');
   _syncActiveNavButton('cam', 'btnRecord', 0, camMode === 'foto' ? 'FOTO' : 'VIDEO');
 }
+// Hasta dónde llega una toma: ya no a los 120 s, sino a un tamaño (2 GB: unos 6 minutos de CLON a 1080, 9 de FILM; en iPhone, 600 MB, que
+// allá la toma vive en la memoria de la página). Y cada 5 s se comprueba que lo último recibido se puede leer: si el teléfono se quedó
+// sin espacio, el navegador entrega trozos vacíos de contenido y la toma entera se echaba a perder; se para ahí y se guarda lo bueno.
+const FLIP_TOMA_MAX = _IS_IOS ? 600e6 : 2e9;
+// Devuelve true cuando le quedan menos de 10 s.
+function _flipVigilaToma(rec, chunks, s, tope) {
+  let bytes = 0;
+  for (const c of chunks) bytes += c.size;
+  const quedan = tope ? tope - s : (FLIP_TOMA_MAX - bytes) / Math.max(1, bytes / Math.max(1, s));
+  if (quedan <= 0) {
+    if (!tope) flipToast('La toma llegó a su tamaño máximo y se guardó.', 4200);
+    _stopRecorderSafely(rec);
+  } else if (s % 5 === 0 && chunks.length) {
+    const i = chunks.length - 1;
+    chunks[i].slice(0, 1).arrayBuffer().catch(async () => {
+      if (rec.state === 'inactive') return;
+      let malo = i;
+      while (malo > 0 && !(await chunks[malo - 1].slice(0, 1).arrayBuffer().then(() => true, () => false))) malo--;
+      chunks.length = malo; chunks.push = () => malo;            // (lo que llegue después tampoco se podría leer)
+      flipToast('Ya no hay espacio: la toma se cerró y se guardó hasta aquí.', 5200);
+      _stopRecorderSafely(rec);
+    });
+  }
+  return !tope && quedan < 10;
+}
 function startRecTimer() {
   let s = 0;
   recTimer = setInterval(() => {
@@ -16306,31 +16385,6 @@ btnCap.addEventListener('click', async () => {
     await saveBlob(shot, _flipName('cam', 'jpg'));
   } else {
     // Toggle video recording
-// Hasta dónde llega una toma: ya no a los 120 s, sino a un tamaño (2 GB: unos 6 minutos de CLON a 1080, 9 de FILM; en iPhone, 600 MB, que
-// allá la toma vive en la memoria de la página). Y cada 5 s se comprueba que lo último recibido se puede leer: si el teléfono se quedó
-// sin espacio, el navegador entrega trozos vacíos de contenido y la toma entera se echaba a perder; se para ahí y se guarda lo bueno.
-const FLIP_TOMA_MAX = _IS_IOS ? 600e6 : 2e9;
-// Devuelve true cuando le quedan menos de 10 s.
-function _flipVigilaToma(rec, chunks, s, tope) {
-  let bytes = 0;
-  for (const c of chunks) bytes += c.size;
-  const quedan = tope ? tope - s : (FLIP_TOMA_MAX - bytes) / Math.max(1, bytes / Math.max(1, s));
-  if (quedan <= 0) {
-    if (!tope) flipToast('La toma llegó a su tamaño máximo y se guardó.', 4200);
-    _stopRecorderSafely(rec);
-  } else if (s % 5 === 0 && chunks.length) {
-    const i = chunks.length - 1;
-    chunks[i].slice(0, 1).arrayBuffer().catch(async () => {
-      if (rec.state === 'inactive') return;
-      let malo = i;
-      while (malo > 0 && !(await chunks[malo - 1].slice(0, 1).arrayBuffer().then(() => true, () => false))) malo--;
-      chunks.length = malo; chunks.push = () => malo;            // (lo que llegue después tampoco se podría leer)
-      flipToast('Ya no hay espacio: la toma se cerró y se guardó hasta aquí.', 5200);
-      _stopRecorderSafely(rec);
-    });
-  }
-  return !tope && quedan < 10;
-}
     if (!recorder || recorder.state === 'inactive') {
       if (typeof display.captureStream !== 'function') {
         flipToast('Este navegador no puede grabar video.'); return;
@@ -16348,7 +16402,7 @@ function _flipVigilaToma(rec, chunks, s, tope) {
           6_000_000,
           _getCamRecordingOptions(true)
         );
-      } catch(e){ flipSensor.fino(vid, false); flipSensor.toma(vid, false); globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
+      } catch(e){ flipSensor.fino(vid, false); flipSensor.toma(vid, false); _flipFija.suelta(); globalThis.flipTelemetria?.error(e,'grabación'); flipToast('No se pudo empezar a grabar.');return; }
       const rec = job.recorder;
       let mime = job.mime;
       camRecordingJob = job; recorder = rec; recMime = mime;

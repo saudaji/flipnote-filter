@@ -1,6 +1,6 @@
 // FLIP · estilo CONFETI (ticket 82, láminas «Confeti» de Astra).
 // El aspecto vive entero en confeti.css, colgado de <html data-estilo="confeti">; el atributo lo pone index.html antes de
-// pintar (CONFETI de fábrica; SOBRIO o CLÁSICO si se eligió). Aquí solo hay tres cosas:
+// pintar (SOBRIO de fábrica; CONFETI o CLÁSICO si se eligió). Aquí solo hay tres cosas:
 //   · la ficha «Estilo» al pie de Modos (junto a piel, paleta, tema y grano): dice el puesto y un toque lo cambia;
 //   · con CONFETI, Modos › Cámaras vuelve a la cámara con la bandeja de Cámaras abierta (la ficha hace lo mismo que la
 //     tecla CÁMARAS de siempre —el manejador de shell.js— y después pulsa la tecla de Cámaras de la bandeja: no hay
@@ -14,7 +14,7 @@
   const NOMBRES = { confeti: 'confeti', sobrio: 'sobrio', clasico: 'clásico' };
   // SOBRIO es CONFETI en voz baja: el mismo atributo (y la misma hoja) con data-tono="sobrio" encima.
   const ORDEN = ['confeti', 'sobrio', 'clasico'];
-  const valido = value => (ORDEN.includes(value) ? value : 'confeti');
+  const valido = value => (ORDEN.includes(value) ? value : 'sobrio');
   const puesto = () => (root.dataset.estilo === 'clasico' ? 'clasico' : root.dataset.tono === 'sobrio' ? 'sobrio' : 'confeti');
   const launcher = document.getElementById('shellLauncher');
   const personal = launcher && launcher.querySelector('.si-personal');

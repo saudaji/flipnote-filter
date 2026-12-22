@@ -1,5 +1,5 @@
 /* FLIP · estilo CONFETI (ticket 82: láminas «Confeti» de Astra, tools/menus82/confeti en su rama astra/menus-82).
-   Todo cuelga de <html data-estilo="confeti">, que index.html pone antes de pintar (CONFETI de fábrica; CLÁSICO si se
+   Todo cuelga de <html data-estilo="confeti">, que index.html pone antes de pintar (SOBRIO de fábrica; CONFETI o CLÁSICO si se
    eligió en Modos › Estilo, confeti.js). Con data-estilo="clasico" este archivo no pinta nada: la app es la de la v173.
    En la pantalla de cámara ninguna regla cambia la caja de un mando ni la del visor (las cajas de pie de
    tests/lib/horizontal-de-pie.json y las cifras de tests/horizontal.cjs valen igual con CONFETI). Las hojas (Modos,

@@ -60,7 +60,7 @@ async function openFlip(browser, options = {}) {
   // piel: 'objeto' abre la carcasa de aparato (de fábrica FLIP abre la piel INTERFAZ). Se fija antes
   // de cargar, una sola vez por contexto: si la prueba cambia de piel después, se respeta.
   if (options.piel) await context.addInitScript(piel => { try { if (!sessionStorage.getItem('flip.prueba.piel')) { localStorage.setItem('flip.piel', piel); sessionStorage.setItem('flip.prueba.piel', '1'); } } catch (_) {} }, options.piel);
-  // estilo: de fábrica FLIP abre con CONFETI (ticket 82); la batería de siempre mide el aspecto CLÁSICO de la v173, así
+  // estilo: de fábrica FLIP abre con SOBRIO, el tono bajo de CONFETI (ticket 82); la batería de siempre mide el aspecto CLÁSICO de la v173, así
   // que las pruebas abren con `clasico` salvo que pidan `estilo: 'confeti'`. Igual que la piel: una sola vez por
   // contexto y antes de cargar (si la prueba cambia de estilo después, se respeta). `estilo: null` no fija nada y deja
   // que la app decida, como un aparato recién estrenado. FLIP_ESTILO=confeti corre cualquier prueba con CONFETI.

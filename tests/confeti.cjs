@@ -1,5 +1,5 @@
-// CONFETI (ticket 82): el estilo de fábrica con las láminas «Confeti» de Astra. Lo que se afirma:
-//   0 · primera vez, sin nada guardado: la app abre con CONFETI (<html data-estilo="confeti">), pasa la portada y el
+// CONFETI (ticket 82): el estilo con las láminas «Confeti» de Astra; de fábrica abre en su tono SOBRIO. Lo que se afirma:
+//   0 · primera vez, sin nada guardado: la app abre con SOBRIO (<html data-estilo="confeti" data-tono="sobrio">), pasa la portada y el
 //       recorrido y llega a la cámara; un aparato con piel, paleta y tema guardados los conserva bajo CONFETI (y sus
 //       fichas toman la paleta);
 //   1 · en 395×821, 395×741, 360×640, 1280×800 y 821×395, en las dos pieles y en claro y noche: la cámara en reposo con
@@ -135,22 +135,23 @@ async function tocaFicha(page, sel) {
     if (!solo) {
       // (carrete: true abre como un aparato recién estrenado: sin ajustes guardados, con el recorrido de la primera vez)
       const { context, page, errors } = await openFlip(browser, { sceneCamera: SCENE, estilo: null, boot: false, carrete: true });
-      assert.equal(await page.evaluate(() => document.documentElement.dataset.estilo), 'confeti', 'de fábrica, CONFETI');
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.estilo + ',' + document.documentElement.dataset.tono), 'confeti,sobrio', 'de fábrica, SOBRIO');
       await page.locator('#btnSplashOriginal').click();
       await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
       const tour = await page.evaluate(() => !!window.flipPrimeraSesion && !localStorage.getItem('flip.primera.vista'));
       if (tour) await page.locator('#recorrido').waitFor();
       await cierraPrimera(page);
       await page.waitForFunction(() => window.flipShell && flipShell.module() === 'cam' && !document.getElementById('shellLauncher').classList.contains('is-open'));
-      const est = await page.evaluate(() => ({ estilo: document.documentElement.dataset.estilo, guardado: localStorage.getItem('flip.estilo'), modulo: getComputedStyle(document.getElementById('shellModule')).backgroundColor }));
+      const est = await page.evaluate(() => ({ estilo: document.documentElement.dataset.estilo, tono: document.documentElement.dataset.tono, ficha: document.getElementById('flipEstilo').textContent, guardado: localStorage.getItem('flip.estilo'), modulo: getComputedStyle(document.getElementById('shellModule')).backgroundColor }));
       assert.equal(est.estilo, 'confeti');
-      assert.equal(est.modulo, 'rgb(255, 131, 169)', 'la tecla de Modos en rosa');
+      assert.deepEqual([est.tono, est.ficha, est.guardado], ['sobrio', 'ESTILO SOBRIO', null], 'SOBRIO sin haberlo elegido');
+      assert.notEqual(est.modulo, 'rgb(255, 131, 169)', 'la tecla de Modos sin el rosa de CONFETI');
       assert.deepEqual(errors, []);
-      step('primera vez: portada → recorrido → cámara con CONFETI', { recorrido: tour, ...est });
+      step('primera vez: portada → recorrido → cámara con SOBRIO', { recorrido: tour, ...est });
       await context.close();
       const r = await openFlip(browser, { sceneCamera: SCENE, estilo: null, setupContext: ctx => ctx.addInitScript(() => {
         if (sessionStorage.getItem('flip.prueba.ya')) return;
-        localStorage.setItem('flip.piel', 'interfaz'); localStorage.setItem('flip.paleta', 'barro'); localStorage.setItem('flip.rollo.carcasa', 'oscuro');
+        localStorage.setItem('flip.estilo', 'confeti'); localStorage.setItem('flip.piel', 'interfaz'); localStorage.setItem('flip.paleta', 'barro'); localStorage.setItem('flip.rollo.carcasa', 'oscuro');
         localStorage.setItem('flip.primera.vista', '1'); sessionStorage.setItem('flip.prueba.ya', '1');
       }) });
       await cierraPrimera(r.page);

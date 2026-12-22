@@ -106,15 +106,15 @@ function vectorGradients(V) {
     const up = (y > 0 ? y - 1 : y) * cols, dn = (y < rows - 1 ? y + 1 : y) * cols, row = y * cols;
     const blockRow = (y >> 3) * blockCols;
     for (let x = 0; x < cols; x++) {
-      const p = row + x;
-      const gx = fine[row + (x < cols - 1 ? x + 1 : x)] - fine[row + (x > 0 ? x - 1 : x)];
+      const p = row + x, f = fine[p];
+      const gx = (x < cols - 1 ? fine[p + 1] : f) - (x > 0 ? fine[p - 1] : f);
       const gy = fine[dn + x] - fine[up + x];
       const g = Math.sqrt(gx * gx + gy * gy) * 0.5;
       grad[p] = g;
       hist[g >= 0.063 ? 63 : (g * 1000) | 0]++;
       // Media del gradiente por bloques: lo que es textura (un estuco, una tela) tiene borde por todas partes.
       local[blockRow + (x >> 3)] += g;
-      wide[p] = fine[p] - wide[p];
+      wide[p] = f - wide[p];
     }
   }
   for (let b = 0; b < local.length; b++) local[b] /= localCount[b];
@@ -370,21 +370,19 @@ function vectorContours(V, luma, sensitivity, detail, firstFrame, stab = 1, dt =
   // Orden del haz: desde donde quedó, al arranque más cercano del siguiente trazo (sin invertirlos).
   const ordered = [];
   let beamX = cols / 2, beamY = rows / 2;
-  const pending = chains.slice();
-  while (pending.length) {
-    let best = 0, bestD = Infinity, flip = false;
-    for (let i = 0; i < pending.length; i++) {
-      const pts = pending[i].points, last = pts.length - 2;
-      const d0 = (pts[0] - beamX) ** 2 + (pts[1] - beamY) ** 2;
-      if (d0 < bestD) { bestD = d0; best = i; flip = false; }
+  const many = chains.length;
+  if (!V.orderX || V.orderX.length < many) { V.orderX = new Float64Array(many + 256); V.orderY = new Float64Array(many + 256); V.orderNext = new Int32Array(many + 256); }
+  const ox = V.orderX, oy = V.orderY, next = V.orderNext;            // (el arranque de cada trazo y el siguiente que falta por trazar)
+  for (let i = 0; i < many; i++) { ox[i] = chains[i].points[0]; oy[i] = chains[i].points[1]; next[i] = i + 1; }
+  let head = 0;
+  while (head < many) {
+    let best = head, before = -1, bestD = Infinity;
+    for (let i = head, prev = -1; i < many; prev = i, i = next[i]) {
+      const dx = ox[i] - beamX, dy = oy[i] - beamY, d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = i; before = prev; }
     }
-    const chain = pending.splice(best, 1)[0];
-    if (flip) {
-      const pts = chain.points, reversed = new Array(pts.length);
-      for (let i = 0; i < pts.length; i += 2) { reversed[i] = pts[pts.length - 2 - i]; reversed[i + 1] = pts[pts.length - 1 - i]; }
-      chain.points = reversed;
-    }
-    const end = chain.closed ? 0 : chain.points.length - 2;
+    if (before < 0) head = next[best]; else next[before] = next[best];
+    const chain = chains[best], end = chain.closed ? 0 : chain.points.length - 2;
     beamX = chain.points[end]; beamY = chain.points[end + 1];
     ordered.push(chain);
   }
@@ -474,18 +472,20 @@ function vectorBeamDrive(V, lines, unit, sigmaRef) {
   const table = V.beamTable && V.beamTable.wn === wn ? V.beamTable : (V.beamTable = { wn, h: [0.25, 0.4, 0.63, 1].map(k => k / wn), m: [0.25, 0.4, 0.63, 1].map(k => freeMap(k / wn, new Float64Array(4))) });
   const tmp = new Float64Array(4);
   let buf = V.beamBuf || (V.beamBuf = new Float32Array(6 * 4096)), n = 0;
-  const push = (x0, y0, x1, y1, e, sg) => {
-    if (6 * (n + 1) > buf.length) { const grown = new Float32Array(buf.length * 2); grown.set(buf); buf = V.beamBuf = grown; }
-    const o = 6 * n++;
-    buf[o] = x0; buf[o + 1] = y0; buf[o + 2] = x1; buf[o + 3] = y1; buf[o + 4] = e; buf[o + 5] = sg;
-  };
   // estado: posición y velocidad del haz (px, px por unidad de tiempo) y lo que manda el generador
-  let px = 0, py = 0, vx = 0, vy = 0, ux = 0, uy = 0, total = 0, steps = 0;
+  // (en un arreglo de números y no en variables compartidas con «ramp»: el motor del navegador guarda cada escritura
+  //  de una variable compartida como un objeto nuevo, y a miles de pasos por cuadro el recolector se lo cobraba)
+  const st = V.beamState || (V.beamState = new Float64Array(7));     // px, py, vx, vy, ux, uy, tiempo
+  st.fill(0);
+  let steps = 0;
+  const hs = table.h, h0 = hs[0], h1 = hs[1], h2 = hs[2], h3 = hs[3];
   // El generador va de (ux, uy) a (bx, by) en un tiempo T, con la corriente I; el haz lo sigue.
   const ramp = (bx, by, T, I, sg) => {
+    const ux = st[4], uy = st[5];
+    let px = st[0], py = st[1], out = buf, o = 6 * n, done = 0;
     const rx = (bx - ux) / T, ry = (by - uy) / T, lx = lagK * rx, ly = lagK * ry;
     // coordenadas propias: el haz menos su respuesta forzada (la rampa con su retraso)
-    let qx = px - (ux - lx), qy = py - (uy - ly), qvx = vx - rx, qvy = vy - ry, t = 0;
+    let qx = px - (ux - lx), qy = py - (uy - ly), qvx = st[2] - rx, qvy = st[3] - ry, t = 0;
     const e0 = I * K;
     while (t < T - 1e-9) {
       const left = T - t;
@@ -494,36 +494,42 @@ function vectorBeamDrive(V, lines, unit, sigmaRef) {
       if (settled) { h = left; m = freeMap(h, tmp); }
       else {
         const speed = Math.abs(rx + qvx) + Math.abs(ry + qvy) + 1e-6, want = BEAM.step / speed;
-        let k = 3; while (k > 0 && table.h[k] > want) k--;
-        if (table.h[k] >= left) { h = left; m = freeMap(h, tmp); } else { h = table.h[k]; m = table.m[k]; }
+        const k = h3 <= want ? 3 : h2 <= want ? 2 : h1 <= want ? 1 : 0, hk = k === 3 ? h3 : k === 2 ? h2 : k === 1 ? h1 : h0;
+        if (hk >= left) { h = left; m = freeMap(h, tmp); } else { h = hk; m = table.m[k]; }
       }
-      const nqx = m[0] * qx + m[1] * qvx, nqvx = m[2] * qx + m[3] * qvx;
-      const nqy = m[0] * qy + m[1] * qvy, nqvy = m[2] * qy + m[3] * qvy;
+      const m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3];
+      const nqx = m0 * qx + m1 * qvx, nqvx = m2 * qx + m3 * qvx;
+      const nqy = m0 * qy + m1 * qvy, nqvy = m2 * qy + m3 * qvy;
       qx = nqx; qvx = nqvx; qy = nqy; qvy = nqvy; t += h;
       const nx = ux + rx * t - lx + qx, ny = uy + ry * t - ly + qy;
-      if (I > 0) push(px, py, nx, ny, e0 * h, sg);
-      px = nx; py = ny; steps++;
+      if (I > 0) {
+        if (o + 6 > out.length) { const grown = new Float32Array(out.length * 2); grown.set(out); out = buf = V.beamBuf = grown; }
+        out[o] = px; out[o + 1] = py; out[o + 2] = nx; out[o + 3] = ny; out[o + 4] = e0 * h; out[o + 5] = sg;
+        o += 6;
+      }
+      px = nx; py = ny; done++;
     }
-    vx = rx + qvx; vy = ry + qvy; ux = bx; uy = by; total += T;
+    n = o / 6; steps += done;
+    st[0] = px; st[1] = py; st[2] = rx + qvx; st[3] = ry + qvy; st[4] = bx; st[5] = by; st[6] += T;
   };
   const tramo = L => Math.sqrt(1 + (L / vmax) * (L / vmax));   // tiempo fijo, o el que pide la velocidad máxima
   let first = true;
   for (const item of lines) {
     const pts = item.line, count = pts.length / 2;
     if (count < 2) continue;
-    if (first) { px = ux = pts[0]; py = uy = pts[1]; vx = vy = 0; first = false; }
+    if (first) { st[0] = st[4] = pts[0]; st[1] = st[5] = pts[1]; st[2] = st[3] = 0; first = false; }
     else {
-      const L = Math.hypot(pts[0] - ux, pts[1] - uy);
+      const L = Math.hypot(pts[0] - st[4], pts[1] - st[5]);
       ramp(pts[0], pts[1], Math.max(0.25, L / (BEAM.jump * vmax)), BEAM.blank * item.current, sigmaRef);
       ramp(pts[0], pts[1], BEAM.settle / wn, BEAM.blank * item.current, sigmaRef);
     }
     for (let i = 1; i <= (item.closed ? count : count - 1); i++) {
       const j = i % count, bx = pts[2 * j], by = pts[2 * j + 1];
-      ramp(bx, by, tramo(Math.hypot(bx - ux, by - uy)), item.current, item.sigma);
+      ramp(bx, by, tramo(Math.hypot(bx - st[4], by - st[5])), item.current, item.sigma);
     }
-    ramp(ux, uy, BEAM.hold / wn, item.current, item.sigma);
+    ramp(st[4], st[5], BEAM.hold / wn, item.current, item.sigma);
   }
-  V.beamSteps = steps; V.beamTime = total;
+  V.beamSteps = steps; V.beamTime = st[6];
   return { data: buf, count: n };
 }
 

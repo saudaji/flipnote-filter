@@ -100,7 +100,7 @@ async function main() {
     // ── 2 · Se publica la nueva. La primera apertura aún puede ser la copia vieja; la nueva se instala sola ──
     root = path.join(repo, 'docs');
     await reload(page);
-    const firstOpen = await until(page, () => document.readyState === 'complete' && (typeof flipStage === 'undefined' ? 'versión anterior (de su caché)' : 'versión nueva'));
+    const firstOpen = await until(page, () => document.readyState === 'complete' && (typeof flipPortal === 'undefined' ? 'versión anterior (de su caché)' : 'versión nueva'));
     const installed = () => page.evaluate(async old => {
       const names = (await caches.keys()).filter(name => name.startsWith('flipnote-filter-'));
       const registration = await navigator.serviceWorker.getRegistration();
@@ -113,7 +113,7 @@ async function main() {
     await page.waitForTimeout(1500);                       // por si la página vieja se está recargando sola
     errors.length = 0; noise.length = 0;
     await reload(page);
-    await until(page, () => document.readyState === 'complete' && typeof flipStage !== 'undefined' && typeof flipPortal !== 'undefined' && typeof flipFeel !== 'undefined');
+    await until(page, () => document.readyState === 'complete' && typeof flipPortal !== 'undefined' && typeof flipFeel !== 'undefined');
     await page.waitForTimeout(1200);                       // y la nueva, al registrar su propio service worker
     await until(page, () => document.readyState === 'complete' && typeof flipFeel !== 'undefined' && !!navigator.serviceWorker.controller);
     const after = await page.evaluate(async () => ({
@@ -146,7 +146,7 @@ async function main() {
     assert.equal(feel.built, true, 'las teclas tienen sus sonidos');
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="stage"]').click();
-    await page.waitForFunction(() => flipStage.status().active && flipStage.status().fps > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.flipStage?.status().active && flipStage.status().fps > 0, null, { timeout: 15000 });
     const stage = await page.evaluate(() => ({ fps: Math.round(flipStage.status().fps), ok: flipStage.status().ok, looks: flipStage.tables.LOOKS.length }));
     assert.equal(stage.ok, true, 'STAGE tiene su motor gráfico');
     await page.locator('#shellModule').click();
@@ -162,7 +162,7 @@ async function main() {
     await context.setOffline(true);
     errors.length = 0;
     await page.reload();
-    await page.waitForFunction(() => typeof flipStage !== 'undefined' && typeof flipFeel !== 'undefined', null, { timeout: 15000 });
+    await page.waitForFunction(() => typeof flipPortal !== 'undefined' && typeof flipFeel !== 'undefined', null, { timeout: 15000 });
     await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
     const sprites = await page.evaluate(async () => {
@@ -175,7 +175,7 @@ async function main() {
     assert.deepEqual(sprites, [], 'todo lo que la app necesita está en la caché');
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="stage"]').click();
-    await page.waitForFunction(() => flipStage.status().active && flipStage.status().fps > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.flipStage?.status().active && flipStage.status().fps > 0, null, { timeout: 15000 });
     await context.setOffline(false);
     assert.deepEqual(errors, [], 'errores de página sin red');
     step('sin red arranca y abre STAGE');

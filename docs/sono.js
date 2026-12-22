@@ -1242,40 +1242,6 @@ function renderSonoScopeBlended(timeData, sens, sonoField, noiseStr) {
   for (let y = 0; y < OUT_H; y += 2) cx.fillRect(0, y, OUT_W, 1);
 }
 
-// ── Convert scope canvas → dos tintas clásico (hard threshold) ──────────
-function renderScopeToLegacy() {
-  ctxS.imageSmoothingEnabled = false;
-  ctxS.drawImage(sonoScopeCvs, 0, 0, DSI_W, DSI_H);
-  const { data: src } = ctxS.getImageData(0, 0, DSI_W, DSI_H);
-  const p = _getPal(false);
-  const [PR, PG, PB] = p.paper, [IR, IG, IB] = p.ink;
-  for (let i = 0; i < DSI_W * DSI_H; i++) {
-    const i4 = i << 2;
-    const gray = (src[i4] * 77 + src[i4+1] * 150 + src[i4+2] * 29) >> 8;
-    const isInk = gray < 128;
-    lowBuf[i4]   = isInk ? IR : PR;
-    lowBuf[i4+1] = isInk ? IG : PG;
-    lowBuf[i4+2] = isInk ? IB : PB;
-    lowBuf[i4+3] = 255;
-  }
-  ctxS.putImageData(new ImageData(lowBuf, DSI_W, DSI_H), 0, 0);
-  ctxSonoLeg.imageSmoothingEnabled = false;
-  ctxSonoLeg.drawImage(small, 0, 0, OUT_W, OUT_H);
-}
-
-// ── Convert scope canvas → ASCII (derive field from pixel luminance) ──
-function renderScopeToAscii() {
-  ctxS.imageSmoothingEnabled = false;
-  ctxS.drawImage(sonoScopeCvs, 0, 0, DSI_W, DSI_H);
-  const { data: src } = ctxS.getImageData(0, 0, DSI_W, DSI_H);
-  const field = new Float32Array(DSI_W * DSI_H);
-  for (let i = 0; i < DSI_W * DSI_H; i++) {
-    const i4 = i << 2;
-    field[i] = (src[i4] * 77 + src[i4+1] * 150 + src[i4+2] * 29) / (255 * 256);
-  }
-  renderSonoAscii(field, { bassE:0, midE:0, trebE:0 }, sonoChaosVal / 100);
-}
-
 // ── Dos tintas clásico (umbral fijo, sin trama) ─────────────
 function renderSonoLegacy(field, audio, chaosN) {
   const p = _getPal(false);

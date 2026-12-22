@@ -197,7 +197,7 @@
         dmin: [0.20, 0.56, 0.86], dmax: [1.95, 2.40, 2.75], gamma: [0.54, 0.56, 0.58], gray: -0.68,
         dir: dirOf(0.62), dirRadius: 18,
         halation: { radius: 230, k: [0.11, 0.028, 0.004], ah: 'partial' },
-        grain: { rho: [0.08352, 0.0912, 0.2088], sat: 0.32, nube: [4, 26, 30] }, scatter: 4.1, edge: 0.20,
+        grain: { rho: [0.08352, 0.0912, 0.2088], sat: 0.32, nube: [4, 26, 30], csf: [0.45, 0.17] }, scatter: 4.1, edge: 0.20,
         contrast: 1.02, paper: { toe: 1.25, shoulder: 1.7 },
         polvo: 4,                                                      // (su POLVO de fábrica: las demás salen limpias, 0)
       },

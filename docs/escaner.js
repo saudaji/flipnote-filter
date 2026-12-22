@@ -333,20 +333,6 @@
     return out;
   }
 
-  // El hilo aparte (sin archivo propio: se arma desde el texto de la función). Si no se puede, va aquí.
-  const W = { worker: null, busy: false, failed: false, onDone: null };
-  function workerReady() {
-    if (W.worker || W.failed) return !!W.worker;
-    try {
-      const code = 'const detectarQuad = ' + detectarQuad.toString() + ';\nself.onmessage = e => { const d = e.data; const t0 = performance.now(); const r = detectarQuad(d.px, d.w, d.h, d.sinTextura); r.ms = performance.now() - t0; r.seq = d.seq; self.postMessage(r); };';
-      const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-      W.worker = new Worker(url);
-      URL.revokeObjectURL(url);
-      W.worker.onmessage = e => { W.busy = false; if (W.onDone) W.onDone(e.data); };
-      W.worker.onerror = () => { W.failed = true; W.busy = false; try { W.worker.terminate(); } catch (_) {} W.worker = null; };
-    } catch (_) { W.failed = true; W.worker = null; }
-    return !!W.worker;
-  }
 
   // ══ 2 · DE FRENTE ══════════════════════════════════════════════════════════
   // La homografía del cuadrado unidad al cuadrilátero q (en las unidades que traiga q).
@@ -497,8 +483,6 @@
     const m = Math.hypot(ix, iu, dev[2]) || 1;
     return [ix / m, -iu / m, -dev[2] / m];
   }
-  // (la persona puede apagar el nivel con la ficha; se recuerda)
-  const NIVEL_KEY = 'flip.escaner.nivel';
   // (v137: ya no hay ficha que lo apague —la gravedad solo endereza al escanear y no mueve el visor—; un «apagado»
   //  guardado por la v136 no se respeta, porque ya no habría cómo volver a encenderlo)
   const nivelOn = true;
@@ -1306,7 +1290,6 @@ void main() {
     const gl = G.gl;
     if (gl) { const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); }
     G.gl = null; G.canvas = null; G.gainKey = null; G.fbo = null;
-    if (W.worker) { try { W.worker.terminate(); } catch (_) {} W.worker = null; W.busy = false; }
     sensorOff();
     try { document.body.classList.remove('con-rapidas-esc'); } catch (_) {}
   }
@@ -1352,15 +1335,11 @@ void main() {
     gl.uniform1f(u.uDim, o.dim || 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  // (cover) qué fracción del rectángulo (de proporción ar) cabe en una salida de proporción outA
-  const coverFit = (ar, outA) => (ar > outA ? [outA / ar, 1] : [1, ar / outA]);
-  // (v136, el visor de PLANA: el rectángulo entero a la vista, con un margen en penumbra alrededor)
-  const containFit = (ar, outA, m) => (ar > outA ? [m, m * ar / outA] : [m * outA / ar, m]);
 
   // ══ La cámara ══════════════════════════════════════════════════════════════
   // Un estado por fuente (la cámara del visor, o la imagen que se le pase): la zona que se sigue.
   const states = new WeakMap();
-  const S = { frame: 0, ms: 0, detMs: 0, dets: 0, found: false, own: null, saved: 0, lastSave: null, worker: false };
+  const S = { frame: 0, ms: 0, detMs: 0, dets: 0, found: false, own: null, saved: 0, lastSave: null };
   const det = { canvas: null, ctx: null };
   function detImage(source, crop) {
     const [sx, sy, sw, sh] = crop, k = DET_LONG / Math.max(sw, sh), dw = Math.max(8, Math.round(sw * k)), dh = Math.max(8, Math.round(sh * k));
@@ -1468,15 +1447,6 @@ void main() {
     follow(st, r, img.px, img.w, img.h);
     st.last = r;
     return r;
-  }
-  function detectLive(st, source, crop) {
-    if (!workerReady()) { detectNow(st, source, crop); return; }
-    if (W.busy) return;
-    const img = detImage(source, crop), px = new Uint8ClampedArray(img.px);
-    const keep = { px: new Uint8ClampedArray(img.px), w: img.w, h: img.h };
-    W.busy = true; S.worker = true;
-    W.onDone = r => { S.detMs += ((r.ms || 0) - S.detMs) * 0.2; S.dets++; st.last = r; follow(st, r, keep.px, keep.w, keep.h); };
-    W.worker.postMessage({ px, w: img.w, h: img.h, seq: S.dets, sinTextura: linterna() }, [px.buffer]);
   }
   // v137: el visor enseña la cámara tal cual —lo visible, sin buscar bordes ni enderezar— con la luz pareja
   // y el detalle afinado, y eso es lo que se escanea. CONTINUA: la zona (lo visible o el recuadro) repetida.
@@ -2809,6 +2779,6 @@ void main() {
       estado: () => ({ on: BAR.on, uniendo: BAR.uniendo, claves: BAR.keys.length, cuadros: BAR.n, usados: BAR.usados, movidos: BAR.movidos, perdidos: BAR.perdidos, ms: +BAR.ms.toFixed(2), msMax: +BAR.msMax.toFixed(1), ultimo: S.lastSweep || null }),
       HOLD: BAR_HOLD,
     },
-    state: () => ({ frame: S.frame, ms: +S.ms.toFixed(2), detMs: +S.detMs.toFixed(2), dets: S.dets, found: S.found, modo: S.modo || 'libre', from: S.from || null, k: S.k == null ? null : +S.k.toFixed(3), worker: S.worker && !!W.worker, gl: !!G.gl, failed: G.failed, lost: G.lost, saved: S.saved, lastSave: S.lastSave, quad: S.own && S.own.quad ? S.own.quad.map(v => +v.toFixed(3)) : null }),
+    state: () => ({ frame: S.frame, ms: +S.ms.toFixed(2), detMs: +S.detMs.toFixed(2), dets: S.dets, found: S.found, modo: S.modo || 'libre', from: S.from || null, k: S.k == null ? null : +S.k.toFixed(3), gl: !!G.gl, failed: G.failed, lost: G.lost, saved: S.saved, lastSave: S.lastSave, quad: S.own && S.own.quad ? S.own.quad.map(v => +v.toFixed(3)) : null }),
   };
 })();

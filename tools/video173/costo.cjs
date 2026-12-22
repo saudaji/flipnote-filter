@@ -8,8 +8,8 @@ const { launch, openFlip } = require('../../tests/lib/harness.cjs');
   try {
     const { page } = await openFlip(browser, { todoCargado: true, sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30, freeze: 1 } });
     await page.addScriptTag({ path: path.join(__dirname, '../../tests/lib/clon-estilos.js') });
-    for (const [fam, variant] of [['FILM', 'RETRATO400'], ['FILM', 'BNCLASICO400'], ['CLON', 'pelicula']]) {
-      await page.evaluate(([fam, v]) => { if (fam === 'CLON') { const E = clonEstilos, l = flipClon.keep(flipClon.learn(E.styled(E.scenes.retrato(384), E.nuevos[v].recipe), 384, 384)); _setCamFamily('CLON'); flipClon.use(l.id); flipClon.aim(false); camVariant = l.id; } else { _setCamFamily(fam); camVariant = v; } _applyCamState(); applyCamAspect(9, 16); }, [fam, variant]);
+    for (const [fam, variant] of [['FILM', 'RETRATO400'], ['FILM', 'BNCLASICO400'], ['CLON', 'pelicula'], ['COMIC', ''], ['PRENSA', ''], ['CHISPA', ''], ['BRASA', '']].filter(x => !process.argv[2] || x[0].match(process.argv[2]))) {
+      await page.evaluate(([fam, v]) => { if (fam === 'CLON') { const E = clonEstilos, l = flipClon.keep(flipClon.learn(E.styled(E.scenes.retrato(384), E.nuevos[v].recipe), 384, 384)); _setCamFamily('CLON'); flipClon.use(l.id); flipClon.aim(false); camVariant = l.id; } else { _setCamFamily(fam); if (v) camVariant = v; } _applyCamState(); applyCamAspect(9, 16); }, [fam, variant]);
       await page.waitForFunction(f => camFamily === f && !_flipPendingCamera(f), fam); await page.waitForTimeout(1500);
       const r = await page.evaluate(async () => {
         cameraRunning = false; await new Promise(s => setTimeout(s, 500));

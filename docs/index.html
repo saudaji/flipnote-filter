@@ -7944,7 +7944,7 @@ function _applyCamState() {
   if (camFamily === 'CLON') window.flipClonFilm?.syncUI();
   else if (editMode === 'film') window.flipFilm?.syncUI();
   window.flipCaptura?.onCamState();
-  _camAjustaMedida();
+  _camAjusta();
   if (editMode === 'fx') _syncFxCamUI();
   if (editMode === 'press') {
     document.getElementById('pressRegRow').classList.toggle('visible', camVariant !== 'DIARIO');
@@ -11885,40 +11885,70 @@ try { camSerialSwitch = localStorage.getItem('flip.cam.serial') === '1'; } catch
 function _camConstraints(facing) {
   // 30 cuadros por segundo: ninguna cámara de FLIP pinta más deprisa, y un sensor a 60 (lo que
   // entregan por defecto algunos teléfonos) gasta el doble —sensor, copia y subida— para lo mismo.
-  const m = _camMedida();
-  return { video:{ facingMode:facing, width:{ideal:m.w}, height:{ideal:m.h}, frameRate:{ideal:30} }, audio:false };
+  const m = _camPide();
+  return { video:{ facingMode:facing, width:{ideal:m.w}, height:{ideal:m.h}, frameRate:{ideal:m.fps} }, audio:false };
 }
-// La medida que se le pide a la cámara. Para ver y para la foto basta 1280 × 720 (la foto pide además su toma entera
-// al sensor); en VIDEO, con una cámara de imagen fina, 1920 × 1080: con 720 líneas una toma de 1080 era un
-// 720 estirado. Se cambia al pasar a VIDEO (y al volver), nunca con una toma en marcha.
-const CAM_MEDIDA = { w: 1280, h: 720 }, CAM_MEDIDA_VIDEO = { w: 1920, h: 1080 };
-function _camMedida() {
-  try { return camMode === 'video' && _getSafeActiveTab() === 'cam' && !window.flipPortal?.active && _flipResolutionId() === 'high' && _flipFuenteFina(camFamily) ? CAM_MEDIDA_VIDEO : CAM_MEDIDA; }
-  catch (_) { return CAM_MEDIDA; }                          // (al arrancar la página todavía no hay modo ni familia)
+// Lo que se le pide a la cámara. Para ver y para la foto basta 1280 × 720 a 30 (la foto pide además su toma entera
+// al sensor). En VIDEO:
+//   · con una cámara de imagen fina, 1920 × 1080: con 720 líneas una toma de 1080 era un 720 estirado;
+//   · con una cámara que graba a 24 (FILM y las de cadencia 24), 24 cuadros: de 30 a 24 hay que saltarse uno de
+//     cada cinco, y el paneo se nota. Hay cámaras que dicen 24 y tiran cuadros de los 30 (el mismo tirón): se mide
+//     cómo llegan y, si no son parejos, se vuelve a 30 y se recuerda.
+// Se cambia al pasar a VIDEO, de cámara o de módulo; nunca con una toma en marcha.
+const CAM_PIDE = { w: 1280, h: 720, fps: 30 };
+let _cam24No = false;
+try { _cam24No = localStorage.getItem('flip.cam.24') === 'no'; } catch (_) {}
+function _camPide() {
+  try {
+    if (camMode !== 'video' || _getSafeActiveTab() !== 'cam' || window.flipPortal?.active) return CAM_PIDE;
+    const fina = _flipResolutionId() === 'high' && _flipFuenteFina(camFamily);
+    return { w: fina ? 1920 : 1280, h: fina ? 1080 : 720, fps: !_cam24No && _camFpsToma() === 24 ? 24 : 30 };
+  } catch (_) { return CAM_PIDE; }                          // (al arrancar la página todavía no hay modo ni familia)
 }
-let _camMedidaTurno = 0, _camMedidaOrden = null;
-async function _camAjustaMedida() {
-  const track = stream && stream.getVideoTracks()[0], turno = ++_camMedidaTurno;
+function _camFpsToma() { return camFamily === 'FILM' ? 24 : camFpsEnabled ? Math.max(1, camFpsTarget) : 30; }
+let _camPideTurno = 0, _camPideOrden = null;
+async function _camAjusta() {
+  const track = stream && stream.getVideoTracks()[0], turno = ++_camPideTurno;
   if (!track || track.readyState !== 'live' || typeof track.applyConstraints !== 'function' || !track.getSettings) return false;
-  const pedida = () => { const v = ((track.getConstraints && track.getConstraints()) || {}).width; return (v && (v.ideal ?? v.exact)) || CAM_MEDIDA.w; };
-  if (pedida() === _camMedida().w) return true;
-  const lista = () => turno === _camMedidaTurno && track.readyState === 'live' && stream && stream.getVideoTracks()[0] === track
+  const vale = (v, si) => (v && (v.ideal ?? v.exact)) || si;
+  const puesta = m => { const c = (track.getConstraints && track.getConstraints()) || {}; return vale(c.width, CAM_PIDE.w) === m.w && vale(c.frameRate, CAM_PIDE.fps) === m.fps; };
+  if (puesta(_camPide())) return true;
+  const lista = () => turno === _camPideTurno && track.readyState === 'live' && stream && stream.getVideoTracks()[0] === track
     && !_flipRecStarting && !(recorder && recorder.state !== 'inactive');
   const aplica = async () => {
     if (!lista()) return false;
-    const m = _camMedida(), base = (track.getConstraints && track.getConstraints()) || {};
-    if (pedida() === m.w) return true;
-    try { await track.applyConstraints({ ...base, width: { ideal: m.w }, height: { ideal: m.h }, frameRate: { ideal: 30 } }); }
+    const m = _camPide(), base = (track.getConstraints && track.getConstraints()) || {};
+    if (puesta(m)) return true;
+    try { await track.applyConstraints({ ...base, width: { ideal: m.w }, height: { ideal: m.h }, frameRate: { ideal: m.fps } }); }
     catch (_) { return false; }                             // (la cámara no quiso: se queda en la que estaba)
-    if (pedida() !== _camMedida().w) setTimeout(_camAjustaMedida, 0);   // (mientras tanto se cambió de idea)
+    if (!puesta(_camPide())) setTimeout(_camAjusta, 0);     // (mientras tanto se cambió de idea)
+    else if (m.fps === 24) _camMide24(track);
     return true;
   };
   // (en la misma cola que las órdenes de exposición y foco: ninguna pisa a la otra. Una toma que arranca justo
   //  ahora espera a que la cámara termine el cambio, ver «lista»)
   const orden = Promise.resolve(window.flipCaptura?.ordenar ? window.flipCaptura.ordenar(track, aplica) : aplica()).catch(() => false);
-  _camMedidaOrden = orden;
-  orden.then(() => { if (_camMedidaOrden === orden) _camMedidaOrden = null; });
+  _camPideOrden = orden;
+  orden.then(() => { if (_camPideOrden === orden) _camPideOrden = null; });
   return orden;
+}
+// ¿Los 24 de la cámara llegan parejos? Se miran 30 cuadros por la hora que trae cada uno (no la de llegada).
+function _camMide24(track) {
+  if (typeof vid.requestVideoFrameCallback !== 'function') return;
+  const pasos = []; let antes = null, van = 0;
+  const mira = (now, meta) => {
+    if (!stream || stream.getVideoTracks()[0] !== track || _camPide().fps !== 24) return;
+    const at = meta.mediaTime * 1000;
+    if (antes !== null && at > antes && ++van > 6) pasos.push((at - antes) / Math.max(1, meta.presentedFrames - mira.vistos || 1));
+    antes = at; mira.vistos = meta.presentedFrames;
+    if (pasos.length < 30) { vid.requestVideoFrameCallback(mira); return; }
+    const medio = pasos.slice().sort((a, b) => a - b)[15], fuera = pasos.filter(p => Math.abs(p - 1000 / 24) > 6).length;
+    if (medio > 50 || fuera <= 5) return;                   // (más lenta de 24: poca luz, no es culpa de la petición)
+    _cam24No = true;
+    try { localStorage.setItem('flip.cam.24', 'no'); } catch (_) {}
+    _camAjusta();
+  };
+  vid.requestVideoFrameCallback(mira);
 }
 async function _reopenCamera(facing) {
   try {
@@ -12328,6 +12358,14 @@ function awaitCamFrame(due, minInterval) {
   return due >= minInterval && !flipSensor.current(vid, 70) && flipSensor.pending(vid) && due < minInterval + 50;
 }
 
+// Grabando con una cámara de imagen fina, el visor enseña el cuadro que se acaba de grabar en vez de pintar el suyo
+// aparte: lo que se ve es lo que queda en el archivo (el mismo grano, el mismo destello) y se pinta una vez, no dos.
+// FILM ya lo hace por su cuenta (su «rollo»); las de punto gordo se quedan con su visor, que se pinta a su rejilla.
+const FLIP_VISOR_TOMA = new Set(['CLON', 'COMIC', 'PRENSA', 'CHISPA', 'BRASA', 'ESPECTRO']);
+function _visorDeLaToma() {
+  const job = camRecordingJob;
+  return !!(job && job.lienzo && recorder && recorder.state === 'recording' && FLIP_VISOR_TOMA.has(camFamily) && !camStickers.length && !globalThis.flipToma?.doble);
+}
 function cameraLoop(t) {
   if (!cameraRunning) { _camLoopAlive = false; return; }
   _camLoopAlive = true;
@@ -12358,14 +12396,6 @@ function cameraLoop(t) {
   if (!newCamera && !_pipeTestOn && !portalFast && awaitCamFrame(t - camLastFrameMs, minInterval)) { scheduleFrame(cameraLoop, 0, true); return; }
   let drew = false;
   if (newCamera || t - camLastFrameMs >= minInterval) {
-// Grabando con una cámara de imagen fina, el visor enseña el cuadro que se acaba de grabar en vez de pintar el suyo
-// aparte: lo que se ve es lo que queda en el archivo (el mismo grano, el mismo destello) y se pinta una vez, no dos.
-// FILM ya lo hace por su cuenta (su «rollo»); las de punto gordo se quedan con su visor, que se pinta a su rejilla.
-const FLIP_VISOR_TOMA = new Set(['CLON', 'COMIC', 'PRENSA', 'CHISPA', 'BRASA', 'ESPECTRO']);
-function _visorDeLaToma() {
-  const job = camRecordingJob;
-  return !!(job && job.lienzo && recorder && recorder.state === 'recording' && FLIP_VISOR_TOMA.has(camFamily) && !camStickers.length && !globalThis.flipToma?.doble);
-}
     const began = newCamera ? performance.now() : 0;
     camCadenceRestart = false;
     drew = true;
@@ -12978,7 +13008,7 @@ function switchTab(tab, casete = false) {
   if (!isAscii) _resetTypoTransient(false);
   if (!isAscii) asciiRecordingHighQuality = false;
   display.style.display = isCam ? 'block' : 'none';
-  _camAjustaMedida();
+  _camAjusta();
   asciiArea.classList.toggle('visible', isAscii);
   document.getElementById('sonoArea'   ).classList.toggle('visible', isSono && !casete);
   document.getElementById('wmpArea'    ).classList.toggle('visible', isWmp);
@@ -14766,6 +14796,7 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
       recorder: recState.recorder,
       mime: recState.mime,
       steady: canvasCapture.steady || 0,                     // (cuadros a paso fijo: el MP4 lo declara así)
+      lienzo: canvasCapture.canvas || null,                  // (el cuadro que se acaba de grabar)
       stats: canvasCapture.stats || null,                    // (cuántos cuadros se pintaron, recuperaron y faltaron)
       audio: !!audioReady,                                   // (la toma debería traer sonido)
       cleanup() {
@@ -14796,7 +14827,6 @@ function _ensureFlipSettingsUI() {
       </div>
       <div class="flip-settings-body">
         <div id="flipSettingsFormat" class="flip-settings-section active"></div>
-      lienzo: canvasCapture.canvas || null,                  // (el cuadro que se acaba de grabar)
         <div id="flipSettingsAudio" class="flip-settings-section"></div>
       </div>
     </section>
@@ -14868,7 +14898,7 @@ function _renderFlipSettingsSections() {
       flipAudioSettings.resolution = opt.id;
       saveFlipAudioSettings();
       _syncFlipSettingsUI();
-      _camAjustaMedida();
+      _camAjusta();
     });
     resolutionPills.appendChild(btn);
   });
@@ -15664,9 +15694,10 @@ const btnRec = document.getElementById('btnRecord');
 const btnCap = document.getElementById('btnCapture');
 let recTimer = null;
 let camRecordingJob = null;
-// FILM y CLON graban a 1080 de lado corto: mientras dura la toma, la copia rápida del sensor (Android) les
-// llega entera y no reducida a 360 líneas (sensor.js, fino). Las demás cámaras muestrean menos que eso.
-const FLIP_FUENTE_FINA = new Set(['FILM', 'CLON']);
+// Las que dibujan con detalle fino: en VIDEO se les da el cuadro entero de la cámara, de 1080 líneas en calidad ALTA, y no
+// la copia rápida de 360 (sensor.js, fino). Son las mismas que en FOTO revelan la toma del sensor (SENSOR_STILL_FAMILIES),
+// más ESCÁNER. A las de punto gordo no les sirve: muestrean menos que eso (con más líneas, algunas solo dan moaré).
+const FLIP_FUENTE_FINA = new Set(['FILM', 'CLON', 'CHISPA', 'BRASA', 'ESPECTRO', 'ESCANER', 'PRENSA', 'COMIC']);
 function _flipFuenteFina(family) { return FLIP_FUENTE_FINA.has(family) && _flipResolutionId() !== 'low'; }
 function _getCamRecordingOptions(video = false) {
   const options = { aspectRatio: _getCurrentAspectId(), resolution: flipAudioSettings.resolution };
@@ -15691,7 +15722,7 @@ function _getCamRecordingOptions(video = false) {
     // La FOTO no sale de la copia reducida con que se pinta el visor (en Android, 360 puntos de lado
     // corto: bastaba para la vista y la foto la heredaba). Sale de la toma del sensor si la hay
     // («still», ver sensorStill) y, si no, del cuadro de vídeo entero. El vídeo sigue con la copia rápida
-    // (en FILM y CLON, entera durante la toma: FLIP_FUENTE_FINA).
+    // (en las de detalle fino, entera durante la toma: FLIP_FUENTE_FINA).
     const cam = dims ? liveCamFrame() : still || { source: vid, srcW: vid.videoWidth, srcH: vid.videoHeight };
     // («motion»: es un cuadro de vídeo —la grabación manda sus medidas en «dims»—, no una foto)
     // («foto»: FILM suelta la toma en cuanto la tiene en la gráfica, y sus destinos al terminar)
@@ -15709,7 +15740,7 @@ function _getCamRecordingOptions(video = false) {
     // La toma arranca con el primer cuadro entero ya en la mano: si no, empezaba con uno o dos cuadros de la copia
     // chica del visor (blandos), y FILM decide su tamaño de revelado con el primero.
     options.lista = async () => {
-      if (_camMedidaOrden) await Promise.race([_camMedidaOrden, new Promise(r => setTimeout(r, 1500))]);
+      if (_camPideOrden) await Promise.race([_camPideOrden, new Promise(r => setTimeout(r, 1500))]);
       const tope = performance.now() + 700, fast = flipSensor.usable(vid);
       while (performance.now() < tope && !(flipSensor.llegado(vid) && (!fast || !fina || (flipSensor.current(vid) || {}).width >= vid.videoWidth))) await new Promise(r => setTimeout(r, 8));
     };
@@ -16188,7 +16219,7 @@ btnRec.addEventListener('click', () => {
   }
   camMode = camMode === 'foto' ? 'video' : 'foto';
   window.flipObturador?.onCamState();
-  _camAjustaMedida();
+  _camAjusta();
   btnRec.querySelector('.btn-icon').textContent = camMode === 'foto' ? '📷' : '🎥';
   btnRec.querySelector('.btn-label').textContent = camMode === 'foto' ? 'FOTO' : 'VIDEO';
   _syncCamCaptureVisual(false);

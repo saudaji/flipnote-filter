@@ -47,7 +47,7 @@ async function main() {
     // STAGE: el sintetizador dibuja la cámara y su ventana de salida recibe la imagen.
     await page.locator('#shellModule').click();
     await page.locator('#shellLauncher [data-module="stage"]').click();
-    await page.waitForFunction(() => flipStage.status().ok && flipStage.status().hasA, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.flipStage?.status().ok && flipStage.status().hasA, null, { timeout: 15000 });
     await hasImage(page, 'stageCanvas');
     const popup = page.waitForEvent('popup');
     await stageTab(page, 'out');

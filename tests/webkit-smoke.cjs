@@ -98,7 +98,7 @@ async function main() {
     const portal = await page.evaluate(() => { const s = flipPortal.status(); return { gl: s.gl, phase: s.phase, delay: s.delay }; });
     assert.ok((await level()).std > 2, 'PORTAL enseña la cámara');
     await open('stage');
-    await page.waitForFunction(() => flipStage.status().active && flipStage.status().fps > 0, null, { timeout: 20000 });
+    await page.waitForFunction(() => window.flipStage?.status().active && flipStage.status().fps > 0, null, { timeout: 20000 });
     const stage = await page.evaluate(() => { const s = flipStage.status(); return { ok: s.ok, fps: Math.round(s.fps) }; });
     assert.equal(stage.ok, true, 'STAGE tiene su motor gráfico en WebKit');
     await open('cam');

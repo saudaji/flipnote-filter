@@ -192,7 +192,7 @@ async function main() {
     }
     if (want('stage')) {
       await open('stage');
-      await page.waitForFunction(() => flipStage.status().active && flipStage.status().fps > 0, null, { timeout: 15000 });
+      await page.waitForFunction(() => window.flipStage?.status().active && flipStage.status().fps > 0, null, { timeout: 15000 });
       for (const scene of [0, 1, 3, 4]) {
         await page.evaluate(i => flipStage.recall(i, true), scene);
         await measure('stage ' + (await page.evaluate(() => flipStage.status().name)), scene === 3 ? 5000 : 1500);

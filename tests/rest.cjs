@@ -180,7 +180,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     await page.evaluate(() => document.body.classList.remove('portal-mode'));
     await page.locator('#shellModule').click();                                 // STAGE
     await page.locator('#shellLauncher [data-module="stage"]').click();
-    await page.waitForFunction(() => flipStage.status().active && flipStage.status().fps > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.flipStage?.status().active && flipStage.status().fps > 0, null, { timeout: 15000 });
     await pose('quieto');
     await page.waitForTimeout(3600);
     now = await state();

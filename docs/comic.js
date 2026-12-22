@@ -1740,9 +1740,13 @@ void main() {
       return que;
     }
     let aw = 0, ah = 0;
+    let guardado = null;       // (el juego de análisis del otro tamaño: grabando, visor y toma se turnan)
     let fboA = null, fboB = null, fboFlow = null, fboSim = null, fboInk = null;
     let released = false;
 
+    function sueltaJuego(j) {
+      if (j) for (const f of j.l) if (f) { gl.deleteFramebuffer(f.fbo); gl.deleteTexture(f.tex); }
+    }
     function dropAnalysisFbos() {
       const list = [fboA, fboB, fboFlow, fboSim, fboInk];
       for (let i = 0; i < list.length; i++) {
@@ -1759,7 +1763,15 @@ void main() {
       const targetW = Math.max(64, Math.min(w, MAX_ANALYSIS_W));
       const targetH = Math.max(64, Math.round(targetW * h / Math.max(1, w)));
       if (targetW === aw && targetH === ah && fboA) return;
-      dropAnalysisFbos();
+      const previo = fboA ? { aw, ah, l: [fboA, fboB, fboFlow, fboSim, fboInk] } : null, otro = guardado;
+      guardado = previo;
+      if (otro && otro.aw === targetW && otro.ah === targetH) {
+        aw = otro.aw; ah = otro.ah;
+        [fboA, fboB, fboFlow, fboSim, fboInk] = otro.l;
+        return;
+      }
+      sueltaJuego(otro);
+      fboA = fboB = fboFlow = fboSim = fboInk = null;
       aw = targetW;
       ah = targetH;
       fboA = makeFbo(gl, aw, ah, supportsHalfFloat);
@@ -2061,6 +2073,7 @@ void main() {
       if (released) return;
       released = true;
       dropAnalysisFbos();
+      sueltaJuego(guardado); guardado = null;
       if (fboStat) {
         gl.deleteFramebuffer(fboStat.fbo);
         gl.deleteTexture(fboStat.tex);
@@ -2152,14 +2165,14 @@ void main() {
       const tex = () => { const t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t);
         g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
         g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); return t; };
-      const src = tex(), ent = tex(), fbo = g.createFramebuffer();
+      const src = tex(), visor = { tex: tex(), w: 0, h: 0 }, toma = { tex: tex(), w: 0, h: 0 }, fbo = g.createFramebuffer();
       g.bindTexture(g.TEXTURE_2D, null);
       maxTex = g.getParameter(g.MAX_TEXTURE_SIZE) || 4096;
       const dims = g.getParameter(g.MAX_VIEWPORT_DIMS);
       maxSide = Math.max(512, Math.min(4096, dims ? Math.min(dims[0], dims[1]) : 4096, maxTex));
       c.addEventListener('webglcontextlost', event => { event.preventDefault(); if (canvas !== c) return; lost++; gl = null; canvas = null; motor = null; paso = null; });
       canvas = c; gl = g; motor = m;
-      paso = { prog, vao, vbo, src, ent, fbo, uSrc: g.getUniformLocation(prog, 'uSrc'), uCrop: g.getUniformLocation(prog, 'uCrop'), w: 0, h: 0 };
+      paso = { prog, vao, vbo, src, visor, toma, fbo, uSrc: g.getUniformLocation(prog, 'uSrc'), uCrop: g.getUniformLocation(prog, 'uCrop') };
       return true;
     } catch (error) {
       failed = true;
@@ -2207,10 +2220,12 @@ void main() {
     }
     // la entrada del motor: el recorte del cuadro, nunca más grande que la salida
     const EW = Math.max(16, Math.min(W, Math.round(sw * texW / srcW))), EH = Math.max(16, Math.min(H, Math.round(sh * texH / srcH)));
-    gl.bindTexture(gl.TEXTURE_2D, paso.ent);
-    if (paso.w !== EW || paso.h !== EH) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, EW, EH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); paso.w = EW; paso.h = EH; }
+    // (grabando, la toma lleva su propia entrada: la del visor no cambia de tamaño)
+    const e = o.motion === true ? paso.toma : paso.visor;
+    gl.bindTexture(gl.TEXTURE_2D, e.tex);
+    if (e.w !== EW || e.h !== EH) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, EW, EH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); e.w = EW; e.h = EH; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, paso.fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, paso.ent, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, e.tex, 0);
     gl.viewport(0, 0, EW, EH);
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true);
     gl.useProgram(paso.prog); gl.bindVertexArray(paso.vao);
@@ -2221,16 +2236,20 @@ void main() {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null);
     // (la foto pide un lienzo grande: se pinta, se copia y la gráfica vuelve al tamaño del visor)
-    const antes = o.path === 'capture' && (canvas.width !== W || canvas.height !== H) && canvas.width > 16 ? [canvas.width, canvas.height] : null;
-    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    // (grabando, visor y toma se turnan: el lienzo se queda en el mayor de los dos y cada uno usa su esquina;
+    //  cambiarlo de tamaño dos veces por cuadro cuesta más que pintar)
+    const toma = o.motion === true || !!(globalThis.flipToma && globalThis.flipToma.activa > 0);
+    const antes = !toma && o.path === 'capture' && (canvas.width !== W || canvas.height !== H) && canvas.width > 16 ? [canvas.width, canvas.height] : null;
+    if (toma) { if (canvas.width < W || canvas.height < H) { canvas.width = Math.max(canvas.width, W); canvas.height = Math.max(canvas.height, H); } }
+    else if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
     const aj = ajustesDe(variant, o);
     aj.vivo = o.path !== 'capture' || o.motion === true;
-    motor.dibuja(paso.ent, W, H, aj, null);
+    motor.dibuja(e.tex, W, H, aj, null);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(canvas, 0, 0, W, H, 0, 0, OW, OH);
+    ctx.drawImage(canvas, 0, canvas.height - H, W, H, 0, 0, OW, OH);
     ctx.restore();
     if (antes && canvas) { canvas.width = antes[0]; canvas.height = antes[1]; }
     stats.frames++; stats.ms = performance.now() - started; stats.size = [OW, OH]; stats.entrada = [EW, EH]; stats.variante = ESTILOS[variant] ? variant : 'GRABADO';

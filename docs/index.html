@@ -12358,6 +12358,14 @@ function cameraLoop(t) {
   if (!newCamera && !_pipeTestOn && !portalFast && awaitCamFrame(t - camLastFrameMs, minInterval)) { scheduleFrame(cameraLoop, 0, true); return; }
   let drew = false;
   if (newCamera || t - camLastFrameMs >= minInterval) {
+// Grabando con una cámara de imagen fina, el visor enseña el cuadro que se acaba de grabar en vez de pintar el suyo
+// aparte: lo que se ve es lo que queda en el archivo (el mismo grano, el mismo destello) y se pinta una vez, no dos.
+// FILM ya lo hace por su cuenta (su «rollo»); las de punto gordo se quedan con su visor, que se pinta a su rejilla.
+const FLIP_VISOR_TOMA = new Set(['CLON', 'COMIC', 'PRENSA', 'CHISPA', 'BRASA', 'ESPECTRO']);
+function _visorDeLaToma() {
+  const job = camRecordingJob;
+  return !!(job && job.lienzo && recorder && recorder.state === 'recording' && FLIP_VISOR_TOMA.has(camFamily) && !camStickers.length && !globalThis.flipToma?.doble);
+}
     const began = newCamera ? performance.now() : 0;
     camCadenceRestart = false;
     drew = true;
@@ -12394,7 +12402,11 @@ function cameraLoop(t) {
       // PORTAL solo repinta cuando algo cambia; con pegatinas encima, cada vuelta necesita el cuadro
       // limpio (si no, se pintarían sobre sí mismas y la lupa ampliaría lo ya ampliado).
       if (portalOn) window.flipPortal.render(cam, ctxD, t, camStickers.length > 0);
-      else {
+      else if (_visorDeLaToma()) {
+        ctxD.save(); ctxD.setTransform(1, 0, 0, 1, 0, 0); ctxD.imageSmoothingEnabled = true; ctxD.imageSmoothingQuality = 'high';
+        ctxD.drawImage(camRecordingJob.lienzo, 0, 0, display.width, display.height); ctxD.restore();
+        window.flipColores?.cuadroPintado(camFamily);
+      } else {
         _renderCamEngineFrame(cam.source, cam.srcW, cam.srcH, ctxD, camMirror(), {
           path:'preview',
           now:t,
@@ -14784,6 +14796,7 @@ function _ensureFlipSettingsUI() {
       </div>
       <div class="flip-settings-body">
         <div id="flipSettingsFormat" class="flip-settings-section active"></div>
+      lienzo: canvasCapture.canvas || null,                  // (el cuadro que se acaba de grabar)
         <div id="flipSettingsAudio" class="flip-settings-section"></div>
       </div>
     </section>

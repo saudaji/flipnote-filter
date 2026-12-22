@@ -14653,7 +14653,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   const ctx = proxy.getContext('2d', { willReadFrequently:false });
   ctx.imageSmoothingEnabled = true;
   try { ctx.imageSmoothingQuality = 'high'; } catch (_) {}
-  let stopped = false;
+  let stopped = false, frenada = false;
   const interval = 1000 / Math.max(1, fps);
   // Un solo reloj, el de la toma, en todas las rutas: la rejilla de huecos de 1/fps. Cada vuelta de aquí
   // pinta el cuadro de un hueco y se lo entrega al grabador en ese momento (requestFrame); el flujo del
@@ -14677,7 +14677,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
   let slot = null, firstSlot = null;
   flipToma.activa++;
   const draw = (now = performance.now()) => {
-    if (stopped) return;
+    if (stopped || frenada) return;
     const k = Math.floor((now + 0.5) / interval);             // el hueco en que va el reloj
     if (slot !== null && k <= slot) { scheduleFrame(draw, (slot + 1) * interval - performance.now() - 6, true); return; }
     let s = slot === null ? k : slot + 1;                     // el hueco que toca pintar
@@ -14761,6 +14761,7 @@ function _createRecordingCanvasStream(sourceCanvas, fps = 30, options = {}) {
     }
   };
 }
+    frena() { cancelFrame(draw); frenada = true; },
 // El sonido de una toma, listo o no, en un tiempo acotado: si el micrófono o el motor de sonido se quedan
 // colgados, la toma arranca sin sonido en vez de no arrancar nunca (y dejar el disparador trabado).
 const FLIP_AUDIO_ESPERA_MS = 4000;
@@ -14805,6 +14806,9 @@ async function _createFlipRecordingJobNow(canvas, fps, videoBitsPerSecond, optio
       }
     };
   } catch (err) {
+    // («previos»: los que se pintaron antes de que el grabador empezara a recoger; no son de la toma)
+    recState.recorder.addEventListener('start', () => { if (canvasCapture.stats) canvasCapture.stats.previos = canvasCapture.stats.cuadros; }, { once: true });
+    recState.recorder.__flipFrena = () => canvasCapture.frena?.();     // (al parar ya no se pintan cuadros que no se graban)
     canvasCapture.stop();
     flipAudioEngine.stopAfterRecording();
     throw err;
@@ -15386,7 +15390,7 @@ function _flipTomaLista(blob, job) {
   if (fps) _flipSteady.set(blob, fps);
   if (job.audio) _flipConSonido.add(blob);
   const s = job.stats || null;
-  const info = { fps, mime: job.mime || blob.type || '', audio: !!job.audio, cuadros: s ? s.cuadros : null, calcados: s && Number.isFinite(s.calcados) ? s.calcados : null, recuperados: s ? s.recuperados : null, faltaron: s ? s.faltaron : null, entrega: s ? s.entrega : null, archivo: null };
+  const info = { fps, mime: job.mime || blob.type || '', audio: !!job.audio, cuadros: s ? s.cuadros : null, previos: s ? s.previos || 0 : null, calcados: s && Number.isFinite(s.calcados) ? s.calcados : null, recuperados: s ? s.recuperados : null, faltaron: s ? s.faltaron : null, entrega: s ? s.entrega : null, sonidoPerdido: Number.isFinite(job.perdido) ? job.perdido : null, archivo: null };
   _flipTomaInfo.set(blob, info);
   window.flipUltimaToma = info;
   return blob;
@@ -15589,7 +15593,7 @@ function _flipRecBusy() { return _flipRecStarting > 0 || _flipRecClosing.size > 
 function _flipRecClosingMark(rec) {
   if (!rec || _flipRecClosing.has(rec)) return;
   _flipRecClosing.set(rec, performance.now());
-  setTimeout(() => _flipRecClosing.delete(rec), 3000);        // (por si su cierre no llegara nunca)
+  setTimeout(() => _flipRecClosing.delete(rec), FLIP_REC_PLAZO_MS + 1000);        // (por si su cierre no llegara nunca)
 }
 function _flipRecClosingDone(rec) {
   if (!_flipRecClosing.has(rec)) return;
@@ -15607,10 +15611,14 @@ function _stopRecorderSafely(rec) {
 }
 function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 }) {
   const finTelemetria = globalThis.flipTelemetria?.grabacion(rec);
-  let stopSeen = false;
+  // La toma se cierra cuando el grabador avisa que paró («stop»): solo entonces entregó su último trozo, que trae
+  // hasta un segundo de imagen (el tramo desde el último cuadro clave). Antes se cerraba 48 ms después del trozo que se
+  // pide al parar, y con el codificador atrasado ese segundo final no llegaba al archivo. El plazo largo es solo por
+  // si el aviso no llega nunca.
+  let stopSeen = false, paro = false;
   let finished = false;
   let finishTimer = 0;
-  const requestStopFinalize = (delay = finalizeDelay + 420) => {
+  const requestStopFinalize = (delay = FLIP_REC_PLAZO_MS) => {
     stopSeen = true;
     _flipRecClosingMark(rec);
     scheduleFinalize(delay);
@@ -15634,8 +15642,9 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
     }, Math.max(0, delay));
   };
   rec.ondataavailable = e => {
+const FLIP_REC_PLAZO_MS = 6000;                                // (lo más que se espera el último trozo de una toma)
     if (e?.data?.size) addChunk?.(e.data);
-    if (stopSeen) scheduleFinalize(48);
+    if (paro) scheduleFinalize(48);
   };
   rec.onstop = () => {
     stopSeen = true;
@@ -15644,11 +15653,12 @@ function _bindRecorderFinalize(rec, { addChunk, onFinalize, finalizeDelay = 120 
   };
   rec.onerror = e => {
     globalThis.flipTelemetria?.error(e.error,'grabación');
-    stopSeen = true;
+    stopSeen = paro = true;
     _flipRecClosingMark(rec);
     scheduleFinalize(0);
   };
   rec.__flipPrepareStop = requestStopFinalize;
+  try { rec.__flipFrena?.(); } catch (_) {}
   return () => {
     if (finishTimer) clearTimeout(finishTimer);
     try { delete rec.__flipPrepareStop; } catch (_) { rec.__flipPrepareStop = null; }

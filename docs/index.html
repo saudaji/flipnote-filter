@@ -16258,9 +16258,9 @@ function startRecTimer() {
     s++;
     const mm=String(s/60|0).padStart(2,'0'), ss=String(s%60).padStart(2,'0');
     btnCap.querySelector('.btn-icon').textContent = mm+':'+ss;
-    if (s >= 110) btnCap.style.color = '#ff4444';
     _syncActiveNavButton('cam', 'btnCapture', 1, 'STOP');
-    if (s >= ((window.flipPixel && flipPixel.tope('cam')) || 120)) { clearInterval(recTimer); _stopRecorderSafely(recorder); }   // (PÍXEL FINO: bucles de 10 s)
+    if (_flipVigilaToma(recorder, recChunks, s, window.flipPixel && flipPixel.tope('cam'))) btnCap.style.color = '#ff4444';   // (PÍXEL FINO: bucles de 10 s)
+    if (!recorder || recorder.state === 'inactive') clearInterval(recTimer);
   }, 1000);
 }
 function stopRecTimer() {
@@ -16306,6 +16306,31 @@ btnCap.addEventListener('click', async () => {
     await saveBlob(shot, _flipName('cam', 'jpg'));
   } else {
     // Toggle video recording
+// Hasta dónde llega una toma: ya no a los 120 s, sino a un tamaño (2 GB: unos 6 minutos de CLON a 1080, 9 de FILM; en iPhone, 600 MB, que
+// allá la toma vive en la memoria de la página). Y cada 5 s se comprueba que lo último recibido se puede leer: si el teléfono se quedó
+// sin espacio, el navegador entrega trozos vacíos de contenido y la toma entera se echaba a perder; se para ahí y se guarda lo bueno.
+const FLIP_TOMA_MAX = _IS_IOS ? 600e6 : 2e9;
+// Devuelve true cuando le quedan menos de 10 s.
+function _flipVigilaToma(rec, chunks, s, tope) {
+  let bytes = 0;
+  for (const c of chunks) bytes += c.size;
+  const quedan = tope ? tope - s : (FLIP_TOMA_MAX - bytes) / Math.max(1, bytes / Math.max(1, s));
+  if (quedan <= 0) {
+    if (!tope) flipToast('La toma llegó a su tamaño máximo y se guardó.', 4200);
+    _stopRecorderSafely(rec);
+  } else if (s % 5 === 0 && chunks.length) {
+    const i = chunks.length - 1;
+    chunks[i].slice(0, 1).arrayBuffer().catch(async () => {
+      if (rec.state === 'inactive') return;
+      let malo = i;
+      while (malo > 0 && !(await chunks[malo - 1].slice(0, 1).arrayBuffer().then(() => true, () => false))) malo--;
+      chunks.length = malo; chunks.push = () => malo;            // (lo que llegue después tampoco se podría leer)
+      flipToast('Ya no hay espacio: la toma se cerró y se guardó hasta aquí.', 5200);
+      _stopRecorderSafely(rec);
+    });
+  }
+  return !tope && quedan < 10;
+}
     if (!recorder || recorder.state === 'inactive') {
       if (typeof display.captureStream !== 'function') {
         flipToast('Este navegador no puede grabar video.'); return;
@@ -21034,8 +21059,8 @@ _editLoop.maxFps = 24;
       edS++;
       const mm = String(edS / 60 | 0).padStart(2, '0'), ss = String(edS % 60).padStart(2, '0');
       btnEditRec.querySelector('.btn-label').textContent = mm + ':' + ss;
-      if (edS >= 110) btnEditRec.style.color = '#ff4444';
-      if (edS >= ((window.flipPixel && flipPixel.tope('edit')) || 120)) { clearInterval(_edRecTimer); _stopRecorderSafely(_edRecorder); }   // (PÍXEL FINO: 10 s)
+      if (_flipVigilaToma(_edRecorder, _edRecChunks, edS, window.flipPixel && flipPixel.tope('edit'))) btnEditRec.style.color = '#ff4444';   // (PÍXEL FINO: 10 s)
+      if (!_edRecorder || _edRecorder.state === 'inactive') clearInterval(_edRecTimer);
     }, 1000);
     btnEditRec.classList.add('recording');
     btnEditRec.querySelector('.btn-icon').textContent = '⏹';

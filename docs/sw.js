@@ -34,8 +34,8 @@ const ASSETS = [
   './telemetria.js', './brand/fuentes/letras.css', './brand/fuentes/archivo.woff2', './brand/fuentes/archivo-italica.woff2', './brand/fuentes/cinzel-700.woff2', './brand/fuentes/exo2-700.woff2',
   './brand/fuentes/pixelify.woff2', './brand/fuentes/plex-mono-400.woff2', './brand/fuentes/plex-mono-600.woff2', './brand/fuentes/fraunces.woff2', './brand/fuentes/fredoka.woff2',
   './brand/rollo-en-anil/activar.js', './brand/rollo-en-anil/app.css', './brand/rollo-en-anil/app/16.png', './brand/rollo-en-anil/app/32.png',
-  './brand/rollo-en-anil/app/apple-touch-icon.png', './brand/rollo-en-anil/app/any-192.png', './brand/rollo-en-anil/app/any-512.png', './brand/rollo-en-anil/app/maskable-192.png',
-  './brand/rollo-en-anil/app/maskable-512.png', './brand/rollo-en-anil/app/monocromo-512.png', './brand/rollo-en-anil/app/preloader.svg',
+  './brand/rollo-en-anil/app/apple-touch-icon.png', './brand/rollo-en-anil/app/preloader.svg',
+  // (any-*, maskable-* y monocromo-512 no se precargan —1 MB—: solo los lee el sistema al instalar, y ahí hay red)
   './brand/rollo-en-anil/arranque/guino.wav', './brand/rollo-en-anil/marca/horizontal-clara.svg',
   './brand/rollo-en-anil/marca/firma-fl-27.svg', 
   './brand/rollo-en-anil/materiales/bezel-oscuro.webp', './brand/rollo-en-anil/materiales/boton-anil-pulsado.webp',

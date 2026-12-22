@@ -1313,7 +1313,9 @@ void main() {
     const gl = G.gl, u = G.u;
     // (o.fbo: a un búfer aparte del tamaño que sea, sin tocar el lienzo del visor: el barrido)
     gl.bindFramebuffer(gl.FRAMEBUFFER, o.fbo || null);
-    if (!o.fbo && (G.canvas.width !== w || G.canvas.height !== h)) { G.canvas.width = w; G.canvas.height = h; }
+    // (grabando, visor y toma se turnan: el lienzo se queda en el mayor de los dos y cada uno usa su esquina)
+    if (!o.fbo && o.crece) { if (G.canvas.width < w || G.canvas.height < h) { G.canvas.width = Math.max(G.canvas.width, w); G.canvas.height = Math.max(G.canvas.height, h); } }
+    else if (!o.fbo && (G.canvas.width !== w || G.canvas.height !== h)) { G.canvas.width = w; G.canvas.height = h; }
     gl.useProgram(G.prog);
     gl.viewport(0, 0, w, h);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.src);
@@ -1473,11 +1475,11 @@ void main() {
     const ar = zoneAspect(quad, crop), reps = tiled ? (() => { const across = 2, tw = w / across, th = tw / ar; return [across, h / th]; })() : null;
     // (con la galería de texturas abierta, el visor enseña la elegida grande y repetida)
     const viendo = !capture && o.own && window.flipTexturas && typeof flipTexturas._mirando === 'function' ? flipTexturas._mirando() : null;
-    drawRect(source, srcW, srcH, w, h, { quad, crop, gain: st.gain, flat: flatK, sharp, mode: tiled ? 1 : 0, mirror, fit: [1, 1], reps, dim: 0 });
+    drawRect(source, srcW, srcH, w, h, { quad, crop, gain: st.gain, flat: flatK, sharp, mode: tiled ? 1 : 0, mirror, fit: [1, 1], reps, dim: 0, crece: tomaQuieta || o.motion === true });
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(G.canvas, 0, 0, outW, outH);
+    ctx.drawImage(G.canvas, 0, G.canvas.height - h, w, h, 0, 0, outW, outH);
     ctx.restore();
     if (viendo) drawVista(ctx, viendo, outW, outH);
     // (la pasada de luz al escanear recorre lo que se escanea: el recuadro, o lo visible)

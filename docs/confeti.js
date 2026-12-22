@@ -142,7 +142,8 @@
     if (!pedido) pedido = requestAnimationFrame(() => { pedido = 0; acomoda(); });
     clearTimeout(tarde); tarde = setTimeout(acomoda, 260);   // (cuando la imagen y la bandeja ya se asentaron)
   };
-  const talla = new ResizeObserver(pide);
+  // (el cambio de tamaño se atiende antes de pintar: el título nunca comparte un cuadro con la bandeja)
+  const talla = new ResizeObserver(() => { acomoda(); pide(); });
   for (const id of ['display', 'camDeck', 'cameraContext', 'portalHelp', 'modeDeck', 'shellTop', 'asciiCanvas', 'sflowCanvas', 'scrashCanvas', 'sonoCanvas', 'wmpCanvas']) if ($(id)) talla.observe($(id));
   new MutationObserver(pide).observe(document.body, { attributes: true, attributeFilter: ['data-tab', 'class', 'data-piel'] });
   new MutationObserver(pide).observe(root, { attributes: true, attributeFilter: ['data-estilo', 'data-tono'] });

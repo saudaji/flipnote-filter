@@ -481,8 +481,8 @@
    cabe, no sale. Nunca pisa la imagen. */
 #cfCartel { display: none; }
 {C} #cfCartel { display: block; position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-{C} #cfCartel > * { position: absolute; margin: 0; opacity: 0; transition: opacity .2s ease-out; }
-{C} #cfCartel > .cf-hay { opacity: 1; }
+{C} #cfCartel > * { position: absolute; margin: 0; opacity: 0; }
+{C} #cfCartel > .cf-hay { opacity: 1; transition: opacity .2s ease-out; }
 {C} #cfCartel .cf-titulo { left: 0; top: 0; color: #fff; font: 900 64px/.92 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; white-space: nowrap; transform-origin: 0 0; text-transform: lowercase; }
 {C} #cfCartel .cf-frase { color: #fff; font: 700 19px/1.15 var(--cf-letra); letter-spacing: -.02em; }
 {C} #cfCartel .cf-cielo { left: 0; right: 0; background: @@CARTEL:cielo.svg@@ center top / cover no-repeat; }

@@ -481,8 +481,8 @@
    cabe, no sale. Nunca pisa la imagen. */
 #cfCartel { display: none; }
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #cfCartel { display: block; position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-:root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #cfCartel > * { position: absolute; margin: 0; opacity: 0; transition: opacity .2s ease-out; }
-:root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #cfCartel > .cf-hay { opacity: 1; }
+:root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #cfCartel > * { position: absolute; margin: 0; opacity: 0; }
+:root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #cfCartel > .cf-hay { opacity: 1; transition: opacity .2s ease-out; }
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #cfCartel .cf-titulo { left: 0; top: 0; color: #fff; font: 900 64px/.92 var(--cf-letra); letter-spacing: -.03em; font-stretch: 88%; white-space: nowrap; transform-origin: 0 0; text-transform: lowercase; }
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #cfCartel .cf-frase { color: #fff; font: 700 19px/1.15 var(--cf-letra); letter-spacing: -.02em; }
 :root[data-estilo="confeti"] body:is(#cf #cf #cf #cf #cf, *) #cfCartel .cf-cielo { left: 0; right: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 395 170' preserveAspectRatio='xMidYMin slice'%3E%3Cg transform='translate(-30 92) scale(1.05)' fill='%23fff6e2' opacity='0.92'%3E%3Cpath d='M4 40Q2 27 17 26Q20 8 38 11Q50 -4 66 9Q82 6 86 22Q104 21 104 40Z'/%3E%3C/g%3E%3Cg transform='translate(214 104) scale(0.8)' fill='%23f6cfe0' opacity='0.9'%3E%3Cpath d='M4 40Q2 27 17 26Q20 8 38 11Q50 -4 66 9Q82 6 86 22Q104 21 104 40Z'/%3E%3C/g%3E%3C/svg%3E") center top / cover no-repeat; }

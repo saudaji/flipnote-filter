@@ -31,7 +31,7 @@ async function main() {
       sceneCamera: { scene: 'roomLit', w: 720, h: 1280, fps: 30 },
       setupContext: ctx => ctx.addInitScript(() => { try { localStorage.setItem('flip.primera.vista', '1'); localStorage.setItem('flip.entrada.vista', '1'); } catch (_) {} }),
     });
-    page.on('console', m => { if (m.type() === 'error') consola.push(m.text().slice(0, 240)); });
+    page.on('console', m => { if (m.type() === 'error' && m.location().url !== 'https://static.cloudflareinsights.com/beacon.min.js') consola.push(m.text().slice(0, 240)); });
     let cdp = null;
     const toca = async (sel, quien) => {
       const l = page.locator(sel).first();

@@ -11,7 +11,7 @@ async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=
  },{anterior,negar,estilo});
  for(const file of ['scenes.js','lib/scene-camera.js','lib/silencio.js'])await context.addInitScript({path:path.join(__dirname,file)});
  const requests=[],events=[],errors=[];
- context.on('request',r=>{if(/^https?:/.test(r.url())&&(new URL(r.url()).origin!==origen || r.method()!=='GET'))requests.push(r.url());});
+ context.on('request',r=>{if(r.url()!=='https://static.cloudflareinsights.com/beacon.min.js'&&/^https?:/.test(r.url())&&(new URL(r.url()).origin!==origen || r.method()!=='GET'))requests.push(r.url());});
  await context.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin!==origen){

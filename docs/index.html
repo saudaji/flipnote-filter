@@ -4666,7 +4666,7 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
       <span class="splash-door-label">FLIP STAGE</span>
     </button>
   </div>
-  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Nada se sube.</span><span class="splash-version" id="flipVersion">v173</span></p>
+  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Tus fotos y videos no se suben.</span><span class="splash-version" id="flipVersion">v174</span></p>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir" hidden>Respaldo</button>
 </div>
@@ -4676,6 +4676,7 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
   <button type="button" id="teleCerrar">Cerrar</button>
   <h2 id="teleTitulo">Privacidad</h2>
   <p id="teleAviso">Si aceptas, compartes qué cámaras usas, si vuelves, rendimiento, errores y datos del navegador y del sistema. Nunca mandamos fotos, video, audio, nombres ni ubicación. Apágalo aquí.</p>
+  <p id="teleVisitas">Contamos visitas anónimas con Cloudflare: página, hora, país, navegador, tipo de aparato y velocidad de carga. Sin cookies y sin nada que te identifique. Tus fotos y videos no se suben.</p>
   <label id="teleOpcion" hidden><input id="teleActiva" type="checkbox" role="switch"> Compartir uso y errores</label>
   <details id="teleDatos"><summary>Datos que se comparten</summary>
     <p>Al aceptar se incluye tu primer recorrido de esta sesión: apertura, permiso de cámara, paradas del recorrido y si lo saltaste, look elegido, foto y vista del carrete. También se registra si vuelves otro día y cuántos días han pasado.</p>
@@ -21392,5 +21393,6 @@ addEventListener('hashchange', cargarEntradaDirecta);
 <script src="./primera-vez.js"></script>
 <script src="./sesion.js" defer onerror="document.getElementById('splash').classList.remove('hidden')"></script><!-- sesión: salir sin querer no cuesta nada (volver a donde estaba, y el atrás del sistema); si no llega, la portada de siempre -->
 <script type="module" src="./archivo/entrada.js"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "b99eea9d370948549704170afa8447a6"}'></script>
 </body>
 </html>

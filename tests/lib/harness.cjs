@@ -31,6 +31,8 @@ async function launch(options = {}) {
     '--use-fake-device-for-media-stream',
     '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required',
+    // (el contador de visitas no sale: una prueba no es una visita. contador.cjs lo contesta por su cuenta)
+    '--host-resolver-rules=MAP static.cloudflareinsights.com ~NOTFOUND, MAP cloudflareinsights.com ~NOTFOUND',
     '--mute-audio',                                   // (las pruebas no suenan por las bocinas de quien trabaja al lado)
     ...(options.args || []),
   ];

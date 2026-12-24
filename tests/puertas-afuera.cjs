@@ -1,4 +1,4 @@
-// Lo que la app pide fuera de su casa. La portada dice «Todo se procesa en tu dispositivo. Nada se sube», y la
+// Lo que la app pide fuera de su casa. La portada dice «Tus fotos y videos no se suben», y la
 // regla del proyecto es no depender de nadie: esta prueba cuenta cada dirección ajena escrita en docs/ y falla si
 // aparece una nueva (o si desaparece una y no se actualizó la cuenta). También falla si vuelve un correo a lo
 // publicado, y abre la cámara para comprobar qué se pide de verdad al arrancar.
@@ -14,7 +14,11 @@ const docs = path.join(__dirname, '..', 'docs');
 // La casa (las dos direcciones de la app) y lo que no es una petición: espacios de nombres y ejemplos.
 const PROPIAS = /^https?:\/\/(flipcam\.app|saudaji\.github\.io|localhost|127\.0\.0\.1|www\.w3\.org|example\.)/;
 // Direcciones ajenas que hoy quedan, por archivo, y por qué. Cualquier otra es un fallo.
+const CONTADOR = 'https://static.cloudflareinsights.com/beacon.min.js';
 const CONOCIDAS = {
+  // (el contador de visitas anónimas: una etiqueta por página; contador.cjs lo revisa)
+  ...Object.fromEntries(['index.html', 'hola/index.html', 'estudio2/index.html', 'stage-out.html', 'brand/rollo-en-anil/prueba.html'].map(p => [p, [1, 'contador de visitas']])),
+  'sw.js': [1, 'el tope de tiempo del contador de visitas'],
   'consola.js': [3, 'rastreo de rostro de VIRTUAL: librería, su motor y el modelo, la primera vez que se usa'],
   'silhouette.js': [4, 'silueta de persona: librería, su motor y dos modelos, la primera vez que se usa'],
   'portal.js': [3, 'rastreo de manos de PORTAL: librería, su motor y el modelo, la primera vez que se usa'],
@@ -63,7 +67,7 @@ async function main() {
       return caras.filter(c => !document.fonts.check(c, 'Añil 27')); });
     await context.close();
     step('Al abrir la cámara', { peticionesAfuera: fuera.length, letrasQueFaltan: letras });
-    assert.deepEqual(fuera, [], 'al abrir la cámara no se pide nada fuera de casa');
+    assert.deepEqual(fuera.filter(u => u !== CONTADOR), [], 'al abrir la cámara no se pide nada fuera de casa, salvo el contador de visitas');
     assert.deepEqual(letras, [], 'las tipografías cargan desde la app');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

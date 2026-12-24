@@ -1,6 +1,6 @@
 // (compartir a FLIP desde otra app: recibe la imagen y abre CLON con ella; ver sw-compartir.js)
 importScripts('./sw-compartir.js', './guia.js');
-const CACHE = 'flipnote-filter-v173-beta';
+const CACHE = 'flipnote-filter-v174-beta';
 const ASSETS = [
   './guia.js', './primera-vez.js', './sesion.js', './dream.js', ...self.flipInventario.archivos,
   './index.html', './manifest.json', './icon-192.png', './icon-512.png', './frame-runtime.js', './stamp.js', './optical-scope.js', './press.js',
@@ -66,6 +66,11 @@ const shell = new URL('./index.html', self.registration.scope).href;
 const VISION_CACHE = 'flip-vision-v1';
 const VISION = /^https:\/\/(cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision@|storage\.googleapis\.com\/mediapipe-models\/)/;
 
+// El contador de visitas (Cloudflare) nunca se guarda en ninguna caché. Pasa por aquí solo para ponerle un tope: es un
+// módulo y la página no da por terminada su carga hasta que responde; con una red que se queda colgada, las cámaras y los
+// módulos que se cargan a demanda esperarían con ella. Pasado el tope se da por no cargado, en silencio.
+const CONTADOR = 'https://static.cloudflareinsights.com/', CONTADOR_TOPE = 1500;
+
 // Una alfa nueva sustituye a la anterior en cuanto termina de descargarse: quien llega con
 // la versión vieja instalada no tiene que cerrar todas las pestañas para recibirla.
 // Cada archivo se comprueba con el servidor, sin fiarse de la caché HTTP del navegador. GitHub
@@ -98,6 +103,12 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
+  if (request.url.startsWith(CONTADOR)) {
+    const corte = new AbortController();
+    setTimeout(() => corte.abort(), CONTADOR_TOPE);
+    event.respondWith(fetch(request, { signal: corte.signal }).catch(() => Response.error()));
+    return;
+  }
   if (VISION.test(request.url)) {
     event.respondWith(caches.open(VISION_CACHE).then(async cache => {
       const hit = await cache.match(request.url);

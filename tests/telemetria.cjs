@@ -25,6 +25,8 @@ async function setup(browser,{configured=false,pref,gpc=false,dnt=false,usaba=fa
     await context.addInitScript({path:path.join(__dirname,file)});
   context.on('request',req=>{
     if(!/^https?:/.test(req.url())) return;
+    // (el contador de visitas va aparte de la telemetría: lo revisa contador.cjs)
+    if(req.url()==='https://static.cloudflareinsights.com/beacon.min.js') return;
     if(new URL(req.url()).origin!==base.origin) external.push(req.url());
     else assert.equal(req.method(),'GET','una escritura al origen también cuenta');
   });

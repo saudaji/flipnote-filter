@@ -1,17 +1,17 @@
 // El contador de visitas anónimas (Cloudflare Web Analytics): una sola etiqueta por página publicada, con sus tres
-// atributos y nada más; no retrasa la cámara, falla en silencio, el service worker no lo guarda y no se cruza con la
+// atributos, async y nada más; no retrasa la cámara, falla en silencio, el service worker no lo guarda y no se cruza con la
 // telemetría. Las respuestas son de mentira: ninguna prueba cuenta como visita.
 //   FLIP_URL=http://127.0.0.1:<puerto> node tests/contador.cjs
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, PIXEL, URL: BASE } = require('./lib/harness.cjs');
+const { launch, pickCamera, cierraPrimera, PIXEL, URL: BASE } = require('./lib/harness.cjs');
 
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const docs = path.join(__dirname, '..', 'docs');
 const BEACON = 'https://static.cloudflareinsights.com/beacon.min.js';
-const ETIQUETA = `<script type="module" src="${BEACON}" data-cf-beacon='{"token": "b99eea9d370948549704170afa8447a6"}'></script>`;
+const ETIQUETA = `<script type="module" async src="${BEACON}" data-cf-beacon='{"token": "b99eea9d370948549704170afa8447a6"}'></script>`;
 const casa = process.env.FLIP_URL || BASE || 'http://127.0.0.1:8760';
 
 function paginas(dir) {
@@ -64,6 +64,16 @@ async function main() {
       await page.goto(casa, { waitUntil: 'commit' });
       ms[modo] = await camara(page);
       if (modo === 'ok') assert.equal(await page.evaluate(() => window.__contador), 1, 'se carga una vez');
+      if (modo === 'colgado') {   // (primera visita, sin service worker que ponga el tope)
+        await cierraPrimera(page);
+        for (const [familia, variante] of [['FILM', 'RETRATO400'], ['COMIC', 'GRABADO'], ['CONSOLA', 'B128'], ['CLON', null]]) {
+          const antes = Date.now();
+          await pickCamera(page, familia, variante || undefined);
+          await page.waitForFunction(f => camFamily === f && !_flipPendingCamera(f), familia, { timeout: 8000 });
+          ms['colgado ' + familia] = Date.now() - antes;
+        }
+        assert.equal(await page.evaluate(() => document.readyState), 'interactive', 'la red sigue colgada');
+      }
       assert.equal(await page.locator('#flipBootFail').count(), 0);
       assert.deepEqual(errors, []);
       if (modo === 'ok') {

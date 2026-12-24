@@ -7043,6 +7043,8 @@ const _flipLoaded = new Set(), _flipLoads = new Map();
 const _flipDocReady = new Promise(resolve => {
   if (document.readyState === 'complete') resolve();
   else addEventListener('load', resolve, { once: true });
+  // El contador de visitas también retiene «load»: si su red se queda colgada, las cámaras no la esperan más que esto.
+  document.addEventListener('DOMContentLoaded', () => setTimeout(resolve, 1500), { once: true });
 });
 function _flipAssetsPending(assets = []) {
   return assets.some(asset => !_flipLoaded.has(asset));
@@ -21393,6 +21395,6 @@ addEventListener('hashchange', cargarEntradaDirecta);
 <script src="./primera-vez.js"></script>
 <script src="./sesion.js" defer onerror="document.getElementById('splash').classList.remove('hidden')"></script><!-- sesión: salir sin querer no cuesta nada (volver a donde estaba, y el atrás del sistema); si no llega, la portada de siempre -->
 <script type="module" src="./archivo/entrada.js"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "b99eea9d370948549704170afa8447a6"}'></script>
+<script type="module" async src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "b99eea9d370948549704170afa8447a6"}'></script>
 </body>
 </html>

@@ -66,8 +66,8 @@ const shell = new URL('./index.html', self.registration.scope).href;
 const VISION_CACHE = 'flip-vision-v1';
 const VISION = /^https:\/\/(cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision@|storage\.googleapis\.com\/mediapipe-models\/)/;
 
-// El contador de visitas (Cloudflare) nunca se guarda en ninguna caché. Pasa por aquí solo para ponerle un tope: es un
-// módulo y la página no da por terminada su carga hasta que responde; con una red que se queda colgada, las cámaras y los
+// El contador de visitas (Cloudflare) nunca se guarda en ninguna caché. Pasa por aquí solo para ponerle un tope: la
+// página no da por terminada su carga hasta que responde; con una red que se queda colgada, las cámaras y los
 // módulos que se cargan a demanda esperarían con ella. Pasado el tope se da por no cargado, en silencio.
 const CONTADOR = 'https://static.cloudflareinsights.com/', CONTADOR_TOPE = 1500;
 

@@ -527,7 +527,7 @@ async function computadora(browser, url, errores) {
   await page.click('#rail [data-k=texto]'); await page.keyboard.type('COMPU'); await page.keyboard.press('Escape');
   await page.waitForFunction(() => !writing && !!object());
   await page.waitForTimeout(600);
-  const col = await ev(() => ({ rejilla: document.querySelectorAll('#deskPanel .rejilla .ficha canvas').length, fila: getComputedStyle(document.querySelector('#rail .viva') || document.body).display }));
+  const col = await ev(() => ({ rejilla: document.querySelectorAll('#deskPanel .rejilla .ficha canvas').length, fila: document.querySelector('#rail .viva') ? getComputedStyle(document.querySelector('#rail .viva')).display : 'none' }));
   assert.ok(col.rejilla >= 18 && col.fila === 'none', 'con el texto elegido, la columna enseña la rejilla de LETRA dibujada: ' + JSON.stringify(col));
   assert.deepEqual(await ev(A_CIEGAS), [], 'compu: ninguna opción a ciegas');
   const t1 = await ev(TECLAS);

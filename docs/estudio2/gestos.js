@@ -201,7 +201,7 @@ const Gestos=(()=>{
     art.setPointerCapture(e.pointerId);
     const p=at(e);puntos.set(e.pointerId,p);
     if(toma){if(puntos.size===1||toma.dosDedos)try{toma.abajo?.(aModulo(e,p),e);}catch(err){console.error(err);}return;}
-    if(Banda.encuadrando()){encuadreAbajo(p);return;}
+    if(Banda.encuadrando()&&!(Mesa.es()&&Lienzo.bajo(doc(),art.width,art.height,p.x,p.y,0).length)){encuadreAbajo(p);return;}
     if(writing){if(puntos.size===1)escritoAbajo(p);return;}
     if(puntos.size===1&&panelAbierto()){panel='';drawRail();info();g={hecho:true};return;}
     if(puntos.size===2){
@@ -330,7 +330,7 @@ const Gestos=(()=>{
   // que la pida (DETRÁS), es suya.
   let rueda=0;
   art.addEventListener('wheel',e=>{
-    e.preventDefault();if(toma?.rueda){try{toma.rueda(e);}catch(err){console.error(err);}return;}
+    e.preventDefault();if(!toma?.rueda&&Mesa.rueda(e))return;if(toma?.rueda){try{toma.rueda(e);}catch(err){console.error(err);}return;}
     const p=at(e),o=object();
     if(Banda.encuadrando()){
       if(!rueda)checkpoint();clearTimeout(rueda);rueda=setTimeout(()=>{rueda=0;saved();},250);

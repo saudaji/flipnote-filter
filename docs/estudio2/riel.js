@@ -10,6 +10,8 @@ const Riel=(()=>{
   const host=()=>escritorio.matches?$('deskPanel'):$('mobileTools');
   let moduloPanel=null,moduloBanda=null,herramienta=null,bandejaQue='';
   const doc=()=>state.doc;
+  // (¿hay tomas en el carrete? se pregunta al cargar: FOTO sin nada que enseñar abre el selector de una vez)
+  let hayTomas=true;if(typeof flipCarrete!=='undefined')Promise.resolve().then(()=>flipCarrete.list()).then(l=>{hayTomas=l.some(c=>!c.video);},()=>{});
   // ── AGREGAR, QUITAR, ELEGIR ───────────────────────────────────────────────────────────────────────────────────
   // sinPaso: sin paso de DESHACER (un módulo que lo da él mismo antes de su primer cambio, como el pincel).
   function agrega(capa,{escribir=false,nueva=false,elegir=true,sinPaso=false}={}){
@@ -115,26 +117,30 @@ const Riel=(()=>{
     if(object())Banda.limpiaModo();   // (una capa elegida manda sobre FONDO y PIEZA)
     document.body.dataset.panel=panel.split(':')[0]||'';
     document.body.classList.toggle('con-panel',!!panel&&!['write','reel'].includes(panel));
+    document.body.classList.toggle('con-base',Foto.hay());
     $('verCapas').setAttribute('aria-pressed',String(panel==='capas'));
     $('formato')?.setAttribute('aria-pressed',String(panel==='formato'));
-    Banda.cabecera();
-    if(panel==='reel'){pintaCarrete(rail);return;}
+    Banda.cabecera();Mesa.fila().replaceChildren();Mesa.fila().className='';
+    // (en la computadora la banda es la barra de herramientas y siempre enseña AÑADIR; las filas de un módulo van bajo la pieza)
+    const mesa=escritorio.matches,pie=mesa?Mesa.fila():rail;
+    if(mesa){Banda.anade(rail,moduloBanda?.clave==='pincel'?'pincel':bandejaQue==='forma'?'pegatina':bandejaQue==='imagen'?'foto':Banda.modo());Mesa.pinta();}
+    if(panel==='reel'){pintaCarrete(pie);return;}
     // La banda de un módulo (el pincel): sus pestañas y su fila viva, como las de una capa.
     if(moduloBanda){Banda.pinta(rail,host(),moduloBanda);return;}
     // El panel de un módulo: si es una fila (DETRÁS, el encuadre, un campo) ES la fila de abajo, con ✓ LISTO si tiene
     // tomados los gestos y no trae el suyo (por su letrero o por su dato «…listo»); si es una hoja (PEGATINA o FOTO),
     // ocupa la banda, como las hojas de la banda.
-    if(panel==='modulo'&&moduloPanel&&enFila(rail,moduloPanel)){
+    if(panel==='modulo'&&moduloPanel&&enFila(pie,moduloPanel)){
       if(Gestos.tomado()&&![...moduloPanel.querySelectorAll('button')].some(b=>/LISTO/.test(b.textContent)||/listo$/.test(b.dataset.k||'')))
-        rail.prepend(Banda.listo(listoHerramienta));
-      rail.classList.add('con-modulo');return;
+        pie.prepend(Banda.listo(listoHerramienta));
+      pie.classList.add('con-modulo');return;
     }
     if(panel==='modulo'&&moduloPanel){
       host().append(moduloPanel);
-      if(escritorio.matches)Banda.anade(rail,bandejaQue==='forma'?'pegatina':bandejaQue==='imagen'?'foto':'');else rail.hidden=true;
+      if(!mesa)rail.hidden=true;
       return;
     }
-    if(Gestos.tomado()||panel==='modulo'){Banda.herramienta(rail,herramienta?.nombre||'HERRAMIENTA',listoHerramienta);return;}
+    if(Gestos.tomado()||panel==='modulo'){Banda.herramienta(pie,herramienta?.nombre||'HERRAMIENTA',listoHerramienta);return;}
     Banda.pinta(rail,host());
   }
   // ¿El panel del módulo cabe en la fila de abajo? Se mide una vez por panel (una fila mide 60 px o menos).
@@ -162,6 +168,7 @@ const Riel=(()=>{
     entorno:()=>Lienzo.entorno(doc(),art.width,art.height,false,true),
     // (un dibujo que cambia cuadro a cuadro, como un fondo de video: la pieza se repinta a cps mientras lo pida)
     latido:(clave,cps)=>latido(clave,cps),
+    hayTomas:()=>hayTomas,
   };
   // (una hoja de módulo abierta encima de la fila: la bandeja)
   const hojaAbierta=()=>panel==='modulo'&&!!moduloPanel&&moduloPanel.__fila===false;

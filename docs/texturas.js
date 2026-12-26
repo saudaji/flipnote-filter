@@ -900,8 +900,11 @@ const flipTexturas = (() => {
     return want;
   }
   // (v137) En computadora la hoja va a la derecha del visor: si el visor deja menos de 330 px, la hoja cabe en lo que deja (sin taparlo).
+  // (el visor grande de la computadora se encoge al abrirse la hoja: cuando cambia de tamaño se mide otra vez)
+  let miraVisor = null;
   function ajustaHoja() {
     if (!sheet) return;
+    if (!miraVisor && typeof ResizeObserver === 'function' && $('display')) { miraVisor = new ResizeObserver(() => { if (!sheet.hidden) ajustaHoja(); }); miraVisor.observe($('display')); }
     let w = '';
     try {
       const v = $('display');

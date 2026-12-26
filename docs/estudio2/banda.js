@@ -154,6 +154,8 @@ const Banda=(()=>{
   const cabenEn=rail=>Math.max(3,Math.min(6,Math.floor((anchoDe(rail)-16+4)/(52+4))));
   function filaFichas(rail,spec,antes=[]){
     specActivo=spec;
+    // (en la mesa la rejilla entera ya está abajo: aquí solo van las teclas de más, como volver o el color fino)
+    if(escritorio.matches){const t=[...antes,...(spec.extra?.()||[])];if(t.length){const f=div('viva teclas');f.append(...t);rail.append(f);}return;}
     const fila=div('viva fichas');for(const a of antes)fila.append(a);
     const extra=spec.extra?.()||[];
     const libres=cabenEn(rail)-antes.length-extra.length;
@@ -395,7 +397,7 @@ const Banda=(()=>{
     else if(o.role==='graphic')t.push(tabPiezaEstilo('kit','GRÁFICO','grafico',Dibujo.kits),tabColor(o));
     else if(o.adorno){if(conColor(o))t.push(tabColor(o));}
     else if(o.tipo==='estampilla'&&typeof Estampillas!=='undefined')t.push(...Estampillas.pestanas(o,ayuda));
-    else if(o.tipo==='recorte')t.push(...tabsRecorte(o),tabMover(o));
+    else if(o.tipo==='recorte')t.push(...tabsRecorte(o).slice(0,2),Foto.pestana(o),...tabsRecorte(o).slice(2),tabMover(o));
     else if(o.tipo==='trazo'){const def=Lienzo.tipo('trazo');t.push({id:'pincel',nombre:'PINCEL',icono:'pincel',fila:rail=>{const fila=div('viva teclas');fila.append(tecla('seguir',{icono:'pincel',texto:'SEGUIR DIBUJANDO',desc:'Seguir dibujando en esta capa',fn:()=>Riel.usaTecla(def,'trazo')}));rail.append(fila);}},tabMover(o));}
     else if(o.tipo==='forma')t.push(tabColor(o),tabFiguraForma(o),tabContorno(o),tabMover(o));
     else if(o.tipo==='grafico')t.push(...tabsGrafico(o),tabMover(o));
@@ -404,6 +406,7 @@ const Banda=(()=>{
       const mandos=mandosDe(o);
       for(const m of mandos.filter(m=>m.color))t.push(tabColor(o,m.color,{nombre:m.nombre,icono:m.color==='borde'?'papel':'color'}));
       const otros=mandos.filter(m=>!m.color);if(otros.length)t.push(tabMandos(o,otros));
+      if(Foto.deCapa(o))t.push(Foto.pestana(o));
       if(o.tipo)t.push(tabMover(o));
     }
     t.push(...deFuera('capa',o));
@@ -574,22 +577,32 @@ const Banda=(()=>{
     const d=duenoDe(mod);
     if(d!==dueno){dueno=d;pestana='';sub=null;if(['todas','fino'].includes(panel)||panel.startsWith('mando:'))panel=mod?'modulo':'';}
     colorActivo=null;specActivo=null;
-    rail.classList.add('banda');
-    if(writing&&!mod){escritura(rail);return;}
+    // (en la mesa, lo de una capa va entero en la columna: sus pestañas, su fila y su rejilla)
+    const mesa=escritorio.matches,cima=mesa?div('mesa-cima'):rail;
+    if(!mesa)rail.classList.add('banda');
+    if(writing&&!mod){if(mesa)host.append(cima);escritura(cima);if(mesa&&specActivo)panelEscritorio(host);return;}
     // (una herramienta con banda también recibe las pestañas registradas para ella: donde 'modulo:<clave>')
     const ctx=mod?{...mod,pestanas:mod.pestanas.concat(deFuera('modulo:'+mod.clave,object()))}:contexto();
     if(!ctx){
-      if(panel==='capas'||panel==='formato'||panel==='fino'&&escritorio.matches)hoja(rail,host);
-      else if(escritorio.matches)columnaPieza(host);
+      if(mesa){
+        if(['capas','ajustes','pelicula','corte'].includes(panel))panel='';
+        if(panel==='formato'||panel==='fino')hoja(rail,host);
+        else if(Foto.hay()){columnaFoto(host);if(columnaDe==='pieza')columnaPieza(host);}
+        else columnaPieza(host);
+        return;
+      }
+      if(['capas','formato','ajustes','pelicula','corte'].includes(panel))hoja(rail,host);
+      else Foto.fila(rail);
       anade(rail);return;
     }
     const p=pestanaDe(ctx);pestana=p.id;
     // la fila viva (o la de dentro: un deslizador, ACOMODAR, una pestaña de MÁS)
-    if(sub)filaSub(rail,ctx,p);
-    else if(p.spec)filaFichas(rail,p.spec());
-    else p.fila(rail);
-    rail.append(pestanas(ctx,p,id=>{pestana=id;sub=null;drawRail();},!!sub&&sub.startsWith('tab:')));
-    if(['todas','fino','capas','formato'].includes(panel)||panel.startsWith('mando:'))hoja(rail,host);
+    if(mesa){host.append(cima);if(panel==='capas'||panel==='todas')panel=mod?'modulo':'';cima.append(cabezaMesa(ctx));cima.append(pestanas(ctx,p,id=>{pestana=id;sub=null;if(!mod)panel='';drawRail();},!!sub&&sub.startsWith('tab:')));}
+    if(sub)filaSub(cima,ctx,p);
+    else if(p.spec)filaFichas(cima,p.spec());
+    else p.fila(cima);
+    if(!mesa)cima.append(pestanas(ctx,p,id=>{pestana=id;sub=null;drawRail();},!!sub&&sub.startsWith('tab:')));
+    if(['todas','fino','capas','formato','ajustes'].includes(panel)||panel.startsWith('mando:'))hoja(rail,host);
     else if(escritorio.matches)panelEscritorio(host);
   }
   // La fila de pestañas: icono y rótulo corto; una pestaña de acción (RELLENO) actúa y enseña su estado; ✓ al final si
@@ -630,9 +643,9 @@ const Banda=(()=>{
     fila.append(tecla('texto',{icono:'texto',texto:'TEXTO',desc:'Añadir un texto',fn:()=>Riel.agregaTexto()}),
       tecla('pegatina',{icono:'pegatina',texto:'PEGATINA',desc:'Añadir una pegatina, figura, gráfico o estampilla',pulsada:abierta?abierta==='pegatina':null,fn:()=>Riel.agregaForma()}),
       tecla('foto',{icono:'foto',texto:'FOTO',desc:'Añadir una foto',pulsada:abierta?abierta==='foto':null,fn:()=>Riel.agregaImagen()}));
-    if(trazo)fila.append(tecla('pincel',{icono:'pincel',texto:'PINCEL',desc:'Dibujar a mano',fn:()=>Riel.usaTecla(trazo,'trazo')}));
-    fila.append(tecla('fondo',{icono:'fondo',texto:'FONDO',desc:'El fondo de la pieza',fn:()=>ponModo('fondo')}),
-      tecla('pieza',{icono:'pieza',texto:'PIEZA',desc:'La pieza entera: paleta, tintas, película, acabado',fn:()=>ponModo('pieza')}));
+    if(trazo)fila.append(tecla('pincel',{icono:'pincel',texto:'PINCEL',desc:'Dibujar a mano',pulsada:abierta?abierta==='pincel':null,fn:()=>Riel.usaTecla(trazo,'trazo')}));
+    fila.append(tecla('fondo',{icono:'fondo',texto:'FONDO',desc:'El fondo de la pieza',pulsada:abierta?abierta==='fondo':null,fn:()=>ponModo('fondo')}),
+      tecla('pieza',{icono:'pieza',texto:'PIEZA',desc:'La pieza entera: paleta, tintas, película, acabado',pulsada:abierta?abierta==='pieza':null,fn:()=>ponModo('pieza')}));
     rail.append(fila);
   }
   // Una herramienta que tomó los gestos sin traer su fila (el encuadre de antes): su nombre y ✓ LISTO.
@@ -656,6 +669,7 @@ const Banda=(()=>{
     rail.append(tabs);
   }
   function filaFichasSinHoja(rail,spec){
+    if(escritorio.matches){specActivo=spec;return;}
     const fila=div('viva fichas');
     for(const id of ordenDe(spec,cabenEn(rail))){const f=fichaDe(spec,id,'f');if(f)fila.append(f);}
     rail.append(fila);
@@ -689,6 +703,18 @@ const Banda=(()=>{
     for(const x of s.opciones){const f=fichaDe(s,x.id,'g');if(f)rej.append(f);}
     el.append(rej);
   }
+  function rejillaFormatos(el){
+      const d=doc(),lista=[0,1,2,3].concat(d.objects.some(o=>o.role)?[4]:[],Foto.hay()||d.format>4?[5,6,7,8]:[]),f=firmaPieza(),rej=div('rejilla formatos'+(lista.length>5?' muchos':''));
+      for(const i of lista){
+        const [nom,prop]=Dibujo.formats[i],asp=Dibujo.formats[i][2],w=92;
+        const b=document.createElement('button');b.type='button';b.className='ficha formato';b.dataset.k='formato-'+i;b.setAttribute('aria-pressed',String(d.format===i));b.setAttribute('aria-label','Formato '+nom+' '+prop);b.title=nom+' '+prop;
+        const c=Fichas.lienzo('formato:'+i,Math.round(w*dpr()),Math.round(Math.max(24,w/asp)*dpr()));c.style.aspectRatio=String(asp);
+        const s=document.createElement('span');s.textContent=nom+' '+prop;b.append(c,s);
+        Fichas.pide(c,'FO|'+i+'|'+f,c2=>Fichas.pieza(c2,v=>{v.format=i;if(i!==d.format)Dibujo.arrange(v);}));
+        b.onclick=()=>Riel.formato(i);rej.append(sinRobarFoco(b));
+      }
+      el.append(rej);
+  }
   function hoja(rail,host){
     const el=div('hoja2'),ctx=moduloActual||contexto();el.dataset.hoja=panel;
     if(panel==='todas'&&specActivo){
@@ -713,21 +739,19 @@ const Banda=(()=>{
       const cuerpo=div('cuerpo-hoja');Pila.pinta(cuerpo);el.append(cuerpo);
     }else if(panel==='formato'){
       el.append(cabezaHoja('FORMATO'));
-      const d=doc(),lista=[0,1,2,3].concat(d.objects.some(o=>o.role)?[4]:[]),f=firmaPieza(),rej=div('rejilla formatos');
-      for(const i of lista){
-        const [nom,prop]=Dibujo.formats[i],asp=Dibujo.formats[i][2],w=92;
-        const b=document.createElement('button');b.type='button';b.className='ficha formato';b.dataset.k='formato-'+i;b.setAttribute('aria-pressed',String(d.format===i));b.setAttribute('aria-label','Formato '+nom+' '+prop);b.title=nom+' '+prop;
-        const c=Fichas.lienzo('formato:'+i,Math.round(w*dpr()),Math.round(Math.max(24,w/asp)*dpr()));c.style.aspectRatio=String(asp);
-        const s=document.createElement('span');s.textContent=nom+' '+prop;b.append(c,s);
-        Fichas.pide(c,'FO|'+i+'|'+f,c2=>Fichas.pieza(c2,v=>{v.format=i;if(i!==d.format)Dibujo.arrange(v);}));
-        b.onclick=()=>Riel.formato(i);rej.append(sinRobarFoco(b));
-      }
-      el.append(rej);
+      rejillaFormatos(el);
+    }else if(panel==='ajustes'&&Foto.objetivo()){
+      const x=Foto.objetivo();el.classList.add('hoja-ajustes');el.append(cabezaHoja('AJUSTES',escritorio.matches?[]:Foto.teclasDe(x)));
+      const cuerpo=div('cuerpo-hoja');if(escritorio.matches)Foto.columna(cuerpo,x);else cuerpo.append(Foto.rejilla(x));el.append(cuerpo);
+    }else if(panel==='pelicula'&&Foto.hay()){
+      const s=Foto.spec();el.append(cabezaHoja('PELÍCULA',[Foto.teclaAntes()]));const cuerpo=div('cuerpo-hoja');rejillaDe(s,cuerpo);el.append(cuerpo);
+    }else if(panel==='corte'&&Foto.esVideo()){
+      el.append(cabezaHoja('CORTE'));const cuerpo=div('cuerpo-hoja');cuerpo.append(Pista.hazla());el.append(cuerpo);
     }else if(panel.startsWith('mando:')&&object()){
       const o=object(),m=mandosDe(o).find(x=>'mando:'+x.id===panel);
       el.append(cabezaHoja(m?.nombre||'AJUSTE'));const cuerpo=div('cuerpo-hoja');try{m?.abre?.(cuerpo,Lienzo.api);}catch(err){console.error(err);}el.append(cuerpo);
     }else{panel=moduloActual?'modulo':'';if(ctx&&escritorio.matches)panelEscritorio(host);return;}
-    rail.hidden=!escritorio.matches;   // (la hoja ocupa la banda: arriba la pieza, abajo la hoja)
+    if(!escritorio.matches)rail.hidden=true;   // (la hoja ocupa la banda: arriba la pieza, abajo la hoja)
     host.append(el);
     if(panel==='todas')requestAnimationFrame(()=>{const on=el.querySelector('.rejilla:not(.recientes) [aria-pressed=true]');on?.scrollIntoView({block:'nearest'});});
   }
@@ -741,6 +765,26 @@ const Banda=(()=>{
       el.append(Colores.suelto({color:cs.lee()||'#000000',nombre:cs.titulo,alCambiar:hex=>{if(!tomado){paso(cs);tomado=true;}cs.pon(hex);editorDirty=true;},alSoltar:()=>{tomado=false;saved();}}).caja);host.append(el);
     }
   }
+  // La cabeza de la columna con una capa elegida: qué es, y ✓ para soltarla (los demás mandos van en la barra).
+  function cabezaMesa(ctx){const c=div('hoja-cabeza'),t=document.createElement('strong');t.textContent=ctx.titulo;c.append(t);return c;}
+  // En la computadora, con una foto o un video de base y nada elegido: AJUSTES · PELÍCULA · ENCUADRE · PIEZA.
+  let columnaDe='ajustes';
+  function columna(c){Riel.sueltaHerramienta();selected=null;modo='';sub=null;panel='';if(c)columnaDe=c;else if(columnaDe==='pieza')columnaDe='ajustes';info();drawRail();editorDirty=true;}
+  function columnaFoto(host){
+    const tabs=div('pestanas columna segmentos',{role:'tablist','aria-label':Foto.esVideo()?'El video':'La foto'});
+    for(const [id,nombre,icono] of [['ajustes','AJUSTES','ajustes'],['pelicula','PELÍCULA','revelar'],['encuadre','ENCUADRE','encuadre'],['pieza','PIEZA','pieza']]){
+      const b=tecla('col-'+id,{icono,texto:nombre,desc:nombre,fn:()=>columna(id)});b.setAttribute('role','tab');b.setAttribute('aria-selected',String(columnaDe===id));tabs.append(b);
+    }
+    host.append(tabs);const el=div('hoja2 fija columna-foto');
+    if(columnaDe==='ajustes')Foto.columna(el,Foto.base());
+    else if(columnaDe==='pelicula')rejillaDe(Foto.spec(),el);
+    else if(columnaDe==='encuadre'){
+      const f=Foto.base(),fila=div('viva forma'),t=document.createElement('p');t.className='nota-mesa';t.textContent='Arrastra la imagen para acomodarla.';
+      fila.append(deslizador({nombre:'Acercar',min:100,max:400,valor:Math.round((f.escala||1)*100),imanes:[100],texto:x=>x+'%',pon:x=>{f.escala=x/100;}}));el.append(fila,t);rejillaFormatos(el);
+    }else return;
+    host.append(el);
+  }
+  function encuadra(){ponModo('fondo');pestana='foto';dueno=duenoDe(null);sub='escala-fondo';drawRail();}
   // En la computadora, sin nada elegido: la columna enseña lo de la PIEZA (sus pestañas y su rejilla), como antes las
   // tiras de paleta, letra, efecto y movimiento.
   function columnaPieza(host){
@@ -779,13 +823,13 @@ const Banda=(()=>{
   function sueltaModo(){if(!modo||selected)return false;modo='';sub=null;panel='';drawRail();return true;}
   function limpiaModo(){modo='';}
   // ¿Se encuadra la foto de fondo con el dedo? (FONDO › FOTO abierto, sin capa elegida, con una foto puesta)
-  const encuadrando=()=>modo==='fondo'&&!selected&&pestana==='foto'&&doc()?.fondo?.tipo==='imagen'&&!!doc().fondo.fotoId;
+  const encuadrando=()=>escritorio.matches&&!modo&&!selected&&!panel&&columnaDe==='encuadre'&&Foto.hay()&&!Gestos.tomado()||modo==='fondo'&&!selected&&pestana==='foto'&&doc()?.fondo?.tipo==='imagen'&&!!doc().fondo.fotoId;
   let relojEscritura=0;
   document.getElementById('escritura')?.addEventListener('input',()=>{clearTimeout(relojEscritura);relojEscritura=setTimeout(()=>{if(writing)drawRail();},450);});
   // ── ENGANCHES ──────────────────────────────────────────────────────────────────────────────────────────────────
   // registraPestana({id, donde:'capa'|'fondo'|'pieza'|'modulo:pincel'| (o,donde)=>bool, crea:(o, ayuda) → pestaña | [pestañas] | null})
   function registraPestana(r){if(!r||typeof r.crea!=='function')throw new Error('Banda.registraPestana pide crea');const i=registradas.findIndex(x=>x.id===r.id);if(i>=0)registradas.splice(i,1);registradas.push(r);}
   const ayuda={tecla,ficha,filaFichas,filaColor,deslizador,abreSub,abreHoja,abreFino,firma,firmaPieza,ICONOS,div,dpr,capaCon,piezaCon};
-  return {pinta,anade,cabecera,arma,ponModo,sueltaModo,limpiaModo,encuadrando,herramienta,listo,registraPestana,registraIcono,
+  return {columna,encuadra,pinta,anade,cabecera,arma,ponModo,sueltaModo,limpiaModo,encuadrando,herramienta,listo,registraPestana,registraIcono,
     modo:()=>modo,ayuda,ICONOS};
 })();

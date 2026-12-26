@@ -1,5 +1,5 @@
 /* Sólo el transporte de cinta. Las dos vistas de captura conservan su consola. */
-body[data-sono-casete] :is(#modeDeck,#camDeck,#flipBottomNav,#sonoProgress,#shellAudio,#shellLcd,#abrirArchivoDesktop) {
+body[data-sono-casete] :is(#modeDeck,#camDeck,#flipBottomNav,#sonoProgress,#shellAudio,#shellLcd,#abrirArchivoDesktop,#editarEnEstudio) {
   display: none !important;
 }
 body[data-sono-casete] #shellTop {

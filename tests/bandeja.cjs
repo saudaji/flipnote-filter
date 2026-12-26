@@ -29,8 +29,9 @@ async function importaFoto(page,w,h){
     ctx.drawImage(img,(w-img.width*k)/2,(h-img.height*k)/2,img.width*k,img.height*k);
     return lienzo.toDataURL('image/jpeg',.91).split(',')[1];
   },{w,h});
-  await tecla(page,'IMAGEN').tap();
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('.bj-hoja [data-k=elegir-foto]').tap()]);
+  // (sin nada que enseñar todavía, la hoja abre el selector de una vez; si ya hay fotos, se elige con ＋)
+  const solo=page.waitForEvent('filechooser',{timeout:1500}).catch(()=>null);await tecla(page,'IMAGEN').tap();
+  const chooser=await solo||(await Promise.all([page.waitForEvent('filechooser'),page.locator('.bj-hoja [data-k=elegir-foto]').tap()]))[0];
   await page.evaluate(()=>{
     const api=Banco.api,antes=api.elegida()?.id,guardar=api.guardaBlob;
     const datos={};api.guardaBlob=async blob=>{

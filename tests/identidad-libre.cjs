@@ -603,12 +603,11 @@ async function escritorio(browser, origin, errors) {
   await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
   await page.locator('#deskPanel .bj-hoja button[aria-label="RECTÁNGULO"]').first().click();
   await until(page, () => object()?.tipo === 'figura');
-  await page.click('#rail [data-k=tab-mandos]');
-  await page.click('#rail [data-k=mando-grosor]');
+  await page.click('#deskPanel [data-k=tab-mandos]');
+  await page.click('#deskPanel [data-k=mando-grosor]');
   await page.waitForTimeout(200);
   await captura(page, 'compu-06-tira-forma');
-  await page.click('#verCapas');
-  await until(page, () => document.querySelectorAll('#deskPanel .pila .capa-fila').length >= 4);
+  await until(page, () => document.querySelectorAll('#mesaCapas .pila .capa-fila').length >= 4);
   await page.waitForTimeout(300);
   await captura(page, 'compu-07-pila');
   if (await page.evaluate(() => !!selected)) await page.click('#soltarCapa');   // (SACAR y ‹ van en la cabecera sin capa elegida)
@@ -634,7 +633,7 @@ async function escritorio(browser, origin, errors) {
   await page.click('#rail [data-k=pincel]');
   await page.click('#deskPanel [data-k=op-neon]');   // (en la compu, las puntas van en la rejilla de la columna)
   await arrastra({ x: r1.x + r1.w * .2, y: r1.y + r1.h * .3 }, { x: r1.x + r1.w * .8, y: r1.y + r1.h * .45 }, 12, () => captura(page, 'compu-10-pincel'));
-  await page.click('#rail [data-k=listo]');
+  await page.click(':is(#mesaFila,#deskPanel) [data-k=listo]');
   await page.click('#rail [data-k=pegatina]');
   await until(page, () => !!document.querySelector('#deskPanel .bj-hoja'));
   await page.waitForTimeout(400);
@@ -649,7 +648,6 @@ async function escritorio(browser, origin, errors) {
   await captura(page, 'compu-12-bandeja-imagen');
   await page.click('#rail [data-k=foto]');
   await until(page, () => !document.querySelector('.bj-hoja'));
-  await page.click('#verCapas');
   await page.waitForTimeout(500);
   await captura(page, 'compu-13-pieza-libre-pila');
   assert.ok(await page.evaluate(() => state.doc.objects.map(o => o.tipo).join() === 'trazo,pegatina'), 'con ratón: un trazo y una pegatina');
@@ -860,13 +858,17 @@ async function revelarDetras(browser, origin, errors) {
   await captura(page, 'tel-30-revelar');
   await page.evaluate(() => { delete state.doc.style.revelado; panel = ''; Banda.sueltaModo(); editorDirty = true; drawRail(); });
   // DETRÁS: en la tira del texto; su fila es la de abajo
-  const r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
-  const t0 = await caja(page, await page.evaluate(() => state.doc.objects[0].id));
+  let r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  let t0 = await caja(page, await page.evaluate(() => state.doc.objects[0].id));
   await toca(t0.x, t0.y);
   await until(page, () => selected === state.doc.objects[0].id);
   await tecla('#rail [data-k=tab-mas]');
   await tecla('#rail [data-k=detras]');
   await until(page, () => Detras.activa() && document.querySelector('#rail .detras-fila'));
+  // (al abrirse la fila la pieza cambia de tamaño: se mide otra vez ya quieta, o el trazo cae corrido de donde se mira)
+  await page.waitForTimeout(400);
+  r0 = await page.evaluate(() => { const r = art.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  t0 = await caja(page, await page.evaluate(() => state.doc.objects[0].id));
   const filaD = await page.evaluate(() => [...document.querySelectorAll('#rail .detras-fila button, #rail .detras-fila input')].map(b => b.dataset.k || b.type));
   assert.deepEqual(filaD, ['detras-listo', 'detras-modo', 'range', 'detras-deshacer', 'detras-iman', 'detras-ver', 'detras-punta'], 'DETRÁS: ✓ LISTO · BORRAR/DEVOLVER · TAMAÑO · ↶ · IMÁN · VER · PUNTA en la fila de abajo: ' + filaD);
   assert.deepEqual(await MANDOS(), [], 'la fila de DETRÁS: teclas de 44 px o más');

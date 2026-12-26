@@ -34,7 +34,13 @@ const Dibujo = (() => {
   // El acabado de la pieza entera (flipEfectos «acabado»): limpio, papel o polvo.
   const ACABADOS=[null,{grano:.34,polvo:.28,papel:.72},{grano:.7,polvo:.74,papel:.24}];
   const LAZO=4;                       // segundos que dura el bucle de una pieza
-  const formats=[['CARTEL','4:5',4/5],['HISTORIA','9:16',9/16],['CUADRADO','1:1',1],['PORTADA','16:9',16/9],['AVATAR','1:1',1]];
+  // (5 a 8, AÑADIDOS: las proporciones de una foto de cámara, para editar una de fuera sin recortarla. Solo se ofrecen
+  // con una foto o un video de fondo; JUEGO sigue sacando los cinco primeros)
+  const formats=[['CARTEL','4:5',4/5],['HISTORIA','9:16',9/16],['CUADRADO','1:1',1],['PORTADA','16:9',16/9],['AVATAR','1:1',1],['FOTO','3:2',3/2],['FOTO','2:3',2/3],['FOTO','4:3',4/3],['FOTO','3:4',3/4]];
+  // El ancho con que sale una pieza (1080 de lado corto en las acostadas de foto; las de siempre, como siempre).
+  const anchoSale=i=>({3:1920,5:1620,7:1440})[i]||1080;
+  // El formato más cercano a una proporción; con `foto`, también los de cámara.
+  const formatoPara=(a,foto=false)=>(foto?[0,1,2,3,5,6,7,8]:[0,1,2,3]).reduce((m,i)=>Math.abs(Math.log(formats[i][2]/a))<Math.abs(Math.log(formats[m][2]/a))?i:m,0);
   const hash=s=>Array.from(s).reduce((n,c)=>(Math.imul(n,31)+c.codePointAt(0))>>>0,7);
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const wrap=(n,len)=>(n%len+len)%len;
@@ -85,7 +91,7 @@ const Dibujo = (() => {
     rect(c,0,0,w,h,p[1]);
     const im=f.tipo==='imagen'&&imagenDe(f.fotoId);
     if(im&&f.mosaico&&api.mosaico?.(c,f,im,w,h))return;   // (una textura repetida, en mosaico: texturas-estudio.js)
-    if(im){const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height,v=encuadre(f,iw,ih,w,h);c.drawImage(im,v.sx,v.sy,v.sw,v.sh,0,0,w,h);}
+    if(im){const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height,v=encuadre(f,iw,ih,w,h);if(!api.ajusta?.(c,im,v.sx,v.sy,v.sw,v.sh,0,0,w,h,f.ajustes))c.drawImage(im,v.sx,v.sy,v.sw,v.sh,0,0,w,h);}
   }
   const margin=.055;
   // Rectángulo de la fuente que realmente se ve después de llevarla a sangre.
@@ -764,7 +770,7 @@ const Dibujo = (() => {
       c.restore();
     }
     // REVELAR (revelado.js): la pieza entera por la película o por DSI, antes del acabado (el papel va encima)
-    if(!parte&&d.style.revelado&&api.revela){try{api.revela(c,canvas,d,photo,t,null,sinFondo);}catch(err){console.error(err);}}
+    if(!parte&&d.style.revelado&&api.revela&&!api.antes){try{api.revela(c,canvas,d,photo,t,null,sinFondo);}catch(err){console.error(err);}}
     if(parte?.acabado!==false)acabado(c,canvas,d,p,t);
     const g=boxes.find(b=>b.id===sel);
     if(g){c.save();c.translate(g.x,g.y);c.rotate(g.angle);c.strokeStyle=p[2];c.lineWidth=Math.max(1,w*.003);c.setLineDash([w*.012,w*.008]);c.strokeRect(-g.width/2,-g.height/2,g.width,g.height);c.setLineDash([]);for(const x of [-1,1])for(const y of [-1,1]){c.fillStyle=p[5];c.fillRect(x*g.width/2-w*.007,y*g.height/2-w*.007,w*.014,w*.014);}c.restore();}
@@ -884,7 +890,7 @@ const Dibujo = (() => {
     const paleta=LEGIBLES.has(ef)?paletaEfecto(p,bg,ink):[bg,ink,p[3],p[4],p[5]];
     return {...(MANDOS[ef]?MANDOS[ef](w,h,{height:alto},d):null),paleta,semilla:semillaDe(d)};
   }
-  const api={palettes,fonts,effects,motion,kits,formats,identity,layers,propuesta,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash,LAZO,
+  const api={palettes,fonts,effects,motion,kits,formats,anchoSale,formatoPara,identity,layers,propuesta,geometry,layoutNames,composition,paletteOf,arrange,draw,clamp,wrap,hash,LAZO,
     seMueve:d=>!!MOVS[d.style.motion]||algunaMueve(d),fotos,encuadre,falta:null,
     // (para las capas libres de lienzo.js: la imagen de un fotoId, las letras de la casa, los efectos y el acabado)
     imagen:imagenDe,ejes:ejesDe,glifo:(texto,font,delta)=>tipos(null,texto,font,true,delta),EFECTOS,conEfecto,ajustesEfecto,acaba,

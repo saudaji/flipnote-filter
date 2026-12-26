@@ -17,7 +17,7 @@ function status(s){
   $('status').textContent=s;
   if(state?.view!=='editor')return;
   const borrado=/^BORRADO/.test(s);
-  if(!borrado&&!/NO SE|SIN ESPACIO|SIN ARCHIVO|BORRA UNA|BORRA UNO|QUITA UNA|LLENO|SACANDO|EN EL CARRETE|ELIGE UNA|TODAVÍA/.test(s))return;
+  if(!borrado&&!/NO SE|SIN ESPACIO|SIN ARCHIVO|BORRA UNA|BORRA UNO|QUITA UNA|LLENO|SACANDO|EN EL CARRETE|ELIGE UNA|TODAVÍA|NO ABRE|RAW|SIN ESPACIO/.test(s))return;
   const a=$('aviso');a.replaceChildren();const t=document.createElement('span');t.textContent=borrado?'BORRADO':s;a.append(t);
   if(borrado){const b=btn('↶ DESHACER',()=>{ocultaAviso();undo();},'Deshacer el borrado');b.id='avisoDeshacer';a.append(b);}
   // (SACAR es un toque: el aviso dice dónde quedó y VER abre lo sacado; dura lo bastante para tocarlo)
@@ -124,11 +124,12 @@ function alMeta(){
 async function ingest(file,destino='foto'){
   // (un video para el fondo lo recibe video.js: Fondo.archivo, CONTRATO §7)
   if(destino==='fondo'&&file?.type?.startsWith('video/')&&state.view==='editor'&&typeof Fondo!=='undefined'&&typeof Fondo?.archivo==='function'){Fondo.archivo(file);return;}
+  if(flipCrudo.es(file)){const jpg=await deCrudo(file);if(jpg)await ingest(jpg,destino);return;}
   if(!file?.type?.startsWith('image/')){status('ELIGE UNA IMAGEN');return;}
   const rev=++ingestRevision,fondo=destino==='fondo'&&state.view==='editor',capa=destino==='capa'&&state.view==='editor',url=URL.createObjectURL(file);status('ABRIENDO FOTO');
   try{
     const im=new Image();im.src=url;await im.decode();if(rev!==ingestRevision)return;
-    const c=document.createElement('canvas'),r=Math.min(1,(fondo||capa?1600:900)/Math.max(im.width,im.height));
+    const c=document.createElement('canvas'),r=Math.min(1,(fondo?4096:capa?1600:900)/Math.max(im.width,im.height));
     c.width=Math.max(1,Math.round(im.width*r));c.height=Math.max(1,Math.round(im.height*r));c.getContext('2d').drawImage(im,0,0,c.width,c.height);
     const png=capa&&/png|webp|gif/.test(file.type);   // (una imagen con transparencia la conserva como capa)
     const tal=fondo&&/^image\/(jpeg|png|webp)$/.test(file.type)&&Math.max(im.width,im.height)<=4096;   // (FONDO: la foto tal cual hasta 4096, sin lienzo de por medio: SACAR › MÁXIMO la saca a su medida. salida-grande.js)
@@ -146,13 +147,60 @@ async function ingest(file,destino='foto'){
     if(state.view!=='editor')state.library={};
     if(state.doc){state.doc.photoMeta=meta;state.doc.sourceWord=undefined;state.versions=[];state.pos=0;D.arrange(state.doc);}
     photo=img;editorDirty=true;saved();show();status('FOTO LISTA');
-  }catch{status('NO SE PUDO LEER LA FOTO');}finally{URL.revokeObjectURL(url);}
+  }catch{status(noAbre(file));}finally{URL.revokeObjectURL(url);}
 }
+// LA PUERTA DE FUERA: una foto, un RAW o un video que no se tomó con FLIP (el botón de la portada, soltarlo, pegarlo o
+// ⌘O). En la portada abre un proyecto a su proporción, con su nombre y para salir a su tamaño; con una pieza vacía
+// abierta, la llena; con una pieza empezada, la foto entra como capa y el video como fondo. Varios a la vez: el primero
+// es la base y los demás, capas.
+const noAbre=f=>/\.(heic|heif)$/i.test(f?.name||'')||/hei[cf]/.test(f?.type||'')?'ESTE NAVEGADOR NO ABRE HEIC · PÁSALA A JPEG':'NO SE PUDO LEER LA FOTO';
+const esVideoDe=f=>!!f&&(f.type?.startsWith('video/')||!f.type&&/\.(mp4|mov|m4v|webm)$/i.test(f.name||''));
+async function deCrudo(file){
+  status('ABRIENDO RAW');
+  try{const r=await flipCrudo.abre(file);avisoCrudo='RAW · SU FOTO DE '+r.w+' × '+r.h;return new File([r.blob],file.name.replace(/\.[^.]+$/,'.jpg'),{type:'image/jpeg'});}
+  catch(err){console.error(err);status(err?.codigo==='SIN_VISTA'?'ESTE RAW NO TRAE SU FOTO ADENTRO · PÁSALO A JPEG O TIFF':'NO SE PUDO LEER EL RAW');return null;}
+}
+let avisoCrudo='';
+function nombraDe(file){
+  const t=String(file?.name||'').replace(/\.[^.]+$/,'').replace(/[_\s]+/g,' ').trim().slice(0,60);if(!t||state.view!=='editor')return;
+  const r={...registroDe(state),nombre:t,nombrado:true};proyectos.set(r.id,r);info();sucio=true;persiste();
+}
+const baseLibre=()=>state.view==='editor'&&!!state.doc&&!state.doc.objects.length&&!state.doc.fondo?.fotoId;
+async function abreBase(file){
+  if(flipCrudo.es(file)){file=await deCrudo(file);if(!file)return false;}
+  if(esVideoDe(file)){
+    if(state.view==='editor'&&!baseLibre()){await Fondo.archivo(file);return true;}
+    return await Fondo.archivo(file,{nueva:true});
+  }
+  if(!file?.type?.startsWith('image/')&&!/\.(jpe?g|png|webp|avif|gif|tiff?|heic|heif|bmp)$/i.test(file?.name||'')){status('ELIGE UNA FOTO O UN VIDEO');return false;}
+  const rev=++ingestRevision,url=URL.createObjectURL(file);status('ABRIENDO FOTO');
+  try{
+    const im=new Image();im.src=url;await im.decode();if(rev!==ingestRevision)return false;
+    const lado=Math.max(im.naturalWidth,im.naturalHeight);let blob=file;
+    if(lado>4096||!/^image\/(jpeg|png|webp)$/.test(file.type)){
+      const k=Math.min(1,4096/lado),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+      const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);blob=await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('foto')),'image/jpeg',.95));c.width=0;c.height=0;
+    }
+    const id=await P.guardaFoto(blob),img=await P.imagen(id);if(!img)throw new Error('foto');if(rev!==ingestRevision)return false;
+    const d=docEnBlanco();d.format=D.formatoPara(img.naturalWidth/img.naturalHeight,true);d.fondo={tipo:'imagen',fotoId:id,x:.5,y:.5,escala:1};
+    if(SalidaGrande.medida(d))d.salida='max';
+    if(baseLibre()){checkpoint();state.doc=d;selected=null;resizeArt();info();editorDirty=true;saved();drawRail();}
+    else if(!enBlanco(d))return true;
+    nombraDe(file);if(avisoCrudo){status(avisoCrudo);avisoCrudo='';}
+    return true;
+  }catch(err){console.error(err);status(noAbre(file));return false;}finally{URL.revokeObjectURL(url);}
+}
+async function abreDeFuera(files){
+  const l=[...files].filter(Boolean);if(!l.length)return;
+  let i=0;if(state.view!=='editor'||baseLibre()||esVideoDe(l[0])){if(!await abreBase(l[0]))return;i=1;}
+  for(;i<l.length;i++){if(state.view!=='editor')return;if(esVideoDe(l[i]))continue;await ingest(l[i],'capa');}
+}
+function pideArchivo(){destinoFoto='abre';$('file').click();}
 function btn(label,fn,desc=label){
   const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-label',desc);b.title=desc;b.onclick=fn;return b;
 }
 const homeUndo=btn('↶',()=>undo(),'Deshacer');homeUndo.id='homeUndo';document.querySelector('.entry').prepend(homeUndo);
-$('file').onchange=e=>{if(e.target.files.length)ingest(e.target.files[0],destinoFoto);destinoFoto='foto';e.target.value='';};
+$('file').onchange=e=>{if(e.target.files.length){if(destinoFoto==='abre')abreDeFuera([...e.target.files]);else ingest(e.target.files[0],destinoFoto);}destinoFoto='foto';e.target.value='';};
 $('pick').onclick=()=>{destinoFoto='foto';$('file').click();};
 $('seed').onfocus=()=>{$('seed').select();};
 let inputBase=null;
@@ -171,7 +219,7 @@ function entra(s){
   if(state.view!=='editor')histInicio={previous,future};
   previous=s.pasado||[];future=s.futuro||[];delete s.pasado;delete s.futuro;
   state=s;state.view='editor';ultimo=s.id;
-  selected=s.ui?.selected||null;zoom=s.ui?.zoom||1;panel='';writing=false;gesture=null;lastTap=null;
+  selected=s.ui?.selected||null;zoom=1;panel='';writing=false;gesture=null;lastTap=null;
   if(selected&&!s.doc?.objects?.some(o=>o.id===selected))selected=null;
   Riel.sueltaHerramienta();Gestos.reinicia();
   show();loadPhoto();guardaInicio();
@@ -222,7 +270,7 @@ async function atiende(p){
     if(p.que==='foto'){
       const im=await P.imagen(p.fotoId);if(!im){status('NO SE ENCONTRÓ LA FOTO');return false;}
       const a=(im.naturalWidth||1)/(im.naturalHeight||1),d=docEnBlanco();
-      d.format=[0,1,2,3].reduce((m,i)=>Math.abs(Math.log(D.formats[i][2]/a))<Math.abs(Math.log(D.formats[m][2]/a))?i:m,0);   // (el formato más cercano a la foto)
+      d.format=D.formatoPara(a,true);   // (el formato más cercano a la foto, también los de cámara: entra sin recorte)
       d.fondo={tipo:'imagen',fotoId:p.fotoId,x:.5,y:.5,escala:1};
       if(!enBlanco(d))return true;nombra(p.nombre);return true;
     }
@@ -245,6 +293,7 @@ async function atiende(p){
   return false;
 }
 $('enBlanco').onclick=()=>enBlanco();
+$('abrirFuera').onclick=()=>pideArchivo();
 function openCard(i){
   const link=inicio.library?.[i],rec=link&&link.word===inicio.word&&proyectos.get(link.proyecto);
   if(rec&&(rec.fotoId||null)===(inicio.fotoId||null)){abreProyecto(rec.id);return;}
@@ -410,9 +459,10 @@ function resizeArt(){
   if(state.view!=='editor')return;
   const stage=$('stage'),c=$('art'),aspect=D.formats[state.doc.format][2];
   let width=Math.max(1,Math.min(stage.clientWidth-16,(stage.clientHeight-8)*aspect))*zoom,h=width/aspect;   // (todo el ancho menos 8 px por lado)
-  const ratio=Math.min(2,devicePixelRatio||1);
+  // (acercada, la pieza se dibuja con más puntos, hasta un tope: acercar enseña detalle, no traba)
+  const ratio=Math.min(2,devicePixelRatio||1,Math.max(1,Mesa.es()?3000:4096)/Math.max(width,h));
   c.style.width=width+'px';c.style.height=h+'px';if(c.width!==Math.round(width*ratio)||c.height!==Math.round(h*ratio)){c.width=Math.max(1,Math.round(width*ratio));c.height=Math.max(1,Math.round(h*ratio));}
-  editorDirty=true;
+  Mesa.lugar(width,h);editorDirty=true;
 }
 new ResizeObserver(resizeArt).observe($('stage'));
 function viewport(){
@@ -534,6 +584,7 @@ window.addEventListener('keydown',e=>{
   if(cmd&&e.key.toLowerCase()==='z'&&state.view==='home'&&borrado){e.preventDefault();if(!e.shiftKey)deshazBorrado();return;}   // (en la portada, recién borrado un proyecto, ⌘Z lo devuelve)
   if(cmd&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);return;}
   if(cmd&&e.key.toLowerCase()==='y'&&state.view==='editor'){e.preventDefault();undo(true);return;}
+  if(cmd&&e.key.toLowerCase()==='o'){e.preventDefault();pideArchivo();return;}
   if(state.view!=='editor')return;const o=object();
   if(cmd&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();return;}
   if(e.key==='Escape'){if(Gestos.tomado()){Riel.sueltaHerramienta();drawRail();}else if(panel)closePanel();else if(o){selected=null;info();drawRail();editorDirty=true;}else if(!Banda.sueltaModo())$('back').click();return;}
@@ -551,11 +602,13 @@ window.addEventListener('copy',e=>{if(state.view!=='editor'||!object()||object()
   copiedObject=copy(object());e.clipboardData.setData('text/plain',copiedObject.text||copiedObject.texto||Lienzo.nombreDe(copiedObject));e.clipboardData.setData('application/x-estudio-objeto',copiedObject.id);e.preventDefault();});
 window.addEventListener('paste',e=>{
   const items=[...(e.clipboardData?.items||[])],image=items.find(i=>i.type.startsWith('image/'));
-  if(image){e.preventDefault();ingest(image.getAsFile(),state.view==='editor'?'capa':'foto');return;}   // (en el editor, una imagen pegada es una capa)
+  if(image){e.preventDefault();abreDeFuera([image.getAsFile()]);return;}   // (en el editor, una imagen pegada es una capa)
   if(e.target.matches('input,textarea')||state.view!=='editor')return;
   if(copiedObject&&e.clipboardData.getData('application/x-estudio-objeto')===copiedObject.id){e.preventDefault();duplicate(copiedObject);}
 });
-window.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});window.addEventListener('drop',e=>{e.preventDefault();ingest(e.dataTransfer.files[0],state.view==='editor'?'capa':'foto');});
+window.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});window.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('soltando');if(e.dataTransfer.files.length)abreDeFuera(e.dataTransfer.files);});
+window.addEventListener('dragenter',e=>{if([...(e.dataTransfer?.types||[])].includes('Files'))document.body.classList.add('soltando');});
+window.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('soltando');});
 window.addEventListener('pagehide',()=>{persiste(true);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persiste(true);});
 // Una imagen de fondo que Dibujo pide y aún no está: se carga y la pieza (y las tarjetas) se vuelven a pintar.

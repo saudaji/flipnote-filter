@@ -1,0 +1,93 @@
+/* LA PUERTA DE FUERA, LOS MANDOS DE FOTO, LA PISTA DE VIDEO Y LA MESA DE LA COMPUTADORA. Con las variables de la piel. */
+/* ── la portada: dos puertas ── */
+.puertas{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px;flex:none}
+#abrirFuera{display:flex;align-items:center;gap:12px;min-height:72px;padding:0 16px;border-radius:14px;background:var(--act);color:var(--sobre-act);font-size:18px;letter-spacing:.02em;min-width:0}
+#abrirFuera b{flex:1;text-align:left;font-weight:760;white-space:nowrap}#abrirFuera>span{font-size:24px;font-weight:600}
+.puertas #enBlanco{background:var(--key);color:var(--ink);min-width:0}.puertas #enBlanco .hoja{border-color:currentColor}
+body.soltando::after{content:'SUELTA LA FOTO O EL VIDEO';position:fixed;inset:10px;z-index:90;display:grid;place-items:center;border:3px dashed var(--ink);border-radius:18px;background:color-mix(in srgb,var(--bed) 88%,transparent);color:var(--ink);font-size:22px;font-weight:800;letter-spacing:.03em;pointer-events:none}
+@media(max-width:419px){:root[data-estilo=confeti] :is(#abrirFuera,#enBlanco) b{font-size:22px!important}#abrirFuera,.puertas #enBlanco{padding:0 12px;gap:8px;font-size:16px}}
+/* ── los mandos de una foto ── */
+.mandos-foto{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+.mando-foto{position:relative;display:grid;grid-template-columns:1fr auto;align-content:center;gap:9px 6px;height:48px;padding:0 10px;border-radius:10px;background:var(--banda-tecla);touch-action:none;cursor:ew-resize;user-select:none;-webkit-user-select:none}
+.mando-foto span{font-size:11px;line-height:1;font-weight:700;letter-spacing:.03em}.mando-foto b{font-size:12px;line-height:1;font-weight:760;font-variant-numeric:tabular-nums;color:var(--banda-suave)}
+.mando-foto.puesto b{color:var(--banda-tinta)}
+.mando-foto i{grid-column:1/3;position:relative;height:4px;margin:0 6px;border-radius:2px;background:var(--banda-borde);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--banda-tinta) 28%,transparent)}
+.mando-foto i::before{content:'';position:absolute;left:50%;top:-3px;width:2px;height:10px;margin-left:-1px;background:var(--banda-suave)}
+.mando-foto u{position:absolute;top:0;bottom:0;background:var(--banda-tinta);border-radius:2px}
+.mando-foto em{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--banda-tinta);box-shadow:0 0 0 2px var(--banda-tecla)}
+.mando-foto.tomado em{transform:scale(1.25)}.mando-foto:focus-visible{outline:2px solid var(--banda-activa);outline-offset:-2px}
+.histograma{display:block;width:100%;height:84px;border-radius:10px;background:var(--card);margin-bottom:6px;flex:none}
+@media(max-width:820px){
+  .hoja-ajustes .hoja-cabeza>button[data-k=regresa] span{display:none}
+  .mandos-foto{padding-bottom:2px}
+  #mobileTools:has(>.hoja-ajustes){max-height:none}
+}
+@media(max-width:820px) and (max-height:720px){.mando-foto{height:44px}.mandos-foto{row-gap:3px}}
+/* los ocho formatos, en dos renglones que caben en la hoja */
+.rejilla.formatos.muchos{grid-auto-rows:max-content;row-gap:8px}.rejilla.formatos.muchos .ficha canvas{max-height:84px}
+@media(max-height:720px){.rejilla.formatos.muchos .ficha canvas{max-height:66px}}
+/* ── la pista del video ── */
+.pista{display:flex;flex-direction:column;gap:6px;padding:0 0 4px}
+.pista .viva.teclas{height:48px}
+.pista-riel{position:relative;height:52px;margin:0 12px;touch-action:none;cursor:pointer}
+.pista-tira{display:block;width:100%;height:100%;border-radius:6px;background:var(--banda-tecla)}
+.pista .fuera{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--banda-fondo) 78%,transparent)}.pista .fuera.a{left:0}.pista .fuera.b{right:0}
+.pista-marco{position:absolute;top:-2px;bottom:-2px;border:solid var(--banda-activa);border-width:3px 0;pointer-events:none}
+.orilla{position:absolute;top:-2px;bottom:-2px;width:12px;background:var(--banda-activa);cursor:ew-resize}
+.orilla::after{content:'';position:absolute;left:5px;top:34%;bottom:34%;width:2px;background:var(--banda-sobre-activa)}
+.orilla.a{margin-left:-12px;border-radius:6px 0 0 6px}.orilla.b{border-radius:0 6px 6px 0}
+.pista-raya{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1.5px;border-radius:2px;background:#e7442c;box-shadow:0 0 0 1px #fff9;pointer-events:none}
+.pista-tiempo{display:flex;justify-content:space-between;font-size:12px;font-variant-numeric:tabular-nums;color:var(--banda-suave);padding:0 12px}.pista-tiempo b{color:var(--banda-tinta);font-weight:760}
+#mesaFila,#mesaPista,#mesaVista,#mesaCapas{display:none}
+/* ── LA MESA ── */
+@media(min-width:821px){
+  #home>*{max-width:1680px}#home .puertas{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.en-editor{padding:0!important}
+  body.en-editor #editor{display:grid;grid-template:auto minmax(0,1fr) auto auto/76px minmax(0,1fr) clamp(300px,25vw,372px);grid-template-areas:'barra barra barra' 'rail stage desk' 'rail fila desk' 'rail pista desk';gap:0;padding:0;max-width:none;align-self:stretch;height:100%}
+  .bench{display:contents}.barra{grid-area:barra}#stage{grid-area:stage}#rail{grid-area:rail}#desk{grid-area:desk}#mesaFila{grid-area:fila}#mesaPista{grid-area:pista}
+  body.en-editor .barra{padding:4px 12px;gap:4px;min-height:52px;border-bottom:1px solid var(--edge)}
+  body.con-capa .barra .b-pieza,body.con-modo .barra .b-pieza{display:inline-grid!important}
+  body:is(.con-capa,.con-modo) .barra :is(#verCapas,#undo,#redo){order:0}
+  body.con-capa .barra .b-capa,body.con-capa .barra :is(#undo,#redo){flex:0 0 44px}
+  .barra #verCapas,body.con-modo .barra .b-modo,body.con-modo .barra #modoNombre{display:none!important}
+  .barra #docTitle{flex:0 1 auto;max-width:30vw;display:block!important;text-align:left}
+  .barra #formato{margin-right:auto}
+  .barra .b-listo,body.con-modo[data-modo=pieza] .barra .b-modo-pieza{width:44px}
+  .barra #out{display:inline-flex!important}
+  .columna-foto{gap:8px}
+  #mesaVista{display:flex;gap:2px;align-items:center;margin:0 6px;padding:0 6px;border:solid var(--edge);border-width:0 1px}
+  #mesaVista button{padding:0 6px;background:transparent;font-size:18px;font-weight:600}#mesaVista [data-k=vista-100]{min-width:60px;font-size:13px;font-variant-numeric:tabular-nums}#mesaVista [data-k=mesa-antes] span{display:none}
+  #mesaVista button svg{display:block}
+  /* las herramientas */
+  #rail.banda{padding:10px 8px;border-right:1px solid var(--edge);overflow-y:auto;min-height:0}
+  #rail .anadir{flex-direction:column;height:auto;gap:6px}#rail .anadir button{flex:0 0 58px;width:60px;height:58px}#rail .anadir button span{font-size:9.5px}
+  /* la pieza */
+  body.en-editor #stage{grid-template:minmax(0,1fr)/minmax(0,1fr);border-radius:0;background:color-mix(in srgb,var(--bed) 82%,var(--key));padding:0}
+  #art{box-shadow:0 3px 18px #0004}body.con-mano #stage,body.con-mano #art{cursor:grab!important}
+  #aviso{grid-area:stage;align-self:end;justify-self:center;margin-bottom:14px}
+  #mobileTools{display:none!important}
+  #mesaFila{display:flex;gap:4px;align-items:center;justify-content:center;padding:0;min-width:0}#mesaFila:not(:empty){padding:6px 12px;border-top:1px solid var(--edge)}
+  #mesaFila>.modulo-en-fila{flex:0 1 720px;min-width:0}
+  #mesaPista{display:block;min-width:0}#mesaPista:not(:empty){padding:8px 12px;border-top:1px solid var(--edge)}
+  #mesaPista .viva.teclas{height:44px}#mesaPista .viva.teclas>button{flex:0 0 auto;min-width:72px;flex-direction:row;gap:6px;padding:0 12px}#mesaPista .viva.teclas>button span{font-size:11px}
+  #mesaPista .pista{display:grid;grid-template-columns:1fr auto;gap:6px 14px;align-items:center}#mesaPista .pista-riel{grid-column:1/3}#mesaPista .pista-tiempo{grid-area:1/2;gap:12px;padding:0}
+  /* la columna */
+  #desk{gap:0;overflow:hidden;border-left:1px solid var(--edge);min-height:0}
+  #deskPanel{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 12px 12px;gap:6px;scrollbar-width:thin}
+  #deskPanel .hoja2{flex:none;max-height:none!important}#deskPanel .cuerpo-hoja{overflow:visible;padding:0}#deskPanel .hoja-cabeza{padding:0 2px;min-height:44px}#deskPanel .asa-hoja{display:none}
+  #deskPanel .rejilla{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}#deskPanel .rejilla.formatos{grid-template-columns:repeat(4,minmax(0,1fr));padding:2px 0}
+  #deskPanel .mandos-foto{grid-template-columns:minmax(0,1fr)}#deskPanel .mando-foto{height:44px}
+  .mesa-cima{display:flex;flex-direction:column;gap:6px;flex:none}.mesa-cima .viva{min-width:0}
+  #deskPanel :is(.viva,.pestanas) button{min-height:44px;font-size:10.5px;font-weight:700;letter-spacing:.02em}
+  #deskPanel .segmentos{background:var(--card);border-radius:12px;padding:2px;height:56px;flex:none}
+  .nota-mesa{margin:8px 2px;font-size:12px;color:var(--muted)}
+  #mesaCapas{display:flex;flex-direction:column;flex:none;max-height:38%;padding:2px 12px 10px;border-top:1px solid var(--edge)}
+  #mesaCapas .hoja-cabeza{padding:0 2px;cursor:default;min-height:44px}#mesaCapas .pila{min-height:0;scrollbar-width:thin}
+  #desk .keys{display:none}
+  #hojaAtajos{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:#0006}
+  #hojaAtajos>div{width:min(860px,92vw);max-height:88vh;overflow:auto;columns:2;column-gap:32px;background:var(--bed);color:var(--ink);border-radius:18px;padding:18px 24px;box-shadow:0 18px 60px #0007}
+  #hojaAtajos header{column-span:all;display:flex;align-items:center;justify-content:space-between;font-size:18px}#hojaAtajos section{break-inside:avoid;margin-bottom:12px}#hojaAtajos h3{font-size:11px;letter-spacing:.08em;color:var(--muted);margin:8px 0 4px}
+  #hojaAtajos p{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0;padding:4px 0;font-size:14px}#hojaAtajos kbd{background:var(--key);border-radius:6px;padding:4px 8px;font:700 12px/1 Chivo,system-ui,sans-serif;white-space:nowrap}
+}
+@media(min-width:821px) and (max-height:760px){.histograma{height:60px}#mesaCapas{max-height:32%}}
+@media(min-width:1180px){#gallery{grid-template-columns:repeat(8,minmax(0,1fr))}#lista{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))}}

@@ -550,7 +550,7 @@
     }
     if(papel){ctx.fillStyle=c.borde||'#f4edde';ctx.fill(p);}
     ctx.save();ctx.clip(p);ctx.translate(0,v.y);ctx.beginPath();ctx.rect(-v.w/2,-v.h/2,v.w,v.h);ctx.clip();
-    ctx.drawImage(img,b.x-b.w/2,b.y-b.h/2,b.w,b.h);ctx.restore();
+    if(!(typeof Dibujo!=='undefined'&&Dibujo.ajusta?.(ctx,img,0,0,img.naturalWidth||img.width,img.naturalHeight||img.height,b.x-b.w/2,b.y-b.h/2,b.w,b.h,c.ajustes)))ctx.drawImage(img,b.x-b.w/2,b.y-b.h/2,b.w,b.h);ctx.restore();
     if(c.borde){ctx.clip(p);ctx.strokeStyle=c.borde;ctx.lineWidth=c.grosor*2;ctx.stroke(p);}ctx.restore();
   }
   const boton=(nombre,fn)=>{
@@ -830,7 +830,7 @@
       titulo.textContent=cambio?'FIGURA DE LA FOTO':'FOTO';
       const el=fila(cambio?'FIGURA':'ELEGIR');
       if(!cambio){
-        const input=document.createElement('input');input.type='file';input.accept='image/*';input.hidden=true;
+        const input=document.createElement('input');input.type='file';input.accept='image/*'+(globalThis.flipCrudo?flipCrudo.ACEPTA:'');input.hidden=true;
         input.onchange=()=>{if(input.files[0])importar(input.files[0],api,s);};
         const b=boton('',()=>input.click());b.className='bj-mini bj-nueva';b.dataset.k='elegir-foto';b.setAttribute('aria-label','Elegir una foto del aparato');
         b.innerHTML='<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>ELEGIR FOTO</span>';
@@ -858,6 +858,8 @@
     }
     api.panel(root);s.gestos=true;
     api.tomaGestos({abajo(){sale(s);},mueve(){},arriba(){},cancela(){}});
+    // (FOTO sin nada que enseñar todavía —ni fotos en la pieza ni en el carrete—: el selector se abre de una vez)
+    if(que==='imagen'&&!cambio&&!foto&&!ids.length&&!api.hayTomas?.())root.querySelector('input[type=file]')?.click();
   }
   // (una categoría de afuera: {id, nombre, icono(lienzo), llena(cuerpo, {fila, cierra, reciente}), reciente(el, r, s, cierra)})
   function registraCategoria(c){if(!extras.some(x=>x.id===c.id))extras.push(c);}

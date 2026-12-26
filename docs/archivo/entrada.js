@@ -10,7 +10,7 @@ if (isMotor) {
   const desktopOnly = () => desktop.matches && !touch.matches && !navigator.maxTouchPoints;
   const filePicker = document.createElement('input');
   filePicker.type = 'file';
-  filePicker.accept = 'image/*,video/*,.mov,.mp4,.m4v,.webm';
+  filePicker.accept = 'image/*,video/*,.mov,.mp4,.m4v,.webm,.dng,.cr2,.cr3,.crw,.nef,.nrw,.arw,.sr2,.srf,.raf,.orf,.rw2,.rwl,.pef,.srw,.x3f,.iiq,.3fr,.fff,.erf,.mef,.mos,.kdc,.dcr,.gpr';
   filePicker.hidden = true;
   filePicker.style.display = 'none';
   const fileButton = document.createElement('button');
@@ -19,6 +19,20 @@ if (isMotor) {
   fileButton.id = 'abrirArchivoDesktop';
   fileButton.textContent = 'Abrir archivo';
   fileButton.hidden = true;
+  // (y lo mismo, pero a la mesa de ESTUDIO: ajustes, película, texto y capas)
+  const editButton = document.createElement('button');
+  editButton.type = 'button';
+  editButton.className = 'hw hw-keycap';
+  editButton.id = 'editarEnEstudio';
+  editButton.textContent = 'Editar en ESTUDIO';
+  editButton.title = 'Abrir una foto, un RAW o un video en ESTUDIO';
+  editButton.hidden = true;
+  editButton.addEventListener('click', () => window.flipShell?.abreEstudioFoto());
+  // Un RAW se procesa con la foto que trae adentro.
+  async function recibe(file) {
+    try { file = await (window.flipShell?.deRaw?.(file) ?? file); } catch (_) { flipToast('Este RAW no trae su foto adentro. Pásalo a JPEG o TIFF.'); return; }
+    if (!open(file)) legacy(file);
+  }
   let studio, pending, apiSession, opening;
 
   function legacy(file) {
@@ -57,15 +71,16 @@ if (isMotor) {
   filePicker.addEventListener('change', () => {
     const file = filePicker.files[0];
     filePicker.value = '';
-    if (file && !open(file)) legacy(file);
+    if (file) recibe(file);
   });
   fileButton.addEventListener('click', () => filePicker.click());
   document.body.append(filePicker);
   const sync = () => {
     const home = window.flipShell?.module();
     fileButton.hidden = !desktopOnly() || !['cam', 'up'].includes(home) || recorder?.state === 'recording' || _flipRecBusy();
-    if (fileButton.hidden) fileButton.remove();
-    else if (!fileButton.isConnected) document.getElementById('shellTop')?.append(fileButton);
+    editButton.hidden = fileButton.hidden;
+    if (fileButton.hidden) { fileButton.remove(); editButton.remove(); }
+    else if (!fileButton.isConnected) document.getElementById('shellTop')?.append(fileButton, editButton);
   };
   desktop.addEventListener('change', sync);
   touch.addEventListener('change', sync);
@@ -86,7 +101,7 @@ if (isMotor) {
     const file = event.dataTransfer.files[0];
     if (!file) return;
     event.preventDefault();
-    if (!open(file)) legacy(file);
+    recibe(file);
   });
   function session() {
     if (!apiSession) throw Error('Abre un archivo con interfaz: false');

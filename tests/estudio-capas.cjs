@@ -387,9 +387,11 @@ async function salida(browser, url, errores) {
   await toca('#enBlanco', 'NUEVO', 700);
   await toca('#rail [data-k=pieza]', 'PIEZA', 500);
   assert.ok(await ev(() => !document.querySelector('#rail [data-k=tab-tamano]')), 'sin foto de fondo grande, PIEZA no trae TAMAÑO');
-  // foto de 3000 × 2000: de fábrica sale la de siempre (16:9 → 1920); MÁXIMO, a la medida de la foto
+  // foto de 3000 × 2000: una de fuera abre en su proporción (3:2, v176). El resto se mira en la 16:9: de fábrica sale la de siempre
+  // (1920); MÁXIMO, a la medida de la foto
   await abreFoto(await foto(3000, 2000));
-  assert.equal(await ev(() => state.doc.format), 3, 'la foto 3:2 abre una pieza 16:9');
+  assert.equal(await ev(() => state.doc.format), 5, 'la foto 3:2 abre una pieza 3:2, sin recorte');
+  await ev(() => { state.doc.format = 3; delete state.doc.salida; resizeArt(); saved(); drawRail(); });
   const fabrica = await saca();
   const png = fabrica.files.find(f => /\.png$/.test(f.name));
   assert.ok(png && png.w === 1920 && png.h === 1080 && !fabrica.files.some(f => /\.jpg$/.test(f.name)), 'de fábrica la imagen sale a la medida de siempre (1920 la 16:9): ' + JSON.stringify(fabrica.files));

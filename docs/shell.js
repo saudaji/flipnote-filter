@@ -746,7 +746,15 @@
   }
   // Una foto o un video (Blob, tal cual) a ESTUDIO: se guarda en sus fotos (flip-estudio2/fotos, con flipProyectos,
   // que llega a demanda) y la página crea con él un proyecto nuevo. Sin dónde guardarlo (sin IndexedDB) no se va: lo dice.
+  // (un RAW entra por la foto que trae adentro: estudio2/crudo.js, a demanda)
+  async function deRaw(file) {
+    if (!/\.(dng|cr2|cr3|crw|nef|nrw|arw|sr2|srf|raf|orf|rw2|rwl|pef|srw|x3f|iiq|3fr|fff|erf|mef|mos|kdc|dcr|gpr)$/i.test(file?.name || '')) return file;
+    await _flipEnsure(['estudio2/crudo.js']);
+    const r = await flipCrudo.abre(file);
+    return new File([r.blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' });
+  }
   async function abreEstudioConFoto(blob, nombre) {
+    try { blob = await deRaw(blob); } catch (_) { (typeof flipToast === 'function' ? flipToast : hint)('Este RAW no trae su foto adentro. Pásalo a JPEG o TIFF.', 3600); return false; }
     const video = /^video\//.test((blob && blob.type) || '');
     try {
       if (typeof flipProyectos === 'undefined' && typeof _flipEnsure === 'function') await _flipEnsure(['estudio2/proyectos.js']);
@@ -764,7 +772,8 @@
   }
   // «FOTO O VIDEO» de la portada sin cámara y «USAR UN ARCHIVO» de la puerta de cámara: el selector del aparato y, con
   // lo elegido, a ESTUDIO. Sin elegir nada, todo sigue donde estaba (y la cámara no se pide).
-  const fotoEstudio = el('input', { type: 'file', id: 'estudioFoto', accept: 'image/*,video/*', hidden: '' });
+  // (las extensiones de RAW, solo sin pantalla táctil: en Android cambiarían la galería por el explorador de archivos)
+  const fotoEstudio = el('input', { type: 'file', id: 'estudioFoto', accept: 'image/*,video/*' + (matchMedia('(any-pointer: coarse)').matches ? '' : ',.dng,.cr2,.cr3,.crw,.nef,.nrw,.arw,.sr2,.srf,.raf,.orf,.rw2,.rwl,.pef,.srw,.x3f,.iiq,.3fr,.fff,.erf,.mef,.mos,.kdc,.dcr,.gpr'), hidden: '' });
   document.body.appendChild(fotoEstudio);
   fotoEstudio.addEventListener('change', () => {
     const file = fotoEstudio.files && fotoEstudio.files[0];
@@ -1150,7 +1159,7 @@
   window.flipShell = {
     hint, syncCam, syncTab, measureDeck, openLauncher, openViewer, icon, el, goModule, pickCam,
     // (estudio-uno) ESTUDIO, su página: abrirla con un encargo del contrato, con una foto o un video, o con el selector.
-    abreEstudio, abreEstudioConFoto, abreEstudioFoto,
+    abreEstudio, abreEstudioConFoto, abreEstudioFoto, deRaw,
     // El carrete abierto en una toma (la que se acaba de sacar en ESTUDIO · IDENTIDAD).
     async verToma(id) { await syncRoll(); if (!last && !roll.length) return; await openViewer(true); if (roll.some(c => c.id === id)) await pick(id); },
     module: currentModule, mode: () => modeOf(currentModule())[0], modes: MODES,

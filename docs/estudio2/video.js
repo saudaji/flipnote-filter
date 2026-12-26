@@ -21,7 +21,19 @@
   const mmss = s => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const abortado = () => Object.assign(new Error('cancelado'), { name: 'AbortError' });
   const cupo = err => /quota/i.test(String(err?.name || '') + ' ' + String(err?.message || ''));
-  const formatoPara = a => [0, 1, 2, 3].reduce((m, i) => Math.abs(Math.log(D.formats[i][2] / a)) < Math.abs(Math.log(D.formats[m][2] / a)) ? i : m, 0);
+  const formatoPara = a => D.formatoPara(a);
+  // EL CORTE (campos AÑADIDOS del fondo; sin ellos, el video entero, a su paso y con su sonido): tramo [desde, hasta] en
+  // segundos del archivo, vel (0.25 a 4) y mudo (sale sin sonido). El archivo no se toca.
+  function corteDe(f, dur) {
+    const t = Array.isArray(f?.tramo) ? f.tramo : [0, dur], a = Math.max(0, Math.min(+t[0] || 0, Math.max(0, dur - .1))), b = Math.min(dur || +t[1] || 0, Math.max(a + .1, +t[1] || dur));
+    return { a, b, vel: Math.max(.25, Math.min(4, +f?.vel || 1)), entero: a <= .01 && b >= dur - .01 };
+  }
+  // (en la vista: el bucle va de un lado al otro del corte)
+  function cuidaCorte() {
+    const f = state.doc?.fondo, el = vivo?.el; if (!el || !vivo.cuadro || !esVideo(f) || !vivo.dur || exporting) return;
+    const c = corteDe(f, vivo.dur); if (el.playbackRate !== c.vel) el.playbackRate = c.vel;
+    if (!vivo.arrastra && !el.seeking && (el.currentTime < c.a - .12 || el.currentTime >= c.b - .02 && !c.entero)) el.currentTime = c.a;
+  }
   const esVideo = f => !!f && f.tipo === 'imagen' && f.medio === 'video' && typeof f.fotoId === 'string' && !!f.fotoId;
 
   // ── LOS ELEMENTOS DE VIDEO ───────────────────────────────────────────────────────────────────────────────────────
@@ -98,7 +110,8 @@
       const id = quiere();
       if ((vivo?.fotoId || null) !== id) { suelta(); if (id) abre(id); }
       if (!vivo) return;
-      const corre = !!vivo.el && vivo.cuadro && !vivo.pausa && !document.hidden && !exporting && !Gestos.tomado();
+      cuidaCorte();
+      const corre = !!vivo.el && vivo.cuadro && !vivo.pausa && !vivo.arrastra && !document.hidden && !exporting && !Gestos.tomado();
       // (con una herramienta tomada —el pincel— lo de abajo queda quieto en su hoja: el video espera)
       if (vivo.el) {
         vivo.el.muted = !(vivo.sonido && corre);
@@ -124,7 +137,7 @@
       yo.cuadro = true; D.fotos.set(id, el); editorDirty = true;
       miniDelVideo(yo);
       sincroniza();
-      if (Banda.modo() === 'fondo') drawRail();   // (la fila de VIDEO enseña su duración)
+      if (Banda.modo() === 'fondo' || panel === 'corte' || matchMedia('(min-width:821px)').matches) drawRail();   // (la fila de VIDEO enseña su duración)
     } catch (err) {
       if (vivo !== yo) return;
       console.error(err);
@@ -166,13 +179,14 @@
     x.fillStyle = D.paletteOf(d)[1]; x.fillRect(0, 0, w, h);
     if (el && el.readyState >= 2 && el.videoWidth) {
       const v = D.encuadre(d.fondo, el.videoWidth, el.videoHeight, w, h);
-      x.drawImage(el, v.sx, v.sy, v.sw, v.sh, 0, 0, w, h);   // (a la medida de la vista, nunca a la del archivo)
+      if (!D.ajusta?.(x, el, v.sx, v.sy, v.sw, v.sh, 0, 0, w, h, d.fondo.ajustes)) x.drawImage(el, v.sx, v.sy, v.sw, v.sh, 0, 0, w, h);   // (a la medida de la vista, nunca a la del archivo)
     }
   }
   function pintaVista(art, t) {
     const d = state.doc, f = d?.fondo;
+    cuidaCorte();
     // (REVELAR pasa la película por la pieza entera, fondo incluido: esa se dibuja entera, como siempre)
-    if (!vivo?.cuadro || !vivo.el || !esVideo(f) || f.fotoId !== vivo.fotoId || d.style?.revelado) return false;
+    if (!vivo?.cuadro || !vivo.el || !esVideo(f) || f.fotoId !== vivo.fotoId || d.style?.revelado && !D.antes) return false;
     const w = art.width, h = art.height, ahora = performance.now();
     if (editorDirty || !hojaLista || hoja.width !== w || hoja.height !== h || (D.seMueve(d) && ahora - hojaMs >= 83)) {
       if (hoja.width !== w || hoja.height !== h) { hoja.width = w; hoja.height = h; }
@@ -211,19 +225,25 @@
   // Un video del aparato para el fondo (FONDO › FOTO › ELEGIR): se comprueba que se lea y que quepa ANTES de guardarlo,
   // así un video que no entra no deja ni el fondo a medias ni un archivo sin dueño.
   let turno = 0;
-  async function archivo(file) {
-    if (state.view !== 'editor' || !state.doc || !file) return;
+  // nueva: el video es la pieza entera (llegó de fuera): se abre un proyecto a su proporción, con su nombre.
+  async function archivo(file, { nueva = false } = {}) {
+    if (!file || !nueva && (state.view !== 'editor' || !state.doc)) return;
     const yo = ++turno;
     status('ABRIENDO VIDEO');
     const el = nuevoVideo(file); let m = null;
     try { m = await metadatos(el); await primerCuadro(el); } catch (_) { m = null; } finally { sueltaVideo(el); }
     if (yo !== turno) return;
-    if (!m) { status('NO SE PUDO LEER EL VIDEO'); return; }
+    if (!m) { status('ESTE VIDEO NO ABRE AQUÍ · PRUEBA EN MP4 (H.264)'); return; }
     if (!(await cabe(file.size))) { status('SIN ESPACIO PARA EL VIDEO'); return; }
     let id;
     try { id = await P.guardaFoto(file.slice(0, file.size, file.type || 'video/mp4')); }
     catch (err) { console.error(err); status(cupo(err) ? 'SIN ESPACIO PARA EL VIDEO' : 'NO SE GUARDÓ EL VIDEO'); return; }
-    if (yo !== turno || state.view !== 'editor') return;   // (sin dueño: la limpieza del arranque lo quita)
+    if (yo !== turno || !nueva && state.view !== 'editor') return;   // (sin dueño: la limpieza del arranque lo quita)
+    if (nueva) {
+      const d = docEnBlanco(); d.format = D.formatoPara(m.w / m.h, true); d.fondo = { tipo: 'imagen', fotoId: id, medio: 'video', x: .5, y: .5, escala: 1 };
+      if (!enBlanco(d)) return;
+      nombraDe(file); sincroniza(); avisaLargo(m.dur); return true;
+    }
     checkpoint();
     state.doc.fondo = { ...(state.doc.fondo || {}), tipo: 'imagen', fotoId: id, medio: 'video', x: .5, y: .5, escala: 1 };
     editorDirty = true; saved(); drawRail(); sincroniza(); status('FONDO LISTO');
@@ -237,7 +257,7 @@
   else globalThis.Fondo = Object.assign(globalThis.Fondo || {}, { video, archivo });
   // El selector del aparato: imagen y video solo cuando es para el fondo (la FOTO de una capa sigue siendo imagen).
   const entrada = document.getElementById('file');
-  entrada?.addEventListener('click', () => { try { entrada.accept = destinoFoto === 'fondo' ? 'image/*,video/*' : 'image/*'; } catch (_) {} });
+  entrada?.addEventListener('click', () => { try { entrada.accept = destinoFoto === 'fondo' || destinoFoto === 'abre' ? 'image/*,video/*' + flipCrudo.ACEPTA : 'image/*' + flipCrudo.ACEPTA; } catch (_) {} });
 
   // ── LA PESTAÑA VIDEO de FONDO: pausa, sonido mientras se edita y volver al inicio (con su duración) ─────────────────
   Banda.registraIcono('video', '<rect x="3.5" y="6" width="12" height="12" rx="2"/><path d="M15.5 10.5l5-3v9l-5-3z"/>');
@@ -380,9 +400,10 @@
       //  motor de sonido y el video tiene que sonar hacia él, no hacia las bocinas)
       const el = g.el = nuevoVideo(blob, sinFlujo() && !!motorSonido); el.loop = false;
       try { await metadatos(el); } catch (err) { console.error(err); return []; }   // (un video ilegible: sale el PNG solo)
-      const total = Math.min(TOPE, (await duracion(el)) || TOPE);
+      const largo = (await duracion(el)) || TOPE, corte = corteDe(d.fondo, largo), total = Math.min(TOPE, (corte.b - corte.a) / corte.vel), hasta = Math.min(corte.b, corte.a + TOPE * corte.vel);
+      el.playbackRate = corte.vel;
       if (g.cancelado) throw abortado();
-      const ancho = d.format === 3 ? 1920 : 1080, alto = par(ancho / D.formats[d.format][2]);
+      const ancho = D.anchoSale(d.format), alto = par(ancho / D.formats[d.format][2]);
       const lienzo = (k, w, h, capa) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.__capa = capa; g.lienzos.push(c); return c; };
       const c = lienzo('sale', ancho, alto, 'video:sale'), capas = lienzo('capas', ancho, alto, 'video:sale-capas'), x = c.getContext('2d');
       const mueve = D.seMueve(d), revela = !!d.style.revelado;
@@ -391,7 +412,7 @@
       // (mientras se graba, el editor no pinta: la pieza a la vista es lo que se va grabando, en chico)
       const vista = document.getElementById('art');
       const pinta = () => {
-        const s = el.currentTime, t = (s % D.LAZO) / D.LAZO, ahora = performance.now();
+        const s = Math.max(0, el.currentTime - corte.a) / corte.vel, t = (s % D.LAZO) / D.LAZO, ahora = performance.now();
         if (revela) D.draw(c, d, foto, t);
         else {
           if (capasMs < 0 || (mueve && ahora - capasMs >= 66)) { D.draw(capas, d, foto, t, null, null, { base: false, acabado: false }); capasMs = ahora; }
@@ -405,15 +426,15 @@
         }
       };
       const flujo = c.captureStream(CPS); g.pistas.push(...flujo.getTracks());
-      const sonido = pistasDeSonido(el, g), tipo = tipoDeGrabacion(sonido.length > 0);
-      const opciones = { videoBitsPerSecond: 6e6 }; if (tipo) opciones.mimeType = tipo; if (sonido.length) opciones.audioBitsPerSecond = 128000;
+      const sonido = d.fondo.mudo ? [] : pistasDeSonido(el, g), tipo = tipoDeGrabacion(sonido.length > 0);
+      const opciones = { videoBitsPerSecond: movil ? 6e6 : 16e6 }; if (tipo) opciones.mimeType = tipo; if (sonido.length) opciones.audioBitsPerSecond = 128000;
       const rec = g.rec = new MediaRecorder(new MediaStream([...flujo.getVideoTracks(), ...sonido]), opciones);
       const trozos = [];   // (de esta grabación y de ninguna otra)
       const parado = new Promise((ok, no) => { rec.ondataavailable = e => { if (e.data?.size) trozos.push(e.data); }; rec.onstop = ok; rec.onerror = e => no(e.error || new Error('la grabación falló')); });
       parado.catch(() => {});
-      el.currentTime = 0;
+      el.currentTime = corte.a;
       if (el.seeking) await espera(el, 'seeked', 4000).catch(() => {});
-      await primerCuadro(el).catch(() => {}); el.pause(); if (el.currentTime > 0) { el.currentTime = 0; await espera(el, 'seeked', 4000).catch(() => {}); }
+      await primerCuadro(el).catch(() => {}); el.pause(); if (Math.abs(el.currentTime - corte.a) > .001) { el.currentTime = corte.a; await espera(el, 'seeked', 4000).catch(() => {}); }
       if (g.cancelado) throw abortado();
       pinta();
       const avance = s => { progreso('SACANDO VIDEO · ' + Math.min(Math.round(total), s) + ' / ' + Math.round(total) + ' s'); poneCancelar(); };
@@ -425,9 +446,9 @@
         let ultimo = -1, seg = 0;
         g.fin = ok;
         const vuelta = () => {
-          if (g.cancelado || el.ended || el.currentTime >= total - .001) { ok(); return; }
+          if (g.cancelado || el.ended || el.currentTime >= hasta - .001) { ok(); return; }
           if (el.currentTime !== ultimo) { ultimo = el.currentTime; pinta(); }
-          const s = Math.floor(el.currentTime);
+          const s = Math.floor(Math.max(0, el.currentTime - corte.a) / corte.vel);
           if (s !== seg) { seg = s; avance(s); }
           g.raf = requestAnimationFrame(vuelta);
         };
@@ -475,8 +496,16 @@
   });
   setInterval(sincroniza, 250);
 
+  // LA PISTA (video-pista.js): lo que necesita la tira de cuadros para enseñar y mover el corte.
+  const pista = {
+    esVideo, corteDe, mmss, vivo: () => vivo, nuevoVideo, sueltaVideo, espera, metadatos,
+    pausa: si => { if (vivo) { vivo.pausa = si ?? !vivo.pausa; sincroniza(); } },
+    sonido: () => { if (vivo) { vivo.sonido = !vivo.sonido; sincroniza(); } },
+    va: s => { if (vivo?.el) { vivo.el.currentTime = Math.max(0, Math.min(s, Math.max(0, vivo.dur - .02))); editorDirty = true; } },
+    arrastra: si => { if (vivo) { vivo.arrastra = si; sincroniza(); } },
+  };
   globalThis.VideoFondo = {
-    TOPE, cancela,
+    TOPE, cancela, pista,
     estado: () => ({ fotoId: vivo?.fotoId || null, cuadro: !!vivo?.cuadro, corre: !!vivo?.el && !vivo.el.paused, pausa: !!vivo?.pausa,
       sonido: !!vivo?.el && !vivo.el.muted, dur: vivo?.dur || 0, grabando: !!grabacion, capas: cuenta.capas, cuadros: cuenta.cuadros }),
   };

@@ -432,7 +432,7 @@ const Lienzo=(()=>{
     caja:o=>({w:o.w||640,h:o.h||640}),
     dibuja(c,o,t,en){
       const im=o.fotoId&&en.imagen(o.fotoId),w=o.w||640,h=o.h||640;
-      if(im)c.drawImage(im,-w/2,-h/2,w,h);
+      if(im){if(!D.ajusta?.(c,im,0,0,im.naturalWidth||im.width,im.naturalHeight||im.height,-w/2,-h/2,w,h,o.ajustes))c.drawImage(im,-w/2,-h/2,w,h);}
       else if(en.vista){c.fillStyle='rgba(128,128,128,.25)';c.fillRect(-w/2,-h/2,w,h);}
     },
   });

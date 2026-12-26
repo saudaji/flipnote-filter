@@ -18,7 +18,7 @@ const SalidaGrande = (() => {
     let w = Math.min(iw, ih * a) / e;
     w = Math.floor(Math.min(w, TOPE, TOPE * a));
     while (w > 1 && Math.round(w / a) > TOPE) w--;
-    const base = d.format === 3 ? 1920 : 1080;
+    const base = D.anchoSale(d.format);
     return w > base ? { w, h: Math.round(w / a), base, hb: Math.round(base / a) } : null;
   }
   async function grande(d, foto, progreso, nombre) {

@@ -52,23 +52,23 @@ const Carrete = (() => {
     const deMas=extras.filter(s=>{try{return !!s.cuando?.(d);}catch(_){return false;}});
     const title=d.objects.find(o=>o.role==='title'&&!o.oculta)?.text||d.objects.find(o=>o.tipo==='texto'&&o.texto?.trim())?.texto.trim().split('\n')[0]||'PIEZA',mueve=Dibujo.seMueve(d)&&!deMas.some(s=>s.sinMovimiento);   // (en blanco: su primer texto)
     const base='flip-'+title.toLocaleLowerCase('es').normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)+'-'+Date.now().toString(36);
-    const formatos=juego?Dibujo.formats.map((_,i)=>i):[d.format],total=formatos.length+(mueve?2:0),salidas=[];
+    const formatos=juego?[0,1,2,3,4]:[d.format],total=formatos.length+(mueve?2:0),salidas=[];
     let n=0;
     for(const i of formatos){
       const copia=structuredClone(d);copia.format=i;if(i!==d.format)Dibujo.arrange(copia);
       progress('SACANDO '+(++n)+' / '+total);
       const grande=!juego&&Carrete.grande?await Carrete.grande(copia,photo,progress,base).catch(()=>null):null;   // (PIEZA › TAMAÑO › MÁXIMO: salida-grande.js; null: la de siempre)
       if(grande){salidas.push(grande);continue;}
-      const c=frame(copia,photo,i===3?1920:1080,0);
+      const c=frame(copia,photo,Dibujo.anchoSale(i),0);
       salidas.push({name:base+'-'+Dibujo.formats[i][0].toLowerCase()+'.png',blob:await blobPNG(c)});
       c.width=0;c.height=0;
     }
     if(mueve){
       const aspecto=Dibujo.formats[d.format][2],pinta=(ctx,t)=>{Dibujo.draw(ctx,d,photo,t);};
       const paso=k=>v=>progress('SACANDO '+k+' / '+total+' · '+Math.round(v*100)+' %');
-      const wg=d.format===3?640:480;
+      const wg=Dibujo.formats[d.format][2]>1?640:480;
       salidas.push({name:base+'.gif',blob:await flipMovimiento.exporta(pinta,{tipo:'gif',ancho:wg,alto:Math.round(wg/aspecto),cps:12,duracion:Dibujo.LAZO,onProgreso:paso(++n)})});
-      const wv=d.format===3?1920:1080;
+      const wv=Dibujo.anchoSale(d.format);
       const video=await flipMovimiento.exporta(pinta,{tipo:'video',ancho:wv,alto:par(wv/aspecto),cps:30,duracion:Dibujo.LAZO,onProgreso:paso(++n)});
       salidas.push({name:base+'.'+(video.type.includes('mp4')?'mp4':'webm'),blob:video});
     }

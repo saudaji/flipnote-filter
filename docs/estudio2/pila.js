@@ -48,8 +48,9 @@ const Pila=(()=>{
   function filaFondo(){
     const f=document.createElement('div');f.className='capa-fila fija';f.dataset.fija='fondo';f.setAttribute('role','listitem');
     const mini=document.createElement('canvas');mini.className='mini';mini.width=88;mini.height=88;
-    const n=document.createElement('span');n.className='nombre';n.textContent='FONDO';f.append(mini,n);
-    f.onclick=()=>Banda.ponModo('fondo');
+    const n=document.createElement('span');n.className='nombre';n.textContent=Foto.hay()?(Foto.esVideo()?'VIDEO':'FOTO')+' DE BASE':'FONDO';f.append(mini,n);
+    f.classList.toggle('elegida',Foto.hay()&&!selected&&Mesa.es()&&!Banda.modo());
+    f.onclick=()=>{if(Foto.hay()&&Mesa.es())Banda.columna();else Banda.ponModo('fondo');};
     return f;
   }
   // Las miniaturas: cada capa sola (sobre el color del fondo de la pieza), recortada a su caja; el fondo, solo él. Se

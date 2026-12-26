@@ -17,7 +17,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, cierraPrimera, abreCamaras, aLaVista, pickCamera, aReposo, esperaBanda } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, abreCamaras, aLaVista, pickCamera, aReposo, esperaBanda, ponApariencia } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--capturas');
 const capturas = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -99,15 +99,15 @@ async function reglasModos(page, piel, donde) {
     const fichas = [...L.querySelectorAll('.launcher-grid :is(.launcher-sub, button.launcher-card)')].filter(n => n.getClientRects().length);
     const caja = n => { const b = n.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
     const nombre = n => getComputedStyle(n, '::before').content.replace(/"/g, '');
-    const pie = [...L.querySelectorAll('.si-personal > button')].filter(n => n.getClientRects().length).map(n => ({ id: n.id, ...caja(n) }));
-    const cabeza = [...L.querySelectorAll('#launcherClose, .guia-enlaces button, #shellSettings')].filter(n => n.getClientRects().length).map(n => ({ t: n.textContent.trim(), ...caja(n) }));
+    const pie = L.querySelectorAll('.si-personal, #flipPiel, #flipPaleta, #rolloTema, #rolloGrano, #flipEstilo').length;
+    const cabeza = [...L.querySelectorAll('#launcherClose, .guia-enlaces button, #shellSettings')].filter(n => n.getClientRects().length).map(n => ({ rotulo: n.textContent.trim(), ...caja(n) }));
     return { fichas: fichas.map(n => ({ nombre: nombre(n), on: n.classList.contains('is-on'), ...caja(n) })), pie, cabeza, W: innerWidth, H: innerHeight,
       estilo: document.documentElement.dataset.estilo, grid: getComputedStyle(L).display };
   });
   assert.equal(m.estilo, 'confeti');
   assert.equal(m.grid, 'grid', donde + ': Modos con la rejilla de CONFETI');
   assert.deepEqual([...m.fichas.map(f => f.nombre)].sort(), ['ASCII', 'Cámaras', 'Escenas', 'Estudio', 'Flow', 'Glitch', 'Ondas', 'Portal', 'Stage'], donde + ': los nueve destinos');
-  for (const f of [...m.fichas, ...m.pie, ...m.cabeza]) {
+  for (const f of [...m.fichas, ...m.cabeza]) {
     assert.ok(f.w >= 43.5 && f.h >= 43.5, donde + ': ≥ 44 × 44 · ' + JSON.stringify(f));
     assert.ok(f.l >= -0.5 && f.t >= -0.5 && f.r <= m.W + 0.5 && f.b <= m.H + 0.5, donde + ': dentro de la pantalla · ' + JSON.stringify(f));
   }
@@ -115,8 +115,8 @@ async function reglasModos(page, piel, donde) {
   const sueltas = m.fichas.flatMap((a, i) => m.fichas.slice(i + 1).filter(b => a.l < b.r - 4 && b.l < a.r - 4 && a.t < b.b - 4 && b.t < a.b - 4).map(b => a.nombre + '×' + b.nombre));
   assert.deepEqual(sueltas, [], donde + ': fichas sin encimarse');
   assert.equal(m.fichas.filter(f => f.on).map(f => f.nombre).join(), 'Cámaras', donde + ': el destino puesto, marcado');
-  const ids = m.pie.map(p => p.id);
-  assert.deepEqual(ids, piel === 'interfaz' ? ['flipPiel', 'flipPaleta', 'rolloTema', 'rolloGrano', 'flipEstilo'] : ['flipPiel', 'rolloTema', 'rolloGrano', 'flipEstilo'], donde + ': el pie');
+  assert.equal(m.pie, 0, donde + ': la apariencia ya no va al pie');
+  assert.ok(['Guía', 'Plantillas', 'Apariencia'].every(t => m.cabeza.some(c => c.rotulo.startsWith(t))), donde + ': la cabecera · ' + JSON.stringify(m.cabeza.map(c => c.rotulo)));
   const d = await page.evaluate(o => __encimados(o), { ignorar: [...IGNORAR, '#cfCartel', '#shellTop', '#camDeck', '#osd', '#lcd', '#display'], permitidos: ['#shellLauncher'] });
   assert.deepEqual(d.cruces, [], donde + ': Modos sin encimados');
   assert.deepEqual(d.cortes, [], donde + ': Modos sin cortes');
@@ -142,9 +142,9 @@ async function tocaFicha(page, sel) {
       if (tour) await page.locator('#recorrido').waitFor();
       await cierraPrimera(page);
       await page.waitForFunction(() => window.flipShell && flipShell.module() === 'cam' && !document.getElementById('shellLauncher').classList.contains('is-open'));
-      const est = await page.evaluate(() => ({ estilo: document.documentElement.dataset.estilo, tono: document.documentElement.dataset.tono, ficha: document.getElementById('flipEstilo').textContent, guardado: localStorage.getItem('flip.estilo'), modulo: getComputedStyle(document.getElementById('shellModule')).backgroundColor }));
+      const est = await page.evaluate(() => ({ estilo: document.documentElement.dataset.estilo, tono: document.documentElement.dataset.tono, ficha: flipEstilo.get(), guardado: localStorage.getItem('flip.estilo'), modulo: getComputedStyle(document.getElementById('shellModule')).backgroundColor }));
       assert.equal(est.estilo, 'confeti');
-      assert.deepEqual([est.tono, est.ficha, est.guardado], ['sobrio', 'ESTILO SOBRIO', null], 'SOBRIO sin haberlo elegido');
+      assert.deepEqual([est.tono, est.ficha, est.guardado], ['sobrio', 'sobrio', null], 'SOBRIO sin haberlo elegido');
       assert.notEqual(est.modulo, 'rgb(255, 131, 169)', 'la tecla de Modos sin el rosa de CONFETI');
       assert.deepEqual(errors, []);
       step('primera vez: portada → recorrido → cámara con SOBRIO', { recorrido: tour, ...est });
@@ -182,7 +182,7 @@ async function tocaFicha(page, sel) {
         await reglasModos(page, piel, donde);
         await foto('1-modos');
         // 3 · Estilo ida y vuelta
-        await page.locator('#flipEstilo').click();
+        await ponApariencia(page, { estilo: 'sobrio' });
         const estado = () => page.evaluate(() => [document.documentElement.dataset.estilo, document.documentElement.dataset.tono || '-', localStorage.getItem('flip.estilo')].join());
         assert.equal(await estado(), 'confeti,sobrio,sobrio');
         await page.waitForTimeout(320);
@@ -194,14 +194,14 @@ async function tocaFicha(page, sel) {
         assert.equal(await cartel(page), 'sin título', donde + ': SOBRIO sin título grande');
         await foto('0-camara-sobrio');
         await abreModos(page);
-        await page.locator('#flipEstilo').click();
+        await ponApariencia(page, { estilo: 'clasico' });
         assert.equal(await estado(), 'clasico,-,clasico');
         await page.locator('#launcherClose').click();
         await quieto(page);
         const conClasico = await cajas(page);
         assert.deepEqual(conClasico, conConfeti, donde + ': CONFETI y CLÁSICO con las mismas cajas de cámara');
         await abreModos(page);
-        await page.locator('#flipEstilo').click();
+        await ponApariencia(page, { estilo: 'confeti' });
         assert.equal(await estado(), 'confeti,-,confeti');
         await page.waitForTimeout(320);   // (al volver a CONFETI, Modos repite su entrada)
         await reglasModos(page, piel, donde + ' (de vuelta)');
@@ -256,7 +256,7 @@ async function tocaFicha(page, sel) {
       await abreModos(page);
       for (let i = 0; i < 4; i++) {
         vistas.push(await page.evaluate(() => [document.body.dataset.paleta, getComputedStyle(document.querySelector('#shellLauncher .launcher-sub[data-module="scrash"]')).backgroundColor]));
-        await page.locator('#flipPaleta').click();
+        if (i < 3) await ponApariencia(page, { paleta: ['barro', 'petroleo', 'anil'][i] });
       }
       assert.deepEqual(vistas.map(v => v[0]), ['olivo', 'barro', 'petroleo', 'anil']);
       assert.equal(new Set(vistas.map(v => v[1])).size, 4, 'cada paleta, su azul hondo');

@@ -148,7 +148,7 @@
   // Cada material del aparato lleva su grano (shell.css, .grano): relieve en el plástico, apenas
   // en lo lustroso y en el cristal, de película en el logo de la portada. El visor, los lienzos de
   // los módulos, las fotos y lo que flota sobre ellos (avisos, la barra de exportar, el ajuste de
-  // SFLOW) no están en ninguna lista: la imagen se queda limpia. Se enciende y se apaga con la tecla GRANO del lanzador (y se recuerda).
+  // SFLOW) no están en ninguna lista: la imagen se queda limpia. Se enciende y se apaga en Modos › Apariencia (y se recuerda).
   const GRANO_BARRAS = '#shellTop, #camDeck, #flipBottomNav, #barSflow, #barEdit, #barStage, #scrashControls, #sonoHUD, #wmpHUD, #editHUD, .rig-side';
   const GRANO_HOJAS = '#lcd, #flipSettingsPanel, #shellLauncher, #shellViewer, #splash, #asciiPanel, #upPanel, .rig-panel, .cs-rack, #navPicker .nav-panel, #mudanzaPanel';
   const GRANO_PIEZAS = '.hw-candy, #deckShutter, .hw-lcd, #deckGallery';
@@ -222,19 +222,10 @@
   const setGrano = on => {
     document.body.dataset.grano = on ? 'si' : 'no';
     try { localStorage.setItem(GRANO_KEY, on ? 'si' : 'no'); } catch (_) {}
-    const key = $('rolloGrano');
-    // La ficha dice lo que está puesto; un toque lo cambia (textos v137: antes decía la acción).
-    if (key) { key.textContent = on ? 'CON GRANO' : 'SIN GRANO'; key.setAttribute('aria-label', 'Grano mate: ' + (on ? 'puesto' : 'quitado') + '. Toca para cambiarlo'); }
     if (on) grano();
   };
   let granoOn = true;
   try { granoOn = localStorage.getItem(GRANO_KEY) !== 'no'; } catch (_) {}
-  const head = launcher.querySelector('.launcher-head');
-  if (head) {
-    const key = el('button', { type: 'button', id: 'rolloGrano', class: 'hw hw-keycap' });
-    key.addEventListener('click', () => setGrano(document.body.dataset.grano === 'no'));
-    head.append(key);
-  }
   setGrano(granoOn);
   new MutationObserver(granoSoon).observe(document.body, { attributes: true, attributeFilter: ['data-tab', 'data-tema'] });
   addEventListener('click', granoSoon, true);

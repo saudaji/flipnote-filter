@@ -871,39 +871,22 @@
     pedirPintar();
   })();
 
-  // ── Apariencia: piel, tema y grano, juntos al pie del lanzador ──────────────
-  // (textos v137: las cuatro con una sola lógica —cada ficha dice lo que está puesto y un toque lo cambia— y
-  //  sin el rótulo «APARIENCIA»: las fichas se leen solas; el grupo conserva su nombre para el lector de pantalla)
-  const personal = el('div', { class: 'si-personal', role: 'group', 'aria-label': 'Apariencia' });
-  const pielKey = el('button', { type: 'button', id: 'flipPiel', class: 'hw hw-keycap' });
-  personal.appendChild(pielKey);
-  // La paleta de esta piel: cuatro juegos de color sobre la misma estructura (silueta.css,
-  // body[data-paleta]). La tecla dice cuál está puesta y pasa a la siguiente; los cantos se rehornean
-  // solos, como al cambiar de tema. En la piel OBJETO no sale: allí no hay paletas.
-  const PALETAS = ['olivo', 'barro', 'petroleo', 'anil'], ROTULOS = { olivo: 'OLIVO', barro: 'BARRO', petroleo: 'PETRÓLEO', anil: 'AÑIL' }, PALETA_KEY = 'flip.paleta';
-  const paletaKey = el('button', { type: 'button', id: 'flipPaleta', class: 'hw hw-keycap' });
-  personal.appendChild(paletaKey);
+  // ── Piel y paleta (se eligen en Modos › Apariencia, apariencia.js) ──────────
+  // La paleta de esta piel: cuatro juegos de color sobre la misma estructura (silueta.css, body[data-paleta]). Los
+  // cantos se rehornean solos, como al cambiar de tema. En la piel OBJETO no hay paletas.
+  const PALETAS = ['olivo', 'barro', 'petroleo', 'anil'], PALETA_KEY = 'flip.paleta';
   function setPaleta(value) {
     const paleta = PALETAS.includes(value) ? value : PALETAS[0];
     body.dataset.paleta = paleta;
     try { localStorage.setItem(PALETA_KEY, paleta); } catch (_) {}
-    paletaKey.textContent = 'PALETA ' + ROTULOS[paleta];
-    paletaKey.setAttribute('aria-label', 'Paleta: ' + ROTULOS[paleta].toLowerCase() + '. Toca para cambiarla');
     return paleta;
   }
-  paletaKey.addEventListener('click', () => setPaleta(PALETAS[(PALETAS.indexOf(body.dataset.paleta) + 1) % PALETAS.length]));
   { let guardada = ''; try { guardada = localStorage.getItem(PALETA_KEY) || ''; } catch (_) {} setPaleta(guardada); }
-  for (const id of ['rolloTema', 'rolloGrano']) { const key = $(id); if (key) personal.appendChild(key); }
-  launcher.appendChild(personal);
 
   function setPiel(value) {
     const piel = value === 'objeto' ? 'objeto' : 'interfaz';
     body.dataset.piel = piel;
     try { localStorage.setItem(KEY, piel); } catch (_) {}
-    // La ficha dice la piel puesta; un toque pasa a la otra (textos v137: antes decía a cuál se cambiaba).
-    pielKey.textContent = piel === 'interfaz' ? 'PIEL INTERFAZ' : 'PIEL OBJETO';
-    pielKey.setAttribute('aria-label', 'Piel: ' + piel + '. Toca para cambiarla');
-    paletaKey.style.display = piel === 'interfaz' ? '' : 'none';
     // Las teclas de variante: en la banda (OBJETO) o dentro del cajón (INTERFAZ).
     if (piel === 'interfaz') cajon.querySelector('.si-cajon-variantes').appendChild(variants);
     else { hueco.after(variants); abrir(false); }
@@ -912,7 +895,6 @@
     requestAnimationFrame(() => { shell.measureDeck(); dispatchEvent(new Event('resize')); if (window.flipGrano) flipGrano.paint(); });
     if (piel === 'interfaz') horno.pedir();
   }
-  pielKey.addEventListener('click', () => setPiel(body.dataset.piel === 'interfaz' ? 'objeto' : 'interfaz'));
   let piel = 'interfaz';
   try { if (localStorage.getItem(KEY) === 'objeto') piel = 'objeto'; } catch (_) {}
   setPiel(piel);

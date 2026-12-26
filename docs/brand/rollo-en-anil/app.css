@@ -94,7 +94,6 @@ body[data-flip="rollo-en-anil"] .splash-title {
   pointer-events: none;
 }
 .rollo-matriz svg { display: block; width: auto; height: 100%; max-width: 100%; }
-#rolloTema { margin-inline-start: auto; margin-inline-end: 8px; font-size: 9px; }
 body[data-flip="rollo-en-anil"] :is(#cameraGate button:not(.quiet), .action-primary) {
   background: var(--flip-acento); color: var(--flip-tinta-acento);
 }

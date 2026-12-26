@@ -1,42 +1,28 @@
 // FLIP · estilo CONFETI (ticket 82, láminas «Confeti» de Astra).
 // El aspecto vive entero en confeti.css, colgado de <html data-estilo="confeti">; el atributo lo pone index.html antes de
 // pintar (SOBRIO de fábrica; CONFETI o CLÁSICO si se eligió). Aquí solo hay tres cosas:
-//   · la ficha «Estilo» al pie de Modos (junto a piel, paleta, tema y grano): dice el puesto y un toque lo cambia;
+//   · poner y recordar el estilo (se elige en Modos › Apariencia, apariencia.js);
 //   · con CONFETI, Modos › Cámaras vuelve a la cámara con la bandeja de Cámaras abierta (la ficha hace lo mismo que la
 //     tecla CÁMARAS de siempre —el manejador de shell.js— y después pulsa la tecla de Cámaras de la bandeja: no hay
 //     selector nuevo ni navegación propia);
 //   · el cartel de cada pantalla: título, frase y cielo en los huecos alrededor de la imagen.
-// Con CLÁSICO la app es la de la v173: confeti.css no pinta nada y aquí no se toca el DOM salvo la ficha.
+// Con CLÁSICO la app es la de la v173: confeti.css no pinta nada y aquí no se toca el DOM.
 (function () {
   'use strict';
   const KEY = 'flip.estilo', root = document.documentElement;
-  const ROTULOS = { confeti: 'ESTILO CONFETI', sobrio: 'ESTILO SOBRIO', clasico: 'ESTILO CLÁSICO' };
-  const NOMBRES = { confeti: 'confeti', sobrio: 'sobrio', clasico: 'clásico' };
   // SOBRIO es CONFETI en voz baja: el mismo atributo (y la misma hoja) con data-tono="sobrio" encima.
   const ORDEN = ['confeti', 'sobrio', 'clasico'];
   const valido = value => (ORDEN.includes(value) ? value : 'sobrio');
   const puesto = () => (root.dataset.estilo === 'clasico' ? 'clasico' : root.dataset.tono === 'sobrio' ? 'sobrio' : 'confeti');
   const launcher = document.getElementById('shellLauncher');
-  const personal = launcher && launcher.querySelector('.si-personal');
-  if (!launcher || !personal) return;
+  if (!launcher) return;
 
-  const key = document.createElement('button');
-  key.type = 'button';
-  key.id = 'flipEstilo';
-  key.className = 'hw hw-keycap';
-  personal.appendChild(key);
-
-  function pinta(estilo) {
-    key.textContent = ROTULOS[estilo];
-    key.setAttribute('aria-label', 'Estilo: ' + NOMBRES[estilo] + '. Toca para cambiarlo');
-  }
   function set(value) {
     const estilo = valido(value);
     const cambia = puesto() !== estilo;
     root.dataset.estilo = estilo === 'clasico' ? 'clasico' : 'confeti';
     if (estilo === 'sobrio') root.dataset.tono = 'sobrio'; else delete root.dataset.tono;
     try { localStorage.setItem(KEY, estilo); } catch (_) {}
-    pinta(estilo);
     if (!cambia) return estilo;
     // Las piezas que se hornean o se miden con los colores de la piel (cantos, aro del visor, grano, banda) se
     // vuelven a hacer como al cambiar de piel: con la misma piel puesta.
@@ -45,8 +31,6 @@
     if (window.flipGrano && flipGrano.on()) flipGrano.paint();
     return estilo;
   }
-  key.addEventListener('click', () => set(ORDEN[(ORDEN.indexOf(puesto()) + 1) % ORDEN.length]));
-  pinta(puesto());
 
   // Modos › Cámaras con CONFETI: después de volver a la cámara (shell.js ya cerró Modos y puso CAM), la bandeja de
   // Cámaras se abre con la tecla de siempre, en el cajón de la cámara puesta.

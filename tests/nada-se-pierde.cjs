@@ -107,17 +107,19 @@ async function recorrer(browser, piel) {
     await p.locator('#flipSettingsBackdrop').tap({ position: { x: 10, y: 10 } });
     await tap('#shellModule');
     const oldTheme = await p.locator('body').getAttribute('data-tema');
-    await tap('#rolloTema');
+    await tap('#aparienciaAbrir');
+    await tap(`[data-apariencia="tema"][data-valor="${oldTheme === 'oscuro' ? 'principal' : 'oscuro'}"]`);
     assert.notEqual(await p.locator('body').getAttribute('data-tema'), oldTheme);
     const oldGrain = await p.locator('body').getAttribute('data-grano');
-    await tap('#rolloGrano');
+    await tap(`[data-apariencia="grano"][data-valor="${oldGrain === 'no' ? 'si' : 'no'}"]`);
     assert.notEqual(await p.locator('body').getAttribute('data-grano'), oldGrain);
-    await tap('#flipPiel');
+    await tap(`[data-apariencia="piel"][data-valor="${piel === 'objeto' ? 'interfaz' : 'objeto'}"]`);
     assert.notEqual(await p.locator('body').getAttribute('data-piel'), piel);
-    if ((await p.locator('body').getAttribute('data-piel')) === 'objeto') await tap('#flipPiel');
+    if ((await p.locator('body').getAttribute('data-piel')) === 'objeto') await tap('[data-apariencia="piel"][data-valor="interfaz"]');
     const palette = await p.locator('body').getAttribute('data-paleta');
-    await tap('#flipPaleta');
+    await tap(`[data-apariencia="paleta"][data-valor="${palette === 'barro' ? 'anil' : 'barro'}"]`);
     assert.notEqual(await p.locator('body').getAttribute('data-paleta'), palette);
+    await p.locator('#aparienciaPanel').getByRole('button', { name: 'Cerrar' }).tap();
     await p.getByRole('button', { name: 'Plantillas', exact: true }).tap();
     await expectVisible('#primeraPanel [data-plantilla]');
     await p.locator('#primeraPanel').getByRole('button', { name: 'Cerrar' }).tap();
@@ -127,7 +129,9 @@ async function recorrer(browser, piel) {
     await p.getByRole('button', { name: 'Saltar', exact: true }).tap();
     if ((await p.locator('body').getAttribute('data-piel')) !== piel) {
       await tap('#shellModule');
-      await tap('#flipPiel');
+      await tap('#aparienciaAbrir');
+      await tap(`[data-apariencia="piel"][data-valor="${piel}"]`);
+      await p.locator('#aparienciaPanel').getByRole('button', { name: 'Cerrar' }).tap();
       await tap('#launcherClose');
     }
     await abreCamaras(p, 'custom', tap);

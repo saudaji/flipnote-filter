@@ -3,14 +3,14 @@
 //   · el visor de la cámara y el lienzo de cada módulo quedan limpios, en todos los módulos;
 //   · no queda carcasa sin grano entre piezas ni grano fuera de la carcasa; lo lustroso y el
 //     cristal llevan el suyo, leve;
-//   · es una opción: la tecla GRANO del lanzador lo quita y lo pone, y se recuerda;
+//   · es una opción: Modos › Apariencia lo quita y lo pone, y se recuerda;
 //   · en la página de entrada, la película y las muestras quedan limpias y el resto lleva grano.
 // Para verlo sin depender de lo que pinte la cámara, la prueba tiñe el grano de magenta puro y
 // cuenta píxeles magenta en cada zona.
 //   FLIP_URL=http://127.0.0.1:8760 node tests/grain.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, openModule, entraCapas } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, entraCapas, ponApariencia } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const BASE = (process.env.FLIP_URL || 'http://127.0.0.1:8760').replace(/\/$/, '');
 const DYE = '.grano { background: #f0f !important; opacity: 1 !important; }';
@@ -87,12 +87,9 @@ const rectOf = (page, selector) => page.evaluate(sel => {
     assert.deepEqual(pieces, [], 'las piezas lustrosas y de cristal llevan su grano leve');
     step('cámara: aparato con grano, visor limpio', { pupitre: +deck.toFixed(3), barra: +top.toFixed(3), aro: +ring.toFixed(3), costura: +seam.toFixed(3), fuera: rim + corner, visor });
 
-    // ── Es una opción: la tecla GRANO del lanzador lo quita, lo dice y se recuerda ──
+    // ── Es una opción: Modos › Apariencia lo quita, lo dice y se recuerda ──
     await page.locator('#shellModule').click();
-    const key = page.locator('#rolloGrano');
-    assert.equal((await key.textContent()).trim(), 'CON GRANO', 'la ficha dice lo que está puesto (textos v137)');
-    await key.click();
-    assert.equal((await key.textContent()).trim(), 'SIN GRANO');
+    await ponApariencia(page, { grano: 'no' });
     await page.locator('#launcherClose').click();
     await page.waitForTimeout(300);
     const off = await magenta(page, await rectOf(page, '#camDeck'));

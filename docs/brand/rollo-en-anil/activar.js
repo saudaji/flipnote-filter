@@ -225,13 +225,6 @@
   function setTheme(value) {
     const theme = value === 'oscuro' ? 'oscuro' : 'principal';
     document.body.dataset.tema = theme;
-    const toggle = document.getElementById('rolloTema');
-    if (toggle) {
-      // La ficha dice el tema puesto; un toque pasa al otro (vale para las dos pieles).
-      // (textos v137: antes decía a cuál se cambiaba; ahora las cuatro fichas de apariencia dicen su estado)
-      toggle.textContent = theme === 'oscuro' ? 'TEMA OSCURO' : 'TEMA CLARO';
-      toggle.setAttribute('aria-label', 'Tema: ' + (theme === 'oscuro' ? 'oscuro' : 'claro') + '. Toca para cambiarlo');
-    }
     try { localStorage.setItem(storageKey, theme); } catch (_) {}
   }
 
@@ -333,16 +326,6 @@
       hero.classList.add('rollo-ident-listo');
     }
     // (camara v137: sin la firma «FLIP FL-27» del pie: el modelo repetido y el logo junto a la mascota)
-    const head = launcher && launcher.querySelector('.launcher-head');
-    if (head) {
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.id = 'rolloTema';
-      toggle.className = 'hw hw-keycap';
-      toggle.addEventListener('click', () => setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
-      head.insertBefore(toggle, head.querySelector('#launcherClose'));
-      setTheme(document.body.dataset.tema);   // (pone el rótulo y su nombre para el lector de pantalla)
-    }
   }
 
   function cancelMode(lcd) {

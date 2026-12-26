@@ -154,7 +154,7 @@ html:has(body[data-piel="interfaz"][data-paleta="anil"]:not([data-tema="oscuro"]
 /* Solo estos ámbitos toman prestados el núcleo, el canto y la tesela de banda.
    El resto conserva la tecla general, incluida la botonera compartida de otros modos. */
 body[data-piel="interfaz"] :is(#camDeck.nav-camera, #shellLauncher > .launcher-head,
-  #shellLauncher > .si-personal, .flip-settings-panel) {
+  .flip-settings-panel) {
   --si-tecla: var(--si-banda-tecla); --si-suave: var(--si-banda-suave);
   --si-f-tecla: var(--si-f-banda-tecla); --si-g-tecla: var(--si-g-banda-tecla);
 }
@@ -265,7 +265,7 @@ body[data-piel="interfaz"] :is(.hw-keycap, .hw-candy, .launcher-sub, .si-chip) {
    de CLON, que el usuario escribió) y las siglas se quedan como están: la letra se cambia con CSS,
    el texto no (las pruebas leen textContent). */
 body[data-piel="interfaz"] :is(.hw-keycap, .hw-candy) { text-transform: none !important; }
-body[data-piel="interfaz"] :is(#flipPiel, #flipPaleta, #rolloTema, #rolloGrano, .launcher-sub:not([data-module="ascii"]), .si-chip:not([data-filtro="ascii"])) { text-transform: lowercase !important; }
+body[data-piel="interfaz"] :is(.launcher-sub:not([data-module="ascii"]), .si-chip:not([data-filtro="ascii"])) { text-transform: lowercase !important; }
 /* (textos v137: las teclas de PORTAL y las pestañas de ESTAMPILLAS, en minúsculas como todo lo demás en esta piel) */
 body[data-piel="interfaz"] :is(#portalLock, #portalErase) span, body[data-piel="interfaz"] #labEstampillas .lab-tab { text-transform: lowercase !important; }
 /* Lo encendido (en acento) lleva un halo tenue: la luz de la pieza, no una sombra. */
@@ -625,9 +625,6 @@ body[data-piel="interfaz"] .viewer-stage :is(img, video) {
   border: var(--si-aro) solid var(--si-tecla);
   border-radius: var(--si-r-puerta);
 }
-.si-personal { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding: 12px 3px 2px; }
-.si-personal > button { flex: 1 1 0; min-width: 96px; min-height: 40px; padding: 0 8px !important; font-size: 10px !important; white-space: nowrap; }
-body[data-piel="interfaz"] .si-personal > button { flex: 1 1 40%; min-height: 44px; font-size: 12px !important; }   /* (cuatro teclas: de dos en dos) */
 
 /* ── Avisos sobre la pantalla (cámara, fuente de sonido) ── */
 body[data-piel="interfaz"] :is(#cameraGate, .fuente-sonido) { background: var(--si-pantalla) !important; }

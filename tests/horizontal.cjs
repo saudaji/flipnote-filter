@@ -212,6 +212,8 @@ async function dePie(browser) {
   return cajas;
 }
 
+const sinNuevas = cajas => { delete cajas['#camZoomKey']; delete cajas['#camLuzKey']; return cajas; };
+
 (async () => {
   const browser = await launch();
   const tabla = [];
@@ -228,6 +230,8 @@ async function dePie(browser) {
     // ── 5 · de pie y en computadora, al píxel contra la v172 ──
     const ref = JSON.parse(fs.readFileSync(REF, 'utf8'));
     const ahora = await dePie(browser);
+    // (v175: el zoom y el rayito son teclas nuevas en la barra; todo lo demás, donde estaba)
+    for (const estados of Object.values(ahora)) for (const cajas of Object.values(estados)) sinNuevas(cajas);
     for (const [k, estados] of Object.entries(ref)) for (const [estado, cajas] of Object.entries(estados)) {
       assert.deepEqual(ahora[k]?.[estado], cajas, k + ' · ' + estado + ': de pie y en computadora las cajas no cambian');
     }
@@ -248,7 +252,7 @@ async function dePie(browser) {
         await quieto(page);
         await page.locator('#navCameraToggle').click();
         await quieto(page);
-        assert.deepEqual(await page.evaluate(cajasDePie), ref['395x741 ' + piel].reposo, piel + ' · de vuelta de pie, las cajas de siempre');
+        assert.deepEqual(sinNuevas(await page.evaluate(cajasDePie)), ref['395x741 ' + piel].reposo, piel + ' · de vuelta de pie, las cajas de siempre');
         assert.deepEqual(errors.filter(e => !/ResizeObserver loop/.test(e)), [], piel + ' · girar: sin errores de página');
       } finally { await context.close(); }
     }

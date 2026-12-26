@@ -11,7 +11,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip } = require('./lib/harness.cjs');
+const { launch, openFlip, ponApariencia } = require('./lib/harness.cjs');
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -115,10 +115,7 @@ const contrast = (a, b) => {
 
     // ── 4 · Carcasa oscura ──
     await page.locator('#shellModule').click();
-    const key = page.locator('#rolloTema');
-    assert.equal((await key.textContent()).trim(), 'TEMA CLARO', 'la ficha dice el tema puesto');
-    await key.click();
-    assert.equal((await key.textContent()).trim(), 'TEMA OSCURO', 'un toque lo cambia y la ficha lo dice (textos v137: antes decía a cuál se cambiaba)');
+    await ponApariencia(page, { tema: 'oscuro' });
     await page.locator('#launcherClose').click();
     await page.waitForTimeout(400);
     const dark = await page.evaluate(() => {

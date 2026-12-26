@@ -1836,7 +1836,7 @@ body[data-piel="objeto"][data-tab="cam"] #camDeck :is(.hw-candy, .hw-keycap, #de
 }
 #camDeck.nav-camera .deck-mode .hw-print b,
 body[data-piel="interfaz"] :is(#shellModule, #camDeck .deck-group, .deck-mode .hw-print b,
-  #shellLauncher :is(.launcher-modo, .launcher-sub, .si-personal button, #launcherClose)) {
+  #shellLauncher :is(.launcher-modo, .launcher-sub, #launcherClose)) {
   transition-property: transform;
 }
 
@@ -1933,6 +1933,21 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
 .guia-enlaces button, .guia-enlaces a, #guiaInstalar { position: relative; min-height: 44px; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 9px; padding: 6px 14px; font: 600 14px var(--font-ui,system-ui); }
 .guia-opinion { display: flex; align-items: center; gap: 8px; } .guia-opinion small { white-space: pre-line; }
 .guia-hoja[open] { display: flex; flex-direction: column; }
+/* Apariencia: en la cabecera de Modos, una tecla redonda como la de Ajustes (con Confeti y Sobrio, icono y palabra). */
+#aparienciaAbrir svg { width: 20px; height: 20px; display: block; }
+:root[data-estilo="clasico"] .launcher-head .guia-enlaces #aparienciaAbrir { flex: 0 0 44px; width: 44px; padding: 0; display: grid; place-items: center; }
+:root[data-estilo="clasico"] #aparienciaAbrir span { display: none; }
+:root[data-estilo="clasico"] #shellLauncher .launcher-head :is(.guia-enlaces, .guia-enlaces button:not(#aparienciaAbrir)) { gap: 6px; padding-inline: 11px; }
+:root[data-estilo="clasico"] #shellLauncher .launcher-head .guia-enlaces { padding-inline: 0; margin-right: 6px; }
+:root[data-estilo="clasico"] #shellLauncher .launcher-head #launcherClose { margin-right: 4px; }
+@media (max-width: 420px) { :root[data-estilo="clasico"] #shellLauncher .launcher-head h2 { display: none; } }   /* (cinco teclas de 44 no dejan sitio al rótulo; la flecha y el contenido ya dicen dónde se está) */
+#aparienciaPanel { box-sizing: border-box; width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; gap: 14px; }
+.apariencia-fila[hidden] { display: none; }
+.apariencia-fila h3 { margin: 0 0 8px; font: 700 14px/1 var(--flip-fuente-panel, system-ui); }
+.apariencia-opciones { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+#aparienciaPanel .apariencia-opciones button.apariencia-opcion.apariencia-opcion { min-width: 0; margin: 0; padding: 0 2px !important; white-space: nowrap; }
+#aparienciaPanel .apariencia-opciones button.apariencia-opcion[aria-pressed="true"]:not(#cf) { background: var(--respaldo-activo); color: var(--respaldo-sobre-activo); }
+@media (orientation: landscape) and (max-height: 540px) { #aparienciaPanel { width: min(640px, calc(100vw - 24px)); gap: 8px; } .apariencia-fila { display: grid; grid-template-columns: 84px 1fr; align-items: center; } .apariencia-fila h3, .apariencia-opciones { margin: 0 !important; } }
 .guia-hoja header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 :is(#mudanzaPanel, .hoja-piel) header h2 { margin: 0; }
 :is(#mudanzaPanel, .hoja-piel) header button { width: auto; margin: 0; }
@@ -2108,7 +2123,7 @@ body.portal-mode #camDeck:not(.portal-con-look) .hw-labeled:has(#deckAdjust) { v
 }
 
 #shellLauncher .launcher-grid { grid-auto-rows: max-content; align-content: start; overflow-x: hidden; }   /* (estudio-uno: en la piel OBJETO el canto de las tarjetas asomaba 2 px y la rejilla se dejaba correr de lado) */
-#shellLauncher :is(.launcher-sub, .si-personal button) { min-height: 44px; }
+#shellLauncher .launcher-sub { min-height: 44px; }
 @media (max-width: 600px) {
   #shellLauncher .launcher-grid { gap: 8px !important; }
   #shellLauncher .launcher-card { padding: 8px 12px !important; gap: 8px !important; }

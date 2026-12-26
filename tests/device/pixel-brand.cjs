@@ -72,11 +72,15 @@ const URL0 = process.env.PIXEL_URL || 'http://localhost:8760';
   await c.tap('#shellModule');
   await P.sleep(500);
   await shot('04-lanzador');
-  await c.tap('#rolloTema');
+  await c.tap('#aparienciaAbrir');
   await P.sleep(500);
-  const key = await js(() => ({ theme: document.body.dataset.tema, text: document.getElementById('rolloTema').textContent }));
-  assert.deepEqual(key, { theme: 'oscuro', text: 'TEMA OSCURO' });   // (textos v137: la ficha dice el tema puesto)
+  await c.tap('[data-apariencia="tema"][data-valor="oscuro"]');
+  await P.sleep(500);
+  const key = await js(() => ({ theme: document.body.dataset.tema }));
+  assert.deepEqual(key, { theme: 'oscuro' });
   await shot('05-lanzador-oscuro');
+  await c.tap('#aparienciaPanel header button');
+  await P.sleep(300);
   await c.tap('#launcherClose');
   await P.sleep(700);
   const dark = await js(() => ({ shell: /shell-top-oscuro/.test(getComputedStyle(document.getElementById('camBody')).backgroundImage), bezel: /bezel-oscuro/.test(getComputedStyle(document.getElementById('lcd')).borderImageSource),

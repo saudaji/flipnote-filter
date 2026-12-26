@@ -8,7 +8,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/skin.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, abreCatalogo, aReposo, abreCamaras, aLaVista } = require('./lib/harness.cjs');
+const { launch, openFlip, abreCatalogo, aReposo, abreCamaras, aLaVista, ponApariencia } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const box = (page, selector) => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }; }, selector);
 
@@ -20,10 +20,9 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
 
     // ── De fábrica: INTERFAZ, con el aro elegido de 7 px CSS ──
     const base = await page.evaluate(() => ({ piel: document.body.dataset.piel, guardada: localStorage.getItem('flip.piel'), vw: innerWidth,
-      marco: getComputedStyle(document.getElementById('lcd')).display, key: document.getElementById('flipPiel').textContent.trim() }));
+      marco: getComputedStyle(document.getElementById('lcd')).display }));
     assert.equal(base.piel, 'interfaz', 'la piel de fábrica');
     assert.equal(base.marco, 'none', 'sin marco de aparato alrededor del visor');
-    assert.equal(base.key, 'PIEL INTERFAZ', 'la ficha dice la piel puesta (textos v137: antes decía a cuál se cambiaba)');
     const top = await box(page, '#shellTop'), deck = await box(page, '#camDeck'), glass = await box(page, '#osd');
     assert.deepEqual([glass.x, glass.r], [7, base.vw - 7], 'el aro reserva 7 px a cada lado');
     const image = await page.evaluate(() => display.getBoundingClientRect().width);
@@ -161,8 +160,8 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     step('una tecla de variantes y tres grupos; los filtros se abren en Modos y vuelven en un toque', { variante: band.variante, fila: fila.teclas });
 
     // El magenta distingue el material de la tinta y de la imagen ya compuestas.
-    const grain = await page.evaluate(() => { const style = getComputedStyle(document.querySelector('#shellTop > .grano')); return { on: document.body.dataset.grano, tesela: style.backgroundImage.includes('brand/silueta/grano.webp'), key: document.getElementById('rolloGrano').textContent.trim() }; });
-    assert.deepEqual(grain, { on: 'si', tesela: true, key: 'CON GRANO' }, 'grano de película en la piel nueva (la ficha dice lo que está puesto)');
+    const grain = await page.evaluate(() => { const style = getComputedStyle(document.querySelector('#shellTop > .grano')); return { on: document.body.dataset.grano, tesela: style.backgroundImage.includes('brand/silueta/grano.webp') }; });
+    assert.deepEqual(grain, { on: 'si', tesela: true }, 'grano de película en la piel nueva (la ficha dice lo que está puesto)');
     const dye = await page.addStyleTag({ content: `
       html body[data-piel] .grano.grano { background: #f0f !important; opacity: 1 !important; }
       body[data-piel].si-grano-piezas:not([data-grano="no"]) {
@@ -224,12 +223,12 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
 
     // ── Cambiar de piel, sin recargar, y que se recuerde ──
     await page.locator('#shellModule').click();
-    await page.locator('#flipPiel').click();
+    await ponApariencia(page, { piel: 'objeto' });
     await page.waitForTimeout(500);
     const objeto = await page.evaluate(() => ({ piel: document.body.dataset.piel, marco: getComputedStyle(document.getElementById('lcd')).display !== 'none', silueta: getComputedStyle(document.querySelector('#deckShutter .silueta')).display,
-      bandaNueva: document.querySelector('#cameraContext').getBoundingClientRect().height >= 44, key: document.getElementById('flipPiel').textContent.trim(),
+      bandaNueva: document.querySelector('#cameraContext').getBoundingClientRect().height >= 44,
       banda: getComputedStyle(document.querySelector('.si-banda-cabeza')).display }));
-    assert.deepEqual(objeto, { piel: 'objeto', marco: true, silueta: 'none', bandaNueva: true, key: 'PIEL OBJETO', banda: 'none' }, 'la piel OBJETO conserva la nueva banda y su carcasa');
+    assert.deepEqual(objeto, { piel: 'objeto', marco: true, silueta: 'none', bandaNueva: true, banda: 'none' }, 'la piel OBJETO conserva la nueva banda y su carcasa');
     // En OBJETO el riel de reposo (cuadro, estrella, VARIOS) no lleva tecla clara debajo: va impreso sobre el
     // cuerpo. Con el tema oscuro el cuerpo es azul marino y su tinta tiene que ser clara; con el claro, oscura.
     // (luz de 0 a 100, ya contada la transparencia de la tinta)

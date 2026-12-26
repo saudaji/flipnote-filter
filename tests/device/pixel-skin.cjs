@@ -131,13 +131,17 @@ const URL0 = process.env.PIXEL_URL || 'http://localhost:8760';
   await c.tap('#shellModule');
   await P.sleep(900);
   await shot('7-lanzador-oscuro');
-  const row = await js(() => [...document.querySelectorAll('.si-personal button')].map(b => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), ok: r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && b.scrollWidth <= b.clientWidth + 1 }; }));
-  assert.ok(row.length === 3 && row.every(k => k.ok), 'las tres teclas de apariencia caben con su texto: ' + JSON.stringify(row));
+  await c.tap('#aparienciaAbrir');
+  await P.sleep(500);
+  const row = await js(() => [...document.querySelectorAll('#aparienciaPanel .apariencia-opciones button')].map(b => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), ok: r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && b.scrollWidth <= b.clientWidth + 1 }; }));
+  assert.ok(row.length === 13 && row.every(k => k.ok), 'las opciones de apariencia caben con su texto: ' + JSON.stringify(row));
   await js(() => flipRollo.setTheme('principal'));
 
   // ── 5 · La piel OBJETO vuelve con su tecla, y se va ──
-  await c.tap('#flipPiel');
+  await c.tap('[data-apariencia="piel"][data-valor="objeto"]');
   await P.sleep(900);
+  await c.tap('#aparienciaPanel header button');
+  await P.sleep(300);
   await c.tap('#launcherClose');
   await P.sleep(900);
   const objeto = await js(() => ({ piel: document.body.dataset.piel, marco: getComputedStyle(document.getElementById('lcd')).display !== 'none', silueta: getComputedStyle(document.querySelector('#deckShutter .silueta')).display }));

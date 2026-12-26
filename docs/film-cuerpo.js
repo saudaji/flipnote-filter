@@ -190,6 +190,7 @@
   }
 
   function hasLight(state) {
+    if (window.flipLuz?.on()) return false;   // (la luz ya está encendida: el destello de una toma sobra)
     return state?.torch || (state?.destello && !state.rejectedFlash && state.photoCaps.fillLightMode.includes('off'));
   }
 

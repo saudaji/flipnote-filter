@@ -17,7 +17,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { launch, openFlip, openModule } = require('./lib/harness.cjs');
+const { launch, openFlip, openModule, ponApariencia } = require('./lib/harness.cjs');
 
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const DOCS = path.join(__dirname, '..', 'docs');
@@ -55,26 +55,22 @@ const cruces = (page, root) => page.evaluate(sel => {
     await page.waitForTimeout(400);
     const modos = await page.evaluate(() => ({
       tarjetas: [...document.querySelectorAll('#shellLauncher .launcher-card')].map(c => [...c.querySelectorAll(':scope > strong, :scope > .launcher-modo > strong')].map(s => s.textContent.trim()).join('')),
-      relleno: document.querySelectorAll('#shellLauncher .launcher-card small, #shellLauncher .launcher-card > u, #shellLauncher .si-personal > small').length,
-      fichas: [...document.querySelectorAll('#shellLauncher .si-personal button')].filter(b => b.getClientRects().length).map(b => b.textContent.trim()),
-      pulsadas: [...document.querySelectorAll('#flipPiel, #flipPaleta, #rolloTema, #rolloGrano, #flipEstilo')].filter(b => b.hasAttribute('aria-pressed')).length,
-      nombres: [...document.querySelectorAll('#flipPiel, #flipPaleta, #rolloTema, #rolloGrano, #flipEstilo')].map(b => b.getAttribute('aria-label')),
-      grupo: document.querySelector('#shellLauncher .si-personal').getAttribute('aria-label'),
+      relleno: document.querySelectorAll('#shellLauncher .launcher-card small, #shellLauncher .launcher-card > u, #shellLauncher .si-personal').length,
+      apariencia: document.getElementById('aparienciaAbrir').getAttribute('aria-label'),
     }));
     assert.deepEqual(modos.tarjetas, ['CÁMARA', 'SONO', 'ESTUDIO', 'STAGE'], 'cada tarjeta, su nombre: ' + JSON.stringify(modos.tarjetas));   // (estudio-uno: ESTAMPILLAS ya no es un modo)
     assert.equal(modos.relleno, 0, 'sin subtítulos, sin insignia PRO y sin rótulo APARIENCIA');
-    assert.deepEqual(modos.fichas, ['PIEL INTERFAZ', 'PALETA OLIVO', 'TEMA CLARO', 'CON GRANO', 'ESTILO CLÁSICO'], 'las fichas dicen lo que está puesto: ' + JSON.stringify(modos.fichas));
-    assert.equal(modos.pulsadas, 0, 'una ficha que dice su estado no lleva además aria-pressed');
-    assert.ok(modos.nombres.every(n => /^(Piel|Paleta|Tema|Grano mate|Estilo): .+\. Toca para cambiarl[oa]$/.test(n || '')) && modos.grupo === 'Apariencia', 'y su nombre para el lector de pantalla: ' + JSON.stringify(modos.nombres));
+    assert.equal(modos.apariencia, 'Apariencia');
     assert.deepEqual(await cruces(page, '#shellLauncher'), [], 'nada se encima en MODOS');
-    await page.locator('#rolloTema').click();
-    await page.locator('#rolloGrano').click();
-    const cambio = await page.evaluate(() => ({ tema: document.body.dataset.tema, grano: document.body.dataset.grano, fichas: [document.getElementById('rolloTema').textContent, document.getElementById('rolloGrano').textContent] }));
-    assert.deepEqual(cambio, { tema: 'oscuro', grano: 'no', fichas: ['TEMA OSCURO', 'SIN GRANO'] }, 'un toque cambia y la ficha dice el nuevo estado: ' + JSON.stringify(cambio));
-    await page.locator('#rolloTema').click();
-    await page.locator('#rolloGrano').click();
+    await page.locator('#aparienciaAbrir').click();
+    const opciones = await page.evaluate(() => [...document.querySelectorAll('#aparienciaPanel .apariencia-fila')].map(f => [f.querySelector('h3').textContent, ...[...f.querySelectorAll('button')].map(b => b.textContent)].join(' · ')));
+    assert.deepEqual(opciones, ['Estilo · Sobrio · Confeti · Clásico', 'Tema · Claro · Oscuro', 'Piel · Interfaz · Objeto', 'Paleta · Olivo · Barro · Petróleo · Añil', 'Grano · Con grano · Sin grano']);
+    await page.locator('#aparienciaPanel header button').click();
+    await ponApariencia(page, { tema: 'oscuro', grano: 'no' });
+    assert.deepEqual(await page.evaluate(() => [document.body.dataset.tema, document.body.dataset.grano]), ['oscuro', 'no']);
+    await ponApariencia(page, { tema: 'principal', grano: 'si' });
     await page.locator('#launcherClose').click();
-    step('MODOS: nombres solos y fichas de estado', { fichas: modos.fichas });
+    step('MODOS: nombres solos y la hoja Apariencia', { opciones });
 
     // ── 2 · Engrane ──
     await page.locator('#shellModule').click();

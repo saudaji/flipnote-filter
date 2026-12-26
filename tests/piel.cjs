@@ -23,9 +23,9 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
 const CAM = { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } };
 // (v157: también la capa de encima, la que va sobre la letra y los iconos, y la del rótulo de la tira de cámaras)
 const DYE = 'html body[data-piel] :is(.grano.grano, .grano-sobre.grano-sobre), html body[data-piel] #camDeck .nav-strip-tile > span::after, html body[data-piel] .clon-carta > b::after { background: #f0f !important; opacity: 1 !important; }';
-// Las 26 reglas de silueta.css que valen para las dos pieles (ver el punto 11). Iguales a las de antes
+// Las 24 reglas de silueta.css que valen para las dos pieles (ver el punto 11). Iguales a las de antes
 // de la piel nueva, salvo una: el grano de la galería de CLON también se esconde en OBJETO.
-const HUELLA_COMUNES = { n: 26, huella: 'cb063272' };   // (textos v137: fuera la regla común del rótulo «APARIENCIA», .si-personal > small)
+const HUELLA_COMUNES = { n: 24, huella: '517fbd83' };   // (v175: fuera las dos del pie de apariencia, que ahora es una hoja)   // (textos v137: fuera la regla común del rótulo «APARIENCIA», .si-personal > small)
 
 // Fracción de píxeles magenta (el grano teñido) en un rectángulo de la página.
 async function magenta(page, rect) {
@@ -270,12 +270,12 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       return medidas;
     };
     const granoClaro = await medirTema();
-    await page.evaluate(() => document.getElementById('rolloTema').click());
+    await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
     await page.waitForFunction(() => document.body.dataset.tema === 'oscuro' && flipPiel.bordes().listo);
     await page.waitForFunction(() => document.body.classList.contains('si-grano-piezas') &&
       getComputedStyle(document.querySelector('#shellTop > .grano')).backgroundImage.includes('blob:'));
     const granoOscuro = await medirTema();
-    await page.evaluate(() => document.getElementById('rolloTema').click());
+    await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
     await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && flipPiel.bordes().listo);
     const rangos = { clara: [1.1, 1.6], media: [2.4, 3.5], oscura: [3.8, 5.4] };
     const tonos = {
@@ -460,9 +460,9 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       return { fondo: fondoDe(document.body), zonas, portada: { campo: /radial-gradient/.test(portada.backgroundImage), color: portada.backgroundColor, pantallaAparte: aparte.content !== 'none', letra: letra && getComputedStyle(letra).fill, tinta: (() => { const c = document.createElement('i'); c.style.color = raiz.getPropertyValue('--si-tinta').trim(); document.body.appendChild(c); const v = getComputedStyle(c).color; c.remove(); return v; })() }, matices };
     });
     const tierras = { claro: await tierra() };
-    await page.evaluate(() => document.getElementById('rolloTema').click()); await page.waitForTimeout(300);
+    await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro')); await page.waitForTimeout(300);
     tierras.oscuro = await tierra();
-    await page.evaluate(() => document.getElementById('rolloTema').click()); await page.waitForTimeout(300);
+    await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro')); await page.waitForTimeout(300);
     for (const [k, t] of Object.entries(tierras)) {
       assert.ok(Object.values(t.zonas).every(c => c === t.fondo || c === 'rgba(0, 0, 0, 0)'), k + ': barra, alrededor de la imagen, tira y botonera son la misma tierra (o la dejan ver): ' + JSON.stringify(t));
       assert.ok(t.portada.campo && t.portada.color === t.fondo && !t.portada.pantallaAparte && t.portada.letra === t.portada.tinta, k + ': la portada es una sola hoja (la misma tierra con su campo, sin pantalla aparte) y el logotipo va en tinta: ' + JSON.stringify(t.portada));
@@ -497,10 +497,10 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     await abreVariantes(page); await page.waitForTimeout(400);
     const cajonClaro = (await luz()).contexto;
     await page.keyboard.press('Escape'); await page.waitForTimeout(250);
-    await page.evaluate(() => document.getElementById('rolloTema').click());
+    await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
     await page.waitForTimeout(600);
     const luzOscuro = await luz();
-    await page.evaluate(() => document.getElementById('rolloTema').click());
+    await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
     await page.waitForTimeout(400);
     await limpio2.evaluate(node => node.remove());
     const lum255 = c => { const [r, g, b] = c.match(/\d+/g).map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
@@ -519,7 +519,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
         'sobre-acento/acento': ratio('--si-sobre-acento', '--si-acento'), 'sobre-acento/acento-pulsado': ratio('--si-sobre-acento', '--si-acento-pulsado') /* (v166: lo elegido en la bandeja) */, 'marfil/pantalla': ratio('--si-marfil', '--si-pantalla'), 'pantalla-suave/pantalla': ratio('--si-pantalla-suave', '--si-pantalla'), 'marfil/pildora': ratio('--si-marfil', '--si-visor-pildora'), 'tinta/carta': ratio('--si-tinta', '--si-carta') };
     });
     const claro = await contrastes();
-    await page.evaluate(() => document.getElementById('rolloTema').click());
+    await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
     const oscuro = await contrastes();
     for (const [nombre, r] of [...Object.entries(claro).map(([k, x]) => ['claro ' + k, x]), ...Object.entries(oscuro).map(([k, x]) => ['oscuro ' + k, x])]) assert.ok(r >= 4.5, nombre + ' pasa AA: ' + r);
     step('contrastes AA', { claro, oscuro });
@@ -538,37 +538,38 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.equal(tema.sueltas, tema.total, 'al rehornear, las texturas viejas se sueltan (ninguna URL blob: queda viva sin uso)');
     assert.ok(tema.estado.listo && tema.estado.vivas === tema.estado.texturas, 'y las nuevas están todas');
     assert.equal(hex(tema.modo), '#F3EEDD', 'con el tema oscuro, la tecla de modo es la mancha clara del tema');
-    await page.evaluate(() => document.getElementById('rolloTema').click());
+    await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
     step('el tema rehornea y suelta las URLs viejas', { sueltas: tema.sueltas });
 
-    // ── 9b · Las paletas: la tecla de Apariencia pasa por las cuatro; cada una, en claro y en oscuro ──
+    // ── 9b · Las paletas: se eligen en Modos › Apariencia; cada una, en claro y en oscuro ──
     await page.waitForFunction(() => flipPiel.bordes().listo);
     await page.locator('#shellModule').click(); await page.waitForTimeout(500);
-    const tecla = await page.evaluate(() => { const k = document.getElementById('flipPaleta'), r = k.getBoundingClientRect(); return { texto: k.textContent, ancho: Math.round(r.width), alto: Math.round(r.height), paleta: document.body.dataset.paleta, lista: flipPiel.paletas, horneada: getComputedStyle(document.documentElement).getPropertyValue('--si-f-tecla') }; });
-    assert.deepEqual([tecla.texto, tecla.paleta, tecla.lista], ['PALETA OLIVO', 'olivo', ['olivo', 'barro', 'petroleo', 'anil']], 'de fábrica va la paleta OLIVO y la tecla lo dice: ' + JSON.stringify(tecla));
-    assert.ok(tecla.ancho >= 44 && tecla.alto >= 44, 'la tecla de paleta mide 44 × 44 px o más: ' + JSON.stringify(tecla));
-    await page.locator('#flipPaleta').click();
-    const puesta = await page.evaluate(() => ({ paleta: document.body.dataset.paleta, texto: document.getElementById('flipPaleta').textContent, guardada: localStorage.getItem('flip.paleta') }));
-    assert.deepEqual(puesta, { paleta: 'barro', texto: 'PALETA BARRO', guardada: 'barro' }, 'un toque pasa a la paleta siguiente, la tecla la nombra y queda guardada');
+    await page.locator('#aparienciaAbrir').click();
+    const lee = () => page.evaluate(() => ({ puesta: [...document.querySelectorAll('[data-apariencia="paleta"][aria-pressed="true"]')].map(b => b.dataset.valor), paleta: document.body.dataset.paleta, guardada: localStorage.getItem('flip.paleta') }));
+    const tecla = { ...(await lee()), lista: await page.evaluate(() => flipPiel.paletas), horneada: await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--si-f-tecla')) };
+    assert.deepEqual([tecla.puesta, tecla.paleta, tecla.lista], [['olivo'], 'olivo', ['olivo', 'barro', 'petroleo', 'anil']], 'de fábrica va la paleta OLIVO y la hoja la marca: ' + JSON.stringify(tecla));
+    await page.locator('[data-apariencia="paleta"][data-valor="barro"]').click();
+    assert.deepEqual(await lee(), { puesta: ['barro'], paleta: 'barro', guardada: 'barro' }, 'un toque la cambia, la marca y la guarda');
+    await page.locator('#aparienciaPanel header button').click();
     await page.waitForFunction(v => { const u = getComputedStyle(document.documentElement).getPropertyValue('--si-f-tecla'); return u && u !== v && flipPiel.bordes().listo; }, tecla.horneada, { timeout: 25000 });   // (los cantos se rehornean con el color nuevo)
     await page.locator('#launcherClose').click(); await page.waitForTimeout(400);
     const paletas = {};
     for (const nombre of tecla.lista) {
       await page.evaluate(n => flipPiel.paleta(n), nombre);
       for (const modo of ['claro', 'oscuro']) {
-        if (modo === 'oscuro') { await page.evaluate(() => document.getElementById('rolloTema').click()); await page.waitForTimeout(250); }
+        if (modo === 'oscuro') { await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro')); await page.waitForTimeout(250); }
         const c = await contrastes(), t = await tierra(), k = nombre + ' ' + modo;
         paletas[k] = { contrasteMinimo: Math.min(...Object.values(c)), fondo: t.fondo, matices: t.matices };
         for (const [par, r] of Object.entries(c)) assert.ok(r >= 4.5, k + ' · ' + par + ' pasa AA: ' + r);
         assert.ok(Object.values(t.zonas).every(z => z === t.fondo || z === 'rgba(0, 0, 0, 0)'), k + ': una sola tierra en barra, alrededor de la imagen, tira y botonera: ' + JSON.stringify(t.zonas));
         assert.ok(t.portada.campo && t.portada.color === t.fondo && !t.portada.pantallaAparte && t.portada.letra === t.portada.tinta, k + ': la portada es una sola hoja con el logotipo en tinta: ' + JSON.stringify(t.portada));
         assert.ok(t.matices.length >= 2 && t.matices.every(h => h < 235 || h > 335), k + ': el campo no lleva morados: ' + JSON.stringify(t.matices));
-        if (modo === 'oscuro') { await page.evaluate(() => document.getElementById('rolloTema').click()); await page.waitForTimeout(250); }
+        if (modo === 'oscuro') { await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro')); await page.waitForTimeout(250); }
       }
     }
     assert.equal(new Set(Object.values(paletas).map(x => x.fondo)).size, 8, 'las ocho combinaciones (cuatro paletas × claro y oscuro) tienen cada una su tierra: ' + JSON.stringify(paletas));
     // (en la piel OBJETO no hay paletas: la tecla no sale, y la paleta elegida no le cambia nada)
-    const enObjeto = await page.evaluate(() => { flipPiel.set('objeto'); const v = getComputedStyle(document.getElementById('flipPaleta')).display; flipPiel.set('interfaz'); return { tecla: v, vuelve: getComputedStyle(document.getElementById('flipPaleta')).display !== 'none' }; });
+    const enObjeto = await page.evaluate(() => { flipPiel.set('objeto'); const v = (() => { const b = document.getElementById('aparienciaAbrir'); b.click(); const h = document.getElementById('apariencia-paleta').closest('section').hidden; document.getElementById('aparienciaPanel').close(); return h ? 'none' : 'visible'; })(); flipPiel.set('interfaz'); return { tecla: v, vuelve: (() => { const b = document.getElementById('aparienciaAbrir'); b.click(); const h = document.getElementById('apariencia-paleta').closest('section').hidden; document.getElementById('aparienciaPanel').close(); return h ? 'none' : 'visible'; })() !== 'none' }; });
     assert.deepEqual(enObjeto, { tecla: 'none', vuelve: true }, 'la tecla de paleta solo sale en la piel INTERFAZ');
     await page.evaluate(() => flipPiel.paleta('olivo'));
     await page.waitForTimeout(300);

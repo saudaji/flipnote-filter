@@ -48,9 +48,16 @@
   // fuente, de 0 a 1, sin espejo).
   const Z = { z: 1, cx: 0.5, cy: 0.5, shown: 0, frames: 0, ms: 0 };
   const hw = () => (typeof camZoomSupported !== 'undefined' && camZoomSupported ? { min: camZoomMin, max: camZoomMax } : null);
-  function limites() { const h = hw(); return h ? { min: Math.min(1, h.min), max: Math.max(h.max, DIG_MAX) } : { min: 1, max: DIG_MAX }; }
-  const sensorDe = z => { const h = hw(); return h ? clamp(z, h.min, h.max) : 1; };
-  const digitalDe = z => Math.max(1, z / sensorDe(z));
+  // (lentes.js: con el gran angular puesto —otra cámara—, su 1× es el 0,5× de la principal; «base» es ese factor)
+  const base = () => (window.flipLente ? flipLente.base() : 1);
+  function limites() {
+    const h = hw(), b = base(), L = h ? { min: b * Math.min(1, h.min), max: Math.max(b * h.max, DIG_MAX) } : { min: b, max: DIG_MAX };
+    const a = window.flipLente && !flipLente.fijo() ? flipLente.abierto() : null;      // (grabando no se cambia de cámara)
+    if (a && a.modo === 'lente') L.min = Math.min(L.min, a.z);
+    return L;
+  }
+  const sensorDe = z => { const h = hw(); return h ? clamp(z / base(), h.min, h.max) : 1; };
+  const digitalDe = z => Math.max(1, z / (base() * sensorDe(z)));
   // Lo que se ve a 1× de la fuente (el recorte centrado de los motores), en fracción de la fuente.
   function vista() {
     const sw = (typeof vid !== 'undefined' && vid.videoWidth) || 16, sh = (typeof vid !== 'undefined' && vid.videoHeight) || 9;
@@ -77,6 +84,7 @@
     } else [Z.cx, Z.cy] = sujeta(Z.cx, Z.cy, d);
     Z.z = z;
     sensor(sensorDe(clamp(z, limites().min, limites().max)));
+    window.flipLente?.quiere(clamp(z, limites().min, limites().max));
     indica();
   }
   // El zoom del sensor: el último pedido gana; uno a la vez (la cámara marca el paso).
@@ -137,13 +145,18 @@
     _refreshCamZoomSupport = function (track) {
       const r = refresh.apply(this, arguments);
       const prev = Z.track; Z.track = track || null;
-      if (track !== prev) { Z.z = hw() ? camZoomValue : 1; Z.cx = Z.cy = 0.5; }
+      if (track !== prev) {
+        // (cambio de lente a medio zoom: se queda en el que llevaban los dedos)
+        if (window.flipLente && flipLente.sigue() && track) sensor(sensorDe(Z.z)); else Z.z = (hw() ? camZoomValue : 1) * base();
+        Z.cx = Z.cy = 0.5;
+        window.flipLente?.quiere(Z.z);
+      }
       return r;
     };
   }
   // La perilla de AJUSTES (con zoom del sensor) sigue de mando fino: lo que marque, lo toma el gesto.
   const slider = $('camZoomSlider');
-  if (slider) slider.addEventListener('input', () => { const v = parseFloat(slider.value); if (Number.isFinite(v)) { Z.z = v; Z.cx = Z.cy = 0.5; indica(); } });
+  if (slider) slider.addEventListener('input', () => { const v = parseFloat(slider.value); if (Number.isFinite(v)) { Z.z = v * base(); Z.cx = Z.cy = 0.5; window.flipLente?.quiere(Z.z); indica(); } });
 
   // ── La capa del visor: el cristal fuera de la imagen, los dos rieles, el factor y el nombre ─────────
   // (el cristal del visor fuera de la imagen —el marco— es del cuerpo de la página, que deja al navegador
@@ -781,6 +794,7 @@ body[data-tab="cam"] #palettes #palFreeBox input[type="color"] { height: calc(42
   const caja = el => { if (!el || el.hidden) return null; const b = el.getBoundingClientRect(); if (b.width < 1 && b.height < 1) return null; return { x: +b.left.toFixed(1), y: +b.top.toFixed(1), w: +b.width.toFixed(1), h: +b.height.toFixed(1) }; };
   window.flipGestos = {
     coloca, dice, cuadro, sonido,
+    irA(z, yaEsta) { const L = limites(), a = clamp(z, L.min, L.max); if (yaEsta) { cancelAnimationFrame(anim); pon(a); } else anima(a, { x: 0.5, y: 0.5 }, 200, { x: 0.5, y: 0.5 }); },
     bandasNormales: g => bandasNormales(g, quiere().izq),
     // zoom(z, {x, y}): pone el zoom con el punto (0…1 sobre la imagen) quieto; sin argumentos, lo dice.
     zoom(z, u) { if (z != null) { const L = limites(); pon(clamp(z, L.min, L.max), u || { x: 0.5, y: 0.5 }, fuenteBajo(u || { x: 0.5, y: 0.5 }, Z.z, Z.cx, Z.cy)); } return { z: Z.z, sensor: sensorDe(Z.z), digital: digitalDe(Z.z), c: [Z.cx, Z.cy] }; },

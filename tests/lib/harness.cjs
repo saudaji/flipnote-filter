@@ -90,6 +90,17 @@ async function openFlip(browser, options = {}) {
   return { context, page, errors };
 }
 
+// Elige opciones en Modos › Apariencia, con Modos ya abierto: await ponApariencia(page, { tema: 'oscuro', grano: 'no' }).
+async function ponApariencia(page, opciones) {
+  await page.locator('#aparienciaAbrir').click();
+  for (const [que, valor] of Object.entries(opciones)) {
+    const tecla = page.locator(`#aparienciaPanel [data-apariencia="${que}"][data-valor="${valor}"]`);
+    await tecla.click();
+    if (await tecla.getAttribute('aria-pressed') !== 'true') throw new Error(`Apariencia: ${que} ${valor} no quedó puesto`);
+  }
+  await page.locator('#aparienciaPanel header button').click();
+}
+
 // Cambia de módulo como lo hace una persona: tecla de módulo y tarjeta del lanzador.
 async function openModule(page, key) {
   await page.locator('#shellModule').click();
@@ -364,4 +375,4 @@ async function cierraPrimera(page) {
     await page.locator('#recorrido').getByRole('button', {name: 'Saltar'}).click();
   }
 }
-module.exports = { URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, entraCapas, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreFavoritos, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };
+module.exports = { ponApariencia, URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, entraCapas, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreFavoritos, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };

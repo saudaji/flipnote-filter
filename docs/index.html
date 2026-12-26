@@ -82,7 +82,7 @@
   // También funciona si la carcasa o el módulo de envío no llegan a cargar.
   (function () {
     var key = 'flip.telemetria.fallos', cache = [], soloMemoria = false;
-    var archivos = ['index.html', 'ascii.js', 'auto03.js', 'bitacora.js', 'brand/rollo-en-anil/activar.js', 'brasa.js', 'captura.js', 'carrete.js', 'caskia.js', 'chispa.js', 'clon-film.js', 'clon.js', 'colores.js', 'confeti.js', 'consola.js', 'console.js', 'cuarto.js', 'dsi.js', 'efectos.js', 'escaner.js', 'escucha.js', 'espectro.js', 'estampilla.js', 'estudio-tacto.js', 'estudio2/bandeja.js', 'estudio2/colores.js', 'estudio2/detras.js', 'estudio2/dibujo.js', 'estudio2/entrada.js', 'estudio2/gestos.js', 'estudio2/lienzo.js', 'estudio2/pila.js', 'estudio2/pincel.js', 'estudio2/proyectos.js', 'estudio2/revelado.js', 'estudio2/riel.js', 'etiqueta.js', 'favoritos.js', 'feel.js', 'film-acutancia.js', 'film-archivos.js', 'film-cuerpo.js', 'film-lut.js', 'film-manual.js', 'film-optica.js', 'film-polvo.js', 'film.js', 'flow.js', 'frame-runtime.js', 'gestos.js', 'gif.js', 'glitch.js', 'graficos.js', 'gusano.js', 'identidad-capa.js', 'laboratorio.js', 'letras.js', 'light.js', 'matriz.js', 'movimiento.js', 'mp4-flat.js', 'mudanza.js', 'night-vision.js', 'obturador.js', 'optical-scope.js', 'papel.js', 'pinceles.js', 'pixelart.js', 'portal.js', 'press.js', 'qr.js', 'reaccion.js', 'referencias.js', 'rest.js', 'sensor.js', 'shell.js', 'silhouette.js', 'silueta.js', 'sono-aparatos.js', 'sono-audio.js', 'sono-casete.js', 'sono-computadora.js', 'sono-estante.js', 'sono-mano.js', 'sono-pieles.js', 'sono-mesa.js', 'sono-muesca.js', 'sono-estereo.js', 'sono-tocadiscos.js', 'sono.js', 'stage.js', 'stamp.js', 'tejido.js', 'telemetria.js', 'tesela.js', 'texturas.js', 'tipos.js', 'trazo.js', 'vfd.js'];
+    var archivos = ['index.html', 'apariencia.js', 'ascii.js', 'auto03.js', 'bitacora.js', 'brand/rollo-en-anil/activar.js', 'brasa.js', 'captura.js', 'carrete.js', 'caskia.js', 'chispa.js', 'clon-film.js', 'clon.js', 'colores.js', 'confeti.js', 'consola.js', 'console.js', 'cuarto.js', 'dsi.js', 'efectos.js', 'escaner.js', 'escucha.js', 'espectro.js', 'estampilla.js', 'estudio-tacto.js', 'estudio2/bandeja.js', 'estudio2/colores.js', 'estudio2/detras.js', 'estudio2/dibujo.js', 'estudio2/entrada.js', 'estudio2/gestos.js', 'estudio2/lienzo.js', 'estudio2/pila.js', 'estudio2/pincel.js', 'estudio2/proyectos.js', 'estudio2/revelado.js', 'estudio2/riel.js', 'etiqueta.js', 'favoritos.js', 'feel.js', 'film-acutancia.js', 'film-archivos.js', 'film-cuerpo.js', 'film-lut.js', 'film-manual.js', 'film-optica.js', 'film-polvo.js', 'film.js', 'flow.js', 'frame-runtime.js', 'gestos.js', 'gif.js', 'glitch.js', 'graficos.js', 'gusano.js', 'identidad-capa.js', 'laboratorio.js', 'lentes.js', 'letras.js', 'light.js', 'matriz.js', 'movimiento.js', 'mp4-flat.js', 'mudanza.js', 'night-vision.js', 'obturador.js', 'optical-scope.js', 'papel.js', 'pinceles.js', 'pixelart.js', 'portal.js', 'press.js', 'qr.js', 'reaccion.js', 'referencias.js', 'rest.js', 'sensor.js', 'shell.js', 'silhouette.js', 'silueta.js', 'sono-aparatos.js', 'sono-audio.js', 'sono-casete.js', 'sono-computadora.js', 'sono-estante.js', 'sono-mano.js', 'sono-pieles.js', 'sono-mesa.js', 'sono-muesca.js', 'sono-estereo.js', 'sono-tocadiscos.js', 'sono.js', 'stage.js', 'stamp.js', 'tejido.js', 'telemetria.js', 'tesela.js', 'texturas.js', 'tipos.js', 'trazo.js', 'vfd.js'];
     var mensajes = ['FLIP no pudo arrancar', 'La página tuvo un error', 'La operación falló',
       'Permiso denegado', 'No se pudo cargar', 'Propiedad inaccesible', 'Variable sin definir',
       'La operación no es una función', 'La toma tardó de más', 'WebGL perdido', 'Error de sintaxis'];
@@ -4666,7 +4666,7 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
       <span class="splash-door-label">FLIP STAGE</span>
     </button>
   </div>
-  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Tus fotos y videos no se suben.</span><span class="splash-version" id="flipVersion">v174</span></p>
+  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Tus fotos y videos no se suben.</span><span class="splash-version" id="flipVersion">v175</span></p>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir" hidden>Respaldo</button>
 </div>
@@ -11406,6 +11406,10 @@ function _syncCamMobileUtilityDock() {
 function _refreshCamZoomSupport(track) {
   window.flipCaptura?.onTrack(track);
   _clearCamZoomSupport();
+  _refreshCamZoomCaps(track);
+  window.flipLente?.onTrack(track);
+}
+function _refreshCamZoomCaps(track) {
   if (!track || typeof track.getCapabilities !== 'function') {
     _syncCamZoomUI();
     return;
@@ -11432,6 +11436,19 @@ function _refreshCamZoomSupport(track) {
   camZoomValue = Math.max(camZoomMin, Math.min(camZoomMax, camZoomValue));
   _syncCamZoomUI();
 }
+// Una orden suelta a la cámara (zoom, luz) sin borrar las demás: applyConstraints sustituye TODO lo pedido antes, así que
+// mover el zoom apagaba la luz y olvidaba el tamaño del cuadro. Va en la misma cola que exposición y foco.
+function _camOrdena(track, patch) {
+  const aplica = async () => {
+    if (!track || track.readyState !== 'live') return false;
+    const base = { ...((track.getConstraints && track.getConstraints()) || {}) };
+    const otras = (base.advanced || []).map(e => { const c = { ...e }; for (const k in patch) delete c[k]; return c; }).filter(e => Object.keys(e).length);
+    for (const k in patch) delete base[k];
+    try { await track.applyConstraints({ ...base, advanced: [...otras, patch] }); return true; }
+    catch (_) { return false; }
+  };
+  return Promise.resolve(window.flipCaptura?.ordenar ? flipCaptura.ordenar(track, aplica) : aplica()).catch(() => false);
+}
 async function _applyCamZoom(value) {
   if (!camZoomSupported || !camZoomTrack) return false;
   const next = Math.max(camZoomMin, Math.min(camZoomMax, value));
@@ -11439,7 +11456,7 @@ async function _applyCamZoom(value) {
     const ajusteFILM = window.flipFilmCuerpo?.zoom(camZoomTrack, next);
     if (ajusteFILM) {
       if (!await ajusteFILM) return false;
-    } else await camZoomTrack.applyConstraints({ advanced: [{ zoom: next }] });
+    } else if (!await _camOrdena(camZoomTrack, { zoom: next })) throw new Error('la cámara no aceptó el zoom');
     camZoomValue = next;
     _syncCamZoomUI();
     return true;
@@ -11649,13 +11666,14 @@ document.addEventListener('visibilitychange', () => {
 // source»): el Pixel 10 deja, muchos Samsung no. Primero se intenta el cambio sin corte; si falla,
 // se suelta la cámara actual y se reintenta, y el teléfono queda anotado para soltarla siempre
 // antes. Si ni así abre, vuelve la cámara que estaba.
+let _camLente = '';   // (el gran angular, cuando es otra cámara trasera: lentes.js)
 let camSerialSwitch = false;
 try { camSerialSwitch = localStorage.getItem('flip.cam.serial') === '1'; } catch (_) {}
 function _camConstraints(facing) {
   // 30 cuadros por segundo: ninguna cámara de FLIP pinta más deprisa, y un sensor a 60 (lo que
   // entregan por defecto algunos teléfonos) gasta el doble —sensor, copia y subida— para lo mismo.
   const m = _camPide();
-  return { video:{ facingMode:facing, width:{ideal:m.w}, height:{ideal:m.h}, frameRate:{ideal:m.fps} }, audio:false };
+  return { video:{ ...(_camLente && facing === 'environment' ? { deviceId:{ exact:_camLente } } : { facingMode:facing }), width:{ideal:m.w}, height:{ideal:m.h}, frameRate:{ideal:m.fps} }, audio:false };
 }
 // Lo que se le pide a la cámara. Para ver y para la foto basta 1280 × 720 a 30 (la foto pide además su toma entera
 // al sensor). En VIDEO:
@@ -11807,6 +11825,7 @@ async function openCamera(facing) {
 function _toggleCamera() {
   if (cameraRequest) return;
   const next = facingMode === 'environment' ? 'user' : 'environment';
+  if (next === 'environment') _camLente = '';   // (al volver de la frontal, la principal)
   startCamera(next).then(() => { facingMode = next; })
     .catch(cameraFailed);
 }
@@ -15711,7 +15730,7 @@ async function cameraPhoto() {
 }
 async function _cameraPhoto() {
   const track = vid.srcObject?.getVideoTracks?.()[0];
-  if (camFamily !== 'AUTO03' || camVariant !== 'FLASH' || !track?.getCapabilities?.().torch || track.getSettings?.().torch) {
+  if (camFamily !== 'AUTO03' || camVariant !== 'FLASH' || !track?.getCapabilities?.().torch || track.getSettings?.().torch || window.flipLuz?.on()) {
     return renderCameraPhoto();
   }
   if (flashPhotoPending) return null;
@@ -15818,9 +15837,32 @@ function _matchStillFraming(bitmap, video) {
     for (let i = 0; i < got.data.length; i++) dot += got.data[i] * ref.data[i];
     const score = ref.dev > 1 && got.dev > 1 ? dot / (ref.dev * got.dev) : 0;
     // (y cuánta luz trae frente al visor: la toma se expone por su cuenta)
-    if (!best || score > best.score) best = { sx, sy, sw, sh, score, wide: +wide.toFixed(2), light: got.mean > 1 ? ref.mean / got.mean : 1 };
+    if (!best || score > best.score) best = { sx, sy, sw, sh, score, wide: +wide.toFixed(2), light: got.mean > 1 ? ref.mean / got.mean : 1, got };
+  }
+  // ¿Con solo subirle o bajarle la luz queda como el visor? Lo que la toma trae quemado no vuelve al oscurecerla (un
+  // blanco plano pasa a gris), así que se compara zona por zona y en lo más claro, ya con la luz igualada.
+  if (best) {
+    const { got } = best, k = best.light; delete best.got;
+    let off = 0; const claro = [[], []];
+    for (let i = 0; i < got.data.length; i++) {
+      const a = ref.data[i] + ref.mean, b = Math.min(255, (got.data[i] + got.mean) * k);
+      off += Math.abs(a - b); claro[0].push(a); claro[1].push(b);
+    }
+    const alto = v => v.sort((x, y) => x - y)[Math.floor(v.length * 0.98)];
+    best.off = +(off / got.data.length / Math.max(16, ref.mean)).toFixed(3);
+    best.high = +(alto(claro[1]) / Math.max(8, alto(claro[0]))).toFixed(3);
   }
   return best;
+}
+// La luz de la toma, llevada a la del visor: { light } o { why } si no se puede y toca usar el cuadro de vídeo.
+// Hay teléfonos cuya toma se expone por su cuenta varios pasos más clara que el vídeo (lo reportó un Samsung M51). Antes la
+// corrección se quedaba en un tercio y la foto salía quemada. Dentro de ese tercio, como siempre; más allá se
+// corrige entera, y si aun así no queda como el visor —trae quemado lo que en el vídeo tiene detalle—, no se usa.
+function _stillLight(fit) {
+  const light = Math.abs(fit.light - 1) > 0.06 ? fit.light : 1;
+  if (light >= 0.75 && light <= 1.35) return { light };
+  if (light < 0.2 || light > 2 || fit.off > 0.3 || fit.high < 0.8) return { why: 'la toma trae otra luz (' + fit.light.toFixed(2) + ')' };
+  return { light };
 }
 const _photoSizesOK = new Set();
 // Comprueba la superficie real en el primer uso de los tamaños chicos. Las tomas grandes
@@ -15913,12 +15955,14 @@ async function sensorStill(shot) {
     if (shot) shot.toma = [bitmap.width, bitmap.height];
     const fit = _matchStillFraming(bitmap, vid);
     if (!fit || fit.score < 0.5) { _lastPhotoInfo = { from: 'video', why: fit ? 'la toma no casa con el visor (' + fit.score.toFixed(2) + ')' : 'la toma vino girada', ms: Math.round(performance.now() - started) }; return null; }
+    const luz = _stillLight(fit);
+    if (luz.why) { _lastPhotoInfo = { from: 'video', why: luz.why, ms: Math.round(performance.now() - started) }; return null; }
     const k = Math.min(1, SENSOR_STILL_SIDE / Math.max(fit.sw, fit.sh)), w = Math.max(2, Math.round(fit.sw * k)), h = Math.max(2, Math.round(fit.sh * k));
     canvas = _photoCanvas(w, h, shot);
     const cx = canvas.getContext('2d'); cx.imageSmoothingEnabled = true; try { cx.imageSmoothingQuality = 'high'; } catch (_) {}
     // La toma se lleva a la luz del visor (medido en un Pixel: a veces llega un 20 % más oscura): la
-    // foto es lo que se vio. Solo si se aparta de verdad, y sin pasar de un tercio arriba o abajo.
-    const light = Math.abs(fit.light - 1) > 0.06 ? Math.max(0.75, Math.min(1.35, fit.light)) : 1;
+    // foto es lo que se vio. Solo si se aparta de verdad (ver _stillLight).
+    const light = luz.light;
     cx.drawImage(bitmap, fit.sx, fit.sy, fit.sw, fit.sh, 0, 0, canvas.width, canvas.height);
     // (sin el filtro de brillo del lienzo, que no todos los motores tienen: para oscurecer, un velo
     //  negro; para aclarar, la imagen sumada a sí misma en esa parte)
@@ -21311,7 +21355,7 @@ window.__flipMainReady = true;                              // el guion llegó h
 <!-- trazo: dibujar en ESTUDIO (CAPAS) -->
 <!-- estudio: cómo se toca ESTUDIO (tira, hojas, pantalla completa, deshacer, mover en el lienzo) -->
 <script src="./bitacora.js"></script><!-- bitácora: qué se tocó y cómo; se queda en el aparato -->
-<script src="./colores.js"></script><script src="./favoritos.js"></script><script src="./gestos.js"></script><!-- gestos: favoritos y su ráfaga; zoom con dos dedos, cuadro a un toque, deslizar entre favoritos, sonido de las teclas; camara v137: colores.js = el riel de COLOR; gestos.js coloca los dos rieles en el marco -->
+<script src="./colores.js"></script><script src="./favoritos.js"></script><script src="./lentes.js"></script><script src="./gestos.js"></script><!-- gestos: favoritos y su ráfaga; zoom con dos dedos, cuadro a un toque, deslizar entre favoritos, sonido de las teclas; camara v137: colores.js = el riel de COLOR; gestos.js coloca los dos rieles en el marco -->
 <script>
 // ¿Arrancó todo? El motor y la carcasa son imprescindibles; PORTAL y las teclas pueden faltar
 // (un navegador viejo que no entienda alguno): la cámara funciona sin ellos.
@@ -21393,6 +21437,7 @@ addEventListener('hashchange', cargarEntradaDirecta);
 </script>
 <script src="./guia.js"></script>
 <script src="./primera-vez.js"></script>
+<script src="./apariencia.js"></script><!-- apariencia: estilo, tema, piel, paleta y grano en una hoja, desde la cabecera de Modos -->
 <script src="./sesion.js" defer onerror="document.getElementById('splash').classList.remove('hidden')"></script><!-- sesión: salir sin querer no cuesta nada (volver a donde estaba, y el atrás del sistema); si no llega, la portada de siempre -->
 <script type="module" src="./archivo/entrada.js"></script>
 <script type="module" async src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "b99eea9d370948549704170afa8447a6"}'></script>

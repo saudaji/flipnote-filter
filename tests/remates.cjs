@@ -9,7 +9,7 @@ const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
 const oldNames = /\b(?:flip(?:note)|game\s*boy|w[m]p(?:\s+blue)?|b&w|amber(?:\s+crt)?|lo-fi|sono\s+red|ascii\s+blue|tel[eé]fonos?)\b|flip camera/iu;
 const oldAscii = /\b(?:classic|typo|density|font|set|ink|tint|blocks|min|paper|default|reset|clean|sketch|cyber|ghost)\b|\p{Extended_Pictographic}/iu;
 const band = '#shellModuleName,#cameraFamily [data-group] span,#navCameraToggle svg,#navRail button svg,#navPicker .nav-option > span,#navPicker .nav-option:not(:has(span)),.nav-strip-tile > span,.cam-mode-labels > span,#deckAdjust svg,#deckFlip svg';
-const launcher = '#shellLauncher .launcher-card strong,#shellLauncher .launcher-sub,#shellLauncher .si-personal button,#launcherClose svg';
+const launcher = '#shellLauncher .launcher-card strong,#shellLauncher .launcher-sub,#launcherClose svg';
 const paint = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 // Deslizamientos medidos en 395 × 741 para llegar desde el reposo a DSi y a OSCAM por «Ver todas».
 const TOPE_DESLIZAR_DSI = 1, TOPE_DESLIZAR_OSCAM = 2;
@@ -148,14 +148,14 @@ async function checkTheme(page, piel) {
           else setTimeout(callback, 16);
         }
       };
-      document.querySelector('#rolloTema').click();
+      flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro');
     });
     await paint(page);
     if (piel === 'interfaz') {
       const ratios = await contrast(page, launcher);
       // (estudio-uno: cuatro piezas menos en el lanzador —las teclas CAPAS, FUSIÓN e IDENTIDAD y la tarjeta ESTAMPILLAS se retiraron—;
-      //  se miden 4 nombres de tarjeta, 7 variantes y 4 fichas de apariencia: 15, antes 19)
-      assert.ok(ratios.length >= 15, 'se midieron los nombres, la apariencia y el cierre del lanzador: ' + JSON.stringify(ratios.map(r => r.label)));
+      //  se miden 4 nombres de tarjeta, 7 variantes; la apariencia va en su hoja desde la v175: 11)
+      assert.ok(ratios.length >= 11, 'se midieron los nombres y el cierre del lanzador: ' + JSON.stringify(ratios.map(r => r.label)));
       assert.deepEqual(ratios.filter(item => item.ratio < 4.5), [], 'lanzador abierto durante el cambio a ' + theme);
       const animadas = await page.locator(launcher).evaluateAll(nodes => nodes.filter(n => {
         const prop = getComputedStyle(n.closest('button') || n).transitionProperty;

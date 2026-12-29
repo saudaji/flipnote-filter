@@ -145,12 +145,220 @@ function paint(frame, width, height, time, audio, stamp = 0) {
   }
 }
 
+// ── ESTUDIO ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Con data-archivo-motor="estudio" el mismo documento presta TODAS las cámaras a ESTUDIO (estudio2/camaras.js), sobre una
+// foto quieta o cuadro por cuadro. Los motores se cargan al pedirlos. Los mandos parten siempre de fábrica (un proyecto se
+// ve igual en cualquier aparato): el proyecto guarda solo lo que se movió, con nombres que no dependen de su lugar.
+const paraEstudio = window.frameElement?.dataset.archivoMotor === 'estudio';
+// (ESCÁNER endereza páginas: no es un look. Los demás van todos)
+const fuera = new Set(['ESCANER']);
+// (en la cámara, GUSANO estampa un sello propio y la escena no se ve; sobre una foto, el sello es la foto)
+const DE_FABRICA = { GUSANO: { fxGUSANOfigura: '1' } };
+const hex = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const contextoColor = () => { try { return (profile.family === 'DSI' || _getCamEditMode()) && _getCamPaletteContext() || null; } catch (_) { return null; } };
+// (mandos de la cámara que sobre una foto no cambian nada: aquí no salen)
+const MUDOS = [/^FILM\|.*\|POLVO$/, /^PRENSA\|(CMYK|DIARIO)\|TINTAS$/, /^PRENSA\|DIARIO\|REGISTRO$/, /^PRENSA\|MIA\|/, /^COMIC\|BOCETO\|SOMBRA$/, /^OSCAM\|.*\|(SENSIBILIDAD|PERSISTENCIA)$/, /^CONSOLA\|AUTOCINEMA\|(GIRO|CÁMARA)$/, /^BRASA\|.*\|MARCO$/];
+const lentas = new Map();   // (las opciones con nombre de cada raya corta: se leen una vez)
+function familias() {
+  return Object.entries(CAM_FAMILIES).filter(([id]) => !fuera.has(id)).map(([id, entry]) => ({ id,
+    nombre: entry.displayLabel || entry.label, grupo: entry.grupo || 'digital',
+    variantes: id === 'CLON' ? [] : entry.variants.map(v => ({ id: v.id, nombre: v.label, dice: v.hint || '' })) }));
+}
+const trae = family => _flipEnsure(_flipCameraAssets[family] || []);
+const numero = t => /^[+\-−]?[\d.,]+\s*%?$/.test(t);
+function mandos() {
+  const lista = [];
+  for (const e of items()) {
+    if (e.key === 'paleta' || MUDOS.some(q => q.test(profile.family + '|' + profile.variant + '|' + e.label))) continue;
+    if (profile.family === 'GUSANO' && /CURVA|PASO/.test(e.label) && byId('fxGUSANOfigura')?.value === '1') continue;   // (son del sello propio)
+    if (e.kind === 'options') { lista.push({ ...e, id: 'b:' + e.label, value: e.options.find(o => o.value === e.value)?.label, options: e.options.map(o => ({ value: o.label, label: o.label, boton: o.value })) }); continue; }
+    const m = { ...e, id: e.key };
+    const n = e.kind === 'range' ? Math.round((e.max - e.min) / (+e.step || 1)) + 1 : 0;
+    if (n > 1 && n <= 8) {   // una raya de pocas paradas con nombre (TRAMA: BAYER, PUNTOS…) se ofrece por su nombre
+      const llave = profile.family + profile.variant + e.key;
+      if (!lentas.has(llave)) {
+        const nombres = Array.from({ length: n }, (_, i) => { const value = String(+e.min + i * (+e.step || 1)); return { value, label: String(change(e.key, value)) }; });
+        change(e.key, e.value);
+        lentas.set(llave, nombres.every(o => numero(o.label)) || new Set(nombres.map(o => o.label)).size < n ? null : nombres);
+      }
+      if (lentas.get(llave)) { m.kind = 'options'; m.options = lentas.get(llave); }
+    }
+    lista.push(m);
+  }
+  const ctxo = contextoColor();
+  if (ctxo) {
+    const pals = _getPaletteList(ctxo), puesta = _getPaletteCustom(ctxo) || pals[_getPaletteIndex(ctxo)] || pals[0];
+    lista.unshift({ id: 'color', kind: 'color', label: 'COLORES', value: pack(puesta), section: 'Color',
+      options: pals.map((p, k) => ({ value: pack(p), label: p.name || `Colores ${k + 1}`, colores: tintas(p) })), campos: campos(ctxo, puesta) });
+  }
+  return lista;
+}
+const claves = p => ['ink', 'paper', ...Object.keys(p).filter(k => !['ink', 'paper', 'name'].includes(k) && Array.isArray(p[k]) && p[k].length === 3)];
+const tintas = p => claves(p).map(k => hex(p[k]));
+const pack = p => tintas(p).join('');
+function campos(ctxo, p) {
+  const r = _getPaletteFieldLabels(ctxo), dice = { INK: 'TINTA', PAPER: 'PAPEL', CORE: 'NÚCLEO', ACCENT: 'ACENTO' };
+  return claves(p).map((k, i) => { const t = r[k] || k.toUpperCase(); return { nombre: dice[t] || t, color: tintas(p)[i] }; });
+}
+function ponColor(value) {
+  const ctxo = contextoColor(), pals = ctxo && _getPaletteList(ctxo);
+  if (!ctxo) return;
+  const i = pals.findIndex(p => pack(p) === value);
+  if (i >= 0) { _setPaletteCustom(ctxo, null); _setPaletteIndex(ctxo, i); return; }
+  const colores = String(value).match(/#[0-9a-f]{6}/gi) || [], p = { name: 'LIBRE' };
+  claves(pals[0]).forEach((k, n) => { p[k] = colores[n] ? rgb(colores[n]) : pals[0][k]; });
+  _setPaletteCustom(ctxo, p);
+}
+function mover(e, v) {
+  if (e.id === 'color') ponColor(v);
+  else if (e.id.startsWith('b:')) { const o = e.options.find(x => x.value === v); if (o) change('botones-' + o.boton, o.boton); }
+  else change(e.key, String(v));
+}
+// LA GRÁFICA. Cada cámara abre la suya y el navegador solo deja unas cuantas a la vez: aquí viven las cuatro últimas (el
+// barrido de la cámara va por reloj, y en este documento el reloj es el del archivo).
+const vivas = [];
+function turno() {
+  const r = _getCamEngineProfile(profile.family, profile.variant).renderer, i = vivas.indexOf(r);
+  if (i >= 0) vivas.splice(i, 1);
+  vivas.push(r);
+  while (vivas.length > 4) { const set = _camLayerSets[vivas.shift()]; if (set && !set.parked) _parkCamLayers(set); }
+}
+const fabrica = new Map();
+let puesta = '', movidos = null;
+function pon(family, variant, valores) {
+  profile = { family, variant };
+  _setCamFamily(family, variant);
+  for (const e of mandos()) { const v = valores[e.id]; if (v != null && String(v) !== String(e.value)) mover(e, v); }
+}
+function elige(family, variant, m = {}) {
+  const entry = CAM_FAMILIES[family];
+  if (!entry || !entry.variants.some(v => v.id === variant)) return false;
+  const clave = family + '|' + variant, toda = clave + JSON.stringify(m);
+  if (puesta === toda) return true;
+  // (la de antes regresa a fábrica: hay mandos que comparten las variantes de una misma cámara)
+  if (movidos) { pon(movidos.family, movidos.variant, fabrica.get(movidos.family + '|' + movidos.variant)); movidos = null; }
+  if (!fabrica.has(clave)) { pon(family, variant, {}); fabrica.set(clave, { ...Object.fromEntries(mandos().map(e => [e.id, e.value])) }); }
+  const base = { ...fabrica.get(clave), ...DE_FABRICA[family] };
+  pon(family, variant, { ...base, ...m });
+  if (Object.keys(m).length || DE_FABRICA[family]) movidos = { family, variant };
+  puesta = toda;
+  turno();
+  return true;
+}
+// Lo que cada mando trae de fábrica en la cámara puesta (para regresarlo).
+const deFabrica = () => ({ ...fabrica.get(profile.family + '|' + profile.variant), ...DE_FABRICA[profile.family] });
+
+// LA PERSONA. Hay looks que separan a la persona del fondo. El detector es el de siempre, pero aquí nadie espera: se dibuja
+// sin recorte y, cuando la máscara llega, se avisa para dibujar otra vez.
+let detector = null;
+let mascara = null, pedida = false, avisar = null, buscando = false;
+// (la misma imagen a otro tamaño —la ficha, la vista, lo que sale— usa la misma máscara: se reconoce por su miniatura)
+const vistas = [], medio = document.createElement('canvas'), chico = document.createElement('canvas');
+medio.width = medio.height = 96; chico.width = chico.height = 24;
+function huella(img) {
+  const y = medio.getContext('2d'), x = chico.getContext('2d', { willReadFrequently: true });
+  y.imageSmoothingQuality = x.imageSmoothingQuality = 'high'; y.globalCompositeOperation = x.globalCompositeOperation = 'copy';
+  y.drawImage(img, 0, 0, 96, 96); x.drawImage(medio, 0, 0, 24, 24);
+  return { d: x.getImageData(0, 0, 24, 24).data, a: img.width / img.height };
+}
+function vista(h) {
+  return vistas.find(v => {
+    if (Math.abs(v.h.a / h.a - 1) > .02) return false;
+    let n = 0; for (let i = 0; i < h.d.length; i++) n += Math.abs(h.d[i] - v.h.d[i]);
+    return n / h.d.length < 2.5;
+  });
+}
+// ¿Hay alguien? Un recorte vacío no sirve de figura: sin nadie, la cámara se guía por la luz, como cuando no hay detector.
+function alguien(m) {
+  if (!m?.data) return false;
+  const uno = m.data instanceof Uint8Array || m.data instanceof Uint8ClampedArray ? 127 : .5;
+  let n = 0; for (let i = 0; i < m.data.length; i += 7) if (m.data[i] > uno) n++;
+  return n * 7 > m.data.length * .004;
+}
+async function busca(clave, img, w, h) {
+  if (buscando) return;
+  buscando = true;
+  const copia = document.createElement('canvas'), k = Math.min(1, 512 / Math.max(w, h));
+  copia.width = Math.max(1, Math.round(w * k)); copia.height = Math.max(1, Math.round(h * k));
+  copia.getContext('2d').drawImage(img, 0, 0, copia.width, copia.height);
+  const espera = ms => new Promise(ok => setTimeout(ok, ms)), hasta = Date.now() + 40000;
+  let m = null, desde = null;
+  try {
+    detector.start();
+    while (Date.now() < hasta && detector.status().phase !== 'failed') {
+      if (desde == null && detector.push(copia, 0, 0, copia.width, copia.height, false, { faces: true })) desde = detector.status().seq;
+      const v = detector.latest(5000);
+      if (desde != null && v && v.seq > desde) { m = v; if (v.faces || detector.status().faces !== 'loading') break; desde = null; }
+      await espera(40);
+    }
+  } catch (_) {}
+  if (vistas.length > 8) vistas.shift();
+  const hay = alguien(m);
+  if (m || detector.status().phase === 'failed') vistas.push({ h: clave, m: hay ? m : null });
+  buscando = false;
+  for (const ok of enEspera.splice(0)) ok();
+  if (m) avisar?.();   // (también sin nadie: otra imagen pudo quedarse esperando su turno)
+}
+const enEspera = [], quieta = () => buscando ? new Promise(ok => enEspera.push(ok)) : Promise.resolve();
+
+// UNA IMAGEN QUIETA. Las cámaras con memoria (estelas, químicas, fósforo) se corren unos cuadros antes, como si el visor
+// llevara un momento viéndola; con `rapida` (mientras se arrastra un mando) va un solo cuadro.
+const MEMORIA = { VFD: 14, OSCAM: 6, CASKIA: 8, CONSOLA: 14, GUSANO: 14, ESPECTRO: 4, BRASA: 6, MATRIZ: 3, TESELA: 3, CHISPA: 3, AUTO03: 4, CLON: 2 };
+const cuadros = () => profile.variant === 'REAC' ? 90 : profile.variant === 'PIXEL' ? 1 : MEMORIA[profile.family] || 1;
+const CON_HUECO = new Set(['CONSOLA', 'VFD']);
+const pidenPersona = new Set();
+let hilo = '';
+function revela(img, w, h, semilla = 1, { rapida = false, sello = 0 } = {}) {
+  hilo = '';
+  const cual = profile.family + '|' + profile.variant;
+  // (en FILM el grano sale del reloj: aquí, de la semilla de la pieza, el mismo que sin mover ningún mando)
+  const t0 = profile.family === 'FILM' ? ((semilla % 211 + 211) % 211 + .5) * 1000 / 24 : 10000, n = rapida ? 1 : cuadros();
+  let clave = pidenPersona.has(cual) ? huella(img) : null, out;
+  const corre = () => {
+    prepare(w, h, semilla);
+    // (siempre desde el mismo instante y sin rastro de la imagen anterior: la misma pieza da el mismo dibujo. Las que
+    //  guardan su memoria por dentro la sueltan al ver un hueco en el reloj)
+    for (const m of [window.flipChispa, window.flipEspectro, window.flipBrasa, window.flipConsola, window.flipReaccion]) m?.reinicia();
+    if (CON_HUECO.has(profile.family)) paint(img, w, h, 1000, null, sello);
+    mascara = clave && vista(clave)?.m || null; pedida = false;
+    for (let i = 0; i < n; i++) out = paint(img, w, h, t0 + i * 33.4, null, sello);
+  };
+  corre();
+  if (pedida) {
+    pidenPersona.add(cual);
+    if (!clave) { clave = huella(img); if (vista(clave)?.m) corre(); }
+    if (!vista(clave)) busca(clave, img, w, h);
+  }
+  return out;
+}
+// CUADRO A CUADRO (un video de fondo o una pieza que se mueve): sigue la memoria de la cámara mientras no cambie nada.
+function cuadro(img, w, h, semilla, ms, quien, sello = 0) {
+  const clave = quien + '|' + puesta + '|' + w + 'x' + h;
+  if (hilo !== clave) { prepare(w, h, semilla); hilo = clave; }
+  if (pidenPersona.has(profile.family + '|' + profile.variant)) { detector.start(); detector.push(img, 0, 0, w, h, false, { faces: true }); const m = detector.latest(1500); mascara = alguien(m) ? m : null; }
+  pedida = false;
+  const out = paint(img, w, h, ms, null, sello);
+  if (pedida) pidenPersona.add(profile.family + '|' + profile.variant);
+  return out;
+}
+// FILM: las tablas de la película con los mandos puestos se calculan en su hilo.
+const lista = () => profile.family === 'FILM' ? flipFilm.ready(profile.variant) : Promise.resolve(true);
+
 // El documento del archivo no enciende el visor y no tiene precarga en reposo.
 // La API síncrona de cuadros se publica cuando sus motores ya están disponibles.
-await _flipEnsure([...new Set(['silhouette.js', ...Array.from(archiveFamilies.keys()).flatMap(family => _flipCameraAssets[family] || [])])]);
+await _flipEnsure(paraEstudio ? ['silhouette.js'] : [...new Set(['silhouette.js', ...Array.from(archiveFamilies.keys()).flatMap(family => _flipCameraAssets[family] || [])])]);
 // El archivo nunca usa la máscara de una cámara viva ni inicia el detector.
-flipSilhouette.use(() => null);
+if (!paraEstudio) flipSilhouette.use(() => null);
+else detector = { ...flipSilhouette };
+if (paraEstudio) Object.assign(flipSilhouette, {
+  start() { pedida = true; }, push: () => false, retry() {},
+  latest: () => mascara && { ...mascara, at: performance.now() },
+  status: () => ({ ...detector.status(), phase: mascara ? 'ready' : detector.status().phase }),
+});
 window.flipArchivoMotor = { familyList, choose, items, change, prepare, paint,
   close: () => { film?.close(); film = null; },
   setup: () => ({ family: camFamily, variant: camVariant }),
+  ...(paraEstudio ? { familias, trae, elige, mandos, deFabrica, revela, cuadro, cuadros, lista, quieta, alRecortar(fn) { avisar = fn; },
+    presta: look => flipClon.presta(look) } : null),
 };

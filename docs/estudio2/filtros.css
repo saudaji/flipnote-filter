@@ -1,0 +1,41 @@
+/* FILTROS (filtros.js): los cajones, la rejilla de cámaras y la bandeja de la que está puesta. */
+.cajones-filtro{display:flex;gap:4px;height:44px;flex:none;position:sticky;top:0;z-index:2;background:var(--hoja-fondo);margin-bottom:6px}
+.cajones-filtro>button{flex:1 1 0;min-width:44px;height:44px;border-radius:10px;padding:0 6px;background:var(--banda-tecla);display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px;font-weight:700;letter-spacing:.03em;position:relative}
+.cajones-filtro>button[data-k=op-]{flex:0 0 60px}
+.cajones-filtro>button svg{width:16px;height:16px}
+.cajones-filtro>button[aria-selected=true]{background:var(--banda-tecla2);box-shadow:inset 0 -3px 0 var(--banda-activa)}
+.cajones-filtro>button[data-k=op-][aria-pressed=true]{background:var(--banda-activa);color:var(--banda-sobre-activa)}
+.cajones-filtro>button.puesto:not([aria-selected=true])::after{content:'';position:absolute;right:6px;top:6px;width:7px;height:7px;border-radius:50%;background:var(--banda-activa)}
+/* (dense: la bandeja ocupa el renglón de abajo y las cámaras que siguen llenan el de su dueña) */
+.rejilla.filtros{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row dense}
+.rejilla.filtros .ficha canvas{aspect-ratio:88/60}
+.rejilla.filtros .ficha span{font-size:10px;padding:4px 2px 5px}
+.bandeja-filtro{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:12px;background:var(--banda-tecla2);box-shadow:inset 0 0 0 2px var(--banda-activa);min-width:0}
+.bandeja-filtro .rejilla.variantes{padding:0;grid-template-columns:repeat(auto-fill,minmax(68px,1fr))}
+.tintas-filtro{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px}
+.tintas-filtro>button.par-tintas{height:44px;min-width:0;border-radius:10px;padding:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--banda-tinta) 34%,transparent)}
+.tintas-filtro>button[aria-pressed=true]{box-shadow:0 0 0 2px var(--banda-tecla2),0 0 0 4px var(--banda-activa)}
+.colores-filtro{display:flex;flex-direction:column;gap:8px}
+.libres-filtro{display:flex;gap:4px}
+.libres-filtro>button{flex:1 1 0;min-width:0;height:44px;border-radius:10px;padding:0 8px;background:var(--banda-tecla);display:flex;align-items:center;justify-content:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.03em}
+.libres-filtro>button[aria-pressed=true]{background:var(--banda-activa);color:var(--banda-sobre-activa)}
+.libres-filtro i{width:22px;height:22px;border-radius:50%;box-shadow:0 0 0 1.5px currentColor;flex:none}
+.opciones-filtro{display:flex;flex-direction:column;gap:5px;min-width:0}
+.opciones-filtro>span,.texto-filtro>span{font-size:11px;line-height:1;font-weight:700;letter-spacing:.03em;padding-left:2px;color:var(--banda-suave)}
+.opciones-filtro>div{display:flex;flex-wrap:wrap;gap:4px}
+.opciones-filtro button{flex:1 1 auto;min-width:44px;height:44px;border-radius:10px;padding:0 8px;background:var(--banda-tecla);font-size:11px;font-weight:700;letter-spacing:.02em}
+.opciones-filtro button[aria-pressed=true]{background:var(--banda-activa);color:var(--banda-sobre-activa)}
+.texto-filtro{display:flex;flex-direction:column;gap:5px}
+.texto-filtro input{height:44px;border-radius:10px;border:1px solid var(--banda-borde);background:var(--banda-tecla);color:var(--banda-tinta);padding:0 12px;font:600 16px/1 Chivo,system-ui,sans-serif;min-width:0;width:100%}
+.cab-mandos{height:44px!important}.cab-mandos>button{flex-direction:row!important;gap:6px!important}.cab-mandos>button svg{width:18px;height:18px}.cab-mandos>button span{font-size:11px!important}.cab-mandos>button:disabled{opacity:.4}
+.mandos-filtro{display:grid;gap:6px}
+.mando-filtro{touch-action:pan-y}
+.mando-filtro i::before{left:var(--cero)}
+.nota-filtro{margin:10px 4px;font-size:13px;line-height:1.4;color:var(--banda-suave)}
+@media(max-width:820px){.cuerpo-hoja:has(>.cajones-filtro){min-height:44vh}}
+@media(max-width:359px){.rejilla.filtros{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:821px){
+  #deskPanel .rejilla.filtros{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #deskPanel .rejilla.variantes{grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}
+  #deskPanel .cajones-filtro{top:-8px;padding-top:2px;height:46px;background:var(--bed)}
+}

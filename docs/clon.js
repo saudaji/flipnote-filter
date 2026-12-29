@@ -5934,6 +5934,8 @@
     pass: { link: id => { const l = S.looks.find(x => x.id === id); return l ? passLink(l) : ''; }, qr: id => { const l = S.looks.find(x => x.id === id); return l ? passQr(l) : null; }, qrText: id => { const l = S.looks.find(x => x.id === id); return l ? passBase() + '#CLON:' + b41(pack(l)) : ''; }, read: readPass, pack, unpack, send: passSend },
     arrive, order: () => order, shown: () => (S.shown || []).slice(),
     looks: () => JSON.parse(JSON.stringify(S.looks)),
+    // (el motor de ESTUDIO: un look que viene en un proyecto, sin guardarlo entre los de nadie)
+    presta(look) { const i = S.looks.findIndex(l => l.id === look.id); if (i >= 0) S.looks[i] = look; else S.looks.push(look); syncVariants(); },
     aim(on) { if (on != null) { S.aim = !!on; paint(); } return S.aim; },
     state: () => ({ looks: S.looks.length, aim: S.aim, busy: S.busy, frame: S.frame, ms: +S.ms.toFixed(2), escena: S.scene.version == null ? null : S.scene.version, gl: !!G.gl, failed: G.failed, lost: G.lost, current: current() ? current().id : null, figure: current() && backOf(current()) ? { on: !!current().figure, cut: !!S.figOn, share: S.figShare || 0, faces: typeof flipSilhouette !== 'undefined' ? flipSilhouette.status().faces : '' } : null }),
   };

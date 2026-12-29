@@ -1108,6 +1108,8 @@ void main() {
   window.renderChispa = renderChispa;
   window.flipChispa = {
     FABRICA, release,
+    // (el motor de ESTUDIO: una imagen quieta se dibuja siempre desde el mismo instante)
+    reinicia() { Object.assign(S, { wall: 0, stepPhase: 0, wave: 0, last: {}, beat: 0, beatAt: null }); },
     state: () => ({ gl: !!gl, failed, lost, canvas: canvas ? [canvas.width, canvas.height] : null, fps: +S.fps.toFixed(1), beat: +S.beat.toFixed(3), luz16: !!(gl && res && res.glowType !== gl.UNSIGNED_BYTE), ...stats, ms: +stats.ms.toFixed(2) }),
     _flow: flowProbe, _umbral: sceneProbe,
   };

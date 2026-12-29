@@ -3,7 +3,8 @@
 // o con la trama de DSI (dsi.js) con que se toman las fotos de FLIP: grano, halo y color compartidos, como si letras,
 // pegatinas y recortes se hubieran impreso junto con la foto. Es una perilla de la pieza:
 //   d.style.revelado = { id: 'RETRATO400' | … | 'BNNOCHE3200' | 'DSI', foto: true }   (sin el campo: como siempre)
-// Dos repartos:
+// (con más ids —'VFD:CRT', 'COMIC:GRABADO'…— o con mandos movidos, la dibuja el motor de las cámaras: camaras.js)
+// Tres repartos:
 //   · LO PUESTO (de fábrica si hay una foto debajo): la película cae sobre lo que está encima de la foto (letras,
 //     figuras, pegatinas, trazos): su tono, su color y su grano; y su halo, calculado con la luz de esas capas, se
 //     derrama sobre la foto de alrededor. La foto se queda como está: ya viene revelada de la cámara y revelarla otra
@@ -11,6 +12,7 @@
 //     sobre lo puesto va F; fuera, la foto más lo que lo puesto le cambió a la película (F − Fb): el halo y el borde
 //     del baño.
 //   · TODO (de fábrica sin foto debajo; con FOTO TAMBIÉN, siempre): la pieza compuesta entera pasa por la película.
+//   · SOLO LA FOTO (en: 'foto'): el filtro cae en la foto y lo de encima se queda como se puso, nítido.
 // «La foto» es el fondo con imagen, la foto a sangre de una plantilla y las capas de IMAGEN de hasta abajo.
 // La película va con sus mandos de fábrica (35 MM, papel NORMAL, sin empuje ni óptica) y una semilla por pieza: el grano
 // no cambia de un cuadro al siguiente (el GIF y el video lo llevan quieto) y la vista y lo que se saca son lo mismo.
@@ -80,8 +82,8 @@ const Revelado=(()=>{
   const bases=new Map();
   function claveBase(d,photo,k,t,w,h){
     const capas=d.objects.slice(0,k),mueve=capas.some(o=>!o.oculta&&D.capaSeMueve?.(o));
-    const {revelado,...estilo}=d.style;
-    return w+'x'+h+'|'+(mueve?t:'')+'|'+JSON.stringify([d.format,d.fondo||null,capas,estilo,d.paleta||null,photo?(photo.__fotoId||photo.src?.length||photo.width||1):0,d.photoMeta?.focus||null,d.photoMeta?.aspect||null]);
+    const {revelado,...estilo}=d.style,video=d.fondo?.medio==='video'?D.imagen?.(d.fondo.fotoId)?.currentTime:'';
+    return w+'x'+h+'|'+(mueve?t:'')+'|'+(video||'')+'|'+JSON.stringify([d.format,d.fondo||null,capas,estilo,d.paleta||null,photo?(photo.__fotoId||photo.src?.length||photo.width||1):0,d.photoMeta?.focus||null,d.photoMeta?.aspect||null]);
   }
   function fotoSola(d,photo,k,t,w,h){
     const clave=claveBase(d,photo,k,t,w,h);let e=bases.get(clave);
@@ -132,7 +134,7 @@ void main(){
   }
   const pon=(c,fuente,w,h,suave=true)=>{c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='copy';c.imageSmoothingEnabled=suave;c.drawImage(fuente,0,0,w,h);c.restore();};
   // ── PELÍCULA ──────────────────────────────────────────────────────────────────────────────────────────────────
-  function pelicula(c,canvas,d,photo,t,capas,sinFondo,id){
+  function pelicula(c,canvas,d,photo,t,capas,sinFondo,id,entera){
     const f=globalThis.flipFilm;
     if(!f?.archiveRenderer){cargaFilm().then(repinta,err=>console.error(err));return false;}
     if(!f.physics.STOCKS[id])return false;
@@ -146,7 +148,7 @@ void main(){
       const F=r.develop(g,o);if(!F)return false;
       c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-atop';c.drawImage(F,0,0,w,h);c.restore();return true;
     }
-    const {k,hay}=base(d,photo),todo=!!d.style.revelado.foto||!hay;
+    const {k,hay}=base(d,photo),todo=entera||!!d.style.revelado.foto||!hay;
     if(todo){const F=r.develop(canvas,o);if(!F)return false;pon(c,F,w,h);return true;}
     const G=grafica();if(!G)return false;
     const gl=G.gl,e=fotoSola(d,photo,k,t,w,h),cf=id+'|'+o.seed;
@@ -171,7 +173,7 @@ void main(){
     if(!c){if(rayas.size>3)rayas.clear();c=document.createElement('canvas');c.width=w;c.height=h;flipDsi.rayas(c.getContext('2d'),w,h,sh);rayas.set(clave,c);}
     return c;
   }
-  function dsi(c,canvas,d,photo,t,capas,sinFondo){
+  function dsi(c,canvas,d,photo,t,capas,sinFondo,entera){
     if(!globalThis.flipDsi)return false;
     const w=canvas.width,h=canvas.height,sw=256,sh=Math.max(64,Math.min(512,Math.round(256*h/w)&~1));
     const m=hoja('dsi',sw,sh),x=m.getContext('2d',{willReadFrequently:true}),[sx,sy,cw,ch]=recorte(w,h,sw,sh);
@@ -181,7 +183,7 @@ void main(){
     x.putImageData(new ImageData(out,sw,sh),0,0);
     const R=rayasDe(w,h,sh);
     if(sinFondo){c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.imageSmoothingEnabled=false;c.globalCompositeOperation='source-atop';c.drawImage(m,0,0,w,h);c.drawImage(R,0,0);c.restore();return true;}
-    const {k,hay}=base(d,photo),todo=!!d.style.revelado.foto||!hay;
+    const {k,hay}=base(d,photo),todo=entera||!!d.style.revelado.foto||!hay;
     if(todo){pon(c,m,w,h,false);c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.drawImage(R,0,0);c.restore();return true;}
     // LO PUESTO: la trama solo donde hay algo puesto, en la rejilla de la trama (un punto entero o nada), sobre la foto
     const L=puesto(d,photo,t,k,w,h,capas),q=hoja('dsi-mascara',sw,sh),y=q.getContext('2d',{willReadFrequently:true});
@@ -192,12 +194,37 @@ void main(){
     const e=fotoSola(d,photo,k,t,w,h);pon(c,e.B,w,h);
     c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.drawImage(z,0,0);c.restore();return true;
   }
+  // ── LAS DEMÁS CÁMARAS (camaras.js) ────────────────────────────────────────────────────────────────────────────
+  // (las que meten la imagen en una escena o en una estampilla no se pueden poner solo encima: van con todo)
+  const ESCENAS=/^(CONSOLA:(?!B128|B32|NOCHE)|PRENSA:(ENGR|INK|ISSUE|MIA))/;
+  function camara(c,canvas,d,photo,t,capas,sinFondo,entera){
+    const w=canvas.width,h=canvas.height,r=d.style.revelado;
+    if(sinFondo){
+      const g=hoja('gris',w,h),x=g.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='copy';x.fillStyle='#777';x.fillRect(0,0,w,h);x.globalCompositeOperation='source-over';x.drawImage(canvas,0,0);
+      const F=Camaras.aplica(g,d,t,canvas);if(!F)return false;
+      c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-atop';c.drawImage(F,0,0,w,h);c.restore();return true;
+    }
+    const {k,hay}=base(d,photo),F=Camaras.aplica(canvas,d,t,canvas);if(!F)return false;
+    if(entera||r.foto||!hay||ESCENAS.test(r.id)){pon(c,F,w,h);return true;}
+    const z=hoja('camara-puesto',w,h),y=z.getContext('2d');pon(y,F,w,h);
+    y.save();y.setTransform(1,0,0,1,0,0);y.globalCompositeOperation='destination-in';y.drawImage(puesto(d,photo,t,k,w,h,capas),0,0);y.restore();
+    pon(c,fotoSola(d,photo,k,t,w,h).B,w,h);c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.drawImage(z,0,0);c.restore();return true;
+  }
   // ── LA ENTRADA (Dibujo la llama al final de un dibujo entero, antes del acabado) ─────────────────────────────────
   function revela(c,canvas,d,photo,t,capas,sinFondo){
     const r=d.style.revelado;if(!r||!r.id)return false;
     if(canvas.width<2||canvas.height<2)return false;
     const t0=performance.now();let hecho=false;
-    try{hecho=r.id===DSI?dsi(c,canvas,d,photo,t,capas,sinFondo):pelicula(c,canvas,d,photo,t,capas,sinFondo,r.id);}
+    const pasa=entera=>typeof Camaras!=='undefined'&&Camaras.mia(r)?camara(c,canvas,d,photo,t,capas,sinFondo,entera)
+      :r.id===DSI?dsi(c,canvas,d,photo,t,capas,sinFondo,entera):pelicula(c,canvas,d,photo,t,capas,sinFondo,r.id,entera);
+    try{
+      const b=r.en==='foto'&&!sinFondo?base(d,photo):null;
+      if(b?.hay){   // SOLO LA FOTO: ella sola por el filtro y, encima, lo puesto tal cual
+        const L=puesto(d,photo,t,b.k,canvas.width,canvas.height,capas);
+        pon(c,fotoSola(d,photo,b.k,t,canvas.width,canvas.height).B,canvas.width,canvas.height);hecho=pasa(true);
+        c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';c.drawImage(L,0,0);c.restore();
+      }else hecho=pasa(false);
+    }
     catch(err){console.error(err);hecho=false;}
     const ms=performance.now()-t0;medida.ms=ms;medida.n++;medida.ultimo=r.id+' '+canvas.width+'×'+canvas.height+(hecho?'':' (sin revelar)');
     return hecho;
@@ -208,5 +235,5 @@ void main(){
     // (la app pide repintar su capa cuando llega una película: identidad-capa.js)
     alLlegar:fn=>{avisa=fn;},
     // ¿Se revela todo o solo lo puesto? (para la fila de REVELAR)
-    reparto:(d,photo)=>{const r=d.style.revelado;if(!r)return '';const {hay}=base(d,photo);return r.foto||!hay?'todo':'puesto';}};
+    reparto:(d,photo)=>{const r=d.style.revelado;if(!r)return '';const {hay}=base(d,photo);return r.en==='foto'&&hay?'foto':r.foto||!hay?'todo':'puesto';}};
 })();

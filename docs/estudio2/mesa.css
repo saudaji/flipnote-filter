@@ -50,7 +50,7 @@ body.soltando::after{content:'SUELTA LA FOTO O EL VIDEO';position:fixed;inset:10
   body:is(.con-capa,.con-modo) .barra :is(#verCapas,#undo,#redo){order:0}
   body.con-capa .barra .b-capa,body.con-capa .barra :is(#undo,#redo){flex:0 0 44px}
   .barra #verCapas,body.con-modo .barra .b-modo,body.con-modo .barra #modoNombre{display:none!important}
-  .barra #docTitle{flex:0 1 auto;max-width:30vw;display:block!important;text-align:left}
+  .barra #docTitle{flex:0 1 auto;min-width:44px;max-width:30vw;display:block!important;text-align:left}
   .barra #formato{margin-right:auto}
   .barra .b-listo,body.con-modo[data-modo=pieza] .barra .b-modo-pieza{width:44px}
   .barra #out{display:inline-flex!important}

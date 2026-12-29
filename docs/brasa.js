@@ -630,6 +630,8 @@ void main() {
   window.renderBrasa = renderBrasa;
   window.flipBrasa = {
     FABRICA, RAMPAS: Object.fromEntries(Object.entries(RAMPAS).map(([k, r]) => [k, r.slice()])), PARADAS, COLA: { paradas: COLA.paradas.slice(), colores: COLA.colores.slice() }, release,
+    // (el motor de ESTUDIO: una imagen quieta se dibuja siempre desde el mismo instante)
+    reinicia() { Object.assign(S, { t: 0, scroll: 0, last: {}, beat: 0, beatSeed: 0 }); },
     state: () => ({ gl: !!gl, failed, lost, canvas: canvas ? [canvas.width, canvas.height] : null, fps: +S.fps.toFixed(1), beat: +S.beat.toFixed(3), atlas: { font: atlas.font, gen: atlas.gen }, marco: { ...frame }, ...stats, ms: +stats.ms.toFixed(2) }),
     // Para las pruebas: el atlas tal cual (para mirarlo) y forzar a revisar la letra.
     _atlas: () => atlas.canvas,

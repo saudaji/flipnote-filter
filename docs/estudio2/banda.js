@@ -155,7 +155,7 @@ const Banda=(()=>{
   function filaFichas(rail,spec,antes=[]){
     specActivo=spec;
     // (en la mesa la rejilla entera ya está abajo: aquí solo van las teclas de más, como volver o el color fino)
-    if(escritorio.matches){const t=[...antes,...(spec.extra?.()||[])];if(t.length){const f=div('viva teclas');f.append(...t);rail.append(f);}return;}
+    if(escritorio.matches){const t=[...antes,...(spec.filtros?[]:spec.extra?.()||[])];if(t.length){const f=div('viva teclas');f.append(...t);rail.append(f);}return;}
     const fila=div('viva fichas');for(const a of antes)fila.append(a);
     const extra=spec.extra?.()||[];
     const libres=cabenEn(rail)-antes.length-extra.length;
@@ -507,25 +507,7 @@ const Banda=(()=>{
       rail.append(fila);
     }};
   }
-  function tabRevelar(){
-    return {id:'revelar',nombre:'REVELAR',icono:'revelar',spec:()=>{
-      const d=doc(),Rv=Revelado,f=firmaPieza(),act=d.style.revelado?.id||'';Rv.cargaFilm().catch(()=>{});
-      const ops=[{id:'',nombre:'SIN'}].concat(Rv.PELICULAS.map(([id,n])=>({id,nombre:n})),[{id:Rv.DSI,nombre:'DSI'}]);
-      return {clave:'revelar',prop:'revelar',titulo:'REVELAR',opciones:ops,actual:act,
-        aplica:id=>{if(id){d.style.revelado={...(d.style.revelado||{}),id};if(id!==Rv.DSI)Rv.pideTablas(id);}else delete d.style.revelado;},
-        sello:id=>'RV|'+id+'|'+f+'|'+(id&&id!==Rv.DSI&&!Rv.listas.has(id)?'espera':''),
-        pinta:id=>c=>{
-          if(id&&id!==Rv.DSI&&!Rv.listas.has(id)){
-            Fichas.pieza(c,v=>{delete v.style.revelado;});
-            return Rv.cargaFilm().then(()=>{Rv.pideTablas(id);return new Promise(ok=>{let n=0;const mira=()=>{if(Rv.listas.has(id)||++n>60)ok();else setTimeout(mira,300);};mira();});});
-          }
-          Fichas.pieza(c,v=>{if(id)v.style.revelado={id};else delete v.style.revelado;});
-        },
-        // (con una foto debajo se revela LO PUESTO; FOTO TAMBIÉN pasa también la foto por la película)
-        extra:act&&Rv.base(d,photo).hay?()=>[tecla('rev-foto',{icono:'foto',texto:'FOTO',desc:'FOTO TAMBIÉN: la foto también pasa por la película',pulsada:!!d.style.revelado?.foto,
-          fn:()=>{checkpoint();const r={...d.style.revelado};if(r.foto)delete r.foto;else r.foto=true;d.style.revelado=r;editorDirty=true;saved();drawRail();}})]:null};
-    }};
-  }
+  const tabRevelar=()=>({id:'revelar',nombre:'FILTROS',icono:'revelar',spec:()=>Filtros.spec(false)});   // (filtros.js)
   function tabPiezaMas(extra){
     const d=doc(),plantilla=d.objects.some(o=>o.role);
     return {id:'mas',nombre:'MÁS',icono:'mas',extra,fila:rail=>{
@@ -693,6 +675,7 @@ const Banda=(()=>{
   // La rejilla de una lista, sin desplazamiento lateral. Una lista larga (más de las que caben en la hoja: 24) lleva
   // RECIENTES arriba; las cortas caben enteras y lo reciente ya va primero en la fila viva.
   function rejillaDe(s,el){
+    if(s.filtros){Filtros.rejilla(s,el,fichaDe);return;}
     const rec=(leeRecientes()[s.prop]||[]).filter(id=>s.opciones.some(x=>x.id===id)).slice(0,6);
     if(rec.length&&s.opciones.length>24){
       const t=document.createElement('h3');t.textContent='RECIENTES';const r=div('rejilla recientes',{'aria-label':'Recientes · '+s.titulo});
@@ -718,7 +701,7 @@ const Banda=(()=>{
   function hoja(rail,host){
     const el=div('hoja2'),ctx=moduloActual||contexto();el.dataset.hoja=panel;
     if(panel==='todas'&&specActivo){
-      const s=specActivo;el.append(cabezaHoja(s.titulo+' · '+s.opciones.length,s.cabeza?.()||[]));
+      const s=specActivo;el.append(cabezaHoja(s.filtros?s.titulo:s.titulo+' · '+s.opciones.length,s.cabeza?.()||[]));
       const cuerpo=div('cuerpo-hoja');rejillaDe(s,cuerpo);el.append(cuerpo);
     }else if(panel==='fino'&&finoCs){
       const cs=finoCs;let tomado=false;
@@ -744,7 +727,7 @@ const Banda=(()=>{
       const x=Foto.objetivo();el.classList.add('hoja-ajustes');el.append(cabezaHoja('AJUSTES',escritorio.matches?[]:Foto.teclasDe(x)));
       const cuerpo=div('cuerpo-hoja');if(escritorio.matches)Foto.columna(cuerpo,x);else cuerpo.append(Foto.rejilla(x));el.append(cuerpo);
     }else if(panel==='pelicula'&&Foto.hay()){
-      const s=Foto.spec();el.append(cabezaHoja('PELÍCULA',[Foto.teclaAntes()]));const cuerpo=div('cuerpo-hoja');rejillaDe(s,cuerpo);el.append(cuerpo);
+      const s=Foto.spec();el.append(cabezaHoja('FILTROS',[Foto.teclaAntes()]));const cuerpo=div('cuerpo-hoja');rejillaDe(s,cuerpo);el.append(cuerpo);
     }else if(panel==='corte'&&Foto.esVideo()){
       el.append(cabezaHoja('CORTE'));const cuerpo=div('cuerpo-hoja');cuerpo.append(Pista.hazla());el.append(cuerpo);
     }else if(panel.startsWith('mando:')&&object()){
@@ -758,7 +741,7 @@ const Banda=(()=>{
   // En la computadora: la hoja completa de la pestaña abierta, siempre a la vista en la columna.
   function panelEscritorio(host){
     if(specActivo){
-      const s=specActivo,el=div('hoja2 fija'),cab=div('hoja-cabeza'),t=document.createElement('strong');t.textContent=s.titulo+' · '+s.opciones.length;cab.append(t,...(s.cabeza?.()||[]));
+      const s=specActivo,el=div('hoja2 fija'),cab=div('hoja-cabeza'),t=document.createElement('strong');t.textContent=s.filtros?s.titulo:s.titulo+' · '+s.opciones.length;cab.append(t,...(s.cabeza?.()||[]));
       el.append(cab);rejillaDe(s,el);host.append(el);
     }else if(colorActivo){
       const cs=colorActivo,el=div('hoja2 fija');let tomado=false;const cab=div('hoja-cabeza'),t=document.createElement('strong');t.textContent=cs.titulo;cab.append(t);el.append(cab);
@@ -767,12 +750,12 @@ const Banda=(()=>{
   }
   // La cabeza de la columna con una capa elegida: qué es, y ✓ para soltarla (los demás mandos van en la barra).
   function cabezaMesa(ctx){const c=div('hoja-cabeza'),t=document.createElement('strong');t.textContent=ctx.titulo;c.append(t);return c;}
-  // En la computadora, con una foto o un video de base y nada elegido: AJUSTES · PELÍCULA · ENCUADRE · PIEZA.
+  // En la computadora, con una foto o un video de base y nada elegido: AJUSTES · FILTROS · ENCUADRE · PIEZA.
   let columnaDe='ajustes';
   function columna(c){Riel.sueltaHerramienta();selected=null;modo='';sub=null;panel='';if(c)columnaDe=c;else if(columnaDe==='pieza')columnaDe='ajustes';info();drawRail();editorDirty=true;}
   function columnaFoto(host){
     const tabs=div('pestanas columna segmentos',{role:'tablist','aria-label':Foto.esVideo()?'El video':'La foto'});
-    for(const [id,nombre,icono] of [['ajustes','AJUSTES','ajustes'],['pelicula','PELÍCULA','revelar'],['encuadre','ENCUADRE','encuadre'],['pieza','PIEZA','pieza']]){
+    for(const [id,nombre,icono] of [['ajustes','AJUSTES','ajustes'],['pelicula','FILTROS','revelar'],['encuadre','ENCUADRE','encuadre'],['pieza','PIEZA','pieza']]){
       const b=tecla('col-'+id,{icono,texto:nombre,desc:nombre,fn:()=>columna(id)});b.setAttribute('role','tab');b.setAttribute('aria-selected',String(columnaDe===id));tabs.append(b);
     }
     host.append(tabs);const el=div('hoja2 fija columna-foto');
@@ -792,7 +775,7 @@ const Banda=(()=>{
     const cab=div('hoja-cabeza'),t=document.createElement('strong');t.textContent='PIEZA';cab.append(t);el.append(cab);
     const tabs=pestanas(ctx,p,id=>{pestanaPieza=id;drawRail();});tabs.classList.add('columna');el.append(tabs);
     const tmp=div('cuerpo-columna');
-    if(p.spec){const s=p.spec();specActivo=s;const extra=s.extra?.()||[];if(extra.length){const f=div('viva teclas');f.append(...extra);tmp.append(f);}rejillaDe(s,tmp);specActivo=null;}
+    if(p.spec){const s=p.spec();specActivo=s;const extra=s.filtros?[]:s.extra?.()||[];if(extra.length){const f=div('viva teclas');f.append(...extra);tmp.append(f);}rejillaDe(s,tmp);specActivo=null;}
     else p.fila(tmp);
     el.append(tmp);host.append(el);colorActivo=null;
   }

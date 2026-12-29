@@ -544,6 +544,8 @@ void main() {
   window.renderEspectro = renderEspectro;
   window.flipEspectro = {
     FABRICA, PASOS, PALETA: PALETA.slice(), release,
+    // (el motor de ESTUDIO: una imagen quieta se dibuja siempre desde el mismo instante)
+    reinicia() { Object.assign(S, { last: null, t: 0, phase: 0, giro: 0, beat: 0, lo: null, hi: null, frame: 0 }); SC.at = -1e9; SC.range = null; },
     // Para las pruebas: una imagen tal cual por la señal compuesta y la tele, sin colorizar (opciones:
     // outW, outH, croma, cuadro: 0 o 1, la paridad de la fase).
     compuesta: (source, srcW, srcH, ctx, options) => frame(source, srcW, srcH, ctx, false, options || {}, true),

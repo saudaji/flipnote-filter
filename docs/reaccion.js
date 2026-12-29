@@ -367,6 +367,8 @@
   window.renderReaccion = renderReaccion;
   window.flipReaccion = {
     reset, set, probe,
+    // (el motor de ESTUDIO: una imagen quieta se dibuja siempre desde el mismo instante)
+    reinicia() { if (U) { reset(); Rx.fill(0); } S.motion = 0; S.at = -1e9; S.seed = 0x2F6E2B1; },
     options: () => ({ ...opt }),
     palettes: () => Object.fromEntries(Object.entries(PALETTES).map(([id, pal]) => [id, pal.label])),
     state: () => ({ invert: opt.invert, palette: opt.palette, frame: S.frame, steps: S.steps, alive: +S.alive.toFixed(3), motion: +S.motion.toFixed(4), pulse: +S.pulse.toFixed(2), ms: +S.ms.toFixed(2), grid: [GW, GH] }),

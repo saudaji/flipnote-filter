@@ -530,6 +530,8 @@
   window.renderConsola = renderConsola;
   window.flipConsola = {
     release, variants: VARIANTS,
+    // (el motor de ESTUDIO: una imagen quieta se dibuja siempre desde el mismo instante)
+    reinicia() { low.fresh = true; mesh.off?.fill(0); mesh.hold?.fill(0); hud.alert = 0; hud.prev = null; },
     state: () => ({ gl: !!gl, failed, lost, ...stats, ms: +stats.ms.toFixed(2), face: { state: face.state, ms: +face.ms.toFixed(1), points: face.picks ? face.picks.length : 0, seen: performance.now() - face.seenAt < 450, error: face.error } }),
     // Para las pruebas: una cara a mano (478 puntos x,y de 0 a 1), sin cargar el rastreador.
     // El marco de juego: encenderlo, apagarlo, y lo que marca.

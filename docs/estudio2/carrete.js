@@ -49,6 +49,7 @@ const Carrete = (() => {
   function registraSalida(s){if(!s||typeof s.saca!=='function')throw new Error('Carrete.registraSalida pide saca');const i=extras.findIndex(x=>x.id===s.id);if(i>=0)extras.splice(i,1);extras.push(s);}
   // Sale la pieza que se ve: su imagen y, si se mueve, su GIF y su video. Con juego: la imagen en los cinco formatos.
   async function make(d,photo,progress,juego=false){
+    if(typeof Camaras!=='undefined')await Camaras.prepara(d,photo);   // (lo que sale lleva su filtro: si la cámara apenas viene en camino, se espera)
     const deMas=extras.filter(s=>{try{return !!s.cuando?.(d);}catch(_){return false;}});
     const title=d.objects.find(o=>o.role==='title'&&!o.oculta)?.text||d.objects.find(o=>o.tipo==='texto'&&o.texto?.trim())?.texto.trim().split('\n')[0]||'PIEZA',mueve=Dibujo.seMueve(d)&&!deMas.some(s=>s.sinMovimiento);   // (en blanco: su primer texto)
     const base='flip-'+title.toLocaleLowerCase('es').normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)+'-'+Date.now().toString(36);

@@ -1,6 +1,6 @@
 'use strict';
 // FOTO Y VIDEO A LA MANO. Con una foto o un video de base, sus mandos están a un toque: en el teléfono, una fila encima
-// de AÑADIR (AJUSTES · PELÍCULA · CORTE · ENCUADRE); en la computadora, la columna de la derecha. Una foto puesta como
+// de AÑADIR (AJUSTES · FILTROS · CORTE · ENCUADRE); en la computadora, la columna de la derecha. Una foto puesta como
 // capa lleva los mismos AJUSTES en sus pestañas. Las cuentas están en ajustes.js; aquí solo se mandan.
 const Foto=(()=>{
   const doc=()=>state.doc,escritorio=matchMedia('(min-width:821px)');
@@ -79,25 +79,15 @@ const Foto=(()=>{
   requestAnimationFrame(pintaHisto);
   // Los AJUSTES en la columna de la computadora (con su histograma) o en la hoja del teléfono.
   function columna(host,x){const c=document.createElement('div');c.className='viva teclas';c.append(...teclasDe(x));host.append(histo,c,rejilla(x));}
-  // PELÍCULA: la foto (y todo lo puesto) revelada con las películas de la cámara.
-  function spec(){
-    const Rv=Revelado,d=doc(),act=d.style.revelado?.id||'',f=JSON.stringify([d.format,d.fondo,d.objects.length,d.style.finish]);Rv.cargaFilm().catch(()=>{});
-    const espera=id=>id&&id!==Rv.DSI&&!Rv.listas.has(id);
-    return {clave:'pelicula-foto',prop:'revelar',titulo:'PELÍCULA',opciones:[{id:'',nombre:'SIN'}].concat(Rv.PELICULAS.map(([id,nombre])=>({id,nombre})),[{id:Rv.DSI,nombre:'DSI'}]),actual:act,
-      aplica:id=>{if(id){d.style.revelado={id,foto:true};if(id!==Rv.DSI)Rv.pideTablas(id);}else delete d.style.revelado;},
-      sello:id=>'PF|'+id+'|'+f+'|'+(espera(id)?'espera':''),
-      pinta:id=>c=>{
-        if(espera(id)){Fichas.pieza(c,v=>{delete v.style.revelado;});return Rv.cargaFilm().then(()=>{Rv.pideTablas(id);return new Promise(ok=>{let n=0;const mira=()=>{if(Rv.listas.has(id)||++n>60)ok();else setTimeout(mira,300);};mira();});});}
-        Fichas.pieza(c,v=>{if(id)v.style.revelado={id,foto:true};else delete v.style.revelado;});
-      }};
-  }
+  // FILTROS: la foto (y todo lo puesto) por cualquiera de las cámaras de FLIP (filtros.js).
+  const spec=()=>Filtros.spec(true);
   // LA FILA DE LA BASE (teléfono): a un toque de la foto, sin entrar a ningún lado.
   function fila(rail){
     const f=base();if(!f)return;
     const el=document.createElement('div');el.className='viva teclas base-foto';el.setAttribute('role','toolbar');el.setAttribute('aria-label',esVideo()?'El video':'La foto');
     const abre=p=>()=>{panel=p;drawRail();};
     el.append(T('ajustes',{icono:'ajustes',texto:'AJUSTES',desc:'Luz y color',pulsada:Ajustes.activo(f.ajustes)||null,fn:abre('ajustes')}),
-      T('pelicula',{icono:'revelar',texto:'PELÍCULA',desc:'Revelar con una película de la cámara',pulsada:doc().style.revelado?.foto||null,fn:abre('pelicula')}));
+      T('pelicula',{icono:'revelar',texto:'FILTROS',desc:'Todas las cámaras de FLIP: digitales, de película y tus looks',pulsada:!!doc().style.revelado||null,fn:abre('pelicula')}));
     if(esVideo())el.append(T('corte',{icono:'corte',texto:'CORTE',desc:'Recortar el video, su velocidad y su sonido',pulsada:f.tramo||f.vel||f.mudo?true:null,fn:abre('corte')}));
     else el.append(T('auto',{icono:'auto',texto:'AUTO',desc:'AUTO: arregla luz y color de un toque (otra vez, lo quita)',pulsada:esAuto(f)||null,fn:()=>auto(f)}));
     el.append(T('encuadrar',{icono:'encuadre',texto:'ENCUADRE',desc:'Mover y acercar dentro del formato',fn:()=>Banda.encuadra()}));

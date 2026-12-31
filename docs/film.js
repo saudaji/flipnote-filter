@@ -2319,6 +2319,25 @@
             rgb = srgbDe(light*min(aim/max(y,1.e-9),1./max(1.e-9,max(light.r,max(light.g,light.b)))));
           }
         }`;
+  // F10 · Sesgo de la copia en cine chico. Para la componente común
+  // de los cristales, dos nodos a ±σ reproducen la media y la varianza.
+  // Las dos interpolaciones de grumos1 dejan σ = 1.5·26/35 = 39/35.
+  const SMALL_PAPER = `
+      float projectedRoot(vec3 n) {
+        return texture(uLink, printAxis(clamp(n - uShift, 0., 1.)) * uPrintAt.x + uPrintAt.y).a;
+      }
+      float paperBias(vec3 center, vec3 qf, vec3 sig, vec3 coarse, vec3 fine) {
+        vec3 clump = smoothstep(.06, .32, qf) * (39./35. * uClump.y);
+        vec3 b = 1.10 * sig * sig;
+        vec3 m = center - b * (1. - center);
+        vec3 d = (1. + b) * uTie.x * sqrt(coarse*coarse * (uCry.w*uCry.w + clump*clump) + fine*fine * (uCryF.z*uCryF.z));
+        float c = projectedRoot(center), a = projectedRoot(m-d), z = projectedRoot(m+d);
+        // La tabla lleva √Y. Pasar su segunda diferencia al código
+        // sRGB, proporcional a (√Y)^(5/6) en esta zona del papel.
+        float k = .5*(a+z) - c - (z-a)*(z-a)/(48.*max(c,1.e-6));
+        return max(0.,k) * (1. - smoothstep(.09,.18,c*c));
+      }`;
+
   const TOE_COLOR = project => `
         vec3 l = H * uWhite;
         float M = max(l.r,max(l.g,l.b));
@@ -2763,7 +2782,7 @@ ${PHASE_MODES}
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver, gamut, tone, flare, timed) => (timed ? MOVIE : HEAD) + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
+    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver, gamut, tone, flare, timed, smallPaper) => (timed ? MOVIE : HEAD) + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
       uniform sampler3D uPrint;${project ? ' uniform sampler3D uLink;' : ''} uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -2823,7 +2842,7 @@ ${PHASE_MODES}
       uniform vec2 uMatiz;${tone ? ' uniform float uHueScale;' : ''}
       vec3 linDe(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
       vec3 srgbDe(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
-      ${flare ? 'uniform highp sampler2D uFlare; uniform vec3 uFlareK, uFlareWhite;' : ''}${toe ? 'uniform vec3 uWhite; uniform float uGain83;' : ''}${toe || reader ? MATCH_LIGHT : ''}${reader ? PRINT_GRAIN(project) : ''}${resized ? READ_DITHER : ''}vec3 oklab(vec3 c) {
+      ${flare ? 'uniform highp sampler2D uFlare; uniform vec3 uFlareK, uFlareWhite;' : ''}${toe ? 'uniform vec3 uWhite; uniform float uGain83;' : ''}${smallPaper ? SMALL_PAPER : ''}${toe || reader ? MATCH_LIGHT : ''}${reader ? PRINT_GRAIN(project) : ''}${resized ? READ_DITHER : ''}vec3 oklab(vec3 c) {
         vec3 q = pow(max(vec3(dot(c, vec3(.4122214708, .5363325363, .0514459929)), dot(c, vec3(.2119034982, .6806995451, .1073969566)), dot(c, vec3(.0883024619, .2817188376, .6299787005))), 0.), vec3(1. / 3.));
         return vec3(dot(q, vec3(.2104542553, .7936177850, -.0040720468)), dot(q, vec3(1.9779984951, -2.4285922050, .4505937099)), dot(q, vec3(.0259040371, .7827717662, -.8086757660)));
       }
@@ -2873,7 +2892,7 @@ ${gamut ? `        vec3 d = c-o;
         xe -= uEdge * dot(texture(uBath, vUv).rgb * uRange - spread, vec3(1. / 3.));`}`}
         ${silver && !simple ? 'vec3 n = vec3(curveAt(xe.r).r);' : 'vec3 n = curve(xe);'}${toe ? ' vec3 cleanN = n;' : ''}
         if (uMode > 1.5) { o = vec4(clamp((x + 3.) / 6., 0., 1.), 1.); return; }       // (pruebas: la exposición)
-        ${adj ? 'n += adyacencia();' : ''}
+        ${adj ? 'n += adyacencia();' : ''}${smallPaper ? ' vec3 centerN = n; float bias = 0.;' : ''}
         // D · el grano: dos tamaños de grumo; su fuerza sale de la tabla (cristales revelados) y del formato
         if (uNoise.x > .5) {
           ${germs && !simple ? 'n += germEdge(n, xe);' : ''}${reader ? '' : germs && !silver ? germSample : `float uSeed = uSeeds.y;
@@ -2889,15 +2908,15 @@ ${gamut ? `        vec3 d = c-o;
             // sueltos); en los medios, esa aglomeración es la misma que en ½ CUADRO: así el grano grueso no
             // baja al achicar el cuadro.
             vec3 qf = lookup(xe, QFAST);
-            vec3 grain = lookup(xe, COARSE) * (uCry.w * cristales(gl_FragCoord.xy, uCry.x, uCry.y, uMc, qf, uSeed + 91.) + smoothstep(.06, .32, qf) * uClump.y * grumos1(gl_FragCoord.xy * uClump.x, uSeed + 251.))
-                       + lookup(xe, FINE) * uCryF.z * cristales(gl_FragCoord.xy, uCryF.x, uCryF.y, uMf, lookup(xe, QMID), uSeed);
+            ${smallPaper ? 'vec3 coarse = lookup(xe, COARSE), fine = lookup(xe, FINE);\n            ' : ''}vec3 grain = ${smallPaper ? 'coarse' : 'lookup(xe, COARSE)'} * (uCry.w * cristales(gl_FragCoord.xy, uCry.x, uCry.y, uMc, qf, uSeed + 91.) + smoothstep(.06, .32, qf) * uClump.y * grumos1(gl_FragCoord.xy * uClump.x, uSeed + 251.))
+                       + ${smallPaper ? 'fine' : 'lookup(xe, FINE)'} * uCryF.z * cristales(gl_FragCoord.xy, uCryF.x, uCryF.y, uMf, lookup(xe, QMID), uSeed);
             n += uCry.z * uTie.x * grain;
             if (uMono < .5) {
               vec3 sig = uNoise.z * lookup(xe, NOISE);
               n += sig * colorDe(grumos(p, uSeed + 173.));
               // (el papel no responde parejo: el brillo crece más hacia lo claro que lo que baja hacia lo
               //  oscuro, y un grano simétrico en el negativo levantaría la media de las sombras; se descuenta)
-              if (uCry.z > 0.) n -= 1.10 * sig * sig * (1. - n);
+              if (uCry.z > 0.) n -= 1.10 * sig * sig * (1. - n);${smallPaper ? '\n              bias = paperBias(centerN, qf, sig, coarse, fine);' : ''}
             }
           }
           ${grano ? `else {
@@ -2928,7 +2947,10 @@ ${gamut ? `        vec3 d = c-o;
         }
         if (uMode > .5) { o = vec4(clamp(n, 0., 1.), 1.); return; }                    // (pruebas: el negativo)
         ${tone ? 'float dose = uMatiz.x * smoothstep(0., 2., uHueScale * dot(H, vec3(.2126,.7152,.0722)));\n        ' : ''}// E · la ampliadora centra el negativo (uShift) y el papel lo vuelve positivo
-        ${project ? `vec4 link = texture(uLink, clamp(n - uShift, 0., 1.) * uPrintAt.x + uPrintAt.y);
+        ${project ? `vec4 link = texture(uLink, clamp(n - uShift, 0., 1.) * uPrintAt.x + uPrintAt.y);${smallPaper ? `
+        // Restar el sesgo en luz de copia sin cruzar el negro del papel.
+        float room = max(0., link.a - texture(uLink, vec3(uPrintAt.y)).a);
+        link.a -= bias * room / max(1.e-8, room+bias);` : ''}
         vec3 rgb = texture(uPrint, link.rgb * uPrintAt.x + uPrintAt.y).rgb;
         float over = max(link.r, max(link.g, link.b)) - uMatiz.y;
         if (${tone ? 'dose' : 'uMatiz.x'} > 0. && over > 0.) rgb = conMatiz(rgb, texture(uPrint, max(link.rgb - over, 0.) * uPrintAt.x + uPrintAt.y).rgb, ${tone ? 'dose' : 'uMatiz.x'});
@@ -3740,10 +3762,12 @@ ${gamut ? `        vec3 d = c-o;
     const gamut = F83.gama && highlights, tone = F83.matiz && highlights;
     const flare = F83.falda && opt && G.float && o.resplandor > 0 && !o.mode && stock.kind === 'negative'
       && film.key !== 'OCASO400' && !!(set.print.coord || rays);
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '') + (gamut ? 'Gamut' : '') + (tone ? 'Tone' : '') + (flare ? 'Flare' : '') + (timed ? 'Cine' : '');
+    const smallPaper = F83.positiva && set.print.coord && stock.kind === 'negative' && format.small
+      && o.grain !== false && !o.mode && !scan && !physics.PAPERS[paperIx]?.cine;
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '') + (gamut ? 'Gamut' : '') + (tone ? 'Tone' : '') + (flare ? 'Flare' : '') + (timed ? 'Cine' : '') + (smallPaper ? 'SmallPaper' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut, tone, flare, timed), G.float ? null : lu, G.float ? null : white), set.grid)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut, tone, flare, timed, smallPaper), G.float ? null : lu, G.float ? null : white), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);

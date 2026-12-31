@@ -29,7 +29,7 @@ const CrudoFilm = (() => {
     let ev = flipSensorCrudo.mide(r);
     try { vista = await flipCrudo.abre(file); const im = await createImageBitmap(vista.blob); if (Math.abs(im.width / im.height - m.w / m.h) < 0.03) ev = flipSensorCrudo.casa(r, im); im.close(); } catch (_) {}
     // (varios teléfonos traen dentro solo una vista chica: entonces la foto de trabajo también sale del sensor)
-    if (!vista || Math.max(vista.w, vista.h) < 0.6 * Math.max(m.w, m.h) || Math.abs(vista.w / vista.h - m.w / m.h) > 0.03) { const c = flipSensorCrudo.imagen(r, 4096, ev), blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.95)); vista = { blob, w: c.width, h: c.height, propia: true }; c.width = c.height = 0; }
+    if (!vista || Math.max(vista.w, vista.h) < 0.6 * Math.max(m.w, m.h) || Math.abs(vista.w / vista.h - m.w / m.h) > 0.03) { const c = flipSensorCrudo.imagen(r, 4096, ev), blob = await flipCrudo.comprime(c); vista = { blob, w: c.width, h: c.height, propia: true }; c.width = c.height = 0; }
     const id = await flipProyectos.guardaFoto(new Blob([file], { type: TIPO })); guarda(id, r);
     return { foto: vista.blob, w: vista.w, h: vista.h, propia: !!vista.propia, id, ev: +ev.toFixed(3) };
   }

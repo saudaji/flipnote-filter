@@ -133,7 +133,7 @@ async function ingest(file,destino='foto'){
     c.width=Math.max(1,Math.round(im.width*r));c.height=Math.max(1,Math.round(im.height*r));c.getContext('2d').drawImage(im,0,0,c.width,c.height);
     const png=capa&&/png|webp|gif/.test(file.type);   // (una imagen con transparencia la conserva como capa)
     const tal=fondo&&/^image\/(jpeg|png|webp)$/.test(file.type)&&Math.max(im.width,im.height)<=4096;   // (FONDO: la foto tal cual hasta 4096, sin lienzo de por medio: SACAR › MÁXIMO la saca a su medida. salida-grande.js)
-    const blob=tal?file:await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('foto')),png?'image/png':'image/jpeg',fondo||capa?.85:.76));c.width=0;c.height=0;
+    const blob=tal?file:await flipCrudo.comprime(c,png?'image/png':'image/jpeg',fondo||capa?.85:.76);c.width=0;c.height=0;
     const id=await P.guardaFoto(blob),img=await P.imagen(id);
     if(!img)throw new Error('foto');if(rev!==ingestRevision)return;
     if(capa){   // IMAGEN: la foto como una capa más, al centro y elegida
@@ -184,7 +184,7 @@ async function abreBase(file){
     const lado=Math.max(im.naturalWidth,im.naturalHeight);let blob=file;
     if(lado>4096||!/^image\/(jpeg|png|webp)$/.test(file.type)){
       const k=Math.min(1,4096/lado),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
-      const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);blob=await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('foto')),'image/jpeg',.95));c.width=0;c.height=0;
+      const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);blob=await flipCrudo.comprime(c);c.width=0;c.height=0;
     }
     const id=await P.guardaFoto(blob),img=await P.imagen(id);if(!img)throw new Error('foto');if(rev!==ingestRevision)return false;
     const d=docEnBlanco();d.format=D.formatoPara(img.naturalWidth/img.naturalHeight,true);d.fondo={tipo:'imagen',fotoId:id,x:.5,y:.5,escala:1,...(crudo?{crudo:{fotoId:crudo.id,ev:crudo.ev}}:{})};

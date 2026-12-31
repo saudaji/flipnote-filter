@@ -62,8 +62,9 @@ globalThis.flipCrudo = (() => {
   }
   async function abre(file) {
     const b = new Uint8Array(await file.arrayBuffer()), hay = [];
-    for (let i = b.indexOf(0xFF); i >= 0 && i < b.length - 12; i = b.indexOf(0xFF, i + 1)) {
-      if (b[i + 1] !== 0xD8 || b[i + 2] !== 0xFF) continue;
+    // (un bucle liso y no indexOf: en un RAW hay un 0xFF cada 256 bytes, y esas llamadas costaban 12 s en un teléfono)
+    for (let i = 0, fin = b.length - 12; i < fin; i++) {
+      if (b[i] !== 0xFF || b[i + 1] !== 0xD8 || b[i + 2] !== 0xFF) continue;
       const m = medida(b, i); if (m) hay.push({ i, ...m });
     }
     hay.sort((x, y) => y.w * y.h - x.w * x.h || x.i - y.i);
@@ -88,6 +89,19 @@ globalThis.flipCrudo = (() => {
     while (p + 4 < b.length && b[p] === 0xFF && b[p + 1] !== 0xDA) { const largo = b[p + 2] << 8 | b[p + 3]; if (largo < 2) return false; if (j > p && j < p + 2 + largo) return true; p += 2 + largo; }
     return false;
   }
+  // Un lienzo a archivo, en un hilo aparte. En la página, Chrome deja toBlob para cuando no haya nada que animar, y con la
+  // portada de ESTUDIO en movimiento eso eran 13 segundos por foto en un Pixel; en el hilo, 0.2.
+  const HILO = "onmessage=async e=>{try{const m=e.data.m,c=new OffscreenCanvas(m.width,m.height);c.getContext('2d').drawImage(m,0,0);postMessage(await c.convertToBlob({type:e.data.t,quality:e.data.q}))}catch(x){postMessage(null)}}";
+  async function comprime(c, tipo = 'image/jpeg', q = 0.95) {
+    const aqui = () => new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('foto'))), tipo, q));
+    if (typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') return aqui();
+    let w = null, u = '';
+    try {
+      const m = await createImageBitmap(c); u = URL.createObjectURL(new Blob([HILO], { type: 'text/javascript' })); w = new Worker(u);
+      const b = await new Promise((ok, no) => { w.onmessage = e => ok(e.data); w.onerror = no; w.postMessage({ m, t: tipo, q }, [m]); });
+      return b && b.type === tipo ? b : await aqui();
+    } catch (_) { return aqui(); } finally { w?.terminate(); if (u) URL.revokeObjectURL(u); }
+  }
   async function imagen(blob) {
     const u = URL.createObjectURL(blob), im = new Image();
     try { im.src = u; await im.decode(); return im; } finally { setTimeout(() => URL.revokeObjectURL(u), 4000); }
@@ -98,8 +112,8 @@ globalThis.flipCrudo = (() => {
     const x = c.getContext('2d');
     x.setTransform(...({ 2: [-1, 0, 0, 1, W, 0], 3: [-1, 0, 0, -1, W, H], 4: [1, 0, 0, -1, 0, H], 5: [0, 1, 1, 0, 0, 0], 6: [0, 1, -1, 0, H, 0], 7: [0, -1, -1, 0, H, W], 8: [0, -1, 1, 0, 0, W] })[o]);
     x.drawImage(im, 0, 0, W, H);
-    const blob = await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('foto')), 'image/jpeg', .95)), r = { blob, w: c.width, h: c.height };
+    const blob = await comprime(c), r = { blob, w: c.width, h: c.height };
     c.width = 0; c.height = 0; return r;
   }
-  return { es, abre, ACEPTA, EXT };
+  return { es, abre, comprime, ACEPTA, EXT };
 })();

@@ -7,8 +7,11 @@
 //   · Solo en CÁMARA · VIDEO, y solo si la cámara llega de verdad lenta (se mide; con luz normal no toca nada).
 //   · La luz que se busca es la que daba el automático: se mide antes y el ISO se afina midiendo la imagen, porque lo que
 //     publica la pista en automático no es de fiar. Tope: ISO_MAX (más allá, el ruido pesa más que la fluidez).
-//   · Entra en el visor, nunca a media toma: un salto de exposición se vería en el archivo. Dentro de una toma solo
-//     sigue la luz, a pasos chicos, y suelta si la escena se aclara.
+//   · Entra en el visor y también a media toma, si se empezó con luz y se pasó a lo oscuro. Ahí el salto de exposición se
+//     vería en el archivo: se parte del ISO del codo (el equivalente al automático cuando apenas se frena, que se aprende
+//     por cámara) y se corrige de a medio paso de luz (de un golpe solo si se quedó lejísimos: mejor un
+//     instante que varios segundos). Ya asentado, sigue la luz a pasos chicos, y
+//     suelta si la escena se aclara.
 //   · Si no alcanza con el ISO, o la cámara no se acelera, vuelve al automático.
 //   · Al salir de VIDEO, encender la luz, ocultar la app o cambiar de cámara: exposición continua.
 (function () {
@@ -20,9 +23,12 @@
   const LATENCIA = 12;                // cuadros que tarda el sensor en aplicar una orden
   const AFINA_EV = 0.08, SIGUE_EV = 0.2, FALTA_EV = 0.5;
   const PASO_TOMA_EV = 1 / 6;         // lo más que se mueve de una vez con una toma en marcha
+  const PASO_ENTRA_EV = 1 / 2;        // lo mismo, en las primeras correcciones después de entrar a media toma
+  const ISO_CODO = 600;               // sin nada aprendido (Pixel 10, medido: de 530 a 690)
   const PAUSA = 20000;                // ms sin reintentar cuando el ISO no alcanzó
   const S = { activa: true, track: null, caps: null, fase: 'fuera', via: '', turno: 0, lazo: 0, cuadro: 0, espera: 0, ini: null, fps: 0, lentas: 0,
-    luces: [], objetivo: 0, iso: 0, isoBase: 0, isoUltimo: ISO_INICIO, lecturas: [], afina: 0, fpsAntes: 0, vistas: 0, pausa: 0, no: new WeakSet(), log: [] };
+    luces: [], objetivo: 0, iso: 0, isoBase: 0, isoUltimo: ISO_INICIO, lecturas: [], afina: 0, fpsAntes: 0, vistas: 0, pausa: 0, no: new WeakSet(), log: [],
+    rapida: false, codo: false, entra: 0, codos: new Map() };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const snap = (v, r) => clamp(r.step > 0 ? r.min + Math.round((v - r.min) / r.step) * r.step : v, r.min, r.max);
   const pista = () => (typeof stream !== 'undefined' && stream && stream.getVideoTracks()[0]) || null;
@@ -80,7 +86,7 @@
       S.no.add(track); suelta('la cámara no quiso');
     });
   }
-  function reinicia(fase) { S.fase = fase; S.ini = null; S.fps = 0; S.lentas = 0; S.luces = []; S.lecturas = []; S.afina = 0; S.vistas = 0; S.isoBase = 0; }
+  function reinicia(fase) { S.fase = fase; S.ini = null; S.fps = 0; S.lentas = 0; S.luces = []; S.lecturas = []; S.afina = 0; S.vistas = 0; S.isoBase = 0; S.entra = 0; S.codo = false; }
   function suelta(motivo) {
     const track = S.track, estaba = S.fase === 'puesta';
     S.turno++; reinicia('mira'); S.espera = S.cuadro + 3 * LATENCIA;       // (que el automático se asiente antes de volver a medir)
@@ -100,8 +106,8 @@
   }
   function mira(meta) {
     if (S.cuadro < S.espera || performance.now() < S.pausa) { S.ini = null; return; }
-    if (cadencia(meta)) S.lentas = S.fps < LENTA ? S.lentas + 1 : 0;
-    if (!S.lentas || grabando() || typeof _flipRecStarting !== 'undefined' && _flipRecStarting) { S.luces = []; return; }
+    if (cadencia(meta)) { S.lentas = S.fps < LENTA ? S.lentas + 1 : 0; if (!S.lentas) S.rapida = true; }
+    if (!S.lentas || typeof _flipRecStarting !== 'undefined' && _flipRecStarting) { S.luces = []; return; }
     if (S.cuadro % 2) return;
     const via = S.via, l = luz();
     if (via !== S.via) S.luces = [];
@@ -109,9 +115,12 @@
     if (S.luces.length > 3) S.luces.shift();
     if (S.lentas < 2 || S.luces.length < 3) return;
     const o = S.luces.slice().sort((a, b) => a - b);
-    if (o[2] - o[0] > 0.05 * o[2]) return;                                  // (el automático todavía se mueve)
+    const toma = grabando();
+    if (o[2] - o[0] > (toma ? 0.25 : 0.05) * o[2]) return;                  // (el automático todavía se mueve; en una toma, la cámara también)
     S.objetivo = Math.max(o[1], 1e-5); S.fpsAntes = S.fps; S.fase = 'puesta'; S.afina = 5; S.ini = null; S.vistas = 0;
-    pon(snap(S.isoUltimo, S.caps.iso), 'toma');
+    // (de rápida a lenta: el automático apenas pasó el codo. Si ya venía lenta, lo último que sirvió)
+    S.codo = S.rapida; S.rapida = false; S.entra = toma ? 6 : 0;
+    pon(snap(toma && S.codo ? S.codos.get(S.track.label) || ISO_CODO : S.isoUltimo, S.caps.iso), toma ? 'toma en marcha' : 'toma');
   }
   function sigue(meta) {
     if (S.cuadro < S.espera) { S.ini = null; return; }
@@ -124,7 +133,7 @@
     const [a, b] = S.lecturas, r = (a + b) / 2, umbral = S.afina ? AFINA_EV : SIGUE_EV;
     S.lecturas = [b];
     if (Math.sign(a) !== Math.sign(b) || Math.min(Math.abs(a), Math.abs(b)) < umbral) { asienta(); return; }
-    const toma = grabando(), paso = toma ? clamp(r, -PASO_TOMA_EV, PASO_TOMA_EV) : clamp(r, -3, 3);
+    const toma = grabando(), tope = !toma || S.entra && Math.abs(r) > 1 ? 3 : S.entra ? PASO_ENTRA_EV : PASO_TOMA_EV, paso = clamp(r, -tope, tope);
     const iso = snap(S.iso * 2 ** paso, S.caps.iso);
     if (S.isoBase && iso < S.isoBase / 2) { suelta('la escena se aclaró'); return; }
     if (iso === S.iso) {
@@ -133,9 +142,16 @@
       asienta(); return;
     }
     if (S.afina) S.afina--;
+    if (S.entra) S.entra--;
     pon(iso, 'afina');
   }
-  function asienta() { S.afina = 0; if (!S.isoBase) { S.isoBase = S.iso; anota('lista', { iso: Math.round(S.iso), fps: +S.fps.toFixed(1) }); } }
+  function asienta() {
+    S.afina = 0; S.entra = 0;
+    if (!S.isoBase) {
+      if (S.codo) S.codos.set(S.track.label, S.iso);
+      S.isoBase = S.iso; anota('lista', { iso: Math.round(S.iso), fps: +S.fps.toFixed(1) });
+    }
+  }
 
   function tic(ahora, meta) {
     S.lazo = 0;
@@ -155,7 +171,7 @@
     if (!va || S.track) return;
     const caps = capsDe(t);
     if (!caps) return;
-    S.track = t; S.caps = caps; S.cuadro = 0; S.espera = 0; S.pausa = 0; reinicia('mira');
+    S.track = t; S.caps = caps; S.cuadro = 0; S.espera = 0; S.pausa = 0; S.rapida = false; reinicia('mira');
     S.lazo = vid.requestVideoFrameCallback(tic);
   }
   // Una toma que arranca justo mientras se ajusta espera a que termine; con luz normal no espera nada.

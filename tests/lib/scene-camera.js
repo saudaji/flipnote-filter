@@ -141,7 +141,7 @@
       const dx = shutter.time / 10000 * (obt.vel || 90);
       const end = .20*w + seconds * (obt.vel || 90);
       // El automático puede usar una sensibilidad física distinta de la que publica.
-      const autoIso = obt.ajustesViejos ? 1600 : 800;
+      const autoIso = obt.autoIso || (obt.ajustesViejos ? 1600 : 800);
       const sensitivity = shutter.mode === 'manual' ? shutter.iso : autoIso;
       const gain = 2 ** (valor + (obt.ev || 0)) * shutter.time / 20 * sensitivity / autoIso;
       let seed = ++serial;

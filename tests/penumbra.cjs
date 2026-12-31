@@ -53,6 +53,35 @@ const CASOS = {
     assert.equal(fin, 'fuera');
     return { lenta: +r.lenta.toFixed(1), viva: +r.viva.toFixed(1), cambio: +r.cambio.toFixed(3), iso: r.st.iso, repetidos: +(t.calcados / t.cuadros).toFixed(2), pasosEnToma: isos[1].length - 1 };
   },
+  // la toma empieza con luz y pasa a lo oscuro: entra a media toma, sin salto fuerte, y deja de repetir cuadros
+  async pasaAOscuro(page) {
+    await page.evaluate(async () => { P.video(true); await P.espera(2500); });
+    assert.equal(await page.evaluate(() => P.ordenes().length), 0, 'con luz no toca la cámara');
+    await page.locator('#deckShutter').click();
+    await page.waitForFunction(() => recorder && recorder.state === 'recording', null, { timeout: 15000 });
+    const r = await page.evaluate(async () => {
+      await P.espera(800); __flipSceneCamera.obturador.autoLento = 66;
+      await P.espera(150); const antes = P.luz(), luces = [], t0 = performance.now();
+      const fin = setInterval(() => luces.push(P.luz()), 40);
+      await P.hasta(() => flipPenumbra.state().lista, 9000, 'lista en la toma');
+      const tardo = Math.round(performance.now() - t0); await P.espera(500); clearInterval(fin);
+      return { grabando: flipToma.activa > 0, tardo, viva: await P.fps(1200), cambio: P.luz() / antes, peor: Math.max(...luces.map(l => Math.abs(Math.log2(l / antes)))), ordenes: P.ordenes().map(o => [o.mode, Math.round(o.iso)]) };
+    });
+    await page.locator('#deckShutter').click();
+    await page.waitForFunction(() => window.flipUltimaToma && !recorder, null, { timeout: 20000 });
+    assert.ok(r.grabando && r.ordenes[0][0] === 'manual', 'entró con la toma en marcha: ' + JSON.stringify(r));
+    assert.ok(r.viva > 23, 'la cámara se acelera: ' + r.viva);
+    assert.ok(Math.abs(r.cambio - 1) < 0.16, 'termina con la misma luz: ' + r.cambio);
+    assert.ok(r.tardo < 4500, 'se asienta pronto: ' + r.tardo);
+    return r;
+  },
+  // lo mismo con el codo donde lo tiene el Pixel: el salto casi no se nota
+  async pasaComoPixel(page) {
+    const r = await CASOS.pasaAOscuro(page);
+    assert.ok(r.peor < 0.5, 'sin salto visible: ' + r.peor);
+    for (let i = 1; i < r.ordenes.length; i++) assert.ok(Math.abs(Math.log2(r.ordenes[i][1] / r.ordenes[i - 1][1])) < 0.53, 'corrige a lo más medio paso: ' + JSON.stringify(r.ordenes));
+    return r;
+  },
   // con luz normal, ni una orden de exposición
   async normal(page) {
     const n = await page.evaluate(async () => { P.video(true); await P.espera(3500); return [P.ordenes().length, flipPenumbra.state().fase, flipPenumbra.state().fps]; });
@@ -93,7 +122,8 @@ const CASOS = {
     assert.deepEqual(r, [0, 'fuera']); return r;
   },
 };
-const OBT = { normal: { autoLento: 0 }, noAlcanza: { rangos: { ...RANGOS, iso: { min: 21, max: 40, step: 1 } } }, noAcelera: { siempreLento: 66 }, sinManual: { manual: false } };
+const OBT = { normal: { autoLento: 0 }, pasaAOscuro: { autoLento: 0 }, pasaComoPixel: { autoLento: 0, autoIso: 10800 },   // (equivale a ISO 518 a 1/24)
+  noAlcanza: { rangos: { ...RANGOS, iso: { min: 21, max: 40, step: 1 } } }, noAcelera: { siempreLento: 66 }, sinManual: { manual: false } };
 (async () => {
   const quiero = process.argv.slice(2), browser = await launch();
   let mal = 0;

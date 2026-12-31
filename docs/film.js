@@ -37,7 +37,7 @@
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false });
+  const F83 = Object.seal({ entrada: false, grano: false });
 
   // ══ LA FÍSICA ══════════════════════════════════════════════════════════════════════════════════
   const physics = (() => {
@@ -1034,6 +1034,125 @@
       }
       return { x0: X0, x1: X1, n: XN, density: out, noise, coarse, fine, qFast, qMid };
     }
+    // F2 · Discos de Poisson por subemulsión. Un cristal ocupa a = 1/ρ μm².
+    // La probabilidad de quedar libre es 1−q = exp(−λa). Los cumulantes
+    // integrados sobre una apertura cuadrada son polinomios de borde en
+    // d=√a/u. Las filas son los coeficientes de 1, −d, d² para orden 2 y 3,
+    // divididos por q(1−q). Cuadratura reproducible, no un ajuste a fotos:
+    // node tools/calibra/geometria83.cjs --serie (Chebyshev, λa en 0…10).
+    const DISCS = [
+      [0.356943, -0.4399854, 0.1688669, -0.037743805, 0.00060501256, 0.0030279609, -0.0011091732, 0.00010613088, 0.000065118061, -0.000031656178, 0.0000046828792, 0.0000013194764, -8.7291691e-7, 1.9213264e-7],
+      [0.2023548, -0.28737289, 0.12651816, -0.033649289, 0.0026761416, 0.0019534497, -0.00092766038, 0.00014204, 0.000036480514, -0.000025314691, 0.0000051694607, 5.797707e-7, -6.698449e-7, 1.8572877e-7],
+      [0.029324307, -0.04419786, 0.021013971, -0.0061835729, 0.00072113671, 0.00027463513, -0.00016244386, 0.000031200075, 0.0000042359109, -0.000004290709, 0.0000010548264, 3.8611906e-8, -1.099976e-7, 3.5510845e-8],
+      [-0.025907297, -0.049817967, 0.20461168, -0.26748097, 0.22819716, -0.14774569, 0.077189194, -0.03352367, 0.012273363, -0.0038031739, 0.00099483581, -0.00021888821, 0.000041115799, -0.0000069527399],
+      [-0.046841411, -0.0041386826, 0.1758425, -0.26752068, 0.24697976, -0.16932154, 0.092707369, -0.04194295, 0.015934859, -0.0051100137, 0.0013795329, -0.00031158457, 0.000059161655, -0.0000097650383],
+      [-0.01752891, 0.010600629, 0.035976763, -0.06514692, 0.064685574, -0.046615815, 0.026578926, -0.012460002, 0.0048905874, -0.0016172989, 0.00044957174, -0.00010423965, 0.000020110742, -0.000003279471],
+    ];
+    function discTerm(i, t) {
+      const row = DISCS[i];
+      let a = 0, b = 0;
+      for (let j = row.length - 1; j > 0; j--) {
+        const next = 2 * t * a - b + row[j];
+        b = a; a = next;
+      }
+      return row[0] + t * a - b;
+    }
+    function discMoments(q, d) {
+      const t = Math.min(1, -Math.log1p(-q) * .2 - 1), s = d * d * q * (1 - q);
+      const v0 = discTerm(0, t), v1 = discTerm(1, t), v2 = discTerm(2, t);
+      return {
+        variance: s * (v0 - d * (v1 - d * v2)),
+        axial: s * d * (.25 * v1 - .5 * d * v2),
+        third: s * d * d * (discTerm(3, t) - d * (discTerm(4, t) - d * discTerm(5, t))),
+      };
+    }
+    // Diámetro de lectura de 48 μm, D visual neta 1. Las fichas sin
+    // esta medición conservan el área nominal (ver rms83.cjs).
+    const grainArea = film => film.key === 'VIVA50' ? 1.809074 : 1;
+    function coverage(film, c, x, upp, scale = grainArea(film)) {
+      const { stock, curves, reversal, push } = film, weights = (stock.sub || SUB).share;
+      const area = scale * (1 + .8 * Math.max(0, push)) / layerSize(film, c);
+      const p = curves[c].p(x);
+      let variance = 0, third = 0, axial = 0, average = 0;
+      for (let j = 0; j < 3; j++) {
+        const d = Math.sqrt(area / stock.grain.rho[j]) / upp, w = weights[j];
+        const q = reversal ? 1 - p[j] : p[j], m = discMoments(q, d);
+        variance += w * w * m.variance;
+        third += w * w * w * m.third;
+        axial += w * w * m.axial;
+        average += w * p[j];
+      }
+      const sd = Math.sqrt(variance);
+      const skew = (reversal ? -third : third) / Math.max(1e-24, sd * variance);
+      // Si Z es normal, √(1−2b²)Z + b(Z²−1) tiene varianza 1 y sesgo 6b−4b³.
+      const b = Math.SQRT2 * Math.sin(Math.asin(clamp(skew / Math.SQRT2 / 2, -1, 1)) / 3);
+      const r = clamp(axial / Math.max(1e-24, variance * (1 - 2 * b * b)), 0, .49);
+      const neighbor = 2 * r / (1 + Math.sqrt(1 - 4 * r * r));
+      return { average, sd, skew, b, neighbor };
+    }
+    // El borde físico 0…1 sesga la distribución si quedan pocos cristales.
+    // Integrar el polinomio ya recortado contra la normal estándar. Newton
+    // impone los tres primeros momentos solo al construir la tabla.
+    let quadrature;
+    function boundedGrain({ average, sd, skew, b, neighbor }) {
+      let a = Math.sqrt(Math.max(0, 1 - 2 * b * b)), c = 0;
+      const lo = -average / sd, hi = (1 - average) / sd, room = Math.min(-lo, hi);
+      if (room < 4 && room >= .6) {
+        if (!quadrature) quadrature = Float64Array.from({length: 64}, (_, i) => Math.exp(-.5 * ((i - 31.5) * .18) ** 2) * .18 / Math.sqrt(2 * Math.PI));
+        for (let it = 0; it < 7; it++) {
+          let m = 0, v = 0, s = 0, p0 = 0, p1 = 0, p2 = 0, q0 = 0, q1 = 0, q2 = 0, r0 = 0, r1 = 0, r2 = 0;
+          for (let i = 0; i < 64; i++) {
+            const z = (i - 31.5) * .18, k = z*z - 1, y = clamp(c + a*z + b*k, lo, hi);
+            const p = quadrature[i], q = p*y, r = q*y;
+            m += q; v += r; s += r*y;
+            if (y === lo || y === hi) continue;
+            p0 += p; p1 += p*z; p2 += p*k;
+            q0 += q; q1 += q*z; q2 += q*k;
+            r0 += r; r1 += r*z; r2 += r*k;
+          }
+          if (Math.abs(m) + Math.abs(v - 1) + Math.abs(s - skew) < .0001) break;
+          const g = q1*r2 - q2*r1, h = q2*r0 - q0*r2, j = q0*r1 - q1*r0;
+          const det = p0*g + p1*h + p2*j, V = (1 - v) / 2, S = (skew - s) / 3;
+          if (Math.abs(det) < 1e-8) { a = -1; break; }
+          c += (-m*g + V*(r1*p2 - r2*p1) + S*(p1*q2 - p2*q1)) / det;
+          a += (-m*h + V*(r2*p0 - r0*p2) + S*(p2*q0 - p0*q2)) / det;
+          b += (-m*j + V*(r0*p1 - r1*p0) + S*(p0*q1 - p1*q0)) / det;
+        }
+      }
+      if (room >= .6 && a > 0 && a < 4 && Math.abs(b) < 1 && Math.abs(c) < 4)
+        return [sd*a, sd*b, sd*c, 1 + neighbor];
+      // Límite de ocupación rara: dos estados, −1/t y t, con el mismo
+      // sesgo t−1/t. Inversa aproximada de la cola normal para el sorteo.
+      if (!(sd > 0)) return [0, 0, 0, 1];
+      const t = (Math.hypot(skew, 2) + Math.abs(skew)) / 2;
+      const z = Math.sqrt(2 * Math.log1p(t*t));
+      const cut = z - (2.515517 + z*(.802853 + z*.010328)) / (1 + z*(1.432788 + z*(.189269 + .001308*z)));
+      return skew > 0 ? [-sd/t, sd*t, cut, -1 - neighbor] : [-sd*t, sd/t, -cut, -1 - neighbor];
+    }
+    // La entrada de esta tabla es la cobertura formada (incluido el
+    // borde), no la exposición. La malla cuadrática resuelve los extremos
+    // incluso cuando logH para esa cobertura queda fuera de la tabla de D.
+    const grainGrid = new WeakMap();
+    function coverageExposure(cv, i) {
+      const t = i / (XN - 1), n = t < .5 ? 2*t*t : 1 - 2*(1-t)*(1-t);
+      const target = cv.dmin + cv.range * n;
+      let lo = -32, hi = 32;
+      for (let k = 0; k < 26; k++) {
+        const x = (lo + hi) / 2;
+        if (cv.D(x) < target) lo = x; else hi = x;
+      }
+      return (lo + hi) / 2;
+    }
+    function coverageTable(film, upp) {
+      if (!grainGrid.has(film)) grainGrid.set(film, film.curves.map(cv =>
+        Float32Array.from({length: XN}, (_, i) => coverageExposure(cv, i))));
+      const grid = grainGrid.get(film), data = new Float32Array(XN * 3 * 4);
+      for (let c = 0; c < 3; c++) for (let i = 0; i < XN; i++) {
+        data.set(boundedGrain(coverage(film, c, grid[c][i], upp)), 4 * (c * XN + i));
+      }
+      return data;
+    }
+
     // Cuánto del grano comparten las tres capas de una película de color (de 0 a 1 de su varianza).
     // En una película de verdad cada capa tiene sus cristales y su grano es independiente: de cerca,
     // confeti de colores. A tamaño de pantalla eso se lee como ruido de sensor y como un velo claro,
@@ -1139,7 +1258,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -1292,6 +1411,59 @@
           float fino = gnNube(mat2(.92387953, .38268343, -.38268343, .92387953) * q, uSeed, 0., 0.);
           float grueso = gnNube(mat2(.92387953, -.38268343, .38268343, .92387953) * q * .43, uSeed + 91., 0., 0.);
           n += lookup(xe, NOISE) * uNoise.z * (.8 * fino + .6 * grueso + uSilverMean);`;
+  // F2 · Una variación por capa y por sitio. Separamos los dos uniformes
+  // de 16 bits de cada contador. Las cuatro lecturas vecinas comparten los
+  // sitios de borde, con autocorrelación axial t/(1+t²) y varianza 1.
+  const GERM = `
+      precision highp int;
+      uniform highp sampler2D uGerm;
+      uniform highp uint uGermSeed;
+      uniform vec3 uRadius;
+      vec3 germNormal(uvec2 p) {
+        uint h = (p.x * 1597334677u) ^ (p.y * 3812015801u) ^ (uGermSeed * 747796405u);
+        uvec3 a = (uvec3(h) ^ uvec3(107993u, 210533u, 363887u)) * 277803737u;
+        a = ((a >> ((a >> 28u) + 4u)) ^ a) * 277803737u;
+        a ^= a >> 22u;
+        vec3 u = (vec3(a & 65535u) + .5) / 65536.;
+        vec3 v = (vec3(a >> 16u) + .5) / 65536.;
+        return sqrt(-2. * log(u)) * cos(6.283185307 * v);
+      }
+      vec4 germParam(float n, int layer) {
+        float a = sqrt(.5 * max(0., min(n, 1.-n)));
+        float i = (n < .5 ? a : 1.-a) * 1023.;
+        vec4 v = texture(uGerm, vec2((i+.5)/1024., (float(layer)+.5)/3.));
+        // Entre los dos regímenes los coeficientes no son interpolables.
+        if (abs(v.w) < 1.) v = texelFetch(uGerm, ivec2(int(i+.5),layer),0);
+        return v;
+      }
+      vec3 germNoise(vec3 n) {
+        vec4 r = germParam(n.r, 0), g = germParam(n.g, 1), b = germParam(n.b, 2);
+        vec3 tag = vec3(r.w, g.w, b.w), t = abs(tag) - 1.;
+        uvec2 p = uvec2(gl_FragCoord.xy);
+        vec3 z = (germNormal(p) + t * (germNormal(p+uvec2(1,0)) + germNormal(p+uvec2(0,1))
+                 + t*germNormal(p+uvec2(1,1)))) / (1. + t*t);
+        vec3 A = vec3(r.x,g.x,b.x), B = vec3(r.y,g.y,b.y), C = vec3(r.z,g.z,b.z);
+        return mix(mix(A, B, step(C, z)), A*z + B*(z*z-1.) + C, step(0., tag));
+      }`;
+  // Segmento circular que sobresale de una celda. La cuadratura de un
+  // nodo conserva ∫α e ∫α², con α la fracción del disco en la celda vecina.
+  // Usar el mismo desplazamiento local del DIR a ambos lados de la frontera.
+  const GERM_EDGE = `
+      vec3 neighborFree(vec2 d, vec3 shiftH) {
+        vec3 h = textureLod(uH, vUv + d, 0.).rgb;
+        vec3 n = curve(shiftH + log10v(h));
+        return pow(max(mix(1.-n, n, step(uRadius, vec3(0.))), 1.e-6), vec3(.32093891));
+      }
+      vec3 germEdge(vec3 n, vec3 xe) {
+        vec2 d = 1./uRes;
+        vec3 free0 = max(mix(1.-n, n, step(uRadius, vec3(0.))), 1.e-6);
+        vec3 shiftH = xe - log10v(textureLod(uH, vUv, 0.).rgb);
+        vec3 neighbors = neighborFree(vec2(d.x,0.), shiftH) + neighborFree(vec2(-d.x,0.), shiftH)
+                       + neighborFree(vec2(0.,d.y), shiftH) + neighborFree(vec2(0.,-d.y), shiftH);
+        return uRadius * .66120556 * (4.*free0 - pow(free0, vec3(.67906109))*neighbors);
+      }`;
+  const germSample = simple => (simple ? '' : 'n += germEdge(n, xe);') + `
+          n = clamp(n + germNoise(n), 0., 1.);`;
   const FRAG = {
     expose: HEAD + EXPOSE + `void main() { o = vec4(exposure(vUv), 1.); }`,
     exposeLuces: HEAD + EXPOSE_LUCES + `void main() { o = vec4(exposure(vUv), 1.); }`,
@@ -1430,7 +1602,7 @@
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata, polvo) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (polvo ? POLVO_GLSL : '') + `
+    final: (simple, luces, opt, adj, grano, plata, polvo, germs) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (polvo ? POLVO_GLSL : '') + `
       uniform sampler3D uPrint; uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -1485,7 +1657,7 @@
         vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
         return mix(mix(gauss1(i, salt), gauss1(i + vec2(1., 0.), salt), f.x), mix(gauss1(i + vec2(0., 1.), salt), gauss1(i + vec2(1., 1.), salt), f.x), f.y) * 1.5;
       }
-      ${grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
+      ${germs ? GERM + (simple ? '' : GERM_EDGE) : grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
       // LUCES: el matiz en el hombro de la copia (ver «keepHue» en la física). uMatiz = (fuerza, rodilla en la tabla).
       uniform vec2 uMatiz;
       vec3 linDe(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
@@ -1527,7 +1699,7 @@
         ${adj ? 'n += adyacencia();' : ''}
         // D · el grano: dos tamaños de grumo; su fuerza sale de la tabla (cristales revelados) y del formato
         if (uNoise.x > .5) {
-          float uSeed = uSeeds.y;
+          ${germs ? germSample(simple) : `float uSeed = uSeeds.y;
           vec2 p = gl_FragCoord.xy / uNoise.y;
           ${plata ? GRANO_PLATA : `${grano ? '' : `vec3 finos = uNoise.y > 1.2 ? grumos(p, uSeed) : gauss(floor(p), uSeed), gruesos = grumos(p * .43, uSeed + 91.);
           float fino = finos.r, grueso = gruesos.r;`}
@@ -1575,7 +1747,7 @@
             // al subir la exposición. Encima, el color: lo que cada capa tiene de propio (los otros dos
             // canales de esos mismos sorteos), a la misma escala que el grano y rebajado como lo ve el ojo.
             n += uNoise.z * (uTie.x * (lookup(xe, FINE) * fino + lookup(xe, COARSE) * grueso) + lookup(xe, NOISE) * colorDe(vec3(finos.g, finos.b, gruesos.g)));   // (sorteos que el grano compartido no usa; la capa azul, con el dibujo grueso: sus cristales son los mayores)
-          }`}`}
+          }`}`}`}
         }
         if (uMode > .5) { o = vec4(clamp(n, 0., 1.), 1.); return; }                    // (pruebas: el negativo)
         // E · la ampliadora centra el negativo (uShift) y el papel lo vuelve positivo
@@ -1939,6 +2111,32 @@
     gl.activeTexture(unidad);
     return true;
   }
+  // No hay una pasada más. Los tres vectores de la capa se leen en
+  // una textura de 24 KiB que se reutiliza entre cuadros de la misma toma.
+  function bindGrain(gl, prog, film, upp, seed) {
+    gl.activeTexture(gl.TEXTURE10);
+    if (!G.tex.germ) {
+      G.tex.germ = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, G.tex.germ);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      G.germ = null;
+    } else gl.bindTexture(gl.TEXTURE_2D, G.tex.germ);
+    if (!G.germ || G.germ.film !== film || G.germ.upp !== upp) {
+      const data = physics.coverageTable(film, upp);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, physics.XN, 3, 0, gl.RGBA, gl.FLOAT, data);
+      const w = (film.stock.sub || physics.SUB).share;
+      const mean = w.reduce((m, v, j) => m + v / Math.sqrt(film.stock.grain.rho[j]), 0);
+      const a = physics.grainArea(film) * (1 + .8 * Math.max(0, film.push));
+      const radius = w.map((_, c) => (film.reversal ? -1 : 1) * mean * Math.sqrt(a / (Math.PI * physics.layerSize(film, c))) / upp);
+      G.germ = { film, upp, radius };
+    }
+    gl.uniform1i(prog.u.uGerm, 10);
+    gl.uniform1ui(prog.u.uGermSeed, Math.floor(seed * 1048576) >>> 0);
+    if (prog.u.uRadius) gl.uniform3fv(prog.u.uRadius, G.germ.radius);
+  }
   function develop(source, w, h, o, cineFrame) {
     const gl = G.gl;
     if (o.falseColor) {
@@ -2177,10 +2375,11 @@
     const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '');
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (nubes ? 'Nubes' : plata ? 'Plata' : '');
+    const germs = F83.grano && nubes && !format.small && o.grain !== false;
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key))));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs))));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -2221,7 +2420,7 @@
     const cell = plata ? SILVER_UM * silverScale(format) / upp : Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
     gl.uniform3f(P.u.uNoise, o.grain === false ? 0 : 1, cell, soften / (cell * upp));
     if (plata) gl.uniform1f(P.u.uSilverMean, silverMean(set, upp, SILVER_UM * silverScale(format)));
-    if (nubes) {
+    if (nubes && !germs) {
       const nube = physics.cloudOf(stock);
       gl.uniform3f(P.u.uGrainPx, nube.um[0] / upp, nube.um[1] / upp, nube.um[2] / upp);
       gl.uniform4f(P.u.uGrainShape, nube.chispa, film.reversal ? -nube.sesgo : nube.sesgo, physics.NUBE.fuerza * soften / Math.sqrt(nube.um[1] * physics.NUBE.um), physics.NUBE.apertura);
@@ -2229,6 +2428,7 @@
     }
     const seed = o.seed || 0;
     const grainSeed = cineFrame == null || film.mono || o.grain === false ? seed : cineGrainSeed(cineFrame);
+    if (germs) bindGrain(gl, P, film, upp, grainSeed);
     gl.uniform2f(P.u.uSeeds, seed, grainSeed); gl.uniform1f(P.u.uMode, o.mode || 0); gl.uniform1f(P.u.uMono, film.mono ? 1 : 0);
     gl.uniform1f(P.u.uDither, set.print.half ? 1 : 0); gl.uniform1f(P.u.uHalfOut, inPaper ? 1 : 0); gl.uniform2f(P.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size);
     gl.uniform2f(P.u.uRes, w, h);

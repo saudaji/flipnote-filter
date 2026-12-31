@@ -53,9 +53,9 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     // El equipo de medida, en la página: cartas de parches y lectura del revelado en luz lineal.
     await page.evaluate(() => {
       const toLin = v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-      const toSrc = v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2));       // (el motor lee la cámara con gamma 2,2)
+      const toSrc = v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2));       // (codificación histórica de esta carta, también al ensayar sRGB)
       window.filmKit = {
-        toLin,
+        toLin, toSrc,
         // Una carta de parches (colores en luz lineal), cada uno de 40 × 40.
         chart(colors) { const c = document.createElement('canvas'); c.width = 40 * colors.length; c.height = 40; const x = c.getContext('2d'); colors.forEach((rgb, i) => { x.fillStyle = 'rgb(' + rgb.map(toSrc).join(',') + ')'; x.fillRect(i * 40, 0, 40, 40); }); return c; },
         // Revela y devuelve la media (lineal) del centro de cada parche.
@@ -74,9 +74,18 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
       const evs = [-5, -4, -3, -2, -1, 0, 1, 2], P = flipFilm.physics, out = {};
       for (const stock of Object.keys(P.STOCKS)) {
         const film = P.prepare(stock, { push: 0 }), table = P.printTable(film);
-        out[stock] = { gpu: filmKit.patches(evs.map(filmKit.gray), { stock }), ref: evs.map(ev => P.develop(film, table, filmKit.gray(ev), 0).print.map(v => +v.toFixed(4))) };
+        // El canvas entrega códigos de cámara. A +2 EV el gris de plata ya
+        // activa el rescate de altas luces, ausente en la entrada lineal.
+        const colors = evs.map(filmKit.gray);
+        const ref = colors.map(rgb => {
+          const point = P.F83?.entrada || P.F83?.foco
+            ? P.developCode(film, table, rgb.map(v => filmKit.toSrc(v) / 255), 0)
+            : P.develop(film, table, rgb, 0);
+          return point.print.map(v => +v.toFixed(4));
+        });
+        out[stock] = { gpu: filmKit.patches(colors, { stock }), ref };
       }
-      return { evs, out, state: flipFilm.state() };
+      return { evs, out, srgb: !!P.F83?.entrada, state: flipFilm.state() };
     });
     assert.ok(wedge.state.gl && wedge.state.float && !wedge.state.failed, 'revela en la gráfica, con precisión flotante: ' + JSON.stringify(wedge.state));
     // Las que tiñen el gris a propósito (es su carácter) y la que ni siquiera lo centra (el rollo al revés).
@@ -97,7 +106,9 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
       const gap = Math.max(...gpu.map((p, i) => Math.max(...p.map((v, c) => Math.abs(v - Math.min(1, Math.max(0, ref[i][c])))))));
       assert.ok(gap < 0.02, stock + ': la gráfica coincide con la referencia: ' + gap.toFixed(4));
       // contraste: de −1 a +1 pasos, más de lo que entra salvo en la película de cine suave
-      const gamma = Math.log(lum[6] / lum[4]) / Math.log(4);
+      // (FILM 83 lee la carta como sRGB: entre esos dos grises hay 1,95 pasos de luz, no 2; se divide entre los que hay)
+      const luz = v => { const c = Math.round(255 * v ** (1 / 2.2)) / 255; return wedge.srgb ? (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) : v; };
+      const gamma = Math.log(lum[6] / lum[4]) / Math.log(luz(0.36) / luz(0.09));
       // (FINO 100: 1,72 de la copia; con el negro de laboratorio —que ancla el 18 % y baja lo de abajo— queda en 1,80)
       assert.ok(stock === 'BNFINO100' ? Math.abs(gamma - 1.80) < 0.04 : gamma > 0.85 && gamma < 1.7, stock + ': contraste razonable: ' + gamma.toFixed(2));
     }

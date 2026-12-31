@@ -212,12 +212,15 @@ globalThis.flipSensorCrudo = (() => {
     vec3 z=mix(c,max(c,vec3(est)),f); float bl=max(z.r,max(z.g,z.b)); z=mix(z,vec3(bl),1.-lib);
     o=vec4(uM*z*uGan,1.);
   }`;
+  const FS_NEUTRA = `#version 300 es
+  precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSrc;
+  void main(){vec3 c=max(texture(uSrc,vUv).rgb,0.);float m=max(c.r,max(c.g,c.b)),t=m<.4?m:.4+.6*(1.-exp(-(m-.4)/.6));c*=t/max(m,1e-5);o=vec4(mix(12.92*c,1.055*pow(max(c,1e-6),vec3(1./2.4))-.055,step(.0031308,c)),1.);}`;
   const graf = new WeakMap();
   function programas(gl) {
     let g = graf.get(gl); if (g && gl.isProgram(g.a.p)) return g;
     const hace = fs => { const p = gl.createProgram(); for (const [k, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(k); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error('CRUDO: ' + gl.getShaderInfoLog(x)); gl.attachShader(p, x); gl.deleteShader(x); } gl.bindAttribLocation(p, 0, 'aPos'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('CRUDO: ' + gl.getProgramInfoLog(p)); return { p, u: new Proxy({}, { get: (o, n) => o[n] ??= gl.getUniformLocation(p, n) }) }; };
     const q = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, q); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    g = { v: hace(FS_VERDE), a: hace(FS_MOSAICO), b: hace(FS_LUZ), e: hace(FS_EXPONE), o: hace(FS_OCHO), q }; graf.set(gl, g); return g;
+    g = { v: hace(FS_VERDE), a: hace(FS_MOSAICO), b: hace(FS_LUZ), e: hace(FS_EXPONE), o: hace(FS_OCHO), n: hace(FS_NEUTRA), q }; graf.set(gl, g); return g;
   }
   // cómo se lee la imagen enderezada: (u,v) de salida → (u,v) del sensor
   const GIRO = { 1: [1, 0, 0, 1], 2: [-1, 0, 0, 1], 3: [-1, 0, 0, -1], 4: [1, 0, 0, -1], 5: [0, 1, 1, 0], 6: [0, 1, -1, 0], 7: [0, -1, -1, 0], 8: [0, -1, 1, 0] };
@@ -259,6 +262,16 @@ globalThis.flipSensorCrudo = (() => {
       optica() { if (!ocho) { ocho = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ocho); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ocho, 0); gl.viewport(0, 0, w, h); listo(g.o); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); } return ocho; },
       suelta() { gl.deleteTexture(L.tex); if (ocho) gl.deleteTexture(ocho); } };
   }
-  return { lee: b => { try { return lee(b); } catch (e) { throw e.codigo || !(e instanceof RangeError || e instanceof TypeError) ? e : no('DNG dañado: ' + e.message); } }, luz, paraFilm, mide, medida, sinPerdida };
+  // Una foto neutra (sin película), para trabajar cuando el RAW no trae una vista a su tamaño: curva suave en luces.
+  function imagen(r, tope) {
+    const m = medida(r), k = Math.min(1, tope / Math.max(m.w, m.h)), w = Math.round(m.w * k), h = Math.round(m.h * k), c = document.createElement('canvas'); c.width = w; c.height = h;
+    const gl = c.getContext('webgl2', { alpha: false, preserveDrawingBuffer: true }); if (!gl) throw no('sin WebGL 2');
+    const L = luz(gl, r, w, h), g = programas(gl); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.bindBuffer(gl.ARRAY_BUFFER, g.q); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.useProgram(g.n.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, L.tex); gl.uniform1i(g.n.u.uSrc, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.deleteTexture(L.tex);
+    const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(c, 0, 0); gl.getExtension('WEBGL_lose_context')?.loseContext(); return o;
+  }
+  return { imagen, lee: b => { try { return lee(b); } catch (e) { throw e.codigo || !(e instanceof RangeError || e instanceof TypeError) ? e : no('DNG dañado: ' + e.message); } }, luz, paraFilm, mide, medida, sinPerdida };
 })();
+// (como hilo aparte: recibe el archivo y devuelve los números del sensor)
+if (typeof window === 'undefined' && typeof self !== 'undefined' && typeof importScripts === 'function') self.onmessage = e => { try { const r = flipSensorCrudo.lee(e.data); self.postMessage({ r }, [r.datos.buffer, r.corte.buffer]); } catch (x) { self.postMessage({ mal: x.message, codigo: x.codigo }); } };
 if (typeof module !== 'undefined' && module.exports) module.exports = globalThis.flipSensorCrudo;

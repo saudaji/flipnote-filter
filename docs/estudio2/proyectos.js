@@ -154,7 +154,7 @@ const flipProyectos = (() => {
     if (!e) {
       e = { img: null };
       e.promesa = foto(id).then(async blob => {
-        if (!blob || /^video\//.test(blob.type || '')) return null;   // (un fondo de video no es una imagen: lo dibuja video.js)
+        if (!blob || /^video\/|adobe-dng/.test(blob.type || '')) return null;   // (un fondo de video no es una imagen: lo dibuja video.js)
         const im = new Image();
         im.src = URL.createObjectURL(blob);
         await im.decode();
@@ -197,7 +197,7 @@ const flipProyectos = (() => {
   }
   async function prepara(p) {
     const letras = Promise.race([Promise.allSettled(letrasDe(p.doc)), new Promise(listo => setTimeout(listo, 4000))]);
-    const [im] = await Promise.all([imagen(p.fotoId), ...fotosDe(p.doc).map(imagen), letras]);
+    const [im] = await Promise.all([imagen(p.fotoId), ...fotosDe(p.doc).map(imagen), letras, typeof CrudoFilm !== 'undefined' ? CrudoFilm.prepara(p.doc) : null]);
     return { foto: im };
   }
   // Borra las fotos que ningún proyecto (ni su deshacer) usa; `usadas` agrega las de fuera (la del inicio).

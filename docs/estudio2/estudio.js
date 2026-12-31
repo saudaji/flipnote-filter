@@ -167,7 +167,12 @@ function nombraDe(file){
 }
 const baseLibre=()=>state.view==='editor'&&!!state.doc&&!state.doc.objects.length&&!state.doc.fondo?.fotoId;
 async function abreBase(file){
-  if(flipCrudo.es(file)){file=await deCrudo(file);if(!file)return false;}
+  let crudo=null;
+  if(flipCrudo.es(file)){
+    status('ABRIENDO RAW');crudo=await CrudoFilm.abre(file);
+    if(crudo){avisoCrudo='RAW · PONLE UNA PELÍCULA Y SE REVELA DESDE EL SENSOR';file=new File([crudo.foto],file.name.replace(/\.[^.]+$/,'.jpg'),{type:'image/jpeg'});}
+    else{file=await deCrudo(file);if(!file)return false;}
+  }
   if(esVideoDe(file)){
     if(state.view==='editor'&&!baseLibre()){await Fondo.archivo(file);return true;}
     return await Fondo.archivo(file,{nueva:true});
@@ -182,7 +187,7 @@ async function abreBase(file){
       const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);blob=await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('foto')),'image/jpeg',.95));c.width=0;c.height=0;
     }
     const id=await P.guardaFoto(blob),img=await P.imagen(id);if(!img)throw new Error('foto');if(rev!==ingestRevision)return false;
-    const d=docEnBlanco();d.format=D.formatoPara(img.naturalWidth/img.naturalHeight,true);d.fondo={tipo:'imagen',fotoId:id,x:.5,y:.5,escala:1};
+    const d=docEnBlanco();d.format=D.formatoPara(img.naturalWidth/img.naturalHeight,true);d.fondo={tipo:'imagen',fotoId:id,x:.5,y:.5,escala:1,...(crudo?{crudo:{fotoId:crudo.id}}:{})};
     if(SalidaGrande.medida(d))d.salida='max';
     if(baseLibre()){checkpoint();state.doc=d;selected=null;resizeArt();info();editorDirty=true;saved();drawRail();}
     else if(!enBlanco(d))return true;

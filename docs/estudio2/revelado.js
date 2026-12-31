@@ -149,10 +149,26 @@ void main(){
       c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-atop';c.drawImage(F,0,0,w,h);c.restore();return true;
     }
     const {k,hay}=base(d,photo),todo=entera||!!d.style.revelado.foto||!hay;
+    // (la foto viene de un RAW: ella se revela desde el sensor y lo puesto cae encima con la misma película)
+    if(todo&&!k&&typeof CrudoFilm!=='undefined'&&CrudoFilm.suyo(d)){
+      const X=CrudoFilm.revelada(d,id,ajustes(f,id,d),w,h,r,repinta);
+      if(X){const S=delCrudo(d,photo,t,w,h,X);if(entera||!d.objects.some(o=>!o.oculta)){pon(c,S,w,h);return true;}return conLoPuesto(c,canvas,d,photo,t,capas,id,r,o,k,S,X.__clave);}
+    }
     if(todo){const F=r.develop(canvas,o);if(!F)return false;pon(c,F,w,h);return true;}
-    const G=grafica();if(!G)return false;
-    const gl=G.gl,e=fotoSola(d,photo,k,t,w,h),cf=id+'|'+o.seed;
-    if(!e.tex)e.tex={B:G.tex(),Fb:G.tex()},e.fb='',sube(gl,2,e.tex.B,e.B);
+    return conLoPuesto(c,canvas,d,photo,t,capas,id,r,o,k,null,'');
+  }
+  // La pieza dibujada con la foto ya revelada en lugar de la suya (su encuadre y sus AJUSTES le caen igual).
+  function delCrudo(d,photo,t,w,h,X){
+    const S=hoja('crudo',w,h),f=d.fondo.fotoId,im=D.fotos.get(f);D.fotos.set(f,X);
+    try{D.draw(S,d,photo,t,null,null,{hasta:0,adornos:false,acabado:false});}finally{if(im)D.fotos.set(f,im);else D.fotos.delete(f);}
+    return S;
+  }
+  // Lo puesto por la película, sobre la foto: la suya tal cual o, si se da (S), otra ya revelada.
+  function conLoPuesto(c,canvas,d,photo,t,capas,id,r,o,k,S,sello){
+    const w=canvas.width,h=canvas.height,cf=id+'|'+o.seed,G=grafica();if(!G)return false;
+    const gl=G.gl,e=fotoSola(d,photo,k,t,w,h);
+    if(!e.tex)e.tex={B:G.tex(),Fb:G.tex()},e.fb='',e.sb=null;
+    if(e.sb!==sello){sube(gl,2,e.tex.B,S||e.B);e.sb=sello;}
     if(e.fb!==cf){const Fb=r.develop(e.B,o);if(!Fb)return false;sube(gl,1,e.tex.Fb,Fb);e.fb=cf;}
     const L=puesto(d,photo,t,k,w,h,capas),F=r.develop(canvas,o);if(!F)return false;
     if(G.cv.width!==w||G.cv.height!==h){G.cv.width=w;G.cv.height=h;}

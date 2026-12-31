@@ -37,8 +37,11 @@
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false });
 
+  // Identidad interna de una tabla que puede terminar de prepararse
+  // después de cambiar las llaves. El hilo y la caché usan la misma foto.
+  const TABLE_FLAGS = Symbol('tabla');
   // ══ LA FÍSICA ══════════════════════════════════════════════════════════════════════════════════
   const physics = (() => {
     // El espectro visible, cada 5 nm.
@@ -601,6 +604,105 @@
       };
     }
 
+    // Carga de tinte en D espectral. La derivada es el producto de
+    // dos sigmoides: gamma * sig((x-t)/a) * sig((s-t-u)/b).
+    // El pie y el hombro tienen escalas distintas en log10 H.
+    const soft = (x, w) => Math.max(0, x) + w * Math.log1p(Math.exp(-Math.abs(x)/w));
+    function curveLaw([dmin, t, gamma, a, s, b]) {
+      const L = s - t, area = soft(L, b), range = gamma * area;
+      const D = x => {
+        const u = soft(x - t, a);
+        const y = u < L ? u + soft(-L,b) - soft(u-L,b) : area - soft(L-u,b);
+        return dmin + gamma * y;
+      };
+      return { dmin, range, D };
+    }
+    // La base B(λ) incluye ya la máscara sin exponer. Al revelar se
+    // reemplaza el acoplador por el tinte, con absorción neta T−M.
+    const curveDyes = (reversal, tintes) => reversal ? SLIDE_DYES :
+      tintes.map((t, c) => t.map((v, i) => v - MASK * NEG_MASK[c][i]));
+
+    // Perfil óptico normal. En orden B (D de soporte), intersección del
+    // pie, pendiente asintótica (D/logH), ancho de pie, intersección del
+    // hombro y ancho de hombro (las cuatro abscisas en log10 H).
+    const WEDGE = {
+      RETRATO400: [
+        [0.217583, -1.195532, 0.74834, 0.170277, 2.293745, 0.158211],
+        [0.660647, -1.192191, 0.699857, 0.16992, 2.290052, 0.143498],
+        [0.882426, -1.412566, 0.656637, 0.129992, 2.220996, 0.253582],
+      ],
+      CALIDO200: [
+        [0.249924, -1.193707, 0.68602, 0.191509, 1.569357, 0.233175],
+        [0.665499, -1.248207, 0.611197, 0.203599, 1.727131, 0.306368],
+        [0.985185, -1.098734, 0.7903, 0.16638, 1.484387, 0.7],
+      ],
+      CALLE400: [
+        [0.278142, -1.272813, 0.714848, 0.208829, 2.246155, 0.224544],
+        [0.702987, -1.393154, 0.547594, 0.146481, 2.146037, 0.290562],
+        [0.99371, -1.27742, 0.686488, 0.216822, 2.213408, 0.236035],
+      ],
+      CINE500T: [
+        [0.182934, -1.479405, 0.53121, 0.25406, 2.138691, 0.354909],
+        [0.59861, -1.430211, 0.616791, 0.248141, 2.247921, 0.301894],
+        [0.852306, -1.43755, 0.620384, 0.230598, 2.192984, 0.344399],
+      ],
+      CINE250D: [
+        [0.169188, -1.480215, 0.532953, 0.254635, 2.124037, 0.376432],
+        [0.593158, -1.418217, 0.616328, 0.251382, 2.236848, 0.278025],
+        [0.858483, -1.427231, 0.618598, 0.226342, 2.177488, 0.345569],
+      ],
+      VIVA50: [
+        [0.138191, -1.244106, 2.487706, 0.0847, 0.169979, 0.284645],
+        [0.152904, -1.400227, 2.779822, 0.156169, -0.1, 0.315743],
+        [0.103683, -1.374946, 2.256917, 0.120502, -0.007672, 0.362199],
+      ],
+      BNCLASICO400: [
+        [0.279546, -1.205065, 0.642054, 0.249542, 2.224035, 0.199945],
+      ],
+    };
+    const hasWedge = (key, stock) => Object.hasOwn(WEDGE, key) && stock === perfilDe(key);
+    function measuredCurve(params, original, sub, push, reversal, how, c) {
+      const law = curveLaw(params), shift = (reversal ? .30103 : .18) * push;
+      const stretch = 1 + (how?.gamma ? how.gamma[c] : .16) * push;
+      const dmin = law.dmin + (reversal ? 0 : (how ? how.fog[c] : .03) * Math.max(0, push));
+      const range = law.range + (reversal ? how.dmax[c] * Math.max(0, push) : 0);
+      const D = x => dmin + (law.D((x + shift) * stretch) - law.dmin) * (range / law.range);
+      // La curva medida fija la suma; se mantiene la proporción entre
+      // subcapas del perfil anterior a igualdad de cobertura. Solo al
+      // tabular. El logit de la media acota las tres inversas.
+      const p = x => {
+        const n = (D(x) - dmin) / range;
+        if (n <= 0 || n >= 1) return x3(clamp(n, 0, 1));
+        const t = original.centre + Math.log(n / (1-n)) / original.k;
+        const target = original.dmin + n * original.range;
+        let a = t + Math.min(...sub.shift), b = t + Math.max(...sub.shift);
+        for (let i = 0; i < 25; i++) {
+          const m = (a+b) / 2;
+          if (original.D(m) < target) a = m; else b = m;
+        }
+        return original.p((a+b) / 2);
+      };
+      const [ , t, , a, s, b] = params, area = soft(s-t,b);
+      const inv = (v, w) => v + w * Math.log(-Math.expm1(-v/w));
+      const exposure = n => {
+        if (n <= 0) return X0;
+        if (n >= 1) return X1;
+        const u = s - t - inv((1-n)*area, b);
+        return u > 0 ? clamp((t + inv(u,a))/stretch - shift, X0, X1) : X0;
+      };
+      return { dmin, range, D, p, exposure };
+    }
+    function measuredMaterial(reversal, tintes, curves) {
+      const base = spec((l, i) => BASES.reduce((s, a, c) => s + a[i]*curves[c].dmin, 0));
+      const dye = curveDyes(reversal, tintes).map((b, c) => b.map(x => x * curves[c].range));
+      const transmission = n => spec((l, i) => {
+        let d = base[i];
+        for (let c = 0; c < 3; c++) d += dye[c][i] * (reversal ? 1 - n[c] : n[c]);
+        return Math.pow(10, -d);
+      });
+      return { base, dye, transmission };
+    }
+
     // ── Preparar una película: todo lo que el revelado necesita, ya integrado ──
     // options: { push: −1…2 (empuje), scene: kelvin de la luz de la escena (por defecto, la de la
     //            película), light: 0…4 (la perilla LUZ; solo en color, y manda sobre «scene»),
@@ -622,7 +724,9 @@
       // la copia) y levanta el velo.
       const centre = -stock.gray - (reversal ? 0.30103 : 0.18) * push;    // log10 H del centro de la curva, con el gris medio en 0
       const how = pushOf(stock);
-      const curves = [0, 1, 2].map(c => layerCurve(stock.dmin[c] + (reversal ? 0 : (how ? how.fog[c] : 0.03) * Math.max(0, push)), stock.dmax[c] + (reversal ? how.dmax[c] * Math.max(0, push) : 0), stock.gamma[c] * (1 + (how && how.gamma ? how.gamma[c] : 0.16) * push), stock.desfase ? centre + stock.desfase[c] : centre, stock.sub || SUB, reversal));
+      const original = [0, 1, 2].map(c => layerCurve(stock.dmin[c] + (reversal ? 0 : (how ? how.fog[c] : 0.03) * Math.max(0, push)), stock.dmax[c] + (reversal ? how.dmax[c] * Math.max(0, push) : 0), stock.gamma[c] * (1 + (how && how.gamma ? how.gamma[c] : 0.16) * push), stock.desfase ? centre + stock.desfase[c] : centre, stock.sub || SUB, reversal));
+      const wedge = (options[TABLE_FLAGS] || F83).curvas && hasWedge(key, stock) && WEDGE[key];
+      const curves = wedge ? original.map((cv, c) => measuredCurve(wedge[mono ? 0 : c], cv, stock.sub || SUB, push, reversal, how, c)) : original;
       // El gris medio expuesto con «ev» pasos de más o de menos, y empujado: su densidad en cada capa.
       const grayAt = ev => curves.map(cv => cv.D(0.30103 * (ev - push)));
       // Lo que la ampliadora corrige al copiar un negativo expuesto de más o de menos (en una
@@ -630,7 +734,9 @@
       const shiftAt = ev => (reversal ? [0, 0, 0] : grayAt(ev).map((d, c) => (d - grayAt(0)[c]) / curves[c].range));
       const baseExtra = stock.baseD && spec((l, i) => BASES.reduce((d, b, c) => d + stock.baseD[c] * b[i], 0));
       const tintes = stock.tinteNm ? tintesDe(stock.tinteNm) : NEG_DYES;
-      return { key, stock, push, filter, light: lamp, mono, reversal, E, curves, grayAt, shiftAt, baseExtra, tintes };
+      const film = { key, stock, push, filter, light: lamp, mono, reversal, E, curves, grayAt, shiftAt, baseExtra, tintes };
+      if (wedge) film.curve83 = mono ? {} : measuredMaterial(reversal, tintes, curves);
+      return film;
     }
 
     // ── La copia: de la película a la imagen, como tabla ──
@@ -685,9 +791,9 @@
         for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * factor[q] * (n[c] * film.tintes[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
         return Math.pow(10, -d - silver * ag / 3);
       });
-      const through = n => transmit(n, gain);
+      const through = film.curve83?.transmission || (n => transmit(n, gain));
       const print = nn => {
-        const T = through(nn), dens = [0, 1, 2].map(k => paper[k](Math.log10(dot(copyLight, T, PAPER.sens[k]) / base[k]) + offset[k]));
+        const T = through(nn), dens = [0, 1, 2].map(k => paper[k]((film.curve83 ? gain[k] : 1) * Math.log10(dot(copyLight, T, PAPER.sens[k]) / base[k]) + offset[k]));
         const rgb = see(spec((l, i) => D65[i] * Math.pow(10, -(dens[0] * PAPER.dyes[0][i] + dens[1] * PAPER.dyes[1][i] + dens[2] * PAPER.dyes[2][i]))));
         return [rgb[0] / white[0], rgb[1] / white[1], rgb[2] / white[2]];
       };
@@ -709,7 +815,7 @@
       if (stock.cast) for (let k = 0; k < 3; k++) offset[k] += stock.cast[k];
       // Se filtra después de centrar el gris, para que el ajuste manual llegue a la copia.
       copyLight = copyLamp(lamp, controls);
-      return { print, grayN, gain, offset, through, transmission: n => transmit(n, [1, 1, 1]) };
+      return { print, grayN, gain, offset, through, transmission: film.curve83?.transmission || (n => transmit(n, [1, 1, 1])) };
     }
 
     // Copia opcional por lectura del negativo. Tres bandas instrumentales
@@ -817,13 +923,13 @@
       const gain = [1, 1, 1], offset = [0, 0, 0];
       let base = [1, 1, 1], copyLight = lamp;
       // (la plata que no se blanqueó dispersa el haz de la copiadora más que los tintes: pesa un 28 % más)
-      const through = n => spec((l, i) => {
+      const through = film.curve83?.transmission || (n => spec((l, i) => {
         let d = film.baseExtra ? 0.06 + film.baseExtra[i] : 0.06, ag = 0;
         for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * (n[c] * film.tintes[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
         return Math.pow(10, -d - 1.28 * silver * ag / 3);
-      });
+      }));
       const print = nn => {
-        const T = through(nn), dens = [0, 1, 2].map(k => SALA.dmin[k] + paper[k](Math.log10(dot(copyLight, T, SALA.sens[k]) / base[k]) + offset[k]));
+        const T = through(nn), dens = [0, 1, 2].map(k => SALA.dmin[k] + paper[k]((film.curve83 ? gain[k] : 1) * Math.log10(dot(copyLight, T, SALA.sens[k]) / base[k]) + offset[k]));
         const shown = see(spec((l, i) => xenon[i] * Math.pow(10, -(dens[0] * SALA.dyes[0][i] + dens[1] * SALA.dyes[1][i] + dens[2] * SALA.dyes[2][i]))));
         return [0, 1, 2].map(k => (shown[k] / gate[k] * SALA.tint[k] + SALA.flare) / (1 + SALA.flare));
       };
@@ -852,10 +958,12 @@
     function slidePrint(film) {
       // («clear»: con luz de sobra la película queda limpia del todo; una logística nunca llega)
       const { stock, curves } = film, see = viewer(D65), gain = [1, 1, 1], dyeOf = stock.swap || [0, 1, 2], flare = 0.003, clear = 0.03;
-      const through = n => spec((l, i) => { let d = film.baseExtra ? film.baseExtra[i] : 0; for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * Math.max(0, (1 - n[c] - clear) / (1 - clear)) * SLIDE_DYES[q][i]; } return D65[i] * Math.pow(10, -d); });
+      const through = film.curve83 ? n => film.curve83.transmission(n).map((v,i) => v * D65[i])
+        : n => spec((l, i) => { let d = film.baseExtra ? film.baseExtra[i] : 0; for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * Math.max(0, (1 - n[c] - clear) / (1 - clear)) * SLIDE_DYES[q][i]; } return D65[i] * Math.pow(10, -d); });
       const white = see(through([1, 1, 1]));
       const print = n => { const c = see(through(n)); return [0, 1, 2].map(k => (c[k] / white[k] + flare) / (1 + flare)); };
       const grayN = film.grayAt(0).map((d, c) => (d - curves[c].dmin) / curves[c].range);
+      if (film.curve83) return { print, grayN, gain, through, offset: [0, 0, 0] };
       if (stock.gananciaDiapo) {
         // Una diapositiva medida conserva su carga de tinte al variar la exposición del gris.
         for (let k = 0; k < 3; k++) gain[k] = stock.gananciaDiapo[k];
@@ -1068,12 +1176,98 @@
     // y negro sigue con la suya de siempre.
     // «cine»: la copia de proyección. «cyan», «magenta», «yellow»: el cabezal en CC. «copy»: pasos
     // de exposición de la copia. Los cuatro mandos aplican solo a los negativos de color.
+    // Separación de color del laboratorio. Determinar la exposición
+    // correspondiente a una densidad del nuevo negativo y conservar la
+    // cromaticidad del perfil normal en ella. La luminancia, el grano y la
+    // estructura espacial se forman con el material nuevo. Solo al tabular.
+    function corresponding(film, previous) {
+      const dir = film.stock.dir;
+      // xᵢ + ∑ⱼ DIRᵢⱼ Dⱼ(xᵢ) = xeᵢ + ∑ⱼ DIRᵢⱼ Dⱼ(xⱼ).
+      // El miembro izquierdo es estrictamente creciente. Se tabula su
+      // inversa en el dominio de exposición de la gráfica.
+      const N = 2048, at = i => X0 + (X1-X0)*i/N;
+      const index = x => clamp((x-X0)*N/(X1-X0), 0, N);
+      const sample = (a, x) => {
+        const i = Math.min(N-1, Math.floor(x));
+        return a[i] + (a[i+1]-a[i])*(x-i);
+      };
+      const table = curves => curves.map(cv => Float64Array.from({length: N+1}, (_, i) => cv.D(at(i)) - cv.dmin));
+      const old = table(previous.curves), now = table(film.curves);
+      const invert = values => {
+        const lo = values[0], step = (values[N]-lo)/N;
+        let k = 0;
+        const inv = Float64Array.from({length: N+1}, (_, i) => {
+          const x = lo + step*i;
+          while (k < N-1 && values[k+1] < x) k++;
+          return k + (x-values[k])/(values[k+1]-values[k]);
+        });
+        return x => sample(inv, clamp((x-lo)/step, 0, N));
+      };
+      const solve = dir.map((row, c) => invert(Float64Array.from({length: N+1}, (_, i) =>
+        at(i) + row[(c+1)%3]*now[(c+1)%3][i] + row[(c+2)%3]*now[(c+2)%3][i])));
+      return n => {
+        const xe = n.map((v,c) => film.curves[c].exposure(v)), x = xe.map(index);
+        for (let it = 0; it < 10; it++) {
+          let error = 0;
+          for (let h = 0; h < 3; h++) {
+            const i = (3-h)%3, j = (i+1)%3, k = (i+2)%3;
+            const v = solve[i](xe[i] + dir[i][j]*sample(now[j],x[j]) + dir[i][k]*sample(now[k],x[k]));
+            error += Math.abs(v-x[i]); x[i] = v;
+          }
+          if (error < .0001) break;
+        }
+        return x.map((t,i) => {
+          let v = at(t);
+          for (let j = 0; j < 3; j++) if (i !== j) v -= dir[i][j]*(sample(old[j],x[j]) - sample(old[j],t));
+          return sample(old[i], index(v))/previous.curves[i].range;
+        });
+      };
+    }
+    function matchWedge(film, make, print) {
+      const previous = prepare(film.key, { push: film.push, [TABLE_FLAGS]: {} }, film.stock);
+      const map = corresponding(film, previous), ref = make(previous);
+      const Y = c => .2126*c[0] + .7152*c[1] + .0722*c[2];
+      let projection;
+      if (film.reversal) {
+        // La diapositiva no se centra en la ampliadora. Perfilar la luz
+        // de observación por una cuña a pasos enteros y los dos extremos.
+        // Se adapta cada primario antes de integrar la luminancia visible.
+        const wedge = (f, read) => [x3(0), ...[-2,-1,0,1,2].map(ev => f.grayAt(ev)
+          .map((d,i) => (d-f.curves[i].dmin)/f.curves[i].range)), x3(1)].map(n => read(n));
+        const src = wedge(film, print), dst = wedge(previous, ref.print);
+        const curves = [0,1,2].map(c => {
+          const x = src.map(p => p[c]), y = dst.map(p => p[c]);
+          const d = x.slice(1).map((v,i) => Math.max(0, y[i+1]-y[i])/(v-x[i]));
+          // Media armónica: cada tangente está entre cero y el doble
+          // de cada secante vecina. Los tramos son monótonos y C¹.
+          const m = x.map((_,i) => i === 0 ? d[0] : i === d.length ? d[i-1]
+            : 2*d[i-1]*d[i] / (d[i-1]+d[i] || 1));
+          return v => {
+            if (v < x[0]) return y[0] * Math.max(0, v/x[0]);
+            let i = 0;
+            while (i < d.length-1 && v > x[i+1]) i++;
+            const h = x[i+1]-x[i], t = clamp((v-x[i])/h, 0, 1);
+            return y[i] + t*h*(m[i]+t*(3*d[i]-2*m[i]-m[i+1]+t*(m[i]+m[i+1]-2*d[i])));
+          };
+        });
+        projection = v => Y(v.map((x,i) => curves[i](x)));
+      }
+      return n => {
+        const c = ref.print(map(n)), light = print(n);
+        const out = projection ? projection(light) : Y(light);
+        const ratio = out / Math.max(1e-9, Y(projection ? c.map(v => Math.max(0,v)) : c));
+        return c.map(v => v*ratio);
+      };
+    }
+
     function printTable(film, size = 32, grade = 1, toner = 0, opts = {}) {
-      const made = film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : F83.escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
+      const make = film => film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : (opts[TABLE_FLAGS] || F83).escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
+      const made = make(film);
+      const image = film.curve83 && !film.mono ? matchWedge(film, make, made.print) : made.print;
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
-      const copy = lab ? labBlack(made.print) : shadowPrint(film, made.print, encF);
+      const copy = lab ? labBlack(image) : shadowPrint(film, image, encF);
       const print = film.key === 'OCASO400' && !opts.cine ? ocasoPrint(copy, grade) : copy;
       const enc = half ? v => toHalf(encF(v)) : v => Math.round(255 * encF(v)), one = half ? toHalf(1) : 255;
       // monoPrint depende solo de la suma de las tres densidades. A lado 32 bastan 94 muestras.
@@ -1161,7 +1355,7 @@
     }
     // Diámetro de lectura de 48 μm, D visual neta 1. Las fichas sin
     // esta medición conservan el área nominal (ver rms83.cjs).
-    const grainArea = film => film.key === 'VIVA50' ? 1.809074 : 1;
+    const grainArea = film => film.key === 'VIVA50' ? (film.curve83 ? 1.420677 : 1.809074) : 1;
     function coverage(film, c, x, upp, scale = grainArea(film)) {
       const { stock, curves, reversal, push } = film, weights = (stock.sub || SUB).share;
       const area = scale * (1 + .8 * Math.max(0, push)) / layerSize(film, c);
@@ -1351,14 +1545,15 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
-    const [key, push, paper, filter, toner, calibracion = 'fabrica', cyan = 0, magenta = 0, yellow = 0, copy = 0] = id.split(':');
+    const [fields, marks = ''] = id.split('@');
+    const [key, push, paper, filter, toner, calibracion = 'fabrica', cyan = 0, magenta = 0, yellow = 0, copy = 0] = fields.split(':');
     const escaner = +paper === physics.SCAN;
     const { grade, cine } = physics.PAPERS[escaner ? 1 : +paper];
-    return { key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
+    return { [TABLE_FLAGS]: { escaner, curvas: marks.includes('C') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
   }
   function printData(film, options) {
     return physics.printTable(film, 32, options.grade, options.toner, options).data;
@@ -1372,7 +1567,6 @@
   if (typeof window === 'undefined' && !archiveWorker) {
     self.onmessage = event => {
       const id = event.data, options = tableOptions(id);
-      F83.escaner = options.escaner;  // la propia solicitud distingue la copia, también en el hilo aparte
       const data = printData(physics.prepare(options.key, options), options);
       self.postMessage({ id, data }, [data.buffer]);
     };
@@ -1993,7 +2187,7 @@
   function put(id, data) {
     const options = tableOptions(id), { key, push, filter } = options, prev = made.get(G.film);
     const stock = physics.perfilDe(key, options.calibracion);
-    const sameNegative = prev && prev.film.key === key && prev.film.push === push && prev.film.filter === filter && prev.film.stock === stock;
+    const sameNegative = prev && prev.film.key === key && prev.film.push === push && prev.film.filter === filter && prev.film.stock === stock && !!prev.film.curve83 === options[TABLE_FLAGS].curvas;
     const film = sameNegative ? prev.film : physics.prepare(key, options, stock);
     const curves = sameNegative ? prev.curves : physics.curveTable(film);
     made.set(id, { id, film, curves, escaner: options.escaner, print: { size: 32, half: !film.mono, data: data || printData(film, options) } });
@@ -2064,7 +2258,8 @@
       : kind === 'reversal' ? 1 : Math.min(paper, papersOf(kind));
     const id = [key, push, p, mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':');
     const profile = profileId(key, stock), copy = kind === 'negative' ? printKey || '' : '';
-    return profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
+    const name = profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
+    return F83.curvas && physics.hasWedge(key, stock) ? name + '@C' : name;
   };
   // Deja en la GPU las tablas de esa película. Si aún se están calculando: con «sync» las calcula en el
   // acto; sin él, devuelve la película que ya estaba cargada (o nada, si no había ninguna).
@@ -2104,7 +2299,7 @@
   const shoulders = new Map();
   function lucesFor(film, value) {
     if (film.mono) return null;
-    const id = film.key + ':' + profileId(film.key, film.stock) + ':' + film.push + ':' + value;
+    const id = film.key + ':' + profileId(film.key, film.stock) + ':' + film.push + ':' + value + (film.curve83 ? '@C' : '');
     if (!shoulders.has(id)) { shoulders.set(id, physics.lucesOf(film, value)); if (shoulders.size > 64) shoulders.delete(shoulders.keys().next().value); }
     return shoulders.get(id);
   }

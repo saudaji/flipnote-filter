@@ -3741,7 +3741,12 @@ ${gamut ? `        vec3 d = c-o;
         set.center = { upp, um, mean: silverMean(set, upp, um) };
       gl.uniform1f(P.u.uSilverMean, silver ? set.center.mean : silverMean(set, upp, um));
     }
-    if (nubes && !germs) {
+    // F9 · La lectura de cobertura ya determina la correlación de color.
+    // El cine chico conserva TIE y CSF. Solo en el último nivel de ahorro
+    // sustituye los cristales por las nubes de los formatos grandes.
+    const tier = o.live ? S.tier : 0;
+    const legacyGrain = !F83.grano || (format.small && o.grain !== false);
+    if (nubes && legacyGrain && (!F83.grano || tier >= 2)) {
       const nube = physics.cloudOf(stock);
       gl.uniform3f(P.u.uGrainPx, nube.um[0] / upp, nube.um[1] / upp, nube.um[2] / upp);
       gl.uniform4f(P.u.uGrainShape, nube.chispa, film.reversal ? -nube.sesgo : nube.sesgo, physics.NUBE.fuerza * soften / Math.sqrt(nube.um[1] * physics.NUBE.um), physics.NUBE.apertura);
@@ -3756,12 +3761,13 @@ ${gamut ? `        vec3 d = c-o;
     gl.uniform1f(P.u.uDither, set.print.half ? 1 : 0); gl.uniform1f(P.u.uHalfOut, inPaper ? 1 : 0); gl.uniform2f(P.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size);
     gl.uniform2f(P.u.uRes, w, h);
     if (pkey !== key) { gl.uniform1i(P.u.uPolvo, 9); gl.uniform1f(P.u.uPolvoN, film.reversal ? 0 : 1); }
-    const tie = physics.tieOf(stock), csf = physics.csfOf(stock);
-    gl.uniform2f(P.u.uTie, Math.sqrt(tie), Math.sqrt(1 - tie)); gl.uniform2f(P.u.uCsf, csf[0], csf[1]);
+    if (legacyGrain) {
+      const tie = physics.tieOf(stock), csf = physics.csfOf(stock);
+      gl.uniform2f(P.u.uTie, Math.sqrt(tie), Math.sqrt(1 - tie)); gl.uniform2f(P.u.uCsf, csf[0], csf[1]);
+    }
     // (en la vista previa, si el teléfono no llega a 20 cuadros por segundo dibujando cristales, se le
     //  piden menos por celda y, si ni así, el grano vuelve a sortearse como en los formatos grandes; la
     //  foto los dibuja siempre)
-    const tier = o.live ? S.tier : 0;
     if (format.small && o.grain !== false && tier < 2) {
       // cristal a cristal: el radio de cada nube en puntos (nunca menos de lo que un punto puede enseñar:
       // se acerca a ese piso con suavidad, sin codo), cuántos cristales caben en una celda de ese lado, y

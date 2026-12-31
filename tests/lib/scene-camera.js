@@ -154,6 +154,7 @@
           case 'blanco': v = 1.25; break;
           case 'luces': v = x < w/2 ? .95 : 1.05; break;
           case 'sombra': v = .035; break;
+          case 'mediaLuz': v = (x < w/2 ? .95 : 1.05)/2 + .035/2; break;   // («luces» y «sombra» en un mismo negativo, a media luz cada una)
           case 'punto':
             if (Math.abs(y - h*.35) < 3) {
               // Tiempo dentro del punto de 4 px: integral de la intersección con el píxel.

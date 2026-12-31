@@ -220,14 +220,18 @@ async function doble(page) {
     toggle();FlipKit.select('FILM','VIVA50');FlipKit.hold();await flipFilm.ready('VIVA50');flipFilm.set({ev:1});await scene('luces'); const bright=mid(await photo());
     await scene('sombra');const dark=mid(await photo());
     toggle();await scene('luces');await photo();await scene('sombra');const linear=mid(await photo());toggle();
+    await scene('mediaLuz');const unica=mid(await photo());
     flipFilm.set({ev:0});FlipKit.select('FILM','RETRATO400');FlipKit.hold();
     const mix=bright.map((v,i)=>(v+dark[i])/2);
-    restored();return {ref,preview:mid(live),out:mid(output),fuentes,linear,mix};
+    restored();return {ref,preview:mid(live),out:mid(output),fuentes,linear,unica,mix};
   });
   log('DOBLE frente a media luz y mezcla de copias',result);
   assert.deepEqual(result.fuentes,['sensor','sensor']);assert.ok(Math.abs(result.out[0]-result.out[1])<2);
   assert.ok(result.out.every(v=>Math.abs(v-result.ref)<4));assert.ok(result.preview.every((v,i)=>Math.abs(v-result.out[i])<4));
-  assert.ok(Math.abs(result.linear[0]-result.linear[1])>Math.abs(result.mix[0]-result.mix[1])+2);
+  // La doble suma LUZ, no copias: revelar una sola imagen con la luz media de las dos escenas da lo mismo, y queda lejísimos
+  // del promedio de las dos copias. (Antes se comparaba la separación entre dos parches: dependía de la curva de VIVA50.)
+  assert.ok(result.linear.every((v,i)=>Math.abs(v-result.unica[i])<4),'doble frente a una sola toma con la luz media: '+JSON.stringify([result.linear,result.unica]));
+  assert.ok(result.linear.every((v,i)=>v-result.mix[i]>40),'no es el promedio de las copias');
   const pending=await page.evaluate(async()=>{
     const {scene,set,click,count,state,toggle,wait,until}=q;const start=await count();
     for(const cancel of ['tecla','pista','salida']) {
@@ -391,7 +395,8 @@ async function fallbacks(page) {
 }
 async function baseline(browser) {
   // El banco llama directamente a renderFilm y compara dos aplicaciones coherentes en la misma GPU.
-  const run=await openFlip(browser,{sceneCamera:{scene:'roomLit',w:640,h:360,fps:30,freeze:1},context:{serviceWorkers:'block'}});
+  // (las huellas son las del FILM anterior: con FILM 83 apagado no puede cambiar ni un punto)
+  const run=await openFlip(browser,{setupContext:c=>c.addInitScript(()=>{globalThis.FLIP_FILM83=false;}),sceneCamera:{scene:'roomLit',w:640,h:360,fps:30,freeze:1},context:{serviceWorkers:'block'}});
   const {page,context,errors}=run;
   await cierraPrimera(page);
   await pickCamera(page, 'FILM', 'RETRATO400');

@@ -1724,11 +1724,12 @@
       const knee = film.curve83?.knee ?? Math.max(...film.grayAt(1).map((d, c) => (d - film.curves[c].dmin) / film.curves[c].range));   // (un paso sobre el gris, en la tabla de copia)
       const lu = { L, k, w, look: Math.min(1, 1.5 * L), hue: L * (film.stock.luces && film.stock.luces.hue != null ? film.stock.luces.hue : 1), knee };
       if (F83.foco && film.stock.kind === 'negative') {
-        // En log de exposición, empalme C¹ con el inverso racional
-        // a dos tercios del hombro. Conservar la luz máxima y limitar
-        // la amplificación del último código de la cámara.
+        // Remuestrear el tramo superior en el brillo reconstruido B.
+        // u = (B − A)/(8 − A), F = B + (8 − B)·(24u/(21 + 11u))².
+        // F'(A) = 1 y F'(B) ≥ 7/16. Al repartir el último paso de luz
+        // preservamos la pendiente de la copia cerca del blanco.
         const s = (2 + k) / 3, d = 1 - (s - k) / w, start = k + (s - k) / d;
-        lu.foco = [s, start, (1 - s) / (start * d * d), Math.log(LUCES_TOP / start)];
+        lu.foco = [s, start, 21 * (LUCES_TOP - start), LUCES_TOP];
       }
       return lu;
     };
@@ -1740,8 +1741,8 @@
       const M = Math.max(rgb[0], rgb[1], rgb[2]), pure = code ? 1 - Math.min(...code) / Math.max(1e-6, ...code) : M > 0 ? 1 - Math.pow(Math.min(rgb[0], rgb[1], rgb[2]) / M, 1 / 2.2) : 0, by = lu.look * (1 - smooth(0.65, 0.85, pure));
       const b = Math.min(1, M + (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] - M) * by), t = b - lu.k;
       if (lu.foco && b > lu.foco[0]) {
-        const [s, start, m, delta] = lu.foco, z = (b - s) / (1 - s);
-        return start * Math.exp(z * (m + z * (delta - m) * (2 - z))) / b;
+        const B = lu.k + t / (1 - t / lu.w), a = B - lu.foco[1], z = 24 * a / (lu.foco[2] + 11 * a);
+        return (B + (lu.foco[3] - B) * z * z) / b;
       }
       return t > 0 ? (lu.k + t / Math.max(1e-4, 1 - t / lu.w)) / b : 1;
     };
@@ -1914,8 +1915,9 @@
       'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))');
     if (lu?.foco) src = src.replace('uniform vec3 uLuces;', 'uniform vec3 uLuces; uniform vec4 uFoco;')
       .replace('if (t > 0.) lin *=', `if (b > uFoco.x) {
-        float z = (b - uFoco.x) / (1. - uFoco.x);
-        lin *= uFoco.y * exp(z * (uFoco.z + z * (uFoco.w - uFoco.z) * (2. - z))) / b;
+        float B = uLuces.x + t / (1. - t / uLuces.y), a = B - uFoco.y;
+        float z = 24. * a / (uFoco.z + 11. * a);
+        lin *= (B + (uFoco.w - B) * z * z) / b;
       } else if (t > 0.) lin *=`);
     return src;
   }

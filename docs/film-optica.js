@@ -83,8 +83,8 @@
       const br = Math.min(1, m + (0.2126 * r + 0.7152 * g + 0.0722 * b - m) * lu.look * (1 - smooth(0.65, 0.85, pure)));
       const t = br - lu.k;
       if (options?.foco && lu.foco && !options.protegida && br > lu.foco[0]) {
-        const [s, start, m, delta] = lu.foco, z = (br - s) / (1 - s);
-        const f = start * Math.exp(z * (m + z * (delta - m) * (2 - z))) / br;
+        const B = lu.k + t / (1 - t / lu.w), a = B - lu.foco[1], z = 24 * a / (lu.foco[2] + 11 * a);
+        const f = (B + (lu.foco[3] - B) * z * z) / br;
         r *= f; g *= f; b *= f;
       } else if (t > 0) { const f = (lu.k + t / Math.max(1e-4, 1 - t / lu.w)) / br; r *= f; g *= f; b *= f; }
     } else {
@@ -516,8 +516,9 @@
         let src = lu && !options.protegida ? EXTRACT_LUCES : EXTRACT_PLAIN;
         if (foco) src = src.replace('uniform vec3 uLuces;', 'uniform vec3 uLuces; uniform vec4 uFoco;')
           .replace('if (t > 0.0) lin *=', `if (b > uFoco.x) {
-        float z = (b - uFoco.x) / (1. - uFoco.x);
-        lin *= uFoco.y * exp(z * (uFoco.z + z * (uFoco.w - uFoco.z) * (2. - z))) / b;
+        float B = uLuces.x + t / (1. - t / uLuces.y), a = B - uFoco.y;
+        float z = 24. * a / (uFoco.z + 11. * a);
+        lin *= (B + (uFoco.w - B) * z * z) / b;
       } else if (t > 0.0) lin *=`);
         if (options.entrada) src = src.replace('pow(max(c, vec3(0.0)), vec3(2.2))',
           'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))');

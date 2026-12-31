@@ -1528,11 +1528,12 @@
         const light = v => Y(v.map((x,i) => curves[i](x)));
         if (switches.positiva && switches.hombro) {
           // Perfil del iluminador entre el gris y el blanco de la cuña.
-          // t + a·[27t(1−t)²/4]^6 preserva valor y tangente en ambos.
-          // En la raíz derecha de la segunda derivada la pendiente es .6.
-          const q = (1 + Math.sqrt(2/17))/3;
-          const bump = t => (6.75*t*(1-t)**2)**6;
-          const a = .4*q*(1-q) / (6*(3*q-1)*bump(q));
+          // El máximo de la corrección queda en t=16/40. Al estrechar
+          // la zona se preserva el contraste entre −1 y +1 pasos reales.
+          // En la raíz derecha de la segunda derivada la pendiente es .70.
+          const s = 16/40, q = s + Math.sqrt(s*(1-s)/39);
+          const bump = t => (t/s)**16 * ((1-t)/(1-s))**24;
+          const a = .30*q*(1-q) / ((40*q-16)*bump(q));
           projection = v => {
             const y = light(v);
             return y > .18 && y < 1 ? y + .82*a*bump((y-.18)/.82) : y;

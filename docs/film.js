@@ -37,7 +37,7 @@
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false });
 
   // ══ LA FÍSICA ══════════════════════════════════════════════════════════════════════════════════
   const physics = (() => {
@@ -680,11 +680,12 @@
       // de la escena salga gris en el papel de punta a punta, con el gris medio en el 18 %.
       const gain = [1, 1, 1], offset = [0, 0, 0];
       let base = [1, 1, 1], copyLight = lamp;
-      const through = n => spec((l, i) => {                              // n: densidad de cada capa, de 0 a 1 de su recorrido
+      const transmit = (n, factor) => spec((l, i) => {                              // n: densidad de cada capa, de 0 a 1 de su recorrido
         let d = film.baseExtra ? 0.06 + film.baseExtra[i] : 0.06, ag = 0;
-        for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * (n[c] * film.tintes[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
+        for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * factor[q] * (n[c] * film.tintes[q][i] + mask * (1 - n[c]) * NEG_MASK[q][i]); ag += curves[c].range * n[c]; }
         return Math.pow(10, -d - silver * ag / 3);
       });
+      const through = n => transmit(n, gain);
       const print = nn => {
         const T = through(nn), dens = [0, 1, 2].map(k => paper[k](Math.log10(dot(copyLight, T, PAPER.sens[k]) / base[k]) + offset[k]));
         const rgb = see(spec((l, i) => D65[i] * Math.pow(10, -(dens[0] * PAPER.dyes[0][i] + dens[1] * PAPER.dyes[1][i] + dens[2] * PAPER.dyes[2][i]))));
@@ -708,7 +709,99 @@
       if (stock.cast) for (let k = 0; k < 3; k++) offset[k] += stock.cast[k];
       // Se filtra después de centrar el gris, para que el ajuste manual llegue a la copia.
       copyLight = copyLamp(lamp, controls);
-      return { print, grayN, gain, offset, through };
+      return { print, grayN, gain, offset, through, transmission: n => transmit(n, [1, 1, 1]) };
+    }
+
+    // Copia opcional por lectura del negativo. Tres bandas instrumentales
+    // hipotéticas, no las sensibilidades del papel. La base se mide con el
+    // mismo iluminante y se resta en densidad, antes de mezclar canales.
+    const SCAN = PAPERS.length;
+    function scanPrint(film, controls) {
+      const ref = negativePrint(film, 1, controls), grayN = ref.grayN;
+      const bands = [650, 545, 450].map(nm => spec(l => lobe(l, nm, 15, 15)));
+      const norm = bands.map(b => b.reduce((a, x) => a + x, 0));
+      const read = n => {
+        const spectrum = ref.transmission(n);
+        return bands.map((band, i) => dot(band, spectrum) / norm[i]);
+      };
+      const base = read([0, 0, 0]);
+      const density = n => read(n).map((v, i) => Math.log10(base[i] / v));
+      // Inversión matricial en torno al gris de la cuña, en densidad
+      // relativa al soporte. Una banda de ancho finito se aparta de esta
+      // tangente en los extremos, a diferencia de un lector monocromático.
+      const center = density(grayN), J = [[], [], []];
+      for (let j = 0; j < 3; j++) {
+        const lo = grayN.slice(), hi = grayN.slice();
+        lo[j] -= 1e-4; hi[j] += 1e-4;
+        const a = density(lo), z = density(hi);
+        for (let i = 0; i < 3; i++) J[i][j] = (z[i] - a[i]) / 2e-4;
+      }
+      const matrix = inv3(J);
+      const delta = n => mul3(matrix, density(n).map((v, i) => v - center[i]));
+      const lower = delta([0,0,0]), upper = delta([1,1,1]);
+      const levels = n => delta(n).map((v, i) => {
+        const d = v < 0 ? lower[i] : upper[i];
+        const residual = (v < 0 ? 0 : 1) - grayN[i] - d;
+        return grayN[i] + v + residual * (v/d)**2;
+      });
+      // Perfil del laboratorio. Carta virtual de tintes de densidad conocida,
+      // sin cartas de cámara ni ajustes por película. Curvas y cruces de
+      // canales en √RGB. Solo se usa durante la construcción de la LUT 3D.
+      const N = 13, grid = new Float32Array(N ** 3 * 3);
+      for (let k = 0; k < N**3; k++) {
+        const n = [k%N, Math.floor(k/N)%N, Math.floor(k/(N*N))].map(t => t/(N-1));
+        const color = ref.print(n);
+        for (let i = 0; i < 3; i++) grid[3*k+i] = Math.sqrt(Math.max(0, color[i]));
+      }
+      const weights = v => {
+        const x = clamp(v, 0, 1) * (N - 1), k = Math.min(N - 2, Math.floor(x)), f = x - k;
+        const a = -.5*f*(1-f)**2, b = -.5*f*f*(1-f);
+        const w = [a, 1-f-2*a+b, f+a-2*b, b];
+        // En los extremos prolongar linealmente los dos primeros puntos.
+        if (k === 0) { w[1] += 2*a; w[2] -= a; w[0] = 0; }
+        if (k === N-2) { w[2] += 2*b; w[1] -= b; w[3] = 0; }
+        return { k, w };
+      };
+      const print = n => {
+        const [r, g, b] = levels(n).map(weights);
+        let R = 0, G = 0, B = 0;
+        for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+          const w = b.w[j] * g.w[i];
+          if (w === 0) continue;
+          let p = 3 * (((b.k+j-1)*N + g.k+i-1)*N + r.k-1);
+          for (let h = 0; h < 4; h++, p += 3) {
+            const t = w * r.w[h];
+            if (t !== 0) { R += t*grid[p]; G += t*grid[p+1]; B += t*grid[p+2]; }
+          }
+        }
+        return [R, G, B].map(x => Math.max(0, x)**2);
+      };
+      // El lector no tiene el velo de reflexión del papel. Reservar un
+      // código a cada lado para el tramado y dejar valor y derivada del
+      // gris intactos. Los mandos manuales no vuelven a fijar el cero.
+      const guide = controls && (controls.cyan || controls.magenta || controls.yellow || controls.copy) ? negativePrint(film, 1) : ref;
+      const Y = c => .2126*c[0] + .7152*c[1] + .0722*c[2];
+      // Un gris de escena puede caer fuera del eje de la cuña de prueba
+      // (por ejemplo a través del dorso del negativo).
+      const pivot = develop(film, null, [.18, .18, .18], 0, 0).n;
+      const mid = Y(guide.print(pivot)), black = Y(guide.print([0,0,0])), white = Y(guide.print([1,1,1]));
+      const low = srgbLight(1/255), high = srgbLight(254/255);
+      const laboratory = n => {
+        const c = print(n), y = Y(c);
+        const top = y > mid, edge = top ? white : black, end = top ? high : low;
+        const t = Math.min(1, (y - mid) / (edge - mid));
+        const scale = y < black ? low / black : 1 + (end - edge) * t*t / y;
+        return c.map(v => v * scale);
+      };
+      return { print: laboratory, grayN, base, density, matrix, levels };
+    }
+    // Segunda diferencia centrada en √RGB. El paso h evita una inversión
+    // de contraste en la esquina de Nyquist incluso en formatos chicos.
+    function scanKernel(upp) {
+      const sigma = 3.6, radius = 10, amount = .16; // µm, µm, fracción
+      const h = Math.max(1, Math.ceil(2.2 * sigma / upp)), k = 2 * h;
+      return { h, k, b: (1 + amount) * sigma ** 2 / (2 * (h * upp) ** 2),
+        a: amount * (sigma ** 2 + radius ** 2) / (2 * (k * upp) ** 2) };
     }
 
     // La copia de proyección: el negativo, a través de la copiadora, sobre el positivo; y el positivo,
@@ -976,7 +1069,7 @@
     // «cine»: la copia de proyección. «cyan», «magenta», «yellow»: el cabezal en CC. «copy»: pasos
     // de exposición de la copia. Los cuatro mandos aplican solo a los negativos de color.
     function printTable(film, size = 32, grade = 1, toner = 0, opts = {}) {
-      const made = film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
+      const made = film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : F83.escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
@@ -1258,13 +1351,14 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
     const [key, push, paper, filter, toner, calibracion = 'fabrica', cyan = 0, magenta = 0, yellow = 0, copy = 0] = id.split(':');
-    const { grade, cine } = physics.PAPERS[+paper];
-    return { key, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
+    const escaner = +paper === physics.SCAN;
+    const { grade, cine } = physics.PAPERS[escaner ? 1 : +paper];
+    return { key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
   }
   function printData(film, options) {
     return physics.printTable(film, 32, options.grade, options.toner, options).data;
@@ -1278,6 +1372,7 @@
   if (typeof window === 'undefined' && !archiveWorker) {
     self.onmessage = event => {
       const id = event.data, options = tableOptions(id);
+      F83.escaner = options.escaner;  // la propia solicitud distingue la copia, también en el hilo aparte
       const data = printData(physics.prepare(options.key, options), options);
       self.postMessage({ id, data }, [data.buffer]);
     };
@@ -1780,13 +1875,19 @@
   // solo en la foto: en el visor (1024 puntos) el recorrido no llega a medio punto, y en el vídeo (1280)
   // apenas lo roza; ahí no se paga la pasada.
   const PAPER_WALK = 0.00055;                                        // el recorrido en el papel (radio del anillo), por lado de la imagen
-  const PAPER = polvo => HEAD + (polvo ? POLVO_GLSL + 'uniform sampler3D uPrint; uniform vec2 uPrintAt;' : '') + `
-    uniform sampler2D uTex; uniform vec2 uD1, uD2; uniform float uSeed;
+  const PAPER = (polvo, scan = false) => HEAD + (polvo ? POLVO_GLSL + 'uniform sampler3D uPrint; uniform vec2 uPrintAt;' : '') + `
+    uniform sampler2D uTex; uniform vec2 uD1, uD2; uniform float uSeed;${scan ? `
+    uniform vec2 uKernel;
+    vec3 crossDiff(vec2 d, vec3 v) {
+      return texture(uTex, vUv + vec2(d.x,0.)).rgb + texture(uTex, vUv - vec2(d.x,0.)).rgb
+           + texture(uTex, vUv + vec2(0.,d.y)).rgb + texture(uTex, vUv - vec2(0.,d.y)).rgb - 4.*v;
+    }` : ''}
     void main() {
       vec3 t0 = texture(uTex, vUv).rgb;
-      vec3 around = t0 * .36 + (texture(uTex, vUv + vec2(uD1.x, 0.)).rgb + texture(uTex, vUv - vec2(uD1.x, 0.)).rgb + texture(uTex, vUv + vec2(0., uD1.y)).rgb + texture(uTex, vUv - vec2(0., uD1.y)).rgb) * .11
+      ${scan ? `vec3 level = clamp(t0 + uKernel.x * crossDiff(uD1, t0) - uKernel.y * crossDiff(uD2, t0), 0., 1.);
+      vec3 lin = level * level;` : `vec3 around = t0 * .36 + (texture(uTex, vUv + vec2(uD1.x, 0.)).rgb + texture(uTex, vUv - vec2(uD1.x, 0.)).rgb + texture(uTex, vUv + vec2(0., uD1.y)).rgb + texture(uTex, vUv - vec2(0., uD1.y)).rgb) * .11
                   + (texture(uTex, vUv + uD2).rgb + texture(uTex, vUv - uD2).rgb + texture(uTex, vUv + vec2(uD2.x, -uD2.y)).rgb + texture(uTex, vUv - vec2(uD2.x, -uD2.y)).rgb) * .05;
-      vec3 lin = t0 * around;
+      vec3 lin = t0 * around;`}
       ${polvo ? `{ float ap = texture(uPolvo, vec2(vUv.x, 1. - vUv.y)).r; if (ap > 0.) lin = mix(lin, polvoLin(texture(uPrint, vec3(uPolvoN) * uPrintAt.x + uPrintAt.y).rgb), ap); }` : ''}
       vec3 srgb = mix(12.92 * lin, 1.055 * pow(max(lin, 0.), vec3(1. / 2.4)) - .055, step(.0031308, lin));
       o = vec4(srgb + (hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.yx + uSeed + 19.7) - 1.) / 255., 1.);
@@ -1895,7 +1996,7 @@
     const sameNegative = prev && prev.film.key === key && prev.film.push === push && prev.film.filter === filter && prev.film.stock === stock;
     const film = sameNegative ? prev.film : physics.prepare(key, options, stock);
     const curves = sameNegative ? prev.curves : physics.curveTable(film);
-    made.set(id, { id, film, curves, print: { size: 32, half: !film.mono, data: data || printData(film, options) } });
+    made.set(id, { id, film, curves, escaner: options.escaner, print: { size: 32, half: !film.mono, data: data || printData(film, options) } });
     if (made.size > 24) made.delete(made.keys().next().value);
     return made.get(id);
   }
@@ -1958,7 +2059,10 @@
   const profileId = (key, stock) => stock === physics.STOCKS[key] ? 'fabrica' : 'v138';
   const idOf = (key, push, paper, filter, toner, printKey, modo = calibracion) => {
     const stock = physics.perfilDe(key, modo), { kind } = stock, mono = kind === 'mono';
-    const id = [key, push, kind === 'reversal' ? 1 : Math.min(paper, papersOf(kind)), mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':');
+    // Índice reservado solo en la API. Las cuatro copias anteriores no cambian.
+    const p = F83.escaner && paper === physics.SCAN ? (kind === 'negative' ? paper : 1)
+      : kind === 'reversal' ? 1 : Math.min(paper, papersOf(kind));
+    const id = [key, push, p, mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':');
     const profile = profileId(key, stock), copy = kind === 'negative' ? printKey || '' : '';
     return profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
   };
@@ -2159,7 +2263,8 @@
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       return G.canvas;
     }
-    const paperIx = clamp(o.paper == null ? 1 : o.paper | 0, 0, physics.PAPERS.length - 1), set = loadFilm(o.stock, o.push, paperIx, o.filter | 0, o.toner | 0, o.printKey, o.sync, o.calibracion);
+    const paperIx = F83.escaner && o.paper === physics.SCAN ? physics.SCAN : clamp(o.paper == null ? 1 : o.paper | 0, 0, physics.PAPERS.length - 1);
+    const set = loadFilm(o.stock, o.push, paperIx, o.filter | 0, o.toner | 0, o.printKey, o.sync, o.calibracion);
     if (!set) return null;
     const { film } = set, stock = film.stock, E = exposureFor(film, o.light | 0), lu = lucesFor(film, o.luces);
     if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
@@ -2371,7 +2476,9 @@
     // 5 · revelado final, grano, ampliadora y papel
     // (sin destinos flotantes, LUCES va en su propia versión del paso final: se compila al primer uso)
     const polvo = polvoTexture(gl, o, w, h, format, cineFrame);
-    const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !physics.PAPERS[paperIx].cine && !o.mode && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN;
+    const scan = F83.escaner && set.escaner;
+    const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !o.mode &&
+      (scan || (!physics.PAPERS[paperIx]?.cine && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN));
     const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '');
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
@@ -2457,12 +2564,21 @@
     } else { gl.uniform4f(P.u.uCry, 0, 0, 1, 0); gl.uniform2f(P.u.uClump, 0, 0); }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (inPaper) {
-      // F · el papel por dentro: el anillo de lecturas, del radio del recorrido
-      const Q = polvo ? G.prog.paperPolvo || (G.prog.paperPolvo = program(gl, PAPER(true))) : G.prog.paper, d = PAPER_WALK * Math.max(w, h);
+      // F · se recicla H0 para la difusión del papel o la MTF de lectura.
+      const pass = (scan ? 'scan' : 'paper') + (polvo ? 'Polvo' : '');
+      const Q = G.prog[pass] || (G.prog[pass] = program(gl, PAPER(!!polvo, scan)));
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.useProgram(Q.p);
       if (polvo) { gl.uniform1i(Q.u.uPolvo, 9); gl.uniform1f(Q.u.uPolvoN, 1); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, G.tex.print); gl.uniform1i(Q.u.uPrint, 4); gl.uniform2f(Q.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size); }
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H0); gl.uniform1i(Q.u.uTex, 1);
-      gl.uniform2f(Q.u.uD1, d / w, d / h); gl.uniform2f(Q.u.uD2, 0.7071 * d / w, 0.7071 * d / h); gl.uniform1f(Q.u.uSeed, o.seed || 0);
+      if (scan) {
+        const { h: near, k: far, b, a } = physics.scanKernel(upp);
+        gl.uniform2f(Q.u.uD1, near/w, near/h); gl.uniform2f(Q.u.uD2, far/w, far/h);
+        gl.uniform2f(Q.u.uKernel, b, a);
+      } else {
+        const d = PAPER_WALK * Math.max(w, h);
+        gl.uniform2f(Q.u.uD1, d / w, d / h); gl.uniform2f(Q.u.uD2, 0.7071 * d / w, 0.7071 * d / h);
+      }
+      gl.uniform1f(Q.u.uSeed, o.seed || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     if (polvo) { const unidad = gl.getParameter(gl.ACTIVE_TEXTURE); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, G.tex.polvo); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, null); gl.activeTexture(unidad); }   // (la máscara es de esta foto: no se guarda)

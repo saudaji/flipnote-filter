@@ -53,7 +53,8 @@ function testEdge() {
     const y=edge(cam),z=edge(cam,2560,1),v=edge(cam,1024),u=edge(cam,1024,1);
     const [a,b,c,d,e]=measure(dither(y));
     const phase=difference(y,z,1),live=difference(v,u,1),match=difference(v,boxResample(y,1024));
-    row([key,a,b,c,d,e,...phase,...live,...match]);
+    row([key,'semilla 0',...measure(dither(y,0)).slice(0,5)]);
+    row([key,'API 7.31',a,b,c,d,e,...phase,...live,...match]);
     assert.ok(c>=e+2&&b<=a&&c-e<22&&Math.abs(d-e)<=1);
     assert.ok(phase[0]<4&&live[0]<2);
   }

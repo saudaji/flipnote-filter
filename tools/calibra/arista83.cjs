@@ -80,9 +80,12 @@ function hash(x,y) {
   const d=q.reduce((s,t,i)=>f(s+f(t*f(q[(i+1)%3]+f(33.33)))),0);
   return fract(f(f(f(q[0]+d)+f(q[1]+d))*f(q[2]+d)));
 }
-function dither(y,seed=0) {
-  const x0=.5+seed,v=31.5+seed;
-  return y.map((z,i)=>P.clamp(Math.round(z+hash(x0+i,v)+hash(v+19.7,x0+i+19.7)-1),0,255));
+function dither(y,seed=7.31) {
+  const f=Math.fround,v=f(31.5+f(seed)),k=f(19.7);
+  return y.map((z,i)=>{
+    const u=f(.5+i+f(seed));
+    return P.clamp(Math.round(z+hash(u,v)+hash(v+k,u+k)-1),0,255);
+  });
 }
 function difference(a,b,phase=0,r=15) {
   const err=Array.from({length:2*r},(_,i)=>Math.abs(a[i+a.length/2-r]-b[i+b.length/2-r+phase]));

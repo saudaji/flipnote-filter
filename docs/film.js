@@ -37,7 +37,7 @@
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -634,6 +634,22 @@
       const s = film.stock.scatter || SCATTER[film.stock.kind], sig = SCATTER_BIG.map((f,c) => Math.hypot(LENS[fmt], film.stock.sigmaCapas ? film.stock.sigmaCapas[c] : s * f) / upp);
       return Math.max(sig[0], sig[1], sig[2]) >= SCATTER_MIN ? sig : null;
     };
+    // Compacta, focal de una diagonal. En las cuatro ventanillas grandes
+    // se suma la dispersión de cada capa a la mancha central. Fuera del eje
+    // el radio y la diferencia de aumento crecen con el cuadrado del campo.
+    function lensOf(film, fmt, w, h) {
+      if (film.mono || fmt < 2) return null;
+      const size = Math.max(w, h), step = Math.max(1, size / 2560);
+      const side = size / step, u = 1000 * FORMATS[fmt].mm / side;
+      const s = film.stock.scatter || SCATTER[film.stock.kind];
+      const base = SCATTER_BIG.map((f,c) => (LENS[fmt] ** 2 + (film.stock.sigmaCapas?.[c] ?? s * f) ** 2) / (u * u));
+      const off = .00023 * side, ca = .00018 / step;
+      const maxQ = Math.max(...base) + off * off + (.5 * ca * size) ** 2;
+      // En 6×7 y 4×5 basta el soporte bilineal de un solo 3×3. Una
+      // lectura a 1+δ tiene segundo momento 1+3δ en la malla de píxeles.
+      const span = fmt < 4 ? 1 : 1 + Math.max(0, maxQ / .48 - 1) / 3;
+      return { base, step, off, ca, span, wide: fmt < 4 && maxQ > .30 };
+    }
     // El alcance del baño (micras): hasta dónde llega el revelador gastado en una máquina con agitación
     // (negativo de color) y en un proceso de diapositiva. Con 260, en SÚPER 8 era un halo de 46 puntos.
     // (La fuerza —«edge» de cada película— va algo por encima de la de un revelado de máquina: con la
@@ -1733,7 +1749,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -2296,6 +2312,43 @@
       }`,
   };
 
+  // Óptica en luz, antes del retorno del soporte. En cada eje la masa
+  // en ±1 es q = varianza + media², como mínimo |media|. Hasta .30
+  // cabe en un solo 3×3. Por encima, dos convoluciones centradas recogen
+  // el exceso sin invertir el contraste en Nyquist. Mismo límite en .30.
+  const COMPACT = wide => HEAD + `
+    uniform sampler2D uTex;
+    uniform vec3 uBase; uniform vec4 uField;
+    uniform vec2 uAxis;
+    vec3 at(vec2 d) { return texture(uTex, vUv + d).rgb; }
+    void main() {
+      vec2 size = vec2(textureSize(uTex, 0)), p = (vUv - .5) * size;
+      float t = dot(p,p) / dot(size,size), rho2 = 4. * t;
+      float light = (1. + 2. * t) / ((1. + t) * (1. + t));
+      float s = uField.x * rho2;
+      vec2 d = (uField.z * uField.w) / size;
+      vec3 variance = uBase + s * s, shift = vec3(1.,0.,-1.) * (uField.y * rho2);
+      ${wide ? `vec3 mu = shift * dot(p, uAxis), q = max(variance + mu * mu, abs(mu));
+      vec3 x = max(q - .30, 0.), y = max(q - .50, 0.);
+      vec3 more = (x * x - y * y) * 2.5;
+      vec3 m = q - more, a = .5 * (m - mu), b = 1. - m, c = .5 * (m + mu);
+      vec3 r = .25 * more, g = 1. - 2. * r, A = r * r, B = 2. * r * g, C = g * g + 2. * A;
+      vec2 h = d * uAxis;
+      vec3 v = a*A*at(-3.*h) + (a*B+b*A)*at(-2.*h) + (a*C+b*B+c*A)*at(-h)
+        + ((a+c)*B+b*C)*at(vec2(0.)) + (c*C+b*B+a*A)*at(h) + (c*B+b*A)*at(2.*h) + c*A*at(3.*h);
+      o = vec4(v * mix(1., light, uAxis.y), 1.);` : `vec3 mx = shift * p.x, my = shift * p.y;
+      float m2 = 3. * uField.w - 2.;
+      vec3 qx = (variance + mx * mx) / m2, qy = (variance + my * my) / m2;
+      mx /= uField.w; my /= uField.w;
+      qx = max(qx, abs(mx)); qy = max(qy, abs(my));
+      vec3 l = .5 * (qx - mx), c = 1. - qx, r = .5 * (qx + mx);
+      vec2 x = vec2(d.x, 0.), y = vec2(0., d.y);
+      vec3 v = .5 * (qy - my) * (l*at(-x-y) + c*at(-y) + r*at(x-y))
+        + (1. - qy) * (l*at(-x) + c*at(vec2(0.)) + r*at(x))
+        + .5 * (qy + my) * (l*at(-x+y) + c*at(y) + r*at(x+y));
+      o = vec4(v * light, 1.);`}
+    }`;
+
   // Reducir el alias antes de promediar por parejas. Cada eje recibe
   // [1,3,3,1]/8 directamente con dos lecturas bilineales. El halo ya viene
   // filtrado a la escala del soporte.
@@ -2772,9 +2825,12 @@
       const blur = (from, to, tw, th, dx, dy, lod, sig) => { const sg = Array.isArray(sig) ? sig : [sig, sig, sig].map(v => Math.max(0.35, v)); target(to, tw, th); common(G.prog.blur); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex[from]); gl.uniform1i(G.prog.blur.u.uTex, 1); gl.uniform2f(G.prog.blur.u.uStep, dx, dy); gl.uniform1f(G.prog.blur.u.uLod, lod); gl.uniform3f(G.prog.blur.u.uSigma, sg[0], sg[1], sg[2]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
       // 1 · exponer
       const shut = o.shutter || null;                                  // { fresh: ¿cuadro nuevo de la cámara?, amount: parte del intervalo con el obturador abierto }
-      const big = physics.spreadOf(film, physics.FORMATS.indexOf(format), upp);      // (la dispersión de ½ CUADRO en adelante, si se ve)
+      const fmt = physics.FORMATS.indexOf(format);
+      const lens = F83.objetivo ? physics.lensOf(film, fmt, w, h) : null;
+      const big = lens || physics.spreadOf(film, fmt, upp);      // (la dispersión de ½ CUADRO en adelante, si se ve)
+      const inputTarget = shut || format.small || (big && !lens?.wide) ? 'H0' : 'H';
       if (hasAccum) {
-        target(format.small || shut || big ? 'H0' : 'H', w, h);
+        target(inputTarget, w, h);
         globalThis.flipObturador.expose(gl, o.hdr, G.tex.crf, E, lu, opt, Math.pow(2, o.ev-film.push)/.18 * cameraGain);
       } else if (hasHdr || hasProt) {
         const hdr = hasHdr ? o.hdr : { lut:o.crf, gainDark:Math.pow(2,-camEv) };
@@ -2788,7 +2844,7 @@
           src2 = adj ? adj.clean(gl, program, G.tex.src2, hdr.bright, o.acutancia, 'clara') : G.tex.src2;
         }
         const X = G.prog.exposeHdr || (G.prog.exposeHdr = program(gl, FRAG.exposeHdr));
-        target(format.small || shut || big ? 'H0' : 'H', w, h); common(X);
+        target(inputTarget, w, h); common(X);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(X.u.uSrc, 1);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, src2); gl.uniform1i(X.u.uSrc2, 2);
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf); gl.uniform1i(X.u.uCrf, 3);
@@ -2832,14 +2888,14 @@
         const name = 'expose' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '');
         const id = name + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : '');
         const X = G.prog[id] || (G.prog[id] = program(gl, inputSource(FRAG[name], lu)));
-        target(format.small || shut || big ? 'H0' : 'H', w, h); common(X); exposing(X, opt);
+        target(inputTarget, w, h); common(X); exposing(X, opt);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         // (una foto ya no vuelve a leer la fuente: su copia en la gráfica, del tamaño de la toma, se suelta
         //  antes de pedir los demás destinos; el visor la vuelve a subir en su siguiente cuadro)
         if (o.foto && !adj && !opt) { gl.bindTexture(gl.TEXTURE_2D, G.tex.src); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
       }
       // 1a · el obturador (vídeo): medir el movimiento desde el cuadro anterior y repartir la exposición
-      let exposed = 'H0';
+      let exposed = inputTarget;
       if (shut) {
         const M = G.motion, qw = Math.max(16, w >> 2), qh = Math.max(16, h >> 2), bind = (unit, name, at) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, G.tex[name]); gl.uniform1i(at, unit); };
         if (M.w !== w || M.h !== h) { M.w = w; M.h = h; M.have = false; M.flow = false; }
@@ -2866,7 +2922,7 @@
         // (grabando, el visor solo mide: el cuadro de la cámara entra al flujo y el revelado lo hace el
         //  cuadro de cine, a su hora)
         if (o.measure) return G.canvas;
-        exposed = format.small || big ? 'Hm' : 'H';
+        exposed = format.small || (big && !lens?.wide) ? 'Hm' : 'H';
         const lead = M.flow && shut.lead ? shut.lead : 0, U = lead ? G.prog.shutterAt : G.prog.shutter;
         target(exposed, w, h); common(U); bind(1, 'H0', U.u.uTex); bind(2, 'f1', U.u.uFlow);
         gl.uniform1f(U.u.uAmount, M.flow ? shut.amount || 0 : 0); gl.uniform1f(U.u.uSeed, o.seed || 0);
@@ -2881,6 +2937,25 @@
         const spread = (stock.scatter || physics.SCATTER[stock.kind]) / upp, by = film.mono ? [1, 1, 1] : physics.SCATTER_LAYER, sig = by.map((f,c) => Math.max(0.3, stock.sigmaCapas ? stock.sigmaCapas[c] / upp : spread * f));
         blur(exposed, 's1', w, h, 1 / w, 0, 0, sig); suelta([exposed]);
         blur('s1', 'H', w, h, 0, 1 / h, 0, sig); suelta(['s1']);
+      } else if (lens) {
+        const id = lens.wide ? 'compactWide' : 'compact';
+        const L = G.prog[id] || (G.prog[id] = program(gl, COMPACT(lens.wide)));
+        const pass = (from, to, x, y) => {
+          target(to, w, h); gl.useProgram(L.p);
+          gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex[from]); gl.uniform1i(L.u.uTex, 1);
+          gl.uniform3fv(L.u.uBase, lens.base); gl.uniform4f(L.u.uField, lens.off, lens.ca, lens.step, lens.span);
+          if (lens.wide) gl.uniform2f(L.u.uAxis, x, y);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          if (from !== 'H') suelta([from]);
+        };
+        if (lens.wide) {
+          // H → H0 → H. Al leer H por primera vez aún no hay pirámide.
+          gl.bindTexture(gl.TEXTURE_2D, G.tex.H);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          pass('H', 'H0', 1, 0);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+          pass('H0', 'H', 0, 1);
+        } else pass(exposed, 'H', 0, 1);
       } else if (big) {
         blur(exposed, 's1', w, h, 1 / w, 0, 0, big); suelta([exposed]);
         blur('s1', 'H', w, h, 0, 1 / h, 0, big); suelta(['s1']);
@@ -2939,14 +3014,17 @@
         bathTex = stock.edge ? diffuse(diffusion[1], 'e', 'bath') : spreadTex;
         suelta(['d', 'e', 'a', 'c', 'first', 'spread', 'bath'].filter(n => n !== spreadTex && n !== bathTex));
       } else {
-        blur('first', 'd', hw, hh, 1 / hw, 0, 0, ds);
-        blur('d', 'spread', hw, hh, 0, 1 / hh, 0, ds);
+        // La óptica puede reutilizar los dos auxiliares ya leídos del halo.
+        const d = lens && !rays && G.size.a[0] === hw && G.size.a[1] === hh ? 'a' : 'd';
+        blur('first', d, hw, hh, 1 / hw, 0, 0, ds);
+        blur(d, 'spread', hw, hh, 0, 1 / hh, 0, ds);
         // 4b · el baño: la misma densidad, promediada a la distancia a la que se gasta el revelador
         if (stock.edge) {
           const reach = (stock.edgeRadius || physics.BATH[stock.kind] || 95) / upp / 2, lod = clamp(Math.round(Math.log2(Math.max(1, reach / 2.4))), 0, 6), ef = 1 << lod;
           const ew = Math.max(2, Math.ceil(hw / ef)), eh = Math.max(2, Math.ceil(hh / ef));
-          blur('first', 'e', ew, eh, 1 / ew, 0, lod, reach / ef);
-          blur('e', 'bath', ew, eh, 0, 1 / eh, 0, reach / ef);
+          const e = lens && !rays && G.size.c[0] === ew && G.size.c[1] === eh ? 'c' : 'e';
+          blur('first', e, ew, eh, 1 / ew, 0, lod, reach / ef);
+          blur(e, 'bath', ew, eh, 0, 1 / eh, 0, reach / ef);
         }
         suelta(['first', 'd', 'e', 'a', 'c']);                           // (el paso final lee H, b, wide, spread y bath)
       }

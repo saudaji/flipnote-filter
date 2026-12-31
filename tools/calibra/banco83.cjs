@@ -2,7 +2,6 @@
 // Patrones y regla comunes a las mediciones del 83. Node, sin arrancar la cámara.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
-const P = require('../../docs/film.js');
 const root = path.resolve(__dirname, '../..'), evidencia = path.resolve(root, '../evidencia');
 const base = '434649d';
 function source(name, ref) {
@@ -14,6 +13,9 @@ function engine(ref) {
   vm.runInNewContext(source('film',ref),{module});
   return module.exports;
 }
+const ref83=process.env.FILM_REF83;
+if(ref83&&!/^[0-9a-f]{7,40}$/.test(ref83))throw Error('Se requiere una revisión local');
+const P=ref83?engine(ref83):require('../../docs/film.js');
 const read = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
 const encode = x => P.clamp(x <= .0031308 ? 12.92*x : 1.055*x**(1/2.4) - .055, 0, 1);
 const unhalf = h => h < 1024 ? h * 2**-24 : (1024+(h&1023)) * 2**((h>>10)-25);

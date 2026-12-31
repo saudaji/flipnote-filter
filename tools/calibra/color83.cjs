@@ -2,18 +2,18 @@
 // Carta sin grano. --lut usa la textura 32³ y curvas a media precisión.
 const {P,keys,flags,gray,lab,luma,read,encode,unhalf,f16,chroma,hue,turn,de00,cartas,piel,muestras,rampas,median,row} = require('./banco83.cjs');
 
-function printer(t) {
+function printer(t,raw=false) {
   const a = Float32Array.from(t.data,t.half ? unhalf : x=>x/255);
   const s=t.size, d=[0,4,4*s,4*(s+1),4*s*s,4*(s*s+1),4*(s*s+s),4*(s*s+s+1)];
   return n => {
     const u=n.map(v=>P.printAxis(P.clamp(v,0,1),t.grid83)*(s-1)), lo=u.map(v=>Math.min(s-2,Math.floor(v)));
     const [x,y,z]=u.map((v,i)=>v-lo[i]), off=4*(lo[0]+s*(lo[1]+s*lo[2]));
-    const out=[0,0,0];
+    const out=raw?[0,0,0,0]:[0,0,0];
     for (let i=0; i<8; i++) {
       const j=off+d[i], w=(i&1 ? x : 1-x)*(i&2 ? y : 1-y)*(i&4 ? z : 1-z);
-      for (let c=0;c<3;c++) out[c]+=w*a[j+c];
+      for (let c=0;c<out.length;c++) out[c]+=w*a[j+c];
     }
-    return out.map(read);
+    return raw?out:out.map(read);
   };
 }
 
@@ -21,7 +21,10 @@ function camera(key,names=[],lut=false,opts={},prepared=null) {
   flags(names);
   const film=prepared?.film||P.prepare(key,opts), lu=P.lucesOf(film,opts.luces);
   const table=prepared?.table||P.printTable(film,lut ? 32 : 2,opts.grade||1,opts.toner||0,{...opts,half:lut});
-  const print=prepared?.print||(lut ? printer(table) : table.print);
+  const link=lut&&table.coord?printer({...table,half:true,data:table.coord},true):null;
+  const reference=link?printer({...table,grid83:''}):null;
+  const project=link?(n,strength)=>P.projectColor(link(n),reference,film.curve83.knee,strength):table.project;
+  const print=prepared?.print||(lut ? project ? n=>project(n,0) : printer(table) : table.print);
   const shift=film.shiftAt(opts.ev||0), dir=film.stock.dir, range=film.curves.map(c=>c.range);
   const curve=prepared?.curve||(lut && Array.from(P.curveTable(film).density,table.grid83 ? v=>f16(Math.fround(P.packDensity(v))) : f16));
   function at(x,c) {
@@ -29,8 +32,10 @@ function camera(key,names=[],lut=false,opts={},prepared=null) {
     const value=curve[j]+(curve[j+4]-curve[j])*(q-i);
     return table.grid83 ? P.unpackDensity(value) : value;
   }
-  function positive(n) {
-    const p=n.map((v,c)=>P.clamp(v-shift[c],0,1)), rgb=print(p);
+  function positive(n,shifted=false) {
+    const p=shifted?n:n.map((v,c)=>P.clamp(v-shift[c],0,1));
+    if(project)return project(p,lu?.hue||0);
+    const rgb=print(p);
     if (lu && lu.hue>0) {
       const over=Math.max(...p)-lu.knee;
       if(over>0) return P.keepHue(rgb,print(p.map(v=>Math.max(0,v-over))),lu.hue);

@@ -885,6 +885,7 @@
       const tintes = stock.tinteNm ? tintesDe(stock.tinteNm) : NEG_DYES;
       const film = { key, stock, push, filter, light: lamp, mono, reversal, E, curves, grayAt, shiftAt, baseExtra, tintes };
       if (wedge) film.curve83 = mono ? {} : measuredMaterial(reversal, tintes, curves);
+      if (wedge && reversal) film.curve83.knee = Math.max(...original.map(c => (c.D(.30103 * (1 - push)) - c.dmin) / c.range));
       return film;
     }
 
@@ -1109,7 +1110,7 @@
     const fullSlide = charge(1);
     // El cubo de diapositiva se muestrea en carga de tinte o, con cuña,
     // más cerca del extremo de densidad donde se comprime la exposición.
-    const gridOf = (film, on) => on && film.reversal ? (film.curve83 ? 'root' : 'dye') : '';
+    const gridOf = (film, on) => film.reversal ? (film.curve83 ? 'root' : on ? 'dye' : '') : '';
     const printAxis = (n, grid) => grid === 'root' ? 1 - Math.sqrt(1 - n) : grid ? 1 - charge(1 - n) / fullSlide : n;
     function densityAxis(t, grid) {
       if (!grid || t === 0 || t === 1) return t;
@@ -1403,7 +1404,7 @@
         });
       };
     }
-    function matchWedge(film, make, print, grid) {
+    function matchWedge(film, make, print) {
       const previous = prepare(film.key, { push: film.push, [TABLE_FLAGS]: {} }, film.stock);
       const map = corresponding(film, previous), ref = make(previous);
       const Y = c => .2126*c[0] + .7152*c[1] + .0722*c[2];
@@ -1432,29 +1433,63 @@
         });
         projection = v => Y(v.map((x,i) => curves[i](x)));
       }
-      // La proyección mantiene un velo distinto de cero. En la vecindad
-      // de la base, la inversión tiende a pendiente infinita en n. Anclar
-      // la cromaticidad allí evita invertir la luma codificada. El primer
-      // nodo positivo de la malla de raíz ya está fuera de este intervalo.
-      const base = grid === 'root' && ref.print(map([0, 0, 0]));
+      if (projection) return { map, previous, light: n => projection(print(n)) };
       return n => {
         const c = ref.print(map(n)), light = print(n);
-        if (base && n[0] < clearSlide && n[1] < clearSlide && n[2] < clearSlide) {
-          const w = smooth(0, clearSlide, Math.hypot(n[0], n[1], n[2]));
-          for (let i = 0; i < 3; i++) c[i] = base[i] + (c[i] - base[i]) * w;
-        }
-        const out = projection ? projection(light) : Y(light);
-        const ratio = out / Math.max(1e-9, Y(projection ? c.map(v => Math.max(0,v)) : c));
+        const ratio = Y(light) / Math.max(1e-9, Y(c));
         return c.map(v => v*ratio);
       };
+    }
+
+    // Transportar la corrección de altas luces en coordenadas de exposición
+    // equivalentes. Restar el mismo incremento de n a capas de distinta
+    // pendiente giraba las pieles. La luz procede de la cuña física, el
+    // color de la respuesta habitual a la exposición correspondiente.
+    function projectColor(p, read, knee, strength) {
+      const n = p.slice(0, 3), over = Math.max(...n) - knee;
+      let c = read(n).map(v => clamp(v, 0, 1));
+      if (strength > 0 && over > 0) c = keepHue(c, read(n.map(v => Math.max(0, v-over))).map(v => clamp(v, 0, 1)), strength);
+      const Y = .2126*c[0] + .7152*c[1] + .0722*c[2];
+      // Dos dimensiones cromáticas en la copia a 8 bits: 2/12 códigos²
+      // de incertidumbre de cuantización. Conservar la luz al proyectar.
+      const code = c.map(v => 255 * (v <= .0031308 ? 12.92*v : 1.055*Math.pow(v, 1/2.4)-.055));
+      const m = (code[0]+code[1]+code[2])/3, T = code.reduce((t, v) => t+(v-m)**2, 0);
+      const w = T/(T+1/6);
+      c = c.map(v => Y + w*(v-Y));
+      const scale = Math.min(p[3]*p[3] / Math.max(1e-9, Y), 1 / Math.max(1e-9, ...c));
+      return c.map(v => v * scale);
+    }
+    function projectionTable(film, size, grade, toner, opts, made, image, grid83) {
+      const reference = printTable(image.previous, size, grade, toner, { ...opts, [TABLE_FLAGS]: {} });
+      const coord = new Uint16Array(4*size**3), knee = film.curve83.knee;
+      // La inversa se hace singular en el velo, por debajo del primer
+      // nodo no nulo de la rejilla. Anclar allí solo la cromaticidad.
+      const base = image.map([0,0,0]);
+      const link = n => {
+        const p = image.map(n);
+        if (Math.max(...n) < clearSlide) {
+          const w = smooth(0, clearSlide, Math.hypot(n[0], n[1], n[2]));
+          for (let i = 0; i < 3; i++) p[i] = base[i] + w * (p[i] - base[i]);
+        }
+        return [...p, Math.sqrt(clamp(image.light(n), 0, 1))];
+      };
+      const axis = Array.from({length: size}, (_,i) => densityAxis(i / (size-1), grid83));
+      for (let b = 0, i = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
+        const p = link([axis[r],axis[g],axis[b]]);
+        for (let j = 0; j < 4; j++) coord[i++] = toHalf(p[j]);
+      }
+      const project = (n, strength) => projectColor(link(n), reference.print, knee, strength);
+      return { size, half: reference.half, data: reference.data, coord, grid83, project, print: n => project(n, 0),
+        grayN: made.grayN, gain: made.gain, offset: made.offset };
     }
 
     function printTable(film, size = 32, grade = 1, toner = 0, opts = {}) {
       const switches = opts[TABLE_FLAGS] || F83;
       const grid83 = gridOf(film, switches.hombro);
-      const make = film => film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film, !!grid83) : switches.escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
+      const make = film => film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film, !!switches.hombro) : switches.escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const made = make(film);
-      const image = film.curve83 && !film.mono ? matchWedge(film, make, made.print, grid83) : made.print;
+      const image = film.curve83 && !film.mono ? matchWedge(film, make, made.print) : made.print;
+      if (film.curve83 && film.reversal) return projectionTable(film, size, grade, toner, opts, made, image, grid83);
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
@@ -1684,7 +1719,7 @@
       const L = film.mono ? 0 : clamp(value == null ? LUCES[film.stock.kind] : +value || 0, 0, 1);
       if (!(L > 0)) return null;
       const kn = LUCES_KNEE[film.stock.kind], k = kn[0] + (kn[1] - kn[0]) * L, w = (1 - k) / (1 - (1 - k) / (LUCES_TOP - k));
-      const knee = Math.max(...film.grayAt(1).map((d, c) => (d - film.curves[c].dmin) / film.curves[c].range));   // (un paso sobre el gris, en la tabla de copia)
+      const knee = film.curve83?.knee ?? Math.max(...film.grayAt(1).map((d, c) => (d - film.curves[c].dmin) / film.curves[c].range));   // (un paso sobre el gris, en la tabla de copia)
       const lu = { L, k, w, look: Math.min(1, 1.5 * L), hue: L * (film.stock.luces && film.stock.luces.hue != null ? film.stock.luces.hue : 1), knee };
       if (F83.foco && film.stock.kind === 'negative') {
         // En log de exposición, empalme C¹ con el inverso racional
@@ -1744,12 +1779,12 @@
       const D = eff.map((v, c) => film.curves[c].D(v));
       const shift = film.shiftAt(ev);
       const n = D.map((d, c) => clamp((d - film.curves[c].dmin) / film.curves[c].range - shift[c], 0, 1));
-      let print = table ? table.print(n) : null;
-      if (print && lu && lu.hue > 0) { const over = Math.max(...n) - lu.knee; if (over > 0) print = keepHue(print, table.print(n.map(v => Math.max(0, v - over))), lu.hue); }
+      let print = table?.project ? table.project(n, lu?.hue || 0) : table ? table.print(n) : null;
+      if (!table?.project && print && lu && lu.hue > 0) { const over = Math.max(...n) - lu.knee; if (over > 0) print = keepHue(print, table.print(n.map(v => Math.max(0, v - over))), lu.hue); }
       return { H, D, n, lift, print };
     }
 
-    return { F83, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, projectColor, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -1760,7 +1795,8 @@
     return { [TABLE_FLAGS]: { escaner, curvas: marks.includes('C'), tablas: marks.includes('T'), hombro: marks.includes('H') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
   }
   function printData(film, options) {
-    return physics.printTable(film, 32, options.grade, options.toner, options).data;
+    const { data, coord } = physics.printTable(film, 32, options.grade, options.toner, options);
+    return coord ? { data, coord } : { data };
   }
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = physics; return; }
@@ -1772,8 +1808,8 @@
     self.onmessage = event => {
       const id = event.data, options = tableOptions(id);
       F83.tablas = options[TABLE_FLAGS].tablas;
-      const data = printData(physics.prepare(options.key, options), options);
-      self.postMessage({ id, data }, [data.buffer]);
+      const result = printData(physics.prepare(options.key, options), options);
+      self.postMessage({ id, ...result }, result.coord ? [result.data.buffer, result.coord.buffer] : [result.data.buffer]);
     };
     return;
   }
@@ -2141,8 +2177,8 @@
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
-      uniform sampler3D uPrint; uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
+    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
+      uniform sampler3D uPrint;${project ? ' uniform sampler3D uLink;' : ''} uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
       // El color del grano: lo que cada capa tiene de propio, sin su parte de luz (esa ya la lleva el grano compartido).
@@ -2295,12 +2331,22 @@
         }
         if (uMode > .5) { o = vec4(clamp(n, 0., 1.), 1.); return; }                    // (pruebas: el negativo)
         // E · la ampliadora centra el negativo (uShift) y el papel lo vuelve positivo
-        vec3 rgb = texture(uPrint, clamp(n - uShift, 0., 1.) * uPrintAt.x + uPrintAt.y).rgb;
+        ${project ? `vec4 link = texture(uLink, clamp(n - uShift, 0., 1.) * uPrintAt.x + uPrintAt.y);
+        vec3 rgb = texture(uPrint, link.rgb * uPrintAt.x + uPrintAt.y).rgb;
+        float over = max(link.r, max(link.g, link.b)) - uMatiz.y;
+        if (uMatiz.x > 0. && over > 0.) rgb = conMatiz(rgb, texture(uPrint, max(link.rgb - over, 0.) * uPrintAt.x + uPrintAt.y).rgb, uMatiz.x);
+        vec3 v = linDe(rgb);
+        float Y = dot(v, vec3(.2126, .7152, .0722));
+        vec3 residual = 255. * (rgb - dot(rgb, vec3(1./3.)));
+        float T = dot(residual, residual);
+        v = mix(vec3(Y), v, T / (T + 1./6.));
+        float gain = min(link.a * link.a / max(1.e-9, Y), 1. / max(1.e-9, max(v.r, max(v.g, v.b))));
+        rgb = srgbDe(v * gain);` : `vec3 rgb = texture(uPrint, clamp(n - uShift, 0., 1.) * uPrintAt.x + uPrintAt.y).rgb;
         if (uMatiz.x > 0.) {
           // (LUCES: pasado un paso sobre el gris, el matiz de la misma película un poco más abajo)
           vec3 np = clamp(n - uShift, 0., 1.); float over = max(np.r, max(np.g, np.b)) - uMatiz.y;
           if (over > 0.) rgb = conMatiz(rgb, texture(uPrint, max(np - over, 0.) * uPrintAt.x + uPrintAt.y).rgb, uMatiz.x);
-        }
+        }`}
         // (copia en papel de color: sale la mitad de su paso por los tintes, √R, para que la pasada del papel haga el resto)
         if (uHalfOut > .5) { o = vec4(sqrt(mix(rgb / 12.92, pow((max(rgb, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, rgb))), 1.); return; }
         ${polvo ? `// POLVO (sin pasada de papel): la mota tapa el negativo y ahí se ve el fondo de la copia, mezclado en luz
@@ -2494,7 +2540,7 @@
     const sameNegative = prev && prev.film.key === key && prev.film.push === push && prev.film.filter === filter && prev.film.stock === stock && !!prev.film.curve83 === options[TABLE_FLAGS].curvas;
     const film = sameNegative ? prev.film : physics.prepare(key, options, stock);
     const curves = sameNegative ? prev.curves : physics.curveTable(film);
-    made.set(id, { id, film, curves, grid: physics.gridOf(film, options[TABLE_FLAGS].hombro), escaner: options.escaner, print: { size: 32, half: !film.mono, data: data || printData(film, options) } });
+    made.set(id, { id, film, curves, grid: physics.gridOf(film, options[TABLE_FLAGS].hombro), escaner: options.escaner, print: { size: 32, half: !film.mono, ...(data || printData(film, options)) } });
     if (made.size > 24) made.delete(made.keys().next().value);
     return made.get(id);
   }
@@ -2544,7 +2590,7 @@
     try {
       if (!worker && !workerDead) {
         worker = new Worker(SELF);
-        worker.onmessage = event => { busy = ''; finish(event.data.id, event.data.data); pump(); };
+        worker.onmessage = event => { busy = ''; finish(event.data.id, event.data); pump(); };
         worker.onerror = workerFailed;
       }
       pump();
@@ -2590,6 +2636,16 @@
     gl.bindTexture(gl.TEXTURE_3D, G.tex.print);
     if (set.print.half) gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, set.print.size, set.print.size, set.print.size, 0, gl.RGBA, gl.HALF_FLOAT, set.print.data);
     else gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, set.print.size, set.print.size, set.print.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, set.print.data);
+    if (set.print.coord) {
+      if (!G.tex.coord) {
+        G.tex.coord = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_3D, G.tex.coord);
+        gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, axis, gl.CLAMP_TO_EDGE);
+      } else gl.bindTexture(gl.TEXTURE_3D, G.tex.coord);
+      const n = set.print.size;
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, n, n, n, 0, gl.RGBA, gl.HALF_FLOAT, set.print.coord);
+    }
     G.film = id;
     return set;
   }
@@ -3039,10 +3095,10 @@
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
     const germs = F83.grano && nubes && !format.small && o.grain !== false;
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '');
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion), G.float ? null : lu), set.grid)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord), G.float ? null : lu), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -3076,6 +3132,9 @@
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, G.tex.print); gl.uniform1i(P.u.uPrint, 4);
     gl.uniform3f(P.u.uK, k[0], k[1], k[2]);
     gl.uniform3f(P.u.uRange, range[0], range[1], range[2]);
+    if (set.print.coord) {
+      gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_3D, G.tex.coord); gl.uniform1i(P.u.uLink, 11);
+    }
     gl.uniform3f(P.u.uShift, shift[0], shift[1], shift[2]);
     gl.uniform2f(P.u.uMatiz, lu ? lu.hue : 0, lu ? lu.knee : 0);
     const d = stock.dir;

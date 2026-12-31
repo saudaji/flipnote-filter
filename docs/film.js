@@ -2256,11 +2256,9 @@
   // F2 · Una variación por capa y por sitio. Separamos los dos uniformes
   // de 16 bits de cada contador. Las cuatro lecturas vecinas comparten los
   // sitios de borde, con autocorrelación axial t/(1+t²) y varianza 1.
-  const GERM = `
+  const GERM_NORMAL = `
       precision highp int;
-      uniform highp sampler2D uGerm;
       uniform highp uint uGermSeed;
-      uniform vec3 uRadius;
       vec3 germNormal(uvec2 p) {
         uint h = (p.x * 1597334677u) ^ (p.y * 3812015801u) ^ (uGermSeed * 747796405u);
         uvec3 a = (uvec3(h) ^ uvec3(107993u, 210533u, 363887u)) * 277803737u;
@@ -2269,7 +2267,10 @@
         vec3 u = (vec3(a & 65535u) + .5) / 65536.;
         vec3 v = (vec3(a >> 16u) + .5) / 65536.;
         return sqrt(-2. * log(u)) * cos(6.283185307 * v);
-      }
+      }`;
+  const GERM = GERM_NORMAL + `
+      uniform highp sampler2D uGerm;
+      uniform vec3 uRadius;
       vec4 germParam(float n, int layer) {
         float a = sqrt(.5 * max(0., min(n, 1.-n)));
         float i = (n < .5 ? a : 1.-a) * 1023.;
@@ -2324,13 +2325,27 @@
       }`;
   // El modo 1 conserva las tres ocupaciones de F2-a. Para observar la
   // copia, leer a través de la apertura el modo común y los dos oponentes.
-  const PRINT_GRAIN = project => `
+  // El negativo y la cuantización usan exactamente los mismos contadores.
+  // Si se intercala la MTF, guardar solo la escala en A del paso de copia.
+  const GRAIN_SITE = `
+        uvec2 p = uvec2(gl_FragCoord.xy);
+        float t = uRead.x, norm = 1./(1.+t*t);
+        vec3 A = germNormal(p), B = germNormal(p+uvec2(1,0));
+        vec3 C = germNormal(p+uvec2(0,1)), D = germNormal(p+uvec2(1,1));
+        vec3 z = (A + t*(B+C+t*D))*norm;`;
+  const PHASE_MODES = `
       uniform vec3 uRead;  // vecino, desviación, separación de color
       uniform mat3x4 uPhases;
       mat3 phases;
       vec3 phaseColor(vec3 z) {
-        return dot(z, vec3(.57735027)) + uRead.z*(z-dot(Y83,z));
+        return dot(z, vec3(.57735027)) + uRead.z*(z-dot(vec3(.2126729,.7151522,.072175),z));
       }
+      float phaseGain;`;
+  const PHASE_MATRIX = `mat4x3(phaseColor(z),
+          norm*phaseColor(B-t*A+t*(D-t*C)), norm*phaseColor(C-t*A+t*(D-t*B)),
+          norm*phaseColor(D-t*(B+C-t*A))) * uPhases`;
+  const PRINT_GRAIN = project => `
+${PHASE_MODES}
       float filmLight(vec3 n) {
         vec4 a = texture(${project ? 'uLink' : 'uPrint'}, clamp(n - uShift, 0., 1.) * uPrintAt.x + uPrintAt.y);
         float y = ${project ? 'a.a*a.a' : 'dot(Y83, linDe(a.rgb))'};
@@ -2340,11 +2355,7 @@
         vec2 r = germParam(n.r,0).xy, g = germParam(n.g,1).xy, b = germParam(n.b,2).xy;
         vec3 sd = vec3(r.x,g.x,b.x);
         float s = .5 * (filmLight(n+sd) - filmLight(n-sd));
-        uvec2 p = uvec2(gl_FragCoord.xy);
-        float t = uRead.x, norm = 1./(1.+t*t);
-        vec3 A = germNormal(p), B = germNormal(p+uvec2(1,0));
-        vec3 C = germNormal(p+uvec2(0,1)), D = germNormal(p+uvec2(1,1));
-        vec3 z = (A + t*(B+C+t*D))*norm;
+        ${GRAIN_SITE}
         // El tercer cumulante de la suma normalizada lleva 1/(3√3).
         float a = (r.y+g.y+b.y)*.19245009, q = dot(z,vec3(.57735027));
         float zL = sqrt(max(0.,1.-2.*a*a))*q+a*(q*q-1.);
@@ -2355,9 +2366,8 @@
           float L = (f.y-4./29.)*(108./841.);
           slope = (108./841.)*(L <= .0031308 ? 12.92 : (1.055/2.4)*pow(L,-7./12.));
         }
-        phases = 255.*s*slope*mat4x3(phaseColor(z),
-          norm*phaseColor(B-t*A+t*(D-t*C)), norm*phaseColor(C-t*A+t*(D-t*B)),
-          norm*phaseColor(D-t*(B+C-t*A))) * uPhases;
+        phaseGain = 255.*s*slope;
+        phases = phaseGain*${PHASE_MATRIX};
         float room = max(0.,min(f.y-4./29.,1.-f.y));
         float y = f.y+uRead.y*clamp(s*zL,-room,room);
         vec2 diff = vec2(dot(X83-Y83,z),dot(Z83-Y83,z));
@@ -2677,7 +2687,7 @@
           if (over > 0.) rgb = conMatiz(rgb, texture(uPrint, max(np - over, 0.) * uPrintAt.x + uPrintAt.y).rgb, uMatiz.x);
         }`}
         ${toe ? TOE_COLOR(project) : ''}${reader ? 'rgb = readGrain(rgb, n);' : ''}// (copia en papel de color: sale la mitad de su paso por los tintes, √R, para que la pasada del papel haga el resto)
-        if (uHalfOut > .5) { o = vec4(sqrt(mix(rgb / 12.92, pow((max(rgb, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, rgb))), 1.); return; }
+        if (uHalfOut > .5) { o = vec4(sqrt(mix(rgb / 12.92, pow((max(rgb, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, rgb))), ${reader ? 'phaseGain' : '1.'}); return; }
         ${polvo ? `// POLVO (sin pasada de papel): la mota tapa el negativo y ahí se ve el fondo de la copia, mezclado en luz
         { float ap = texture(uPolvo, vec2(vUv.x, 1. - vUv.y)).r; if (ap > 0.) rgb = polvoSrgb(mix(polvoLin(rgb), polvoLin(texture(uPrint, vec3(uPolvoN) * uPrintAt.x + uPrintAt.y).rgb), ap)); }` : ''}
         // el último escalón de 8 bits se reparte con ruido: en blanco y negro, uno parejo de un escalón de
@@ -2747,7 +2757,7 @@
   // dispersión de los formatos grandes, solo se dibuja cuando se ve (σ de 0,38 puntos o más, por eje), y
   // solo en la foto: en el visor (1024 puntos) el recorrido no llega a medio punto, y en el vídeo (1280)
   // apenas lo roza; ahí no se paga la pasada.
-  const PAPER = (polvo, scan = false, resized = false) => HEAD + (resized ? READ_DITHER : '') + (polvo ? POLVO_GLSL + 'uniform sampler3D uPrint; uniform vec2 uPrintAt;' : '') + `
+  const PAPER = (polvo, scan = false, resized = false) => HEAD + (resized ? READ_DITHER : '') + (resized && scan ? GERM_NORMAL + PHASE_MODES : '') + (polvo ? POLVO_GLSL + 'uniform sampler3D uPrint; uniform vec2 uPrintAt;' : '') + `
     uniform sampler2D uTex; uniform vec2 uD1, uD2; uniform float uSeed;${scan ? `
     uniform vec2 uKernel;
     vec3 crossDiff(vec2 d, vec3 v) {
@@ -2762,7 +2772,9 @@
       vec3 lin = t0 * around;`}
       ${polvo ? `{ float ap = texture(uPolvo, vec2(vUv.x, 1. - vUv.y)).r; if (ap > 0.) lin = mix(lin, polvoLin(texture(uPrint, vec3(uPolvoN) * uPrintAt.x + uPrintAt.y).rgb), ap); }` : ''}
       vec3 srgb = mix(12.92 * lin, 1.055 * pow(max(lin, 0.), vec3(1. / 2.4)) - .055, step(.0031308, lin));
-      ${resized ? 'o = vec4(readDither(srgb,uSeed,mat3(0.)), 1.);' : 'o = vec4(srgb + (hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.yx + uSeed + 19.7) - 1.) / 255., 1.);'}
+      ${resized && scan ? `${GRAIN_SITE}
+      phases = texture(uTex, vUv).a*${PHASE_MATRIX};
+      o = vec4(readDither(srgb,uSeed,phases), 1.);` : resized ? 'o = vec4(readDither(srgb,uSeed,mat3(0.)), 1.);' : 'o = vec4(srgb + (hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.yx + uSeed + 19.7) - 1.) / 255., 1.);'}
     }`;
   FRAG.paper = PAPER(false);
   const NO_OPTICA = Object.freeze({ active: false, passes: 0 });
@@ -3219,6 +3231,7 @@
       }
     }
     G.optica = opt ? { active: true, passes: opt.passes, backend: opt.backend, size: opt.size } : NO_OPTICA;
+    const scan = F83.escaner && set.escaner;
     const diffusion = G.float && F83.dir && !film.mono ? physics.diffusionOf(film, upp) : null;
     let spreadTex = 'spread', bathTex = stock.edge ? 'bath' : 'spread';
     const rays = G.float && F83.halo && !film.mono ? physics.haloOf(film, format, w, h) : null;
@@ -3333,7 +3346,7 @@
       }
       // (una foto suelta cada destino en cuanto deja de leerse en esta pasada: a MÁXIMA cada uno de tamaño
       //  entero son 28 MB. Solo después de su última lectura: la imagen no cambia)
-      const suelta = names => { if (o.foto) for (const n of names) { gl.bindTexture(gl.TEXTURE_2D, G.tex[n]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 1, 1, 0, gl.RGBA, gl.HALF_FLOAT, null); G.size[n] = [1, 1]; } };
+      const suelta = (names, force = false) => { if (o.foto || force) for (const n of names) { gl.bindTexture(gl.TEXTURE_2D, G.tex[n]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 1, 1, 0, gl.RGBA, gl.HALF_FLOAT, null); G.size[n] = [1, 1]; } };
       // 1b · cine chico: la emulsión dispersa la luz unas micras, y aquí unas micras ya son puntos
       if (format.small) {
         const spread = (stock.scatter || physics.SCATTER[stock.kind]) / upp, by = film.mono ? [1, 1, 1] : physics.SCATTER_LAYER, sig = by.map((f,c) => Math.max(0.3, stock.sigmaCapas ? stock.sigmaCapas[c] / upp : spread * f));
@@ -3417,14 +3430,16 @@
         suelta(['d', 'e', 'a', 'c', 'first', 'spread', 'bath'].filter(n => n !== spreadTex && n !== bathTex));
       } else {
         // La óptica puede reutilizar los dos auxiliares ya leídos del halo.
-        const d = lens && !rays && G.size.a[0] === hw && G.size.a[1] === hh ? 'a' : 'd';
+        const d = (lens || scan) && !rays && G.size.a[0] === hw && G.size.a[1] === hh ? 'a' : 'd';
+        if (scan && d === 'a' && G.size.d[0] > 1) suelta(['d'], true);
         blur('first', d, hw, hh, 1 / hw, 0, 0, ds);
         blur(d, 'spread', hw, hh, 0, 1 / hh, 0, ds);
         // 4b · el baño: la misma densidad, promediada a la distancia a la que se gasta el revelador
         if (stock.edge) {
           const reach = (stock.edgeRadius || physics.BATH[stock.kind] || 95) / upp / 2, lod = clamp(Math.round(Math.log2(Math.max(1, reach / 2.4))), 0, 6), ef = 1 << lod;
           const ew = Math.max(2, Math.ceil(hw / ef)), eh = Math.max(2, Math.ceil(hh / ef));
-          const e = lens && !rays && G.size.c[0] === ew && G.size.c[1] === eh ? 'c' : 'e';
+          const e = (lens || scan) && !rays && G.size.c[0] === ew && G.size.c[1] === eh ? 'c' : 'e';
+          if (scan && e === 'c' && G.size.e[0] > 1) suelta(['e'], true);
           blur('first', e, ew, eh, 1 / ew, 0, lod, reach / ef);
           blur(e, 'bath', ew, eh, 0, 1 / eh, 0, reach / ef);
         }
@@ -3434,7 +3449,6 @@
     // 5 · revelado final, grano, ampliadora y papel
     // (sin destinos flotantes, LUCES va en su propia versión del paso final: se compila al primer uso)
     const polvo = polvoTexture(gl, o, w, h, format, cineFrame);
-    const scan = F83.escaner && set.escaner;
     const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !o.mode &&
       (scan || (!physics.PAPERS[paperIx]?.cine && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN));
     const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : lu?.lamp ? 'Lamp' : '');
@@ -3548,7 +3562,15 @@
         const d = PAPER_WALK * Math.max(w, h);
         gl.uniform2f(Q.u.uD1, d / w, d / h); gl.uniform2f(Q.u.uD2, 0.7071 * d / w, 0.7071 * d / h);
       }
-      if (resized) gl.uniform1f(Q.u.uSteps, G.germ.reader.steps);
+      if (resized) {
+        const { t, sd, theta, phase, steps } = G.germ.reader;
+        gl.uniform1f(Q.u.uSteps, steps);
+        if (scan) {
+          gl.uniform1ui(Q.u.uGermSeed, Math.floor(grainSeed * 1048576) >>> 0);
+          gl.uniform3f(Q.u.uRead, t, sd, theta);
+          gl.uniformMatrix3x4fv(Q.u.uPhases, false, phase);
+        }
+      }
       gl.uniform1f(Q.u.uSeed, o.seed || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }

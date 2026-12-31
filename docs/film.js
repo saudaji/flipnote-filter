@@ -37,7 +37,7 @@
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -525,6 +525,104 @@
     const tirOf = format => 2 * format.base.um / Math.sqrt(format.base.n * format.base.n - 1);
     // el σ del desenfoque de dentro (en micras) que deja la cresta del anillo justo en r
     const innerOf = format => { const q = HALO.outer, a = Math.log(0.962 * q * q) / (q * q - 1); return tirOf(format) / (q * Math.sqrt(2 * a)); };
+    // F6 · Luz difusa en el soporte, por cada banda. Los k son los del
+    // perfil. La absorción efectiva que les corresponde depende de una
+    // hipótesis angular: radiancia interna constante (p(µ) = 2µ).
+    const RINGS = [[.55, 4, .5], [.94, 8, 0], [1.24, 20, .5], [1.68, 16, 0],
+      [2.46, 12, .5], [4.1, 8, 0], [Infinity, 4, .5]];
+    function fresnel(n, mu) {
+      const t = 1 - n * n * (1 - mu * mu);
+      if (t <= 0) return 1;
+      const v = Math.sqrt(t);
+      const s = (n * mu - v) / (n * mu + v), p = (mu - n * v) / (mu + n * v);
+      return .5 * (s * s + p * p);
+    }
+    const rayCache = new WeakMap();
+    function haloBase(film, format) {
+      const saved = rayCache.get(film);
+      if (saved?.format === format) return saved;
+      const { n, um } = format.base, rho = fresnel(n, 1), critical = Math.sqrt(1 - 1 / (n * n));
+      const halo = film.stock.halation, pet = format.base.pet && halo.ah && halo.ah !== 'ahu';
+      const k = halo.k.map(x => pet ? x * HALO.pet : x), R = tirOf(format);
+      // Dos cuadraturas separadas en el ángulo crítico. Un trayecto de
+      // ida y vuelta recorre 2d/µ. La suma de retornos es geométrica.
+      const M = 64, count = 2 * M, mu = new Float64Array(count), weight = mu.slice(), F = mu.slice();
+      for (let i = 0; i < count; i++) {
+        const t = (i % M + .5) / M, range = i < M ? critical : 1 - critical;
+        mu[i] = i < M ? t * range : critical + t * t * range;
+        weight[i] = 2 * mu[i] * range * (i < M ? 1 : 2 * t) / M;
+        F[i] = fresnel(n, mu[i]);
+      }
+      const tau = k.map(amount => {
+        let lo = 0, hi = 16;
+        for (let it = 0; it < 24; it++) {
+          let energy = 0;
+          const v = (lo + hi) / 2;
+          for (let i = 0; i < count; i++) {
+            const z = F[i] * Math.exp(-v / mu[i]);
+            energy += weight[i] * (1 - rho) * z / (1 - rho * z);
+          }
+          if (energy < amount) hi = v; else lo = v;
+        }
+        return (lo + hi) / 2;
+      });
+      const bins = RINGS.map(() => [0, 0, 0]), radii = RINGS.map(() => 0);
+      // Separar las fronteras de los anillos antes de integrar. Contar
+      // rayos a posteriori deja saltos de una muestra en la energía.
+      const interval = (lo, hi, j, a, scale, g) => {
+        if (hi <= lo) return;
+        for (let i = 0; i < 16; i++) {
+          const t = (i + .5) / 16, curved = lo === critical;
+          const u = lo + (hi - lo) * (curved ? t * t : t);
+          const du = (hi - lo) * (curved ? 2 * t : 1) / 16;
+          const p = 2 * u * du * scale * fresnel(n, u) ** j;
+          const r = a * Math.sqrt(1 - u * u) / u;
+          for (let c = 0; c < 3; c++) {
+            const mass = p * Math.exp(-j * tau[c] / u);
+            bins[g][c] += mass;
+            radii[g] += r * mass;
+          }
+        }
+      };
+      for (let j = 1, scale = 1 - rho; j <= 8; j++, scale *= rho) {
+        const a = 2 * um * j / R;
+        let hi = 1;
+        for (let g = 0; g < RINGS.length; g++) {
+          const lo = a / Math.hypot(a, RINGS[g][0]);
+          interval(lo, Math.min(hi, critical), j, a, scale, g);
+          interval(Math.max(lo, critical), hi, j, a, scale, g);
+          hi = lo;
+        }
+      }
+      const total = k.map((_, c) => bins.reduce((s, b) => s + b[c], 0));
+      for (let i = 0; i < bins.length; i++) {
+        radii[i] /= Math.max(1e-30, bins[i][0] + bins[i][1] + bins[i][2]);
+        for (let c = 0; c < 3; c++) bins[i][c] /= total[c];
+      }
+      const base = { format, R, k, tau, radii, bins };
+      rayCache.set(film, base);
+      return base;
+    }
+    // Una posición para las tres capas, con energía propia en cada una.
+    // Tamaño de huella cercano a la separación angular, en la pirámide de H.
+    function haloOf(film, format, width, height) {
+      const base = haloBase(film, format), { k, bins, radii } = base;
+      if (base.last?.width === width && base.last.height === height) return base.last;
+      const R = base.R * Math.max(width, height) / (format.mm * 1000);
+      const level = clamp(Math.round(Math.log2(R / 3)), 0, 6);
+      const coord = new Float32Array(3 * 72), weights = new Float32Array(3 * bins.length);
+      for (let g = 0, j = 0; g < bins.length; g++) {
+        const [, count, phase] = RINGS[g], r = R * radii[g], step = 2 * Math.PI / count;
+        const lod = Math.max(level, Math.round(Math.log2(r * step)));
+        for (let c = 0; c < 3; c++) weights[3*g+c] = bins[g][c] / count;
+        for (let i = 0; i < count; i++) {
+          coord[j++] = r * Math.cos((i + phase) * step) / width;
+          coord[j++] = r * Math.sin((i + phase) * step) / height;
+          coord[j++] = lod;
+        }
+      }
+      return base.last = { width, height, level, coord, weights, k, R };
+    }
     const SCATTER = { negative: 3.6, reversal: 3.0, mono: 2.6 }, SCATTER_LAYER = [1.25, 1, 0.8];     // (cada película puede traer la suya: «scatter»)
     // De ½ CUADRO en adelante, en color: la mancha del objetivo de cada formato (micras; difracción y
     // aberraciones de uno típico) y la de la emulsión, capa por capa (la roja, al fondo, casi el doble de
@@ -1595,7 +1693,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -1673,6 +1771,27 @@
     vec3 curveAt(float x) { return texture(uCurves, vec2(clamp((x - uX.x) * uX.y, 0., 1.) * (1023. / 1024.) + .5 / 1024., DENSITY)).rgb; }   // las tres capas con una misma exposición
     vec3 log10v(vec3 v) { return log(max(v, vec3(1e-6))) * .4342944819; }
     float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`;
+  // Reflexión en los dos bordes: una fuente en la última columna no se
+  // repite hasta el infinito. El muestreo empieza en el nivel de salida.
+  const RAYS = HEAD + `
+    uniform sampler2D uH;
+    uniform vec3 uCoord[72], uEnergy[7];
+    void main() {
+      vec3 sum = vec3(0.);
+      ${physics.RINGS.map(([, count], g) => {
+        const from = physics.RINGS.slice(0, g).reduce((s, a) => s + a[1], 0);
+        return `{
+          vec3 v = vec3(0.);
+          for (int j = ${from}; j < ${from + count}; j++) {
+            vec3 a = uCoord[j];
+            vec2 uv = 1. - abs(1. - mod(vUv + a.xy, 2.));
+            v += textureLod(uH, uv, a.z).rgb;
+          }
+          sum += uEnergy[${g}] * v;
+        }`;
+      }).join('\n')}
+      o = vec4(sum, 1.);
+    }`;
   const EXPOSE = `
     uniform sampler2D uSrc; uniform vec4 uCrop; uniform float uMirror, uGain; uniform mat3 uE;
     vec3 exposure(vec2 uv) {
@@ -2579,7 +2698,8 @@
       }
     }
     G.optica = opt ? { active: true, passes: opt.passes, backend: opt.backend, size: opt.size } : NO_OPTICA;
-    const ring = physics.ringOf(film), k = ring && format.base.pet && stock.halation.ah && stock.halation.ah !== 'ahu' ? stock.halation.k.map(v => v * physics.HALO.pet) : stock.halation.k;
+    const rays = G.float && F83.halo && !film.mono ? physics.haloOf(film, format, w, h) : null;
+    const ring = rays ? 0 : physics.ringOf(film), k = rays ? rays.k : ring && format.base.pet && stock.halation.ah && stock.halation.ah !== 'ahu' ? stock.halation.k.map(v => v * physics.HALO.pet) : stock.halation.k;
     if (G.float) {
       const blur = (from, to, tw, th, dx, dy, lod, sig) => { const sg = Array.isArray(sig) ? sig : [sig, sig, sig].map(v => Math.max(0.35, v)); target(to, tw, th); common(G.prog.blur); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex[from]); gl.uniform1i(G.prog.blur.u.uTex, 1); gl.uniform2f(G.prog.blur.u.uStep, dx, dy); gl.uniform1f(G.prog.blur.u.uLod, lod); gl.uniform3f(G.prog.blur.u.uSigma, sg[0], sg[1], sg[2]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
       // 1 · exponer
@@ -2700,21 +2820,30 @@
       gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.generateMipmap(gl.TEXTURE_2D);
       // 2 · halación: el rebote cae a «radius» micras; se desenfoca sobre una copia reducida (en color,
       // el desenfoque estrecho es el de dentro del anillo, que sale del soporte del formato)
-      const sigma = ring ? physics.innerOf(format) / upp : stock.halation.radius / upp * 0.6, level = clamp(Math.round(Math.log2(Math.max(1, sigma / 2.4))), 0, 6), f = 1 << level;
-      const bw = Math.max(2, Math.ceil(w / f)), bh = Math.max(2, Math.ceil(h / f)), st = sigma / f;
-      blur('H', 'a', bw, bh, 1 / bw, 0, level, st);
-      blur('a', 'b', bw, bh, 0, 1 / bh, 0, st);
-      if (ring) {
-        // …y el de fuera del anillo, «outer» veces más ancho: lo que le falta al estrecho para llegar
-        const more = Math.sqrt(physics.HALO.outer * physics.HALO.outer - 1) * st, gap = Math.max(1, more / 3);
-        blur('b', 'c', bw, bh, gap / bw, 0, 0, [more / gap, more / gap, more / gap]);
-        blur('c', 'wide', bw, bh, 0, gap / bh, 0, [more / gap, more / gap, more / gap]);
+      if (rays) {
+        const B = G.prog.rays || (G.prog.rays = program(gl, RAYS));
+        target('b', Math.max(1, w >> rays.level), Math.max(1, h >> rays.level));
+        gl.useProgram(B.p);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(B.u.uH, 1);
+        gl.uniform3fv(B.u.uCoord, rays.coord); gl.uniform3fv(B.u.uEnergy, rays.weights);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else {
-        // …y su cola: el rebote no acaba en seco (la luz que vuelve a rebotar llega más lejos). Un segundo
-        // desenfoque, más de tres veces más ancho, que se mezcla con el primero.
-        const gap = Math.max(1, 3.2 * st / 3);
-        blur('b', 'c', bw, bh, gap / bw, 0, 0, 3);
-        blur('c', 'wide', bw, bh, 0, gap / bh, 0, 3);
+        const sigma = ring ? physics.innerOf(format) / upp : stock.halation.radius / upp * 0.6, level = clamp(Math.round(Math.log2(Math.max(1, sigma / 2.4))), 0, 6), f = 1 << level;
+        const bw = Math.max(2, Math.ceil(w / f)), bh = Math.max(2, Math.ceil(h / f)), st = sigma / f;
+        blur('H', 'a', bw, bh, 1 / bw, 0, level, st);
+        blur('a', 'b', bw, bh, 0, 1 / bh, 0, st);
+        if (ring) {
+          // …y el de fuera del anillo, «outer» veces más ancho: lo que le falta al estrecho para llegar
+          const more = Math.sqrt(physics.HALO.outer * physics.HALO.outer - 1) * st, gap = Math.max(1, more / 3);
+          blur('b', 'c', bw, bh, gap / bw, 0, 0, [more / gap, more / gap, more / gap]);
+          blur('c', 'wide', bw, bh, 0, gap / bh, 0, [more / gap, more / gap, more / gap]);
+        } else {
+          // …y su cola: el rebote no acaba en seco (la luz que vuelve a rebotar llega más lejos). Un segundo
+          // desenfoque, más de tres veces más ancho, que se mezcla con el primero.
+          const gap = Math.max(1, 3.2 * st / 3);
+          blur('b', 'c', bw, bh, gap / bw, 0, 0, 3);
+          blur('c', 'wide', bw, bh, 0, gap / bh, 0, 3);
+        }
       }
       // 3 · primer revelado, a la mitad
       const hw = Math.max(2, w >> 1), hh = Math.max(2, h >> 1);
@@ -2722,7 +2851,7 @@
       target('first', hw, hh); common(first);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(first.u.uH, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.tex.b); gl.uniform1i(first.u.uHalo, 2);
-      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, G.tex.wide); gl.uniform1i(first.u.uWide, 5);
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, rays ? G.tex.b : G.tex.wide); gl.uniform1i(first.u.uWide, 5);
       gl.uniform3f(first.u.uK, k[0], k[1], k[2]); gl.uniform1f(first.u.uRing, ring);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       // 4 · el inhibidor se difunde unas micras (da el borde marcado de la película)
@@ -2765,7 +2894,7 @@
       if (G.float) {
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(D.u.uH, 1);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.tex.b); gl.uniform1i(D.u.uHalo, 2);
-        gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, G.tex.wide); gl.uniform1i(D.u.uWide, 5);
+        gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, rays ? G.tex.b : G.tex.wide); gl.uniform1i(D.u.uWide, 5);
         gl.uniform3f(D.u.uK, k[0], k[1], k[2]); gl.uniform1f(D.u.uRing, ring);
       } else exposing(D, opt);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -2777,7 +2906,7 @@
     if (G.float) {
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(P.u.uH, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.tex.b); gl.uniform1i(P.u.uHalo, 2);
-      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, G.tex.wide); gl.uniform1i(P.u.uWide, 5);
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, rays ? G.tex.b : G.tex.wide); gl.uniform1i(P.u.uWide, 5);
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.spread); gl.uniform1i(P.u.uSpread, 3);
       gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, stock.edge ? G.tex.bath : G.tex.spread); gl.uniform1i(P.u.uBath, 6);
       gl.uniform1f(P.u.uEdge, stock.edge || 0); gl.uniform1f(P.u.uRing, ring);

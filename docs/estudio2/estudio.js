@@ -299,6 +299,16 @@ async function atiende(p){
 }
 $('enBlanco').onclick=()=>enBlanco();
 $('abrirFuera').onclick=()=>pideArchivo();
+// (sin «accept»: es lo que hace que Android abra los archivos y no la galería)
+$('abrirRaw').onclick=async()=>{
+  // (el selector directo: solo archivos RAW, sin que Android pregunte antes si cámara o archivos)
+  if(typeof showOpenFilePicker==='function'){
+    try{const l=await showOpenFilePicker({multiple:true,types:[{description:'RAW',accept:{'image/x-adobe-dng':['.dng']}}]});await abreDeFuera(await Promise.all(l.map(h=>h.getFile())));return;}
+    catch(err){if(err?.name==='AbortError')return;console.error(err);}
+  }
+  $('fileRaw').click();
+};
+$('fileRaw').onchange=e=>{const l=[...e.target.files];e.target.value='';if(l.length)abreDeFuera(l);};
 function openCard(i){
   const link=inicio.library?.[i],rec=link&&link.word===inicio.word&&proyectos.get(link.proyecto);
   if(rec&&(rec.fotoId||null)===(inicio.fotoId||null)){abreProyecto(rec.id);return;}

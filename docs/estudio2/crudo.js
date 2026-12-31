@@ -10,7 +10,7 @@ globalThis.flipCrudo = (() => {
   // (con la coma por delante, para sumarse a la lista de un selector. En un teléfono, vacío: pedir extensiones cambia la
   // galería de Android por el explorador de archivos, y «imagen» ya deja pasar los DNG)
   const ACEPTA = matchMedia('(any-pointer: coarse)').matches ? '' : ',' + EXT.map(e => '.' + e).join(',');
-  const es = f => !!f && new RegExp('\\.(' + EXT.join('|') + ')$', 'i').test(f.name || '');
+  const es = f => !!f && (/adobe-dng/.test(f.type || '') || new RegExp('\\.(' + EXT.join('|') + ')$', 'i').test(f.name || ''));
   // La medida de un JPEG que empieza en i, leyendo sus segmentos. null si no es uno que el navegador pueda abrir (el
   // JPEG sin pérdida con que algunas guardan el sensor, SOF3, no es una foto).
   function medida(b, i) {

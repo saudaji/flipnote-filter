@@ -6,6 +6,9 @@
 .puertas #enBlanco{background:var(--key);color:var(--ink);min-width:0}.puertas #enBlanco .hoja{border-color:currentColor}
 body.soltando::after{content:'SUELTA LA FOTO O EL VIDEO';position:fixed;inset:10px;z-index:90;display:grid;place-items:center;border:3px dashed var(--ink);border-radius:18px;background:color-mix(in srgb,var(--bed) 88%,transparent);color:var(--ink);font-size:22px;font-weight:800;letter-spacing:.03em;pointer-events:none}
 @media(max-width:419px){:root[data-estilo=confeti] :is(#abrirFuera,#enBlanco) b{font-size:22px!important}#abrirFuera,.puertas #enBlanco{padding:0 12px;gap:8px;font-size:16px}}
+/* (la galería de un teléfono enseña el par RAW + JPEG como una sola foto y entrega solo el JPEG: el RAW tiene su puerta) */
+#abrirRaw{display:none;grid-column:1/-1;min-height:48px;border-radius:14px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ink) 38%,transparent);font-size:15px;font-weight:760;letter-spacing:.06em}
+@media(any-pointer:coarse){#abrirRaw{display:block}}
 /* ── los mandos de una foto ── */
 .mandos-foto{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
 .mando-foto{position:relative;display:grid;grid-template-columns:1fr auto;align-content:center;gap:9px 6px;height:48px;padding:0 10px;border-radius:10px;background:var(--banda-tecla);touch-action:none;cursor:ew-resize;user-select:none;-webkit-user-select:none}

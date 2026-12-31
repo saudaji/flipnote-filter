@@ -4124,7 +4124,7 @@ ${gamut ? `        vec3 d = c-o;
     // (la ventanilla: el cuadro se lee un pelo más adentro —para que el vaivén no enseñe el borde— y corrido.
     //  Grabando, se mueve con los cuadros de cine; el visor, al medir, la deja donde la dejó el último)
     const fmt = physics.FORMATS[S.format];
-    const gate = F83.video ? (S.gate = null) : motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
+    const gate = motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
     const crop = gate ? [sx / srcW + cw * (gate.over / 2 + gate.x), sy / srcH + ch * (gate.over / 2 + gate.y * w / h), cw * (1 - gate.over), ch * (1 - gate.over)] : [sx / srcW, sy / srcH, cw, ch];
     const how = { foto: still && opts.foto ? opts.foto : null, stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, luces: S.luces / NLU, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, printKey: S.printKey, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
     // El visor libre usa el mismo reloj a 24 Hz. El visor de la toma conserva el cuadro del rollo.

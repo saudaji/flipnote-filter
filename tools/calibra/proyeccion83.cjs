@@ -62,7 +62,7 @@ function testLight(key){
     const extra=combo?['hombro','entrada','foco']:[];
     const o=camera(key,['tablas',...extra],true);
     const v=camera(key,['curvas','tablas','hombro',...extra],true);
-    for(const flux of [false,true])for(const power of [.5,1/3,.4]){
+    for(const flux of [false,true])for(const power of o.film.reversal?[.5,1/3,.4]:[1,.75,1.25]){
       const fn=simple(o,v,'grid',power,32,flux);
       const d=stats(before,split(colors.map(c=>fn(c))));
       row([combo?'todo':'sola',flux,power,...[0,2,4,6,9,13,17,21,23,24].map(n=>d[n]),...rampas.flatMap(s=>slope(fn,s))]);

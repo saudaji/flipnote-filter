@@ -885,7 +885,7 @@
       const tintes = stock.tinteNm ? tintesDe(stock.tinteNm) : NEG_DYES;
       const film = { key, stock, push, filter, light: lamp, mono, reversal, E, curves, grayAt, shiftAt, baseExtra, tintes };
       if (wedge) film.curve83 = mono ? {} : measuredMaterial(reversal, tintes, curves);
-      if (wedge && reversal) film.curve83.knee = Math.max(...original.map(c => (c.D(.30103 * (1 - push)) - c.dmin) / c.range));
+      if (wedge && !mono) film.curve83.knee = Math.max(...original.map(c => (c.D(.30103 * (1 - push)) - c.dmin) / c.range));
       return film;
     }
 
@@ -1110,11 +1110,16 @@
     const fullSlide = charge(1);
     // El cubo de diapositiva se muestrea en carga de tinte o, con cuña,
     // más cerca del extremo de densidad donde se comprime la exposición.
-    const gridOf = (film, on) => film.reversal ? (film.curve83 ? 'root' : on ? 'dye' : '') : '';
-    const printAxis = (n, grid) => grid === 'root' ? 1 - Math.sqrt(1 - n) : grid ? 1 - charge(1 - n) / fullSlide : n;
+    // En negativo el extremo sensible es el pie: g(n) crece como
+    // una potencia fraccionaria. Muestrear en √n dobla el exponente.
+    const gridOf = (film, on) => film.reversal ? (film.curve83 ? 'root' : on ? 'dye' : '')
+      : film.curve83 && !film.mono ? 'toe' : '';
+    const printAxis = (n, grid) => grid === 'toe' ? Math.sqrt(n) : grid === 'root' ? 1 - Math.sqrt(1 - n)
+      : grid ? 1 - charge(1 - n) / fullSlide : n;
     function densityAxis(t, grid) {
       if (!grid || t === 0 || t === 1) return t;
       if (grid === 'root') return t * (2 - t);
+      if (grid === 'toe') return t * t;
       let lo = 0, hi = 1;
       for (let i = 0; i < 46; i++) {
         const m = (lo + hi) / 2;
@@ -1406,10 +1411,11 @@
     }
     function matchWedge(film, make, print) {
       const previous = prepare(film.key, { push: film.push, [TABLE_FLAGS]: {} }, film.stock);
-      const map = corresponding(film, previous), ref = make(previous);
+      const map = corresponding(film, previous);
       const Y = c => .2126*c[0] + .7152*c[1] + .0722*c[2];
-      let projection;
+      let projection = Y;
       if (film.reversal) {
+        const ref = make(previous);
         // La diapositiva no se centra en la ampliadora. Perfilar la luz
         // de observación por una cuña a pasos enteros y los dos extremos.
         // Se adapta cada primario antes de integrar la luminancia visible.
@@ -1433,12 +1439,7 @@
         });
         projection = v => Y(v.map((x,i) => curves[i](x)));
       }
-      if (projection) return { map, previous, light: n => projection(print(n)) };
-      return n => {
-        const c = ref.print(map(n)), light = print(n);
-        const ratio = Y(light) / Math.max(1e-9, Y(c));
-        return c.map(v => v*ratio);
-      };
+      return { map, previous, light: n => projection(print(n)) };
     }
 
     // Transportar la corrección de altas luces en coordenadas de exposición
@@ -1460,14 +1461,15 @@
       return c.map(v => v * scale);
     }
     function projectionTable(film, size, grade, toner, opts, made, image, grid83) {
-      const reference = printTable(image.previous, size, grade, toner, { ...opts, [TABLE_FLAGS]: {} });
+      const reference = printTable(image.previous, size, grade, toner,
+        { ...opts, [TABLE_FLAGS]: { escaner: (opts[TABLE_FLAGS] || F83).escaner } });
       const coord = new Uint16Array(4*size**3), knee = film.curve83.knee;
       // La inversa se hace singular en el velo, por debajo del primer
       // nodo no nulo de la rejilla. Anclar allí solo la cromaticidad.
-      const base = image.map([0,0,0]);
+      const base = film.reversal && image.map([0,0,0]);
       const link = n => {
         const p = image.map(n);
-        if (Math.max(...n) < clearSlide) {
+        if (base && Math.max(...n) < clearSlide) {
           const w = smooth(0, clearSlide, Math.hypot(n[0], n[1], n[2]));
           for (let i = 0; i < 3; i++) p[i] = base[i] + w * (p[i] - base[i]);
         }
@@ -1488,8 +1490,8 @@
       const grid83 = gridOf(film, switches.hombro);
       const make = film => film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film, !!switches.hombro) : switches.escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const made = make(film);
-      const image = film.curve83 && !film.mono ? matchWedge(film, make, made.print) : made.print;
-      if (film.curve83 && film.reversal) return projectionTable(film, size, grade, toner, opts, made, image, grid83);
+      const image = made.print;
+      if (film.curve83 && !film.mono) return projectionTable(film, size, grade, toner, opts, made, matchWedge(film, make, image), grid83);
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
@@ -1921,7 +1923,7 @@
   // Únicamente la última pasa por el cubo de copia.
   function gridSource(src, grid) {
     if (!grid) return src;
-    const coord = grid === 'root' ? 'return 1. - sqrt(1. - n);'
+    const coord = grid === 'toe' ? 'return sqrt(n);' : grid === 'root' ? 'return 1. - sqrt(1. - n);'
       : 'vec3 x = 1. - n; return 1. - (x + .03 * (exp(-x / .03) - 1.)) / .97;';
     return src.replace('vec3 curve(vec3 x)', 'vec3 packedCurve(vec3 x)')
       .replace('vec3 curveAt(float x)', 'vec3 packedAt(float x)')

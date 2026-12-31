@@ -91,6 +91,9 @@ async function main() {
     suite.hombro=['hombro'];suite.CH=['curvas','hombro'];suite.entrada=['entrada'];
     suite.sinObjetivo=all.filter(k=>k!=='objetivo');suite.sinFoco=all.filter(k=>k!=='foco');
   }
+  if(args.includes('--partes'))for(const k of ['halo','objetivo','dir','foco','curvas','entrada']) {
+    suite[k]=[k];suite['sin-'+k]=all.filter(x=>x!==k);
+  }
   const val=get('valores'),ref=get('ref',base),out=(key,kind,mode,A,B)=>{
     const v=stats(A,B,val===mode);
     if(!val)row([key,kind,mode,...v]);
@@ -98,6 +101,8 @@ async function main() {
   if(!val)row(header);
   const stocks=get('stocks','VIVA50').split(','),opts={ev:+get('ev',0),push:+get('push',0)};
   if(args.includes('--escaner'))opts.escaner=true;
+  if(args.includes('--visor'))opts.live=true;
+  if(get('luces'))opts.luces=+get('luces');
   if(!args.includes('--solo-gpu'))for(const key of stocks)for(const lut of [false,true]){
     const modes=args.includes('--ablar')?['normal','sinMatiz',...(lut?['soloCubo']:[])]:['normal'];
     const baseline=camera(key,[],lut,opts);

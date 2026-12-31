@@ -1,9 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {P,keys,base,mean,median,row}=require('../tools/calibra/banco83.cjs');
-const {run,render,unpack}=require('../tools/calibra/grafica83.cjs');
+const {run,render,unpack,plates}=require('../tools/calibra/grafica83.cjs');
 const {frames,luma,stats,pairs,testPairs}=require('../tools/calibra/cine83.cjs');
-const {scene}=require('../tools/calibra/lamina83.cjs');
+const {scene,pair,W,H}=require('../tools/calibra/lamina83.cjs');
 const {corr}=require('../tools/calibra/estadistica83.cjs');
 const {memory}=require('./film-coste83.cjs');
 const all=Object.keys(P.F83),args=process.argv.slice(2);
@@ -45,16 +45,63 @@ async function gpu(open,def) {
   console.log('OK cambios de escala y signo del reloj',times.length);
   await page.close();
 }
+// El pulso del transporte ya existe en la base. Comparar el mismo tramo
+// de rollo y publicar tanto la excursión total como la que añade video.
+async function transport(open,data,opts) {
+  const {format}=opts,um=P.FORMATS[format].mm*1000;
+  const replay=async(ref,names)=>{
+    const page=await open(ref),list=await frames(page,{...opts,names});
+    await page.close();return list;
+  };
+  const before=await replay('9d69bd6',all);
+  const ref=await replay(base,[]),prev=await replay('actual',all.filter(k=>k!=='video'));
+  const gates=list=>list.map(r=>r.gate),gray=list=>list.map(r=>mean(luma(r.rgb)));
+  const span=v=>Math.max(...v)-Math.min(...v);
+  const y=gray(data),p=gray(prev),diff=span(y.map((v,i)=>v-p[i]));
+  const limit=k=>Math.max(...data.map(r=>Math.abs(r.gate?.[k]||0)));
+  row(['transporte',format,'Y anterior',span(gray(before)),'Y',span(y),'Y<.05',span(y)<.05,
+    'ΔY',diff,'x µm',um*limit('x'),'y µm',um*limit('y'),'EV',limit('ev'),'ΔEV',span(data.map(r=>r.gate?.ev||0))]);
+  assert.deepEqual(gates(data),gates(ref),'mismo transporte que en la base');
+  assert.deepEqual(gates(data),gates(prev));
+  assert.ok(span(gray(before))<.05);
+  assert.ok(diff<.05);
+  if(P.FORMATS[format].small){
+    assert.ok(data.every(v=>v.gate));
+    assert.ok(before.every(v=>!v.gate));
+    assert.ok(limit('ev')>0 && limit('ev')<=(format===0 ? .04 : .015));
+  }else assert.ok(data.every((r,i)=>!r.gate&&r.rgb.equals(before[i].rgb)));
+}
+async function gatePlate(open) {
+  const input=scene(),opts={names:all,w:W,h:H,stock:'CINE500T',input,side:0,shutter:true,checkReel:true};
+  for(const format of [0,1,3]){
+    const take=async ref=>{
+      const page=await open(ref);
+      const list=await frames(page,{...opts,format,times:[1400,1412,1421,{m:1440,still:true,polvoSeed:831}]});
+      await page.close();return list;
+    };
+    const a=await take('9d69bd6'),b=await take('actual');
+    for(const [i,r] of b.entries()){
+      const same=a[i].rgb.equals(r.rgb);
+      row(['lámina',format,i,same,r.gate?.x,r.gate?.y,r.gate?.ev]);
+      assert.equal(same,format===3||i===0||i===3);
+      if(i===3||format===3)assert.equal(r.gate,null);
+      else if(!i)assert.ok(r.gate&&Object.values(r.gate).every(x=>x===0));
+    }
+    if(format<3)plates('F8-b',pair(a[2].rgb,b[2].rgb),2*W,H,format?'s16':'lamina');
+  }
+}
 async function control(open) {
   const page=await open(),stock='BNCLASICO400',o={stock,names:all,shutter:true,checkReel:true};
-  for(const [format,start,grain] of [[0,1400,false],[3,1550,true]]){
+  for(const [format,start,grain] of [[0,1400,false],[3,1550,true],[1,1700,false],[3,1850,false]]){
     const times=Array.from({length:96},(_,i)=>start+i);
     const data=await frames(page,{...o,format,times,grain,wide:[1608,1609]});
-    assert.ok(data.every(r=>r.gate===null));
+    if(!P.FORMATS[format].small)assert.ok(data.every(r=>r.gate===null));
     const v=data.map(a=>luma(a.rgb));
     if(!grain){
       const s=stats(v.map(mean));row(['sin grano',stock,format,...s,s[3]-s[2]]);
-      assert.ok(s[3]-s[2]<.05);continue;
+      await transport(open,data,{...o,format,times,grain});
+      if(!P.FORMATS[format].small)assert.ok(s[3]-s[2]<.05);
+      continue;
     }
     const outside=data.filter(r=>r.m===1608||r.m===1609).map(r=>luma(r.rgb,256).filter((_,i)=>{
       const x=i%256,y=i>>8;
@@ -153,7 +200,8 @@ async function cost(open){
   }
 }
 if(require.main===module){
-  if(args.includes('--coste'))run(cost);
+  if(args.includes('--ventanilla'))run(async open=>{await control(open);if(args.includes('--lamina'))await gatePlate(open)});
+  else if(args.includes('--coste'))run(cost);
   else {
     const def=arithmetic();
     if(args.includes('--gpu'))run(async open=>{await flare(open);await control(open);await gpu(open,def)});

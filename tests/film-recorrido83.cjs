@@ -7,12 +7,14 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {execFileSync}=require('node:child_process');
 const {root,evidencia}=require('../tools/calibra/banco83.cjs');
 const {origin}=require('../tools/calibra/grafica83.cjs');
+const capture=['1','par'].includes(process.env.FILM_CAPTURA83),file=capture?'captura.cjs':'film.cjs';
 const ref=process.env.FILM_PRUEBA83,log=process.env.FILM_REGISTRO83==='1';
 assert.ok(fs.existsSync(path.join(evidencia,'LISTO-NAVEGADOR')));
 assert.equal(process.env.FLIP_URL,origin);
+if(capture)assert.ok(!ref&&!log);
 if(ref)assert.match(ref,/^[a-f0-9]{7,40}$/);
 let script=ref?execFileSync('git',['show',ref+':tests/film.cjs'],{cwd:root,encoding:'utf8'})
-  :fs.readFileSync(path.join(root,'tests','film.cjs'),'utf8');
+  :fs.readFileSync(path.join(root,'tests',file),'utf8');
 const {openFlip,...harness}=require('./lib/harness.cjs');
 function init(){
   globalThis.FLIP_FILM83=true;
@@ -47,5 +49,6 @@ if(log){
   }).join('\n').replace("console.log('FILM PASS');",'finish83();').replace("console.log('✓ '","console.log('DATOS '");
   console.log('Registro de',wrapped,'líneas de aserción');
 }
-console.log('tests/film.cjs',ref||'local',log?'acumular':'primera excepción');
-new Function('require','record83','finish83',script)(name=>name==='./lib/harness.cjs'?harness:require(name),record83,finish83);
+console.log('tests/'+file,ref||'local',log?'acumular':'primera excepción');
+if(process.env.FILM_CAPTURA83==='par')require('../tools/calibra/horquilla83.cjs').acquire(harness,script);
+else new Function('require','record83','finish83',script)(name=>name==='./lib/harness.cjs'?harness:require(name),record83,finish83);

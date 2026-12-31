@@ -6,8 +6,8 @@ const {camera}=require('../tools/calibra/color83.cjs');
 const {all,from,stats}=require('../tools/calibra/cartas83.cjs');
 const worker={};
 runInThisContext('(function(self,window,globalThis,module){'+source('film')+'\n})')(worker,undefined,worker,undefined);
-function verify(cam,key,paper) {
-  const rev=cam.film.reversal,suffix='@CT'+(rev?'H':'');
+function verify(cam,key,paper,positive=false) {
+  const rev=cam.film.reversal,suffix='@CT'+(rev?'H':'')+(positive?'P':'');
   const profile=P.STOCKS[key]===cam.film.stock?'fabrica':'v138';
   const id=key+':0:'+paper+':0:0:'+profile+suffix;
   let done=false;
@@ -42,7 +42,13 @@ for(const key of list) {
       assert.equal(cam.table.coord.byteLength,32**3*8);
       assert.ok(cam.table.coord.every(x=>x<=0x3c00));
       assert.deepEqual(ref.table.data,cam.table.data);
-      if(both&&process.argv.includes('--worker'))verify(cam,key,paper);
+      if(both&&process.argv.includes('--worker')){
+        if(cam.film.reversal){
+          verify(camera(key,all.filter(k=>k!=='positiva'),true,params),key,paper);
+          flags(names);
+          verify(cam,key,paper,true);
+        }else verify(cam,key,paper);
+      }
       const d=stats(a,from(cam)),m=Math.max(...d.slice(10,13));
       const record=[key,paper,both?'todas':'sola',d[0],d[4],d[6],d[9],m,d[13],d[17],d[21],d[23],d[24]];
       row(record);

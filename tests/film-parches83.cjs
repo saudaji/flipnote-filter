@@ -2,7 +2,7 @@
 // Cuantificar qué ajustes se consultan y cuáles llegan a los píxeles.
 // La intervención vive únicamente dentro del contexto de la prueba.
 const assert=require('node:assert/strict');
-const {P,row,keys}=require('../tools/calibra/banco83.cjs');
+const {P,row,keys,engine}=require('../tools/calibra/banco83.cjs');
 const {run,plates,render}=require('../tools/calibra/grafica83.cjs');
 const {scene,W,H,pair}=require('../tools/calibra/lamina83.cjs');
 const {metrics}=require('../tools/calibra/textura83.cjs');
@@ -96,6 +96,9 @@ async function controls(open){
   assert.equal(misses.length,0);
 }
 async function equality(open){
+  // Imagen histórica antes y después de retirar envíos. Mismas 15 llaves.
+  // controls ensaya todas las que tiene el motor actual, también las nuevas.
+  const all=Object.keys(engine(before).F83);
   const page=await open();
   await page.evaluate(async ({ref,width,height,bytes})=>{
     const earlier=document.createElement('iframe');

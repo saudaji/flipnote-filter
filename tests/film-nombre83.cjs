@@ -2,10 +2,12 @@
 // La caché puede contener otras tablas para la misma copia. Conmutar las
 // llaves en las dos direcciones y comprobar nombre y píxeles por separado.
 const assert=require('node:assert/strict');
-const {P,row,keys}=require('../tools/calibra/banco83.cjs');
+const {P,row,keys,engine}=require('../tools/calibra/banco83.cjs');
 const {run,plates,render}=require('../tools/calibra/grafica83.cjs');
 const {W,H,pair}=require('../tools/calibra/lamina83.cjs');
-const before='1c8c3a2',flags=Object.keys(P.F83);
+// Comparar los mismos ajustes a ambos lados. Una llave posterior cambia
+// la imagen y también debe conservar el nombre al activarla en caliente.
+const before='1c8c3a2',flags=Object.keys(engine(before).F83);
 const cases=[...keys.map(stock=>({stock})),
   {stock:'CINE500T',paper:3},{stock:'BNORTO80',paper:3},
   {stock:'BNCLASICO400',paper:1,filter:3,toner:3},
@@ -28,6 +30,8 @@ async function test(open){
     assert.ok(a.equals(d)&&b.equals(c)&&c.equals(e));
     assert.equal(off,name);
     assert.equal(again,got);
+    await render(now,Object.keys(P.F83),o);
+    assert.equal(await id(now),got);
     if(key!==name)old++;
     if(got!==name)fail++;
     n+=3;

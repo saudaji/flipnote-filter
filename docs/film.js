@@ -39,7 +39,7 @@
   const PRINT_EDGE = 2560;
   const PAPER_WALK = 0.00055;  // radio de la difusión por lado de la imagen
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false, falda: false, lut: false, video: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false, falda: false, lut: false, video: false, positiva: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -1497,7 +1497,7 @@
         });
       };
     }
-    function matchWedge(film, make, print) {
+    function matchWedge(film, make, print, switches) {
       const previous = prepare(film.key, { push: film.push, [TABLE_FLAGS]: {} }, film.stock);
       const map = corresponding(film, previous);
       const Y = c => .2126*c[0] + .7152*c[1] + .0722*c[2];
@@ -1525,7 +1525,19 @@
             return y[i] + t*h*(m[i]+t*(3*d[i]-2*m[i]-m[i+1]+t*(m[i]+m[i+1]-2*d[i])));
           };
         });
-        projection = v => Y(v.map((x,i) => curves[i](x)));
+        const light = v => Y(v.map((x,i) => curves[i](x)));
+        if (switches.positiva && switches.hombro) {
+          // Perfil del iluminador entre el gris y el blanco de la cuña.
+          // t + a·[27t(1−t)²/4]^6 preserva valor y tangente en ambos.
+          // En la raíz derecha de la segunda derivada la pendiente es .6.
+          const q = (1 + Math.sqrt(2/17))/3;
+          const bump = t => (6.75*t*(1-t)**2)**6;
+          const a = .4*q*(1-q) / (6*(3*q-1)*bump(q));
+          projection = v => {
+            const y = light(v);
+            return y > .18 && y < 1 ? y + .82*a*bump((y-.18)/.82) : y;
+          };
+        } else projection = light;
       }
       return { map, previous, light: n => projection(print(n)) };
     }
@@ -1580,7 +1592,7 @@
       const make = film => film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film, !!switches.hombro) : switches.escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const made = make(film);
       const image = made.print;
-      if (film.curve83 && !film.mono) return projectionTable(film, size, grade, toner, opts, made, matchWedge(film, make, image), grid83);
+      if (film.curve83 && !film.mono) return projectionTable(film, size, grade, toner, opts, made, matchWedge(film, make, image, switches), grid83);
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
@@ -1924,10 +1936,16 @@
     // negro no lo lleva: su copia sale como siempre. Una diapositiva no tiene copia que se trague la
     // luz de más (pasa a transparente en cuanto le sobra): en ella la ampliación empieza más arriba.
     const LUCES = { negative: 0.7, reversal: 0.7, mono: 0 }, LUCES_KNEE = { negative: [0.79, 0.40], reversal: [0.79, 0.60] }, LUCES_TOP = 8;
+    const slideRange = film => F83.positiva && F83.hombro && film.reversal && film.curve83;
     const lucesOf = (film, value) => {
       const L = film.mono ? 0 : clamp(value == null ? LUCES[film.stock.kind] : +value || 0, 0, 1);
       if (!(L > 0)) return null;
-      const kn = LUCES_KNEE[film.stock.kind], k = kn[0] + (kn[1] - kn[0]) * L, w = (1 - k) / (1 - (1 - k) / (LUCES_TOP - k));
+      // Conservar la exposición de fábrica de la diapositiva medida.
+      // El recorrido por encima de ella abre el último paso de cámara,
+      // con la misma tangente al arrancar la extensión.
+      const kn = LUCES_KNEE[film.stock.kind], top = LUCES.reversal;
+      const extra = slideRange(film) && L > top ? (kn[1] - .5) * ((L-top)/(1-top))**2 : 0;
+      const k = kn[0] + (kn[1] - kn[0]) * L - extra, w = (1 - k) / (1 - (1 - k) / (LUCES_TOP - k));
       const knee = film.curve83?.knee ?? Math.max(...film.grayAt(1).map((d, c) => (d - film.curves[c].dmin) / film.curves[c].range));   // (un paso sobre el gris, en la tabla de copia)
       const lu = { L, k, w, look: Math.min(1, 1.5 * L), hue: L * (film.stock.luces && film.stock.luces.hue != null ? film.stock.luces.hue : 1), knee };
       // Compartir las dos lecturas con la óptica, fuera de los datos serializables.
@@ -2122,7 +2140,7 @@
     const [key, push, paper, filter, toner, calibracion = 'fabrica', cyan = 0, magenta = 0, yellow = 0, copy = 0] = fields.split(':');
     const escaner = +paper === physics.SCAN;
     const { grade, cine } = physics.PAPERS[escaner ? 1 : +paper];
-    return { [TABLE_FLAGS]: { escaner, entrada: marks.includes('E'), curvas: marks.includes('C'), tablas: marks.includes('T'), hombro: marks.includes('H') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
+    return { [TABLE_FLAGS]: { escaner, entrada: marks.includes('E'), positiva: marks.includes('P'), curvas: marks.includes('C'), tablas: marks.includes('T'), hombro: marks.includes('H') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
   }
   function printData(film, options) {
     const { data, coord } = physics.printTable(film, 32, options.grade, options.toner, options);
@@ -3152,7 +3170,8 @@ ${gamut ? `        vec3 d = c-o;
     const profile = profileId(key, stock), copy = kind === 'negative' ? printKey || '' : '';
     const name = profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
     const marks = (F83.curvas && physics.hasWedge(key, stock) ? 'C' : '') + (F83.tablas ? 'T' : '') + (F83.hombro && kind === 'reversal' ? 'H' : '') + (F83.entrada && mono ? 'E' : '');
-    return marks ? name + '@' + marks : name;
+    const positive = F83.positiva && marks.includes('C') && marks.includes('H');
+    return marks ? name + '@' + marks + (positive ? 'P' : '') : name;
   };
   // Deja en la GPU las tablas de esa película. Si aún se están calculando: con «sync» las calcula en el
   // acto; sin él, devuelve la película que ya estaba cargada (o nada, si no había ninguna).
@@ -3204,7 +3223,8 @@ ${gamut ? `        vec3 d = c-o;
   const shoulders = new Map();
   function lucesFor(film, value) {
     if (film.mono) return null;
-    const id = film.key + ':' + profileId(film.key, film.stock) + ':' + film.push + ':' + value + (film.curve83 ? '@C' : '') + (F83.foco ? 'F' : '');
+    const id = film.key + ':' + profileId(film.key, film.stock) + ':' + film.push + ':' + value + (film.curve83 ? '@C' : '') + (F83.foco ? 'F' : '')
+      + (film.curve83 && film.reversal && F83.hombro && F83.positiva ? 'P' : '');
     if (!shoulders.has(id)) { shoulders.set(id, physics.lucesOf(film, value)); if (shoulders.size > 64) shoulders.delete(shoulders.keys().next().value); }
     return shoulders.get(id);
   }

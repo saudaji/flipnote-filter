@@ -187,7 +187,7 @@ async function abreBase(file){
       const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);blob=await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('foto')),'image/jpeg',.95));c.width=0;c.height=0;
     }
     const id=await P.guardaFoto(blob),img=await P.imagen(id);if(!img)throw new Error('foto');if(rev!==ingestRevision)return false;
-    const d=docEnBlanco();d.format=D.formatoPara(img.naturalWidth/img.naturalHeight,true);d.fondo={tipo:'imagen',fotoId:id,x:.5,y:.5,escala:1,...(crudo?{crudo:{fotoId:crudo.id}}:{})};
+    const d=docEnBlanco();d.format=D.formatoPara(img.naturalWidth/img.naturalHeight,true);d.fondo={tipo:'imagen',fotoId:id,x:.5,y:.5,escala:1,...(crudo?{crudo:{fotoId:crudo.id,ev:crudo.ev}}:{})};
     if(SalidaGrande.medida(d))d.salida='max';
     if(baseLibre()){checkpoint();state.doc=d;selected=null;resizeArt();info();editorDirty=true;saved();drawRail();}
     else if(!enBlanco(d))return true;

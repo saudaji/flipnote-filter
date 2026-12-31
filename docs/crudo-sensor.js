@@ -147,6 +147,9 @@ globalThis.flipSensorCrudo = (() => {
   // El fotómetro: media geométrica de la escena, con más peso al centro, llevada al gris de 18 %. No sigue el
   // procesado del teléfono; las luces fuertes y lo casi negro cuentan poco, como en un medidor de aguja.
   function mide(r) {
+    // (si el teléfono anotó con cuánta luz pensaba esta toma, se le cree: un fotómetro ciego vuelve día una noche. El medio
+    //  paso es lo que su foto queda por encima de esa nota, medido en cinco tomas de un Pixel 10 Pro XL)
+    if (r.evBase) return r.evBase + 0.55;
     const [cx, cy, cw, ch] = r.recorte, n = 96, L = []; let s = 0, S = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = Math.floor(cx + (i + 0.5) / n * (cw - 4)) & ~1, y = Math.floor(cy + (j + 0.5) / n * (ch - 4)) & ~1, q = [0, 0, 0], k = [0, 0, 0];
@@ -263,14 +266,25 @@ globalThis.flipSensorCrudo = (() => {
       suelta() { gl.deleteTexture(L.tex); if (ocho) gl.deleteTexture(ocho); } };
   }
   // Una foto neutra (sin película), para trabajar cuando el RAW no trae una vista a su tamaño: curva suave en luces.
-  function imagen(r, tope) {
+  function imagen(r, tope, ev = null) {
     const m = medida(r), k = Math.min(1, tope / Math.max(m.w, m.h)), w = Math.round(m.w * k), h = Math.round(m.h * k), c = document.createElement('canvas'); c.width = w; c.height = h;
     const gl = c.getContext('webgl2', { alpha: false, preserveDrawingBuffer: true }); if (!gl) throw no('sin WebGL 2');
-    const L = luz(gl, r, w, h), g = programas(gl); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.bindBuffer(gl.ARRAY_BUFFER, g.q); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const L = luz(gl, r, w, h, { ev }), g = programas(gl); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.bindBuffer(gl.ARRAY_BUFFER, g.q); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.useProgram(g.n.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, L.tex); gl.uniform1i(g.n.u.uSrc, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.deleteTexture(L.tex);
     const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(c, 0, 0); gl.getExtension('WEBGL_lose_context')?.loseContext(); return o;
   }
-  return { imagen, lee: b => { try { return lee(b); } catch (e) { throw e.codigo || !(e instanceof RangeError || e instanceof TypeError) ? e : no('DNG dañado: ' + e.message); } }, luz, paraFilm, mide, medida, sinPerdida };
+  // La exposición que iguala los tonos medios de la foto del teléfono (mediana: su mapa local de tonos no la arrastra).
+  function casa(r, foto) {
+    const N = 96, gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return mide(r);
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(foto, 0, 0, N, N);
+      const j = x.getImageData(0, 0, N, N).data, L = luz(gl, r, N, N, { ev: 0 }), fb = gl.createFramebuffer(), p = new Float32Array(N * N * 4), D = [], li = v => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), Y = (a, i, f) => 0.2126 * f(a[i]) + 0.7152 * f(a[i + 1]) + 0.0722 * f(a[i + 2]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, L.tex, 0); gl.readPixels(0, 0, N, N, gl.RGBA, gl.FLOAT, p);
+      for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) { const a = Y(j, (v * N + u) * 4, li), b = Y(p, ((N - 1 - v) * N + u) * 4, z => z); if (a > 0.02 && a < 0.5 && b > 1e-5) D.push(Math.log2(a / b)); }
+      return D.length < 200 ? mide(r) : D.sort((a, b) => a - b)[D.length >> 1];
+    } finally { gl.getExtension('WEBGL_lose_context')?.loseContext(); }
+  }
+  return { imagen, casa, lee: b => { try { return lee(b); } catch (e) { throw e.codigo || !(e instanceof RangeError || e instanceof TypeError) ? e : no('DNG dañado: ' + e.message); } }, luz, paraFilm, mide, medida, sinPerdida };
 })();
 // (como hilo aparte: recibe el archivo y devuelve los números del sensor)
 if (typeof window === 'undefined' && typeof self !== 'undefined' && typeof importScripts === 'function') self.onmessage = e => { try { const r = flipSensorCrudo.lee(e.data); self.postMessage({ r }, [r.datos.buffer, r.corte.buffer]); } catch (x) { self.postMessage({ mal: x.message, codigo: x.codigo }); } };

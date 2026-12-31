@@ -53,9 +53,9 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     // El equipo de medida, en la página: cartas de parches y lectura del revelado en luz lineal.
     await page.evaluate(() => {
       const toLin = v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-      const toSrc = v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2));       // (el motor lee la cámara con gamma 2,2)
+      const toSrc = v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2));       // (codificación histórica de esta carta, también al ensayar sRGB)
       window.filmKit = {
-        toLin,
+        toLin, toSrc,
         // Una carta de parches (colores en luz lineal), cada uno de 40 × 40.
         chart(colors) { const c = document.createElement('canvas'); c.width = 40 * colors.length; c.height = 40; const x = c.getContext('2d'); colors.forEach((rgb, i) => { x.fillStyle = 'rgb(' + rgb.map(toSrc).join(',') + ')'; x.fillRect(i * 40, 0, 40, 40); }); return c; },
         // Revela y devuelve la media (lineal) del centro de cada parche.
@@ -74,7 +74,16 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
       const evs = [-5, -4, -3, -2, -1, 0, 1, 2], P = flipFilm.physics, out = {};
       for (const stock of Object.keys(P.STOCKS)) {
         const film = P.prepare(stock, { push: 0 }), table = P.printTable(film);
-        out[stock] = { gpu: filmKit.patches(evs.map(filmKit.gray), { stock }), ref: evs.map(ev => P.develop(film, table, filmKit.gray(ev), 0).print.map(v => +v.toFixed(4))) };
+        // El canvas entrega códigos de cámara. A +2 EV el gris de plata ya
+        // activa el rescate de altas luces, ausente en la entrada lineal.
+        const colors = evs.map(filmKit.gray);
+        const ref = colors.map(rgb => {
+          const point = P.F83?.entrada || P.F83?.foco
+            ? P.developCode(film, table, rgb.map(v => filmKit.toSrc(v) / 255), 0)
+            : P.develop(film, table, rgb, 0);
+          return point.print.map(v => +v.toFixed(4));
+        });
+        out[stock] = { gpu: filmKit.patches(colors, { stock }), ref };
       }
       return { evs, out, state: flipFilm.state() };
     });

@@ -39,7 +39,7 @@
   const PRINT_EDGE = 2560;
   const PAPER_WALK = 0.00055;  // radio de la difusión por lado de la imagen
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -1948,11 +1948,35 @@
     // no se deslava por esto.
     const oklabOf = c => { const q = [0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2], 0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2], 0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]].map(v => Math.cbrt(Math.max(0, v))); return [0.2104542553 * q[0] + 0.7936177850 * q[1] - 0.0040720468 * q[2], 1.9779984951 * q[0] - 2.4285922050 * q[1] + 0.4505937099 * q[2], 0.0259040371 * q[0] + 0.7827717662 * q[1] - 0.8086757660 * q[2]]; };
     const rgbOfLab = ([L, a, b]) => { const q = [L + 0.3963377774 * a + 0.2158037573 * b, L - 0.1055613458 * a - 0.0638541728 * b, L - 0.0894841775 * a - 1.2914855480 * b].map(v => v * v * v); return [4.0767416621 * q[0] - 3.3077115913 * q[1] + 0.2309699292 * q[2], -1.2684380046 * q[0] + 2.6097574011 * q[1] - 0.3413193965 * q[2], -0.0041960863 * q[0] - 0.7034186147 * q[1] + 1.7076147010 * q[2]]; };
-    function keepHue(out, ref, strength) {
+    // F10 · Si o ya está en el borde, intersectar el rayo o→c con el
+    // cubo cambia de todo a nada al rozar una cara. Penalizar el exceso en
+    // luz con unidad el cambio RMS pedido. Para Δ=c−o y s de 0 a 1 minimizar
+    // ⟨Δ²⟩(1−s)² + Σ dist(oᵢ+sΔᵢ,[0,1])². Empezando en 1, solo se pueden
+    // desactivar caras. Hay tres y la raíz por tramo es lineal.
+    function inGamut(c, o) {
+      if (c.every(v => v >= 0 && v <= 1)) return c;
+      const d = c.map((v,i) => v-o[i]), q = (d[0]*d[0]+d[1]*d[1]+d[2]*d[2])/3;
+      let s = 1;
+      for (let j = 0; j < 3; j++) {
+        let a = q, b = q;
+        for (let i = 0; i < 3; i++) {
+          const v = o[i]+s*d[i];
+          if (v < 0 || v > 1) {
+            a += d[i]*d[i];
+            b += d[i]*((v < 0 ? 0 : 1)-o[i]);
+          }
+        }
+        if (b >= s*a) break;
+        s = b/a;
+      }
+      return o.map((v,i) => clamp(v+s*d[i], 0, 1));
+    }
+    function keepHue(out, ref, strength, gamut = F83.gama) {
       const lo = oklabOf(out), lr = oklabOf(ref), co = Math.hypot(lo[1], lo[2]), cr = Math.hypot(lr[1], lr[2]);
       if (cr < 1e-4) return out;
       const w = strength * Math.min(1, cr / 0.01);
       const c = rgbOfLab([lo[0], lo[1] + (lr[1] / cr * co - lo[1]) * w, lo[2] + (lr[2] / cr * co - lo[2]) * w]), o = out.map(v => clamp(v, 0, 1));
+      if (gamut) return inGamut(c, o);
       let s = 1;
       for (let k = 0; k < 3; k++) { if (c[k] > 1) s = Math.min(s, (1 - o[k]) / Math.max(1e-6, c[k] - o[k])); else if (c[k] < 0) s = Math.min(s, o[k] / Math.max(1e-6, o[k] - c[k])); }
       return o.map((v, k) => v + (c[k] - v) * s);
@@ -1979,7 +2003,7 @@
       const shift = film.shiftAt(ev);
       const n = D.map((d, c) => clamp((d - film.curves[c].dmin) / film.curves[c].range - shift[c], 0, 1));
       let print = table?.project ? table.project(n, lu?.hue || 0) : table ? table.print(n) : null;
-      if (!table?.project && print && lu && lu.hue > 0) { const over = Math.max(...n) - lu.knee; if (over > 0) print = keepHue(print, table.print(n.map(v => Math.max(0, v - over))), lu.hue); }
+      if (!table?.project && print && lu && lu.hue > 0) { const over = Math.max(...n) - lu.knee; if (over > 0) print = keepHue(print, table.print(n.map(v => Math.max(0, v - over))), lu.hue, F83.gama && film.key !== 'OCASO400'); }
       if (code && print && F83.entrada && !film.mono && !film.reversal) {
         const sample = (v,i) => d(i,v) / film.curves[i].range;
         print = toeColor(film, H, eff, ev, print, sample, table.printRef || table.print, table.project);
@@ -1987,7 +2011,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, grainReader, colorGrain, toeWhite, toeColor, matchLight, projectColor, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, grainReader, colorGrain, toeWhite, toeColor, matchLight, projectColor, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, inGamut, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -2516,7 +2540,7 @@ ${PHASE_MODES}
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
+    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver, gamut) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
       uniform sampler3D uPrint;${project ? ' uniform sampler3D uLink;' : ''} uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -2589,11 +2613,19 @@ ${PHASE_MODES}
         float co = length(lo.yz), cr = length(lr.yz);
         if (cr < 1e-4) return outS;
         vec3 c = rgbDeLab(vec3(lo.x, mix(lo.yz, lr.yz / cr * co, strength * min(1., cr / .01))));
-        // (si se sale de lo que la pantalla enseña, cede lo justo hacia «o», que siempre cabe)
+${gamut ? `        vec3 d = c-o;
+        if (all(equal(c,clamp(c,0.,1.)))) return srgbDe(c);
+        float q = dot(d,d)/3., s = 1.;
+        for (int j = 0; j < 3; j++) {
+          vec3 v = o+s*d, edge = clamp(v,0.,1.);
+          vec3 p = d*sign(abs(v-edge));
+          s = min(s,(q+dot(p,edge-o))/max(1.e-20,q+dot(p,p)));
+        }
+        return srgbDe(clamp(o+s*d,0.,1.));` : `        // (si se sale de lo que la pantalla enseña, cede lo justo hacia «o», que siempre cabe)
         vec3 room = mix(o / max(o - c, 1e-6), (1. - o) / max(c - o, 1e-6), step(1., c));
         vec3 lim = mix(vec3(1.), room, min(step(1., c) + step(c, vec3(0.)), 1.));
         float s = min(1., min(lim.r, min(lim.g, lim.b)));
-        return srgbDe(o + (c - o) * s);
+        return srgbDe(o + (c - o) * s);`}
       }
       void main() {
         ${simple ? 'vec3 H = exposure(vUv);' : 'vec3 H = mix(texture(uH, vUv).rgb, halo(), uK);'}
@@ -3462,10 +3494,11 @@ ${PHASE_MODES}
     const reader = germs && nubes && !o.mode && (scan ? 'scan' : film.reversal || physics.PAPERS[paperIx]?.cine ? 'slide' : 'paper');
     const resized = reader && Math.max(w,h)<PRINT_EDGE;
     const toe = F83.entrada && !film.mono && !film.reversal;
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '');
+    const gamut = F83.gama && film.key !== 'OCASO400' && lu?.hue > 0 && !o.mode;
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '') + (gamut ? 'Gamut' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver), G.float ? null : lu), set.grid)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut), G.float ? null : lu), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);

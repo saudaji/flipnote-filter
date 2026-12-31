@@ -38,7 +38,7 @@ function camera(key,names=[],lut=false,opts={},prepared=null) {
     const rgb=print(p);
     if (lu && lu.hue>0) {
       const over=Math.max(...p)-lu.knee;
-      if(over>0) return P.keepHue(rgb,print(p.map(v=>Math.max(0,v-over))),lu.hue);
+      if(over>0) return P.keepHue(rgb,print(p.map(v=>Math.max(0,v-over))),lu.hue,P.F83.gama&&film.key!=='OCASO400');
     }
     return rgb;
   }

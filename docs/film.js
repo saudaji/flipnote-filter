@@ -2248,10 +2248,11 @@
       }`;
   // Plata en foto completa. El retículo triangular de gnNube tiene área 1/√3
   // por sitio. Dividir p por la raíz cuarta de 3 fija el área física en a².
-  const GRANO_PLATA = `vec2 q = p * .759835686;
+  const silverNoise = read => read ? 'vec3(germParam(n.r,0).x)' : 'lookup(xe, NOISE)';
+  const GRANO_PLATA = read => `vec2 q = p * .759835686;
           float fino = gnNube(mat2(.92387953, .38268343, -.38268343, .92387953) * q, uSeed, 0., 0.);
           float grueso = gnNube(mat2(.92387953, -.38268343, .38268343, .92387953) * q * .43, uSeed + 91., 0., 0.);
-          n += lookup(xe, NOISE) * uNoise.z * (.8 * fino + .6 * grueso + uSilverMean);`;
+          n += ${silverNoise(read)} * uNoise.z * (.8 * fino + .6 * grueso + uSilverMean);`;
   // F2 · Una variación por capa y por sitio. Separamos los dos uniformes
   // de 16 bits de cada contador. Las cuatro lecturas vecinas comparten los
   // sitios de borde, con autocorrelación axial t/(1+t²) y varianza 1.
@@ -2364,8 +2365,9 @@
         float Y = y > 6./29. ? y*y*y : (y-4./29.)*(108./841.);
         return srgbDe(printComponents(xz,Y));
       }`;
-  const germSample = simple => (simple ? '' : 'n += germEdge(n, xe);') + `
-          n = clamp(n + germNoise(n), 0., 1.);`;
+  const germSample = `
+          vec3 deltaN = germNoise(n);
+          n = clamp(n + (uMono>.5 ? deltaN.rrr : deltaN), 0., 1.);`;
   const FRAG = {
     expose: HEAD + EXPOSE + `void main() { o = vec4(exposure(vUv), 1.); }`,
     exposeLuces: HEAD + EXPOSE_LUCES + `void main() { o = vec4(exposure(vUv), 1.); }`,
@@ -2504,7 +2506,7 @@
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
+    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
       uniform sampler3D uPrint;${project ? ' uniform sampler3D uLink;' : ''} uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -2559,7 +2561,7 @@
         vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
         return mix(mix(gauss1(i, salt), gauss1(i + vec2(1., 0.), salt), f.x), mix(gauss1(i + vec2(0., 1.), salt), gauss1(i + vec2(1., 1.), salt), f.x), f.y) * 1.5;
       }
-      ${germs ? GERM + (simple ? '' : GERM_EDGE) : grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
+      ${germs ? GERM + (simple ? '' : GERM_EDGE) + (silver && plata ? GRANO_COLOR : '') : grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
       // LUCES: el matiz en el hombro de la copia (ver «keepHue» en la física). uMatiz = (fuerza, rodilla en la tabla).
       uniform vec2 uMatiz;
       vec3 linDe(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
@@ -2606,9 +2608,9 @@
         ${adj ? 'n += adyacencia();' : ''}
         // D · el grano: dos tamaños de grumo; su fuerza sale de la tabla (cristales revelados) y del formato
         if (uNoise.x > .5) {
-          ${reader ? (simple ? '' : 'n += germEdge(n, xe);') : germs ? germSample(simple) : `float uSeed = uSeeds.y;
+          ${germs && !simple ? 'n += germEdge(n, xe);' : ''}${reader ? '' : germs && !silver ? germSample : `float uSeed = uSeeds.y;
           vec2 p = gl_FragCoord.xy / uNoise.y;
-          ${plata ? GRANO_PLATA : `${grano ? '' : `vec3 finos = uNoise.y > 1.2 ? grumos(p, uSeed) : gauss(floor(p), uSeed), gruesos = grumos(p * .43, uSeed + 91.);
+          ${plata ? GRANO_PLATA(silver) : `${grano ? '' : `vec3 finos = uNoise.y > 1.2 ? grumos(p, uSeed) : gauss(floor(p), uSeed), gruesos = grumos(p * .43, uSeed + 91.);
           float fino = finos.r, grueso = gruesos.r;`}
           if (uCry.x > 0.) {
             // Cine chico: los cristales gruesos y los finos, uno por uno (compartidos por las capas); en
@@ -2646,7 +2648,7 @@
                               gnCapa(uGrainPx.y * 1.087, mat2(.9914449, -.1305262, .1305262, .9914449), uSeed + 151.3, sp * .5, 0.),
                               gnCapa(uGrainPx.y * 1.351, mat2(.7933533, -.6087614, .6087614, .7933533), uSeed + 193.7, sp * .4, 0.));
             n += uGrainShape.z * (uTie.x * (lookup(xe, FINE) * (.85 * o1 + .527 * o2) + uGrainMix.x * lookup(xe, COARSE) * (.78 * o2 + .626 * o3)) + uGrainMix.y * lookup(xe, NOISE) * colorDe(tinte));
-          }` : `else if (uMono > .5) n += lookup(xe, NOISE) * uNoise.z * (.8 * fino + .6 * grueso);   // una sola emulsión: un solo grano
+          }` : `else if (uMono > .5) n += ${silverNoise(silver)} * uNoise.z * (.8 * fino + .6 * grueso);   // una sola emulsión: un solo grano
           else {
             // Color: el grano es el de la plata —el mismo dibujo que en blanco y negro—, compartido por
             // las tres capas, y cada tamaño lleva la fuerza de SUS cristales: los gruesos (la sub-emulsión
@@ -3101,7 +3103,7 @@
   }
   // No hay una pasada más. Los tres vectores de la capa se leen en
   // una textura de 24 KiB que se reutiliza entre cuadros de la misma toma.
-  function bindGrain(gl, prog, film, upp, seed, format, width, path, filtered) {
+  function bindGrain(gl, prog, film, upp, seed, format, width, path, filtered, silver, curves) {
     gl.activeTexture(gl.TEXTURE10);
     if (!G.tex.germ) {
       G.tex.germ = gl.createTexture();
@@ -3113,10 +3115,19 @@
       G.germ = null;
     } else gl.bindTexture(gl.TEXTURE_2D, G.tex.germ);
     const dose = film.key === 'OCASO400' && path ? physics.colorGrain() : 0;
-    const id = path && path+':'+width+':'+!!filtered+':'+dose;
+    const id = silver || (path && path+':'+width+':'+!!filtered+':'+dose);
     if (!G.germ || G.germ.film !== film || G.germ.upp !== upp || G.germ.id !== id) {
       const reader = path && physics.grainReader(film, format, width, path, filtered);
-      const data = physics.coverageTable(film, reader ? reader.u : upp, !!reader);
+      const data = physics.coverageTable(film, silver || (reader ? reader.u : upp), !!(reader || silver));
+      if (silver) {
+        // La plata tiene una sola ocupación. Para la copia, conservar
+        // el soporte en µm, el campo de textura y la ganancia en x=0.
+        const i = -curves.x0*(curves.n-1)/(curves.x1-curves.x0);
+        const j = Math.floor(i), a = curves.noise[4*j];
+        const gray = a+(i-j)*(curves.noise[4*j+4]-a);
+        const gain = gray/physics.coverage(film,0,0,silver).sd;
+        for (let k=0; k<physics.XN; k++) data[4*k]*=gain;
+      }
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, physics.XN, 3, 0, gl.RGBA, gl.FLOAT, data);
       const w = (film.stock.sub || physics.SUB).share;
       const mean = w.reduce((m, v, j) => m + v / Math.sqrt(film.stock.grain.rho[j]), 0);
@@ -3428,15 +3439,16 @@
       (scan || (!physics.PAPERS[paperIx]?.cine && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN));
     const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : lu?.lamp ? 'Lamp' : '');
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
-    const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
-    const germs = F83.grano && nubes && !format.small && o.grain !== false;
-    const reader = germs && !o.mode && (scan ? 'scan' : film.reversal || physics.PAPERS[paperIx]?.cine ? 'slide' : 'paper');
+    const germs = F83.grano && !format.small && o.grain !== false;
+    const silver = germs && film.mono && !o.mode;
+    const nubes = !film.mono, plata = (!germs || silver) && silverPhoto(film, format, o, upp);
+    const reader = germs && nubes && !o.mode && (scan ? 'scan' : film.reversal || physics.PAPERS[paperIx]?.cine ? 'slide' : 'paper');
     const resized = reader && Math.max(w,h)<PRINT_EDGE;
     const toe = F83.entrada && !film.mono && !film.reversal;
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '');
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper), G.float ? null : lu), set.grid)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver), G.float ? null : lu), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -3493,7 +3505,7 @@
     }
     const seed = o.seed || 0;
     const grainSeed = cineFrame == null || film.mono || o.grain === false ? seed : cineGrainSeed(cineFrame);
-    if (germs) bindGrain(gl, P, film, upp, grainSeed, format, Math.max(w,h), reader, inPaper);
+    if (germs) bindGrain(gl, P, film, upp, grainSeed, format, Math.max(w,h), reader, inPaper, silver && cell*upp, set.curves);
     gl.uniform2f(P.u.uSeeds, seed, grainSeed); gl.uniform1f(P.u.uMode, o.mode || 0); gl.uniform1f(P.u.uMono, film.mono ? 1 : 0);
     gl.uniform1f(P.u.uDither, set.print.half ? 1 : 0); gl.uniform1f(P.u.uHalfOut, inPaper ? 1 : 0); gl.uniform2f(P.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size);
     gl.uniform2f(P.u.uRes, w, h);

@@ -39,7 +39,7 @@
   const PRINT_EDGE = 2560;
   const PAPER_WALK = 0.00055;  // radio de la difusión por lado de la imagen
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false, falda: false, lut: false, video: false, positiva: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false, falda: false, lut: false, video: false, positiva: false, horquilla: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -2404,6 +2404,28 @@
         return texture(uCrf,vec2(t,.5)).g + max(0.,x-1.);
       }
       vec3 toFilm(vec3 x) { return vec3(filmLight(x.r),filmLight(x.g),filmLight(x.b)); }`;
+  // El pie de la cámara a EV cero puede ocultar señal que sí midió la
+  // exposición larga. Prolongar la secante de la copia hasta el origen,
+  // solo para la luz aportada por la clara, ya registrada y enmascarada.
+  function bracketToe(hdr) {
+    if (!F83.entrada || !F83.horquilla || !hdr.bright || !(hdr.gainBright > 0 && hdr.gainBright < 1)) return null;
+    const g = G.crfRef, end = physics.codeLight(96/255), scale = end / g[96];
+    // Una CRF sRGB ya da esa misma luz. Exigir compresión observable
+    // (más de un paso de mantisa de media precisión) bajo el ancla.
+    for (let i = 1; i < 96; i++) if (scale * g[i] > (1 + 1/1024) * physics.codeLight(i/255)) {
+      const t = Math.min(1, -Math.log2(hdr.gainBright));
+      return [scale, end, t*t*(3-2*t)];
+    }
+    return null;
+  }
+  const bracketSource = src => src
+    .replace('uniform float uMirror, uGain, uGainDark', 'uniform vec3 uToe; uniform float uMirror, uGain, uGainDark')
+    .replace('vec3 lin = crfOf(cD)', 'vec3 longer = vec3(0.); vec3 lin = crfOf(cD)')
+    .replace('lin = mix(lin, linB, wB);', 'longer = wB * linB; lin = mix(lin, linB, wB);')
+    .replace('vec3 enPelicula = toFilm(lin);', `vec3 enPelicula = toFilm(lin);
+        vec3 toe = min(longer * uToe.x, uToe.y);
+        enPelicula += uToe.z * max(vec3(0.), toe - enPelicula);`);
+
   // (v153) El grano de las películas de color, en los formatos grandes. Va en su propia versión del paso
   // final (las de blanco y negro siguen en la de siempre, letra por letra). Cada tamaño de nube se sortea en
   // una malla de triángulos —sin esquinas que se noten— con la varianza igual en todo punto, y se ancla a
@@ -3483,8 +3505,10 @@ ${gamut ? `        vec3 d = c-o;
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
           src2 = adj ? adj.clean(gl, program, G.tex.src2, hdr.bright, o.acutancia, 'clara') : G.tex.src2;
         }
-        const X = G.prog.exposeHdr || (G.prog.exposeHdr = program(gl, FRAG.exposeHdr));
+        const toe = bracketToe(hdr), name = toe ? 'exposeBracket' : 'exposeHdr';
+        const X = G.prog[name] || (G.prog[name] = program(gl, toe ? bracketSource(FRAG.exposeHdr) : FRAG.exposeHdr));
         target(inputTarget, w, h); common(X);
+        if (toe) gl.uniform3fv(X.u.uToe, toe);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(X.u.uSrc, 1);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, src2); gl.uniform1i(X.u.uSrc2, 2);
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf); gl.uniform1i(X.u.uCrf, 3);

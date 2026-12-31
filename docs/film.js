@@ -39,7 +39,7 @@
   const PRINT_EDGE = 2560;
   const PAPER_WALK = 0.00055;  // radio de la difusión por lado de la imagen
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false, falda: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false, falda: false, lut: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -1272,6 +1272,7 @@
         return h;
       };
     })();
+    const fromHalf = h => h < 1024 ? h * 2 ** -24 : (1024 + (h & 1023)) * 2 ** ((h >> 10) - 25);
     // F1 · En pantalla leemos sRGB. El factor de la película ancla el gris de
     // la toma anterior sin confundir la sensibilidad con la luz de la escena.
     const srgbLight = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
@@ -1338,7 +1339,7 @@
         while (k < 255 && src[k] < x) k++;
         inv[i] = srgbLight((k - 1 + (x - src[k - 1]) / (src[k] - src[k - 1])) / 255);
         const h = toHalf(src[i]);
-        const stored = h < 1024 ? h * 2 ** -24 : (1024 + (h & 1023)) * 2 ** ((h >> 10) - 25);
+        const stored = fromHalf(h);
         pos[i] = 255 * Math.sqrt(stored);
       }
       // En los codos de la CRF hay dos interpolaciones. Proyectar el residuo
@@ -2005,11 +2006,56 @@
       return o.map((v, k) => v + (c[k] - v) * s);
     }
 
+    // La LUT de salida se muestrea a partir del revelado puntual. La
+    // gráfica interpola n en 1024 nodos y el positivo en código sRGB,
+    // antes de aplicar el matiz. Evaluar en su lugar la ley continua
+    // mueve los bordes de gama aunque los nodos sean los mismos.
+    const copies = new WeakMap();
+    function pointCopy(film, table) {
+      const entry = copies.get(table);
+      if (entry?.film === film) return entry;
+      const { size, grid83, data, coord, half } = table;
+      const row = curveTable(film).density;
+      for (let i = 0; i < row.length; i++) {
+        row[i] = fromHalf(toHalf(grid83 ? Math.fround(packDensity(row[i])) : row[i]));
+      }
+      const density = (x, c) => {
+        const t = clamp((x-X0)/(X1-X0), 0, 1) * (XN-1), k = Math.min(XN-2, Math.floor(t)), j = 4*k+c;
+        const n = row[j] + (t-k)*(row[j+4]-row[j]);
+        return grid83 ? unpackDensity(n) : n;
+      };
+      const volume = (src, grid, link) => {
+        const a = Float32Array.from(src, half || link ? fromHalf : v => v/255);
+        const axis = v => printAxis(clamp(v, 0, 1), grid) * (size-1);
+        const low = v => Math.min(size-2, Math.floor(v));
+        return n => {
+          const [u,v,w] = n.map(axis), i = low(u), j = low(v), k = low(w);
+          const x = u-i, y = v-j, z = w-k, p = 4*(i+size*(j+size*k));
+          const out = link ? [0,0,0,0] : [0,0,0];
+          for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) {
+            const t = p + 4*size*(g+size*b), f = (b ? z : 1-z) * (g ? y : 1-y);
+            for (let c = 0; c < out.length; c++) out[c] += f*(a[t+c]+x*(a[t+c+4]-a[t+c]));
+          }
+          return link ? out : out.map(srgbLight);
+        };
+      };
+      const print = volume(data, coord ? '' : grid83, false);
+      const result = { film, density, print };
+      if (coord) {
+        const link = volume(coord, grid83, true);
+        result.project = (n, strength) => projectColor(link(n), print, film.curve83.knee, strength);
+        result.printRef = n => print(link(n).slice(0,3));
+      }
+      copies.set(table, result);
+      return result;
+    }
+
     // El revelado de UN punto, en JavaScript y sin atajos: la referencia contra la que se mide el
     // sombreador. rgb lineal con el gris medio en 0,18. Devuelve densidades y la imagen (RGB lineal).
     // «luces»: de 0 a 1 (ver LUCES); sin decirla, la de fábrica de esa película.
     function developCode(film, table, code, ev = 0, luces) {
-      return develop(film, table, code.map(codeLight), ev, luces, code);
+      const sample = F83.lut && table?.size === 32 && table.data && (table.half || film.mono);
+      return develop(film, sample ? pointCopy(film, table) : table, code.map(codeLight), ev, luces, code);
     }
     // En plata no hay LUCES. La hipótesis de blanco recortado pide
     // que las tres bandas entren en el último paso de luz a la vez.
@@ -2024,9 +2070,11 @@
       // capas con la misma exposición que ella); lo que se añade es la diferencia: cuánto más (o menos)
       // inhibidor sueltan las otras capas por estar expuestas distinto. Por eso un gris no cambia y
       // un color gana pureza.
-      const d = (j, v) => film.curves[j].D(v) - film.curves[j].dmin;
+      const sampled = code && F83.lut && table?.density;
+      const d = sampled ? (j, v) => sampled(v,j)*film.curves[j].range
+        : (j, v) => film.curves[j].D(v) - film.curves[j].dmin;
       const eff = x.map((v, c) => v - film.stock.dir[c].reduce((s, m, j) => s + m * (d(j, x[j]) - d(j, v)), 0));
-      const D = eff.map((v, c) => film.curves[c].D(v));
+      const D = eff.map((v, c) => sampled ? film.curves[c].dmin+d(c,v) : film.curves[c].D(v));
       const shift = film.shiftAt(ev);
       const n = D.map((d, c) => clamp((d - film.curves[c].dmin) / film.curves[c].range - shift[c], 0, 1));
       const strength = hueOf(film, H, ev, lu);

@@ -36,6 +36,9 @@
   'use strict';
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
+  // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
+  const F83 = Object.seal({ entrada: false });
+
   // ══ LA FÍSICA ══════════════════════════════════════════════════════════════════════════════════
   const physics = (() => {
     // El espectro visible, cada 5 nm.
@@ -868,6 +871,42 @@
         return h;
       };
     })();
+    // F1 · En pantalla leemos sRGB. El factor de la película ancla el gris de
+    // la toma anterior sin confundir la sensibilidad con la luz de la escena.
+    const srgbLight = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+    const codeLight = c => F83.entrada ? srgbLight(c) : c ** 2.2;
+    const grayGain = (118 / 255) ** 2.2 / srgbLight(118 / 255);
+    const cameraGain = () => F83.entrada ? grayGain : 1;
+
+    // R conserva la respuesta física para sumar exposiciones. G y B vuelven
+    // de esa luz al dominio de la toma a EV cero: sRGB(inversa CRF(luz)).
+    // El obturador y la horquilla leen a paso constante en raíz de luz.
+    function cameraTable(src, out) {
+      const inv = new Float64Array(256), pos = new Float64Array(256);
+      for (let i = 0, k = 1; i < 256; i++) {
+        const x = (i / 255) ** 2;
+        while (k < 255 && src[k] < x) k++;
+        inv[i] = srgbLight((k - 1 + (x - src[k - 1]) / (src[k] - src[k - 1])) / 255);
+        const h = toHalf(src[i]);
+        const stored = h < 1024 ? h * 2 ** -24 : (1024 + (h & 1023)) * 2 ** ((h >> 10) - 25);
+        pos[i] = 255 * Math.sqrt(stored);
+      }
+      // En los codos de la CRF hay dos interpolaciones. Proyectar el residuo
+      // sobre los dos vecinos realmente leídos, sin invertir ninguna pendiente.
+      for (let it = 0; it < 4; it++) for (let j = 1; j < 255; j++) {
+        const i = it % 2 ? 255 - j : j, k = Math.min(254, Math.floor(pos[i]));
+        const b = pos[i] - k, a = 1 - b;
+        const d = .5 * (srgbLight(i / 255) - a * inv[k] - b * inv[k + 1]) / (a * a + b * b);
+        if (k) inv[k] = clamp(inv[k] + a * d, inv[k - 1], inv[k + 1]);
+        if (k < 254) inv[k + 1] = clamp(inv[k + 1] + b * d, inv[k], inv[k + 2]);
+      }
+      for (let i = 0; i < 256; i++) {
+        out[4*i] = src[i];
+        out[4*i+1] = out[4*i+2] = inv[i];
+        out[4*i+3] = 1;
+      }
+    }
+
     // Nivel de laboratorio después de la copia, para todos los grados y virados de FILM.
     // Fijar Y del negro en el tramo lineal de sRGB y conservar el tinte y el gris medio.
     function labBlack(copy) {
@@ -1054,8 +1093,8 @@
     // (un color muy puro que la cámara recortó —un neón, una luz de color— sí se mide por su canal mayor:
     //  la piel o un foco cálido rondan 0,4 de pureza; un neón, 0,8 o más. Así la luz de color sigue
     //  sangrando su halo, y la piel no)
-    const liftOf = (lu, rgb) => {
-      const M = Math.max(rgb[0], rgb[1], rgb[2]), pure = M > 0 ? 1 - Math.pow(Math.min(rgb[0], rgb[1], rgb[2]) / M, 1 / 2.2) : 0, by = lu.look * (1 - smooth(0.65, 0.85, pure));
+    const liftOf = (lu, rgb, code) => {
+      const M = Math.max(rgb[0], rgb[1], rgb[2]), pure = code ? 1 - Math.min(...code) / Math.max(1e-6, ...code) : M > 0 ? 1 - Math.pow(Math.min(rgb[0], rgb[1], rgb[2]) / M, 1 / 2.2) : 0, by = lu.look * (1 - smooth(0.65, 0.85, pure));
       const b = Math.min(1, M + (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] - M) * by), t = b - lu.k;
       return t > 0 ? (lu.k + t / Math.max(1e-4, 1 - t / lu.w)) / b : 1;
     };
@@ -1078,9 +1117,13 @@
     // El revelado de UN punto, en JavaScript y sin atajos: la referencia contra la que se mide el
     // sombreador. rgb lineal con el gris medio en 0,18. Devuelve densidades y la imagen (RGB lineal).
     // «luces»: de 0 a 1 (ver LUCES); sin decirla, la de fábrica de esa película.
-    function develop(film, table, rgb, ev = 0, luces) {
-      const lu = lucesOf(film, luces), lift = lu ? liftOf(lu, rgb) : 1;
-      const gain = Math.pow(2, ev - film.push) / 0.18 * lift, H = mul3(film.E, rgb).map(v => Math.max(1e-6, v * gain));
+    function developCode(film, table, code, ev = 0, luces) {
+      return develop(film, table, code.map(codeLight), ev, luces, code);
+    }
+    function develop(film, table, rgb, ev = 0, luces, code) {
+      const lu = lucesOf(film, luces);
+      const lift = lu ? liftOf(lu, rgb, code) : code ? 1 + 7 * smooth(.9, 1, Math.max(...code)) ** 3 : 1;
+      const gain = Math.pow(2, ev - film.push) / 0.18 * lift * (code ? cameraGain() : 1), H = mul3(film.E, rgb).map(v => Math.max(1e-6, v * gain));
       const x = H.map(v => Math.log10(v));
       // El freno entre capas. La curva de la ficha de cada capa ya trae el freno de un gris (las tres
       // capas con la misma exposición que ella); lo que se añade es la diferencia: cuánto más (o menos)
@@ -1096,7 +1139,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -1192,6 +1235,10 @@
       if (t > 0.) lin *= (uLuces.x + t / max(1e-4, 1. - t / uLuces.y)) / b;`);
   // …y con la óptica delante de la película (film-optica.js): otro programa que se compila solo si se usa.
   const withOpt = s => s.replace('uniform mat3 uE;', 'uniform mat3 uE; uniform sampler2D uOpt; uniform vec2 uOptK;').replace('      return max(uE * lin, 0.) * uGain;', '      vec3 sOpt = texture(uOpt, uv).rgb; if (uOptK.y > 0.) sOpt = uOptK.y * sOpt * sOpt; lin = lin * uOptK.x + sOpt;\n      return max(uE * lin, 0.) * uGain;');
+  // Especializar solo las variantes de exposición directa. Con la llave
+  // apagada el compilador recibe literalmente el programa anterior.
+  const inputSource = src => F83.entrada ? src.replace('pow(c, vec3(2.2))',
+    'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))') : src;
   // B · el halo: en blanco y negro, la mancha y su cola (uRing = 0); en color, el anillo del rebote en
   // el soporte: el desenfoque ancho menos uRing del estrecho (ver HALO en la física).
   const HALATION = `
@@ -1838,11 +1885,13 @@
   // Tabla 1D de la curva inversa de la cámara (estimada por aparato o sRGB de respaldo; solo si PROTEGER/horquilla están activas).
   let srgbCrf = null;
   function uploadCrf(gl, lut) {
-    const src = lut && lut.length === 256 ? lut : (srgbCrf || (srgbCrf = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); })));
-    if (G.crfRef === src) return;
+    const valid = lut && lut.length === 256 && (!F83.entrada || (lut[0] === 0 && lut[255] === 1 &&
+      Array.prototype.every.call(lut, (v, i) => Number.isFinite(v) && (!i || v > lut[i - 1]))));
+    const src = valid ? lut : (srgbCrf || (srgbCrf = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); })));
+    if (G.crfRef === src && G.crfEntrada === F83.entrada) return;
     const rgba = new Float32Array(256 * 4);
-    let code=1;
-    for (let i=0;i<256;i++) {
+    if (F83.entrada) physics.cameraTable(src, rgba);
+    else for (let i=0, code=1;i<256;i++) {
       const x=(i/255)**2;
       while (code<255 && src[code]<x) code++;
       const frac=(x-src[code-1])/(src[code]-src[code-1]);
@@ -1857,7 +1906,7 @@
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.crf);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 256, 1, 0, gl.RGBA, gl.FLOAT, rgba);
-    G.crfRef = src;
+    G.crfRef = src; G.crfEntrada = F83.entrada;
   }
   // Las semillas de un cuadro de cine (grabando): del número del cuadro, por la sucesión de Weyl (m × un
   // irracional, su parte decimal), en el mismo intervalo de semillas de siempre (211 × 1,37). Antes daban
@@ -1918,7 +1967,7 @@
     if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
     const format = physics.FORMATS[clamp(o.format == null ? physics.F35 : o.format | 0, 0, NFMT)], upp = format.mm * 1000 / Math.max(w, h);   // micras de película por punto
     const range = film.curves.map(c => c.range), shift = film.shiftAt(o.ev);
-    const camEv = o.camEv || 0;
+    const camEv = o.camEv || 0, cameraGain = physics.cameraGain();
     const hasAccum = !!(G.float && o.hdr && o.hdr.accumTex);
     const hasHdr = !!(G.float && !hasAccum && o.hdr && o.hdr.dark), hasProt = !!(G.float && !hasAccum && !hasHdr && Math.abs(camEv) > 0.005);
     const common = prog => {
@@ -1931,7 +1980,7 @@
       const c = o.crop || [0, 0, 1, 1];
       gl.uniform4f(prog.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);          // (la imagen se sube con la Y hacia arriba)
       gl.uniform1f(prog.u.uMirror, o.mirror ? 1 : 0);
-      gl.uniform1f(prog.u.uGain, Math.pow(2, o.ev - film.push - (G.float ? 0 : camEv)) / 0.18);
+      gl.uniform1f(prog.u.uGain, Math.pow(2, o.ev - film.push - (G.float ? 0 : camEv)) / 0.18 * cameraGain);
       gl.uniformMatrix3fv(prog.u.uE, false, [E[0][0], E[1][0], E[2][0], E[0][1], E[1][1], E[2][1], E[0][2], E[1][2], E[2][2]]);
       if (lu) gl.uniform3f(prog.u.uLuces, lu.k, lu.w, lu.look);
       if (opt) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, opt.tex); gl.uniform1i(prog.u.uOpt, 7); gl.uniform2f(prog.u.uOptK, opt.keep, opt.enc); }
@@ -1958,7 +2007,7 @@
         const optSrc = globalThis.flipObturador.prepareOpticaSrc(gl, o.hdr, w, h, G.tex.crf);
         opt = globalThis.flipFilmOptica.run(gl, optSrc, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: [0, 0, 1, 1], mirror: false, luces: lu });
       } else if (!hasAccum) {
-        opt = globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu });
+        opt = globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu, entrada: F83.entrada, protegida: hasHdr || hasProt });
       }
     }
     G.optica = opt ? { active: true, passes: opt.passes, backend: opt.backend, size: opt.size } : NO_OPTICA;
@@ -1970,7 +2019,7 @@
       const big = physics.spreadOf(film, physics.FORMATS.indexOf(format), upp);      // (la dispersión de ½ CUADRO en adelante, si se ve)
       if (hasAccum) {
         target(format.small || shut || big ? 'H0' : 'H', w, h);
-        globalThis.flipObturador.expose(gl, o.hdr, G.tex.crf, E, lu, opt, Math.pow(2, o.ev-film.push)/.18);
+        globalThis.flipObturador.expose(gl, o.hdr, G.tex.crf, E, lu, opt, Math.pow(2, o.ev-film.push)/.18 * cameraGain);
       } else if (hasHdr || hasProt) {
         const hdr = hasHdr ? o.hdr : { lut:o.crf, gainDark:Math.pow(2,-camEv) };
         uploadCrf(gl, hdr.lut);
@@ -2015,7 +2064,7 @@
         gl.uniform4f(X.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);
         gl.uniform2f(X.u.uShiftUv, hdr.dxUv || 0, hdr.dyUv || 0);
         gl.uniform1f(X.u.uMirror, o.mirror ? 1 : 0);
-        gl.uniform1f(X.u.uGain, Math.pow(2, o.ev - film.push) / 0.18);
+        gl.uniform1f(X.u.uGain, Math.pow(2, o.ev - film.push) / 0.18 * cameraGain);
         gl.uniform1f(X.u.uGainDark, hdr.gainDark || 1);
         gl.uniform1f(X.u.uGainBright, hdr.gainBright || 1);
         gl.uniform1f(X.u.uHasBright, hdr.bright ? 1 : 0);
@@ -2024,7 +2073,9 @@
         gl.uniformMatrix3fv(X.u.uE, false, [E[0][0], E[1][0], E[2][0], E[0][1], E[1][1], E[2][1], E[0][2], E[1][2], E[2][2]]);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else {
-        const X = opt ? (lu ? G.prog.exposeLucesOpt || (G.prog.exposeLucesOpt = program(gl, FRAG.exposeLucesOpt)) : G.prog.exposeOpt || (G.prog.exposeOpt = program(gl, FRAG.exposeOpt))) : (lu ? G.prog.exposeLuces : G.prog.expose);
+        const name = 'expose' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '');
+        const id = name + (F83.entrada ? 'Srgb' : '');
+        const X = G.prog[id] || (G.prog[id] = program(gl, inputSource(FRAG[name])));
         target(format.small || shut || big ? 'H0' : 'H', w, h); common(X); exposing(X, opt);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         // (una foto ya no vuelve a leer la fuente: su copia en la gráfica, del tamaño de la toma, se suelta
@@ -2123,20 +2174,20 @@
     // (sin destinos flotantes, LUCES va en su propia versión del paso final: se compila al primer uso)
     const polvo = polvoTexture(gl, o, w, h, format, cineFrame);
     const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !physics.PAPERS[paperIx].cine && !o.mode && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN;
-    const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '');
+    const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '');
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
     const key = (adj ? finalKey + 'Adj' : finalKey) + (nubes ? 'Nubes' : plata ? 'Plata' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key))));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
       density = adj.target(gl, 'densidad', w, h, G.float);
       const name = 'densidad' + finalKey;
       const D = G.prog[name] || (G.prog[name] = program(gl, G.float ? FRAG.first.replace('vUv, 1.', 'vUv, 0.')
-        : HEAD + (opt ? withOpt(lu ? EXPOSE_LUCES : EXPOSE) : lu ? EXPOSE_LUCES : EXPOSE)
+        : HEAD + inputSource(opt ? withOpt(lu ? EXPOSE_LUCES : EXPOSE) : lu ? EXPOSE_LUCES : EXPOSE)
           + 'void main() { o = vec4(curve(log10v(exposure(vUv))), 1.); }'));
       common(D);
       if (G.float) {

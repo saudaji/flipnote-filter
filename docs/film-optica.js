@@ -71,8 +71,12 @@
 
   // Reconstrucción de la luz lineal de escena desde un punto sRGB/gamma-2,2 [0…1] de la cámara
   // (idéntica a la entrada de la etapa A de film.js, con o sin LUCES).
-  function sceneLinear(c0, c1, c2, lu) {
-    let r = Math.pow(Math.max(0, c0), 2.2), g = Math.pow(Math.max(0, c1), 2.2), b = Math.pow(Math.max(0, c2), 2.2);
+  const srgbLight = c => c <= .04045 ? Math.max(0, c) / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  const legacyLight = c => Math.pow(Math.max(0, c), 2.2);
+  function sceneLinear(c0, c1, c2, lu, options) {
+    const read = options?.entrada ? srgbLight : legacyLight;
+    let r = read(c0), g = read(c1), b = read(c2);
+    if (options?.entrada && options.protegida) return [r, g, b];
     if (lu) {
       const m = Math.max(r, g, b), mc = Math.max(c0, c1, c2), nc = Math.min(c0, c1, c2);
       const pure = mc > 1e-6 ? 1 - nc / mc : 0;
@@ -497,7 +501,21 @@
     const first = shift1 === 1 ? 'p1' : 'p0';
 
     // 0a · extraer luz lineal de escena a la mitad (4 muestras exactas por celda: toca todos los puntos)
-    const lu = options.luces || null, X = lu ? st.prog.extractLuces : st.prog.extract;
+    const lu = options.luces || null;
+    let X = lu ? st.prog.extractLuces : st.prog.extract;
+    // Solo FILM pide sRGB. Las tomas acumuladas ya llegan recodificadas
+    // en potencia 2,2 y la protegida conserva sus luces sin ampliarlas.
+    if (options.entrada) {
+      const id = options.protegida ? 'protected' : lu ? 'srgbLuces' : 'srgb';
+      if (!st.prog[id]) {
+        let src = lu && !options.protegida ? EXTRACT_LUCES : EXTRACT_PLAIN;
+        src = src.replace('pow(max(c, vec3(0.0)), vec3(2.2))',
+          'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))');
+        if (options.protegida) src = src.replace('return lin * (1.0 + 7.0 * over * over * over);', 'return lin;');
+        st.prog[id] = compile(gl, src);
+      }
+      X = st.prog[id];
+    }
     const c = options.crop || [0, 0, 1, 1];
     bindTarget(gl, st, first, hw, hh);
     gl.useProgram(X.p);
@@ -506,7 +524,7 @@
     gl.uniform4f(X.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);
     gl.uniform2f(X.u.uSub, 1 / hw, 1 / hh);
     gl.uniform1f(X.u.uMirror, options.mirror ? 1 : 0);
-    if (lu) gl.uniform3f(X.u.uLuces, lu.k, lu.w, lu.look);
+    if (lu && X.u.uLuces) gl.uniform3f(X.u.uLuces, lu.k, lu.w, lu.look);
     draw();
 
     let curW = hw, curH = hh, prev = first;

@@ -39,7 +39,7 @@
   const PRINT_EDGE = 2560;
   const PAPER_WALK = 0.00055;  // radio de la difusión por lado de la imagen
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false, falda: false, lut: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false, falda: false, lut: false, video: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -2158,7 +2158,7 @@
     vec3 polvoLin(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
     vec3 polvoSrgb(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
   `;
-  const HEAD = `#version 300 es
+  const PREFIX = `#version 300 es
     precision highp float; precision highp sampler3D;
     in vec2 vUv; out vec4 o;
     uniform sampler2D uCurves; uniform vec2 uX;                    // tablas de la película; uX = (x0, 1/(x1 − x0))
@@ -2168,7 +2168,19 @@
     vec3 curve(vec3 x) { return lookup(x, DENSITY); }
     vec3 curveAt(float x) { return texture(uCurves, vec2(clamp((x - uX.x) * uX.y, 0., 1.) * (1023. / 1024.) + .5 / 1024., DENSITY)).rgb; }   // las tres capas con una misma exposición
     vec3 log10v(vec3 v) { return log(max(v, vec3(1e-6))) * .4342944819; }
-    float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`;
+    `;
+  const HEAD = PREFIX + `float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`;
+  // F8 · No trasladar la misma trama al sumar un tiempo a las dos coordenadas.
+  // Un contador por cuadro, independiente de los bits del sitio y de la capa.
+  const MOVIE = PREFIX + `precision highp int;
+    uniform uint uFrame83;
+    float hash(vec2 p) {
+      uvec2 q = floatBitsToUint(p);
+      q ^= q >> 16u;
+      uint h = ((q.x * 1597334677u) ^ (q.y * 3812015801u) ^ uFrame83) * 277803737u;
+      h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+      return float((h ^ (h >> 22u)) & 0x00ffffffu) * (1. / 16777216.);
+    }`;
   // Reflexión en los dos bordes: una fuente en la última columna no se
   // repite hasta el infinito. El muestreo empieza en el nivel de salida.
   const RAYS = HEAD + `
@@ -2356,11 +2368,11 @@
   // la película: mide lo mismo en el visor que en la foto. Cuando la nube es más chica que un punto, el
   // punto ve el promedio de las que le caben (su fuerza baja como baja en un microdensitómetro).
   // «chispa» afila el sorteo (más cristales sueltos que destacan) y «sesgo» lo carga hacia lo claro.
-  const GRANO_COLOR = `
+  const GRANO_COLOR = timed => `
       uniform vec3 uGrainPx; uniform vec4 uGrainShape; uniform vec2 uGrainMix;   // lado de la nube fina, media y gruesa, en puntos; (chispa, sesgo, fuerza, apertura); (lo grueso, el color)
       vec2 gnSorteo(vec2 cell, float salt) {
         uvec2 q = uvec2(ivec2(cell) + ivec2(131072)) * uvec2(1597334677u, 3812015801u);
-        uint s = uint(floor(salt * 1009.) + 17.) * 747796405u, n = (q.x ^ q.y ^ s) * 277803737u;
+        uint s = uint(floor(salt * 1009.) + 17.) * 747796405u, n = (q.x ^ q.y ^ s${timed ? ' ^ uFrame83' : ''}) * 277803737u;
         n = (n >> ((n >> 28u) + 4u)) ^ n; n *= 277803737u;
         uint a = n ^ (n >> 22u), b = a * 747796405u + 2891336453u;
         b = ((b >> ((b >> 28u) + 4u)) ^ b) * 277803737u; b ^= (b >> 22u);
@@ -2668,7 +2680,7 @@ ${PHASE_MODES}
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver, gamut, tone, flare) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
+    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver, gamut, tone, flare, timed) => (timed ? MOVIE : HEAD) + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
       uniform sampler3D uPrint;${project ? ' uniform sampler3D uLink;' : ''} uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -2723,7 +2735,7 @@ ${PHASE_MODES}
         vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
         return mix(mix(gauss1(i, salt), gauss1(i + vec2(1., 0.), salt), f.x), mix(gauss1(i + vec2(0., 1.), salt), gauss1(i + vec2(1., 1.), salt), f.x), f.y) * 1.5;
       }
-      ${germs ? GERM + (simple ? '' : silver ? SILVER_EDGE : GERM_EDGE) + (silver && plata ? GRANO_COLOR : '') : grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
+      ${germs ? GERM + (simple ? '' : silver ? SILVER_EDGE : GERM_EDGE) + (silver && plata ? GRANO_COLOR(timed) : '') : grano || plata ? GRANO_COLOR(timed) : ''}${plata ? 'uniform float uSilverMean;' : ''}
       // LUCES: el matiz en el hombro de la copia (ver «keepHue» en la física). uMatiz = (fuerza, rodilla en la tabla).
       uniform vec2 uMatiz;${tone ? ' uniform float uHueScale;' : ''}
       vec3 linDe(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
@@ -2923,7 +2935,7 @@ ${gamut ? `        vec3 d = c-o;
   // dispersión de los formatos grandes, solo se dibuja cuando se ve (σ de 0,38 puntos o más, por eje), y
   // solo en la foto: en el visor (1024 puntos) el recorrido no llega a medio punto, y en el vídeo (1280)
   // apenas lo roza; ahí no se paga la pasada.
-  const PAPER = (polvo, scan = false, resized = false) => HEAD + (resized ? READ_DITHER : '') + (resized && scan ? GERM_NORMAL + PHASE_MODES : '') + (polvo ? POLVO_GLSL + 'uniform sampler3D uPrint; uniform vec2 uPrintAt;' : '') + `
+  const PAPER = (polvo, scan = false, resized = false, timed = false) => (timed ? MOVIE : HEAD) + (resized ? READ_DITHER : '') + (resized && scan ? GERM_NORMAL + PHASE_MODES : '') + (polvo ? POLVO_GLSL + 'uniform sampler3D uPrint; uniform vec2 uPrintAt;' : '') + `
     uniform sampler2D uTex; uniform vec2 uD1, uD2; uniform float uSeed;${scan ? `
     uniform vec2 uKernel;
     vec3 crossDiff(vec2 d, vec3 v) {
@@ -3251,7 +3263,7 @@ ${gamut ? `        vec3 d = c-o;
   // Las semillas de un cuadro de cine (grabando): del número del cuadro, por la sucesión de Weyl (m × un
   // irracional, su parte decimal), en el mismo intervalo de semillas de siempre (211 × 1,37). Antes daban
   // la vuelta: a los 211 cuadros (8,8 s) el tramado y el grano de las de blanco y negro, a los 4093 el
-  // del color. Así ningún cuadro repite el de otro ni hay vuelta, y dos cuadros vecinos caen lejos.
+  // del color. Los vecinos caen lejos, pero los sorteos cuantizados pueden coincidir (F8).
   const SEED_SPAN = 211 * 1.37;
   const weyl = (m, a) => { const r = (m * a) % 1; return (r < 0 ? r + 1 : r) * SEED_SPAN; };
   const cineSeed = m => weyl(m, 0.6180339887498949), cineGrainSeed = m => weyl(m, 0.41421356237309515);
@@ -3281,7 +3293,7 @@ ${gamut ? `        vec3 d = c-o;
   }
   // No hay una pasada más. Los tres vectores de la capa se leen en
   // una textura de 24 KiB que se reutiliza entre cuadros de la misma toma.
-  function bindGrain(gl, prog, film, upp, seed, format, width, path, filtered, silver, curves) {
+  function bindGrain(gl, prog, film, upp, seed32, format, width, path, filtered, silver, curves) {
     gl.activeTexture(gl.TEXTURE10);
     if (!G.tex.germ) {
       G.tex.germ = gl.createTexture();
@@ -3314,7 +3326,7 @@ ${gamut ? `        vec3 d = c-o;
       G.germ = { film, upp, radius, id, reader };
     }
     gl.uniform1i(prog.u.uGerm, 10);
-    gl.uniform1ui(prog.u.uGermSeed, Math.floor(seed * 1048576) >>> 0);
+    gl.uniform1ui(prog.u.uGermSeed, seed32);
     if (prog.u.uRadius) gl.uniform3fv(prog.u.uRadius, G.germ.radius);
     if (path) {
       const {t,sd,theta,phase} = G.germ.reader;
@@ -3352,6 +3364,8 @@ ${gamut ? `        vec3 d = c-o;
     if (G.canvas.width !== w || G.canvas.height !== h) { G.canvas.width = w; G.canvas.height = h; }
     const format = physics.FORMATS[clamp(o.format == null ? physics.F35 : o.format | 0, 0, NFMT)], upp = format.mm * 1000 / Math.max(w, h);   // micras de película por punto
     const range = film.curves.map(c => c.range), shift = film.shiftAt(o.ev);
+    const timed = F83.video && o.frame83 != null;
+    const mark = timed ? (Math.imul(o.frame83, 747796405) + 2891336453) >>> 0 : 0;
     const camEv = o.camEv || 0, cameraGain = physics.cameraGain();
     const hasAccum = !!(G.float && o.hdr && o.hdr.accumTex);
     const hasHdr = !!(G.float && !hasAccum && o.hdr && o.hdr.dark), hasProt = !!(G.float && !hasAccum && !hasHdr && Math.abs(camEv) > 0.005);
@@ -3505,9 +3519,12 @@ ${gamut ? `        vec3 d = c-o;
         //  cuadro de cine, a su hora)
         if (o.measure) return G.canvas;
         exposed = format.small || (big && !lens?.wide) ? 'Hm' : 'H';
-        const lead = M.flow && shut.lead ? shut.lead : 0, U = lead ? G.prog.shutterAt : G.prog.shutter;
+        const lead = M.flow && shut.lead ? shut.lead : 0;
+        const name = lead ? 'shutterAt' : 'shutter', id = timed ? name + 'Cine' : name;
+        const U = G.prog[id] || (G.prog[id] = program(gl, MOVIE + FRAG[name].slice(HEAD.length)));
         target(exposed, w, h); common(U); bind(1, 'H0', U.u.uTex); bind(2, 'f1', U.u.uFlow);
         gl.uniform1f(U.u.uAmount, M.flow ? shut.amount || 0 : 0); gl.uniform1f(U.u.uSeed, o.seed || 0);
+        if (timed) gl.uniform1ui(U.u.uFrame83, (mark ^ 0x9e3779b9) >>> 0);
         if (lead) { gl.uniform1f(U.u.uLead, lead); bind(3, 'fg', U.u.uGlobal); }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
@@ -3635,10 +3652,10 @@ ${gamut ? `        vec3 d = c-o;
     const gamut = F83.gama && highlights, tone = F83.matiz && highlights;
     const flare = F83.falda && opt && G.float && o.resplandor > 0 && !o.mode && stock.kind === 'negative'
       && film.key !== 'OCASO400' && !!(set.print.coord || rays);
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '') + (gamut ? 'Gamut' : '') + (tone ? 'Tone' : '') + (flare ? 'Flare' : '');
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '') + (gamut ? 'Gamut' : '') + (tone ? 'Tone' : '') + (flare ? 'Flare' : '') + (timed ? 'Cine' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut, tone, flare), G.float ? null : lu, G.float ? null : white), set.grid)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut, tone, flare, timed), G.float ? null : lu, G.float ? null : white), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -3707,8 +3724,10 @@ ${gamut ? `        vec3 d = c-o;
       gl.uniform2f(P.u.uGrainMix, physics.NUBE.grueso, physics.NUBE.color);
     }
     const seed = o.seed || 0;
-    const grainSeed = cineFrame == null || film.mono || o.grain === false ? seed : cineGrainSeed(cineFrame);
-    if (germs) bindGrain(gl, P, film, upp, grainSeed, format, Math.max(w,h), reader, inPaper, silver && cell*upp, set.curves);
+    const grainSeed = timed || cineFrame == null || film.mono || o.grain === false ? seed : cineGrainSeed(cineFrame);
+    const seed32 = timed ? o.frame83 >>> 0 : Math.floor(grainSeed * 1048576) >>> 0;
+    if (timed) gl.uniform1ui(P.u.uFrame83, mark);
+    if (germs) bindGrain(gl, P, film, upp, seed32, format, Math.max(w,h), reader, inPaper, silver && cell*upp, set.curves);
     gl.uniform2f(P.u.uSeeds, seed, grainSeed); gl.uniform1f(P.u.uMode, o.mode || 0); gl.uniform1f(P.u.uMono, film.mono ? 1 : 0);
     gl.uniform1f(P.u.uDither, set.print.half ? 1 : 0); gl.uniform1f(P.u.uHalfOut, inPaper ? 1 : 0); gl.uniform2f(P.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size);
     gl.uniform2f(P.u.uRes, w, h);
@@ -3738,8 +3757,8 @@ ${gamut ? `        vec3 d = c-o;
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (inPaper) {
       // F · se recicla H0 para la difusión del papel o la MTF de lectura.
-      const pass = (scan ? 'scan' : 'paper') + (polvo ? 'Polvo' : '') + (resized ? 'Read' : '');
-      const Q = G.prog[pass] || (G.prog[pass] = program(gl, PAPER(!!polvo, scan, resized)));
+      const pass = (scan ? 'scan' : 'paper') + (polvo ? 'Polvo' : '') + (resized ? 'Read' : '') + (timed ? 'Cine' : '');
+      const Q = G.prog[pass] || (G.prog[pass] = program(gl, PAPER(!!polvo, scan, resized, timed)));
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.useProgram(Q.p);
       if (polvo) { gl.uniform1i(Q.u.uPolvo, 9); gl.uniform1f(Q.u.uPolvoN, 1); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, G.tex.print); gl.uniform1i(Q.u.uPrint, 4); gl.uniform2f(Q.u.uPrintAt, (set.print.size - 1) / set.print.size, 0.5 / set.print.size); }
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H0); gl.uniform1i(Q.u.uTex, 1);
@@ -3755,11 +3774,12 @@ ${gamut ? `        vec3 d = c-o;
         const { t, sd, theta, phase, steps } = G.germ.reader;
         gl.uniform1f(Q.u.uSteps, steps);
         if (scan) {
-          gl.uniform1ui(Q.u.uGermSeed, Math.floor(grainSeed * 1048576) >>> 0);
+          gl.uniform1ui(Q.u.uGermSeed, seed32);
           gl.uniform3f(Q.u.uRead, t, sd, theta);
           gl.uniformMatrix3x4fv(Q.u.uPhases, false, phase);
         }
       }
+      if (timed) gl.uniform1ui(Q.u.uFrame83, mark);
       gl.uniform1f(Q.u.uSeed, o.seed || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -3986,9 +4006,11 @@ ${gamut ? `        vec3 d = c-o;
     // (la ventanilla: el cuadro se lee un pelo más adentro —para que el vaivén no enseñe el borde— y corrido.
     //  Grabando, se mueve con los cuadros de cine; el visor, al medir, la deja donde la dejó el último)
     const fmt = physics.FORMATS[S.format];
-    const gate = motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
+    const gate = F83.video ? (S.gate = null) : motion ? gateAt(C.m * CINE_MS, fmt) : onReel ? (S.gate ? S.gate.now : null) : filming ? gateAt(started, fmt) : (S.gate = null), cw = sw / srcW, ch = sh / srcH;
     const crop = gate ? [sx / srcW + cw * (gate.over / 2 + gate.x), sy / srcH + ch * (gate.over / 2 + gate.y * w / h), cw * (1 - gate.over), ch * (1 - gate.over)] : [sx / srcW, sy / srcH, cw, ch];
     const how = { foto: still && opts.foto ? opts.foto : null, stock, ev: S.ev + (gate ? gate.ev : 0), push: S.push, light: S.light, luces: S.luces / NLU, resplandor: S.resplandor, difusion: S.difusion, acutancia: S.acutancia, format: S.format, paper: S.paper, filter: S.filter, toner: S.toner, printKey: S.printKey, grain: S.grain, mirror, sync: still, live: !still, shutter: shut, crop };
+    // El visor libre usa el mismo reloj a 24 Hz. El visor de la toma conserva el cuadro del rollo.
+    if (F83.video && !still) how.frame83 = C ? C.m : Math.floor(started / CINE_MS);
     // (cada foto, su polvo: otra tirada por disparo; el grano de la foto sigue fijo)
     if (still) { const nivel = polvoOf(stock); if (nivel > 0) { how.polvo = nivel; how.polvoSeed = Number.isFinite(opts.polvoSeed) ? opts.polvoSeed : Math.floor(Math.random() * 2147483647); } }
     // Captura extendida (captura.js): todo apagado de fábrica → cap === null y la ruta no cambia ni un bit.
@@ -4024,7 +4046,7 @@ ${gamut ? `        vec3 d = c-o;
       //  El grano de la foto es fijo; el de la vista previa cambia 24 veces por segundo, y el del vídeo,
       //  con cada cuadro de cine)
       if (how.foto) G.foto = new Set();
-      ready = develop(source, w, h, { ...how, seed: still ? 7.31 : C ? cineSeed(C.m) : (Math.floor(started / 42) % 211) * 1.37 }, C?.m);
+      ready = develop(source, w, h, { ...how, seed: still ? 7.31 : F83.video ? 0 : C ? cineSeed(C.m) : (Math.floor(started / 42) % 211) * 1.37 }, C?.m);
     } catch (error) { G.foto = null; return fallo(error, still, capMod); }
     // (perdida a media pasada no lanza nada: el lienzo de la gráfica sale vacío. Una foto así no se entrega)
     if (still && perdida(G.gl)) return fallo(new Error('FILM: se perdió la gráfica'), true, capMod);

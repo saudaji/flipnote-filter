@@ -38,8 +38,10 @@
 
   const PRINT_EDGE = 2560;
   const PAPER_WALK = 0.00055;  // radio de la difusión por lado de la imagen
-  // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false });
+  // FILM 83, encendido en la app y en sus hilos. Apagado en Node (herramientas de calibración) o con
+  // globalThis.FLIP_FILM83 = false antes de cargar. Cada llave se puede alternar con el motor ya caliente. Sin persistencia.
+  const ON83 = typeof globalThis.FLIP_FILM83 === 'boolean' ? globalThis.FLIP_FILM83 : !(typeof module !== 'undefined' && module.exports);
+  const F83 = Object.seal({ entrada: ON83, grano: ON83, escaner: ON83, curvas: ON83, tablas: ON83, hombro: ON83, halo: ON83, foco: ON83, dir: ON83, objetivo: ON83, gama: ON83, matiz: ON83 });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.

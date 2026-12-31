@@ -77,7 +77,7 @@ async function navegador() {
     const ajustes = (keys = Object.keys(cero)) => page.evaluate(keys => Object.fromEntries(keys.map(k => [k, flipFilm.settings()[k]])), keys);
     const edit = page.locator('#deckAdjust');
     await pickCamera(page, 'FILM', stock);
-    await page.waitForFunction(id => flipFilm.state().film === id && flipFilm.state().waiting === 0, clave, { timeout: 20000 });
+    await page.waitForFunction(id => flipFilm.state().film?.replace(/@.*/, '') === id && flipFilm.state().waiting === 0, clave, { timeout: 20000 });
     assert.deepEqual(await ajustes(), cero);
 
     await edit.click();
@@ -167,7 +167,7 @@ async function navegador() {
     assert.equal((await ajustes()).copy, 2);
     await page.evaluate(c => flipFilm.set({ ...c, grain: false, shutter: false }), cero);
     await page.keyboard.press('Escape');
-    await page.waitForFunction(id => flipFilm.state().film === id && flipFilm.state().waiting === 0, clave, { timeout: 12000 });
+    await page.waitForFunction(id => flipFilm.state().film?.replace(/@.*/, '') === id && flipFilm.state().waiting === 0, clave, { timeout: 12000 });
 
     await page.evaluate(() => {
       const src = document.createElement('canvas'); src.width = 320; src.height = 240;
@@ -206,7 +206,7 @@ async function navegador() {
         copiaTest.draw();
       }, { values: turned, sweep: paper === 1 });
       const target = stock + ':0:' + paper + ':0:0:v138:11:-13:17:1';
-      await page.waitForFunction(id => flipFilm.state().film === id, target, { timeout: 12000 });
+      await page.waitForFunction(id => flipFilm.state().film?.replace(/@.*/, '') === id, target, { timeout: 12000 });
       const compare = await page.evaluate(({ cyan, magenta, yellow, copy }) => {
         const { base, draw, src, calls } = copiaTest;
         const preview = draw(), photo = draw({ path: 'capture' }), video = draw({ path: 'capture', motion: true });
@@ -218,7 +218,7 @@ async function navegador() {
         };
         const { paper } = flipFilm.settings(), n = negative({ paper });
         return {
-          worker: flipFilm.state().worker, calls: calls.filter(id => typeof id === 'string' && id.startsWith('RETRATO400:')),
+          worker: flipFilm.state().worker, calls: calls.filter(id => typeof id === 'string' && id.startsWith('RETRATO400:')).map(id => id.replace(/@.*/, '')),
           seen: gap(base, preview), photo: gap(preview, photo), video: gap(preview, video), reel,
           negative: gap(n, negative({ paper, cyan, magenta, yellow, copy })), grain: gap(n, negative({ paper, grain: false })),
         };
@@ -256,7 +256,7 @@ async function navegador() {
       };
     }, { stock, turned });
     const normalId = clave + ':11:-13:17:1', factoryId = normalId.replace(':v138:', ':fabrica:');
-    assert.deepEqual(combined.keys, [normalId, normalId, factoryId, normalId, normalId]);
+    assert.deepEqual(combined.keys.map(id => id.replace(/@.*/, '')), [normalId, normalId, factoryId, normalId, normalId]);
     assert.equal(combined.defaultProfile, 0);
     assert.ok(combined.factory > 4 && combined.glow > 2 && combined.diffusion > 2, JSON.stringify(combined));
     assert.ok(combined.passes[0] === 0 && combined.passes.slice(1).every(n => n > 0));

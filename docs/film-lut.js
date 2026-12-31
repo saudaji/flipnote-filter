@@ -40,6 +40,8 @@
     }
     const copy = { print: n => sampleTable(data, table.size, n).map(linOf) };
     const hasLuces = !!P.lucesOf(film, luces);
+    // (FILM 83 lee la pantalla como sRGB y trae su propia cuenta desde el código: LUT y motor, la misma)
+    if (P.F83.entrada) return rgb => P.developCode(film, table, rgb, ev, luces).print.map(v => srgbOf(clip(v)));
     return rgb => {
       // RGB de entrada son códigos sRGB de pantalla. El sombreador los lleva a luz con gamma 2,2.
       // Sin LUCES, el motor recupera luces recortadas por encima del 90 % del canal mayor.
@@ -54,7 +56,7 @@
     const title = P.STOCKS[look.stock].name.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const lines = [
       `TITLE "FLIP - ${title}"`,
-      '# Entrada y salida: sRGB en 0-1. FILM interpreta la entrada con gamma 2,2.',
+      P.F83.entrada ? '# Entrada y salida: sRGB en 0-1.' : '# Entrada y salida: sRGB en 0-1. FILM interpreta la entrada con gamma 2,2.',
       '# Color puntual. Se excluyen grano, halacion, contraste local, resplandor y efectos de vecindad.',
       `LUT_3D_SIZE ${SIZE}`,
       'DOMAIN_MIN 0.0 0.0 0.0',

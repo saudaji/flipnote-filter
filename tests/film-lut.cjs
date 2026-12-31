@@ -164,7 +164,9 @@ async function graphics(cases) {
     const proof = [[49, 255, 221], [52, 255, 221], [55, 255, 221]];
     const blue = (await render({ stock: 'CALLE400', calibracion: 'fabrica' }, proof)).map(rgb => rgb[2] * 255);
     const bound = Math.abs(blue[1] - (blue[0] + blue[2]) / 2) / 2;
-    assert.ok(bound > 20, 'el render confirma el límite de una recta dentro de esta celda');
+    // (el FILM anterior tenía aquí un salto de más de 20; con FILM 83 el matiz ya no salta y la recta alcanza)
+    if (globalThis.FLIP_FILM83) assert.ok(bound < 1, 'FILM 83 sin salto dentro de esta celda: ' + bound);
+    else assert.ok(bound > 20, 'el render confirma el límite de una recta dentro de esta celda');
     console.log('PISO GPU CALLE400', bound.toFixed(3), 'azul', blue.map(v => v.toFixed(3)).join('/'));
   } finally { await browser.close(); }
 }

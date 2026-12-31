@@ -67,4 +67,4 @@ function combine(fields,n) {
 }
 const db=(a,b)=>10*Math.log10(a/b);
 const maxdb=(a,b)=>Math.max(...a.map((x,i)=>Math.abs(db(x,b[i]))));
-module.exports={moments,corr,spectrum,combine,db,maxdb};
+module.exports={moments,corr,fft,spectrum,combine,db,maxdb};

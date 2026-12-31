@@ -71,8 +71,20 @@
 
   // Reconstrucción de la luz lineal de escena desde un punto sRGB/gamma-2,2 [0…1] de la cámara
   // (idéntica a la entrada de la etapa A de film.js, con o sin LUCES).
-  function sceneLinear(c0, c1, c2, lu) {
-    let r = Math.pow(Math.max(0, c0), 2.2), g = Math.pow(Math.max(0, c1), 2.2), b = Math.pow(Math.max(0, c2), 2.2);
+  const srgbLight = c => c <= .04045 ? Math.max(0, c) / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  const legacyLight = c => Math.pow(Math.max(0, c), 2.2);
+  function sceneLinear(c0, c1, c2, lu, options) {
+    const read = options?.entrada ? srgbLight : legacyLight;
+    let r = read(c0), g = read(c1), b = read(c2);
+    if (options?.entrada && options.protegida) return [r, g, b];
+    if (options?.plata && !options.protegida) {
+      const gain = options.plata.gain([r,g,b]);
+      return [r*gain,g*gain,b*gain];
+    }
+    if (options?.foco && lu?.lamp && !options.protegida) {
+      const gain = lu.lamp.gain(lu, [r,g,b], [c0,c1,c2]);
+      return [r*gain, g*gain, b*gain];
+    }
     if (lu) {
       const m = Math.max(r, g, b), mc = Math.max(c0, c1, c2), nc = Math.min(c0, c1, c2);
       const pure = mc > 1e-6 ? 1 - nc / mc : 0;
@@ -497,7 +509,25 @@
     const first = shift1 === 1 ? 'p1' : 'p0';
 
     // 0a · extraer luz lineal de escena a la mitad (4 muestras exactas por celda: toca todos los puntos)
-    const lu = options.luces || null, X = lu ? st.prog.extractLuces : st.prog.extract;
+    const lu = options.luces || null;
+    let X = lu ? st.prog.extractLuces : st.prog.extract;
+    // Solo FILM pide sRGB. Las tomas acumuladas ya llegan recodificadas
+    // en potencia 2,2 y la protegida conserva sus luces sin ampliarlas.
+    const foco = options.foco && lu?.lamp && !options.protegida;
+    const white = options.plata && !options.protegida;
+    if (options.entrada || foco || white) {
+      const id = (options.protegida ? 'protected' : lu ? (options.entrada ? 'srgbLuces' : 'luces') : 'srgb') + (white ? (options.entrada ? 'White' : 'White22') : foco ? (lu.foco ? 'Foco' : 'Lamp') : '');
+      if (!st.prog[id]) {
+        let src = lu && !options.protegida ? EXTRACT_LUCES : EXTRACT_PLAIN;
+        if (white) src = options.plata.source(src);
+        if (foco) src = lu.lamp.source(src, lu);
+        if (options.entrada) src = src.replace('pow(max(c, vec3(0.0)), vec3(2.2))',
+          'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))');
+        if (options.protegida) src = src.replace('return lin * (1.0 + 7.0 * over * over * over);', 'return lin;');
+        st.prog[id] = compile(gl, src);
+      }
+      X = st.prog[id];
+    }
     const c = options.crop || [0, 0, 1, 1];
     bindTarget(gl, st, first, hw, hh);
     gl.useProgram(X.p);
@@ -506,7 +536,8 @@
     gl.uniform4f(X.u.uCrop, c[0], 1 - c[1] - c[3], c[2], c[3]);
     gl.uniform2f(X.u.uSub, 1 / hw, 1 / hh);
     gl.uniform1f(X.u.uMirror, options.mirror ? 1 : 0);
-    if (lu) gl.uniform3f(X.u.uLuces, lu.k, lu.w, lu.look);
+    if (lu && X.u.uLuces) gl.uniform3f(X.u.uLuces, lu.k, lu.w, lu.look);
+    if (foco && lu.foco) gl.uniform4fv(X.u.uFoco, lu.foco);
     draw();
 
     let curW = hw, curH = hh, prev = first;
@@ -604,7 +635,7 @@
     if (!p && !options.linearOut) return { canvas: out, backend: 'fallback-2d', passes: 0, linear: null };
     const im = ctx.getImageData(0, 0, w, h), d = im.data, n = w * h, lin = new Float32Array(n * 3), lu = options.luces || null;
     for (let i = 0, j = 0; i < d.length; i += 4, j += 3) {
-      const s = sceneLinear(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, lu);
+      const s = sceneLinear(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, lu, options.plata ? options : undefined);
       lin[j] = s[0]; lin[j + 1] = s[1]; lin[j + 2] = s[2];
     }
     const after = p ? applyLinear(lin, w, h, options) : lin;

@@ -1773,6 +1773,8 @@
       const kn = LUCES_KNEE[film.stock.kind], k = kn[0] + (kn[1] - kn[0]) * L, w = (1 - k) / (1 - (1 - k) / (LUCES_TOP - k));
       const knee = film.curve83?.knee ?? Math.max(...film.grayAt(1).map((d, c) => (d - film.curves[c].dmin) / film.curves[c].range));   // (un paso sobre el gris, en la tabla de copia)
       const lu = { L, k, w, look: Math.min(1, 1.5 * L), hue: L * (film.stock.luces && film.stock.luces.hue != null ? film.stock.luces.hue : 1), knee };
+      // Compartir las dos lecturas con la óptica, fuera de los datos serializables.
+      if (F83.foco) Object.defineProperty(lu, 'lamp', { value: { gain: lampOf, source: lampSource } });
       if (F83.foco && film.stock.kind === 'negative') {
         // Remuestrear el tramo superior en el brillo reconstruido B.
         // u = (B − A)/(8 − A), F = B + (8 − B)·(24u/(21 + 11u))².
@@ -1787,14 +1789,38 @@
     // (un color muy puro que la cámara recortó —un neón, una luz de color— sí se mide por su canal mayor:
     //  la piel o un foco cálido rondan 0,4 de pureza; un neón, 0,8 o más. Así la luz de color sigue
     //  sangrando su halo, y la piel no)
-    const liftOf = (lu, rgb, code) => {
-      const M = Math.max(rgb[0], rgb[1], rgb[2]), pure = code ? 1 - Math.min(...code) / Math.max(1e-6, ...code) : M > 0 ? 1 - Math.pow(Math.min(rgb[0], rgb[1], rgb[2]) / M, 1 / 2.2) : 0, by = lu.look * (1 - smooth(0.65, 0.85, pure));
-      const b = Math.min(1, M + (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] - M) * by), t = b - lu.k;
+    // La luz de banda ancha la determina Y. En los vértices del cubo,
+    // una o dos bandas pueden recortarse sin que Y llegue al blanco.
+    // Separar la componente primaria, secundaria y neutra del código.
+    function lampOf(lu, rgb, code) {
+      const M = Math.max(...rgb);
+      if (M <= lu.k) return 1;
+      const Y = .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2];
+      const b = Math.min(1, M + (Y-M)*lu.look);
+      const gain = gainOf(lu, b);
+      const c = code || rgb.map(v => Math.max(0, v)**(1/2.2));
+      const hi = Math.max(...c), lo = Math.min(...c), mid = c[0]+c[1]+c[2]-hi-lo;
+      const p = ((hi-mid)**2 + (mid-lo)**2) / Math.max(1e-12, hi*hi);
+      const weight = lu.look * smooth(0, 1, p*p*p);
+      if (!weight) return gain;
+      // La continuación en EV arranca sin salto de pendiente ni curvatura
+      // y llega al tope de tres pasos con tangente horizontal.
+      const u = (Math.min(1,M)-lu.k)/(1-lu.k);
+      return 2**(Math.log2(gain)*(1-weight) + weight*3*u*u*u*(4-3*u));
+    }
+    function gainOf(lu, b) {
+      const t = b-lu.k;
       if (lu.foco && b > lu.foco[0]) {
         const B = lu.k + t / (1 - t / lu.w), a = B - lu.foco[1], z = 24 * a / (lu.foco[2] + 11 * a);
         return (B + (lu.foco[3] - B) * z * z) / b;
       }
       return t > 0 ? (lu.k + t / Math.max(1e-4, 1 - t / lu.w)) / b : 1;
+    }
+    const liftOf = (lu, rgb, code) => {
+      if (lu.lamp) return lu.lamp.gain(lu, rgb, code);
+      const M = Math.max(rgb[0], rgb[1], rgb[2]), pure = code ? 1 - Math.min(...code) / Math.max(1e-6, ...code) : M > 0 ? 1 - Math.pow(Math.min(rgb[0], rgb[1], rgb[2]) / M, 1 / 2.2) : 0, by = lu.look * (1 - smooth(0.65, 0.85, pure));
+      const b = Math.min(1, M + (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] - M) * by);
+      return gainOf(lu, b);
     };
     // El matiz en el hombro de la copia, en Oklab: la luz y la pureza de «out», el matiz de «ref»
     // (la misma película, más abajo). Si con ese matiz el color se sale de lo que una pantalla enseña,
@@ -2000,17 +2026,35 @@
       if (t > 0.) lin *= (uLuces.x + t / max(1e-4, 1. - t / uLuces.y)) / b;`);
   // …y con la óptica delante de la película (film-optica.js): otro programa que se compila solo si se usa.
   const withOpt = s => s.replace('uniform mat3 uE;', 'uniform mat3 uE; uniform sampler2D uOpt; uniform vec2 uOptK;').replace('      return max(uE * lin, 0.) * uGain;', '      vec3 sOpt = texture(uOpt, uv).rgb; if (uOptK.y > 0.) sOpt = uOptK.y * sOpt * sOpt; lin = lin * uOptK.x + sOpt;\n      return max(uE * lin, 0.) * uGain;');
+  // El mismo lector de altas luces para el negativo, la diapositiva
+  // y la extracción de resplandor de la óptica.
+  function lampSource(src, lu) {
+    if (lu.foco) src = src.replace('uniform vec3 uLuces;', 'uniform vec3 uLuces; uniform vec4 uFoco;');
+    const start = src.indexOf('float m = max(lin.r'), end = src.indexOf(' / b;', start);
+    if (start < 0 || end < 0) throw Error('FILM: falta la lectura de luces');
+    return src.slice(0, start) + `float m = max(lin.r,max(lin.g,lin.b));
+      if (m > uLuces.x) {
+        float b = min(1.,mix(m,dot(lin,vec3(.2126,.7152,.0722)),uLuces.z));
+        float t = b-uLuces.x, gain = 1.;
+        ${lu.foco ? `if (b > uFoco.x) {
+          float B = uLuces.x + t / (1. - t / uLuces.y), a = B - uFoco.y;
+          float z = 24. * a / (uFoco.z + 11. * a);
+          gain = (B + (uFoco.w - B) * z * z) / b;
+        } else ` : ''}if (t > 0.) gain = (uLuces.x + t / (1. - t / uLuces.y)) / b;
+        float hi = max(c.r,max(c.g,c.b)), lo = min(c.r,min(c.g,c.b));
+        float mid = c.r+c.g+c.b-hi-lo;
+        vec2 bands = vec2(hi-mid,mid-lo)/hi;
+        float p = dot(bands,bands), w = uLuces.z * smoothstep(0.,1.,p*p*p);
+        float u = (m-uLuces.x)/(1.-uLuces.x);
+        lin *= exp2(mix(log2(gain),3.*u*u*u*(4.-3.*u),w));
+      }` + src.slice(end+5);
+  }
   // Especializar solo las variantes de exposición directa. Con la llave
   // apagada el compilador recibe literalmente el programa anterior.
   function inputSource(src, lu) {
     if (F83.entrada) src = src.replace('pow(c, vec3(2.2))',
       'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))');
-    if (lu?.foco) src = src.replace('uniform vec3 uLuces;', 'uniform vec3 uLuces; uniform vec4 uFoco;')
-      .replace('if (t > 0.) lin *=', `if (b > uFoco.x) {
-        float B = uLuces.x + t / (1. - t / uLuces.y), a = B - uFoco.y;
-        float z = 24. * a / (uFoco.z + 11. * a);
-        lin *= (B + (uFoco.w - B) * z * z) / b;
-      } else if (t > 0.) lin *=`);
+    if (lu?.lamp) src = lampSource(src, lu);
     return src;
   }
   // Las tres pasadas que leen densidad deben interpretar la misma fila.
@@ -2965,7 +3009,7 @@
         const optSrc = globalThis.flipObturador.prepareOpticaSrc(gl, o.hdr, w, h, G.tex.crf);
         opt = globalThis.flipFilmOptica.run(gl, optSrc, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: [0, 0, 1, 1], mirror: false, luces: lu });
       } else if (!hasAccum) {
-        opt = globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu, entrada: F83.entrada, foco: !!lu?.foco, protegida: hasHdr || hasProt });
+        opt = globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu, entrada: F83.entrada, foco: !!lu?.lamp, protegida: hasHdr || hasProt });
       }
     }
     G.optica = opt ? { active: true, passes: opt.passes, backend: opt.backend, size: opt.size } : NO_OPTICA;
@@ -3038,7 +3082,7 @@
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else {
         const name = 'expose' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '');
-        const id = name + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : '');
+        const id = name + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : lu?.lamp ? 'Lamp' : '');
         const X = G.prog[id] || (G.prog[id] = program(gl, inputSource(FRAG[name], lu)));
         target(inputTarget, w, h); common(X); exposing(X, opt);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -3187,7 +3231,7 @@
     const scan = F83.escaner && set.escaner;
     const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !o.mode &&
       (scan || (!physics.PAPERS[paperIx]?.cine && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN));
-    const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : '');
+    const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : lu?.lamp ? 'Lamp' : '');
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
     const germs = F83.grano && nubes && !format.small && o.grain !== false;

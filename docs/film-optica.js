@@ -77,16 +77,16 @@
     const read = options?.entrada ? srgbLight : legacyLight;
     let r = read(c0), g = read(c1), b = read(c2);
     if (options?.entrada && options.protegida) return [r, g, b];
+    if (options?.foco && lu?.lamp && !options.protegida) {
+      const gain = lu.lamp.gain(lu, [r,g,b], [c0,c1,c2]);
+      return [r*gain, g*gain, b*gain];
+    }
     if (lu) {
       const m = Math.max(r, g, b), mc = Math.max(c0, c1, c2), nc = Math.min(c0, c1, c2);
       const pure = mc > 1e-6 ? 1 - nc / mc : 0;
       const br = Math.min(1, m + (0.2126 * r + 0.7152 * g + 0.0722 * b - m) * lu.look * (1 - smooth(0.65, 0.85, pure)));
       const t = br - lu.k;
-      if (options?.foco && lu.foco && !options.protegida && br > lu.foco[0]) {
-        const B = lu.k + t / (1 - t / lu.w), a = B - lu.foco[1], z = 24 * a / (lu.foco[2] + 11 * a);
-        const f = (B + (lu.foco[3] - B) * z * z) / br;
-        r *= f; g *= f; b *= f;
-      } else if (t > 0) { const f = (lu.k + t / Math.max(1e-4, 1 - t / lu.w)) / br; r *= f; g *= f; b *= f; }
+      if (t > 0) { const f = (lu.k + t / Math.max(1e-4, 1 - t / lu.w)) / br; r *= f; g *= f; b *= f; }
     } else {
       const over = smooth(0.9, 1.0, Math.max(c0, c1, c2));
       const f = 1 + 7 * over * over * over;
@@ -509,17 +509,12 @@
     let X = lu ? st.prog.extractLuces : st.prog.extract;
     // Solo FILM pide sRGB. Las tomas acumuladas ya llegan recodificadas
     // en potencia 2,2 y la protegida conserva sus luces sin ampliarlas.
-    const foco = options.foco && lu?.foco && !options.protegida;
+    const foco = options.foco && lu?.lamp && !options.protegida;
     if (options.entrada || foco) {
-      const id = (options.protegida ? 'protected' : lu ? (options.entrada ? 'srgbLuces' : 'luces') : 'srgb') + (foco ? 'Foco' : '');
+      const id = (options.protegida ? 'protected' : lu ? (options.entrada ? 'srgbLuces' : 'luces') : 'srgb') + (foco ? (lu.foco ? 'Foco' : 'Lamp') : '');
       if (!st.prog[id]) {
         let src = lu && !options.protegida ? EXTRACT_LUCES : EXTRACT_PLAIN;
-        if (foco) src = src.replace('uniform vec3 uLuces;', 'uniform vec3 uLuces; uniform vec4 uFoco;')
-          .replace('if (t > 0.0) lin *=', `if (b > uFoco.x) {
-        float B = uLuces.x + t / (1. - t / uLuces.y), a = B - uFoco.y;
-        float z = 24. * a / (uFoco.z + 11. * a);
-        lin *= (B + (uFoco.w - B) * z * z) / b;
-      } else if (t > 0.0) lin *=`);
+        if (foco) src = lu.lamp.source(src, lu);
         if (options.entrada) src = src.replace('pow(max(c, vec3(0.0)), vec3(2.2))',
           'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))');
         if (options.protegida) src = src.replace('return lin * (1.0 + 7.0 * over * over * over);', 'return lin;');
@@ -536,7 +531,7 @@
     gl.uniform2f(X.u.uSub, 1 / hw, 1 / hh);
     gl.uniform1f(X.u.uMirror, options.mirror ? 1 : 0);
     if (lu && X.u.uLuces) gl.uniform3f(X.u.uLuces, lu.k, lu.w, lu.look);
-    if (foco) gl.uniform4fv(X.u.uFoco, lu.foco);
+    if (foco && lu.foco) gl.uniform4fv(X.u.uFoco, lu.foco);
     draw();
 
     let curW = hw, curH = hh, prev = first;

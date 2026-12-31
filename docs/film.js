@@ -1358,6 +1358,30 @@
       }
     }
 
+    // La luz que llegó a la plata ya está en el negativo. La copia de
+    // laboratorio, calibrada antes con c^2.2, conserva su pie en la nueva
+    // escala. El virado lee esa misma densidad. No se vuelve a exponer.
+    function silverToe(film, print) {
+      const cv = film.curves[0], scale = .18 * 2**film.push / grayGain;
+      const stop = Math.log10(.09 / scale), end = (cv.D(stop) - cv.dmin) / cv.range;
+      return n => {
+        const a = (n[0] + n[1] + n[2]) / 3;
+        if (a <= 0 || a >= end) return print(n);
+        // Inversa de la densidad centrada. Solo al preparar las muestras
+        // de la tabla, sin lecturas adicionales en la gráfica.
+        let lo = -12, hi = stop;
+        const d = cv.dmin + a * cv.range;
+        for (let i = 0; i < 36; i++) {
+          const mid = (lo + hi) / 2;
+          if (cv.D(mid) < d) lo = mid; else hi = mid;
+        }
+        const x = (lo + hi) / 2, L = scale * 10**x;
+        const dx = Math.log10(codeOf(L)**2.2 / (grayGain * L));
+        const ref = x + (1 - smooth(.045, .09, L)) * dx;
+        return print(x3((cv.D(ref) - cv.dmin) / cv.range));
+      };
+    }
+
     // Nivel de laboratorio después de la copia, para todos los grados y virados de FILM.
     // Fijar Y del negro en el tramo lineal de sRGB y conservar el tinte y el gris medio.
     function labBlack(copy) {
@@ -1560,7 +1584,7 @@
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
-      const copy = lab ? labBlack(image) : shadowPrint(film, image, encF);
+      const copy = lab ? labBlack(switches.entrada ? silverToe(film, image) : image) : shadowPrint(film, image, encF);
       const print = film.key === 'OCASO400' && !opts.cine ? ocasoPrint(copy, grade) : copy;
       const enc = half ? v => toHalf(encF(v)) : v => Math.round(255 * encF(v)), one = half ? toHalf(1) : 255;
       // monoPrint depende solo de la suma de las tres densidades. A lado 32 bastan 94 muestras.
@@ -2098,7 +2122,7 @@
     const [key, push, paper, filter, toner, calibracion = 'fabrica', cyan = 0, magenta = 0, yellow = 0, copy = 0] = fields.split(':');
     const escaner = +paper === physics.SCAN;
     const { grade, cine } = physics.PAPERS[escaner ? 1 : +paper];
-    return { [TABLE_FLAGS]: { escaner, curvas: marks.includes('C'), tablas: marks.includes('T'), hombro: marks.includes('H') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
+    return { [TABLE_FLAGS]: { escaner, entrada: marks.includes('E'), curvas: marks.includes('C'), tablas: marks.includes('T'), hombro: marks.includes('H') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
   }
   function printData(film, options) {
     const { data, coord } = physics.printTable(film, 32, options.grade, options.toner, options);
@@ -3127,7 +3151,7 @@ ${gamut ? `        vec3 d = c-o;
     const id = [key, push, p, mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':');
     const profile = profileId(key, stock), copy = kind === 'negative' ? printKey || '' : '';
     const name = profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
-    const marks = (F83.curvas && physics.hasWedge(key, stock) ? 'C' : '') + (F83.tablas ? 'T' : '') + (F83.hombro && kind === 'reversal' ? 'H' : '');
+    const marks = (F83.curvas && physics.hasWedge(key, stock) ? 'C' : '') + (F83.tablas ? 'T' : '') + (F83.hombro && kind === 'reversal' ? 'H' : '') + (F83.entrada && mono ? 'E' : '');
     return marks ? name + '@' + marks : name;
   };
   // Deja en la GPU las tablas de esa película. Si aún se están calculando: con «sync» las calcula en el

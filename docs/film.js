@@ -37,7 +37,7 @@
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -639,6 +639,34 @@
     // (La fuerza —«edge» de cada película— va algo por encima de la de un revelado de máquina: con la
     //  justa, a tamaño de visor el relieve no se alcanzaba a ver. Es una decisión de gusto.)
     const BATH = { negative: 95, reversal: 65 };
+    // Caja de m muestras y reconstrucción bilineal: m²/4 puntos² por eje.
+    // El prefiltro [1,2,1]/4 aporta otro medio punto². Completar la varianza
+    // con los 15 pesos reales o mezclar con la densidad local si sobra.
+    const diffusionCache = new WeakMap();
+    function diffusionOf(film, upp) {
+      const hit = diffusionCache.get(film);
+      if (hit?.upp === upp) return hit.plan;
+      const kernel = r => {
+        if (r * r <= 1.5) return { r, m: 2, sigma: 0, mix: r * r / 1.5, pre: true };
+        const m = 2 << clamp(Math.ceil(Math.log2(r / 5)), 0, 6);
+        const v = (r * r - .5) / (m * m) - .25;
+        let lo = 0, hi = 5;
+        for (let j = 0; j < 24; j++) {
+          const s = (lo + hi) / 2;
+          let den = 1, num = 0;
+          for (let i = 1; i <= 7; i++) {
+            const w = 2 * Math.exp(-i * i / (2 * s * s));
+            den += w; num += w * i * i;
+          }
+          if (num < v * den) lo = s; else hi = s;
+        }
+        return { r, m, sigma: (lo + hi) / 2, mix: 1, pre: true };
+      };
+      const { stock } = film;
+      const plan = [kernel(stock.dirRadius / upp), kernel((stock.edgeRadius || BATH[stock.kind] || 95) / upp)];
+      diffusionCache.set(film, { upp, plan });
+      return plan;
+    }
     // Cuántos cristales por micra² tiene cada capa respecto a la verde (la azul los lleva más grandes y
     // menos numerosos; la roja, algo más grandes).
     const layerSize = (film, c) => (film.mono ? 1 : c === 2 ? 0.65 : c === 0 ? 0.92 : 1);
@@ -1705,7 +1733,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -2097,7 +2125,7 @@
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata, polvo, germs) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (polvo ? POLVO_GLSL : '') + `
+    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
       uniform sampler3D uPrint; uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -2183,12 +2211,17 @@
         // curva de la ficha de una capa ya trae el freno de un gris (las tres capas expuestas como ella);
         // se añade la diferencia con ese gris. Un gris no cambia; un color gana pureza; y como el
         // inhibidor se difunde unas micras, los bordes se marcan.
-        vec3 spread = ${simple ? 'curve(x)' : 'texture(uSpread, vUv).rgb'} * uRange;
+        ${diffuse ? `vec3 dr = curveAt(x.r), dg = curveAt(x.g), db = curveAt(x.b);
+        vec3 localD = vec3(dr.r, dg.g, db.b);
+        vec3 spread = mix(localD, texture(uSpread, vUv).rgb, uDiffusion.x) * uRange;
+        vec3 bath = mix(localD, texture(uBath, vUv).rgb, uDiffusion.y) * uRange;
+        vec3 xe = x - vec3(dot(uDirR, spread - dr * uRange), dot(uDirG, spread - dg * uRange), dot(uDirB, spread - db * uRange));
+        xe -= uEdge * dot(bath - spread, vec3(1. / 3.));` : `vec3 spread = ${simple ? 'curve(x)' : 'texture(uSpread, vUv).rgb'} * uRange;
         vec3 xe = x - vec3(dot(uDirR, spread - curveAt(x.r) * uRange), dot(uDirG, spread - curveAt(x.g) * uRange), dot(uDirB, spread - curveAt(x.b) * uRange));
         ${simple ? '' : `// C2 · el baño: donde se revela mucho, el revelador se gasta y suelta bromuro, y eso alcanza a lo que
         // tiene al lado (décimas de milímetro). Junto a una zona densa se revela menos; junto a una clara, más.
         // Es el contraste local de la película —el relieve—, y una zona lisa no cambia.
-        xe -= uEdge * dot(texture(uBath, vUv).rgb * uRange - spread, vec3(1. / 3.));`}
+        xe -= uEdge * dot(texture(uBath, vUv).rgb * uRange - spread, vec3(1. / 3.));`}`}
         vec3 n = curve(xe);
         if (uMode > 1.5) { o = vec4(clamp((x + 3.) / 6., 0., 1.), 1.); return; }       // (pruebas: la exposición)
         ${adj ? 'n += adyacencia();' : ''}
@@ -2262,6 +2295,18 @@
         o = vec4(rgb + (uDither > .5 ? hash(gl_FragCoord.xy + uSeeds.x) + hash(gl_FragCoord.yx + uSeeds.x + 19.7) - 1. : hash(gl_FragCoord.xy + uSeeds.x) - .5) / 255., 1.);
       }`,
   };
+
+  // Reducir el alias antes de promediar por parejas. Cada eje recibe
+  // [1,3,3,1]/8 directamente con dos lecturas bilineales. El halo ya viene
+  // filtrado a la escala del soporte.
+  const FIRST_FILTER = HEAD + HALATION + `
+    uniform sampler2D uH; uniform vec3 uK;
+    void main() {
+      vec2 a = .75 / vec2(textureSize(uH, 0)), b = vec2(a.x, -a.y);
+      vec3 h = .25 * (textureLod(uH, vUv + a, 0.).rgb + textureLod(uH, vUv - a, 0.).rgb
+                    + textureLod(uH, vUv + b, 0.).rgb + textureLod(uH, vUv - b, 0.).rgb);
+      o = vec4(curve(log10v(mix(h, halo(), uK))), 1.);
+    }`;
 
   // F · el papel por dentro (copias en papel de los negativos de color). La luz entra por la cara de la
   // copia, cruza los tintes, camina por la capa blanca del papel décimas de milímetro y vuelve a salir,
@@ -2719,6 +2764,8 @@
       }
     }
     G.optica = opt ? { active: true, passes: opt.passes, backend: opt.backend, size: opt.size } : NO_OPTICA;
+    const diffusion = G.float && F83.dir && !film.mono ? physics.diffusionOf(film, upp) : null;
+    let spreadTex = 'spread', bathTex = stock.edge ? 'bath' : 'spread';
     const rays = G.float && F83.halo && !film.mono ? physics.haloOf(film, format, w, h) : null;
     const ring = rays ? 0 : physics.ringOf(film), k = rays ? rays.k : ring && format.base.pet && stock.halation.ah && stock.halation.ah !== 'ahu' ? stock.halation.k.map(v => v * physics.HALO.pet) : stock.halation.k;
     if (G.float) {
@@ -2868,7 +2915,8 @@
       }
       // 3 · primer revelado, a la mitad
       const hw = Math.max(2, w >> 1), hh = Math.max(2, h >> 1);
-      const first = set.grid ? (G.prog.first83 || (G.prog.first83 = program(gl, gridSource(FRAG.first, set.grid)))) : G.prog.first;
+      const firstKey = (diffusion ? 'firstFilter' : 'first') + (set.grid ? '83' : '');
+      const first = G.prog[firstKey] || (G.prog[firstKey] = program(gl, gridSource(diffusion ? FIRST_FILTER : FRAG.first, set.grid)));
       target('first', hw, hh); common(first);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(first.u.uH, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.tex.b); gl.uniform1i(first.u.uHalo, 2);
@@ -2878,16 +2926,30 @@
       // 4 · el inhibidor se difunde unas micras (da el borde marcado de la película)
       const ds = stock.dirRadius / upp / 2;
       gl.bindTexture(gl.TEXTURE_2D, G.tex.first); gl.generateMipmap(gl.TEXTURE_2D);
-      blur('first', 'd', hw, hh, 1 / hw, 0, 0, ds);
-      blur('d', 'spread', hw, hh, 0, 1 / hh, 0, ds);
-      // 4b · el baño: la misma densidad, promediada a la distancia a la que se gasta el revelador
-      if (stock.edge) {
-        const reach = (stock.edgeRadius || physics.BATH[stock.kind] || 95) / upp / 2, lod = clamp(Math.round(Math.log2(Math.max(1, reach / 2.4))), 0, 6), ef = 1 << lod;
-        const ew = Math.max(2, Math.ceil(hw / ef)), eh = Math.max(2, Math.ceil(hh / ef));
-        blur('first', 'e', ew, eh, 1 / ew, 0, lod, reach / ef);
-        blur('e', 'bath', ew, eh, 0, 1 / eh, 0, reach / ef);
+      if (diffusion) {
+        const diffuse = ({ m, sigma }, aux, dst) => {
+          if (!sigma) return 'first';
+          const f = m / 2, dw = Math.max(2, Math.ceil(hw / f)), dh = Math.max(2, Math.ceil(hh / f));
+          const sig = [sigma, sigma, sigma];
+          blur('first', aux, dw, dh, 1 / dw, 0, Math.log2(f), sig);
+          blur(aux, dst, dw, dh, 0, 1 / dh, 0, sig);
+          return dst;
+        };
+        spreadTex = diffuse(diffusion[0], 'd', 'spread');
+        bathTex = stock.edge ? diffuse(diffusion[1], 'e', 'bath') : spreadTex;
+        suelta(['d', 'e', 'a', 'c', 'first', 'spread', 'bath'].filter(n => n !== spreadTex && n !== bathTex));
+      } else {
+        blur('first', 'd', hw, hh, 1 / hw, 0, 0, ds);
+        blur('d', 'spread', hw, hh, 0, 1 / hh, 0, ds);
+        // 4b · el baño: la misma densidad, promediada a la distancia a la que se gasta el revelador
+        if (stock.edge) {
+          const reach = (stock.edgeRadius || physics.BATH[stock.kind] || 95) / upp / 2, lod = clamp(Math.round(Math.log2(Math.max(1, reach / 2.4))), 0, 6), ef = 1 << lod;
+          const ew = Math.max(2, Math.ceil(hw / ef)), eh = Math.max(2, Math.ceil(hh / ef));
+          blur('first', 'e', ew, eh, 1 / ew, 0, lod, reach / ef);
+          blur('e', 'bath', ew, eh, 0, 1 / eh, 0, reach / ef);
+        }
+        suelta(['first', 'd', 'e', 'a', 'c']);                           // (el paso final lee H, b, wide, spread y bath)
       }
-      suelta(['first', 'd', 'e', 'a', 'c']);                           // (el paso final lee H, b, wide, spread y bath)
     }
     // 5 · revelado final, grano, ampliadora y papel
     // (sin destinos flotantes, LUCES va en su propia versión del paso final: se compila al primer uso)
@@ -2899,10 +2961,10 @@
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
     const germs = F83.grano && nubes && !format.small && o.grain !== false;
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid;
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs), G.float ? null : lu), set.grid)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion), G.float ? null : lu), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -2928,8 +2990,9 @@
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(P.u.uH, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.tex.b); gl.uniform1i(P.u.uHalo, 2);
       gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, rays ? G.tex.b : G.tex.wide); gl.uniform1i(P.u.uWide, 5);
-      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex.spread); gl.uniform1i(P.u.uSpread, 3);
-      gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, stock.edge ? G.tex.bath : G.tex.spread); gl.uniform1i(P.u.uBath, 6);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.tex[spreadTex]); gl.uniform1i(P.u.uSpread, 3);
+      gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, G.tex[bathTex]); gl.uniform1i(P.u.uBath, 6);
+      if (diffusion) gl.uniform2f(P.u.uDiffusion, diffusion[0].mix, diffusion[1].mix);
       gl.uniform1f(P.u.uEdge, stock.edge || 0); gl.uniform1f(P.u.uRing, ring);
     } else exposing(P, opt);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, G.tex.print); gl.uniform1i(P.u.uPrint, 4);

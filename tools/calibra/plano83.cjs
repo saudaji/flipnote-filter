@@ -88,16 +88,25 @@ function stages(input,w,h,cam,fmtIndex=P.F35) {
   const a=base?(u,v,c)=>sample(base,u,v,c):old(H,f,fmt);
   const read=(p,u,v)=>[0,1,2].map(c=>(1-cfg.k[c])*sample(p,u,v,c)+cfg.k[c]*a(u,v,c));
   const log=z=>Math.log10(Math.max(1e-6,z));
-  const hw=w>>1,hh=h>>1,pre=mip(H,1);
+  const diff=P.F83.dir&&!f.mono?P.diffusionOf(f,upp):null;
+  const hw=w>>1,hh=h>>1,dx=.75/w,dy=.75/h;
+  const pre=diff?draw(plan(hw,hh),(u,v)=>[0,1,2].map(c=>.25*(sample(H,u+dx,v+dy,c)+sample(H,u-dx,v-dy,c)
+    +sample(H,u+dx,v-dy,c)+sample(H,u-dx,v+dy,c))),false):mip(H,1);
   const first=draw(plan(hw,hh),(u,v)=>read(pre,u,v).map(log).map(cam.at));
-  const spread=blur2(first,hw,hh,f.stock.dirRadius/upp/2);
+  const smooth=({m,sigma})=>sigma?blur2(mip(first,Math.log2(m/2)),Math.max(2,Math.ceil(w/m)),Math.max(2,Math.ceil(h/m)),[sigma,sigma,sigma]):first;
+  const spread=diff?smooth(diff[0]):blur2(first,hw,hh,f.stock.dirRadius/upp/2);
   const reach=(f.stock.edgeRadius||P.BATH[f.stock.kind]||95)/upp/2;
   const L=P.clamp(Math.round(Math.log2(Math.max(1,reach/2.4))),0,6),m=1<<L;
-  const bath=f.stock.edge?blur2(mip(first,L),Math.max(2,Math.ceil(hw/m)),Math.max(2,Math.ceil(hh/m)),reach/m):spread;
+  const bath=!f.stock.edge?spread:diff?smooth(diff[1]):blur2(mip(first,L),Math.max(2,Math.ceil(hw/m)),Math.max(2,Math.ceil(hh/m)),reach/m);
   const range=f.curves.map(c=>c.range);
   const negative=draw(plan(w,h),(u,v)=>{
     const x=read(H,u,v).map(log),s=rgb(spread,u,v);
-    const b=(f.stock.edge||0)*s.reduce((t,x,c)=>t+range[c]*(sample(bath,u,v,c)-x),0)/3;
+    const local=diff?x.map(cam.at):null;
+    if(diff)for(let i=0;i<3;i++)s[i]=local[i]+(s[i]-local[i])*diff[0].mix;
+    const b=(f.stock.edge||0)*s.reduce((t,p,c)=>{
+      const z=sample(bath,u,v,c);
+      return t+range[c]*((diff?local[c]+(z-local[c])*diff[1].mix:z)-p);
+    },0)/3;
     return x.map((z,c)=>z-b-f.stock.dir[c].reduce((t,d,j)=>t+d*range[j]*(s[j]-cam.at(z,j)),0)).map(cam.at);
   },false);
   return {H,first,spread,bath,negative,base};

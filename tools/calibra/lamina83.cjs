@@ -4,12 +4,21 @@
 const {execFileSync}=require('node:child_process'),fs=require('node:fs'),path=require('node:path');
 const {P,piel,encode,flags,evidencia}=require('./banco83.cjs');
 const {camera}=require('./color83.cjs');
+const {random}=require('./booleano83.cjs');
 const sat=x=>Math.min(1,Math.max(0,x));
 const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*sat(t));
 const tint=(a,k)=>a.map(x=>x*k);
 const white=[255,255,255];
 const W=480,H=432;
 function scene(w=W,h=H) {
+  // Los poros pertenecen a la escena. Un punto al azar en un disco
+  // da E[x]=0 y Var[x]=r²/4, sin una onda que se confunda con el grano.
+  const uniform=random(8307);
+  const pore=()=>{
+    let x,y;
+    do {x=2*uniform()-1;y=2*uniform()-1} while(x*x+y*y>1);
+    return 3.4*x;
+  };
   const out=Buffer.alloc(3*w*h);
   const lamps=[[.13,.38,.064,[255,249,236]],[.68,.33,.108,white],[.84,.44,.031,[255,72,18]],
     [.3,.58,.025,[4,218,255]],[.5,.62,.023,[255,155,27]],[.78,.69,.018,[146,71,255]]];
@@ -24,7 +33,7 @@ function scene(w=W,h=H) {
         if(z2<0)continue;
         const z=Math.sqrt(z2), light=Math.max(0,.71*z-.56*X-.43*Y);
         const shine=49*Math.exp(-45*((X+.30)**2+(Y+.23)**2));
-        const pores=(Math.sin(117*X+3*Math.sin(31*Y))+Math.sin(67*Y-17*X))*1.7;
+        const pores=pore();
         c=piel[k].map((b,h)=>b*(.21+.97*light**.68)+shine+pores+(2-h)*3*Y);
       }
     } else if(y<1/3) {

@@ -93,4 +93,4 @@ async function main(open) {
     await pair(open,key,w,format,flags,args.includes('--escaner'),+(p('bloques')||9));
 }
 if(require.main===module)run(main);
-module.exports={memory,pair};
+module.exports={memory,pair,warm};

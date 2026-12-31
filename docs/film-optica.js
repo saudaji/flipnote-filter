@@ -77,6 +77,10 @@
     const read = options?.entrada ? srgbLight : legacyLight;
     let r = read(c0), g = read(c1), b = read(c2);
     if (options?.entrada && options.protegida) return [r, g, b];
+    if (options?.plata && !options.protegida) {
+      const gain = options.plata.gain([r,g,b]);
+      return [r*gain,g*gain,b*gain];
+    }
     if (options?.foco && lu?.lamp && !options.protegida) {
       const gain = lu.lamp.gain(lu, [r,g,b], [c0,c1,c2]);
       return [r*gain, g*gain, b*gain];
@@ -510,10 +514,12 @@
     // Solo FILM pide sRGB. Las tomas acumuladas ya llegan recodificadas
     // en potencia 2,2 y la protegida conserva sus luces sin ampliarlas.
     const foco = options.foco && lu?.lamp && !options.protegida;
-    if (options.entrada || foco) {
-      const id = (options.protegida ? 'protected' : lu ? (options.entrada ? 'srgbLuces' : 'luces') : 'srgb') + (foco ? (lu.foco ? 'Foco' : 'Lamp') : '');
+    const white = options.plata && !options.protegida;
+    if (options.entrada || foco || white) {
+      const id = (options.protegida ? 'protected' : lu ? (options.entrada ? 'srgbLuces' : 'luces') : 'srgb') + (white ? (options.entrada ? 'White' : 'White22') : foco ? (lu.foco ? 'Foco' : 'Lamp') : '');
       if (!st.prog[id]) {
         let src = lu && !options.protegida ? EXTRACT_LUCES : EXTRACT_PLAIN;
+        if (white) src = options.plata.source(src);
         if (foco) src = lu.lamp.source(src, lu);
         if (options.entrada) src = src.replace('pow(max(c, vec3(0.0)), vec3(2.2))',
           'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))');
@@ -629,7 +635,7 @@
     if (!p && !options.linearOut) return { canvas: out, backend: 'fallback-2d', passes: 0, linear: null };
     const im = ctx.getImageData(0, 0, w, h), d = im.data, n = w * h, lin = new Float32Array(n * 3), lu = options.luces || null;
     for (let i = 0, j = 0; i < d.length; i += 4, j += 3) {
-      const s = sceneLinear(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, lu);
+      const s = sceneLinear(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, lu, options.plata ? options : undefined);
       lin[j] = s[0]; lin[j + 1] = s[1]; lin[j + 2] = s[2];
     }
     const after = p ? applyLinear(lin, w, h, options) : lin;

@@ -1165,6 +1165,19 @@
     // Blanco y negro: el negativo de plata es neutro; el papel lo vuelve positivo y el virado le da color.
     function monoPrint(film, grade, toner) {
       const { stock, curves } = film, cv = curves[0], tone = TONERS[clamp(Math.round(toner || 0), 0, TONERS.length - 1)], form = stock.paper || BW_PAPER;
+      const nAt = ev => film.grayAt(ev).map((d, c) => (d - curves[c].dmin) / curves[c].range);
+      const grayN = nAt(0);
+      if (film.curve83) {
+        // Igual luz, mismo papel de referencia. El negativo mantiene
+        // su escala de densidad medida, incluso al aplicar DIR y grano.
+        const old = prepare(film.key, { push: film.push, [TABLE_FLAGS]: {} }, stock);
+        const ref = monoPrint(old, grade, toner), prev = old.curves[0];
+        const matched = n => {
+          const a = (n[0] + n[1] + n[2]) / 3;
+          return ref.print(x3(a <= 0 ? 0 : a >= 1 ? 1 : (prev.D(cv.exposure(a)) - prev.dmin) / prev.range));
+        };
+        return { ...ref, print: matched, grayN };
+      }
       const pgamma = BW_PAPER.gamma * grade, range = BW_PAPER.dmax * tone.dmax - BW_PAPER.dmin, paper = paperCurve(range, pgamma, form.toe, form.shoulder, 0.745 - BW_PAPER.dmin);
       const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
       let gain = 1, offset = 0;
@@ -1172,8 +1185,7 @@
         const D = paper(-cv.range * gain * (n[0] + n[1] + n[2]) / 3 + offset), t = D / range;
         return [0, 1, 2].map(k => tone.base[k] * Math.pow(10, -D * (tone.lo[k] + (tone.hi[k] - tone.lo[k]) * t)));
       };
-      const nAt = ev => film.grayAt(ev).map((d, c) => (d - curves[c].dmin) / curves[c].range);
-      const grayN = nAt(0), lo = nAt(-1), hi = nAt(1), contrast = copyContrast(film, pgamma);
+      const lo = nAt(-1), hi = nAt(1), contrast = copyContrast(film, pgamma);
       for (let it = 0; it < 90; it++) {
         offset += 0.6 * Math.log10(Math.max(1e-4, lum(print(grayN))) / 0.18) / pgamma;
         if (it % 2) { const slope = Math.log10(Math.max(1e-4, lum(print(hi))) / Math.max(1e-4, lum(print(lo)))) / 0.60206; gain = clamp(gain * Math.pow(contrast / Math.max(0.05, slope), 0.5), 0.25, 4); }
@@ -1999,9 +2011,13 @@
     function developCode(film, table, code, ev = 0, luces) {
       return develop(film, table, code.map(codeLight), ev, luces, code);
     }
+    // En plata no hay LUCES. La hipótesis de blanco recortado pide
+    // que las tres bandas entren en el último paso de luz a la vez.
+    const silverLift = rgb => 1 + 7 * smooth(.5,1,rgb[0]) * smooth(.5,1,rgb[1]) * smooth(.5,1,rgb[2]);
     function develop(film, table, rgb, ev = 0, luces, code) {
       const lu = lucesOf(film, luces);
-      const lift = lu ? liftOf(lu, rgb, code) : code ? 1 + 7 * smooth(.9, 1, Math.max(...code)) ** 3 : 1;
+      const lift = lu ? liftOf(lu, rgb, code) : !code ? 1 : F83.foco && film.mono ? silverLift(rgb)
+        : 1 + 7 * smooth(.9, 1, Math.max(...code)) ** 3;
       const gain = Math.pow(2, ev - film.push) / 0.18 * lift * (code ? cameraGain() : 1), H = mul3(film.E, rgb).map(v => Math.max(1e-6, v * gain));
       const x = H.map(v => Math.log10(v));
       // El freno entre capas. La curva de la ficha de cada capa ya trae el freno de un gris (las tres
@@ -2026,7 +2042,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, grainReader, colorGrain, toeWhite, toeColor, matchLight, projectColor, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, inGamut, hueOf, hueScale, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, silverLift, grainReader, colorGrain, toeWhite, toeColor, matchLight, projectColor, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, inGamut, hueOf, hueScale, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -2216,9 +2232,15 @@
   }
   // Especializar solo las variantes de exposición directa. Con la llave
   // apagada el compilador recibe literalmente el programa anterior.
-  function inputSource(src, lu) {
+  const silverLamp = {
+    gain: physics.silverLift,
+    source: src => src.replace(/float over = smoothstep\([^;]+;/, 'vec3 over = smoothstep(.5, 1., lin);')
+      .replace('over * over * over', 'over.r * over.g * over.b'),
+  };
+  function inputSource(src, lu, white) {
     if (F83.entrada) src = src.replace('pow(c, vec3(2.2))',
       'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))');
+    if (white) src = white.source(src);
     if (lu?.lamp) src = lampSource(src, lu);
     return src;
   }
@@ -2330,6 +2352,20 @@
   // Segmento circular que sobresale de una celda. La cuadratura de un
   // nodo conserva ∫α e ∫α², con α la fracción del disco en la celda vecina.
   // Usar el mismo desplazamiento local del DIR a ambos lados de la frontera.
+  const SILVER_EDGE = `
+      float silverFree(vec2 d, float shiftH) {
+        float h = textureLod(uH, vUv + d, 0.).r;
+        float n = curveAt(shiftH + log(max(h,1.e-6)) * .4342944819).r;
+        return pow(max(1.-n,1.e-6),.32093891);
+      }
+      vec3 germEdge(vec3 n, vec3 xe) {
+        vec2 d = 1./uRes;
+        float free0 = max(1.-n.r,1.e-6);
+        float shiftH = xe.r - log(max(textureLod(uH, vUv, 0.).r,1.e-6)) * .4342944819;
+        float neighbors = silverFree(vec2(d.x,0.), shiftH) + silverFree(vec2(-d.x,0.), shiftH)
+                        + silverFree(vec2(0.,d.y), shiftH) + silverFree(vec2(0.,-d.y), shiftH);
+        return vec3(uRadius.r * .66120556 * (4.*free0 - pow(free0,.67906109)*neighbors));
+      }`;
   const GERM_EDGE = `
       vec3 neighborFree(vec2 d, vec3 shiftH) {
         vec3 h = textureLod(uH, vUv + d, 0.).rgb;
@@ -2610,7 +2646,7 @@ ${PHASE_MODES}
         vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
         return mix(mix(gauss1(i, salt), gauss1(i + vec2(1., 0.), salt), f.x), mix(gauss1(i + vec2(0., 1.), salt), gauss1(i + vec2(1., 1.), salt), f.x), f.y) * 1.5;
       }
-      ${germs ? GERM + (simple ? '' : GERM_EDGE) + (silver && plata ? GRANO_COLOR : '') : grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
+      ${germs ? GERM + (simple ? '' : silver ? SILVER_EDGE : GERM_EDGE) + (silver && plata ? GRANO_COLOR : '') : grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
       // LUCES: el matiz en el hombro de la copia (ver «keepHue» en la física). uMatiz = (fuerza, rodilla en la tabla).
       uniform vec2 uMatiz;${tone ? ' uniform float uHueScale;' : ''}
       vec3 linDe(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
@@ -2649,7 +2685,10 @@ ${gamut ? `        vec3 d = c-o;
         // curva de la ficha de una capa ya trae el freno de un gris (las tres capas expuestas como ella);
         // se añade la diferencia con ese gris. Un gris no cambia; un color gana pureza; y como el
         // inhibidor se difunde unas micras, los bordes se marcan.
-        ${diffuse ? `vec3 dr = curveAt(x.r), dg = curveAt(x.g), db = curveAt(x.b);
+        ${silver && !simple ? `// En plata E y las curvas son tres copias. El DIR es diagonal.
+        float local = curveAt(x.r).r * uRange.r;
+        float spread = texture(uSpread, vUv).r * uRange.r;
+        vec3 xe = vec3(x.r - uDirR.r * (spread - local));` : diffuse ? `vec3 dr = curveAt(x.r), dg = curveAt(x.g), db = curveAt(x.b);
         vec3 localD = vec3(dr.r, dg.g, db.b);
         vec3 spread = mix(localD, texture(uSpread, vUv).rgb, uDiffusion.x) * uRange;
         vec3 bath = mix(localD, texture(uBath, vUv).rgb, uDiffusion.y) * uRange;
@@ -2660,7 +2699,7 @@ ${gamut ? `        vec3 d = c-o;
         // tiene al lado (décimas de milímetro). Junto a una zona densa se revela menos; junto a una clara, más.
         // Es el contraste local de la película —el relieve—, y una zona lisa no cambia.
         xe -= uEdge * dot(texture(uBath, vUv).rgb * uRange - spread, vec3(1. / 3.));`}`}
-        vec3 n = curve(xe);${toe ? ' vec3 cleanN = n;' : ''}
+        ${silver && !simple ? 'vec3 n = vec3(curveAt(xe.r).r);' : 'vec3 n = curve(xe);'}${toe ? ' vec3 cleanN = n;' : ''}
         if (uMode > 1.5) { o = vec4(clamp((x + 3.) / 6., 0., 1.), 1.); return; }       // (pruebas: la exposición)
         ${adj ? 'n += adyacencia();' : ''}
         // D · el grano: dos tamaños de grumo; su fuerza sale de la tabla (cristales revelados) y del formato
@@ -3239,6 +3278,7 @@ ${gamut ? `        vec3 d = c-o;
     const camEv = o.camEv || 0, cameraGain = physics.cameraGain();
     const hasAccum = !!(G.float && o.hdr && o.hdr.accumTex);
     const hasHdr = !!(G.float && !hasAccum && o.hdr && o.hdr.dark), hasProt = !!(G.float && !hasAccum && !hasHdr && Math.abs(camEv) > 0.005);
+    const white = F83.foco && film.mono && !hasHdr && !hasProt && !hasAccum ? silverLamp : null;
     const common = prog => {
       gl.useProgram(prog.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.tex.curves); gl.uniform1i(prog.u.uCurves, 0);
@@ -3277,7 +3317,7 @@ ${gamut ? `        vec3 d = c-o;
         const optSrc = globalThis.flipObturador.prepareOpticaSrc(gl, o.hdr, w, h, G.tex.crf);
         opt = globalThis.flipFilmOptica.run(gl, optSrc, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: [0, 0, 1, 1], mirror: false, luces: lu });
       } else if (!hasAccum) {
-        opt = globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu, entrada: F83.entrada, foco: !!lu?.lamp, protegida: hasHdr || hasProt });
+        opt = globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu, entrada: F83.entrada, foco: !!lu?.lamp, plata: white, protegida: hasHdr || hasProt });
       }
     }
     G.optica = opt ? { active: true, passes: opt.passes, backend: opt.backend, size: opt.size } : NO_OPTICA;
@@ -3351,8 +3391,8 @@ ${gamut ? `        vec3 d = c-o;
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } else {
         const name = 'expose' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '');
-        const id = name + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : lu?.lamp ? 'Lamp' : '');
-        const X = G.prog[id] || (G.prog[id] = program(gl, inputSource(FRAG[name], lu)));
+        const id = name + (F83.entrada ? 'Srgb' : '') + (white ? 'White' : lu?.foco ? 'Foco' : lu?.lamp ? 'Lamp' : '');
+        const X = G.prog[id] || (G.prog[id] = program(gl, inputSource(FRAG[name], lu, white)));
         target(inputTarget, w, h); common(X); exposing(X, opt);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         // (una foto ya no vuelve a leer la fuente: su copia en la gráfica, del tamaño de la toma, se suelta
@@ -3465,7 +3505,11 @@ ${gamut ? `        vec3 d = c-o;
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       // 4 · el inhibidor se difunde unas micras (da el borde marcado de la película)
       const ds = stock.dirRadius / upp / 2;
-      gl.bindTexture(gl.TEXTURE_2D, G.tex.first); gl.generateMipmap(gl.TEXTURE_2D);
+      // El DIR sin baño consume solo LOD 0. No fabricar los niveles no leídos.
+      const oneLevel = F83.grano && film.mono && !stock.edge;
+      gl.bindTexture(gl.TEXTURE_2D, G.tex.first);
+      if (oneLevel) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      else gl.generateMipmap(gl.TEXTURE_2D);
       if (diffusion) {
         const diffuse = ({ m, sigma }, aux, dst) => {
           if (!sigma) return 'first';
@@ -3483,6 +3527,7 @@ ${gamut ? `        vec3 d = c-o;
         const d = (lens || scan) && !rays && G.size.a[0] === hw && G.size.a[1] === hh ? 'a' : 'd';
         if (scan && d === 'a' && G.size.d[0] > 1) suelta(['d'], true);
         blur('first', d, hw, hh, 1 / hw, 0, 0, ds);
+        if (oneLevel) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
         blur(d, 'spread', hw, hh, 0, 1 / hh, 0, ds);
         // 4b · el baño: la misma densidad, promediada a la distancia a la que se gasta el revelador
         if (stock.edge) {
@@ -3501,7 +3546,7 @@ ${gamut ? `        vec3 d = c-o;
     const polvo = polvoTexture(gl, o, w, h, format, cineFrame);
     const inPaper = G.float && G.prog.paper && film.stock.kind === 'negative' && !o.mode &&
       (scan || (!physics.PAPERS[paperIx]?.cine && !o.live && 0.566 * PAPER_WALK * Math.max(w, h) >= physics.SCATTER_MIN));
-    const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '') + (lu?.foco ? 'Foco' : lu?.lamp ? 'Lamp' : '');
+    const finalKey = G.float ? 'final' : 'final' + (lu ? 'Luces' : '') + (opt ? 'Opt' : '') + (F83.entrada ? 'Srgb' : '') + (white ? 'White' : lu?.foco ? 'Foco' : lu?.lamp ? 'Lamp' : '');
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const germs = F83.grano && !format.small && o.grain !== false;
     const silver = germs && film.mono && !o.mode;
@@ -3514,14 +3559,14 @@ ${gamut ? `        vec3 d = c-o;
     const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '') + (gamut ? 'Gamut' : '') + (tone ? 'Tone' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut, tone), G.float ? null : lu), set.grid)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut, tone), G.float ? null : lu, G.float ? null : white), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
       density = adj.target(gl, 'densidad', w, h, G.float);
       const name = 'densidad' + finalKey + (set.grid ? '83' : '');
       const D = G.prog[name] || (G.prog[name] = program(gl, gridSource(G.float ? FRAG.first.replace('vUv, 1.', 'vUv, 0.')
-        : HEAD + inputSource(opt ? withOpt(lu ? EXPOSE_LUCES : EXPOSE) : lu ? EXPOSE_LUCES : EXPOSE, lu)
+        : HEAD + inputSource(opt ? withOpt(lu ? EXPOSE_LUCES : EXPOSE) : lu ? EXPOSE_LUCES : EXPOSE, lu, white)
           + 'void main() { o = vec4(curve(log10v(exposure(vUv))), 1.); }', set.grid)));
       common(D);
       if (G.float) {
@@ -3563,7 +3608,12 @@ ${gamut ? `        vec3 d = c-o;
     // La fuerza baja con el lado físico de la celda. En foto de plata se fija su área.
     const cell = plata ? SILVER_UM * silverScale(format) / upp : Math.max(1, 11 / upp), calm = stock.grain.calm && format.mm < stock.grain.calm.below ? stock.grain.calm.by : 1, soften = 1 / Math.sqrt(calm);
     gl.uniform3f(P.u.uNoise, o.grain === false ? 0 : 1, cell, soften / (cell * upp));
-    if (plata) gl.uniform1f(P.u.uSilverMean, silverMean(set, upp, SILVER_UM * silverScale(format)));
+    if (plata) {
+      const um = SILVER_UM * silverScale(format);
+      if (silver && (set.center?.upp !== upp || set.center.um !== um))
+        set.center = { upp, um, mean: silverMean(set, upp, um) };
+      gl.uniform1f(P.u.uSilverMean, silver ? set.center.mean : silverMean(set, upp, um));
+    }
     if (nubes && !germs) {
       const nube = physics.cloudOf(stock);
       gl.uniform3f(P.u.uGrainPx, nube.um[0] / upp, nube.um[1] / upp, nube.um[2] / upp);

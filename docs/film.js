@@ -37,7 +37,7 @@
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -47,7 +47,14 @@
     // El espectro visible, cada 5 nm.
     const L0 = 380, STEP = 5, N = 69;                              // 380 … 720 nm
     const LAM = Float64Array.from({ length: N }, (_, i) => L0 + i * STEP);
-    const spec = fn => Float64Array.from(LAM, fn);
+    const spec = fn => {
+      if (!F83.tablas) return Float64Array.from(LAM, fn);
+      // La cuadrícula es fija. Recorrerla en el mismo orden evita crear
+      // un iterador y una lista de 69 números para cada punto de la copia.
+      const a = new Float64Array(N);
+      for (let i = 0; i < N; i++) a[i] = fn(LAM[i], i);
+      return a;
+    };
     // Gaussiana de dos anchos (uno a cada lado del pico).
     const lobe = (x, mu, s1, s2) => { const t = (x - mu) / (x < mu ? s1 : s2); return Math.exp(-0.5 * t * t); };
     const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1553,7 +1560,7 @@
     const [key, push, paper, filter, toner, calibracion = 'fabrica', cyan = 0, magenta = 0, yellow = 0, copy = 0] = fields.split(':');
     const escaner = +paper === physics.SCAN;
     const { grade, cine } = physics.PAPERS[escaner ? 1 : +paper];
-    return { [TABLE_FLAGS]: { escaner, curvas: marks.includes('C') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
+    return { [TABLE_FLAGS]: { escaner, curvas: marks.includes('C'), tablas: marks.includes('T') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
   }
   function printData(film, options) {
     return physics.printTable(film, 32, options.grade, options.toner, options).data;
@@ -1567,6 +1574,7 @@
   if (typeof window === 'undefined' && !archiveWorker) {
     self.onmessage = event => {
       const id = event.data, options = tableOptions(id);
+      F83.tablas = options[TABLE_FLAGS].tablas;
       const data = printData(physics.prepare(options.key, options), options);
       self.postMessage({ id, data }, [data.buffer]);
     };
@@ -2259,7 +2267,8 @@
     const id = [key, push, p, mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':');
     const profile = profileId(key, stock), copy = kind === 'negative' ? printKey || '' : '';
     const name = profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
-    return F83.curvas && physics.hasWedge(key, stock) ? name + '@C' : name;
+    const marks = (F83.curvas && physics.hasWedge(key, stock) ? 'C' : '') + (F83.tablas ? 'T' : '');
+    return marks ? name + '@' + marks : name;
   };
   // Deja en la GPU las tablas de esa película. Si aún se están calculando: con «sync» las calcula en el
   // acto; sin él, devuelve la película que ya estaba cargada (o nada, si no había ninguna).

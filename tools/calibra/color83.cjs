@@ -42,15 +42,20 @@ function camera(key,names=[],lut=false,opts={},prepared=null) {
     }
     return rgb;
   }
+  const printRef=link?n=>reference(link(n).slice(0,3)):table.printRef||print;
+  function proof(H,xe) {
+    const rgb=positive(xe.map(at));
+    return P.toeColor ? P.toeColor(film,H,xe,opts.ev||0,rgb,at,printRef,project) : rgb;
+  }
   function pixel(code) {
     const a=P.developCode(film,lut?null:table,code.map(c=>c/255),opts.ev||0,opts.luces);
     if (!lut) return a.print.map(v=>P.clamp(v,0,1));
     const x=a.H.map(v=>Math.log10(Math.max(1e-6,f16(v))));
     const first=x.map((v,c)=>f16(at(v,c)));
     const xe=x.map((v,c)=>v-dir[c].reduce((s,b,j)=>s+b*(first[j]-at(v,j))*range[j],0));
-    return positive(xe.map(at));
+    return proof(a.H.map(f16),xe);
   }
-  return {film,table,lu,print,positive,pixel,at,curve};
+  return {film,table,lu,print,positive,proof,pixel,at,curve};
 }
 function compare(base,now) {
   const center=gray(118), a=lab(base(center)), b=lab(now(center));

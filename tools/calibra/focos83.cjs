@@ -45,7 +45,7 @@ function positive(cam,h) {
   const n=cam.film.stock.dir,cv=cam.film.curves,x=h.map(v=>Math.log10(Math.max(1e-6,v)));
   const first=x.map((v,c)=>f16(cam.at(v,c)));
   const y=x.map((v,c)=>v-n[c].reduce((s,b,j)=>s+b*(first[j]-cam.at(v,j))*cv[j].range,0));
-  return cam.positive(y.map(cam.at));
+  return cam.proof(h,y);
 }
 function report(factory,stocks=main,names=['tablas','entrada','curvas','hombro']) {
   row(['stock','dentro','anillo','fuera','diferencia','Hroja','Hverde','Hazul','cercaR','cercaG','cercaB','lejosR','lejosG','lejosB','centroR','centroG','centroB','saltosR','≤0','R32','R128','R192','R224','R240','R250','R255']);

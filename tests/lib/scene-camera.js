@@ -271,9 +271,11 @@
     let previousSlot = -1, lastLongFrame = 0;
     const tick = () => {
       if (!alive || live.obedece) return;
-      if (live.obturador?.cuadroLargo && sensor.shutter.mode === 'manual') {
+      // «autoLento» (ms): el automático de un teléfono con poca luz, que alarga el cuadro; en manual manda su tiempo.
+      const lento = live.obturador?.siempreLento || (live.obturador?.autoLento && sensor.shutter.mode === 'continuous' ? live.obturador.autoLento : 0);
+      if (lento || (live.obturador?.cuadroLargo && sensor.shutter.mode === 'manual')) {
         const t = performance.now();
-        if (t-lastLongFrame < sensor.shutter.time/10) { requestAnimationFrame(tick); return; }
+        if (t-lastLongFrame < (lento ? lento - 4 : sensor.shutter.time/10)) { requestAnimationFrame(tick); return; }
         lastLongFrame = t;
       } else lastLongFrame = performance.now();
       if (live.obturador?.reloj) {

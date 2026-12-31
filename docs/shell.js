@@ -871,6 +871,7 @@
     if (bajaSola()) { _downloadBlob(blob, filename); return 'descarga'; }
     return '';
   }
+  const _pesoToma = n => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round(n / 1048576) + ' MB');
   const originalSave = saveBlob;
   saveBlob = async function (blob, filename) {
     globalThis.flipTelemetria?.guardando(blob, blob?.type === 'image/jpeg' && /^flip_stage_/.test(filename));
@@ -883,7 +884,7 @@
       if (document.visibilityState === 'hidden' && typeof whenVisible === 'function') await whenVisible();
       return originalSave.call(this, blob, filename);
     }
-    let fuera = '', card = null;
+    let fuera = '', card = null, lleno = false;
     // Con la app en segundo plano (una toma que se cerró al salir): primero al carrete, que no depende de estar
     // a la vista y sobrevive a que el sistema descarte la pestaña; sale del teléfono cuando la app vuelve.
     if (document.visibilityState === 'hidden' && typeof whenVisible === 'function') {
@@ -902,11 +903,17 @@
     }
     try { fuera = await sacar(blob, filename); } catch (error) { globalThis.flipTelemetria?.error(error,'carrete'); }
     try { card = await flipCarrete.add(blob, filename, thumb, !!fuera); if (last && last.blob === blob) last.id = card.id; }
-    catch (error) { globalThis.flipTelemetria?.error(error,'carrete'); }
+    catch (error) { lleno = error?.message === 'lleno'; globalThis.flipTelemetria?.error(error,'carrete'); }
     globalThis.flipTelemetria?.evento('guardado',{resultado:card?'ok':'falla',via:'carrete'});
     if (fuera) globalThis.flipTelemetria?.evento('guardado',{resultado:'ok',via:fuera});
     // (ni cupo en el carrete ni salida sola: pasa en iPhone con el carrete lleno de tomas que no han ido a Fotos)
     if (!card && !fuera) { flipToast('El carrete está lleno: lleva tomas a Fotos o borra algunas. Esta se bajó aparte.', 4200); _downloadBlob(blob, filename); globalThis.flipTelemetria?.evento('guardado',{resultado:'ok',via:'descarga'}); }
+    // Salió del teléfono pero no entró al carrete: se dice dónde quedó (si no, parecía que la toma se había perdido).
+    else if (!card) {
+      const donde = fuera === 'carpeta' ? 'tu carpeta' : 'Descargas', pesa = blob.size > flipCarrete.MAX_BYTES;
+      flipToast(pesa ? `Esta toma pesa ${_pesoToma(blob.size)} y no cabe en el carrete. Está en ${donde}.`
+        : lleno ? `El carrete está lleno. Esta toma está en ${donde}.` : `Esta toma no entró al carrete. Está en ${donde}.`, 5200);
+    }
     await syncRoll();
   };
   function remember(blob, filename) {

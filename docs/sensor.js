@@ -202,6 +202,7 @@ out vec2 vP; void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); vP =
     const size = frame.allocationSize();
     if (!state.raw || state.raw.length < size) state.raw = new Uint8Array(size);
     const layout = await frame.copyTo(state.raw);
+    state.plano = { kind, layout, w, h, full: (frame.colorSpace || {}).fullRange === true };
     const k = Math.max(1, Math.floor(Math.min(w, h) / SHORT_SIDE));
     if (state.fino && k > 1 && finoPinta(state, kind, layout, w, h, frame.colorSpace || {})) {
       const c = frame.colorSpace || {};
@@ -318,6 +319,21 @@ out vec2 vP; void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); vP =
     return performance.now() - state.at <= maxAge ? state : null;
   }
 
+  // Luz media del último cuadro copiado, de una rejilla de n × n puntos de sus propios datos (0 a 1; «lut» la hace
+  // lineal). Grabando a 1080, sacarla del lienzo cuesta ~100 ms en un Pixel 10 —hay que esperar a la gráfica—; así, nada.
+  function luz(video, lut, n = 48) {
+    const st = current(video), p = st && st.plano;
+    if (!p) return null;
+    const raw = st.raw, { offset, stride } = p.layout[0], rgb = p.kind === 'rgb' || p.kind === 'bgr';
+    let s = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const px = Math.floor((x + 0.5) * p.w / n), i = offset + Math.floor((y + 0.5) * p.h / n) * stride + (rgb ? px * 4 + 1 : px);
+      const v = raw[i];
+      s += lut[rgb || p.full ? v : Math.max(0, Math.min(255, Math.round((v - 16) * 255 / 219)))];
+    }
+    return s / (n * n);
+  }
+
   // Al terminar, el cuadro entero sigue siendo el vigente hasta que llegue la primera copia chica, y entonces
   // la gráfica se suelta (los teléfonos cuentan los contextos vivos).
   function fino(video, si) {
@@ -381,7 +397,7 @@ out vec2 vP; void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); vP =
     read, prime, current, reset, planes, latestPlanes,
     planesUsable: video => supported && !(video && planeStates.get(video) && planeStates.get(video).disabled),
     coefficients,
-    fino, toma, llegado,
+    fino, toma, llegado, luz,
     // Para pruebas: convierte un VideoFrame suelto y devuelve su canvas.
     // («video»: opcional, lo que el vídeo dice medir; sirve para notar un cuadro girado)
     async convertFrame(frame, video, fino = false) {

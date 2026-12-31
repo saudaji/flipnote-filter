@@ -102,7 +102,7 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
     }
     console.log('✓ foto o video: las dos caen solas en el carrete');
 
-    // 6 · sin sitio en el carrete: la toma no se pierde (en iPhone se baja aparte y se avisa; en Android ya se bajó sola)
+    // 6 · sin sitio en el carrete: la toma no se pierde (en iPhone se baja aparte; en Android ya se bajó sola) y se dice dónde quedó
     const full = await page.evaluate(async () => {
       const real = flipCarrete.add; flipCarrete.add = async () => { throw new Error('lleno'); };
       const before = (await flipCarrete.stats()).count, blob = await renderCameraPhoto();
@@ -111,8 +111,28 @@ const IOS = ENGINE === 'webkit';        // (con el motor de Safari las pruebas s
       return { before, after: (await flipCarrete.stats()).count, aviso: [...document.querySelectorAll('.flip-toast')].some(t => /carrete está lleno/i.test(t.textContent)) };
     });
     await page.waitForTimeout(500);
-    assert.ok(full.before === full.after && downloads.filter(n => n === 'flip_cam_llena.jpg').length === 1 && full.aviso === IOS, 'con el carrete lleno la toma sale del aparato una vez, y solo se avisa donde no salió sola: ' + JSON.stringify([full, downloads]));
-    console.log('✓ con el carrete lleno, la toma no se pierde');
+    assert.ok(full.before === full.after && downloads.filter(n => n === 'flip_cam_llena.jpg').length === 1 && full.aviso, 'con el carrete lleno la toma sale del aparato una vez y se avisa: ' + JSON.stringify([full, downloads]));
+    // …y una toma que por sí sola pesa más que el carrete dice cuánto pesa y dónde quedó, con el carrete como estaba
+    const pesada = await page.evaluate(async () => {
+      document.querySelectorAll('.flip-toast').forEach(t => t.remove());
+      const antes = (await flipCarrete.stats()).count, blob = await renderCameraPhoto();
+      Object.defineProperty(blob, 'size', { value: 1290080359 });
+      await saveBlob(blob, 'flip_cam_pesada.jpg');
+      return { antes, luego: (await flipCarrete.stats()).count, aviso: [...document.querySelectorAll('.flip-toast')].map(t => t.textContent) };
+    });
+    assert.equal(pesada.antes, pesada.luego, 'la toma pesada no entra ni saca a otras');
+    if (!IOS) assert.deepEqual(pesada.aviso, ['Esta toma pesa 1.2 GB y no cabe en el carrete. Está en Descargas.'], 'el aviso de la toma pesada');
+    // (y se lee: con las texturas ya puestas, la letra se despega de su fondo)
+    await page.waitForFunction(() => document.body.classList.contains('si-bordes-listos'), null, { timeout: 15000 });
+    const tonos = await page.evaluate(() => {
+      flipToast('Está en Descargas.', 3000);
+      const n = [...document.querySelectorAll('.flip-toast')].at(-1), v = c => { const [r, g, b, a = 1] = c.match(/[\d.]+/g).map(Number); return a ? 0.2126 * r + 0.7152 * g + 0.0722 * b : null; };
+      return [v(getComputedStyle(n).color), v(getComputedStyle(n, '::before').backgroundColor) ?? v(getComputedStyle(n).backgroundColor)];
+    });
+    assert.ok(Math.abs(tonos[0] - tonos[1]) > 120, 'el aviso se lee: ' + tonos);
+    await page.waitForTimeout(500);
+    assert.equal(downloads.filter(n => n === 'flip_cam_pesada.jpg').length, 1, 'la toma pesada se baja una vez');
+    console.log('✓ con el carrete lleno, la toma no se pierde y se avisa');
 
     // 7 · la carpeta (donde el navegador deja abrir una; un iPhone no): se elige UNA vez y desde entonces
     //     cada toma se escribe ahí sola, sin descarga. La carpeta, de mentira: guarda en el almacén privado.

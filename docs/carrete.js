@@ -255,6 +255,6 @@ const flipCarrete = (() => {
     remove: ids => drop([].concat(ids)),
     list: async () => (await load()).map(c => ({ ...c })),
     stats: async () => { const list = await load(); return { count: list.length, pending: list.filter(c => !c.saved).length, bytes: list.reduce((sum, c) => sum + c.size, 0), persistent: !memory }; },
-    MAX_ITEMS,
+    MAX_ITEMS, MAX_BYTES,
   };
 })();

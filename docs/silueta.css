@@ -1321,7 +1321,8 @@ body[data-piel="interfaz"].si-bordes-listos :is(#recorrido, .flip-toast)::before
   border: 1.6px solid transparent; border-image: var(--si-f-carta) var(--si-sl-22) fill / 24px / var(--si-borde-outset) repeat;
   background: var(--si-carta) padding-box;
 }
-body[data-piel="interfaz"].si-bordes-listos .flip-toast::before {
+/* (con el peso de la regla de arriba, que lleva un id: sin él ganaba el fondo claro de la carta y el aviso salía crema sobre crema) */
+body[data-piel="interfaz"].si-bordes-listos :is(#recorrido, .flip-toast).flip-toast::before {
   background: var(--si-visor-pildora) padding-box; border-image-source: var(--si-f-pildora);
 }
 body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"]) :is(#recorrido, .flip-toast, .rest-note)::after {
@@ -1330,6 +1331,6 @@ body[data-piel="interfaz"].si-bordes-listos.si-grano-piezas:not([data-grano="no"
   background: var(--si-g-carta) 0 0 / var(--si-grano-tam) var(--si-grano-tam) repeat !important;
   opacity: var(--si-grano-intensidad) !important;
 }
-body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(.flip-toast, .rest-note)::after {
+body[data-piel="interfaz"].si-grano-piezas:not([data-grano="no"]) :is(#recorrido, .flip-toast, .rest-note):is(.flip-toast, .rest-note)::after {
   background-image: var(--si-g-visor-pildora) !important;
 }

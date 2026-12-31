@@ -43,7 +43,7 @@ for(const key of list) {
       assert.ok(cam.table.coord.every(x=>x<=0x3c00));
       assert.deepEqual(ref.table.data,cam.table.data);
       if(both&&process.argv.includes('--worker')){
-        if(cam.film.reversal){
+        if(cam.film.reversal||params.cine){
           verify(camera(key,all.filter(k=>k!=='positiva'),true,params),key,paper);
           flags(names);
           verify(cam,key,paper,true);

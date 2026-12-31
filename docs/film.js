@@ -1497,7 +1497,7 @@
         });
       };
     }
-    function matchWedge(film, make, print, switches) {
+    function matchWedge(film, make, print, switches, cine) {
       const previous = prepare(film.key, { push: film.push, [TABLE_FLAGS]: {} }, film.stock);
       const map = corresponding(film, previous);
       const Y = c => .2126*c[0] + .7152*c[1] + .0722*c[2];
@@ -1539,6 +1539,21 @@
             return y > .18 && y < 1 ? y + .82*a*bump((y-.18)/.82) : y;
           };
         } else projection = light;
+      } else if (switches.positiva && cine) {
+        // Perfil del proyector bajo −1 EV. Se mide con la copiadora
+        // centrada, sin volver a equilibrarla al mover los filtros.
+        const neutral = cine.copy || cine.cyan || cine.magenta || cine.yellow ? cinePrint(film, {}).print : print;
+        const patch = (f, show, ev) => Y(show(f.grayAt(ev).map((d,i) => (d-f.curves[i].dmin)/f.curves[i].range)));
+        const b = Y(neutral(x3(0))), e = patch(film, neutral, -1);
+        const z = patch(film, neutral, -2), target = patch(previous, cinePrint(previous, {}).print, -2);
+        if (b < z && z < target && target < e) {
+          // g(u) = 1 − (1−u)/(1+a·u(1−u)), creciente, g′(1)=1.
+          const x = (z-b)/(e-b), a = (target-z)/((e-target)*x*(1-x));
+          projection = v => {
+            const y = Y(v), u = (y-b)/(e-b);
+            return u > 0 && u < 1 ? e - (e-y)/(1+a*u*(1-u)) : y;
+          };
+        }
       }
       return { map, previous, light: n => projection(print(n)) };
     }
@@ -1593,7 +1608,10 @@
       const make = film => film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film, !!switches.hombro) : switches.escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const made = make(film);
       const image = made.print;
-      if (film.curve83 && !film.mono) return projectionTable(film, size, grade, toner, opts, made, matchWedge(film, make, image, switches), grid83);
+      if (film.curve83 && !film.mono) {
+        const cine = opts.cine && !(switches.escaner && opts.escaner) ? opts : null;
+        return projectionTable(film, size, grade, toner, opts, made, matchWedge(film, make, image, switches, cine), grid83);
+      }
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
@@ -3193,7 +3211,8 @@ ${gamut ? `        vec3 d = c-o;
     const profile = profileId(key, stock), copy = kind === 'negative' ? printKey || '' : '';
     const name = profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
     const marks = (F83.curvas && physics.hasWedge(key, stock) ? 'C' : '') + (F83.tablas ? 'T' : '') + (F83.hombro && kind === 'reversal' ? 'H' : '') + (F83.entrada && mono ? 'E' : '');
-    const positive = F83.positiva && marks.includes('C') && marks.includes('H');
+    const positive = F83.positiva && marks.includes('C') &&
+      (marks.includes('H') || (kind === 'negative' && physics.PAPERS[p]?.cine));
     return marks ? name + '@' + marks + (positive ? 'P' : '') : name;
   };
   // Deja en la GPU las tablas de esa película. Si aún se están calculando: con «sync» las calcula en el

@@ -31,10 +31,10 @@ function from(cam,opts={},mode='normal') {
     if(mode==='normal')return cam.pixel(c);
     const a=P.developCode(cam.film,null,c.map(t=>t/255),ev,opts.luces);
     if(mode==='sinMatiz')return cam.print(a.n).map(v=>P.clamp(v,0,1));
-    if(mode==='soloCubo')return cam.positive(a.n,true).map(v=>P.clamp(v,0,1));
+    if(mode==='soloCubo')return cam.positive(a.n,true,a.H).map(v=>P.clamp(v,0,1));
     if(mode==='sinDIR'){
       const x=a.H.map(v=>Math.log10(v));
-      return cam.positive(x.map(at)).map(v=>P.clamp(v,0,1));
+      return cam.positive(x.map(at),false,a.H).map(v=>P.clamp(v,0,1));
     }
     throw Error(mode);
   }));

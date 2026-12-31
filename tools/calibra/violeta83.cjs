@@ -44,7 +44,8 @@ function header(verbose){
 function report(verbose){
   header(verbose);
   const test=profile(stock,readings());
-  for(const [group,names]of Object.entries({origen:[],entrada:['entrada'],sinFoco:all.filter(x=>x!=='foco'),todo:all})){
+  for(const [group,names]of Object.entries({origen:[],entrada:['entrada'],sinFoco:all.filter(x=>x!=='foco'),
+    ...(all.includes('matiz')?{sola:['matiz'],sin:all.filter(x=>x!=='matiz')}:{}),todo:all})){
     flags(names);const f=P.prepare(stock);
     describe(group,trials(f,names),verbose);
     describe(group+'-bandas',trials(f,names,old,test.stock),verbose);
@@ -53,7 +54,8 @@ function report(verbose){
 }
 async function compare(open){
   row(['ref','grupo','i','j','R','G','B','Rx','Gx','Bx','ΔE00','hLab','hOK']);
-  for(const [ref,sets]of [[base,{origen:[]}],['ec52ac2',{ec:all}],['33d3797',{previo:all}],['actual',{off:[],...(all.includes('espectro')?{sola:['espectro'],sin:all.filter(x=>x!=='espectro')}:{}),todo:all}]]){
+  for(const [ref,sets]of [[base,{origen:[]}],['ec52ac2',{ec:all}],['33d3797',{previo:all}],['actual',{off:[],...(all.includes('matiz')?{sola:['matiz'],sin:all.filter(x=>x!=='matiz')}:{}),
+    ...(all.includes('espectro')?{espectro:['espectro'],sinEspectro:all.filter(x=>x!=='espectro')}:{}),todo:all}]]){
     const page=await open(ref);
     for(const [group,names]of Object.entries(sets)){
       const rgb=await page.evaluate(send,{key:stock,names,opts:{grain:false},colors:targets.map(c=>c.map(Math.round)),cols:3,patch:256,inside:32});

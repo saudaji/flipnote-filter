@@ -39,7 +39,7 @@
   const PRINT_EDGE = 2560;
   const PAPER_WALK = 0.00055;  // radio de la difusión por lado de la imagen
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false, halo: false, foco: false, dir: false, objetivo: false, gama: false, matiz: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -1948,6 +1948,17 @@
     // no se deslava por esto.
     const oklabOf = c => { const q = [0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2], 0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2], 0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]].map(v => Math.cbrt(Math.max(0, v))); return [0.2104542553 * q[0] + 0.7936177850 * q[1] - 0.0040720468 * q[2], 1.9779984951 * q[0] - 2.4285922050 * q[1] + 0.4505937099 * q[2], 0.0259040371 * q[0] + 0.7827717662 * q[1] - 0.8086757660 * q[2]]; };
     const rgbOfLab = ([L, a, b]) => { const q = [L + 0.3963377774 * a + 0.2158037573 * b, L - 0.1055613458 * a - 0.0638541728 * b, L - 0.0894841775 * a - 1.2914855480 * b].map(v => v * v * v); return [4.0767416621 * q[0] - 3.3077115913 * q[1] + 0.2309699292 * q[2], -1.2684380046 * q[0] + 2.6097574011 * q[1] - 0.3413193965 * q[2], -0.0041960863 * q[0] - 0.7034186147 * q[1] + 1.7076147010 * q[2]]; };
+    // F5 · Una capa por sí sola puede superar la rodilla sin que haya
+    // una luz alta. En tal caso la referencia baja pierde las otras dos
+    // capas. Ponderar su uso por la exposición conjunta respecto del gris
+    // que centrará la ampliadora. En diapositiva no hay recentrado por EV.
+    const hueScale = (film, ev) => 2**(film.push - (film.reversal ? 0 : ev));
+    function hueOf(film, H, ev, lu) {
+      const strength = lu?.hue || 0;
+      if (!F83.matiz || !strength || film.key === 'OCASO400') return strength;
+      const y = .2126*H[0] + .7152*H[1] + .0722*H[2];
+      return strength * smooth(0, 2, y*hueScale(film, ev));
+    }
     // F10 · Si o ya está en el borde, intersectar el rayo o→c con el
     // cubo cambia de todo a nada al rozar una cara. Penalizar el exceso en
     // luz con unidad el cambio RMS pedido. Para Δ=c−o y s de 0 a 1 minimizar
@@ -2002,8 +2013,12 @@
       const D = eff.map((v, c) => film.curves[c].D(v));
       const shift = film.shiftAt(ev);
       const n = D.map((d, c) => clamp((d - film.curves[c].dmin) / film.curves[c].range - shift[c], 0, 1));
-      let print = table?.project ? table.project(n, lu?.hue || 0) : table ? table.print(n) : null;
-      if (!table?.project && print && lu && lu.hue > 0) { const over = Math.max(...n) - lu.knee; if (over > 0) print = keepHue(print, table.print(n.map(v => Math.max(0, v - over))), lu.hue, F83.gama && film.key !== 'OCASO400'); }
+      const strength = hueOf(film, H, ev, lu);
+      let print = table?.project ? table.project(n, strength) : table ? table.print(n) : null;
+      if (!table?.project && print && strength > 0) {
+        const over = Math.max(...n) - lu.knee;
+        if (over > 0) print = keepHue(print, table.print(n.map(v => Math.max(0, v - over))), strength, F83.gama && film.key !== 'OCASO400');
+      }
       if (code && print && F83.entrada && !film.mono && !film.reversal) {
         const sample = (v,i) => d(i,v) / film.curves[i].range;
         print = toeColor(film, H, eff, ev, print, sample, table.printRef || table.print, table.project);
@@ -2011,7 +2026,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, grainReader, colorGrain, toeWhite, toeColor, matchLight, projectColor, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, inGamut, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, grainReader, colorGrain, toeWhite, toeColor, matchLight, projectColor, lensOf, diffusionOf, RINGS, fresnel, haloBase, haloOf, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, inGamut, hueOf, hueScale, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -2540,7 +2555,7 @@ ${PHASE_MODES}
     first: HEAD + HALATION + `
       uniform sampler2D uH; uniform vec3 uK;
       void main() { o = vec4(curve(log10v(mix(textureLod(uH, vUv, 1.).rgb, halo(), uK))), 1.); }`,
-    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver, gamut) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
+    final: (simple, luces, opt, adj, grano, plata, polvo, germs, diffuse, project, toe, reader, resized, silver, gamut, tone) => HEAD + (simple ? (opt ? withOpt(luces ? EXPOSE_LUCES : EXPOSE) : (luces ? EXPOSE_LUCES : EXPOSE)) : HALATION + 'uniform sampler2D uH, uSpread, uBath; uniform float uEdge;') + (adj?.uniforms || '') + (diffuse ? 'uniform vec2 uDiffusion;' : '') + (polvo ? POLVO_GLSL : '') + `
       uniform sampler3D uPrint;${project ? ' uniform sampler3D uLink;' : ''} uniform vec3 uK, uRange, uShift, uNoise;   // uNoise = (¿grano?, lado del grumo en puntos, 1/lado en micras)
       uniform vec2 uSeeds;   // x: tramado de salida, y: grano del negativo
       uniform vec3 uDirR, uDirG, uDirB; uniform float uMode, uMono, uDither, uHalfOut; uniform vec2 uRes, uTie, uCsf, uPrintAt;   // uPrintAt: cómo leer la tabla de copia de N lados ((N − 1)/N, 1/2N)   // uTie.x = raíz de lo que comparten las capas; uCsf = cuánto color fino queda (rojo-verde, azul-amarillo)
@@ -2597,7 +2612,7 @@ ${PHASE_MODES}
       }
       ${germs ? GERM + (simple ? '' : GERM_EDGE) + (silver && plata ? GRANO_COLOR : '') : grano || plata ? GRANO_COLOR : ''}${plata ? 'uniform float uSilverMean;' : ''}
       // LUCES: el matiz en el hombro de la copia (ver «keepHue» en la física). uMatiz = (fuerza, rodilla en la tabla).
-      uniform vec2 uMatiz;
+      uniform vec2 uMatiz;${tone ? ' uniform float uHueScale;' : ''}
       vec3 linDe(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
       vec3 srgbDe(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
       ${toe ? 'uniform vec3 uWhite; uniform float uGain83;' : ''}${toe || reader ? MATCH_LIGHT : ''}${reader ? PRINT_GRAIN(project) : ''}${resized ? READ_DITHER : ''}vec3 oklab(vec3 c) {
@@ -2701,11 +2716,11 @@ ${gamut ? `        vec3 d = c-o;
           }`}`}`}
         }
         if (uMode > .5) { o = vec4(clamp(n, 0., 1.), 1.); return; }                    // (pruebas: el negativo)
-        // E · la ampliadora centra el negativo (uShift) y el papel lo vuelve positivo
+        ${tone ? 'float dose = uMatiz.x * smoothstep(0., 2., uHueScale * dot(H, vec3(.2126,.7152,.0722)));\n        ' : ''}// E · la ampliadora centra el negativo (uShift) y el papel lo vuelve positivo
         ${project ? `vec4 link = texture(uLink, clamp(n - uShift, 0., 1.) * uPrintAt.x + uPrintAt.y);
         vec3 rgb = texture(uPrint, link.rgb * uPrintAt.x + uPrintAt.y).rgb;
         float over = max(link.r, max(link.g, link.b)) - uMatiz.y;
-        if (uMatiz.x > 0. && over > 0.) rgb = conMatiz(rgb, texture(uPrint, max(link.rgb - over, 0.) * uPrintAt.x + uPrintAt.y).rgb, uMatiz.x);
+        if (${tone ? 'dose' : 'uMatiz.x'} > 0. && over > 0.) rgb = conMatiz(rgb, texture(uPrint, max(link.rgb - over, 0.) * uPrintAt.x + uPrintAt.y).rgb, ${tone ? 'dose' : 'uMatiz.x'});
         vec3 v = linDe(rgb);
         float Y = dot(v, vec3(.2126, .7152, .0722));
         vec3 residual = 255. * (rgb - dot(rgb, vec3(1./3.)));
@@ -2713,10 +2728,10 @@ ${gamut ? `        vec3 d = c-o;
         v = mix(vec3(Y), v, T / (T + 1./6.));
         float gain = min(link.a * link.a / max(1.e-9, Y), 1. / max(1.e-9, max(v.r, max(v.g, v.b))));
         rgb = srgbDe(v * gain);` : `vec3 rgb = texture(uPrint, clamp(n - uShift, 0., 1.) * uPrintAt.x + uPrintAt.y).rgb;
-        if (uMatiz.x > 0.) {
+        if (${tone ? 'dose' : 'uMatiz.x'} > 0.) {
           // (LUCES: pasado un paso sobre el gris, el matiz de la misma película un poco más abajo)
           vec3 np = clamp(n - uShift, 0., 1.); float over = max(np.r, max(np.g, np.b)) - uMatiz.y;
-          if (over > 0.) rgb = conMatiz(rgb, texture(uPrint, max(np - over, 0.) * uPrintAt.x + uPrintAt.y).rgb, uMatiz.x);
+          if (over > 0.) rgb = conMatiz(rgb, texture(uPrint, max(np - over, 0.) * uPrintAt.x + uPrintAt.y).rgb, ${tone ? 'dose' : 'uMatiz.x'});
         }`}
         ${toe ? TOE_COLOR(project) : ''}${reader ? 'rgb = readGrain(rgb, n);' : ''}// (copia en papel de color: sale la mitad de su paso por los tintes, √R, para que la pasada del papel haga el resto)
         if (uHalfOut > .5) { o = vec4(sqrt(mix(rgb / 12.92, pow((max(rgb, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, rgb))), ${reader ? 'phaseGain' : '1.'}); return; }
@@ -3494,11 +3509,12 @@ ${gamut ? `        vec3 d = c-o;
     const reader = germs && nubes && !o.mode && (scan ? 'scan' : film.reversal || physics.PAPERS[paperIx]?.cine ? 'slide' : 'paper');
     const resized = reader && Math.max(w,h)<PRINT_EDGE;
     const toe = F83.entrada && !film.mono && !film.reversal;
-    const gamut = F83.gama && film.key !== 'OCASO400' && lu?.hue > 0 && !o.mode;
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '') + (gamut ? 'Gamut' : '');
+    const highlights = film.key !== 'OCASO400' && lu?.hue > 0 && !o.mode;
+    const gamut = F83.gama && highlights, tone = F83.matiz && highlights;
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (silver ? (plata ? 'SilverPhoto' : 'Silver') : resized && !inPaper ? 'ReadSmall' : reader ? 'Read' : germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid + (diffusion ? 'Dir' : '') + (set.print.coord ? 'Link' : '') + (toe ? 'Toe' : '') + (gamut ? 'Gamut' : '') + (tone ? 'Tone' : '');
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut), G.float ? null : lu), set.grid)));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs, diffusion, set.print.coord, toe, reader, resized && !inPaper, silver, gamut, tone), G.float ? null : lu), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
@@ -3541,6 +3557,7 @@ ${gamut ? `        vec3 d = c-o;
     }
     gl.uniform3f(P.u.uShift, shift[0], shift[1], shift[2]);
     gl.uniform2f(P.u.uMatiz, lu ? lu.hue : 0, lu ? lu.knee : 0);
+    if (tone) gl.uniform1f(P.u.uHueScale, physics.hueScale(film, o.ev));
     const d = stock.dir;
     gl.uniform3f(P.u.uDirR, d[0][0], d[0][1], d[0][2]); gl.uniform3f(P.u.uDirG, d[1][0], d[1][1], d[1][2]); gl.uniform3f(P.u.uDirB, d[2][0], d[2][1], d[2][2]);
     // La fuerza baja con el lado físico de la celda. En foto de plata se fija su área.

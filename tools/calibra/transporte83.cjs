@@ -8,7 +8,9 @@ const {diff,targets,cut}=require('./violeta83.cjs');
 const {runInThisContext}=require('node:vm');
 const assert=require('node:assert/strict');
 const projections=['vigente','euclidea','neutral','cuadratica'];
-const methods=process.argv.includes('--gama')?projections:['vigente','ninguna','exacta','logit','mezcla','tramo','ventana'];
+const flow=process.argv.includes('--flujo');
+const check=flow||process.argv.includes('--confianza');
+const methods=flow?['vigente','flujo','paso']:check?['vigente','simetrica']:process.argv.includes('--gama')?projections:['vigente','ninguna','exacta','logit','mezcla','tramo','ventana'];
 const smooth=v=>v<=0?0:v>=1?1:v*v*(3-2*v);
 const ref='33d3797';
 function limit(c,o,mode){
@@ -39,7 +41,7 @@ function limit(c,o,mode){
 function probe(){
   const module={exports:{}}, state={};
   const raw=source('film',ref);
-  const body=raw.replace('return o.map((v, k) => v + (c[k] - v) * s);',
+  const body=raw.replace('const x = H.map(v => Math.log10(v));','state.H = H; const x = H.map(v => Math.log10(v));').replace('return o.map((v, k) => v + (c[k] - v) * s);',
     'return gamut(c,o,o.map((v, k) => v + (c[k] - v) * s));').replace('keepHue(c, read(n.map(v => Math.max(0, v-over))).map(v => clamp(v, 0, 1)), strength)',
     'callback(c,n,over,strength,p=>read(p).map(v=>clamp(v,0,1)))')
     .replace('keepHue(print, table.print(n.map(v => Math.max(0, v - over))), lu.hue)',
@@ -53,17 +55,21 @@ function probe(){
     const alt=n.map(v=>v===M?k:v*k*(1-M)/(M*(1-k)-v*d));
     const next=mode==='exacta'?down(n,k,state.old):mode==='logit'?alt:
       mode==='mezcla'?alt.map((v,i)=>v+w*(low[i]-v)):low;
-    const neutral=mode==='ninguna'?0:mode==='tramo'?w:mode==='ventana'?w+(1-w)*smooth(d/(1-k)):1;
+    const h=state.H,y=h[0]*.2126+h[1]*.7152+h[2]*.0722;
+    const neutral=state.stock!=='OCASO400'&&mode==='flujo'?smooth(y/2):
+      state.stock!=='OCASO400'&&mode==='paso'?smooth(Math.log2(y)):mode==='ninguna'?0:mode==='tramo'?w:mode==='ventana'?w+(1-w)*smooth(d/(1-k)):
+      mode==='simetrica'&&state.stock!=='OCASO400'?1-(1-w)*smooth((1-M)/d):1;
     const dest=read(next);
     state.data={n,k,d,w,low,next,out,dest};
     return neutral>0?P.keepHue(out,dest,s*neutral):out;
   }
-  const gamut=(c,o,original)=>projections.slice(1).includes(state.mode)?limit(c,o,state.mode):original;
-  runInThisContext('(function(module,callback,gamut){'+body+'\n})')(module,callback,gamut);
+  const gamut=(c,o,original)=>check&&state.all&&state.stock!=='OCASO400'?limit(c,o,'cuadratica'):projections.slice(1).includes(state.mode)?limit(c,o,state.mode):original;
+  runInThisContext('(function(module,callback,gamut,state){'+body+'\n})')(module,callback,gamut,state);
   const P=module.exports;
   function camera(stock,all){
     for(const j of Object.keys(P.F83))P.F83[j]=false;
     state.old=P.prepare(stock);
+    state.all=all;state.stock=stock;
     if(all)for(const j of Object.keys(P.F83))P.F83[j]=true;
     const film=P.prepare(stock),t=P.printTable(film,2);
     return (mode,c)=>{
@@ -141,7 +147,7 @@ function edges(camera){
       const run=camera(stock,all);
       for(const [id,s]of Object.entries(aristas)){
         const old=s.map(c=>run('vigente',c).v);
-        for(const mode of process.argv.includes('--gama')?projections:['vigente','tramo','ventana']){
+        for(const mode of check?methods:process.argv.includes('--gama')?projections:['vigente','tramo','ventana']){
           const series=s.map(c=>run(mode,c).v);
           const drift=Math.max(...series.map((c,i)=>delta(old[i],c)));
           const maxOK=Math.max(...series.slice(1).map((c,i)=>deg(series[i],c,oklab)));

@@ -32,19 +32,20 @@ function camera(key,names=[],lut=false,opts={},prepared=null) {
     const value=curve[j]+(curve[j+4]-curve[j])*(q-i);
     return table.grid83 ? P.unpackDensity(value) : value;
   }
-  function positive(n,shifted=false) {
+  function positive(n,shifted=false,H=null) {
+    const strength=H&&P.hueOf?P.hueOf(film,H,opts.ev||0,lu):lu?.hue||0;
     const p=shifted?n:n.map((v,c)=>P.clamp(v-shift[c],0,1));
-    if(project)return project(p,lu?.hue||0);
+    if(project)return project(p,strength);
     const rgb=print(p);
-    if (lu && lu.hue>0) {
+    if (strength>0) {
       const over=Math.max(...p)-lu.knee;
-      if(over>0) return P.keepHue(rgb,print(p.map(v=>Math.max(0,v-over))),lu.hue,P.F83.gama&&film.key!=='OCASO400');
+      if(over>0) return P.keepHue(rgb,print(p.map(v=>Math.max(0,v-over))),strength,P.F83.gama&&film.key!=='OCASO400');
     }
     return rgb;
   }
   const printRef=link?n=>reference(link(n).slice(0,3)):table.printRef||print;
   function proof(H,xe) {
-    const rgb=positive(xe.map(at));
+    const rgb=positive(xe.map(at),false,H);
     return P.toeColor ? P.toeColor(film,H,xe,opts.ev||0,rgb,at,printRef,project) : rgb;
   }
   function pixel(code) {

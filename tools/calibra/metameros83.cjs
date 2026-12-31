@@ -147,6 +147,18 @@ function bands(includeTest=false){
     }
   }
 }
+function exposures(){
+  const f=P.prepare('CINE500T'),custom=profile(f.key,readings()).stock;
+  row(['sensor','caso','par','canal','MR','MG','MB','Rlin','Glin','Blin','H','Hvisor','mínρ','máxρ']);
+  for(const [key,s]of [['vigente',f.stock],['propuesta',custom]]){
+    const E=matrix(sensor({...f,stock:s}));
+    for(const [i,c]of colors.entries())for(const [j,a]of violet(c).entries()){
+      const r=P.upsample(a);
+      for(const [k,v]of E.entries())row([key,i+1,['violeta','azul','azulY'][j],'RGB'[k],...v,...a,
+        inner(v,a),inner(v,a.map(x=>P.clamp(x,0,1))),Math.min(...r),Math.max(...r)]);
+    }
+  }
+}
 function bounds(){
   const key='CINE500T',t=readings(),f=P.prepare(key),p=profile(key,t);
   const sets={vigente:sensor(f),propuesta:sensor({...f,stock:p.stock})};
@@ -174,6 +186,7 @@ function bounds(){
 if(require.main===module){
   flags(Object.keys(P.F83));
   if(process.argv.includes('--bandas'))bands(process.argv.includes('--reserva'));
+  else if(process.argv.includes('--matrices'))exposures();
   else bounds();
 }
 module.exports={see,L,A,dot,inner,cross,mul,transpose,rgb,old,colors,blue,violet,sensor,matrix,readings,profile,material,family,stocks,neg};

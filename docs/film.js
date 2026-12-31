@@ -2709,7 +2709,10 @@ ${PHASE_MODES}
     void main() {
       vec2 size = vec2(textureSize(uTex, 0)), p = (vUv - .5) * size;
       float t = dot(p,p) / dot(size,size), rho2 = 4. * t;
-      float light = (1. + 2. * t) / ((1. + t) * (1. + t));
+      // Compensación de campo de tercer orden en sin²θ. El producto
+      // de cos⁴θ por (1+2u+3u²+4u³) conserva .99328 en la esquina.
+      float u = t / (1. + t), u2 = u * u;
+      float light = 1. - (5. - 4. * u) * u2 * u2;
       float s = uField.x * rho2;
       vec2 d = (uField.z * uField.w) / size;
       vec3 variance = uBase + s * s, shift = vec3(1.,0.,-1.) * (uField.y * rho2);

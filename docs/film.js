@@ -37,7 +37,7 @@
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
   // Cada prueba se puede alternar con el motor ya caliente. Sin persistencia.
-  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false });
+  const F83 = Object.seal({ entrada: false, grano: false, escaner: false, curvas: false, tablas: false, hombro: false });
 
   // Identidad interna de una tabla que puede terminar de prepararse
   // después de cambiar las llaves. El hilo y la caché usan la misma foto.
@@ -962,11 +962,42 @@
 
     // Diapositiva: lo que no se reveló en el primer baño es lo que acaba formando tinte (cuanta más
     // luz, menos tinte), y se mira a contraluz. La cantidad de cada tinte es la que deja gris el gris.
-    function slidePrint(film) {
+    const clearSlide = .03;
+    const charge = x => x + clearSlide * Math.expm1(-x / clearSlide);
+    const fullSlide = charge(1);
+    // El cubo de diapositiva se muestrea en carga de tinte o, con cuña,
+    // más cerca del extremo de densidad donde se comprime la exposición.
+    const gridOf = (film, on) => on && film.reversal ? (film.curve83 ? 'root' : 'dye') : '';
+    const printAxis = (n, grid) => grid === 'root' ? 1 - Math.sqrt(1 - n) : grid ? 1 - charge(1 - n) / fullSlide : n;
+    function densityAxis(t, grid) {
+      if (!grid || t === 0 || t === 1) return t;
+      if (grid === 'root') return t * (2 - t);
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 46; i++) {
+        const m = (lo + hi) / 2;
+        if (printAxis(m, grid) < t) lo = m; else hi = m;
+      }
+      return (lo + hi) / 2;
+    }
+    const packDensity = n => n / (1.001 - n);
+    const unpackDensity = r => 1.001 * r / (1 + r);
+    function slidePrint(film, smooth = F83.hombro) {
       // («clear»: con luz de sobra la película queda limpia del todo; una logística nunca llega)
       const { stock, curves } = film, see = viewer(D65), gain = [1, 1, 1], dyeOf = stock.swap || [0, 1, 2], flare = 0.003, clear = 0.03;
+      // El revelado no se detiene con pendiente finita en el blanco.
+      // Integrar 1 − exp(−x/clear) y anclar carga nula y carga total.
       const through = film.curve83 ? n => film.curve83.transmission(n).map((v,i) => v * D65[i])
-        : n => spec((l, i) => { let d = film.baseExtra ? film.baseExtra[i] : 0; for (let c = 0; c < 3; c++) { const q = dyeOf[c]; d += curves[c].range * gain[q] * Math.max(0, (1 - n[c] - clear) / (1 - clear)) * SLIDE_DYES[q][i]; } return D65[i] * Math.pow(10, -d); });
+        : n => {
+          const dye = smooth && n.map(v => charge(1 - v) / fullSlide);
+          return spec((l, i) => {
+            let d = film.baseExtra ? film.baseExtra[i] : 0;
+            for (let c = 0; c < 3; c++) {
+              const q = dyeOf[c], w = smooth ? dye[c] : Math.max(0, (1 - n[c] - clear) / (1 - clear));
+              d += curves[c].range * gain[q] * w * SLIDE_DYES[q][i];
+            }
+            return D65[i] * Math.pow(10, -d);
+          });
+        };
       const white = see(through([1, 1, 1]));
       const print = n => { const c = see(through(n)); return [0, 1, 2].map(k => (c[k] / white[k] + flare) / (1 + flare)); };
       const grayN = film.grayAt(0).map((d, c) => (d - curves[c].dmin) / curves[c].range);
@@ -1230,7 +1261,7 @@
         });
       };
     }
-    function matchWedge(film, make, print) {
+    function matchWedge(film, make, print, grid) {
       const previous = prepare(film.key, { push: film.push, [TABLE_FLAGS]: {} }, film.stock);
       const map = corresponding(film, previous), ref = make(previous);
       const Y = c => .2126*c[0] + .7152*c[1] + .0722*c[2];
@@ -1259,8 +1290,17 @@
         });
         projection = v => Y(v.map((x,i) => curves[i](x)));
       }
+      // La proyección mantiene un velo distinto de cero. En la vecindad
+      // de la base, la inversión tiende a pendiente infinita en n. Anclar
+      // la cromaticidad allí evita invertir la luma codificada. El primer
+      // nodo positivo de la malla de raíz ya está fuera de este intervalo.
+      const base = grid === 'root' && ref.print(map([0, 0, 0]));
       return n => {
         const c = ref.print(map(n)), light = print(n);
+        if (base && n[0] < clearSlide && n[1] < clearSlide && n[2] < clearSlide) {
+          const w = smooth(0, clearSlide, Math.hypot(n[0], n[1], n[2]));
+          for (let i = 0; i < 3; i++) c[i] = base[i] + (c[i] - base[i]) * w;
+        }
         const out = projection ? projection(light) : Y(light);
         const ratio = out / Math.max(1e-9, Y(projection ? c.map(v => Math.max(0,v)) : c));
         return c.map(v => v*ratio);
@@ -1268,9 +1308,11 @@
     }
 
     function printTable(film, size = 32, grade = 1, toner = 0, opts = {}) {
-      const make = film => film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film) : (opts[TABLE_FLAGS] || F83).escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
+      const switches = opts[TABLE_FLAGS] || F83;
+      const grid83 = gridOf(film, switches.hombro);
+      const make = film => film.mono ? monoPrint(film, grade, toner) : film.reversal ? slidePrint(film, !!grid83) : switches.escaner && opts.escaner ? scanPrint(film, opts) : opts.cine ? cinePrint(film, opts) : negativePrint(film, grade, opts);
       const made = make(film);
-      const image = film.curve83 && !film.mono ? matchWedge(film, make, made.print) : made.print;
+      const image = film.curve83 && !film.mono ? matchWedge(film, make, made.print, grid83) : made.print;
       const half = !!opts.half && !film.mono, out = half ? new Uint16Array(size * size * size * 4) : new Uint8Array(size * size * size * 4), n = [0, 0, 0];
       const encF = v => (v <= 0 ? 0 : v >= 1 ? 1 : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
       const lab = film.mono && (film.key === 'BNFINO100' || film.key === 'BNCLASICO400' || film.key === 'BNORTO80' || film.key === 'BNNOCHE3200');
@@ -1282,6 +1324,7 @@
         const x = i / (3 * (size - 1));
         return print([x, x, x]).map(enc);
       });
+      const axis = Array.from({ length: size }, (_,i) => densityAxis(i / (size - 1), grid83));
       for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
         const o = 4 * ((b * size + g) * size + r);
         if (ramp) {
@@ -1289,11 +1332,11 @@
           out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = one;
           continue;
         }
-        n[0] = r / (size - 1); n[1] = g / (size - 1); n[2] = b / (size - 1);
+        n[0] = axis[r]; n[1] = axis[g]; n[2] = axis[b];
         const rgb = print(n);
         out[o] = enc(rgb[0]); out[o + 1] = enc(rgb[1]); out[o + 2] = enc(rgb[2]); out[o + 3] = one;
       }
-      return { size, half, data: out, print, grayN: made.grayN, gain: made.gain, offset: made.offset };
+      return { size, half, data: out, print, ...(grid83 ? { grid83 } : {}), grayN: made.grayN, gain: made.gain, offset: made.offset };
     }
 
     // ── Tablas de una dimensión para el sombreador ──
@@ -1552,7 +1595,7 @@
       return { H, D, n, lift, print };
     }
 
-    return { F83, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
+    return { F83, printAxis, densityAxis, gridOf, packDensity, unpackDensity, corresponding, hasWedge, curveLaw, curveDyes, BASES, SCAN, scanPrint, scanKernel, discMoments, coverage, coverageTable, coverageExposure, boundedGrain, grainArea, codeLight, cameraGain, cameraTable, developCode, CALIBRACION, perfilDe, bandasDe, negativePrint, cinePrint, slidePrint, monoPrint, NEG_DYES, SLIDE_DYES, toHalf, LAM, STOCKS, PAPER, PAPERS, FORMATS, F35, CLOUD, HALO, ringOf, tirOf, innerOf, SCATTER, SCATTER_LAYER, LENS, SCATTER_BIG, SCATTER_MIN, spreadOf, BATH, layerSize, FILTERS, LIGHTS, TONERS, SUB, X0, X1, XN, TIE, tieOf, CSF, csfOf, NUBE, cloudOf, LUCES, lucesOf, liftOf, keepHue, prepare, printTable, curveTable, develop, upsample, planck, viewer, D65, clamp };
   })();
 
   function tableOptions(id) {
@@ -1560,7 +1603,7 @@
     const [key, push, paper, filter, toner, calibracion = 'fabrica', cyan = 0, magenta = 0, yellow = 0, copy = 0] = fields.split(':');
     const escaner = +paper === physics.SCAN;
     const { grade, cine } = physics.PAPERS[escaner ? 1 : +paper];
-    return { [TABLE_FLAGS]: { escaner, curvas: marks.includes('C'), tablas: marks.includes('T') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
+    return { [TABLE_FLAGS]: { escaner, curvas: marks.includes('C'), tablas: marks.includes('T'), hombro: marks.includes('H') }, key, escaner, push: +push, filter: +filter, toner: +toner, calibracion, grade, cine, half: true, cyan: +cyan, magenta: +magenta, yellow: +yellow, copy: +copy };
   }
   function printData(film, options) {
     return physics.printTable(film, 32, options.grade, options.toner, options).data;
@@ -1655,6 +1698,22 @@
   // apagada el compilador recibe literalmente el programa anterior.
   const inputSource = src => F83.entrada ? src.replace('pow(c, vec3(2.2))',
     'mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c))') : src;
+  // Las tres pasadas que leen densidad deben interpretar la misma fila.
+  // Únicamente la última pasa por el cubo de copia.
+  function gridSource(src, grid) {
+    if (!grid) return src;
+    const coord = grid === 'root' ? 'return 1. - sqrt(1. - n);'
+      : 'vec3 x = 1. - n; return 1. - (x + .03 * (exp(-x / .03) - 1.)) / .97;';
+    return src.replace('vec3 curve(vec3 x)', 'vec3 packedCurve(vec3 x)')
+      .replace('vec3 curveAt(float x)', 'vec3 packedAt(float x)')
+      .replace('vec3 log10v(vec3 v)', `vec3 decodeN(vec3 r) { return 1.001 * r / (1. + r); }
+    vec3 curve(vec3 x) { return decodeN(packedCurve(x)); }
+    vec3 curveAt(float x) { return decodeN(packedAt(x)); }
+    vec3 printAxis(vec3 n) { ${coord} }
+    vec3 log10v(vec3 v)`)
+      .replaceAll('clamp(n - uShift, 0., 1.) * uPrintAt', 'printAxis(clamp(n - uShift, 0., 1.)) * uPrintAt')
+      .replaceAll('max(np - over, 0.) * uPrintAt', 'printAxis(max(np - over, 0.)) * uPrintAt');
+  }
   // B · el halo: en blanco y negro, la mancha y su cola (uRing = 0); en color, el anillo del rebote en
   // el soporte: el desenfoque ancho menos uRing del estrecho (ver HALO en la física).
   const HALATION = `
@@ -2198,7 +2257,7 @@
     const sameNegative = prev && prev.film.key === key && prev.film.push === push && prev.film.filter === filter && prev.film.stock === stock && !!prev.film.curve83 === options[TABLE_FLAGS].curvas;
     const film = sameNegative ? prev.film : physics.prepare(key, options, stock);
     const curves = sameNegative ? prev.curves : physics.curveTable(film);
-    made.set(id, { id, film, curves, escaner: options.escaner, print: { size: 32, half: !film.mono, data: data || printData(film, options) } });
+    made.set(id, { id, film, curves, grid: physics.gridOf(film, options[TABLE_FLAGS].hombro), escaner: options.escaner, print: { size: 32, half: !film.mono, data: data || printData(film, options) } });
     if (made.size > 24) made.delete(made.keys().next().value);
     return made.get(id);
   }
@@ -2267,7 +2326,7 @@
     const id = [key, push, p, mono ? filter | 0 : 0, mono ? toner | 0 : 0].join(':');
     const profile = profileId(key, stock), copy = kind === 'negative' ? printKey || '' : '';
     const name = profile === 'fabrica' && !copy ? id : id + ':' + profile + copy;
-    const marks = (F83.curvas && physics.hasWedge(key, stock) ? 'C' : '') + (F83.tablas ? 'T' : '');
+    const marks = (F83.curvas && physics.hasWedge(key, stock) ? 'C' : '') + (F83.tablas ? 'T' : '') + (F83.hombro && kind === 'reversal' ? 'H' : '');
     return marks ? name + '@' + marks : name;
   };
   // Deja en la GPU las tablas de esa película. Si aún se están calculando: con «sync» las calcula en el
@@ -2283,9 +2342,11 @@
     const set = made.get(id), prev = made.get(G.film);
     gl.activeTexture(gl.TEXTURE0);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    if (!prev || prev.curves !== set.curves) {
+    if (!prev || prev.curves !== set.curves || !!prev.grid !== !!set.grid) {
       const rows = new Float32Array(physics.XN * 4 * 6);
       [set.curves.density, set.curves.noise, set.curves.coarse, set.curves.fine, set.curves.qFast, set.curves.qMid].forEach((row, i) => rows.set(row, physics.XN * 4 * i));
+      // Media precisión en la razón conserva también el detalle de 1−n.
+      if (set.grid) for (let j = 0; j < physics.XN * 4; j++) rows[j] = physics.packDensity(rows[j]);
       gl.bindTexture(gl.TEXTURE_2D, G.tex.curves);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, physics.XN, 6, 0, gl.RGBA, gl.FLOAT, rows);
     }
@@ -2657,11 +2718,12 @@
       }
       // 3 · primer revelado, a la mitad
       const hw = Math.max(2, w >> 1), hh = Math.max(2, h >> 1);
-      target('first', hw, hh); common(G.prog.first);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(G.prog.first.u.uH, 1);
-      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.tex.b); gl.uniform1i(G.prog.first.u.uHalo, 2);
-      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, G.tex.wide); gl.uniform1i(G.prog.first.u.uWide, 5);
-      gl.uniform3f(G.prog.first.u.uK, k[0], k[1], k[2]); gl.uniform1f(G.prog.first.u.uRing, ring);
+      const first = set.grid ? (G.prog.first83 || (G.prog.first83 = program(gl, gridSource(FRAG.first, set.grid)))) : G.prog.first;
+      target('first', hw, hh); common(first);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(first.u.uH, 1);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.tex.b); gl.uniform1i(first.u.uHalo, 2);
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, G.tex.wide); gl.uniform1i(first.u.uWide, 5);
+      gl.uniform3f(first.u.uK, k[0], k[1], k[2]); gl.uniform1f(first.u.uRing, ring);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       // 4 · el inhibidor se difunde unas micras (da el borde marcado de la película)
       const ds = stock.dirRadius / upp / 2;
@@ -2687,18 +2749,18 @@
     // Conservar el programa original en vivo, en formatos chicos y en fotos de paso grande.
     const nubes = !film.mono, plata = silverPhoto(film, format, o, upp);
     const germs = F83.grano && nubes && !format.small && o.grain !== false;
-    const key = (adj ? finalKey + 'Adj' : finalKey) + (germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '');
+    const key = (adj ? finalKey + 'Adj' : finalKey) + (germs ? 'Germ' : nubes ? 'Nubes' : plata ? 'Plata' : '') + set.grid;
     // (con pasada de papel, el polvo va en ella: el paso final es el de siempre)
     const pkey = polvo && !inPaper ? key + 'Polvo' : key;
-    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs))));
+    const P = G.prog[pkey] || (G.prog[pkey] = program(gl, gridSource(inputSource(FRAG.final(!G.float, !!lu, !!opt, adj, nubes, plata, pkey !== key, germs)), set.grid)));
     let density;
     if (adj) {
       gl.activeTexture(gl.TEXTURE8);
       density = adj.target(gl, 'densidad', w, h, G.float);
-      const name = 'densidad' + finalKey;
-      const D = G.prog[name] || (G.prog[name] = program(gl, G.float ? FRAG.first.replace('vUv, 1.', 'vUv, 0.')
+      const name = 'densidad' + finalKey + (set.grid ? '83' : '');
+      const D = G.prog[name] || (G.prog[name] = program(gl, gridSource(G.float ? FRAG.first.replace('vUv, 1.', 'vUv, 0.')
         : HEAD + inputSource(opt ? withOpt(lu ? EXPOSE_LUCES : EXPOSE) : lu ? EXPOSE_LUCES : EXPOSE)
-          + 'void main() { o = vec4(curve(log10v(exposure(vUv))), 1.); }'));
+          + 'void main() { o = vec4(curve(log10v(exposure(vUv))), 1.); }', set.grid)));
       common(D);
       if (G.float) {
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.tex.H); gl.uniform1i(D.u.uH, 1);

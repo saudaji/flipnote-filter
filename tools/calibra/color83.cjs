@@ -6,7 +6,7 @@ function printer(t) {
   const a = Float32Array.from(t.data,t.half ? unhalf : x=>x/255);
   const s=t.size, d=[0,4,4*s,4*(s+1),4*s*s,4*(s*s+1),4*(s*s+s),4*(s*s+s+1)];
   return n => {
-    const u=n.map(v=>P.clamp(v,0,1)*(s-1)), lo=u.map(v=>Math.min(s-2,Math.floor(v)));
+    const u=n.map(v=>P.printAxis(P.clamp(v,0,1),t.grid83)*(s-1)), lo=u.map(v=>Math.min(s-2,Math.floor(v)));
     const [x,y,z]=u.map((v,i)=>v-lo[i]), off=4*(lo[0]+s*(lo[1]+s*lo[2]));
     const out=[0,0,0];
     for (let i=0; i<8; i++) {
@@ -23,10 +23,11 @@ function camera(key,names=[],lut=false,opts={},prepared=null) {
   const table=prepared?.table||P.printTable(film,lut ? 32 : 2,opts.grade||1,opts.toner||0,{...opts,half:lut});
   const print=prepared?.print||(lut ? printer(table) : table.print);
   const shift=film.shiftAt(opts.ev||0), dir=film.stock.dir, range=film.curves.map(c=>c.range);
-  const curve=prepared?.curve||(lut && Array.from(P.curveTable(film).density,f16));
+  const curve=prepared?.curve||(lut && Array.from(P.curveTable(film).density,table.grid83 ? v=>f16(Math.fround(P.packDensity(v))) : f16));
   function at(x,c) {
     const q=P.clamp((x-P.X0)/(P.X1-P.X0),0,1)*(P.XN-1), i=Math.min(P.XN-2,Math.floor(q)), j=4*i+c;
-    return curve[j]+(curve[j+4]-curve[j])*(q-i);
+    const value=curve[j]+(curve[j+4]-curve[j])*(q-i);
+    return table.grid83 ? P.unpackDensity(value) : value;
   }
   function positive(n) {
     const p=n.map((v,c)=>P.clamp(v-shift[c],0,1)), rgb=print(p);

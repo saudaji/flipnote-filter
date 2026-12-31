@@ -17,13 +17,13 @@ function printer(t) {
   };
 }
 
-function camera(key,names=[],lut=false,opts={}) {
+function camera(key,names=[],lut=false,opts={},prepared=null) {
   flags(names);
-  const film=P.prepare(key,opts), lu=P.lucesOf(film,opts.luces);
-  const table=P.printTable(film,lut ? 32 : 2,opts.grade||1,opts.toner||0,{...opts,half:lut});
-  const print=lut ? printer(table) : table.print;
+  const film=prepared?.film||P.prepare(key,opts), lu=P.lucesOf(film,opts.luces);
+  const table=prepared?.table||P.printTable(film,lut ? 32 : 2,opts.grade||1,opts.toner||0,{...opts,half:lut});
+  const print=prepared?.print||(lut ? printer(table) : table.print);
   const shift=film.shiftAt(opts.ev||0), dir=film.stock.dir, range=film.curves.map(c=>c.range);
-  const curves=lut && P.curveTable(film), curve=lut && Array.from(curves.density,f16);
+  const curve=prepared?.curve||(lut && Array.from(P.curveTable(film).density,f16));
   function at(x,c) {
     const q=P.clamp((x-P.X0)/(P.X1-P.X0),0,1)*(P.XN-1), i=Math.min(P.XN-2,Math.floor(q)), j=4*i+c;
     return curve[j]+(curve[j+4]-curve[j])*(q-i);
@@ -44,7 +44,7 @@ function camera(key,names=[],lut=false,opts={}) {
     const xe=x.map((v,c)=>v-dir[c].reduce((s,b,j)=>s+b*(first[j]-at(v,j))*range[j],0));
     return positive(xe.map(at));
   }
-  return {film,table,lu,print,positive,pixel,at};
+  return {film,table,lu,print,positive,pixel,at,curve};
 }
 function compare(base,now) {
   const center=gray(118), a=lab(base(center)), b=lab(now(center));

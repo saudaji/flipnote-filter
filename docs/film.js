@@ -1954,8 +1954,8 @@
     // 0 · la óptica delante de la película (en 0 no corre ni toca nada)
     let opt = null;
     if ((o.resplandor > 0 || o.difusion > 0) && globalThis.flipFilmOptica) {
-      if (hasAccum && globalThis.flipObturador?.prepareOpticaSrc) {
-        const optSrc = globalThis.flipObturador.prepareOpticaSrc(gl, o.hdr, w, h, G.tex.crf);
+      if (hasAccum && (o.hdr.optica || globalThis.flipObturador?.prepareOpticaSrc)) {
+        const optSrc = o.hdr.optica ? o.hdr.optica() : globalThis.flipObturador.prepareOpticaSrc(gl, o.hdr, w, h, G.tex.crf);
         opt = globalThis.flipFilmOptica.run(gl, optSrc, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: [0, 0, 1, 1], mirror: false, luces: lu });
       } else if (!hasAccum) {
         opt = globalThis.flipFilmOptica.run(gl, src, w, h, { resplandor: o.resplandor, difusion: o.difusion, format, crop: o.crop, mirror: o.mirror, luces: lu });
@@ -1970,7 +1970,8 @@
       const big = physics.spreadOf(film, physics.FORMATS.indexOf(format), upp);      // (la dispersión de ½ CUADRO en adelante, si se ve)
       if (hasAccum) {
         target(format.small || shut || big ? 'H0' : 'H', w, h);
-        globalThis.flipObturador.expose(gl, o.hdr, G.tex.crf, E, lu, opt, Math.pow(2, o.ev-film.push)/.18);
+        if (o.hdr.expone) o.hdr.expone(E, opt, Math.pow(2, o.ev-film.push)/.18);
+        else globalThis.flipObturador.expose(gl, o.hdr, G.tex.crf, E, lu, opt, Math.pow(2, o.ev-film.push)/.18);
       } else if (hasHdr || hasProt) {
         const hdr = hasHdr ? o.hdr : { lut:o.crf, gainDark:Math.pow(2,-camEv) };
         uploadCrf(gl, hdr.lut);
@@ -2588,6 +2589,8 @@
           G = state;
           try { return developOne(source, options); } finally { G = camera; }
         },
+        // (un RAW entra como luz lineal ya en esta gráfica: crudo-sensor.js la pone y develop la recibe en options.hdr)
+        gl() { const camera = G; G = state; try { return ensureGl() && G.float ? G.gl : null; } finally { G = camera; } },
         close: () => releaseGpu(state),
       };
     },

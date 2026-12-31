@@ -142,7 +142,7 @@ globalThis.flipSensorCrudo = (() => {
     for (const o of op2) if (o.id === 9) gana(a, w, h, c, o);
     const co = todos(t, 50719, [0, 0]), cs = todos(t, 50720, [w, h]);
     // (el patrón se declara desde el área activa)
-    return { w, h, canales: c, datos: a, corte, patron, recorte: [co[0], co[1], cs[0], cs[1]], giro: uno(t0, 274, 1), evBase: uno(t0, 50730, 0), warp: op3.find(o => o.id === 1) || null, ignoradas: [...op2, ...op3].filter(o => o.ignorada).map(o => o.id), camara: [t0.get(272)].map(e => e ? new TextDecoder().decode(b.subarray(e.p, e.p + e.z)).replace(/\0.*$/s, '') : '')[0], ...color(t0) };
+    return { w, h, canales: c, datos: a, corte, patron, recorte: [co[0], co[1], cs[0], cs[1]], giro: uno(t0, 274, 1), evBase: uno(t0, 50730, 0), ruido: (n => (n && n.length >= 6 ? n.slice(0, 6) : n && n.length === 2 ? [...n, ...n, ...n] : null))(todos(t, 51041, null) || todos(t0, 51041, null)), warp: op3.find(o => o.id === 1) || null, ignoradas: [...op2, ...op3].filter(o => o.ignorada).map(o => o.id), camara: [t0.get(272)].map(e => e ? new TextDecoder().decode(b.subarray(e.p, e.p + e.z)).replace(/\0.*$/s, '') : '')[0], ...color(t0) };
   }
   // El fotómetro: media geométrica de la escena, con más peso al centro, llevada al gris de 18 %. No sigue el
   // procesado del teléfono; las luces fuertes y lo casi negro cuentan poco, como en un medidor de aguja.
@@ -204,7 +204,7 @@ globalThis.flipSensorCrudo = (() => {
   // Donde un canal se llenó ya no hay color fiable: se completa con lo que dicen los otros dos y, si se llenaron todos,
   // queda blanco (nunca magenta). La luz perdida no se inventa.
   const FS_LUZ = `#version 300 es
-  precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform vec4 uRec; uniform vec2 uTam; uniform mat2 uGiro; uniform mat3 uM; uniform vec3 uTope; uniform float uGan,uLod; uniform int uWarp; uniform vec4 uK[3]; uniform vec2 uKt[3],uCen;
+  precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform vec4 uRec; uniform vec2 uTam; uniform mat2 uGiro; uniform mat3 uM; uniform vec3 uTope; uniform float uGan,uLod; uniform int uWarp; uniform vec4 uK[3]; uniform vec2 uKt[3],uCen; uniform sampler2D uZona; uniform float uQuema,uProm; uniform vec3 uS,uO;
   vec2 dob(vec2 p,int i){vec2 c=uCen*uTam;float m=length(max(c,uTam-c));vec2 d=(p-c)/m;float r=dot(d,d),f=uK[i].x+r*(uK[i].y+r*(uK[i].z+r*uK[i].w));vec2 t=vec2(uKt[i].x*2.*d.x*d.y+uKt[i].y*(r+2.*d.x*d.x),uKt[i].y*2.*d.x*d.y+uKt[i].x*(r+2.*d.y*d.y));return c+m*(d*f+t);}
   vec4 lee(vec2 p){return textureLod(uTex,p/uTam,uLod);}
   void main(){
@@ -213,8 +213,34 @@ globalThis.flipSensorCrudo = (() => {
     vec3 c=t.rgb; vec3 f=smoothstep(vec3(.93),vec3(.995),c/uTope)*smoothstep(.0,.35,t.a);
     float lib=max(1.-f.r,max(1.-f.g,1.-f.b)); vec3 v=1.-f; float est=dot(c,v)/max(v.r+v.g+v.b,1e-4);
     vec3 z=mix(c,max(c,vec3(est)),f); float bl=max(z.r,max(z.g,z.b)); z=mix(z,vec3(bl),1.-lib);
-    o=vec4(uM*z*uGan,1.);
+    vec3 L=uM*z*uGan; float g=1.;
+    if(uQuema>0.){   // la luz de su zona: a·I+b, sin halos en las orillas
+      vec2 ab=texture(uZona,(uWarp>0?dob(p,uWarp>1?1:0):p)/uTam).rg; float I=clamp(log2(max(dot(L,vec3(.2126,.7152,.0722)),1e-4)/.18),-8.,8.),B=ab.x*I+ab.y,x=max(B-1.2,0.);
+      g=exp2(-uQuema*x*x/(x+.8));
+    }
+    // (en el alfa, la varianza que el sensor declara para este punto, ya promediada y en estas unidades)
+    vec3 va=(uS*max(c,0.)+uO)*uGan*uGan*g*g/uProm; mat3 M2=matrixCompMult(uM,uM);
+    o=vec4(L*g,dot(M2*va,vec3(1./3.)));
   }`;
+  // QUEMAR, como en la ampliadora: a la zona que pasó de largo se le da menos luz, no más contraste. La zona se separa
+  // con un filtro guiado por la propia imagen (He, Sun y Tang), a baja resolución: el dibujo fino de adentro no se aplana.
+  const FS_LOG = `#version 300 es
+  precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform mat3 uM; uniform float uGan,uLod;
+  void main(){float I=clamp(log2(max(dot(uM*textureLod(uTex,vUv,uLod).rgb,vec3(.2126,.7152,.0722))*uGan,1e-4)/.18),-8.,8.);o=vec4(I,I*I,0.,1.);}`;
+  const FS_CAJA = `#version 300 es
+  precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform vec2 uPaso; uniform int uCoef;
+  void main(){vec2 s=vec2(0.);float n=0.;for(int i=-14;i<15;i++){float w=exp(-float(i*i)/98.);s+=w*texture(uTex,vUv+uPaso*float(i)).rg;n+=w;}s/=n;
+    if(uCoef==1){float v=max(s.y-s.x*s.x,0.),a=v/(v+.6);s=vec2(a,s.x*(1.-a));} o=vec4(s,0.,1.);}`;
+  // Los puntos de color de las sombras: solo se promedia el COLOR, solo entre vecinos de la misma luz y solo hasta donde
+  // la diferencia cabe en el ruido que el sensor declara. La luminancia, que es el detalle, no se toca.
+  const FS_COLOR = `#version 300 es
+  precision highp float; out vec4 o; uniform sampler2D uTex; uniform ivec2 uTam;
+  const vec3 Y=vec3(.2126,.7152,.0722);
+  void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 t=texelFetch(uTex,p,0);float y=dot(t.rgb,Y);vec3 c=t.rgb-y,s=vec3(0.);float n=0.,v=max(t.a,1e-12);
+    // (la referencia de color es la media de 3×3: comparar contra un solo punto ruidoso lo dejaría intacto)
+    vec3 m=vec3(0.);float ym=0.;for(int j=-1;j<2;j++)for(int i=-1;i<2;i++){vec3 q=texelFetch(uTex,clamp(p+ivec2(i,j),ivec2(0),uTam-1),0).rgb;float a=dot(q,Y);m+=q-a;ym+=a;}m/=9.;ym/=9.;
+    for(int j=-4;j<5;j++)for(int i=-4;i<5;i++){vec3 q=texelFetch(uTex,clamp(p+ivec2(i,j)*2,ivec2(0),uTam-1),0).rgb;float a=dot(q,Y);vec3 k=q-a,d=k-m;float e=a-ym,w=exp(-float(i*i+j*j)/16.-e*e/(8.*v)-dot(d,d)/(24.*v));s+=w*k;n+=w;}
+    vec3 r=s/max(n,1e-6); o=vec4(y+r,1.);}`;
   const FS_NEUTRA = `#version 300 es
   precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSrc;
   void main(){vec3 c=max(texture(uSrc,vUv).rgb,0.);float m=max(c.r,max(c.g,c.b)),t=m<.4?m:.4+.6*(1.-exp(-(m-.4)/.6));c*=t/max(m,1e-5);o=vec4(mix(12.92*c,1.055*pow(max(c,1e-6),vec3(1./2.4))-.055,step(.0031308,c)),1.);}`;
@@ -223,12 +249,12 @@ globalThis.flipSensorCrudo = (() => {
     let g = graf.get(gl); if (g && gl.isProgram(g.a.p)) return g;
     const hace = fs => { const p = gl.createProgram(); for (const [k, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(k); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error('CRUDO: ' + gl.getShaderInfoLog(x)); gl.attachShader(p, x); gl.deleteShader(x); } gl.bindAttribLocation(p, 0, 'aPos'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('CRUDO: ' + gl.getProgramInfoLog(p)); return { p, u: new Proxy({}, { get: (o, n) => o[n] ??= gl.getUniformLocation(p, n) }) }; };
     const q = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, q); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    g = { v: hace(FS_VERDE), a: hace(FS_MOSAICO), b: hace(FS_LUZ), e: hace(FS_EXPONE), o: hace(FS_OCHO), n: hace(FS_NEUTRA), q }; graf.set(gl, g); return g;
+    g = { v: hace(FS_VERDE), a: hace(FS_MOSAICO), b: hace(FS_LUZ), l: hace(FS_LOG), z: hace(FS_CAJA), c: hace(FS_COLOR), e: hace(FS_EXPONE), o: hace(FS_OCHO), n: hace(FS_NEUTRA), q }; graf.set(gl, g); return g;
   }
   // cómo se lee la imagen enderezada: (u,v) de salida → (u,v) del sensor
   const GIRO = { 1: [1, 0, 0, 1], 2: [-1, 0, 0, 1], 3: [-1, 0, 0, -1], 4: [1, 0, 0, -1], 5: [0, 1, 1, 0], 6: [0, 1, -1, 0], 7: [0, -1, -1, 0], 8: [0, -1, 1, 0] };
   const medida = r => (r.giro >= 5 ? { w: r.recorte[3], h: r.recorte[2] } : { w: r.recorte[2], h: r.recorte[3] });
-  function luz(gl, r, w, h, { ev = null, dest = null } = {}) {
+  function luz(gl, r, w, h, { ev = null, dest = null, quema = 0.75, limpia = true } = {}) {
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw no('gráfica sin medio punto flotante');
     const g = programas(gl), max = gl.getParameter(gl.MAX_TEXTURE_SIZE); if (Math.max(r.w, r.h) > max) throw no('sensor más grande que la gráfica');
     const bin = r.patron && r.w * r.h > 26e6 ? 1 : 0, W = bin ? r.w >> 1 : r.w, H = bin ? r.h >> 1 : r.h, tex = [], fb = gl.createFramebuffer();
@@ -249,11 +275,25 @@ globalThis.flipSensorCrudo = (() => {
       const e = bin ? 0.5 : 1, R = r.recorte.map(v => v * e), md = medida(r), lod = Math.max(0, Math.log2(md.w * e / w));
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, m); gl.generateMipmap(gl.TEXTURE_2D);
       if (dest) sale = dest; else { sale = T(w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, gl.LINEAR); tex.pop(); }
-      gl.bindTexture(gl.TEXTURE_2D, m); u = g.b.u; gl.useProgram(g.b.p); gl.uniform1i(u.uTex, 0); gl.uniform4fv(u.uRec, R); gl.uniform2f(u.uTam, W, H); const q = GIRO[r.giro] || GIRO[1]; gl.uniformMatrix2fv(u.uGiro, false, [q[0], q[2], q[1], q[3]]);
-      const s = r.aSrgb; gl.uniformMatrix3fv(u.uM, false, [s[0], s[3], s[6], s[1], s[4], s[7], s[2], s[5], s[8]]); gl.uniform3fv(u.uTope, bal); const EV = ev ?? mide(r); gl.uniform1f(u.uGan, 2 ** EV); gl.uniform1f(u.uLod, lod);
+      const EV = ev ?? mide(r), s = r.aSrgb, Mg = [s[0], s[3], s[6], s[1], s[4], s[7], s[2], s[5], s[8]];
+      let zona = null;
+      if (quema > 0) {
+        const f = Math.min(1, 512 / Math.max(W, H)), zw = Math.max(1, Math.round(W * f)), zh = Math.max(1, Math.round(H * f)), A = T(zw, zh, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, gl.LINEAR), B = T(zw, zh, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, gl.LINEAR);
+        gl.bindTexture(gl.TEXTURE_2D, m); u = g.l.u; gl.useProgram(g.l.p); gl.uniform1i(u.uTex, 0); gl.uniformMatrix3fv(u.uM, false, Mg); gl.uniform1f(u.uGan, 2 ** EV); gl.uniform1f(u.uLod, Math.max(0, -Math.log2(f))); pinta(A, zw, zh);
+        u = g.z.u; gl.useProgram(g.z.p); gl.uniform1i(u.uTex, 0);
+        for (const [de, a, x, y, k] of [[A, B, 1, 0, 0], [B, A, 0, 1, 1], [A, B, 1, 0, 0], [B, A, 0, 1, 0]]) { gl.bindTexture(gl.TEXTURE_2D, de); gl.uniform2f(u.uPaso, x / zw, y / zh); gl.uniform1i(u.uCoef, k); pinta(a, zw, zh); }
+        zona = A;
+      }
+      const lava = limpia && r.ruido, paso = lava ? T(w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null) : sale;
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, zona || m); gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, m); u = g.b.u; gl.useProgram(g.b.p); gl.uniform1i(u.uZona, 1); gl.uniform1f(u.uQuema, zona ? quema : 0);
+      { const N = r.ruido || [0, 0, 0, 0, 0, 0]; gl.uniform3f(u.uS, N[0] * bal[0], N[2] * bal[1], N[4] * bal[2]); gl.uniform3f(u.uO, N[1] * bal[0] ** 2, N[3] * bal[1] ** 2, N[5] * bal[2] ** 2); gl.uniform1f(u.uProm, Math.max(1, (md.w / w) ** 2 / (r.patron ? 4 : 1))); } gl.uniform1i(u.uTex, 0); gl.uniform4fv(u.uRec, R); gl.uniform2f(u.uTam, W, H); const q = GIRO[r.giro] || GIRO[1]; gl.uniformMatrix2fv(u.uGiro, false, [q[0], q[2], q[1], q[3]]);
+      gl.uniformMatrix3fv(u.uM, false, Mg); gl.uniform3fv(u.uTope, bal); gl.uniform1f(u.uGan, 2 ** EV); gl.uniform1f(u.uLod, lod);
       const wp = r.warp; gl.uniform1i(u.uWarp, wp ? (wp.k.length >= 3 ? 3 : 1) : 0);
       if (wp) { const K = [0, 1, 2].map(i => wp.k[Math.min(i, wp.k.length - 1)]); gl.uniform4fv(u['uK[0]'], K.flatMap(x => x.slice(0, 4))); gl.uniform2fv(u['uKt[0]'], K.flatMap(x => x.slice(4, 6))); gl.uniform2f(u.uCen, wp.cx, wp.cy); }
-      pinta(sale, w, h); return { tex: sale, w, h, ev: EV };
+      pinta(paso, w, h);
+      if (lava) { u = g.c.u; gl.useProgram(g.c.p); gl.bindTexture(gl.TEXTURE_2D, paso); gl.uniform1i(u.uTex, 0); gl.uniform2i(u.uTam, w, h); pinta(sale, w, h); }
+      return { tex: sale, w, h, ev: EV };
     } finally { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); for (const t of tex) gl.deleteTexture(t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.activeTexture(gl.TEXTURE0); }
   }
   // Lo que FILM recibe en options.hdr: la luz y cómo exponerla. suelta() devuelve la memoria al terminar.

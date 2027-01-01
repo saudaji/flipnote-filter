@@ -65,15 +65,15 @@ function feedServer() {
     const on = await page.evaluate(() => ({ s: flipStage.status(), mods: flipStage.mods(), rgb: flipStage.value('sig.rgb'), jacks: [...document.querySelectorAll('.rig-jack[data-live]')].filter(j => getComputedStyle(j).display !== 'none').map(j => j.querySelector('.hw-print').textContent), bar: document.getElementById('rigLiveText').textContent,
       // la barra y la fila de pistas quedan a la vista sin desplazar (van antes que las demás tomas)
       dentro: [...document.querySelectorAll('.rig-jack[data-live], #rigLive')].every(n => { const r = n.getBoundingClientRect(), deck = document.querySelector('.rig-transport').getBoundingClientRect(); return r.width > 20 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= deck.top + 1; }),
-      rotulo: getComputedStyle(document.querySelector('.rig-jack[data-live] .hw-print')).color, fondo: getComputedStyle(document.getElementById('camBody')).backgroundColor }));
+      rotulo: getComputedStyle(document.querySelector('.rig-jack[data-live] .hw-print')).color, fondo: getComputedStyle(document.body).getPropertyValue('--k4') }));
     assert.equal(on.s.live.state, 'on');
     // (una toma por papel —bombo, bajo, voz, teclas, platillos— y luego las demás en el orden del set)
     assert.deepEqual(on.s.live.names, ['KICK', 'BAJO', 'VOZ', 'KEYS', 'HATS', 'GTR'], 'cada toma toma el nombre de su pista');
     assert.deepEqual(on.jacks, ['KICK', 'BAJO', 'VOZ', 'KEYS', 'HATS', 'GTR']);
     assert.ok(on.dentro, 'la barra LIVE y la fila de pistas se ven sin desplazar');
     // los rótulos se leen: tinta oscura sobre fondo claro (STAGE pone sus mandos sobre el fondo)
-    const lum = c => { const [r, g, b] = c.match(/[\d.]+/g).map(Number); return (.2126 * r + .7152 * g + .0722 * b) / 255; };
-    assert.ok(Math.abs(lum(on.rotulo) - lum(on.fondo)) > .45, 'rótulos legibles sobre el fondo de STAGE: ' + on.rotulo + ' / ' + on.fondo);
+    const hex = c => 'rgb(' + c.trim().slice(1).match(/../g).map(h => parseInt(h, 16)) + ')', lum = c => { const [r, g, b] = c.match(/[\d.]+/g).map(Number); return (.2126 * r + .7152 * g + .0722 * b) / 255; };
+    assert.ok(Math.abs(lum(on.rotulo) - lum(hex(on.fondo))) > .45, 'rótulos legibles sobre el fondo de STAGE: ' + on.rotulo + ' / ' + on.fondo);
     assert.ok(on.mods.lv1 > .9, 'la toma del bombo sigue su nivel: ' + on.mods.lv1);
     assert.ok(on.mods.lv2 > .9, 'la del bajo, que suena más bajito, usa también todo su recorrido: ' + on.mods.lv2);
     assert.ok(on.mods.lv3 < .15 && on.mods.lv4 === 0, 'el soplo de una pista casi vacía no cuenta, y una callada vale cero: ' + on.mods.lv3);

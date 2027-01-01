@@ -161,7 +161,7 @@ const tecla = (page, id) => page.locator('#' + id);
     }
 
     // ── 4 · Apariencia ──
-    for (const [estilo, ancho] of [['sobrio', 395], ['confeti', 360], ['clasico', 395], ['clasico', 360]]) {
+    for (const [estilo, ancho] of [['sobrio', 395], ['confeti', 360], ['pastel', 395], ['pastel', 360]]) {
       const { page, errors, context } = await openFlip(browser, { sceneCamera: ESCENA, estilo, context: { viewport: { width: ancho, height: 741 } } });
       await page.locator('#shellModule').click(); await page.waitForTimeout(400);
       const cabeza = await page.evaluate(() => [...document.querySelectorAll('#launcherClose, .guia-enlaces button, #shellSettings')].map(n => { const r = n.getBoundingClientRect(); return { t: n.getAttribute('aria-label') || n.textContent, l: r.left, r: r.right, w: r.width, h: r.height }; }));
@@ -170,7 +170,7 @@ const tecla = (page, id) => page.locator('#' + id);
       const pon = async (que, valor) => { await page.locator(`[data-apariencia="${que}"][data-valor="${valor}"]`).click(); await page.waitForTimeout(120); assert.equal(await page.locator(`[data-apariencia="${que}"][data-valor="${valor}"]`).getAttribute('aria-pressed'), 'true'); assert.equal(await page.locator(`[data-apariencia="${que}"][aria-pressed="true"]`).count(), 1); };
       await pon('tema', 'oscuro'); await pon('grano', 'no'); await pon('paleta', 'anil'); await pon('piel', 'objeto');
       assert.ok(await page.locator('#apariencia-paleta').isHidden(), 'OBJETO no tiene paletas');
-      await pon('piel', 'interfaz'); await pon('estilo', 'clasico'); await pon('estilo', 'confeti'); await pon('estilo', 'sobrio');
+      await pon('piel', 'interfaz'); await pon('estilo', 'pastel'); await pon('estilo', 'confeti'); await pon('estilo', 'sobrio');
       const g = await page.evaluate(() => ['flip.rollo.carcasa', 'flip.rollo.grano', 'flip.paleta', 'flip.piel', 'flip.estilo'].map(k => localStorage.getItem(k)));
       assert.deepEqual(g, ['oscuro', 'no', 'anil', 'interfaz', 'sobrio'], 'y queda guardado');
       const corta = await page.evaluate(() => [...document.querySelectorAll('#aparienciaPanel button')].filter(b => b.offsetWidth && (b.scrollWidth > b.clientWidth + 1 || b.offsetHeight < 44)).map(b => b.textContent));

@@ -168,6 +168,9 @@ const KIT = () => {
   };
 };
 
+// (con la bandeja de cámaras abierta, las teclas de la cámara esperan detrás de la ‹)
+const sinBandeja = async page => { const atras = page.locator('#navCameraToggle[aria-expanded="true"]:visible'); if (await atras.count()) { await atras.evaluate(n => n.click()); await page.waitForTimeout(400); } };
+
 (async () => {
   const browser = await launch();
   try {
@@ -525,6 +528,7 @@ const KIT = () => {
     assert.ok(fotos.length === 1 && nueva.carrete === carreteAntes + 1, 'en PÁGINA cae al carrete como cualquier foto: ' + JSON.stringify({ fotos, carrete: [carreteAntes, nueva.carrete] }));
     step('escanear en PÁGINA guarda entera en biblioteca y carrete', { textura: nueva.c, afinada: nueva.last, carrete: nueva.carrete });
     // la galería y el paso a ESTUDIO
+    await sinBandeja(page);
     await page.locator('.tex-rapidas [data-tex="galeria"], .tex-teclas [data-tex="galeria"]').first().click();
     await page.waitForFunction(() => { const s = document.getElementById('texGaleria'); return s && !s.hidden && s.querySelectorAll('.clon-carta').length > 0; }, null, { timeout: 5000 });
     await page.waitForTimeout(500);
@@ -599,6 +603,7 @@ const KIT = () => {
     await page.locator('#deckShutter').click();
     await page.waitForFunction(() => window.__texLlena >= 1 && !flipEscaner.escaneando(), null, { timeout: 15000 });
     await page.waitForTimeout(300);
+    await sinBandeja(page);
     const llena = await page.evaluate(async () => {
       const key = [...document.querySelectorAll('.tex-rapidas [data-tex="galeria"], .tex-teclas [data-tex="galeria"]')].find(k => k.offsetParent);
       let codigo = null;
@@ -627,6 +632,7 @@ const KIT = () => {
     assert.ok(cuota.codigo === 'llena' && cuota.llena && /LLENA/.test(cuota.ficha), 'sin sitio en el aparato: llena igual: ' + JSON.stringify(cuota));
     assert.deepEqual(cuota.ids, idsAntes, 'sin sitio en el aparato: no desaparece ninguna');
     // la ficha abre la galería; borrar una ahí deja guardar otra vez
+    await sinBandeja(page);
     await page.locator('.tex-rapidas [data-tex="galeria"], .tex-teclas [data-tex="galeria"]').first().click();
     await page.waitForFunction(() => { const s = document.getElementById('texGaleria'); return s && !s.hidden; }, null, { timeout: 5000 });
     const cabeza = await page.evaluate(() => document.querySelector('#texGaleria .tex-cuenta').textContent);
@@ -634,6 +640,7 @@ const KIT = () => {
     await page.locator('#texGaleria [data-tex="borrar"]').click();
     await page.waitForFunction(n => document.querySelectorAll('#texGaleria .clon-carta').length === n - 1, idsAntes.length, { timeout: 5000 });
     await page.locator('#texGaleria [data-tex="cerrar"]').click();
+    await sinBandeja(page);
     const libre = await page.evaluate(async () => { const key = [...document.querySelectorAll('.tex-rapidas [data-tex="galeria"], .tex-teclas [data-tex="galeria"]')].find(k => k.offsetParent); return { ficha: key.textContent, clase: key.classList.contains('is-llena'), llena: (await flipTexturas.estado()).llena }; });
     assert.ok(/LLENA/.test(cabeza) && !libre.clase && !libre.llena && /TEXTURAS/.test(libre.ficha), 'la galería dice que está llena y, al borrar una, la ficha vuelve: ' + JSON.stringify({ cabeza, libre }));
     step('llena: no se borra ninguna, la ficha lo enseña y la galería deja borrar', { ficha: llena.ficha, cuota: cuota.codigo, cabeza, despues: libre.ficha, emergentes: llena.emergentes });

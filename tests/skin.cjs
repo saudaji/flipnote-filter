@@ -9,6 +9,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip, abreCatalogo, aReposo, abreCamaras, aLaVista, ponApariencia } = require('./lib/harness.cjs');
+require('./lib/harness.cjs').BASE = true;   // mide la capa base, debajo de los estilos
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const box = (page, selector) => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }; }, selector);
 

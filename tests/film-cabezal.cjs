@@ -116,7 +116,7 @@ async function navegador() {
       const encloses = (a, b) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
       const detalle = { dentro: [...controls, ...text, ...boxes].every(inside),
         rueda: Math.abs(wheel.height - RUEDA.alto) <= 1 && Math.abs(wheel.width - RUEDA.ancho) <= 1 && Math.abs(wheel.left - plate.left) <= 1
-          && wheel.top >= strip.bottom + 7 && wheel.bottom <= Math.min(...tabs.map(t => t.getBoundingClientRect().top)) - 7,
+          && wheel.top >= strip.bottom - parseFloat(getComputedStyle(panel).paddingBottom) + 7 && wheel.bottom <= Math.min(...tabs.map(t => t.getBoundingClientRect().top)) - 7,
         rotulos: slots.every((slot, i) => slot.scrollWidth <= slot.clientWidth + 1 &&
           [...slot.querySelectorAll('.cs-name, .cs-number')].every(label => encloses(label.getBoundingClientRect(), controls[i + 1]))),
         mandos: disjoint([...controls, ...boxes]), letra: disjoint([wheel, ...text, ...boxes]), bajoImagen: plate.top >= view.bottom - 1 };

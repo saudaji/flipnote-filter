@@ -7,7 +7,7 @@
   const nav = document.querySelector('#shellLauncher .guia-enlaces'), body = document.body, root = document.documentElement;
   if (!nav || !window.flipPiel || !window.flipEstilo || !window.flipRollo || !window.flipGrano) return;
   const FILAS = [
-    ['estilo', 'Estilo', [['sobrio', 'Sobrio'], ['confeti', 'Confeti'], ['clasico', 'Clásico']], () => flipEstilo.get(), v => flipEstilo.set(v)],
+    ['estilo', 'Estilo', [['sobrio', 'Sobrio'], ['pastel', 'Pastel'], ['confeti', 'Confeti']], () => flipEstilo.get(), v => flipEstilo.set(v)],
     ['tema', 'Tema', [['principal', 'Claro'], ['oscuro', 'Oscuro']], () => (body.dataset.tema === 'oscuro' ? 'oscuro' : 'principal'), v => flipRollo.setTheme(v)],
     ['piel', 'Piel', [['interfaz', 'Interfaz'], ['objeto', 'Objeto']], () => flipPiel.get(), v => flipPiel.set(v)],
     // (la piel OBJETO no tiene paletas)

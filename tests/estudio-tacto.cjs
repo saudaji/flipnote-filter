@@ -125,6 +125,7 @@ function kit(page, desk) {
         for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
           const a = els[i], b = els[j];
           if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+          if (a.el.parentNode === b.el.parentNode && a.el.parentNode.matches('.deck-mode')) continue;   // (v180: «foto video» va escrito dentro de su tecla)
           if ((a.el.id === 'estudioMarco') !== (b.el.id === 'estudioMarco') && (a.el.closest('#estudioAcciones') || b.el.closest('#estudioAcciones'))) continue;   // (las acciones van pegadas al contorno)
           const x = Math.min(a.c.r, b.c.r) - Math.max(a.c.l, b.c.l), y = Math.min(a.c.b, b.c.b) - Math.max(a.c.t, b.c.t);
           if (x > 1.5 && y > 1.5) cruces.push(nom(a.el) + ' × ' + nom(b.el));

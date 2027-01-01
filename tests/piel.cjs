@@ -19,6 +19,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { launch, openFlip, abreVariantes, abreCamaras, aReposo, aLaVista } = require('./lib/harness.cjs');
+require('./lib/harness.cjs').BASE = true;   // mide la capa base, debajo de los estilos
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const CAM = { sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30 } };
 // (v157: también la capa de encima, la que va sobre la letra y los iconos, y la del rótulo de la tira de cámaras)
@@ -627,14 +628,15 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.ok(recortado.quitadas > 300, 'se quitan las reglas de INTERFAZ: ' + recortado.quitadas);
     const objeto = async quitar => {
       const ctx = await browser.newContext({ ...require('./lib/harness.cjs').PIXEL });
+      await ctx.addInitScript({ path: path.join(__dirname, 'lib', 'sin-estilo.js') });
       if (quitar) await ctx.route('**/silueta.css', route => route.fulfill({ body: recortado.css, contentType: 'text/css' }));
       return ctx;
     };
     const medir = async ctx => {
       await ctx.addInitScript({ path: path.join(__dirname, 'scenes.js') });
       await ctx.addInitScript({ path: path.join(__dirname, 'lib', 'page-kit.js') });
-      // (esta medida es del aspecto CLÁSICO: CONFETI y SOBRIO tienen la suya en confeti.cjs)
-      await ctx.addInitScript(() => { try { localStorage.setItem('flip.piel', 'objeto'); localStorage.setItem('flip.estilo', 'clasico'); } catch (_) {} });
+      // (la capa base; los estilos tienen su medida en confeti.cjs)
+      await ctx.addInitScript(() => { try { localStorage.setItem('flip.piel', 'objeto'); localStorage.setItem('flip.estilo', 'sobrio'); } catch (_) {} });
       await ctx.addInitScript(config => { window.__flipSceneCamera = config; }, CAM.sceneCamera);
       await ctx.addInitScript({ path: path.join(__dirname, 'lib', 'scene-camera.js') });
       const p = await ctx.newPage();

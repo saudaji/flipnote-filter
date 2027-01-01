@@ -68,8 +68,7 @@ const CUANTO = `(rgb) => { const c = document.getElementById('art'), px = c.getC
 
 async function abre(browser, url, errores, { W = 395, H = 821, piel = PIELES[0], nombre = '' } = {}) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, serviceWorkers: 'block', acceptDownloads: true });
-  // (se cuenta lo que baja la página: con CONFETI la interfaz misma usa Archivo, así que aquí se fija CLÁSICO)
-  await context.addInitScript(() => { try { localStorage.setItem('flip.estilo', 'clasico'); } catch (_) {} });
+  // (se cuenta lo que baja la página: la interfaz misma usa Archivo, así que esa letra no se cuenta entre las de CAPAS)
   await context.addInitScript(([p, t]) => { try { if (!sessionStorage.getItem('prueba.piel')) { localStorage.setItem('flip.piel', p); localStorage.setItem('flip.rollo.carcasa', t === 'oscuro' ? 'oscuro' : 'principal'); sessionStorage.setItem('prueba.piel', '1'); } } catch (_) {} }, piel);
   const page = await context.newPage();
   page.on('pageerror', e => errores.push((nombre || W) + ': ' + String(e.message || e).slice(0, 240)));
@@ -225,7 +224,7 @@ async function texturas(browser, url, origen, errores) {
 async function letras(browser, url, errores) {
   const P = await abre(browser, url, errores, { nombre: 'letras' });
   const { page, ev, toca, espera, cuenta, cierra, pintadas, pedidos } = P;
-  const IDS = ['PIXEL', 'VIDEO', 'SERIF', 'LECTURA', 'BOOM'], deCapas = /\/letras\.js|letras\.css|fredoka|archivo\.woff2|fraunces\.woff2/;
+  const IDS = ['PIXEL', 'VIDEO', 'SERIF', 'LECTURA', 'BOOM'], deCapas = /\/letras\.js|letras\.css|fredoka|fraunces\.woff2/;
   await toca('#enBlanco', 'NUEVO', 700);
   await ev(() => { Riel.agrega(Object.assign(Lienzo.crea('texto', { texto: 'Hola Ñandú' }, state.doc), { y: .4 })); });
   await espera(400); await pintadas();

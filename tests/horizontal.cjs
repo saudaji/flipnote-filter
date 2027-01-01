@@ -10,7 +10,7 @@
 //       entera a la vista, nada encima y con ≥ 60 % de su área de reposo; al cerrar vuelve a su caja, al píxel;
 //   4 · grabando video: el tiempo se ve fuera de la imagen (bajo Modos) y detener queda en su sitio;
 //   5 · de pie y en computadora no cambia nada: las cajas del visor y de cada tecla, al píxel, en reposo y con Cámaras y
-//       Parámetros abiertos, contra las de la v172 (tests/lib/horizontal-de-pie.json).
+//       Parámetros abiertos, contra las grabadas (v180) (tests/lib/horizontal-de-pie.json).
 //   FLIP_URL=http://127.0.0.1:8760 node tests/horizontal.cjs [--capturas carpeta]
 //   FLIP_URL=<servidor de la v172> node tests/horizontal.cjs --graba   (vuelve a tomar las cajas de pie de referencia)
 'use strict';
@@ -227,7 +227,7 @@ const sinNuevas = cajas => { delete cajas['#camZoomKey']; delete cajas['#camLuzK
       console.log('Cajas de pie grabadas en ' + path.relative(process.cwd(), REF));
       return;
     }
-    // ── 5 · de pie y en computadora, al píxel contra la v172 ──
+    // ── 5 · de pie y en computadora, al píxel contra lo grabado (v180) ──
     const ref = JSON.parse(fs.readFileSync(REF, 'utf8'));
     const ahora = await dePie(browser);
     // (v175: el zoom y el rayito son teclas nuevas en la barra; todo lo demás, donde estaba)
@@ -235,7 +235,7 @@ const sinNuevas = cajas => { delete cajas['#camZoomKey']; delete cajas['#camLuzK
     for (const [k, estados] of Object.entries(ref)) for (const [estado, cajas] of Object.entries(estados)) {
       assert.deepEqual(ahora[k]?.[estado], cajas, k + ' · ' + estado + ': de pie y en computadora las cajas no cambian');
     }
-    step('De pie y en computadora nada cambia (visor y teclas, al píxel, contra la v172)', { pantallas: Object.keys(ref) });
+    step('De pie y en computadora nada cambia (visor y teclas, al píxel, contra lo grabado (v180))', { pantallas: Object.keys(ref) });
 
     // ── girar el teléfono y volver: acostado cumple, y de pie todo vuelve a su caja (con favoritos en la fila) ──
     for (const piel of PIELES) {

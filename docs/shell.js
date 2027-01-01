@@ -125,7 +125,7 @@
       : subs.length === 1
       ? `<button class="hw launcher-card" type="button" data-mode="${id}" data-module="${subs[0][0]}"><em>${icon(ico)}</em><strong>${title}</strong></button>`
       : `<div class="launcher-card" data-mode="${id}">` + (id === 'sono'
-        ? `<button id="launcherSono" class="launcher-modo" type="button" style="pointer-events:auto;cursor:pointer;padding:0;border:0;background:none;color:inherit;min-height:44px"><em>${icon(ico)}</em><strong>${title}</strong></button>`
+        ? `<button id="launcherSono" class="hw launcher-sub" type="button" aria-label="Música"><em>${icon(ico)}</em><strong>${title}</strong></button>`
         : `<div class="launcher-modo"><em>${icon(ico)}</em><strong>${title}</strong></div>`) +
         `<div class="launcher-subs" role="group" aria-label="Variantes de ${title}">${subs.map(([key, label]) => `<button class="hw launcher-sub" type="button" data-module="${key}">${label}</button>`).join('')}</div></div>`).join('')}</div>`);
   // (textos v137: un solo nombre, «carrete», en la tecla, el título y el lector de pantalla; antes TOMA / ÚLTIMA TOMA / CARRETE)
@@ -1348,7 +1348,7 @@
       if (mejor.hueco !== g0) row.style.setProperty('--cam-hueco', mejor.hueco.toFixed(2) + 'px');
     }
     function encaja() {
-      const w = row.clientWidth;
+      const w = row.clientWidth - (parseFloat(getComputedStyle(row).paddingLeft) || 0);   // (sin el aire de la tira)
       if (!w) return;
       const ficha = typeof opciones.ficha === 'function' ? opciones.ficha(w) : opciones.ficha;
       const fija = ancho => {

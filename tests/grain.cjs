@@ -11,6 +11,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip, openModule, entraCapas, ponApariencia } = require('./lib/harness.cjs');
+require('./lib/harness.cjs').BASE = true;   // mide la capa base, debajo de los estilos
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const BASE = (process.env.FLIP_URL || 'http://127.0.0.1:8760').replace(/\/$/, '');
 const DYE = '.grano { background: #f0f !important; opacity: 1 !important; }';

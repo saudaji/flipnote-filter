@@ -54,7 +54,7 @@ const cruces = (page, root) => page.evaluate(sel => {
     await page.locator('#shellModule').click();
     await page.waitForTimeout(400);
     const modos = await page.evaluate(() => ({
-      tarjetas: [...document.querySelectorAll('#shellLauncher .launcher-card')].map(c => [...c.querySelectorAll(':scope > strong, :scope > .launcher-modo > strong')].map(s => s.textContent.trim()).join('')),
+      tarjetas: [...document.querySelectorAll('#shellLauncher .launcher-card')].map(c => [...c.querySelectorAll(':scope > strong, :scope > :is(.launcher-modo, #launcherSono) > strong')].map(s => s.textContent.trim()).join('')),
       relleno: document.querySelectorAll('#shellLauncher .launcher-card small, #shellLauncher .launcher-card > u, #shellLauncher .si-personal').length,
       apariencia: document.getElementById('aparienciaAbrir').getAttribute('aria-label'),
     }));
@@ -64,7 +64,7 @@ const cruces = (page, root) => page.evaluate(sel => {
     assert.deepEqual(await cruces(page, '#shellLauncher'), [], 'nada se encima en MODOS');
     await page.locator('#aparienciaAbrir').click();
     const opciones = await page.evaluate(() => [...document.querySelectorAll('#aparienciaPanel .apariencia-fila')].map(f => [f.querySelector('h3').textContent, ...[...f.querySelectorAll('button')].map(b => b.textContent)].join(' · ')));
-    assert.deepEqual(opciones, ['Estilo · Sobrio · Confeti · Clásico', 'Tema · Claro · Oscuro', 'Piel · Interfaz · Objeto', 'Paleta · Olivo · Barro · Petróleo · Añil', 'Grano · Con grano · Sin grano']);
+    assert.deepEqual(opciones, ['Estilo · Sobrio · Pastel · Confeti', 'Tema · Claro · Oscuro', 'Piel · Interfaz · Objeto', 'Paleta · Olivo · Barro · Petróleo · Añil', 'Grano · Con grano · Sin grano']);
     await page.locator('#aparienciaPanel header button').click();
     await ponApariencia(page, { tema: 'oscuro', grano: 'no' });
     assert.deepEqual(await page.evaluate(() => [document.body.dataset.tema, document.body.dataset.grano]), ['oscuro', 'no']);

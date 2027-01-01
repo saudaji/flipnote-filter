@@ -1,27 +1,26 @@
 // FLIP · estilo CONFETI (ticket 82, láminas «Confeti» de Astra).
 // El aspecto vive entero en confeti.css, colgado de <html data-estilo="confeti">; el atributo lo pone index.html antes de
-// pintar (SOBRIO de fábrica; CONFETI o CLÁSICO si se eligió). Aquí solo hay tres cosas:
+// pintar (SOBRIO de fábrica; PASTEL o CONFETI si se eligió). Aquí solo hay tres cosas:
 //   · poner y recordar el estilo (se elige en Modos › Apariencia, apariencia.js);
 //   · con CONFETI, Modos › Cámaras vuelve a la cámara con la bandeja de Cámaras abierta (la ficha hace lo mismo que la
 //     tecla CÁMARAS de siempre —el manejador de shell.js— y después pulsa la tecla de Cámaras de la bandeja: no hay
 //     selector nuevo ni navegación propia);
 //   · el cartel de cada pantalla: título, frase y cielo en los huecos alrededor de la imagen.
-// Con CLÁSICO la app es la de la v173: confeti.css no pinta nada y aquí no se toca el DOM.
 (function () {
   'use strict';
   const KEY = 'flip.estilo', root = document.documentElement;
-  // SOBRIO es CONFETI en voz baja: el mismo atributo (y la misma hoja) con data-tono="sobrio" encima.
-  const ORDEN = ['confeti', 'sobrio', 'clasico'];
+  // SOBRIO es CONFETI en voz baja y PASTEL el punto medio: el mismo atributo (y la misma hoja) con data-tono encima.
+  const ORDEN = ['sobrio', 'pastel', 'confeti'];   // (CLÁSICO se retiró en la v180: quien lo tenía abre en SOBRIO)
   const valido = value => (ORDEN.includes(value) ? value : 'sobrio');
-  const puesto = () => (root.dataset.estilo === 'clasico' ? 'clasico' : root.dataset.tono === 'sobrio' ? 'sobrio' : 'confeti');
+  const puesto = () => (root.dataset.tono || 'confeti');
   const launcher = document.getElementById('shellLauncher');
   if (!launcher) return;
 
   function set(value) {
     const estilo = valido(value);
     const cambia = puesto() !== estilo;
-    root.dataset.estilo = estilo === 'clasico' ? 'clasico' : 'confeti';
-    if (estilo === 'sobrio') root.dataset.tono = 'sobrio'; else delete root.dataset.tono;
+    root.dataset.estilo = 'confeti';
+    if (estilo !== 'confeti') root.dataset.tono = estilo; else delete root.dataset.tono;
     try { localStorage.setItem(KEY, estilo); } catch (_) {}
     if (!cambia) return estilo;
     // Las piezas que se hornean o se miden con los colores de la piel (cantos, aro del visor, grano, banda) se

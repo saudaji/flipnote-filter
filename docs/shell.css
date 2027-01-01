@@ -1935,12 +1935,6 @@ body[data-piel="interfaz"] .launcher-head .guia-enlaces button { font-family: va
 .guia-hoja[open] { display: flex; flex-direction: column; }
 /* Apariencia: en la cabecera de Modos, una tecla redonda como la de Ajustes (con Confeti y Sobrio, icono y palabra). */
 #aparienciaAbrir svg { width: 20px; height: 20px; display: block; }
-:root[data-estilo="clasico"] .launcher-head .guia-enlaces #aparienciaAbrir { flex: 0 0 44px; width: 44px; padding: 0; display: grid; place-items: center; }
-:root[data-estilo="clasico"] #aparienciaAbrir span { display: none; }
-:root[data-estilo="clasico"] #shellLauncher .launcher-head :is(.guia-enlaces, .guia-enlaces button:not(#aparienciaAbrir)) { gap: 6px; padding-inline: 11px; }
-:root[data-estilo="clasico"] #shellLauncher .launcher-head .guia-enlaces { padding-inline: 0; margin-right: 6px; }
-:root[data-estilo="clasico"] #shellLauncher .launcher-head #launcherClose { margin-right: 4px; }
-@media (max-width: 420px) { :root[data-estilo="clasico"] #shellLauncher .launcher-head h2 { display: none; } }   /* (cinco teclas de 44 no dejan sitio al rótulo; la flecha y el contenido ya dicen dónde se está) */
 #aparienciaPanel { box-sizing: border-box; width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; gap: 14px; }
 .apariencia-fila[hidden] { display: none; }
 .apariencia-fila h3 { margin: 0 0 8px; font: 700 14px/1 var(--flip-fuente-panel, system-ui); }

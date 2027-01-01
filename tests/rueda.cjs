@@ -97,9 +97,11 @@ async function checkLayout(page) {
       return { name: el.getAttribute('aria-label') || el.textContent.trim(), width: box.width, height: box.height,
         client: el.clientWidth, scroll: el.scrollWidth, top: box.top - bounds.top, bottom: bounds.bottom - box.bottom };
     });
+    // (v180: la tira trae aire propio para que no se corten las sombras; se mide hasta su contenido)
+    const pie = { l: parseFloat(getComputedStyle(pane).paddingLeft) || 0, b: parseFloat(getComputedStyle(pane).paddingBottom) || 0 };
     // (la rueda, en su fila: a todo el ancho de la banda, 8 px bajo la tira y 8 px sobre ‹ y las pestañas)
-    return { tira: bounds.width, banda: banda.width, mandos: mandos.length, fichas, margins, width: r.width, height: r.height,
-      leading: r.left - banda.left, trailing: banda.right - r.right, gap: r.top - bounds.bottom,
+    return { tira: bounds.width - pie.l, banda: banda.width, mandos: mandos.length, fichas, margins, width: r.width, height: r.height,
+      leading: r.left - banda.left, trailing: banda.right - r.right, gap: r.top - bounds.bottom + pie.b,
       bajo: abajo.length ? Math.min(...abajo) - r.bottom : null,
       sliders: bank.querySelectorAll('[role="slider"]:not([hidden])').length,
       count: chips.filter(c => c.getAttribute('role') !== 'switch').length, old: document.querySelectorAll('#palettes .cs-knob').length };
@@ -161,7 +163,7 @@ async function checkCameraStrip(page, wheel, context, measureFilm, esperado) {
         for (const side of ['left', 'right']) {
           const edge = clip[side];
           const r = rs.find(r => r.left < edge - 1 && r.right > edge + 1);
-          const cut = r ? (side === 'left' ? r.right - edge : edge - r.left) : 0;
+          const cut = r ? (side === 'left' ? r.right - edge - (parseFloat(getComputedStyle(el).paddingLeft) || 0) : edge - r.left) : 0;
           const wants = side === 'left' ? final && pos > 1 : !final;
           if (wants ? !asomo(cut) : cut !== 0) errors.push({side, pos, cut});
         }
@@ -175,7 +177,7 @@ async function checkCameraStrip(page, wheel, context, measureFilm, esperado) {
     el.scrollLeft = 0;
     if (errors.length) errors.push({censo: mandos.map(k => { const r = k.getBoundingClientRect(); return (k.id || k.className.split(' ')[0] || k.tagName) + '@' + (r.left - clip.left).toFixed(1) + '/' + r.width.toFixed(1); }).join(' ')});
     el.scrollLeft = start;
-    return {left: clip.left, right: clip.right, bottom: clip.bottom, overflow: max > 1, errors, endGap, stops: seen.size,
+    return {left: clip.left + (parseFloat(getComputedStyle(el).paddingLeft) || 0), right: clip.right, bottom: clip.bottom - (parseFloat(getComputedStyle(el).paddingBottom) || 0), overflow: max > 1, errors, endGap, stops: seen.size,
       whole: chips.filter(k => full(k.getBoundingClientRect())).length,
       peek: peek ? clip.right - peek.left : 0, masked};
   }, [MANDOS, esperado.ficha + HUECO]);
@@ -424,7 +426,7 @@ async function run() {
             checked.add(id);
             location = [piel,width,family,variant,sec,id].join(' / ');
             if (await chip.getAttribute('aria-pressed')!=='true') await chip.click();
-            assert.equal(await wheel.getAttribute('aria-label'),label);
+            assert.equal((await wheel.getAttribute('aria-label')).toLowerCase(),label.toLowerCase());   // (el estilo la pinta en minúsculas)
             assert.ok(await wheel.getAttribute('aria-valuetext'));
             await wheel.click({trial:true});
             const box = await wheel.boundingBox();

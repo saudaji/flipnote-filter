@@ -16,6 +16,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip } = require('./lib/harness.cjs');
+require('./lib/harness.cjs').BASE = true;   // mide la capa base, debajo de los estilos
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const PARTS = { interfaz: { ojo: '.silueta .ojo', pupila: '.silueta .pupila', mira: '.silueta .mira', placa: '.si-placa', paso: 1.9, toma: 23 }, objeto: { ojo: '.m3-ojo', pupila: '.m3-pupila', mira: '.m3-mira', placa: '#camDeck .rollo-pie', paso: 2.85, toma: 24 } };
 const eye = (page, part) => page.evaluate(part => {

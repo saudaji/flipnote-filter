@@ -9,7 +9,7 @@ async function abrir(browser,{piel='interfaz',anterior=false,negar=false,correo=
    if(anterior)localStorage.setItem('flipSettings',JSON.stringify({camFamily:'AUTO03',camVariant:'DAY'}));
    window.__flipSceneCamera={scene:'roomLit',w:640,h:480,freeze:2,deny:negar?100:0};
  },{anterior,negar,estilo});
- for(const file of ['scenes.js','lib/scene-camera.js','lib/silencio.js'])await context.addInitScript({path:path.join(__dirname,file)});
+ for(const file of ['scenes.js','lib/scene-camera.js','lib/silencio.js',...estilo==='base'?['lib/sin-estilo.js']:[]])await context.addInitScript({path:path.join(__dirname,file)});
  const requests=[],events=[],errors=[];
  context.on('request',r=>{if(r.url()!=='https://static.cloudflareinsights.com/beacon.min.js'&&/^https?:/.test(r.url())&&(new URL(r.url()).origin!==origen || r.method()!=='GET'))requests.push(r.url());});
  await context.route('**/*',async route=>{
@@ -118,8 +118,8 @@ async function sesion(browser,piel,acepta){
  }finally{await context.close();}
 }
 async function comprobarHojas(browser,piel,tema){
- // (que todas las hojas se vistan igual es regla del aspecto CLÁSICO; en CONFETI cada sección lleva su cartel)
- const {p,context}=await abrir(browser,{piel,medir:false,estilo:'clasico'});
+ // (que todas las hojas se vistan igual es regla de la capa base; con estilo cada sección lleva su cartel)
+ const {p,context}=await abrir(browser,{piel,medir:false,estilo:'base'});
  try{
   await p.setViewportSize({width:395,height:821});
   await p.evaluate(t=>flipRollo.setTheme(t),tema);

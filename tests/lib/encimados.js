@@ -126,7 +126,8 @@
       if (!(bandejaEncima && u.el.closest('#cameraContext'))) alMenos('distancia al marco: ' + u.nombre, distancia, 8);
     }
     const cortesTiras = tiras.map(tira => {
-      const box = rect(tira);
+      // (v180: la tira trae aire propio para que no se corten las sombras; se mide hasta su contenido)
+      const box = { ...rect(tira) }; box.l += parseFloat(getComputedStyle(tira).paddingLeft) || 0;
       if (!tira.closest(zona)) return null;
       const fichas = [...tira.querySelectorAll('button, label, .cs-wheel, .pal-swatch, .pcs-slot, input:not([type=hidden])')]
         .filter(el => visible(el) && tiraDe(el) === tira

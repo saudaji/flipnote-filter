@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL, ENGINE, launch, openFlip, pickCamera, abreCamaras, abreCatalogo, abreVariantes, aReposo, aLaVista, esperaBanda } = require('./lib/harness.cjs');
+require('./lib/harness.cjs').BASE = true;   // mide la capa base, debajo de los estilos
 
 const sceneCamera = { scene: 'roomLit', w: 640, h: 480, fps: 30 };
 const oldNames = /\b(?:flip(?:note)|game\s*boy|w[m]p(?:\s+blue)?|b&w|amber(?:\s+crt)?|lo-fi|sono\s+red|ascii\s+blue|tel[eé]fonos?)\b|flip camera/iu;

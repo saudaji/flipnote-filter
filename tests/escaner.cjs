@@ -51,6 +51,9 @@ async function arrastra(page, ctx, pts, pts2) {
 }
 const camino = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]);
 
+// (con la bandeja de cámaras abierta, las teclas de la cámara esperan detrás de la ‹)
+const sinBandeja = async (page, press = l => l.tap()) => { const atras = page.locator('#navCameraToggle[aria-expanded="true"]:visible'); if (await atras.count()) { await press(atras); await page.waitForTimeout(400); } };
+
 async function flujo(browser, medida, opts) {
   const desktop = medida === 'computadora';
   const { page, errors, context } = await openFlip(browser, { ...opts, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30, torch: true } });
@@ -195,6 +198,7 @@ async function flujo(browser, medida, opts) {
   step(medida + ': el recuadro a mano', { dibujado: dib.rec.caja.map(Math.round), movido: mov.caja.slice(0, 2).map(Math.round), esquina: esc1.caja.slice(2).map(Math.round), guardo: conRec.guardo.crop, deslizarDeLado: lado.fam === fam0 ? 'sin cambio' : 'favorito: ' + lado.fam });
 
   // 4 · La galería (la hoja de CLON): tocar una textura la elige y la enseña grande y repetida
+  await sinBandeja(page, press);
   await press(page.locator('.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible').first());
   await page.waitForFunction(() => { const s = document.getElementById('texGaleria'); return s && !s.hidden && s.querySelectorAll('.clon-carta').length === 2; }, null, { timeout: 6000 });
   await press(page.locator('#texGaleria .clon-carta[data-id="' + llego.id + '"]'));
@@ -241,6 +245,7 @@ async function flujo(browser, medida, opts) {
   await volverACam();
   // 7 · EDITAR junto a la tira: un toque
   const editarKey = page.locator('.tex-rapidas [data-tex="editar"]:visible, .tex-teclas [data-tex="editar"]:visible').first();
+  await sinBandeja(page, press);
   await press(editarKey);
   await page.waitForFunction(() => window.__aEstudio.length === 2, null, { timeout: 10000 });
   const f2 = await editaEn(2);
@@ -249,6 +254,7 @@ async function flujo(browser, medida, opts) {
   await volverACam();
 
   // 8 · Borrarla: un toque no borra (pide confirmar); el segundo sí, y se puede deshacer
+  await sinBandeja(page, press);
   await press(page.locator('.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible').first());
   await page.waitForFunction(() => !document.getElementById('texGaleria').hidden, null, { timeout: 5000 });
   await press(page.locator('#texGaleria .clon-carta[data-id="' + llego.id + '"]'));
@@ -323,6 +329,7 @@ async function flujo(browser, medida, opts) {
       await page.keyboard.press('Escape');
       await pickCamera(page, 'ESCANER');
       await page.waitForTimeout(900);
+      await sinBandeja(page);
       await page.locator('.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible').first().tap();
       await page.waitForTimeout(700);
       await page.screenshot({ path: path.join(shots, 'junto-texturas' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 72 });

@@ -12,6 +12,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { launch, openFlip, openModule } = require('./lib/harness.cjs');
+require('./lib/harness.cjs').BASE = true;   // mide la capa base, debajo de los estilos
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 const EXPECTED = { camara: ['cam', 'portal', 'ascii', 'sflow', 'scrash'], sono: ['sono', 'wmp'], estudio: [], stage: ['stage'] };
 const NAMES = { camara: 'CÁMARA', sono: 'SONO', estudio: 'ESTUDIO', stage: 'STAGE' };
@@ -46,7 +47,7 @@ const ficha = sel => {
       return {
         title: document.querySelector('#shellLauncher h2').textContent,
         cards: [...document.querySelectorAll('.launcher-card')].map(card => ({ mode: card.dataset.mode, name: card.querySelector('strong').textContent, on: card.classList.contains('is-on'),
-          subs: card.dataset.module ? [card.dataset.module] : [...card.querySelectorAll('button.launcher-sub')].map(sub => sub.dataset.module), puerta: card.dataset.puerta || '', enlaces: card.querySelectorAll('a').length,
+          subs: card.dataset.module ? [card.dataset.module] : [...card.querySelectorAll('button.launcher-sub[data-module]')].map(sub => sub.dataset.module), puerta: card.dataset.puerta || '', enlaces: card.querySelectorAll('a').length,
           tone: getComputedStyle(card.querySelector('em')).backgroundColor, touch: Math.min(...[...card.querySelectorAll('button'), ...(card.tagName === 'BUTTON' ? [card] : [])].map(b => Math.round(b.getBoundingClientRect().height))) })),
         fits: grid.scrollHeight <= grid.clientHeight + 1,
         retiradas: [...document.querySelectorAll('#shellLauncher [data-module="edit"], #shellLauncher [data-module="fusion"], #shellLauncher [data-module="estampillas"], #shellLauncher [data-mode="estampillas"]')].length,

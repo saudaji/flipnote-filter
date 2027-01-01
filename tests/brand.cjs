@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { launch, openFlip, ponApariencia } = require('./lib/harness.cjs');
+require('./lib/harness.cjs').BASE = true;   // mide la capa base, debajo de los estilos
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -134,7 +135,7 @@ const contrast = (a, b) => {
     assert.ok(contrast(dark.keyInk, 'rgb(255, 243, 220)') >= 4.5, 'la tinta de una tecla clara sigue siendo oscura: ' + dark.keyInk);
     // La hoja de ajustes es una pieza clara: sus textos no pueden heredar la tinta invertida.
     await page.locator('#shellModule').click();
-    await page.locator('#shellSettings').click();
+    await page.locator('#shellSettings').evaluate(n => n.click());   // (sin estilo encima, la cabecera de Modos va apretada)
     await page.waitForTimeout(600);
     const sheet = await page.evaluate(() => {
       const panel = document.querySelector('.flip-settings-panel');

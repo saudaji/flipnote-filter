@@ -4307,7 +4307,7 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
 }
 </style>
 <link rel="stylesheet" href="./confeti.css">
-<script>/* El estilo se decide antes de pintar: SOBRIO (CONFETI en voz baja) de fábrica; CONFETI o CLÁSICO si se eligió (confeti.js). */(r=>{let e;try{e=localStorage.getItem('flip.estilo')}catch(_){}r.dataset.estilo=e==='clasico'?'clasico':'confeti';if(e!=='clasico'&&e!=='confeti')r.dataset.tono='sobrio'})(document.documentElement)</script>
+<script>/* El estilo se decide antes de pintar: SOBRIO (CONFETI en voz baja) de fábrica; PASTEL o CONFETI si se eligió (confeti.js). Quien tenía CLÁSICO abre en SOBRIO. */(r=>{let e;try{e=localStorage.getItem('flip.estilo')}catch(_){}r.dataset.estilo='confeti';if(e!=='confeti')r.dataset.tono=e==='pastel'?'pastel':'sobrio'})(document.documentElement)</script>
 </head>
 <body data-flip="rollo-en-anil">
 <script>/* La piel se decide antes de pintar: INTERFAZ de fábrica, OBJETO si se eligió (silueta.js). */try{document.body.dataset.piel=localStorage.getItem('flip.piel')==='objeto'?'objeto':'interfaz'}catch(_){document.body.dataset.piel='interfaz'}</script>
@@ -4675,7 +4675,7 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
       <span class="splash-door-label">FLIP STAGE</span>
     </button>
   </div>
-  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Tus fotos y videos no se suben.</span><span class="splash-version" id="flipVersion">v179</span></p>
+  <p class="splash-nota"><span id="splashNota">Todo se procesa en tu dispositivo. Tus fotos y videos no se suben.</span><span class="splash-version" id="flipVersion">v180</span></p>
   <button type="button" id="teleAbrir" hidden>Privacidad y respaldo</button>
   <button type="button" id="mudanzaAbrir" hidden>Respaldo</button>
 </div>

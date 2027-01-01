@@ -106,7 +106,7 @@ async function reglasModos(page, piel, donde) {
   });
   assert.equal(m.estilo, 'confeti');
   assert.equal(m.grid, 'grid', donde + ': Modos con la rejilla de CONFETI');
-  assert.deepEqual([...m.fichas.map(f => f.nombre)].sort(), ['ASCII', 'Cámaras', 'Escenas', 'Estudio', 'Flow', 'Glitch', 'Ondas', 'Portal', 'Stage'], donde + ': los nueve destinos');
+  assert.deepEqual([...m.fichas.map(f => f.nombre)].sort(), ['ASCII', 'Cámaras', 'Escenas', 'Estudio', 'Flow', 'Glitch', 'Música', 'Ondas', 'Portal', 'Stage'], donde + ': los diez destinos');
   for (const f of [...m.fichas, ...m.cabeza]) {
     assert.ok(f.w >= 43.5 && f.h >= 43.5, donde + ': ≥ 44 × 44 · ' + JSON.stringify(f));
     assert.ok(f.l >= -0.5 && f.t >= -0.5 && f.r <= m.W + 0.5 && f.b <= m.H + 0.5, donde + ': dentro de la pantalla · ' + JSON.stringify(f));
@@ -194,12 +194,12 @@ async function tocaFicha(page, sel) {
         assert.equal(await cartel(page), 'sin título', donde + ': SOBRIO sin título grande');
         await foto('0-camara-sobrio');
         await abreModos(page);
-        await ponApariencia(page, { estilo: 'clasico' });
-        assert.equal(await estado(), 'clasico,-,clasico');
+        await ponApariencia(page, { estilo: 'pastel' });
+        assert.equal(await estado(), 'confeti,pastel,pastel');
         await page.locator('#launcherClose').click();
         await quieto(page);
-        const conClasico = await cajas(page);
-        assert.deepEqual(conClasico, conConfeti, donde + ': CONFETI y CLÁSICO con las mismas cajas de cámara');
+        const conPastel = await cajas(page);
+        assert.deepEqual(conPastel, conConfeti, donde + ': CONFETI y PASTEL con las mismas cajas de cámara');
         await abreModos(page);
         await ponApariencia(page, { estilo: 'confeti' });
         assert.equal(await estado(), 'confeti,-,confeti');

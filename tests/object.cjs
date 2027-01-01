@@ -13,6 +13,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { launch, openFlip, abreSeccion } = require('./lib/harness.cjs');
+require('./lib/harness.cjs').BASE = true;   // mide la capa base, debajo de los estilos
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? path.resolve(process.argv[at + 1]) : '';
@@ -142,7 +143,7 @@ const dark = c => c[0] + c[1] + c[2] < 60, cream = c => c[0] > 200 && c[1] > 195
     const closed = await page.evaluate(() => ['flipSettingsBackdrop', 'flipSettingsPanel'].map(id => { const cs = getComputedStyle(document.getElementById(id)); return [cs.visibility, cs.backdropFilter || cs.webkitBackdropFilter || 'none']; }));
     assert.deepEqual(closed, [['hidden', 'none'], ['hidden', 'none']], 'cerrada, la hoja no se dibuja ni desenfoca');
     await page.locator('#shellModule').click();
-    await page.locator('#shellSettings').click();
+    await page.locator('#shellSettings').evaluate(n => n.click());   // (sin estilo encima, la cabecera de Modos va apretada)
     await page.waitForFunction(() => document.getElementById('flipSettingsPanel').classList.contains('open'));
     await page.waitForTimeout(350);
     const open = await page.evaluate(() => {

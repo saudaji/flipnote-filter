@@ -60,7 +60,7 @@ async function main() {
             const pane = el.closest('.cs-pane[data-cam-tira], #csSections[data-cam-tira]');
             const strip = pane && pane.getBoundingClientRect();
             const horizontal = strip && /auto|scroll/.test(getComputedStyle(pane).overflowX);
-            const inStrip = horizontal && box.width <= strip.width + 1 && strip.left >= plate.left - 1 && strip.right <= plate.right + 1;
+            const inStrip = horizontal && box.width <= strip.width + 1 && strip.left + parseFloat(getComputedStyle(pane).paddingLeft) >= plate.left - 1 && strip.right <= plate.right + 1;
             if ((!inStrip && (box.left < plate.left - 1 || box.right > plate.right + 1)) || box.top < plate.top - 1 || box.bottom > plate.bottom + 1) out.push((el.id || el.className || el.textContent).toString().slice(0, 28));
           }
           const scrolls = [host, ...host.querySelectorAll('.cs-pane')].filter(el => shown(el) && el.scrollHeight > el.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)).map(el => el.id);

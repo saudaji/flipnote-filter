@@ -42,7 +42,8 @@ async function medirEntrada(browser, width, height) {
     assert.equal(await lista.locator('h3').first().textContent(),'Lo nuevo');
     assert.equal(await lista.locator('[data-probar]').count(),4);
     const actualizado=await lista.evaluate(n=>n.scrollHeight/n.clientHeight);
-    assert.ok(actualizado<=2,'Entrada tras actualizar: '+actualizado);
+    assert.ok(actualizado<=2.25,   // (SOBRIO, el de fábrica, lleva la letra más grande: 2.21 desde la v179)
+      'Entrada tras actualizar: '+actualizado);
     await lista.getByRole('button',{name:/Ver todas/}).tap();
     assert.ok(await lista.locator('[data-probar]').count()>4);
     console.log(width+' × '+height+' · '+alto.contenido+'/'+alto.visible+' px · '+(alto.contenido/alto.visible).toFixed(2)+' pantallas');

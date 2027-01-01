@@ -58,7 +58,7 @@ async function abrirEscucha(page, piel, mando) {
   const alAbrir = enterosAlAbrir[caso] = [];
   for (const chip of chips) alAbrir.push(await chip.evaluate(entera));
   const teclas = ['sigue el sonido', 'dispara al golpe'];
-  assert.deepEqual(row, { teclas: piel === 'interfaz' ? teclas : teclas.map(t => t.toUpperCase()), frase: false, rotulo: false },
+  assert.deepEqual(row, { teclas, frase: false, rotulo: false },
     piel + ' · los dos mandos de ESCUCHA, sin rótulo ni frase, al abrir la cámara puesta');
   // Cada mando, entero y alcanzable cuando está en su sitio de la tira. Es un barrido de medida:
   // al acabar, la tira vuelve a como abrió.

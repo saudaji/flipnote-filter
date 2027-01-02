@@ -1775,6 +1775,8 @@
       let allFast = fast ? fast * 52 - 8 : 0;
       // (el nombre del color de REACCIÓN va en su tecla: 18 px más ancha)
       if (fast && body.dataset.piel === 'objeto' && quick.querySelector('.reaccion-teclas:not([hidden]) [data-reaccion="paleta"]:not([hidden])')) allFast += 18;
+      // («capturar» tampoco cabe en 44 px)
+      if (fast && camFamily === 'CLON') allFast += 12;
       const anchoVersiones = repartoDirecto(fast, n, allFast);
       const fixed = 2 + Number(!colorKey.hidden) + Number(!currentKey.hidden);
       // (v173: con el teléfono acostado la fila de reposo va de canto, en la columna de la izquierda: el mismo

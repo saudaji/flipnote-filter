@@ -68,7 +68,7 @@ async function main() {
       console.log(width, piel, Object.keys(rows).length, digest);
       assert.deepEqual(captura, { cam: [], head: [], 'film-body': CAPTURA, 'film-out': [], frame: [], stickers: [] },
         width + ' ' + piel + ' · las cinco teclas de captura de FILM están en CUERPO y en ninguna otra sección');
-      assert.equal(digest, '2824cf8cf053a3bba41563762dee0e9bae11a71a77aa2f713fa45e7b011c229e');
+      assert.equal(digest, '84e95287ed941a24eaf4fe4285a3b405646fa1406d7d15e49e8594f9a5f6bdf7');
     }
   } finally { await browser.close(); }
 }

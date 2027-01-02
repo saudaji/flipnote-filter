@@ -290,6 +290,7 @@ async function aLaVista(page, sel, { onSwipe, how } = {}) {
 
 // (v181: las teclas propias que no caben en el reposo van detrás de «opciones»; esto las pone a la vista)
 async function aOpciones(page, sel, press = l => l.click()) {
+  await page.waitForTimeout(100);   // (la fila se acomoda en el cuadro siguiente)
   const o = page.locator('#cameraOptionsOpen');
   if (await page.locator(sel).filter({ visible: true }).count() || !await o.isVisible()) return;
   await press(o);

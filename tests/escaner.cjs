@@ -55,7 +55,7 @@ const camino = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [a[0] + (b[0
 const sinBandeja = async (page, press = l => l.tap()) => { const atras = page.locator('#navCameraToggle[aria-expanded="true"]:visible'); if (await atras.count()) { await press(atras); await page.waitForTimeout(400); } };
 
 // (v181: las teclas de ESCÁNER que no caben junto a la miniatura van detrás de «opciones»)
-const aOpciones = async (page, press, sel) => { const o = page.locator('#cameraOptionsOpen'); if (!await page.locator(sel).count() && await o.isVisible()) { await press(o); await page.waitForTimeout(250); } };
+const aOpciones = async (page, press, sel) => { await page.waitForTimeout(150); const o = page.locator('#cameraOptionsOpen'); if (!await page.locator(sel).count() && await o.isVisible()) { await press(o); await page.waitForTimeout(250); } };
 
 async function flujo(browser, medida, opts) {
   const desktop = medida === 'computadora';

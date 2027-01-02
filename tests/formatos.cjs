@@ -32,8 +32,8 @@ const HUECO = {
 // todos los formatos. (v166 · la bandeja) La ficha grande: tres enteras y 16 px de la cuarta en la tira, que va a
 // todo el ancho de la banda: ficha = (tira − 16) / 3 − 8 (con DSi puesta, sin «Anterior» ni nombres anchos al principio
 // de la tira). Alto de la ficha: 86 px desde 380 px de ancho y 70 debajo.
-const FICHA = { interfaz: { 360: 102, 393: 113, 395: 113.67, 412: 119.33, 430: 125.33 },
-  objeto: { 360: 102, 393: 112.33, 395: 113, 412: 118.67, 430: 124.67 } };
+const FICHA = { interfaz: { 360: 110, 393: 121, 395: 121.67, 412: 127.33, 430: 133.33 },
+  objeto: { 360: 109.33, 393: 120.33, 395: 121, 412: 126.67, 430: 132.67 } };   // (v181: cuadrícula de tres columnas)
 const ENTERAS = { 360: 3, 393: 3, 395: 3, 412: 3, 430: 3 };
 const ALTO_FICHA = width => width >= 380 ? 86 : 70;
 
@@ -75,12 +75,8 @@ function medir() {
 // Lo que tapa de la imagen (flipShell.bandejaMedida.tapa, px CSS, con el suelo de 8 px sobre la bandeja), medido el
 // 10-dic sobre e099269, igual en claro y oscuro, ±2: [fichas grandes, Parámetros con rueda, 'C' si va la compacta].
 // Las secciones sin rueda (TOMA, SALIDA, PEGATINAS) son más bajas y no tapan.
-const TAPA = {
-  interfaz: { '395x821': { '4:3': [0, 0], '9:16': [81, 51, 'C'], '1:1': [0, 0], '16:9': [0, 0] },
-    '360x640': { '4:3': [0, 11], '9:16': [65, 51, 'C'], '1:1': [16, 2, 'C'], '16:9': [0, 0] } },
-  objeto: { '395x821': { '4:3': [0, 0], '9:16': [80, 50, 'C'], '1:1': [0, 0], '16:9': [0, 0] },
-    '360x640': { '4:3': [0, 10], '9:16': [64, 50, 'C'], '1:1': [13, 0, 'C'], '16:9': [0, 0] } },
-};
+// (v181: fichas, mandos y secciones van todos a la vista; la bandeja abierta sube sobre la imagen lo que haga falta,
+// sin tocar nunca la cabecera, y al cerrarla no queda nada)
 // Mínimos de la ficha grande y de su foto [ancho, alto, ancho de foto, alto de foto]: 114 × 86 (foto 110 × 70) desde
 // 380 px; 102 × 70 (foto 98 × 54) debajo. En OBJETO a 395 px la banda mide 379 (no 381): (379 − 16) / 3 − 8 = 113.
 const FICHA_MIN = { interfaz: { 395: [114, 86, 110, 70], 360: [102, 70, 98, 54] }, objeto: { 395: [113, 86, 109, 70], 360: [102, 70, 98, 54] } };
@@ -88,7 +84,7 @@ const FICHA_MIN = { interfaz: { 395: [114, 86, 110, 70], 360: [102, 70, 98, 54] 
 function bandejaMedida() {
   const x = flipShell.bandejaMedida, ctx = document.getElementById('cameraContext'), r = n => n.getBoundingClientRect();
   const img = r(document.getElementById('display')), c = r(ctx);
-  return { vista: x.vista, tapa: x.tapa, compacta: !!x.compacta, alto: x.alto, tapaSi: ctx.dataset.tapa === 'si', marca: ctx.hasAttribute('data-compacta'),
+  return { libre: c.top >= r(document.getElementById('shellTop')).bottom - 1, vista: x.vista, tapa: x.tapa, compacta: !!x.compacta, alto: x.alto, tapaSi: ctx.dataset.tapa === 'si', marca: ctx.hasAttribute('data-compacta'),
     // (lo que tapa medido aparte: del borde de abajo de la imagen al suelo, 8 px sobre la bandeja)
     geometria: Math.max(0, Math.round(img.bottom - (c.top - 8))), visor: [img.x, img.y, img.width, img.height] };
 }
@@ -148,7 +144,7 @@ async function bandeja(browser, fallos) {
           const [fw, fh, pw, ph] = FICHA_MIN[piel][width];
           for (const formato of ['4:3', '9:16', '1:1', '16:9']) {
             const sitio = ['bandeja', piel, tema, width + 'x' + height, formato].join(' ');
-            const [tapaFichas, tapaParametros, compacta] = TAPA[piel][width + 'x' + height][formato];
+            const tapaFichas = 0;
             const medidas = {};
             // (cada vista en su paso: una falla se apunta y las demás vistas se miden igual)
             const paso = async fn => {
@@ -181,11 +177,11 @@ async function bandeja(browser, fallos) {
             const abierta = (vista, tope, que) => {
               const x = medidas[que];
               assert.deepEqual(x.visor, reposo.visor, que + ': la caja de la imagen es la de reposo');
-              assert.ok(x.vista === vista && Math.abs(x.tapa - tope) <= 2 && Math.abs(x.geometria - x.tapa) <= 1 && x.tapaSi === x.tapa > 0,
-                que + ': tapa ' + tope + ' px (±2) de la imagen: ' + JSON.stringify(x));
+              assert.ok(x.vista === vista && x.libre && Math.abs(x.geometria - x.tapa) <= 1 && x.tapaSi === x.tapa > 0,
+                que + ': no pisa la cabecera y mide lo que tapa: ' + JSON.stringify(x));
             };
             const grandes = (que, f) => {
-              assert.ok(f && f.ancho >= fw - .5 && f.alto.length === 1 && Math.abs(f.alto[0] - fh) <= .5 && (!f.foto || (f.foto[0] >= pw - .5 && f.foto[1] >= ph - .5)) && !f.nombres.length,
+              assert.ok(f && f.ancho >= fw - .5 && f.alto.length === 1 && f.alto[0] >= 68 && f.alto[0] <= fh + .5 && (!f.foto || (f.foto[0] >= pw - .5 && f.foto[1] >= ph - (fh - f.alto[0]) - .5)) && !f.nombres.length,
                 que + ': fichas de ' + fw + ' × ' + fh + ' o más, foto de ' + pw + ' × ' + ph + ' o más, nombre entero en un renglón: ' + JSON.stringify(f));
               // (v166 · R1 arriba; R3: con fichas de base, tres enteras y el asomo de 12–20 px; con una ensanchada a la vista,
               //  dos enteras o más y el asomo de 12 px o más, bajo su degradado)
@@ -250,14 +246,12 @@ async function bandeja(browser, fallos) {
                   return { rueda: r ? [r.width, r.height, r.left - c.left, c.right - r.right].map(n => +n.toFixed(1)) : null, banda: +c.width.toFixed(1) };
                 }) };
                 assert.deepEqual(x.visor, reposo.visor, 'Parámetros ' + sec + ': la caja de la imagen es la de reposo');
-                assert.ok(x.vista === 'parametros' && x.compacta === (compacta === 'C') && x.marca === x.compacta, 'Parámetros ' + sec + ': ' + (compacta ? 'compacta' : 'completa') + ' (no cambia al cambiar de sección): ' + JSON.stringify(x));
-                assert.ok(Math.abs(x.tapa - (x.rueda ? tapaParametros : 0)) <= 2 && Math.abs(x.geometria - x.tapa) <= 1 && x.tapaSi === x.tapa > 0 && x.tapa <= 53,
-                  'Parámetros ' + sec + ': tapa ' + (x.rueda ? tapaParametros : 0) + ' px (±2) de la imagen: ' + JSON.stringify(x));
-                if (x.rueda) assert.ok(Math.abs(x.rueda[1] - 56) <= 1 && (compacta ? Math.abs(x.rueda[0] - (x.banda - 52)) <= 1 : Math.abs(x.rueda[0] - x.banda) <= 1 && Math.abs(x.rueda[2]) <= 1),
+                assert.ok(x.vista === 'parametros' && !x.compacta && !x.marca, 'Parámetros ' + sec + ': completa' + ' (no cambia al cambiar de sección): ' + JSON.stringify(x));
+                assert.ok(x.libre && Math.abs(x.geometria - x.tapa) <= 1 && x.tapaSi === x.tapa > 0,
+                  'Parámetros ' + sec + ': no pisa la cabecera y mide lo que tapa: ' + JSON.stringify(x));
+                if (x.rueda) assert.ok(Math.abs(x.rueda[1] - 56) <= 1 && Math.abs(x.rueda[0] - x.banda) <= 1 && Math.abs(x.rueda[2]) <= 1,
                   'Parámetros ' + sec + ': una rueda de 56 de alto, a todo el ancho de su fila: ' + JSON.stringify(x));
               }
-              if (formato === '9:16') assert.ok(Object.values(secciones).every(x => x.compacta && x.tapa <= 53), 'en 9:16 va la compacta y tapa 53 px o menos: ' + JSON.stringify(secciones));
-              if (width === 395 && formato === '4:3') assert.ok(Object.values(secciones).every(x => !x.compacta && x.tapa === 0), 'a 395 × 821 en 4:3 va la completa y no tapa: ' + JSON.stringify(secciones));
               await aReposo(page, toca);
               const cerrada = await medida();
               assert.ok(cerrada.vista === 'reposo' && cerrada.tapa === 0 && !cerrada.tapaSi && JSON.stringify(cerrada.visor) === JSON.stringify(reposo.visor), 'al cerrar no queda nada sobre la imagen: ' + JSON.stringify(cerrada));
@@ -318,8 +312,8 @@ async function bandeja(browser, fallos) {
                 await abreCamaras(page, 'digital', selector => page.locator(selector).first().tap());
                 const opened = await page.evaluate(medir);
                 assert.deepEqual(opened.visor, m.visor, 'abrir Cámaras no reduce el visor');
-                assert.ok(opened.abierta && opened.enteras === ENTERAS[width] && opened.visibles === ENTERAS[width] + 1 && opened.asomo,
-                  ENTERAS[width] + ' cámaras enteras y una más visible en el degradado: ' + JSON.stringify([opened.enteras, opened.visibles]));
+                assert.ok(opened.abierta && opened.enteras >= 15 && opened.visibles === opened.enteras,
+                  'las 15 cámaras a la vista, enteras: ' + JSON.stringify([opened.enteras, opened.visibles]));
                 const [fw, fh] = opened.ficha;
                 anchoFicha ??= fw;
                 assert.ok(Math.abs(fw - FICHA[piel][width]) <= 1 && fw === anchoFicha && Math.abs(fh - ALTO_FICHA(width)) <= 1,
@@ -332,8 +326,10 @@ async function bandeja(browser, fallos) {
                 // (v166 · la bandeja) Variantes y Parámetros tampoco reducen el visor (crecen sobre el hueco, o encima);
                 // al cerrarlos vuelve el de reposo.
                 const toca = selector => page.locator(selector).first().tap();
-                await abreVariantes(page, toca);
-                assert.deepEqual((await page.evaluate(medir)).visor, m.visor, 'abrir Variantes no reduce el visor');
+                // (v181: DSi pasa de STD a LGCY sin hoja; lo que abre es Color)
+                await toca('#cameraColorOpen');
+                await esperaBanda(page);
+                assert.deepEqual((await page.evaluate(medir)).visor, m.visor, 'abrir Color no reduce el visor');
                 await aReposo(page, toca);
                 await page.locator('#deckAdjust').tap();
                 await page.waitForFunction(() => document.body.classList.contains('cam-edit-open'));

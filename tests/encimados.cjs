@@ -54,18 +54,10 @@ const FILAS_PROPIAS = [
 ];
 const cruza = (a, b) => !!a && !!b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
 // (v166 · la bandeja) Abierta, la bandeja crece hacia arriba y, si no cabe en el hueco, va ENCIMA de la imagen. Solo ella
-// puede pisarla, y con este tope exacto (±2 px): lo que tapa de la imagen (flipShell.bandejaMedida.tapa, con el suelo de
+// puede pisarla, sin tocar nunca la cabecera (v181: va todo a la vista; antes, con un tope exacto): lo que tapa de la imagen (flipShell.bandejaMedida.tapa, con el suelo de
 // 8 px sobre la bandeja) en 9:16, el cuadro del censo, por pantalla y piel: [fichas grandes —Cámaras, «Ver todas»,
 // Variantes, Favoritos—, Parámetros con rueda (la compacta)]. Medido el 10-dic sobre e099269. En reposo, y al cerrarla,
 // nada sobre la imagen (0).
-const TOPES_BANDEJA = {
-  '360x740': { interfaz: [65, 51], objeto: [64, 50] },
-  '395x741': { interfaz: [81, 51], objeto: [80, 50] },
-  '395x821': { interfaz: [81, 51], objeto: [80, 50] },
-  '395x880': { interfaz: [81, 51], objeto: [79, 49] },
-  '1280x800': { interfaz: [81, 51], objeto: [80, 50] },
-};
-const claseBandeja = estado => /^camaras-|^todas$|^variantes$|^favoritos/.test(estado) ? 0 : /parametros|^secciones$/.test(estado) ? 1 : null;
 
 async function abre(browser, cfg, piel, medir = false) {
   const context = { viewport: { width: cfg.vp[0], height: cfg.vp[1] } };
@@ -143,7 +135,7 @@ async function censaCamara(browser) {
         const bandeja = await page.evaluate(() => {
           const x = flipShell.bandejaMedida, ctx = document.getElementById('cameraContext');
           const img = document.getElementById('display').getBoundingClientRect(), c = ctx.getBoundingClientRect();
-          return { vista: x.vista, tapa: x.tapa, compacta: !!x.compacta, tapaSi: ctx.dataset.tapa === 'si', geometria: Math.max(0, Math.round(img.bottom - (c.top - 8))) };
+          return { libre: innerWidth > innerHeight || c.top >= document.getElementById('shellTop').getBoundingClientRect().bottom - 1, vista: x.vista, tapa: x.tapa, compacta: !!x.compacta, tapaSi: ctx.dataset.tapa === 'si', geometria: Math.max(0, Math.round(img.bottom - (c.top - 8))) };
         });
         const dato = await page.evaluate(opts => __encimados(opts), {
           ignorar: IGNORAR, permitidos: bandeja.tapaSi ? ['#cameraContext'] : [],
@@ -316,12 +308,12 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
     assert.equal(fallas.length, 0, 'geometría de las dos bandas · ' + JSON.stringify(fallas.slice(0, 6)));
     // (v166 · la bandeja) Lo que tapa: solo con la bandeja abierta y con su tope exacto; en reposo y al cerrarla, nada.
     const tapados = censo.filter(p => {
-      const { tapa, tapaSi, geometria, vista } = p.bandeja, clase = claseBandeja(p.estado), tope = TOPES_BANDEJA[p.tamano]?.[p.piel];
+      const { tapa, tapaSi, geometria, vista } = p.bandeja;
       if (!tapaSi) return tapa !== 0;
-      if (vista === 'reposo' || clase === null || Math.abs(geometria - tapa) > 1) return true;
-      return !tope || Math.abs(tapa - tope[clase]) > 2;
-    }).map(p => ({ tamano: p.tamano, piel: p.piel, estado: p.estado, bandeja: p.bandeja, tope: TOPES_BANDEJA[p.tamano]?.[p.piel] }));
-    assert.deepEqual(tapados.slice(0, 8), [], 'solo la bandeja abierta pisa la imagen, y con su tope exacto (±2 px) · ' + tapados.length);
+      if (vista === 'reposo' || Math.abs(geometria - tapa) > 1) return true;
+      return !p.bandeja.libre;   // (v181: va todo a la vista; su tope es la cabecera, que nunca pisa)
+    }).map(p => ({ tamano: p.tamano, piel: p.piel, estado: p.estado, bandeja: p.bandeja }));
+    assert.deepEqual(tapados.slice(0, 8), [], 'solo la bandeja abierta pisa la imagen, y sin pisar la cabecera · ' + tapados.length);
     step('Censo de las dos bandas', { pantallas: censo.length });
     for (const cfg of CONFIGS) for (const piel of ['interfaz', 'objeto']) {
       const k = cfg.n + ' ' + piel;
@@ -368,7 +360,7 @@ function revisaRieles(r, donde, conColor, objetoAncho) {
         await pon(page, 'DSI', 'STD');
         await page.locator('#cameraColorOpen').click();
         const color = await page.locator('#gesColor .ges-muestras').evaluate(fila => {
-          const riel = fila.getBoundingClientRect();
+          const riel = document.getElementById('cameraContext').getBoundingClientRect();
           return [...fila.querySelectorAll('.ges-muestra')].filter(b => {
             const tecla = b.getBoundingClientRect();
             return tecla.width >= 44 && tecla.left >= riel.left - 0.5 && tecla.right <= riel.right + 0.5;

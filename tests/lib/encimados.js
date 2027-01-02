@@ -94,12 +94,12 @@
       const extremos = limites(bordes);
       aLoMas('retícula izquierda de la banda ' + (i + 1), Math.abs(extremos.l - reticula[0]), 1);
       // (v181: Color es una cuadrícula alineada a la izquierda: su última fila puede quedar corta)
-      if (!keys.some(u => u.el.closest('#gesColor'))) aLoMas('retícula derecha de la banda ' + (i + 1), Math.abs(extremos.r - reticula[1]), 1);
+      if (!document.querySelector('#cameraContext[data-vista="color"]')) aLoMas('retícula derecha de la banda ' + (i + 1), Math.abs(extremos.r - reticula[1]), 1);
       const vecinos = keys.slice().sort((a, b) => a.box.l - b.box.l);
       for (let j = 1; j < vecinos.length; j++) {
         const a = vecinos[j - 1], b = vecinos[j];
         const grupo = a.el.closest('#deckGroups, [role="tablist"]') || (a.el.id === 'btnCamEditClose' ? b.el.closest('[role="tablist"]') : null);
-        const separacion = grupo?.contains(b.el) ? 6 : 8;
+        const separacion = a.el.closest('#cameraVersions')?.contains(b.el) ? 2 : grupo?.contains(b.el) ? 6 : 8;   // (STD | LGCY es un solo control partido)
         alMenos('vecinos: ' + a.nombre + ' → ' + b.nombre, b.box.l - a.box.r, separacion);
       }
       return { caja: caja(cajaFila).map(n), centros: n(descentrado), extremos: [n(extremos.l), n(extremos.r)],
@@ -203,7 +203,8 @@
     const primeraFav = document.querySelector('#cameraHome .ges-fav');
     if (!document.querySelector('#cameraHome[data-atajos]') && variantes?.offsetWidth && primeraFav?.offsetWidth && visible(variantes) && visible(primeraFav)) {
       const hueco = rect(primeraFav.closest('.ges-favs')).l - rect(variantes).r;
-      aLoMas('variantes a favoritos', Math.abs(hueco - 8), .1);
+      const color = document.getElementById('cameraColorOpen');   // (v181: Color va entre la versión y los favoritos)
+      aLoMas('variantes a favoritos', Math.abs(hueco - 8 - (color?.offsetWidth ? color.offsetWidth + 8 : 0)), .1);
     }
     const caras = captura.filter(u => u.el.id !== 'deckShutter').map(({ el }) => {
       const face = el.querySelector('.cam-capture-face');

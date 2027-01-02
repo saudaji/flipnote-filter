@@ -299,6 +299,12 @@ async function pickVariant(page, id) {
     await page.waitForFunction(v => camVariant === v, id);
     return esperaBanda(page);
   }
+  // (con solo dos, la tecla pasa a la otra sin abrir hoja)
+  if (await page.evaluate(() => camFamily !== 'CLON' && !CAM_FAMILIES[camFamily].porVariante && _getCamFamilyConfig(camFamily).variants.length === 2)) {
+    await page.locator('#navRail [data-nav-open="variants"]').click();
+    await page.waitForFunction(v => camVariant === v, id);
+    return esperaBanda(page);
+  }
   await abreVariantes(page);
   await (await aLaVista(page, '#navPicker[open] [data-nav-variant="' + id + '"]')).click();
   await page.waitForFunction(v => camVariant === v, id);

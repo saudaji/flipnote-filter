@@ -49,6 +49,8 @@ async function reacciones(page, piel) {
   await page.evaluate(() => document.getElementById('deckShutter').style.setProperty('--lt', '0deg'));
 
   // Al deslizar la variante, mira hacia el lado del cambio y vuelve al centro.
+  await page.evaluate(() => _setCamFamily('VFD', 'STD'));   // (v181: con pocas versiones van en segmentos; VFD lleva la tecla)
+  await page.waitForTimeout(300);
   const band = await page.locator('#navRail [data-nav-open="variants"]').boundingBox();
   const pasar = async dx => {
     const x = band.x + band.width / 2, y = band.y + band.height / 2;

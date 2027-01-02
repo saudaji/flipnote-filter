@@ -140,8 +140,14 @@ function reglas(m, donde, { encimados }) {
   assert.deepEqual(fallas, [], donde);
 }
 
+// (v181: acostado, Cámaras abre con todas a la vista encima de la imagen; ahí solo cuenta que nada se pise entre sí)
 async function revisa(page, donde, permitidos = []) {
   const m = await page.evaluate(mide);
+  if (await page.locator('#cameraContext[data-rejilla-canto]').count()) {
+    const { cruces, cortes } = await page.evaluate(o => __encimados(o), { ignorar: IGNORAR, permitidos: [...permitidos, '#cameraContext'] });
+    assert.deepEqual({ cruces, cortes }, { cruces: [], cortes: [] }, donde);
+    return m;
+  }
   const encimados = await page.evaluate(o => __encimados(o), { ignorar: IGNORAR, permitidos });
   reglas(m, donde, { encimados });
   return m;
@@ -221,6 +227,7 @@ const sinNuevas = cajas => { delete cajas['#camZoomKey']; delete cajas['#camLuzK
     if (GRABA) {
       // (un renglón por pantalla y estado: el diff de una regrabación se lee)
       const cajas = await dePie(browser);
+      for (const estados of Object.values(cajas)) for (const c of Object.values(estados)) sinNuevas(c);
       const lineas = Object.entries(cajas).map(([k, estados]) => ' ' + JSON.stringify(k) + ': {\n' +
         Object.entries(estados).map(([e, c]) => '  ' + JSON.stringify(e) + ': ' + JSON.stringify(c)).join(',\n') + '\n }');
       fs.writeFileSync(REF, '{\n' + lineas.join(',\n') + '\n}\n');
@@ -307,7 +314,9 @@ const sinNuevas = cajas => { delete cajas['#camZoomKey']; delete cajas['#camLuzK
           const base = await page.evaluate(mide);
           const bandejas = [
             ['camaras', () => page.locator('#navCameraToggle').click(), () => page.locator('#navCameraToggle').click()],
-            ['variantes', () => page.locator('#navRail [data-nav-open="variants"]').click(), () => page.keyboard.press('Escape')],
+            // (v181: DSi, con dos versiones, pasa de una a otra sin hoja; la hoja es de las que tienen más)
+            ['variantes', async () => { await page.evaluate(() => _setCamFamily('VFD', 'STD')); await quieto(page); await page.locator('#navRail [data-nav-open="variants"]').click(); },
+              async () => { await page.keyboard.press('Escape'); await page.evaluate(() => _setCamFamily('DSI', 'STD')); await quieto(page); }],
             ['favoritos', () => abreFavoritos(page), () => page.locator('#navCameraToggle').click()],
             ['parametros', () => page.locator('#deckAdjust').click(), () => page.locator('#btnCamEditClose').click()],
             ['color', () => page.locator('#cameraColorOpen').click(), () => page.locator('#navCameraToggle').click()],

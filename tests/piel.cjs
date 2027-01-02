@@ -372,7 +372,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     for (const e of [{ x: cajon.x, y: cajon.y, width: 5, height: 5 }, { x: cajon.x + cajon.width - 5, y: cajon.y, width: 5, height: 5 }]) if (sobreImagen(e)) esquinas.push(await magenta(page, e));
     const juntas = await page.evaluate(() => {
       const [a, b] = [...document.querySelectorAll('#navPicker .nav-content [data-nav-variant]')].map(el => el.getBoundingClientRect());
-      return { x: a.right + 2, y: a.top + 7, width: b.left - a.right - 4, height: a.height - 14 };
+      // (v181: si la hoja pisa la foto, su suelo es liso; el grano se afirma cuando está fuera de ella)
+      return { x: a.right + 2, y: a.top + 7, width: b.left - a.right - 4, height: a.height - 14, tapa: document.getElementById('cameraContext').dataset.tapa === 'si' };
     });
     const enHoja = await magenta(page, juntas);
     const marcoCheck = await page.evaluate(() => {
@@ -390,7 +391,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     // (v181: la hoja va en cuadrícula; si sube sobre la foto mientras está abierta, sus bordes no la manchan)
     assert.ok(esquinas.every(v => v === 0),
       'los bordes de la hoja de variantes no dejan grano en la foto: ' + JSON.stringify(esquinas));
-    assert.ok(enHoja > 0.98, 'y la tierra visible entre fichas sí lleva grano: ' + enHoja);
+    assert.ok(juntas.tapa || enHoja > 0.98, 'y la tierra visible entre fichas sí lleva grano: ' + enHoja);
     await dye.evaluate(node => node.remove());
     await page.evaluate(() => _setCamFamily('DSI'));
     await page.waitForTimeout(250);

@@ -84,7 +84,9 @@ async function caso(browser, piel, tema) {
     const tira = await page.evaluate(() => [...document.querySelectorAll('#navStrip [data-strip-family][data-strip-variant]')]
       .filter(t => (CAM_FAMILIES[t.dataset.stripFamily].grupo || 'digital') === 'custom' && t.dataset.stripVariant !== 'NUEVO')
       .map(t => { const r = t.getBoundingClientRect(); return { k: t.dataset.stripFamily + ':' + t.dataset.stripVariant, w: Math.round(r.width), h: Math.round(r.height) }; }));
-    assert.deepEqual(tira.map(t => t.k).sort(), esperado.slice().sort(), donde + ': la tira de Cámaras enseña los mismos looks que recorre el deslizamiento');
+    // (v181: ESCÁNER es una ficha, como toda cámara; sus dos versiones están a un toque en su fila)
+    assert.ok(await page.locator('#navStrip [data-strip-family="ESCANER"]:not([data-nav-previous])').count() === 1, donde + ': ESCÁNER está en la tira');
+    assert.deepEqual(tira.map(t => t.k).sort(), esperado.filter(k => !k.startsWith('ESCANER')).sort(), donde + ': la tira de Cámaras enseña los mismos looks que recorre el deslizamiento');
     assert.deepEqual(tira.filter(t => t.w < 44 || t.h < 44), [], donde + ': cada ficha mide 44 px o más');
     const ultima = looks[looks.length - 1];
     await (await aLaVista(page, '#navStrip [data-strip-family="CLON"][data-strip-variant="' + ultima + '"]')).click();

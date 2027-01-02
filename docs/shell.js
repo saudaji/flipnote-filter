@@ -1609,6 +1609,9 @@
     const trackHome = { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] };
     homeChanges.observe(home, trackHome);
     homeChanges.observe(favorites, trackHome);
+    // (la estrella ocupa sitio en cuanto se puede poner)
+    const starChanges = new MutationObserver(records => { if (records.some(r => r.target.matches('.ges-estrella'))) encajaReposo(); });
+    for (const node of [home, favorites]) starChanges.observe(node, { subtree: true, attributes: true, attributeFilter: ['disabled'] });
     new ResizeObserver(encajaFavoritos).observe(favorites);
     new MutationObserver(encajaFavoritos).observe(favorites, trackHome);
 
@@ -1633,11 +1636,14 @@
       if (!naturales.has(id)) {
         // (se muestra solo para medirla, una vez por rótulo: el vigía de la fila ve cada cambio de «hidden», y
         //  esconder y mostrar en cada vuelta lo haría girar sin fin)
-        const oculta = key.hidden;
+        //  (y sin abreviar: el ancho que se guarda es el del nombre entero, no el de su icono)
+        const oculta = key.hidden, abreviada = key.hasAttribute('data-abreviada');
         key.hidden = false;
+        key.removeAttribute('data-abreviada');
         key.setAttribute('data-midiendo', '');
         const w = Math.ceil(key.getBoundingClientRect().width);
         key.removeAttribute('data-midiendo');
+        if (abreviada) key.setAttribute('data-abreviada', '');
         key.hidden = oculta;
         if (!w) return 44;
         naturales.set(id, w);
@@ -1688,7 +1694,10 @@
       home.toggleAttribute('data-mini', mini);
       if (mini) total -= 52;
       // (y si ni así cabe, DREAMCAM entra también en «opciones»)
-      const dreamDentro = opciones && dream > 0 && (list.length > 1 ? 52 : 0) + anchoNatural(optionsKey, 'opciones') + 8 > total;
+      // (acostado, en los teléfonos más bajos, DREAMCAM se queda en Ajustes si no cabe en la columna)
+      const enColumna = teclas + Number(list.length > 1) + Number(!!fast) + Number(dream > 0);
+      const dreamDentro = dream > 0 && (deCanto ? enColumna * 52 - 8 > home.clientHeight
+        : opciones && (list.length > 1 ? 52 : 0) + anchoNatural(optionsKey, 'opciones') + 8 > total);
       if (dreamDentro) { total += dream; dream = 0; }
       home.toggleAttribute('data-dream-dentro', dreamDentro);
       const libre = total - (opciones ? anchoNatural(optionsKey, 'opciones') + 8 : fast ? fastAncho + 8 : 0);
@@ -1751,6 +1760,8 @@
         return true;
       }).length;
       let allFast = fast ? fast * 52 - 8 : 0;
+      // (el nombre del color de REACCIÓN va en su tecla: 18 px más ancha)
+      if (fast && body.dataset.piel === 'objeto' && quick.querySelector('.reaccion-teclas:not([hidden]) [data-reaccion="paleta"]:not([hidden])')) allFast += 18;
       const anchoVersiones = repartoDirecto(fast, n, allFast);
       const fixed = 2 + Number(!colorKey.hidden) + Number(!currentKey.hidden);
       // (v173: con el teléfono acostado la fila de reposo va de canto, en la columna de la izquierda: el mismo
@@ -1963,6 +1974,22 @@
         recuerda();
       } else setView(view === 'favoritos' ? favoritesFrom : 'reposo');
     });
+
+    // Tocar fuera —la imagen o el fondo— cierra lo que esté abierto abajo. Deslizar no: ese cambia de look. En
+    // Parámetros se queda, porque ahí se mira la imagen mientras se mueve la rueda.
+    let fuera = null;
+    addEventListener('pointerdown', event => {
+      fuera = event.isPrimary && !event.button && ['camaras', 'color', 'opciones', 'favoritos'].includes(view) && !dialog.open
+        && body.dataset.tab === 'cam' && event.target instanceof Element
+        && (event.target === document.documentElement || !event.target.closest('#camDeck, button, a, input, select, textarea, label, dialog, [role="button"], [role="dialog"]'))
+        ? { x: event.clientX, y: event.clientY, t: event.timeStamp, view } : null;
+    }, true);
+    addEventListener('pointercancel', () => { fuera = null; }, true);
+    addEventListener('pointerup', event => {
+      const f = fuera;
+      fuera = null;
+      if (f && f.view === view && event.isPrimary && event.timeStamp - f.t < 500 && Math.hypot(event.clientX - f.x, event.clientY - f.y) < 10) setView('reposo');
+    }, true);
 
     // Las teclas nativas de cada variante siguen siendo las mismas. Las
     // añaden sus módulos, a veces al cargar el motor diferido.
@@ -2291,7 +2318,10 @@
           // (las teclas sin foto —Favoritos y las de escucha— van juntas en un renglón de 44 al pie)
           const todasFichas = fichas(view === 'catalogo' ? content : stripItems).filter(key => key.getClientRects().length);
           const lista = todasFichas.filter(key => key.matches('.nav-strip-tile, .nav-option')).length;
-          const pie = Math.ceil((todasFichas.length - lista) / columnas) * 52;
+          // (Favoritos sola aprovecha el hueco del último renglón, si lo hay; las de escucha empiezan el suyo)
+          const teclas = todasFichas.filter(key => !key.matches('.nav-strip-tile, .nav-option'));
+          const cabe = lista % columnas && !teclas.some(key => key.id === 'escuchaOn') ? columnas - lista % columnas : 0;
+          const pie = Math.ceil(Math.max(0, teclas.length - cabe) / columnas) * 52;
           const techo = fondo - 52 - Math.max(56, top.getBoundingClientRect().bottom + 8) - 8;
           // (si falta alto para que entren todas, la ficha cede hasta 70 px —68 en los teléfonos angostos—)
           const renglones = Math.ceil(lista / columnas), falta = renglones * (ficha + 8) - 8 + pie - techo;
@@ -2452,6 +2482,9 @@
       return isFilm(family) ? lookPhoto(family, id) : lookPhoto(family, id) + ', ' + lookPhoto(family);
     }
     currentKey.addEventListener('click', () => {
+      // (con solo dos versiones no hay nada que elegir en una hoja: la tecla pasa a la otra, en un toque)
+      const dos = !isFilm(camFamily) && camFamily !== 'CLON' ? variantsOf(camFamily) : [];
+      if (dos.length === 2) return pickCam(camFamily, dos.find(v => v.id !== camVariant).id);
       dialog.dataset.current = 'true';
       open('Variantes · ' + cameraName(current), currentKey,
         variantsOf(camFamily).map(v => {

@@ -363,7 +363,7 @@ async function camera(browser, piel, width, height) {
         await page.locator('#cameraColorOpen').click();
         const swatch = await aLaVista(page, page.locator('.ges-muestra').last());
         const box = await swatch.boundingBox();
-        const rail = await page.locator('.ges-muestras').boundingBox();
+        const rail = await page.locator('#cameraContext').boundingBox();
         assert.ok(box.y + 44 <= rail.y + rail.height + .1, 'última muestra completa en escritorio');
       }
     }
@@ -548,8 +548,8 @@ function clippedItems(row) {
     // (el cierre 26D corre siempre; su error se imprime y se lanza después del rótulo de variantes)
     const cierre = await checkCierre26D(browser).then(() => null, error => error);
     if (cierre) console.error(cierre);
-    assert.deepEqual(rotulosVariantes, { 'interfaz 395×741': 'icono 44×44 «»', 'interfaz 1280×800': 'icono 44×44 «»',
-      'objeto 395×741': 'icono 44×44 «»', 'objeto 1280×800': 'icono 44×44 «»' }, 'la tecla de variantes es un icono entero de 44 × 44 (su nombre va en aria-label)');
+    assert.deepEqual(rotulosVariantes, { 'interfaz 395×741': 'icono 63×44 «STD»', 'interfaz 1280×800': 'icono 63×44 «STD»',
+      'objeto 395×741': 'icono 65×44 «STD»', 'objeto 1280×800': 'icono 65×44 «STD»' }, 'la tecla de variantes lleva su icono y dice la versión puesta');
     if (cierre) throw cierre;
     console.log('REMATES PASS · ' + ENGINE);
   } finally {

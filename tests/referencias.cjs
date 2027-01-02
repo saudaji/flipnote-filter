@@ -50,6 +50,7 @@ const MEDIDO = () => { window.__medido = l => { const o = JSON.parse(JSON.string
     fs.writeFileSync(tmp, Buffer.from(png.split(',')[1], 'base64'));
     await page.evaluate(() => { window.__refFile = () => fetch(window.__ref).then(r => r.blob()).then(b => new File([b], 'referencia.png', { type: 'image/png' })); });
     const cuantos = () => page.evaluate(() => flipClon.looks().length);
+    const aMano = async sel => { const o = page.locator('#cameraOptionsOpen'); if (!await page.locator(sel).isVisible() && await o.isVisible()) { await o.click(); await page.waitForTimeout(250); } };
     const espera = n => page.waitForFunction(k => flipClon.looks().length === k && !flipClon.state().busy, n, { timeout: 15000 });
 
     // ── 0 · La tecla BUSCAR, junto a ABRIR; y el manifiesto ──
@@ -86,6 +87,7 @@ const MEDIDO = () => { window.__medido = l => { const o = JSON.parse(JSON.string
     };
 
     // ── 2 · BUSCAR: Pinterest en otra pestaña, con el término ──
+    await aMano('.clon-rapidas [data-referencia="buscar"]');
     await page.locator('.clon-rapidas [data-referencia="buscar"]').click();
     await page.waitForTimeout(250);
     const abierto = await page.evaluate(() => { const p = document.getElementById('refBuscador'), r = p.getBoundingClientRect(), f = document.getElementById('refTermino'), d = document.getElementById('display').getBoundingClientRect(); return { visible: !p.hidden && r.height > 30, foco: document.activeElement === f, cabe: r.left >= 0 && r.right <= innerWidth + 1, arriba: r.top < d.top + d.height * 0.4, alto: Math.round(r.height), placeholder: f.placeholder }; });
@@ -133,6 +135,7 @@ const MEDIDO = () => { window.__medido = l => { const o = JSON.parse(JSON.string
     // un portapapeles sin imagen: no entra nada y se dice
     if (ENGINE === 'chromium') {
       await page.evaluate(() => navigator.clipboard.writeText('https://pin.it/abc'));
+      await aMano('.clon-rapidas [data-referencia="buscar"]');
       await page.locator('.clon-rapidas [data-referencia="buscar"]').click();
       await page.locator('#refBuscador [data-ref="pegar"]').click();
       await page.waitForTimeout(500);
@@ -152,6 +155,7 @@ const MEDIDO = () => { window.__medido = l => { const o = JSON.parse(JSON.string
     await espera(3);
     await igual('PEGAR (evento)', 2);
     // un texto pegado en el campo sigue su camino: se escribe, no se toma nada
+    await aMano('.clon-rapidas [data-referencia="buscar"]');
     await page.locator('.clon-rapidas [data-referencia="buscar"]').click();
     const texto = await page.evaluate(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'grano fino'); const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); document.getElementById('refTermino').dispatchEvent(ev); return ev.defaultPrevented; });
     assert.equal(texto, false, 'un texto pegado no se toca');

@@ -212,7 +212,7 @@ async function tocaFicha(page, sel) {
         await foto('2-camaras');
         await reglasCamara(page, donde + ' Cámaras').catch(async e => {
           // (con la bandeja abierta encima de la imagen, solo ella puede pisarla, como en tests/encimados.cjs)
-          const tapa = await page.evaluate(() => document.getElementById('cameraContext').dataset.tapa === 'si');
+          const tapa = await page.evaluate(() => document.getElementById('cameraContext').matches('[data-tapa="si"], [data-rejilla-canto]'));
           if (!tapa || !/sobre la imagen/.test(e.message)) throw e;
         });
         await page.locator('#cameraFamily [data-group="film"]').click();

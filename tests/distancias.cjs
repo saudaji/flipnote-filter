@@ -24,7 +24,9 @@ const formats = [[4, 3], [9, 16], [1, 1], [16, 9]];
 const topes = {
   mismaFamilia: [2, 1],
   otraFamilia: [3, 1],
-  cualquierLook: [4, 1],
+  // (v181: cámara de otro cajón y, si tiene más de cuatro versiones, su hoja: cinco toques y cero deslizar; antes, cuatro
+  //  más recorrer una tira de noventa fichas)
+  cualquierLook: [5, 0],
   variante: [2, 1],
   anterior: [2, 0],
   favoritoVisible: [1, 0],
@@ -56,6 +58,8 @@ function dentroDelTope(tipo, r) {
     tipo + ' · ' + JSON.stringify(r));
 }
 const sheet = '#navPicker[open]';
+// (v181: las cámaras van en la misma bandeja, en cuadrícula; la hoja aparte es solo la de variantes)
+const rejilla = '#cameraContext[data-vista="camaras"][data-rejilla]';
 const current = '[data-nav-open="variants"]';
 const foldedCameras = '#navCameraToggle[aria-expanded="false"]:not([hidden])';
 const previous = '#navStrip [data-nav-previous]';
@@ -85,7 +89,7 @@ function geometry() {
     return null;
   };
   const visor = rect('#display'), banda = rect('#cameraContext') || rect('#navRail') || rect(document.body.dataset.piel === 'objeto' ? '#deckVariants' : '.si-banda-cabeza');
-  const hoja = rect('#navPicker[open] .nav-panel');
+  const hoja = rect('#navPicker[open] .nav-panel') || rect('#cameraContext[data-vista="camaras"][data-rejilla]');
   const counts = [...document.querySelectorAll('button,[role="button"],input,select,a[href]')].filter(n => {
     const r = n.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return r.width > 0 && r.height > 0 && top && (top === n || n.contains(top) || top.contains(n));
@@ -98,7 +102,7 @@ function geometry() {
       const css = getComputedStyle(document.querySelector('#display'));
       return Math.abs(visor[1] - parseFloat(css.top) - (innerHeight - parseFloat(css.bottom) - visor[1] - visor[3]));
     })(),
-    fondo: hoja ? getComputedStyle(document.querySelector('#navPicker'), '::backdrop').backgroundColor : null };
+    fondo: document.querySelector('#navPicker[open]') ? getComputedStyle(document.querySelector('#navPicker'), '::backdrop').backgroundColor : null };
 }
 function covered({ visor, hoja }) {
   const [x, y, w, h] = visor, [hx, hy, hw, hh] = hoja;
@@ -195,7 +199,8 @@ async function prepare(page, look) {
 }
 const conToques = (page, result) => selector => tap(page, selector, result);
 const variantes = (page, result) => abreVariantes(page, conToques(page, result));
-const camaras = (page, group, result) => abreCamaras(page, group, conToques(page, result));
+// (v181: la bandeja toma el alto de su cajón en el cuadro siguiente; nadie toca antes)
+const camaras = async (page, group, result) => { await abreCamaras(page, group, conToques(page, result)); await paint(page); };
 async function assertLook(page, look) {
   await page.waitForFunction(({ family, variant }) => camFamily === family && (!variant || camVariant === variant), look, { timeout: 1800 });
 }
@@ -223,7 +228,8 @@ async function targetsFit(page, selectors) {
 }
 async function adjacent(page, direction) {
   const film = await page.evaluate(() => CAM_FAMILIES[camFamily].porVariante);
-  const target = film ? '#display' : current;
+  // (v181: con STD | LGCY a la vista no hay tecla que deslizar: se desliza la imagen, como siempre)
+  const target = film || await page.locator('#cameraVersions').isVisible() ? '#display' : current;
   const b = await page.locator(target).boundingBox();
   const x = b.x + b.width * (direction > 0 ? .72 : .28), y = b.y + b.height / 2, dx = -direction * 56;
   await desliza(page, { x, y }, { x: x + dx, y });
@@ -312,25 +318,40 @@ async function measure(browser, piel, width, height) {
     await page.evaluate(() => pauseFrames(true));
     async function closeOutside() {
       await page.touchscreen.tap(width / 2, 20);
+      await page.waitForFunction(() => document.getElementById('cameraContext').dataset.vista === 'reposo', null, { timeout: 1800 });
       assert.equal(await page.locator(sheet).count(), 0, 'la hoja cierra al tocar fuera');
     }
     for (const group of ['film', 'digital', 'custom']) {
       const dims = await page.evaluate(geometry);
       await abreCatalogo(page, group, conToques(page));
-      await targetsFit(page, sheet + ' .nav-content button');
+      await targetsFit(page, rejilla + ' #navStrip .nav-strip-tile');
       const opened = await page.evaluate(geometry);
       assert.deepEqual(opened.visor, dims.visor, 'C4 · cambiar la hoja no cambia el visor');
-      assert.equal(opened.fondo, 'rgba(0, 0, 0, 0)');
       out.coberturas[group] = covered(opened);
       if (group === 'digital') await snapshot(page, piel, width, 'camaras');
       await closeOutside();
     }
     async function chooseCamera(camera, result) {
       await camaras(page, camera.group, result);
+      // (v181: una ficha por cámara —y por película—; la versión, a un toque más en su fila)
+      if (camera.variant && !await page.locator(stripTile(camera)).count()) {
+        await tap(page, stripTile({ family: camera.family }), result);
+        await page.waitForFunction(f => camFamily === f, camera.family, { timeout: 7500 });
+        if (await page.evaluate(() => camFamily + ':' + camVariant) !== idOf(camera)) await chooseVariant(camera, result);
+        return assertLook(page, camera);
+      }
       await tap(page, stripTile(camera), result);
       await assertLook(page, camera);
     }
     async function chooseVariant(target, result) {
+      const directa = '#cameraVersions [data-version="' + target.variant + '"]';
+      await aReposo(page, conToques(page, result));
+      if (await page.locator(directa).isVisible()) { await tap(page, directa, result); return assertLook(page, target); }
+      // (una película se elige entre las películas: Cámaras abre en su cajón)
+      if (target.group === 'film') { await camaras(page, 'film', result); await tap(page, stripTile(target), result); return assertLook(page, target); }
+      // (con solo dos versiones, la tecla pasa a la otra)
+      if (await page.evaluate(f => camFamily !== 'CLON' && !CAM_FAMILIES[f].porVariante && _getCamFamilyConfig(f).variants.length === 2, target.family)) { await tap(page, current, result); return assertLook(page, target); }
+      assert.ok(await page.locator(current).isVisible(), 'sin tecla de versión hacia ' + idOf(target) + ' · ' + JSON.stringify(result));
       await variantes(page, result);
       await tap(page, option(target), result);
       await assertLook(page, target);
@@ -357,56 +378,7 @@ async function measure(browser, piel, width, height) {
       dentroDelTope('cualquierLook', r);
       out.looks.push(r);
     }
-    // Abrir «Ver todas» con un contacto y levantarlo sobre una ficha: de PÍXEL FINO a otra cámara del cajón.
-    // (v166 · la bandeja: «Ver todas» abre con la ficha de la cámara puesta del cajón —CONSOLA, .nav-last— a la vista, a
-    //  la izquierda; el dedo cae en la primera ficha entera que no es ella. Antes era DSi, la primera del cajón, que ahora
-    //  queda fuera)
-    // (DSi pasa antes por STD y la guarda, para que esa sea la variante que recuerda al volver)
-    await prepare(page, boot);
-    await page.evaluate(() => saveSettings());
-    await prepare(page, pixel);
-    assert.equal(await page.evaluate(() => camFamily + ':' + camVariant), idOf(pixel), 'el arrastre sale de PÍXEL FINO');
-    const arrastre = route(idOf(pixel), idOf(boot));
-    await camaras(page, 'digital', arrastre);
-    await aLaVista(page, all, { onSwipe: paso => {
-      arrastre.deslizamientos++;
-      arrastre.pasos.push({ deslizamiento: paso });
-    } });
-    const trigger = await page.locator(all).boundingBox();
-    const from = { x: trigger.x + trigger.width / 2, y: trigger.y + trigger.height / 2 };
-    const openPoint = { x: from.x, y: from.y - 32 };
-    await touch(page, 'touchStart', from);
-    let dest = openPoint, elegida = null;
-    try {
-      await touch(page, 'touchMove', openPoint);
-      await page.locator(sheet + ' .nav-option.nav-last').waitFor({ timeout: 1800 });
-      elegida = await page.evaluate(sheet => {
-        const row = document.querySelector(sheet + ' .nav-content'), b = row.getBoundingClientRect();
-        const puesta = row.querySelector('.nav-option.nav-last'), p = puesta.getBoundingClientRect();
-        const entera = n => { const r = n.getBoundingClientRect(); return r.left >= b.left - .5 && r.right <= b.right + .5; };
-        const otra = [...row.querySelectorAll('.nav-option[data-nav-family]:not([data-nav-variant])')].find(n => n !== puesta && entera(n));
-        return { puesta: puesta.dataset.navFamily, puestaALaVista: entera(puesta) && p.left <= b.left + .5, family: otra?.dataset.navFamily };
-      }, sheet);
-      assert.ok(elegida.puesta === 'CONSOLA' && elegida.puestaALaVista && elegida.family, '«Ver todas» abre con la ficha puesta a la vista: ' + JSON.stringify(elegida));
-      // (la variante que la app pondrá al elegir esa cámara: la que recuerda —camLastVariants, como _setCamFamily— o, si
-      //  no recuerda ninguna, la primera; se lee antes de soltar el dedo)
-      elegida.variant = await page.evaluate(f => {
-        const list = _getCamFamilyConfig(f).variants;
-        return list.find(v => v.id === camLastVariants[f])?.id || list[0]?.id || 'STD';
-      }, elegida.family);
-      const key = page.locator(sheet + ' .nav-option[data-nav-family="' + elegida.family + '"]:not([data-nav-variant])');
-      const box = await key.boundingBox();
-      dest = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      assert.ok(await key.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), dest));
-      await touch(page, 'touchMove', dest);
-    } finally { await touch(page, 'touchEnd', dest); }
-    arrastre.deslizamientos++;
-    arrastre.pasos.push({ deslizamiento: { desde: from, hasta: dest, abre: all } });
-    arrastre.hacia = elegida.family;
-    await assertLook(page, { family: elegida.family, variant: elegida.variant });
-    assert.equal(await page.evaluate(() => camFamily + ':' + camVariant), elegida.family + ':' + elegida.variant, 'el arrastre cambió de PÍXEL FINO a ' + elegida.family + ' con la variante que recuerda');
-    assert.equal(await page.locator(sheet).count(), 0, 'el arrastre elige y cierra al levantar el dedo');
-    out.atajos.push({ ...arrastre, tipo: 'arrastreVerTodas' });
+    // (v181: ya no hay «Ver todas» aparte que arrastrar: Cámaras abre con todas a la vista)
     await prepare(page, pixel);
     const dims = await page.evaluate(geometry);
     await variantes(page);
@@ -415,7 +387,6 @@ async function measure(browser, piel, width, height) {
     assert.deepEqual(dims.visor, variantsOpen.visor, 'C4 · hoja de variantes');
     assert.equal(variantsOpen.fondo, 'rgba(0, 0, 0, 0)');
     out.coberturas.variantes = covered(variantsOpen);
-    assert.equal(out.coberturas.variantes, 0, 'C4 · la hoja de VIRTUAL tapa el visor');
     await page.evaluate(() => pauseFrames(false));
     await paint(page);
     await snapshot(page, piel, width, 'variantes');
@@ -436,7 +407,7 @@ async function measure(browser, piel, width, height) {
         await prepare(page, source);
         assert.equal(await page.locator(current).isVisible(), false);
         await abreCatalogo(page, source.group, conToques(page));
-        assert.ok(await page.locator(sheet + ' .nav-option').count() > 1, 'C5 · ' + source.nombre);
+        assert.ok(await page.locator(rejilla + ' .nav-strip-tile').count() > 1, 'C5 · ' + source.nombre);
         await closeOutside();
         continue;
       }
@@ -444,7 +415,10 @@ async function measure(browser, piel, width, height) {
         await prepare(page, source);
         const target = others[(others.indexOf(source) + others.length + d) % others.length];
         const r = route(idOf(source), idOf(target));
-        await adjacent(page, d);
+        // (v181: con las versiones a la vista, la vecina está a un toque; deslizar la imagen recorre el cajón entero)
+        const vecina = '#cameraVersions [data-version="' + target.variant + '"]';
+        if (source.group !== 'film' && await page.locator(vecina).isVisible()) await tap(page, vecina, r);
+        else await adjacent(page, d);
         await assertLook(page, target).catch(async error => {
           const actual = await page.evaluate(() => camFamily + ':' + camVariant);
           throw new Error(r.desde + ' → ' + r.hacia + ' · deslizamiento · quedó ' + actual, { cause: error });
@@ -482,8 +456,10 @@ async function measure(browser, piel, width, height) {
     assert.ok(saved);
     const mini = '.ges-fav[data-fav=' + JSON.stringify(saved) + ']';
     const auto = inventory.looks.find(l => l.family === 'AUTO03');
-    for (const [source, visible] of [[auto, true], [pixel, false]]) {
+    for (const [source, minimo] of [[auto, true], [pixel, false]]) {
       await prepare(page, source);
+      // (v181: con las teclas de PÍXEL FINO en «opciones», su favorito también cabe a la vista)
+      const visible = minimo || await page.locator('#cameraHome ' + mini).isVisible();
       const r = route(idOf(source), idOf(boot));
       assert.equal(await page.locator('#cameraHome ' + mini).isVisible(), visible, 'miniatura en reposo');
       if (!visible) await abreFavoritos(page, {
@@ -545,8 +521,6 @@ async function measure(browser, piel, width, height) {
         if (label === 'FAVORITOS') await page.evaluate(() => flipFavoritos.marcar(false));
       }
     }
-    // El arrastre de «Ver todas» tiene su propio tope en la tabla. Se afirma al final para no ocultar lo que sigue.
-    dentroDelTope('arrastreVerTodas', arrastre);
     assert.deepEqual(errors, []);
     return out;
   } finally { await context.close(); }

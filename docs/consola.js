@@ -494,8 +494,9 @@
     if (walkRow) {
       walkRow.hidden = !on;
       const key = walkRow.querySelector('button');
-      key.textContent = go ? 'CÁMARA: PASEO' : 'CÁMARA: QUIETA';
+      key.textContent = go ? 'PASEO' : 'QUIETA';
       key.classList.toggle('is-on', !go); key.setAttribute('aria-pressed', String(!go));
+      key.setAttribute('aria-label', go ? 'La cámara pasea. Toca para dejarla quieta frente a la pantalla' : 'La cámara está quieta. Toca para que pasee');
     }
   }
   function hudMount() {
@@ -514,7 +515,7 @@
     }
     const tray = document.querySelector('#camDeck .deck-groups') || document.querySelector('#camDeck .deck-looks');
     if (tray) {
-      walkRow = flipShell.el('div', { class: 'deck-variants reaccion-teclas consola-teclas', role: 'group', 'aria-label': 'Cámara del escenario' }, '<button class="hw hw-keycap" type="button" data-consola="paseo" aria-pressed="false">CÁMARA: PASEO</button>');
+      walkRow = flipShell.el('div', { class: 'deck-variants reaccion-teclas consola-teclas', role: 'group', 'aria-label': 'Cámara del escenario' }, '<button class="hw hw-keycap" type="button" data-consola="paseo" aria-pressed="false">PASEO</button>');
       tray.before(walkRow);
       walkRow.querySelector('button').addEventListener('click', () => walkSet(!walking()));
     }

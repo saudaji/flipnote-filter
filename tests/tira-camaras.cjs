@@ -21,10 +21,6 @@ const TOPE_DESLIZAR = { auto03: 1, flash: 0 };
 // bandeja puede pisarla y con este tope exacto (±2 px), lo que tapa con su suelo de 8 px (flipShell.bandejaMedida.tapa),
 // por pantalla, piel y cuadro (4:3, 9:16, 1:1, 16:9). Medido el 10-dic sobre e099269. (v173) Tumbado, la bandeja se
 // abre en la columna de la izquierda, que se ensancha y corre la imagen: no la pisa en ningún cuadro (antes, 80–81 px).
-const TAPA_CAMARAS = {
-  interfaz: { '360x640': [0, 65, 16, 0], '395x741': [0, 81, 0, 0], '640x360': [0, 0, 0, 0], '741x395': [0, 0, 0, 0] },
-  objeto: { '360x640': [0, 64, 13, 0], '395x741': [0, 80, 0, 0], '640x360': [0, 0, 0, 0], '741x395': [0, 0, 0, 0] },
-};
 
 async function measure(page, family, variant, [aw, ah]) {
   const twoBands = await page.locator('#cameraContext').count();
@@ -136,6 +132,7 @@ async function measure(page, family, variant, [aw, ah]) {
       separateFromImage: viewport.left >= image.right - 0.5 || viewport.top >= image.bottom - 0.5 || viewport.right <= image.left + 0.5,
       enteras, asomo,
       // (lo que la bandeja tapa de la imagen, y lo mismo medido aparte: del borde de abajo de la imagen a su suelo)
+      libre: innerWidth > innerHeight || rect(ctx).top >= rect(document.getElementById('shellTop')).bottom - 1,
       tapa: bandeja.vista === 'camaras' ? bandeja.tapa : null, tapaSi: ctx.dataset.tapa === 'si',
       geometria: Math.max(0, Math.round(image.bottom - (rect(ctx).top - 8))),
     };
@@ -265,12 +262,12 @@ async function railsFollowDeck(page) {
           const max = Math.max(0, ...actual.gaps.map(g => g.px));
           if (max > 24) problems.push({ donde, franja: actual.gaps.filter(g => g.px > 24) });
           // (v166: la tira va separada de la imagen, o es la bandeja abierta encima con su tope exacto)
-          const tope = TAPA_CAMARAS[piel][viewport.join('x')][aspects.indexOf(aspecto)];
-          const separada = tope === 0 ? actual.separateFromImage && actual.tapa === 0 && !actual.tapaSi
-            : !actual.separateFromImage && actual.tapaSi && Math.abs(actual.tapa - tope) <= 2 && Math.abs(actual.geometria - actual.tapa) <= 1;
+          // (v181: las cámaras van todas a la vista; la bandeja sube sobre la imagen lo que haga falta, sin pisar la cabecera)
+          const separada = viewport[0] > viewport[1] ? actual.libre : !actual.tapaSi ? actual.separateFromImage && actual.tapa === 0
+            : !actual.separateFromImage && actual.libre && Math.abs(actual.geometria - actual.tapa) <= 1;
           if (!actual.activeVisible || actual.activas !== 1 || actual.active !== f || !actual.activePhoto?.includes('.webp') || !separada
-            || actual.enteras < 3 || !actual.asomo
-            || actual.minTouch < 44 || actual.visible > actual.capacidad || actual.clippedCaptions) problems.push({ donde, tope, tira: actual });
+            || actual.enteras < 3
+            || actual.minTouch < 44 || actual.visible < actual.capacidad || actual.clippedCaptions) problems.push({ donde, tira: actual });
           maxGap = Math.max(maxGap, max);
           maxVisible = Math.max(maxVisible, actual.visible);
           const orientation = viewport[0] > viewport[1] ? 'horizontal' : 'vertical';

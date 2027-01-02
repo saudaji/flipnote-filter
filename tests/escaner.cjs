@@ -250,6 +250,7 @@ async function flujo(browser, medida, opts) {
   // 7 · EDITAR junto a la tira: un toque
   const editarKey = page.locator('.tex-rapidas [data-tex="editar"]:visible, .tex-teclas [data-tex="editar"]:visible').first();
   await sinBandeja(page, press);
+  await aOpciones(page, press, '.tex-rapidas [data-tex="editar"]:visible, .tex-teclas [data-tex="editar"]:visible');
   await press(editarKey);
   await page.waitForFunction(() => window.__aEstudio.length === 2, null, { timeout: 10000 });
   const f2 = await editaEn(2);
@@ -330,6 +331,7 @@ async function flujo(browser, medida, opts) {
       await page.evaluate(async () => { for (const r of [clonRefs.dots(), clonRefs.dots()]) await flipClon.adopt(r); });
       await pickCamera(page, 'CLON');
       await page.waitForTimeout(700);
+      await aOpciones(page, l => l.tap(), '[data-clon="galeria"]:visible');
       await page.locator('[data-clon="galeria"]:visible').first().tap();
       await page.waitForTimeout(700);
       await page.screenshot({ path: path.join(shots, 'junto-clon' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 72 });
@@ -337,6 +339,7 @@ async function flujo(browser, medida, opts) {
       await pickCamera(page, 'ESCANER');
       await page.waitForTimeout(900);
       await sinBandeja(page);
+      await aOpciones(page, l => l.tap(), '.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible');
       await page.locator('.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible').first().tap();
       await page.waitForTimeout(700);
       await page.screenshot({ path: path.join(shots, 'junto-texturas' + tag + '.jpg'), scale: 'css', type: 'jpeg', quality: 72 });

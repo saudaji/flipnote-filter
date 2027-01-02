@@ -674,8 +674,10 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     });
     // (BUSCAR la pone referencias.js junto a ABRIR: buscar una referencia fuera de FLIP; la prueba en referencias.cjs)
     assert.deepEqual(fila, { visible: true, teclas: ['CAPTURAR', 'ABRIR', 'BUSCAR', 'LOOKS0'], cabe: true, banda: 'none' }, 'en OBJETO, sus teclas en una fila del aparato');
+    await require('./lib/harness.cjs').aOpciones(objeto.page, '.clon-teclas [data-clon="copiar"]');
     await objeto.page.locator('.clon-teclas [data-clon="copiar"]').click();
     await objeto.page.waitForFunction(() => flipClon.state().looks === 1 && !flipClon.state().busy, null, { timeout: 15000 });
+    await require('./lib/harness.cjs').aOpciones(objeto.page, '.clon-teclas [data-clon="galeria"]');
     await objeto.page.locator('.clon-teclas [data-clon="galeria"]').click();
     await objeto.page.waitForTimeout(350);
     const charola = await objeto.page.evaluate(() => { const g = document.getElementById('clonGaleria'), r = g.getBoundingClientRect(); return { abierta: !g.hidden, cartas: g.querySelectorAll('.clon-carta').length, cabe: r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1, redonda: parseFloat(getComputedStyle(g).borderTopLeftRadius) > 10 }; });
@@ -697,6 +699,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     await aLaVista(objeto.page, '.clon-teclas [data-clon="figura"]');
     const antes = await objeto.page.evaluate(() => { const row = document.querySelector('.clon-teclas'), key = row.querySelector('[data-clon="figura"]'), r = row.closest('#cameraQuick').getBoundingClientRect(), kr = key.getBoundingClientRect(); return { visible: !key.hidden && kr.width > 20 && kr.height > 20, cabe: r.right <= innerWidth + 1 && kr.right <= innerWidth + 1, puesta: key.getAttribute('aria-pressed'), figura: (({ on, cut, share }) => ({ on, cut, share }))(flipClon.state().figure) }; });
     assert.deepEqual(antes, { visible: true, cabe: true, puesta: 'false', figura: { on: false, cut: false, share: 0 } }, 'en un look de fondo liso, la tecla FIGURA aparece (apagada) y cabe: ' + JSON.stringify(antes));
+    await require('./lib/harness.cjs').aOpciones(objeto.page, '.clon-teclas [data-clon="figura"]');
     await objeto.page.locator('.clon-teclas [data-clon="figura"]').click();
     await objeto.page.waitForFunction(() => { const f = flipClon.state().figure; return f && f.on && f.cut; }, null, { timeout: 8000 });
     const puesta = await objeto.page.evaluate(() => {

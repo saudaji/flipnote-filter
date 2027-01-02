@@ -1605,14 +1605,21 @@
     barraDeTira(content, panel, 'Recorrer fichas');
     const quickItems = () => fichas(quick).filter(key => !key.closest('[hidden]'));
     const encajaRapidas = cameraStrip(quick, { items: quickItems });
+    // Los avisos de una misma vuelta (versión, estrella, teclas propias…) se atienden juntos, una vez y antes de pintar.
+    let reposoPedido = false;
+    const pideReposo = () => {
+      if (reposoPedido) return;
+      reposoPedido = true;
+      requestAnimationFrame(() => { reposoPedido = false; encajaReposo(); });
+    };
     const homeObserver = new ResizeObserver(encajaReposo);
     homeObserver.observe(home);
-    const homeChanges = new MutationObserver(encajaReposo);
+    const homeChanges = new MutationObserver(pideReposo);
     const trackHome = { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] };
     homeChanges.observe(home, trackHome);
     homeChanges.observe(favorites, trackHome);
     // (la estrella ocupa sitio en cuanto se puede poner)
-    const starChanges = new MutationObserver(records => { if (records.some(r => r.target.matches('.ges-estrella'))) encajaReposo(); });
+    const starChanges = new MutationObserver(records => { if (records.some(r => r.target.matches('.ges-estrella'))) pideReposo(); });
     for (const node of [home, favorites]) starChanges.observe(node, { subtree: true, attributes: true, attributeFilter: ['disabled'] });
     new ResizeObserver(encajaFavoritos).observe(favorites);
     new MutationObserver(encajaFavoritos).observe(favorites, trackHome);
@@ -1633,24 +1640,26 @@
     // v181 · directo ─ qué cabe en el reposo. Las versiones van como segmentos si caben enteras; si no (o si son
     // muchas), una tecla con el nombre de la puesta abre su cuadrícula. Devuelve lo que ocupan de más, en px.
     const naturales = new Map();
-    function anchoNatural(key, firma) {
-      const id = firma + '|' + body.dataset.piel + '|' + (document.documentElement.dataset.tono || '') + '|' + (document.fonts?.status || '');
-      if (!naturales.has(id)) {
-        // (se muestra solo para medirla, una vez por rótulo: el vigía de la fila ve cada cambio de «hidden», y
-        //  esconder y mostrar en cada vuelta lo haría girar sin fin)
-        //  (y sin abreviar: el ancho que se guarda es el del nombre entero, no el de su icono)
-        const oculta = key.hidden, abreviada = key.hasAttribute('data-abreviada');
-        key.hidden = false;
-        key.removeAttribute('data-abreviada');
-        key.setAttribute('data-midiendo', '');
-        const w = Math.ceil(key.getBoundingClientRect().width);
+    const idNatural = firma => firma + '|' + body.dataset.piel + '|' + (document.documentElement.dataset.tono || '') + '|' + (document.fonts?.status || '');
+    // (se muestran solo para medirlas, una vez por rótulo: el vigía de la fila ve cada cambio de «hidden», y
+    //  esconder y mostrar en cada vuelta lo haría girar sin fin. Sin abreviar: se guarda el ancho del nombre entero.
+    //  Las que falten se miden juntas, con un solo cálculo de estilos)
+    function mideNaturales(pares) {
+      const faltan = pares.filter(([, firma]) => !naturales.has(idNatural(firma)));
+      if (!faltan.length) return;
+      const antes = faltan.map(([key]) => [key.hidden, key.hasAttribute('data-abreviada')]);
+      for (const [key] of faltan) { key.hidden = false; key.removeAttribute('data-abreviada'); key.setAttribute('data-midiendo', ''); }
+      const anchos = faltan.map(([key]) => Math.ceil(key.getBoundingClientRect().width));
+      faltan.forEach(([key, firma], i) => {
         key.removeAttribute('data-midiendo');
-        if (abreviada) key.setAttribute('data-abreviada', '');
-        key.hidden = oculta;
-        if (!w) return 44;
-        naturales.set(id, w);
-      }
-      return naturales.get(id);
+        if (antes[i][1]) key.setAttribute('data-abreviada', '');
+        key.hidden = antes[i][0];
+        if (anchos[i]) naturales.set(idNatural(firma), anchos[i]);
+      });
+    }
+    function anchoNatural(key, firma) {
+      mideNaturales([[key, firma]]);
+      return naturales.get(idNatural(firma)) || 44;
     }
     const pon = (node, oculto) => { if (node.hidden !== oculto) node.hidden = oculto; };
     function repartoDirecto(fast, favs, fastAncho) {
@@ -1675,6 +1684,8 @@
       const estrella = home.querySelector('.ges-estrella') || favorites.querySelector('.ges-estrella');
       home.toggleAttribute('data-sin-estrella', !!estrella?.disabled);
       const teclas = 2 - Number(!!estrella?.disabled) + Number(!colorKey.hidden) + Number(!!favs);
+      if (!deCanto) mideNaturales([...(dreamKey.hidden ? [] : [[dreamKey, 'dream']]), ...(fast ? [[optionsKey, 'opciones']] : []),
+        ...(list.length > 1 ? [[currentKey, firma + nombre]] : []), ...(versions.children.length ? [[versions, firma]] : [])]);
       let dream = dreamKey.hidden ? 0 : deCanto ? 52 : anchoNatural(dreamKey, 'dream') + 8;
       let total = context.clientWidth - 52 - teclas * 52 - dream;
       const nombreNatural = () => anchoNatural(currentKey, firma + nombre);
@@ -1935,7 +1946,7 @@
       // (al volver al reposo la bandeja se cierra en el acto y sin medir —una fila, nada tapa—, antes de encajar el
       //  reposo: elegir cámara cuesta una sola pasada de estilos y de caja; la medida de antes de pintar lo confirma)
       if (cambia && view === 'reposo') cierraBandeja();
-      if (view === 'reposo') encajaReposo();
+      if (view === 'reposo') pideReposo();
       // (al abrir una vista la bandeja toma sus filas en el acto —lo que se mida o se toque justo después ya la
       //  encuentra en su sitio— y se vuelve a medir antes de pintar, cuando el resto de la vista se acomodó)
       if (cambia && view !== 'reposo') mideBandeja();
@@ -2008,7 +2019,7 @@
       const on = !!quick.querySelector(fila + ':not([hidden])');
       if (quick.hidden === on) quick.hidden = !on;
       home.toggleAttribute('data-atajos', on);
-      encajaReposo();
+      pideReposo();
     }
     const quickMount = new MutationObserver(attachQuick);
     quickMount.observe(deck, { childList: true });
@@ -2426,7 +2437,7 @@
         if (view !== 'camaras') syncFamily(groupOf(camFamily));
       }
       current = active;
-      encajaReposo();
+      pideReposo();
       currentKey.setAttribute('aria-label', 'Versión ' + (variantName(camFamily, camVariant) || '') + ' de ' + cameraName(active) + ' · Cambiar');
       allKey.setAttribute('aria-label', 'Ver todas las cámaras de ' + labels.get(browsing));
       previousKey.hidden = !previous;

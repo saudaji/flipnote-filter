@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, abreVariantes, abreSeccion, esperaBanda } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, abreVariantes, abreSeccion, esperaBanda, aReposo } = require('./lib/harness.cjs');
 
 async function recorrer(browser, piel) {
   const {
@@ -53,8 +53,13 @@ async function recorrer(browser, piel) {
           await abreCamaras(p, c.group, tap);
           await tap(tile + '[data-strip-variant="' + id + '"]');
         } else if (c.variants.length > 1) {
-          await abreVariantes(p, tap);
-          await tap('#navPicker [data-nav-variant="' + id + '"]');
+          await aReposo(p, tap);
+          const directa = '#cameraVersions [data-version="' + id + '"]';
+          if (await p.locator(directa).isVisible()) await tap(directa);
+          else {
+            await abreVariantes(p, tap);
+            await tap('#navPicker [data-nav-variant="' + id + '"]');
+          }
         }
         assert.deepEqual(await p.evaluate(() => [camFamily, camVariant]), [c.family, id]);
         visited.add(c.family + ':' + id);

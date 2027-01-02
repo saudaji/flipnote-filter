@@ -79,8 +79,8 @@ async function main() {
     assert.ok(dura('interfaz', 'keyDown') < dura('objeto', 'keyDown') && dura('interfaz', 'shutterFire') < dura('objeto', 'shutterFire'), 'la voz de INTERFAZ es más corta');
     assert.equal((await page.evaluate(() => flipFeel.state())).voice, 'interfaz', 'la piel de fábrica habla con su voz');
     // Cada pieza nueva tiene su tacto: ninguna tecla cae al botón genérico ni se queda muda.
-    const mapa = await page.evaluate(() => Object.fromEntries(['.launcher-card[data-module="stage"]', '.launcher-sub', '.deck-group', '#navRail [data-nav-open="variants"]', '[data-mode-label]', '#deckShutter', '#deckModeSwitch'].map(sel => [sel, flipFeel.kindOf(document.querySelector(sel))])));
-    assert.deepEqual(mapa, { '.launcher-card[data-module="stage"]': 'primary', '.launcher-sub': 'key', '.deck-group': 'switch', '#navRail [data-nav-open="variants"]': 'key', '[data-mode-label]': 'switch', '#deckShutter': 'shutter', '#deckModeSwitch': 'switch' });
+    const mapa = await page.evaluate(() => Object.fromEntries(['.launcher-card[data-module="stage"]', '.launcher-sub', '.deck-group', '#navRail [data-nav-open="variants"]', '#cameraDream', '#cameraVersions [data-version]', '[data-mode-label]', '#deckShutter', '#deckModeSwitch'].map(sel => [sel, flipFeel.kindOf(document.querySelector(sel))])));
+    assert.deepEqual(mapa, { '.launcher-card[data-module="stage"]': 'primary', '.launcher-sub': 'key', '.deck-group': 'switch', '#navRail [data-nav-open="variants"]': 'key', '#cameraDream': 'key', '#cameraVersions [data-version]': 'slide', '[data-mode-label]': 'switch', '#deckShutter': 'shutter', '#deckModeSwitch': 'switch' });
 
     // 1 · Botón redondo (secundario): baja y sube, sordo, con un pulso corto.
     await press('#deckAdjust');
@@ -105,8 +105,8 @@ async function main() {
     await abreCatalogo(page, 'digital');
     await page.waitForTimeout(350);
     await take();
-    await aLaVista(page, '#navPicker[open] [data-nav-family="DLPHN"]');
-    const [lx, ly] = await center('#navPicker[open] [data-nav-family="DLPHN"]');
+    await aLaVista(page, '#navStrip [data-strip-family="DLPHN"]:not([data-nav-previous])');
+    const [lx, ly] = await center('#navStrip [data-strip-family="DLPHN"]:not([data-nav-previous])');
     await page.mouse.move(lx, ly); await page.mouse.down(); await page.waitForTimeout(60);
     assert.equal((await take()).log.length, 0, 'tocar una diapositiva no suena');
     await page.mouse.up(); await page.waitForTimeout(120);
@@ -236,13 +236,14 @@ async function main() {
     await take();
 
     // 12 · Abrir y cerrar el cajón deja la cámara y no hace sonar una ficha.
+    await page.evaluate(() => _setCamFamily('VFD', 'STD')); await page.waitForTimeout(250); await take();
     await press('#navRail [data-nav-open="variants"]');
     assert.equal(await page.locator('#navPicker').isVisible(), true);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(120);
     got = await take();
     assert.deepEqual(got.log.map(e => [e.kind, e.phase]), [['key', 'down'], ['key', 'up']]);
-    assert.equal(await page.evaluate(() => camFamily), 'DLPHN');
+    assert.equal(await page.evaluate(() => camFamily), 'VFD');
 
     // 13 · Nunca dos sonidos encima: si coinciden, solo pasa el de más rango.
     const sounded = history.filter(e => e.sound).sort((a, b) => a.at - b.at);

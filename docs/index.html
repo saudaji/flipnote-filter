@@ -4056,7 +4056,7 @@ body[data-tab="cam"].camara-un-nivel #palettes[data-sec="toma"] > #filmEditPanel
 body[data-tab="cam"].camara-un-nivel #palettes[data-sec="toma"] #filmEditPanel > .cs-slot { display: none !important; }
 /* (fuera de TOMA no va ninguna; APAGAR es de los mandos de DREAMCAM: solo en CUERPO, y console.js la esconde en
    las demás secciones) */
-body[data-tab="cam"].camara-un-nivel #palettes:not([data-sec="toma"]) #filmCapturaKeys > :not(#btnDreamOff) { display: none !important; }
+body[data-tab="cam"].camara-un-nivel #palettes:not([data-sec="film-body"]) #filmCapturaKeys > :not(#btnDreamOff) { display: none !important; }
 body[data-tab="cam"].camara-un-nivel #palettes[data-sec="toma"] #btnDreamOff { display: none !important; }
 /* APAGAR, la primera de los mandos de DREAMCAM: a la vista al abrirlos en toda pantalla, también en la compacta. */
 html body.camara-un-nivel #camDeck #cameraContext #palettes[data-sec="film-body"] #filmEditPanel #btnDreamOff { order: -1; }
@@ -4307,6 +4307,7 @@ html body.camara-un-nivel #camDeck #cameraContext:not([data-compacta]) #palettes
 }
 </style>
 <link rel="stylesheet" href="./confeti.css">
+<link rel="stylesheet" href="./directo.css">
 <script>/* El estilo se decide antes de pintar: SOBRIO (CONFETI en voz baja) de fábrica; PASTEL o CONFETI si se eligió (confeti.js). Quien tenía CLÁSICO abre en SOBRIO. */(r=>{let e;try{e=localStorage.getItem('flip.estilo')}catch(_){}r.dataset.estilo='confeti';if(e!=='confeti')r.dataset.tono=e==='pastel'?'pastel':'sobrio'})(document.documentElement)</script>
 </head>
 <body data-flip="rollo-en-anil">

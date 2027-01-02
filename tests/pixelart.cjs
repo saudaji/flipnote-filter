@@ -268,6 +268,9 @@ function persona(page, tel) {
   };
   K.tap = async sel => {
     const l = page.locator(sel).filter({ visible: true }).first();
+    // (v181: las teclas de PÍXEL FINO que no caben van detrás de «opciones»; su toque también cuenta)
+    const opciones = page.locator('#cameraOptionsOpen');
+    if (!await l.count() && await opciones.isVisible()) { const o = await opciones.boundingBox(); await K.tapAt(o.x + o.width / 2, o.y + o.height / 2); }
     assert.ok(await l.count(), 'a la vista para tocarla: ' + sel);
     await aLaVista(page, l, { onSwipe: () => K.deslizamientos++ });
     const b = await l.boundingBox();

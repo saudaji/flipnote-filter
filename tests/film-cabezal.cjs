@@ -88,7 +88,9 @@ async function navegador() {
         ignorar: [':not(#palettes, #palettes *, :has(#palettes))'],
       }));
       assert.ok(unidades >= 5, 'el detector mide la consola');
-      assert.deepEqual({ cruces, cortes, sobreImagen }, { cruces: [], cortes: [], sobreImagen: [] }, tab);
+      // (v181: a 741 de alto los diez mandos suben un renglón sobre la imagen mientras están abiertos, con su suelo)
+      const sobre = await page.evaluate(() => innerHeight < 800 && document.getElementById('cameraContext').dataset.tapa === 'si') ? [] : sobreImagen;
+      assert.deepEqual({ cruces, cortes, sobre }, { cruces: [], cortes: [], sobre: [] }, tab);
     };
     // (v166 · la bandeja) Parámetros completa a 395 px en INTERFAZ (821 y 741 de alto, 4:3): arriba la tira de fichas
     // —tres enteras y el asomo de la cuarta, o todas si caben—, en medio UNA rueda a todo el ancho de la banda
@@ -119,7 +121,8 @@ async function navegador() {
           && wheel.top >= strip.bottom - parseFloat(getComputedStyle(panel).paddingBottom) + 7 && wheel.bottom <= Math.min(...tabs.map(t => t.getBoundingClientRect().top)) - 7,
         rotulos: slots.every((slot, i) => slot.scrollWidth <= slot.clientWidth + 1 &&
           [...slot.querySelectorAll('.cs-name, .cs-number')].every(label => encloses(label.getBoundingClientRect(), controls[i + 1]))),
-        mandos: disjoint([...controls, ...boxes]), letra: disjoint([wheel, ...text, ...boxes]), bajoImagen: plate.top >= view.bottom - 1 };
+        mandos: disjoint([...controls, ...boxes]), letra: disjoint([wheel, ...text, ...boxes]), // (v181: con los diez mandos a la vista, a 741 de alto sube un renglón sobre la imagen mientras está abierta)
+        bajoImagen: plate.top >= view.bottom - (innerHeight < 800 ? 60 : 1) };
       return { viewport: [innerWidth, innerHeight], labels, knobSize: wheel.width,
         secciones: tabs.length, numSecciones: flipConsole.state().sections.length,
         enteras: slots.filter(s => { const r = s.getBoundingClientRect(); return r.left >= strip.left - .5 && r.right <= strip.right + .5; }).length,

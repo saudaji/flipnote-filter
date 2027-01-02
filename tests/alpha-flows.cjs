@@ -250,7 +250,7 @@ async function main() {
       await page.waitForTimeout(500);
       return page.evaluate(() => {
         const box = sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; };
-        const need = { snap: box('#deckShutter'), looks: box('#navCameraToggle'), variants: box('#navRail [data-nav-open="variants"]'), visor: box('#display'), flip: box('#deckFlip'), modules: box('#shellModule'), ajustes: box('#deckAdjust') };
+        const need = { snap: box('#deckShutter'), looks: box('#navCameraToggle'), variants: box('#cameraVersions:not([hidden])') || box('#navRail [data-nav-open="variants"]'), visor: box('#display'), flip: box('#deckFlip'), modules: box('#shellModule'), ajustes: box('#deckAdjust') };
         const inside = Object.fromEntries(Object.entries(need).map(([k, b]) => [k, !!b && b.w > 20 && b.h > 20 && b.x >= -1 && b.y >= -1 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1]));
         const overlap = (a, b) => a && b && a.x < b.right - 1 && b.x < a.right - 1 && a.y < b.bottom - 1 && b.y < a.bottom - 1;
         const controls = ['snap', 'looks', 'variants', 'flip', 'modules', 'ajustes'];

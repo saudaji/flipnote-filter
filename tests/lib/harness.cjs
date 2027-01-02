@@ -143,7 +143,9 @@ async function aReposo(page, how) {
   const close = '#cameraContext #btnCamEditClose';
   if (await page.locator(close).isVisible()) await tap(close);
   const home = page.locator('#cameraHome');
-  for (let i = 0; i < 3 && !await home.isVisible(); i++) await tap('#navCameraToggle');
+  // (v181: «opciones» abre las teclas propias en la misma banda; también se vuelve con ‹)
+  const abierta = () => page.locator('#cameraContext[data-vista="opciones"]').isVisible();
+  for (let i = 0; i < 3 && (!await home.isVisible() || await abierta()); i++) await tap('#navCameraToggle');
   await home.waitFor();
 }
 
@@ -160,7 +162,8 @@ async function abreCamaras(page, group, how) {
 }
 async function abreCatalogo(page, group, how) {
   await abreCamaras(page, group, how);
-  await pulsa(page, how)('#navStrip [data-nav-all]');
+  const todas = page.locator('#cameraChoose [data-nav-all]');
+  if (await todas.getAttribute('aria-expanded') !== 'true') await pulsa(page, how)('#cameraChoose [data-nav-all]');
 }
 async function abreVariantes(page, how) {
   const sheet = page.locator('#navPicker[open][data-current="true"]');
@@ -232,11 +235,16 @@ async function aLaVista(page, sel, { onSwipe, how } = {}) {
   if (typeof sel === 'string' && /^\.ges-(fav|varios)/.test(sel) && !await visible.count()) {
     await abreFavoritos(page, { how, onSwipe });
   }
+  // (v181: las teclas propias de una cámara que no caben van detrás de «opciones»)
+  const opciones = page.locator('#cameraOptionsOpen');
+  if (!await visible.count() && await opciones.isVisible()
+      && await page.evaluate(s => [...document.querySelectorAll('#cameraQuick *')].some(n => { try { return n.matches(s); } catch (_) { return false; } }), typeof sel === 'string' ? sel : '.nada')) await opciones.click();
   for (let move = 0; move < 18; move++) {
     const step = await visible.evaluate(n => {
       const row = n.closest('[data-cam-tira]');
       if (!row) return null;
       const box = n.getBoundingClientRect(), clip = row.getBoundingClientRect();
+      if (!clip.width) return null;   // (v181: los colores van en cuadrícula; su tira no recorta)
       if (box.left >= clip.left - .6 && box.right <= clip.right + .6) return null;
       // (la barra de una tira es la que la gobierna —su aria-controls—: desde la v166 la fila de teclas
       //  propias de Variantes comparte padre con la tira de fichas y no tiene barra)
@@ -284,6 +292,13 @@ async function pickVariant(page, id) {
   if (!await page.locator('#cameraContext').count()) return pickVariantBeforeStrip(page, id);
   await aReposo(page);
   if (await page.evaluate(v => camVariant === v, id)) return;
+  // (v181: las versiones que caben van a la vista en el reposo)
+  const directa = page.locator('#cameraVersions:not([hidden]) [data-version="' + id + '"]');
+  if (await directa.count()) {
+    await directa.click();
+    await page.waitForFunction(v => camVariant === v, id);
+    return esperaBanda(page);
+  }
   await abreVariantes(page);
   await (await aLaVista(page, '#navPicker[open] [data-nav-variant="' + id + '"]')).click();
   await page.waitForFunction(v => camVariant === v, id);

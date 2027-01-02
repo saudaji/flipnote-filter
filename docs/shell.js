@@ -114,7 +114,7 @@
       </div>
       <button class="hw" id="deckShutter" type="button" aria-label="Disparar"><i></i></button>
       <div class="deck-right">
-        <div class="hw-labeled"><button class="hw hw-candy" data-color="mustard" id="deckAdjust" type="button" aria-label="Parámetros de la cámara"><span class="cam-capture-face" aria-hidden="true"></span>${icon('sliders')}</button><span class="hw-print">Parámetros</span></div>
+        <div class="hw-labeled"><button class="hw hw-candy" data-color="mustard" id="deckAdjust" type="button" aria-label="Parámetros de la cámara"><span class="cam-capture-face" aria-hidden="true"></span>${icon('sliders')}<b class="tecla-rotulo" aria-hidden="true">ajustes</b></button><span class="hw-print">Parámetros</span></div>
         <div class="hw-labeled"><button class="hw hw-candy" data-color="mint" id="deckFlip" type="button" aria-label="Cambiar entre cámara frontal y trasera"><span class="cam-capture-face" aria-hidden="true"></span>${icon('flip')}</button><span class="hw-print"></span></div>
       </div>
     </div>`);
@@ -1428,18 +1428,17 @@
       'aria-controls': 'csSections', 'aria-expanded': 'false' });
     const favKey = el('button', { type: 'button', class: 'nav-strip-action', 'aria-controls': favorites.id }, 'Favoritos');
     const favHome = el('button', { type: 'button', class: 'nav-strip-action', id: 'cameraFavOpen',
-      'aria-controls': favorites.id, 'aria-label': 'Favoritos', hidden: '' }, '★');
+      'aria-controls': favorites.id, 'aria-label': 'Favoritos', hidden: '' }, '<i aria-hidden="true">★</i><small>favs</small>');
     const quick = el('div', { id: 'cameraQuick', hidden: '' });
     const rail = el('div', { class: 'nav-rail', id: 'navRail' });
     const selector = el('button', { id: 'navCameraToggle', type: 'button', 'aria-controls': 'cameraHome cameraChoose cameraColor cameraFavorites navPicker palettes',
-      'aria-expanded': 'false', 'aria-label': 'Cámaras' }, icon('cam') + icon('chev', 'class="cam-chevron"'));
+      'aria-expanded': 'false', 'aria-label': 'Cámaras' }, icon('cam') + '<span>cámaras</span>' + icon('chev', 'class="cam-chevron"'));
     const dialog = el('dialog', { class: 'nav-dialog', id: 'navPicker', 'aria-labelledby': 'navTitle' });
     const currentKey = el('button', { type: 'button', 'data-nav-open': 'variants', 'data-feel': 'key', 'aria-haspopup': 'dialog',
       'aria-controls': dialog.id, 'aria-expanded': 'false' }, icon('layers'));
-    const allKey = el('button', { type: 'button', class: 'nav-strip-action', 'data-nav-all': '', 'aria-haspopup': 'dialog',
-      'aria-controls': dialog.id, 'aria-expanded': 'false' }, '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M2 2h7v7H2zm9 0h7v7h-7zM2 11h7v7H2zm9 0h7v7h-7z"/></svg>');
+    const allKey = el('button', { type: 'button', class: 'nav-strip-action', 'data-nav-all': '', 'aria-controls': 'navStrip', 'aria-expanded': 'false' }, '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M2 2h7v7H2zm9 0h7v7h-7zM2 11h7v7H2zm9 0h7v7h-7z"/></svg>');
     // (v166 bandeja: «Ver todas» lleva su rótulo bajo el icono, como las fichas)
-    allKey.insertAdjacentHTML('beforeend', '<span>Ver todas</span>');
+    allKey.insertAdjacentHTML('beforeend', '<span>todas</span>');
     const previousKey = el('button', { type: 'button', class: 'nav-strip-tile', 'data-nav-previous': '', 'data-feel': 'key', hidden: '' }, '<i aria-hidden="true"></i><b>Anterior</b>');
     const panel = el('section', { class: 'nav-panel' }, '<h2 id="navTitle" tabindex="-1"></h2><div class="nav-content" tabindex="0"></div>');
     dialog.append(panel);
@@ -1452,10 +1451,15 @@
     const familyTabs = [...groups.querySelectorAll('[data-group]')];
     const tabGroup = new Map(familyTabs.map(tab => [tab, tab.dataset.group]));
     familyKey.append(...familyTabs);
-    picker.append(familyKey, strip);
+    picker.append(familyKey, allKey, strip);
     stripItems.append(groups);
     rail.append(currentKey);
-    home.append(colorKey, rail, favHome, quick);
+    // (v181 · directo: las versiones de la cámara puesta —STD | LGCY— y DREAMCAM van a la vista en el reposo, a un toque)
+    const versions = el('div', { id: 'cameraVersions', role: 'group', 'aria-label': 'Versiones de la cámara', hidden: '' });
+    const dreamKey = el('button', { id: 'cameraDream', type: 'button', 'data-feel': 'key', 'aria-pressed': 'false', hidden: '' }, '<span>dreamcam</span>');
+    // (si las teclas propias de una cámara no caben enteras, «opciones» las abre todas en la banda)
+    const optionsKey = el('button', { id: 'cameraOptionsOpen', type: 'button', 'data-feel': 'key', 'aria-controls': 'cameraQuick', hidden: '' }, '<span>opciones</span>');
+    home.append(versions, rail, colorKey, dreamKey, favHome, optionsKey, quick);
     const paramAnchor = document.createComment('parámetros fuera de cámara');
     params.before(paramAnchor);
     context.append(selector, home, picker, color, favorites, dialog, params);
@@ -1492,7 +1496,7 @@
     // (CLON · NUEVO es «crear uno», no un look: va en la tira, no en el recorrido)
     const esLook = look => !(look.family === 'CLON' && look.variant === 'NUEVO');
     let current, previous, opener, browsing = groupOf(camFamily), view = 'reposo', from = 'reposo', favoritesFrom = 'reposo';
-    let stripCatalog, sectionList = false, ultimaSeccion = '';
+    let stripCatalog, sectionList = false, ultimaSeccion = '', todas = true;   // (Cámaras abre con todas a la vista; la tecla la recoge en tira)
     // ── v166 · «la bandeja» ──
     // En reposo la banda es la de la v165 (44 px). Al abrir Cámaras, Favoritos, Variantes (y el catálogo de
     // «Ver todas») o Parámetros crece hacia ARRIBA (filas de 44 / 56 px y la ficha grande con foto y nombre) sobre
@@ -1621,6 +1625,117 @@
       encajaFavs();
     }
 
+    // v181 · directo ─ qué cabe en el reposo. Las versiones van como segmentos si caben enteras; si no (o si son
+    // muchas), una tecla con el nombre de la puesta abre su cuadrícula. Devuelve lo que ocupan de más, en px.
+    const naturales = new Map();
+    function anchoNatural(key, firma) {
+      const id = firma + '|' + body.dataset.piel + '|' + (document.documentElement.dataset.tono || '') + '|' + (document.fonts?.status || '');
+      if (!naturales.has(id)) {
+        // (se muestra solo para medirla, una vez por rótulo: el vigía de la fila ve cada cambio de «hidden», y
+        //  esconder y mostrar en cada vuelta lo haría girar sin fin)
+        const oculta = key.hidden;
+        key.hidden = false;
+        key.setAttribute('data-midiendo', '');
+        const w = Math.ceil(key.getBoundingClientRect().width);
+        key.removeAttribute('data-midiendo');
+        key.hidden = oculta;
+        if (!w) return 44;
+        naturales.set(id, w);
+      }
+      return naturales.get(id);
+    }
+    const pon = (node, oculto) => { if (node.hidden !== oculto) node.hidden = oculto; };
+    function repartoDirecto(fast, favs, fastAncho) {
+      const list = isFilm(camFamily) ? [] : variantsOf(camFamily), deCanto = camaraDeCanto();
+      const firma = camFamily + ':' + list.map(v => v.id + v.label).join(',');
+      if (versions.dataset.firma !== firma) {
+        versions.dataset.firma = firma;
+        versions.replaceChildren(...(list.length > 1 && list.length < 5 ? list : []).map(v => {
+          const key = el('button', { type: 'button', 'data-version': v.id, 'data-feel': 'slide' });
+          key.textContent = v.label;
+          return key;
+        }));
+      }
+      for (const key of versions.children) {
+        const on = String(key.dataset.version === camVariant);
+        if (key.getAttribute('aria-pressed') !== on) key.setAttribute('aria-pressed', on);
+      }
+      const nombre = list.find(v => v.id === camVariant)?.label || '';
+      const texto = currentKey.querySelector('span') || currentKey.appendChild(el('span'));
+      if (texto.textContent !== nombre) texto.textContent = nombre;
+      // (una estrella que no se puede poner no ocupa sitio)
+      const estrella = home.querySelector('.ges-estrella') || favorites.querySelector('.ges-estrella');
+      home.toggleAttribute('data-sin-estrella', !!estrella?.disabled);
+      const teclas = 2 - Number(!!estrella?.disabled) + Number(!colorKey.hidden) + Number(!!favs);
+      let dream = dreamKey.hidden ? 0 : deCanto ? 52 : anchoNatural(dreamKey, 'dream') + 8;
+      let total = context.clientWidth - 52 - teclas * 52 - dream;
+      const nombreNatural = () => anchoNatural(currentKey, firma + nombre);
+      // las teclas propias: enteras junto a la versión (con su nombre o solo su icono), o detrás de «opciones»
+      let abreviada = false, opciones = false;
+      if (fast && !deCanto) {
+        const con = list.length > 1 ? Math.min(...[nombreNatural(), versions.children.length ? anchoNatural(versions, firma) : Infinity]) + 8 : 0;
+        if (con + fastAncho + 8 > total) {
+          abreviada = list.length > 1 && 52 + fastAncho + 8 <= total;
+          opciones = !abreviada;
+        }
+      }
+      pon(optionsKey, !opciones);
+      // (lo recién escaneado se queda a la vista aunque lo demás vaya en «opciones»: ahí llega volando)
+      const mini = opciones && [...quick.querySelectorAll('.tex-mini-tecla')].some(key => {
+        for (let n = key; n && n !== quick; n = n.parentElement) if (getComputedStyle(n).display === 'none') return false;
+        return true;
+      });
+      home.toggleAttribute('data-mini', mini);
+      if (mini) total -= 52;
+      // (y si ni así cabe, DREAMCAM entra también en «opciones»)
+      const dreamDentro = opciones && dream > 0 && (list.length > 1 ? 52 : 0) + anchoNatural(optionsKey, 'opciones') + 8 > total;
+      if (dreamDentro) { total += dream; dream = 0; }
+      home.toggleAttribute('data-dream-dentro', dreamDentro);
+      const libre = total - (opciones ? anchoNatural(optionsKey, 'opciones') + 8 : fast ? fastAncho + 8 : 0);
+      let segmentos = false, ancho = 0;
+      if (!deCanto && !abreviada && versions.children.length) {
+        ancho = anchoNatural(versions, firma);
+        segmentos = ancho + 8 <= libre;
+      }
+      pon(versions, !segmentos);
+      pon(currentKey, segmentos || list.length < 2);
+      if (segmentos) ancho += 8;
+      else if (!currentKey.hidden && !deCanto) {
+        abreviada = abreviada || nombreNatural() > libre - 8;   // (entero o solo su icono: nunca a medias)
+        ancho = abreviada ? 44 : nombreNatural();
+        if (currentKey.hasAttribute('data-abreviada') !== abreviada) currentKey.toggleAttribute('data-abreviada', abreviada);
+        currentKey.style.setProperty('--version-ancho', ancho + 'px');
+        ancho -= 44;   // (encajaReposo ya cuenta una tecla de 44)
+      } else ancho = 0;
+      const rotulo = !deCanto && !favs && !fast && libre - ancho - (segmentos || currentKey.hidden ? 0 : 52) >= 74;
+      if (selector.hasAttribute('data-rotulo') !== rotulo) selector.toggleAttribute('data-rotulo', rotulo);
+      home.toggleAttribute('data-opciones', opciones);
+      return ancho + dream + (mini ? 52 : 0) + (opciones ? anchoNatural(optionsKey, 'opciones') + 8 : 0) - (estrella?.disabled ? 52 : 0);
+    }
+    optionsKey.addEventListener('click', () => setView('opciones'));
+    versions.addEventListener('click', event => {
+      const key = event.target.closest('[data-version]');
+      if (key) pickCam(camFamily, key.dataset.version);
+    });
+    // DREAMCAM: la tecla de siempre (dream.js) decide si se ofrece; ésta la enciende y deja sus mandos abiertos.
+    const dreamToggle = $('btnFilmDream');
+    function paintDream() {
+      const on = dreamToggle.getAttribute('aria-pressed') === 'true';
+      pon(dreamKey, dreamToggle.hidden);
+      if (dreamKey.disabled !== dreamToggle.disabled) dreamKey.disabled = dreamToggle.disabled;
+      dreamKey.setAttribute('aria-pressed', String(on));
+      dreamKey.setAttribute('aria-label', on ? 'DREAMCAM encendido · Abrir sus mandos' : 'DREAMCAM · Encender y abrir sus mandos');
+    }
+    if (dreamToggle) {
+      new MutationObserver(paintDream).observe(dreamToggle, { attributes: true, attributeFilter: ['hidden', 'disabled', 'aria-pressed'] });
+      paintDream();
+      dreamKey.addEventListener('click', event => {
+        event.stopPropagation();   // (tocar fuera de Parámetros los cierra)
+        dreamToggle.click();
+        if (window.flipDream?.active() && !body.classList.contains('cam-edit-open')) _toggleCamEdit(true);
+      });
+    }
+
     function encajaReposo() {
       if (home.hidden || !home.clientWidth) return;
       const rail = $('gesRiel'), tray = $('gesTira');
@@ -1629,13 +1744,20 @@
       const multi = tray.querySelector('.ges-varios') || favorites.querySelector('.ges-varios');
       const n = row.children.length;
       const needed = n * 52 - 8;
-      const fast = quickItems().filter(key => key.getClientRects().length).length;
-      const allFast = fast ? fast * 52 - 8 : 0;
+      if (view === 'opciones') return;
+      // (se cuentan por sus cajones, no por sus cajas: detrás de «opciones» van escondidas)
+      let fast = quick.hidden ? 0 : quickItems().filter(key => {
+        for (let n = key; n && n !== quick; n = n.parentElement) if (getComputedStyle(n).display === 'none') return false;
+        return true;
+      }).length;
+      let allFast = fast ? fast * 52 - 8 : 0;
+      const anchoVersiones = repartoDirecto(fast, n, allFast);
       const fixed = 2 + Number(!colorKey.hidden) + Number(!currentKey.hidden);
       // (v173: con el teléfono acostado la fila de reposo va de canto, en la columna de la izquierda: el mismo
       //  reparto, de arriba abajo)
       const deCanto = camaraDeCanto();
-      const budget = (deCanto ? home.clientHeight : home.clientWidth) - fixed * 52;
+      if (home.hasAttribute('data-opciones')) fast = allFast = 0;
+      const budget = (deCanto ? home.clientHeight : home.clientWidth) - fixed * 52 - anchoVersiones;
       const rowHome = n > 0 && needed + (fast ? Math.min(allFast, 120) + 8 : 0) <= budget
         && (!fast || n >= 2);
       const favMore = n > 0 && !rowHome;
@@ -1735,6 +1857,7 @@
         if (colorKey.hidden === on) colorKey.hidden = !on;
         if (sample) colorKey.firstElementChild.style.background = sample;
         if (!on && view === 'color') setView('reposo');
+        else if (view === 'color') pideBandeja();
       },
     };
 
@@ -1742,14 +1865,14 @@
       const cambia = next !== view;
       if (next !== view) {
         view = next;
-        selector.innerHTML = view === 'reposo' ? icon('cam') + icon('chev', 'class="cam-chevron"') : icon('back');
+        selector.innerHTML = view === 'reposo' ? icon('cam') + '<span>cámaras</span>' + icon('chev', 'class="cam-chevron"') : icon('back');
       }
       context.dataset.vista = view;
       if (view === 'parametros') {
         const bar = $('csSections');
         if (bar && !bar.hasAttribute('data-cam-tira')) bar.__encaja = cameraStrip(bar);
       }
-      home.hidden = view !== 'reposo';
+      home.hidden = view !== 'reposo' && view !== 'opciones';
       picker.hidden = view !== 'camaras';
       color.hidden = view !== 'color';
       favorites.hidden = view !== 'favoritos';
@@ -1917,35 +2040,17 @@
     function showFamily(group) {
       setView('camaras');
       syncFamily(group);
-      const order = GROUPS.map(([id]) => id);
-      const start = order.indexOf(group);
-      arrangeFamilies([...order.slice(start), ...order.slice(0, start)]);
+      arrangeFamilies([group]);
       stripItems.scrollLeft = 0;
       stripItems.scrollTop = 0;
       encajaCamaras();
       if (group === groupOf(camFamily)) aLaVistaEn(stripItems, activeTile());
       pideBandeja(true);
     }
-    stripItems.addEventListener('scroll', () => {
-      if (picker.hidden) return;
-      // (v173: de canto la tira baja: manda el cajón cuya primera ficha ya pasó por arriba)
-      const lado = camaraDeCanto() ? 'top' : 'left';
-      const left = stripItems.getBoundingClientRect()[lado];
-      let nearest = -Infinity, leading = browsing;
-      for (const [group, [first]] of familyRows) {
-        const x = first.getBoundingClientRect()[lado];
-        if (x > nearest && x <= left + 1) { nearest = x; leading = group; }
-      }
-      if (leading !== browsing) syncFamily(leading);
-    }, { passive: true });
-
     function arrangeFamilies(order) {
-      const rows = order.flatMap(group => familyRows.get(group));
-      const active = order[0] === groupOf(camFamily) ? activeTile() : undefined;
-      if (active) rows.splice(rows.indexOf(active), 1);
-      const leading = [...(previous ? [previousKey] : []), ...(active ? [active] : []), ...rows];
-      leading.splice(5, 0, allKey);
-      groups.replaceChildren(...leading, ...extras, favKey);
+      // (v181: cada cajón enseña solo lo suyo y siempre en el mismo orden: la mano aprende dónde está cada cámara)
+      const [group] = order, cerca = group === groupOf(camFamily) ? [...extras] : [];
+      groups.replaceChildren(...familyRows.get(group), ...(previous && group === groupOf(previous.family) ? [previousKey] : []), ...cerca, favKey);
     }
 
     function activeTile() {
@@ -1971,7 +2076,8 @@
             return fichasBase.get(card);
           });
           if (entera) {
-            for (const look of looksDe(group).filter(l => !isFilm(l.family))) {
+            // (sin looks guardados no hay nada que sumar: la ficha de CLON ya es «crear uno»)
+            for (const look of looksDe(group).filter(l => l.family === 'CLON' && esLook(l))) {
               const thumb = look.family === 'CLON' ? clonThumbs.get(look.variant) : '';
               let photo = look.photo;
               if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(thumb)) photo = `url('${thumb}')`;
@@ -1981,12 +2087,12 @@
           }
           familyRows.set(group, base);
         }
-        arrangeFamilies(GROUPS.map(([group]) => group));
+        arrangeFamilies([browsing]);
         stripItems.setAttribute('aria-label', 'Cámaras de película, digitales y custom');
         encajaCamaras.pide();
       }
       if (!dialog.open) for (const row of extras) {
-        if (row.parentElement !== groups) favKey.before(row);
+        if (row.parentElement !== groups && browsing === groupOf(camFamily)) favKey.before(row);
       }
       const active = activeTile();
       for (const key of groups.querySelectorAll('[data-strip-family]')) {
@@ -2162,7 +2268,9 @@
       //  tapa, y Parámetros va siempre completa —la columna tiene alto de sobra para sus secciones—)
       const deCanto = camaraDeCanto();
       const tapaCon = alto => !deCanto && !context.hidden && img.height ? Math.max(0, Math.round(img.bottom - (fondo - alto - 8))) : 0;
-      const compactaAhora = view === 'parametros' && tapaCon(COMPLETA) > 12;
+      // (v181: Parámetros va siempre completa —secciones, mandos y rueda a la vista—; mientras se gira la rueda sobre
+      //  la imagen, lo demás se desvanece: directo.css)
+      const compactaAhora = false;
       if (compactaAhora !== compacta) {
         compacta = compactaAhora;
         context.toggleAttribute('data-compacta', compacta);
@@ -2170,9 +2278,36 @@
       }
       const filas = [];
       let pane;
+      const rejilla = !deCanto && !context.hidden && (view === 'catalogo' || (view === 'camaras' && todas));
+      context.toggleAttribute('data-rejilla', rejilla);
+      // (de canto, «todas» abre la cuadrícula al lado de la columna, encima de la imagen, y se va al elegir o cerrar)
+      context.toggleAttribute('data-rejilla-canto', deCanto && !context.hidden && view === 'camaras' && todas);
+      const columnas = innerWidth >= 700 ? 6 : 3;
+      context.style.setProperty('--rejilla-columnas', columnas);
+      allKey.setAttribute('aria-expanded', String(view === 'camaras' && todas));
       if (!context.hidden && ['camaras', 'favoritos', 'catalogo'].includes(view)) {
-        filas.push(parseFloat(getComputedStyle(context).getPropertyValue('--bandeja-ficha')) || 86, 44);
+        const ficha = parseFloat(getComputedStyle(context).getPropertyValue('--bandeja-ficha')) || 86;
+        if (rejilla) {
+          // (las teclas sin foto —Favoritos y las de escucha— van juntas en un renglón de 44 al pie)
+          const todasFichas = fichas(view === 'catalogo' ? content : stripItems).filter(key => key.getClientRects().length);
+          const lista = todasFichas.filter(key => key.matches('.nav-strip-tile, .nav-option')).length;
+          const pie = Math.ceil((todasFichas.length - lista) / columnas) * 52;
+          const techo = fondo - 52 - Math.max(56, top.getBoundingClientRect().bottom + 8) - 8;
+          // (si falta alto para que entren todas, la ficha cede hasta 70 px —68 en los teléfonos angostos—)
+          const renglones = Math.ceil(lista / columnas), falta = renglones * (ficha + 8) - 8 + pie - techo;
+          const corta = ficha - Math.ceil(falta / renglones);
+          const justa = falta > 0 && corta >= (ficha > 70 ? 70 : 68) ? corta : ficha;
+          context.style.setProperty('--rejilla-ficha', justa + 'px');
+          filas.push(Math.max(ficha, Math.min(techo, renglones * (justa + 8) - 8 + pie)), 44);
+        } else filas.push(ficha, 44);
+      } else if (!deCanto && !context.hidden && view === 'color') {
+        const n = fichas(color).filter(key => key.getClientRects().length).length + color.querySelectorAll('.ges-campo:not([hidden])').length;
+        const porFila = innerWidth >= 380 ? 7 : 6, muestras = Math.max(1, Math.ceil((n + 1) / porFila));
+        context.style.setProperty('--color-columnas', porFila);
+        filas.push(...Array(muestras).fill(44));
       } else if (!context.hidden && view === 'parametros') {
+        // (la cuadrícula se pone al final y solo a la sección puesta: si se quedara en la anterior, seguiría a la vista)
+        for (const otro of params.querySelectorAll('.cs-pane[data-rejilla]')) otro.removeAttribute('data-rejilla');
         pane = paneVisible();
         const arriba = !!pane && itemsDeTira(pane).some(key => key.getClientRects().length);
         colocaRuedas(pane);
@@ -2182,7 +2317,13 @@
           if (!sectionList) filasCompacta = rueda ? [44, 56] : [44];
           filas.push(...filasCompacta);
         } else {
-          if (arriba) filas.push(44);
+          // (v181: los mandos en cuadrícula, todos a la vista: hasta cinco por fila)
+          const mandos = pane ? itemsDeTira(pane).filter(key => key.getClientRects().length) : [];
+          const enRejilla = !deCanto && mandos.length > 0 && mandos.every(key => tramoParametros(key) === 1);
+          const porFila = innerWidth >= 380 ? 5 : 4, renglones = enRejilla ? Math.ceil(mandos.length / porFila) : 1;
+          for (const otro of params.querySelectorAll('[data-rejilla]')) if (otro !== pane || !enRejilla) otro.removeAttribute('data-rejilla');
+          if (enRejilla) { pane.setAttribute('data-rejilla', ''); pane.style.setProperty('--columnas', Math.ceil(mandos.length / renglones)); }
+          if (arriba) filas.push(44 * renglones + 8 * (renglones - 1));
           if (rueda) filas.push(56);
           filas.push(44);
         }
@@ -2244,8 +2385,8 @@
         if (view !== 'camaras') syncFamily(groupOf(camFamily));
       }
       current = active;
-      currentKey.hidden = variantsOf(camFamily).length < 2;
-      currentKey.setAttribute('aria-label', 'Variantes de ' + cameraName(active));
+      encajaReposo();
+      currentKey.setAttribute('aria-label', 'Versión ' + (variantName(camFamily, camVariant) || '') + ' de ' + cameraName(active) + ' · Cambiar');
       allKey.setAttribute('aria-label', 'Ver todas las cámaras de ' + labels.get(browsing));
       previousKey.hidden = !previous;
       if (previous) {
@@ -2292,22 +2433,14 @@
       setView(from);
       if (restore) selector.focus({ preventScroll: true });
     }
+    // «todas» pasa de la cuadrícula a la tira y de vuelta: todas las cámaras del cajón a la vez, sin deslizar.
     function showCameras() {
-      const keys = catalog.filter(c => c.group === browsing).map(camera => {
-        const key = tile(camera, true);
-        if (camOfGroup[browsing] === cameraId(camera)) key.classList.add('nav-last');
-        return key;
-      });
-      if (previous) {
-        const anterior = el('button', { type: 'button', class: 'nav-option', 'data-nav-previous': '', 'data-feel': 'key',
-          'aria-label': 'La anterior · ' + cameraName(previous) }, 'Anterior');
-        anterior.addEventListener('click', () => previousKey.click());
-        keys.unshift(anterior);
-      }
-      const favoriteLink = el('button', { type: 'button', class: 'nav-option' }, 'Favoritos');
-      favoriteLink.addEventListener('click', () => favKey.click());
-      keys.unshift(favoriteLink);
-      open(labels.get(browsing), allKey, keys);
+      todas = !todas;
+      setView('camaras');
+      stripItems.scrollTop = stripItems.scrollLeft = 0;
+      mideBandeja();
+      encajaCamaras();
+      aLaVistaEn(stripItems, activeTile());
     }
     // La foto de una variante en Variantes: su muestra propia (body/look-FAMILIA-VARIANTE.webp, una por variante
     // desde la v145) sobre la de su cámara, que se ve si la propia falta; en CLON, la miniatura del look.
@@ -2395,28 +2528,7 @@
       currentKey.addEventListener('click', swallow, { once: true, capture: true });
       setTimeout(() => currentKey.removeEventListener('click', swallow, true), 0);
     });
-    let origin;
-    allKey.addEventListener('pointerdown', event => {
-      if (event.isPrimary && event.button === 0) origin = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    });
-    document.addEventListener('pointermove', event => {
-      if (origin?.id !== event.pointerId || origin.abierto || origin.y - event.clientY < 24
-          || origin.y - event.clientY < Math.abs(event.clientX - origin.x)) return;
-      origin.abierto = true;
-      // El catálogo sustituye la tecla que inició el contacto. La banda
-      // continúa recibiendo el puntero hasta que se elige la ficha.
-      context.setPointerCapture(event.pointerId);
-      showCameras();
-    }, true);
-    document.addEventListener('pointerup', event => {
-      if (origin?.id !== event.pointerId) return;
-      const { abierto } = origin;
-      origin = null;
-      if (!abierto) return;
-      const key = document.elementFromPoint(event.clientX, event.clientY)?.closest('.nav-option');
-      if (key && content.contains(key)) key.click();
-    }, true);
-    document.addEventListener('pointercancel', () => { origin = null; }, true);
+
 
     const changes = new MutationObserver(paintNav);
     changes.observe(looks, { subtree: true, attributes: true, attributeFilter: ['class'] });

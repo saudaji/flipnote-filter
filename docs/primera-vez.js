@@ -203,12 +203,20 @@
   });
   acciones.append(probarClon,siguiente,saltar); nota.append(cuenta,frase,acciones);
   let paso=-1, mando=null;
-  const cajon=$('navPicker'), lanzador=$('shellLauncher');
-  function selectorClon(){return cajon.querySelector('[data-nav-family="CLON"]');}
+  const lanzador=$('shellLauncher'), banda=$('cameraContext'), tira=$('navStrip');
+  // (v181: las paradas 2 y 3 señalan la bandeja de Cámaras de siempre, no una hoja aparte)
+  const enCamaras=()=>paso===1 || paso===2;
+  function abrirCamaras(){
+    for(let i=0;i<2 && banda.dataset.vista!=='camaras';i++)$('navCameraToggle').click();
+    // (en tira, para que la nota y la ficha señalada quepan juntas)
+    const todas=document.querySelector('#cameraChoose [data-nav-all]');
+    if(todas.getAttribute('aria-expanded')==='true')todas.click();
+  }
+  function selectorClon(){return tira.querySelector('[data-strip-family="CLON"]');}
   function ubicar(){
     if(!mando || nota.hidden)return;
     const r=mando.getBoundingClientRect(), h=nota.offsetHeight, margen=8;
-    const ref=paso===2 ? cajon.querySelector('.nav-panel').getBoundingClientRect() : r;
+    const ref=enCamaras() ? tira.getBoundingClientRect() : r;
     const arriba=ref.top-h-margen;
     nota.style.top=Math.max(margen,Math.min(innerHeight-h-margen,arriba>=margen?arriba:ref.bottom+margen))+'px';
     nota.style.left=Math.max(margen,Math.min(innerWidth-nota.offsetWidth-margen,(r.left+r.right-nota.offsetWidth)/2))+'px';
@@ -220,12 +228,12 @@
     mando=null;
   }
   function cerrarCajon(){
-    if(cajon.open)cajon.dispatchEvent(new Event('cancel',{cancelable:true}));
+    if(banda.dataset.vista==='camaras')$('navCameraToggle').click();
   }
   function terminar(saltado){
     if(paso<0)return;
     tele?.evento('recorrido',{parada:paso+1,saltado});
-    const devolverFoco=nota.contains(document.activeElement) && paso!==2 ? mando : null;
+    const devolverFoco=nota.contains(document.activeElement) && !enCamaras() ? mando : null;
     paso=-1; desmarcar(); nota.hidden=true; nota.remove(); cerrarCajon();
     devolverFoco?.focus({preventScroll:true});
     guardar('flip.primera.vista','1');
@@ -246,17 +254,14 @@
   }
   function mostrarParada(indice){
     desmarcar(); paso=indice;
-    if(indice!==2)cerrarCajon();
+    if(enCamaras())abrirCamaras(); else cerrarCajon();
     if(indice===2){
-      // (la pestaña CUSTOM vive en la fila de familias de Cámaras; si ya es la abierta, la tecla de Cámaras
-      // ocupa su lugar con su data-group y no se toca)
       document.querySelector('#cameraFamily [data-group="custom"]:not(#navCameraToggle)')?.click();
-      document.querySelector('#navStrip [data-nav-all]').click();
     }
     if(indice===4)flipShell.openLauncher(true);
     const mandos=[()=>$('deckShutter'),muestraDeCamara,selectorClon,()=>$('shellModule'),()=>entrada];
     mando=mandos[indice]();
-    const host=indice===2?cajon:indice===4?lanzador:document.body;
+    const host=indice===4?lanzador:document.body;
     host.append(nota); nota.hidden=false; nota.dataset.paso=String(indice+1);
     cuenta.textContent=(indice+1)+' / '+paradas.length+(indice===2?' · CLON y ESCÁNER':'');
     frase.textContent=paradas[indice]; probarClon.hidden=indice!==2;
@@ -268,7 +273,8 @@
     // El control conserva su manejador: dispara, elige un look o abre su hoja.
     avanzar();
   });
-  cajon.addEventListener('close',()=>{if(paso===2 && !cajon.open)avanzar();});
+  // (volver con ‹ también pasa a la parada siguiente)
+  new MutationObserver(()=>{if(enCamaras() && banda.dataset.vista==='reposo')avanzar();}).observe(banda,{attributes:true,attributeFilter:['data-vista']});
   const geometria=new ResizeObserver(ubicar);
   for(const nodo of [nota,$('camDeck'),lanzador])geometria.observe(nodo);
   addEventListener('resize',ubicar);

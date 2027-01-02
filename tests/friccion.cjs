@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, aLaVista, esperaBanda } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, ENGINE, abreCamaras, aLaVista, esperaBanda, aReposo } = require('./lib/harness.cjs');
 
 // Cuenta blancos de acción que pueden recibir un toque. La ventana desplazable de
 // la tira es un contenedor. El selector de color libre sí cuenta como mando fijo.
@@ -33,6 +33,8 @@ function inventario() {
         (cb ? Math.max(cb.left, b.left) : b.left) - (ca ? Math.min(ca.right, a.right) : a.right),
         (ca ? Math.max(ca.left, a.left) : a.left) - (cb ? Math.min(cb.right, b.right) : b.right)
       );
+      // (v181: STD y LGCY son un solo mando de dos posiciones: van pegadas, cada una de 44 o más)
+      if (node.closest('#cameraVersions') && other.closest('#cameraVersions')) continue;
       distances.push({ a: name(node), b: name(other), px: Math.hypot(horizontal, dy) });
     }
   }
@@ -73,7 +75,8 @@ async function comprobar(browser, piel, width, height) {
     const result = await p.evaluate(inventario);
     assert.ok(result.fixed.length <= 14, result.fixed.join(', '));
     assert.ok(result.closest.px >= 7.99, JSON.stringify(result.closest));
-    assert.equal(result.variants, 1);
+    // (v181: las versiones de DSi, las dos a la vista, y su color; sin abrir nada)
+    assert.deepEqual(await p.locator('#cameraVersions [data-version]').allInnerTexts().then(t => t.map(x => x.trim())), ['STD', 'LGCY']);
     assert.equal(result.names, 1, 'en reposo el nombre DSi se ve una vez');
     assert.deepEqual(await p.locator('#cameraFamily [data-group]').evaluateAll((ns) => ns.map((n) => n.dataset.group)), [
       'film',
@@ -118,9 +121,24 @@ async function comprobar(browser, piel, width, height) {
     assert.equal(await p.locator('#navPicker [data-nav-variants],#navPicker [data-nav-variant]').count(), 0);
     await tap('#navStrip [data-nav-previous]');
     assert.equal(await p.evaluate(() => camFamily), 'AUTO03');
-    await route(['[data-nav-open="variants"]', '[data-nav-variant="FLASH"]'], () => camVariant === 'FLASH', 2);
+    // (v181 · a la mano: una versión, un toque; un color, dos; los mandos de DREAMCAM, uno)
+    await route(['#cameraVersions [data-version="FLASH"]'], () => camVariant === 'FLASH', 1);
+    await route(['#navCameraToggle', '[data-strip-family="VFD"]:not([data-nav-previous])'], () => camFamily === 'VFD', 2);
+    await route(['[data-nav-open="variants"]', '[data-nav-variant="NEON"]'], () => camVariant === 'NEON', 2);
     await tap('[data-nav-open="variants"]');
     await route(['[data-nav-back]'], () => !document.querySelector('#navPicker').open, 1);
+    await route(['#navCameraToggle', '[data-strip-family="DSI"]:not([data-nav-previous])'], () => camFamily === 'DSI', 2);
+    await route(['#cameraVersions [data-version="LGCY"]'], () => camVariant === 'LGCY', 1);
+    await route(['#cameraVersions [data-version="STD"]'], () => camVariant === 'STD', 1);
+    await p.evaluate(() => { window.colorAntes = JSON.stringify(flipGestos.estado()) + document.querySelector('#cameraColorOpen').innerHTML; });
+    await route(['#cameraColorOpen', '#cameraColor .ges-muestra:nth-of-type(4)'], () => document.querySelector('#cameraColorOpen').innerHTML !== window.colorAntes, 2);
+    await aReposo(p, tap);
+    await route(['#navCameraToggle', '#cameraFamily [data-group="film"]', '[data-strip-variant="OCASO400"]:not([data-nav-previous])'], () => camVariant === 'OCASO400', 3);
+    await route(['#cameraDream'], () => window.flipDream?.active() && document.body.classList.contains('cam-edit-open') && ['ENFOQUE', 'BARRIDO', 'DESTELLO'].every(n => flipConsole.state().knobs.some(k => k.label === n)), 1);
+    await p.locator('#btnDreamOff').tap();
+    await p.waitForFunction(() => !flipDream.active());
+    await aReposo(p, tap);
+    assert.equal(swipes, 0, 'nada de esto pide deslizar');
     await tap('#deckAdjust');
     await route(['#btnCamEditClose'], () => !document.body.classList.contains('cam-edit-open'), 1);
     await route(['#navCameraToggle', '#cameraFamily [data-group="custom"]', '[data-strip-family="CLON"]:not([data-strip-variant])'], () => camFamily === 'CLON', 3);

@@ -630,7 +630,7 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     assert.deepEqual(await page.locator(keys).allTextContents(), ['FILM', 'DIGITAL', 'CUSTOM']);
     assert.equal(await page.locator(keys + '.is-on').getAttribute('data-nav-open'), 'digital');
     const openDrawer = group => abreCatalogo(page, group);
-    const tileIds = () => page.locator('#navPicker[open] [data-nav-family]').evaluateAll(cards => cards.map(card => card.dataset.navFamily + (card.dataset.navVariant ? ':' + card.dataset.navVariant : '')));
+    const tileIds = () => page.locator('#navStrip [data-strip-family]:not([data-nav-previous])').evaluateAll(cards => cards.map(card => card.dataset.stripFamily + (card.dataset.stripVariant ? ':' + card.dataset.stripVariant : '')));
     await openDrawer('digital');
     const digital = await tileIds();
     assert.deepEqual(digital, ['DSI', 'AUTO03', 'DLPHN', 'CASKIA', 'VFD', 'OSCAM', 'PRENSA', 'COMIC', 'CONSOLA', 'MATRIZ', 'TESELA', 'CHISPA', 'BRASA', 'GUSANO', 'ESPECTRO']);
@@ -640,21 +640,19 @@ const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JS
     const stocks = await page.evaluate(() => Object.keys(flipFilm.physics.STOCKS));
     assert.deepEqual(film, stocks.map(k => 'FILM:' + k));
     assert.equal(await page.evaluate(() => camFamily), 'DSI', 'abrir el cajón conserva la cámara');
-    await page.locator('#navPicker[open] [data-nav-variant="CALIDO200"]').click();
+    await page.locator('#navStrip [data-strip-variant="CALIDO200"]:not([data-nav-previous])').click();
     await openDrawer('custom');
     const custom = await tileIds();
     assert.deepEqual(custom, ['CLON', 'ESCANER']);
-    await page.locator('#navPicker[open] [data-nav-family="CLON"]').click();
+    await page.locator('#navStrip [data-strip-family="CLON"]').click();
     await pickCamera(page, 'VFD', 'NEON');
     await openDrawer('film');
-    assert.equal(await page.locator('#navPicker[open] .nav-last').getAttribute('data-nav-variant'), 'CALIDO200');
-    await page.locator('#navPicker[open] .nav-last').click();
+    await page.locator('#navStrip [data-strip-variant="CALIDO200"]:not([data-nav-previous])').click();
     assert.equal(await page.evaluate(() => camVariant), 'CALIDO200');
     await openDrawer('digital');
-    assert.equal(await page.locator('#navPicker[open] .nav-last').getAttribute('data-nav-family'), 'VFD');
-    await page.locator('#navPicker[open] .nav-last').click();
+    await page.locator('#navStrip [data-strip-family="VFD"]:not([data-nav-previous])').click();
     assert.equal(await page.evaluate(() => camVariant), 'NEON', 'cada cámara recupera la última variante');
-    step('FILM, DIGITAL y CUSTOM recuerdan su última cámara', { film: film.length, digital: digital.length, custom: custom.length });
+    step('FILM, DIGITAL y CUSTOM enseñan lo suyo y cada cámara recuerda su variante', { film: film.length, digital: digital.length, custom: custom.length });
 
     await pickCamera(page, 'FILM', 'RETRATO400');
     await page.waitForFunction(() => camFamily === 'FILM' && camVariant === 'RETRATO400' && flipFilm.state().frame > 10 && String(flipFilm.state().film).startsWith('RETRATO400'), null, { timeout: 10000 });

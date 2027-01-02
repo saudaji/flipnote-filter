@@ -237,7 +237,7 @@ const DEFAULTS = { pressDot: 3, pressInk: 50, pressPaper: 35, pressReg: 0, press
     // ── 5 · En la app: bandeja, consola y pantallita ──
     await page.evaluate(values => PressKit.set(values), DEFAULTS);
     await abreCatalogo(page, 'digital');
-    const tile = page.locator('#navPicker[open] [data-nav-family="PRENSA"]');
+    const tile = page.locator('#navStrip [data-strip-family="PRENSA"]:not([data-nav-previous])');
     const thumb = await tile.locator('i').evaluate(n => getComputedStyle(n).backgroundImage);
     await tile.click();
     await page.waitForFunction(() => camFamily === 'PRENSA' && flipPress.state().mode === 'CMYK');

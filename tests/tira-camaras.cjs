@@ -204,19 +204,20 @@ async function shortcuts(page) {
   const activa = tira.locator('[data-strip-family][aria-pressed="true"]');
   assert.equal(await activa.count(), 1, 'solo se enciende una ficha de cámara');
   assert.equal(await activa.getAttribute('data-strip-family'), 'AUTO03');
-  await abreVariantes(page, toca('flash'));
-  const flash = page.locator('#navPicker [data-nav-variant="FLASH"]');
-  assert.match(await flash.locator('i').evaluate(n => getComputedStyle(n).backgroundImage), /look-AUTO03-FLASH\.webp/);
-  await toca('flash')('#navPicker [data-nav-variant="FLASH"]');
+  await aReposo(page, toca('flash'));
+  await toca('flash')('#cameraVersions [data-version="FLASH"]');
   assert.equal(await page.evaluate(() => camVariant), 'FLASH');
   assert.ok(deslizamientos.auto03 <= TOPE_DESLIZAR.auto03 && deslizamientos.flash <= TOPE_DESLIZAR.flash,
     'AUTO03 y FLASH al alcance: ' + JSON.stringify(deslizamientos));
-  assert.equal(await tira.locator('[data-strip-family="AUTO03"][data-strip-variant="FLASH"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await tira.locator('[data-strip-family="AUTO03"]:not([data-nav-previous])').getAttribute('aria-pressed'), 'true');
   await pickCamera(page, 'FILM', 'VIVA50');
   const film = tira.locator('[data-strip-family="FILM"][data-strip-variant="VIVA50"]');
   assert.equal(await film.getAttribute('aria-pressed'), 'true');
   await abreCamaras(page);
-  assert.ok(await tira.locator('.nav-strip-items').evaluate(n => n.scrollWidth > n.clientWidth), 'la tira se puede deslizar');
+  assert.ok(await tira.locator('.nav-strip-items').evaluate(n => n.scrollWidth <= n.clientWidth + 1 && n.scrollHeight <= n.clientHeight + 1), 'abre con las 17 películas a la vista, sin deslizar');
+  await page.locator('#cameraChoose [data-nav-all]').click();
+  assert.ok(await tira.locator('.nav-strip-items').evaluate(n => n.scrollWidth > n.clientWidth), 'recogida en tira se puede deslizar');
+  await page.locator('#cameraChoose [data-nav-all]').click();
   await pickCamera(page, 'CLON');
   const clon = tira.locator('[data-strip-family="CLON"][aria-pressed="true"]');
   assert.equal(await clon.getAttribute('aria-pressed'), 'true', 'CLON queda marcado en la tira tras elegirlo');

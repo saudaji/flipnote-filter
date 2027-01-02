@@ -1,0 +1,150 @@
+/* FLIP · directo.css (v181): los mandos de la cámara, a la vista y a un toque.
+   · Reposo: las versiones de la cámara (STD | LGCY) como segmentos, su color al lado y DREAMCAM en FILM y CLON.
+   · Color: todas las muestras a la vez.
+   · Cámaras: un cajón a la vez, en orden fijo; «todas» lo abre en cuadrícula.
+   · Parámetros: los mandos en cuadrícula; al girar la rueda sobre la imagen, lo demás se desvanece.
+   Solo de pie: con el teléfono acostado manda la columna de la v173. Va después de confeti.css. */
+
+/* ── Reposo ── */
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraVersions { display: flex; flex: 0 1 auto; align-items: center; gap: 2px; height: 44px; padding: 0; box-sizing: border-box; border-radius: 12px; background: var(--directo-tecla); box-shadow: var(--directo-canto); position: relative; z-index: 4; }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraVersions[data-midiendo] { position: absolute; visibility: hidden; }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraVersions button { flex: 1 1 auto; min-width: 44px; height: 44px; padding: 0 9px; border: 0; border-radius: 12px; background: none; color: var(--directo-tinta); font: 800 11.5px/1 var(--cf-letra, var(--font-ui)); letter-spacing: -.01em; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraVersions button[aria-pressed="true"] { background: var(--directo-puesta); color: var(--directo-puesta-tinta); }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#cameraDream, #cameraOptionsOpen) { display: grid; place-items: center; flex: 0 0 auto; height: 44px; min-width: 44px; padding: 0 12px; box-sizing: border-box; border: 0; border-radius: 12px; background: var(--directo-tecla); box-shadow: var(--directo-canto); color: var(--directo-tinta); font: 800 11.5px/1 var(--cf-letra, var(--font-ui)); letter-spacing: -.01em; white-space: nowrap; cursor: pointer; touch-action: manipulation; position: relative; z-index: 4; }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraDream[aria-pressed="true"] { background: var(--directo-puesta); color: var(--directo-puesta-tinta); }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraDream:disabled { opacity: .45; }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#cameraVersions button, #cameraDream):active { filter: brightness(.9); }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navCameraToggle > span { display: none; }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navRail [data-nav-open="variants"] > span { display: none; }
+body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) { --directo-tecla: var(--cf-papel, var(--nav-key)); --directo-tinta: var(--cf-negro, var(--nav-ink)); --directo-puesta: var(--cf-sol, var(--nav-active)); --directo-puesta-tinta: var(--cf-negro, var(--nav-ink)); --directo-canto: var(--cf-canto, none); }
+body[data-piel="objeto"]:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) { --directo-canto: inset 0 3px 2px rgba(255, 255, 255, .45), inset 0 -4px 3px rgba(42, 21, 13, .24), 0 0 0 1px #1e1a1c, 0 2px 0 1px #1c1720, 0 4px 3px rgba(23, 19, 17, .4); }
+body[data-piel="objeto"]:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#cameraVersions, #cameraVersions button, #cameraDream) { border-radius: 10px; }
+body[data-piel="objeto"]:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraVersions button[aria-pressed="true"] { box-shadow: inset 0 3px 3px rgba(42, 21, 13, .3), inset 0 -1px 0 rgba(255, 255, 255, .4); }
+
+@media not all and (orientation: landscape) and (max-height: 540px) {
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraOptionsOpen[data-midiendo], body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraDream[data-midiendo] { position: absolute; visibility: hidden; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraHome[data-sin-estrella] .ges-estrella { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navRail [data-nav-open="variants"][data-abreviada] > span { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext:not([data-vista="opciones"]) #cameraHome[data-opciones]:not([data-mini]) #cameraQuick { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext:not([data-vista="opciones"]) #cameraHome[data-mini] #cameraQuick { flex: 0 0 44px !important; width: 44px !important; order: 1; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext:not([data-vista="opciones"]) #cameraHome[data-mini] #cameraOptionsOpen { order: 2; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext:not([data-vista="opciones"]) #cameraHome[data-mini] #gesRiel { order: 3; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext:not([data-vista="opciones"]) #cameraHome[data-mini] #cameraQuick :is(button, label):not(.tex-mini-tecla) { visibility: hidden !important; position: absolute !important; width: 0 !important; min-width: 0 !important; overflow: hidden; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext:not([data-vista="opciones"]) #cameraHome[data-dream-dentro] #cameraDream { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="opciones"] #cameraHome > :not(#cameraQuick, #cameraDream) { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="opciones"] #cameraHome:not([data-dream-dentro]) > #cameraDream { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="opciones"] #cameraQuick { flex: 1 1 0 !important; width: 100%; display: flex !important; gap: 8px !important; overflow: visible !important; -webkit-mask-image: none !important; mask-image: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="opciones"] #cameraQuick :is(.si-rapidas, .reaccion-teclas) :is(button, label):not([hidden]) { flex: 1 1 0 !important; width: auto !important; min-width: 44px !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick :is(.si-chip, .hw-keycap, label.pixel-tinta) { border: 0 !important; border-radius: 12px !important; height: 44px !important; min-height: 44px !important; background: var(--directo-tecla) !important; color: var(--directo-tinta) !important; box-shadow: var(--directo-canto) !important; font: 800 11px/1.1 var(--cf-letra, var(--font-ui)) !important; letter-spacing: -.01em !important; text-transform: lowercase !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick :is(.si-chip, .hw-keycap):is(.is-on, [aria-pressed="true"]) { background: var(--directo-puesta) !important; color: var(--directo-puesta-tinta) !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick :is(.si-rapidas, .reaccion-teclas) :is(button, label.pixel-tinta):not([hidden]) { display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 2px !important; padding: 0 2px !important; font-size: 10px !important; letter-spacing: -.03em !important; white-space: nowrap !important; overflow-wrap: normal !important; text-align: center !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick :is(.si-rapidas, .reaccion-teclas) :is(button, label.pixel-tinta):not([hidden])::before, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick :is(.si-rapidas, .reaccion-teclas) :is(button, label.pixel-tinta):not([hidden])::after { content: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick :is(.si-rapidas, .reaccion-teclas) :is(button, label.pixel-tinta):not([hidden]) > :is(.grano, .grano-sobre) { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick :is(.si-rapidas, .reaccion-teclas) :is(button, label.pixel-tinta):not([hidden]) > :is(svg, span, b, em) { margin: 0 !important; position: static !important; color: inherit !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick .reaccion-teclas .hw-keycap[data-reaccion="paleta"], body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraQuick .consola-teclas .hw-keycap { font-size: 8.5px !important; line-height: 1.15 !important; white-space: normal !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navRail [data-nav-open="variants"][data-abreviada] { flex-direction: column !important; gap: 2px !important; padding: 0 !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navRail [data-nav-open="variants"][data-abreviada]::after { content: 'versión' !important; max-width: 40px; display: block !important; color: var(--directo-tinta) !important; opacity: 1 !important; filter: none !important; position: static !important; background: none !important; font: 800 8.5px/1 var(--cf-letra, var(--font-ui)); letter-spacing: -.03em; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraFavOpen { grid-template-rows: auto auto !important; align-content: center !important; gap: 2px !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraFavOpen > i { font: 400 17px/1 system-ui; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraFavOpen > small, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext .ges-varios::after { font: 800 9px/1 var(--cf-letra, var(--font-ui)); letter-spacing: -.01em; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext .ges-varios:not([hidden]) { display: grid !important; grid-template-rows: auto auto; align-content: center; justify-items: center; gap: 2px; border-radius: 12px !important; background: var(--directo-tecla) !important; box-shadow: var(--directo-canto) !important; color: var(--directo-tinta) !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext .ges-varios:is(.is-on, [aria-pressed="true"]) { background: var(--directo-puesta) !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext .ges-varios > svg { width: 17px !important; height: 17px !important; margin: 0 !important; position: static !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext .ges-varios::after { content: 'varios' !important; position: static !important; background: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navCameraToggle[data-rotulo][aria-expanded="false"] { width: auto !important; flex: 0 0 auto !important; padding: 0 10px !important; gap: 6px !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navCameraToggle[data-rotulo][aria-expanded="false"] > span { display: block; font: 800 11.5px/1 var(--cf-letra, var(--font-ui)); letter-spacing: -.01em; text-transform: none; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navRail [data-nav-open="variants"]:not([hidden]) { display: flex !important; align-items: center !important; justify-content: center !important; gap: 6px !important; flex: 0 0 var(--version-ancho, 44px) !important; width: var(--version-ancho, 44px) !important; padding: 0 9px !important; overflow: hidden; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navRail [data-nav-open="variants"][data-midiendo] { position: absolute !important; visibility: hidden; flex: 0 0 auto !important; width: max-content !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navRail [data-nav-open="variants"] > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 11.5px/1.2 var(--cf-letra, var(--font-ui)); letter-spacing: -.01em; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #navRail [data-nav-open="variants"] > svg { flex: 0 0 17px; width: 17px; height: 17px; }
+
+  /* ── Color: las muestras, todas a la vez; la ‹, abajo a la izquierda ── */
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck.nav-camera #cameraContext[data-vista="color"] {
+    flex: 0 0 var(--bandeja-alto, 44px); height: var(--bandeja-alto, 44px); margin-top: calc(var(--cam-contexto) - var(--bandeja-alto, 44px));
+    display: grid; grid-template-columns: repeat(var(--color-columnas, 7), minmax(0, 1fr)); grid-template-rows: var(--bandeja-filas, 44px); gap: 8px; align-items: stretch;
+  }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] #navCameraToggle { grid-area: -2 / 1 / -1 / 2; width: 100% !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] :is(#cameraColor, #gesColor, #gesColor .ges-muestras:not([hidden]), #gesColor .ges-propios:not([hidden]), #gesColor .ges-ranuras:not([hidden])) { display: contents !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] #gesColor :is(.ges-libre, .ges-muestra, .ges-campo, .ges-ranura, .ges-guarda):not([hidden]) { width: 100% !important; height: 44px !important; min-width: 0; margin: 0; flex: none; border-radius: 12px; z-index: 4; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] #gesColor .ges-muestra i { inset: 2px; left: 2px; top: 2px; width: auto; height: auto; border-radius: 10px; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] #gesColor :is(.ges-muestra, .ges-ranura).is-on i { box-shadow: inset 0 0 0 2.5px var(--directo-tecla), 0 0 0 2.5px var(--directo-tinta); }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] #gesColor :is(.ges-libre i, .ges-campo i, .ges-ranura i) { left: calc(50% - 14px); }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] #gesColor .ges-libre i { left: calc(50% - 15px); top: 7px; width: 30px; height: 30px; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] #gesColor .ges-campo i { left: calc(50% - 11px); }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="color"] #gesColor .ges-ranura i { left: calc(50% - 14px); top: 8px; width: 28px; height: 28px; }
+
+  /* ── Cámaras: ‹ film digital custom ▦ ── */
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="camaras"] #cameraChoose > [data-nav-all] { grid-area: -2 / 3 / -1 / 4; display: grid !important; grid-template-rows: auto auto; align-content: center; justify-items: center; gap: 3px; width: 52px !important; height: 44px !important; min-height: 44px; flex: none; padding: 0 !important; border: 0 !important; border-radius: 12px !important; background: var(--directo-tecla) !important; box-shadow: var(--directo-canto) !important; color: var(--directo-tinta) !important; position: relative; z-index: 4; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="camaras"] #cameraFamily { grid-column: 2 / 3 !important; min-width: 0; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="camaras"] #cameraFamily .deck-group { min-width: 0 !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="camaras"] #cameraChoose > [data-nav-all]::before, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="camaras"] #cameraChoose > [data-nav-all]::after { content: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="camaras"] #cameraChoose > [data-nav-all] > svg { width: 15px; height: 15px; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="camaras"] #cameraChoose > [data-nav-all] > span { display: block; font: 800 10px/1 var(--cf-letra, var(--font-ui)); letter-spacing: -.01em; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="camaras"] #cameraChoose > [data-nav-all][aria-expanded="true"] { background: var(--directo-puesta) !important; color: var(--directo-puesta-tinta) !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck.nav-camera #cameraContext[data-vista="camaras"] { grid-template-columns: 44px minmax(0, 1fr) 52px; }
+
+  /* ── Cuadrícula: todas las cámaras (o todas las versiones) a la vez ── */
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] :is(.cam-strip-range) { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] :is(#navStrip .nav-strip-items, #navPicker .nav-content) {
+    display: grid !important; grid-template-columns: repeat(var(--rejilla-columnas, 3), minmax(0, 1fr)) !important; grid-auto-rows: auto; gap: 8px !important; align-content: start !important; align-items: stretch !important;
+    height: calc(100% + 11px) !important; padding-bottom: 7px !important; overflow: hidden auto !important; overscroll-behavior: contain; scroll-snap-type: none !important; touch-action: pan-y !important; -webkit-mask-image: none !important; mask-image: none !important;
+  }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip { height: 100% !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] :is(#navStrip :is(.nav-strip-tile, .nav-strip-action, .si-chip, .hw-keycap), #navPicker .nav-option) { width: 100% !important; min-width: 0 !important; max-width: none !important; flex: none !important; touch-action: pan-y !important; }
+
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip .nav-strip-action { display: grid !important; place-items: center !important; grid-template-rows: none !important; height: 44px !important; min-height: 44px !important; padding: 0 4px !important; order: 2; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip .nav-strip-action::before, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip .nav-strip-action::after { content: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#navStrip :is(.si-chip, .hw-keycap), #navStrip .nav-strip-action, #cameraExtras :is(.si-chip, .hw-keycap, label)) { border: 0 !important; border-radius: 12px !important; background: var(--directo-tecla) !important; color: var(--directo-tinta) !important; box-shadow: var(--directo-canto) !important; font: 800 11px/1.1 var(--cf-letra, var(--font-ui)) !important; letter-spacing: -.01em !important; text-transform: lowercase !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#navStrip, #cameraExtras) :is(.si-chip, .hw-keycap)::before, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#navStrip, #cameraExtras) :is(.si-chip, .hw-keycap)::after { content: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#navStrip, #cameraExtras) :is(.si-chip, .hw-keycap):is(.is-on, [aria-pressed="true"]) { background: var(--directo-puesta) !important; color: var(--directo-puesta-tinta) !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip .si-chip, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip .hw-keycap { height: 44px !important; min-height: 44px !important; order: 2; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip .nav-strip-tile { height: var(--rejilla-ficha, 86px) !important; min-height: 0 !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip #escuchaOn { grid-column: 1; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla] #navStrip .nav-strip-action { order: 2; }
+
+  /* ── Parámetros: todos los mandos a la vez ── */
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane[data-rejilla]:not([style*="none"]) {
+    display: grid !important; grid-template-columns: repeat(var(--columnas, 4), minmax(0, 1fr)); grid-auto-rows: 44px; gap: 8px !important; align-content: start !important;
+    height: auto !important; align-self: start; overflow: visible !important; -webkit-mask-image: none !important; mask-image: none !important; scroll-snap-type: none !important;
+  }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane[data-rejilla] :is(.cs-chip, .cs-segment, .cs-key, .cs-keys button) { flex: none !important; width: 100% !important; min-width: 0 !important; max-width: none !important; touch-action: manipulation; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane[data-rejilla] .cs-chip .cs-name { font-size: 10.5px; letter-spacing: -.02em; max-width: 100%; overflow: hidden; white-space: nowrap; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"] #palettes > .cs-pane[data-rejilla] .cs-chip .cs-number { font-size: 12px !important; max-width: 100%; overflow: hidden; white-space: nowrap; overflow-wrap: normal; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"] #palettes .cs-wheel::before { content: none !important; }
+  /* girando la rueda sobre la imagen, solo queda la rueda */
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"]::before, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"]::after,
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"] :is(.cs-chip, .cs-segment, .cs-keys button, #csSections, #btnCamEditClose) { transition: opacity .14s linear; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"][data-tapa="si"]:has(.cs-wheel.is-held)::before, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"][data-tapa="si"]:has(.cs-wheel.is-held)::after,
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"][data-tapa="si"]:has(.cs-wheel.is-held) :is(.cs-chip, .cs-segment, .cs-keys button, #csSections, #btnCamEditClose) { opacity: 0 !important; }
+}
+
+/* ── De canto (teléfono acostado) ── */
+@media (orientation: landscape) and (max-height: 540px) {
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraDream { width: 44px !important; min-width: 44px !important; padding: 0 !important; font: 800 8px/1 var(--cf-letra, var(--font-ui)) !important; letter-spacing: -.04em !important; justify-content: center !important; text-align: center; overflow: hidden; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraOptionsOpen { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraChoose > [data-nav-all] { display: grid !important; grid-template-rows: auto auto !important; align-content: center !important; justify-items: center !important; gap: 3px !important; padding: 0 !important; overflow: hidden; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraChoose > [data-nav-all]::before, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraChoose > [data-nav-all]::after { content: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraChoose > [data-nav-all] > svg { width: 15px !important; height: 15px !important; margin: 0 !important; position: static !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraChoose > [data-nav-all] > span { display: block !important; position: static !important; font: 800 9px/1 var(--cf-letra, var(--font-ui)) !important; margin: 0 !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraChoose > [data-nav-all][aria-expanded="true"] { background: var(--directo-puesta) !important; color: var(--directo-puesta-tinta) !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#navStrip :is(.si-chip, .hw-keycap), #navStrip .nav-strip-action, #cameraExtras :is(.si-chip, .hw-keycap, label)) { border: 0 !important; border-radius: 12px !important; background: var(--directo-tecla) !important; color: var(--directo-tinta) !important; box-shadow: var(--directo-canto) !important; font: 800 11px/1.1 var(--cf-letra, var(--font-ui)) !important; letter-spacing: -.01em !important; text-transform: lowercase !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#navStrip, #cameraExtras) :is(.si-chip, .hw-keycap)::before, body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#navStrip, #cameraExtras) :is(.si-chip, .hw-keycap)::after { content: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext :is(#navStrip, #cameraExtras) :is(.si-chip, .hw-keycap):is(.is-on, [aria-pressed="true"]) { background: var(--directo-puesta) !important; color: var(--directo-puesta-tinta) !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext #cameraChoose > [data-nav-all]:not([aria-expanded="true"]) { background: var(--directo-tecla) !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla-canto] #navStrip .nav-strip-action { display: grid !important; place-items: center !important; grid-template-rows: none !important; padding: 0 4px !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla-canto] #navStrip .nav-strip-action::before { content: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla-canto] #navStrip #escuchaOn { grid-column: 1 / span 2 !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla-canto] #navStrip { position: fixed !important; left: calc(env(safe-area-inset-left, 0px) + 60px) !important; top: 8px !important; right: calc(env(safe-area-inset-right, 0px) + 72px) !important; bottom: 8px !important; width: auto !important; height: auto !important; max-height: none !important; padding: 8px; border-radius: 16px; background: var(--directo-suelo, #e8e5d3); box-shadow: 0 8px 28px rgba(0, 0, 0, .28); z-index: 30; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla-canto] .cam-strip-range { display: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla-canto] #navStrip .nav-strip-items { display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 8px !important; align-content: start !important; width: 100% !important; height: 100% !important; max-height: none !important; overflow: hidden auto !important; scroll-snap-type: none !important; -webkit-mask-image: none !important; mask-image: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla-canto] #navStrip :is(.nav-strip-tile, .nav-strip-action, .si-chip, .hw-keycap) { width: 100% !important; min-width: 0 !important; max-width: none !important; flex: none !important; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-rejilla-canto] #navStrip :is(.nav-strip-action, .si-chip, .hw-keycap) { height: 44px !important; min-height: 44px !important; grid-column: span 2; order: 2; }
+}
+
+/* ── La tecla de ajustes dice lo que es ── */
+.tecla-rotulo { display: none; }
+@media (orientation: portrait) {
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck.nav-camera #deckAdjust > .tecla-rotulo { display: block; position: absolute; left: 0; right: 0; bottom: calc(50% - 16px); z-index: 6; text-align: center; font: 800 9.5px/1 var(--cf-letra, var(--font-ui)); font-stretch: 80%; color: var(--directo-tinta); pointer-events: none; }
+  body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck.nav-camera #deckAdjust > svg { translate: 0 -6px; }
+}
+@media (prefers-reduced-motion: reduce) { body:is(#cf #cf #cf #cf #cf #cf #cf #cf #cf, *) #camDeck #cameraContext[data-vista="parametros"] * { transition: none; } }

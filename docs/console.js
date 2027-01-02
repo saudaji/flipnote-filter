@@ -8,9 +8,9 @@
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const FAMILY_PANES = ['dsiEditPanel', 'dlpEditPanel', 'oscamEditPanel', 'caskiaEditPanel', 'auto03EditPanel', 'stampEditPanel', 'pressEditPanel', 'filmEditPanel', 'fxEditPanel'];
   const PANES = FAMILY_PANES.concat(['camMobileUtilityDock', 'camStickerPanel', 'palColorTabs']);
-  // (v166 bandeja: TOMA junta las teclas de captura de FILM —DREAMCAM, PROTEGER, DOBLE, FALSO COLOR,
-  //  FLASH— en una pestaña propia, solo con la banda de cámara de un nivel)
-  const SECTIONS = [['cam', 'CÁMARA'], ['toma', 'TOMA'], ['head', 'CABEZAL'], ['film-body', 'CUERPO'], ['film-out', 'SALIDA'], ['color', 'COLOR'], ['frame', 'CUADRO'], ['stickers', 'PEGATINAS']];
+  // (v181: las teclas de captura de FILM —PROTEGER, DOBLE, FALSO COLOR, FLASH— van en CUERPO; DREAMCAM, además, en
+  //  la pantalla principal)
+  const SECTIONS = [['cam', 'CÁMARA'], ['head', 'CABEZAL'], ['film-body', 'CUERPO'], ['film-out', 'SALIDA'], ['color', 'COLOR'], ['frame', 'CUADRO'], ['stickers', 'PEGATINAS']];
   // ── Construcción (una vez) ─────────────────────────────────────────────────
   host.classList.add('cs');
   for (const id of PANES) { const pane = $(id); if (pane) pane.classList.add('cs-pane'); }
@@ -328,7 +328,7 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
   dreamStyle.textContent = `
     body[data-tab="cam"] #palettes[data-sec="film-body"] #filmEditPanel[data-dream] > .cs-slot[data-film-body]:not([data-dream-control]),
     body[data-tab="cam"] #palettes[data-sec="film-body"] #filmEditPanel[data-dream] #btnFilmFalso,
-    body[data-tab="cam"] #palettes #filmEditPanel[data-dream] #filmCapturaKeys > :is(#btnFilmProteger, #btnFilmDoble, #btnFilmFlash) { display: none !important; }
+    body[data-tab="cam"] #palettes #filmEditPanel[data-dream] #filmCapturaKeys > :is(#btnFilmDream, #btnFilmProteger, #btnFilmDoble, #btnFilmFlash) { display: none !important; }
     body[data-tab="cam"] #palettes #filmCapturaKeys #btnFilmDream { text-transform: uppercase !important; }
     body[data-tab="cam"] #palettes #filmCapturaKeys #btnFilmDream[hidden] { display: none !important; }
     body[data-tab="cam"] #palettes #filmEditPanel[data-dream] #btnFilmDream { max-width: 148px; }
@@ -341,8 +341,6 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     // CUERPO: lo que es de la cámara y no de la película (velocidad, enfoque, acutancia).
     if (sec === 'film-body') return filmPane && filmPane.style.display === 'block' && !!filmPane.querySelector('[data-film-body]:not([hidden])');
     if (sec === 'film-out') return filmPane && filmPane.style.display === 'block';
-    if (sec === 'toma') return document.body.classList.contains('camara-un-nivel') && filmPane && filmPane.style.display === 'block'
-      && !!filmPane.querySelector('#filmCapturaKeys > button:not([hidden])');
     if (sec === 'color') return visible($('palColorTabs'));
     return true;
   }
@@ -353,6 +351,8 @@ const make = (tag, className) => Object.assign(document.createElement(tag), {cla
     bar.querySelectorAll('[data-sec]').forEach(key => {
       const on = key.dataset.sec === sec;
       key.hidden = !available(key.dataset.sec);
+      // (con DREAMCAM encendido, CUERPO solo lleva sus mandos: la pestaña lo dice)
+      if (key.dataset.sec === 'film-body') setText(key, filmPane?.hasAttribute('data-dream') ? 'DREAMCAM' : 'CUERPO');
       key.classList.toggle('is-on', on);
       key.setAttribute('aria-selected', String(on));
     });

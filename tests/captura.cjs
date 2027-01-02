@@ -284,7 +284,7 @@ async function interior(browser) {
     assert.deepEqual(await page.evaluate(()=>[flipCaptura.state().proteger,flipCaptura.state().falsoColor,document.querySelector('#btnFilmProteger').hidden]),[false,false,false]);
     await page.locator('#deckAdjust').click();
     // (v166: las teclas de captura de FILM viven en la pestaña TOMA de Parámetros)
-    await abreSeccion(page,'toma');
+    await abreSeccion(page,'film-body');
     const tecla=page.locator('#btnFilmProteger');
     await tecla.click({trial:true});
     await page.locator('#btnFilmFalso').click({trial:true});

@@ -11,7 +11,7 @@
 //   FLIP_URL=http://127.0.0.1:8760 node tests/listen.cjs
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, abreVariantes, aLaVista } = require('./lib/harness.cjs');
+const { launch, openFlip, abreVariantes, aLaVista, abreCamaras } = require('./lib/harness.cjs');
 const step = (name, detail) => console.log('✓ ' + name + (detail ? ' · ' + JSON.stringify(detail) : ''));
 // Huella del visor: suma de diferencias entre vecinos (cuánto «bloque» tiene la imagen).
 const print = page => page.evaluate(() => {
@@ -46,8 +46,9 @@ async function abrirEscucha(page, piel, mando) {
   const caso = (await page.evaluate(() => camFamily)) + ' ' + piel;
   deslizamientos[caso] = 0;
   const onSwipe = () => deslizamientos[caso]++;
-  await abreVariantes(page, async sel => (await aLaVista(page, sel, { onSwipe })).tap());
-  const selector = '#navPicker[open][data-current="true"] .si-escucha';
+  await abreCamaras(page, null, async sel => (await aLaVista(page, sel, { onSwipe })).tap());   // (v181: en Cámaras, con todas)
+  await page.waitForTimeout(350);
+  const selector = '#navStrip .si-escucha';
   const chips = await page.locator(selector + ' .si-chip').all();
   // Al abrir, sin traer nada a la vista.
   const row = await page.locator(selector).evaluate(fila => ({

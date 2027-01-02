@@ -96,7 +96,7 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
     await page.evaluate(() => _toggleCamEdit(true));
     // (v166: FLASH y las demás teclas de captura viven en la pestaña TOMA de Parámetros; ACUTANCIA y ENFOQUE,
     //  en CUERPO. La rueda va en su propia fila, bajo la tira: las cajas se separan 8 px a lo ancho o a lo alto)
-    await page.evaluate(() => flipConsole.section('toma'));
+    await page.evaluate(() => flipConsole.section('film-body'));
     await page.waitForFunction(() => document.getElementById('btnFilmFlash').offsetWidth > 0);
     await page.waitForTimeout(380);
     const mideSeccion = () => page.evaluate(() => {
@@ -120,14 +120,14 @@ const { launch, openFlip, ENGINE } = require('./lib/harness.cjs');
         noOverlap:rects.every((a, i) => rects.slice(i + 1).every(b => apart(a, b)))};
     });
     const toma = await mideSeccion();
-    assert.ok(toma.botones.includes('btnFilmFlash') && toma.textFits && toma.noOverlap && !toma.controls.length,
-      'TOMA: FLASH y las teclas de captura enteras en un renglón y sin cruzarse: ' + JSON.stringify(toma));
+    assert.ok(toma.botones.includes('btnFilmFlash') && toma.textFits && toma.noOverlap,
+      'CUERPO: FLASH y las teclas de captura enteras y sin cruzarse: ' + JSON.stringify(toma));
     // (v140: ACUTANCIA y ENFOQUE viven en la página CUERPO de la consola)
     await page.evaluate(() => flipConsole.section('film-body'));
     await page.locator('#filmEditPanel .cs-chip[data-input="filmAcutancia"]').waitFor();
     await page.waitForTimeout(200);
     const layout = await mideSeccion();
-    assert.deepEqual(layout, {textFits:true,controls:['filmFocus','filmAcutancia'],botones:[],rueda:true,noOverlap:true});
+    assert.deepEqual(layout, {textFits:true,controls:['filmFocus','filmAcutancia'],botones:['btnFilmDream','btnFilmProteger','btnFilmDoble','btnFilmFalso','btnFilmFlash'],rueda:true,noOverlap:true});
     await page.evaluate(() => { flipConsole.section('cam'); _toggleCamEdit(false); });
     const shot = (measure = false) => page.evaluate(async measure => {
       const takePhoto = flipFilmCuerpo.takePhoto, samples = {};

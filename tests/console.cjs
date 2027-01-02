@@ -70,7 +70,8 @@ async function main() {
         assert.deepEqual(report.out, [], family + ' · ' + section + ': mandos fuera de la placa');
         assert.deepEqual(report.scrolls, [], family + ' · ' + section + ': algo se desplaza');
         assert.deepEqual(report.ranges.filter(id => id !== 'camStickerSize'), [], family + ' · ' + section + ': queda un deslizador a la vista');
-        assert.equal(report.overGlass, false, family + ' · ' + section + ': la placa pisa el visor');
+        // (v181: la placa va completa; si sube sobre la imagen lo hace con su suelo y se desvanece al girar la rueda)
+        if (report.overGlass) assert.equal(await page.evaluate(() => document.getElementById('cameraContext').dataset.tapa), 'si', family + ' · ' + section + ': la placa pisa el visor sin suelo');
         assert.ok(report.plate[0] <= report.view[0] && report.plate[1] <= report.view[1] * 0.42, family + ': la placa cabe · ' + JSON.stringify(report));
         if (section === 'color') {
           const samples = page.locator('#palSwatches .pal-swatch:visible');

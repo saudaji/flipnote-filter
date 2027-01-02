@@ -5,7 +5,7 @@
 // APAGAR, solo en CUERPO, la primera de la tira de sus mandos.
 'use strict';
 const assert = require('node:assert/strict');
-const { launch, openFlip, cierraPrimera, pickCamera, abreSeccion } = require('./lib/harness.cjs');
+const { launch, openFlip, cierraPrimera, pickCamera, abreSeccion, aReposo } = require('./lib/harness.cjs');
 
 // DREAMCAM y sus mandos, como se ven: encendido, la sección, sus perillas en la tira y si ENFOQUE se ve sin deslizarla.
 const estadoDream = page => page.evaluate(() => {
@@ -14,6 +14,10 @@ const estadoDream = page => page.evaluate(() => {
   return { activo: flipDream.active(), pulsada: document.getElementById('btnFilmDream').getAttribute('aria-pressed'), seccion: st.section,
     mandos: st.knobs.map(knob => knob.label), enfoqueALaVista: !!a && a.width > 0 && a.left >= r.left - 1 && a.right <= r.right + 1 };
 });
+const tocaDream = async page => {
+  await aReposo(page);
+  await page.locator('#cameraDream').click();
+};
 const conMandos = { activo: true, pulsada: 'true', seccion: 'film-body', mandos: ['ENFOQUE', 'BARRIDO', 'DESTELLO'], enfoqueALaVista: true };
 
 const width = 320, height = 240;
@@ -133,19 +137,18 @@ async function main() {
       flipFilm.set({ velocidad: 2 });
       return (await dreamBench.photo()).hash;
     });
-    // (v166: fuera de TOMA no sale ninguna tecla de captura; se llega a DREAMCAM por su pestaña)
-    assert.equal(await page.locator('#btnFilmDream').isVisible(), false, 'DREAMCAM no sale en CÁMARA: vive en TOMA');
-    await abreSeccion(page, 'toma');
+    // (v181: las teclas de captura van en CUERPO; DREAMCAM, además, en la banda a un toque)
+    assert.equal(await page.locator('#btnFilmDream').isVisible(), false, 'DREAMCAM no sale en CÁMARA: vive en CUERPO');
+    await abreSeccion(page, 'film-body');
     const toma = await panel();
-    assert.equal(toma.section, 'toma');
+    assert.equal(toma.section, 'film-body');
     await page.locator('#btnFilmDream').click();
     const dream = await panel();
     assert.equal(dream.section, 'film-body');
     assert.deepEqual(dream.knobs.map(knob => knob.label), ['ENFOQUE', 'BARRIDO', 'DESTELLO']);
     assert.deepEqual(dream.sections, ordinary.sections);
     // Un segundo toque, encendido (en TOMA, donde vive), no lo apaga: lo deja en sus mandos.
-    await abreSeccion(page, 'toma');
-    await page.locator('#btnFilmDream').click();
+    await tocaDream(page);   // (v181: la tecla de la banda, a un toque)
     assert.deepEqual(await estadoDream(page), conMandos, 'un segundo toque a DREAMCAM encendido lo deja activo y con sus tres mandos a la vista');
     // La queja: encender, cerrar Parámetros para disparar, volver a abrirlos y tocar DREAMCAM para seguir ajustando.
     await page.locator('#btnCamEditClose').click();
@@ -154,8 +157,7 @@ async function main() {
     await page.waitForFunction(() => document.body.classList.contains('cam-edit-open'));
     await page.waitForTimeout(200);
     const reabierto = await estadoDream(page);
-    await abreSeccion(page, 'toma');
-    await page.locator('#btnFilmDream').click();
+    await tocaDream(page);   // (v181: la tecla de la banda, a un toque)
     const tocado = await estadoDream(page);
     assert.deepEqual({ reabierto, tocado }, { reabierto: conMandos, tocado: conMandos }, 'al reabrir Parámetros con DREAMCAM encendido caen sus mandos, y tocarlo para seguir ajustando no lo apaga');
     await abreSeccion(page, 'cam');
@@ -163,10 +165,9 @@ async function main() {
     const fueraDeSusMandos = await page.evaluate(() => document.getElementById('btnDreamOff').getBoundingClientRect().width);
     assert.equal(fueraDeSusMandos, 0, 'APAGAR vive junto a sus mandos: no sale en la sección CÁMARA');
     // Desde otra sección (CÁMARA → TOMA), tocarlo encendido también lleva a sus mandos; en TOMA tampoco sale APAGAR.
-    await abreSeccion(page, 'toma');
-    assert.equal(await page.evaluate(() => document.getElementById('btnDreamOff').getBoundingClientRect().width), 0,
-      'APAGAR vive junto a sus mandos: no sale en la pestaña TOMA');
-    await page.locator('#btnFilmDream').click();
+    await abreSeccion(page, 'film-body');
+    assert.deepEqual(await estadoDream(page), conMandos, 'su pestaña, con DREAMCAM encendido, lleva a sus mandos');
+    await tocaDream(page);
     assert.deepEqual(await estadoDream(page), conMandos, 'desde CÁMARA, por TOMA, DREAMCAM encendido lleva a sus mandos');
     // APAGAR lo apaga, vuelve a la sección de antes y la foto vuelve a ser la de siempre.
     await page.locator('#btnDreamOff').click();

@@ -205,9 +205,9 @@ async function checkFilmingLayout(page) {
   await abreCatalogo(page, 'digital', tocaContando(page, {}));
   const abierto = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
-    const row = document.querySelector('#navPicker .nav-content');
-    const band = rect('#cameraContext'), hoja = rect('#navPicker .nav-panel'), back = rect('[data-nav-back]');
-    const fichas = [...row.querySelectorAll('[data-nav-family]')].map(card => {
+    const row = document.querySelector('#navStrip .nav-strip-items');
+    const band = rect('#cameraContext'), hoja = rect('#navStrip'), back = rect('#navCameraToggle');
+    const fichas = [...row.querySelectorAll('[data-strip-family]:not([data-nav-previous])')].map(card => {
       const cam = card.getBoundingClientRect(), foto = card.querySelector('i').getBoundingClientRect();
       return { cam: [cam.width, cam.height], foto: [foto.width, foto.height],
         count: !!card.querySelector('[data-nav-variants]'), dentro: cam.height >= 44 && cam.width >= 44 };
@@ -225,24 +225,22 @@ async function checkFilmingLayout(page) {
     for (const parte of ['cam', 'foto']) {
       assert.ok(ficha[parte].every((n, j) => Math.abs(n - primera[parte][j]) <= .5), 'todas las fichas y fotos son del mismo tamaño');
     }
-    const card = await aLaVista(page, page.locator('#navPicker .nav-content [data-nav-family]').nth(i));
+    const card = await aLaVista(page, page.locator('#navStrip [data-strip-family]:not([data-nav-previous])').nth(i));
     assert.ok(ficha.dentro && await card.evaluate(el => {
       const r = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }), 'la ficha completa tiene una zona de toque de 44 px en la tira');
   }
-  await tocaContando(page, {})('#navPicker [data-nav-family="DSI"]');
-  await abreVariantes(page, tocaContando(page, {}));
-  assert.equal(await page.locator('#navPicker [data-nav-family="DSI"][data-nav-variant]').count(), 2);
-  await page.keyboard.press('Escape');
-  assert.ok(await page.locator('#navRail [data-nav-open="variants"]').isVisible());
-  // Desde el reposo: Cámaras, «Ver todas» y la ficha. Los deslizamientos para alcanzarlas se cuentan.
+  await tocaContando(page, {})('#navStrip [data-strip-family="DSI"]:not([data-nav-previous])');
+  await aReposo(page);
+  assert.equal(await page.locator('#cameraVersions [data-version]').count(), 2, 'STD y LGCY a la vista en la banda');
+  // Desde el reposo: Cámaras (abre con todas) y la ficha. Los deslizamientos para alcanzarlas se cuentan.
   const recorridos = {};
-  for (const [familia, toques, deslizamientos] of [['DSI', 3, TOPE_DESLIZAR_DSI], ['OSCAM', 3, TOPE_DESLIZAR_OSCAM]]) {
+  for (const [familia, toques, deslizamientos] of [['DSI', 2, 0], ['OSCAM', 2, 0]]) {
     const gestos = recorridos[familia] = { toques: 0, deslizamientos: 0 };
     const toca = tocaContando(page, gestos);
     await abreCatalogo(page, 'digital', toca);
-    await toca('#navPicker [data-nav-family="' + familia + '"]');
+    await toca('#navStrip [data-strip-family="' + familia + '"]:not([data-nav-previous])');
     assert.equal(await page.evaluate(() => camFamily), familia, 'la ficha abre la cámara de un toque');
     assert.ok(gestos.toques <= toques && gestos.deslizamientos <= deslizamientos, familia + ' desde el reposo: ' + JSON.stringify(gestos));
   }
@@ -265,7 +263,7 @@ async function checkPixelAndAccents(page) {
       spot: spot && getComputedStyle(spot).borderTopLeftRadius, opacity: input && Number(getComputedStyle(input).opacity) };
     }));
   }
-  const [primera, , , texto, firma] = pixel;
+  const texto = pixel.find(p => p.name === 'TEXTO'), firma = pixel.find(p => p.name === 'FIRMA'), primera = pixel.find(p => p.name === 'ARCHIVO');
   for (const [ficha, nombre] of [[texto, 'TEXTO'], [firma, 'FIRMA']]) {
     assert.deepEqual(ficha, { ...ficha, name: nombre, font: primera.font, background: primera.background, spot: '50%', touch: true },
       nombre + ' tiene el mismo aspecto que el resto de la hoja');
@@ -318,6 +316,8 @@ async function camera(browser, piel, width, height) {
     await paint(page);
     assert.deepEqual(await page.evaluate(() => [activePal, asciiActivePal, uploadActivePal, vfdActivePal, typoPaletteKey]), [8, 1, 5, 3, 'blocks']);
     assert.equal(await page.locator('.ges-muestra.is-on').getAttribute('aria-label'), 'Color Azul reproductor');
+    await page.evaluate(() => _setCamFamily('VFD', 'STD'));
+    await paint(page);
     const title = page.locator('#navRail [data-nav-open="variants"]');
     // En dos bandas la tecla de variantes es un icono: se afirma entero, dentro de una tecla de 44 × 44, y sin texto suelto.
     rotulosVariantes[piel + ' ' + width + '×' + height] = await title.evaluate(n => {
@@ -325,9 +325,11 @@ async function camera(browser, piel, width, height) {
       const entero = !!i && i.width >= 16 && i.height >= 16 && i.left >= b.left && i.right <= b.right && i.top >= b.top && i.bottom <= b.bottom;
       return (entero ? 'icono' : 'sin icono') + ' ' + Math.round(b.width) + '×' + Math.round(b.height) + ' «' + n.innerText.trim() + '»';
     });
-    assert.equal(await title.getAttribute('aria-label'), 'Variantes de DSi');
+    assert.equal(await title.getAttribute('aria-label'), 'Versión STD de VFD · Cambiar');
+    await page.evaluate(() => _setCamFamily('DSI', 'STD'));
+    await paint(page);
     const shape = await hitAreas(page);
-    for (const open of [() => abreCamaras(page, 'digital'), () => abreVariantes(page),
+    for (const open of [() => abreCamaras(page, 'digital'), 
       async () => { await aReposo(page); await page.locator('#cameraColorOpen').click(); }]) {
       await open();
       const state = await hitAreas(page);
@@ -338,7 +340,7 @@ async function camera(browser, piel, width, height) {
     assert.ok(shape.count >= 20, 'se midieron los mandos de todas las vistas de cámara');
     assert.deepEqual(shape.failures, [], piel + ' · zonas de toque en ' + width + '×' + height);
     if (width === 395) {
-      assert.equal(await title.getAttribute('aria-label'), 'Variantes de DSi');
+      assert.equal(await title.getAttribute('aria-label'), 'Versión STD de DSi · Cambiar');
       assert.ok(await title.evaluate(n=>n.scrollWidth<=n.clientWidth+1), 'Variantes cabe sin cortar');
       assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · STD');
       await checkNames(page);

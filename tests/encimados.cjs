@@ -206,9 +206,9 @@ async function censaCamara(browser) {
         await estado('camaras-' + grupo, true);
       }
       await page.locator('#cameraFamily [data-group="film"]').click();
-      await page.locator('[data-nav-all]').click();
-      await estado('todas', true);
-      await page.keyboard.press('Escape');
+      await page.locator('#cameraChoose [data-nav-all]').click();   // (abre con todas; la tecla las recoge en tira)
+      await estado('tira', true);
+      await page.locator('#cameraChoose [data-nav-all]').click();
       await page.locator('#navCameraToggle').click();
       await ajustes('parametros', true, true);
       await pon(page, 'DSI', 'STD');
@@ -219,6 +219,7 @@ async function censaCamara(browser) {
       await estado('color-libre');
       await page.locator('#gesColor .ges-libre').click();
       await page.locator('#navCameraToggle').click();
+      await pon(page, 'VFD', 'STD');
       await page.locator('#navRail [data-nav-open="variants"]').click();
       await estado('variantes', true);
       await page.keyboard.press('Escape');
@@ -236,8 +237,7 @@ async function censaCamara(browser) {
         await ajustes(nombre + '-parametros');
         if (nombre === 'clon') {
           await page.locator('#navCameraToggle').click();
-          await page.locator('[data-nav-all]').click();
-          await page.locator('#navPicker .nav-option', { hasText: 'Favoritos' }).click();
+          await page.locator('#navStrip .nav-strip-action', { hasText: 'Favoritos' }).click();
           await estado('favoritos-en-camaras');
           await page.locator('#navCameraToggle').click();
           await page.locator('#navCameraToggle').click();

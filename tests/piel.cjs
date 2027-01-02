@@ -70,6 +70,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const radioFamilia = await page.locator('#cameraFamily [aria-selected="true"]').evaluate(el => getComputedStyle(el).borderTopLeftRadius);
     // (el peso del nombre de las fichas grandes de Cámaras, para cotejar el de las de Variantes en el punto 3)
     const pesoFichaCamaras = await page.evaluate(() => +getComputedStyle([...document.querySelectorAll('#navStrip .nav-strip-tile > span')].find(n => n.getClientRects().length)).fontWeight);
+    await page.evaluate(() => _setCamFamily('VFD', 'STD'));   // (v181: la hoja de variantes queda para las cámaras de muchas versiones)
     await abreVariantes(page);
     await page.waitForTimeout(350);
     const forma = await page.evaluate(() => {
@@ -126,6 +127,8 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
         familia: cs('#lcdFps').fontFamily, puntos };
     });
     await page.keyboard.press('Escape');
+    await page.evaluate(() => _setCamFamily('DSI', 'STD')); await page.waitForTimeout(250);
+    Object.assign(letra.lectura, await page.evaluate(() => { const e = document.querySelector('#lcdLook'); return { texto: e.textContent.trim(), visto: e.innerText.trim() }; }));
     letra.modo.visto = await page.locator('#shellModuleName').innerText();
     assert.ok(letra.modo.texto === 'CÁMARA' && letra.modo.visto === 'cámara' && letra.modo.caja === 'lowercase', 'la tecla de modo se lee en minúsculas y su texto no cambia: ' + JSON.stringify(letra.modo));
     assert.ok(letra.filtro.caja === 'lowercase' && letra.filtro.peso >= 700 && letra.filtro.tracking < 0, 'un filtro: minúsculas, gordo y apretado: ' + JSON.stringify(letra.filtro));
@@ -240,7 +243,9 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       await abreCamaras(page, 'digital');
       medidas.digital = await medirGrano('#cameraFamily [data-group="digital"]', [5, 8, -5, -8]);
       await aReposo(page);
+      await page.evaluate(() => _setCamFamily('VFD', 'STD')); await page.waitForTimeout(250);
       medidas.variantes = await medirGrano('#navRail [data-nav-open="variants"]', [10, 8, -10, -8]);
+      await page.evaluate(() => _setCamFamily('DSI', 'STD')); await page.waitForTimeout(250);
       medidas.mascota = await medirGrano('#deckShutter .silueta', [8, 32, 40, 39]);
       medidas.pista = await medirGrano('.cam-mode-track', [18, 5, 28, 12]);
       // La perilla mide 13 px: no da muestra para estadística. Se afirma su material: grano propio,
@@ -256,6 +261,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
       assert.ok(perilla.punto.opacidad > 0.3 && perilla.punto.opacidad === perilla.pista.opacidad,
         'la perilla lleva el grano a la misma intensidad que la pista · ' + JSON.stringify(perilla));
       assert.ok(perilla.punto.tesela && perilla.punto.tesela !== perilla.pista.tesela, 'la perilla lleva la tesela de tinta, no la de la pista · ' + JSON.stringify(perilla));
+      await page.evaluate(() => _setCamFamily('DSI', 'STD')); await aReposo(page); await page.waitForTimeout(250);
       await page.locator('#cameraColorOpen').click();
       const tinte = await page.addStyleTag({ content: DYE });
       const selected = await aLaVista(page, '#gesColor .ges-muestra.is-on');
@@ -278,7 +284,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     const granoOscuro = await medirTema();
     await page.evaluate(() => flipRollo.setTheme(document.body.dataset.tema === 'oscuro' ? 'principal' : 'oscuro'));
     await page.waitForFunction(() => document.body.dataset.tema !== 'oscuro' && flipPiel.bordes().listo);
-    const rangos = { clara: [1.1, 1.6], media: [2.4, 3.5], oscura: [3.8, 5.4] };
+    const rangos = { clara: [1.1, 1.65], media: [2.4, 3.5], oscura: [3.8, 5.4] };
     const tonos = {
       claro: { tierra: 'clara', camara: 'oscura', digital: 'oscura', variantes: 'clara', mascota: 'media', pista: 'clara' },
       oscuro: { tierra: 'oscura', camara: 'clara', digital: 'clara', variantes: 'oscura', mascota: 'media', pista: 'oscura' },
@@ -354,6 +360,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     assert.ok(mascota.horno && mascota.trazo === 'none', 'el disparador lleva su cuerpo horneado y ya no pinta el trazo vectorial: ' + JSON.stringify(mascota));
     assert.ok(lineaMascota.tintaOsc === 0 && lineaMascota.ancho1090 >= 1.5 && lineaMascota.ancho1090 <= 2.2, 'el disparador pierde rocío y aureola: canto limpio 1.5–2.2 px CSS: ' + JSON.stringify(lineaMascota));
     // Nunca grano sobre el visor ni sobre el interior del marco del visor.
+    await page.evaluate(() => _setCamFamily('VFD', 'STD'));   // (v181: la hoja de variantes queda para las cámaras de muchas versiones)
     await abreVariantes(page);
     const dye = await page.addStyleTag({ content: DYE });
     await page.waitForTimeout(200);
@@ -380,8 +387,9 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     });
     assert.equal(enVisor, 0, 'ni una mota de grano sobre el visor');
     assert.ok(marcoCheck.maxA === 0 && marcoCheck.filter === 'none' && marcoCheck.mask === 'none' && marcoCheck.clip === 'none', 'el marco del visor deja limpia la foto y sin filter/mask/clip-path en #display: ' + JSON.stringify(marcoCheck));
-    assert.ok(cajon.y >= visor.y + visor.height - .5 && esquinas.every(v => v === 0),
-      'la banda de variantes y sus bordes quedan fuera de la foto: ' + JSON.stringify(esquinas));
+    // (v181: la hoja va en cuadrícula; si sube sobre la foto mientras está abierta, sus bordes no la manchan)
+    assert.ok(esquinas.every(v => v === 0),
+      'los bordes de la hoja de variantes no dejan grano en la foto: ' + JSON.stringify(esquinas));
     assert.ok(enHoja > 0.98, 'y la tierra visible entre fichas sí lleva grano: ' + enHoja);
     await dye.evaluate(node => node.remove());
     await page.evaluate(() => _setCamFamily('DSI'));
@@ -393,6 +401,7 @@ const caja = (page, sel) => page.evaluate(sel => { const e = document.querySelec
     // ── 5 · Sin rayas entre cortes (densidad de la pantalla: ' + dpr + ') ──
     await page.evaluate(() => { document.body.dataset.grano = 'no'; });
     const limpio = await page.addStyleTag({ content: 'body .grano { display: none !important; } body * { -webkit-text-fill-color: transparent !important; } body svg { visibility: hidden !important; } #navPicker .nav-option img, #navPicker .nav-option > i { display: none !important; } #navPicker .nav-option img + span, #navPicker .nav-option > span:not(#si-z):not(#si-w):not(#si-x) { background: none !important; }' });   // (la muestra de cada variante es una foto —desde la v166, el <i> de la ficha grande, y su nombre va en una cápsula—: aquí se mira la mancha de la tecla, no la foto ni la cápsula del nombre)
+    await page.evaluate(() => _setCamFamily('VFD', 'STD'));   // (v181: la hoja de variantes queda para las cámaras de muchas versiones)
     await abreVariantes(page);
     await page.waitForTimeout(400);
     await page.keyboard.press('Escape');

@@ -93,11 +93,12 @@
       });
       const extremos = limites(bordes);
       aLoMas('retícula izquierda de la banda ' + (i + 1), Math.abs(extremos.l - reticula[0]), 1);
-      aLoMas('retícula derecha de la banda ' + (i + 1), Math.abs(extremos.r - reticula[1]), 1);
+      // (v181: Color es una cuadrícula alineada a la izquierda: su última fila puede quedar corta)
+      if (!keys.some(u => u.el.closest('#gesColor'))) aLoMas('retícula derecha de la banda ' + (i + 1), Math.abs(extremos.r - reticula[1]), 1);
       const vecinos = keys.slice().sort((a, b) => a.box.l - b.box.l);
       for (let j = 1; j < vecinos.length; j++) {
         const a = vecinos[j - 1], b = vecinos[j];
-        const grupo = a.el.closest('#deckGroups, [role="tablist"]');
+        const grupo = a.el.closest('#deckGroups, [role="tablist"]') || (a.el.id === 'btnCamEditClose' ? b.el.closest('[role="tablist"]') : null);
         const separacion = grupo?.contains(b.el) ? 6 : 8;
         alMenos('vecinos: ' + a.nombre + ' → ' + b.nombre, b.box.l - a.box.r, separacion);
       }

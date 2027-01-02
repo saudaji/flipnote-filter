@@ -412,10 +412,16 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       await page.evaluate(() => pauseFrames(false));
     }
     // la tira de Cámaras (entera) enseña los mismos looks que recorre el dedo: salen de la misma lista
-    await abreCamaras(page);
-    const enTira = await page.evaluate(() => [...document.querySelectorAll('#navStrip [data-strip-family][data-strip-variant]')].map(t => ({ k: t.dataset.stripFamily + ':' + t.dataset.stripVariant, g: CAM_FAMILIES[t.dataset.stripFamily].grupo || 'digital' })));
+    const enTira = [], familias = [];
+    for (const g of ['film', 'digital', 'custom']) {
+      await abreCamaras(page, g);
+      enTira.push(...(await page.evaluate(() => [...document.querySelectorAll('#navStrip [data-strip-family][data-strip-variant]')].map(t => ({ k: t.dataset.stripFamily + ':' + t.dataset.stripVariant, g: CAM_FAMILIES[t.dataset.stripFamily].grupo || 'digital' })))));
+      familias.push(...await page.evaluate(() => [...document.querySelectorAll('#navStrip [data-strip-family]')].map(t => t.dataset.stripFamily)));
+    }
     await aReposo();
-    for (const g of ['film', 'digital', 'custom']) assert.deepEqual(enTira.filter(t => t.g === g && t.k !== 'CLON:NUEVO').map(t => t.k).sort(), (await anillo(page, g)).map(l => l.k).sort(), g + ': la tira enseña los mismos looks que recorre el deslizamiento');
+    // (v181: una ficha por cámara —sus versiones van en la banda—; en FILM y en CLON, una por look)
+    for (const g of ['film', 'custom']) assert.deepEqual([...new Set(enTira.filter(t => t.g === g && t.k !== 'CLON:NUEVO').map(t => t.k))].sort(), (await anillo(page, g)).map(l => l.k).filter(k => !k.startsWith('ESCANER')).sort(), g + ': Cámaras enseña los mismos looks que recorre el deslizamiento');
+    for (const { k } of await anillo(page, 'digital')) assert.ok(familias.includes(k.split(':')[0]), k + ' tiene su ficha en Cámaras');
     step('en reposo, deslizar recorre solo el cajón de la cámara puesta, con vuelta y con el nombre de su ficha (con favoritos de otros cajones a la mano); la tira enseña los mismos', Object.fromEntries(Object.entries(cajones).map(([g, c]) => [g, { looks: c.looks, desde: c.desde, primeros: c.ida.slice(0, 3), vuelta: c.vuelta }])));
     // con la vista de Favoritos abierta, deslizar recorre los favoritos (de cualquier cajón): siguiente / anterior,
     // con su nombre un instante
@@ -644,7 +650,7 @@ async function hoja(page, name) { if (shots) await page.screenshot({ path: path.
       // con Favoritos abierto (por «Ver todas» › Favoritos), ← → pasan de favorito, de cualquier cajón: VFD → DSI; ← ← → AUTO 03
       await page.evaluate(() => _setCamFamily('VFD', 'STD'));
       await abreCatalogo(page);
-      await page.locator('#navPicker[open] .nav-option', { hasText: 'Favoritos' }).first().click();
+      await page.locator('#navStrip .nav-strip-action', { hasText: 'Favoritos' }).first().click();
       await page.locator('#cameraFavorites').waitFor();
       await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
       await page.keyboard.press('ArrowRight');

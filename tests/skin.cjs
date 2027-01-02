@@ -70,8 +70,8 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     });
     assert.deepEqual(fit, { out: [], small: [], scroll: false }, 'todo dentro de la pantalla y tocable');
     await abreCatalogo(page, 'digital');
-    assert.equal(await page.locator('#navPicker[open] [data-nav-family]').count(), 15);
-    assert.equal(await page.locator('#navPicker[open] .portal-look').count(), 0);
+    assert.equal(await page.locator('#navStrip [data-strip-family]:not([data-nav-previous])').count(), 15);
+    assert.equal(await page.locator('#navStrip .portal-look').count(), 0);
     await aReposo(page);
     step('nada cuelga fuera de la pantalla');
 
@@ -118,6 +118,7 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     step('el disparador cierra el ojo al pulsarlo y toma la foto');
 
     // ── La banda y su cajón ──
+    await page.evaluate(() => _setCamFamily('VFD', 'STD')); await page.waitForTimeout(250);
     const bandKey = page.locator('#navRail [data-nav-open="variants"]');
     const band = { variante: await bandKey.getAttribute('aria-label') };
     assert.equal(await page.locator('#navPicker').isVisible(), false, 'el cajón empieza cerrado');
@@ -127,21 +128,23 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     const drawer = page.locator('#navPicker[open]');
     assert.equal(await drawer.locator('[data-filtro]').count(), 0, 'el cajón no repite los filtros');
     const variants = drawer.locator('[data-nav-variant]');
-    assert.equal(await variants.count(), 2);
+    assert.equal(await variants.count(), 6);
     for (const k of await variants.all()) assert.ok((await k.boundingBox()).height >= 44);
-    assert.equal(band.variante, 'Variantes de DSi');
-    assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · STD');
+    assert.equal(band.variante, 'Versión STD de VFD · Cambiar');
+    assert.equal(await page.locator('#lcdLook').textContent(), 'VFD · STD');
     assert.equal(await drawer.locator('[aria-current="true"]').innerText(), 'STD');
     assert.deepEqual(await box(page, '#display'), before, 'abrir el cajón conserva el visor');
-    await drawer.locator('[data-nav-variant="LGCY"]').click();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => _setCamFamily('DSI', 'STD')); await page.waitForTimeout(250);
+    await page.locator('#cameraVersions [data-version="LGCY"]').click();
     assert.equal(await page.locator('#lcdLook').textContent(), 'DSi · LGCY');
     await abreCamaras(page, 'digital');
     const fila = await page.locator('#cameraFamily [role="tab"]').evaluateAll(keys => ({
       teclas: keys.map(key => key.dataset.group),
       activas: keys.filter(key => key.getAttribute('aria-selected') === 'true').map(key => key.dataset.group),
       medidas: keys.map(key => [key.offsetWidth, key.offsetHeight]),
-      // (v166 · la bandeja: abajo van ‹ (44) y las tres pestañas a partes iguales, a 8 px: (banda − 44 − 8 − 16) / 3)
-      ancho: (document.getElementById('cameraContext').getBoundingClientRect().width - 44 - 8 - 16) / 3,
+      // (v166 · la bandeja: abajo van ‹ (44) las tres pestañas a partes iguales y, v181, «todas» (52): (banda − 44 − 52 − 32) / 3)
+      ancho: (document.getElementById('cameraContext').getBoundingClientRect().width - 44 - 52 - 32) / 3,
       enteras: keys.every(key => key.scrollWidth <= key.clientWidth && key.getBoundingClientRect().width > 0),
     }));
     assert.deepEqual(fila.teclas, ['film', 'digital', 'custom']);
@@ -205,8 +208,8 @@ const box = (page, selector) => page.evaluate(sel => { const r = document.queryS
     await abreCamaras(page, 'digital');
     cover.grupos = await magenta('#cameraFamily [aria-selected="true"]', 3);
     await abreCatalogo(page, 'digital');
-    await aLaVista(page, '#navPicker[open] [data-nav-family="DSI"]');
-    cover.miniatura = await magenta('#navPicker[open] [data-nav-family="DSI"] i', 5);
+    await aLaVista(page, '#navStrip [data-strip-family="DSI"]:not([data-nav-previous])');
+    cover.miniatura = await magenta('#navStrip [data-strip-family="DSI"]:not([data-nav-previous]) i', 5);
     await page.keyboard.press('Escape');
     // (v157: la tecla TOMA vacía es una mancha de tecla y lleva su grano; con una toma, la foto va limpia)
     const tomaVacia = await page.evaluate(() => !document.getElementById('deckGallery').classList.contains('has-shot'));

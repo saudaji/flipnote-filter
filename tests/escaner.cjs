@@ -54,6 +54,9 @@ const camino = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [a[0] + (b[0
 // (con la bandeja de cámaras abierta, las teclas de la cámara esperan detrás de la ‹)
 const sinBandeja = async (page, press = l => l.tap()) => { const atras = page.locator('#navCameraToggle[aria-expanded="true"]:visible'); if (await atras.count()) { await press(atras); await page.waitForTimeout(400); } };
 
+// (v181: las teclas de ESCÁNER que no caben junto a la miniatura van detrás de «opciones»)
+const aOpciones = async (page, press, sel) => { const o = page.locator('#cameraOptionsOpen'); if (!await page.locator(sel).count() && await o.isVisible()) { await press(o); await page.waitForTimeout(250); } };
+
 async function flujo(browser, medida, opts) {
   const desktop = medida === 'computadora';
   const { page, errors, context } = await openFlip(browser, { ...opts, sceneCamera: { scene: 'roomLit', w: 1280, h: 720, fps: 30, torch: true } });
@@ -199,6 +202,7 @@ async function flujo(browser, medida, opts) {
 
   // 4 · La galería (la hoja de CLON): tocar una textura la elige y la enseña grande y repetida
   await sinBandeja(page, press);
+  await aOpciones(page, press, '.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible');
   await press(page.locator('.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible').first());
   await page.waitForFunction(() => { const s = document.getElementById('texGaleria'); return s && !s.hidden && s.querySelectorAll('.clon-carta').length === 2; }, null, { timeout: 6000 });
   await press(page.locator('#texGaleria .clon-carta[data-id="' + llego.id + '"]'));
@@ -255,6 +259,7 @@ async function flujo(browser, medida, opts) {
 
   // 8 · Borrarla: un toque no borra (pide confirmar); el segundo sí, y se puede deshacer
   await sinBandeja(page, press);
+  await aOpciones(page, press, '.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible');
   await press(page.locator('.tex-rapidas [data-tex="galeria"]:visible, .tex-teclas [data-tex="galeria"]:visible').first());
   await page.waitForFunction(() => !document.getElementById('texGaleria').hidden, null, { timeout: 5000 });
   await press(page.locator('#texGaleria .clon-carta[data-id="' + llego.id + '"]'));
@@ -275,6 +280,7 @@ async function flujo(browser, medida, opts) {
 
   // 9 · La LUZ: aparece (la cámara de atrás declara linterna), enciende, se apaga sola y vuelve
   const luzKey = page.locator('.esc-luz:visible').first();
+  await aOpciones(page, press, '.esc-luz:visible');
   await page.waitForFunction(() => [...document.querySelectorAll('.esc-luz')].some(b => b.offsetParent), null, { timeout: 5000 });
   await press(luzKey);
   await page.waitForFunction(() => flipEscaner.luz.estado().on && window.__flipSceneCameraState.torch.slice(-1)[0] === true, null, { timeout: 5000 });
@@ -296,6 +302,7 @@ async function flujo(browser, medida, opts) {
   await page.waitForFunction(() => facingMode === 'user' && !flipEscaner.luz.estado().on && ![...document.querySelectorAll('.esc-luz')].some(b => b.offsetParent), null, { timeout: 8000 }).catch(async error => { throw new Error('frontal: ' + JSON.stringify(await page.evaluate(() => ({ facing: facingMode, luz: flipEscaner.luz.estado(), teclas: [...document.querySelectorAll('.esc-luz')].map(b => [b.hidden, !!b.offsetParent]), fam: camFamily, tab: activeTab, frame: flipEscaner.state().frame }))) + ' · ' + error.message); });
   await press(page.locator('#deckFlip'));
   await page.waitForFunction(() => facingMode === 'environment' && flipEscaner.luz.estado().on, null, { timeout: 8000 });
+  await aOpciones(page, press, '.esc-luz:visible');
   await press(page.locator('.esc-luz:visible').first());
   await page.waitForFunction(() => !flipEscaner.luz.estado().on && !flipEscaner.luz.estado().quiere, null, { timeout: 5000 });
   assert.ok(encendida.luz.on && encendida.tecla, medida + ': LUZ enciende la linterna: ' + JSON.stringify(encendida));

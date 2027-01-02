@@ -91,16 +91,16 @@ async function checkLayout(page) {
     const mandos = [...pane.querySelectorAll(MANDOS)].filter(k => !k.closest('[hidden], .cs-slot, .cs-wheel') && k.getBoundingClientRect().width);
     // (el hueco entre mandos vecinos, a lo largo de toda la tira)
     const sizes = mandos.map(el => el.getBoundingClientRect()).sort((a, b) => a.left - b.left);
-    const margins = sizes.slice(1).map((box, i) => box.left - sizes[i].right);
+    const margins = sizes.flatMap(box => { const r = sizes.filter(b => Math.abs(b.top - box.top) < 2 && b.left > box.left).sort((a, b) => a.left - b.left)[0]; return r ? [r.left - box.right] : []; });
     const fichas = chips.map(el => {
       const box = el.getBoundingClientRect();
       return { name: el.getAttribute('aria-label') || el.textContent.trim(), width: box.width, height: box.height,
-        client: el.clientWidth, scroll: el.scrollWidth, top: box.top - bounds.top, bottom: bounds.bottom - box.bottom };
+        client: el.clientWidth, scroll: el.scrollWidth, top: box.top - bounds.top, bottom: bounds.bottom - box.bottom };   // (v181: en cuadrícula, hasta dos filas)
     });
     // (v180: la tira trae aire propio para que no se corten las sombras; se mide hasta su contenido)
     const pie = { l: parseFloat(getComputedStyle(pane).paddingLeft) || 0, b: parseFloat(getComputedStyle(pane).paddingBottom) || 0 };
     // (la rueda, en su fila: a todo el ancho de la banda, 8 px bajo la tira y 8 px sobre ‹ y las pestañas)
-    return { tira: bounds.width - pie.l, banda: banda.width, mandos: mandos.length, fichas, margins, width: r.width, height: r.height,
+    return { rejilla: pane.hasAttribute('data-rejilla'), tira: bounds.width - pie.l, banda: banda.width, mandos: mandos.length, fichas, margins, width: r.width, height: r.height,
       leading: r.left - banda.left, trailing: banda.right - r.right, gap: r.top - bounds.bottom + pie.b,
       bajo: abajo.length ? Math.min(...abajo) - r.bottom : null,
       sliders: bank.querySelectorAll('[role="slider"]:not([hidden])').length,
@@ -111,6 +111,11 @@ async function checkLayout(page) {
 // La ficha que toca a una página: 88 si todos sus mandos caben a 88; si no, la de la tabla.
 function fichaDe(layout, piel, width) {
   const P = PARAMETROS[piel][width];
+  // (v181: los mandos van en cuadrícula, todos a la vista: hasta cinco por fila a 395 px y cuatro a 360)
+  if (layout.rejilla) {
+    const filas = Math.ceil(layout.mandos / (width >= 380 ? 5 : 4)), columnas = Math.ceil(layout.mandos / filas);
+    return { cabe: true, ficha: (P.tira - HUECO * (columnas - 1)) / columnas, desliza: false, enteras: layout.fichas.length };
+  }
   const cabe = layout.mandos * (FICHA_CABE + HUECO) - HUECO <= P.tira;
   return { cabe, ficha: cabe ? FICHA_CABE : P.ficha, desliza: !cabe && layout.mandos > P.enteras, enteras: P.enteras };
 }
@@ -401,7 +406,7 @@ async function run() {
                 const b = chip.getBoundingClientRect(), input = document.getElementById(chip.dataset.input);
                 return {id:input.id,x:b.x+b.width/2,y:b.y+b.height/2,dir:Number(input.value) === Number(input.max) ? -1 : 1,old:input.value};
               });
-              assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza con el dedo');
+              assert.ok(await strip.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'los diez mandos de FILM, a la vista sin deslizar');
               // (v166: la rueda va en su fila, debajo de la tira: el dedo baja de la ficha hasta ella)
               const dialBox = await wheel.boundingBox(), y = dialBox.y + dialBox.height / 2;
               const finger = (type,x,y) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:[{x,y}]});
@@ -414,7 +419,6 @@ async function run() {
               await resetWheel(page,wheel);
               await cdp.detach();
             } else await strip.evaluate(el=>el.scrollBy(220,0));
-            if (ENGINE!=='chromium') assert.ok(await strip.evaluate(el=>el.scrollLeft>0),'la tira se desliza');
             assert.deepEqual(await values(),before);
             checked.add('scroll');
           }

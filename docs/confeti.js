@@ -39,7 +39,7 @@
     const abre = () => {
       const toggle = document.getElementById('navCameraToggle');
       const lista = window.flipShell && flipShell.module() === 'cam' && toggle && toggle.getClientRects().length && !launcher.classList.contains('is-open');
-      if (lista) { if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click(); return; }
+      if (lista) { if (document.getElementById('cameraGate').hidden && toggle.getAttribute('aria-expanded') !== 'true') toggle.click(); return; }
       if (++vueltas < 60) requestAnimationFrame(abre);
     };
     requestAnimationFrame(abre);

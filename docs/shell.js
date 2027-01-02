@@ -1543,6 +1543,8 @@
     const encajaCamaras = tiraGrande(stripItems, () => fichas(stripItems));
     const encajaFicha = tiraGrande(content, () => fichas(content));
     // (las teclas propias de una cámara —los filtros del cajón— van en la fila de abajo de Variantes, junto a ‹)
+    const guarda = el('div', { hidden: '' });
+    deck.append(guarda);
     const extrasRow = el('div', { class: 'nav-extras', id: 'cameraExtras', role: 'group', 'aria-label': 'Teclas de la cámara' });
     panel.append(extrasRow);
     const encajaExtras = cameraStrip(extrasRow, { ficha: 96, items: () => fichas(extrasRow) });
@@ -1808,6 +1810,8 @@
       params.toggleAttribute('data-camera-sections', sectionList);
       // (al cambiar de sección, la tira de fichas vuelve a su primera ficha o a la elegida)
       const seccion = view === 'parametros' ? params.dataset.sec || '' : '';
+      // (la cuadrícula de la sección anterior se va en el mismo instante, no en el cuadro siguiente)
+      if (seccion !== ultimaSeccion) for (const pane of params.querySelectorAll('.cs-pane[data-rejilla]')) pane.removeAttribute('data-rejilla');
       if (view === 'parametros') pideBandeja(seccion !== ultimaSeccion);
       ultimaSeccion = seccion;
     }
@@ -2078,6 +2082,8 @@
       // (v181: cada cajón enseña solo lo suyo y siempre en el mismo orden: la mano aprende dónde está cada cámara)
       const [group] = order, cerca = group === groupOf(camFamily) ? [...extras] : [];
       groups.replaceChildren(...familyRows.get(group), ...(previous && group === groupOf(previous.family) ? [previousKey] : []), ...cerca, favKey);
+      // (las teclas de los motores nunca salen de la página: sus módulos las buscan por su id aunque no se vean)
+      if (!cerca.length) guarda.append(...extras);
     }
 
     function activeTile() {
@@ -2165,6 +2171,11 @@
       return next.label;
     }
     flipShell.pasoGrupo = pasoGrupo;
+    flipShell.todasALaVista = () => { todas = true; };   // (el recorrido la recoge en tira; al terminar vuelve)
+    // Sin permiso de cámara, su aviso y su botón mandan: lo que esté abierto abajo se recoge.
+    const puerta = $('cameraGate');
+    new MutationObserver(() => { if (!puerta.hidden && ['camaras', 'color', 'opciones'].includes(view)) setView('reposo'); })
+      .observe(puerta, { attributes: true, attributeFilter: ['hidden'] });
     flipShell.pasoLook = dir => view === 'favoritos' && window.flipFavoritos?.visibles().length
       ? flipFavoritos.paso(dir) : pasoGrupo(dir);
     params.addEventListener('click', event => {

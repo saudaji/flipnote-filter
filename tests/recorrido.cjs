@@ -51,6 +51,7 @@ async function sesion(browser,piel,width,height){
     await p.waitForFunction(()=>camFamily==='CLON' && CAM_FAMILIES.CLON.grupo==='custom');
     await aReposo(p);
     await esperaBanda(p);
+    await require('./lib/harness.cjs').aOpciones(p,'[data-clon="abrir"]',l=>l.tap());
     for(const selector of ['[data-clon="copiar"]','[data-clon="abrir"]','.ref-tecla','[data-clon="galeria"]']){
       assert.ok(await p.locator(selector+':visible').count(),selector);
     }

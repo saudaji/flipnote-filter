@@ -12,6 +12,7 @@ const { launch, openFlip, cierraPrimera } = require('./lib/harness.cjs');
 // COLOR dejan esas cuatro secciones y están en TOMA (PROTEGER y FLASH van escondidos por el sensor en las dos).
 // (v172 · POLVO) La huella cambió por un solo mando: la perilla POLVO (filmPolvo, de 0 a 10) en la sección CÁMARA de
 // FILM. Cotejado contra la v171 (8c301d3): es la única diferencia del censo.
+// (v181) TOMA ya no existe: sus teclas viven en CUERPO. Cotejado contra la v180: es la única diferencia, nada se perdió.
 const CAPTURA = ['btnFilmDream', 'btnFilmProteger', 'btnFilmDoble', 'btnFilmFalso', 'btnFilmFlash'];
 function snapshot() {
   const panel = [...document.querySelectorAll('#palettes > .cs-pane')].find(p => p.offsetParent);
@@ -65,9 +66,9 @@ async function main() {
       const digest = crypto.createHash('sha256').update(json).digest('hex');
       if (process.env.FLIP_CENSO_DIR) fs.writeFileSync(require('node:path').join(process.env.FLIP_CENSO_DIR, 'censo-'+width+'-'+piel+'.json'), json);
       console.log(width, piel, Object.keys(rows).length, digest);
-      assert.deepEqual(captura, { cam: [], toma: CAPTURA, head: [], 'film-body': [], 'film-out': [], frame: [], stickers: [] },
-        width + ' ' + piel + ' · las cinco teclas de captura de FILM están en TOMA y en ninguna otra sección');
-      assert.equal(digest, '1410ce127a46a0f2a418216f5f57a03d0f007660730689046958c357f226371b');
+      assert.deepEqual(captura, { cam: [], head: [], 'film-body': CAPTURA, 'film-out': [], frame: [], stickers: [] },
+        width + ' ' + piel + ' · las cinco teclas de captura de FILM están en CUERPO y en ninguna otra sección');
+      assert.equal(digest, '2824cf8cf053a3bba41563762dee0e9bae11a71a77aa2f713fa45e7b011c229e');
     }
   } finally { await browser.close(); }
 }

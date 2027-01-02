@@ -234,7 +234,7 @@
     if(paso<0)return;
     tele?.evento('recorrido',{parada:paso+1,saltado});
     const devolverFoco=nota.contains(document.activeElement) && !enCamaras() ? mando : null;
-    paso=-1; desmarcar(); nota.hidden=true; nota.remove(); cerrarCajon();
+    paso=-1; desmarcar(); nota.hidden=true; nota.remove(); cerrarCajon(); flipShell.todasALaVista?.();
     devolverFoco?.focus({preventScroll:true});
     guardar('flip.primera.vista','1');
     try{localStorage.removeItem('flip.primera.pendiente');}catch(_){}

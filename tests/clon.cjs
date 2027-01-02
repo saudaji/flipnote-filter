@@ -478,6 +478,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     // apuntando se ve la cámara tal cual (con color), no un look
     const crudo = await page.evaluate(() => { const g = document.createElement('canvas'); g.width = 64; g.height = 48; const c = g.getContext('2d', { willReadFrequently: true }); c.drawImage(display, 0, 0, 64, 48); const d = c.getImageData(0, 0, 64, 48).data, set = new Set(); for (let i = 0; i < d.length; i += 4) set.add((d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4)); return set.size; });
     assert.ok(crudo > 20, 'apuntando se ve la cámara: ' + crudo + ' colores');
+    await require('./lib/harness.cjs').aOpciones(page, '.clon-rapidas [data-clon="copiar"]');
     await page.locator('.clon-rapidas [data-clon="copiar"]').click();
     await page.waitForFunction(() => flipClon.state().looks === 1 && !flipClon.state().busy, null, { timeout: 15000 });
     await page.waitForTimeout(1300);
@@ -491,6 +492,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     // ── 4 · ABRIR: de un archivo ──
     const file = path.join(os.tmpdir(), 'flip-clon-ref-' + process.pid + '.png');
     fs.writeFileSync(file, Buffer.from((await page.evaluate(() => clonRefs.dots().toDataURL('image/png'))).split(',')[1], 'base64'));
+    await require('./lib/harness.cjs').aOpciones(page, '.clon-rapidas [data-clon="abrir"]');
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.clon-rapidas [data-clon="abrir"]').click()]);
     await chooser.setFiles(file);
     await page.waitForFunction(() => flipClon.state().looks === 2 && !flipClon.state().busy, null, { timeout: 15000 });
@@ -527,6 +529,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     step('aplica: solo sus tintas, en la vista y en la foto', { vista: salida.tintas, foto: foto.tintas, fotoPx: [foto.w, foto.h], ms: (await page.evaluate(() => flipClon.state().ms)) });
 
     // ── 6 · COPIAR otra vez vuelve a apuntar; los looks no pasan de cuatro; se recuerdan ──
+    await require('./lib/harness.cjs').aOpciones(page, '.clon-rapidas [data-clon="copiar"]');
     await page.locator('.clon-rapidas [data-clon="copiar"]').click();
     await page.waitForTimeout(250);
     assert.deepEqual(await page.evaluate(() => [flipClon.state().aim, document.querySelector('.clon-rapidas [data-clon="copiar"]').textContent.trim()]), [true, 'CAPTURAR'], 'COPIAR vuelve a apuntar');
@@ -549,8 +552,9 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     if (await page.evaluate(() => !document.getElementById('splash').classList.contains('hidden'))) await page.locator('#btnSplashOriginal').click();
     await page.waitForFunction(() => typeof vid !== 'undefined' && vid.videoWidth > 0, null, { timeout: 20000 });
     assert.equal(await page.evaluate(() => camFamily), 'CLON', 'y la cámara que estaba puesta');
-    await page.waitForFunction(() => { const k = document.querySelector('.clon-rapidas [data-clon="galeria"]'); return !!k && k.getBoundingClientRect().width > 0; }, null, { timeout: 15000 });
+    await page.waitForFunction(() => { const k = document.querySelector('.clon-rapidas [data-clon="galeria"]'); return !!k && (k.getBoundingClientRect().width > 0 || document.getElementById('cameraOptionsOpen').offsetWidth > 0); }, null, { timeout: 15000 });
     await page.waitForTimeout(700);
+    await require('./lib/harness.cjs').aOpciones(page, '.clon-rapidas [data-clon="galeria"]');
     await page.locator('.clon-rapidas [data-clon="galeria"]').click();
     await page.waitForFunction(() => { const g = document.getElementById('clonGaleria'); return g && !g.hidden && g.getAnimations().every(a => a.playState !== 'running'); }, null, { timeout: 5000 });
     await page.waitForTimeout(150);
@@ -590,6 +594,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     assert.deepEqual(g.cartas.map(c => c.replace(/[*★]/g, '')), antesFav, 'al marcarla, la tarjeta no salta de sitio bajo el dedo');
     assert.ok(g.cartas.includes('PÍXEL TURQUESA*★'), 'y lleva su estrella: ' + JSON.stringify(g.cartas));
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+    await require('./lib/harness.cjs').aOpciones(page, '.clon-rapidas [data-clon="galeria"]');
     await page.locator('.clon-rapidas [data-clon="galeria"]').click(); await page.waitForTimeout(300);
     // de fábrica, por nombre: con cincuenta looks es como se encuentra uno (la estrella no cambia el sitio)
     g = await hoja();
@@ -611,6 +616,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     await page.waitForTimeout(300);
     assert.deepEqual(await page.evaluate(() => [flipClon.looks().length, flipClon.looks().some(l => l.name === 'PÍXEL TURQUESA' && l.fav), document.getElementById('lcdLook').textContent.includes('PÍXEL TURQUESA'), document.getElementById('clonPildora').hidden]), [5, true, true, true], 'deshacer lo devuelve, con su estrella y puesto');
     // un look sin estrella se borra de un toque
+    await require('./lib/harness.cjs').aOpciones(page, '.clon-rapidas [data-clon="galeria"]');
     await page.locator('.clon-rapidas [data-clon="galeria"]').click(); await page.waitForTimeout(300);
     await page.locator('.clon-carta', { hasText: 'DUOTONO AZUL' }).click();
     await page.locator('[data-clon="borrar"]').click();
@@ -645,6 +651,7 @@ const INK = { rosa: [226, 62, 120], crema: [244, 236, 214] };
     await page.waitForTimeout(250);
     assert.equal((await hoja()).abierta, false, 'Escape la cierra');
     // la mascota mira hacia arriba mientras la galería está abierta
+    await require('./lib/harness.cjs').aOpciones(page, '.clon-rapidas [data-clon="galeria"]');
     await page.locator('.clon-rapidas [data-clon="galeria"]').click(); await page.waitForTimeout(250);
     assert.equal(await page.evaluate(() => document.getElementById('deckShutter').classList.contains('hojea')), true, 'con la galería abierta, la mascota la mira');
     await page.keyboard.press('Escape'); await page.waitForTimeout(250);

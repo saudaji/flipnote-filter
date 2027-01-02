@@ -66,7 +66,10 @@ const step = (text, data) => console.log('✓ ' + text + (data ? ' · ' + JSON.s
 
     // ── 3 · Pasarlo desde la galería: la tecla PASAR enseña el QR y manda el enlace ──
     await a.page.evaluate(id => { flipClon.use(id); }, made.neon.id);
-    await a.page.waitForFunction(() => { const k = document.querySelector('.clon-rapidas [data-clon="galeria"]'); return !!k && k.getBoundingClientRect().width > 0; }, null, { timeout: 15000 });
+    await a.page.waitForTimeout(600);
+    await require('./lib/harness.cjs').aOpciones(a.page, '.clon-rapidas [data-clon="galeria"]');
+    await a.page.waitForFunction(() => { const k = document.querySelector('.clon-rapidas [data-clon="galeria"]'); return !!k && (k.getBoundingClientRect().width > 0 || document.getElementById('cameraOptionsOpen').offsetWidth > 0); }, null, { timeout: 15000 });
+    await require('./lib/harness.cjs').aOpciones(a.page, '.clon-rapidas [data-clon="galeria"]');
     await a.page.locator('.clon-rapidas [data-clon="galeria"]').click();
     await a.page.waitForFunction(() => { const g = document.getElementById('clonGaleria'); return g && !g.hidden && g.getAnimations().every(x => x.playState !== 'running'); }, null, { timeout: 5000 });
     const barra = await a.page.evaluate(() => { const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.width), Math.round(b.height)]; }; return { estrella: r('[data-clon="fav"]'), nombre: r('#clonNombre'), pasar: r('[data-clon="pasar"]'), borrar: r('[data-clon="borrar"]'), ancho: innerWidth }; });
@@ -134,8 +137,9 @@ const step = (text, data) => console.log('✓ ' + text + (data ? ' · ' + JSON.s
     // ── 5 · RECIBIR dentro de FLIP (la app instalada en un iPhone no recibe los enlaces: se pega) ──
     await b.page.locator('#btnSplashOriginal').click();
     await b.page.waitForFunction(() => vid.videoWidth > 0, null, { timeout: 15000 });
-    await b.page.waitForFunction(() => { const k = document.querySelector('.clon-rapidas [data-clon="galeria"]'); return !!k && k.getBoundingClientRect().width > 0; }, null, { timeout: 15000 });
+    await b.page.waitForFunction(() => { const k = document.querySelector('.clon-rapidas [data-clon="galeria"]'); return !!k && (k.getBoundingClientRect().width > 0 || document.getElementById('cameraOptionsOpen').offsetWidth > 0); }, null, { timeout: 15000 });
     await b.page.waitForTimeout(600);
+    await require('./lib/harness.cjs').aOpciones(b.page, '.clon-rapidas [data-clon="galeria"]');
     await b.page.locator('.clon-rapidas [data-clon="galeria"]').click();
     await b.page.waitForFunction(() => { const g = document.getElementById('clonGaleria'); return g && !g.hidden && g.getAnimations().every(x => x.playState !== 'running'); }, null, { timeout: 5000 });
     // (el portapapeles, de mentira: lo que «tiene copiado» esta persona)
@@ -163,6 +167,7 @@ const step = (text, data) => console.log('✓ ' + text + (data ? ' · ' + JSON.s
       const png = await a.page.evaluate(() => document.getElementById('clonQr').toDataURL('image/png'));
       await b.page.evaluate(id => { flipClon.forget(flipClon.looks().find(l => l.name === id).id); }, made.neon.nombre);
       await b.page.keyboard.press('Escape'); await b.page.waitForTimeout(250);
+      await require('./lib/harness.cjs').aOpciones(b.page, '.clon-rapidas [data-clon="abrir"]');
       const [chooser] = await Promise.all([b.page.waitForEvent('filechooser'), b.page.locator('.clon-rapidas [data-clon="abrir"]').click()]);
       await chooser.setFiles({ name: 'qr.png', mimeType: 'image/png', buffer: Buffer.from(png.slice(png.indexOf(',') + 1), 'base64') });
       await b.page.waitForFunction(n => flipClon.looks().some(l => l.name === n), made.neon.nombre, { timeout: 15000 });

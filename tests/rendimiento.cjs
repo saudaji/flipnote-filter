@@ -78,6 +78,8 @@ async function measureBoot(browser) {
         requestAnimationFrame(() => requestAnimationFrame(now => resolve(now - t)));
       }), t0);
     };
+    await page.evaluate(() => _setCamFamily('VFD', 'STD'));   // (v181: la hoja es de las cámaras con más de cuatro versiones)
+    await page.waitForTimeout(500);
     const variants = await tap('#navRail [data-nav-open="variants"]', () => !!document.querySelector('#navPicker[open]'));
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);

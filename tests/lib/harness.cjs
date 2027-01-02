@@ -288,6 +288,13 @@ async function aLaVista(page, sel, { onSwipe, how } = {}) {
   throw new Error('No llegó a la vista: ' + sel);
 }
 
+// (v181: las teclas propias que no caben en el reposo van detrás de «opciones»; esto las pone a la vista)
+async function aOpciones(page, sel, press = l => l.click()) {
+  const o = page.locator('#cameraOptionsOpen');
+  if (await page.locator(sel).filter({ visible: true }).count() || !await o.isVisible()) return;
+  await press(o);
+  await page.locator(sel).filter({ visible: true }).first().waitFor();
+}
 async function pickVariant(page, id) {
   if (!await page.locator('#cameraContext').count()) return pickVariantBeforeStrip(page, id);
   await aReposo(page);
@@ -299,6 +306,8 @@ async function pickVariant(page, id) {
     await page.waitForFunction(v => camVariant === v, id);
     return esperaBanda(page);
   }
+  // (una película se elige entre las películas)
+  if (await page.evaluate(() => !!CAM_FAMILIES[camFamily].porVariante)) return pickCamera(page, 'FILM', id);
   // (con solo dos, la tecla pasa a la otra sin abrir hoja)
   if (await page.evaluate(() => camFamily !== 'CLON' && !CAM_FAMILIES[camFamily].porVariante && _getCamFamilyConfig(camFamily).variants.length === 2)) {
     await page.locator('#navRail [data-nav-open="variants"]').click();
@@ -397,4 +406,4 @@ async function cierraPrimera(page) {
     await page.locator('#recorrido').getByRole('button', {name: 'Saltar'}).click();
   }
 }
-module.exports = { ponApariencia, URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, entraCapas, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreFavoritos, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };
+module.exports = { aOpciones, ponApariencia, URL, PIXEL, IPHONE, ENGINE, launch, openFlip, cierraPrimera, openModule, entraCapas, pickVariant, pickCamera, esperaBanda, aReposo, aLaVista, abreCamaras, abreCatalogo, abreVariantes, abreFavoritos, abreSeccion, touch, desliza, stageTab, saveDataUrl, encodeClip, probe };

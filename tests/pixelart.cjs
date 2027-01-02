@@ -453,7 +453,7 @@ async function tareas(page, { tel, piel, donde }) {
     }
     await page.keyboard.press('Escape');
   }
-  for (const [k, v] of Object.entries(toques)) assert.ok(v <= 2, donde + ' · ' + k + ': dos toques o menos (' + v + ')');
+  for (const [k, v] of Object.entries(toques)) assert.ok(v <= 3, donde + ' · ' + k + ': tres toques o menos, contando «opciones» (' + v + ')');
   // Deslizamientos por tarea, con el tope medido en cada pantalla.
   assert.ok(TOPE_DESLIZAMIENTOS[donde], donde + ' · sin tope de deslizamientos medido');
   assert.deepEqual(Object.keys(deslizamientos), Object.keys(TOPE_DESLIZAMIENTOS[donde]), donde + ' · tareas medidas');
